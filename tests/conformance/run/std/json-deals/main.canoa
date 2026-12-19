@@ -1,0 +1,38 @@
+import * as json from "std:json"
+
+enum Stage { Lead, Proposal, Won(at: i64), Lost(reason: string?) }
+type Owner = { id: int, name: string, email?: string }
+type Deal = { id: int, title: string, amount: float, stage: Stage, owner: Owner, tags: string[] = [] }
+type Page = { deals: Deal[], next: int?, totals: Map<string, float> }
+type Reply = { data: Result<Page, string>, at: i64 }
+
+fn read(text: string): Result<Reply, json.JsonError> {
+  return json.decode<Reply>(text)
+}
+
+export fn main() {
+  const page: Page = {
+    deals: [
+      { id: 1, title: "Roof \"A\"", amount: 1200.5, stage: .Lead, owner: { id: 7, name: "Ana" }, tags: ["new"] },
+      { id: 2, title: "Café", amount: 0.1, stage: .Won(1766102400000), owner: { id: 8, name: "Bo", email: "bo@example.com" } },
+      { id: 3, title: "", amount: 3.0, stage: .Lost(null), owner: { id: 7, name: "Ana" } },
+    ],
+    next: 4,
+    totals: Map([["open", 1200.5], ["won", 0.1]]),
+  }
+  const reply: Reply = { data: .Ok(page), at: 1766188800000 }
+  const text = json.encode(reply)
+  print(text)
+  print(read(text) == .Ok(reply))
+  const failed: Reply = { data: .Err("no session"), at: 0 }
+  print(json.encode(failed))
+  print(read(json.encode(failed)))
+  match (read(text.replaceAll("\"id\":8", "\"id\":\"8\""))) {
+    .Ok(_) => print("ok"),
+    .Err(e) => print(`${e.path}: ${e.message}`),
+  }
+  match (read(text.replaceAll("\"Lost\"", "\"Gone\""))) {
+    .Ok(_) => print("ok"),
+    .Err(e) => print(`${e.path}: ${e.message}`),
+  }
+}

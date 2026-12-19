@@ -1,0 +1,87 @@
+import * as json from "std:json"
+
+enum Color { Red, Green }
+enum Level: int { Low = 1 }
+enum Shape { Circle(radius: float), Empty }
+type Item = { name: string, at: [int, int], tags: Map<string, int[]> }
+
+fn check<T>(result: Result<T, json.JsonError>) {
+  match (result) {
+    .Ok(_) => print("ok"),
+    .Err(e) => print(`${e.path}: ${e.message}`),
+  }
+}
+
+fn load(text: string): Result<int, Error> {
+  const item = try json.decode<Item>(text)
+  return .Ok(item.at[0])
+}
+
+export fn main() {
+  for (const text of ["", "{", "[1,]", "01", "1.", "nul", "\"a", "\"\\x\"", "'a'", "1 2", "{\"a\" 1}", "+1", "\"\\u00g0\"", "[1", "\"\n\""]) {
+    check(json.decode<int>(text))
+  }
+  for (const text of ["null", "true", "\"x\"", "[]", "{}", "1.5", "9007199254740992", "-9007199254740992", "9007199254740993", "1e400"]) {
+    check(json.decode<int>(text))
+  }
+  check(json.decode<bool>("1"))
+  check(json.decode<string>("1"))
+  check(json.decode<u8>("256"))
+  check(json.decode<i8>("-129"))
+  check(json.decode<u32>("-1"))
+  for (const text of ["true", "1.5", "\"1.5\"", "\"\"", "\"01\"", "\"+1\"", "\"9223372036854775808\"", "9223372036854775807", "\"99999999999999999999999999999999999999999999999999\""]) {
+    check(json.decode<i64>(text))
+  }
+  check(json.decode<u64>("-1"))
+  check(json.decode<u64>("\"-1\""))
+  check(json.decode<u64>("\"18446744073709551616\""))
+  check(json.decode<char>("\"\""))
+  check(json.decode<char>("\"ab\""))
+  check(json.decode<char>("\"😀\""))
+  check(json.decode<Bytes>("\"AAA\""))
+  check(json.decode<Bytes>("\"AAB=\""))
+  check(json.decode<Bytes>("\"A===\""))
+  check(json.decode<Bytes>("\"AA=A\""))
+  check(json.decode<string>("\"a\\uD800\""))
+  check(json.decode<string>("\"\\uDE00\\uD83D\""))
+  check(json.decode<Color>("\"Blue\""))
+  check(json.decode<Color>("1"))
+  check(json.decode<Level>("2"))
+  check(json.decode<Shape>("\"Empty\""))
+  check(json.decode<Shape>("{}"))
+  check(json.decode<Shape>("{\"kind\":1}"))
+  check(json.decode<Shape>("{\"kind\":\"Oval\"}"))
+  check(json.decode<Shape>("{\"kind\":\"Circle\"}"))
+  check(json.decode<Shape>("{\"radius\":\"x\",\"kind\":\"Circle\"}"))
+
+  check(json.decode<Item>("[]"))
+  check(json.decode<Item>("{\"name\":null}"))
+  check(json.decode<Item>("{\"name\":\"a\"}"))
+  check(json.decode<Item>("{\"name\":\"a\",\"at\":[1]}"))
+  check(json.decode<Item>("{\"name\":\"a\",\"at\":[1,{}]}"))
+  check(json.decode<Item>("{\"name\":\"a\",\"at\":[1,2],\"tags\":{\"x\":[],\"q\\\"k\":[1,2,\"3\"]}}"))
+  check(json.decode<Item>("{\"name\":\"a\",\"at\":[1,2],\"tags\":{\"x\":5,\"\\uD800\":[]}}"))
+  check(json.decode<Item>("{\"name\":\"a\",\"at\":[1,2],\"tags\":{\"b\":[],\"7\":1}}"))
+  check(json.decode<Item>("{\"skip\":\"\\ud83d\",\"name\":\"a\",\"at\":[1,2],\"tags\":{}}"))
+  check(json.decode<int>("\u{FEFF}1"))
+  check(json.decode<Map<int, string>>("[[1,\"a\"],[2]]"))
+  check(json.decode<Map<int, string>>("[[1,\"a\"],[2,2]]"))
+
+  check(json.decode<json.Value>("[".repeat(512) + "]".repeat(512)))
+  match (json.decode<json.Value>("[".repeat(513) + "]".repeat(513))) {
+    .Ok(_) => print("ok"),
+    .Err(e) => print(`${e.path.count()}: ${e.message}`),
+  }
+
+  match (load("{\"name\":\"a\",\"at\":[8,9],\"tags\":{}}")) {
+    .Ok(n) => print(n),
+    .Err(e) => print(e),
+  }
+  match (load("{\"name\":\"a\",\"at\":[8,null],\"tags\":{}}")) {
+    .Ok(n) => print(n),
+    .Err(e) => {
+      print(e.name)
+      print(e.message)
+    },
+  }
+}

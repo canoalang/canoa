@@ -175,12 +175,7 @@ pub(crate) fn run(ir: &mut FileIr, target: Target) {
         FxHashSet::default()
     };
     for (id, declaration) in ir.decls.iter() {
-        if declaration.module == ir.module
-            || matches!(
-                declaration.name,
-                Name::Made(MadeName::Result | MadeName::Error | MadeName::Task)
-            )
-        {
+        if declaration.module == ir.module || declaration.name.in_runtime() {
             continue;
         }
         if matches!(target, Target::Rust | Target::Ts) && !printed_types.contains(&id) {

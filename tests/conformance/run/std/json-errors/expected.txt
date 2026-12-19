@@ -1,0 +1,77 @@
+$: invalid JSON
+$: invalid JSON
+$: invalid JSON
+$: invalid JSON
+$: invalid JSON
+$: invalid JSON
+$: invalid JSON
+$: invalid JSON
+$: invalid JSON
+$: invalid JSON
+$: invalid JSON
+$: invalid JSON
+$: invalid JSON
+$: invalid JSON
+$: invalid JSON
+$: expected a number, found null
+$: expected a number, found a boolean
+$: expected a number, found a string
+$: expected a number, found an array
+$: expected a number, found an object
+$: not a whole number
+$: out of range for int
+$: out of range for int
+$: out of range for int
+$: not a whole number
+$: expected a boolean, found a number
+$: expected a string, found a number
+$: out of range for u8
+$: out of range for i8
+$: out of range for u32
+$: expected a number or a string, found a boolean
+$: not a whole number
+$: invalid digits
+$: invalid digits
+$: invalid digits
+$: invalid digits
+$: out of range for i64
+$: out of range for i64
+$: out of range for i64
+$: out of range for u64
+$: out of range for u64
+$: out of range for u64
+$: expected one character
+$: expected one character
+ok
+$: invalid Base64
+$: invalid Base64
+$: invalid Base64
+$: invalid Base64
+$: half of a surrogate pair
+$: half of a surrogate pair
+$: unknown variant "Blue"
+$: expected a string, found a number
+$: unknown variant 2
+$: expected an object, found a string
+$.kind: missing field
+$.kind: expected a string, found a number
+$.kind: unknown variant "Oval"
+$.radius: missing field
+$.radius: expected a number, found a string
+$: expected an object, found an array
+$.name: expected a string, found null
+$.at: missing field
+$.at: expected 2 elements, found 1
+$.at[1]: expected a number, found an object
+$.tags["q\"k"][2]: expected a number, found a string
+$.tags: half of a surrogate pair
+$.tags["7"]: expected an array, found a number
+ok
+$: invalid JSON
+$[1]: expected 2 elements, found 1
+$[1][1]: expected a string, found a number
+ok
+1537: nesting deeper than 512
+8
+JsonError
+{ message: "expected a number, found null", path: "$.at[1]" }

@@ -370,8 +370,10 @@ pub fn validate(ir: &FileIr) {
     for (id, declaration) in ir.decls.iter() {
         if matches!(declaration.kind, DeclKind::Opaque) {
             require(
-                declaration.name == Name::Made(MadeName::Error)
-                    && declaration.type_params.is_empty()
+                matches!(
+                    declaration.name,
+                    Name::Made(MadeName::Error | MadeName::JsonReader)
+                ) && declaration.type_params.is_empty()
                     || declaration.name == Name::Made(MadeName::Task)
                         && declaration.type_params.len() == 1,
                 "V3",
@@ -2374,6 +2376,51 @@ impl<'a, 'b> Visitor<'a, 'b> {
             self.is(e.ty, Type::Bytes, e.origin);
             return;
         }
+        if matches!(key, crate::json_intrinsics!()) {
+            let runtime = |ty: TypeId, name: MadeName| matches!(self.ir.types[ty], Type::Named { decl, .. } if self.ir.decls[decl].name == Name::Made(name));
+            let mut args = args.as_slice();
+            if !matches!(
+                key,
+                Intrinsic::JsonParse | Intrinsic::JsonQuote | Intrinsic::JsonBase64
+            ) {
+                let reader = args
+                    .first()
+                    .is_some_and(|arg| runtime(arg.ty, MadeName::JsonReader));
+                require(reader, "V3", e.origin);
+                args = &args[1..];
+            }
+            let params: &[Type] = match key {
+                Intrinsic::JsonParse | Intrinsic::JsonQuote => &[Type::String],
+                Intrinsic::JsonBase64 => &[Type::Bytes],
+                Intrinsic::JsonError => &[],
+                Intrinsic::JsonKind | Intrinsic::JsonRead | Intrinsic::JsonUnknown => &[Type::Int],
+                Intrinsic::JsonField | Intrinsic::JsonMissing => &[Type::Int, Type::String],
+                _ => &[Type::Int, Type::Int],
+            };
+            require(
+                args.len() == params.len()
+                    && c.type_args.is_empty()
+                    && args
+                        .iter()
+                        .zip(params)
+                        .all(|(arg, want)| self.ir.types[arg.ty] == *want),
+                "V3",
+                e.origin,
+            );
+            let result = match key {
+                Intrinsic::JsonParse => runtime(e.ty, MadeName::JsonReader),
+                Intrinsic::JsonError | Intrinsic::JsonMissing | Intrinsic::JsonUnknown => {
+                    runtime(e.ty, MadeName::JsonError)
+                }
+                Intrinsic::JsonRead => matches!(self.ir.types[e.ty], Type::Optional(_)),
+                Intrinsic::JsonKey | Intrinsic::JsonQuote | Intrinsic::JsonBase64 => {
+                    self.ir.types[e.ty] == Type::String
+                }
+                _ => self.ir.types[e.ty] == Type::Int,
+            };
+            require(result, "V3", e.origin);
+            return;
+        }
         let function = match key {
             Intrinsic::TimeNow => Some((None, Type::Int)),
             Intrinsic::TimeMonotonic => Some((None, Type::Float)),
@@ -2538,7 +2585,8 @@ impl<'a, 'b> Visitor<'a, 'b> {
             | Intrinsic::EnvGet
             | Intrinsic::ProcessExit
             | Intrinsic::ProcessArgs
-            | Intrinsic::HtmlEscape => {
+            | Intrinsic::HtmlEscape
+            | crate::json_intrinsics!() => {
                 unreachable!("optional result handled above")
             }
             Intrinsic::IntConstruct

@@ -197,6 +197,7 @@ pub(crate) fn intrinsic(key: Intrinsic, args: Vec<Expr>) -> Expr {
         Intrinsic::TimeSleep => VOID,
         Intrinsic::ProcessExit => NEVER,
         Intrinsic::HtmlEscape => STRING,
+        canoa_ir::json_intrinsics!() => panic!("the call names its result type"),
         Intrinsic::EnvGet | Intrinsic::ProcessArgs => {
             panic!("the call names its result type")
         }

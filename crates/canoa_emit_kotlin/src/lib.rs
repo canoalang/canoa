@@ -25,16 +25,18 @@ pub(crate) const INT: u64 = 1 << 1;
 pub(crate) const FLOAT: u64 = 1 << 2;
 pub(crate) const STR: u64 = 1 << 3;
 pub(crate) const CELL: u64 = 1 << 4;
+pub(crate) const JSON: u64 = 1 << 6;
 /// The second runtime file `cn_rt_async.kt`, which needs `kotlinx-coroutines-core`.
 pub const ASYNC: u64 = 1 << 5;
 
 /// Each part of the runtime that a module may need: its region and its bit in `RuntimeNeeds`.
-const PARTS: [(&str, u64); 5] = [
+const PARTS: [(&str, u64); 6] = [
     ("entry", ENTRY),
     ("int", INT),
     ("float", FLOAT),
     ("str", STR),
     ("cell", CELL),
+    ("json", JSON),
 ];
 
 /// Step 6, the second part: prints one legalized module. Cannot fail.

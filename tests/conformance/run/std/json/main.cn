@@ -1,0 +1,142 @@
+import * as json from "std:json"
+
+enum Color { Red, Green }
+enum Level: int { Low = 1, High = 7 }
+enum Mode: string { Dark = "dark\"mode", Light = "light" }
+enum Shape {
+  Circle(radius: float),
+  Rect(width: int, height: int?),
+  Empty,
+}
+type Node = { value: int, next: Node[] }
+type Box<T> = { value: T, label: string = "none" }
+type Numbers = { a: i8, b: i16, c: i32, d: i64, e: u8, f: u16, g: u32, h: u64, i: f32, j: float, k: int }
+type Options = {
+  first: int?,
+  second: string? = "given",
+  third: bool = true,
+  list: int[] = [1, 2],
+}
+type Holder = {
+  letter: char,
+  data: Bytes,
+  pair: [int, string],
+  colors: Color[],
+  level: Level,
+  mode: Mode,
+  shapes: Shape[],
+  unique: Set<int>,
+  names: Map<string, int>,
+  codes: Map<int, bool>,
+  problem: Error,
+  outcome: Result<int, string>,
+}
+
+fn round<T>(name: string, same: bool, value: T) {
+  print(`${name}: ${same}`)
+}
+
+export fn main() {
+  // Scalars.
+  print(json.encode(true))
+  print(json.encode(-12))
+  print(json.encode("tab\t quote\" slash\\ bell\u{7} é 😀 /"))
+  for (const x of [0.5, -0.0, 1e21, 100.0, float.NaN, float.Infinity]) {
+    print(json.encode(x))
+  }
+  const absent: int? = null
+  print(json.encode(absent))
+
+  const numbers: Numbers = {
+    a: -128, b: -32768, c: -2147483648, d: -9223372036854775808,
+    e: 255, f: 65535, g: 4294967295, h: 18446744073709551615,
+    i: 0.5, j: 1.25, k: 9007199254740991,
+  }
+  const numbersText = json.encode(numbers)
+  print(numbersText)
+  match (json.decode<Numbers>(numbersText)) {
+    .Ok(back) => round("numbers", back == numbers, back),
+    .Err(e) => print(e),
+  }
+
+  // Fields with a null value and with a default.
+  const given: Options = { first: null, second: null, third: false }
+  print(json.encode(given))
+  const other: Options = { first: 1 }
+  print(json.encode(other))
+  match (json.decode<Options>("{}")) {
+    .Ok(back) => print(back),
+    .Err(e) => print(e),
+  }
+  match (json.decode<Options>(" { \"second\" : null , \"unknown\" : [ { } ] , \"third\":false,\"third\":true }\n")) {
+    .Ok(back) => print(back),
+    .Err(e) => print(e),
+  }
+
+  const holder: Holder = {
+    letter: 'é',
+    data: Bytes.from([0, 250, 251, 252, 62]),
+    pair: [3, "c"],
+    colors: [.Green, .Red],
+    level: .High,
+    mode: .Dark,
+    shapes: [.Circle(1.5), .Rect(2, 3), .Rect(4, null), .Empty],
+    unique: Set([3, 1, 2]),
+    names: Map([["b", 1], ["10", 2], ["a", 3], ["2", 4]]),
+    codes: Map([[5, true], [4, false]]),
+    problem: Error("broken"),
+    outcome: .Err("no"),
+  }
+  const text = json.encode(holder)
+  print(text)
+  match (json.decode<Holder>(text)) {
+    .Ok(back) => {
+      print(json.encode(back))
+      print(back.shapes == holder.shapes)
+      print(back.data == holder.data)
+      print(back.problem)
+    },
+    .Err(e) => print(e),
+  }
+
+  const tree: Node = { value: 1, next: [{ value: 2, next: [] }, { value: 3, next: [{ value: 4, next: [] }] }] }
+  const treeText = json.encode(tree)
+  print(treeText)
+  match (json.decode<Node>(treeText)) {
+    .Ok(back) => round("tree", back == tree, back),
+    .Err(e) => print(e),
+  }
+
+  const box: Box<int?[]> = { value: [1, null, 3] }
+  print(json.encode(box))
+  const empty: Box<int?> = { value: null }
+  print(json.encode(empty))
+  match (json.decode<Box<int?>>("{}")) {
+    .Ok(back) => print(back),
+    .Err(e) => print(e),
+  }
+  match (json.decode<Box<string>>("{\"value\":\"\\u0041\\uD83D\\uDE00\\/\\n\"}")) {
+    .Ok(back) => print(back),
+    .Err(e) => print(e),
+  }
+
+  // Each form of a number.
+  for (const form of ["1e3", "1.0", "-0", "0.1", "1e400", "-12.5E-1"]) {
+    match (json.decode<float>(form)) {
+      .Ok(x) => print(x),
+      .Err(e) => print(e),
+    }
+  }
+  for (const form of ["1e3", "1.0", "-0"]) {
+    match (json.decode<int>(form)) {
+      .Ok(x) => print(x),
+      .Err(e) => print(e),
+    }
+  }
+  for (const form of ["12", "\"-9223372036854775808\"", "\"-0\""]) {
+    match (json.decode<i64>(form)) {
+      .Ok(x) => print(x),
+      .Err(e) => print(e),
+    }
+  }
+}

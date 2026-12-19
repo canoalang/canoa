@@ -11,6 +11,7 @@ mod equality;
 mod error;
 mod generics;
 mod inhabited;
+mod json;
 mod lambdas;
 mod lints;
 mod loops;
@@ -3114,8 +3115,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
     }
 
     fn enum_values_supported(&self, def: DefId) -> bool {
-        (!def.file.is_declaration() || self.sigs.prelude_result == Some(def))
-            && matches!(&self.sigs.defs[&def].kind,
+        matches!(&self.sigs.defs[&def].kind,
             DefKind::Enum { raw, variants, .. } if raw.is_some() || variants.iter().all(|variant| variant.raw.is_none()))
     }
 

@@ -1955,3 +1955,511 @@ nonisolated public func cnMonotonic() -> Double {
         cnResumed()
     }
 }
+
+// ----- std:json -----
+
+/// `json.JsonError`.
+nonisolated public struct CnJsonError: Sendable, CnCompare, CnShow {
+    public var message: String
+    public var path: String
+    public init(message: String, path: String) { self.message = message; self.path = path }
+    nonisolated public func cnEq(_ other: CnJsonError) -> Bool { cnStrEq(message, other.message) && cnStrEq(path, other.path) }
+    nonisolated public func cnCmp(_ other: CnJsonError) -> Int {
+        let order = cnStrCompare(message, other.message)
+        return order != 0 ? order : cnStrCompare(path, other.path)
+    }
+    nonisolated public func cnShow(_ out: inout CnWriter) {
+        out.write("{ message: "); out.write(cnTestQuote(message)); out.write(", path: "); out.write(cnTestQuote(path)); out.write(" }")
+    }
+}
+/// `json.Value`.
+nonisolated public enum CnJsonValue: Sendable, CnEq, CnShow {
+    case null
+    case bool(value: Bool)
+    case number(value: Double)
+    case string(value: String)
+    case array(items: [CnJsonValue])
+    case object(fields: CnMap<String, CnJsonValue>)
+    public var cnIs_Null: Bool { if case .null = self { return true }; return false }
+    public var cnIs_Bool: Bool { if case .bool = self { return true }; return false }
+    public var cnIs_Number: Bool { if case .number = self { return true }; return false }
+    public var cnIs_String: Bool { if case .string = self { return true }; return false }
+    public var cnIs_Array: Bool { if case .array = self { return true }; return false }
+    public var cnIs_Object: Bool { if case .object = self { return true }; return false }
+    public var cnGet_Bool_value: Bool {
+        get { if case .bool(let value) = self { return value }; cnUnreachable() }
+        _modify {
+            guard case .bool(var value) = self else { cnUnreachable() }
+            self = .null
+            defer { self = .bool(value: value) }
+            yield &value
+        }
+    }
+    public var cnGet_Number_value: Double {
+        get { if case .number(let value) = self { return value }; cnUnreachable() }
+        _modify {
+            guard case .number(var value) = self else { cnUnreachable() }
+            self = .null
+            defer { self = .number(value: value) }
+            yield &value
+        }
+    }
+    public var cnGet_String_value: String {
+        get { if case .string(let value) = self { return value }; cnUnreachable() }
+        _modify {
+            guard case .string(var value) = self else { cnUnreachable() }
+            self = .null
+            defer { self = .string(value: value) }
+            yield &value
+        }
+    }
+    public var cnGet_Array_items: [CnJsonValue] {
+        get { if case .array(let items) = self { return items }; cnUnreachable() }
+        _modify {
+            guard case .array(var items) = self else { cnUnreachable() }
+            self = .null
+            defer { self = .array(items: items) }
+            yield &items
+        }
+    }
+    public var cnGet_Object_fields: CnMap<String, CnJsonValue> {
+        get { if case .object(let fields) = self { return fields }; cnUnreachable() }
+        _modify {
+            guard case .object(var fields) = self else { cnUnreachable() }
+            self = .null
+            defer { self = .object(fields: fields) }
+            yield &fields
+        }
+    }
+    nonisolated public func cnEq(_ other: CnJsonValue) -> Bool {
+        switch (self, other) {
+        case (.null, .null): return true
+        case (.bool(let a), .bool(let b)): return a == b
+        case (.number(let a), .number(let b)): return a == b
+        case (.string(let a), .string(let b)): return cnStrEq(a, b)
+        case (.array(let a), .array(let b)): return a.cnEq(b)
+        case (.object(let a), .object(let b)): return a.cnEq(b)
+        default: return false
+        }
+    }
+    nonisolated public func cnShow(_ out: inout CnWriter) {
+        switch self {
+        case .null: return out.write("Null")
+        case .bool(let value): out.write("Bool("); value.cnShowInner(&out)
+        case .number(let value): out.write("Number("); value.cnShowInner(&out)
+        case .string(let value): out.write("String("); value.cnShowInner(&out)
+        case .array(let items): out.write("Array("); items.cnShowInner(&out)
+        case .object(let fields): out.write("Object("); fields.cnShowInner(&out)
+        }
+        out.write(")")
+    }
+}
+/// A string as JSON text (prelude 17.3).
+nonisolated public func cnJsonQuote(_ text: String) -> String {
+    let hex = Array("0123456789abcdef".utf8)
+    var out: [UInt8] = [0x22]
+    out.reserveCapacity(text.utf8.count + 2)
+    for byte in text.utf8 {
+        switch byte {
+        case 0x22, 0x5C: out.append(0x5C); out.append(byte)
+        case 8: out += [0x5C, 0x62]
+        case 9: out += [0x5C, 0x74]
+        case 10: out += [0x5C, 0x6E]
+        case 12: out += [0x5C, 0x66]
+        case 13: out += [0x5C, 0x72]
+        case 0..<0x20: out += [0x5C, 0x75, 0x30, 0x30, hex[Int(byte >> 4)], hex[Int(byte & 15)]]
+        default: out.append(byte)
+        }
+    }
+    out.append(0x22)
+    return String(decoding: out, as: UTF8.self)
+}
+/// `Bytes` as JSON text: Base64 with padding.
+nonisolated public func cnJsonBase64(_ bytes: [UInt8]) -> String {
+    let digits = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".utf8)
+    var out: [UInt8] = [0x22]
+    out.reserveCapacity((bytes.count + 2) / 3 * 4 + 2)
+    var from = 0
+    while from < bytes.count {
+        let left = bytes.count - from
+        let b0 = Int(bytes[from])
+        let b1 = left > 1 ? Int(bytes[from + 1]) : 0
+        let b2 = left > 2 ? Int(bytes[from + 2]) : 0
+        out.append(digits[b0 >> 2])
+        out.append(digits[(b0 & 3) << 4 | b1 >> 4])
+        out.append(left > 1 ? digits[(b1 & 15) << 2 | b2 >> 6] : 0x3D)
+        out.append(left > 2 ? digits[b2 & 63] : 0x3D)
+        from += 3
+    }
+    out.append(0x22)
+    return String(decoding: out, as: UTF8.self)
+}
+nonisolated func cnJsonBytes(_ text: String) -> [UInt8]? {
+    var body = Array(text.utf8)
+    if body.count % 4 != 0 { return nil }
+    if body.last == 0x3D { body.removeLast() }
+    if body.last == 0x3D { body.removeLast() }
+    var out: [UInt8] = []
+    out.reserveCapacity(body.count / 4 * 3 + 2)
+    var bits = 0, count = 0
+    for byte in body {
+        let digit: Int
+        switch byte {
+        case 0x41...0x5A: digit = Int(byte) - 0x41
+        case 0x61...0x7A: digit = Int(byte) - 0x61 + 26
+        case 0x30...0x39: digit = Int(byte) - 0x30 + 52
+        case 0x2B: digit = 62
+        case 0x2F: digit = 63
+        default: return nil
+        }
+        bits = bits << 6 | digit
+        count += 6
+        if count >= 8 {
+            count -= 8
+            out.append(UInt8(bits >> count))
+            bits &= (1 << count) - 1
+        }
+    }
+    return bits == 0 ? out : nil
+}
+/// One value of a text. The number of a value is its place in the list of the reader.
+nonisolated struct CnJsonNode {
+    /// 0 `null`, 1 a boolean, 2 a number, 3 a string, 4 an array, 5 an object, -1 an invalid text.
+    var kind: Int
+    var depth = 1
+    /// The array or the object that holds the value, and its place there.
+    var parent = 0
+    var place = 0
+    /// The key of a member; whether it holds half of a surrogate pair.
+    var key = ""
+    var halfKey = false
+    /// The scalars of a string, or the text of any other leaf.
+    var text = ""
+    var half = false
+    var parts: [Int] = []
+    /// The members in the order of a map, once the value is read as one.
+    var entries: [Int]?
+}
+nonisolated struct CnJsonParser {
+    let text: [UInt8]
+    var at = 0
+    func peek() -> UInt8? { at < text.count ? text[at] : nil }
+    mutating func space() {
+        while let byte = peek(), byte == 0x20 || byte == 9 || byte == 10 || byte == 13 { at += 1 }
+    }
+    mutating func eat(_ byte: UInt8) -> Bool {
+        if peek() != byte { return false }
+        at += 1
+        return true
+    }
+    mutating func digits() -> Bool {
+        let from = at
+        while let byte = peek(), byte >= 0x30 && byte <= 0x39 { at += 1 }
+        return at > from
+    }
+    mutating func number() -> Bool {
+        _ = eat(0x2D)
+        if !eat(0x30) && !digits() { return false }
+        if eat(0x2E) && !digits() { return false }
+        if eat(0x65) || eat(0x45) {
+            if !eat(0x2B) { _ = eat(0x2D) }
+            return digits()
+        }
+        return true
+    }
+    mutating func word(_ word: StaticString) -> Bool {
+        let length = word.utf8CodeUnitCount
+        if at + length > text.count { return false }
+        for index in 0..<length where text[at + index] != word.utf8Start[index] { return false }
+        at += length
+        return true
+    }
+    mutating func unit() -> UInt32? {
+        if at + 4 > text.count { return nil }
+        var value: UInt32 = 0
+        for _ in 0..<4 {
+            let byte = text[at]
+            switch byte {
+            case 0x30...0x39: value = value << 4 | UInt32(byte - 0x30)
+            case 0x41...0x46: value = value << 4 | UInt32(byte - 0x41 + 10)
+            case 0x61...0x66: value = value << 4 | UInt32(byte - 0x61 + 10)
+            default: return nil
+            }
+            at += 1
+        }
+        return value
+    }
+    /// The text of a string after its first quote, and whether it holds half of a surrogate pair.
+    mutating func string() -> (String, Bool)? {
+        var out: [UInt8] = [], half = false
+        while true {
+            let from = at
+            while let byte = peek(), byte >= 0x20 && byte != 0x22 && byte != 0x5C { at += 1 }
+            out += text[from..<at]
+            if eat(0x22) { return (String(decoding: out, as: UTF8.self), half) }
+            guard eat(0x5C), let escape = peek() else { return nil }
+            at += 1
+            switch escape {
+            case 0x22, 0x5C, 0x2F: out.append(escape)
+            case 0x62: out.append(8)
+            case 0x66: out.append(12)
+            case 0x6E: out.append(10)
+            case 0x72: out.append(13)
+            case 0x74: out.append(9)
+            case 0x75:
+                guard var unit = unit() else { return nil }
+                if unit >= 0xD800 && unit < 0xDC00 {
+                    let after = at
+                    if eat(0x5C), eat(0x75), let low = self.unit(), low >= 0xDC00 && low < 0xE000 {
+                        unit = 0x10000 + ((unit - 0xD800) << 10) + (low - 0xDC00)
+                    } else {
+                        at = after
+                    }
+                }
+                if let scalar = Unicode.Scalar(unit) {
+                    out += Array(String(Character(scalar)).utf8)
+                } else {
+                    half = true
+                }
+            default: return nil
+            }
+        }
+    }
+    /// Reads the whole text without recursion, so no depth is a problem.
+    mutating func nodes() -> [CnJsonNode]? {
+        var nodes: [CnJsonNode] = [], open: [Int] = []
+        while true {
+            space()
+            var node = CnJsonNode(kind: 2)
+            node.depth = open.count + 1
+            if let parent = open.last {
+                node.parent = parent
+                node.place = nodes[parent].parts.count
+                if nodes[parent].kind == 5 {
+                    guard eat(0x22), let key = string() else { return nil }
+                    (node.key, node.halfKey) = key
+                    space()
+                    if !eat(0x3A) { return nil }
+                    space()
+                }
+            }
+            let from = at
+            switch peek() {
+            case 0x6E:
+                if !word("null") { return nil }
+                node.kind = 0
+            case 0x74:
+                if !word("true") { return nil }
+                node.kind = 1
+            case 0x66:
+                if !word("false") { return nil }
+                node.kind = 1
+            case 0x22:
+                at += 1
+                guard let text = string() else { return nil }
+                (node.text, node.half) = text
+                node.kind = 3
+            case 0x5B:
+                at += 1
+                node.kind = 4
+            case 0x7B:
+                at += 1
+                node.kind = 5
+            default:
+                if !number() { return nil }
+            }
+            if node.kind == 1 || node.kind == 2 { node.text = String(decoding: text[from..<at], as: UTF8.self) }
+            if let parent = open.last { nodes[parent].parts.append(nodes.count) }
+            nodes.append(node)
+            if node.kind >= 4 {
+                space()
+                if !eat(node.kind == 4 ? 0x5D : 0x7D) {
+                    open.append(nodes.count - 1)
+                    continue
+                }
+            }
+            // Closes each array and object that ends here.
+            while true {
+                space()
+                guard let last = open.last else { return at == text.count ? nodes : nil }
+                if eat(0x2C) { break }
+                if !eat(nodes[last].kind == 4 ? 0x5D : 0x7D) { return nil }
+                open.removeLast()
+            }
+        }
+    }
+}
+/// The parsed text of `json.decode`; it keeps the first error.
+nonisolated public final class CnJsonReader {
+    var nodes: [CnJsonNode]
+    var error: CnJsonError?
+    init(_ text: String) {
+        var parser = CnJsonParser(text: Array(text.utf8))
+        nodes = parser.nodes() ?? [CnJsonNode(kind: -1)]
+    }
+    func path(_ at: Int) -> String {
+        var steps: [String] = [], at = at
+        while at != 0 {
+            let node = nodes[at], parent = nodes[node.parent]
+            if parent.kind == 4 {
+                steps.append("[\(node.place)]")
+            } else if parent.entries != nil {
+                steps.append("[\(cnJsonQuote(node.key))]")
+            } else {
+                steps.append(".\(node.key)")
+            }
+            at = node.parent
+        }
+        return "$" + steps.reversed().joined()
+    }
+    func fail(_ at: Int, _ message: String) {
+        if error == nil { error = CnJsonError(message: message, path: path(at)) }
+    }
+    func expected(_ at: Int, _ expected: String) {
+        let found: String
+        switch nodes[at].kind {
+        case 0: found = "null"
+        case 1: found = "a boolean"
+        case 2: found = "a number"
+        case 3: found = "a string"
+        case 4: found = "an array"
+        case 5: found = "an object"
+        default: return fail(at, "invalid JSON")
+        }
+        fail(at, "expected \(expected), found \(found)")
+    }
+    func string(_ at: Int) -> String? {
+        if nodes[at].kind != 3 { expected(at, "a string"); return nil }
+        if nodes[at].half { fail(at, "half of a surrogate pair"); return nil }
+        return nodes[at].text
+    }
+    func number(_ at: Int, _ name: String = "a number") -> Double? {
+        if nodes[at].kind != 2 { expected(at, name); return nil }
+        return Double(nodes[at].text) ?? 0
+    }
+    /// A whole number; its range is the range of the type.
+    func whole<T: FixedWidthInteger>(_ at: Int, _ name: String) -> T? {
+        if T.bitWidth == 64 && T.self != Int.self && nodes[at].kind == 3 {
+            guard let text = string(at) else { return nil }
+            let digits = text.utf8.first == 0x2D ? text.utf8.dropFirst() : text.utf8[...]
+            if digits.isEmpty || digits.contains(where: { $0 < 0x30 || $0 > 0x39 }) || (digits.count > 1 && digits.first == 0x30) {
+                fail(at, "invalid digits")
+                return nil
+            }
+            if let value = T(text) { return value }
+            fail(at, "out of range for \(name)")
+            return nil
+        }
+        guard let value = number(at, T.bitWidth == 64 && T.self != Int.self ? "a number or a string" : "a number") else { return nil }
+        if !value.isFinite || value.rounded(.towardZero) != value { fail(at, "not a whole number"); return nil }
+        if let whole = T(exactly: value), T.self != Int.self || value.magnitude <= 9_007_199_254_740_991 { return whole }
+        fail(at, "out of range for \(name)")
+        return nil
+    }
+    /// The members in the order of a decoded map (prelude 17.5, rule 4).
+    func entries(_ at: Int) -> [Int] {
+        if let entries = nodes[at].entries { return entries }
+        var places: [[UInt8]: Int] = [:], members: [Int] = []
+        for part in nodes[at].parts {
+            let key = Array(nodes[part].key.utf8)
+            if let place = places[key] {
+                members[place] = part
+            } else {
+                places[key] = members.count
+                members.append(part)
+            }
+        }
+        var indexed: [(UInt32, Int)] = [], named: [Int] = []
+        for part in members {
+            let key = nodes[part].key
+            if let number = UInt32(key), number != UInt32.max, cnStrEq(String(number), key) {
+                indexed.append((number, part))
+            } else {
+                named.append(part)
+            }
+        }
+        indexed.sort { $0.0 < $1.0 }
+        let entries = indexed.map { $0.1 } + named
+        nodes[at].entries = entries
+        return entries
+    }
+}
+nonisolated public func cnJsonParse(_ text: String) -> CnJsonReader { CnJsonReader(text) }
+/// Opens an array (`expected` is -1, or the number of elements), a map (-2) or a record (-3), and gives its count;
+/// -1 after an error.
+nonisolated public func cnJsonOpen(_ r: CnJsonReader, _ at: Int, _ expected: Int) -> Int {
+    let kind = expected < -1 ? 5 : 4, count = r.nodes[at].parts.count
+    if r.nodes[at].kind != kind {
+        r.expected(at, kind == 5 ? "an object" : "an array")
+    } else if expected == -2 && r.nodes[at].parts.contains(where: { r.nodes[$0].halfKey }) {
+        r.fail(at, "half of a surrogate pair")
+    } else if r.nodes[at].depth > 512 {
+        r.fail(at, "nesting deeper than 512")
+    } else if expected >= 0 && count != expected {
+        r.fail(at, "expected \(expected) elements, found \(count)")
+    } else {
+        return expected == -2 ? r.entries(at).count : count
+    }
+    return -1
+}
+nonisolated public func cnJsonItem(_ r: CnJsonReader, _ at: Int, _ index: Int) -> Int {
+    r.nodes[at].entries?[index] ?? r.nodes[at].parts[index]
+}
+nonisolated public func cnJsonKey(_ r: CnJsonReader, _ at: Int, _ part: Int) -> String { r.nodes[part].key }
+/// The member with this name, or -1; the last one wins.
+nonisolated public func cnJsonField(_ r: CnJsonReader, _ at: Int, _ name: String) -> Int {
+    r.nodes[at].parts.last { cnStrEq(r.nodes[$0].key, name) && !r.nodes[$0].halfKey } ?? -1
+}
+/// The kind of a value; a missing one is `null`.
+nonisolated public func cnJsonKind(_ r: CnJsonReader, _ at: Int) -> Int { at < 0 ? 0 : r.nodes[at].kind }
+nonisolated public func cnJsonError(_ r: CnJsonReader) -> CnJsonError {
+    r.error ?? CnJsonError(message: "invalid JSON", path: "$")
+}
+nonisolated public func cnJsonMissing(_ r: CnJsonReader, _ at: Int, _ name: String) -> CnJsonError {
+    CnJsonError(message: "missing field", path: r.path(at) + "." + name)
+}
+nonisolated public func cnJsonUnknown(_ r: CnJsonReader, _ at: Int) -> CnJsonError {
+    let node = r.nodes[at]
+    let found = node.kind == 3 ? cnJsonQuote(node.text) : cnShowText(Double(node.text) ?? 0)
+    return CnJsonError(message: "unknown variant " + found, path: r.path(at))
+}
+/// A type that the reader reads as a whole.
+nonisolated public protocol CnJsonLeaf {
+    static func cnJson(_ r: CnJsonReader, _ at: Int) -> Self?
+}
+nonisolated public func cnJsonRead<T: CnJsonLeaf>(_ r: CnJsonReader, _ at: Int) -> T? { T.cnJson(r, at) }
+extension Int: CnJsonLeaf { nonisolated public static func cnJson(_ r: CnJsonReader, _ at: Int) -> Int? { r.whole(at, "int") } }
+extension Int8: CnJsonLeaf { nonisolated public static func cnJson(_ r: CnJsonReader, _ at: Int) -> Int8? { r.whole(at, "i8") } }
+extension Int16: CnJsonLeaf { nonisolated public static func cnJson(_ r: CnJsonReader, _ at: Int) -> Int16? { r.whole(at, "i16") } }
+extension Int32: CnJsonLeaf { nonisolated public static func cnJson(_ r: CnJsonReader, _ at: Int) -> Int32? { r.whole(at, "i32") } }
+extension Int64: CnJsonLeaf { nonisolated public static func cnJson(_ r: CnJsonReader, _ at: Int) -> Int64? { r.whole(at, "i64") } }
+extension UInt8: CnJsonLeaf { nonisolated public static func cnJson(_ r: CnJsonReader, _ at: Int) -> UInt8? { r.whole(at, "u8") } }
+extension UInt16: CnJsonLeaf { nonisolated public static func cnJson(_ r: CnJsonReader, _ at: Int) -> UInt16? { r.whole(at, "u16") } }
+extension UInt32: CnJsonLeaf { nonisolated public static func cnJson(_ r: CnJsonReader, _ at: Int) -> UInt32? { r.whole(at, "u32") } }
+extension UInt64: CnJsonLeaf { nonisolated public static func cnJson(_ r: CnJsonReader, _ at: Int) -> UInt64? { r.whole(at, "u64") } }
+extension Double: CnJsonLeaf { nonisolated public static func cnJson(_ r: CnJsonReader, _ at: Int) -> Double? { r.number(at) } }
+extension Float: CnJsonLeaf { nonisolated public static func cnJson(_ r: CnJsonReader, _ at: Int) -> Float? { r.number(at).map { Float($0) } } }
+extension String: CnJsonLeaf { nonisolated public static func cnJson(_ r: CnJsonReader, _ at: Int) -> String? { r.string(at) } }
+extension Bool: CnJsonLeaf {
+    nonisolated public static func cnJson(_ r: CnJsonReader, _ at: Int) -> Bool? {
+        if r.nodes[at].kind == 1 { return r.nodes[at].text == "true" }
+        r.expected(at, "a boolean")
+        return nil
+    }
+}
+extension Unicode.Scalar: CnJsonLeaf {
+    nonisolated public static func cnJson(_ r: CnJsonReader, _ at: Int) -> Unicode.Scalar? {
+        guard let scalars = r.string(at)?.unicodeScalars else { return nil }
+        if let only = scalars.first, scalars.count == 1 { return only }
+        r.fail(at, "expected one character")
+        return nil
+    }
+}
+extension Array: CnJsonLeaf where Element == UInt8 {
+    nonisolated public static func cnJson(_ r: CnJsonReader, _ at: Int) -> [UInt8]? {
+        guard let text = r.string(at) else { return nil }
+        let bytes = cnJsonBytes(text)
+        if bytes == nil { r.fail(at, "invalid Base64") }
+        return bytes
+    }
+}

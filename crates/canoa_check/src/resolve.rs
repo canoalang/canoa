@@ -518,6 +518,9 @@ const CAPABILITIES: [&str; 8] = [
 /// The prelude files whose top-level names every file sees (`language/prelude-and-std.md`, section 2.1).
 const PRELUDE_FILES: u32 = 4;
 
+/// The declaration file of `std:json`.
+pub const JSON_FILE: FileId = FileId(4);
+
 /// Validate names together for exactly one package, including modules not emitted on a target.
 pub fn check_test_names(files: &[(FileId, &Summary)]) -> Vec<SigError> {
     let mut seen = FxHashMap::default();

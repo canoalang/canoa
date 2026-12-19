@@ -98,14 +98,39 @@ enum Rt {
     EnvGet,
     Exit,
     HtmlEscape,
+    JsonBase64,
+    JsonBool,
+    JsonBytesOf,
+    JsonChar,
+    JsonError,
+    JsonF32,
+    JsonField,
+    JsonFloat,
+    JsonItem,
+    JsonKey,
+    JsonKind,
+    JsonMissing,
+    JsonOpen,
+    JsonParse,
+    JsonQuote,
+    JsonString,
+    JsonUnknown,
+    JsonWhole,
+    JsonWide,
 }
 
-const RESULT_TYPE: u128 = 1 << 126;
-const ERROR_TYPE: u128 = 1 << 127;
-const WRITER_TYPE: u128 = 1 << 125;
-const TASK_TYPE: u128 = 1 << 124;
+const WRITER_TYPE: u128 = 1 << 121;
+/// The types of the runtime, each with its bit of `used`.
+const RUNTIME_TYPES: [(canoa_ir::MadeName, &str, u128); 6] = [
+    (canoa_ir::MadeName::Result, "CnResult", 1 << 126),
+    (canoa_ir::MadeName::Error, "CnError", 1 << 127),
+    (canoa_ir::MadeName::Task, "CnTask", 1 << 125),
+    (canoa_ir::MadeName::JsonError, "CnJsonError", 1 << 124),
+    (canoa_ir::MadeName::JsonReader, "CnJsonReader", 1 << 123),
+    (canoa_ir::MadeName::JsonValue, "CnJsonValue", 1 << 122),
+];
 
-const RT_NAMES: [&str; 72] = [
+const RT_NAMES: [&str; 91] = [
     "cn_args",
     "cn_assert",
     "cn_convTrap",
@@ -178,6 +203,25 @@ const RT_NAMES: [&str; 72] = [
     "cn_envGet",
     "cn_exit",
     "cn_htmlEscape",
+    "cn_jsonBase64",
+    "cn_jsonBool",
+    "cn_jsonBytesOf",
+    "cn_jsonChar",
+    "cn_jsonError",
+    "cn_jsonF32",
+    "cn_jsonField",
+    "cn_jsonFloat",
+    "cn_jsonItem",
+    "cn_jsonKey",
+    "cn_jsonKind",
+    "cn_jsonMissing",
+    "cn_jsonOpen",
+    "cn_jsonParse",
+    "cn_jsonQuote",
+    "cn_jsonString",
+    "cn_jsonUnknown",
+    "cn_jsonWhole",
+    "cn_jsonWide",
 ];
 
 /// The reserved words of TypeScript and the globals that the printed forms name. A user name among them is
@@ -403,12 +447,13 @@ fn ts_type_in(ir: &FileIr, ty: &Type, parameters: &[canoa_ir::TypeParam]) -> Str
         }
         Type::Named { decl, args } => {
             let declaration = &ir.decls[*decl];
-            let name = match declaration.name {
-                Name::Made(canoa_ir::MadeName::Result) => "CnResult".to_string(),
-                Name::Made(canoa_ir::MadeName::Error) => "CnError".to_string(),
-                Name::Made(canoa_ir::MadeName::Task) => "CnTask".to_string(),
-                _ => spell(declaration.local_name.as_ref().unwrap_or(&declaration.name)),
-            };
+            let name = RUNTIME_TYPES
+                .iter()
+                .find(|(name, ..)| declaration.name == Name::Made(name.clone()))
+                .map_or_else(
+                    || spell(declaration.local_name.as_ref().unwrap_or(&declaration.name)),
+                    |(_, name, _)| name.to_string(),
+                );
             return if args.is_empty() {
                 name
             } else {
@@ -790,15 +835,7 @@ pub(crate) fn print_mirror(ir: &FileIr, options: &EmitOptions) -> String {
                 Printer::export_mangled(&mut body, func.vis, &eff_name);
             }
             ItemKind::Type(id)
-                if ir.decls[*id].vis != Vis::Private
-                    && !matches!(
-                        ir.decls[*id].name,
-                        Name::Made(
-                            canoa_ir::MadeName::Result
-                                | canoa_ir::MadeName::Error
-                                | canoa_ir::MadeName::Task
-                        )
-                    ) =>
+                if ir.decls[*id].vis != Vis::Private && !ir.decls[*id].name.in_runtime() =>
             {
                 let declaration = &ir.decls[*id];
                 body.newline();
@@ -902,17 +939,7 @@ pub(crate) fn print_mirror(ir: &FileIr, options: &EmitOptions) -> String {
             .names
             .iter()
             .filter_map(|name| match name {
-                ImportName::Type(id)
-                    if needed.contains(id)
-                        && !matches!(
-                            ir.decls[*id].name,
-                            Name::Made(
-                                canoa_ir::MadeName::Result
-                                    | canoa_ir::MadeName::Error
-                                    | canoa_ir::MadeName::Task
-                            )
-                        ) =>
-                {
+                ImportName::Type(id) if needed.contains(id) && !ir.decls[*id].name.in_runtime() => {
                     let name = &ir.decls[*id].name;
                     let (exported, local) = (
                         canonical(name),
@@ -938,15 +965,8 @@ pub(crate) fn print_mirror(ir: &FileIr, options: &EmitOptions) -> String {
             ));
         }
     }
-    for (name, kind, flag) in [
-        (
-            "CnResult",
-            Name::Made(canoa_ir::MadeName::Result),
-            RESULT_TYPE,
-        ),
-        ("CnError", Name::Made(canoa_ir::MadeName::Error), ERROR_TYPE),
-        ("CnTask", Name::Made(canoa_ir::MadeName::Task), TASK_TYPE),
-    ] {
+    for (kind, name, flag) in RUNTIME_TYPES {
+        let kind = Name::Made(kind);
         if used.get() & flag == 0 && !needed.iter().any(|id| ir.decls[*id].name == kind) {
             continue;
         }
@@ -1055,11 +1075,7 @@ struct Printer<'a> {
 
 impl<'a> Printer<'a> {
     fn type_name(&self, ty: &Type) -> String {
-        for (name, flag) in [
-            (canoa_ir::MadeName::Result, RESULT_TYPE),
-            (canoa_ir::MadeName::Error, ERROR_TYPE),
-            (canoa_ir::MadeName::Task, TASK_TYPE),
-        ] {
+        for (name, _, flag) in RUNTIME_TYPES {
             if contains_builtin(self.ir, ty, &Name::Made(name)) {
                 self.used.set(self.used.get() | flag);
             }
@@ -1126,12 +1142,8 @@ impl<'a> Printer<'a> {
                     names.join(", ")
                 ));
             }
-            for (name, flag) in [
-                ("CnResult", RESULT_TYPE),
-                ("CnError", ERROR_TYPE),
-                ("CnTextWriter", WRITER_TYPE),
-                ("CnTask", TASK_TYPE),
-            ] {
+            let types = RUNTIME_TYPES.iter().map(|(_, name, flag)| (*name, *flag));
+            for (name, flag) in types.chain([("CnTextWriter", WRITER_TYPE)]) {
                 if used & flag != 0 {
                     w.newline();
                     w.type_text(|w| w.text(&format!(r#"import type {{ {name} }} from "{from}";"#)));
@@ -1158,15 +1170,7 @@ impl<'a> Printer<'a> {
                                 Some(self.other_names(&self.ir.others[*id]))
                             }
                             ImportName::Type(id)
-                                if type_only
-                                    && !matches!(
-                                        self.ir.decls[*id].name,
-                                        Name::Made(
-                                            canoa_ir::MadeName::Result
-                                                | canoa_ir::MadeName::Error
-                                                | canoa_ir::MadeName::Task
-                                        )
-                                    ) =>
+                                if type_only && !self.ir.decls[*id].name.in_runtime() =>
                             {
                                 let name = &self.ir.decls[*id].name;
                                 Some((
@@ -3041,6 +3045,7 @@ impl<'a> Printer<'a> {
                     | Intrinsic::ProcessExit
                     | Intrinsic::ProcessArgs
                     | Intrinsic::HtmlEscape
+                    | canoa_ir::json_intrinsics!()
                     | Intrinsic::CoreTestCheck
                     | Intrinsic::CoreNativeIn
                     | Intrinsic::CellNew
@@ -3966,6 +3971,56 @@ impl<'a> Printer<'a> {
                         Intrinsic::ProcessExit => Rt::Exit,
                         Intrinsic::ProcessArgs => Rt::Args,
                         _ => Rt::HtmlEscape,
+                    },
+                );
+                self.args(w, fx, call);
+            }
+            Intrinsic::JsonRead => {
+                let Type::Optional(inner) = *self.ty(result) else {
+                    unreachable!("a leaf that may be absent")
+                };
+                let whole = |low: &str, high: &str, name: &str| {
+                    (Rt::JsonWhole, format!(", {low}, {high}, \"{name}\""))
+                };
+                let (read, more) = match self.ty(inner) {
+                    Type::Int => whole(&format!("-{MAX}"), MAX, "int"),
+                    Type::Fixed(Fixed::F32) => (Rt::JsonF32, String::new()),
+                    Type::Fixed(fixed) if is_wide(*fixed) => {
+                        (Rt::JsonWide, format!(", \"{}\"", fixed.name()))
+                    }
+                    Type::Fixed(fixed) => {
+                        let (low, high) = fixed.range();
+                        whole(&low.to_string(), &high.to_string(), fixed.name())
+                    }
+                    Type::Float => (Rt::JsonFloat, String::new()),
+                    Type::Bool => (Rt::JsonBool, String::new()),
+                    Type::String => (Rt::JsonString, String::new()),
+                    Type::Char => (Rt::JsonChar, String::new()),
+                    Type::Bytes => (Rt::JsonBytesOf, String::new()),
+                    other => unreachable!("not a leaf: {other:?}"),
+                };
+                self.rt(w, read);
+                w.text("(");
+                self.expr(w, fx, arg(call, 0));
+                w.text(", ");
+                self.expr(w, fx, arg(call, 1));
+                w.text(&format!("{more})"));
+            }
+            canoa_ir::json_intrinsics!() => {
+                self.rt(
+                    w,
+                    match key {
+                        Intrinsic::JsonParse => Rt::JsonParse,
+                        Intrinsic::JsonOpen => Rt::JsonOpen,
+                        Intrinsic::JsonItem => Rt::JsonItem,
+                        Intrinsic::JsonKey => Rt::JsonKey,
+                        Intrinsic::JsonField => Rt::JsonField,
+                        Intrinsic::JsonKind => Rt::JsonKind,
+                        Intrinsic::JsonError => Rt::JsonError,
+                        Intrinsic::JsonMissing => Rt::JsonMissing,
+                        Intrinsic::JsonUnknown => Rt::JsonUnknown,
+                        Intrinsic::JsonQuote => Rt::JsonQuote,
+                        _ => Rt::JsonBase64,
                     },
                 );
                 self.args(w, fx, call);

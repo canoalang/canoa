@@ -1,0 +1,26 @@
+import * as json from "std:json"
+
+type Button = { label: string, onClick: () => void }
+type Panel = { buttons: Button[] }
+type Chain = { next: Chain }
+type Plain = { name: string }
+
+export fn main() {
+  const button: Button = { label: "ok", onClick: () => print("hi") }
+  print(json.encode(button)) //~ constraint-not-met
+  match (json.decode<Panel>("{}")) { //~ constraint-not-met
+    .Ok(_) => print("ok"),
+    .Err(e) => print(e),
+  }
+  match (json.decode<Plain>("{}")) {
+    .Ok(p) => print(p.name),
+    .Err(e) => print(e.path),
+  }
+  const typed: Result<Plain, json.JsonError> = json.decode("{}")
+  print(typed)
+  print(json.decode("{}")) //~ cannot-infer
+  const f = () => 1
+  print(json.encode(f)) //~ constraint-not-met
+  const value: json.Value = .Null
+  print(json.encode(value))
+}

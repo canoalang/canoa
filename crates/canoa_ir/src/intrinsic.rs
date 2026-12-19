@@ -158,6 +158,18 @@ pub enum Intrinsic {
     ProcessExit,
     ProcessArgs,
     HtmlEscape,
+    JsonParse,
+    JsonOpen,
+    JsonItem,
+    JsonKey,
+    JsonField,
+    JsonKind,
+    JsonRead,
+    JsonError,
+    JsonMissing,
+    JsonUnknown,
+    JsonQuote,
+    JsonBase64,
 }
 
 /// What lowering, the ownership pass and `legalize` know about one key.
@@ -238,6 +250,18 @@ static ENV_GET: IntrinsicInfo = global("env.get", &[PLAIN], Effect::Effect);
 static PROCESS_EXIT: IntrinsicInfo = global("process.exit", &[PLAIN], Effect::Effect);
 static PROCESS_ARGS: IntrinsicInfo = global("process.args", &[], Effect::Effect);
 static HTML_ESCAPE: IntrinsicInfo = global("html.escape", &[PLAIN], Effect::Pure);
+static JSON_PARSE: IntrinsicInfo = global("json.parse", &[PLAIN], Effect::Effect);
+static JSON_OPEN: IntrinsicInfo = global("json.open", &[PLAIN, PLAIN, PLAIN], Effect::Effect);
+static JSON_ITEM: IntrinsicInfo = global("json.item", &[PLAIN, PLAIN, PLAIN], Effect::Effect);
+static JSON_KEY: IntrinsicInfo = global("json.key", &[PLAIN, PLAIN, PLAIN], Effect::Effect);
+static JSON_FIELD: IntrinsicInfo = global("json.field", &[PLAIN, PLAIN, PLAIN], Effect::Effect);
+static JSON_KIND: IntrinsicInfo = global("json.kind", &[PLAIN, PLAIN], Effect::Effect);
+static JSON_READ: IntrinsicInfo = global("json.read", &[PLAIN, PLAIN], Effect::Effect);
+static JSON_ERROR: IntrinsicInfo = global("json.error", &[PLAIN], Effect::Effect);
+static JSON_MISSING: IntrinsicInfo = global("json.missing", &[PLAIN, PLAIN, PLAIN], Effect::Effect);
+static JSON_UNKNOWN: IntrinsicInfo = global("json.unknown", &[PLAIN, PLAIN], Effect::Effect);
+static JSON_QUOTE: IntrinsicInfo = global("json.quote", &[PLAIN], Effect::Pure);
+static JSON_BASE64: IntrinsicInfo = global("json.base64", &[PLAIN], Effect::Pure);
 static CORE_PRINT: IntrinsicInfo = global("core.print", &[PLAIN], Effect::Effect);
 static CORE_ASSERT: IntrinsicInfo = global("core.assert", &[PLAIN, PLAIN], Effect::MayTrap);
 static CORE_NATIVE_IN: IntrinsicInfo = global("core.nativeIn", &[PLAIN], Effect::MayTrap);
@@ -977,10 +1001,41 @@ pub fn info(key: Intrinsic) -> &'static IntrinsicInfo {
         Intrinsic::TimeMonotonic => &TIME_MONOTONIC,
         Intrinsic::TimeSleep => &TIME_SLEEP,
         Intrinsic::EnvGet => &ENV_GET,
+        Intrinsic::JsonParse => &JSON_PARSE,
+        Intrinsic::JsonOpen => &JSON_OPEN,
+        Intrinsic::JsonItem => &JSON_ITEM,
+        Intrinsic::JsonKey => &JSON_KEY,
+        Intrinsic::JsonField => &JSON_FIELD,
+        Intrinsic::JsonKind => &JSON_KIND,
+        Intrinsic::JsonRead => &JSON_READ,
+        Intrinsic::JsonError => &JSON_ERROR,
+        Intrinsic::JsonMissing => &JSON_MISSING,
+        Intrinsic::JsonUnknown => &JSON_UNKNOWN,
+        Intrinsic::JsonQuote => &JSON_QUOTE,
+        Intrinsic::JsonBase64 => &JSON_BASE64,
         Intrinsic::ProcessExit => &PROCESS_EXIT,
         Intrinsic::ProcessArgs => &PROCESS_ARGS,
         Intrinsic::HtmlEscape => &HTML_ESCAPE,
     }
+}
+
+/// The operations of the made functions of `json.encode` and `json.decode`.
+#[macro_export]
+macro_rules! json_intrinsics {
+    () => {
+        $crate::Intrinsic::JsonParse
+            | $crate::Intrinsic::JsonOpen
+            | $crate::Intrinsic::JsonItem
+            | $crate::Intrinsic::JsonKey
+            | $crate::Intrinsic::JsonField
+            | $crate::Intrinsic::JsonKind
+            | $crate::Intrinsic::JsonRead
+            | $crate::Intrinsic::JsonError
+            | $crate::Intrinsic::JsonMissing
+            | $crate::Intrinsic::JsonUnknown
+            | $crate::Intrinsic::JsonQuote
+            | $crate::Intrinsic::JsonBase64
+    };
 }
 
 #[cfg(test)]
@@ -988,7 +1043,7 @@ mod tests {
     use super::*;
     use Intrinsic as I;
 
-    const ALL: [Intrinsic; 146] = [
+    const ALL: [Intrinsic; 158] = [
         I::CorePrint,
         I::CoreAssert,
         I::CoreTestFail,
@@ -1135,6 +1190,18 @@ mod tests {
         I::ProcessExit,
         I::ProcessArgs,
         I::HtmlEscape,
+        I::JsonParse,
+        I::JsonOpen,
+        I::JsonItem,
+        I::JsonKey,
+        I::JsonField,
+        I::JsonKind,
+        I::JsonRead,
+        I::JsonError,
+        I::JsonMissing,
+        I::JsonUnknown,
+        I::JsonQuote,
+        I::JsonBase64,
     ];
 
     /// The rule of section 7.2: split the key at each `.`, write the first character of each part in upper case.

@@ -711,3 +711,219 @@ export function cn_error(e) {
 }
 export function cn_errorEq(left, right) { return left.name === right.name && left.message === right.message; }
 export function cn_errorShow(value) { return value.name.length === 0 ? value.message : value.message.length === 0 ? value.name : `${value.name}: ${value.message}`; }
+/** A string as JSON text (prelude 17.3). */
+export function cn_jsonQuote(text) { return JSON.stringify(text); }
+const cn_jsonDigits = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+/** `Bytes` as JSON text: Base64 with padding. */
+export function cn_jsonBase64(bytes) {
+    let out = '"';
+    for (let from = 0; from < bytes.length; from += 3) {
+        const bits = ((bytes[from] ?? 0) << 16) | ((bytes[from + 1] ?? 0) << 8) | (bytes[from + 2] ?? 0);
+        for (let at = 0; at < 4; at += 1) {
+            out += at > bytes.length - from ? "=" : cn_jsonDigits.charAt((bits >> (18 - 6 * at)) & 63);
+        }
+    }
+    return out + '"';
+}
+function cn_jsonBytes(text) {
+    if (text.length % 4 !== 0)
+        return undefined;
+    const body = text.endsWith("==") ? text.slice(0, -2) : text.endsWith("=") ? text.slice(0, -1) : text;
+    const out = new Uint8Array(Math.floor((body.length * 6) / 8));
+    let bits = 0;
+    let count = 0;
+    let size = 0;
+    for (let at = 0; at < body.length; at += 1) {
+        const digit = cn_jsonDigits.indexOf(body.charAt(at));
+        if (digit < 0)
+            return undefined;
+        bits = (bits << 6) | digit;
+        count += 6;
+        if (count >= 8) {
+            count -= 8;
+            out[size] = bits >> count;
+            size += 1;
+            bits &= (1 << count) - 1;
+        }
+    }
+    return bits === 0 ? out : undefined;
+}
+function cn_jsonKindOf(value) {
+    if (value === null)
+        return 0;
+    if (typeof value === "boolean")
+        return 1;
+    if (typeof value === "number")
+        return 2;
+    if (typeof value === "string")
+        return 3;
+    return Array.isArray(value) ? 4 : 5;
+}
+export function cn_jsonParse(text) {
+    let root;
+    try {
+        root = JSON.parse(text);
+    }
+    catch (e) {
+        if (!(e instanceof SyntaxError))
+            throw e;
+        const invalid = { kind: -1, depth: 1, parent: 0, place: 0, key: "", value: undefined, parts: [], map: false };
+        return { nodes: [invalid], error: undefined };
+    }
+    const nodes = [];
+    const add = (value, depth, parent, place, key) => {
+        nodes.push({ kind: cn_jsonKindOf(value), depth, parent, place, key, value, parts: [], map: false });
+    };
+    add(root, 1, 0, 0, "");
+    // The list grows while the loop reads it, so no depth is a problem. `JSON.parse` already kept the last of two
+    // members with one name, in the order of a map.
+    for (let at = 0; at < nodes.length; at += 1) {
+        const node = nodes[at];
+        if (node.kind === 4) {
+            for (const [place, value] of node.value.entries()) {
+                node.parts.push(nodes.length);
+                add(value, node.depth + 1, at, place, "");
+            }
+        }
+        else if (node.kind === 5) {
+            const members = node.value;
+            for (const key of Object.keys(members)) {
+                node.parts.push(nodes.length);
+                add(members[key], node.depth + 1, at, node.parts.length - 1, key);
+            }
+        }
+    }
+    return { nodes, error: undefined };
+}
+function cn_jsonNode(r, at) { return r.nodes[at]; }
+function cn_jsonPath(r, at) {
+    let path = "";
+    for (let index = at; index !== 0;) {
+        const node = cn_jsonNode(r, index);
+        const parent = cn_jsonNode(r, node.parent);
+        path = (parent.kind === 4 ? `[${node.place}]` : parent.map ? `[${JSON.stringify(node.key)}]` : `.${node.key}`) + path;
+        index = node.parent;
+    }
+    return "$" + path;
+}
+function cn_jsonFail(r, at, message) {
+    r.error ??= { message, path: cn_jsonPath(r, at) };
+    return undefined;
+}
+function cn_jsonExpected(r, at, expected) {
+    const found = ["null", "a boolean", "a number", "a string", "an array", "an object"][cn_jsonNode(r, at).kind];
+    return cn_jsonFail(r, at, found === undefined ? "invalid JSON" : `expected ${expected}, found ${found}`);
+}
+function cn_jsonBroken(text) {
+    return /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(text);
+}
+/**
+ * Opens an array (`expected` is -1, or the number of elements), a map (-2) or a record (-3), and gives its count;
+ * -1 after an error.
+ */
+export function cn_jsonOpen(r, at, expected) {
+    const node = cn_jsonNode(r, at);
+    const kind = expected < -1 ? 5 : 4;
+    const count = node.parts.length;
+    if (node.kind !== kind) {
+        cn_jsonExpected(r, at, kind === 5 ? "an object" : "an array");
+    }
+    else if (expected === -2 && node.parts.some((part) => cn_jsonBroken(cn_jsonNode(r, part).key))) {
+        cn_jsonFail(r, at, "half of a surrogate pair");
+    }
+    else if (node.depth > 512) {
+        cn_jsonFail(r, at, "nesting deeper than 512");
+    }
+    else if (expected >= 0 && count !== expected) {
+        cn_jsonFail(r, at, `expected ${expected} elements, found ${count}`);
+    }
+    else {
+        node.map = expected === -2;
+        return count;
+    }
+    return -1;
+}
+export function cn_jsonItem(r, at, index) {
+    return cn_jsonNode(r, at).parts[index];
+}
+export function cn_jsonKey(r, _at, part) { return cn_jsonNode(r, part).key; }
+/** The member with this name, or -1. */
+export function cn_jsonField(r, at, name) {
+    return cn_jsonNode(r, at).parts.find((part) => cn_jsonNode(r, part).key === name) ?? -1;
+}
+/** The kind of a value; a missing one is `null`. */
+export function cn_jsonKind(r, at) { return at < 0 ? 0 : cn_jsonNode(r, at).kind; }
+export function cn_jsonError(r) { return r.error ?? { message: "invalid JSON", path: "$" }; }
+export function cn_jsonMissing(r, at, name) {
+    return { message: "missing field", path: `${cn_jsonPath(r, at)}.${name}` };
+}
+export function cn_jsonUnknown(r, at) {
+    const value = cn_jsonNode(r, at).value;
+    const found = typeof value === "string" ? JSON.stringify(value) : String(value);
+    return { message: `unknown variant ${found}`, path: cn_jsonPath(r, at) };
+}
+export function cn_jsonString(r, at) {
+    const value = cn_jsonNode(r, at).value;
+    if (typeof value !== "string")
+        return cn_jsonExpected(r, at, "a string");
+    return cn_jsonBroken(value) ? cn_jsonFail(r, at, "half of a surrogate pair") : value;
+}
+export function cn_jsonFloat(r, at) {
+    const value = cn_jsonNode(r, at).value;
+    return typeof value === "number" ? value : cn_jsonExpected(r, at, "a number");
+}
+export function cn_jsonF32(r, at) {
+    const value = cn_jsonFloat(r, at);
+    return value === undefined ? undefined : Math.fround(value);
+}
+/** A whole number from `low` to `high`, the values of the type `name`. */
+export function cn_jsonWhole(r, at, low, high, name) {
+    const value = cn_jsonFloat(r, at);
+    if (value === undefined)
+        return undefined;
+    if (!Number.isInteger(value))
+        return cn_jsonFail(r, at, "not a whole number");
+    return value < low || value > high ? cn_jsonFail(r, at, `out of range for ${name}`) : value + 0;
+}
+/** An `i64` or a `u64`. */
+export function cn_jsonWide(r, at, name) {
+    let value;
+    if (cn_jsonNode(r, at).kind === 3) {
+        const text = cn_jsonString(r, at);
+        if (text === undefined)
+            return undefined;
+        if (!/^-?(0|[1-9][0-9]*)$/.test(text))
+            return cn_jsonFail(r, at, "invalid digits");
+        // The range has 20 digits at most.
+        value = BigInt(text.slice(0, 22));
+    }
+    else {
+        const number = cn_jsonNode(r, at).value;
+        if (typeof number !== "number")
+            return cn_jsonExpected(r, at, "a number or a string");
+        if (!Number.isInteger(number))
+            return cn_jsonFail(r, at, "not a whole number");
+        value = BigInt(number);
+    }
+    const fits = value === (name === "i64" ? BigInt.asIntN(64, value) : BigInt.asUintN(64, value));
+    return fits ? value : cn_jsonFail(r, at, `out of range for ${name}`);
+}
+export function cn_jsonBool(r, at) {
+    const value = cn_jsonNode(r, at).value;
+    return typeof value === "boolean" ? value : cn_jsonExpected(r, at, "a boolean");
+}
+export function cn_jsonChar(r, at) {
+    const text = cn_jsonString(r, at);
+    if (text === undefined)
+        return undefined;
+    const code = text.codePointAt(0);
+    if (code === undefined || text.length !== (code > 0xffff ? 2 : 1))
+        return cn_jsonFail(r, at, "expected one character");
+    return code;
+}
+export function cn_jsonBytesOf(r, at) {
+    const text = cn_jsonString(r, at);
+    if (text === undefined)
+        return undefined;
+    return cn_jsonBytes(text) ?? cn_jsonFail(r, at, "invalid Base64");
+}

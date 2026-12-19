@@ -642,7 +642,14 @@ impl BodyCheck<'_, '_> {
                     intrinsic,
                     ..
                 } if intrinsic.as_deref().is_none_or(|key| {
-                    matches!(key, "core.assertEqual" | "string.construct" | "task.all")
+                    matches!(
+                        key,
+                        "core.assertEqual"
+                            | "string.construct"
+                            | "task.all"
+                            | "json.encode"
+                            | "json.decode"
+                    )
                 }) =>
                 {
                     Some((
@@ -936,6 +943,9 @@ impl BodyCheck<'_, '_> {
         {
             bindings[0] = Some(self.table.put(TypeData::Void));
         }
+        let decodes = matches!(self.out.res[callee], Some(Res::Def(def))
+            if matches!(&self.sigs.defs[&def].kind, DefKind::Fn { intrinsic: Some(key), .. }
+                if key.as_ref() == "json.decode"));
         let error = self.table.put(TypeData::Error);
         let arguments: Vec<_> = bindings
             .into_iter()
@@ -951,10 +961,15 @@ impl BodyCheck<'_, '_> {
                         self.error(
                             "cannot-infer",
                             self.spans.exprs[call],
-                            format!(
-                                "Cannot infer `{}`. Write the type arguments explicitly.",
-                                type_params[index].name
-                            ),
+                            if decodes {
+                                "Cannot infer the type to decode. Write it: `json.decode<T>(text)`."
+                                    .into()
+                            } else {
+                                format!(
+                                    "Cannot infer `{}`. Write the type arguments explicitly.",
+                                    type_params[index].name
+                                )
+                            },
                         );
                     }
                     error
@@ -1021,6 +1036,15 @@ impl BodyCheck<'_, '_> {
                     diagnostic.fixes.push(fix);
                 }
                 self.diagnostics.push(diagnostic);
+            }
+            if parameter.bounds.0 & (1 << 4) != 0 {
+                match self.json_types(argument) {
+                    Err(reason) => self.error("constraint-not-met", self.spans.exprs[call], reason),
+                    Ok(types) if decodes => {
+                        self.json_defaults(types, self.spans.exprs[call]);
+                    }
+                    Ok(_) => {}
+                }
             }
             if parameter.bounds.0 & (1 << 1) != 0 && !self.is_hashable(argument) {
                 let mut diagnostic = diag(

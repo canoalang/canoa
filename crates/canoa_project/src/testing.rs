@@ -327,7 +327,7 @@ mod tests {
         );
         ws.set_text(
             "src/host.cn",
-            r#"import * as json from "std:json";extern fn hosted():int;test "host" {assert(true)}"#
+            r#"import * as http from "std:http";extern fn hosted():int;test "host" {assert(true)}"#
                 .into(),
         );
         let built = emit(&ws.snapshot());

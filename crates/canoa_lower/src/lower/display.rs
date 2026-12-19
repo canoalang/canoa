@@ -176,7 +176,7 @@ impl Module<'_> {
                 _ => None,
             };
             if let Some(def) = nominal
-                && self.sigs.prelude_result != Some(def)
+                && !self.runtime_data(def)
                 && of == self.nominal_type(def)
             {
                 if def.file == self.file {
@@ -272,11 +272,10 @@ impl Module<'_> {
     }
     fn format_head(&self, kind: i::DerivedKind, ty: i::TypeId, number: Option<u32>) -> i::Func {
         let (of, vis) = match &self.out.types[ty] {
-            i::Type::Named { decl, .. }
-                if self.out.decls[*decl].name == i::Name::Made(i::MadeName::Result) =>
-            {
-                (i::DerivedOf::Named("cn_Result".into()), i::Vis::Private)
-            }
+            i::Type::Named { decl, .. } if self.out.decls[*decl].name.in_runtime() => (
+                i::DerivedOf::Named(self.out.decls[*decl].name.derived().into()),
+                i::Vis::Private,
+            ),
             i::Type::Named { decl, .. } if number.is_none() => {
                 let i::Name::User(name) = &self.out.decls[*decl].name else {
                     unreachable!()

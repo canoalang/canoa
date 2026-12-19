@@ -1,0 +1,15 @@
+fields 2 10 b
+Object(Map {"2": Array([]), "10": Object(Map {"x": String("é\n")}), "b": Bool(false)})
+{"2":[],"10":{"x":"é\n"},"b":false}
+2: 0 items
+10: fields x
+b: bool false
+4
+{"list":[1,"a",null],"ok":true}
+false
+true
+{"kind":"open","body":{"list":[1,"a",null],"ok":true}}
+true
+{ kind: "a", body: Null, extra: null }
+{ message: "missing field", path: "$.body" }
+true

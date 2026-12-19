@@ -1,0 +1,62 @@
+import * as json from "std:json"
+
+type Event = { kind: string, body: json.Value, extra: json.Value? }
+
+fn describe(value: json.Value): string {
+  return match (value) {
+    .Null => "nothing",
+    .Bool(b) => `bool ${b}`,
+    .Number(n) => `number ${n}`,
+    .String(s) => `string ${s}`,
+    .Array(items) => `${items.length} items`,
+    .Object(fields) => `fields ${fields.keys().join(" ")}`,
+  }
+}
+
+export fn main() {
+  const text = "{\"b\":[1,-0,2.50,null,true],\"10\":{\"x\":\"\\u00e9\\n\"},\"2\":[],\"b\":false}"
+  match (json.decode<json.Value>(text)) {
+    .Ok(value) => {
+      print(describe(value))
+      print(value)
+      print(json.encode(value))
+      if (value is .Object) {
+        for (const [key, held] of value.fields.entries()) {
+          print(`${key}: ${describe(held)}`)
+        }
+      }
+    },
+    .Err(e) => print(e),
+  }
+
+  let built: json.Value = .Array([.Number(1), .String("a"), .Null])
+  const copy = built
+  if (built is .Array) {
+    built.items.push(.Number(0.5))
+    print(built.items.length)
+  }
+  built = .Object(Map([["list", copy], ["ok", .Bool(true)]]))
+  print(json.encode(built))
+  print(built == copy)
+  print(copy == json.Value.Array([.Number(1), .String("a"), .Null]))
+
+  const event: Event = { kind: "open", body: built, extra: null }
+  const line = json.encode(event)
+  print(line)
+  match (json.decode<Event>(line)) {
+    .Ok(back) => print(back == event),
+    .Err(e) => print(e),
+  }
+  match (json.decode<Event>("{\"kind\":\"a\",\"body\":null,\"extra\":null}")) {
+    .Ok(back) => print(back),
+    .Err(e) => print(e),
+  }
+  match (json.decode<Event>("{\"kind\":\"a\"}")) {
+    .Ok(back) => print(back),
+    .Err(e) => print(e),
+  }
+
+  const bad = json.decode<json.Value>("[1")
+  const wrong: Result<json.Value, json.JsonError> = .Err({ message: "invalid JSON", path: "$" })
+  print(bad == wrong)
+}

@@ -1,0 +1,24 @@
+import * as json from "std:json"
+
+let made = 0
+
+fn next(): int {
+  made += 1
+  return made
+}
+
+export type Ticket = { number: int = next(), title: string }
+
+export fn describe(ticket: Ticket): string {
+  return json.encode(ticket)
+}
+
+export type Envelope = { body: json.Value, at: int = 5 }
+
+export fn parse(text: string): Result<Envelope, json.JsonError> {
+  return json.decode<Envelope>(text)
+}
+
+export fn wrap(value: json.Value): Envelope {
+  return { body: value }
+}

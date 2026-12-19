@@ -1,0 +1,19 @@
+Ok([{ id: 1, name: "Ana", email: null }])
+Err({ message: "not a whole number", path: "$.id" })
+{"name":"Ana","age":31}
+{}
+Ok({ value: null })
+Ok({ value: null })
+Err({ message: "missing field", path: "$.value" })
+Err({ message: "expected a number, found null", path: "$.value" })
+{"kind":"Branch","left":{"kind":"Branch","left":{"kind":"Leaf"},"value":1,"right":{"kind":"Leaf"}},"value":2,"right":{"kind":"Leaf"}}
+Ok(Branch(Branch(Leaf, 1, Leaf), 2, Leaf))
+Ok([{ number: 1, title: "a" }, { number: 9, title: "b" }, { number: 2, title: "last" }])
+Err({ message: "missing field", path: "$[1].title" })
+[1,null]
+{"a":{"x":1,"y":null}}
+Ok(Map {"a": Map {"y": null}})
+{"number":4,"title":"last"}
+true
+Err({ message: "expected a number, found a boolean", path: "$.at" })
+["[1,1]", "[2,2]", "[3,3]"]

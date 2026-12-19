@@ -1131,3 +1131,379 @@ fun <K, V> cnMapEntries(map: MutableMap<K, V>): MutableList<CnTuple2<K, V>> {
 fun <K, V> cnMapDelete(map: MutableMap<K, V>, key: K): Boolean =
     if (map.containsKey(key)) { map.remove(key); true } else false
 fun <T> cnSetFrom(values: List<T>): MutableSet<T> = LinkedHashSet(values)
+
+// region json
+
+/** `json.JsonError`. */
+class CnJsonError(@JvmField var message: String, @JvmField var path: String)
+
+/** `json.Value`. */
+sealed interface CnJsonValue {
+    object Null : CnJsonValue
+    class Bool(@JvmField var value: Boolean) : CnJsonValue
+    class Number(@JvmField var value: Double) : CnJsonValue
+    class cn_String(@JvmField var value: String) : CnJsonValue
+    class cn_Array(@JvmField var items: MutableList<CnJsonValue>) : CnJsonValue
+    class Object(@JvmField var fields: MutableMap<String, CnJsonValue>) : CnJsonValue
+}
+
+/** A string as JSON text (prelude 17.3). */
+fun cnJsonQuote(text: String): String {
+    val out = StringBuilder(text.length + 2).append('"')
+    for (c in text) when (c) {
+        '"' -> out.append("\\\"")
+        '\\' -> out.append("\\\\")
+        '\b' -> out.append("\\b")
+        '\t' -> out.append("\\t")
+        '\n' -> out.append("\\n")
+        '\u000c' -> out.append("\\f")
+        '\r' -> out.append("\\r")
+        else -> if (c < ' ') out.append("\\u00").append(c.code.toString(16).padStart(2, '0')) else out.append(c)
+    }
+    return out.append('"').toString()
+}
+
+private const val cnJsonDigits = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+
+/** `Bytes` as JSON text: Base64 with padding. */
+fun cnJsonBase64(bytes: ByteArray): String {
+    val out = StringBuilder((bytes.size + 2) / 3 * 4 + 2).append('"')
+    for (from in bytes.indices step 3) {
+        fun byte(at: Int): Int = if (from + at < bytes.size) bytes[from + at].toInt() and 255 else 0
+        val bits = (byte(0) shl 16) or (byte(1) shl 8) or byte(2)
+        for (at in 0..3) {
+            out.append(if (at > bytes.size - from) '=' else cnJsonDigits[(bits shr (18 - 6 * at)) and 63])
+        }
+    }
+    return out.append('"').toString()
+}
+
+private fun cnJsonBase64Bytes(text: String): ByteArray? {
+    if (text.length % 4 != 0) return null
+    val body = text.removeSuffix("=").removeSuffix("=")
+    val out = ByteArray(body.length * 6 / 8)
+    var bits = 0
+    var count = 0
+    var size = 0
+    for (c in body) {
+        val digit = cnJsonDigits.indexOf(c)
+        if (digit < 0) return null
+        bits = (bits shl 6) or digit
+        count += 6
+        if (count >= 8) {
+            count -= 8
+            out[size++] = (bits shr count).toByte()
+            bits = bits and ((1 shl count) - 1)
+        }
+    }
+    return if (bits == 0) out else null
+}
+
+/** One value of a text. The number of a value is its place in the list of the reader. */
+private class CnJsonNode(
+    /** 0 `null`, 1 a boolean, 2 a number, 3 a string, 4 an array, 5 an object, -1 an invalid text. */
+    @JvmField val kind: Int,
+    @JvmField val depth: Int,
+    /** The array or the object that holds the value, and its place there. */
+    @JvmField val parent: Int,
+    @JvmField val place: Int,
+    @JvmField val key: String,
+    /** The text of a string, or the text of any other leaf. */
+    @JvmField val text: String,
+) {
+    @JvmField val parts: ArrayList<Int> = ArrayList(0)
+    /** The members in the order of a map, once the value is read as one. */
+    @JvmField var entries: List<Int>? = null
+}
+
+private class CnJsonSyntax : Exception() {
+    override fun fillInStackTrace(): Throwable = this
+}
+
+private class CnJsonParser(private val text: String) {
+    private var at = 0
+    private fun fail(): Nothing = throw CnJsonSyntax()
+    private fun peek(): Char = if (at < text.length) text[at] else '\u0000'
+    private fun space() {
+        while (at < text.length && (text[at] == ' ' || text[at] == '\t' || text[at] == '\n' || text[at] == '\r')) at += 1
+    }
+    private fun eat(c: Char): Boolean {
+        if (at >= text.length || text[at] != c) return false
+        at += 1
+        return true
+    }
+    private fun digits() {
+        val from = at
+        while (peek() in '0'..'9') at += 1
+        if (at == from) fail()
+    }
+    private fun number() {
+        eat('-')
+        if (!eat('0')) digits()
+        if (eat('.')) digits()
+        if (eat('e') || eat('E')) {
+            if (!eat('+')) eat('-')
+            digits()
+        }
+    }
+    private fun word(word: String) {
+        if (!text.startsWith(word, at)) fail()
+        at += word.length
+    }
+    private fun string(): String {
+        val out = StringBuilder()
+        while (true) {
+            val from = at
+            while (at < text.length && text[at] >= ' ' && text[at] != '"' && text[at] != '\\') at += 1
+            out.append(text, from, at)
+            if (eat('"')) return out.toString()
+            if (!eat('\\') || at >= text.length) fail()
+            when (val escape = text[at++]) {
+                '"', '\\', '/' -> out.append(escape)
+                'b' -> out.append('\b')
+                'f' -> out.append('\u000c')
+                'n' -> out.append('\n')
+                'r' -> out.append('\r')
+                't' -> out.append('\t')
+                'u' -> {
+                    if (at + 4 > text.length) fail()
+                    var unit = 0
+                    repeat(4) {
+                        val c = text[at++]
+                        unit = unit * 16 + when (c) {
+                            in '0'..'9' -> c - '0'
+                            in 'a'..'f' -> c - 'a' + 10
+                            in 'A'..'F' -> c - 'A' + 10
+                            else -> fail()
+                        }
+                    }
+                    out.append(unit.toChar())
+                }
+                else -> fail()
+            }
+        }
+    }
+    /** Reads the whole text without recursion, so no depth is a problem. */
+    fun nodes(): List<CnJsonNode> {
+        val nodes = ArrayList<CnJsonNode>()
+        val open = ArrayList<Int>()
+        while (true) {
+            space()
+            val parent = if (open.isEmpty()) -1 else open[open.size - 1]
+            var key = ""
+            if (parent >= 0 && nodes[parent].kind == 5) {
+                if (!eat('"')) fail()
+                key = string()
+                space()
+                if (!eat(':')) fail()
+                space()
+            }
+            val from = at
+            var held = ""
+            val kind = when (peek()) {
+                'n' -> { word("null"); 0 }
+                't' -> { word("true"); 1 }
+                'f' -> { word("false"); 1 }
+                '"' -> { at += 1; held = string(); 3 }
+                '[' -> { at += 1; 4 }
+                '{' -> { at += 1; 5 }
+                else -> { number(); 2 }
+            }
+            if (kind == 1 || kind == 2) held = text.substring(from, at)
+            val index = nodes.size
+            nodes.add(CnJsonNode(kind, open.size + 1, maxOf(parent, 0), if (parent < 0) 0 else nodes[parent].parts.size, key, held))
+            if (parent >= 0) nodes[parent].parts.add(index)
+            if (kind >= 4) {
+                space()
+                if (!eat(if (kind == 4) ']' else '}')) {
+                    open.add(index)
+                    continue
+                }
+            }
+            // Closes each array and object that ends here.
+            while (true) {
+                space()
+                if (open.isEmpty()) {
+                    if (at != text.length) fail()
+                    return nodes
+                }
+                if (eat(',')) break
+                if (!eat(if (nodes[open[open.size - 1]].kind == 4) ']' else '}')) fail()
+                open.removeAt(open.size - 1)
+            }
+        }
+    }
+}
+
+/** The parsed text of `json.decode`; it keeps the first error. */
+class CnJsonReader(text: String) {
+    private val nodes: List<CnJsonNode> = try {
+        CnJsonParser(text).nodes()
+    } catch (_: CnJsonSyntax) {
+        listOf(CnJsonNode(-1, 1, 0, 0, "", ""))
+    }
+    private var failure: CnJsonError? = null
+
+    private fun path(at: Int): String {
+        val steps = ArrayList<String>()
+        var index = at
+        while (index != 0) {
+            val node = nodes[index]
+            val parent = nodes[node.parent]
+            steps.add(
+                if (parent.kind == 4) "[${node.place}]"
+                else if (parent.entries != null) "[${cnJsonQuote(node.key)}]"
+                else ".${node.key}",
+            )
+            index = node.parent
+        }
+        return steps.asReversed().joinToString("", "$")
+    }
+    private fun fail(at: Long, message: String): Nothing? {
+        if (failure == null) failure = CnJsonError(message, path(at.toInt()))
+        return null
+    }
+    private fun expected(at: Long, expected: String): Nothing? = when (nodes[at.toInt()].kind) {
+        0 -> "null"
+        1 -> "a boolean"
+        2 -> "a number"
+        3 -> "a string"
+        4 -> "an array"
+        5 -> "an object"
+        else -> null
+    }.let { found -> fail(at, if (found == null) "invalid JSON" else "expected $expected, found $found") }
+    private fun broken(text: String): Boolean {
+        var at = 0
+        while (at < text.length) {
+            val c = text[at]
+            if (c.isSurrogate()) {
+                if (!c.isHighSurrogate() || at + 1 == text.length || !text[at + 1].isLowSurrogate()) return true
+                at += 1
+            }
+            at += 1
+        }
+        return false
+    }
+
+    fun string(at: Long): String? {
+        val node = nodes[at.toInt()]
+        if (node.kind != 3) return expected(at, "a string")
+        if (broken(node.text)) return fail(at, "half of a surrogate pair")
+        return node.text
+    }
+    fun float(at: Long, expected: String = "a number"): Double? {
+        val node = nodes[at.toInt()]
+        return if (node.kind == 2) node.text.toDouble() else expected(at, expected)
+    }
+    fun whole(at: Long, low: Long, high: Long, name: String): Long? {
+        val value = float(at) ?: return null
+        if (value.isInfinite() || value % 1.0 != 0.0) return fail(at, "not a whole number")
+        if (value < low.toDouble() || value > high.toDouble()) return fail(at, "out of range for $name")
+        return value.toLong()
+    }
+    fun wide(at: Long, name: String): java.math.BigInteger? {
+        val value = if (nodes[at.toInt()].kind == 3) {
+            val text = string(at) ?: return null
+            val digits = text.removePrefix("-")
+            if (digits.isEmpty() || digits.any { it !in '0'..'9' } || digits.length > 1 && digits[0] == '0') {
+                return fail(at, "invalid digits")
+            }
+            // The range has 20 digits at most.
+            java.math.BigInteger(if (digits.length > 20) text.take(22) else text)
+        } else {
+            val value = float(at, "a number or a string") ?: return null
+            if (value.isInfinite() || value % 1.0 != 0.0) return fail(at, "not a whole number")
+            java.math.BigDecimal(value).toBigInteger()
+        }
+        val fits = if (name == "i64") value.bitLength() < 64 else value.signum() >= 0 && value.bitLength() <= 64
+        return if (fits) value else fail(at, "out of range for $name")
+    }
+    fun bool(at: Long): Boolean? {
+        val node = nodes[at.toInt()]
+        return if (node.kind == 1) node.text == "true" else expected(at, "a boolean")
+    }
+    fun char(at: Long): Int? {
+        val text = string(at) ?: return null
+        if (text.isEmpty() || text.codePointCount(0, text.length) != 1) return fail(at, "expected one character")
+        return text.codePointAt(0)
+    }
+    fun bytes(at: Long): ByteArray? {
+        val text = string(at) ?: return null
+        return cnJsonBase64Bytes(text) ?: fail(at, "invalid Base64")
+    }
+
+    /** The members in the order of a decoded map (prelude 17.5, rule 4). */
+    private fun entries(node: CnJsonNode): List<Int> {
+        val members = LinkedHashMap<String, Int>()
+        for (part in node.parts) members[nodes[part].key] = part
+        fun index(key: String): Long? = key.toLongOrNull()?.takeIf { it in 0 until 4294967295L && it.toString() == key }
+        val (indexed, named) = members.entries.partition { index(it.key) != null }
+        val entries = indexed.sortedBy { index(it.key) }.map { it.value } + named.map { it.value }
+        node.entries = entries
+        return entries
+    }
+    fun open(at: Long, expected: Long): Long {
+        val node = nodes[at.toInt()]
+        val kind = if (expected < -1) 5 else 4
+        val count = node.parts.size
+        if (node.kind != kind) {
+            expected(at, if (kind == 5) "an object" else "an array")
+        } else if (expected == -2L && node.parts.any { broken(nodes[it].key) }) {
+            fail(at, "half of a surrogate pair")
+        } else if (node.depth > 512) {
+            fail(at, "nesting deeper than 512")
+        } else if (expected >= 0 && count.toLong() != expected) {
+            fail(at, "expected $expected elements, found $count")
+        } else {
+            return (if (expected == -2L) entries(node).size else count).toLong()
+        }
+        return -1
+    }
+    fun item(at: Long, index: Long): Long {
+        val node = nodes[at.toInt()]
+        return (node.entries ?: node.parts)[index.toInt()].toLong()
+    }
+    fun key(part: Long): String = nodes[part.toInt()].key
+    fun field(at: Long, name: String): Long = nodes[at.toInt()].parts.lastOrNull { nodes[it].key == name }?.toLong() ?: -1
+    fun kind(at: Long): Long = if (at < 0) 0 else nodes[at.toInt()].kind.toLong()
+    fun error(): CnJsonError = failure ?: CnJsonError("invalid JSON", "$")
+    fun missing(at: Long, name: String): CnJsonError = CnJsonError("missing field", path(at.toInt()) + "." + name)
+    fun unknown(at: Long): CnJsonError {
+        val node = nodes[at.toInt()]
+        val found = if (node.kind == 3) cnJsonQuote(node.text) else buildString { cnAppendFloat(this, node.text.toDouble()) }
+        return CnJsonError("unknown variant $found", path(at.toInt()))
+    }
+}
+
+fun cnJsonParse(text: String): CnJsonReader = CnJsonReader(text)
+/**
+ * Opens an array (`expected` is -1, or the number of elements), a map (-2) or a record (-3), and gives its count;
+ * -1 after an error.
+ */
+fun cnJsonOpen(r: CnJsonReader, at: Long, expected: Long): Long = r.open(at, expected)
+fun cnJsonItem(r: CnJsonReader, at: Long, index: Long): Long = r.item(at, index)
+fun cnJsonKey(r: CnJsonReader, @Suppress("UNUSED_PARAMETER") at: Long, part: Long): String = r.key(part)
+/** The member with this name, or -1; the last one wins. */
+fun cnJsonField(r: CnJsonReader, at: Long, name: String): Long = r.field(at, name)
+/** The kind of a value; a missing one is `null`. */
+fun cnJsonKind(r: CnJsonReader, at: Long): Long = r.kind(at)
+fun cnJsonError(r: CnJsonReader): CnJsonError = r.error()
+fun cnJsonMissing(r: CnJsonReader, at: Long, name: String): CnJsonError = r.missing(at, name)
+fun cnJsonUnknown(r: CnJsonReader, at: Long): CnJsonError = r.unknown(at)
+fun cnJsonInt(r: CnJsonReader, at: Long): Long? = r.whole(at, -9007199254740991L, 9007199254740991L, "int")
+fun cnJsonI8(r: CnJsonReader, at: Long): Byte? = r.whole(at, -128, 127, "i8")?.toByte()
+fun cnJsonI16(r: CnJsonReader, at: Long): Short? = r.whole(at, -32768, 32767, "i16")?.toShort()
+fun cnJsonI32(r: CnJsonReader, at: Long): Int? = r.whole(at, -2147483648L, 2147483647L, "i32")?.toInt()
+fun cnJsonI64(r: CnJsonReader, at: Long): Long? = r.wide(at, "i64")?.toLong()
+fun cnJsonU8(r: CnJsonReader, at: Long): UByte? = r.whole(at, 0, 255, "u8")?.toUByte()
+fun cnJsonU16(r: CnJsonReader, at: Long): UShort? = r.whole(at, 0, 65535, "u16")?.toUShort()
+fun cnJsonU32(r: CnJsonReader, at: Long): UInt? = r.whole(at, 0, 4294967295L, "u32")?.toUInt()
+fun cnJsonU64(r: CnJsonReader, at: Long): ULong? = r.wide(at, "u64")?.toLong()?.toULong()
+fun cnJsonF32(r: CnJsonReader, at: Long): Float? = r.float(at)?.toFloat()
+fun cnJsonFloat(r: CnJsonReader, at: Long): Double? = r.float(at)
+fun cnJsonBool(r: CnJsonReader, at: Long): Boolean? = r.bool(at)
+fun cnJsonString(r: CnJsonReader, at: Long): String? = r.string(at)
+fun cnJsonChar(r: CnJsonReader, at: Long): Int? = r.char(at)
+fun cnJsonBytes(r: CnJsonReader, at: Long): ByteArray? = r.bytes(at)
+
+// endregion

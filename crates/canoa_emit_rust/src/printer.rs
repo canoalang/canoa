@@ -435,14 +435,7 @@ impl Module<'_> {
             let name = match *name {
                 ImportName::Type(id) => {
                     let declaration = &self.ir.decls[id];
-                    if matches!(
-                        declaration.name,
-                        Name::Made(
-                            canoa_ir::MadeName::Result
-                                | canoa_ir::MadeName::Error
-                                | canoa_ir::MadeName::Task
-                        )
-                    ) {
+                    if declaration.name.in_runtime() {
                         return None;
                     }
                     let exported = spell(&declaration.name);
@@ -692,6 +685,16 @@ impl Module<'_> {
         )
     }
 
+    /// The name of a declared type where the module uses it.
+    fn declared_name(&self, declaration: &canoa_ir::TypeDecl) -> String {
+        let name = spell(declaration.local_name.as_ref().unwrap_or(&declaration.name));
+        if declaration.name.in_runtime() {
+            self.rt(&name)
+        } else {
+            name
+        }
+    }
+
     fn type_text(&self, ty: TypeId, view: bool) -> String {
         match &self.ir.types[ty] {
             Type::Param(index) => {
@@ -798,7 +801,7 @@ impl Module<'_> {
                 } else if is_result(self.ir, ty) {
                     "::std::result::Result".into()
                 } else {
-                    spell(declaration.local_name.as_ref().unwrap_or(&declaration.name))
+                    self.declared_name(declaration)
                 };
                 if !args.is_empty() {
                     name.push_str(&format!(
@@ -983,12 +986,7 @@ impl Module<'_> {
     }
     fn comparison_conformance(&self, w: &mut CodeWriter, id: canoa_ir::DeclId) {
         let declaration = &self.ir.decls[id];
-        if matches!(
-            declaration.name,
-            Name::Made(
-                canoa_ir::MadeName::Result | canoa_ir::MadeName::Error | canoa_ir::MadeName::Task
-            )
-        ) {
+        if declaration.name.in_runtime() {
             return;
         }
         let Some(cmp) = self.ir.items.iter().find_map(|item| match &item.kind {
@@ -1069,12 +1067,7 @@ impl Module<'_> {
     }
     fn display_conformance(&self, w: &mut CodeWriter, id: canoa_ir::DeclId) {
         let declaration = &self.ir.decls[id];
-        if matches!(
-            declaration.name,
-            Name::Made(
-                canoa_ir::MadeName::Result | canoa_ir::MadeName::Error | canoa_ir::MadeName::Task
-            )
-        ) {
+        if declaration.name.in_runtime() {
             return;
         }
         let formatter = |kind| {
@@ -1205,12 +1198,7 @@ impl Module<'_> {
         id: canoa_ir::DeclId,
         declaration: &canoa_ir::TypeDecl,
     ) {
-        if matches!(
-            declaration.name,
-            Name::Made(
-                canoa_ir::MadeName::Result | canoa_ir::MadeName::Error | canoa_ir::MadeName::Task
-            )
-        ) {
+        if declaration.name.in_runtime() {
             return;
         }
         if matches!(declaration.kind, canoa_ir::DeclKind::Foreign { .. }) {
@@ -2991,6 +2979,7 @@ impl<'a> Body<'a> {
             | Intrinsic::ProcessExit
             | Intrinsic::ProcessArgs
             | Intrinsic::HtmlEscape
+            | canoa_ir::json_intrinsics!()
             | Intrinsic::TaskAll => true,
         }
     }
@@ -3271,8 +3260,7 @@ impl<'a> Body<'a> {
                     Type::Shape { shape, .. } => self.m.shape_name(*shape),
                     Type::Named { decl, args } => {
                         let declaration = &self.m.ir.decls[*decl];
-                        let name =
-                            spell(declaration.local_name.as_ref().unwrap_or(&declaration.name));
+                        let name = self.m.declared_name(declaration);
                         if args.is_empty() {
                             name
                         } else {
@@ -3622,7 +3610,7 @@ impl<'a> Body<'a> {
         let name = if is_result(self.m.ir, ty) {
             "::std::result::Result".to_string()
         } else {
-            spell(declaration.local_name.as_ref().unwrap_or(&declaration.name))
+            self.m.declared_name(declaration)
         };
         if args.is_empty() {
             name
@@ -4641,6 +4629,37 @@ impl<'a> Body<'a> {
             Intrinsic::TimeNow => w.text(&self.rt("now()")),
             Intrinsic::TimeMonotonic => w.text(&self.rt("monotonic()")),
             Intrinsic::ProcessArgs => w.text(&self.rt("args()")),
+            canoa_ir::json_intrinsics!() => {
+                w.text(&self.rt(&match key {
+                    Intrinsic::JsonParse => "json_parse(".into(),
+                    Intrinsic::JsonOpen => "json_open(".into(),
+                    Intrinsic::JsonItem => "json_item(".into(),
+                    Intrinsic::JsonKey => "json_key(".into(),
+                    Intrinsic::JsonField => "json_field(".into(),
+                    Intrinsic::JsonKind => "json_kind(".into(),
+                    Intrinsic::JsonRead => {
+                        let Type::Optional(inner) = *self.ty(result) else {
+                            unreachable!("a leaf that may be absent")
+                        };
+                        match self.ty(inner) {
+                            Type::Fixed(Fixed::I64) => "json_wide(".into(),
+                            _ => format!("json_read::<{}>(", self.type_text(inner, false)),
+                        }
+                    }
+                    Intrinsic::JsonError => "json_error(".into(),
+                    Intrinsic::JsonMissing => "json_missing(".into(),
+                    Intrinsic::JsonUnknown => "json_unknown(".into(),
+                    Intrinsic::JsonQuote => "json_quote(".into(),
+                    _ => "json_base64(".to_string(),
+                }));
+                for index in 0..call.args.len() {
+                    if index != 0 {
+                        w.text(", ");
+                    }
+                    self.expr(w, arg(call, index), At::Any, Want::View);
+                }
+                w.text(")");
+            }
             Intrinsic::EnvGet | Intrinsic::ProcessExit | Intrinsic::HtmlEscape => {
                 w.text(&self.rt(match key {
                     Intrinsic::EnvGet => "env_get(",

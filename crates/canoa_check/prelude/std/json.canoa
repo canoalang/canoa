@@ -1,3 +1,22 @@
 // std/json.canoa: the module std:json
-// M1 declares nothing here (architecture, section 20.1, point 5). The full text is appendix B.1 of
-// `language/prelude-and-std.md`.
+
+@intrinsic("json.encode")
+export fn encode<T extends Json>(value: T): string
+
+@intrinsic("json.decode")
+export fn decode<T extends Json>(text: string): Result<T, JsonError>
+
+export type JsonError = { message: string, path: string }
+
+@intrinsic("json.Value")
+export enum Value {
+  Null,
+  Bool(value: bool),
+  Number(value: float),
+  String(value: string),
+  Array(items: Value[]),
+  Object(fields: Map<string, Value>)
+}
+
+@intrinsic("type.JsonReader")
+type JsonReader

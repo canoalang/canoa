@@ -50,6 +50,17 @@ pub enum MadeName {
     Result,
     Error,
     Task,
+    /// `json.JsonError`.
+    JsonError,
+    /// `json.Value`.
+    JsonValue,
+    /// The parsed text that a made JSON reader walks.
+    JsonReader,
+    /// The made functions of one type for `json.encode` and `json.decode`.
+    Json {
+        kind: JsonFn,
+        number: u32,
+    },
     DerivedValue,
     EnumFrom(u32),
     /// The check of a type of a value from native code (interop, section 9.4, rule 6).
@@ -85,6 +96,40 @@ pub enum MadeName {
     },
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum JsonFn {
+    Encode,
+    Decode,
+    Write,
+    Read,
+}
+
+impl Name {
+    /// Whether the runtime of each target declares the type of this name.
+    pub fn in_runtime(&self) -> bool {
+        matches!(
+            self,
+            Name::Made(
+                MadeName::Result
+                    | MadeName::Error
+                    | MadeName::Task
+                    | MadeName::JsonError
+                    | MadeName::JsonValue
+                    | MadeName::JsonReader
+            )
+        )
+    }
+
+    /// The name of a type in the names of its derived functions.
+    pub fn derived(&self) -> String {
+        match self {
+            Name::User(name) => name.to_string(),
+            Name::Made(name) => name.canonical().replacen("Cn", "cn_", 1),
+            _ => unreachable!("the name of a type"),
+        }
+    }
+}
+
 impl MadeName {
     /// The canonical spelling of section 12.5; target name tables spell user names separately.
     pub fn canonical(&self) -> String {
@@ -92,6 +137,18 @@ impl MadeName {
             MadeName::Result => "CnResult".into(),
             MadeName::Error => "CnError".into(),
             MadeName::Task => "CnTask".into(),
+            MadeName::JsonError => "CnJsonError".into(),
+            MadeName::JsonValue => "CnJsonValue".into(),
+            MadeName::JsonReader => "CnJsonReader".into(),
+            MadeName::Json { kind, number } => format!(
+                "cn_json{}{number}",
+                match kind {
+                    JsonFn::Encode => "e",
+                    JsonFn::Decode => "d",
+                    JsonFn::Write => "w",
+                    JsonFn::Read => "r",
+                }
+            ),
             MadeName::Inner(index) => format!("cn_inner_{index}"),
             MadeName::Test(index) => format!("cn_test_{index}"),
             MadeName::Import(index) => format!("cn_import_{index}"),

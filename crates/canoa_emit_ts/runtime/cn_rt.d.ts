@@ -127,3 +127,77 @@ export declare function cn_errorFrom(name: string, message: string): CnError;
 export declare function cn_error(e: unknown): CnError;
 export declare function cn_errorEq(left: CnError, right: CnError): boolean;
 export declare function cn_errorShow(value: CnError): string;
+/** `json.JsonError`. */
+export type CnJsonError = {
+    message: string;
+    path: string;
+};
+/** `json.Value`. */
+export type CnJsonValue = {
+    readonly kind: "Null";
+} | {
+    readonly kind: "Bool";
+    value: boolean;
+} | {
+    readonly kind: "Number";
+    value: number;
+} | {
+    readonly kind: "String";
+    value: string;
+} | {
+    readonly kind: "Array";
+    items: CnJsonValue[];
+} | {
+    readonly kind: "Object";
+    fields: Map<string, CnJsonValue>;
+};
+/** A string as JSON text (prelude 17.3). */
+export declare function cn_jsonQuote(text: string): string;
+/** `Bytes` as JSON text: Base64 with padding. */
+export declare function cn_jsonBase64(bytes: Uint8Array): string;
+/** One value of a text. The number of a value is its place in the list of the reader. */
+type CnJsonNode = {
+    /** 0 `null`, 1 a boolean, 2 a number, 3 a string, 4 an array, 5 an object, -1 an invalid text. */
+    kind: number;
+    depth: number;
+    /** The array or the object that holds the value, and its place there. */
+    parent: number;
+    place: number;
+    key: string;
+    /** The value of a leaf. */
+    value: unknown;
+    parts: number[];
+    /** Whether the value is read as a map. */
+    map: boolean;
+};
+/** The parsed text of `json.decode`; it keeps the first error. */
+export type CnJsonReader = {
+    nodes: CnJsonNode[];
+    error: CnJsonError | undefined;
+};
+export declare function cn_jsonParse(text: string): CnJsonReader;
+/**
+ * Opens an array (`expected` is -1, or the number of elements), a map (-2) or a record (-3), and gives its count;
+ * -1 after an error.
+ */
+export declare function cn_jsonOpen(r: CnJsonReader, at: number, expected: number): number;
+export declare function cn_jsonItem(r: CnJsonReader, at: number, index: number): number;
+export declare function cn_jsonKey(r: CnJsonReader, _at: number, part: number): string;
+/** The member with this name, or -1. */
+export declare function cn_jsonField(r: CnJsonReader, at: number, name: string): number;
+/** The kind of a value; a missing one is `null`. */
+export declare function cn_jsonKind(r: CnJsonReader, at: number): number;
+export declare function cn_jsonError(r: CnJsonReader): CnJsonError;
+export declare function cn_jsonMissing(r: CnJsonReader, at: number, name: string): CnJsonError;
+export declare function cn_jsonUnknown(r: CnJsonReader, at: number): CnJsonError;
+export declare function cn_jsonString(r: CnJsonReader, at: number): string | undefined;
+export declare function cn_jsonFloat(r: CnJsonReader, at: number): number | undefined;
+export declare function cn_jsonF32(r: CnJsonReader, at: number): number | undefined;
+/** A whole number from `low` to `high`, the values of the type `name`. */
+export declare function cn_jsonWhole(r: CnJsonReader, at: number, low: number, high: number, name: string): number | undefined;
+/** An `i64` or a `u64`. */
+export declare function cn_jsonWide(r: CnJsonReader, at: number, name: "i64" | "u64"): bigint | undefined;
+export declare function cn_jsonBool(r: CnJsonReader, at: number): boolean | undefined;
+export declare function cn_jsonChar(r: CnJsonReader, at: number): number | undefined;
+export declare function cn_jsonBytesOf(r: CnJsonReader, at: number): Uint8Array | undefined;
+export {};

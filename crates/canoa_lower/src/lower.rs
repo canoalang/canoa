@@ -5,6 +5,7 @@ mod error;
 mod generic_records;
 pub(crate) mod generics;
 mod imports;
+mod json;
 mod lambda;
 mod matching;
 pub(crate) mod native_checks;
@@ -267,6 +268,7 @@ pub(crate) fn lower(
         cmp_other: FxHashMap::default(),
         cmp_types: Vec::new(),
         copy_other: FxHashMap::default(),
+        json_fns: Vec::new(),
         default_other: FxHashMap::default(),
         record_items,
         decl_ids: FxHashMap::default(),
@@ -738,6 +740,7 @@ pub(crate) fn lower(
             origin: i::Origin::Made(hir.index.items[*id]),
         });
     }
+    ctx.finish_json();
     ctx.finish_formats();
     ctx.finish_copy_functions();
     ctx.out.copy_fns.sort_by_key(|copy| copy.of);
@@ -1034,6 +1037,8 @@ struct Module<'a> {
     cmp_other: FxHashMap<h::DefId, i::OtherId>,
     cmp_types: Vec<i::TypeId>,
     copy_other: FxHashMap<h::DefId, i::OtherId>,
+    /// The made functions of `json.encode` and `json.decode`, in the order of their items.
+    json_fns: Vec<(i::JsonFn, i::TypeId)>,
     default_other: FxHashMap<(h::DefId, u32), i::OtherId>,
     record_items: FxHashMap<h::DefId, h::ItemId>,
     decl_ids: FxHashMap<h::DefId, i::DeclId>,
@@ -1864,12 +1869,17 @@ impl Module<'_> {
         for (ty, declaration) in named {
             let def = self.decl_order[declaration.index()];
             let template = self.nominal_type(def);
-            let reference = if self.sigs.prelude_result == Some(def) {
+            let reference = if self.runtime_data(def) {
                 if let Some(id) = self.copy_own.get(&def) {
                     i::ItemRef::Own(*id)
                 } else {
                     let origin = i::Origin::Made(Span::default());
-                    let head = copy_head(template, "cn_Result", i::Vis::Private, origin);
+                    let head = copy_head(
+                        template,
+                        &self.out.decls[declaration].name.derived(),
+                        i::Vis::Private,
+                        origin,
+                    );
                     let derived = self.fill_copy_function(template, head, origin);
                     let id = i::ItemId(self.out.items.len() as u32);
                     self.out.items.push(i::Item {
@@ -1967,7 +1977,7 @@ cfg: None,
                 h::DefKind::Record { type_params, .. } | h::DefKind::Enum { type_params, .. } | h::DefKind::Opaque { type_params, .. } => generic_parameters(type_params),
                 _ => Vec::new(),
             },
-            name: if self.sigs.prelude_result == Some(def) { i::Name::Made(i::MadeName::Result) } else if self.sigs.prelude_error == Some(def) {i::Name::Made(i::MadeName::Error)} else if self.sigs.prelude_task == Some(def) { i::Name::Made(i::MadeName::Task) } else { i::Name::User(signature.name.clone()) },
+            name: self.declared_name(def),
             module,
             source,
             vis: visibility(signature.vis),
@@ -1988,6 +1998,34 @@ cfg: None,
         self.decl_ids.insert(def, id);
         self.decl_order.push(def);
         id
+    }
+
+    fn declared_name(&self, def: h::DefId) -> i::Name {
+        let name = &self.sigs.defs[&def].name;
+        i::Name::Made(if self.sigs.prelude_result == Some(def) {
+            i::MadeName::Result
+        } else if self.sigs.prelude_error == Some(def) {
+            i::MadeName::Error
+        } else if self.sigs.prelude_task == Some(def) {
+            i::MadeName::Task
+        } else if def.file == h::JSON_FILE {
+            match &**name {
+                "JsonError" => i::MadeName::JsonError,
+                "Value" => i::MadeName::JsonValue,
+                _ => i::MadeName::JsonReader,
+            }
+        } else {
+            return i::Name::User(name.clone());
+        })
+    }
+
+    /// Whether the runtime declares this record or enum: each module then has its own derived functions.
+    fn runtime_data(&self, def: h::DefId) -> bool {
+        def.file.is_declaration()
+            && matches!(
+                self.sigs.defs[&def].kind,
+                h::DefKind::Record { .. } | h::DefKind::Enum { .. }
+            )
     }
 
     fn finish_declarations(&mut self) {
@@ -3709,6 +3747,25 @@ impl<'a, 'b> Function<'a, 'b> {
                 .and_then(|args| args.first())
                 .map(|ty| self.ctx.type_ids[ty.index()]);
             return self.test_assertion(args, key == Some("core.assertEqual"), common, out, origin);
+        }
+        if let Some(kind) = match key {
+            Some("json.encode") => Some(i::JsonFn::Encode),
+            Some("json.decode") => Some(i::JsonFn::Decode),
+            _ => None,
+        } {
+            let of = self.ctx.type_ids[self.typed.type_args[&id][0].index()];
+            let h::Arg::Value(value) = args[0] else {
+                unreachable!("checked codec argument")
+            };
+            let value = self.expr(value, out, false);
+            if self.ctx.out.types[value.ty] == i::Type::Never {
+                return value;
+            }
+            let value = self.temp(value, out);
+            let callee = i::Callee::Fn(self.ctx.json_function(kind, of));
+            let call = call(callee, vec![i::Arg::Value(value)], false, false);
+            let call = equality::expr(i::ExprKind::Call(call), original, origin);
+            return self.convert_and_store(call, ty, store);
         }
         if matches!(
             key,

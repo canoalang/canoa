@@ -1,0 +1,39 @@
+true
+-12
+"tab\t quote\" slash\\ bell\u0007 é 😀 /"
+0.5
+0
+1e+21
+100
+null
+null
+null
+{"a":-128,"b":-32768,"c":-2147483648,"d":"-9223372036854775808","e":255,"f":65535,"g":4294967295,"h":"18446744073709551615","i":0.5,"j":1.25,"k":9007199254740991}
+numbers: true
+{"second":null,"third":false,"list":[1,2]}
+{"first":1,"second":"given","third":true,"list":[1,2]}
+{ first: null, second: "given", third: true, list: [1, 2] }
+{ first: null, second: null, third: true, list: [1, 2] }
+{"letter":"é","data":"APr7/D4=","pair":[3,"c"],"colors":["Green","Red"],"level":7,"mode":"dark\"mode","shapes":[{"kind":"Circle","radius":1.5},{"kind":"Rect","width":2,"height":3},{"kind":"Rect","width":4},{"kind":"Empty"}],"unique":[3,1,2],"names":{"b":1,"10":2,"a":3,"2":4},"codes":[[5,true],[4,false]],"problem":{"name":"Error","message":"broken"},"outcome":{"kind":"Err","error":"no"}}
+{"letter":"é","data":"APr7/D4=","pair":[3,"c"],"colors":["Green","Red"],"level":7,"mode":"dark\"mode","shapes":[{"kind":"Circle","radius":1.5},{"kind":"Rect","width":2,"height":3},{"kind":"Rect","width":4},{"kind":"Empty"}],"unique":[3,1,2],"names":{"2":4,"10":2,"b":1,"a":3},"codes":[[5,true],[4,false]],"problem":{"name":"Error","message":"broken"},"outcome":{"kind":"Err","error":"no"}}
+true
+true
+Error: broken
+{"value":1,"next":[{"value":2,"next":[]},{"value":3,"next":[{"value":4,"next":[]}]}]}
+tree: true
+{"value":[1,null,3],"label":"none"}
+{"label":"none"}
+{ value: null, label: "none" }
+{ value: "A😀/\n", label: "none" }
+1000
+1
+0
+0.1
+Infinity
+-1.25
+1000
+1
+0
+12
+-9223372036854775808
+0

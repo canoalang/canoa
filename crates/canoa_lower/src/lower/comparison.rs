@@ -126,7 +126,7 @@ impl Module<'_> {
                 i::Type::Named { decl, args } => {
                     pending.extend(args.iter().copied());
                     let def = self.decl_order[decl.index()];
-                    if def.file == self.file {
+                    if def.file == self.file || self.runtime_data(def) {
                         let template = self.nominal_type(def);
                         if template != ty {
                             pending.push(template);
@@ -188,7 +188,7 @@ impl Module<'_> {
                 }
                 if let Some(existing) = self.cmp_fns.get(&template) {
                     *existing
-                } else if def.file != self.file {
+                } else if def.file != self.file && !self.runtime_data(def) {
                     if let Some(other) = self.cmp_other.get(&def) {
                         i::ItemRef::Other(*other)
                     } else {
@@ -233,11 +233,8 @@ impl Module<'_> {
         let origin = i::Origin::Made(Span::default());
         let (of, vis) = if let i::Type::Named { decl, .. } = self.out.types[ty] {
             let declaration = &self.out.decls[decl];
-            let i::Name::User(ref name) = declaration.name else {
-                unreachable!()
-            };
             (
-                i::DerivedOf::Named(name.clone()),
+                i::DerivedOf::Named(declaration.name.derived().into()),
                 if declaration.vis == i::Vis::Private {
                     i::Vis::Private
                 } else {

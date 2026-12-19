@@ -66,11 +66,7 @@ impl Module<'_> {
         for index in 0..self.out.decls.len() {
             let id = i::DeclId(index as u32);
             let def = self.decl_order[index];
-            if def.file != self.file
-                && self.sigs.prelude_result != Some(def)
-                && self.sigs.prelude_error != Some(def)
-                && self.sigs.prelude_task != Some(def)
-            {
+            if def.file != self.file && !self.out.decls[id].name.in_runtime() {
                 self.out.decls[id].local_name =
                     Some(bind(names.get(&def).and_then(|names| names.first())));
             }

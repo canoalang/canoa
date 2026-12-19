@@ -1,0 +1,1292 @@
+//! The made functions of `json.encode` and `json.decode` (prelude 17): each type that the module encodes or
+//! decodes gets one private writer or reader, the same on every target.
+//!
+//! A reader gets the parsed text and the number of a value in it. The runtime keeps the first error.
+use super::equality::{binary, conditional, expr, project, read, returned, variant_test};
+use super::*;
+use canoa_base::Fixed;
+
+const VOID: i::TypeId = i::TypeId(0);
+const INT: i::TypeId = i::TypeId(3);
+const STRING: i::TypeId = i::TypeId(5);
+
+/// The place of a call of a made function, until the function has its item.
+const FIRST: u32 = u32::MAX - (1 << 24);
+
+/// What `JsonOpen` expects; a tuple gives its number of elements.
+const ARRAY: i128 = -1;
+const MAP: i128 = -2;
+const OBJECT: i128 = -3;
+
+fn origin() -> i::Origin {
+    i::Origin::Made(Span::default())
+}
+fn literal(value: i128) -> i::Expr {
+    expr(i::ExprKind::Lit(i::Lit::Int(value)), INT, origin())
+}
+fn text(value: &str) -> i::Expr {
+    expr(
+        i::ExprKind::Lit(i::Lit::Str(value.into())),
+        STRING,
+        origin(),
+    )
+}
+fn null(ty: i::TypeId) -> i::Expr {
+    expr(i::ExprKind::Lit(i::Lit::Null), ty, origin())
+}
+fn made_call(key: i::Intrinsic, args: Vec<i::Expr>, ty: i::TypeId) -> i::Expr {
+    let args = args.into_iter().map(i::Arg::Value).collect();
+    expr(
+        i::ExprKind::Call(call(i::Callee::Intrinsic(key), args, false, false)),
+        ty,
+        origin(),
+    )
+}
+fn place(local: i::LocalId) -> i::Place {
+    i::Place {
+        root: i::Root::Local(local),
+        steps: Vec::new(),
+    }
+}
+fn when(cond: i::Expr, then: Vec<i::Stmt>, els: Vec<i::Stmt>) -> i::Stmt {
+    stmt(
+        i::StmtKind::If {
+            cond,
+            then: i::Block { stmts: then },
+            els: i::Block { stmts: els },
+        },
+        origin(),
+    )
+}
+/// The name of a field or a variant in the text.
+fn spelled(name: &i::Name) -> &str {
+    match name {
+        i::Name::User(name) => name,
+        _ => unreachable!("a declared name"),
+    }
+}
+
+impl Module<'_> {
+    /// The made function of `kind` for a type.
+    pub(super) fn json_function(&mut self, kind: i::JsonFn, ty: i::TypeId) -> i::ItemRef {
+        let index = self
+            .json_fns
+            .iter()
+            .position(|&found| found == (kind, ty))
+            .unwrap_or_else(|| {
+                self.json_fns.push((kind, ty));
+                self.json_fns.len() - 1
+            });
+        i::ItemRef::Own(i::ItemId(FIRST + index as u32))
+    }
+
+    pub(super) fn finish_json(&mut self) {
+        let first = self.out.items.len() as u32;
+        let mut index = 0;
+        // The functions that need the main actor, and the calls between the functions.
+        let mut main = Vec::new();
+        let mut calls = Vec::new();
+        while let Some(&(kind, ty)) = self.json_fns.get(index) {
+            let name = i::Name::Made(i::MadeName::Json {
+                kind,
+                number: index as u32 + 1,
+            });
+            let codec = Codec {
+                ctx: self,
+                locals: IdVec::new(),
+                temps: 0,
+                main: false,
+                calls: Vec::new(),
+            };
+            let (func, needs_main, called) = codec.function(kind, ty, name);
+            main.push(needs_main);
+            calls.push(called);
+            self.out.items.push(i::Item {
+                attrs: Vec::new(),
+                cfg: self.native_type(ty),
+                kind: i::ItemKind::Fn(func),
+                origin: origin(),
+            });
+            index += 1;
+        }
+        while let Some(caller) = (0..index).find(|&caller| {
+            !main[caller] && calls[caller].iter().any(|&called: &usize| main[called])
+        }) {
+            main[caller] = true;
+        }
+        for (item, _) in self.out.items.as_mut_slice()[first as usize..]
+            .iter_mut()
+            .zip(main)
+            .filter(|(_, main)| *main)
+        {
+            if let i::ItemKind::Fn(func) = &mut item.kind {
+                func.isolation = i::Isolation::MainActor;
+            }
+        }
+        if index > 0 {
+            crate::cleanup::remap_references(&mut self.out, &mut |reference| {
+                if let i::ItemRef::Own(id) = reference
+                    && (FIRST..FIRST + index as u32).contains(&id.0)
+                {
+                    id.0 = id.0 - FIRST + first;
+                }
+            });
+        }
+    }
+
+    fn json_type(&mut self, name: &str) -> i::TypeId {
+        let def = *self
+            .sigs
+            .defs
+            .iter()
+            .find(|(def, sig)| def.file == h::JSON_FILE && &*sig.name == name)
+            .expect("a type of `std:json`")
+            .0;
+        self.type_of(&h::Ty::Named(def, Box::new([])))
+    }
+}
+
+struct Codec<'m, 'a> {
+    ctx: &'m mut Module<'a>,
+    locals: IdVec<i::LocalId, i::Local>,
+    temps: u32,
+    /// Whether the function calls a default that needs the main actor.
+    main: bool,
+    /// The places in `json_fns` of the readers that the function calls.
+    calls: Vec<usize>,
+}
+
+/// The parameters of a reader, and its result.
+#[derive(Clone, Copy)]
+struct At {
+    reader: i::LocalId,
+    at: i::LocalId,
+    result: i::TypeId,
+}
+
+impl Codec<'_, '_> {
+    fn local(&mut self, name: i::Name, ty: i::TypeId, kind: i::LocalKind) -> i::LocalId {
+        self.locals.push(i::Local {
+            name,
+            ty,
+            kind,
+            repr: i::LocalRepr::Plain,
+            changed: false,
+            unused: false,
+            counter: None,
+            origin: origin(),
+        })
+    }
+
+    fn temp(&mut self, ty: i::TypeId, init: Option<i::Expr>, out: &mut Vec<i::Stmt>) -> i::LocalId {
+        self.temps += 1;
+        let name = i::Name::Temp {
+            prefix: i::TempPrefix::T,
+            n: self.temps,
+        };
+        let local = self.local(name, ty, i::LocalKind::Temp);
+        out.push(stmt(i::StmtKind::Let { local, init }, origin()));
+        local
+    }
+
+    fn read(&self, local: i::LocalId) -> i::Expr {
+        read(local, self.locals[local].ty, origin())
+    }
+
+    /// The value of a temporary that nothing reads again.
+    fn moved(&self, mut value: i::Expr) -> i::Expr {
+        if let i::ExprKind::Use { how, .. } = &mut value.kind {
+            *how = i::Use::Store(match self.ctx.out.classes[value.ty] {
+                i::TypeClass::Plain => i::StoreMark::Plain,
+                _ => i::StoreMark::Move,
+            });
+        }
+        value
+    }
+
+    fn array(&mut self, element: i::TypeId) -> i::TypeId {
+        intern(&mut self.ctx.out, i::Type::Array(element))
+    }
+
+    fn optional(&mut self, inner: i::TypeId) -> i::TypeId {
+        intern(&mut self.ctx.out, i::Type::Optional(inner))
+    }
+
+    fn is_optional(&self, ty: i::TypeId) -> bool {
+        matches!(self.ctx.out.types[ty], i::Type::Optional(_))
+    }
+
+    /// `Result<T, JsonError>`.
+    fn result(&mut self, ty: i::TypeId) -> i::TypeId {
+        let error = self.ctx.json_type("JsonError");
+        let def = self
+            .ctx
+            .sigs
+            .prelude_result
+            .expect("the prelude declares `Result`");
+        let decl = self.ctx.declaration(def);
+        intern(
+            &mut self.ctx.out,
+            i::Type::Named {
+                decl,
+                args: vec![ty, error],
+            },
+        )
+    }
+
+    fn function(
+        mut self,
+        kind: i::JsonFn,
+        ty: i::TypeId,
+        name: i::Name,
+    ) -> (i::Func, bool, Vec<usize>) {
+        let param = |index| i::Name::Made(i::MadeName::DerivedArg(index));
+        let mut stmts = Vec::new();
+        let (params, result) = match kind {
+            i::JsonFn::Encode => {
+                let value = self.local(param(0), ty, i::LocalKind::Param);
+                let writer = intern(&mut self.ctx.out, i::Type::TextWriter);
+                let construct = made_call(i::Intrinsic::TextwriterConstruct, Vec::new(), writer);
+                let writer = self.temp(writer, Some(construct), &mut stmts);
+                let value_read = self.read(value);
+                self.write_all(writer, value_read, &mut stmts);
+                let text = made_call(
+                    i::Intrinsic::TextwriterToString,
+                    vec![self.read(writer)],
+                    STRING,
+                );
+                stmts.push(returned(text, origin()));
+                (vec![(value, i::ParamMode::Read)], STRING)
+            }
+            i::JsonFn::Write => {
+                let writer = intern(&mut self.ctx.out, i::Type::TextWriter);
+                let writer = self.local(param(0), writer, i::LocalKind::Param);
+                let value = self.local(param(1), ty, i::LocalKind::Param);
+                let value_read = self.read(value);
+                self.write_parts(writer, value_read, &mut stmts);
+                (
+                    vec![(writer, i::ParamMode::Mut), (value, i::ParamMode::Read)],
+                    VOID,
+                )
+            }
+            i::JsonFn::Decode => {
+                let text = self.local(param(0), STRING, i::LocalKind::Param);
+                let reader = self.ctx.json_type("JsonReader");
+                let parse = made_call(i::Intrinsic::JsonParse, vec![self.read(text)], reader);
+                let reader = self.temp(reader, Some(parse), &mut stmts);
+                let result = self.result(ty);
+                let call = self.read_call(ty, reader, literal(0), result);
+                stmts.push(returned(call, origin()));
+                (vec![(text, i::ParamMode::Read)], result)
+            }
+            i::JsonFn::Read => {
+                let reader = self.ctx.json_type("JsonReader");
+                let reader = self.local(param(0), reader, i::LocalKind::Param);
+                let at = self.local(param(1), INT, i::LocalKind::Param);
+                let result = self.result(ty);
+                let at = At { reader, at, result };
+                if let Some(value) = self.read_parts(at, ty, &mut stmts) {
+                    let ok = self.ok(at, Some(value));
+                    stmts.push(returned(ok, origin()));
+                }
+                (
+                    vec![(reader, i::ParamMode::Read), (at.at, i::ParamMode::Read)],
+                    result,
+                )
+            }
+        };
+        let func = i::Func {
+            type_params: Vec::new(),
+            name,
+            vis: i::Vis::Private,
+            params: params
+                .into_iter()
+                .map(|(local, mode)| i::Param { local, mode })
+                .collect(),
+            result,
+            is_async: false,
+            isolation: i::Isolation::Nonisolated,
+            kotlin_inline: false,
+            recursive: false,
+            native: None,
+            owner: None,
+            method: false,
+            locals: self.locals,
+            labels: IdVec::new(),
+            body: i::Block { stmts },
+        };
+        (func, self.main, self.calls)
+    }
+
+    // ----- Encoding -----
+
+    /// Writes the collected pieces of text in one call.
+    fn flush(
+        &mut self,
+        writer: i::LocalId,
+        parts: &mut Vec<i::TemplatePart>,
+        out: &mut Vec<i::Stmt>,
+    ) {
+        let parts = std::mem::take(parts);
+        let value = match parts.as_slice() {
+            [] => return,
+            [i::TemplatePart::Text(only)] => text(only),
+            [i::TemplatePart::Hole(_)] => match parts.into_iter().next() {
+                Some(i::TemplatePart::Hole(only)) => only,
+                _ => unreachable!(),
+            },
+            _ => expr(
+                i::ExprKind::Template(i::Template {
+                    parts,
+                    scratch: i::Scratch::default(),
+                }),
+                STRING,
+                origin(),
+            ),
+        };
+        let call = call(
+            i::Callee::Intrinsic(i::Intrinsic::TextwriterWrite),
+            vec![
+                i::Arg::Mut(place(writer), i::MutPass::InPlace),
+                i::Arg::Value(value),
+            ],
+            false,
+            false,
+        );
+        out.push(stmt(
+            i::StmtKind::Expr(expr(i::ExprKind::Call(call), VOID, origin())),
+            origin(),
+        ));
+    }
+
+    /// Writes one value: a leaf joins the pieces in `parts`, and any other value has its function.
+    fn write(
+        &mut self,
+        writer: i::LocalId,
+        value: i::Expr,
+        parts: &mut Vec<i::TemplatePart>,
+        out: &mut Vec<i::Stmt>,
+    ) {
+        let ty = value.ty;
+        let string = |value| made_call(i::Intrinsic::StringConstruct, vec![value], STRING);
+        let quote = |value| made_call(i::Intrinsic::JsonQuote, vec![value], STRING);
+        let hole = match self.ctx.out.types[ty] {
+            i::Type::Fixed(Fixed::I64 | Fixed::U64) => {
+                push_text(parts, "\"");
+                parts.push(i::TemplatePart::Hole(string(value)));
+                push_text(parts, "\"");
+                return;
+            }
+            i::Type::Float | i::Type::Fixed(Fixed::F32) => {
+                // A NaN and the infinities are `null`.
+                let difference = expr(
+                    i::ExprKind::Binary {
+                        op: i::BinOp::Sub,
+                        lhs: Box::new(value.clone()),
+                        rhs: Box::new(value.clone()),
+                        mark: mark(false, false),
+                        scratch: i::Scratch::default(),
+                    },
+                    ty,
+                    origin(),
+                );
+                let zero = expr(i::ExprKind::Lit(i::Lit::Float(0.0)), ty, origin());
+                self.flush(writer, parts, out);
+                let [then, els] = [string(value), text("null")].map(|value| {
+                    let mut parts = vec![i::TemplatePart::Hole(value)];
+                    let mut out = Vec::new();
+                    self.flush(writer, &mut parts, &mut out);
+                    out
+                });
+                out.push(when(
+                    binary(i::BinOp::Eq, difference, zero, origin()),
+                    then,
+                    els,
+                ));
+                return;
+            }
+            i::Type::Bool | i::Type::Int | i::Type::Fixed(_) => string(value),
+            i::Type::String => quote(value),
+            i::Type::Char => quote(string(value)),
+            i::Type::Bytes => made_call(i::Intrinsic::JsonBase64, vec![value], STRING),
+            _ => {
+                self.flush(writer, parts, out);
+                let item = self.ctx.json_function(i::JsonFn::Write, ty);
+                let call = call(
+                    i::Callee::Fn(item),
+                    vec![
+                        i::Arg::Mut(place(writer), i::MutPass::InPlace),
+                        i::Arg::Value(value),
+                    ],
+                    false,
+                    false,
+                );
+                out.push(stmt(
+                    i::StmtKind::Expr(expr(i::ExprKind::Call(call), VOID, origin())),
+                    origin(),
+                ));
+                return;
+            }
+        };
+        parts.push(i::TemplatePart::Hole(hole));
+    }
+
+    fn write_all(&mut self, writer: i::LocalId, value: i::Expr, out: &mut Vec<i::Stmt>) {
+        let mut parts = Vec::new();
+        self.write(writer, value, &mut parts, out);
+        self.flush(writer, &mut parts, out);
+    }
+
+    /// Writes the fields of an object; a field with the value `null` is left out (17.3).
+    fn write_fields(
+        &mut self,
+        writer: i::LocalId,
+        fields: Vec<(Box<str>, i::Expr, bool)>,
+        mut parts: Vec<i::TemplatePart>,
+        mut first: bool,
+        out: &mut Vec<i::Stmt>,
+    ) {
+        // Before the first field that is always written, a local holds the comma.
+        let mut comma = None;
+        for (name, value, always) in fields {
+            let optional = !always && self.is_optional(value.ty);
+            let key = format!("\"{name}\":");
+            if !optional {
+                match (comma, first) {
+                    (Some(comma), true) => {
+                        parts.push(i::TemplatePart::Hole(self.read(comma)));
+                        push_text(&mut parts, &key);
+                    }
+                    (_, true) => push_text(&mut parts, &key),
+                    _ => push_text(&mut parts, &format!(",{key}")),
+                }
+                first = false;
+                self.write(writer, value, &mut parts, out);
+                continue;
+            }
+            self.flush(writer, &mut parts, out);
+            let mut then = Vec::new();
+            if first {
+                let comma = *comma.get_or_insert_with(|| {
+                    let local = self.temp(STRING, Some(text("")), out);
+                    self.locals[local].changed = true;
+                    local
+                });
+                parts.push(i::TemplatePart::Hole(self.read(comma)));
+                push_text(&mut parts, &key);
+            } else {
+                push_text(&mut parts, &format!(",{key}"));
+            }
+            let i::Type::Optional(inner) = self.ctx.out.types[value.ty] else {
+                unreachable!("an optional field")
+            };
+            let present = project(value.clone(), i::Step::Unwrap { proved: true }, inner);
+            self.write(writer, present, &mut parts, &mut then);
+            self.flush(writer, &mut parts, &mut then);
+            if let Some(comma) = comma.filter(|_| first) {
+                then.push(self.assign(comma, text(",")));
+            }
+            let absent = null(value.ty);
+            out.push(when(
+                binary(i::BinOp::Ne, value, absent, origin()),
+                then,
+                Vec::new(),
+            ));
+        }
+        push_text(&mut parts, "}");
+        self.flush(writer, &mut parts, out);
+    }
+
+    fn assign(&self, local: i::LocalId, value: i::Expr) -> i::Stmt {
+        stmt(
+            i::StmtKind::Assign {
+                place: place(local),
+                op: None,
+                value,
+                mark: mark(false, false),
+                scratch: i::Scratch::default(),
+            },
+            origin(),
+        )
+    }
+
+    fn write_parts(&mut self, writer: i::LocalId, value: i::Expr, out: &mut Vec<i::Stmt>) {
+        let ty = value.ty;
+        match self.ctx.out.types[ty].clone() {
+            i::Type::Optional(inner) => {
+                let mut present = Vec::new();
+                let part = project(value.clone(), i::Step::Unwrap { proved: true }, inner);
+                self.write_all(writer, part, &mut present);
+                let mut absent = Vec::new();
+                self.flush(
+                    writer,
+                    &mut vec![i::TemplatePart::Text("null".into())],
+                    &mut absent,
+                );
+                out.push(when(
+                    binary(i::BinOp::Ne, value, null(ty), origin()),
+                    present,
+                    absent,
+                ));
+            }
+            i::Type::Array(element) => self.write_list(writer, value, element, out),
+            i::Type::Set(element) => {
+                let list = self.array(element);
+                let values = made_call(i::Intrinsic::SetValues, vec![value], list);
+                let values = self.temp(list, Some(values), out);
+                self.write_list(writer, self.read(values), element, out);
+            }
+            i::Type::Map(key, held) => {
+                let pair = intern(&mut self.ctx.out, i::Type::Tuple(vec![key, held]));
+                let list = self.array(pair);
+                let entries = made_call(i::Intrinsic::MapEntries, vec![value], list);
+                let entries = self.temp(list, Some(entries), out);
+                let entries = self.read(entries);
+                if key == STRING {
+                    self.write_each(
+                        writer,
+                        entries,
+                        pair,
+                        ["{", "}"],
+                        out,
+                        |this, pair, parts, out| {
+                            let name = project(pair.clone(), i::Step::Elem(0), key);
+                            this.write(writer, name, parts, out);
+                            push_text(parts, ":");
+                            let held = project(pair, i::Step::Elem(1), held);
+                            this.write(writer, held, parts, out);
+                        },
+                    );
+                } else {
+                    self.write_list(writer, entries, pair, out);
+                }
+            }
+            i::Type::Tuple(elements) => {
+                let mut parts = Vec::new();
+                for (index, element) in elements.into_iter().enumerate() {
+                    push_text(&mut parts, if index == 0 { "[" } else { "," });
+                    let part = project(value.clone(), i::Step::Elem(index as u32), element);
+                    self.write(writer, part, &mut parts, out);
+                }
+                push_text(&mut parts, "]");
+                self.flush(writer, &mut parts, out);
+            }
+            _ if self.ctx.out.is_error(ty) => {
+                let fields = [
+                    ("name", i::Intrinsic::ErrorName),
+                    ("message", i::Intrinsic::ErrorMessage),
+                ]
+                .into_iter()
+                .map(|(name, key)| {
+                    (
+                        name.into(),
+                        made_call(key, vec![value.clone()], STRING),
+                        true,
+                    )
+                })
+                .collect();
+                let parts = vec![i::TemplatePart::Text("{".into())];
+                self.write_fields(writer, fields, parts, true, out);
+            }
+            i::Type::Named { decl, .. }
+                if matches!(self.ctx.out.decls[decl].kind, i::DeclKind::Enum { .. }) =>
+            {
+                self.write_enum(writer, value, decl, out);
+            }
+            _ => {
+                self.ctx.out.materialize_record_fields(ty);
+                let fields = self
+                    .ctx
+                    .out
+                    .record_fields(ty)
+                    .expect("an encoded record")
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, field)| {
+                        let part = project(value.clone(), i::Step::Field(index as u32), field.ty);
+                        let always = field.default.is_some_and(|default| !is_null(default));
+                        (spelled(field.name).into(), part, always)
+                    })
+                    .collect();
+                let parts = vec![i::TemplatePart::Text("{".into())];
+                self.write_fields(writer, fields, parts, true, out);
+            }
+        }
+    }
+
+    fn write_enum(
+        &mut self,
+        writer: i::LocalId,
+        value: i::Expr,
+        decl: i::DeclId,
+        out: &mut Vec<i::Stmt>,
+    ) {
+        let open = self.ctx.out.decls[decl].name == i::Name::Made(i::MadeName::JsonValue);
+        for (index, variant) in self.variants(value.ty, decl).into_iter().enumerate() {
+            let mut then = Vec::new();
+            let mut parts = Vec::new();
+            let fields: Vec<_> = variant
+                .fields
+                .into_iter()
+                .enumerate()
+                .map(|(field, (name, ty))| {
+                    let step = i::Step::Payload {
+                        variant: index as u32,
+                        field: field as u32,
+                    };
+                    (name, project(value.clone(), step, ty), false)
+                })
+                .collect();
+            if open {
+                // `json.Value` is the JSON that it holds (17.7).
+                match fields.into_iter().next() {
+                    Some((_, held, _)) => self.write(writer, held, &mut parts, &mut then),
+                    None => push_text(&mut parts, "null"),
+                }
+                self.flush(writer, &mut parts, &mut then);
+            } else if variant.payloads {
+                push_text(&mut parts, &format!("{{\"kind\":\"{}\"", variant.name));
+                self.write_fields(writer, fields, parts, false, &mut then);
+            } else {
+                let whole = match &variant.raw {
+                    Some(i::Lit::Int(raw)) => raw.to_string(),
+                    Some(i::Lit::Str(raw)) => quoted(raw),
+                    _ => quoted(&variant.name),
+                };
+                push_text(&mut parts, &whole);
+                self.flush(writer, &mut parts, &mut then);
+            }
+            then.push(stmt(i::StmtKind::Return(None), origin()));
+            out.push(when(
+                variant_test(value.clone(), index as u32, origin()),
+                then,
+                Vec::new(),
+            ));
+        }
+        // Every variant returns.
+        if let Some(i::Stmt {
+            kind: i::StmtKind::If { then, .. },
+            ..
+        }) = out.last_mut()
+        {
+            let last = std::mem::take(&mut then.stmts);
+            out.pop();
+            out.extend(last);
+        }
+        if matches!(
+            out.last(),
+            Some(i::Stmt {
+                kind: i::StmtKind::Return(None),
+                ..
+            })
+        ) {
+            out.pop();
+        }
+    }
+
+    fn write_list(
+        &mut self,
+        writer: i::LocalId,
+        list: i::Expr,
+        element: i::TypeId,
+        out: &mut Vec<i::Stmt>,
+    ) {
+        self.write_each(
+            writer,
+            list,
+            element,
+            ["[", "]"],
+            out,
+            |this, value, parts, out| {
+                this.write(writer, value, parts, out);
+            },
+        );
+    }
+
+    fn write_each(
+        &mut self,
+        writer: i::LocalId,
+        list: i::Expr,
+        element: i::TypeId,
+        [open, close]: [&str; 2],
+        out: &mut Vec<i::Stmt>,
+        each: impl FnOnce(&mut Self, i::Expr, &mut Vec<i::TemplatePart>, &mut Vec<i::Stmt>),
+    ) {
+        self.flush(writer, &mut vec![i::TemplatePart::Text(open.into())], out);
+        let length = made_call(i::Intrinsic::ArrayLength, vec![list.clone()], INT);
+        let counter = self.counter();
+        let mut body = Vec::new();
+        let mut comma = Vec::new();
+        self.flush(
+            writer,
+            &mut vec![i::TemplatePart::Text(",".into())],
+            &mut comma,
+        );
+        body.push(when(
+            binary(i::BinOp::Ne, self.read(counter), literal(0), origin()),
+            comma,
+            Vec::new(),
+        ));
+        let part = self.element(list, counter, element);
+        let mut parts = Vec::new();
+        each(self, part, &mut parts, &mut body);
+        self.flush(writer, &mut parts, &mut body);
+        out.push(self.range(counter, length, body));
+        self.flush(writer, &mut vec![i::TemplatePart::Text(close.into())], out);
+    }
+
+    fn counter(&mut self) -> i::LocalId {
+        self.temps += 1;
+        let name = i::Name::Temp {
+            prefix: i::TempPrefix::I,
+            n: self.temps,
+        };
+        let local = self.local(name, INT, i::LocalKind::LoopVar);
+        self.locals[local].counter = Some(i::CounterMark::Counter64);
+        local
+    }
+
+    fn element(&self, list: i::Expr, counter: i::LocalId, element: i::TypeId) -> i::Expr {
+        project(
+            list,
+            i::Step::Index {
+                index: Box::new(self.read(counter)),
+                check: i::IndexCheck {
+                    elem_may_be_null: self.is_optional(element),
+                },
+            },
+            element,
+        )
+    }
+
+    fn range(&self, counter: i::LocalId, to: i::Expr, body: Vec<i::Stmt>) -> i::Stmt {
+        stmt(
+            i::StmtKind::ForRange {
+                label: None,
+                counter,
+                range: i::RangeExpr {
+                    from: Box::new(literal(0)),
+                    to: Box::new(to),
+                    closed: false,
+                },
+                body: i::Block { stmts: body },
+            },
+            origin(),
+        )
+    }
+
+    fn variants(&mut self, ty: i::TypeId, decl: i::DeclId) -> Vec<Variant> {
+        self.ctx.out.materialize_record_fields(ty);
+        let i::DeclKind::Enum { variants, .. } = self.ctx.out.decls[decl].kind.clone() else {
+            unreachable!("an enum")
+        };
+        let payloads = variants.iter().any(|variant| !variant.fields.is_empty());
+        variants
+            .iter()
+            .enumerate()
+            .map(|(index, variant)| Variant {
+                name: spelled(&variant.name).into(),
+                raw: variant.raw.clone(),
+                payloads,
+                fields: variant
+                    .fields
+                    .iter()
+                    .enumerate()
+                    .map(|(field, declared)| {
+                        let ty = self
+                            .ctx
+                            .out
+                            .enum_variant_field(ty, index, field)
+                            .expect("the type of a payload field");
+                        (spelled(&declared.name).into(), ty)
+                    })
+                    .collect(),
+            })
+            .collect()
+    }
+
+    // ----- Decoding -----
+
+    fn ok(&self, at: At, value: Option<i::Expr>) -> i::Expr {
+        self.outcome(at, 0, value)
+    }
+
+    fn outcome(&self, at: At, variant: u32, value: Option<i::Expr>) -> i::Expr {
+        expr(
+            i::ExprKind::Variant {
+                ty: at.result,
+                variant,
+                payload: value.into_iter().collect(),
+            },
+            at.result,
+            origin(),
+        )
+    }
+
+    /// Returns the error that an operation of the runtime gives.
+    fn fail(
+        &mut self,
+        at: At,
+        key: i::Intrinsic,
+        value: Option<i::Expr>,
+        name: Option<&str>,
+    ) -> i::Stmt {
+        let error = self.ctx.json_type("JsonError");
+        let mut args = vec![self.read(at.reader)];
+        args.extend(value);
+        args.extend(name.map(text));
+        let error = made_call(key, args, error);
+        returned(self.outcome(at, 1, Some(error)), origin())
+    }
+
+    fn reader(&self, at: At, key: i::Intrinsic, args: Vec<i::Expr>, ty: i::TypeId) -> i::Expr {
+        let mut all = vec![self.read(at.reader)];
+        all.extend(args);
+        made_call(key, all, ty)
+    }
+
+    /// Opens an object or an array and gives its count, or returns the error.
+    fn open(
+        &mut self,
+        at: At,
+        value: i::Expr,
+        expected: i128,
+        out: &mut Vec<i::Stmt>,
+    ) -> i::LocalId {
+        let open = self.reader(
+            at,
+            i::Intrinsic::JsonOpen,
+            vec![value, literal(expected)],
+            INT,
+        );
+        let count = self.temp(INT, Some(open), out);
+        let fail = self.fail(at, i::Intrinsic::JsonError, None, None);
+        out.push(when(
+            binary(i::BinOp::Lt, self.read(count), literal(0), origin()),
+            vec![fail],
+            Vec::new(),
+        ));
+        count
+    }
+
+    fn read_call(
+        &mut self,
+        ty: i::TypeId,
+        reader: i::LocalId,
+        at: i::Expr,
+        result: i::TypeId,
+    ) -> i::Expr {
+        let item = self.ctx.json_function(i::JsonFn::Read, ty);
+        if let i::ItemRef::Own(id) = item {
+            self.calls.push((id.0 - FIRST) as usize);
+        }
+        let args = vec![i::Arg::Value(self.read(reader)), i::Arg::Value(at)];
+        expr(
+            i::ExprKind::Call(call(i::Callee::Fn(item), args, false, false)),
+            result,
+            origin(),
+        )
+    }
+
+    fn leaf(&self, ty: i::TypeId) -> bool {
+        matches!(
+            self.ctx.out.types[ty],
+            i::Type::Bool
+                | i::Type::Int
+                | i::Type::Float
+                | i::Type::Fixed(_)
+                | i::Type::String
+                | i::Type::Char
+                | i::Type::Bytes
+        )
+    }
+
+    /// Reads the value with the number `value`, or returns its error.
+    fn take(&mut self, at: At, value: i::Expr, ty: i::TypeId, out: &mut Vec<i::Stmt>) -> i::Expr {
+        if self.leaf(ty) {
+            let found = self.optional(ty);
+            let leaf = self.reader(at, i::Intrinsic::JsonRead, vec![value], found);
+            let local = self.temp(found, Some(leaf), out);
+            let fail = self.fail(at, i::Intrinsic::JsonError, None, None);
+            out.push(when(
+                binary(i::BinOp::Eq, self.read(local), null(found), origin()),
+                vec![fail],
+                Vec::new(),
+            ));
+            let present = project(self.read(local), i::Step::Unwrap { proved: true }, ty);
+            return self.moved(present);
+        }
+        let result = self.result(ty);
+        let call = self.read_call(ty, at.reader, value, result);
+        let taken = expr(i::ExprKind::Try(Box::new(call)), ty, origin());
+        let local = self.temp(ty, Some(taken), out);
+        self.moved(self.read(local))
+    }
+
+    /// Reads one field; a missing field takes its default, or is `null`, or is an error (17.5, rule 1).
+    fn take_field(
+        &mut self,
+        at: At,
+        name: &str,
+        ty: i::TypeId,
+        default: Option<i::Expr>,
+        out: &mut Vec<i::Stmt>,
+    ) -> i::Expr {
+        let find = self.reader(
+            at,
+            i::Intrinsic::JsonField,
+            vec![self.read(at.at), text(name)],
+            INT,
+        );
+        let found = self.temp(INT, Some(find), out);
+        let missing = binary(i::BinOp::Lt, self.read(found), literal(0), origin());
+        if let Some(default) = default {
+            let local = self.temp(ty, None, out);
+            let absent = vec![self.assign(local, default)];
+            let mut present = Vec::new();
+            let value = self.take(at, self.read(found), ty, &mut present);
+            present.push(self.assign(local, value));
+            out.push(when(missing, absent, present));
+            return self.moved(self.read(local));
+        }
+        // The kind of a missing value is `null`.
+        if !self.is_optional(ty) {
+            let fail = self.fail(
+                at,
+                i::Intrinsic::JsonMissing,
+                Some(self.read(at.at)),
+                Some(name),
+            );
+            out.push(when(missing, vec![fail], Vec::new()));
+        }
+        self.take(at, self.read(found), ty, out)
+    }
+
+    /// Reads the value at `at`. Without a value, the statements return.
+    fn read_parts(&mut self, at: At, ty: i::TypeId, out: &mut Vec<i::Stmt>) -> Option<i::Expr> {
+        let here = self.read(at.at);
+        Some(match self.ctx.out.types[ty].clone() {
+            _ if self.leaf(ty) => self.take(at, here, ty, out),
+            i::Type::Optional(inner) => {
+                let kind = self.reader(at, i::Intrinsic::JsonKind, vec![here.clone()], INT);
+                let absent = self.ok(at, Some(null(ty)));
+                out.push(conditional(
+                    binary(i::BinOp::Eq, kind, literal(0), origin()),
+                    absent,
+                    origin(),
+                ));
+                self.take(at, here, inner, out)
+            }
+            i::Type::Array(element) => {
+                let count = self.open(at, here, ARRAY, out);
+                let list = expr(i::ExprKind::Array(Vec::new()), ty, origin());
+                let list = self.temp(ty, Some(list), out);
+                self.read_each(at, count, out, |this, part, out| {
+                    let value = this.take(at, part, element, out);
+                    let more = expr(
+                        i::ExprKind::Array(vec![i::ArrayPart::Elem(value)]),
+                        ty,
+                        origin(),
+                    );
+                    this.change(i::Intrinsic::ArrayPush, list, vec![more])
+                });
+                self.moved(self.read(list))
+            }
+            i::Type::Set(element) => {
+                let count = self.open(at, here, ARRAY, out);
+                let set = made_call(i::Intrinsic::SetConstruct, Vec::new(), ty);
+                let set = self.temp(ty, Some(set), out);
+                self.read_each(at, count, out, |this, part, out| {
+                    let value = this.take(at, part, element, out);
+                    this.change(i::Intrinsic::SetAdd, set, vec![value])
+                });
+                self.moved(self.read(set))
+            }
+            i::Type::Map(key, held) => {
+                let object = key == STRING;
+                let count = self.open(at, here, if object { MAP } else { ARRAY }, out);
+                let map = made_call(i::Intrinsic::MapConstruct, Vec::new(), ty);
+                let map = self.temp(ty, Some(map), out);
+                let here = at.at;
+                self.read_each(at, count, out, |this, part, out| {
+                    let part = this.temp(INT, Some(part), out);
+                    if object {
+                        let value = this.take(at, this.read(part), held, out);
+                        let args = vec![this.read(here), this.read(part)];
+                        let name = this.reader(at, i::Intrinsic::JsonKey, args, STRING);
+                        let name = this.temp(STRING, Some(name), out);
+                        let name = this.moved(this.read(name));
+                        return this.change(i::Intrinsic::MapSet, map, vec![name, value]);
+                    }
+                    this.open(at, this.read(part), 2, out);
+                    let [name, value] = [(0, key), (1, held)].map(|(index, ty)| {
+                        let args = vec![this.read(part), literal(index)];
+                        let part = this.reader(at, i::Intrinsic::JsonItem, args, INT);
+                        this.take(at, part, ty, out)
+                    });
+                    this.change(i::Intrinsic::MapSet, map, vec![name, value])
+                });
+                self.moved(self.read(map))
+            }
+            i::Type::Tuple(elements) => {
+                self.open(at, here.clone(), elements.len() as i128, out);
+                let elements = elements
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, element)| {
+                        let args = vec![here.clone(), literal(index as i128)];
+                        let part = self.reader(at, i::Intrinsic::JsonItem, args, INT);
+                        self.take(at, part, element, out)
+                    })
+                    .collect();
+                expr(i::ExprKind::Tuple(elements), ty, origin())
+            }
+            _ if self.ctx.out.is_error(ty) => {
+                self.open(at, here, OBJECT, out);
+                let args = ["name", "message"]
+                    .map(|name| self.take_field(at, name, STRING, None, out))
+                    .to_vec();
+                made_call(i::Intrinsic::ErrorFrom, args, ty)
+            }
+            i::Type::Named { decl, .. }
+                if matches!(self.ctx.out.decls[decl].kind, i::DeclKind::Enum { .. }) =>
+            {
+                self.read_enum(at, ty, decl, out);
+                return None;
+            }
+            _ => {
+                self.open(at, here, OBJECT, out);
+                self.ctx.out.materialize_record_fields(ty);
+                let fields: Vec<_> = self
+                    .ctx
+                    .out
+                    .record_fields(ty)
+                    .expect("a decoded record")
+                    .into_iter()
+                    .map(|field| {
+                        let name: Box<str> = spelled(field.name).into();
+                        (name, field.ty, field.default.cloned())
+                    })
+                    .collect();
+                let fields = fields
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, (name, field, default))| {
+                        let default = default
+                            .filter(|default| !is_null(default))
+                            .map(|default| self.default(ty, index as u32, field, default));
+                        i::FieldInit {
+                            field: index as u32,
+                            value: self.take_field(at, &name, field, default, out),
+                            from: i::FieldFrom::Written,
+                        }
+                    })
+                    .collect();
+                expr(i::ExprKind::Record { ty, fields }, ty, origin())
+            }
+        })
+    }
+
+    /// The default value of a field of a record type, with the type arguments put in.
+    fn default(
+        &mut self,
+        of: i::TypeId,
+        index: u32,
+        ty: i::TypeId,
+        default: i::FieldDefault,
+    ) -> i::Expr {
+        let i::Type::Named { decl, args } = self.ctx.out.types[of].clone() else {
+            unreachable!("a field with a default")
+        };
+        match default {
+            i::FieldDefault::Constant(mut value) => {
+                value.ty = self.ctx.subst(value.ty, &args);
+                value
+            }
+            i::FieldDefault::Hidden(reference) => {
+                let mut ids = self.ctx.decl_ids.iter();
+                let (&def, _) = ids.find(|(_, id)| **id == decl).expect("a declared type");
+                let key = h::FnKey::Default(def, index);
+                self.main |= !self.ctx.facts.free.contains(&key);
+                let params = self.ctx.out.decls[decl].type_params.clone();
+                let mut invocation = call(i::Callee::Fn(reference), Vec::new(), false, false);
+                invocation.hidden = self.ctx.hidden_arguments(&params, &args);
+                invocation.type_args = args;
+                expr(i::ExprKind::Call(invocation), ty, origin())
+            }
+        }
+    }
+
+    fn change(&self, key: i::Intrinsic, target: i::LocalId, values: Vec<i::Expr>) -> i::Stmt {
+        let mut args = vec![i::Arg::Mut(place(target), i::MutPass::InPlace)];
+        args.extend(values.into_iter().map(i::Arg::Value));
+        stmt(
+            i::StmtKind::Expr(expr(
+                i::ExprKind::Call(call(i::Callee::Intrinsic(key), args, false, false)),
+                VOID,
+                origin(),
+            )),
+            origin(),
+        )
+    }
+
+    /// Visits the parts of the array or the object at `at`.
+    fn read_each(
+        &mut self,
+        at: At,
+        count: i::LocalId,
+        out: &mut Vec<i::Stmt>,
+        each: impl FnOnce(&mut Self, i::Expr, &mut Vec<i::Stmt>) -> i::Stmt,
+    ) {
+        let counter = self.counter();
+        let mut body = Vec::new();
+        let args = vec![self.read(at.at), self.read(counter)];
+        let part = self.reader(at, i::Intrinsic::JsonItem, args, INT);
+        let last = each(self, part, &mut body);
+        body.push(last);
+        let count = self.read(count);
+        out.push(self.range(counter, count, body));
+    }
+
+    fn read_enum(&mut self, at: At, ty: i::TypeId, decl: i::DeclId, out: &mut Vec<i::Stmt>) {
+        let here = self.read(at.at);
+        let variants = self.variants(ty, decl);
+        let made = |variant: usize, payload| {
+            expr(
+                i::ExprKind::Variant {
+                    ty,
+                    variant: variant as u32,
+                    payload,
+                },
+                ty,
+                origin(),
+            )
+        };
+        if self.ctx.out.decls[decl].name == i::Name::Made(i::MadeName::JsonValue) {
+            let kind = self.reader(at, i::Intrinsic::JsonKind, vec![here.clone()], INT);
+            let kind = self.temp(INT, Some(kind), out);
+            let last = variants.len() - 1;
+            // The variants stand in the order of the kinds. The last one also reports an invalid text.
+            for (index, variant) in variants.into_iter().enumerate() {
+                let mut then = Vec::new();
+                let payload = variant
+                    .fields
+                    .into_iter()
+                    .map(|(_, ty)| self.take(at, here.clone(), ty, &mut then))
+                    .collect();
+                let ok = self.ok(at, Some(made(index, payload)));
+                then.push(returned(ok, origin()));
+                if index == last {
+                    out.extend(then);
+                } else {
+                    let test = binary(
+                        i::BinOp::Eq,
+                        self.read(kind),
+                        literal(index as i128),
+                        origin(),
+                    );
+                    out.push(when(test, then, Vec::new()));
+                }
+            }
+            return;
+        }
+        let payloads = variants.iter().any(|variant| variant.payloads);
+        let whole = matches!(
+            variants.first(),
+            Some(Variant {
+                raw: Some(i::Lit::Int(_)),
+                ..
+            })
+        );
+        let (tag, value) = if payloads {
+            self.open(at, here.clone(), OBJECT, out);
+            let find = self.reader(at, i::Intrinsic::JsonField, vec![here, text("kind")], INT);
+            let found = self.temp(INT, Some(find), out);
+            let fail = self.fail(
+                at,
+                i::Intrinsic::JsonMissing,
+                Some(self.read(at.at)),
+                Some("kind"),
+            );
+            out.push(when(
+                binary(i::BinOp::Lt, self.read(found), literal(0), origin()),
+                vec![fail],
+                Vec::new(),
+            ));
+            (self.read(found), STRING)
+        } else {
+            (here, if whole { INT } else { STRING })
+        };
+        let read = self.take(at, tag.clone(), value, out);
+        let name = self.temp(value, Some(read), out);
+        for (index, variant) in variants.into_iter().enumerate() {
+            let expected = match &variant.raw {
+                Some(i::Lit::Int(raw)) => literal(*raw),
+                Some(i::Lit::Str(raw)) => text(raw),
+                _ => text(&variant.name),
+            };
+            let mut then = Vec::new();
+            let payload = variant
+                .fields
+                .into_iter()
+                .map(|(name, ty)| self.take_field(at, &name, ty, None, &mut then))
+                .collect();
+            let ok = self.ok(at, Some(made(index, payload)));
+            then.push(returned(ok, origin()));
+            out.push(when(
+                binary(i::BinOp::Eq, self.read(name), expected, origin()),
+                then,
+                Vec::new(),
+            ));
+        }
+        let unknown = self.fail(at, i::Intrinsic::JsonUnknown, Some(tag), None);
+        out.push(unknown);
+    }
+}
+
+/// A variant with the types of its payload fields.
+struct Variant {
+    name: Box<str>,
+    raw: Option<i::Lit>,
+    /// Whether a variant of the enum has a payload.
+    payloads: bool,
+    fields: Vec<(Box<str>, i::TypeId)>,
+}
+
+fn is_null(default: &i::FieldDefault) -> bool {
+    matches!(
+        default,
+        i::FieldDefault::Constant(i::Expr {
+            kind: i::ExprKind::Lit(i::Lit::Null),
+            ..
+        })
+    )
+}
+
+fn push_text(parts: &mut Vec<i::TemplatePart>, more: &str) {
+    if let Some(i::TemplatePart::Text(last)) = parts.last_mut() {
+        *last = format!("{last}{more}").into();
+    } else {
+        parts.push(i::TemplatePart::Text(more.into()));
+    }
+}
+
+/// A string of the source as JSON text (17.3).
+fn quoted(value: &str) -> String {
+    let mut out = String::from("\"");
+    for c in value.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\u{8}' => out.push_str("\\b"),
+            '\t' => out.push_str("\\t"),
+            '\n' => out.push_str("\\n"),
+            '\u{c}' => out.push_str("\\f"),
+            '\r' => out.push_str("\\r"),
+            c if c < ' ' => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}

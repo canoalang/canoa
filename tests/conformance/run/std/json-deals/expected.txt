@@ -1,0 +1,6 @@
+{"data":{"kind":"Ok","value":{"deals":[{"id":1,"title":"Roof \"A\"","amount":1200.5,"stage":{"kind":"Lead"},"owner":{"id":7,"name":"Ana"},"tags":["new"]},{"id":2,"title":"Café","amount":0.1,"stage":{"kind":"Won","at":"1766102400000"},"owner":{"id":8,"name":"Bo","email":"bo@example.com"},"tags":[]},{"id":3,"title":"","amount":3,"stage":{"kind":"Lost"},"owner":{"id":7,"name":"Ana"},"tags":[]}],"next":4,"totals":{"open":1200.5,"won":0.1}}},"at":"1766188800000"}
+true
+{"data":{"kind":"Err","error":"no session"},"at":"0"}
+Ok({ data: Err("no session"), at: 0 })
+$.data.value.deals[1].owner.id: expected a number, found a string
+$.data.value.deals[2].stage.kind: unknown variant "Gone"

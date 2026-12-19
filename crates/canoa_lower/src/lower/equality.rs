@@ -157,10 +157,10 @@ impl Module<'_> {
             let reference = match kind {
                 i::Type::Named { decl, .. } => {
                     let def = self.decl_order[decl.index()];
-                    if [self.sigs.prelude_error, self.sigs.prelude_task].contains(&Some(def)) {
+                    if matches!(self.sigs.defs[&def].kind, h::DefKind::Opaque { .. }) {
                         continue;
                     }
-                    if self.sigs.prelude_result == Some(def) {
+                    if self.runtime_data(def) {
                         let template = self.nominal_type(def);
                         if let Some(reference) = self.eq_fns.get(&template) {
                             *reference
@@ -232,14 +232,9 @@ impl Module<'_> {
         let origin = i::Origin::Made(Span::default());
         let (of, vis) = if let i::Type::Named { decl, .. } = self.out.types[ty] {
             let declaration = &self.out.decls[decl];
-            let name = match &declaration.name {
-                i::Name::User(name) => name.clone(),
-                i::Name::Made(i::MadeName::Result) => "cn_Result".into(),
-                _ => unreachable!(),
-            };
             (
-                i::DerivedOf::Named(name.clone()),
-                if declaration.vis == i::Vis::Private {
+                i::DerivedOf::Named(declaration.name.derived().into()),
+                if declaration.vis == i::Vis::Private || declaration.name.in_runtime() {
                     i::Vis::Private
                 } else {
                     i::Vis::Export

@@ -2021,3 +2021,617 @@ impl<T: CnShow + Clone> CnShow for CnSet<T> {
         self.values().cn_show(out);
     }
 }
+
+// ----- std:json -----
+
+/// `json.JsonError`.
+#[derive(Clone, PartialEq)]
+pub struct CnJsonError {
+    pub message: String,
+    pub path: String,
+}
+impl CnShow for CnJsonError {
+    fn cn_show(&self, out: &mut String) {
+        out.push_str("{ message: ");
+        self.message.cn_inner(out);
+        out.push_str(", path: ");
+        self.path.cn_inner(out);
+        out.push_str(" }");
+    }
+}
+impl CnCompare for CnJsonError {
+    fn cn_cmp(&self, other: &Self) -> i64 {
+        let order = self.message.cmp(&other.message);
+        order.then_with(|| self.path.cmp(&other.path)) as i64
+    }
+}
+/// `json.Value`.
+#[derive(Clone, PartialEq)]
+pub enum CnJsonValue {
+    Null,
+    Bool { value: bool },
+    Number { value: f64 },
+    String { value: String },
+    Array { items: Vec<CnJsonValue> },
+    Object { fields: CnMap<String, CnJsonValue> },
+}
+impl CnShow for CnJsonValue {
+    fn cn_show(&self, out: &mut String) {
+        let (name, held): (_, &dyn CnShow) = match self {
+            CnJsonValue::Null => return out.push_str("Null"),
+            CnJsonValue::Bool { value } => ("Bool(", value),
+            CnJsonValue::Number { value } => ("Number(", value),
+            CnJsonValue::String { value } => ("String(", value),
+            CnJsonValue::Array { items } => ("Array(", items),
+            CnJsonValue::Object { fields } => ("Object(", fields),
+        };
+        out.push_str(name);
+        held.cn_inner(out);
+        out.push(')');
+    }
+}
+/// A string as JSON text (prelude 17.3).
+pub fn json_quote(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 2);
+    out.push('"');
+    let mut from = 0;
+    for (at, byte) in text.bytes().enumerate() {
+        if byte >= b' ' && byte != b'"' && byte != b'\\' {
+            continue;
+        }
+        out.push_str(&text[from..at]);
+        from = at + 1;
+        match byte {
+            b'"' => out.push_str("\\\""),
+            b'\\' => out.push_str("\\\\"),
+            8 => out.push_str("\\b"),
+            9 => out.push_str("\\t"),
+            10 => out.push_str("\\n"),
+            12 => out.push_str("\\f"),
+            13 => out.push_str("\\r"),
+            _ => out.push_str(&format!("\\u{byte:04x}")),
+        }
+    }
+    out.push_str(&text[from..]);
+    out.push('"');
+    out
+}
+const JSON_BASE64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+/// `Bytes` as JSON text: Base64 with padding.
+pub fn json_base64(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4 + 2);
+    out.push('"');
+    for group in bytes.chunks(3) {
+        let byte = |at: usize| group.get(at).copied().unwrap_or(0) as usize;
+        let bits = byte(0) << 16 | byte(1) << 8 | byte(2);
+        for at in 0..4 {
+            out.push(if at > group.len() {
+                '='
+            } else {
+                JSON_BASE64[bits >> (18 - 6 * at) & 63] as char
+            });
+        }
+    }
+    out.push('"');
+    out
+}
+fn json_bytes(text: &str) -> Option<Vec<u8>> {
+    let text = text.as_bytes();
+    if !text.len().is_multiple_of(4) {
+        return None;
+    }
+    let body = match text {
+        [body @ .., b'=', b'='] | [body @ .., b'='] => body,
+        _ => text,
+    };
+    let mut out = Vec::with_capacity(text.len() / 4 * 3);
+    let (mut bits, mut count) = (0usize, 0);
+    for byte in body {
+        bits = bits << 6 | JSON_BASE64.iter().position(|known| known == byte)?;
+        count += 6;
+        if count >= 8 {
+            count -= 8;
+            out.push((bits >> count) as u8);
+            bits &= (1 << count) - 1;
+        }
+    }
+    (bits == 0).then_some(out)
+}
+/// One value of a text. The number of a value is its place in the list of the reader.
+struct JsonNode {
+    /// 0 `null`, 1 a boolean, 2 a number, 3 a string, 4 an array, 5 an object, -1 an invalid text.
+    kind: i64,
+    depth: usize,
+    /// The array or the object that holds the value, and its place there.
+    parent: usize,
+    place: usize,
+    /// The key of a member; whether it holds half of a surrogate pair.
+    key: String,
+    half_key: bool,
+    /// The scalars of a string, or the text of any other leaf.
+    text: String,
+    half: bool,
+    parts: Vec<usize>,
+    /// The members in the order of a map, once the value is read as one.
+    entries: std::cell::OnceCell<Vec<usize>>,
+}
+/// The parsed text of `json.decode`; it keeps the first error.
+pub struct CnJsonReader {
+    nodes: Vec<JsonNode>,
+    error: std::cell::RefCell<Option<CnJsonError>>,
+}
+struct JsonParser<'a> {
+    text: &'a str,
+    at: usize,
+}
+impl JsonParser<'_> {
+    fn peek(&self) -> Option<u8> {
+        self.text.as_bytes().get(self.at).copied()
+    }
+    fn space(&mut self) {
+        while let Some(b' ' | b'\t' | b'\n' | b'\r') = self.peek() {
+            self.at += 1;
+        }
+    }
+    fn eat(&mut self, byte: u8) -> bool {
+        let found = self.peek() == Some(byte);
+        self.at += usize::from(found);
+        found
+    }
+    fn digits(&mut self) -> bool {
+        let from = self.at;
+        while let Some(b'0'..=b'9') = self.peek() {
+            self.at += 1;
+        }
+        self.at > from
+    }
+    fn number(&mut self) -> bool {
+        self.eat(b'-');
+        if !self.eat(b'0') && !self.digits() || self.eat(b'.') && !self.digits() {
+            return false;
+        }
+        if self.eat(b'e') || self.eat(b'E') {
+            if !self.eat(b'+') {
+                self.eat(b'-');
+            }
+            return self.digits();
+        }
+        true
+    }
+    fn unit(&mut self) -> Option<u32> {
+        let hex = self.text.as_bytes().get(self.at..self.at + 4)?;
+        if !hex.iter().all(u8::is_ascii_hexdigit) {
+            return None;
+        }
+        self.at += 4;
+        u32::from_str_radix(std::str::from_utf8(hex).ok()?, 16).ok()
+    }
+    /// The text of a string after its first quote, and whether it holds half of a surrogate pair.
+    fn string(&mut self) -> Option<(String, bool)> {
+        let (mut out, mut half) = (String::new(), false);
+        loop {
+            let from = self.at;
+            while self
+                .peek()
+                .is_some_and(|b| b >= b' ' && b != b'"' && b != b'\\')
+            {
+                self.at += 1;
+            }
+            out.push_str(&self.text[from..self.at]);
+            if self.eat(b'"') {
+                return Some((out, half));
+            }
+            if !self.eat(b'\\') {
+                return None;
+            }
+            let escape = self.peek()?;
+            self.at += 1;
+            out.push(match escape {
+                b'"' | b'\\' | b'/' => escape as char,
+                b'b' => '\u{8}',
+                b'f' => '\u{c}',
+                b'n' => '\n',
+                b'r' => '\r',
+                b't' => '\t',
+                b'u' => {
+                    let mut unit = self.unit()?;
+                    if (0xD800..0xDC00).contains(&unit) {
+                        let after = self.at;
+                        let low = if self.eat(b'\\') && self.eat(b'u') {
+                            self.unit()
+                        } else {
+                            None
+                        };
+                        match low {
+                            Some(low @ 0xDC00..=0xDFFF) => {
+                                unit = 0x10000 + ((unit - 0xD800) << 10) + (low - 0xDC00);
+                            }
+                            _ => self.at = after,
+                        }
+                    }
+                    char::from_u32(unit).unwrap_or_else(|| {
+                        half = true;
+                        '\u{FFFD}'
+                    })
+                }
+                _ => return None,
+            });
+        }
+    }
+    /// Reads the whole text without recursion, so no depth is a problem.
+    fn nodes(&mut self) -> Option<Vec<JsonNode>> {
+        let mut nodes: Vec<JsonNode> = Vec::new();
+        let mut open: Vec<usize> = Vec::new();
+        loop {
+            self.space();
+            let parent = open.last().copied();
+            let (mut key, mut half_key) = (String::new(), false);
+            if parent.is_some_and(|parent| nodes[parent].kind == 5) {
+                if !self.eat(b'"') {
+                    return None;
+                }
+                (key, half_key) = self.string()?;
+                self.space();
+                if !self.eat(b':') {
+                    return None;
+                }
+                self.space();
+            }
+            let from = self.at;
+            let (mut text, mut half) = (String::new(), false);
+            let first = self.peek()?;
+            let kind = match first {
+                b'n' | b't' | b'f' => {
+                    let (word, kind) = match first {
+                        b'n' => ("null", 0),
+                        b't' => ("true", 1),
+                        _ => ("false", 1),
+                    };
+                    if !self.text[from..].starts_with(word) {
+                        return None;
+                    }
+                    self.at += word.len();
+                    kind
+                }
+                b'"' => {
+                    self.at += 1;
+                    (text, half) = self.string()?;
+                    3
+                }
+                b'[' | b'{' => {
+                    self.at += 1;
+                    if first == b'[' { 4 } else { 5 }
+                }
+                _ => {
+                    if !self.number() {
+                        return None;
+                    }
+                    2
+                }
+            };
+            if kind == 1 || kind == 2 {
+                text.push_str(&self.text[from..self.at]);
+            }
+            let index = nodes.len();
+            let place = parent.map_or(0, |parent| nodes[parent].parts.len());
+            if let Some(parent) = parent {
+                nodes[parent].parts.push(index);
+            }
+            nodes.push(JsonNode {
+                kind,
+                depth: open.len() + 1,
+                parent: parent.unwrap_or(0),
+                place,
+                key,
+                half_key,
+                text,
+                half,
+                parts: Vec::new(),
+                entries: std::cell::OnceCell::new(),
+            });
+            if kind >= 4 {
+                self.space();
+                if !self.eat(if kind == 4 { b']' } else { b'}' }) {
+                    open.push(index);
+                    continue;
+                }
+            }
+            // Closes each array and object that ends here.
+            loop {
+                self.space();
+                let Some(&last) = open.last() else {
+                    return (self.at == self.text.len()).then_some(nodes);
+                };
+                if self.eat(b',') {
+                    break;
+                }
+                if !self.eat(if nodes[last].kind == 4 { b']' } else { b'}' }) {
+                    return None;
+                }
+                open.pop();
+            }
+        }
+    }
+}
+pub fn json_parse(text: &str) -> CnJsonReader {
+    let nodes = JsonParser { text, at: 0 }.nodes().unwrap_or_else(|| {
+        vec![JsonNode {
+            kind: -1,
+            depth: 1,
+            parent: 0,
+            place: 0,
+            key: String::new(),
+            half_key: false,
+            text: String::new(),
+            half: false,
+            parts: Vec::new(),
+            entries: std::cell::OnceCell::new(),
+        }]
+    });
+    CnJsonReader {
+        nodes,
+        error: std::cell::RefCell::new(None),
+    }
+}
+impl CnJsonReader {
+    fn node(&self, at: i64) -> &JsonNode {
+        &self.nodes[at as usize]
+    }
+    fn path(&self, at: i64) -> String {
+        let (mut steps, mut at) = (Vec::new(), at as usize);
+        while at != 0 {
+            let node = &self.nodes[at];
+            let parent = &self.nodes[node.parent];
+            steps.push(if parent.kind == 4 {
+                format!("[{}]", node.place)
+            } else if parent.entries.get().is_some() {
+                format!("[{}]", json_quote(&node.key))
+            } else {
+                format!(".{}", node.key)
+            });
+            at = node.parent;
+        }
+        steps.push("$".to_string());
+        steps.reverse();
+        steps.concat()
+    }
+    fn fail<T>(&self, at: i64, message: impl Into<String>) -> Option<T> {
+        let error = CnJsonError {
+            message: message.into(),
+            path: self.path(at),
+        };
+        self.error.borrow_mut().get_or_insert(error);
+        None
+    }
+    fn expected<T>(&self, at: i64, expected: &str) -> Option<T> {
+        let found = match self.node(at).kind {
+            0 => "null",
+            1 => "a boolean",
+            2 => "a number",
+            3 => "a string",
+            4 => "an array",
+            5 => "an object",
+            _ => return self.fail(at, "invalid JSON"),
+        };
+        self.fail(at, format!("expected {expected}, found {found}"))
+    }
+    fn string(&self, at: i64) -> Option<&str> {
+        let node = self.node(at);
+        if node.kind != 3 {
+            return self.expected(at, "a string");
+        }
+        if node.half {
+            return self.fail(at, "half of a surrogate pair");
+        }
+        Some(&node.text)
+    }
+    fn number(&self, at: i64, expected: &str) -> Option<f64> {
+        let node = self.node(at);
+        if node.kind != 2 {
+            return self.expected(at, expected);
+        }
+        Some(node.text.parse().unwrap_or(0.0))
+    }
+    fn whole(&self, at: i64, low: i128, high: i128, name: &str) -> Option<i128> {
+        let wide = matches!(name, "i64" | "u64");
+        let value = if wide && self.node(at).kind == 3 {
+            let text = self.string(at)?;
+            let digits = text.strip_prefix('-').unwrap_or(text);
+            if digits.is_empty()
+                || !digits.bytes().all(|b| b.is_ascii_digit())
+                || digits.len() > 1 && digits.starts_with('0')
+            {
+                return self.fail(at, "invalid digits");
+            }
+            text.parse().unwrap_or(i128::MAX)
+        } else {
+            let value = self.number(
+                at,
+                if wide {
+                    "a number or a string"
+                } else {
+                    "a number"
+                },
+            )?;
+            if !value.is_finite() || value.trunc() != value {
+                return self.fail(at, "not a whole number");
+            }
+            value as i128
+        };
+        if value < low || value > high {
+            return self.fail(at, format!("out of range for {name}"));
+        }
+        Some(value)
+    }
+    /// The members in the order of a decoded map (prelude 17.5, rule 4).
+    fn entries(&self, at: i64) -> &[usize] {
+        self.node(at).entries.get_or_init(|| {
+            let mut places = std::collections::HashMap::new();
+            let mut members: Vec<usize> = Vec::new();
+            for &part in &self.node(at).parts {
+                let place = *places
+                    .entry(self.nodes[part].key.as_str())
+                    .or_insert(members.len());
+                if place == members.len() {
+                    members.push(part);
+                } else {
+                    members[place] = part;
+                }
+            }
+            let index = |part: &usize| {
+                let key = &self.nodes[*part].key;
+                let number = key
+                    .parse::<u32>()
+                    .ok()
+                    .filter(|n| *n != u32::MAX && n.to_string() == *key);
+                (number.is_none(), number)
+            };
+            members.sort_by_key(index);
+            members
+        })
+    }
+}
+/// Opens an array (`expected` is -1, or the number of elements), a map (-2) or a record (-3), and gives its count;
+/// -1 after an error.
+pub fn json_open(r: &CnJsonReader, at: i64, expected: i64) -> i64 {
+    let open = || {
+        let node = r.node(at);
+        let (kind, name) = if expected < -1 {
+            (5, "an object")
+        } else {
+            (4, "an array")
+        };
+        if node.kind != kind {
+            return r.expected(at, name);
+        }
+        if expected == -2 && node.parts.iter().any(|&part| r.nodes[part].half_key) {
+            return r.fail(at, "half of a surrogate pair");
+        }
+        if node.depth > 512 {
+            return r.fail(at, "nesting deeper than 512");
+        }
+        if expected >= 0 && node.parts.len() as i64 != expected {
+            let message = format!("expected {expected} elements, found {}", node.parts.len());
+            return r.fail(at, message);
+        }
+        Some(if expected == -2 {
+            r.entries(at).len()
+        } else {
+            node.parts.len()
+        } as i64)
+    };
+    open().unwrap_or(-1)
+}
+pub fn json_item(r: &CnJsonReader, at: i64, index: i64) -> i64 {
+    let node = r.node(at);
+    node.entries.get().unwrap_or(&node.parts)[index as usize] as i64
+}
+pub fn json_key(r: &CnJsonReader, _at: i64, part: i64) -> String {
+    r.node(part).key.clone()
+}
+/// The member with this name, or -1; the last one wins.
+pub fn json_field(r: &CnJsonReader, at: i64, name: &str) -> i64 {
+    let named = |part: &&usize| r.nodes[**part].key == name && !r.nodes[**part].half_key;
+    r.node(at)
+        .parts
+        .iter()
+        .rev()
+        .find(named)
+        .map_or(-1, |part| *part as i64)
+}
+/// The kind of a value; a missing one is `null`.
+pub fn json_kind(r: &CnJsonReader, at: i64) -> i64 {
+    if at < 0 { 0 } else { r.node(at).kind }
+}
+pub fn json_error(r: &CnJsonReader) -> CnJsonError {
+    r.error.borrow().clone().unwrap_or_else(|| CnJsonError {
+        message: "invalid JSON".to_string(),
+        path: "$".to_string(),
+    })
+}
+pub fn json_missing(r: &CnJsonReader, at: i64, name: &str) -> CnJsonError {
+    CnJsonError {
+        message: "missing field".to_string(),
+        path: format!("{}.{name}", r.path(at)),
+    }
+}
+pub fn json_unknown(r: &CnJsonReader, at: i64) -> CnJsonError {
+    let node = r.node(at);
+    let mut message = "unknown variant ".to_string();
+    if node.kind == 3 {
+        message.push_str(&json_quote(&node.text));
+    } else {
+        write_float(&mut message, node.text.parse().unwrap_or(0.0));
+    }
+    CnJsonError {
+        message,
+        path: r.path(at),
+    }
+}
+/// A type that the reader reads as a whole.
+pub trait CnJsonLeaf: Sized {
+    fn cn_json(r: &CnJsonReader, at: i64) -> Option<Self>;
+}
+pub fn json_read<T: CnJsonLeaf>(r: &CnJsonReader, at: i64) -> Option<T> {
+    T::cn_json(r, at)
+}
+/// An `i64`; the type `int` has the same native type.
+pub fn json_wide(r: &CnJsonReader, at: i64) -> Option<i64> {
+    r.whole(at, i64::MIN as i128, i64::MAX as i128, "i64")
+        .map(|value| value as i64)
+}
+impl CnJsonLeaf for i64 {
+    fn cn_json(r: &CnJsonReader, at: i64) -> Option<Self> {
+        let max = (1 << 53) - 1;
+        r.whole(at, -max, max, "int").map(|value| value as i64)
+    }
+}
+macro_rules! json_whole {
+    ($($ty:ident)*) => {$(
+        impl CnJsonLeaf for $ty {
+            fn cn_json(r: &CnJsonReader, at: i64) -> Option<Self> {
+                r.whole(at, $ty::MIN as i128, $ty::MAX as i128, stringify!($ty)).map(|value| value as $ty)
+            }
+        }
+    )*};
+}
+json_whole!(i8 i16 i32 u8 u16 u32 u64);
+impl CnJsonLeaf for f64 {
+    fn cn_json(r: &CnJsonReader, at: i64) -> Option<Self> {
+        r.number(at, "a number")
+    }
+}
+impl CnJsonLeaf for f32 {
+    fn cn_json(r: &CnJsonReader, at: i64) -> Option<Self> {
+        r.number(at, "a number").map(|value| value as f32)
+    }
+}
+impl CnJsonLeaf for bool {
+    fn cn_json(r: &CnJsonReader, at: i64) -> Option<Self> {
+        let node = r.node(at);
+        if node.kind == 1 {
+            Some(node.text == "true")
+        } else {
+            r.expected(at, "a boolean")
+        }
+    }
+}
+impl CnJsonLeaf for String {
+    fn cn_json(r: &CnJsonReader, at: i64) -> Option<Self> {
+        r.string(at).map(str::to_string)
+    }
+}
+impl CnJsonLeaf for char {
+    fn cn_json(r: &CnJsonReader, at: i64) -> Option<Self> {
+        let mut scalars = r.string(at)?.chars();
+        match (scalars.next(), scalars.next()) {
+            (Some(only), None) => Some(only),
+            _ => r.fail(at, "expected one character"),
+        }
+    }
+}
+impl CnJsonLeaf for Vec<u8> {
+    fn cn_json(r: &CnJsonReader, at: i64) -> Option<Self> {
+        json_bytes(r.string(at)?).or_else(|| r.fail(at, "invalid Base64"))
+    }
+}

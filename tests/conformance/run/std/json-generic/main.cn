@@ -1,0 +1,50 @@
+import * as json from "std:json"
+import { Envelope, Ticket, describe, parse, wrap } from "./ticket"
+
+type User = { id: int, name: string, email?: string }
+type Box<T> = { value: T }
+enum Tree<T> { Leaf, Branch(left: Tree<T>, value: T, right: Tree<T>) }
+
+fn store(text: string): Result<Ticket[], json.JsonError> {
+  let found = try json.decode<Ticket[]>(text)
+  found.push({ title: "last" })
+  return .Ok(found)
+}
+
+export fn main() {
+  const good = json.decode<User[]>("[{\"id\":1,\"name\":\"Ana\"}]")
+  print(good)
+  const bad = json.decode<User>("{\"id\":1.5,\"name\":\"Bo\"}")
+  print(bad)
+  print(json.encode({ name: "Ana", age: 31 }))
+
+  const b: Box<int?> = { value: null }
+  print(json.encode(b))
+  print(json.decode<Box<int?>>("{}"))
+  print(json.decode<Box<int?>>("{\"value\":null}"))
+  print(json.decode<Box<int>>("{}"))
+  print(json.decode<Box<int>>("{\"value\":null}"))
+
+  const tree: Tree<int> = .Branch(.Branch(.Leaf, 1, .Leaf), 2, .Leaf)
+  const text = json.encode(tree)
+  print(text)
+  print(json.decode<Tree<int>>(text))
+
+  print(store("[{\"title\":\"a\"},{\"title\":\"b\",\"number\":9}]"))
+  print(store("[{\"title\":\"a\"},{\"number\":9}]"))
+
+  const list: int?[] = [1, null]
+  print(json.encode(list))
+  const nested: Map<string, Map<string, int?>> = Map([["a", Map([["x", 1], ["y", null]])]])
+  print(json.encode(nested))
+  print(json.decode<Map<string, Map<string, int?>>>("{\"a\":{\"y\":null}}"))
+  match (store("[]")) {
+    .Ok(tickets) => print(describe(tickets[0])),
+    .Err(e) => print(e),
+  }
+  const wrapped: Envelope = wrap(.Array([.Number(1), .Null]))
+  print(parse(json.encode(wrapped)) == .Ok(wrapped))
+  print(parse("{\"at\":true,\"body\":{\"a\":[]}}"))
+  const encoded = [1, 2, 3].map((n) => json.encode([n, n]))
+  print(encoded)
+}

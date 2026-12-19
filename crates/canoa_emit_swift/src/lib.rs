@@ -511,6 +511,8 @@ impl<'a> File<'a> {
                     "CnTask".to_string()
                 } else if is_result(self.ir, ty) {
                     "CnResult".to_string()
+                } else if self.ir.decls[*decl].name.in_runtime() {
+                    plain_name(&self.ir.decls[*decl].name)
                 } else {
                     self.top(&plain_name(&self.ir.decls[*decl].name))
                 };
@@ -557,12 +559,7 @@ impl<'a> File<'a> {
         id: canoa_ir::DeclId,
         origin: Origin,
     ) {
-        if matches!(
-            self.ir.decls[id].name,
-            Name::Made(
-                canoa_ir::MadeName::Result | canoa_ir::MadeName::Error | canoa_ir::MadeName::Task
-            )
-        ) {
+        if self.ir.decls[id].name.in_runtime() {
             return;
         }
         let declaration = &self.ir.decls[id];
@@ -3357,6 +3354,18 @@ impl<'a> Body<'a> {
             Intrinsic::ProcessExit => self.call_form(w, "cnExit", args),
             Intrinsic::ProcessArgs => w.text("cnArgs"),
             Intrinsic::HtmlEscape => self.call_form(w, "cnHtmlEscape", args),
+            Intrinsic::JsonParse => self.call_form(w, "cnJsonParse", args),
+            Intrinsic::JsonOpen => self.call_form(w, "cnJsonOpen", args),
+            Intrinsic::JsonItem => self.call_form(w, "cnJsonItem", args),
+            Intrinsic::JsonKey => self.call_form(w, "cnJsonKey", args),
+            Intrinsic::JsonField => self.call_form(w, "cnJsonField", args),
+            Intrinsic::JsonKind => self.call_form(w, "cnJsonKind", args),
+            Intrinsic::JsonRead => self.call_form(w, "cnJsonRead", args),
+            Intrinsic::JsonError => self.call_form(w, "cnJsonError", args),
+            Intrinsic::JsonMissing => self.call_form(w, "cnJsonMissing", args),
+            Intrinsic::JsonUnknown => self.call_form(w, "cnJsonUnknown", args),
+            Intrinsic::JsonQuote => self.call_form(w, "cnJsonQuote", args),
+            Intrinsic::JsonBase64 => self.call_form(w, "cnJsonBase64", args),
             Intrinsic::CellNew => self.call_form(w, "CnVar", args),
             Intrinsic::CoreNativeIn => {
                 if matches!(self.ty(arg(call, 0).ty), Type::Optional(_)) {

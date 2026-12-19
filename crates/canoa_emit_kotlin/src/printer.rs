@@ -14,7 +14,7 @@ use canoa_ir::{
 
 use crate::float_text::float_literal;
 use crate::names::{base, camel, file_path, package, raw, spell, string_literal};
-use crate::{ASYNC, CELL, ENTRY, FLOAT, INT, STR};
+use crate::{ASYNC, CELL, ENTRY, FLOAT, INT, JSON, STR};
 
 /// One level of indentation.
 pub(crate) const INDENT: &str = "    ";
@@ -89,6 +89,14 @@ pub(crate) fn print_module(ir: &FileIr, options: &EmitOptions) -> (OutputFile, u
         });
     }
     w.newline();
+    if ir.decls.iter().any(|(_, declaration)| {
+        matches!(
+            declaration.name,
+            Name::Made(canoa_ir::MadeName::JsonError | canoa_ir::MadeName::JsonValue)
+        )
+    }) {
+        printer.need(JSON | FLOAT);
+    }
     (
         w.finish(file_path(&ir.module, options).into()),
         printer.needs.get(),
@@ -527,14 +535,7 @@ impl Printer<'_> {
         for import in &self.ir.imports {
             for name in &import.names {
                 if let ImportName::Type(id) = name {
-                    if matches!(
-                        self.ir.decls[*id].name,
-                        Name::Made(
-                            canoa_ir::MadeName::Result
-                                | canoa_ir::MadeName::Error
-                                | canoa_ir::MadeName::Task
-                        )
-                    ) {
+                    if self.ir.decls[*id].name.in_runtime() {
                         continue;
                     }
                     w.newline();
@@ -2600,7 +2601,8 @@ impl Printer<'_> {
             | Intrinsic::EnvGet
             | Intrinsic::ProcessExit
             | Intrinsic::ProcessArgs
-            | Intrinsic::HtmlEscape => Shape::Call,
+            | Intrinsic::HtmlEscape
+            | canoa_ir::json_intrinsics!() => Shape::Call,
         }
     }
 
@@ -3361,6 +3363,54 @@ impl Printer<'_> {
             Intrinsic::TimeNow => w.text("System.currentTimeMillis()"),
             Intrinsic::TimeMonotonic => w.text("cnTimeMonotonic()"),
             Intrinsic::ProcessArgs => w.text("cnArgs()"),
+            canoa_ir::json_intrinsics!() => {
+                self.need(JSON | FLOAT);
+                w.text(match key {
+                    Intrinsic::JsonParse => "cnJsonParse(",
+                    Intrinsic::JsonOpen => "cnJsonOpen(",
+                    Intrinsic::JsonItem => "cnJsonItem(",
+                    Intrinsic::JsonKey => "cnJsonKey(",
+                    Intrinsic::JsonField => "cnJsonField(",
+                    Intrinsic::JsonKind => "cnJsonKind(",
+                    Intrinsic::JsonError => "cnJsonError(",
+                    Intrinsic::JsonMissing => "cnJsonMissing(",
+                    Intrinsic::JsonUnknown => "cnJsonUnknown(",
+                    Intrinsic::JsonQuote => "cnJsonQuote(",
+                    Intrinsic::JsonRead => {
+                        let Type::Optional(inner) = *self.ty(result) else {
+                            unreachable!("a leaf that may be absent")
+                        };
+                        match self.ty(inner) {
+                            Type::Int => "cnJsonInt(",
+                            Type::Float => "cnJsonFloat(",
+                            Type::Bool => "cnJsonBool(",
+                            Type::String => "cnJsonString(",
+                            Type::Char => "cnJsonChar(",
+                            Type::Bytes => "cnJsonBytes(",
+                            Type::Fixed(fixed) => match fixed {
+                                Fixed::I8 => "cnJsonI8(",
+                                Fixed::I16 => "cnJsonI16(",
+                                Fixed::I32 => "cnJsonI32(",
+                                Fixed::I64 => "cnJsonI64(",
+                                Fixed::U8 => "cnJsonU8(",
+                                Fixed::U16 => "cnJsonU16(",
+                                Fixed::U32 => "cnJsonU32(",
+                                Fixed::U64 => "cnJsonU64(",
+                                Fixed::F32 => "cnJsonF32(",
+                            },
+                            other => unreachable!("not a leaf: {other:?}"),
+                        }
+                    }
+                    _ => "cnJsonBase64(",
+                });
+                for index in 0..call.args.len() {
+                    if index != 0 {
+                        w.text(", ");
+                    }
+                    self.expr(w, fx, arg(call, index));
+                }
+                w.text(")");
+            }
             Intrinsic::EnvGet | Intrinsic::ProcessExit | Intrinsic::HtmlEscape => {
                 w.text(match key {
                     Intrinsic::EnvGet => "cnEnvGet(",
