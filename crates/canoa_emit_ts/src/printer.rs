@@ -80,6 +80,9 @@ enum Rt {
     StrStripSuffix,
     StrSplitOnce,
     StrChars,
+    Utf8Encode,
+    Utf8Decode,
+    BytesEq,
     ToFixed,
     ParseFloat,
     CharFrom,
@@ -89,7 +92,7 @@ enum Rt {
 const RESULT_TYPE: u64 = 1 << 62;
 const ERROR_TYPE: u64 = 1 << 63;
 
-const RT_NAMES: [&str; 58] = [
+const RT_NAMES: [&str; 61] = [
     "cn_args",
     "cn_assert",
     "cn_convTrap",
@@ -144,6 +147,9 @@ const RT_NAMES: [&str; 58] = [
     "cn_strStripSuffix",
     "cn_strSplitOnce",
     "cn_strChars",
+    "cn_utf8Encode",
+    "cn_utf8Decode",
+    "cn_bytesEq",
     "cn_toFixed",
     "cn_parseFloat",
     "cn_charFrom",
@@ -158,6 +164,7 @@ const RESERVED: &[&str] = &[
     "Math",
     "NaN",
     "String",
+    "Uint8Array",
     "arguments",
     "await",
     "break",
@@ -325,6 +332,7 @@ fn ts_type_in(ir: &FileIr, ty: &Type, parameters: &[canoa_ir::TypeParam]) -> Str
         Type::Fixed(fixed) if is_wide(*fixed) => "bigint",
         Type::Fixed(_) | Type::Char => "number",
         Type::String => "string",
+        Type::Bytes => "Uint8Array",
         Type::Optional(inner) if matches!(ir.types[*inner], Type::Fn { .. }) => {
             return format!(
                 "({}) | undefined",
@@ -2404,7 +2412,8 @@ impl<'a> Printer<'a> {
                             matches!(op, BinOp::Rem | BinOp::Pow | BinOp::Eq | BinOp::Ne)
                         }
                         Type::String => *op != BinOp::Add,
-                        Type::Param(_)
+                        Type::Bytes
+                        | Type::Param(_)
                         | Type::Fn { .. }
                         | Type::Cell(_)
                         | Type::Bool
@@ -2783,6 +2792,21 @@ impl<'a> Printer<'a> {
                     );
                 }
                 (Type::String, BinOp::Add, _) => seq(w, &[A, T(" + "), B]),
+                (Type::Bytes, BinOp::Eq | BinOp::Ne, _) => {
+                    let head = if op == BinOp::Eq { "(" } else { "(!" };
+                    seq(
+                        w,
+                        &[
+                            T(head),
+                            R(Rt::BytesEq),
+                            T("("),
+                            ArgA,
+                            T(", "),
+                            ArgB,
+                            T("))"),
+                        ],
+                    );
+                }
                 (_, BinOp::Eq | BinOp::Ne, _) => {
                     // spec gap: tsc reports TS2367 for disjoint literal refinements of valid Canoa operands.
                     // Widen only the type, leaving the equality and its evaluation unchanged.
@@ -3527,6 +3551,23 @@ impl<'a> Printer<'a> {
             Intrinsic::StringIsEmpty => {
                 return self.seq(w, fx, s, s, &[T("("), A, T(" === \"\")")]);
             }
+            Intrinsic::BytesLength => return self.seq(w, fx, s, s, &[A, T(".length")]),
+            Intrinsic::BytesFrom => {
+                return self.seq(w, fx, s, s, &[T("Uint8Array.from("), ArgA, T(")")]);
+            }
+            Intrinsic::BytesToArray => {
+                return self.seq(w, fx, s, s, &[T("Array.from("), ArgA, T(")")]);
+            }
+            Intrinsic::BytesSlice => {
+                self.operand(w, fx, s, true);
+                w.text(".slice(");
+                self.expr(w, fx, arg(call, 1));
+                w.text(", ");
+                self.expr(w, fx, arg(call, 2));
+                return w.text(")");
+            }
+            Intrinsic::StringBytes => Rt::Utf8Encode,
+            Intrinsic::StringFromUtf8 => Rt::Utf8Decode,
             Intrinsic::StringIncludes => return native("includes", w),
             Intrinsic::StringStartsWith => return native("startsWith", w),
             Intrinsic::StringEndsWith => return native("endsWith", w),
@@ -3754,6 +3795,10 @@ impl<'a> Printer<'a> {
                     }
                 }
                 canoa_ir::DerivedKind::Copy => w.text("cn_v"),
+                canoa_ir::DerivedKind::Eq if self.ty(argument.of) == &Type::Bytes => {
+                    self.rt(w, Rt::BytesEq);
+                    w.text("(cn_a0, cn_a1)");
+                }
                 canoa_ir::DerivedKind::Eq => w.text("cn_a0 === cn_a1"),
                 canoa_ir::DerivedKind::Cmp => {
                     panic!("primitive generic comparison needs its runtime operation")
@@ -3814,6 +3859,7 @@ impl<'a> Printer<'a> {
             | Type::Shape { .. }
             | Type::Array(_)
             | Type::Map(_, _)
+            | Type::Bytes
             | Type::Set(_)
             | Type::Tuple(_)) => {
                 panic!("a value of type {ty:?} has no text")

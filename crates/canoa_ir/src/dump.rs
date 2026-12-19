@@ -167,6 +167,7 @@ fn ty(ir: &FileIr, id: TypeId) -> String {
         Type::Fixed(fixed) => fixed.name(),
         Type::String => "string",
         Type::Char => "char",
+        Type::Bytes => "Bytes",
         Type::Optional(inner) => return format!("{}?", ty(ir, inner)),
         Type::Array(element) => return format!("{}[]", ty(ir, element)),
         Type::Map(key, value) => return format!("Map<{}, {}>", ty(ir, key), ty(ir, value)),

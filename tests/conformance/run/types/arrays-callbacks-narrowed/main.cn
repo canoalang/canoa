@@ -1,0 +1,39 @@
+fn direct(text: string): int[] {
+  return text.chars().map((c: char) => c.code)
+}
+
+fn narrowed(text: string?): int[] {
+  if (text == null) { return [] }
+  return text.chars().map((c: char) => c.code)
+}
+
+fn arrays(xs: int[]?): int[] {
+  if (xs == null) { return [] }
+  return xs.map((x: int) => x * 2)
+}
+
+export fn main() {
+  print(direct("a"))
+  print(narrowed("a"))
+  print(arrays([1]))
+  print(deep({ items: [1, 2], total: null }))
+  print(field({ items: [1, 2], total: null }))
+}
+
+type Group = { items: int[]?, total: Result<int, string>? }
+
+fn deep(g: Group?): int[] {
+  if (g == null) { return [] }
+  const items = g.items
+  if (items == null) { return [] }
+  let seen = 0
+  let out = items.map((x: int) => { seen += x; return x + 1 })
+  out.push(seen)
+  return out
+}
+
+fn field(g: Group?): int[] {
+  if (g == null || g.items == null) { return [] }
+  const least = 1
+  return g.items.filter((x: int) => x > least)
+}

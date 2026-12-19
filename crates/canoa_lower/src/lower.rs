@@ -73,7 +73,8 @@ pub(crate) fn lower(
     let mut default_own = FxHashMap::default();
     let mut copy_own = FxHashMap::default();
     let mut eq_own = FxHashMap::default();
-    let function_types = equality::function_types(sigs);
+    let function_types = equality::types_without(sigs, false);
+    let no_text = equality::types_without(sigs, true);
     let mut format_own = FxHashMap::default();
     let mut record_items = FxHashMap::default();
     let mut index = 0;
@@ -117,6 +118,9 @@ pub(crate) fn lower(
             }
             eq_own.insert(def, i::ItemId(index));
             index += 1;
+            if no_text.contains(&def) {
+                continue;
+            }
             for kind in [i::DerivedKind::Show, i::DerivedKind::Inner] {
                 format_own.insert((def, kind), i::ItemId(index));
                 index += 1;
@@ -203,6 +207,7 @@ pub(crate) fn lower(
             h::TypeData::Fixed(fixed) => i::Type::Fixed(*fixed),
             h::TypeData::String => i::Type::String,
             h::TypeData::Char => i::Type::Char,
+            h::TypeData::Bytes => i::Type::Bytes,
             h::TypeData::Optional(inner) => i::Type::Optional(ctx.type_ids[inner.index()]),
             h::TypeData::Array(element) => i::Type::Array(ctx.type_ids[element.index()]),
             h::TypeData::Map(key, value) => {
@@ -334,7 +339,9 @@ pub(crate) fn lower(
                 origin,
             });
             for kind in [i::DerivedKind::Show, i::DerivedKind::Inner] {
-                let item = ctx.format_own[&(def, kind)];
+                let Some(&item) = ctx.format_own.get(&(def, kind)) else {
+                    continue;
+                };
                 ctx.format_fns.insert((kind, ty), i::ItemRef::Own(item));
                 let func = ctx.format_function(kind, ty, None);
                 assert_eq!(item.index(), ctx.out.items.len());
@@ -659,7 +666,7 @@ pub(crate) fn intern(ir: &mut i::FileIr, ty: i::Type) -> i::TypeId {
         return id;
     }
     ir.classes.push(match ty {
-        i::Type::String => i::TypeClass::SharedHeap,
+        i::Type::String | i::Type::Bytes => i::TypeClass::SharedHeap,
         i::Type::Optional(inner) => ir.classes[inner],
         i::Type::Tuple(ref parts) => parts
             .iter()
@@ -1975,6 +1982,7 @@ impl Module<'_> {
             h::Ty::Bool => i::Type::Bool,
             h::Ty::String => i::Type::String,
             h::Ty::Char => i::Type::Char,
+            h::Ty::Bytes => i::Type::Bytes,
             h::Ty::Optional(inner) => i::Type::Optional(self.type_of(inner)),
             h::Ty::Array(element) => i::Type::Array(self.type_of(element)),
             h::Ty::Map(key, value) => i::Type::Map(self.type_of(key), self.type_of(value)),
@@ -2914,7 +2922,12 @@ impl<'a, 'b> Function<'a, 'b> {
             store,
         } = target;
         let receiver = self.expr(receiver, out, false);
-        if let i::Type::Array(element) = self.ctx.out.types[receiver.ty] {
+        let element = match self.ctx.out.types[receiver.ty] {
+            i::Type::Array(element) => Some(element),
+            i::Type::Bytes => Some(self.ctx.out.byte_type()),
+            _ => None,
+        };
+        if let Some(element) = element {
             let mut index_prefix = Vec::new();
             let index = self.index_expr(index, &mut index_prefix);
             let plain_index = simple(&index)
@@ -2974,7 +2987,7 @@ impl<'a, 'b> Function<'a, 'b> {
             } = self.ctx.sigs.defs[&def].kind
             && matches!(
                 key.as_ref(),
-                "map.size" | "set.size" | "string.isEmpty" | "char.code"
+                "map.size" | "set.size" | "string.isEmpty" | "char.code" | "bytes.length"
             )
         {
             let op = intrinsic(key);
@@ -2982,7 +2995,7 @@ impl<'a, 'b> Function<'a, 'b> {
             if self.ctx.out.types[receiver.ty] == i::Type::Never {
                 return receiver;
             }
-            let receiver = if simple(&receiver) {
+            let receiver = if simple(&receiver) || stable_read(&receiver) {
                 receiver
             } else {
                 self.temp(receiver, out)
@@ -3065,7 +3078,7 @@ impl<'a, 'b> Function<'a, 'b> {
             } = self.ctx.sigs.defs[&def].kind
             && matches!(
                 key.as_ref(),
-                "map.size" | "set.size" | "string.isEmpty" | "char.code"
+                "map.size" | "set.size" | "string.isEmpty" | "char.code" | "bytes.length"
             )
         {
             let op = intrinsic(key);
@@ -3073,7 +3086,7 @@ impl<'a, 'b> Function<'a, 'b> {
             if self.ctx.out.types[receiver.ty] == i::Type::Never {
                 return receiver;
             }
-            let receiver = if simple(&receiver) {
+            let receiver = if simple(&receiver) || stable_read(&receiver) {
                 receiver
             } else {
                 self.temp(receiver, out)
@@ -3317,7 +3330,11 @@ impl<'a, 'b> Function<'a, 'b> {
                     let float = self.primitive(i::Type::Float);
                     value = self.convert_and_store(value, float, false);
                 }
-                let value = if simple(&value) {
+                // With no argument to change it before the call, a text or the bytes need no copy.
+                let direct = args.is_empty()
+                    && stable_read(&value)
+                    && matches!(operation, Some(canoa_ir::text_intrinsics!()));
+                let value = if simple(&value) || direct {
                     value
                 } else {
                     self.temp(value, out)
@@ -3393,7 +3410,8 @@ impl<'a, 'b> Function<'a, 'b> {
             } else {
                 value
             };
-            let value = if simple(&value) {
+            // `Bytes.from([..])` has one argument, so the new array needs no name.
+            let value = if simple(&value) || operation == Some(i::Intrinsic::BytesFrom) {
                 value
             } else {
                 self.temp(value, out)
@@ -5118,7 +5136,7 @@ impl<'a, 'b> Function<'a, 'b> {
             equality::expr(i::ExprKind::Lit(value), this.primitive(ty), origin)
         };
         match operation {
-            Some(i::Intrinsic::StringSlice) => {
+            Some(i::Intrinsic::StringSlice | i::Intrinsic::BytesSlice) => {
                 if values.len() == 1 {
                     let start = literal(self, i::Lit::Int(0), i::Type::Int);
                     values.push(i::Arg::Value(start));
@@ -7475,6 +7493,12 @@ fn intrinsic(key: &str) -> i::Intrinsic {
         "string.construct" => i::Intrinsic::StringConstruct,
         "string.count" => i::Intrinsic::StringCount,
         "string.isEmpty" => i::Intrinsic::StringIsEmpty,
+        "bytes.from" => i::Intrinsic::BytesFrom,
+        "bytes.toArray" => i::Intrinsic::BytesToArray,
+        "bytes.length" => i::Intrinsic::BytesLength,
+        "bytes.slice" => i::Intrinsic::BytesSlice,
+        "string.bytes" => i::Intrinsic::StringBytes,
+        "string.fromUtf8" => i::Intrinsic::StringFromUtf8,
         "string.chars" => i::Intrinsic::StringChars,
         "string.at" => i::Intrinsic::StringAt,
         "string.slice" => i::Intrinsic::StringSlice,

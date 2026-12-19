@@ -1144,6 +1144,28 @@ nonisolated public func cnSlice<T>(_ xs: [T], _ start: Int, _ end: Int) -> [T] {
     return Array(xs[start..<end])
 }
 
+nonisolated public func cnBytesSlice(_ b: [UInt8], _ start: Int, _ end: Int) -> [UInt8] {
+    return cnSlice(b, start, end)
+}
+
+/// The text whose UTF-8 encoding is `b`, or `nil` (numbers-and-text, section 12). The loop serves an Apple
+/// system below the floors of TGT4: the runtime compiles under the deployment target of the user.
+nonisolated public func cnUtf8Decode(_ b: [UInt8]) -> String? {
+    if #available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *) {
+        return String(validating: b, as: UTF8.self)
+    }
+    var decoder = Unicode.UTF8()
+    var bytes = b.makeIterator()
+    var text = String.UnicodeScalarView()
+    while true {
+        switch decoder.decode(&bytes) {
+        case .scalarValue(let scalar): text.append(scalar)
+        case .emptyInput: return String(text)
+        case .error: return nil
+        }
+    }
+}
+
 nonisolated public func cnSplice<T>(_ xs: inout [T], _ start: Int, _ count: Int, _ items: [T]) -> [T] {
     let start = cnArrayPos(start, xs.count)
     let count = min(max(count, 0), xs.count - start)

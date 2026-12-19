@@ -584,6 +584,8 @@ impl Module<'_> {
             Type::Fixed(fixed) => self.native_type(fixed.name()),
             Type::String if view => return format!("&{}", self.native_type("str")),
             Type::String => self.native_type("String"),
+            Type::Bytes if view => return format!("&[{}]", self.native_type("u8")),
+            Type::Bytes => return format!("::std::vec::Vec<{}>", self.native_type("u8")),
             Type::Array(element) => {
                 return if view {
                     format!("&[{}]", self.type_text(*element, false))
@@ -1385,7 +1387,9 @@ impl<'a> Body<'a> {
                 sep = true;
                 let local = self.local(parameter.local);
                 w.text(&public_name(&local.name));
-                if parameter.mode == ParamMode::Owned && matches!(self.ty(local.ty), Type::String) {
+                if parameter.mode == ParamMode::Owned
+                    && matches!(self.ty(local.ty), Type::String | Type::Bytes)
+                {
                     w.text(".to_owned()");
                 }
             }
@@ -2069,10 +2073,13 @@ impl<'a> Body<'a> {
                         };
                         match self.ty(applied) {
                             Type::String => format!("{value}.as_str()"),
-                            Type::Array(_) => format!("{value}.as_slice()"),
+                            Type::Bytes | Type::Array(_) => format!("{value}.as_slice()"),
                             Type::Optional(inner) => format!(
                                 "{value}{}",
-                                if matches!(self.ty(*inner), Type::String | Type::Array(_)) {
+                                if matches!(
+                                    self.ty(*inner),
+                                    Type::String | Type::Bytes | Type::Array(_)
+                                ) {
                                     ".as_deref()"
                                 } else {
                                     ".as_ref()"
@@ -2108,7 +2115,10 @@ impl<'a> Body<'a> {
                         text.push_str(".as_mut()");
                     } else if !plain && !view {
                         text.push_str(
-                            if matches!(self.ty(*inner), Type::String | Type::Array(_)) {
+                            if matches!(
+                                self.ty(*inner),
+                                Type::String | Type::Bytes | Type::Array(_)
+                            ) {
                                 ".as_deref()"
                             } else {
                                 ".as_ref()"
@@ -2136,7 +2146,7 @@ impl<'a> Body<'a> {
             }
             match self.ty(ty) {
                 Type::String => text.push_str(".as_str()"),
-                Type::Array(_) => text.push_str(".as_slice()"),
+                Type::Bytes | Type::Array(_) => text.push_str(".as_slice()"),
                 _ => {}
             }
         }
@@ -2256,7 +2266,8 @@ impl<'a> Body<'a> {
                     ..
                 }
             );
-            let borrowed_slice = matches!(self.ty(*inner), Type::String | Type::Array(_));
+            let borrowed_slice =
+                matches!(self.ty(*inner), Type::String | Type::Bytes | Type::Array(_));
             if self.is_view(e) {
                 return if want == Want::Owned || copy {
                     (
@@ -2342,13 +2353,14 @@ impl<'a> Body<'a> {
                 ("", "")
             };
         }
-        if !matches!(self.ty(e.ty), Type::String) {
+        let bytes = matches!(self.ty(e.ty), Type::Bytes);
+        if !bytes && !matches!(self.ty(e.ty), Type::String) {
             return ("", "");
         }
         if self.is_view(e) {
             // Materialize a view at an owned boundary; cloning &str only copies its reference.
             return if want == Want::Owned {
-                ("", ".to_string()")
+                ("", if bytes { ".to_vec()" } else { ".to_string()" })
             } else {
                 ("", "")
             };
@@ -2515,7 +2527,7 @@ impl<'a> Body<'a> {
             | Intrinsic::MathRound
             | Intrinsic::MathSqrt
             | Intrinsic::StringConstruct => true,
-            Intrinsic::ArrayLength => false,
+            Intrinsic::ArrayLength | Intrinsic::BytesLength => false,
             // The comparison `s.is_empty()` and its siblings are method calls.
             canoa_ir::text_intrinsics!() => true,
             // The code of a `char` is a cast.
@@ -2630,7 +2642,10 @@ impl<'a> Body<'a> {
                     let view = match self.ty(ty) {
                         _ if self.m.ir.classes[ty] == canoa_ir::TypeClass::Plain => "",
                         Type::Optional(inner) => {
-                            if matches!(self.ty(*inner), Type::String | Type::Array(_)) {
+                            if matches!(
+                                self.ty(*inner),
+                                Type::String | Type::Bytes | Type::Array(_)
+                            ) {
                                 args.push(format!("cn_c{index}.as_deref()"));
                             } else {
                                 args.push(format!("cn_c{index}.as_ref()"));
@@ -3220,14 +3235,17 @@ impl<'a> Body<'a> {
                     && self.is_view(value)
                     && let Type::Optional(actual) = self.ty(value.ty)
                     && (!matches!(self.ty(*inner), Type::Param(_))
-                        || !matches!(self.ty(*actual), Type::String | Type::Array(_)))
+                        || !matches!(
+                            self.ty(*actual),
+                            Type::String | Type::Bytes | Type::Array(_)
+                        ))
                 {
                     return self.expr(w, value, At::Any, Want::View);
                 }
                 if matches!(self.ty(value.ty), Type::Optional(_)) {
                     self.expr(w, value, At::Operand, Want::Owned);
                     w.text(
-                        if matches!(self.ty(*inner), Type::Array(_) | Type::String) {
+                        if matches!(self.ty(*inner), Type::Array(_) | Type::Bytes | Type::String) {
                             ".as_deref()"
                         } else {
                             ".as_ref()"
@@ -3297,7 +3315,8 @@ impl<'a> Body<'a> {
         for (index, (&formal, &actual)) in formal.iter().zip(actual).enumerate() {
             let name = format!("cn_a{index}");
             names.push(format!("{name}: {}", self.type_text(actual, true)));
-            let text_or_array = |ty: TypeId| matches!(self.ty(ty), Type::String | Type::Array(_));
+            let text_or_array =
+                |ty: TypeId| matches!(self.ty(ty), Type::String | Type::Bytes | Type::Array(_));
             args.push(match (self.ty(formal), self.ty(actual)) {
                 _ if !contains_parameter(self.m.ir, formal) => name,
                 (Type::Optional(_), Type::Optional(_)) if plain(actual) => {
@@ -3307,7 +3326,9 @@ impl<'a> Body<'a> {
                     format!("{name}.map(|cn_v| cn_v.to_owned()).as_ref()")
                 }
                 _ if plain(actual) => format!("&{name}"),
-                (Type::Param(_), Type::String | Type::Array(_)) => format!("&{name}.to_owned()"),
+                (Type::Param(_), Type::String | Type::Bytes | Type::Array(_)) => {
+                    format!("&{name}.to_owned()")
+                }
                 (Type::Param(_), Type::Optional(inner)) if text_or_array(*inner) => {
                     format!("&{name}.map(|cn_v| cn_v.to_owned())")
                 }
@@ -3337,7 +3358,8 @@ impl<'a> Body<'a> {
     /// a `&T` there, and a function with the concrete type takes the view of that type.
     fn generic_function(&self, formal: &[TypeId], actual: &[TypeId], ty: TypeId) -> String {
         let plain = |ty: TypeId| self.m.ir.classes[ty] == canoa_ir::TypeClass::Plain;
-        let text_or_array = |ty: TypeId| matches!(self.ty(ty), Type::String | Type::Array(_));
+        let text_or_array =
+            |ty: TypeId| matches!(self.ty(ty), Type::String | Type::Bytes | Type::Array(_));
         let mut types = Vec::new();
         let mut args = Vec::new();
         for (index, (&formal, &actual)) in formal.iter().zip(actual).enumerate() {
@@ -3597,7 +3619,7 @@ impl<'a> Body<'a> {
         }
         match self.ty(element) {
             Type::String => format!("{name}.as_str()"),
-            Type::Array(_) => format!("{name}.as_slice()"),
+            Type::Bytes | Type::Array(_) => format!("{name}.as_slice()"),
             _ => name.into(),
         }
     }
@@ -3684,6 +3706,21 @@ impl<'a> Body<'a> {
     /// A method of `string` (numbers-and-text, sections 9.2 and 10.13). Its result is owned.
     fn text_method(&self, w: &mut CodeWriter, key: Intrinsic, call: &Call) {
         let (head, tail) = match key {
+            Intrinsic::BytesFrom if !matches!(arg(call, 0).kind, ExprKind::Use { .. }) => {
+                return self.expr(w, arg(call, 0), At::Operand, Want::Owned);
+            }
+            Intrinsic::BytesFrom | Intrinsic::BytesToArray => (".to_vec(", ")"),
+            Intrinsic::BytesLength => {
+                self.expr(w, arg(call, 0), At::Operand, Want::Natural);
+                return w.text(&format!(".len() as {}", self.m.native_type("i64")));
+            }
+            Intrinsic::BytesSlice => ("bytes_slice(", ")"),
+            Intrinsic::StringBytes => (".as_bytes(", ").to_vec()"),
+            Intrinsic::StringFromUtf8 => {
+                w.text("::std::str::from_utf8(");
+                self.expr(w, arg(call, 0), At::Any, Want::View);
+                return w.text(").ok().map(String::from)");
+            }
             Intrinsic::StringIsEmpty => (".is_empty(", ")"),
             Intrinsic::StringChars => (".chars(", ").collect::<Vec<char>>()"),
             Intrinsic::StringIncludes => (".contains(", ")"),
@@ -3808,9 +3845,9 @@ impl<'a> Body<'a> {
                 } else {
                     match self.ty(element) {
                         Type::String => "cn_e.as_str()",
-                        Type::Array(_) => "cn_e.as_slice()",
+                        Type::Bytes | Type::Array(_) => "cn_e.as_slice()",
                         Type::Optional(inner) => match self.ty(*inner) {
-                            Type::String | Type::Array(_) => "cn_e.as_deref()",
+                            Type::String | Type::Bytes | Type::Array(_) => "cn_e.as_deref()",
                             _ => "cn_e.as_ref()",
                         },
                         _ => "cn_e",
@@ -4426,6 +4463,7 @@ impl<'a> Body<'a> {
             | Type::Never
             | Type::Named { .. }
             | Type::Shape { .. }
+            | Type::Bytes
             | Type::Array(_)
             | Type::Map(_, _)
             | Type::Set(_)

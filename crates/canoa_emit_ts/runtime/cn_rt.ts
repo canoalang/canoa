@@ -18,6 +18,10 @@ type CnProcess = {
 };
 declare const console: { log(text: string): void; error(text: string): void };
 declare const TextEncoder: new () => { encode(text: string): Uint8Array };
+declare const TextDecoder: new (
+  label: string,
+  options: { fatal: boolean; ignoreBOM: boolean },
+) => { decode(bytes: Uint8Array): string };
 declare function queueMicrotask(callback: () => void): void;
 
 const cn_process: CnProcess | undefined = (globalThis as unknown as { process?: CnProcess }).process;
@@ -47,6 +51,23 @@ let cn_flat = 0;
 export function cn_utf8Encode(s: string): Uint8Array {
   cn_flat ^= s.charCodeAt(0);
   return cn_encoder.encode(s);
+}
+
+const cn_decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+
+/** The text whose UTF-8 encoding is `b`, with its byte order mark (numbers-and-text, section 12). */
+export function cn_utf8Decode(b: Uint8Array): string | undefined {
+  try {
+    return cn_decoder.decode(b);
+  } catch {
+    return undefined;
+  }
+}
+
+export function cn_bytesEq(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
 }
 
 /** The order of strings by scalars (STR5): -1, 0 or 1. */

@@ -462,6 +462,7 @@ impl BodyCheck<'_, '_> {
     /// The lambdas that the lowering keeps as a value. A lambda that only calls reach is written
     /// where it is called, unless its `try` has to leave it.
     pub(super) fn find_lambda_values(&mut self) {
+        self.out.lambda_values.clear();
         let callees: canoa_base::FxHashSet<_> = self
             .body
             .exprs
@@ -504,6 +505,41 @@ impl BodyCheck<'_, '_> {
                 );
             }
         }
+    }
+
+    /// Before narrowing, a method of an optional receiver is not resolved, so its `@called` marks are
+    /// read from the type inside the optional: a test for `null` may prove the receiver later.
+    pub(super) fn mark_called_on_optionals(&mut self) {
+        let mut called = Vec::new();
+        for (_, expr) in self.body.exprs.iter() {
+            let Expr::Call { callee, args, .. } = expr else {
+                continue;
+            };
+            let Expr::Member { receiver, name, .. } = self.body.exprs[*callee] else {
+                continue;
+            };
+            let TypeData::Optional(inner) = self.table.values[self.out.exprs[receiver]] else {
+                continue;
+            };
+            let owner = match self.table.values[inner] {
+                TypeData::Array(_) => "Array",
+                TypeData::Map(..) => "Map",
+                TypeData::Set(_) => "Set",
+                TypeData::Named(def, _) if self.sigs.prelude_result == Some(def) => "Result",
+                _ => continue,
+            };
+            let Some(def) = self.prelude_member(owner, self.name(name)) else {
+                continue;
+            };
+            if let DefKind::Fn { params, .. } = &self.sigs.defs[&def].kind {
+                for (param, arg) in params.iter().zip(args) {
+                    if let (true, Arg::Value(callback)) = (param.marks.0 & 1 != 0, arg) {
+                        called.push(*callback);
+                    }
+                }
+            }
+        }
+        self.called.extend(called);
     }
 
     /// The errors of VAL7 and VAL13 for captures, and the captures that have no lowering yet.

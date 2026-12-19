@@ -71,17 +71,21 @@ pub(super) fn variant_test(operand: i::Expr, variant: u32, origin: i::Origin) ->
     )
 }
 
-/// The records and enums with a function value in a field: they have no equality and no `Display`.
-pub(super) fn function_types(sigs: &h::Signatures) -> canoa_base::FxHashSet<h::DefId> {
-    fn holds(ty: &h::Ty, found: &canoa_base::FxHashSet<h::DefId>) -> bool {
+/// The records and enums with a function value in a field, which have no equality and no `Display`.
+/// With `bytes`, also those with a `Bytes`, which has no text (TYP7).
+pub(super) fn types_without(sigs: &h::Signatures, bytes: bool) -> canoa_base::FxHashSet<h::DefId> {
+    fn holds(ty: &h::Ty, found: &canoa_base::FxHashSet<h::DefId>, bytes: bool) -> bool {
         match ty {
             h::Ty::Fn { .. } => true,
-            h::Ty::Optional(inner) | h::Ty::Array(inner) | h::Ty::Set(inner) => holds(inner, found),
-            h::Ty::Map(key, value) => holds(key, found) || holds(value, found),
-            h::Ty::Tuple(parts) => parts.iter().any(|part| holds(part, found)),
-            h::Ty::Shape(fields) => fields.iter().any(|(_, ty)| holds(ty, found)),
+            h::Ty::Bytes => bytes,
+            h::Ty::Optional(inner) | h::Ty::Array(inner) | h::Ty::Set(inner) => {
+                holds(inner, found, bytes)
+            }
+            h::Ty::Map(key, value) => holds(key, found, bytes) || holds(value, found, bytes),
+            h::Ty::Tuple(parts) => parts.iter().any(|part| holds(part, found, bytes)),
+            h::Ty::Shape(fields) => fields.iter().any(|(_, ty)| holds(ty, found, bytes)),
             h::Ty::Named(def, args) => {
-                found.contains(def) || args.iter().any(|arg| holds(arg, found))
+                found.contains(def) || args.iter().any(|arg| holds(arg, found, bytes))
             }
             _ => false,
         }
@@ -92,12 +96,12 @@ pub(super) fn function_types(sigs: &h::Signatures) -> canoa_base::FxHashSet<h::D
         for (&def, sig) in &sigs.defs {
             let held = match &sig.kind {
                 h::DefKind::Record { fields, .. } => {
-                    fields.iter().any(|field| holds(&field.ty, &found))
+                    fields.iter().any(|field| holds(&field.ty, &found, bytes))
                 }
                 h::DefKind::Enum { variants, .. } => variants
                     .iter()
                     .flat_map(|variant| &variant.fields)
-                    .any(|field| holds(&field.ty, &found)),
+                    .any(|field| holds(&field.ty, &found, bytes)),
                 _ => false,
             };
             if held {

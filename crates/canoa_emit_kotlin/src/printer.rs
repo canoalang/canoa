@@ -170,6 +170,7 @@ fn kotlin_type_in(ir: &FileIr, ty: &Type, parameters: &[canoa_ir::TypeParam]) ->
         Type::Fixed(fixed) => fixed_name(*fixed),
         Type::String => "String",
         Type::Char => "Int",
+        Type::Bytes => "ByteArray",
         Type::Optional(inner) if matches!(ir.types[*inner], Type::Fn { .. }) => {
             return format!("({})?", kotlin_type_in(ir, &ir.types[*inner], parameters));
         }
@@ -1474,6 +1475,9 @@ impl Printer<'_> {
                         text = format!("cnIdx({text}, {index_text})");
                     } else {
                         text = format!("{text}[cnIndex({index_text}, {text}.size)]");
+                        if self.ty(ty) == &Type::Bytes {
+                            text.push_str(".toUByte()");
+                        }
                     }
                     ty = self.ir.projected_type(ty, std::slice::from_ref(step));
                 }
@@ -1986,6 +1990,13 @@ impl Printer<'_> {
         }
         if let Some(fixed) = self.fixed_operation(op, a.ty()) {
             return self.fixed_binary(w, fx, fixed, op, (a, b), mark.zero_test);
+        }
+        if self.ty(a.ty()) == &Type::Bytes {
+            w.text(if op == BinOp::Eq { "" } else { "!" });
+            self.operand(w, fx, a, Ctx::Tight);
+            w.text(".contentEquals(");
+            self.operand(w, fx, b, Ctx::Free);
+            return w.text(")");
         }
         let (form, float) = self.form(op, a.ty(), b.ty(), mark);
         match form {
@@ -2552,7 +2563,11 @@ impl Printer<'_> {
                 }
                 canoa_ir::DerivedKind::Copy => w.text(&format!("{{ cn_v: {ty} -> cn_v }}")),
                 canoa_ir::DerivedKind::Eq => {
-                    w.text(&format!("{{ cn_a0: {ty}, cn_a1: {ty} -> cn_a0 == cn_a1 }}"))
+                    let test = match self.ty(argument.of) {
+                        Type::Bytes => "cn_a0.contentEquals(cn_a1)",
+                        _ => "cn_a0 == cn_a1",
+                    };
+                    w.text(&format!("{{ cn_a0: {ty}, cn_a1: {ty} -> {test} }}"))
                 }
                 canoa_ir::DerivedKind::Cmp => {
                     panic!("primitive generic comparison needs its runtime operation")
@@ -3052,6 +3067,7 @@ impl Printer<'_> {
                     | Type::Never
                     | Type::Array(_)
                     | Type::Map(_, _)
+                    | Type::Bytes
                     | Type::Set(_)
                     | Type::Tuple(_)
                     | Type::Named { .. }
@@ -3150,6 +3166,15 @@ impl Printer<'_> {
     /// A method of `string` (numbers-and-text, sections 9.2 and 10.13).
     fn text_method(&self, w: &mut CodeWriter, fx: Fx<'_>, key: Intrinsic, call: &Call) {
         let head = match key {
+            Intrinsic::BytesLength => {
+                self.operand(w, fx, Opd::Expr(arg(call, 0)), Ctx::Tight);
+                return w.text(".size.toLong()");
+            }
+            Intrinsic::BytesFrom => "cnBytesFrom(",
+            Intrinsic::BytesToArray => "cnBytesToArray(",
+            Intrinsic::BytesSlice => "cnBytesSlice(",
+            Intrinsic::StringBytes => ".encodeToByteArray(",
+            Intrinsic::StringFromUtf8 => "cnUtf8Decode(",
             Intrinsic::StringIsEmpty => ".isEmpty(",
             Intrinsic::StringIncludes => ".contains(",
             Intrinsic::StringStartsWith => ".startsWith(",

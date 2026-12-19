@@ -139,7 +139,8 @@ fn equatable(ty: &Ty, owner: &[TypeParamTy], sigs: &Signatures, seen: &mut FxHas
         | Ty::Float
         | Ty::Fixed(_)
         | Ty::Char
-        | Ty::String => true,
+        | Ty::String
+        | Ty::Bytes => true,
         Ty::Param(i) => owner.get(*i as usize).is_some_and(|p| p.bounds.0 & 7 != 0),
         Ty::Optional(inner) | Ty::Array(inner) => equatable(inner, owner, sigs, seen),
         Ty::Tuple(parts) => parts.iter().all(|ty| equatable(ty, owner, sigs, seen)),

@@ -324,12 +324,13 @@ impl BodyCheck<'_, '_> {
         let receiver_ty = self.value(receiver, None);
         let receiver_ty = self.chain_input(id, receiver, receiver_ty, optional);
         let index_context = match self.table.values[receiver_ty] {
-            TypeData::Array(_) => Some(self.table.put(TypeData::Int)),
+            TypeData::Array(_) | TypeData::Bytes => Some(self.table.put(TypeData::Int)),
             _ => None,
         };
         let index_ty = self.value(index, index_context);
         match self.table.values[receiver_ty].clone() {
             TypeData::Array(element) => return element,
+            TypeData::Bytes => return self.table.put(TypeData::Fixed(crate::Fixed::U8)),
             TypeData::Tuple(parts) => {
                 if matches!(self.table.values[index_ty], TypeData::Error) {
                     return index_ty;

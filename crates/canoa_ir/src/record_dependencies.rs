@@ -31,7 +31,7 @@ impl Model<'_> {
                 yes
             }),
             Type::Param(index) => Formula::Param(*index),
-            Type::String => Formula::Known(if self.mode == Analysis::Class {
+            Type::String | Type::Bytes => Formula::Known(if self.mode == Analysis::Class {
                 TypeClass::SharedHeap as u8
             } else {
                 yes

@@ -867,6 +867,10 @@ pub fn arr_slice<T: Clone>(xs: &[T], start: i64, end: Option<i64>) -> Vec<T> {
     xs[start..end].to_vec()
 }
 
+pub fn bytes_slice(b: &[u8], start: i64, end: i64) -> Vec<u8> {
+    arr_slice(b, start, Some(end))
+}
+
 pub fn arr_splice<T>(xs: &mut Vec<T>, start: i64, count: i64, items: Vec<T>) -> Vec<T> {
     let start = arr_pos(start, xs.len());
     let count = count.clamp(0, (xs.len() - start) as i64) as usize;

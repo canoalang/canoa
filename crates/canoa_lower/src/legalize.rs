@@ -850,6 +850,7 @@ impl Pass<'_> {
             ty = match (step, &self.types[ty]) {
                 (Step::Unwrap { .. }, Type::Optional(inner)) => *inner,
                 (Step::Index { .. }, Type::Array(inner)) => *inner,
+                (Step::Index { .. }, Type::Bytes) => canoa_ir::byte_type(self.types),
                 (Step::Elem(index), Type::Tuple(parts)) => parts[*index as usize],
                 (Step::Field(index), Type::Shape { args, .. }) => args[*index as usize],
                 (Step::Field(index), Type::Named { decl, args }) => {

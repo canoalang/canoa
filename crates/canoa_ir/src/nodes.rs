@@ -151,6 +151,14 @@ pub struct Test {
     pub line: u32,
 }
 
+/// The `u8` of a table of types.
+pub fn byte_type(types: &IdVec<TypeId, Type>) -> TypeId {
+    types
+        .iter()
+        .find_map(|(id, ty)| (*ty == Type::Fixed(Fixed::U8)).then_some(id))
+        .expect("the type of a byte")
+}
+
 impl FileIr {
     /// TYP7's greatest solution for Comparable on the implemented data types.
     pub fn comparable_types(&self) -> Vec<bool> {
@@ -180,7 +188,8 @@ impl FileIr {
                     .iter()
                     .all(|part| eval_ty(ir, *part, env, active, memo, cycled)),
                 Type::Param(index) => env.get(*index as usize).copied().unwrap_or(false),
-                Type::Optional(_)
+                Type::Bytes
+                | Type::Optional(_)
                 | Type::Map(_, _)
                 | Type::Set(_)
                 | Type::Fn { .. }
@@ -351,6 +360,7 @@ impl FileIr {
             match &ir.types[ty] {
                 Type::Param(index) => env.get(*index as usize).copied().unwrap_or(true),
                 Type::String
+                | Type::Bytes
                 | Type::Array(_)
                 | Type::Map(_, _)
                 | Type::Set(_)
@@ -475,6 +485,11 @@ impl FileIr {
         }
     }
 
+    /// The type of `b[i]` on `Bytes`, which the checker gives to every file that has one.
+    pub fn byte_type(&self) -> TypeId {
+        byte_type(&self.types)
+    }
+
     pub fn projected_type(&self, mut ty: TypeId, steps: &[Step]) -> TypeId {
         for step in steps {
             ty = match step {
@@ -492,6 +507,7 @@ impl FileIr {
                 },
                 Step::Index { .. } => match self.types[ty] {
                     Type::Array(element) => element,
+                    Type::Bytes => self.byte_type(),
                     _ => panic!("index needs an array"),
                 },
                 Step::Unwrap { .. } => match self.types[ty] {
@@ -1546,6 +1562,8 @@ pub enum Type {
     Fixed(Fixed),
     String,
     Char,
+    /// An immutable sequence of `u8` (STR6).
+    Bytes,
     Optional(TypeId),
     Array(TypeId),
     Map(TypeId, TypeId),

@@ -18,7 +18,7 @@ use crate::{
 };
 
 /// The type names of the prelude that are not in the language of M1.
-const LATER_TYPES: [&str; 5] = ["Array", "Task", "Bytes", "Range", "TextWriter"];
+const LATER_TYPES: [&str; 4] = ["Array", "Task", "Range", "TextWriter"];
 
 fn unsigned_shift(span: Span, op: &str) -> canoa_base::Diagnostic {
     diag(
@@ -41,8 +41,8 @@ const PRELUDE_MARKS: [&str; 6] = [
 ];
 
 /// The names that an `impl` of a user file cannot extend: the types and name spaces of the prelude.
-const PRELUDE_TYPES: [&str; 8] = [
-    "int", "float", "bool", "string", "char", "void", "never", "Math",
+const PRELUDE_TYPES: [&str; 9] = [
+    "int", "float", "bool", "string", "char", "void", "never", "Math", "Bytes",
 ];
 
 pub(crate) fn is_prelude_impl_name(name: &str) -> bool {

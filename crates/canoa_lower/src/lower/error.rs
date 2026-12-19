@@ -272,6 +272,7 @@ fn signature_type(module: &Module<'_>, ty: i::TypeId) -> h::Ty {
         i::Type::Fixed(fixed) => h::Ty::Fixed(*fixed),
         i::Type::String => h::Ty::String,
         i::Type::Char => h::Ty::Char,
+        i::Type::Bytes => h::Ty::Bytes,
         i::Type::Param(index) => h::Ty::Param(*index),
         i::Type::Fn { .. } | i::Type::Cell(_) => {
             unreachable!("a function type is never part of a public signature")

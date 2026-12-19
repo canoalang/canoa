@@ -1,0 +1,100 @@
+type Packet = { id: int, data: Bytes }
+
+enum Frame {
+  Empty,
+  Full(data: Bytes),
+}
+
+const header = Bytes.from([202, 254])
+let last = Bytes.from([])
+
+fn checksum(data: Bytes): u32 {
+  let sum: u32 = 0
+  for (const i of 0..<data.length) {
+    sum = (sum << 5) ^ u32(data[i])
+  }
+  return sum
+}
+
+fn show(b: Bytes): string {
+  return `${b.toArray()} ${b.length}`
+}
+
+fn same<T extends Equatable>(a: T, b: T): bool {
+  return a == b
+}
+
+fn part(b: Bytes, start: int, end: int?): string {
+  return show(b.slice(start, end))
+}
+
+fn size(frame: Frame): int {
+  return match (frame) {
+    .Empty => 0,
+    .Full(data) => data.length,
+  }
+}
+
+fn found(xs: u8[], size: int): Bytes? {
+  return xs.length == size ? Bytes.from(xs) : null
+}
+
+fn pick(b: Bytes?): int {
+  return b?.length ?? -1
+}
+
+export fn main() {
+  // A value does not see a later change of the array it came from, nor the other way.
+  let xs: u8[] = [1, 2, 3, 255]
+  const b = Bytes.from(xs)
+  xs[0] = 9
+  let ys = b.toArray()
+  ys.push(7)
+  print(`${xs} ${show(b)} ${ys}`)
+  const taken = Bytes.from(ys)
+  print(show(taken))
+
+  print(checksum(b))
+  print(b[3])
+  print(int(b[0]) + int(b[3]))
+
+  print(show(b.slice()))
+  print(show(b.slice(1)))
+  print(show(b.slice(-2)))
+  print(part(b, 0, -1))
+  print(part(b, 1, null))
+  print(part(b, 3, 1))
+  print(part(b, -9, 9))
+
+  // Equality is by value everywhere.
+  const other = Bytes.from([1, 2, 3, 255])
+  print(b == other)
+  print(b != other)
+  print(b == b.slice(1))
+  print(b.slice(0, 2) == b.slice(1, 3))
+  print(same(b, other))
+  print(same([b], [other]))
+  const p: Packet = { id: 1, data: b }
+  const r: Packet = { id: 1, data: other }
+  print(p == r)
+  const q: Packet = { id: 1, data: taken }
+  print(same(p, q))
+  print(Frame.Full(b) == Frame.Full(other))
+  const all = [b, taken]
+  print(all.includes(other))
+  print(all.indexOf(taken))
+  print(found([1, 2, 3, 255], 4) == other)
+  print(found([], 4) == null)
+
+  print(size(.Full(b)) + size(.Empty))
+  print(`${pick(b)} ${pick(null)}`)
+  const named = Map([["a", b]])
+  print(named.get("a")?.length ?? 0)
+
+  last = header
+  const before = last
+  last = Bytes.from([0])
+  print(`${show(header)} ${show(before)} ${show(last)}`)
+  const read = (data: Bytes) => data.length
+  print(read(b))
+}

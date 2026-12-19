@@ -65,6 +65,12 @@ pub enum Intrinsic {
     StringConstruct,
     StringCount,
     StringIsEmpty,
+    BytesFrom,
+    BytesToArray,
+    BytesLength,
+    BytesSlice,
+    StringBytes,
+    StringFromUtf8,
     StringChars,
     StringAt,
     StringSlice,
@@ -283,6 +289,12 @@ const fn text(key: &'static str, params: &'static [ParamInfo], effect: Effect) -
     }
 }
 static STRING_IS_EMPTY: IntrinsicInfo = text("string.isEmpty", &[], Effect::Pure);
+static BYTES_FROM: IntrinsicInfo = global("bytes.from", &[PLAIN], Effect::Pure);
+static BYTES_TO_ARRAY: IntrinsicInfo = text("bytes.toArray", &[], Effect::Pure);
+static BYTES_LENGTH: IntrinsicInfo = text("bytes.length", &[], Effect::Pure);
+static BYTES_SLICE: IntrinsicInfo = text("bytes.slice", &[PLAIN, PLAIN], Effect::Pure);
+static STRING_BYTES: IntrinsicInfo = text("string.bytes", &[], Effect::Pure);
+static STRING_FROM_UTF8: IntrinsicInfo = global("string.fromUtf8", &[PLAIN], Effect::Pure);
 static STRING_CHARS: IntrinsicInfo = text("string.chars", &[], Effect::Pure);
 static STRING_AT: IntrinsicInfo = text("string.at", &[PLAIN], Effect::Pure);
 static STRING_SLICE: IntrinsicInfo = text("string.slice", &[PLAIN, PLAIN], Effect::Pure);
@@ -381,6 +393,12 @@ pub fn number_signature(key: Intrinsic, exact: &Type) -> Option<(Vec<Type>, Text
 macro_rules! text_intrinsics {
     () => {
         $crate::Intrinsic::StringIsEmpty
+            | $crate::Intrinsic::BytesFrom
+            | $crate::Intrinsic::BytesToArray
+            | $crate::Intrinsic::BytesLength
+            | $crate::Intrinsic::BytesSlice
+            | $crate::Intrinsic::StringBytes
+            | $crate::Intrinsic::StringFromUtf8
             | $crate::Intrinsic::StringChars
             | $crate::Intrinsic::StringAt
             | $crate::Intrinsic::StringSlice
@@ -410,12 +428,28 @@ macro_rules! text_intrinsics {
     };
 }
 
-/// What a method of `string` takes after the receiver and gives.
+/// The type of the first argument of an intrinsic that [`text_signature`] describes.
+pub fn text_receiver(key: Intrinsic) -> Type {
+    match key {
+        Intrinsic::BytesToArray
+        | Intrinsic::BytesLength
+        | Intrinsic::BytesSlice
+        | Intrinsic::StringFromUtf8 => Type::Bytes,
+        _ => Type::String,
+    }
+}
+
+/// What a method of `string` or `Bytes` takes after the receiver and gives.
 pub fn text_signature(key: Intrinsic) -> Option<(&'static [Type], TextResult)> {
     const S: Type = Type::String;
     const I: Type = Type::Int;
     Some(match key {
         Intrinsic::StringIsEmpty => (&[], TextResult::Plain(Type::Bool)),
+        Intrinsic::BytesToArray => (&[], TextResult::Array(Type::Fixed(canoa_base::Fixed::U8))),
+        Intrinsic::BytesLength => (&[], TextResult::Plain(I)),
+        Intrinsic::BytesSlice => (&[I, I], TextResult::Plain(Type::Bytes)),
+        Intrinsic::StringBytes => (&[], TextResult::Plain(Type::Bytes)),
+        Intrinsic::StringFromUtf8 => (&[], TextResult::Optional(S)),
         Intrinsic::StringChars => (&[], TextResult::Array(Type::Char)),
         Intrinsic::StringAt => (&[I], TextResult::Optional(Type::Char)),
         Intrinsic::StringSlice => (&[I, I], TextResult::Plain(S)),
@@ -819,6 +853,12 @@ pub fn info(key: Intrinsic) -> &'static IntrinsicInfo {
         Intrinsic::StringConstruct => &STRING_CONSTRUCT,
         Intrinsic::StringCount => &STRING_COUNT,
         Intrinsic::StringIsEmpty => &STRING_IS_EMPTY,
+        Intrinsic::BytesFrom => &BYTES_FROM,
+        Intrinsic::BytesToArray => &BYTES_TO_ARRAY,
+        Intrinsic::BytesLength => &BYTES_LENGTH,
+        Intrinsic::BytesSlice => &BYTES_SLICE,
+        Intrinsic::StringBytes => &STRING_BYTES,
+        Intrinsic::StringFromUtf8 => &STRING_FROM_UTF8,
         Intrinsic::StringChars => &STRING_CHARS,
         Intrinsic::StringAt => &STRING_AT,
         Intrinsic::StringSlice => &STRING_SLICE,
@@ -899,7 +939,7 @@ mod tests {
     use super::*;
     use Intrinsic as I;
 
-    const ALL: [Intrinsic; 127] = [
+    const ALL: [Intrinsic; 133] = [
         I::CorePrint,
         I::CoreAssert,
         I::CoreTestFail,
@@ -955,6 +995,12 @@ mod tests {
         I::StringConstruct,
         I::StringCount,
         I::StringIsEmpty,
+        I::BytesFrom,
+        I::BytesToArray,
+        I::BytesLength,
+        I::BytesSlice,
+        I::StringBytes,
+        I::StringFromUtf8,
         I::StringChars,
         I::StringAt,
         I::StringSlice,
@@ -1064,6 +1110,10 @@ mod tests {
                 I::CharCode,
                 I::StringCount,
                 I::StringIsEmpty,
+                I::BytesToArray,
+                I::BytesLength,
+                I::BytesSlice,
+                I::StringBytes,
                 I::StringChars,
                 I::StringAt,
                 I::StringSlice,

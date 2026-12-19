@@ -782,9 +782,13 @@ impl<'a, 'b> Visitor<'a, 'b> {
                     }
                 },
                 Step::Index { index, check } => {
-                    let Type::Array(element) = *self.ty(ty, o) else {
-                        require(false, "V3", o);
-                        unreachable!()
+                    let element = match *self.ty(ty, o) {
+                        Type::Array(element) => element,
+                        Type::Bytes => self.ir.byte_type(),
+                        _ => {
+                            require(false, "V3", o);
+                            unreachable!()
+                        }
                     };
                     self.expr(index);
                     self.is(index.ty, Type::Int, index.origin);
@@ -944,7 +948,8 @@ impl<'a, 'b> Visitor<'a, 'b> {
                                 | Type::Fixed(_)
                                 | Type::String
                                 | Type::Char
-                        ),
+                        )
+                        || kind == DerivedKind::Eq && self.ir.types[argument.of] == Type::Bytes,
                     "V3",
                     origin,
                 );
@@ -1527,6 +1532,7 @@ impl<'a, 'b> Visitor<'a, 'b> {
                                     | Type::Fixed(_)
                                     | Type::String
                                     | Type::Char
+                                    | Type::Bytes
                             ) || self.ir.is_plain_enum(lhs.ty)
                                 || matches!(operand, Type::Optional(_))
                                     && (matches!(lhs.kind, ExprKind::Lit(Lit::Null))
@@ -2224,7 +2230,12 @@ impl<'a, 'b> Visitor<'a, 'b> {
             .map(|arg| arg.as_value().expect("validated value argument"))
             .collect::<Vec<_>>();
         let signature = crate::intrinsic::text_signature(key)
-            .map(|(parameters, result)| ([&[Type::String], parameters].concat(), result))
+            .map(|(parameters, result)| {
+                (
+                    [&[crate::intrinsic::text_receiver(key)], parameters].concat(),
+                    result,
+                )
+            })
             .or_else(|| crate::intrinsic::number_signature(key, self.ty(e.ty, e.origin)));
         if let Some((parameters, result)) = signature {
             require(
@@ -2236,7 +2247,12 @@ impl<'a, 'b> Visitor<'a, 'b> {
                 require(
                     matches!(
                         want,
-                        Type::Int | Type::Float | Type::Fixed(_) | Type::String | Type::Char
+                        Type::Int
+                            | Type::Float
+                            | Type::Fixed(_)
+                            | Type::String
+                            | Type::Char
+                            | Type::Bytes
                     ),
                     "V3",
                     e.origin,
@@ -2258,6 +2274,17 @@ impl<'a, 'b> Visitor<'a, 'b> {
                 "V3",
                 e.origin,
             );
+            return;
+        }
+        if key == Intrinsic::BytesFrom {
+            require(args.len() == 1 && c.type_args.is_empty(), "V3", e.origin);
+            require(
+                matches!(self.ty(args[0].ty, args[0].origin), Type::Array(element)
+                    if self.ir.types[*element] == Type::Fixed(canoa_base::Fixed::U8)),
+                "V3",
+                e.origin,
+            );
+            self.is(e.ty, Type::Bytes, e.origin);
             return;
         }
         if key == Intrinsic::IntParse {

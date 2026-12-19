@@ -49,3 +49,20 @@ impl Error {
   @intrinsic("error.message")
   fn message(self): string
 }
+
+@intrinsic("type.Bytes")
+type Bytes
+
+impl Bytes {
+  @intrinsic("bytes.from")
+  fn from(values: u8[]): Bytes
+
+  @intrinsic("bytes.toArray")
+  fn toArray(self): u8[]
+
+  @intrinsic("bytes.length") @property
+  fn length(self): int
+
+  @intrinsic("bytes.slice")
+  fn slice(self, start: int = 0, end?: int): Bytes
+}

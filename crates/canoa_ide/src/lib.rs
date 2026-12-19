@@ -29,6 +29,7 @@ fn format_type(ty: &Ty, sigs: &Signatures, args: &[String]) -> String {
         Ty::Int => "int".into(),
         Ty::Float => "float".into(),
         Ty::Char => "char".into(),
+        Ty::Bytes => "Bytes".into(),
         Ty::String => "string".into(),
         Ty::Fixed(v) => format!("{v:?}").to_lowercase(),
         Ty::Foreign => "{foreign}".into(),

@@ -749,6 +749,31 @@ private fun cnStrUnit(s: String, p: Long): Int {
     return if (p >= n) s.length else if (n == s.length) p.toInt() else s.offsetByCodePoints(0, p.toInt())
 }
 
+fun cnBytesFrom(xs: List<UByte>): ByteArray = ByteArray(xs.size) { xs[it].toByte() }
+
+fun cnBytesToArray(b: ByteArray): MutableList<UByte> {
+    val out = ArrayList<UByte>(b.size)
+    for (x in b) out.add(x.toUByte())
+    return out
+}
+
+fun cnBytesSlice(b: ByteArray, start: Long, end: Long): ByteArray {
+    val first = cnArrayPos(start, b.size)
+    return b.copyOfRange(first, maxOf(first, cnArrayPos(end, b.size)))
+}
+
+/** The text whose UTF-8 encoding is `b`, with its byte order mark, or `null` (section 12). */
+fun cnUtf8Decode(b: ByteArray): String? {
+    val decoder = Charsets.UTF_8.newDecoder()
+        .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+        .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+    return try {
+        decoder.decode(java.nio.ByteBuffer.wrap(b)).toString()
+    } catch (_: java.nio.charset.CharacterCodingException) {
+        null
+    }
+}
+
 fun cnStrChars(s: String): MutableList<Int> {
     val out = ArrayList<Int>(s.length)
     var i = 0

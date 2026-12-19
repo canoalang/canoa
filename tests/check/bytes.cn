@@ -1,0 +1,36 @@
+fn take(b: Bytes) { print(b.length) }
+
+fn misuse(b: Bytes, small: u8, text: string) {
+  print(b) //~ constraint-not-met
+  print(`${b}`) //~ CN2127
+  print(b < b) //~ operator-types
+  print(b[small]) //~ fixed-width-mismatch
+  print(b["a"]) //~ type-mismatch
+  b[0] = 1 //~ not-a-place
+  for (const x of b) { take(b) } //~ not-iterable
+  Set([b]) //~ constraint-not-met
+  b.toUpperCase() //~ unknown-member
+  b.from([1]) //~ unknown-member
+  take(Bytes.from([1, 256])) //~ literal-out-of-range
+  take(Bytes.from(text)) //~ type-mismatch
+  take([1, 2]) //~ type-mismatch
+  take(b + b) //~ operator-types
+  string.fromUtf8([1]) //~ type-mismatch
+  string.fromUtf8(b).count() //~ optional-member
+  print(b.length()) //~ property-call
+}
+
+type Packet = { data: Bytes }
+
+fn show(p: Packet): string {
+  return `${p}` //~ CN2127
+}
+
+fn all(xs: Bytes[]): string {
+  return xs.join(",") //~ constraint-not-met
+}
+
+export fn fine(b: Bytes): bool {
+  const copy: u8[] = b.toArray()
+  return Bytes.from(copy) == b && b.slice(1) != b && b[0] == 1
+}

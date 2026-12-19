@@ -1,0 +1,35 @@
+fn back(bytes: u8[]): string {
+  const text = string.fromUtf8(Bytes.from(bytes))
+  if (text == null) { return "null" }
+  return `${text.chars().map((c: char) => c.code)}`
+}
+
+fn round(text: string): bool {
+  return string.fromUtf8(text.bytes()) == text
+}
+
+export fn main() {
+  print("aé😀".bytes().toArray())
+  print("".bytes().length)
+  print(`${"e\u{301}"}`.bytes().length)
+  for (const text of ["", "ab", "\u{0}", "\u{FEFF}a", "e\u{301}", "é", "\u{10FFFF}", "日本"]) {
+    print(round(text))
+  }
+
+  print(back([]))
+  print(back([97, 98]))
+  print(back([0]))
+  print(back([239, 187, 191, 97]))
+  print(back([240, 159, 152, 128]))
+  print(back([101, 204, 129]))
+  print(back([192, 128]))
+  print(back([224, 128, 128]))
+  print(back([237, 160, 128]))
+  print(back([237, 191, 191]))
+  print(back([244, 143, 191, 191]))
+  print(back([244, 144, 128, 128]))
+  print(back([226, 130]))
+  print(back([128]))
+  print(back([97, 255]))
+  print("abc".bytes() == Bytes.from([97, 98, 99]))
+}

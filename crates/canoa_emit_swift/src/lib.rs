@@ -413,6 +413,7 @@ impl<'a> File<'a> {
             Type::Fixed(fixed) => fixed_name(*fixed),
             Type::String => "String",
             Type::Char => "Unicode.Scalar",
+            Type::Bytes => "[UInt8]",
             Type::Optional(inner) if matches!(self.ty(*inner), Type::Fn { .. }) => {
                 return format!("({})?", self.type_name(*inner));
             }
@@ -3156,6 +3157,7 @@ impl<'a> Body<'a> {
                 | Type::Never
                 | Type::Array(_)
                 | Type::Map(_, _)
+                | Type::Bytes
                 | Type::Set(_)
                 | Type::Tuple(_)
                 | Type::Named { .. }
@@ -3256,6 +3258,20 @@ impl<'a> Body<'a> {
                 self.operand(w, args[0], Class::Atom);
                 return w.text(".uppercased()");
             }
+            Intrinsic::BytesFrom | Intrinsic::BytesToArray => {
+                return self.operand(w, args[0], Class::Atom);
+            }
+            Intrinsic::BytesLength => {
+                self.operand(w, args[0], Class::Atom);
+                return w.text(".count");
+            }
+            Intrinsic::StringBytes => {
+                w.text("Array(");
+                self.operand(w, args[0], Class::Atom);
+                return w.text(".utf8)");
+            }
+            Intrinsic::BytesSlice => ("cnBytesSlice", ""),
+            Intrinsic::StringFromUtf8 => ("cnUtf8Decode", ""),
             Intrinsic::StringChars => {
                 w.text("Array(");
                 self.operand(w, args[0], Class::Atom);
@@ -3378,6 +3394,7 @@ impl<'a> Body<'a> {
                 | Type::Shape { .. }
                 | Type::Array(_)
                 | Type::Map(_, _)
+                | Type::Bytes
                 | Type::Set(_)
                 | Type::Tuple(_) => {
                     panic!("a hole of a template has a `Display` type")

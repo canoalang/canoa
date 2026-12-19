@@ -29,6 +29,24 @@ export function cn_utf8Encode(s) {
     cn_flat ^= s.charCodeAt(0);
     return cn_encoder.encode(s);
 }
+const cn_decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+/** The text whose UTF-8 encoding is `b`, with its byte order mark (numbers-and-text, section 12). */
+export function cn_utf8Decode(b) {
+    try {
+        return cn_decoder.decode(b);
+    }
+    catch {
+        return undefined;
+    }
+}
+export function cn_bytesEq(a, b) {
+    if (a.length !== b.length)
+        return false;
+    for (let i = 0; i < a.length; i++)
+        if (a[i] !== b[i])
+            return false;
+    return true;
+}
 /** The order of strings by scalars (STR5): -1, 0 or 1. */
 export function cn_strCompare(a, b) {
     if (a === b)

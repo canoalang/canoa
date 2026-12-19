@@ -1,0 +1,9 @@
+fn read(b: Bytes, i: int): u8 {
+  return b[i]
+}
+
+export fn main() {
+  const b = "hi".bytes()
+  print(read(b, 1))
+  print(read(b, b.length))
+}

@@ -48,6 +48,7 @@ pub enum Ty {
     Fixed(Fixed),
     Char,
     String,
+    Bytes,
     Optional(Box<Ty>),
     Array(Box<Ty>),
     Map(Box<Ty>, Box<Ty>),
@@ -1320,6 +1321,7 @@ fn public_type_error(ty: &Ty, sigs: &Signatures) -> Option<(&'static str, String
             | Ty::Float
             | Ty::Char
             | Ty::String
+            | Ty::Bytes
             | Ty::Void
             | Ty::Param(_)
     ) {
@@ -2183,6 +2185,7 @@ fn builtin(name: &str, args: &[Ty]) -> Option<Ty> {
         "bool" => Ty::Bool,
         "string" => Ty::String,
         "char" => Ty::Char,
+        "Bytes" => Ty::Bytes,
         "void" => Ty::Void,
         "never" => Ty::Never,
         "Array" => Ty::Array(arg(0)),

@@ -1,0 +1,27 @@
+[97, 195, 169, 240, 159, 152, 128]
+0
+3
+true
+true
+true
+true
+true
+true
+true
+true
+[]
+[97, 98]
+[0]
+[65279, 97]
+[128512]
+[101, 769]
+null
+null
+null
+null
+[1114111]
+null
+null
+null
+null
+true

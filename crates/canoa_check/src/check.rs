@@ -43,6 +43,7 @@ pub enum TypeData {
     Fixed(Fixed),
     Char,
     String,
+    Bytes,
     Optional(TypeId),
     Array(TypeId),
     Map(TypeId, TypeId),
@@ -257,6 +258,7 @@ impl Table {
             TypeData::Int => Ty::Int,
             TypeData::Float => Ty::Float,
             TypeData::Char => Ty::Char,
+            TypeData::Bytes => Ty::Bytes,
             TypeData::String => Ty::String,
             TypeData::Fixed(fixed) => Ty::Fixed(*fixed),
             TypeData::Optional(inner) => Ty::Optional(Box::new(rec(*inner))),
@@ -294,6 +296,7 @@ impl Table {
             Ty::Float => TypeData::Float,
             Ty::String => TypeData::String,
             Ty::Char => TypeData::Char,
+            Ty::Bytes => TypeData::Bytes,
             Ty::Fixed(t) => TypeData::Fixed(*t),
             Ty::Optional(t) => TypeData::Optional(self.ty(t)),
             Ty::Array(t) => TypeData::Array(self.ty(t)),
@@ -345,6 +348,7 @@ impl Table {
             TypeData::Float => "float".into(),
             TypeData::String => "string".into(),
             TypeData::Char => "char".into(),
+            TypeData::Bytes => "Bytes".into(),
             TypeData::Param(index) => parameters.get(*index as usize).map_or_else(
                 || format!("T{index}"),
                 |parameter| parameter.name.to_string(),
@@ -725,9 +729,12 @@ impl<'a> Checker<'a> {
             check.expr(body.root, expected)
         };
         check.settle_types();
+        check.mark_called_on_optionals();
         check.find_lambda_values();
         check.find_called_values();
         check.run_narrow();
+        // Narrowing resolves more methods, and with them the lambdas that they only call.
+        check.find_lambda_values();
         check.check_matches();
         check.check_lambda_names();
         check.check_accesses();
@@ -1026,6 +1033,7 @@ fn written_type_in(
                 "bool" => TypeData::Bool,
                 "string" => TypeData::String,
                 "char" => TypeData::Char,
+                "Bytes" => TypeData::Bytes,
                 "void" => TypeData::Void,
                 "never" => TypeData::Never,
                 name if let Some(fixed) = Fixed::named(name) => TypeData::Fixed(fixed),
@@ -3306,6 +3314,8 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             match self.name(qual) {
                 "int" => Some("int"),
                 "float" => Some("float"),
+                "string" if word == "fromUtf8" => Some("string"),
+                "Bytes" if word == "from" => Some("Bytes"),
                 name => Fixed::named(name).map(Fixed::name),
             }
         } else {
@@ -3316,10 +3326,12 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             let primitive = self.table.put(match owner {
                 "int" => TypeData::Int,
                 "float" => TypeData::Float,
+                "string" => TypeData::String,
+                "Bytes" => TypeData::Bytes,
                 _ => TypeData::Fixed(fixed.expect("a number type")),
             });
             self.out.exprs[receiver] = primitive;
-            if word == "parse" && fixed.is_none() {
+            if matches!(word.as_str(), "parse" | "from" | "fromUtf8") && fixed.is_none() {
                 if optional {
                     self.error(
                         "never-null",
@@ -3329,7 +3341,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 }
                 let def = self
                     .prelude_member(owner, &word)
-                    .expect("the declaration of `parse`");
+                    .expect("the declaration of a static function");
                 self.out.res[id] = Some(Res::Def(def));
                 let DefKind::Fn {
                     params,
@@ -3338,7 +3350,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                     ..
                 } = &self.sigs.defs[&def].kind
                 else {
-                    unreachable!("`parse` is a function");
+                    unreachable!("a static function");
                 };
                 return self.table.function(params, result, *is_async);
             }
@@ -3779,6 +3791,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             TypeData::String => "string",
             TypeData::Bool => "bool",
             TypeData::Char => "char",
+            TypeData::Bytes => "Bytes",
             TypeData::Named(def, _) => &self.sigs.defs[&def].name,
             TypeData::Fixed(fixed) => fixed.name(),
             _ => "type",
@@ -3788,7 +3801,8 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             ("int", "isNaN" | "isFinite" | "toFixed") => "float",
             _ => owner,
         };
-        if (matches!(owner, "int" | "float" | "string" | "char") || Fixed::named(owner).is_some())
+        if (matches!(owner, "int" | "float" | "string" | "char" | "Bytes")
+            || Fixed::named(owner).is_some())
             && let Some(def) = self.prelude_member(member_owner, &word)
             && let DefKind::Fn {
                 receiver: Some(_),

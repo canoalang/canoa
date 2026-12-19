@@ -47,6 +47,7 @@ impl BodyCheck<'_, '_> {
                 | TypeData::String
                 | TypeData::Char
                 | TypeData::Fixed(_) => continue,
+                TypeData::Bytes if !ordered => continue,
                 TypeData::Param(index)
                     if self.parameter_bound(index, if ordered { 2 } else { 0 }) =>
                 {

@@ -20,6 +20,12 @@ impl string {
   @intrinsic("string.isEmpty") @property
   fn isEmpty(self): bool
 
+  @intrinsic("string.fromUtf8")
+  fn fromUtf8(bytes: Bytes): string?
+
+  @intrinsic("string.bytes")
+  fn bytes(self): Bytes
+
   @intrinsic("string.chars")
   fn chars(self): char[]
 
