@@ -2113,13 +2113,14 @@ impl<'a> Printer<'a> {
             ExprKind::Lit(lit) => w.text(&literal(lit)),
             ExprKind::FnRef(item, captures) => {
                 let name = self.callee_name(*item);
-                if captures.is_empty() {
+                let func = self.function(*item);
+                if captures.is_empty() && func.type_params.is_empty() {
                     return w.text(&name);
                 }
                 let Type::Fn { params, .. } = self.ty(expr.ty) else {
                     unreachable!("a function value")
                 };
-                let taken = self.param_count(*item) - captures.len();
+                let taken = func.params.len() - captures.len();
                 w.text("(");
                 for (index, ty) in params.iter().take(taken).enumerate() {
                     w.text(&format!(
@@ -2128,15 +2129,33 @@ impl<'a> Printer<'a> {
                     ));
                     w.type_text(|w| w.text(&format!(": {}", self.type_name(self.ty(*ty)))));
                 }
-                w.text(&format!(") => {name}("));
+                w.text(&format!(") => {name}"));
+                if !func.type_params.is_empty() {
+                    let names: Vec<_> = (func.type_params.iter())
+                        .map(|param| spell(&param.name))
+                        .collect();
+                    w.type_text(|w| w.text(&format!("<{}>", names.join(", "))));
+                }
+                w.text("(");
                 for index in 0..taken {
-                    w.text(&format!("cn_a{index}, "));
+                    w.text(&format!(
+                        "{}cn_a{index}",
+                        if index == 0 { "" } else { ", " }
+                    ));
                 }
                 for (index, value) in captures.iter().enumerate() {
-                    if index != 0 {
+                    if taken + index != 0 {
                         w.text(", ");
                     }
                     self.expr(w, fx, value);
+                }
+                for (index, hidden) in func.own_dictionaries().enumerate() {
+                    w.text(if taken + captures.len() + index == 0 {
+                        ""
+                    } else {
+                        ", "
+                    });
+                    w.text(&hidden);
                 }
                 w.text(")");
             }
@@ -3456,14 +3475,14 @@ impl<'a> Printer<'a> {
         }
     }
 
-    fn param_count(&self, item: ItemRef) -> usize {
+    fn function(&self, item: ItemRef) -> &Func {
         match item {
             ItemRef::Own(id) => match self.item(id) {
-                ItemKind::Fn(func) => func.params.len(),
+                ItemKind::Fn(func) => func,
                 _ => panic!("a function value names a function"),
             },
             ItemRef::Other(id) => match &self.ir.others[id].kind {
-                OtherKind::Fn(func) => func.params.len(),
+                OtherKind::Fn(func) => func,
                 _ => panic!("a function value names a function"),
             },
         }

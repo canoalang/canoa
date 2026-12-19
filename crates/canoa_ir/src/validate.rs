@@ -1055,7 +1055,9 @@ impl<'a, 'b> Visitor<'a, 'b> {
                 };
                 let taken = f.params.len().checked_sub(captures.len());
                 require(
-                    f.type_params.is_empty() && taken.is_some_and(|taken| taken <= params.len()),
+                    // A generic function value is a lambda of this body, with its type parameters.
+                    (f.type_params.is_empty() || f.type_params.len() == self.type_params.len())
+                        && taken.is_some_and(|taken| taken <= params.len()),
                     "V3",
                     e.origin,
                 );

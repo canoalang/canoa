@@ -1383,14 +1383,11 @@ impl<'a> Body<'a> {
         {
             bounds.push("::std::clone::Clone".to_string());
         }
-        // A function value owns what it captures, so its type holds no borrowed type.
-        if self.func.locals.iter().any(|(_, local)| {
-            let ty = match self.ty(local.ty) {
-                Type::Optional(inner) => *inner,
-                _ => local.ty,
-            };
-            matches!(self.ty(ty), Type::Fn { .. })
-        }) {
+        // Every type owns its parts. A function value has to know that of its captures.
+        if !matches!(
+            self.func.name,
+            Name::Made(canoa_ir::MadeName::Derived { .. })
+        ) {
             bounds.push("'static".to_string());
         }
         if p.constraints.hashable {
@@ -2524,7 +2521,14 @@ impl<'a> Body<'a> {
             },
             ExprKind::Lit(lit) => w.text(&literal(lit)),
             ExprKind::FnRef(item, captures) => {
-                let name = self.callee_name(*item);
+                let mut name = self.callee_name(*item);
+                let type_params = &self.head(*item).type_params;
+                if !type_params.is_empty() {
+                    let names: Vec<_> = (type_params.iter())
+                        .map(|param| spell(&param.name))
+                        .collect();
+                    name = format!("{name}::<{}>", names.join(", "));
+                }
                 let Type::Fn { params, .. } = self.ty(e.ty) else {
                     unreachable!("a function value")
                 };
@@ -2799,7 +2803,18 @@ impl<'a> Body<'a> {
                 self.local_name(*local)
             )),
             ExprKind::Use { place, .. } => w.text(&self.place(place)),
-            ExprKind::Call(call) => self.call(w, call),
+            ExprKind::Call(call) => match self.generic_result(call, e.ty) {
+                Some((function, optional)) => {
+                    w.text(if optional { "" } else { "{ let cn_f = " });
+                    self.call(w, call);
+                    w.text(&if optional {
+                        format!(".map(|cn_f| {function})")
+                    } else {
+                        format!("; {function} }}")
+                    });
+                }
+                None => self.call(w, call),
+            },
             ExprKind::Unary { op, operand, .. } => {
                 w.text(match op {
                     UnOp::Neg => "-",
@@ -3140,6 +3155,63 @@ impl<'a> Body<'a> {
         }
     }
 
+    /// A function that a generic function gives back takes a `&T`; its caller passes the view of
+    /// the concrete type. The converted `cn_f`, and whether the result is optional.
+    fn generic_result(&self, call: &Call, ty: TypeId) -> Option<(String, bool)> {
+        let Callee::Fn(item) = call.callee else {
+            return None;
+        };
+        let (formal, optional) = match self.ty(self.head(item).result) {
+            Type::Optional(inner) => (self.ty(*inner), true),
+            formal => (formal, false),
+        };
+        let ty = match self.ty(ty) {
+            Type::Optional(inner) => *inner,
+            _ => ty,
+        };
+        let (Type::Fn { params: formal, .. }, Type::Fn { params: actual, .. }) =
+            (formal, self.ty(ty))
+        else {
+            return None;
+        };
+        if call.type_args.is_empty() || !self.other_views(formal, actual) {
+            return None;
+        }
+        let plain = |ty: TypeId| self.m.ir.classes[ty] == canoa_ir::TypeClass::Plain;
+        let mut names = Vec::new();
+        let mut args = Vec::new();
+        for (index, (&formal, &actual)) in formal.iter().zip(actual).enumerate() {
+            let name = format!("cn_a{index}");
+            names.push(format!("{name}: {}", self.type_text(actual, true)));
+            let text_or_array = |ty: TypeId| matches!(self.ty(ty), Type::String | Type::Array(_));
+            args.push(match (self.ty(formal), self.ty(actual)) {
+                _ if !contains_parameter(self.m.ir, formal) => name,
+                (Type::Optional(_), Type::Optional(_)) if plain(actual) => {
+                    format!("{name}.as_ref()")
+                }
+                (Type::Optional(_), Type::Optional(inner)) if text_or_array(*inner) => {
+                    format!("{name}.map(|cn_v| cn_v.to_owned()).as_ref()")
+                }
+                _ if plain(actual) => format!("&{name}"),
+                (Type::Param(_), Type::String | Type::Array(_)) => format!("&{name}.to_owned()"),
+                (Type::Param(_), Type::Optional(inner)) if text_or_array(*inner) => {
+                    format!("&{name}.map(|cn_v| cn_v.to_owned())")
+                }
+                (Type::Param(_), Type::Optional(_)) => format!("&{name}.cloned()"),
+                _ => name,
+            });
+        }
+        Some((
+            format!(
+                "::std::rc::Rc::new(move |{}| cn_f({})) as {}",
+                names.join(", "),
+                args.join(", "),
+                self.type_text(ty, false)
+            ),
+            optional,
+        ))
+    }
+
     /// Whether a generic function passes another view than the function type takes.
     fn other_views(&self, formal: &[TypeId], actual: &[TypeId]) -> bool {
         formal.iter().zip(actual).any(|(&formal, &actual)| {
@@ -3362,6 +3434,9 @@ impl<'a> Body<'a> {
                 w.text(")");
             }
             Callee::Local(local) => {
+                let Type::Fn { params, .. } = self.ty(self.local(local).ty) else {
+                    unreachable!("a function value")
+                };
                 w.text(&self.local_name(local));
                 w.text("(");
                 for (index, argument) in call.args.iter().enumerate() {
@@ -3369,7 +3444,7 @@ impl<'a> Body<'a> {
                         w.text(", ");
                     }
                     let value = argument.as_value().expect("value argument");
-                    self.expr(w, value, At::Any, Want::View);
+                    self.expected(w, value, At::Any, Want::View, params[index]);
                 }
                 w.text(")");
             }

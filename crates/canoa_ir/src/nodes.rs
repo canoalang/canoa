@@ -831,6 +831,29 @@ pub struct Func {
     pub body: Block,
 }
 
+impl Func {
+    /// The names of its dictionaries in a body with the same type parameters, for TypeScript and
+    /// Kotlin: a lambda takes those of the function around it.
+    pub fn own_dictionaries(&self) -> impl Iterator<Item = String> {
+        self.type_params
+            .iter()
+            .enumerate()
+            .flat_map(|(index, param)| {
+                param.needs.iter().map(move |need| {
+                    let HiddenKind::Derived(kind) = need.kind;
+                    let suffix = match kind {
+                        DerivedKind::Copy => "copy",
+                        DerivedKind::Eq => "eq",
+                        DerivedKind::Cmp => "cmp",
+                        DerivedKind::Show => "show",
+                        DerivedKind::Inner => "inner",
+                    };
+                    format!("cn_p{index}_{suffix}")
+                })
+            })
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct TypeParam {
     pub name: Name,

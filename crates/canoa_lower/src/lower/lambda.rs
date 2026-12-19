@@ -16,10 +16,6 @@ pub(super) fn slots(
     let mut order = Vec::new();
     let generic = generic_bodies(hir);
     for (body_id, body) in hir.bodies.iter() {
-        // A lifted function has no type parameters, so a lambda there is always inlined.
-        if generic.contains(&body_id) {
-            continue;
-        }
         if !tests
             && hir.items.iter().any(
                 |(_, item)| matches!(item.kind, h::ItemKind::Test { body, .. } if body == body_id),
@@ -28,7 +24,10 @@ pub(super) fn slots(
             continue;
         }
         for (expr, value) in body.exprs.iter() {
+            // In a generic function only a lambda value is lifted, with the type parameters.
             if matches!(value, h::Expr::Lambda { .. })
+                && (!generic.contains(&body_id)
+                    || types.bodies[body_id].lambda_values.contains(&expr))
                 && !inlined(
                     body,
                     types,
@@ -291,6 +290,28 @@ impl Module<'_> {
             })
     }
 
+    /// The type parameters of the function around a lambda; the lifted function repeats them.
+    fn body_type_params(&self, body_id: h::BodyId) -> Vec<i::TypeParam> {
+        self.hir
+            .items
+            .iter()
+            .find_map(|(_, item)| match item.kind {
+                h::ItemKind::Fn { body, .. } if body == body_id => item.decl,
+                _ => None,
+            })
+            .and_then(|decl| {
+                let def = h::DefId {
+                    file: self.hir.file,
+                    decl,
+                };
+                match &self.sigs.defs[&def].kind {
+                    h::DefKind::Fn { type_params, .. } => Some(generic_parameters(type_params)),
+                    _ => None,
+                }
+            })
+            .unwrap_or_default()
+    }
+
     pub(super) fn finish_lambdas(&mut self) {
         for (body_id, expr) in self.lambda_order.clone() {
             assert_eq!(
@@ -307,7 +328,8 @@ impl Module<'_> {
             };
             let result = self.type_ids[result.index()];
             let origin = i::Origin::Source(self.hir.index.bodies[body_id].exprs[expr]);
-            let free = self.lambda_free(body_id, expr);
+            let type_params = self.body_type_params(body_id);
+            let free = type_params.is_empty() && self.lambda_free(body_id, expr);
             let mut function = Function::new_scoped(self, body_id, Some(expr));
             let captured = captures(function.body, function.typed, function.spans, expr);
             let mut patterns = Vec::new();
@@ -348,7 +370,7 @@ impl Module<'_> {
                 stmts.push(stmt(i::StmtKind::Return(Some(value)), origin));
             }
             let func = i::Func {
-                type_params: Vec::new(),
+                type_params,
                 name: i::Name::Made(i::MadeName::Lambda {
                     body: body_id.0,
                     expr: expr.0,

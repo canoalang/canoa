@@ -319,9 +319,12 @@ impl Module<'_> {
             }
         }
         let prepared_copies = self.out.copy_fns.clone();
+        let generic = generic_functions(&self.out.items);
         for item in &mut self.out.items {
             let mut used = FxHashSet::default();
+            let mut hands_over = false;
             let mut prepare = |value: &mut i::Expr| {
+                hands_over |= generic_value(value, &generic);
                 if let i::ExprKind::Use {
                     how: i::Use::Store(i::StoreMark::Copy(_)),
                     ..
@@ -430,7 +433,7 @@ impl Module<'_> {
             for (index, param) in func.type_params.iter_mut().enumerate() {
                 for need in &mut param.needs {
                     let i::HiddenKind::Derived(kind) = need.kind;
-                    need.unused = !used.contains(&(index as u32, kind));
+                    need.unused = !hands_over && !used.contains(&(index as u32, kind));
                 }
             }
         }
@@ -555,14 +558,29 @@ fn walk_expr(value: &mut i::Expr, visit: &mut impl FnMut(&mut i::Expr)) {
     visit(value);
 }
 
+fn generic_functions(items: &[i::Item]) -> Vec<bool> {
+    items
+        .iter()
+        .map(|item| matches!(&item.kind, i::ItemKind::Fn(func) if !func.type_params.is_empty()))
+        .collect()
+}
+
+/// A generic function value is a lambda of this body, which hands it all its dictionaries.
+fn generic_value(value: &i::Expr, generic: &[bool]) -> bool {
+    matches!(value.kind, i::ExprKind::FnRef(i::ItemRef::Own(item), _) if generic[item.index()])
+}
+
 pub(crate) fn mark_hidden_usage(ir: &mut i::FileIr) {
+    let generic = generic_functions(&ir.items);
     for item in &mut ir.items {
         let func = match &mut item.kind {
             i::ItemKind::Fn(func) | i::ItemKind::Derived(i::Derived { func, .. }) => func,
             _ => continue,
         };
         let mut used = FxHashSet::default();
+        let mut hands_over = false;
         walk_block(&mut func.body, &mut |value| {
+            hands_over |= generic_value(value, &generic);
             // Target legalization can introduce payload stores after the first
             // dictionary pass. Their structural copier still uses caller dictionaries.
             let copy = match &value.kind {
@@ -620,7 +638,7 @@ pub(crate) fn mark_hidden_usage(ir: &mut i::FileIr) {
         for (index, param) in func.type_params.iter_mut().enumerate() {
             for need in &mut param.needs {
                 let i::HiddenKind::Derived(kind) = need.kind;
-                need.unused = !used.contains(&(index as u32, kind));
+                need.unused = !hands_over && !used.contains(&(index as u32, kind));
             }
         }
     }

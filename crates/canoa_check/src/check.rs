@@ -877,7 +877,14 @@ impl<'a> Checker<'a> {
                 const_reads: check.const_reads.clone(),
                 calls: check.calls.clone(),
                 w1_pairs: Vec::new(),
-                unknown: if unknown { yes } else { no },
+                // A closure runs on the main actor, and a value of a type parameter cannot be sent there.
+                unknown: if unknown
+                    || !check.type_parameters().is_empty() && !check.out.lambda_values.is_empty()
+                {
+                    yes
+                } else {
+                    no
+                },
                 spawns: false,
                 copies: Vec::new(),
                 public: false,

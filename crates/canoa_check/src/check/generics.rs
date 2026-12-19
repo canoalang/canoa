@@ -220,28 +220,34 @@ impl BodyCheck<'_, '_> {
         false
     }
 
-    /// Whether a type that is not itself a function or an optional one holds a function type.
-    fn nested_function(&self, ty: TypeId) -> bool {
+    /// Whether a function type inside the type, not the type itself or its optional form, takes a
+    /// value of a type parameter: Rust has no conversion for its views.
+    fn nested_generic_function(&self, ty: TypeId, unbound: &[Option<TypeId>]) -> bool {
         match &self.table.values[ty] {
-            TypeData::Fn { params, result, .. } => {
-                params.iter().any(|&ty| self.holds_function(ty)) || self.holds_function(*result)
-            }
-            TypeData::Optional(inner) => self.nested_function(*inner),
-            _ => self.holds_function(ty),
+            TypeData::Fn { params, result, .. } => params
+                .iter()
+                .chain([result])
+                .any(|&ty| self.holds_generic_function(ty, unbound)),
+            TypeData::Optional(inner) => self.nested_generic_function(*inner, unbound),
+            _ => self.holds_generic_function(ty, unbound),
         }
     }
 
-    fn holds_function(&self, ty: TypeId) -> bool {
+    fn holds_generic_function(&self, ty: TypeId, unbound: &[Option<TypeId>]) -> bool {
+        let holds = |ty: TypeId| self.holds_generic_function(ty, unbound);
         match &self.table.values[ty] {
-            TypeData::Fn { .. } => true,
+            TypeData::Fn { params, result, .. } => {
+                params
+                    .iter()
+                    .any(|&ty| self.unbound_type(ty, unbound) || holds(ty))
+                    || holds(*result)
+            }
             TypeData::Optional(inner) | TypeData::Array(inner) | TypeData::Set(inner) => {
-                self.holds_function(*inner)
+                holds(*inner)
             }
-            TypeData::Map(key, value) => self.holds_function(*key) || self.holds_function(*value),
-            TypeData::Tuple(parts) | TypeData::Named(_, parts) => {
-                parts.iter().any(|&ty| self.holds_function(ty))
-            }
-            TypeData::Shape(fields) => fields.iter().any(|(_, ty)| self.holds_function(*ty)),
+            TypeData::Map(key, value) => holds(*key) || holds(*value),
+            TypeData::Tuple(parts) | TypeData::Named(_, parts) => parts.iter().any(|&ty| holds(ty)),
+            TypeData::Shape(fields) => fields.iter().any(|(_, ty)| holds(*ty)),
             _ => false,
         }
     }
@@ -986,20 +992,17 @@ impl BodyCheck<'_, '_> {
         {
             let unbound = vec![None; type_params.len()];
             for (argument, &pattern) in args.iter().zip(params.iter()) {
-                if self.nested_function(pattern) && self.unbound_type(pattern, &unbound) {
+                if self.nested_generic_function(pattern, &unbound) {
                     self.diagnostics.push(crate::diag::unsupported(
                         self.spans.exprs[arg_expr(argument)],
                         "A function value inside a type that has a type parameter",
                     ));
                 }
             }
-            if !matches!(self.table.values[result], TypeData::Param(_))
-                && self.holds_function(result)
-                && self.unbound_type(result, &unbound)
-            {
+            if self.nested_generic_function(result, &unbound) {
                 self.diagnostics.push(crate::diag::unsupported(
                     self.spans.exprs[call],
-                    "A function result whose type has a type parameter",
+                    "A function value inside a type that has a type parameter",
                 ));
             }
         }

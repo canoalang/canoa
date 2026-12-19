@@ -293,13 +293,8 @@ impl BodyCheck<'_, '_> {
             .map(|(_, result)| *result)
             .filter(|result| !matches!(self.table.values[*result], TypeData::Error));
         let expected_params = expected_fn.map(|(params, _)| params);
-        let bound = self.local_lambdas.values().any(|&id| id == expression);
         let unsupported = if is_async {
             Some("An async lambda")
-        } else if !self.type_parameters().is_empty()
-            && (!bound && !self.called.contains(&expression) || self.lambda_exits_early(expression))
-        {
-            Some("This lambda in a generic function")
         } else if !self.lambda_body_supported(expression) {
             Some("This lambda body")
         } else {
@@ -530,13 +525,6 @@ impl BodyCheck<'_, '_> {
         let mut shared = Vec::new();
         for lambda in lambdas {
             let value = self.out.lambda_values.contains(&lambda);
-            if value && !self.type_parameters().is_empty() {
-                self.diagnostics.push(crate::diag::unsupported(
-                    self.spans.exprs[lambda],
-                    "This lambda in a generic function",
-                ));
-                continue;
-            }
             for (id, local) in self.captured_names(lambda) {
                 let kind = self.body.locals[local].kind;
                 if in_place(kind) && (value || !self.called.contains(&lambda)) {
@@ -776,7 +764,7 @@ mod tests {
     fn lambda_values_without_a_lowering_stay_gated() {
         for source in [
             "fn g(): Result<int, string> { return .Ok(1) }; fn run(&n: int): Result<int, string> { [1].forEach((x) => { n += try g() }); return .Ok(n) }",
-            "fn use2(f: (x: int) => int) { print(f(1)) }; export fn run<T>(value: T) { use2((x: int) => x); _ = value }",
+            "fn wrap<T>(fs: ((x: T) => T)[], value: T): T { return fs[0](value) }; export fn run() { print(wrap([(x: int) => x], 2)) }",
         ] {
             let (_, _, typed) = checked(source);
             assert!(

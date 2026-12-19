@@ -1513,12 +1513,19 @@ impl Printer<'_> {
             },
             ExprKind::Lit(lit) => w.text(&literal(lit)),
             ExprKind::FnRef(item, captures) => {
-                let name = self.callee_name(*item);
+                let func = self.func_of(*item);
+                let mut name = self.callee_name(*item);
+                if !func.type_params.is_empty() {
+                    let names: Vec<_> = (func.type_params.iter())
+                        .map(|param| spell(&param.name))
+                        .collect();
+                    name = format!("{name}<{}>", names.join(", "));
+                }
                 let Type::Fn { params, .. } = self.ty(expr.ty) else {
                     unreachable!("a function value")
                 };
-                let taken = self.func_of(*item).params.len() - captures.len();
-                if captures.is_empty() && taken == params.len() {
+                let taken = func.params.len() - captures.len();
+                if captures.is_empty() && taken == params.len() && func.type_params.is_empty() {
                     w.text(&format!("::{name}"));
                     return;
                 }
@@ -1531,7 +1538,7 @@ impl Printer<'_> {
                         } else {
                             "_".into()
                         };
-                        format!("{name}: {}", kotlin_type(self.ir, self.ty(*ty)))
+                        format!("{name}: {}", self.type_name(self.ty(*ty)))
                     })
                     .collect();
                 let arrow = if list.is_empty() { "" } else { " ->" };
@@ -1547,6 +1554,14 @@ impl Printer<'_> {
                         w.text(", ");
                     }
                     self.expr(w, fx, value);
+                }
+                for (index, hidden) in func.own_dictionaries().enumerate() {
+                    w.text(if taken + captures.len() + index == 0 {
+                        ""
+                    } else {
+                        ", "
+                    });
+                    w.text(&hidden);
                 }
                 w.text(") }");
             }

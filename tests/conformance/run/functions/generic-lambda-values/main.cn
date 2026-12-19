@@ -1,0 +1,97 @@
+type Box<T> = { value: T }
+
+impl Box<T> {
+  fn reader(self): () => T { return () => self.value }
+  fn paired<U>(self, other: U): () => [T, U] { return () => [self.value, other] }
+}
+
+fn constant<T>(value: T): () => T { return () => value }
+fn apply<T, U>(value: T, f: (value: T) => U): U { return f(value) }
+fn compose<A, B, C>(value: A, f: (a: A) => B, g: (b: B) => C): C {
+  return apply(value, (a) => g(f(a)))
+}
+fn equals<T extends Equatable>(items: T[], wanted: T): int {
+  const same = (item: T) => item == wanted
+  let found = 0
+  for (const item of items) {
+    if (apply(item, same)) { found += 1 }
+  }
+  return found
+}
+fn smallest<T extends Comparable>(a: T, b: T): T {
+  return apply(a, (x) => x < b ? x : b)
+}
+fn shown<T extends Display>(value: T): () => string { return () => `<${value}>` }
+fn counter<T>(step: T): () => [int, T] {
+  let n = 0
+  return () => {
+    n += 1
+    return [n, step]
+  }
+}
+fn nested<T>(value: T): () => T {
+  return () => {
+    const inner = () => [value, value]
+    return apply(0, (i) => inner()[i])
+  }
+}
+fn readers<T>(items: T[]): (() => T)[] {
+  let out: (() => T)[] = []
+  for (const item of items) { out.push(() => item) }
+  return out
+}
+fn lists<T>(value: T): T[] {
+  let seen: T[] = []
+  const add = (item: T) => { seen.push(item) }
+  apply(value, (v) => {
+    add(v)
+    return 0
+  })
+  add(value)
+  return seen
+}
+fn firstOk<T>(parse: (text: string) => Result<T, string>, text: string): Result<T, string> {
+  const read: (s: string) => Result<T, string> = (s) => {
+    const value = try parse(s)
+    return .Ok(value)
+  }
+  return read(text)
+}
+fn then<A, B, C>(f: (a: A) => B, g: (b: B) => C): (a: A) => C { return (a) => g(f(a)) }
+fn fallback<T>(other: T): (value: T?) => T { return (value) => value ?? other }
+fn when<T>(test: bool, f: (value: T) => T): ((value: T) => T)? { return test ? f : null }
+
+export fn main() {
+  print(constant(5)())
+  print(constant("five")())
+  print(constant([1, 2])().length)
+  print(compose(2, (n) => n + 1, (n) => `${n}!`))
+  print(compose("abc", (s) => s.count(), (n) => n * 2))
+  print(equals([1, 2, 1], 1))
+  print(equals(["a", "b"], "b"))
+  print(smallest("b", "a"))
+  print(smallest(1.5, 2.5))
+  print(shown(7)())
+  print(shown(["x"])())
+  const count = counter("s")
+  print(count())
+  print(count())
+  print(nested('c')())
+  for (const read of readers([1, 2])) { print(read()) }
+  print(lists("q"))
+  const box: Box<int> = { value: 3 }
+  print(box.reader()())
+  print(box.paired("w")())
+  print(firstOk<int>((s) => int.parse(s) == null ? .Err("bad") : .Ok(s.count()), "12").ok() ?? -1)
+  print(firstOk<int>((s) => .Err("bad"), "x").err() ?? "none")
+  const size = then((s: string) => s.count(), (n) => n + 1)
+  print(size("four"))
+  print(then((n: int) => [n, n], (xs) => xs.length)(9))
+  print(then((xs: int[]) => xs.length, (n) => `${n}`)([4, 5, 6]))
+  print(then((s: string?) => s ?? "nil", (s) => `${s}.`)(null))
+  print(fallback(1)(null))
+  print(fallback("f")("given"))
+  const negate = when(true, (n: int) => -n)
+  if (negate != null) { print(negate(4)) }
+  print(when(false, (s: string) => s) == null)
+}
