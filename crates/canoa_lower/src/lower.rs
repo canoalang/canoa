@@ -2982,7 +2982,10 @@ impl<'a, 'b> Function<'a, 'b> {
                 intrinsic: Some(ref key),
                 ..
             } = self.ctx.sigs.defs[&def].kind
-            && matches!(key.as_ref(), "map.size" | "set.size" | "string.isEmpty")
+            && matches!(
+                key.as_ref(),
+                "map.size" | "set.size" | "string.isEmpty" | "char.code"
+            )
         {
             let op = intrinsic(key);
             let receiver = self.expr(receiver, out, false);
@@ -3070,7 +3073,10 @@ impl<'a, 'b> Function<'a, 'b> {
                 intrinsic: Some(ref key),
                 ..
             } = self.ctx.sigs.defs[&def].kind
-            && matches!(key.as_ref(), "map.size" | "set.size" | "string.isEmpty")
+            && matches!(
+                key.as_ref(),
+                "map.size" | "set.size" | "string.isEmpty" | "char.code"
+            )
         {
             let op = intrinsic(key);
             let receiver = self.expr(receiver, out, false);
@@ -3117,6 +3123,22 @@ impl<'a, 'b> Function<'a, 'b> {
             } else {
                 i::Lit::Int(-9_007_199_254_740_991)
             }),
+            ("float", "MAX") => i::ExprKind::Lit(i::Lit::Float(f64::MAX)),
+            ("float", "EPSILON") => i::ExprKind::Lit(i::Lit::Float(f64::EPSILON)),
+            ("Math", name) => i::ExprKind::Lit(i::Lit::Float({
+                use std::f64::consts as math;
+                match name {
+                    "E" => math::E,
+                    "LN10" => math::LN_10,
+                    "LN2" => math::LN_2,
+                    "LOG10E" => math::LOG10_E,
+                    "LOG2E" => math::LOG2_E,
+                    "PI" => math::PI,
+                    "SQRT1_2" => math::FRAC_1_SQRT_2,
+                    "SQRT2" => math::SQRT_2,
+                    _ => unreachable!("a constant of `Math`"),
+                }
+            })),
             ("float", "NaN") => i::ExprKind::Call(call(
                 i::Callee::Intrinsic(i::Intrinsic::FloatNaN),
                 Vec::new(),
@@ -3236,6 +3258,13 @@ impl<'a, 'b> Function<'a, 'b> {
                 .map(|ty| self.ctx.type_ids[ty.index()]);
             return self.test_assertion(args, key == Some("core.assertEqual"), common, out, origin);
         }
+        if matches!(
+            key,
+            Some("math.abs" | "math.sign" | "math.min" | "math.max")
+        ) {
+            let operation = key.map(intrinsic).expect("the key of a function");
+            return self.exact_math(operation, args, original, ty, out, store, origin);
+        }
         let operation = key.map(intrinsic);
         let callee_kind = if let Some(op) = operation {
             i::Callee::Intrinsic(op)
@@ -3276,9 +3305,14 @@ impl<'a, 'b> Function<'a, 'b> {
             if changes_receiver {
                 values.push(self.mut_argument(receiver, def, out, &mut access));
             } else {
-                let value = self.expr(receiver, out, false);
+                let mut value = self.expr(receiver, out, false);
                 if self.ctx.out.types[value.ty] == i::Type::Never {
                     return value;
+                }
+                // `isNaN`, `isFinite` and `toFixed` of an `int` (NUM6).
+                if key.is_some_and(|key| key.starts_with("float.")) {
+                    let float = self.primitive(i::Type::Float);
+                    value = self.convert_and_store(value, float, false);
                 }
                 let value = if simple(&value) {
                     value
@@ -3365,7 +3399,10 @@ impl<'a, 'b> Function<'a, 'b> {
         }
         if operation != Some(i::Intrinsic::CoreAssert)
             && !matches!(key, Some("array.slice" | "array.join"))
-            && !key.is_some_and(|key| key.starts_with("string.") && key != "string.construct")
+            && !matches!(
+                operation,
+                Some(canoa_ir::text_intrinsics!() | canoa_ir::number_intrinsics!())
+            )
         {
             for (p_idx, param_sig) in param_sigs
                 .iter()
@@ -4913,6 +4950,56 @@ impl<'a, 'b> Function<'a, 'b> {
         };
         self.convert_and_store(result, want, store)
     }
+    /// `Math.abs`, `Math.sign`, `Math.min` and `Math.max`; more than two arguments nest from the left.
+    #[allow(clippy::too_many_arguments)]
+    fn exact_math(
+        &mut self,
+        operation: i::Intrinsic,
+        args: Vec<h::Arg>,
+        original: i::TypeId,
+        ty: i::TypeId,
+        out: &mut Vec<i::Stmt>,
+        store: bool,
+        origin: i::Origin,
+    ) -> i::Expr {
+        let mut values = Vec::with_capacity(args.len());
+        for arg in args {
+            let h::Arg::Value(id) = arg else {
+                unreachable!("a checked argument of `Math`")
+            };
+            let value = self.expr(id, out, false);
+            if self.ctx.out.types[value.ty] == i::Type::Never {
+                return value;
+            }
+            values.push(if simple(&value) {
+                value
+            } else {
+                self.temp(value, out)
+            });
+        }
+        let invoke = |values: Vec<i::Expr>| {
+            equality::expr(
+                i::ExprKind::Call(call(
+                    i::Callee::Intrinsic(operation),
+                    values.into_iter().map(i::Arg::Value).collect(),
+                    false,
+                    false,
+                )),
+                original,
+                origin,
+            )
+        };
+        let mut values = values.into_iter();
+        let first = values.next().expect("a checked argument of `Math`");
+        let result = match values.next() {
+            None => invoke(vec![first]),
+            Some(second) => values.fold(invoke(vec![first, second]), |left, right| {
+                invoke(vec![left, right])
+            }),
+        };
+        self.convert_and_store(result, ty, store)
+    }
+
     /// The arguments that a call of a `string` method leaves out (numbers-and-text, sections 9.2 and
     /// 10.9). A `null` end of `slice` is the end of the text.
     fn text_defaults(
@@ -7205,6 +7292,36 @@ fn intrinsic(key: &str) -> i::Intrinsic {
         "core.assert" => i::Intrinsic::CoreAssert,
         "core.trap" => i::Intrinsic::CoreTrap,
         "int.parse" => i::Intrinsic::IntParse,
+        "int.construct" => i::Intrinsic::IntConstruct,
+        "float.construct" => i::Intrinsic::FloatConstruct,
+        "math.floor" => i::Intrinsic::MathFloor,
+        "math.ceil" => i::Intrinsic::MathCeil,
+        "math.trunc" => i::Intrinsic::MathTrunc,
+        "math.round" => i::Intrinsic::MathRound,
+        "math.sqrt" => i::Intrinsic::MathSqrt,
+        "float.parse" => i::Intrinsic::FloatParse,
+        "float.isNaN" => i::Intrinsic::FloatIsNaN,
+        "float.isFinite" => i::Intrinsic::FloatIsFinite,
+        "float.toFixed" => i::Intrinsic::FloatToFixed,
+        "math.abs" => i::Intrinsic::MathAbs,
+        "math.sign" => i::Intrinsic::MathSign,
+        "math.min" => i::Intrinsic::MathMin,
+        "math.max" => i::Intrinsic::MathMax,
+        "math.sin" => i::Intrinsic::MathSin,
+        "math.cos" => i::Intrinsic::MathCos,
+        "math.tan" => i::Intrinsic::MathTan,
+        "math.asin" => i::Intrinsic::MathAsin,
+        "math.acos" => i::Intrinsic::MathAcos,
+        "math.atan" => i::Intrinsic::MathAtan,
+        "math.exp" => i::Intrinsic::MathExp,
+        "math.log" => i::Intrinsic::MathLog,
+        "math.log2" => i::Intrinsic::MathLog2,
+        "math.log10" => i::Intrinsic::MathLog10,
+        "math.cbrt" => i::Intrinsic::MathCbrt,
+        "math.atan2" => i::Intrinsic::MathAtan2,
+        "math.hypot" => i::Intrinsic::MathHypot,
+        "char.construct" => i::Intrinsic::CharConstruct,
+        "char.code" => i::Intrinsic::CharCode,
         "int.div" => i::Intrinsic::IntDiv,
         "string.construct" => i::Intrinsic::StringConstruct,
         "string.count" => i::Intrinsic::StringCount,

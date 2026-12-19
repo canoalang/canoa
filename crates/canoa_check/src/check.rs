@@ -3055,12 +3055,30 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             );
             return self.table.put(TypeData::Error);
         }
-        if let Expr::Name(owner) = self.body.exprs[receiver]
-            && self.name(owner) == "Math"
-        {
-            self.diagnostics
-                .push(unsupported(self.spans.exprs[id], "This prelude member"));
-            return self.table.put(TypeData::Error);
+        if self.prelude_name(receiver, &["Math"]) {
+            let float = self.table.put(TypeData::Float);
+            self.out.exprs[receiver] = float;
+            let Some(def) = self.prelude_member("Math", &word) else {
+                return self.unknown_math(&word, id);
+            };
+            self.out.res[id] = Some(Res::Def(def));
+            return match &self.sigs.defs[&def].kind {
+                DefKind::Fn {
+                    params,
+                    result,
+                    is_async,
+                    type_params,
+                    ..
+                } if type_params.is_empty() => self.table.function(params, result, *is_async),
+                DefKind::Fn { .. } => {
+                    self.diagnostics.push(unsupported(
+                        self.spans.exprs[id],
+                        "A generic function of `Math` as a value",
+                    ));
+                    self.table.put(TypeData::Error)
+                }
+                _ => float,
+            };
         }
         let static_type = if let Expr::Name(qual) = self.body.exprs[receiver]
             && !self.scopes.iter().any(|scope| scope.contains_key(&qual))
@@ -3081,7 +3099,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 TypeData::Float
             });
             self.out.exprs[receiver] = primitive;
-            if owner == "int" && word == "parse" {
+            if word == "parse" {
                 if optional {
                     self.error(
                         "never-null",
@@ -3091,7 +3109,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 }
                 let def = self
                     .prelude_member(owner, &word)
-                    .expect("int.parse declaration");
+                    .expect("the declaration of `parse`");
                 self.out.res[id] = Some(Res::Def(def));
                 let DefKind::Fn {
                     params,
@@ -3100,12 +3118,13 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                     ..
                 } = &self.sigs.defs[&def].kind
                 else {
-                    unreachable!("int.parse is a function");
+                    unreachable!("`parse` is a function");
                 };
                 return self.table.function(params, result, *is_async);
             }
             if (owner == "int" && matches!(word.as_str(), "MAX" | "MIN"))
-                || (owner == "float" && matches!(word.as_str(), "NaN" | "Infinity"))
+                || (owner == "float"
+                    && matches!(word.as_str(), "NaN" | "Infinity" | "MAX" | "EPSILON"))
             {
                 self.out.res[id] = self.prelude_member(owner, &word).map(Res::Def);
                 return primitive;
@@ -3531,11 +3550,17 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             TypeData::Float => "float",
             TypeData::String => "string",
             TypeData::Bool => "bool",
+            TypeData::Char => "char",
             TypeData::Named(def, _) => &self.sigs.defs[&def].name,
             _ => "type",
         };
-        if matches!(owner, "int" | "float" | "string")
-            && let Some(def) = self.prelude_member(owner, &word)
+        // An `int` has the methods of `float` through the implicit conversion (NUM6).
+        let member_owner = match (owner, word.as_str()) {
+            ("int", "isNaN" | "isFinite" | "toFixed") => "float",
+            _ => owner,
+        };
+        if matches!(owner, "int" | "float" | "string" | "char")
+            && let Some(def) = self.prelude_member(member_owner, &word)
             && let DefKind::Fn {
                 receiver: Some(_),
                 params,
@@ -3581,6 +3606,189 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         }
         self.table.put(TypeData::Error)
     }
+    /// Whether an expression is one of these names of the prelude, with no declaration of the user.
+    fn prelude_name(&self, id: ExprId, names: &[&str]) -> bool {
+        let Expr::Name(symbol) = self.body.exprs[id] else {
+            return false;
+        };
+        let name = self.name(symbol);
+        names.contains(&name)
+            && !self.scopes.iter().any(|scope| scope.contains_key(&symbol))
+            && self
+                .sigs
+                .scopes
+                .get(&self.file)
+                .and_then(|scope| scope.get(name))
+                .is_none_or(|bindings| {
+                    bindings.iter().all(
+                        |binding| matches!(binding, Binding::Def(def) if def.file.is_declaration()),
+                    )
+                })
+    }
+
+    /// `int(x)`, `float(x)` and `char(x)` (NUM6; prelude-and-std, section 4.1).
+    fn conversion(&mut self, callee: ExprId, args: &[Arg], id: ExprId) -> TypeId {
+        let Expr::Name(name) = self.body.exprs[callee] else {
+            unreachable!("a conversion names its type")
+        };
+        let word = self.name(name).to_owned();
+        let result = self.table.put(match word.as_str() {
+            "int" => TypeData::Int,
+            "float" => TypeData::Float,
+            _ => TypeData::Char,
+        });
+        self.out.exprs[callee] = result;
+        self.out.res[callee] = self.prelude_member(&word, "construct").map(Res::Def);
+        let [Arg::Value(value)] = args else {
+            for arg in args {
+                self.value(arg_expr(arg), None);
+            }
+            let message = if let [_] = args {
+                format!("`{word}` takes one value, without `&` or a spread.")
+            } else {
+                format!("`{word}` takes 1 argument, and {} are given.", args.len())
+            };
+            self.error("argument-count", self.spans.exprs[id], message);
+            return result;
+        };
+        if word == "char" {
+            let int = self.table.put(TypeData::Int);
+            self.value(*value, Some(int));
+            return result;
+        }
+        let found = self.value(*value, None);
+        let message = match (&self.table.values[found], word.as_str()) {
+            (TypeData::Int | TypeData::Error | TypeData::Never, _)
+            | (TypeData::Float, "float") => return result,
+            (TypeData::Float, _) => "`int(x)` takes a whole number. Choose the rounding: `Math.floor(x)`, `Math.ceil(x)`, `Math.trunc(x)` or `Math.round(x)`.".to_owned(),
+            (TypeData::String, _) => format!("`{word}(x)` converts a number. To read a text write `{word}.parse(s)`."),
+            _ => format!("`{word}(x)` converts a number, and this value is a `{}`.", self.table.text(found, self.sigs)),
+        };
+        self.error("constraint-not-met", self.spans.exprs[*value], message);
+        result
+    }
+
+    /// `Math.abs`, `Math.sign`, `Math.min` and `Math.max` on one number type (prelude-and-std, 4.5).
+    fn exact_math(
+        &mut self,
+        receiver: ExprId,
+        name: Symbol,
+        callee: ExprId,
+        args: &[Arg],
+        id: ExprId,
+    ) -> TypeId {
+        let word = self.name(name).to_owned();
+        let span = self.spans.exprs[id];
+        let error = self.table.put(TypeData::Error);
+        self.out.res[callee] = self.prelude_member("Math", &word).map(Res::Def);
+        self.out.exprs[receiver] = error;
+        self.out.exprs[callee] = error;
+        let found = args
+            .iter()
+            .map(|arg| self.value(arg_expr(arg), None))
+            .collect::<Vec<_>>();
+        let many = matches!(word.as_str(), "min" | "max");
+        if many && let [Arg::Spread(array)] = args {
+            let write = format!("{}.{word}()", self.text(*array));
+            let mut diagnostic = diag(
+                "argument-count",
+                span,
+                "The largest element of an array is `xs.max()`, and the smallest `xs.min()`; both give `null` for an empty array.",
+            );
+            let title = format!("Write `{write}`");
+            diagnostic
+                .fixes
+                .push(fix(self.file, title, false, vec![(span, write)]));
+            self.diagnostics.push(diagnostic);
+            return error;
+        }
+        if args.len() != 1 && !many || many && args.len() < 2 {
+            let takes = if many { "at least 2" } else { "1" };
+            self.error(
+                "argument-count",
+                span,
+                format!(
+                    "This call takes {takes} arguments, and {} are given.",
+                    args.len()
+                ),
+            );
+            return error;
+        }
+        if let Some(arg) = args.iter().find(|arg| !matches!(arg, Arg::Value(_))) {
+            let at = self.spans.exprs[arg_expr(arg)];
+            if matches!(arg, Arg::Mut(_)) {
+                self.error(
+                    "amp-not-expected",
+                    at,
+                    "This argument is a value, without `&`.",
+                );
+            } else {
+                self.diagnostics
+                    .push(unsupported(at, "A spread after the arguments of `Math`"));
+            }
+            return error;
+        }
+        let mut result = TypeData::Int;
+        for (arg, ty) in args.iter().zip(&found) {
+            match self.table.values[*ty] {
+                TypeData::Int => {}
+                TypeData::Float => result = TypeData::Float,
+                TypeData::Error | TypeData::Never => return error,
+                _ => {
+                    let message = format!(
+                        "`Math.{word}` takes numbers, and this value is a `{}`.",
+                        self.table.text(*ty, self.sigs)
+                    );
+                    self.error(
+                        "constraint-not-met",
+                        self.spans.exprs[arg_expr(arg)],
+                        message,
+                    );
+                    return error;
+                }
+            }
+        }
+        let result = self.table.put(result);
+        for (arg, ty) in args.iter().zip(found) {
+            let value = arg_expr(arg);
+            self.out.exprs[value] = self.coerce(value, ty, result);
+        }
+        result
+    }
+
+    /// A member that `Math` has in TypeScript and not here (SYN14).
+    fn unknown_math(&mut self, word: &str, id: ExprId) -> TypeId {
+        let (message, note) = match word {
+            "pow" => ("A power is the operator `**`: `a ** b`.".to_owned(), None),
+            "fround" => (
+                "A conversion is a call of the type: `f32(x)`.".to_owned(),
+                None,
+            ),
+            "imul" | "clz32" => (
+                "Multiply in a fixed-width type: `i32(a) * i32(b)`. Canoa 0.1 has no bit count."
+                    .to_owned(),
+                None,
+            ),
+            "random" => (
+                "Canoa 0.1 has no random numbers.".to_owned(),
+                Some("`std:random` comes in a later release."),
+            ),
+            "sinh" | "cosh" | "tanh" | "asinh" | "acosh" | "atanh" | "expm1" | "log1p" => (
+                format!("Canoa 0.1 has no `Math.{word}`."),
+                Some("It comes in a later release."),
+            ),
+            "f16round" | "sumPrecise" => (
+                format!("Canoa 0.1 has no `f16` type and no `Math.{word}`."),
+                None,
+            ),
+            _ => (format!("`Math` has no member `{word}`."), None),
+        };
+        let mut diagnostic = diag("unknown-member", self.spans.exprs[id], message);
+        diagnostic.notes.extend(note.map(Into::into));
+        self.diagnostics.push(diagnostic);
+        self.table.put(TypeData::Error)
+    }
+
     /// The calls of SYN14 that a method of `string` has in TypeScript and not here.
     fn typescript_text_call(
         &self,
@@ -4053,13 +4261,14 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         expected: Option<TypeId>,
     ) -> TypeId {
         let span = self.spans.exprs[id];
-        if let Expr::Name(name) = self.body.exprs[callee]
-            && matches!(self.name(name), "int" | "float")
-            && !self.scopes.iter().any(|scope| scope.contains_key(&name))
-            && !matches!(self.out.res[callee],Some(Res::Def(def)) if !def.file.is_declaration())
+        if self.prelude_name(callee, &["int", "float", "char"]) {
+            return self.conversion(callee, &args, id);
+        }
+        if let Expr::Member { receiver, name, .. } = self.body.exprs[callee]
+            && matches!(self.name(name), "abs" | "sign" | "min" | "max")
+            && self.prelude_name(receiver, &["Math"])
         {
-            self.diagnostics.push(unsupported(span, "A conversion"));
-            return self.table.put(TypeData::Error);
+            return self.exact_math(receiver, name, callee, &args, id);
         }
         let outer_callee = self.callee.replace(callee);
         let expected = expected.or_else(|| self.partial_result_type(id));

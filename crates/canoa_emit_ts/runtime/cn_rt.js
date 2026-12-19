@@ -177,6 +177,21 @@ export function cn_parseInt(text) {
     const n = Number(text);
     return Number.isSafeInteger(n) ? n + 0 : undefined;
 }
+/** The decimal texts and the three names of NUM5; `Number` accepts more. */
+export function cn_parseFloat(text) {
+    return /^(?:-?(?:[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?|Infinity)|NaN)$/.test(text) ? Number(text) : undefined;
+}
+/** `x.toFixed(d)` (NUM6): a trap where the native function throws. */
+export function cn_toFixed(x, d) {
+    if (d < 0 || d > 100)
+        cn_trap("invalid argument");
+    return x.toFixed(d);
+}
+export function cn_charFrom(n) {
+    if (n < 0 || n > 1114111 || (n >= 55296 && n <= 57343))
+        cn_trap("invalid char");
+    return String.fromCodePoint(n);
+}
 /** `a ** b` on two `int`: exact; traps for a negative exponent and when the result leaves the range. */
 export function cn_intPow(a, b) {
     if (b < 0)

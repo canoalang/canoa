@@ -1,0 +1,6 @@
+export fn main() {
+  for (const value of [9007199254740991.0, 9007199254740992.0]) {
+    print(Math.floor(value))
+  }
+  print("not reached")
+}

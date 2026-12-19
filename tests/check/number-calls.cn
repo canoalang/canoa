@@ -1,0 +1,34 @@
+fn calls(x: float, n: int, s: string, xs: int[]) {
+  print(int(x)) //~ constraint-not-met
+  print(int(s)) //~ constraint-not-met
+  print(float(s)) //~ constraint-not-met
+  print(float(n, 1)) //~ argument-count
+  print(float()) //~ argument-count
+  print(char(x)) //~ type-mismatch
+  print(Math.pow(x, 2.0)) //~ unknown-member
+  print(Math.random()) //~ unknown-member
+  print(Math.tanh(x)) //~ unknown-member
+  print(Math.nothing) //~ unknown-member
+  print(Math.max(n)) //~ argument-count
+  print(Math.abs(n, n)) //~ argument-count
+  print(Math.max(...xs)) //~ argument-count
+  print(Math.min(s, s)) //~ constraint-not-met
+  print(Math.hypot(x, x, x)) //~ argument-count
+  print(Math.sqrt(s)) //~ type-mismatch
+  print(x.toFixed()) //~ argument-count
+  print(x.toFixed(1.5)) //~ type-mismatch
+  print('a'.code()) //~ property-call
+  const big: int = Math.max(n, x) //~ type-mismatch
+  print(big)
+  const same: float = Math.abs(n)
+  print(same)
+}
+
+fn shadowed(char: (n: int) => int): int {
+  return char(1)
+}
+
+export fn main() {
+  calls(1.0, 1, "a", [1])
+  print(shadowed((n) => n))
+}

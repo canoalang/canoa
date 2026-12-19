@@ -23,14 +23,70 @@ impl float {
   @intrinsic("float.construct")
   fn construct<N extends AnyNumber>(value: N): float
 
+  @intrinsic("float.parse")
+  fn parse(text: string): float?
+
   @intrinsic("float.NaN")
   const NaN: float
 
   @intrinsic("float.Infinity")
   const Infinity: float
+
+  @intrinsic("float.MAX")
+  const MAX: float = 1.7976931348623157e308
+
+  @intrinsic("float.EPSILON")
+  const EPSILON: float = 2.220446049250313e-16
+
+  @intrinsic("float.isNaN")
+  fn isNaN(self): bool
+
+  @intrinsic("float.isFinite")
+  fn isFinite(self): bool
+
+  @intrinsic("float.toFixed")
+  fn toFixed(self, digits: int): string
 }
 
 impl Math {
+  @intrinsic("math.E")
+  const E: float = 2.718281828459045
+
+  @intrinsic("math.LN10")
+  const LN10: float = 2.302585092994046
+
+  @intrinsic("math.LN2")
+  const LN2: float = 0.6931471805599453
+
+  @intrinsic("math.LOG10E")
+  const LOG10E: float = 0.4342944819032518
+
+  @intrinsic("math.LOG2E")
+  const LOG2E: float = 1.4426950408889634
+
+  @intrinsic("math.PI")
+  const PI: float = 3.141592653589793
+
+  @intrinsic("math.SQRT1_2")
+  const SQRT1_2: float = 0.7071067811865476
+
+  @intrinsic("math.SQRT2")
+  const SQRT2: float = 1.4142135623730951
+
+  // Exact functions (NUM2).
+
+  @intrinsic("math.abs")
+  fn abs<N extends AnyNumber>(x: N): N
+
+  @intrinsic("math.sign")
+  fn sign<N extends AnyNumber>(x: N): N
+
+  @intrinsic("math.min")
+  fn min<N extends AnyNumber>(a: N, b: N, ...more: N[]): N
+
+  @intrinsic("math.max")
+  fn max<N extends AnyNumber>(a: N, b: N, ...more: N[]): N
+
   @intrinsic("math.floor")
   fn floor(x: float): int
 
@@ -45,4 +101,45 @@ impl Math {
 
   @intrinsic("math.sqrt")
   fn sqrt(x: float): float
+
+  // Functions of the target (G10, point 3).
+
+  @intrinsic("math.sin")
+  fn sin(x: float): float
+
+  @intrinsic("math.cos")
+  fn cos(x: float): float
+
+  @intrinsic("math.tan")
+  fn tan(x: float): float
+
+  @intrinsic("math.asin")
+  fn asin(x: float): float
+
+  @intrinsic("math.acos")
+  fn acos(x: float): float
+
+  @intrinsic("math.atan")
+  fn atan(x: float): float
+
+  @intrinsic("math.atan2")
+  fn atan2(y: float, x: float): float
+
+  @intrinsic("math.exp")
+  fn exp(x: float): float
+
+  @intrinsic("math.log")
+  fn log(x: float): float
+
+  @intrinsic("math.log2")
+  fn log2(x: float): float
+
+  @intrinsic("math.log10")
+  fn log10(x: float): float
+
+  @intrinsic("math.cbrt")
+  fn cbrt(x: float): float
+
+  @intrinsic("math.hypot")
+  fn hypot(a: float, b: float): float
 }

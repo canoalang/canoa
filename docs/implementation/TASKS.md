@@ -609,6 +609,8 @@ Verification · rust, differential, audit
 - [ ] The fixed-width-table case covers 200 pairs per operator and type plus boundaries. Results and traps agree across targets.
 - [ ] Both numeric benchmark ratios meet their budgets.
 
+Progress · `Math`, the members of `float` with `toFixed` and `float.parse`, and the conversions `int(x)`, `float(x)` and `char(n)` run on the four targets with the tables of numbers-and-text 7.3 and 7.4 as cases (run/numbers/float-parse, to-fixed, math, conversions; check/number-calls.cn). The fixed-width types, `f32`, their operators, the 200-pair table and the loop benchmarks remain; so do a spread after the arguments of `Math.min` and these functions as values.
+
 Verification · rust, feature
 
 ### M3-02 · Complete Unicode text, char and Bytes
@@ -628,7 +630,7 @@ Verification · rust, feature
 - [ ] The same samples produce the specified bytes or errors everywhere. Copied buffers remain independent.
 - [ ] Record text-scan and builder results against the reference.
 
-Progress · The 28 methods of `string` run on the four targets by scalars, with the tables of numbers-and-text 9 and 10 as their case (run/text/string-methods), the traps of `split` and `repeat`, and `ts-string-split-empty` and the position and limit rows of SYN14 (check/string-calls.cn). A text result is an owned string on every target: the view of `trim` and the borrowed append forms remain. `char` members, `Bytes`, `fromUtf8`, `TextWriter`, foreign surrogates, L7 and the benchmarks remain.
+Progress · The 28 methods of `string` run on the four targets by scalars, with the tables of numbers-and-text 9 and 10 as their case (run/text/string-methods), the traps of `split` and `repeat`, and `ts-string-split-empty` and the position and limit rows of SYN14 (check/string-calls.cn). A text result is an owned string on every target: the view of `trim` and the borrowed append forms remain. `Bytes`, `fromUtf8`, `TextWriter`, foreign surrogates, L7 and the benchmarks remain.
 
 Verification · rust, feature
 

@@ -2447,6 +2447,8 @@ impl<'a> Body<'a> {
             Intrinsic::ArrayLength => false,
             // The comparison `s.is_empty()` and its siblings are method calls.
             canoa_ir::text_intrinsics!() => true,
+            // The code of a `char` is a cast.
+            canoa_ir::number_intrinsics!() => key != Intrinsic::CharCode,
             Intrinsic::StringCount
             | Intrinsic::ArrayPush
             | Intrinsic::ArrayAt
@@ -3322,6 +3324,36 @@ impl<'a> Body<'a> {
         }
     }
 
+    /// A function on numbers and scalars (numbers-and-text, sections 6.1, 6.2 and 6.5).
+    fn number_function(&self, w: &mut CodeWriter, key: Intrinsic, call: &Call) {
+        let int = self.is_int(arg(call, 0));
+        let method = match key {
+            Intrinsic::CharCode => return self.cast(w, arg(call, 0), "i64"),
+            Intrinsic::FloatParse => {
+                w.text(&self.rt("parse_float("));
+                self.expr(w, arg(call, 0), At::Any, Want::View);
+                return w.text(")");
+            }
+            Intrinsic::CharConstruct => "cn:char_from",
+            Intrinsic::FloatToFixed => "cn:to_fixed_text",
+            Intrinsic::MathSign if !int => "cn:float_sign",
+            Intrinsic::MathMin if !int => "cn:float_min",
+            Intrinsic::MathMax if !int => "cn:float_max",
+            Intrinsic::FloatIsNaN => "is_nan",
+            Intrinsic::FloatIsFinite => "is_finite",
+            Intrinsic::MathSign => "signum",
+            Intrinsic::MathLog => "ln",
+            _ => &canoa_ir::info(key).key["math.".len()..],
+        };
+        let arguments = (0..call.args.len())
+            .map(|n| arg(call, n))
+            .collect::<Vec<_>>();
+        match method.strip_prefix("cn:") {
+            Some(function) => self.call_form(w, &self.rt(function), &arguments),
+            None => self.method_form(w, arguments[0], method, &arguments[1..]),
+        }
+    }
+
     /// A method of `string` (numbers-and-text, sections 9.2 and 10.13). Its result is owned.
     fn text_method(&self, w: &mut CodeWriter, key: Intrinsic, call: &Call) {
         let (head, tail) = match key {
@@ -3833,6 +3865,7 @@ impl<'a> Body<'a> {
                 self.template_value(w, &[Part::Hole(arg(call, 0))], call.scratch.s)
             }
             canoa_ir::text_intrinsics!() => self.text_method(w, key, call),
+            canoa_ir::number_intrinsics!() => self.number_function(w, key, call),
             Intrinsic::IntParse | Intrinsic::StringCount => {
                 w.text(&self.rt(if key == Intrinsic::IntParse {
                     "parse_int("

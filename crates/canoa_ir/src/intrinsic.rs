@@ -35,6 +35,29 @@ pub enum Intrinsic {
     MathTrunc,
     MathRound,
     MathSqrt,
+    FloatParse,
+    FloatIsNaN,
+    FloatIsFinite,
+    FloatToFixed,
+    MathAbs,
+    MathSign,
+    MathMin,
+    MathMax,
+    MathSin,
+    MathCos,
+    MathTan,
+    MathAsin,
+    MathAcos,
+    MathAtan,
+    MathExp,
+    MathLog,
+    MathLog2,
+    MathLog10,
+    MathCbrt,
+    MathAtan2,
+    MathHypot,
+    CharConstruct,
+    CharCode,
     StringConstruct,
     StringCount,
     StringIsEmpty,
@@ -200,6 +223,41 @@ static MATH_CEIL: IntrinsicInfo = global("math.ceil", &[PLAIN], Effect::MayTrap)
 static MATH_TRUNC: IntrinsicInfo = global("math.trunc", &[PLAIN], Effect::MayTrap);
 static MATH_ROUND: IntrinsicInfo = global("math.round", &[PLAIN], Effect::MayTrap);
 static MATH_SQRT: IntrinsicInfo = global("math.sqrt", &[PLAIN], Effect::Pure);
+static FLOAT_PARSE: IntrinsicInfo = global("float.parse", &[PLAIN], Effect::Pure);
+static FLOAT_IS_NA_N: IntrinsicInfo = IntrinsicInfo {
+    receiver: true,
+    ..global("float.isNaN", &[], Effect::Pure)
+};
+static FLOAT_IS_FINITE: IntrinsicInfo = IntrinsicInfo {
+    receiver: true,
+    ..global("float.isFinite", &[], Effect::Pure)
+};
+static FLOAT_TO_FIXED: IntrinsicInfo = IntrinsicInfo {
+    receiver: true,
+    ..global("float.toFixed", &[PLAIN], Effect::MayTrap)
+};
+static MATH_ABS: IntrinsicInfo = global("math.abs", &[PLAIN], Effect::Pure);
+static MATH_SIGN: IntrinsicInfo = global("math.sign", &[PLAIN], Effect::Pure);
+static MATH_MIN: IntrinsicInfo = global("math.min", &[PLAIN, PLAIN], Effect::Pure);
+static MATH_MAX: IntrinsicInfo = global("math.max", &[PLAIN, PLAIN], Effect::Pure);
+static MATH_SIN: IntrinsicInfo = global("math.sin", &[PLAIN], Effect::Pure);
+static MATH_COS: IntrinsicInfo = global("math.cos", &[PLAIN], Effect::Pure);
+static MATH_TAN: IntrinsicInfo = global("math.tan", &[PLAIN], Effect::Pure);
+static MATH_ASIN: IntrinsicInfo = global("math.asin", &[PLAIN], Effect::Pure);
+static MATH_ACOS: IntrinsicInfo = global("math.acos", &[PLAIN], Effect::Pure);
+static MATH_ATAN: IntrinsicInfo = global("math.atan", &[PLAIN], Effect::Pure);
+static MATH_EXP: IntrinsicInfo = global("math.exp", &[PLAIN], Effect::Pure);
+static MATH_LOG: IntrinsicInfo = global("math.log", &[PLAIN], Effect::Pure);
+static MATH_LOG2: IntrinsicInfo = global("math.log2", &[PLAIN], Effect::Pure);
+static MATH_LOG10: IntrinsicInfo = global("math.log10", &[PLAIN], Effect::Pure);
+static MATH_CBRT: IntrinsicInfo = global("math.cbrt", &[PLAIN], Effect::Pure);
+static MATH_ATAN2: IntrinsicInfo = global("math.atan2", &[PLAIN, PLAIN], Effect::Pure);
+static MATH_HYPOT: IntrinsicInfo = global("math.hypot", &[PLAIN, PLAIN], Effect::Pure);
+static CHAR_CONSTRUCT: IntrinsicInfo = global("char.construct", &[PLAIN], Effect::MayTrap);
+static CHAR_CODE: IntrinsicInfo = IntrinsicInfo {
+    receiver: true,
+    ..global("char.code", &[], Effect::Pure)
+};
 static STRING_CONSTRUCT: IntrinsicInfo = global("string.construct", &[PLAIN], Effect::Pure);
 
 static STRING_COUNT: IntrinsicInfo = IntrinsicInfo {
@@ -241,6 +299,72 @@ static STRING_AFTER_LAST: IntrinsicInfo = text("string.afterLast", &[PLAIN], Eff
 static STRING_STRIP_PREFIX: IntrinsicInfo = text("string.stripPrefix", &[PLAIN], Effect::Pure);
 static STRING_STRIP_SUFFIX: IntrinsicInfo = text("string.stripSuffix", &[PLAIN], Effect::Pure);
 static STRING_SPLIT_ONCE: IntrinsicInfo = text("string.splitOnce", &[PLAIN], Effect::Pure);
+
+/// The patterns of the intrinsics that [`number_signature`] describes.
+#[macro_export]
+macro_rules! number_intrinsics {
+    () => {
+        $crate::Intrinsic::FloatParse
+            | $crate::Intrinsic::FloatIsNaN
+            | $crate::Intrinsic::FloatIsFinite
+            | $crate::Intrinsic::FloatToFixed
+            | $crate::Intrinsic::MathAbs
+            | $crate::Intrinsic::MathSign
+            | $crate::Intrinsic::MathMin
+            | $crate::Intrinsic::MathMax
+            | $crate::Intrinsic::MathSin
+            | $crate::Intrinsic::MathCos
+            | $crate::Intrinsic::MathTan
+            | $crate::Intrinsic::MathAsin
+            | $crate::Intrinsic::MathAcos
+            | $crate::Intrinsic::MathAtan
+            | $crate::Intrinsic::MathExp
+            | $crate::Intrinsic::MathLog
+            | $crate::Intrinsic::MathLog2
+            | $crate::Intrinsic::MathLog10
+            | $crate::Intrinsic::MathCbrt
+            | $crate::Intrinsic::MathAtan2
+            | $crate::Intrinsic::MathHypot
+            | $crate::Intrinsic::CharConstruct
+            | $crate::Intrinsic::CharCode
+    };
+}
+
+/// What a function on numbers and scalars takes, its receiver first, and gives. `exact` is the type
+/// argument of `Math.abs` and its siblings.
+pub fn number_signature(key: Intrinsic, exact: &Type) -> Option<(Vec<Type>, TextResult)> {
+    const F: Type = Type::Float;
+    let (parameters, result) = match key {
+        Intrinsic::FloatParse => (vec![Type::String], TextResult::Optional(F)),
+        Intrinsic::FloatIsNaN | Intrinsic::FloatIsFinite => {
+            (vec![F], TextResult::Plain(Type::Bool))
+        }
+        Intrinsic::FloatToFixed => (vec![F, Type::Int], TextResult::Plain(Type::String)),
+        Intrinsic::MathAbs | Intrinsic::MathSign => {
+            (vec![exact.clone()], TextResult::Plain(exact.clone()))
+        }
+        Intrinsic::MathMin | Intrinsic::MathMax => (
+            vec![exact.clone(), exact.clone()],
+            TextResult::Plain(exact.clone()),
+        ),
+        Intrinsic::CharConstruct => (vec![Type::Int], TextResult::Plain(Type::Char)),
+        Intrinsic::CharCode => (vec![Type::Char], TextResult::Plain(Type::Int)),
+        Intrinsic::MathAtan2 | Intrinsic::MathHypot => (vec![F, F], TextResult::Plain(F)),
+        Intrinsic::MathSin
+        | Intrinsic::MathCos
+        | Intrinsic::MathTan
+        | Intrinsic::MathAsin
+        | Intrinsic::MathAcos
+        | Intrinsic::MathAtan
+        | Intrinsic::MathExp
+        | Intrinsic::MathLog
+        | Intrinsic::MathLog2
+        | Intrinsic::MathLog10
+        | Intrinsic::MathCbrt => (vec![F], TextResult::Plain(F)),
+        _ => return None,
+    };
+    Some((parameters, result))
+}
 
 /// The patterns of the intrinsics that [`text_signature`] describes.
 #[macro_export]
@@ -656,6 +780,29 @@ pub fn info(key: Intrinsic) -> &'static IntrinsicInfo {
         Intrinsic::MathTrunc => &MATH_TRUNC,
         Intrinsic::MathRound => &MATH_ROUND,
         Intrinsic::MathSqrt => &MATH_SQRT,
+        Intrinsic::FloatParse => &FLOAT_PARSE,
+        Intrinsic::FloatIsNaN => &FLOAT_IS_NA_N,
+        Intrinsic::FloatIsFinite => &FLOAT_IS_FINITE,
+        Intrinsic::FloatToFixed => &FLOAT_TO_FIXED,
+        Intrinsic::MathAbs => &MATH_ABS,
+        Intrinsic::MathSign => &MATH_SIGN,
+        Intrinsic::MathMin => &MATH_MIN,
+        Intrinsic::MathMax => &MATH_MAX,
+        Intrinsic::MathSin => &MATH_SIN,
+        Intrinsic::MathCos => &MATH_COS,
+        Intrinsic::MathTan => &MATH_TAN,
+        Intrinsic::MathAsin => &MATH_ASIN,
+        Intrinsic::MathAcos => &MATH_ACOS,
+        Intrinsic::MathAtan => &MATH_ATAN,
+        Intrinsic::MathExp => &MATH_EXP,
+        Intrinsic::MathLog => &MATH_LOG,
+        Intrinsic::MathLog2 => &MATH_LOG2,
+        Intrinsic::MathLog10 => &MATH_LOG10,
+        Intrinsic::MathCbrt => &MATH_CBRT,
+        Intrinsic::MathAtan2 => &MATH_ATAN2,
+        Intrinsic::MathHypot => &MATH_HYPOT,
+        Intrinsic::CharConstruct => &CHAR_CONSTRUCT,
+        Intrinsic::CharCode => &CHAR_CODE,
         Intrinsic::StringConstruct => &STRING_CONSTRUCT,
         Intrinsic::StringCount => &STRING_COUNT,
         Intrinsic::StringIsEmpty => &STRING_IS_EMPTY,
@@ -739,7 +886,7 @@ mod tests {
     use super::*;
     use Intrinsic as I;
 
-    const ALL: [Intrinsic; 101] = [
+    const ALL: [Intrinsic; 124] = [
         I::CorePrint,
         I::CoreAssert,
         I::CoreTestFail,
@@ -766,6 +913,29 @@ mod tests {
         I::MathTrunc,
         I::MathRound,
         I::MathSqrt,
+        I::FloatParse,
+        I::FloatIsNaN,
+        I::FloatIsFinite,
+        I::FloatToFixed,
+        I::MathAbs,
+        I::MathSign,
+        I::MathMin,
+        I::MathMax,
+        I::MathSin,
+        I::MathCos,
+        I::MathTan,
+        I::MathAsin,
+        I::MathAcos,
+        I::MathAtan,
+        I::MathExp,
+        I::MathLog,
+        I::MathLog2,
+        I::MathLog10,
+        I::MathCbrt,
+        I::MathAtan2,
+        I::MathHypot,
+        I::CharConstruct,
+        I::CharCode,
         I::StringConstruct,
         I::StringCount,
         I::StringIsEmpty,
@@ -871,6 +1041,10 @@ mod tests {
                 I::ErrorName,
                 I::ErrorMessage,
                 I::IntDiv,
+                I::FloatIsNaN,
+                I::FloatIsFinite,
+                I::FloatToFixed,
+                I::CharCode,
                 I::StringCount,
                 I::StringIsEmpty,
                 I::StringChars,

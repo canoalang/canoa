@@ -27,6 +27,11 @@ export declare function cn_indexTrap(): never;
 export declare function cn_assert(condition: boolean, _message?: string): void;
 /** NUM5 requires the entire decimal text. Normalize negative zero to the one integer zero. */
 export declare function cn_parseInt(text: string): number | undefined;
+/** The decimal texts and the three names of NUM5; `Number` accepts more. */
+export declare function cn_parseFloat(text: string): number | undefined;
+/** `x.toFixed(d)` (NUM6): a trap where the native function throws. */
+export declare function cn_toFixed(x: number, d: number): string;
+export declare function cn_charFrom(n: number): string;
 /** `a ** b` on two `int`: exact; traps for a negative exponent and when the result leaves the range. */
 export declare function cn_intPow(a: number, b: number): number;
 /** MOD3 startup for the synchronous M1 language. */

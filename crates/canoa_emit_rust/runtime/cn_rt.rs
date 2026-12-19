@@ -214,6 +214,117 @@ pub fn float_pow(a: f64, b: f64) -> f64 {
     a.powf(b)
 }
 
+#[inline(always)]
+pub fn float_sign(x: f64) -> f64 {
+    if x > 0.0 {
+        1.0
+    } else if x < 0.0 {
+        -1.0
+    } else {
+        x
+    }
+}
+
+/// `Math.min` of ECMAScript: NaN wins, and `-0.0` is below `0.0`.
+#[inline(always)]
+pub fn float_min(a: f64, b: f64) -> f64 {
+    if a.is_nan() || a < b || a == b && a.is_sign_negative() {
+        a
+    } else {
+        b
+    }
+}
+
+#[inline(always)]
+pub fn float_max(a: f64, b: f64) -> f64 {
+    if a.is_nan() || a > b || a == b && a.is_sign_positive() {
+        a
+    } else {
+        b
+    }
+}
+
+#[inline(always)]
+pub fn char_from(n: i64) -> char {
+    match u32::try_from(n).ok().and_then(char::from_u32) {
+        Some(c) => c,
+        None => trap("invalid char"),
+    }
+}
+
+/// The whole text is a decimal number or one of the three names (NUM5).
+pub fn parse_float(text: &str) -> Option<f64> {
+    if matches!(text, "NaN" | "Infinity" | "-Infinity") {
+        return text.parse().ok();
+    }
+    let digits = |part: &str| !part.is_empty() && part.bytes().all(|c| c.is_ascii_digit());
+    let body = text.strip_prefix('-').unwrap_or(text);
+    let (number, exponent) = match body.split_once(['e', 'E']) {
+        Some((number, exponent)) => (
+            number,
+            digits(exponent.strip_prefix(['+', '-']).unwrap_or(exponent)),
+        ),
+        None => (body, true),
+    };
+    let number = match number.split_once('.') {
+        Some((whole, fraction)) => digits(whole) && digits(fraction),
+        None => digits(number),
+    };
+    (number && exponent).then(|| text.parse().ok()).flatten()
+}
+
+/// `x.toFixed(d)` (NUM6; `numbers-and-text.md`, section 7.3).
+pub fn to_fixed(out: &mut String, x: f64, d: i64) {
+    if !(0..=100).contains(&d) {
+        trap("invalid argument");
+    }
+    let a = x.abs();
+    if !a.is_finite() || a >= 1e21 {
+        return write_float(out, x);
+    }
+    if x < 0.0 {
+        out.push('-');
+    }
+    let d = d as usize;
+    // The last bit of `a` is the place `2^-f`, so `a` has `f` decimal digits: at `d + 1` a tie.
+    let bits = a.to_bits();
+    let exponent = ((bits >> 52) as i64).max(1) - 1075;
+    let mantissa = (bits & ((1 << 52) - 1)) | u64::from(bits >> 52 != 0) << 52;
+    let f = -(exponent + mantissa.trailing_zeros() as i64);
+    if mantissa == 0 || f != d as i64 + 1 {
+        let _ = write!(out, "{a:.d$}");
+        return;
+    }
+    let mut text = format!("{a:.*}", d + 1).into_bytes();
+    text.pop();
+    if d == 0 {
+        text.pop();
+    }
+    let mut i = text.len();
+    loop {
+        if i == 0 {
+            text.insert(0, b'1');
+            break;
+        }
+        i -= 1;
+        match text[i] {
+            b'.' => {}
+            b'9' => text[i] = b'0',
+            _ => {
+                text[i] += 1;
+                break;
+            }
+        }
+    }
+    out.extend(text.into_iter().map(char::from));
+}
+
+pub fn to_fixed_text(x: f64, d: i64) -> String {
+    let mut out = String::new();
+    to_fixed(&mut out, x, d);
+    out
+}
+
 // ----- The text of numbers (NUM5; `numbers-and-text.md`, sections 7.1 and 7.2) -----
 
 /// Appends the decimal digits of `x`, with `-` in front of a negative value. No allocation.

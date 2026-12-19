@@ -335,6 +335,13 @@ fun cnParseInt(text: String): Long? {
     return text.toLongOrNull()?.takeIf { it in -CN_MAX_INT..CN_MAX_INT }
 }
 
+fun cnIntSign(a: Long): Long = java.lang.Long.signum(a).toLong()
+
+fun cnCharFrom(n: Long): Int {
+    if (n < 0 || n > 0x10FFFF || n in 0xD800..0xDFFF) cnTrap("invalid char")
+    return n.toInt()
+}
+
 fun cnIntDiv(a: Long, b: Long): Long {
     if (b == 0L) cnTrap("division by zero")
     return a / b
@@ -411,6 +418,26 @@ fun cnJoin(values: List<Double>, separator: String): String {
 }
 
 /** The text of a `float` (NUM5): ECMAScript `Number::toString`. */
+private val cnFloatForm = Regex("-?[0-9]+(\\.[0-9]+)?([eE][+-]?[0-9]+)?")
+
+/** The whole text is a decimal number or one of the three names (NUM5). */
+fun cnParseFloat(text: String): Double? = when {
+    text == "NaN" -> Double.NaN
+    text == "Infinity" -> Double.POSITIVE_INFINITY
+    text == "-Infinity" -> Double.NEGATIVE_INFINITY
+    cnFloatForm.matches(text) -> java.lang.Double.parseDouble(text)
+    else -> null
+}
+
+/** `x.toFixed(d)` (NUM6; numbers-and-text, section 7.3). */
+fun cnToFixed(x: Double, d: Long): String {
+    if (d < 0 || d > 100) cnTrap("invalid argument")
+    val a = Math.abs(x)
+    if (!a.isFinite() || a >= 1e21) return cnFloatText(x)
+    val text = java.math.BigDecimal(a).setScale(d.toInt(), java.math.RoundingMode.HALF_UP).toPlainString()
+    return if (x < 0) "-$text" else text
+}
+
 fun cnFloatText(x: Double): String {
     val out = StringBuilder(24)
     cnAppendFloat(out, x)

@@ -1,0 +1,17 @@
+fn half(n: int): float {
+  return float(n) / 2.0
+}
+export fn main() {
+  const n = 5
+  const x = float(n)
+  print(`${x} ${half(n)} ${float(0.5)} ${int(n)} ${float(int.MAX)}`)
+  const c = char(128512)
+  print(`${c} ${c.code} ${'a'.code} ${char('a'.code + 1)} ${string(char(0x10FFFF)).count()} ${char(55295).code} ${char(57344).code}`)
+  const first = "Az".at(0)?.code
+  print(first ?? 0)
+  let total = 0
+  for (const letter of "a😀".chars()) {
+    total += letter.code
+  }
+  print(total)
+}

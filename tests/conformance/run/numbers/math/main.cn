@@ -1,0 +1,27 @@
+fn sign(x: float): string {
+  return `${1.0 / Math.sign(x)}`
+}
+fn step(text: string, n: int): int {
+  print(text)
+  return n
+}
+export fn main() {
+  const low = -7
+  const half = -2.5
+  print(`${Math.abs(low)} ${Math.abs(half)} ${1.0 / Math.abs(-0.0)} ${Math.abs(float.NaN)}`)
+  print(`${Math.sign(low)} ${Math.sign(0)} ${Math.sign(12)} ${Math.sign(half)} ${sign(0.0)} ${sign(-0.0)} ${Math.sign(float.NaN)}`)
+  print(`${Math.min(3, 7)} ${Math.max(3, 7)} ${Math.min(4, 2, 9, 1)} ${Math.max(low, half)} ${Math.min(1, 0.5, 2)}`)
+  print(`${1.0 / Math.min(0.0, -0.0)} ${1.0 / Math.max(-0.0, 0.0)} ${Math.min(float.NaN, 1.0)} ${Math.max(1.0, float.NaN)} ${Math.max(1, float.Infinity)}`)
+  print(Math.max(step("a", 1), step("b", 5), step("c", 3)) * 2)
+  for (const x of [2.5, -2.5, 2.4, -0.4, 0.49999999999999994, 4503599627370495.5]) {
+    print(`${Math.floor(x)} ${Math.ceil(x)} ${Math.trunc(x)} ${Math.round(x)}`)
+  }
+  const index: int = Math.floor(7 / 2) + [10, 20, 30][Math.trunc(1.9)]
+  print(index)
+  print(`${Math.sqrt(16)} ${Math.sqrt(2.0)} ${Math.sqrt(-1.0).isNaN()} ${1.0 / Math.sqrt(-0.0)}`)
+  print(`${Math.PI} ${Math.E} ${Math.LN10} ${Math.LN2} ${Math.LOG10E} ${Math.LOG2E} ${Math.SQRT1_2} ${Math.SQRT2}`)
+  print(`${float.MAX} ${float.EPSILON} ${int.MAX} ${int.MIN}`)
+  print(`${Math.sin(1.0).toFixed(9)} ${Math.cos(1.0).toFixed(9)} ${Math.tan(1.0).toFixed(9)} ${Math.asin(0.5).toFixed(9)} ${Math.acos(0.5).toFixed(9)} ${Math.atan(0.5).toFixed(9)}`)
+  print(`${Math.atan2(1.0, -2.0).toFixed(9)} ${Math.exp(1.5).toFixed(9)} ${Math.log(10.0).toFixed(9)} ${Math.log2(8.0).toFixed(9)} ${Math.log10(1000.0).toFixed(9)} ${Math.cbrt(27.0).toFixed(9)} ${Math.hypot(3, 4).toFixed(9)}`)
+  print(`${Math.log(0.0)} ${Math.log(-1.0)} ${Math.sin(float.Infinity)} ${Math.hypot(float.NaN, float.Infinity)} ${Math.exp(-float.Infinity)}`)
+}

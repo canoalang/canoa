@@ -2163,17 +2163,22 @@ impl<'a, 'b> Visitor<'a, 'b> {
             .iter()
             .map(|arg| arg.as_value().expect("validated value argument"))
             .collect::<Vec<_>>();
-        if let Some((parameters, result)) = crate::intrinsic::text_signature(key) {
+        let signature = crate::intrinsic::text_signature(key)
+            .map(|(parameters, result)| ([&[Type::String], parameters].concat(), result))
+            .or_else(|| crate::intrinsic::number_signature(key, self.ty(e.ty, e.origin)));
+        if let Some((parameters, result)) = signature {
             require(
-                args.len() == parameters.len() + 1 && c.type_args.is_empty(),
+                args.len() == parameters.len() && c.type_args.is_empty(),
                 "V3",
                 e.origin,
             );
-            for (argument, want) in args
-                .iter()
-                .zip([&Type::String].into_iter().chain(parameters))
-            {
-                self.is(argument.ty, want.clone(), argument.origin);
+            for (argument, want) in args.iter().zip(parameters) {
+                require(
+                    matches!(want, Type::Int | Type::Float | Type::String | Type::Char),
+                    "V3",
+                    e.origin,
+                );
+                self.is(argument.ty, want, argument.origin);
             }
             let of = |id: TypeId, want: &Type| self.ir.types[id] == *want;
             require(
@@ -2287,7 +2292,9 @@ impl<'a, 'b> Visitor<'a, 'b> {
             Intrinsic::CellNew => unreachable!("a cell is handled above"),
             Intrinsic::CoreTestCheck => Type::Bool,
             Intrinsic::CoreTrap => Type::Never,
-            crate::text_intrinsics!() => unreachable!("text method handled above"),
+            crate::text_intrinsics!() | crate::number_intrinsics!() => {
+                unreachable!("signature handled above")
+            }
             Intrinsic::IntParse | Intrinsic::ResultOk | Intrinsic::ResultErr => {
                 unreachable!("optional result handled above")
             }

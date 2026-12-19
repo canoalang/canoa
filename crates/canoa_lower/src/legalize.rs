@@ -1325,6 +1325,19 @@ impl Pass<'_> {
                         call.scratch.y = Some(self.scratch(ty, TempPrefix::T, expr.origin));
                     }
                 }
+                if self.target == Target::Ts
+                    && matches!(
+                        call.callee,
+                        Callee::Intrinsic(
+                            Intrinsic::MathFloor
+                                | Intrinsic::MathCeil
+                                | Intrinsic::MathTrunc
+                                | Intrinsic::MathRound
+                        )
+                    )
+                {
+                    call.scratch.t = Some(self.scratch(expr.ty, TempPrefix::T, expr.origin));
+                }
             }
             ExprKind::Unary { operand, .. } => self.expr(operand, prefix),
             ExprKind::Is { operand, .. } => self.expr(operand, prefix),

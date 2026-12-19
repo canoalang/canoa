@@ -1,0 +1,6 @@
+export fn main() {
+  for (const code of [65, 55296]) {
+    print(char(code))
+  }
+  print("not reached")
+}

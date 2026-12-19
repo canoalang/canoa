@@ -49,12 +49,68 @@ nonisolated indirect enum CnIndirect<Value: Sendable>: Sendable {
 
 #if canImport(Darwin)
 @inline(__always) nonisolated private func cnCPow(_ a: Double, _ b: Double) -> Double { Darwin.pow(a, b) }
+@inline(__always) nonisolated func cnSin(_ x: Double) -> Double { Darwin.sin(x) }
+@inline(__always) nonisolated func cnCos(_ x: Double) -> Double { Darwin.cos(x) }
+@inline(__always) nonisolated func cnTan(_ x: Double) -> Double { Darwin.tan(x) }
+@inline(__always) nonisolated func cnAsin(_ x: Double) -> Double { Darwin.asin(x) }
+@inline(__always) nonisolated func cnAcos(_ x: Double) -> Double { Darwin.acos(x) }
+@inline(__always) nonisolated func cnAtan(_ x: Double) -> Double { Darwin.atan(x) }
+@inline(__always) nonisolated func cnExp(_ x: Double) -> Double { Darwin.exp(x) }
+@inline(__always) nonisolated func cnLog(_ x: Double) -> Double { Darwin.log(x) }
+@inline(__always) nonisolated func cnLog2(_ x: Double) -> Double { Darwin.log2(x) }
+@inline(__always) nonisolated func cnLog10(_ x: Double) -> Double { Darwin.log10(x) }
+@inline(__always) nonisolated func cnCbrt(_ x: Double) -> Double { Darwin.cbrt(x) }
+@inline(__always) nonisolated func cnAtan2(_ y: Double, _ x: Double) -> Double { Darwin.atan2(y, x) }
+@inline(__always) nonisolated func cnHypot(_ a: Double, _ b: Double) -> Double { Darwin.hypot(a, b) }
+@inline(__always) nonisolated private func cnCFormatFixed(_ p: UnsafeMutablePointer<Swift.CChar>, _ n: Int, _ a: Swift.CVaListPointer) -> Int32 { Darwin.vsnprintf(p, n, "%.*f", a) }
 #elseif canImport(Glibc)
 @inline(__always) nonisolated private func cnCPow(_ a: Double, _ b: Double) -> Double { Glibc.pow(a, b) }
+@inline(__always) nonisolated func cnSin(_ x: Double) -> Double { Glibc.sin(x) }
+@inline(__always) nonisolated func cnCos(_ x: Double) -> Double { Glibc.cos(x) }
+@inline(__always) nonisolated func cnTan(_ x: Double) -> Double { Glibc.tan(x) }
+@inline(__always) nonisolated func cnAsin(_ x: Double) -> Double { Glibc.asin(x) }
+@inline(__always) nonisolated func cnAcos(_ x: Double) -> Double { Glibc.acos(x) }
+@inline(__always) nonisolated func cnAtan(_ x: Double) -> Double { Glibc.atan(x) }
+@inline(__always) nonisolated func cnExp(_ x: Double) -> Double { Glibc.exp(x) }
+@inline(__always) nonisolated func cnLog(_ x: Double) -> Double { Glibc.log(x) }
+@inline(__always) nonisolated func cnLog2(_ x: Double) -> Double { Glibc.log2(x) }
+@inline(__always) nonisolated func cnLog10(_ x: Double) -> Double { Glibc.log10(x) }
+@inline(__always) nonisolated func cnCbrt(_ x: Double) -> Double { Glibc.cbrt(x) }
+@inline(__always) nonisolated func cnAtan2(_ y: Double, _ x: Double) -> Double { Glibc.atan2(y, x) }
+@inline(__always) nonisolated func cnHypot(_ a: Double, _ b: Double) -> Double { Glibc.hypot(a, b) }
+@inline(__always) nonisolated private func cnCFormatFixed(_ p: UnsafeMutablePointer<Swift.CChar>, _ n: Int, _ a: Swift.CVaListPointer) -> Int32 { Glibc.vsnprintf(p, n, "%.*f", a) }
 #elseif canImport(Musl)
 @inline(__always) nonisolated private func cnCPow(_ a: Double, _ b: Double) -> Double { Musl.pow(a, b) }
+@inline(__always) nonisolated func cnSin(_ x: Double) -> Double { Musl.sin(x) }
+@inline(__always) nonisolated func cnCos(_ x: Double) -> Double { Musl.cos(x) }
+@inline(__always) nonisolated func cnTan(_ x: Double) -> Double { Musl.tan(x) }
+@inline(__always) nonisolated func cnAsin(_ x: Double) -> Double { Musl.asin(x) }
+@inline(__always) nonisolated func cnAcos(_ x: Double) -> Double { Musl.acos(x) }
+@inline(__always) nonisolated func cnAtan(_ x: Double) -> Double { Musl.atan(x) }
+@inline(__always) nonisolated func cnExp(_ x: Double) -> Double { Musl.exp(x) }
+@inline(__always) nonisolated func cnLog(_ x: Double) -> Double { Musl.log(x) }
+@inline(__always) nonisolated func cnLog2(_ x: Double) -> Double { Musl.log2(x) }
+@inline(__always) nonisolated func cnLog10(_ x: Double) -> Double { Musl.log10(x) }
+@inline(__always) nonisolated func cnCbrt(_ x: Double) -> Double { Musl.cbrt(x) }
+@inline(__always) nonisolated func cnAtan2(_ y: Double, _ x: Double) -> Double { Musl.atan2(y, x) }
+@inline(__always) nonisolated func cnHypot(_ a: Double, _ b: Double) -> Double { Musl.hypot(a, b) }
+@inline(__always) nonisolated private func cnCFormatFixed(_ p: UnsafeMutablePointer<Swift.CChar>, _ n: Int, _ a: Swift.CVaListPointer) -> Int32 { Musl.vsnprintf(p, n, "%.*f", a) }
 #elseif canImport(Android)
 @inline(__always) nonisolated private func cnCPow(_ a: Double, _ b: Double) -> Double { Android.pow(a, b) }
+@inline(__always) nonisolated func cnSin(_ x: Double) -> Double { Android.sin(x) }
+@inline(__always) nonisolated func cnCos(_ x: Double) -> Double { Android.cos(x) }
+@inline(__always) nonisolated func cnTan(_ x: Double) -> Double { Android.tan(x) }
+@inline(__always) nonisolated func cnAsin(_ x: Double) -> Double { Android.asin(x) }
+@inline(__always) nonisolated func cnAcos(_ x: Double) -> Double { Android.acos(x) }
+@inline(__always) nonisolated func cnAtan(_ x: Double) -> Double { Android.atan(x) }
+@inline(__always) nonisolated func cnExp(_ x: Double) -> Double { Android.exp(x) }
+@inline(__always) nonisolated func cnLog(_ x: Double) -> Double { Android.log(x) }
+@inline(__always) nonisolated func cnLog2(_ x: Double) -> Double { Android.log2(x) }
+@inline(__always) nonisolated func cnLog10(_ x: Double) -> Double { Android.log10(x) }
+@inline(__always) nonisolated func cnCbrt(_ x: Double) -> Double { Android.cbrt(x) }
+@inline(__always) nonisolated func cnAtan2(_ y: Double, _ x: Double) -> Double { Android.atan2(y, x) }
+@inline(__always) nonisolated func cnHypot(_ a: Double, _ b: Double) -> Double { Android.hypot(a, b) }
+@inline(__always) nonisolated private func cnCFormatFixed(_ p: UnsafeMutablePointer<Swift.CChar>, _ n: Int, _ a: Swift.CVaListPointer) -> Int32 { Android.vsnprintf(p, n, "%.*f", a) }
 #endif
 
 // An `int` is an `Int` (NUM1), which needs 64 bits (TGT4).
@@ -383,6 +439,99 @@ nonisolated func cnRoundHalfUp(_ x: Double) -> Double {
 nonisolated func cnFloatPow(_ a: Double, _ b: Double) -> Double {
     if b.isNaN || (b.isInfinite && a.magnitude == 1) { return .nan }
     return cnCPow(a, b)
+}
+
+@inline(__always)
+nonisolated func cnFloatSign(_ x: Double) -> Double { x > 0 ? 1 : x < 0 ? -1 : x }
+
+/// `Math.min` of ECMAScript: NaN wins, and `-0.0` is below `0.0`.
+@inline(__always)
+nonisolated func cnFloatMin(_ a: Double, _ b: Double) -> Double {
+    a.isNaN || a < b || (a == b && a.sign == .minus) ? a : b
+}
+
+@inline(__always)
+nonisolated func cnFloatMax(_ a: Double, _ b: Double) -> Double {
+    a.isNaN || a > b || (a == b && a.sign == .plus) ? a : b
+}
+
+@inline(__always)
+nonisolated func cnCharFrom(_ n: Int) -> Unicode.Scalar {
+    guard let code = UInt32(exactly: n), let c = Unicode.Scalar(code) else { cnTrap("invalid char") }
+    return c
+}
+
+/// The whole text is a decimal number or one of the three names (NUM5).
+nonisolated func cnParseFloat(_ text: String) -> Double? {
+    let t = Array(text.utf8)
+    var i = t.first == 45 ? 1 : 0
+    func digits() -> Bool {
+        let start = i
+        while i < t.count, (48...57).contains(t[i]) { i += 1 }
+        return i > start
+    }
+    if i == t.count || !(48...57).contains(t[i]) {
+        return cnStrEq(text, "NaN") ? .nan : cnStrEq(text, "Infinity") ? .infinity
+            : cnStrEq(text, "-Infinity") ? -.infinity : nil
+    }
+    _ = digits()
+    if i < t.count, t[i] == 46 {
+        i += 1
+        if !digits() { return nil }
+    }
+    if i < t.count, t[i] == 101 || t[i] == 69 {
+        i += 1
+        if i < t.count, t[i] == 43 || t[i] == 45 { i += 1 }
+        if !digits() { return nil }
+    }
+    return i == t.count ? Double(text) : nil
+}
+
+/// The digits of `a` with `d` places, the exact value with a half to even.
+nonisolated private func cnFixedDigits(_ a: Double, _ d: Int) -> [UInt8] {
+    var buffer = [Swift.CChar](repeating: 0, count: 512)
+    let n = Swift.withVaList([Int32(d), a]) { list in
+        buffer.withUnsafeMutableBufferPointer { cnCFormatFixed($0.baseAddress!, $0.count, list) }
+    }
+    return buffer[..<Int(n)].map { UInt8(bitPattern: $0) }
+}
+
+/// `x.toFixed(d)` (NUM6; section 7.3).
+nonisolated func cnWriteFixed(_ w: inout CnWriter, _ x: Double, _ d: Int) {
+    if d < 0 || d > 100 { cnTrap("invalid argument") }
+    let a = x.magnitude
+    if !a.isFinite || a >= 1e21 { return cnWriteFloat(&w, x) }
+    if x < 0 { w.write(byte: 45) }
+    // The last bit of `a` is the place `2^-f`, so `a` has `f` decimal digits: at `d + 1` a tie.
+    let mantissa = a.significandBitPattern | (a.isNormal ? 1 << 52 : 0)
+    if a == 0 || -Int(a.ulp.exponent) - mantissa.trailingZeroBitCount != d + 1 {
+        for digit in cnFixedDigits(a, d) { w.write(byte: digit) }
+        return
+    }
+    var text = cnFixedDigits(a, d + 1)
+    text.removeLast()
+    if d == 0 { text.removeLast() }
+    var i = text.count
+    while true {
+        if i == 0 {
+            text.insert(49, at: 0)
+            break
+        }
+        i -= 1
+        if text[i] == 46 { continue }
+        if text[i] != 57 {
+            text[i] += 1
+            break
+        }
+        text[i] = 48
+    }
+    for digit in text { w.write(byte: digit) }
+}
+
+nonisolated func cnToFixed(_ x: Double, _ d: Int) -> String {
+    var w = CnWriter(capacity: 32)
+    cnWriteFixed(&w, x, d)
+    return w.finish()
 }
 
 /// The text of a `float` (NUM5): the shortest digits from `description`, laid out by the rules of ECMAScript

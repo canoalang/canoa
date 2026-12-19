@@ -2063,7 +2063,7 @@ impl Printer<'_> {
             | Intrinsic::MathRound
             | Intrinsic::MathSqrt
             | Intrinsic::StringConstruct => Shape::Call,
-            canoa_ir::text_intrinsics!() => Shape::Call,
+            canoa_ir::text_intrinsics!() | canoa_ir::number_intrinsics!() => Shape::Call,
             Intrinsic::IntParse
             | Intrinsic::StringCount
             | Intrinsic::ResultOk
@@ -2839,6 +2839,7 @@ impl Printer<'_> {
                 }
             }
             canoa_ir::text_intrinsics!() => self.text_method(w, fx, key, call),
+            canoa_ir::number_intrinsics!() => self.number_function(w, fx, key, call),
             Intrinsic::StringCount => {
                 self.need(STR);
                 w.text("cnStrCount(");
@@ -2849,6 +2850,40 @@ impl Printer<'_> {
     }
 
     // ----- Text -----
+
+    /// A function on numbers and scalars (numbers-and-text, sections 6.1, 6.2 and 6.5).
+    fn number_function(&self, w: &mut CodeWriter, fx: Fx<'_>, key: Intrinsic, call: &Call) {
+        let int = self.ty(arg(call, 0).ty) == &Type::Int;
+        let (part, name) = match key {
+            Intrinsic::FloatIsNaN | Intrinsic::FloatIsFinite | Intrinsic::CharCode => {
+                self.operand(w, fx, Opd::Expr(arg(call, 0)), Ctx::Tight);
+                return w.text(match key {
+                    Intrinsic::FloatIsNaN => ".isNaN()",
+                    Intrinsic::FloatIsFinite => ".isFinite()",
+                    _ => ".toLong()",
+                });
+            }
+            Intrinsic::FloatParse => (FLOAT, "cnParseFloat"),
+            Intrinsic::FloatToFixed => (FLOAT, "cnToFixed"),
+            Intrinsic::CharConstruct => (INT, "cnCharFrom"),
+            Intrinsic::MathSign if int => (INT, "cnIntSign"),
+            Intrinsic::MathSign => (0, "Math.signum"),
+            Intrinsic::MathLog2 => (0, "kotlin.math.log2"),
+            _ => (0, ""),
+        };
+        self.need(part);
+        if name.is_empty() {
+            w.text(&canoa_ir::info(key).key.replacen("math", "Math", 1));
+        } else {
+            w.text(name);
+        }
+        w.text("(");
+        for n in 0..call.args.len() {
+            w.text(if n == 0 { "" } else { ", " });
+            self.expr(w, fx, arg(call, n));
+        }
+        w.text(")");
+    }
 
     /// A method of `string` (numbers-and-text, sections 9.2 and 10.13).
     fn text_method(&self, w: &mut CodeWriter, fx: Fx<'_>, key: Intrinsic, call: &Call) {

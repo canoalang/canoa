@@ -80,12 +80,15 @@ enum Rt {
     StrStripSuffix,
     StrSplitOnce,
     StrChars,
+    ToFixed,
+    ParseFloat,
+    CharFrom,
 }
 
 const RESULT_TYPE: u64 = 1 << 62;
 const ERROR_TYPE: u64 = 1 << 63;
 
-const RT_NAMES: [&str; 54] = [
+const RT_NAMES: [&str; 57] = [
     "cn_args",
     "cn_assert",
     "cn_convTrap",
@@ -140,6 +143,9 @@ const RT_NAMES: [&str; 54] = [
     "cn_strStripSuffix",
     "cn_strSplitOnce",
     "cn_strChars",
+    "cn_toFixed",
+    "cn_parseFloat",
+    "cn_charFrom",
 ];
 
 /// The reserved words of TypeScript and the globals that the printed forms name. A user name among them is
@@ -2384,7 +2390,7 @@ impl<'a> Printer<'a> {
                     | Intrinsic::MathTrunc
                     | Intrinsic::MathRound
                     | Intrinsic::MathSqrt => true,
-                    canoa_ir::text_intrinsics!() => true,
+                    canoa_ir::text_intrinsics!() | canoa_ir::number_intrinsics!() => true,
                     Intrinsic::StringCount
                     | Intrinsic::ArrayLength
                     | Intrinsic::MapConstruct
@@ -3127,11 +3133,32 @@ impl<'a> Printer<'a> {
             }
             Intrinsic::StringConstruct => self.text_of(w, fx, arg(call, 0)),
             canoa_ir::text_intrinsics!() => self.text_method(w, fx, key, call),
+            canoa_ir::number_intrinsics!() => self.number_function(w, fx, key, call),
             Intrinsic::StringCount => {
                 self.rt(w, Rt::StrCount);
                 self.args(w, fx, call);
             }
         }
+    }
+
+    /// A function on numbers and scalars (numbers-and-text, sections 6.1, 6.2 and 6.5).
+    fn number_function(&self, w: &mut CodeWriter, fx: Fx, key: Intrinsic, call: &Call) {
+        match key {
+            Intrinsic::FloatParse => self.rt(w, Rt::ParseFloat),
+            Intrinsic::FloatToFixed => self.rt(w, Rt::ToFixed),
+            Intrinsic::CharConstruct => self.rt(w, Rt::CharFrom),
+            Intrinsic::CharCode => {
+                let c = Opd::Expr(arg(call, 0));
+                return self.seq(w, fx, c, c, &[A, T(".codePointAt(0)!")]);
+            }
+            Intrinsic::FloatIsNaN => w.text("Number.isNaN"),
+            Intrinsic::FloatIsFinite => w.text("Number.isFinite"),
+            _ => {
+                let name = canoa_ir::info(key).key;
+                w.text(&name.replacen("math", "Math", 1));
+            }
+        }
+        self.args(w, fx, call);
     }
 
     /// A method of `string` (numbers-and-text, sections 9.2 and 10.13).

@@ -1,0 +1,6 @@
+export fn main() {
+  for (const digits of [0, 100, -1]) {
+    print(float.NaN.toFixed(digits))
+  }
+  print("not reached")
+}

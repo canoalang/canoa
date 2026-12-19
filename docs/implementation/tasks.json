@@ -942,6 +942,7 @@
       "id": "M3-01",
       "phase": "M3",
       "title": "Complete fixed-width numbers and conversions",
+      "progress": "`Math`, the members of `float` with `toFixed` and `float.parse`, and the conversions `int(x)`, `float(x)` and `char(n)` run on the four targets with the tables of numbers-and-text 7.3 and 7.4 as cases (run/numbers/float-parse, to-fixed, math, conversions; check/number-calls.cn). The fixed-width types, `f32`, their operators, the 200-pair table and the loop benchmarks remain; so do a spread after the arguments of `Math.min` and these functions as values.",
       "repo": "canoa",
       "depends_on": [
         "M2-18"
@@ -977,7 +978,7 @@
       "id": "M3-02",
       "phase": "M3",
       "title": "Complete Unicode text, char and Bytes",
-      "progress": "The 28 methods of `string` run on the four targets by scalars, with the tables of numbers-and-text 9 and 10 as their case (run/text/string-methods), the traps of `split` and `repeat`, and `ts-string-split-empty` and the position and limit rows of SYN14 (check/string-calls.cn). A text result is an owned string on every target: the view of `trim` and the borrowed append forms remain. `char` members, `Bytes`, `fromUtf8`, `TextWriter`, foreign surrogates, L7 and the benchmarks remain.",
+      "progress": "The 28 methods of `string` run on the four targets by scalars, with the tables of numbers-and-text 9 and 10 as their case (run/text/string-methods), the traps of `split` and `repeat`, and `ts-string-split-empty` and the position and limit rows of SYN14 (check/string-calls.cn). A text result is an owned string on every target: the view of `trim` and the borrowed append forms remain. `Bytes`, `fromUtf8`, `TextWriter`, foreign surrogates, L7 and the benchmarks remain.",
       "repo": "canoa",
       "depends_on": [
         "M3-01"

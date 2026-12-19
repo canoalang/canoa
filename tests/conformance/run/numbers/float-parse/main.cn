@@ -1,0 +1,29 @@
+export fn main() {
+  const texts = [
+    "0", "-0", "007", "007.50", "9007199254740992", "-9007199254740992", "9223372036854775807", "9007199254740993",
+    "1e3", "1E3", "1e+3", "1e0003", "1e-3", "NaN", "Infinity", "-Infinity", "1e999", "-1e999", "1e-999", "-1e-999",
+    "4.9e-324", "2.4703282292062327e-324", "2.4703282292062328e-324", "1.7976931348623158e308", "1.7976931348623159e308",
+  ]
+  for (const text of texts) {
+    const value = float.parse(text)
+    if (value == null) {
+      print(`${text}: null`)
+    } else {
+      print(`${text}: ${value} ${1.0 / value}`)
+    }
+  }
+  const refused = [
+    "+5", " 5", "5 ", "\t5", "", "-", "--5", "5-", "1_000", "1,000", "0x10", "0b11", "0x1p3", "1.", ".5", "-.5",
+    "1e", "1e+", "e3", "1.5e3.2", "1..5", "1e1e1", "1f", "1d", "1.0f", "nan", "-NaN", "inf", "infinity", "INFINITY",
+    "+Infinity", "٣", "１２", "²", "5\n", "NaN\n",
+  ]
+  let count = 0
+  for (const text of refused) {
+    if (float.parse(text) == null) {
+      count += 1
+    } else {
+      print(`accepted [${text}]`)
+    }
+  }
+  print(count == refused.length)
+}

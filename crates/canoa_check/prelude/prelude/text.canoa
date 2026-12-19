@@ -2,6 +2,14 @@
 // M1 declares only what its language uses (architecture, section 20.1, point 5). The full text is
 // appendix A.3 of `language/prelude-and-std.md`.
 
+impl char {
+  @intrinsic("char.construct")
+  fn construct(code: int): char
+
+  @intrinsic("char.code") @property
+  fn code(self): int
+}
+
 impl string {
   @intrinsic("string.count")
   fn count(self): int

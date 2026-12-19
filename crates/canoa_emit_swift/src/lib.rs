@@ -3049,11 +3049,50 @@ impl<'a> Body<'a> {
                 }
             },
             canoa_ir::text_intrinsics!() => self.text_method(w, key, args),
+            canoa_ir::number_intrinsics!() => self.number_function(w, key, call, args),
             Intrinsic::StringCount => {
                 self.operand(w, args[0], Class::Atom);
                 w.text(".unicodeScalars.count");
             }
         }
+    }
+
+    /// A function on numbers and scalars (numbers-and-text, sections 6.1, 6.2 and 6.5).
+    fn number_function(&self, w: &mut CodeWriter, key: Intrinsic, call: &Call, args: &[Operand]) {
+        let int = self.ty(arg(call, 0).ty) == &Type::Int;
+        let name = match key {
+            Intrinsic::FloatIsNaN | Intrinsic::FloatIsFinite => {
+                self.operand(w, args[0], Class::Atom);
+                return w.text(if key == Intrinsic::FloatIsNaN {
+                    ".isNaN"
+                } else {
+                    ".isFinite"
+                });
+            }
+            Intrinsic::CharCode => {
+                w.text("Int(");
+                self.operand(w, args[0], Class::Atom);
+                return w.text(".value)");
+            }
+            Intrinsic::MathSign if int => {
+                self.operand(w, args[0], Class::Atom);
+                return w.text(".signum()");
+            }
+            Intrinsic::MathAbs => "Swift.abs".to_owned(),
+            Intrinsic::MathMin if int => "Swift.min".to_owned(),
+            Intrinsic::MathMax if int => "Swift.max".to_owned(),
+            Intrinsic::MathSign => "cnFloatSign".to_owned(),
+            Intrinsic::MathMin => "cnFloatMin".to_owned(),
+            Intrinsic::MathMax => "cnFloatMax".to_owned(),
+            Intrinsic::FloatParse => "cnParseFloat".to_owned(),
+            Intrinsic::FloatToFixed => "cnToFixed".to_owned(),
+            Intrinsic::CharConstruct => "cnCharFrom".to_owned(),
+            _ => {
+                let name = &canoa_ir::info(key).key["math.".len()..];
+                format!("cn{}{}", name[..1].to_uppercase(), &name[1..])
+            }
+        };
+        self.call_form(w, &name, args);
     }
 
     /// A method of `string` (numbers-and-text, sections 9.2 and 10.13). Its result is a `String`.
