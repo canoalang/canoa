@@ -116,9 +116,10 @@ fn no_native_form(ty: &Ty, sigs: &Signatures) -> Option<String> {
         let found = match ty {
             Ty::Never => "never",
             Ty::TextWriter => "TextWriter",
+            Ty::Range => "Range",
             Ty::Named(def, _) if def.file.is_declaration() => {
                 let name = sigs.defs[def].name.as_ref();
-                if def.file.0 < PRELUDE_FILES && !matches!(name, "Task" | "Range") {
+                if def.file.0 < PRELUDE_FILES && name != "Task" {
                     return false;
                 }
                 name

@@ -247,6 +247,9 @@ pub(crate) fn intrinsic(key: Intrinsic, args: Vec<Expr>) -> Expr {
         | Intrinsic::SetConstruct
         | Intrinsic::SetConstructValues
         | Intrinsic::SetValues
+        | Intrinsic::RangeNew
+        | Intrinsic::RangeReversed
+        | Intrinsic::RangeStep
         | Intrinsic::TextwriterConstruct => panic!("the call gives its own result type"),
     };
     call_of(Callee::Intrinsic(key), args, ty, CHECKED)

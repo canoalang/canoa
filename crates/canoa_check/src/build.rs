@@ -21,7 +21,7 @@ use crate::{
 };
 
 /// The type names of the prelude that are not in the language of M1.
-const LATER_TYPES: [&str; 2] = ["Array", "Range"];
+const LATER_TYPES: [&str; 1] = ["Array"];
 
 fn unsigned_shift(span: Span, op: &str) -> canoa_base::Diagnostic {
     diag(
@@ -44,7 +44,7 @@ const PRELUDE_MARKS: [&str; 6] = [
 ];
 
 /// The names that an `impl` of a user file cannot extend: the types and name spaces of the prelude.
-const PRELUDE_TYPES: [&str; 11] = [
+const PRELUDE_TYPES: [&str; 12] = [
     "int",
     "float",
     "bool",
@@ -55,6 +55,7 @@ const PRELUDE_TYPES: [&str; 11] = [
     "Math",
     "Bytes",
     "TextWriter",
+    "Range",
     "Task",
 ];
 
@@ -2504,6 +2505,7 @@ impl<'a> Builder<'a> {
             self_local: b.self_local,
             pattern: None,
             parenthesized: b.parenthesized,
+            adapters: Default::default(),
             params: b.params,
             exprs: b.exprs,
             stmts: b.stmts,
@@ -3294,7 +3296,6 @@ impl<'a> Builder<'a> {
         }
         let over_node = self.node_after(node, K::OfKw);
         let over = match over_node {
-            Some(range) if self.kind(range) == K::RangeExpr => self.range(b, range),
             Some(over) => self.expr(b, over),
             None => b.expr(Expr::Missing, span),
         };
@@ -3620,12 +3621,12 @@ impl<'a> Builder<'a> {
                 }
             }
             K::NewExpr => return self.new_expr(b, node),
+            K::RangeExpr => return self.range(b, node),
             K::BreakExpr => Expr::Break(self.label_ref(node)),
             K::ContinueExpr => Expr::Continue(self.label_ref(node)),
             K::ErrorNode | K::TsForm => Expr::Missing,
             kind => {
                 let what = match kind {
-                    K::RangeExpr => "A range outside the head of a `for`",
                     K::LambdaExpr => "A lambda",
                     K::RecordExpr => "A record literal",
                     K::ArrayExpr => "An array literal",

@@ -2789,3 +2789,64 @@ impl CnShow for CnServeOptions {
         out.push_str(" }");
     }
 }
+
+/// A range of `int` values (SYN7): the first value, the last one and the stride. `last` is a value of the range,
+/// or lies before `first` in the direction of the stride when the range is empty.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CnRange {
+    first: i64,
+    last: i64,
+    stride: i64,
+}
+
+impl CnRange {
+    pub fn new(from: i64, to: i64, closed: bool) -> CnRange {
+        CnRange {
+            first: from,
+            last: if closed { to } else { to - 1 },
+            stride: 1,
+        }
+    }
+
+    pub fn reversed(self) -> CnRange {
+        CnRange {
+            first: self.last,
+            last: self.first,
+            stride: -self.stride,
+        }
+    }
+
+    pub fn step(self, n: i64) -> CnRange {
+        if n <= 0 {
+            trap("invalid argument");
+        }
+        let stride = int_mul(self.stride, n);
+        let count = self.count();
+        CnRange {
+            first: self.first,
+            last: if count == 0 {
+                self.last
+            } else {
+                self.first + (self.last - self.first) / stride * stride
+            },
+            stride,
+        }
+    }
+
+    fn count(self) -> i64 {
+        let holds_one = if self.stride > 0 {
+            self.first <= self.last
+        } else {
+            self.first >= self.last
+        };
+        if holds_one {
+            (self.last - self.first) / self.stride + 1
+        } else {
+            0
+        }
+    }
+
+    pub fn iter(self) -> impl Iterator<Item = i64> {
+        (0..self.count()).map(move |index| self.first + index * self.stride)
+    }
+}

@@ -87,3 +87,14 @@ impl Bytes {
   @intrinsic("bytes.slice")
   fn slice(self, start: int = 0, end?: int): Bytes
 }
+
+@intrinsic("type.Range")
+type Range
+
+impl Range {
+  @intrinsic("range.reversed")
+  fn reversed(self): Range
+
+  @intrinsic("range.step")
+  fn step(self, n: int): Range
+}

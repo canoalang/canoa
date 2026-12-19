@@ -563,6 +563,7 @@ impl BodyCheck<'_, '_> {
             found = match this.table.values[part].clone() {
                 TypeData::Error => Some(None),
                 TypeData::TextWriter => Some(Some("TextWriter".to_owned())),
+                TypeData::Range => Some(Some("Range".to_owned())),
                 TypeData::Named(def, _)
                     if this.sigs.prelude_task == Some(def)
                         || def.file == FileId(9)

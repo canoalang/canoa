@@ -2587,3 +2587,35 @@ nonisolated public struct CnServeOptions: Sendable, CnEq, CnShow {
         out.write("{ port: \(port), host: \(host.map(cnTestQuote) ?? "null") }")
     }
 }
+
+/// A range of `int` values (SYN7): the first value, the last one and the stride.
+nonisolated public struct CnRange: Sendable, Sequence {
+    let first: Int
+    let last: Int
+    let stride: Int
+
+    init(first: Int, last: Int, stride: Int) {
+        self.first = first
+        self.last = last
+        self.stride = stride
+    }
+
+    public init(start: Int, end: Int, closed: Bool) {
+        self.init(first: start, last: closed ? end : end - 1, stride: 1)
+    }
+
+    public func reversed() -> CnRange {
+        CnRange(first: last, last: first, stride: -stride)
+    }
+
+    public func step(_ n: Int) -> CnRange {
+        if n <= 0 { cnTrap("invalid argument") }
+        let wide = cnIntMul(stride, n)
+        let empty = stride > 0 ? first > last : first < last
+        return CnRange(first: first, last: empty ? last : first + (last - first) / wide * wide, stride: wide)
+    }
+
+    public func makeIterator() -> StrideThrough<Int>.Iterator {
+        Swift.stride(from: first, through: last, by: stride).makeIterator()
+    }
+}

@@ -300,6 +300,7 @@ pub(crate) fn lower(
             h::TypeData::Char => i::Type::Char,
             h::TypeData::Bytes => i::Type::Bytes,
             h::TypeData::TextWriter => i::Type::TextWriter,
+            h::TypeData::Range => i::Type::Range,
             h::TypeData::Foreign => i::Type::Foreign,
             h::TypeData::Optional(inner) => i::Type::Optional(ctx.type_ids[inner.index()]),
             h::TypeData::Array(element) => i::Type::Array(ctx.type_ids[element.index()]),
@@ -2502,6 +2503,7 @@ cfg: None,
             h::Ty::Char => i::Type::Char,
             h::Ty::Bytes => i::Type::Bytes,
             h::Ty::TextWriter => i::Type::TextWriter,
+            h::Ty::Range => i::Type::Range,
             h::Ty::Foreign => i::Type::Foreign,
             h::Ty::Optional(inner) => i::Type::Optional(self.type_of(inner)),
             h::Ty::Array(element) => i::Type::Array(self.type_of(element)),
@@ -3953,7 +3955,13 @@ impl<'a, 'b> Function<'a, 'b> {
                 let direct = args.is_empty()
                     && stable_read(&value)
                     && matches!(operation, Some(canoa_ir::text_intrinsics!()));
-                let value = if simple(&value) || direct {
+                // A range with a literal step stays whole for the head of a loop (`range_head`).
+                let whole = value.range_parts().is_some()
+                    && args.iter().all(|arg| {
+                        matches!(arg, h::Arg::Value(value)
+                            if matches!(self.body.exprs[*value], h::Expr::Lit(_)))
+                    });
+                let value = if simple(&value) || direct || whole {
                     value
                 } else {
                     self.temp(value, out)
@@ -4692,6 +4700,7 @@ impl<'a, 'b> Function<'a, 'b> {
             }),
             h::Expr::Name(_) => return self.expr_name(id, ty, origin, store),
             h::Expr::Lambda { .. } => return self.lambda_value(id, ty, out, origin),
+            h::Expr::Range { from, to, closed } => self.range_value(from, to, closed, out, origin),
             h::Expr::Array(parts) if matches!(self.ctx.out.types[original], i::Type::Tuple(_)) => {
                 let values = parts
                     .into_iter()
@@ -5186,7 +5195,6 @@ impl<'a, 'b> Function<'a, 'b> {
         };
         let index_use = equality::project(elem_use.clone(), i::Step::Elem(0), int);
         let value_use = equality::project(elem_use.clone(), i::Step::Elem(1), element);
-        let maybe = self.primitive(i::Type::Optional(element));
         if key == "array.reduce" {
             let h::Arg::Value(init_expr) = args[1] else {
                 unreachable!("checked reduce start")
@@ -5326,7 +5334,7 @@ impl<'a, 'b> Function<'a, 'b> {
                     let maybe = self.primitive(i::Type::Optional(int));
                     (maybe, literal(self, i::Lit::Null, maybe))
                 }
-                "array.find" | "array.findLast" => (maybe, literal(self, i::Lit::Null, maybe)),
+                "array.find" | "array.findLast" => (actual, literal(self, i::Lit::Null, actual)),
                 _ => (int, literal(self, i::Lit::Int(0), int)),
             };
             let acc = new_local(self, ty, i::LocalKind::Temp, true);
@@ -7398,6 +7406,34 @@ impl<'a, 'b> Function<'a, 'b> {
             store_origin,
         ));
     }
+    /// A range as a value. A function of its own: each frame of `target_expr` pays for what stands there.
+    fn range_value(
+        &mut self,
+        from: h::ExprId,
+        to: h::ExprId,
+        closed: bool,
+        out: &mut Vec<i::Stmt>,
+        origin: i::Origin,
+    ) -> i::ExprKind {
+        let from = self.expr(from, out, false);
+        let from = if simple(&from) {
+            from
+        } else {
+            self.temp(from, out)
+        };
+        let to = self.expr(to, out, false);
+        let closed = i::Expr {
+            kind: i::ExprKind::Lit(i::Lit::Bool(closed)),
+            ty: self.primitive(i::Type::Bool),
+            origin,
+        };
+        i::ExprKind::Call(call(
+            i::Callee::Intrinsic(i::Intrinsic::RangeNew),
+            [from, to, closed].map(i::Arg::Value).into(),
+            false,
+            false,
+        ))
+    }
     fn array_each(
         &mut self,
         label: Option<Symbol>,
@@ -7409,9 +7445,11 @@ impl<'a, 'b> Function<'a, 'b> {
     ) {
         // The plain form consumes an independent snapshot. Ownership analysis
         // can later retain a view when the loop cannot change its source.
-        let source = self.temp(source, out);
-        let i::Type::Array(element) = self.ctx.out.types[source.ty] else {
-            unreachable!("checked array iteration")
+        let (source, element) = match self.ctx.out.types[source.ty] {
+            i::Type::Array(element) => (self.temp(source, out), element),
+            // No part of a range can change, so the loop reads it in place.
+            i::Type::Range => (source, self.primitive(i::Type::Int)),
+            _ => unreachable!("checked array iteration"),
         };
         let binding = if let h::Pat::Bind(local) = self.body.pats[pat] {
             let local = self.local(local);
@@ -8468,6 +8506,8 @@ fn intrinsic(key: &str) -> i::Intrinsic {
         "set.clear" => i::Intrinsic::SetClear,
         "textwriter.write" => i::Intrinsic::TextwriterWrite,
         "textwriter.toString" => i::Intrinsic::TextwriterToString,
+        "range.reversed" => i::Intrinsic::RangeReversed,
+        "range.step" => i::Intrinsic::RangeStep,
         "set.values" => i::Intrinsic::SetValues,
         "result.ok" => i::Intrinsic::ResultOk,
         "task.all" => i::Intrinsic::TaskAll,

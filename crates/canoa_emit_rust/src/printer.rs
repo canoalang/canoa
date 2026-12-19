@@ -780,6 +780,7 @@ impl Module<'_> {
             Type::String => self.native_type("String"),
             Type::Bytes if view => return format!("&[{}]", self.native_type("u8")),
             Type::Bytes => return format!("::std::vec::Vec<{}>", self.native_type("u8")),
+            Type::Range => return self.rt("CnRange"),
             Type::TextWriter => {
                 let text = self.native_type("String");
                 return if view {
@@ -2198,7 +2199,9 @@ impl<'a> Body<'a> {
                 };
                 w.text(&name);
                 w.text(" in ");
-                if let canoa_ir::LoopKind::Mut(_) = kind {
+                if self.ty(over.ty) == &Type::Range {
+                    self.range_values(w, over);
+                } else if let canoa_ir::LoopKind::Mut(_) = kind {
                     let ExprKind::Use { place, .. } = &over.kind else {
                         unreachable!("mutable array place")
                     };
@@ -2234,6 +2237,23 @@ impl<'a> Body<'a> {
                 self.block(w, body);
             }
             StmtKind::Scope(block) => self.block(w, block),
+        }
+    }
+
+    /// The values of a range in the head of a loop (`targets/rust.md`, section 7).
+    fn range_values(&self, w: &mut CodeWriter, over: &Expr) {
+        let Some(head) = over.range_head() else {
+            self.expr(w, over, At::Operand, Want::Natural);
+            w.text(".iter()");
+            return;
+        };
+        w.text("(");
+        self.expr(w, head.from, At::Operand, Want::Natural);
+        w.text(if head.closed { "..=" } else { ".." });
+        self.expr(w, head.to, At::Operand, Want::Natural);
+        match head.step {
+            Some(step) => w.text(&format!(").step_by({step})")),
+            None => w.text(").rev()"),
         }
     }
 
@@ -3124,6 +3144,9 @@ impl<'a> Body<'a> {
             | Intrinsic::TextwriterConstruct
             | Intrinsic::TextwriterWrite
             | Intrinsic::TextwriterToString
+            | Intrinsic::RangeNew
+            | Intrinsic::RangeReversed
+            | Intrinsic::RangeStep
             | Intrinsic::ResultOk
             | Intrinsic::ResultErr
             | Intrinsic::TaskWait
@@ -4679,6 +4702,26 @@ impl<'a> Body<'a> {
                 w.text("))");
             }
             Intrinsic::TextwriterConstruct => w.text("::std::string::String::new()"),
+            Intrinsic::RangeNew => {
+                w.text(&self.rt("CnRange::new("));
+                for index in 0..3 {
+                    if index > 0 {
+                        w.text(", ");
+                    }
+                    self.expr(w, arg(call, index), At::Any, Want::Owned);
+                }
+                w.text(")");
+            }
+            Intrinsic::RangeReversed | Intrinsic::RangeStep => {
+                self.expr(w, arg(call, 0), At::Operand, Want::Natural);
+                if let Some(step) = call.args.get(1).and_then(Arg::as_value) {
+                    w.text(".step(");
+                    self.expr(w, step, At::Any, Want::Owned);
+                } else {
+                    w.text(".reversed(");
+                }
+                w.text(")");
+            }
             Intrinsic::TextwriterToString => {
                 w.text("(");
                 self.expr(w, arg(call, 0), At::Any, Want::View);
@@ -5232,6 +5275,7 @@ impl<'a> Body<'a> {
             | Type::Shape { .. }
             | Type::Bytes
             | Type::TextWriter
+            | Type::Range
             | Type::Array(_)
             | Type::Map(_, _)
             | Type::Set(_)

@@ -1074,3 +1074,26 @@ export async function cn_httpFetch(options: CnFetchOptions): Promise<CnResult<Cn
     clearTimeout(timer);
   }
 }
+
+/** A range of `int` values (SYN7): `last` is a value of the range, or lies before `first` when it is empty. */
+export type CnRange = { readonly first: number; readonly last: number; readonly stride: number };
+
+export function cn_range(a: number, b: number, closed: boolean): CnRange {
+  return { first: a, last: closed ? b : b - 1, stride: 1 };
+}
+
+export function cn_rangeReversed(r: CnRange): CnRange {
+  return { first: r.last, last: r.first, stride: -r.stride };
+}
+
+export function cn_rangeStep(r: CnRange, n: number): CnRange {
+  if (n <= 0) cn_argTrap();
+  const stride = r.stride * n;
+  if (stride > 9007199254740991 || stride < -9007199254740991) cn_overflowTrap();
+  const { first, last } = r;
+  if (stride > 0 ? first > last : first < last) return { first, last, stride };
+  // The difference of two `int` values is not always exact, so the remainders come first.
+  const width = Math.abs(stride);
+  const mod = (x: number) => x % width < 0 ? x % width + width : x % width;
+  return { first, last: stride > 0 ? last - mod(mod(last) - mod(first)) : last + mod(mod(first) - mod(last)), stride };
+}

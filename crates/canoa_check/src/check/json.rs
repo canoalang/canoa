@@ -75,6 +75,7 @@ impl BodyCheck<'_, '_> {
             TypeData::Fn { .. } => return Some(Problem::Part("a function".into())),
             TypeData::Foreign => return Some(Problem::Part("a foreign value".into())),
             TypeData::TextWriter => return Some(Problem::Part("a `TextWriter`".into())),
+            TypeData::Range => return Some(Problem::Part("a `Range`".into())),
             TypeData::Optional(inner) => vec![("its value".into(), inner)],
             TypeData::Array(inner) | TypeData::Set(inner) => vec![("its element".into(), inner)],
             TypeData::Map(key, value) => {

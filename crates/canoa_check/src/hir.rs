@@ -188,6 +188,9 @@ pub struct Body {
     pub root: ExprId,
     /// Parentheses end an optional chain while keeping ordinary expression ids unchanged.
     pub parenthesized: FxHashSet<ExprId>,
+    /// The lambdas that stand for a named function used as a value, each with the function and the node that
+    /// names it (`adapters.rs`).
+    pub adapters: canoa_base::FxHashMap<ExprId, (crate::DefId, ExprId)>,
 }
 
 impl FileHir {

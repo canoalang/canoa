@@ -1,0 +1,6 @@
+// The stride is an `int` product (prelude 11.2).
+export fn main() {
+  const wide = (0..<10).step(int.MAX)
+  for (const i of wide.step(1)) { print(i) }
+  for (const i of wide.step(2)) { print(i) }
+}

@@ -224,7 +224,7 @@ impl Snapshot {
             .collect();
         let warnings = par_map(threads, &checked, |&(file, slot, types)| {
             catch("fact_warnings", || {
-                fact_warnings(file, &slot.hir, types, &solved.facts)
+                fact_warnings(file, types.hir(&slot.hir), types, &solved.facts)
             })
             .unwrap_or_else(|panic| vec![panic])
         });
@@ -627,7 +627,7 @@ impl Snapshot {
         let mut groups: Vec<(Vec<LowerConfig>, IrKey)> = Vec::new();
         for config in configs {
             let branches = match catch("branches", || {
-                branches(&slot.hir, types, &self.signatures, config)
+                branches(types.hir(&slot.hir), types, &self.signatures, config)
             }) {
                 Ok(branches) => branches,
                 Err(panic) => {
@@ -654,7 +654,7 @@ impl Snapshot {
                     lower(
                         file,
                         &module,
-                        &slot.hir,
+                        types.hir(&slot.hir),
                         types,
                         &self.signatures,
                         &key.facts,

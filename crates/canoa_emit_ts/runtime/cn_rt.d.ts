@@ -245,4 +245,13 @@ export declare function cn_httpEq(left: CnHeaders, right: CnHeaders): boolean;
 export declare function cn_httpShow(headers: CnHeaders): string;
 /** `http.fetch` (prelude 19.4): the platform `fetch`, with one limit for the whole response. */
 export declare function cn_httpFetch(options: CnFetchOptions): Promise<CnResult<CnResponse, CnHttpError>>;
+/** A range of `int` values (SYN7): `last` is a value of the range, or lies before `first` when it is empty. */
+export type CnRange = {
+    readonly first: number;
+    readonly last: number;
+    readonly stride: number;
+};
+export declare function cn_range(a: number, b: number, closed: boolean): CnRange;
+export declare function cn_rangeReversed(r: CnRange): CnRange;
+export declare function cn_rangeStep(r: CnRange, n: number): CnRange;
 export {};

@@ -401,7 +401,9 @@ impl BodyCheck<'_, '_> {
                 format!("{text} is not an `async` function type, and this function is `async`.")
             },
         );
-        if matches!(self.body.exprs[id], Expr::Lambda { .. }) {
+        if matches!(self.body.exprs[id], Expr::Lambda { .. })
+            && !self.body.adapters.contains_key(&id)
+        {
             diagnostic.fixes.push(if wanted {
                 fix(
                     self.file,

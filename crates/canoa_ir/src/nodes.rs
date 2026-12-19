@@ -326,6 +326,7 @@ impl FileIr {
                 Type::Param(index) => env.get(*index as usize).copied().unwrap_or(false),
                 Type::Bytes
                 | Type::TextWriter
+                | Type::Range
                 | Type::Optional(_)
                 | Type::Map(_, _)
                 | Type::Set(_)
@@ -454,8 +455,9 @@ impl FileIr {
     /// Whether a value of the declaration can hold a function value, a writer or a native type, which have no
     /// equality.
     pub fn holds_function(&self, decl: DeclId) -> bool {
-        self.holds(decl, |ty| matches!(ty, Type::Fn { .. } | Type::TextWriter))
-            || self.holds_foreign(decl)
+        self.holds(decl, |ty| {
+            matches!(ty, Type::Fn { .. } | Type::TextWriter | Type::Range)
+        }) || self.holds_foreign(decl)
     }
     /// Whether a value of the declaration can hold a value of an `extern type` or a task.
     pub fn holds_foreign(&self, decl: DeclId) -> bool {
@@ -2279,6 +2281,53 @@ pub struct RangeExpr {
     pub closed: bool,
 }
 
+/// A range value that the head of a loop can print as a native counted loop.
+pub struct RangeHead<'a> {
+    pub from: &'a Expr,
+    pub to: &'a Expr,
+    pub closed: bool,
+    /// The literal of `.step(n)`; without it the range is `.reversed()`.
+    pub step: Option<i128>,
+}
+
+impl Expr {
+    /// `(a..<b).reversed()`, and `(a..<b).step(n)` with a literal `n` of 1 or more.
+    pub fn range_head(&self) -> Option<RangeHead<'_>> {
+        let ExprKind::Call(op) = &self.kind else {
+            return None;
+        };
+        let step = match op.callee {
+            Callee::Intrinsic(Intrinsic::RangeReversed) => None,
+            Callee::Intrinsic(Intrinsic::RangeStep) => match op.args[1].as_value()?.kind {
+                ExprKind::Lit(Lit::Int(step)) if step > 0 => Some(step),
+                _ => return None,
+            },
+            _ => return None,
+        };
+        let range = op.args[0].as_value()?;
+        let (from, to, closed) = range.range_parts()?;
+        Some(RangeHead {
+            from,
+            to,
+            closed,
+            step,
+        })
+    }
+    /// The bounds of `a..<b` or `a..=b`.
+    pub fn range_parts(&self) -> Option<(&Expr, &Expr, bool)> {
+        let ExprKind::Call(Call {
+            callee: Callee::Intrinsic(Intrinsic::RangeNew),
+            args,
+            ..
+        }) = &self.kind
+        else {
+            return None;
+        };
+        let closed = matches!(args[2].as_value()?.kind, ExprKind::Lit(Lit::Bool(true)));
+        Some((args[0].as_value()?, args[1].as_value()?, closed))
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Template {
     pub parts: Vec<TemplatePart>,
@@ -2428,6 +2477,8 @@ pub enum Type {
     Bytes,
     /// A text buffer (STR4).
     TextWriter,
+    /// A range of `int` values (SYN7).
+    Range,
     Optional(TypeId),
     Array(TypeId),
     Map(TypeId, TypeId),

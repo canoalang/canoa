@@ -115,6 +115,7 @@ impl BodyCheck<'_, '_> {
                     let mut reason = match kind {
                         TypeData::Fn { .. } => "it is a function".to_string(),
                         TypeData::Foreign => "it is a foreign value".to_string(),
+                        TypeData::Range => "it is a `Range`".to_string(),
                         TypeData::Named(def, _) if self.sigs.prelude_task == Some(def) => {
                             "it is a `Task`".to_string()
                         }

@@ -149,6 +149,10 @@ pub enum Intrinsic {
     TextwriterConstruct,
     TextwriterWrite,
     TextwriterToString,
+    /// `a..<b` or `a..=b` as a value; the third argument says whether the range holds `b`.
+    RangeNew,
+    RangeReversed,
+    RangeStep,
     ResultOk,
     ResultErr,
     /// `await t` of a `Task`.
@@ -885,6 +889,15 @@ static TEXT_WRITER_TO_STRING: IntrinsicInfo = IntrinsicInfo {
     receiver: true,
     ..global("textwriter.toString", &[], Effect::Pure)
 };
+static RANGE_NEW: IntrinsicInfo = global("range.new", &[PLAIN, PLAIN, PLAIN], Effect::Pure);
+static RANGE_REVERSED: IntrinsicInfo = IntrinsicInfo {
+    receiver: true,
+    ..global("range.reversed", &[], Effect::Pure)
+};
+static RANGE_STEP: IntrinsicInfo = IntrinsicInfo {
+    receiver: true,
+    ..global("range.step", &[PLAIN], Effect::MayTrap)
+};
 static ARRAY_REVERSE: IntrinsicInfo = IntrinsicInfo {
     receiver: true,
     changes_receiver: true,
@@ -1030,6 +1043,9 @@ pub fn info(key: Intrinsic) -> &'static IntrinsicInfo {
         Intrinsic::TextwriterConstruct => &TEXT_WRITER_CONSTRUCT,
         Intrinsic::TextwriterWrite => &TEXT_WRITER_WRITE,
         Intrinsic::TextwriterToString => &TEXT_WRITER_TO_STRING,
+        Intrinsic::RangeNew => &RANGE_NEW,
+        Intrinsic::RangeReversed => &RANGE_REVERSED,
+        Intrinsic::RangeStep => &RANGE_STEP,
         Intrinsic::ResultOk => &RESULT_OK,
         Intrinsic::ResultErr => &RESULT_ERR,
         Intrinsic::TaskWait => &TASK_WAIT,
@@ -1101,7 +1117,7 @@ mod tests {
     use super::*;
     use Intrinsic as I;
 
-    const ALL: [Intrinsic; 166] = [
+    const ALL: [Intrinsic; 169] = [
         I::CorePrint,
         I::CoreAssert,
         I::CoreTestFail,
@@ -1238,6 +1254,9 @@ mod tests {
         I::TextwriterConstruct,
         I::TextwriterWrite,
         I::TextwriterToString,
+        I::RangeNew,
+        I::RangeReversed,
+        I::RangeStep,
         I::ResultOk,
         I::ResultErr,
         I::TaskWait,
@@ -1377,6 +1396,8 @@ mod tests {
                 I::SetValues,
                 I::TextwriterWrite,
                 I::TextwriterToString,
+                I::RangeReversed,
+                I::RangeStep,
                 I::ResultOk,
                 I::ResultErr,
                 I::HttpHeadersGet,

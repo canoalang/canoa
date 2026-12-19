@@ -55,6 +55,7 @@ pub enum Ty {
     String,
     Bytes,
     TextWriter,
+    Range,
     Optional(Box<Ty>),
     Array(Box<Ty>),
     Map(Box<Ty>, Box<Ty>),
@@ -1515,9 +1516,10 @@ fn public_type_error(ty: &Ty, file: FileId, sigs: &Signatures) -> Option<(&'stat
             Ty::Shape(_) => return Some(("inline-record-in-public", "An inline record cannot stand in a public signature. Declare a public named type instead.".into())),
             Ty::Never => return Some(("boundary-type", "`never` has no native boundary form.".into())),
             Ty::TextWriter => return Some(("boundary-type", "`TextWriter` has no native boundary form.".into())),
+            Ty::Range => return Some(("boundary-type", "`Range` has no native boundary form.".into())),
             Ty::Named(def, args) => {
                 let target = &sigs.defs[def];
-                if def.file.is_declaration() && (def.file.0 >= PRELUDE_FILES || matches!(target.name.as_ref(), "Task" | "Range")) {
+                if def.file.is_declaration() && (def.file.0 >= PRELUDE_FILES || target.name.as_ref() == "Task") {
                     return Some(("boundary-type", format!("`{}` has no native boundary form.", target.name)));
                 }
                 let is_extern = matches!(target.kind, DefKind::ExternType { .. });
@@ -2832,6 +2834,7 @@ fn builtin(name: &str, args: &[Ty]) -> Option<Ty> {
         "char" => Ty::Char,
         "Bytes" => Ty::Bytes,
         "TextWriter" => Ty::TextWriter,
+        "Range" => Ty::Range,
         "void" => Ty::Void,
         "never" => Ty::Never,
         "Array" => Ty::Array(arg(0)),

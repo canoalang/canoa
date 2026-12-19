@@ -1947,6 +1947,22 @@ impl<'a, 'b> Visitor<'a, 'b> {
             }
             return;
         }
+        if let Intrinsic::RangeNew | Intrinsic::RangeReversed | Intrinsic::RangeStep = key {
+            let params: &[Type] = match key {
+                Intrinsic::RangeNew => &[Type::Int, Type::Int, Type::Bool],
+                Intrinsic::RangeStep => &[Type::Range, Type::Int],
+                _ => &[Type::Range],
+            };
+            require(c.args.len() == params.len(), "V3", e.origin);
+            for (arg, param) in c.args.iter().zip(params) {
+                let value = arg.as_value();
+                require(value.is_some(), "V3", e.origin);
+                let value = value.expect("range argument");
+                self.is(value.ty, param.clone(), value.origin);
+            }
+            self.is(e.ty, Type::Range, e.origin);
+            return;
+        }
         if key == Intrinsic::ArrayFilled {
             require(c.args.len() == 2 && c.type_args.len() == 1, "V3", e.origin);
             require(
@@ -2758,7 +2774,10 @@ impl<'a, 'b> Visitor<'a, 'b> {
             | Intrinsic::SetValues
             | Intrinsic::TextwriterConstruct
             | Intrinsic::TextwriterWrite
-            | Intrinsic::TextwriterToString => {
+            | Intrinsic::TextwriterToString
+            | Intrinsic::RangeNew
+            | Intrinsic::RangeReversed
+            | Intrinsic::RangeStep => {
                 unreachable!("array/map/set/writer intrinsic handled above")
             }
         };
@@ -3088,11 +3107,13 @@ impl<'a, 'b> Visitor<'a, 'b> {
                     } else {
                         require(*scratch == Scratch::default(), "V8", st.origin);
                     }
-                    let Type::Array(element) = *self.ty(over.ty, over.origin) else {
-                        require(false, "V3", st.origin);
-                        unreachable!()
+                    let variable = self.local(*local, st.origin).ty;
+                    let fits = match *self.ty(over.ty, over.origin) {
+                        Type::Array(element) => variable == element,
+                        Type::Range => self.ir.types[variable] == Type::Int,
+                        _ => false,
                     };
-                    require(self.local(*local, st.origin).ty == element, "V3", st.origin);
+                    require(fits, "V3", st.origin);
                     require(
                         self.locals[*local].kind == LocalKind::LoopVar
                             && self.locals[*local].counter.is_none(),
@@ -3133,8 +3154,9 @@ impl<'a, 'b> Visitor<'a, 'b> {
                             );
                         }
                         self.mutable_elements[local.0 as usize] = true;
-                    } else {
-                        // A consuming read takes its owner before the body begins.
+                    } else if self.ty(over.ty, over.origin) != &Type::Range {
+                        // A consuming read takes its owner before the body begins. No part of a range can
+                        // change, so a loop reads it in place.
                         if let ExprKind::Use {
                             place,
                             how: Use::Read | Use::Store(StoreMark::Move),

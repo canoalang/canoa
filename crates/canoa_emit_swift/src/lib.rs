@@ -484,6 +484,7 @@ impl<'a> File<'a> {
             Type::Char => "Unicode.Scalar",
             Type::Bytes => "[UInt8]",
             Type::TextWriter => "CnWriter",
+            Type::Range => "CnRange",
             Type::Optional(inner) if matches!(self.ty(*inner), Type::Fn { .. }) => {
                 return format!("({})?", self.type_name(*inner));
             }
@@ -3394,6 +3395,27 @@ impl<'a> Body<'a> {
                 w.text(")");
             }
             Intrinsic::TextwriterConstruct => w.text("CnWriter()"),
+            Intrinsic::RangeNew => {
+                for (index, label) in ["CnRange(start: ", ", end: ", ", closed: "]
+                    .into_iter()
+                    .enumerate()
+                {
+                    w.text(label);
+                    self.expr(w, arg(call, index));
+                }
+                w.text(")");
+            }
+            Intrinsic::RangeReversed | Intrinsic::RangeStep => {
+                w.text("(");
+                self.expr(w, arg(call, 0));
+                if let Some(step) = call.args.get(1).and_then(Arg::as_value) {
+                    w.text(").step(");
+                    self.expr(w, step);
+                } else {
+                    w.text(").reversed(");
+                }
+                w.text(")");
+            }
             Intrinsic::TextwriterToString => {
                 w.text("(");
                 self.expr(w, arg(call, 0));
@@ -3640,6 +3662,7 @@ impl<'a> Body<'a> {
                 | Type::Map(_, _)
                 | Type::Bytes
                 | Type::TextWriter
+                | Type::Range
                 | Type::Set(_)
                 | Type::Tuple(_)
                 | Type::Named { .. }
@@ -3879,6 +3902,7 @@ impl<'a> Body<'a> {
                 | Type::Map(_, _)
                 | Type::Bytes
                 | Type::TextWriter
+                | Type::Range
                 | Type::Set(_)
                 | Type::Tuple(_) => {
                     panic!("a hole of a template has a `Display` type")

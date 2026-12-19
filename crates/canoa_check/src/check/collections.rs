@@ -332,6 +332,25 @@ impl BodyCheck<'_, '_> {
             self.foreign_effect(id);
             return receiver_ty;
         }
+        if let (TypeData::Array(_) | TypeData::Bytes, &Expr::Range { from, to, closed }) =
+            (&self.table.values[receiver_ty], &self.body.exprs[index])
+        {
+            self.value(index, None);
+            let last = self.literal_int(to);
+            let [base, from, to] =
+                [receiver, from, to].map(|part| self.source(self.spans.exprs[part]).to_owned());
+            let end = match last {
+                _ if !closed => to,
+                Some(last) => (last + 1).to_string(),
+                None => format!("{to} + 1"),
+            };
+            self.error(
+                "type-mismatch",
+                self.spans.exprs[index],
+                format!("An index is an `int`. For a part, write `{base}.slice({from}, {end})`."),
+            );
+            return self.table.put(TypeData::Error);
+        }
         let index_context = match self.table.values[receiver_ty] {
             TypeData::Array(_) | TypeData::Bytes => Some(self.table.put(TypeData::Int)),
             _ => None,

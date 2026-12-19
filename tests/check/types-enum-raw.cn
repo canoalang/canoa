@@ -14,7 +14,7 @@ export fn invalid(value: Valid) {
   const wrong: string = value.raw //~ type-mismatch
   const all: string[] = Valid.all //~ type-mismatch
   const parsed = Valid.from("42") //~ type-mismatch
-  const method = Valid.from //~ method-without-call
+  const method: string = Valid.from //~ type-mismatch
   Valid.from() //~ argument-count
   Valid.from(1, 2) //~ argument-count
   const literal: Valid = 42 //~ literal-for-enum

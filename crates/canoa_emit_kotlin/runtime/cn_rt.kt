@@ -638,6 +638,14 @@ fun cnIntFromU64(x: ULong): Long {
     return x.toLong()
 }
 
+/** A range of `int` values (SYN7). */
+fun cnRange(a: Long, b: Long, closed: Boolean): LongProgression = if (closed) a..b else a until b
+
+fun cnRangeStep(r: LongProgression, n: Long): LongProgression {
+    if (n <= 0L) cnTrap("invalid argument")
+    return LongProgression.fromClosedRange(r.first, r.last, cnIntMul(r.step, n))
+}
+
 // endregion
 // region float
 

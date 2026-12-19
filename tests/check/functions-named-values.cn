@@ -1,0 +1,33 @@
+// The errors of a named function used as a value (types 10.6).
+type Point = { x: int }
+
+fn identity<T>(value: T): T {
+  return value
+}
+
+fn grow(&value: int, by: int = 1) {
+  value += by
+}
+
+async fn later(x: int, by: int = 2): int {
+  return x * by
+}
+
+export fn main() {
+  const a = identity //~ generic-value-no-type
+  print(a)
+  const b: (a: float, b: float) => float = Math.max //~ type-mismatch
+  print(b(1, 2))
+  const c: (x: int) => int? = identity //~ type-mismatch
+  print(c(1) ?? 0)
+  const d: () => int? = int.parse //~ type-mismatch
+  print(d() ?? 0)
+  const e: (x: int, by: int) => int = later //~ async-mismatch
+  print(e(1, 2))
+  const f: (point: Point) => Point = Math.abs //~ constraint-not-met
+  print(f({ x: 1 }).x)
+  const g = grow //~ amp-function-value
+  print(1.0.isNaN) //~ method-without-call
+  const identityOf: (x: int) => int = identity
+  print(identityOf(1))
+}

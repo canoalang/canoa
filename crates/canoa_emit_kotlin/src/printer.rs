@@ -375,6 +375,7 @@ fn kotlin_type_in(ir: &FileIr, ty: &Type, parameters: &[canoa_ir::TypeParam]) ->
         Type::Char => "Int",
         Type::Bytes => "ByteArray",
         Type::TextWriter => "StringBuilder",
+        Type::Range => "LongProgression",
         Type::Optional(inner) if matches!(ir.types[*inner], Type::Fn { .. }) => {
             return format!("({})?", kotlin_type_in(ir, &ir.types[*inner], parameters));
         }
@@ -1702,7 +1703,19 @@ impl Printer<'_> {
                 }
                 self.label(w, fx, *label);
                 w.text(&format!("for ({} in ", spell(&fx.locals[*local].name)));
-                self.expr(w, fx, over);
+                // `kotlinc` prints these forms as counted loops with no range object.
+                if let Some(head) = over.range_head() {
+                    w.text("(");
+                    self.operand(w, fx, Opd::Expr(head.from), Ctx::Tight);
+                    w.text(if head.closed { ".." } else { " until " });
+                    self.operand(w, fx, Opd::Expr(head.to), Ctx::Tight);
+                    match head.step {
+                        Some(step) => w.text(&format!(") step {step}L")),
+                        None => w.text(").reversed()"),
+                    }
+                } else {
+                    self.expr(w, fx, over);
+                }
                 w.text(") ");
                 self.block(w, fx, body);
             }
@@ -2855,6 +2868,9 @@ impl Printer<'_> {
             | Intrinsic::TextwriterConstruct
             | Intrinsic::TextwriterWrite
             | Intrinsic::TextwriterToString
+            | Intrinsic::RangeNew
+            | Intrinsic::RangeReversed
+            | Intrinsic::RangeStep
             | Intrinsic::ArraySort
             | Intrinsic::ArraySortCmp
             | Intrinsic::ArrayToSorted
@@ -3472,6 +3488,26 @@ impl Printer<'_> {
                 }
                 w.text(")");
             }
+            Intrinsic::RangeNew | Intrinsic::RangeStep => {
+                self.need(INT);
+                w.text(if key == Intrinsic::RangeNew {
+                    "cnRange("
+                } else {
+                    "cnRangeStep("
+                });
+                for index in 0..call.args.len() {
+                    if index > 0 {
+                        w.text(", ");
+                    }
+                    self.expr(w, fx, arg(call, index));
+                }
+                w.text(")");
+            }
+            Intrinsic::RangeReversed => {
+                w.text("(");
+                self.expr(w, fx, arg(call, 0));
+                w.text(").reversed()");
+            }
             Intrinsic::TextwriterToString => {
                 w.text("(");
                 self.expr(w, fx, arg(call, 0));
@@ -3834,6 +3870,7 @@ impl Printer<'_> {
                     | Type::Map(_, _)
                     | Type::Bytes
                     | Type::TextWriter
+                    | Type::Range
                     | Type::Set(_)
                     | Type::Tuple(_)
                     | Type::Named { .. }

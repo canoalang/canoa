@@ -1,0 +1,7 @@
+export fn double(x: int, times: int = 2): int {
+  return x * times
+}
+
+export fn pair<A extends Display, B extends Display>(a: A, b: B): string {
+  return `${a}-${b}`
+}

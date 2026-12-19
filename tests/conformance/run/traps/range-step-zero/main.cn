@@ -1,0 +1,10 @@
+// `step(n)` traps when `n` is not positive, and an empty range makes no difference (SYN7, ERR2).
+fn every(n: int) {
+  for (const i of (0..<0).step(n)) { print(i) }
+  print("done")
+}
+
+export fn main() {
+  every(1)
+  every(0)
+}

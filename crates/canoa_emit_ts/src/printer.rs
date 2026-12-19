@@ -127,10 +127,14 @@ enum Rt {
     HttpShow,
     Known,
     TrapNull,
+    Range,
+    RangeReversed,
+    RangeStep,
 }
 
 const WRITER_TYPE: u128 = 1 << 121;
 const KNOWN_TYPE: u128 = 1 << 113;
+const RANGE_TYPE: u128 = 1 << 112;
 /// The types of the runtime, each with its bit of `used`.
 const RUNTIME_TYPES: [(canoa_ir::MadeName, &str, u128); 13] = [
     (canoa_ir::MadeName::Result, "CnResult", 1 << 126),
@@ -176,7 +180,7 @@ const RUNTIME_TYPES: [(canoa_ir::MadeName, &str, u128); 13] = [
     ),
 ];
 
-const RT_NAMES: [&str; 100] = [
+const RT_NAMES: [&str; 103] = [
     "cn_args",
     "cn_assert",
     "cn_convTrap",
@@ -277,6 +281,9 @@ const RT_NAMES: [&str; 100] = [
     "cn_httpShow",
     "cn_known",
     "cn_trapNull",
+    "cn_range",
+    "cn_rangeReversed",
+    "cn_rangeStep",
 ];
 
 /// The reserved words of TypeScript and the globals that the printed forms name. A user name among them is
@@ -574,6 +581,7 @@ fn ts_type_in(ir: &FileIr, ty: &Type, parameters: &[canoa_ir::TypeParam]) -> Str
         Type::String => "string",
         Type::Bytes => "Uint8Array",
         Type::TextWriter => "CnTextWriter",
+        Type::Range => "CnRange",
         Type::Foreign => unreachable!("a foreign value has no written type"),
         Type::Optional(inner) if matches!(ir.types[*inner], Type::Fn { .. }) => {
             return format!(
@@ -1245,8 +1253,10 @@ impl<'a> Printer<'a> {
                 self.used.set(self.used.get() | flag);
             }
         }
-        if contains_writer(self.ir, ty) {
-            self.used.set(self.used.get() | WRITER_TYPE);
+        for (builtin, flag) in [(Type::TextWriter, WRITER_TYPE), (Type::Range, RANGE_TYPE)] {
+            if contains_type(self.ir, ty, &builtin) {
+                self.used.set(self.used.get() | flag);
+            }
         }
         ts_type_in(self.ir, ty, self.type_params)
     }
@@ -1255,6 +1265,54 @@ impl<'a> Printer<'a> {
         match self.ty(ty) {
             Type::Void => "undefined".into(),
             ty => self.type_name(ty),
+        }
+    }
+
+    /// The head of the native loop over a range value (`targets/typescript.md`, section 7.4).
+    fn range_loop(&self, w: &mut CodeWriter, fx: Fx, name: &str, over: &Expr) {
+        let number = |w: &mut CodeWriter| w.type_text(|w| w.text(": number"));
+        let Some(head) = over.range_head() else {
+            w.text("for (let cn_r");
+            w.type_text(|w| w.text(&format!(": {}", self.type_name(&Type::Range))));
+            w.text(" = ");
+            self.expr(w, fx, over);
+            w.text(&format!(", {name}"));
+            number(w);
+            w.text(&format!(
+                " = cn_r.first; cn_r.stride > 0 ? {name} <= cn_r.last : {name} >= cn_r.last; {name} += cn_r.stride) "
+            ));
+            return;
+        };
+        let reversed = head.step.is_none();
+        // The bound that the loop tests is read one time, in the order of the text (VAL12).
+        w.text("for (let ");
+        let bound = |w: &mut CodeWriter, value: &Expr| {
+            w.text("cn_e");
+            number(w);
+            w.text(" = ");
+            self.expr(w, fx, value);
+        };
+        let first = |w: &mut CodeWriter, value: &Expr, back: bool| {
+            w.text(name);
+            number(w);
+            w.text(" = ");
+            self.operand(w, fx, Opd::Expr(value), back && !self.atomic(value));
+            w.text(if back { " - 1" } else { "" });
+        };
+        if reversed {
+            bound(w, head.from);
+            w.text(", ");
+            first(w, head.to, !head.closed);
+            w.text(&format!("; {name} >= cn_e; {name}--) "));
+        } else {
+            first(w, head.from, false);
+            w.text(", ");
+            bound(w, head.to);
+            w.text(&format!(
+                "; {name} {} cn_e; {name} += {}) ",
+                if head.closed { "<=" } else { "<" },
+                head.step.expect("a step")
+            ));
         }
     }
 
@@ -1308,9 +1366,11 @@ impl<'a> Printer<'a> {
                 ));
             }
             let types = RUNTIME_TYPES.iter().map(|(_, name, flag)| (*name, *flag));
-            for (name, flag) in
-                types.chain([("CnTextWriter", WRITER_TYPE), ("CnKnown", KNOWN_TYPE)])
-            {
+            for (name, flag) in types.chain([
+                ("CnTextWriter", WRITER_TYPE),
+                ("CnKnown", KNOWN_TYPE),
+                ("CnRange", RANGE_TYPE),
+            ]) {
                 if used & flag != 0 {
                     w.newline();
                     w.type_text(|w| w.text(&format!(r#"import type {{ {name} }} from "{from}";"#)));
@@ -2520,7 +2580,10 @@ impl<'a> Printer<'a> {
                 if let Some(label) = label {
                     w.text(&format!("{}: ", fx.label(*label)));
                 }
-                if let Some(index) = scratch.i {
+                if self.ty(over.ty) == &Type::Range {
+                    self.range_loop(w, fx, &fx.local(*local), over);
+                    self.block(w, fx, body);
+                } else if let Some(index) = scratch.i {
                     let ExprKind::Use { place, .. } = &over.kind else {
                         unreachable!("mutable array place")
                     };
@@ -3327,6 +3390,7 @@ impl<'a> Printer<'a> {
                         Type::String => *op != BinOp::Add,
                         Type::Bytes
                         | Type::TextWriter
+                        | Type::Range
                         | Type::Foreign
                         | Type::Param(_)
                         | Type::Fn { .. }
@@ -3417,7 +3481,10 @@ impl<'a> Printer<'a> {
                     | Intrinsic::SetDelete
                     | Intrinsic::SetClear
                     | Intrinsic::SetValues
-                    | Intrinsic::TextwriterToString => true,
+                    | Intrinsic::TextwriterToString
+                    | Intrinsic::RangeNew
+                    | Intrinsic::RangeReversed
+                    | Intrinsic::RangeStep => true,
                     Intrinsic::MapGet
                     | Intrinsic::MapSet
                     | Intrinsic::SetAdd
@@ -4109,6 +4176,24 @@ impl<'a> Printer<'a> {
                 }
                 _ => w.text("{ s: \"\" }"),
             },
+            Intrinsic::RangeNew | Intrinsic::RangeReversed | Intrinsic::RangeStep => {
+                self.rt(
+                    w,
+                    match key {
+                        Intrinsic::RangeNew => Rt::Range,
+                        Intrinsic::RangeReversed => Rt::RangeReversed,
+                        _ => Rt::RangeStep,
+                    },
+                );
+                w.text("(");
+                for index in 0..call.args.len() {
+                    if index > 0 {
+                        w.text(", ");
+                    }
+                    self.expr(w, fx, arg(call, index));
+                }
+                w.text(")");
+            }
             Intrinsic::TextwriterToString => {
                 self.operand(w, fx, Opd::Expr(arg(call, 0)), !self.atomic(arg(call, 0)));
                 w.text(".s");
@@ -4949,6 +5034,7 @@ impl<'a> Printer<'a> {
             | Type::Map(_, _)
             | Type::Bytes
             | Type::TextWriter
+            | Type::Range
             | Type::Set(_)
             | Type::Tuple(_)) => {
                 panic!("a value of type {ty:?} has no text")
@@ -5209,22 +5295,24 @@ fn enum_tag(variant: &canoa_ir::VariantDecl) -> String {
         .unwrap_or_else(|| literal(&Lit::Str(canonical(&variant.name).into())))
 }
 
-fn contains_writer(ir: &FileIr, ty: &Type) -> bool {
+fn contains_type(ir: &FileIr, ty: &Type, builtin: &Type) -> bool {
     match ty {
-        Type::TextWriter => true,
+        ty if ty == builtin => true,
         Type::Optional(inner) | Type::Array(inner) | Type::Set(inner) | Type::Cell(inner) => {
-            contains_writer(ir, &ir.types[*inner])
+            contains_type(ir, &ir.types[*inner], builtin)
         }
         Type::Map(key, value) => [key, value]
             .iter()
-            .any(|ty| contains_writer(ir, &ir.types[**ty])),
+            .any(|ty| contains_type(ir, &ir.types[**ty], builtin)),
         Type::Tuple(parts) | Type::Shape { args: parts, .. } | Type::Named { args: parts, .. } => {
-            parts.iter().any(|ty| contains_writer(ir, &ir.types[*ty]))
+            parts
+                .iter()
+                .any(|ty| contains_type(ir, &ir.types[*ty], builtin))
         }
         Type::Fn { params, result, .. } => params
             .iter()
             .chain([result])
-            .any(|ty| contains_writer(ir, &ir.types[*ty])),
+            .any(|ty| contains_type(ir, &ir.types[*ty], builtin)),
         _ => false,
     }
 }

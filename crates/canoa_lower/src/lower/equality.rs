@@ -77,7 +77,7 @@ pub(super) fn types_without(sigs: &h::Signatures, bytes: bool) -> canoa_base::Fx
     fn holds(ty: &h::Ty, found: &canoa_base::FxHashSet<h::DefId>, bytes: bool) -> bool {
         match ty {
             h::Ty::Fn { .. } => true,
-            h::Ty::TextWriter => true,
+            h::Ty::TextWriter | h::Ty::Range => true,
             h::Ty::Bytes => bytes,
             h::Ty::Optional(inner) | h::Ty::Array(inner) | h::Ty::Set(inner) => {
                 holds(inner, found, bytes)
@@ -121,7 +121,7 @@ impl Module<'_> {
     /// Function values and writers have no equality; types that hold one get no helper.
     fn contains_fn(&self, ty: i::TypeId) -> bool {
         match &self.out.types[ty] {
-            i::Type::Fn { .. } | i::Type::TextWriter | i::Type::Foreign => true,
+            i::Type::Fn { .. } | i::Type::TextWriter | i::Type::Range | i::Type::Foreign => true,
             i::Type::Optional(inner) | i::Type::Array(inner) | i::Type::Set(inner) => {
                 self.contains_fn(*inner)
             }
@@ -363,7 +363,11 @@ impl Module<'_> {
             expr(i::ExprKind::Call(invocation), BOOL, origin)
         } else if matches!(
             self.out.types[ty],
-            i::Type::Void | i::Type::Never | i::Type::Fn { .. } | i::Type::TextWriter
+            i::Type::Void
+                | i::Type::Never
+                | i::Type::Fn { .. }
+                | i::Type::TextWriter
+                | i::Type::Range
         ) {
             boolean(true, origin)
         } else {

@@ -50,6 +50,7 @@ pub enum TypeData {
     String,
     Bytes,
     TextWriter,
+    Range,
     Optional(TypeId),
     Array(TypeId),
     Map(TypeId, TypeId),
@@ -74,6 +75,16 @@ pub struct FileTypes {
     pub bodies: IdVec<BodyId, BodyTypes>,
     pub local_facts: Arc<LocalFacts>,
     pub diagnostics: Vec<Diagnostic>,
+    /// The HIR with the adapters of the named functions used as values, when the file has one. The ids of the
+    /// written nodes do not change.
+    pub adapted: Option<Arc<FileHir>>,
+}
+
+impl FileTypes {
+    /// The HIR that these types belong to.
+    pub fn hir<'a>(&'a self, written: &'a FileHir) -> &'a FileHir {
+        self.adapted.as_deref().unwrap_or(written)
+    }
 }
 
 #[derive(Debug)]
@@ -164,6 +175,17 @@ pub enum EventKind {
 
 /// Step 3. Reads the HIR of its own file and the signatures; never another body, never a fact (G11).
 pub fn check(file: FileId, hir: &FileHir, signatures: &Signatures, configs: &Configs) -> FileTypes {
+    match crate::adapters::adapted(file, hir, signatures) {
+        Some(adapted) => {
+            let mut types = check_hir(file, &adapted, signatures, configs);
+            types.adapted = Some(Arc::new(adapted));
+            types
+        }
+        None => check_hir(file, hir, signatures, configs),
+    }
+}
+
+fn check_hir(file: FileId, hir: &FileHir, signatures: &Signatures, configs: &Configs) -> FileTypes {
     let mut checker = Checker::new(file, hir, signatures, configs);
     // Private binding types are local to this file. A DFS checks an initializer only once.
     let bindings: Vec<_> = hir
@@ -276,6 +298,7 @@ impl Table {
             TypeData::Char => Ty::Char,
             TypeData::Bytes => Ty::Bytes,
             TypeData::TextWriter => Ty::TextWriter,
+            TypeData::Range => Ty::Range,
             TypeData::String => Ty::String,
             TypeData::Fixed(fixed) => Ty::Fixed(*fixed),
             TypeData::Optional(inner) => Ty::Optional(Box::new(rec(*inner))),
@@ -315,6 +338,7 @@ impl Table {
             Ty::Char => TypeData::Char,
             Ty::Bytes => TypeData::Bytes,
             Ty::TextWriter => TypeData::TextWriter,
+            Ty::Range => TypeData::Range,
             Ty::Fixed(t) => TypeData::Fixed(*t),
             Ty::Optional(t) => TypeData::Optional(self.ty(t)),
             Ty::Array(t) => TypeData::Array(self.ty(t)),
@@ -368,6 +392,7 @@ impl Table {
             TypeData::Char => "char".into(),
             TypeData::Bytes => "Bytes".into(),
             TypeData::TextWriter => "TextWriter".into(),
+            TypeData::Range => "Range".into(),
             TypeData::Param(index) => parameters.get(*index as usize).map_or_else(
                 || format!("T{index}"),
                 |parameter| parameter.name.to_string(),
@@ -1037,6 +1062,7 @@ impl<'a> Checker<'a> {
             bodies,
             local_facts: Arc::new(LocalFacts { fns: self.facts }),
             diagnostics: self.diagnostics,
+            adapted: None,
         };
         result.diagnostics.extend(crate::warnings::module(
             self.file, self.hir, self.sigs, &result,
@@ -1140,6 +1166,7 @@ fn written_type_in(
                 "char" => TypeData::Char,
                 "Bytes" => TypeData::Bytes,
                 "TextWriter" => TypeData::TextWriter,
+                "Range" => TypeData::Range,
                 "void" => TypeData::Void,
                 "never" => TypeData::Never,
                 name if let Some(fixed) = Fixed::named(name) => TypeData::Fixed(fixed),
@@ -2041,7 +2068,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 let int = self.table.put(TypeData::Int);
                 self.value(from, Some(int));
                 self.value(to, Some(int));
-                int
+                self.table.put(TypeData::Range)
             }
             Expr::Return(value) if self.inferred_return(id, value) => {
                 self.table.put(TypeData::Never)
@@ -2181,6 +2208,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 _ => false,
             }
             && !self.function_value_name(id)
+            && !self.body.adapters.contains_key(&id)
         {
             if self.out.res[id].is_some_and(|res| matches!(res, Res::Def(def) if matches!(&self.sigs.defs[&def].kind, DefKind::Fn { type_params, intrinsic: None, .. } if !type_params.is_empty()))) && expected.is_none() {
                 self.error("generic-value-no-type", span, "A generic function value needs an expected function type. Call the function with arguments instead.");
@@ -4100,6 +4128,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             TypeData::Char => "char",
             TypeData::Bytes => "Bytes",
             TypeData::TextWriter => "TextWriter",
+            TypeData::Range => "Range",
             TypeData::Named(def, _) => &self.sigs.defs[&def].name,
             TypeData::Fixed(fixed) => fixed.name(),
             _ => "type",
@@ -4111,7 +4140,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         };
         if (matches!(
             owner,
-            "int" | "float" | "string" | "char" | "Bytes" | "TextWriter"
+            "int" | "float" | "string" | "char" | "Bytes" | "TextWriter" | "Range"
         ) || Fixed::named(owner).is_some())
             && let Some(def) = self.prelude_member(member_owner, &word)
             && let DefKind::Fn {
@@ -4222,6 +4251,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         if word == "char" {
             let int = self.table.put(TypeData::Int);
             self.value(*value, Some(int));
+            self.literal_trap("char.construct", id, *value);
             return result;
         }
         let found = self.value(*value, None);
@@ -4649,6 +4679,9 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 TypeData::Error => Some(error),
                 _ => None,
             });
+        }
+        if let Some(count) = args.first() {
+            self.literal_trap("array.filled", id, arg_expr(count));
         }
         for (position, argument) in args.iter().enumerate() {
             let value = arg_expr(argument);
@@ -5651,16 +5684,8 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             param_sigs.unwrap_or_default(),
             changes_receiver,
         );
-        if intrinsic.is_some_and(|key| key.ends_with(".div"))
-            && args
-                .first()
-                .is_some_and(|a| self.literal_int(arg_expr(a)) == Some(0))
-        {
-            self.error(
-                "always-traps",
-                span,
-                "This always traps with `division by zero`.",
-            );
+        if let (Some(key), Some(argument)) = (intrinsic, args.first()) {
+            self.literal_trap(key, id, arg_expr(argument));
         }
         self.resolve_call(id, callee, result);
         self.event(id, EventKind::Call);
@@ -7006,8 +7031,6 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                         TypeData::Array(element) => element,
                         _ => self.table.put(TypeData::Error),
                     }
-                } else if matches!(self.body.exprs[over], Expr::Range { .. }) {
-                    self.table.put(TypeData::Int)
                 } else {
                     match self.table.values[over_ty] {
                         TypeData::Array(element) => element,
@@ -7017,6 +7040,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                         TypeData::Set(element) => element,
                         TypeData::Error | TypeData::Never => over_ty,
                         TypeData::String => self.table.put(TypeData::Char),
+                        TypeData::Range => self.table.put(TypeData::Int),
                         _ => {
                             self.error(
                                 "not-iterable",
@@ -7066,6 +7090,18 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 name,
                 Span::new(start, start + name.len() as u32),
             ));
+        }
+    }
+    /// `always-traps` for the call `id` of `key` with this literal first argument.
+    fn literal_trap(&mut self, key: &str, id: ExprId, argument: ExprId) {
+        if let Some(literal) = self.literal_int(argument)
+            && let Some(trap) = literal_trap(key, literal)
+        {
+            self.error(
+                "always-traps",
+                self.spans.exprs[id],
+                format!("This always traps with `{trap}`."),
+            );
         }
     }
     fn literal_int(&self, id: ExprId) -> Option<i128> {
@@ -7297,6 +7333,25 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 self.diagnostics.push(d);
             }
         }
+    }
+}
+/// The trap of a call of `key` whose first argument is this literal (`language/diagnostics.md`, section 7.2).
+fn literal_trap(key: &str, literal: i128) -> Option<&'static str> {
+    match key {
+        key if key.ends_with(".div") && literal == 0 => Some("division by zero"),
+        "string.repeat" | "array.filled" if literal < 0 => Some("invalid argument"),
+        "range.step" if literal < 1 => Some("invalid argument"),
+        "float.toFixed" if !(0..=100).contains(&literal) => Some("invalid argument"),
+        "process.exit" if !(0..=255).contains(&literal) => Some("conversion out of range"),
+        "char.construct"
+            if u32::try_from(literal)
+                .ok()
+                .and_then(char::from_u32)
+                .is_none() =>
+        {
+            Some("invalid char")
+        }
+        _ => None,
     }
 }
 fn arg_expr(arg: &Arg) -> ExprId {

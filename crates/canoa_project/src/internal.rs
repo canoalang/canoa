@@ -137,6 +137,7 @@ pub(crate) fn error_types(hir: &FileHir, panic: Diagnostic) -> FileTypes {
         }),
         local_facts: Arc::new(LocalFacts::default()),
         diagnostics: vec![panic],
+        adapted: None,
     }
 }
 

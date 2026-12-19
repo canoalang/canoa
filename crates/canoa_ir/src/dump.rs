@@ -208,6 +208,7 @@ fn ty(ir: &FileIr, id: TypeId) -> String {
         Type::Char => "char",
         Type::Bytes => "Bytes",
         Type::TextWriter => "TextWriter",
+        Type::Range => "Range",
         Type::Foreign => "foreign",
         Type::Optional(inner) => return format!("{}?", ty(ir, inner)),
         Type::Array(element) => return format!("{}[]", ty(ir, element)),

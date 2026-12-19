@@ -1,0 +1,77 @@
+// A named function used as a value (types 10.6): static, generic, of the prelude, with a default or a rest
+// parameter, and `async`.
+import * as tools from "./tools"
+import { pair } from "./tools"
+
+type Point = { x: int }
+
+impl Point {
+  fn make(x: int): Point {
+    return { x }
+  }
+}
+
+enum Color: string { Red = "red", Blue = "blue" }
+
+type Rule = { name: string, apply: (value: int) => int }
+
+fn identity<T>(value: T): T {
+  return value
+}
+
+fn show<T extends Display>(value: T): string {
+  return `<${value}>`
+}
+
+fn total(first: int, ...rest: int[]): int {
+  return rest.reduce((sum, x) => sum + x, first)
+}
+
+fn scale(x: int, by: int = 10): int {
+  return x * by
+}
+
+fn apply(values: int[], change: (value: int) => int): int[] {
+  return values.map(change)
+}
+
+async fn later<T>(x: T): T {
+  return x
+}
+
+const PARSE = int.parse
+
+export async fn main() {
+  const xs = [1, -2, 3]
+  print(xs.map(Math.abs).join(","))
+  print(apply(xs, Math.abs).join(","))
+  print(apply(xs, identity).join(","))
+  xs.forEach(print)
+  print(["1", "x", "30"].map(int.parse).filter((x) => x != null).length)
+  print(["1", "x"].map(int.parse).find((x) => x == null) == null)
+  print(PARSE("12") ?? 0)
+  print([1.5, -2.5].map(Math.floor).join(","))
+  print(xs.map(show).join(""))
+  print(["a", "b"].map(show).join(""))
+  const sum = total
+  print(sum(1, [2, 3]))
+  const times = scale
+  print(times(2, 3))
+  print(xs.map(Point.make).map((point) => point.x).join(","))
+  print(["red", "green"].map(Color.from).map((color) => color == .Red).join(","))
+  print(xs.map(tools.double).join(","))
+  const both: (a: int, b: string) => string = pair
+  print(both(7, "x"))
+  const wrap: (value: int) => u8 = u8.wrap
+  print(wrap(257))
+  let rule: Rule = { name: "abs", apply: Math.abs }
+  print(rule.apply(-9))
+  rule.apply = identity
+  print(rule.apply(-9))
+  const wait: async (x: int) => int = later
+  print(await wait(5))
+  const x = -4
+  print([x].map(Math.abs).join(""))
+  const sorted = [3, 1, 2].toSorted(compare)
+  print(sorted.join(","))
+}

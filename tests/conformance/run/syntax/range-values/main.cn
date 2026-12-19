@@ -1,0 +1,80 @@
+// A range is a value of the type `Range` (SYN7; prelude 11.2).
+
+type Window = {
+  name: string,
+  rows: Range,
+}
+
+enum Pick { All, Some(rows: Range) }
+
+fn list(range: Range): string {
+  let text = ""
+  for (const i of range) { text += text == "" ? `${i}` : ` ${i}` }
+  return text
+}
+
+fn rows(pick: Pick, count: int): Range {
+  return match (pick) {
+    .All => 0..<count,
+    .Some(rows) => rows,
+  }
+}
+
+fn bound(name: string, value: int): int {
+  print(name)
+  return value
+}
+
+fn held<T>(value: T, times: int): T[] {
+  return Array.filled(times, value)
+}
+
+const EVEN = (0..=10).step(2)
+
+export fn main() {
+  for (const i of (0..<10).step(3)) { print(i) }
+  for (const i of (1..=3).reversed()) { print(i) }
+  for (const i of (0..<3).reversed()) { print(i) }
+  // The order of the two operations counts.
+  print(list((0..<9).step(3).reversed()))
+  print(list((0..<9).reversed().step(3)))
+  print(list((0..<40).step(3).step(4)))
+  print(list((0..=40).step(3).reversed().step(4).reversed()))
+  // Empty ranges stay empty.
+  print(`[${list(5..<5)}][${list(5..=4)}][${list((5..<5).reversed())}][${list((7..<5).step(3).reversed())}]`)
+  print(list((5..=5).reversed().step(9)))
+  // A range moves through variables, fields, payloads, arrays, optionals and type parameters.
+  const all = 2..=4
+  let window: Window = { name: "w", rows: all }
+  print(`${window.name}: ${list(window.rows)}`)
+  window.rows = window.rows.reversed()
+  print(list(window.rows))
+  print(list(all))
+  print(`${list(rows(.All, 3))} ${list(rows(.Some(all.step(2)), 3))}`)
+  const many: Range[] = [0..<2, EVEN, ...held(1..<3, 2)]
+  for (const range of many) { print(list(range)) }
+  let maybe: Range? = null
+  print(list(maybe ?? 8..=9))
+  if (window.name == "w") { maybe = EVEN.reversed() }
+  if (maybe != null) { print(list(maybe)) }
+  // The bounds and the step are read one time, in the order of the text.
+  let end = 3
+  for (const i of (bound("from", 0)..<bound("to", end)).step(bound("step", 1))) {
+    end += 100
+    print(i + end)
+  }
+  for (const i of (bound("low", 0)..=bound("high", 1)).reversed()) { print(i) }
+  // Positions at the ends of `int`.
+  print(list((int.MIN..=int.MAX).step(int.MAX)))
+  print(list((int.MIN..=int.MAX).reversed().step(int.MAX)))
+  let total = 0
+  outer: for (const i of (0..<10).step(2)) {
+    for (const j of (0..<i).reversed()) {
+      if (j == 1) { continue outer }
+      if (i == 8) { break outer }
+      total += j
+    }
+  }
+  print(total)
+  print([0, 1, 2].map((x) => list(x..<3)).join("|"))
+}

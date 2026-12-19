@@ -696,6 +696,7 @@ impl Module<'_> {
                 | i::Type::Set(_)
                 | i::Type::Bytes
                 | i::Type::TextWriter
+                | i::Type::Range
                 | i::Type::Fn { .. }
                 | i::Type::Foreign
                 | i::Type::Cell(_) => {

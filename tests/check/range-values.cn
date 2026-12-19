@@ -1,0 +1,25 @@
+// A range is a value with no capability, and it is no index (SYN7; prelude 11.2; types-and-checking 5.1).
+type Window = { rows: Range }
+
+public fn exported(): Range { //~ boundary-type
+  return 0..<3
+}
+
+fn index(values: int[], count: int) {
+  print(values[0..<2]) //~ type-mismatch
+  print(values[count..=count]) //~ type-mismatch
+}
+
+export fn main() {
+  const range = 0..<3
+  index([1, 2, 3], 1)
+  print(range == 0..<3) //~ not-equatable
+  print(`${range}`) //~ not-display
+  const window: Window = { rows: range }
+  print(window == window) //~ not-equatable
+  for (&i of 0..<3) { print(i) } //~ X6
+  const wrong: int = 0..<3 //~ type-mismatch
+  print(wrong)
+  for (const i of range.step(0)) { print(i) } //~ always-traps
+  for (const i of range.step(1).reversed()) { print(i) }
+}

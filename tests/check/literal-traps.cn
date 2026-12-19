@@ -1,0 +1,13 @@
+// A literal argument that always traps (`language/diagnostics.md`, section 7.2).
+import * as process from "std:process"
+
+export fn main() {
+  print("ab".repeat(-1)) //~ always-traps
+  print("ab".repeat(0))
+  print(Array.filled(-1, 0).length) //~ always-traps
+  print(1.5.toFixed(101)) //~ always-traps
+  print(1.5.toFixed(100))
+  print(char(0xD800)) //~ always-traps
+  print(char(65))
+  process.exit(256) //~ always-traps
+}

@@ -290,10 +290,15 @@ impl BodyCheck<'_, '_> {
             .map(|(_, _, result)| *result)
             .filter(|result| !matches!(self.table.values[*result], TypeData::Error));
         let expected_params = expected_fn.map(|(_, params, _)| params);
+        let adapter = self.body.adapters.get(&expression).copied();
         if let Some(expected) = &expected_params
             && params.len() > expected.len()
             && !malformed
         {
+            if let (Some((function, _)), Some(target)) = (adapter, expected_type) {
+                self.function_mismatch(expression, function, &[], target);
+                return self.table.put(TypeData::Error);
+            }
             self.error(
                 "lambda-parameter-count",
                 self.spans.exprs[expression],
@@ -322,6 +327,25 @@ impl BodyCheck<'_, '_> {
                 .and_then(|expected| expected.get(index))
             {
                 inferred
+            } else if let Some((function, _)) = adapter {
+                let (own, type_params) = self.adapted_type(function);
+                if type_params == 0
+                    && let TypeData::Fn { params, .. } = &self.table.values[own]
+                {
+                    params[index]
+                } else {
+                    if index == 0
+                        && !expected_type
+                            .is_some_and(|ty| matches!(self.table.values[ty], TypeData::Error))
+                    {
+                        self.error(
+                            "generic-value-no-type",
+                            self.spans.exprs[expression],
+                            "A generic function value needs an expected function type. Call the function with arguments instead.",
+                        );
+                    }
+                    self.table.put(TypeData::Error)
+                }
             } else {
                 // The call that holds the lambda has an error of its own.
                 if !expected_type.is_some_and(|ty| matches!(self.table.values[ty], TypeData::Error))
@@ -418,6 +442,25 @@ impl BodyCheck<'_, '_> {
             }
         }
         self.scopes.pop();
+        if let Some((function, callee)) = adapter {
+            self.out.res[expression] = self.out.res[callee];
+            let call = match self.body.exprs[body] {
+                Expr::Await(call) => call,
+                _ => body,
+            };
+            let arguments = self.out.type_args.get(&call).cloned().unwrap_or_default();
+            let target = self.table.put(TypeData::Fn {
+                params: types.clone().into(),
+                result: found,
+                is_async,
+            });
+            let unknown = types
+                .iter()
+                .any(|ty| matches!(self.table.values[*ty], TypeData::Error));
+            if unknown || self.function_mismatch(expression, function, &arguments, target) {
+                return self.table.put(TypeData::Error);
+            }
+        }
         // A lambda may leave out trailing parameters: its type is then the expected one
         // (types 6.5, point 3.6; the lowering passes only the arguments it takes).
         if let Some(wanted) = &expected_params
@@ -431,6 +474,100 @@ impl BodyCheck<'_, '_> {
             result: found,
             is_async,
         })
+    }
+
+    /// The type of a function with all its parameters, and the number of its type parameters.
+    fn adapted_type(&mut self, function: crate::DefId) -> (TypeId, usize) {
+        match &self.sigs.defs[&function].kind {
+            DefKind::Fn {
+                params,
+                result,
+                is_async,
+                type_params,
+                ..
+            } => (
+                self.table.function(params, result, *is_async),
+                type_params.len(),
+            ),
+            DefKind::Enum { raw: Some(raw), .. } => {
+                let raw = self.table.ty(raw);
+                let value = self.table.ty(&crate::Ty::Named(function, Box::new([])));
+                let result = self.table.optional(value);
+                let ty = self.table.put(TypeData::Fn {
+                    params: Box::new([raw]),
+                    result,
+                    is_async: false,
+                });
+                (ty, 0)
+            }
+            _ => unreachable!("an adapter calls a function"),
+        }
+    }
+
+    /// A named function fits an expected type only when its own types are the same (types 10.6): the adapter
+    /// converts nothing.
+    fn function_mismatch(
+        &mut self,
+        id: ExprId,
+        function: crate::DefId,
+        arguments: &[TypeId],
+        target: TypeId,
+    ) -> bool {
+        let (own, type_params) = self.adapted_type(function);
+        let number;
+        let arguments = match (&self.sigs.defs[&function].kind, &self.table.values[target]) {
+            // `Math.abs`, `sign`, `min` and `max` have one number type, and the call records no type argument.
+            (
+                DefKind::Fn {
+                    intrinsic: Some(key),
+                    ..
+                },
+                TypeData::Fn { result, .. },
+            ) if key.starts_with("math.") && arguments.is_empty() => {
+                number = vec![*result; type_params];
+                &number
+            }
+            _ => arguments,
+        };
+        if type_params != arguments.len() {
+            // The call has an error of its own.
+            return false;
+        }
+        let own = self.substitute_type(own, arguments);
+        let (
+            TypeData::Fn {
+                params: own_params,
+                result: own_result,
+                ..
+            },
+            TypeData::Fn {
+                params: wanted,
+                result: wanted_result,
+                ..
+            },
+        ) = (&self.table.values[own], &self.table.values[target])
+        else {
+            return false;
+        };
+        let error = |ty: &TypeId| matches!(self.table.values[*ty], TypeData::Error);
+        let fits = own_params.len() <= wanted.len()
+            && own_params
+                .iter()
+                .zip(wanted)
+                .all(|(own, wanted)| own == wanted || error(wanted) || error(own))
+            && (own_result == wanted_result
+                || matches!(self.table.values[*wanted_result], TypeData::Void)
+                || error(wanted_result)
+                || error(own_result));
+        if !fits {
+            let message = format!(
+                "Expected `{}`, found `{}`.",
+                self.table.text(target, self.sigs),
+                self.table.text(own, self.sigs)
+            );
+            self.error("type-mismatch", self.spans.exprs[id], message);
+        }
+        !fits
     }
 
     /// Whether the body holds `try`, which an inlined lambda cannot leave with yet.

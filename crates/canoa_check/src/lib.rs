@@ -2,6 +2,7 @@
 //! signatures of the build unit, the check of one file, and the facts of the build unit. The crate also
 //! holds the ten declaration files of the prelude and `std`.
 
+mod adapters;
 mod build;
 mod check;
 mod diag;
