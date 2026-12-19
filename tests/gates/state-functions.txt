@@ -4,3 +4,6 @@ conformance/run/functions/lambda-captures
 conformance/run/functions/function-values
 conformance/run/functions/for-each-callbacks
 conformance/run/functions/array-callbacks
+conformance/run/functions/lambda-values
+conformance/run/functions/lambda-blocks
+conformance/run/errors/result-map

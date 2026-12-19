@@ -1,0 +1,7 @@
+export fn main() {
+  const value: Result<int, string> = .Ok(1)
+  print(value.map((number) => number + 1).ok() ?? 0)
+  print(value.map(2)) //~ type-mismatch
+  print(value.map((number, index) => number)) //~ lambda-parameter-count
+  _ = value.mapErr((text) => print(text)) //~ type-mismatch
+}

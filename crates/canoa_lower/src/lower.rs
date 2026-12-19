@@ -3161,6 +3161,18 @@ impl<'a, 'b> Function<'a, 'b> {
                 origin,
             );
         }
+        if matches!(key, Some("result.map" | "result.mapErr")) {
+            return self.result_map(
+                callee,
+                &args[0],
+                key == Some("result.mapErr"),
+                original,
+                ty,
+                out,
+                store,
+                origin,
+            );
+        }
         if key == Some("core.assertEqual") || self.direct_test && key == Some("core.assert") {
             let common = self
                 .typed
@@ -3942,13 +3954,7 @@ impl<'a, 'b> Function<'a, 'b> {
             let h::Arg::Value(cb_expr) = args[0] else {
                 unreachable!("checked forEach callback");
             };
-            let cb_item = if let Some(item) = self.lambda_callee(cb_expr) {
-                i::ItemRef::Own(item)
-            } else if let Some(h::Res::Def(def)) = self.typed.res[cb_expr] {
-                self.ctx.item(def)
-            } else {
-                unreachable!("checked forEach callback target");
-            };
+            let callback = self.callback(cb_expr, out);
             let (over, elem_ty, call_args_from) = match self.ctx.out.types[receiver_expr.ty] {
                 i::Type::Map(k, v) => {
                     let pair = self.primitive(i::Type::Tuple(vec![k, v]));
@@ -4008,18 +4014,14 @@ impl<'a, 'b> Function<'a, 'b> {
             };
             let cb_args = if let Some((k, v)) = call_args_from {
                 vec![
-                    i::Arg::Value(equality::project(elem_use.clone(), i::Step::Elem(1), v)),
-                    i::Arg::Value(equality::project(elem_use, i::Step::Elem(0), k)),
+                    equality::project(elem_use.clone(), i::Step::Elem(1), v),
+                    equality::project(elem_use, i::Step::Elem(0), k),
                 ]
             } else {
-                vec![i::Arg::Value(elem_use)]
+                vec![elem_use]
             };
             let cb_call = stmt(
-                i::StmtKind::Expr(i::Expr {
-                    kind: i::ExprKind::Call(call(i::Callee::Fn(cb_item), cb_args, false, false)),
-                    ty: actual,
-                    origin,
-                }),
+                i::StmtKind::Expr(callback.call(cb_args, actual, origin)),
                 origin,
             );
             let for_stmt = stmt(
@@ -4161,34 +4163,7 @@ impl<'a, 'b> Function<'a, 'b> {
         let h::Arg::Value(cb_expr) = args[args.len() - 1] else {
             unreachable!("checked array callback")
         };
-        let (cb_item, arity) = if let Some(item) = self.lambda_callee(cb_expr) {
-            let lambda = if matches!(self.body.exprs[cb_expr], h::Expr::Lambda { .. }) {
-                Some(cb_expr)
-            } else {
-                self.body
-                    .stmts
-                    .iter()
-                    .find_map(|(_, statement)| match statement {
-                        h::Stmt::Bind { init, .. }
-                            if self.ctx.lambda_items.get(&(self.body_id, *init)) == Some(&item) =>
-                        {
-                            Some(*init)
-                        }
-                        _ => None,
-                    })
-            };
-            let Some(h::Expr::Lambda { params, .. }) = lambda.map(|id| &self.body.exprs[id]) else {
-                unreachable!("lambda declaration")
-            };
-            (i::ItemRef::Own(item), params.len())
-        } else if let Some(h::Res::Def(def)) = self.typed.res[cb_expr] {
-            let h::DefKind::Fn { params, .. } = &self.ctx.sigs.defs[&def].kind else {
-                unreachable!("checked array callback target")
-            };
-            (self.ctx.item(def), params.len())
-        } else {
-            unreachable!("checked array callback target");
-        };
+        let callback = self.callback(cb_expr, out);
         let int = self.primitive(i::Type::Int);
         let boolean = self.primitive(i::Type::Bool);
         let pair = self.primitive(i::Type::Tuple(vec![int, element]));
@@ -4248,15 +4223,7 @@ impl<'a, 'b> Function<'a, 'b> {
                 },
                 origin,
             ));
-            let mut reduce_args = vec![i::Arg::Value(self.read(acc, origin))];
-            if arity > 1 {
-                reduce_args.push(i::Arg::Value(value_use));
-            }
-            let step = i::Expr {
-                kind: i::ExprKind::Call(call(i::Callee::Fn(cb_item), reduce_args, false, false)),
-                ty: actual,
-                origin,
-            };
+            let step = callback.call(vec![self.read(acc, origin), value_use], actual, origin);
             out.push(stmt(
                 i::StmtKind::ForEach {
                     label: None,
@@ -4285,18 +4252,6 @@ impl<'a, 'b> Function<'a, 'b> {
             let result = self.read(acc, origin);
             return self.convert_and_store(result, want, store);
         }
-        let mut cb_args = vec![i::Arg::Value(equality::project(
-            elem_use.clone(),
-            i::Step::Elem(1),
-            element,
-        ))];
-        if arity > 1 {
-            cb_args.push(i::Arg::Value(equality::project(
-                elem_use,
-                i::Step::Elem(0),
-                int,
-            )));
-        }
         let callback_result = match key {
             "array.forEach" => actual,
             "array.flatMap" => actual,
@@ -4306,11 +4261,11 @@ impl<'a, 'b> Function<'a, 'b> {
             },
             _ => boolean,
         };
-        let cb_call = i::Expr {
-            kind: i::ExprKind::Call(call(i::Callee::Fn(cb_item), cb_args, false, false)),
-            ty: callback_result,
+        let cb_call = callback.call(
+            vec![value_use.clone(), index_use.clone()],
+            callback_result,
             origin,
-        };
+        );
         let literal = |this: &mut Self, lit: i::Lit, ty: i::TypeId| {
             let _ = this;
             i::Expr {

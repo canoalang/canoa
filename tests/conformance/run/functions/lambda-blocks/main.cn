@@ -1,0 +1,93 @@
+type Row = { id: int, cells: int[] }
+
+fn run(value: int, f: (value: int) => string): string { return f(value) }
+
+fn parse(text: string): Result<int, string> {
+  return int.parse(text) != null ? .Ok(int.parse(text)!) : .Err(`bad ${text}`)
+}
+
+fn offsets(xs: int[], by: int): int[] {
+  // A parameter is read-only, so a lambda captures it.
+  return xs.map((value) => value + by)
+}
+
+export fn main() {
+  const rows: Row[] = [{ id: 1, cells: [1, 2, 3] }, { id: 2, cells: [] }, { id: 3, cells: [5] }]
+
+  // The result type is the join of the returned values.
+  const sums = rows.map((row) => {
+    let sum = 0
+    for (const cell of row.cells) {
+      if (cell == 2) { continue }
+      sum += cell
+    }
+    return sum
+  })
+  print(sums.join(" "))
+  const firsts = rows.map((row) => {
+    if (row.id == 1) { return row.cells[0] }
+    return row.cells.first()
+  })
+  print(firsts.length)
+  print(firsts[1] ?? -1)
+  print(firsts[2] ?? -1)
+  const halves = rows.map((row) => {
+    if (row.id == 2) { return 0.5 }
+    return row.id
+  })
+  print(halves[0])
+  print(halves[1])
+
+  // A body that returns nothing.
+  rows.forEach((row) => {
+    if (row.cells.length == 0) { return }
+    const label = `row ${row.id}`
+    print(label)
+  })
+
+  // Lambdas in a lambda, with captures of both bodies.
+  const scale = 10
+  const table = rows.map((row) => row.cells.map((cell) => cell * scale + row.id))
+  print(table[0].join(","))
+  print(table[2].join(","))
+  for (const row of rows) {
+    print(row.cells.count((cell) => cell > row.id))
+  }
+
+  // A local lambda with a block, and a lambda argument of a Canoa function.
+  const size = (value: int) => {
+    if (value > scale) { return "big" }
+    return "small"
+  }
+  print(size(3))
+  print(size(30))
+  print(run(4, (value) => {
+    const twice = value * 2
+    return `${twice}`
+  }))
+  print(offsets([1, 2], 5).join(","))
+
+  // The loop of a lambda is its own.
+  for (const n of 0..<2) {
+    const found = [1, 2, 3].find((value) => {
+      for (const k of 0..<4) {
+        if (k == value) { break }
+        if (k == n + 2) { return true }
+      }
+      return false
+    })
+    print(found ?? 0)
+  }
+
+  // `try` and `?? return` leave the lambda only.
+  const good: Result<string, string> = .Ok("12")
+  const total = good.map((text) => text + "0").ok() ?? ""
+  match (parse(total)) {
+    .Ok(value) => print(value),
+    .Err(message) => print(message),
+  }
+  print(["4", "x"].map((text) => {
+    const value = int.parse(text) ?? return -1
+    return value + 1
+  }).join(","))
+}

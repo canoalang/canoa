@@ -30,6 +30,79 @@ impl Function<'_, '_> {
                 args: vec![success, destination],
             },
         );
+        self.match_result(value, converted, 1, origin, |this, payload| {
+            let payload = payload.expect("an error has a payload");
+            let name = h::closed_error_type_name(&signature_type(this.ctx, error), this.ctx.sigs)
+                .expect("closed error conversion type name");
+            let text = this.ctx.show_text(payload, origin);
+            equality::expr(
+                i::ExprKind::Call(call(
+                    i::Callee::Intrinsic(i::Intrinsic::ErrorFrom),
+                    vec![
+                        i::Arg::Value(equality::expr(
+                            i::ExprKind::Lit(i::Lit::Str(name.into())),
+                            i::TypeId(5),
+                            origin,
+                        )),
+                        i::Arg::Value(text),
+                    ],
+                    false,
+                    false,
+                )),
+                destination,
+                origin,
+            )
+        })
+    }
+
+    /// `Result.map` and `Result.mapErr` (prelude 12.1): the callback runs at most one time.
+    #[allow(clippy::too_many_arguments)] // the parts of one checked call
+    pub(super) fn result_map(
+        &mut self,
+        callee: h::ExprId,
+        arg: &h::Arg,
+        error: bool,
+        actual: i::TypeId,
+        want: i::TypeId,
+        out: &mut Vec<i::Stmt>,
+        store: bool,
+        origin: i::Origin,
+    ) -> i::Expr {
+        let (h::Expr::Member { receiver, .. }, h::Arg::Value(callback)) =
+            (&self.body.exprs[callee], arg)
+        else {
+            unreachable!("checked result callback")
+        };
+        let receiver = self.expr(*receiver, out, false);
+        if self.ctx.out.types[receiver.ty] == i::Type::Never {
+            return receiver;
+        }
+        let receiver = self.temp(receiver, out);
+        let callback = self.callback(*callback, out);
+        let changed = u32::from(error);
+        let i::Type::Named { args, .. } = &self.ctx.out.types[actual] else {
+            unreachable!("checked result type")
+        };
+        let mapped = args[changed as usize];
+        let value = self.match_result(receiver, actual, changed, origin, |_, payload| {
+            callback.call(payload.into_iter().collect(), mapped, origin)
+        });
+        self.convert_and_store(value, want, store)
+    }
+
+    /// Rebuilds a `Result` as `converted`, with the payload of one variant given by `with`.
+    fn match_result(
+        &mut self,
+        value: i::Expr,
+        converted: i::TypeId,
+        changed: u32,
+        origin: i::Origin,
+        mut with: impl FnMut(&mut Self, Option<i::Expr>) -> i::Expr,
+    ) -> i::Expr {
+        let i::Type::Named { args, .. } = &self.ctx.out.types[value.ty] else {
+            unreachable!("checked result operand")
+        };
+        let (success, error) = (args[0], args[1]);
         self.ctx.out.materialize_record_fields(converted);
         let finite = self.ctx.out.finite_values();
         let mut arms = Vec::new();
@@ -44,7 +117,11 @@ impl Function<'_, '_> {
                         variant,
                         payload: None,
                     },
-                    Vec::new(),
+                    if changed == 0 {
+                        vec![with(self, None)]
+                    } else {
+                        Vec::new()
+                    },
                 )
             } else {
                 self.temps += 1;
@@ -67,28 +144,8 @@ impl Function<'_, '_> {
                     i::BindMark::Copied(i::CopyReason::Unproved)
                 };
                 let payload = equality::read(local, ty, origin);
-                let payload = if variant == 1 {
-                    let name =
-                        h::closed_error_type_name(&signature_type(self.ctx, error), self.ctx.sigs)
-                            .expect("closed error conversion type name");
-                    let text = self.ctx.show_text(payload, origin);
-                    equality::expr(
-                        i::ExprKind::Call(call(
-                            i::Callee::Intrinsic(i::Intrinsic::ErrorFrom),
-                            vec![
-                                i::Arg::Value(equality::expr(
-                                    i::ExprKind::Lit(i::Lit::Str(name.into())),
-                                    i::TypeId(5),
-                                    origin,
-                                )),
-                                i::Arg::Value(text),
-                            ],
-                            false,
-                            false,
-                        )),
-                        destination,
-                        origin,
-                    )
+                let payload = if variant == changed {
+                    with(self, Some(payload))
                 } else {
                     self.store(payload)
                 };

@@ -37,27 +37,13 @@ pub(super) fn captures(
     spans: &h::BodySpans,
     lambda: h::ExprId,
 ) -> Vec<h::LocalId> {
-    let h::Expr::Lambda { params, .. } = &body.exprs[lambda] else {
-        unreachable!()
-    };
-    let params: FxHashSet<_> = params
-        .iter()
-        .filter_map(|pat| match body.pats[*pat] {
-            h::Pat::Bind(local) => Some(local),
-            _ => None,
-        })
-        .collect();
     let range = spans.exprs[lambda];
     let mut found: Vec<(u32, h::LocalId)> = body
         .exprs
         .iter()
-        .filter(|(id, value)| {
-            matches!(value, h::Expr::Name(_))
-                && range.start <= spans.exprs[*id].start
-                && spans.exprs[*id].end <= range.end
-        })
+        .filter(|(id, value)| matches!(value, h::Expr::Name(_)) && within(range, spans.exprs[*id]))
         .filter_map(|(id, _)| match typed.res[id] {
-            Some(h::Res::Local(local)) if !params.contains(&local) => {
+            Some(h::Res::Local(local)) if !within(range, spans.locals[local]) => {
                 Some((spans.exprs[id].start, local))
             }
             _ => None,
@@ -71,39 +57,39 @@ pub(super) fn captures(
         .collect()
 }
 
+fn within(range: canoa_base::Span, span: canoa_base::Span) -> bool {
+    range.start <= span.start && span.end <= range.end
+}
+
+/// The locals of one function: those that no lambda inside it declares, without the names
+/// of local lambdas, and the captures when the function is a lambda itself.
 pub(super) fn local_scope(
     body: &h::Body,
     typed: &h::BodyTypes,
     spans: &h::BodySpans,
     lifted: Option<h::ExprId>,
 ) -> FxHashSet<h::LocalId> {
-    let parameters = |expr| {
-        let h::Expr::Lambda { params, .. } = &body.exprs[expr] else {
-            unreachable!()
-        };
-        params
-            .iter()
-            .map(|pat| {
-                let h::Pat::Bind(local) = body.pats[*pat] else {
-                    unreachable!("scalar lambda parameter")
-                };
-                local
-            })
-            .collect::<FxHashSet<_>>()
-    };
-    if let Some(expr) = lifted {
-        let mut scope = parameters(expr);
-        scope.extend(captures(body, typed, spans, expr));
-        return scope;
-    }
-    let mut included: FxHashSet<_> = body.locals.iter().map(|(id, _)| id).collect();
-    for (expr, value) in body.exprs.iter() {
-        if matches!(value, h::Expr::Lambda { .. }) {
-            for local in parameters(expr) {
-                included.remove(&local);
-            }
-        }
-    }
+    let lambdas: Vec<_> = body
+        .exprs
+        .iter()
+        .filter(|(_, value)| matches!(value, h::Expr::Lambda { .. }))
+        .map(|(id, _)| id)
+        .collect();
+    let mut included: FxHashSet<_> = body
+        .locals
+        .iter()
+        .map(|(id, _)| id)
+        .filter(|id| {
+            let owner = lambdas
+                .iter()
+                .filter(|lambda| within(spans.exprs[**lambda], spans.locals[*id]))
+                .min_by_key(|lambda| {
+                    let span = spans.exprs[**lambda];
+                    span.end - span.start
+                });
+            owner.copied() == lifted
+        })
+        .collect();
     for (_, statement) in body.stmts.iter() {
         if let h::Stmt::Bind { pat, init, .. } = statement
             && matches!(body.exprs[*init], h::Expr::Lambda { .. })
@@ -112,7 +98,34 @@ pub(super) fn local_scope(
             included.remove(&local);
         }
     }
+    if let Some(lambda) = lifted {
+        included.extend(captures(body, typed, spans, lambda));
+    }
     included
+}
+
+/// A function value that a prelude operation only calls.
+pub(super) struct Callback {
+    callee: i::Callee,
+    arity: usize,
+    captured: Vec<i::Expr>,
+}
+
+impl Callback {
+    /// Passes as many of `values` as the function takes (TYP6), then its captures.
+    pub(super) fn call(&self, values: Vec<i::Expr>, ty: i::TypeId, origin: i::Origin) -> i::Expr {
+        let args = values
+            .into_iter()
+            .take(self.arity)
+            .chain(self.captured.iter().cloned())
+            .map(i::Arg::Value)
+            .collect();
+        equality::expr(
+            i::ExprKind::Call(call(self.callee.clone(), args, false, false)),
+            ty,
+            origin,
+        )
+    }
 }
 
 impl Module<'_> {
@@ -152,12 +165,14 @@ impl Module<'_> {
                     }
                 })
                 .collect();
+            function.result = Some(result);
             let mut stmts = Vec::new();
-            let value = function.expr(body, &mut stmts, true);
-            if function.ctx.out.types[result] == i::Type::Void {
-                stmts.push(stmt(i::StmtKind::Expr(value), origin));
-                stmts.push(stmt(i::StmtKind::Return(None), origin));
+            if let h::Expr::Block(statements) = &function.body.exprs[body] {
+                function.block(statements, &mut stmts);
+            } else if function.ctx.out.types[result] == i::Type::Void {
+                function.expression_statement(body, &mut stmts, origin);
             } else {
+                let value = function.expr(body, &mut stmts, true);
                 stmts.push(stmt(i::StmtKind::Return(Some(value)), origin));
             }
             let func = i::Func {
@@ -221,6 +236,50 @@ impl Function<'_, '_> {
                 None
             }
         })
+    }
+
+    /// The target of a `@called` argument (VAL7). Its value and the captures of a lambda
+    /// written there are read once, before the operation calls it.
+    pub(super) fn callback(&mut self, expr: h::ExprId, out: &mut Vec<i::Stmt>) -> Callback {
+        let h::TypeData::Fn { params, .. } = &self.ctx.types.types[self.typed.uncoerced[expr]]
+        else {
+            unreachable!("checked callback")
+        };
+        let arity = params.len();
+        if let Some(item) = self.lambda_callee(expr) {
+            let lambda = self.lambda_expression(item);
+            if lambda == expr {
+                let origin = i::Origin::Source(self.spans.exprs[expr]);
+                self.snapshot_captures(lambda, out, origin);
+            }
+            let h::Expr::Lambda { params, .. } = &self.body.exprs[lambda] else {
+                unreachable!("lambda declaration")
+            };
+            return Callback {
+                callee: i::Callee::Fn(i::ItemRef::Own(item)),
+                arity: params.len(),
+                captured: self.lambda_captures[&lambda].clone(),
+            };
+        }
+        let callee = match self.typed.res[expr] {
+            Some(h::Res::Def(def)) => i::Callee::Fn(self.ctx.item(def)),
+            Some(h::Res::Local(local)) => i::Callee::Local(self.local(local)),
+            _ => unreachable!("checked callback target"),
+        };
+        Callback {
+            callee,
+            arity,
+            captured: Vec::new(),
+        }
+    }
+
+    fn lambda_expression(&self, item: i::ItemId) -> h::ExprId {
+        let index = self
+            .ctx
+            .lambda_order
+            .binary_search_by_key(&item, |id| self.ctx.lambda_items[id])
+            .expect("lambda item");
+        self.ctx.lambda_order[index].1
     }
 
     /// A call of a local or parameter that holds a function value.
@@ -287,19 +346,7 @@ impl Function<'_, '_> {
             };
             values.push(i::Arg::Value(value));
         }
-        let lambda = self
-            .body
-            .stmts
-            .iter()
-            .find_map(|(_, statement)| match statement {
-                h::Stmt::Bind { init, .. }
-                    if self.ctx.lambda_items.get(&(self.body_id, *init)) == Some(&item) =>
-                {
-                    Some(*init)
-                }
-                _ => None,
-            })
-            .expect("lambda declaration");
+        let lambda = self.lambda_expression(item);
         let captured = self
             .lambda_captures
             .get(&lambda)

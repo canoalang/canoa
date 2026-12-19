@@ -1,0 +1,65 @@
+type Box = { items: int[] }
+
+fn label(code: int): string { return `code ${code}` }
+
+fn apply(value: Result<int, string>, f: (value: int) => int): Result<int, string> {
+  return value.map(f)
+}
+
+fn convert(value: Result<int, int>): Result<int, string> {
+  return .Ok(try value.mapErr(label))
+}
+
+fn made(text: string): Result<int, string> {
+  print(`made ${text}`)
+  return text == "bad" ? .Err(text) : .Ok(20)
+}
+
+fn show(value: Result<int, string>) {
+  match (value) {
+    .Ok(number) => print(`ok ${number}`),
+    .Err(text) => print(`err ${text}`),
+  }
+}
+
+export fn main() {
+  const good: Result<int, string> = .Ok(4)
+  const bad: Result<int, string> = .Err("no")
+  const step = 10
+
+  show(good.map((value) => value * 2))
+  show(bad.map((value) => value * 2))
+  show(good.mapErr((text) => text + "!"))
+  show(bad.mapErr((text) => text + "!"))
+  show(good.map((value) => value + step))
+  const add = (value: int) => value + step
+  show(good.map(add))
+  show(apply(good, (value) => value - 1))
+  show(apply(bad, (value) => value - 1))
+
+  // The type argument changes, and the other variant keeps its payload.
+  print(good.map((value) => `<${value}>`).ok() ?? "none")
+  print(bad.mapErr((text) => text == "no").err() ?? false)
+  print(good.map((value) => value > 3))
+  show(convert(.Err(7)))
+  show(convert(.Ok(7)))
+
+  // The receiver runs once, before the callback.
+  show(made("good").map((value) => value + 1).mapErr((text) => `${text}?`))
+  show(made("bad").map((value) => value + 1).mapErr((text) => `${text}?`))
+
+  const nothing: Result<void, string> = .Ok()
+  const failed: Result<void, string> = .Err("stop")
+  show(nothing.map(() => 1))
+  show(failed.map(() => 1))
+  print(nothing.mapErr((text) => text + "!").err() ?? "fine")
+  print(failed.mapErr((text) => text + "!").err() ?? "fine")
+
+  // A payload that is carried over is a copy.
+  const boxed: Result<Box, int> = .Ok({ items: [1, 2] })
+  let carried = boxed.mapErr(label).ok()!
+  carried.items.push(3)
+  print(carried.items.length)
+  print(boxed.ok()!.items.length)
+  print(boxed.map((box) => box.items.length).ok() ?? -1)
+}

@@ -1,0 +1,24 @@
+ok 8
+err no
+ok 4
+err no!
+ok 14
+ok 14
+ok 3
+err no
+<4>
+true
+Ok(true)
+err code 7
+ok 7
+made good
+ok 21
+made bad
+err bad?
+ok 1
+err stop
+fine
+stop!
+3
+2
+2

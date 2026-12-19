@@ -1234,6 +1234,14 @@ struct BodyCheck<'a, 'b> {
     changed: Vec<bool>,
     inferred_initializers: Vec<Option<ExprId>>,
     local_lambdas: FxHashMap<LocalId, ExprId>,
+    /// Arguments of the prelude parameters declared `@called` (VAL7).
+    called: canoa_base::FxHashSet<ExprId>,
+    /// The result type that each `return` and `try` of a lambda leaves with.
+    lambda_exits: FxHashMap<ExprId, TypeId>,
+    /// The lambda whose body is typed now, and the values that each lambda with an
+    /// inferred result returns.
+    lambda: Option<ExprId>,
+    lambda_returns: FxHashMap<ExprId, Vec<(ExprId, bool)>>,
     regex_callees: canoa_base::FxHashSet<ExprId>,
     plain_stores: canoa_base::FxHashSet<ExprId>,
     discarded: canoa_base::FxHashSet<ExprId>,
@@ -1337,6 +1345,10 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             changed: vec![false; n],
             inferred_initializers,
             local_lambdas,
+            called: canoa_base::FxHashSet::default(),
+            lambda_exits: FxHashMap::default(),
+            lambda: None,
+            lambda_returns: FxHashMap::default(),
             regex_callees: regex::call_callees(hir, body, spans),
             plain_stores: body
                 .stmts
@@ -1585,7 +1597,12 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         }
         let ty = match expr {
             Expr::Missing => self.table.put(TypeData::Error),
-            Expr::Try(value) => self.try_result(id, value),
+            Expr::Try(value) => {
+                let outer = self.enter_exit(id);
+                let ty = self.try_result(id, value);
+                self.result = outer;
+                ty
+            }
             Expr::Lit(lit) => self.literal(lit, id, expected),
             Expr::Name(name) => self.lookup(name, id, expected),
             Expr::Variant(name) => self.contextual_variant(name, id, expected),
@@ -1716,7 +1733,11 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 self.value(to, Some(int));
                 int
             }
+            Expr::Return(value) if self.inferred_return(id, value) => {
+                self.table.put(TypeData::Never)
+            }
             Expr::Return(value) => {
+                let outer = self.enter_exit(id);
                 let name = self.function_name().to_owned();
                 let target = self.table.text(self.result, self.sigs);
                 match value {
@@ -1771,6 +1792,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                         }
                     }
                 }
+                self.result = outer;
                 self.table.put(TypeData::Never)
             }
             Expr::Break(label) | Expr::Continue(label) => {
@@ -1939,7 +1961,8 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         };
         self.function_value_name(id)
             && matches!(self.body.exprs[id], Expr::Name(_))
-            && !matches!(self.out.res[id], Some(Res::Local(local)) if !self.local_lambdas.contains_key(&local))
+            && (self.called.contains(&id)
+                || !matches!(self.out.res[id], Some(Res::Local(local)) if !self.local_lambdas.contains_key(&local)))
             && params.len() < wanted.len()
             && params
                 .iter()
@@ -3199,6 +3222,30 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 }
                 if let DefKind::Enum { variants, .. } = self.sigs.defs[&def].kind.clone() {
                     if self.sigs.prelude_result == Some(def)
+                        && matches!(word.as_str(), "map" | "mapErr")
+                        && arguments.len() == 2
+                    {
+                        self.out.res[id] = self.prelude_member("Result", &word).map(Res::Def);
+                        let picked = arguments[usize::from(word == "mapErr")];
+                        let error = self.table.put(TypeData::Error);
+                        // `Ok` of `Result<void, E>` carries no value for the callback.
+                        let params = if matches!(self.table.values[picked], TypeData::Void) {
+                            Vec::new()
+                        } else {
+                            vec![picked]
+                        };
+                        let callback = self.table.put(TypeData::Fn {
+                            params: params.into(),
+                            result: error,
+                            is_async: false,
+                        });
+                        return self.table.put(TypeData::Fn {
+                            params: vec![callback].into(),
+                            result: ty,
+                            is_async: false,
+                        });
+                    }
+                    if self.sigs.prelude_result == Some(def)
                         && matches!(word.as_str(), "ok" | "err")
                     {
                         self.out.res[id] = self.prelude_member("Result", &word).map(Res::Def);
@@ -4015,6 +4062,52 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             DefKind::Fn { intrinsic, .. } => intrinsic.as_deref(),
             _ => None,
         });
+        if let Some(def) = def
+            && let DefKind::Fn { params, .. } = &self.sigs.defs[&def].kind
+        {
+            for (param, arg) in params.iter().zip(&args) {
+                if param.marks.0 & 1 != 0
+                    && let Arg::Value(callback) = arg
+                {
+                    self.called.insert(*callback);
+                }
+            }
+        }
+        if matches!(intrinsic, Some("result.map" | "result.mapErr")) && args.len() == 1 {
+            let argument = arg_expr(&args[0]);
+            self.value(argument, Some(params[0]));
+            // The callback keeps its own type: its result is the new type argument.
+            self.out.exprs[argument] = self.out.uncoerced[argument];
+            let mapped = match self.table.values[self.out.uncoerced[argument]] {
+                TypeData::Fn { result, .. } => result,
+                _ => self.table.put(TypeData::Error),
+            };
+            self.callee = outer_callee;
+            let TypeData::Named(def, mut arguments) = self.table.values[result].clone() else {
+                return result;
+            };
+            if matches!(self.table.values[mapped], TypeData::Error) {
+                return mapped;
+            }
+            let position = usize::from(intrinsic == Some("result.mapErr"));
+            if position == 0 && matches!(self.table.values[mapped], TypeData::Void) {
+                self.diagnostics.push(unsupported(
+                    self.spans.exprs[argument],
+                    "A `map` callback that returns nothing",
+                ));
+                return self.table.put(TypeData::Error);
+            }
+            if position == 1 && matches!(self.table.values[mapped], TypeData::Void) {
+                self.error(
+                    "type-mismatch",
+                    self.spans.exprs[argument],
+                    "The callback of `mapErr` returns the new error, and this one returns nothing.",
+                );
+                return self.table.put(TypeData::Error);
+            }
+            arguments[position] = mapped;
+            return self.table.put(TypeData::Named(def, arguments));
+        }
         if intrinsic == Some("array.reduce") && args.len() == 2 {
             let start = self.value(arg_expr(&args[0]), None);
             let TypeData::Fn {

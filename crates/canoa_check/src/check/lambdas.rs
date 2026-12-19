@@ -21,16 +21,20 @@ impl BodyCheck<'_, '_> {
                     == Some(span)
         })
     }
-    /// Bodies the lowering can lift: the pure set plus calls (their effects are unknown).
-    fn lambda_body_supported(&self, body: ExprId) -> bool {
-        self.lambda_body_forms(body, true)
+    /// Whether the lowering can lift the body: it holds no task and changes no capture.
+    fn lambda_body_supported(&self, lambda: ExprId) -> bool {
+        let range = self.spans.exprs[lambda];
+        let inside = |span: Span| range.start <= span.start && span.end <= range.end;
+        self.body.exprs.iter().all(|(id, expr)| {
+            !inside(self.spans.exprs[id])
+                || !matches!(
+                    expr,
+                    Expr::Await(_) | Expr::Spawn(_) | Expr::New { .. } | Expr::As { .. }
+                )
+        })
     }
 
     fn lambda_body_pure(&self, body: ExprId) -> bool {
-        self.lambda_body_forms(body, false)
-    }
-
-    fn lambda_body_forms(&self, body: ExprId, calls: bool) -> bool {
         let mut pending = vec![body];
         while let Some(expression) = pending.pop() {
             match &self.body.exprs[expression] {
@@ -42,19 +46,104 @@ impl BodyCheck<'_, '_> {
                 | Expr::Template(_) => {
                     pending.extend(narrow::expression_children(&self.body.exprs[expression]));
                 }
-                Expr::Call { .. } if calls => {
-                    pending.extend(narrow::expression_children(&self.body.exprs[expression]));
-                }
                 _ => return false,
             }
         }
         true
     }
 
-    /// Immutable scalar-bound locals are captured by value as hidden parameters.
+    /// The names in a lambda that stand for a local of an enclosing body.
+    fn captured_names(&self, lambda: ExprId) -> Vec<(ExprId, LocalId)> {
+        let range = self.spans.exprs[lambda];
+        let inside = |span: Span| range.start <= span.start && span.end <= range.end;
+        self.body
+            .exprs
+            .iter()
+            .filter(|(id, expr)| matches!(expr, Expr::Name(_)) && inside(self.spans.exprs[*id]))
+            .filter_map(|(id, _)| match self.out.res[id] {
+                Some(Res::Local(local)) if !inside(self.spans.locals[local]) => Some((id, local)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Starts an exit of a lambda body: its result type is the one of the lambda, also when
+    /// the node is typed again. Returns the result type to restore.
+    pub(super) fn enter_exit(&mut self, id: ExprId) -> TypeId {
+        let outer = self.result;
+        if self.lambda.is_some() {
+            self.lambda_exits.insert(id, outer);
+        } else if let Some(&result) = self.lambda_exits.get(&id) {
+            self.result = result;
+        }
+        outer
+    }
+
+    /// `return` in a lambda whose result type comes from its returned values.
+    pub(super) fn inferred_return(&mut self, id: ExprId, value: Option<ExprId>) -> bool {
+        if let Some(lambda) = self.lambda
+            && let Some(returns) = self.lambda_returns.get_mut(&lambda)
+        {
+            returns.push((value.unwrap_or(id), value.is_some()));
+            if let Some(value) = value {
+                self.value(value, None);
+                self.typing.depend(Some(lambda.index()), value.index());
+            }
+            return true;
+        }
+        self.typing.replay.is_some()
+            && self
+                .lambda_returns
+                .values()
+                .any(|returns| returns.contains(&(value.unwrap_or(id), value.is_some())))
+    }
+
+    /// The join of the returned values (types 5.3), or `void` when none has a value.
+    fn returned_type(&mut self, lambda: ExprId) -> TypeId {
+        let returns = self.lambda_returns[&lambda].clone();
+        let mut joined = None;
+        for &(id, value) in &returns {
+            let ty = if value {
+                self.out.uncoerced[id]
+            } else {
+                self.table.put(TypeData::Void)
+            };
+            let Some(before) = joined else {
+                joined = Some(ty);
+                continue;
+            };
+            joined = self.table.join(before, ty);
+            if joined.is_none() {
+                self.error(
+                    "branch-types",
+                    self.spans.exprs[id],
+                    format!(
+                        "The lambda returns `{}` and `{}`.",
+                        self.table.text(before, self.sigs),
+                        self.table.text(ty, self.sigs)
+                    ),
+                );
+                return self.table.put(TypeData::Error);
+            }
+        }
+        let joined = joined.unwrap_or_else(|| self.table.put(TypeData::Void));
+        for (id, value) in returns {
+            if value {
+                self.out.exprs[id] = self.coerce(id, self.out.uncoerced[id], joined);
+            }
+        }
+        joined
+    }
+
+    /// Locals that never change are captured by value as hidden parameters.
     fn capturable(&self, local: LocalId) -> bool {
-        self.body.locals[local].kind == crate::LocalKind::Const
-            && !self.local_lambdas.contains_key(&local)
+        matches!(
+            self.body.locals[local].kind,
+            crate::LocalKind::Const
+                | crate::LocalKind::Bind
+                | crate::LocalKind::Param(crate::Written::Plain)
+                | crate::LocalKind::LoopVar { in_place: false }
+        ) && !self.local_lambdas.contains_key(&local)
     }
 
     /// A name that stands for a function value: a noncapturing local lambda, a local that
@@ -65,7 +154,7 @@ impl BodyCheck<'_, '_> {
         }
         match self.out.res[id] {
             Some(Res::Local(local)) => match self.local_lambdas.get(&local) {
-                Some(&lambda) => self.noncapturing(lambda),
+                Some(&lambda) => self.called.contains(&id) || self.noncapturing(lambda),
                 None => matches!(
                     self.table.values[self.out.locals[local]],
                     TypeData::Fn { .. }
@@ -93,20 +182,7 @@ impl BodyCheck<'_, '_> {
     }
 
     fn noncapturing(&self, lambda: ExprId) -> bool {
-        let Expr::Lambda { params, .. } = &self.body.exprs[lambda] else {
-            return false;
-        };
-        let Some(params) = self.lambda_parameters(params) else {
-            return false;
-        };
-        let range = self.spans.exprs[lambda];
-        self.body.exprs.iter().all(|(id, expr)| {
-            let inside =
-                range.start <= self.spans.exprs[id].start && self.spans.exprs[id].end <= range.end;
-            !(inside
-                && matches!(expr, Expr::Name(_))
-                && matches!(self.out.res[id], Some(Res::Local(local)) if !params.contains(&local)))
-        })
+        self.captured_names(lambda).is_empty()
     }
 
     fn lambda_parameters(&self, params: &[PatId]) -> Option<canoa_base::FxHashSet<LocalId>> {
@@ -167,16 +243,21 @@ impl BodyCheck<'_, '_> {
     ) -> TypeId {
         let malformed = self.malformed_mapped_lambda(expression);
         // Types 6.5, point 3: the parameter types of an expected function type.
-        let expected_params = expected_type.and_then(|ty| {
+        let expected_fn = expected_type.and_then(|ty| {
             let ty = match self.table.values[ty] {
                 TypeData::Optional(inner) => inner,
                 _ => ty,
             };
             match &self.table.values[ty] {
-                TypeData::Fn { params, .. } => Some(params.to_vec()),
+                TypeData::Fn { params, result, .. } => Some((params.to_vec(), *result)),
                 _ => None,
             }
         });
+        let expected_result = expected_fn
+            .as_ref()
+            .map(|(_, result)| *result)
+            .filter(|result| !matches!(self.table.values[*result], TypeData::Error));
+        let expected_params = expected_fn.map(|(params, _)| params);
         let bound = self.local_lambdas.values().any(|&id| id == expression);
         let unsupported = if is_async {
             Some("An async lambda")
@@ -188,7 +269,7 @@ impl BodyCheck<'_, '_> {
             })
         {
             Some("A lambda in a mutable or typed binding")
-        } else if !self.lambda_body_supported(body) {
+        } else if !self.lambda_body_supported(expression) {
             Some("This lambda body")
         } else {
             None
@@ -200,17 +281,13 @@ impl BodyCheck<'_, '_> {
                 .push(crate::diag::unsupported(self.spans.exprs[expression], what));
             return self.table.put(TypeData::Error);
         }
-        let parameter_locals = match self.lambda_parameters(params) {
-            Some(locals) => locals,
-            None if malformed => canoa_base::FxHashSet::default(),
-            None => {
-                self.diagnostics.push(crate::diag::unsupported(
-                    self.spans.exprs[expression],
-                    "A lambda parameter pattern",
-                ));
-                return self.table.put(TypeData::Error);
-            }
-        };
+        if !malformed && self.lambda_parameters(params).is_none() {
+            self.diagnostics.push(crate::diag::unsupported(
+                self.spans.exprs[expression],
+                "A lambda parameter pattern",
+            ));
+            return self.table.put(TypeData::Error);
+        }
         if let Some(expected) = &expected_params
             && params.len() > expected.len()
             && !malformed
@@ -231,7 +308,7 @@ impl BodyCheck<'_, '_> {
         for (index, &param) in params.iter().enumerate() {
             let ty = if let Some(written) = param_types.get(index).copied().flatten() {
                 let ty = self.local_type(written);
-                if !self.lambda_scalar(ty) && !malformed {
+                if !self.lambda_value(ty) && !malformed {
                     self.diagnostics.push(crate::diag::unsupported(
                         self.hir.index.types[written],
                         "This lambda parameter type",
@@ -256,7 +333,7 @@ impl BodyCheck<'_, '_> {
         }
         let expected = result.map(|written| {
             let ty = self.local_type(written);
-            if !self.lambda_scalar(ty)
+            if !self.lambda_value(ty)
                 && !matches!(self.table.values[ty], TypeData::Void)
                 && !malformed
             {
@@ -267,75 +344,80 @@ impl BodyCheck<'_, '_> {
             }
             ty
         });
+        let result = expected.or(expected_result);
+        let block = matches!(self.body.exprs[body], Expr::Block(_));
         let outer_result = self.result;
         let outer_written = self.written_result;
-        if malformed {
-            self.result = expected.unwrap_or_else(|| self.table.put(TypeData::Error));
-            self.written_result = true;
-        }
-        let found = if malformed && matches!(self.body.exprs[body], Expr::Block(_)) {
-            let found = self.expr(body, expected);
-            if expected.is_none() && matches!(self.table.values[found], TypeData::Never) {
-                self.table.put(TypeData::Error)
-            } else {
-                found
+        let outer_lambda = self.lambda.replace(expression);
+        let outer_loops = std::mem::take(&mut self.loops);
+        self.written_result = true;
+        self.result = result.unwrap_or_else(|| self.table.put(TypeData::Error));
+        let found = if block {
+            if result.is_none() && !malformed && self.typing.replay.is_none() {
+                self.lambda_returns.insert(expression, Vec::new());
             }
-        } else if matches!(self.body.exprs[body], Expr::Call { .. }) {
+            let end = self.expr(body, None);
+            let leaves = matches!(self.table.values[end], TypeData::Never);
+            let found = if malformed {
+                result.unwrap_or_else(|| self.table.put(TypeData::Error))
+            } else if let Some(result) = result {
+                result
+            } else {
+                self.returned_type(expression)
+            };
+            if !leaves
+                && !malformed
+                && !matches!(self.table.values[found], TypeData::Void | TypeData::Error)
+            {
+                let ty = self.table.text(found, self.sigs);
+                self.error(
+                    "missing-return",
+                    self.spans.exprs[body],
+                    format!(
+                        "This lambda must return a `{ty}` on every path, and the end of its body is reached."
+                    ),
+                );
+            }
+            found
+        } else if result.is_some_and(|ty| matches!(self.table.values[ty], TypeData::Void)) {
+            // The body is a statement, and its value is dropped (types 6.5, point 3.4).
+            let found = self.expr(body, None);
+            if !matches!(
+                self.body.exprs[body],
+                Expr::Call { .. }
+                    | Expr::Return(_)
+                    | Expr::Try(_)
+                    | Expr::Match { .. }
+                    | Expr::Missing
+            ) && !matches!(self.table.values[found], TypeData::Error)
+            {
+                self.error(
+                    "dropped-value",
+                    self.spans.exprs[body],
+                    "This function type returns nothing, and the lambda computes a value.",
+                );
+            }
+            result.expect("void result")
+        } else if result.is_none() && matches!(self.body.exprs[body], Expr::Call { .. }) {
             // A call may return nothing: `(k: string) => print(k)` has the result `void`.
-            self.expr(body, expected)
+            self.expr(body, None)
         } else {
-            self.value(body, expected)
+            let found = self.value(body, result);
+            result.unwrap_or(found)
         };
+        self.loops = outer_loops;
+        self.lambda = outer_lambda;
         self.result = outer_result;
         self.written_result = outer_written;
-        if !self.lambda_scalar(found)
-            && !matches!(self.table.values[found], TypeData::Void)
-            && !malformed
-        {
+        if !self.lambda_value(found) && !malformed {
             self.diagnostics.push(crate::diag::unsupported(
                 self.spans.exprs[body],
                 "This lambda result type",
             ));
         }
         self.scopes.pop();
-        let mut pending = vec![body];
-        while let Some(id) = pending.pop() {
-            if !malformed
-                && matches!(self.body.exprs[id], Expr::Name(_))
-                && self.out.res[id].is_some()
-                && !matches!(self.out.res[id], Some(Res::Local(local)) if parameter_locals.contains(&local) || self.capturable(local))
-                && !matches!(self.out.res[id], Some(Res::Def(def)) if matches!(self.sigs.defs[&def].kind, DefKind::Fn { .. }))
-            {
-                self.diagnostics.push(crate::diag::unsupported(
-                    self.spans.exprs[id],
-                    "A lambda capture or global reference",
-                ));
-            }
-            if !malformed
-                && matches!(self.body.exprs[id], Expr::Name(_))
-                && let Some(Res::Local(local)) = self.out.res[id]
-                && !parameter_locals.contains(&local)
-                && self.capturable(local)
-                && !bound
-            {
-                self.diagnostics.push(crate::diag::unsupported(
-                    self.spans.exprs[id],
-                    "A lambda value that captures a variable",
-                ));
-            }
-            if !malformed
-                && matches!(self.body.exprs[id], Expr::Name(_))
-                && let Some(Res::Local(local)) = self.out.res[id]
-                && !parameter_locals.contains(&local)
-                && self.capturable(local)
-                && !self.lambda_scalar(self.out.locals[local])
-            {
-                self.diagnostics.push(crate::diag::unsupported(
-                    self.spans.exprs[id],
-                    "A non-scalar lambda capture",
-                ));
-            }
-            pending.extend(narrow::expression_children(&self.body.exprs[id]));
+        if !malformed {
+            self.lambda_names(expression, bound);
         }
         // A lambda may leave out trailing parameters: its type is then the expected one
         // (types 6.5, point 3.6; the lowering passes only the arguments it takes).
@@ -347,15 +429,52 @@ impl BodyCheck<'_, '_> {
         }
         self.table.put(TypeData::Fn {
             params: types.into_boxed_slice(),
-            result: expected.unwrap_or(found),
+            result: found,
             is_async: false,
         })
     }
 
-    fn lambda_scalar(&self, ty: TypeId) -> bool {
-        matches!(
+    /// The captures and module names of a body that have no lowering yet.
+    fn lambda_names(&mut self, lambda: ExprId, bound: bool) {
+        let captured = self.captured_names(lambda);
+        for &(id, local) in &captured {
+            let what = if !self.capturable(local) {
+                "A lambda capture of a variable that can change"
+            } else if !self.lambda_value(self.out.locals[local]) {
+                "A lambda capture of a function value"
+            } else if !bound && !self.called.contains(&lambda) {
+                "A lambda value that captures a variable"
+            } else {
+                continue;
+            };
+            self.diagnostics
+                .push(crate::diag::unsupported(self.spans.exprs[id], what));
+        }
+        let range = self.spans.exprs[lambda];
+        for (id, expr) in self.body.exprs.iter() {
+            let span = self.spans.exprs[id];
+            if matches!(expr, Expr::Name(_))
+                && range.start <= span.start
+                && span.end <= range.end
+                && let Some(Res::Def(def)) = self.out.res[id]
+                && matches!(
+                    self.sigs.defs[&def].kind,
+                    DefKind::Let(_) | DefKind::Const(_)
+                )
+            {
+                self.diagnostics.push(crate::diag::unsupported(
+                    span,
+                    "A lambda reference to a module variable",
+                ));
+            }
+        }
+    }
+
+    /// A function type inside a lambda signature or capture has no lowering yet.
+    fn lambda_value(&self, ty: TypeId) -> bool {
+        !matches!(
             self.table.values[ty],
-            TypeData::Error | TypeData::Bool | TypeData::Int | TypeData::Float | TypeData::String
+            TypeData::Fn { .. } | TypeData::Foreign
         )
     }
 }
@@ -480,20 +599,67 @@ mod tests {
     #[test]
     fn lambda_captures_and_function_value_escape_stay_gated() {
         for source in [
-            "export fn run(value: int) { const f = (x: int) => x + value; print(f(1)) }",
+            "export fn run() { let value = 1; value += 1; const f = (x: int) => x + value; print(f(1)) }",
             "const value: int = 3; export fn run() { const f = (x: int) => x + value; print(f(1)) }",
             "export fn run() { let f = (x: int) => x; print(f(1)) }",
-            "export fn run() { const f = (x: int) => { return x }; print(f(1)) }",
             "export fn run<T>(value: T) { const f = (x: int) => x; print(f(1)); _ = value }",
-            "export fn run() { const f = (x: int[]) => x; _ = f }",
-            "export fn run() { const f = (x: int?) => x; print(f(1)) }",
-            "type R = { n: int }; export fn run() { const f = (x: R) => x; _ = f }",
-            "export fn run() { const f = (x: int) => null; _ = f }",
-            "export fn run() { const f = (x: int) => 'a'; _ = f }",
         ] {
             let (_, _, typed) = checked(source);
             assert!(
                 typed.diagnostics.iter().any(|d| d.code.0 == 2699),
+                "{source}: {:?}",
+                typed.diagnostics
+            );
+        }
+    }
+    #[test]
+    fn read_only_captures_block_bodies_and_aggregate_values_are_accepted() {
+        for source in [
+            "export fn run(value: int) { const f = (x: int) => x + value; print(f(1)) }",
+            "export fn run() { const f = (x: int) => { return x }; print(f(1)) }",
+            "export fn run() { const f = (x: int[]) => x; print(f([1]).length) }",
+            "export fn run() { const f = (x: int?) => x; print(f(1) ?? 0) }",
+            "type R = { n: int }\nexport fn run() { const f = (x: R) => x; print(f({ n: 1 }).n) }",
+            "export fn run(xs: int[]) { xs.forEach((x) => { if (x > 1) { return }; print(x) }) }",
+            "export fn run(xs: int[]) { print(xs.map((x) => { if (x > 1) { return 0.5 }; return x })[0]) }",
+        ] {
+            let (_, _, typed) = checked(source);
+            assert!(
+                typed.diagnostics.is_empty(),
+                "{source}: {:?}",
+                typed.diagnostics
+            );
+        }
+    }
+
+    #[test]
+    fn lambda_bodies_report_missing_and_mixed_results_and_dropped_values() {
+        for (source, name) in [
+            (
+                "export fn run(xs: int[]) { print(xs.map((x) => { if (x > 1) { return x } }).length) }",
+                "missing-return",
+            ),
+            (
+                "export fn run(xs: int[]) { print(xs.some((x) => { if (x > 1) { return true } })) }",
+                "missing-return",
+            ),
+            (
+                "export fn run(xs: int[]) { print(xs.map((x) => { if (x > 1) { return x }; return \"a\" }).length) }",
+                "branch-types",
+            ),
+            (
+                "export fn run(xs: int[]) { xs.forEach((x) => x + 1) }",
+                "dropped-value",
+            ),
+            (
+                "export fn run(xs: int[]) { for (const n of xs) { xs.forEach((x) => { if (x > n) { break } }) } }",
+                "break-outside-loop",
+            ),
+        ] {
+            let (_, _, typed) = checked(source);
+            let code = crate::diag::row(name).0;
+            assert!(
+                typed.diagnostics.iter().any(|d| d.code == code),
                 "{source}: {:?}",
                 typed.diagnostics
             );
@@ -557,7 +723,7 @@ mod tests {
         }
     }
     #[test]
-    fn mapped_lambda_body_errors_remain_local_and_valid_unsupported_lambdas_stay_gated() {
+    fn mapped_lambda_body_errors_remain_local() {
         for (source, code) in [
             (
                 "export fn main(){const f=function(){return missing};_ = f()}",
@@ -580,17 +746,10 @@ mod tests {
                 typed.diagnostics
             );
         }
-        for source in [
-            "export fn main(){const f=(value:int)=>({field:value});_ = f(1)}",
-            "export fn main(){const f=()=>{return 1};_ = f()}",
-            "export fn main(){const f=()=>((value:int)=>{field:value})(1);_ = f()}",
-        ] {
-            let (_, typed) = checked_mapped(source);
-            assert!(
-                typed.diagnostics.iter().any(|d| d.code.0 == 2699),
-                "{source}: {:?}",
-                typed.diagnostics
-            );
-        }
+        // The parser already reported the body of the inner lambda.
+        let (syntax, typed) =
+            checked_mapped("export fn main(){const f=()=>((value:int)=>{field:value})(1);_ = f()}");
+        assert!(syntax.contains(&1540), "{syntax:?}");
+        assert!(typed.diagnostics.is_empty(), "{:?}", typed.diagnostics);
     }
 }

@@ -386,6 +386,17 @@ impl<'a> Builder<'a> {
         }
     }
 
+    /// Whether a declaration of the prelude carries this mark.
+    fn marked(&self, node: NodeId, mark: &str) -> bool {
+        self.prelude
+            && self.syn.children(node).iter().any(|child| {
+                self.kind(*child) == K::Mark
+                    && self
+                        .token(*child, K::Ident)
+                        .is_some_and(|token| self.syn.tok_text(token) == mark)
+            })
+    }
+
     /// The marks and attributes of a declaration: the key of `@intrinsic` in a declaration file.
     fn marks(&mut self, node: NodeId) -> Option<Box<str>> {
         let mut key = None;
@@ -536,13 +547,7 @@ impl<'a> Builder<'a> {
             params: texts,
             result: result.map(|ty| self.text(ty)),
             is_async,
-            marks: if self.prelude
-                && self.syn.children(node).iter().any(|child| {
-                    self.kind(*child) == K::Mark
-                        && self
-                            .token(*child, K::Ident)
-                            .is_some_and(|token| self.syn.tok_text(token) == "property")
-                }) {
+            marks: if self.marked(node, "property") {
                 Marks(1 << 4)
             } else {
                 Marks::default()
@@ -816,7 +821,11 @@ impl<'a> Builder<'a> {
                 optional,
                 has_default: optional || default.is_some(),
                 rest,
-                marks: Marks::default(),
+                marks: if self.marked(param, "called") {
+                    Marks(1)
+                } else {
+                    Marks::default()
+                },
             });
             let default = default.map(|value| {
                 let mut body = BodyB::default();

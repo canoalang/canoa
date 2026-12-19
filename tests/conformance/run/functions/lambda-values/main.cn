@@ -1,0 +1,48 @@
+type Item = { name: string, tags: string[] }
+type Pair = { left: int, right: int }
+enum Shape { Dot, Line(length: int) }
+
+fn apply(item: Item, f: (item: Item) => Item): Item { return f(item) }
+
+fn total(shape: Shape): int {
+  return match (shape) {
+    .Dot => 0,
+    .Line(length) => length,
+  }
+}
+
+export fn main() {
+  const items: Item[] = [
+    { name: "a", tags: ["x"] },
+    { name: "b", tags: [] },
+    { name: "c", tags: ["y", "z"] },
+  ]
+  // Record parameters, fields and methods in the body.
+  print(items.map((item) => item.name).join(","))
+  print(items.filter((item) => item.tags.length > 0).length)
+  print(items.flatMap((item) => item.tags).join(""))
+  print(items.find((item) => item.tags.length == 0)?.name ?? "none")
+
+  // Record, array, enum and optional results.
+  const pairs = items.map((item, index) => ({ left: index, right: item.tags.length }))
+  print(pairs[2].right)
+  print(pairs.map((pair) => Shape.Line(pair.left + pair.right)).map(total).join("-"))
+  print(items.map((item) => item.tags)[2])
+  print(items.map((item) => item.tags.first() ?? "-").join(""))
+
+  // Captured values that are not plain.
+  const known = ["x", "z"]
+  const limit: Pair = { left: 1, right: 2 }
+  print(items.count((item) => item.tags.some((tag) => tag == "z")))
+  print(items.filter((item, index) => index >= limit.left).length)
+  print(["x", "y", "z"].filter((tag) => known.includes(tag)).join(""))
+
+  // A copy that leaves a lambda is independent.
+  let copies = items.map((item) => item)
+  copies[0].tags.push("new")
+  print(copies[0].tags.length)
+  print(items[0].tags.length)
+  const renamed = apply(items[0], (item) => ({ ...item, name: item.name + "!" }))
+  print(renamed.name)
+  print(items[0].name)
+}
