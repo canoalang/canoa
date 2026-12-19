@@ -303,13 +303,6 @@ impl BodyCheck<'_, '_> {
                 .push(crate::diag::unsupported(self.spans.exprs[expression], what));
             return self.table.put(TypeData::Error);
         }
-        if !malformed && self.lambda_parameters(params).is_none() {
-            self.diagnostics.push(crate::diag::unsupported(
-                self.spans.exprs[expression],
-                "A lambda parameter pattern",
-            ));
-            return self.table.put(TypeData::Error);
-        }
         if let Some(expected) = &expected_params
             && params.len() > expected.len()
             && !malformed

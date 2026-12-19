@@ -373,7 +373,8 @@ impl<'a> Builder<'a> {
 
     fn vis(&mut self, node: NodeId) -> Vis {
         if let Some(t) = self.token(node, K::PublicKw) {
-            if !self.prelude && self.kind(node) != K::FnDecl {
+            // The checker of a binding reports `public-binding`, or that a valid one waits.
+            if !self.prelude && !matches!(self.kind(node), K::FnDecl | K::ConstDecl | K::LetDecl) {
                 let span = self.syn.tok_span(t);
                 self.diagnostics
                     .push(unsupported(span, "A `public` declaration"));
@@ -925,7 +926,11 @@ impl<'a> Builder<'a> {
         let is_let = self.kind(node) == K::LetDecl;
         let pattern = self.child(node, is_pattern_kind)?;
         if self.kind(pattern) != K::BindPattern {
-            self.later(pattern, "A pattern in a top-level binding");
+            if vis == Vis::Public {
+                self.report(pattern, crate::diag::public_binding(self.span(pattern)));
+            } else {
+                self.later(pattern, "A pattern in a top-level binding");
+            }
             return None;
         }
         let (name, name_text) = self.decl_name(pattern);

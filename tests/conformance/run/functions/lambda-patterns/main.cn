@@ -1,0 +1,40 @@
+type Point = { x: int, y: int }
+type Line = { from: Point, to: Point, label: string? }
+
+fn apply(f: (pair: [string, int]) => string, name: string, size: int): string { return f([name, size]) }
+fn each(points: Point[], f: (p: Point, i: int) => void) {
+  for (const [i, p] of points.entries()) { f(p, i) }
+}
+
+// A parameter of a lambda may be a pattern: the lambda takes the value apart.
+export fn main() {
+  const sizes = Map<string, int>([["a", 1], ["b", 2]])
+  print(sizes.entries().map(([name, size]) => `${name}=${size}`))
+  print(sizes.entries().filter(([_, size]) => size > 1))
+
+  const points: Point[] = [{ x: 1, y: 2 }, { x: 3, y: 4 }]
+  print(points.map(({ x, y }) => x * y))
+  print(points.map(({ y }, i) => y + i))
+  print(points.map((_) => 0))
+  const lines: Line[] = [{ from: points[0], to: points[1], label: "up" }]
+  print(lines.map(({ from: { x }, to: { x: end }, label }) => `${label ?? "-"} ${end - x}`))
+
+  // A lambda value, with a capture, and one that shares a variable.
+  const factor = 10
+  const scale = ({ x, y }: Point) => x * factor + y
+  print(points.map(scale))
+  print(apply(([name, size]) => `${name}:${size * factor}`, "c", 3))
+  let total = 0
+  each(points, ({ x }, _) => { total += x })
+  each(points, (_, i) => { total += i * 100 })
+  print(total)
+
+  // The parts are values of the lambda: the array does not change.
+  const rows = [[1, 2], [3]]
+  const grown = rows.entries().map(([i, row]) => {
+    let copy = row
+    copy.push(i)
+    return copy
+  })
+  print(`${rows} ${grown}`)
+}

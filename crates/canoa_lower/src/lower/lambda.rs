@@ -310,17 +310,22 @@ impl Module<'_> {
             let free = self.lambda_free(body_id, expr);
             let mut function = Function::new_scoped(self, body_id, Some(expr));
             let captured = captures(function.body, function.typed, function.spans, expr);
-            let params = params
-                .iter()
-                .map(|pat| {
-                    let h::Pat::Bind(local) = function.body.pats[*pat] else {
-                        unreachable!()
-                    };
-                    local
+            let mut patterns = Vec::new();
+            let mut locals: Vec<_> = params
+                .into_iter()
+                .map(|pat| match function.body.pats[pat] {
+                    h::Pat::Bind(local) => function.local(local),
+                    _ => {
+                        let local = function.pattern_parameter(pat, origin);
+                        patterns.push((pat, local));
+                        local
+                    }
                 })
-                .chain(captured)
+                .collect();
+            locals.extend(captured.into_iter().map(|local| function.local(local)));
+            let params = locals
+                .into_iter()
                 .map(|local| {
-                    let local = function.local(local);
                     function.locals[local].kind = i::LocalKind::Param;
                     i::Param {
                         local,
@@ -330,6 +335,10 @@ impl Module<'_> {
                 .collect();
             function.result = Some(result);
             let mut stmts = Vec::new();
+            for (pat, local) in patterns {
+                let value = function.read(local, origin);
+                function.bind_pattern(pat, value, &mut stmts, origin);
+            }
             if let h::Expr::Block(statements) = &function.body.exprs[body] {
                 function.block(statements, &mut stmts);
             } else if function.ctx.out.types[result] == i::Type::Void {
@@ -369,6 +378,24 @@ impl Module<'_> {
 }
 
 impl Function<'_, '_> {
+    /// The parameter that a pattern takes apart.
+    fn pattern_parameter(&mut self, pat: h::PatId, origin: i::Origin) -> i::LocalId {
+        self.temps += 1;
+        self.locals.push(i::Local {
+            name: i::Name::Temp {
+                prefix: i::TempPrefix::T,
+                n: self.temps,
+            },
+            ty: self.ctx.type_ids[self.typed.pats[pat].index()],
+            kind: i::LocalKind::Param,
+            repr: i::LocalRepr::Plain,
+            changed: false,
+            unused: false,
+            counter: None,
+            origin: i::Origin::Made(origin_span(origin)),
+        })
+    }
+
     /// Copies each captured `const` into a fresh temporary at the declaration, so a
     /// shadowing binding at a call site cannot change what the lambda reads.
     pub(super) fn snapshot_captures(

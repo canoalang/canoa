@@ -18,3 +18,4 @@ conformance/run/modules/module-state
 conformance/run/modules/exported-state
 conformance/run/traps/state-cycle
 conformance/run/traps/state-initializer
+conformance/run/functions/lambda-patterns

@@ -36,6 +36,19 @@ pub(crate) fn reserved_name(name: &str, span: Span) -> Diagnostic {
     )
 }
 
+pub(crate) fn public_binding(span: Span) -> Diagnostic {
+    let mut diagnostic = diag(
+        "public-binding",
+        span,
+        "Native code reads a `public` binding as a constant, and this one is not a constant.",
+    );
+    diagnostic.notes.push(
+        "A `public` binding is a `const` with one name and one literal: a `bool`, a number, a `char`, a `string`, or a variant of a `public` enum without payload. For another value, write a `public fn` that returns it."
+            .into(),
+    );
+    diagnostic
+}
+
 /// A diagnostic by its name. It does not call `Diagnostic::new`, which panics for a code that the
 /// table of `canoa_base` lacks.
 pub(crate) fn diag(name: &str, span: Span, message: impl Into<String>) -> Diagnostic {

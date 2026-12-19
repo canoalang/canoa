@@ -1,0 +1,12 @@
+type Point = { x: int, y: int }
+fn base(): int { return 2 }
+
+public let counter = 0 //~ public-binding
+public const product = 2 * 3 //~ public-binding
+public const computed: int = base() //~ public-binding
+public const items: int[] = [1] //~ public-binding
+public const origin: Point = { x: 0, y: 0 } //~ public-binding
+public const none: int? = null //~ public-binding
+public const [first, second] = [1, 2] //~ public-binding
+public const twice = (x: int) => x * 2 //~ exported-lambda
+export const spread: int[] = [1]

@@ -526,7 +526,32 @@ impl<'a> Checker<'a> {
         let error = self.table.put(TypeData::Error);
         let result = self.body(body, Some(id), expected.unwrap_or(error), true);
         self.item_types[id] = result;
-        if item.vis == crate::Vis::Export && written.is_none() && item.decl.is_some_and(|decl| matches!(&self.hir.summary.decls[decl.index()].kind, crate::DeclKind::Const(binding) | crate::DeclKind::Let(binding) if binding.ty.is_none())) && !matches!(self.table.values[result], TypeData::Error) {
+        let mut needs_type = item.vis != crate::Vis::Private;
+        if item.vis == crate::Vis::Public && !self.file.is_declaration() {
+            let decl = self.hir.index.items[id];
+            let initializer = &self.hir.bodies[body];
+            if matches!(initializer.exprs[initializer.root], Expr::Missing)
+                || matches!(self.table.values[result], TypeData::Error)
+            {
+                // The initializer has its own error.
+            } else if matches!(item.kind, ItemKind::Let { .. })
+                || !self.public_constant(body, result)
+            {
+                self.diagnostics
+                    .push(crate::diag::public_binding(crate::resolve::decl_span(
+                        self.hir,
+                        item.decl.expect("a binding declaration"),
+                        crate::DeclPart::Name,
+                    )));
+                needs_type = false;
+            } else {
+                self.diagnostics.push(unsupported(
+                    Span::new(decl.start, decl.start + "public".len() as u32),
+                    "A `public` constant",
+                ));
+            }
+        }
+        if needs_type && written.is_none() && item.decl.is_some_and(|decl| matches!(&self.hir.summary.decls[decl.index()].kind, crate::DeclKind::Const(binding) | crate::DeclKind::Let(binding) if binding.ty.is_none())) && !matches!(self.table.values[result], TypeData::Error) {
             let name = self.hir.names.name(item.name);
             let ty = self.table.text(result, self.sigs);
             let span = crate::resolve::decl_span(self.hir, item.decl.expect("a binding declaration"), crate::DeclPart::Name);
@@ -545,6 +570,38 @@ impl<'a> Checker<'a> {
             );
         }
         self.visiting[id.index()] = false;
+    }
+    /// Whether native code can read the binding as a constant: one literal or one variant of a type
+    /// that interop 10.1, rule 11, lists.
+    fn public_constant(&self, body: BodyId, ty: TypeId) -> bool {
+        let body = &self.hir.bodies[body];
+        let literal =
+            |id: ExprId| matches!(body.exprs[id], Expr::Lit(ref lit) if !matches!(lit, Lit::Null));
+        match &self.table.values[ty] {
+            TypeData::Bool
+            | TypeData::Int
+            | TypeData::Float
+            | TypeData::Fixed(_)
+            | TypeData::Char
+            | TypeData::String => match &body.exprs[body.root] {
+                Expr::Unary(crate::UnOp::Neg, value) => literal(*value),
+                Expr::Template(parts) => parts
+                    .iter()
+                    .all(|part| matches!(part, crate::TemplatePart::Text(_))),
+                _ => literal(body.root),
+            },
+            TypeData::Named(def, _) => {
+                let signature = &self.sigs.defs[def];
+                signature.vis == crate::Vis::Public
+                    && matches!(&signature.kind, DefKind::Enum { variants, .. }
+                        if variants.iter().all(|variant| variant.fields.is_empty()))
+                    && matches!(
+                        body.exprs[body.root],
+                        Expr::Variant { .. } | Expr::Member { .. }
+                    )
+            }
+            _ => false,
+        }
     }
     fn body(
         &mut self,

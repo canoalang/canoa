@@ -623,6 +623,16 @@ fn number_labels(body: &Block, labels: &mut IdVec<LabelId, Name>, next: &mut u32
 
 pub(crate) fn renumber(body: &Block, locals: &mut IdVec<LocalId, Local>) {
     let mut next = 0;
+    // The parameter of a lambda with a pattern has no name in the source.
+    for index in 0..locals.len() {
+        let local = &mut locals[LocalId(index as u32)];
+        if local.kind == LocalKind::Param
+            && let Name::Temp { n, .. } = &mut local.name
+        {
+            next += 1;
+            *n = next;
+        }
+    }
     numbers(body, locals, &mut next);
 }
 fn pattern_locals(pattern: &Pattern, visit: &mut impl FnMut(LocalId)) {
