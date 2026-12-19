@@ -83,3 +83,10 @@ pub fn project_shapes(
         })
         .collect()
 }
+
+/// Whether the test program of the modules uses async (ASY6).
+pub fn tests_use_async(modules: &[ModuleMeta]) -> bool {
+    modules
+        .iter()
+        .any(|module| module.spawns || module.tests.iter().any(|test| test.is_async))
+}

@@ -255,14 +255,19 @@ fn scratch_module_packages_share_reserved_name_escaping() {
     assert_eq!(module_package("main", None), "canoa.main");
 }
 
-fn test_entry(modules: &[ModuleMeta], options: &EmitOptions) -> OutputFile {
-    let mut modules: Vec<_> = modules.iter().collect();
+fn test_entry(modules_of: &[ModuleMeta], options: &EmitOptions) -> OutputFile {
+    let mut modules: Vec<_> = modules_of.iter().collect();
     modules.sort_by(|a, b| a.module.cmp(&b.module));
+    let suffix = if canoa_ir::tests_use_async(modules_of) {
+        "Async"
+    } else {
+        ""
+    };
     let mut w = CodeWriter::new(printer::INDENT);
     w.text(&header_line("canoa.json"));
     w.newline();
     w.text(&format!(
-        "package {}\nfun cnTestMain(args: Array<String>): Int = cnTestRun(args, arrayOf(\n",
+        "package {}\nfun cnTestMain(args: Array<String>): Int = cnTestRun{suffix}(args, arrayOf(\n",
         names::base(options)
     ));
     for module in modules {
@@ -273,7 +278,7 @@ fn test_entry(modules: &[ModuleMeta], options: &EmitOptions) -> OutputFile {
                 "cn"
             };
             w.text(&format!(
-                "CnTest({}, {}, {}, {{ {}.cn_test_{}() }}),\n",
+                "CnTest{suffix}({}, {}, {}, {{ {}.cn_test_{}() }}),\n",
                 names::string_literal(&test.name),
                 names::string_literal(&format!("{}.{}", module.module, extension)),
                 test.line,

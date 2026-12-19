@@ -1794,6 +1794,9 @@ impl<'a> Body<'a> {
             Vis::Export => "pub(crate) ",
             Vis::Public => "pub ",
         });
+        if func.is_async && matches!(func.name, Name::Made(canoa_ir::MadeName::Test(_))) {
+            self.m.uses_tasks.set(true);
+        }
         w.text(if func.is_async { "async fn " } else { "fn " });
         w.text(&if func.vis == Vis::Public {
             public_name(&func.name)

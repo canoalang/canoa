@@ -84,11 +84,11 @@ export type CnTest = {
     readonly name: string;
     readonly file: string;
     readonly line: number;
-    readonly run: () => void;
+    readonly run: () => void | Promise<void>;
 };
 export declare function cn_failTest(message: string, line: number): void;
 export declare function cn_failTestEqual(actual: string, expected: string, line: number): void;
-export declare function cn_runTests(tests: readonly CnTest[]): void;
+export declare function cn_runTests(tests: readonly CnTest[]): Promise<void>;
 export declare function cn_testQuote(text: string): string;
 export declare function cn_testCheck(condition: boolean): boolean;
 export type CnResult<T, E> = {

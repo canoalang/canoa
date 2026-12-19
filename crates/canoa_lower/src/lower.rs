@@ -505,7 +505,7 @@ pub(crate) fn lower(
                     vis: i::Vis::Export,
                     params: Vec::new(),
                     result,
-                    is_async: false,
+                    is_async: body_ctx.waits,
                     isolation: i::Isolation::MainActor,
                     kotlin_inline: false,
                     recursive: false,
@@ -2670,6 +2670,8 @@ struct Function<'a, 'b> {
     chain_entries: Option<usize>,
     /// The calls that a `spawn` starts.
     spawned: canoa_base::FxHashSet<h::ExprId>,
+    /// The body holds an `await`.
+    waits: bool,
     cells: canoa_base::FxHashSet<h::LocalId>,
     ctx: &'b mut Module<'a>,
     body: &'a h::Body,
@@ -2757,6 +2759,7 @@ impl<'a, 'b> Function<'a, 'b> {
             entries: Vec::new(),
             chain_entries: None,
             spawned: canoa_base::FxHashSet::default(),
+            waits: false,
             cells: lambda::cells(hir, typed, spans),
             ctx,
             body: hir,
@@ -3968,6 +3971,7 @@ impl<'a, 'b> Function<'a, 'b> {
         }
         if waits {
             value.kind = i::ExprKind::Await(Box::new(value.clone()));
+            self.waits = true;
         }
         if !changes && !waits {
             return self.convert_and_store(value, ty, store);
@@ -4360,6 +4364,7 @@ impl<'a, 'b> Function<'a, 'b> {
                         .out
                         .is_task(self.ctx.type_ids[self.typed.exprs[operand].index()]) =>
             {
+                self.waits = true;
                 let task = self.expr(operand, out, false);
                 let task = if simple(&task) {
                     task

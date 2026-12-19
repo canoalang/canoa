@@ -59,16 +59,12 @@ impl BodyCheck<'_, '_> {
     ) -> TypeId {
         let span = self.spans.exprs[id];
         match self.await_place() {
-            Place::Async => {}
+            Place::Async | Place::Test => {}
             Place::Default => self.error(
                 "default-await",
                 span,
                 "A default value cannot wait: `await` stands in the body of an `async fn`.",
             ),
-            Place::Test => self.diagnostics.push(crate::diag::unsupported(
-                span,
-                "An `await` in a `test` block",
-            )),
             Place::Other => {
                 let mut diagnostic = diag(
                     "ts-await-sync",
@@ -204,7 +200,10 @@ impl BodyCheck<'_, '_> {
         let mut diagnostic = diag("ts-floating-call", span, message);
         let at = Span::new(span.start, span.start);
         for (word, offered) in [
-            ("await ", matches!(self.await_place(), Place::Async)),
+            (
+                "await ",
+                matches!(self.await_place(), Place::Async | Place::Test),
+            ),
             ("spawn ", !initializer),
         ] {
             if offered {

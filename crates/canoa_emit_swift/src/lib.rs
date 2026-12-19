@@ -3798,10 +3798,11 @@ fn test_entry(modules: &[ModuleMeta]) -> OutputFile {
                 "cn"
             };
             w.text(&format!(
-                "CnTestCase(file: {:?}, name: {:?}, line: {}, run: {{ {}() }}),\n",
+                "CnTestCase(file: {:?}, name: {:?}, line: {}, run: {{ {}{}() }}),\n",
                 format!("{}.{}", module.module, extension),
                 test.name,
                 test.line,
+                if test.is_async { "await " } else { "" },
                 test_function(&module.module, test.index)
             ));
         }

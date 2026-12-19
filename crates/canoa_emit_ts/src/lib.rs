@@ -192,7 +192,7 @@ fn test_entry(modules: &[ModuleMeta]) -> OutputFile {
             format!("./{}.ts", module.source)
         ));
     }
-    text.push_str("export function cn_test_main(): void { cn_runTests([\n");
+    text.push_str("export function cn_test_main(): void { void cn_runTests([\n");
     for (index, module) in modules.iter().enumerate() {
         for test in &module.tests {
             let extension = if module.source.ends_with(".canoa") {

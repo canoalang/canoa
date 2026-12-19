@@ -1016,21 +1016,30 @@ fun cnFailTest(message: String, line: Long) {
 fun cnFailTestEqual(actual: String, expected: String, line: Long) {
     cnFailTest("expected $expected, got $actual", line)
 }
+/** The first test to run; -1 when the arguments name no test. */
+fun cnTestStart(args: Array<String>, names: List<String>): Int {
+    val start = if (args.isEmpty()) 0 else names.indexOf(args[0])
+    if (args.size <= 1 && start >= 0) return start
+    cnWriteErr("canoa: unknown test " + args[0])
+    return -1
+}
+fun cnTestBegin(test: CnTest) {
+    cnCurrentTest = test
+    cnTestFailure = null
+}
+fun cnTestEnd(test: CnTest) {
+    val failure = cnTestFailure
+    cnPrint { out -> out.append(if (failure == null) "ok " + test.name else "FAILED " + test.name + ": " + failure) }
+    cnCurrentTest = null
+}
 fun cnTestRun(args: Array<String>, tests: Array<CnTest>): Int {
-    val start = if (args.isEmpty()) 0 else tests.indexOfFirst { it.name == args[0] }
-    if (args.size > 1 || start < 0) {
-        cnWriteErr("canoa: unknown test " + args[0])
-        return 2
-    }
+    val start = cnTestStart(args, tests.map { it.name })
+    if (start < 0) return 2
     return cnStart(emptyArray()) {
         for (i in start until tests.size) {
-            val test = tests[i]
-            cnCurrentTest = test
-            cnTestFailure = null
-            try { test.run() } catch (error: Throwable) { cnStop(error) }
-            val failure = cnTestFailure
-            cnPrint { out -> out.append(if (failure == null) "ok " + test.name else "FAILED " + test.name + ": " + failure) }
-            cnCurrentTest = null
+            cnTestBegin(tests[i])
+            try { tests[i].run() } catch (error: Throwable) { cnStop(error) }
+            cnTestEnd(tests[i])
         }
         0L
     }

@@ -1144,7 +1144,14 @@ impl Printer<'_> {
         };
         w.text(&format!(
             "{vis}{}fun {}{}{}{} {{",
-            if func.is_async { "suspend " } else { "" },
+            if func.is_async {
+                if matches!(func.name, Name::Made(canoa_ir::MadeName::Test(_))) {
+                    self.need(ASYNC);
+                }
+                "suspend "
+            } else {
+                ""
+            },
             if func.type_params.len() <= type_param_start {
                 String::new()
             } else {

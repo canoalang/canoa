@@ -341,10 +341,16 @@ fn scratch_module_paths_share_reserved_name_escaping() {
 }
 
 fn test_entry(modules: &[ModuleMeta]) -> OutputFile {
+    let uses_async = canoa_ir::tests_use_async(modules);
     let mut modules: Vec<_> = modules.iter().collect();
     modules.sort_by(|a, b| a.module.cmp(&b.module));
-    let mut text = String::from(
-        "pub fn cn_test_main(args: impl IntoIterator<Item=std::ffi::OsString>) -> i32 { super::cn_rt::cn_test_run(args, &[\n",
+    let (run, entry) = if uses_async {
+        ("cn_test_run_async", "CnTestAsync")
+    } else {
+        ("cn_test_run", "CnTest")
+    };
+    let mut text = format!(
+        "pub fn cn_test_main(args: impl IntoIterator<Item=std::ffi::OsString>) -> i32 {{ super::cn_rt::{run}(args, &[\n",
     );
     for module in modules {
         for test in &module.tests {
@@ -353,7 +359,22 @@ fn test_entry(modules: &[ModuleMeta]) -> OutputFile {
             } else {
                 "cn"
             };
-            text.push_str(&format!("super::cn_rt::CnTest {{ name: {:?}, file: {:?}, line: {}, run: super::{}::cn_test_{} }},\n",test.name,format!("{}.{}",module.module,extension),test.line,module_path(&module.module),test.index));
+            let mut body = format!(
+                "super::{}::cn_test_{}",
+                module_path(&module.module),
+                test.index
+            );
+            if test.is_async {
+                body = format!("|| Box::pin({body}())");
+            } else if uses_async {
+                body = format!("|| Box::pin(async {{ {body}() }})");
+            }
+            text.push_str(&format!(
+                "super::cn_rt::{entry} {{ name: {:?}, file: {:?}, line: {}, run: {body} }},\n",
+                test.name,
+                format!("{}.{extension}", module.module),
+                test.line
+            ));
         }
     }
     text.push_str("]) }\n");

@@ -122,3 +122,21 @@ fun cnStartAsync(args: Array<String>, body: suspend () -> Long): Int {
     cnFlush()
     return if (cnUnobserved) 70 else status
 }
+
+class CnTestAsync(name: String, file: String, line: Int, @JvmField val run: suspend () -> Unit) {
+    @JvmField val test: CnTest = CnTest(name, file, line) {}
+}
+
+fun cnTestRunAsync(args: Array<String>, tests: Array<CnTestAsync>): Int {
+    val start = cnTestStart(args, tests.map { it.test.name })
+    if (start < 0) return 2
+    return cnStartAsync(emptyArray()) {
+        for (i in start until tests.size) {
+            cnTestBegin(tests[i].test)
+            try { tests[i].run() } catch (error: Throwable) { cnStop(error) }
+            cnWaitAll()
+            cnTestEnd(tests[i].test)
+        }
+        0L
+    }
+}

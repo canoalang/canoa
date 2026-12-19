@@ -570,9 +570,9 @@ function cn_testTrap(error) {
         cn_print("FAILED " + test.name + ": " + cn_line(error).replace(/^canoa: /, "").replaceAll("\n", "\\n") + " at " + test.file + ":" + test.line);
     return cn_fail(error);
 }
-export function cn_runTests(tests) {
+export async function cn_runTests(tests) {
     cn_testing = true;
-    cn_start(false);
+    cn_start(true);
     const selectors = cn_process?.argv.slice(2) ?? [];
     let start = 0;
     if (selectors.length !== 0) {
@@ -588,11 +588,12 @@ export function cn_runTests(tests) {
         cn_currentTest = test;
         cn_testFailure = undefined;
         try {
-            test.run();
+            await test.run();
         }
         catch (error) {
             cn_testTrap(error);
         }
+        await cn_waitAll();
         cn_print(cn_testFailure === undefined ? "ok " + test.name : "FAILED " + test.name + ": " + cn_testFailure);
         cn_currentTest = undefined;
     }

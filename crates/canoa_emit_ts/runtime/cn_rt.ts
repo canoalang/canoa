@@ -581,7 +581,7 @@ export function cn_arrExtreme<T>(values: readonly T[], cmp: (a: T, b: T) => numb
   return best;
 }
 
-export type CnTest = { readonly name: string; readonly file: string; readonly line: number; readonly run: () => void };
+export type CnTest = { readonly name: string; readonly file: string; readonly line: number; readonly run: () => void | Promise<void> };
 let cn_currentTest: CnTest | undefined;
 let cn_testing = false;
 let cn_testFailure: string | undefined;
@@ -596,9 +596,9 @@ function cn_testTrap(error: unknown): never {
   if (test !== undefined) cn_print("FAILED " + test.name + ": " + cn_line(error).replace(/^canoa: /, "").replaceAll("\n", "\\n") + " at " + test.file + ":" + test.line);
   return cn_fail(error);
 }
-export function cn_runTests(tests: readonly CnTest[]): void {
+export async function cn_runTests(tests: readonly CnTest[]): Promise<void> {
   cn_testing = true;
-  cn_start(false);
+  cn_start(true);
   const selectors = cn_process?.argv.slice(2) ?? [];
   let start = 0;
   if (selectors.length !== 0) {
@@ -613,7 +613,8 @@ export function cn_runTests(tests: readonly CnTest[]): void {
     const test = tests[i]!;
     cn_currentTest = test;
     cn_testFailure = undefined;
-    try { test.run(); } catch (error) { cn_testTrap(error); }
+    try { await test.run(); } catch (error) { cn_testTrap(error); }
+    await cn_waitAll();
     cn_print(cn_testFailure === undefined ? "ok " + test.name : "FAILED " + test.name + ": " + cn_testFailure);
     cn_currentTest = undefined;
   }

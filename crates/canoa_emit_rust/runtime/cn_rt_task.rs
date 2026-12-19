@@ -32,9 +32,9 @@ thread_local! {
 }
 
 /// The boundary of a task: polls the body inside `catch_unwind`.
-struct CnCatch<F>(std::pin::Pin<Box<F>>);
+struct CnCatch<F: ?Sized>(std::pin::Pin<Box<F>>);
 
-impl<F: std::future::Future> std::future::Future for CnCatch<F> {
+impl<F: std::future::Future + ?Sized> std::future::Future for CnCatch<F> {
     type Output = Result<F::Output, String>;
     fn poll(mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<Self::Output> {
         let body = self.0.as_mut();
@@ -76,6 +76,9 @@ fn finish<T>(task: &CnTask<T>, r: Result<T, String>) {
     };
     LIVE.with(|l| l.set(l.get() - 1));
     if let Some(line) = unobserved {
+        if CN.with(|s| s.test.borrow().is_some()) {
+            cn_test_trap(&line);
+        }
         cn_flush();
         let mut bytes = line.into_bytes();
         bytes.push(b'\n');
@@ -159,4 +162,30 @@ pub fn cn_main_async(main: impl std::future::Future<Output = i32> + 'static) -> 
         }
     });
     cn_end(status)
+}
+
+#[derive(Clone, Copy)]
+pub struct CnTestAsync {
+    pub name: &'static str,
+    pub file: &'static str,
+    pub line: u32,
+    pub run: fn() -> CnFuture<'static, ()>,
+}
+pub fn cn_test_run_async(args: impl IntoIterator<Item = std::ffi::OsString>, tests: &[CnTestAsync]) -> i32 {
+    let names: Vec<_> = tests.iter().map(|test| test.name).collect();
+    let Some(start) = cn_test_start(args, &names) else {
+        return 2;
+    };
+    let tests = tests[start..].to_vec();
+    cn_main_async(async move {
+        for test in tests {
+            cn_test_begin(test.name, test.file, test.line);
+            if let Err(line) = CnCatch((test.run)()).await {
+                cn_test_trap(&line);
+            }
+            cn_wait_all().await;
+            cn_test_end(test.name);
+        }
+        0
+    })
 }

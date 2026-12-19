@@ -124,6 +124,48 @@ AGGREGATES += 'test "integer equality" { assertEqual(1, 2) }\n'
 AGGREGATES += 'test "mutable equality" { let value = 1; value = 2; assertEqual(value, 1) }\n'
 AGGREGATES += 'test "conditional equality" { assertEqual(true ? 7 : 9, 8) }\n'
 
+ASYNC = '''let log: string[] = []
+
+async fn note(name: string): int {
+  log.push(name)
+  return log.length
+}
+async fn stop(): int {
+  const values: int[] = []
+  return values[log.length]
+}
+
+test "awaits a call" {
+  assertEqual(await note("a"), 1)
+  const second = spawn note("b")
+  assertEqual(log, ["a"])
+  assertEqual(await second, 2)
+}
+
+test "fails after a wait" {
+  const count = await note("c")
+  assertEqual(count, 9)
+}
+
+test "waits for its tasks" {
+  const kept = spawn note("d")
+}
+
+test "stays synchronous" { assertEqual(log, ["a", "b", "c", "d"]) }
+
+test "traps after a wait" {
+  print("before")
+  print(await stop())
+}
+
+test "unobserved trap" {
+  const lost = spawn stop()
+  await note("e")
+}
+
+test "fresh state" { assertEqual(await note("f"), 1) }
+'''
+
 
 def invoke(binary, root, *flags, command='test', environment=None):
     return subprocess.run([str(binary), command, *flags], cwd=root,
@@ -202,6 +244,14 @@ def check(binary, targets):
             alternate = messages(invoke(binary, root, '--message-format', 'json', *flags), 1)
             assert alternate == combined, (flags, alternate, combined)
         (source / 'z.cn').unlink()
+        path.write_text(ASYNC, encoding='utf-8')
+        for flags in [['--debug'], ['--release']]:
+            waited = messages(invoke(binary, root, '--message-format', 'json', *flags), 1)
+            assert [test['result'] for test in waited] == ['ok', 'failed', 'ok', 'ok', 'failed', 'failed', 'ok'], waited
+            assert [test['message'] for test in waited if test['result'] == 'failed'] == [
+                'expected 9, got 3', 'trap: index out of range', 'trap: index out of range'], waited
+            assert waited[4]['targets'][0]['output'] == 'before\n', waited[4]
+
         path.write_text('let count: int = 0\n'
                         'test "é" { count = 1 }\n'
                         'test "trap between names" { trap("expected") }\n'

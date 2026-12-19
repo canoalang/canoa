@@ -1082,46 +1082,59 @@ fn cn_test_trap(line: &str) -> ! {
     }
     cn_trap_exit(line)
 }
-pub fn cn_test_run(args: impl IntoIterator<Item = std::ffi::OsString>, tests: &[CnTest]) -> i32 {
+/// The first test to run, or nothing when the arguments name no test.
+fn cn_test_start(
+    args: impl IntoIterator<Item = std::ffi::OsString>,
+    names: &[&str],
+) -> Option<usize> {
     let selectors: Vec<_> = args
         .into_iter()
         .skip(1)
         .map(|arg| arg.to_string_lossy().into_owned())
         .collect();
     let start = if let Some(name) = selectors.first() {
-        let found = tests.iter().position(|test| test.name == name);
+        let found = names.iter().position(|test| test == name);
         if selectors.len() != 1 || found.is_none() {
             let _ = std::io::stderr().write_all(format!("canoa: unknown test {name}\n").as_bytes());
-            return 2;
+            return None;
         }
-        found.unwrap()
+        found
     } else {
-        0
+        Some(0)
     };
     cn_start();
     isolate();
     CN.with(|s| s.args.borrow_mut().clear());
+    start
+}
+fn cn_test_begin(name: &'static str, file: &'static str, line: u32) {
+    CN.with(|s| {
+        *s.test.borrow_mut() = Some(CnTestContext { name, file, line });
+        *s.test_failure.borrow_mut() = None;
+    });
+}
+fn cn_test_end(name: &str) {
+    let failure = CN.with(|s| s.test_failure.borrow_mut().take());
+    print(|out| {
+        match failure {
+            Some(message) => write!(out, "FAILED {name}: {message}"),
+            None => write!(out, "ok {name}"),
+        }
+        .expect("string write");
+    });
+    CN.with(|s| *s.test.borrow_mut() = None);
+}
+pub fn cn_test_run(args: impl IntoIterator<Item = std::ffi::OsString>, tests: &[CnTest]) -> i32 {
+    let names: Vec<_> = tests.iter().map(|test| test.name).collect();
+    let Some(start) = cn_test_start(args, &names) else {
+        return 2;
+    };
     for test in &tests[start..] {
-        CN.with(|s| {
-            *s.test.borrow_mut() = Some(CnTestContext {
-                name: test.name,
-                file: test.file,
-                line: test.line,
-            });
-            *s.test_failure.borrow_mut() = None;
-        });
+        cn_test_begin(test.name, test.file, test.line);
         if let Err(error) = panic::catch_unwind(AssertUnwindSafe(test.run)) {
             cn_test_trap(&trap_line(&*error));
         }
-        let failure = CN.with(|s| s.test_failure.borrow_mut().take());
-        print(|out| {
-            match failure {
-                Some(message) => write!(out, "FAILED {}: {message}", test.name),
-                None => write!(out, "ok {}", test.name),
-            }
-            .expect("string write");
-        });
-        CN.with(|s| *s.test.borrow_mut() = None);
+        cn_test_end(test.name);
     }
     cn_end(0)
 }

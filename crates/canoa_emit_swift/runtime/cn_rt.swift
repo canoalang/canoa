@@ -1386,6 +1386,7 @@ nonisolated private func cnTestTrapLine(_ line: String) {
         cnCurrentTest = test
         cnTestFailure = nil
         await test.run()
+        await cnWaitAll()
         let result = cnTestFailure.map { "FAILED " + test.name + ": " + $0 } ?? ("ok " + test.name)
         cnPrint { $0.write(result) }
         cnCurrentTest = nil
