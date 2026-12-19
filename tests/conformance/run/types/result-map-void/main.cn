@@ -1,0 +1,28 @@
+type Log = { lines: string[] }
+let shared: string[] = []
+
+fn note(x: int) { shared.push(`note ${x}`) }
+fn read(text: string): Result<int, Error> {
+  return text == "" ? .Err(Error("empty")) : .Ok(text == "four" ? 4 : 1)
+}
+fn save(text: string): Result<void, Error> { return read(text).map(note) }
+fn discard<T>(value: Result<T, Error>): Result<void, Error> { return value.map(() => {}) }
+
+// The callback of `map` gives no value, so the result is a `Result<void, E>`.
+export fn main() {
+  print(`${save("four")} ${save("")} ${shared}`)
+
+  let log: Log = { lines: [] }
+  const seen = read("four").map((n) => { log.lines.push(`${n}`) })
+  const missed = read("").map((n) => { log.lines.push(`${n}`) })
+  print(`${seen} ${missed} ${log}`)
+
+  const printed = read("x").map((n) => print(n))
+  print(printed is .Ok)
+  print(`${discard(read("y"))} ${discard(read(""))}`)
+
+  // A `Result<void, E>` maps to a value, and to nothing again.
+  print(save("z").map(() => 7))
+  print(save("z").map(() => { log.lines.push("again") }))
+  print(log)
+}

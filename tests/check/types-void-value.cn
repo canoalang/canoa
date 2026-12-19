@@ -13,3 +13,8 @@ export fn main() {
 export fn returning(): int {
   return print(1) //~ void-value
 }
+
+fn mapped(xs: int[]) {
+  const lines = xs.map((x) => print(x)) //~ void-value
+  xs.forEach((x) => print(x))
+}

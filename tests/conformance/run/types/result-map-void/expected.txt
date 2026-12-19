@@ -1,0 +1,8 @@
+Ok() Err(Error: empty) ["note 4"]
+Ok() Err(Error: empty) { lines: ["4"] }
+1
+true
+Ok() Err(Error: empty)
+Ok(7)
+Ok()
+{ lines: ["4", "again"] }

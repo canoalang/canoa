@@ -35,7 +35,7 @@ impl Function<'_, '_> {
             let name = h::closed_error_type_name(&signature_type(this.ctx, error), this.ctx.sigs)
                 .expect("closed error conversion type name");
             let text = this.ctx.show_text(payload, origin);
-            Some(equality::expr(
+            Some(vec![equality::expr(
                 i::ExprKind::Call(call(
                     i::Callee::Intrinsic(i::Intrinsic::ErrorFrom),
                     vec![
@@ -51,7 +51,7 @@ impl Function<'_, '_> {
                 )),
                 destination,
                 origin,
-            ))
+            )])
         });
         match_value(value, arms, converted, origin)
     }
@@ -85,16 +85,22 @@ impl Function<'_, '_> {
             unreachable!("checked result type")
         };
         let mapped = args[changed as usize];
+        let void = mapped == i::TypeId(0);
         let arms = self.match_arms(&receiver, actual, changed, origin, |this, payload, out| {
-            this.invoke(
+            let value = this.invoke(
                 &callback,
                 payload.into_iter().collect(),
                 mapped,
                 out,
                 origin,
-            )
+            );
+            if void {
+                out.extend(value.map(|value| stmt(i::StmtKind::Expr(value), origin)));
+                return Some(Vec::new());
+            }
+            value.map(|value| vec![value])
         });
-        let value = if callback.inlined() {
+        let value = if void || callback.inlined() {
             self.temps += 1;
             let result = self.locals.push(i::Local {
                 name: i::Name::Temp {
@@ -149,7 +155,7 @@ impl Function<'_, '_> {
         converted: i::TypeId,
         changed: u32,
         origin: i::Origin,
-        mut with: impl FnMut(&mut Self, Option<i::Expr>, &mut Vec<i::Stmt>) -> Option<i::Expr>,
+        mut with: impl FnMut(&mut Self, Option<i::Expr>, &mut Vec<i::Stmt>) -> Option<Vec<i::Expr>>,
     ) -> Vec<ResultArm> {
         let i::Type::Named { args, .. } = &self.ctx.out.types[value.ty] else {
             unreachable!("checked result operand")
@@ -171,7 +177,7 @@ impl Function<'_, '_> {
                         payload: None,
                     },
                     if changed == 0 {
-                        with(self, None, &mut stmts).map(|value| vec![value])
+                        with(self, None, &mut stmts)
                     } else {
                         Some(Vec::new())
                     },
@@ -200,14 +206,14 @@ impl Function<'_, '_> {
                 let payload = if variant == changed {
                     with(self, Some(payload), &mut stmts)
                 } else {
-                    Some(self.store(payload))
+                    Some(vec![self.store(payload)])
                 };
                 (
                     i::Pattern::Variant {
                         variant,
                         payload: Some(vec![i::Pattern::Bind { local, mark }]),
                     },
-                    payload.map(|value| vec![value]),
+                    payload,
                 )
             };
             let value = payload.map(|payload| {

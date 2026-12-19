@@ -3,3 +3,4 @@ conformance/run/errors/result-trap
 conformance/run/errors/result-void
 check/types-result.cn
 check/types-result-void.cn
+conformance/run/types/result-map-void

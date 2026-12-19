@@ -4150,13 +4150,6 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 return mapped;
             }
             let position = usize::from(intrinsic == Some("result.mapErr"));
-            if position == 0 && matches!(self.table.values[mapped], TypeData::Void) {
-                self.diagnostics.push(unsupported(
-                    self.spans.exprs[argument],
-                    "A `map` callback that returns nothing",
-                ));
-                return self.table.put(TypeData::Error);
-            }
             if position == 1 && matches!(self.table.values[mapped], TypeData::Void) {
                 self.error(
                     "type-mismatch",
@@ -4196,6 +4189,21 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             };
             self.callee = outer_callee;
             let flat = intrinsic == Some("array.flatMap");
+            if !flat && matches!(self.table.values[mapped], TypeData::Void) {
+                let mut diagnostic = diag(
+                    "void-value",
+                    self.spans.exprs[argument],
+                    "The callback of `map` returns nothing, and an array has no `void` elements.",
+                );
+                let span = self.spans.exprs[callee];
+                diagnostic.fixes.push(fix(
+                    self.file,
+                    "Use `forEach`",
+                    false,
+                    vec![(Span::new(span.end - 3, span.end), "forEach".into())],
+                ));
+                self.diagnostics.push(diagnostic);
+            }
             return if matches!(self.table.values[mapped], TypeData::Error | TypeData::Void) {
                 self.table.put(TypeData::Error)
             } else if flat {
