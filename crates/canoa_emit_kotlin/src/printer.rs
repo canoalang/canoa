@@ -872,6 +872,9 @@ impl Printer<'_> {
                     format!("cnIntIn({name})")
                 } else if self.is(local.ty, &Type::String) {
                     format!("cnStringIn({name})")
+                } else if self.is(local.ty, &Type::Char) {
+                    self.need(INT);
+                    format!("cnCharFrom({name}.toLong())")
                 } else {
                     name
                 });

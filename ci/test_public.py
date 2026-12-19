@@ -17,9 +17,10 @@ public fn choose(value: bool): bool { return !value }
 public fn mix(a: u8, b: i16, c: u32, d: i64, e: u64): string { return `${a} ${b} ${c} ${d} ${e}` }
 public fn grow(value: u64): u64 { return value + 1 }
 public fn half(value: f32): f32 { return value / 2 }
+public fn next_char(value: char): char { return char(value.code + 1) }
 public fn ping() { print("ready") }
 '''
-EXPECTED = 'ready\nHello, Ada\n42\n1.5\ntrue\n255 -3 4000000000 -5 18446744073709551615\n0\n0.05000000074505806\n'
+EXPECTED = 'ready\nHello, Ada\n42\n1.5\ntrue\n255 -3 4000000000 -5 18446744073709551615\n0\n0.05000000074505806\n98\n'
 
 
 def check(binary, node, rustc, swiftc, java, kotlin_lib, targets):
@@ -37,7 +38,7 @@ def check(binary, node, rustc, swiftc, java, kotlin_lib, targets):
             if target == 'ts':
                 entry = output / 'Entry.mjs'
                 entry.write_text(r'''import assert from "node:assert/strict";
-import { greetPerson, identityString, sum, ratio, choose, ping, mix, grow, half } from "./src/api.cn.ts";
+import { greetPerson, identityString, sum, ratio, choose, ping, mix, grow, half, nextChar } from "./src/api.cn.ts";
 for (const value of [1.5, NaN, Infinity, 9007199254740992]) {
   assert.throws(() => sum(value, 0), error => error[Symbol.for("canoa.trap")] === true && error.message.includes("conversion out of range"));
 }
@@ -48,7 +49,8 @@ ping(); console.log(greetPerson("Ada")); console.log(sum(20,22)); console.log(ra
 for (const bad of [[256,0,0,0n,0n],[1.5,0,0,0n,0n],[0,-32769,0,0n,0n],[0,0,-1,0n,0n],[0,0,0,2n**63n,0n],[0,0,0,0n,-1n]])
   assert.throws(() => mix(...bad), error => error[Symbol.for("canoa.trap")] === true && error.message.includes("conversion out of range"));
 assert.ok(Object.is(sum(-0, -0), 0)); assert.equal(mix(-0, -0, -0, 0n, 0n), "0 0 0 0 0");
-console.log(mix(255, -3, 4000000000, -5n, 18446744073709551615n)); console.log(String(grow(18446744073709551615n))); console.log(half(0.1));
+console.log(mix(255, -3, 4000000000, -5n, 18446744073709551615n)); console.log(String(grow(18446744073709551615n))); console.log(half(0.1)); console.log(nextChar(97));
+for (const bad of [0xD800, 0x110000, -1, 97.5, "a"]) assert.throws(() => nextChar(bad), error => error.message.includes("invalid char"));
 ''', encoding='utf-8')
                 actual = run([node, entry], output)
             elif target == 'rust':
@@ -60,7 +62,7 @@ fn main() {
     assert_eq!(trap.downcast_ref::<canoa::cn_rt::CnTrap>().unwrap().line, "canoa: trap: conversion out of range");
     assert_eq!(canoa::api::identity_string("Ada"), "Ada");
     canoa::api::ping(); println!("{}", canoa::api::greet_person("Ada")); println!("{}", canoa::api::sum(20,22)); println!("{}", canoa::api::ratio(3.0)); println!("{}", canoa::api::choose(false));
-    println!("{}", canoa::api::mix(255, -3, 4000000000, -5, u64::MAX)); println!("{}", canoa::api::grow(u64::MAX)); println!("{}", canoa::api::half(0.1) as f64);
+    println!("{}", canoa::api::mix(255, -3, 4000000000, -5, u64::MAX)); println!("{}", canoa::api::grow(u64::MAX)); println!("{}", canoa::api::half(0.1) as f64); println!("{}", canoa::api::next_char('a') as u32);
 }
 ''', encoding='utf-8')
                 program = output / ('entry.exe' if os.name == 'nt' else 'entry')
@@ -73,7 +75,7 @@ fn main() {
     if CommandLine.arguments.contains("--invalid-int") { _ = sum(Int.max, 0); fatalError("invalid integer was accepted") }
     precondition(identityString("Ada") == "Ada");
     ping(); print(greetPerson("Ada")); print(sum(20,22)); print(ratio(3)); print(choose(false))
-    print(mix(255, -3, 4000000000, -5, UInt64.max)); print(grow(UInt64.max)); print(Double(half(0.1)))
+    print(mix(255, -3, 4000000000, -5, UInt64.max)); print(grow(UInt64.max)); print(Double(half(0.1))); print(nextChar("a").value)
 } }
 ''', encoding='utf-8')
                 program = output / 'entry'
@@ -100,7 +102,8 @@ fn main() {
     check(example.api.greetPerson("\uD800") == "Hello, \uFFFD")
     check(example.api.identityString("\uD800x\uDC00\uD83D\uDE00") == "\uFFFDx\uFFFD😀")
     example.api.ping(); println(example.api.greetPerson("Ada")); println(example.api.sum(20L,22L)); println(example.api.ratio(3.0)); println(example.api.choose(false))
-    println(example.api.mix(255u, -3, 4000000000u, -5L, ULong.MAX_VALUE)); println(example.api.grow(ULong.MAX_VALUE)); println(example.api.half(0.1f).toDouble())
+    println(example.api.mix(255u, -3, 4000000000u, -5L, ULong.MAX_VALUE)); println(example.api.grow(ULong.MAX_VALUE)); println(example.api.half(0.1f).toDouble()); println(example.api.nextChar(97))
+    check(runCatching { example.api.nextChar(0xD800) }.exceptionOrNull()?.message == "canoa: trap: invalid char")
 }
 ''', encoding='utf-8')
                 classes = output / 'classes'

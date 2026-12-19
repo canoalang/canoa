@@ -117,6 +117,7 @@ fn ty(ir: &mut i::FileIr, ty: &Ty) -> i::TypeId {
         Ty::Int => i::Type::Int,
         Ty::Float => i::Type::Float,
         Ty::Fixed(fixed) => i::Type::Fixed(*fixed),
+        Ty::Char => i::Type::Char,
         Ty::String => i::Type::String,
         _ => panic!("a checked public function has an unsupported native boundary type: {ty:?}"),
     };

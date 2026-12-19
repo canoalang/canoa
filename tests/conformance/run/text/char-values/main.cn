@@ -1,0 +1,48 @@
+// A `char` as a value of every kind: its order is the order of its code, and its text is its scalar.
+type Key = { letter: char, rank: int }
+
+const FIRST = 'a'
+let last: char = '\u{1F600}'
+
+fn both<T extends Display>(value: T): string {
+  return `${value}|${[value]}`
+}
+
+fn larger<T extends Comparable>(a: T, b: T): T {
+  return a < b ? b : a
+}
+
+fn find(text: string, code: int): char? {
+  for (const c of text.chars()) { if (c.code == code) { return c } }
+  return null
+}
+
+fn kind(c: char): string {
+  return match (c) {
+    'a' | 'e' => "vowel",
+    '\u{1F600}' => "face",
+    _ => "other",
+  }
+}
+
+export fn main() {
+  print(`${FIRST} ${last} ${'$'}${'{'} ${string(FIRST) + string(last)}`)
+  print(last)
+  print(both('x'))
+  print(both('"'))
+  print(`${larger('b', '\u{FF5E}')} ${larger('\u{FF5E}', last)} ${FIRST < last} ${FIRST >= 'b'}`)
+  print(`${find("xyz", 121)} ${find("xyz", 1)} ${find("xyz", 120) == 'x'} ${find("", 1) ?? '-'}`)
+  print(`${kind('e')} ${kind(last)} ${kind('z')}`)
+  const chars = "ba\u{1F600}c".chars()
+  print(chars)
+  print(`${chars.toSorted()} ${chars.includes('c')} ${chars.indexOf('\u{1F600}')} ${chars.length}`)
+  let counts = Map<char, int>()
+  for (const c of "banana".chars()) { counts.set(c, (counts.get(c) ?? 0) + 1) }
+  print(counts)
+  print(Set(['q', 'q', 'r']))
+  const key: Key = { letter: 'k', rank: 1 }
+  print(`${key} ${key == { ...key, letter: char(107) }}`)
+  print(`${'a'.code + 1} ${char('a'.code + 1)} ${-'a'.code} ${'a'.code * 2 - 'b'.code}`)
+  last = '\n'
+  print([last])
+}

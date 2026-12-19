@@ -1318,6 +1318,7 @@ fn public_type_error(ty: &Ty, sigs: &Signatures) -> Option<(&'static str, String
             | Ty::Int
             | Ty::Fixed(_)
             | Ty::Float
+            | Ty::Char
             | Ty::String
             | Ty::Void
             | Ty::Param(_)

@@ -83,12 +83,13 @@ enum Rt {
     ToFixed,
     ParseFloat,
     CharFrom,
+    CharTrap,
 }
 
 const RESULT_TYPE: u64 = 1 << 62;
 const ERROR_TYPE: u64 = 1 << 63;
 
-const RT_NAMES: [&str; 57] = [
+const RT_NAMES: [&str; 58] = [
     "cn_args",
     "cn_assert",
     "cn_convTrap",
@@ -146,6 +147,7 @@ const RT_NAMES: [&str; 57] = [
     "cn_toFixed",
     "cn_parseFloat",
     "cn_charFrom",
+    "cn_charTrap",
 ];
 
 /// The reserved words of TypeScript and the globals that the printed forms name. A user name among them is
@@ -321,8 +323,8 @@ fn ts_type_in(ir: &FileIr, ty: &Type, parameters: &[canoa_ir::TypeParam]) -> Str
         Type::Bool => "boolean",
         Type::Int | Type::Float => "number",
         Type::Fixed(fixed) if is_wide(*fixed) => "bigint",
-        Type::Fixed(_) => "number",
-        Type::String | Type::Char => "string",
+        Type::Fixed(_) | Type::Char => "number",
+        Type::String => "string",
         Type::Optional(inner) if matches!(ir.types[*inner], Type::Fn { .. }) => {
             return format!(
                 "({}) | undefined",
@@ -1106,11 +1108,20 @@ impl<'a> Printer<'a> {
                             "!Number.isInteger({name}) || {name} < {least} || {name} > {most}"
                         ))
                     }
+                    Type::Char => Some(format!(
+                        "!Number.isInteger({name}) || {name} < 0 || {name} > 1114111 || ({name} >= 55296 && {name} <= 57343)"
+                    )),
                     _ => None,
                 };
                 if let Some(refused) = refused {
                     w.text(&format!("if ({refused}) "));
-                    self.rt(w, Rt::ConvTrap);
+                    self.rt(
+                        w,
+                        match self.ty(local.ty) {
+                            Type::Char => Rt::CharTrap,
+                            _ => Rt::ConvTrap,
+                        },
+                    );
                     w.text("(); ");
                 }
             }
@@ -1124,7 +1135,7 @@ impl<'a> Printer<'a> {
                 match *self.ty(local.ty) {
                     Type::String => w.text(&format!("{name}.toWellFormed()")),
                     // `-0` becomes `0` (NUM1).
-                    Type::Int => w.text(&format!("{name} + 0")),
+                    Type::Int | Type::Char => w.text(&format!("{name} + 0")),
                     Type::Fixed(Fixed::F32) => w.text(&format!("Math.fround({name})")),
                     Type::Fixed(fixed) if !is_wide(fixed) => w.text(&format!("{name} + 0")),
                     _ => w.text(&name),
@@ -2388,12 +2399,11 @@ impl<'a> Printer<'a> {
                 scratch.x.is_some()
                     || scratch.y.is_some()
                     || match self.ty(lhs.ty) {
-                        Type::Int | Type::Fixed(_) => !order,
+                        Type::Int | Type::Fixed(_) | Type::Char => !order,
                         Type::Float => {
                             matches!(op, BinOp::Rem | BinOp::Pow | BinOp::Eq | BinOp::Ne)
                         }
                         Type::String => *op != BinOp::Add,
-                        Type::Char => true,
                         Type::Param(_)
                         | Type::Fn { .. }
                         | Type::Cell(_)
@@ -2426,6 +2436,7 @@ impl<'a> Printer<'a> {
                         *self.ty(value.ty) != Type::String || self.atomic(value)
                     }
                     Intrinsic::IntMIN => false,
+                    Intrinsic::CharCode => self.atomic(arg(call, 0)),
                     Intrinsic::CorePrint
                     | Intrinsic::ErrorFrom
                     | Intrinsic::ErrorName
@@ -2756,7 +2767,7 @@ impl<'a> Printer<'a> {
                         ],
                     );
                 }
-                (Type::String | Type::Char, BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge, _) => {
+                (Type::String, BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge, _) => {
                     let end = format!("){}0)", operator(op));
                     seq(
                         w,
@@ -2784,7 +2795,7 @@ impl<'a> Printer<'a> {
                     w.text(")");
                 }
                 (
-                    Type::Int | Type::Float | Type::Fixed(_),
+                    Type::Int | Type::Float | Type::Fixed(_) | Type::Char,
                     BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge,
                     _,
                 ) => {
@@ -3364,7 +3375,7 @@ impl<'a> Printer<'a> {
             Intrinsic::CharConstruct => self.rt(w, Rt::CharFrom),
             Intrinsic::CharCode => {
                 let c = Opd::Expr(arg(call, 0));
-                return self.seq(w, fx, c, c, &[A, T(".codePointAt(0)!")]);
+                return self.seq(w, fx, c, c, &[A]);
             }
             Intrinsic::FloatIsNaN => w.text("Number.isNaN"),
             Intrinsic::FloatIsFinite => w.text("Number.isFinite"),
@@ -3720,11 +3731,18 @@ impl<'a> Printer<'a> {
             match kind {
                 canoa_ir::DerivedKind::Show | canoa_ir::DerivedKind::Inner => {
                     match self.ty(argument.of) {
-                        Type::String | Type::Char if kind == canoa_ir::DerivedKind::Inner => {
-                            self.rt(w, Rt::TestQuote);
-                            w.text("(cn_v)");
+                        ty @ (Type::String | Type::Char) => {
+                            let text = match ty {
+                                Type::Char => "String.fromCodePoint(cn_v)",
+                                _ => "cn_v",
+                            };
+                            if kind == canoa_ir::DerivedKind::Inner {
+                                self.rt(w, Rt::TestQuote);
+                                w.text(&format!("({text})"));
+                            } else {
+                                w.text(text);
+                            }
                         }
-                        Type::String | Type::Char => w.text("cn_v"),
                         Type::Bool | Type::Int | Type::Float | Type::Fixed(_) => {
                             w.text("String(cn_v)")
                         }
@@ -3771,7 +3789,12 @@ impl<'a> Printer<'a> {
             return w.text("\"null\"");
         }
         match self.ty(value.ty) {
-            Type::String | Type::Char => self.expr(w, fx, value),
+            Type::String => self.expr(w, fx, value),
+            Type::Char => {
+                w.text("String.fromCodePoint(");
+                self.expr(w, fx, value);
+                w.text(")");
+            }
             Type::Optional(_) => {
                 w.text("String((");
                 self.expr(w, fx, value);
@@ -3846,7 +3869,9 @@ impl<'a> Printer<'a> {
                 Part::Text(text) => w.text(&escape(text, true)),
                 Part::Hole(hole) => {
                     w.text("${");
-                    if matches!(hole.kind, ExprKind::Lit(Lit::Null)) {
+                    if matches!(hole.kind, ExprKind::Lit(Lit::Null))
+                        || self.ty(hole.ty) == &Type::Char
+                    {
                         self.text_of(w, fx, hole);
                     } else {
                         self.expr(w, fx, hole);
@@ -3965,7 +3990,7 @@ fn literal(lit: &Lit) -> String {
         Lit::Int(value) => value.to_string(),
         Lit::Float(value) => float_literal(*value),
         Lit::Str(text) => string_literal(text),
-        Lit::Char(value) => string_literal(&value.to_string()),
+        Lit::Char(value) => u32::from(*value).to_string(),
     }
 }
 

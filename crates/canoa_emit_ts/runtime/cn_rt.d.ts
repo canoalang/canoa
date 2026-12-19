@@ -31,7 +31,7 @@ export declare function cn_parseInt(text: string): number | undefined;
 export declare function cn_parseFloat(text: string): number | undefined;
 /** `x.toFixed(d)` (NUM6): a trap where the native function throws. */
 export declare function cn_toFixed(x: number, d: number): string;
-export declare function cn_charFrom(n: number): string;
+export declare function cn_charFrom(n: number): number;
 /** `a ** b` on two `int`: exact; traps for a negative exponent and when the result leaves the range. */
 export declare function cn_intPow(a: number, b: number): number;
 /** MOD3 startup for the synchronous M1 language. */
@@ -41,8 +41,8 @@ export declare function cn_end(status: number): void;
 export declare function cn_mainTrap(e: unknown): void;
 export declare function cn_unreachable(): never;
 export declare function cn_strCount(s: string): number;
-export declare function cn_strChars(s: string): string[];
-export declare function cn_strAt(s: string, i: number): string | undefined;
+export declare function cn_strChars(s: string): number[];
+export declare function cn_strAt(s: string, i: number): number | undefined;
 export declare function cn_strSlice(s: string, a: number, b?: number): string;
 export declare function cn_strIndexOf(s: string, t: string): number | undefined;
 export declare function cn_strLastIndexOf(s: string, t: string): number | undefined;
