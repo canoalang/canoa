@@ -117,9 +117,71 @@ pub(crate) fn entry_head(ir: &FileIr, func: &Func) -> String {
         "{}fun {}{}{}",
         if func.is_async { "suspend " } else { "" },
         camel(&raw(&func.name)),
-        params(ir, func),
+        params(ir, func, true),
         result(ir, &ir.types[func.result])
     )
+}
+
+/// The head of a `public` type in the recorded API (`targets/kotlin.md`, section 5.10).
+pub(crate) fn type_head(ir: &FileIr, declaration: &canoa_ir::TypeDecl) -> String {
+    let parameters: Vec<_> = declaration
+        .type_params
+        .iter()
+        .map(|p| spell(&p.name))
+        .collect();
+    let parameters = if parameters.is_empty() {
+        String::new()
+    } else {
+        format!("<{}>", parameters.join(", "))
+    };
+    let name = spell(&declaration.name);
+    let fields = |fields: &[canoa_ir::FieldDecl]| {
+        fields
+            .iter()
+            .map(|field| {
+                let ty = kotlin_type_in(ir, &ir.types[field.ty], &declaration.type_params);
+                format!("var {}: {ty}", spell(&field.name))
+            })
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    match &declaration.kind {
+        canoa_ir::DeclKind::Enum { variants, raw, .. } => {
+            let payload =
+                !parameters.is_empty() || variants.iter().any(|variant| !variant.fields.is_empty());
+            let values: Vec<_> = variants
+                .iter()
+                .map(|variant| {
+                    let case = spell(&variant.name);
+                    match &variant.raw {
+                        Some(value) => format!("{case}({})", literal(value)),
+                        None if !payload => case,
+                        None if variant.fields.is_empty() && parameters.is_empty() => {
+                            format!("object {case}")
+                        }
+                        None => format!("class {case}{parameters}({})", fields(&variant.fields)),
+                    }
+                })
+                .collect();
+            let raw = match raw {
+                Some(canoa_ir::RawKind::String) => "(@JvmField val raw: String)",
+                Some(canoa_ir::RawKind::Int) => "(@JvmField val raw: Long)",
+                None => "",
+            };
+            if payload {
+                format!(
+                    "sealed interface {name}{parameters} {{ {} }}",
+                    values.join("; ")
+                )
+            } else {
+                format!("enum class {name}{raw} {{ {} }}", values.join(", "))
+            }
+        }
+        canoa_ir::DeclKind::Record { fields: all } => {
+            format!("class {name}{parameters}({})", fields(all))
+        }
+        _ => unreachable!("a checked `public` type"),
+    }
 }
 
 fn member_spell(name: &Name) -> String {
@@ -131,7 +193,20 @@ fn member_spell(name: &Name) -> String {
     }
 }
 
-fn params(ir: &FileIr, func: &Func) -> String {
+/// The native type of a read-only parameter: a collection at its top is a Kotlin view (`language/interop.md`, 9.2).
+fn read_only(ir: &FileIr, ty: &Type, parameters: &[canoa_ir::TypeParam]) -> String {
+    let text = kotlin_type_in(ir, ty, parameters);
+    match ty {
+        Type::Optional(inner) => format!("{}?", read_only(ir, &ir.types[*inner], parameters)),
+        Type::Array(_) | Type::Map(..) | Type::Set(_) => {
+            text.strip_prefix("Mutable").unwrap_or(&text).into()
+        }
+        _ => text,
+    }
+}
+
+/// `native`: the head is the native entry of a `public` function.
+fn params(ir: &FileIr, func: &Func, native: bool) -> String {
     let param_slice = if func.method {
         &func.params[1..]
     } else {
@@ -144,7 +219,11 @@ fn params(ir: &FileIr, func: &Func) -> String {
             format!(
                 "{}: {}",
                 spell(&local.name),
-                kotlin_type_in(ir, &ir.types[local.ty], &func.type_params)
+                if native && param.mode != canoa_ir::ParamMode::Mut {
+                    read_only(ir, &ir.types[local.ty], &func.type_params)
+                } else {
+                    kotlin_type_in(ir, &ir.types[local.ty], &func.type_params)
+                }
             )
         })
         .collect();
@@ -1117,30 +1196,76 @@ impl Printer<'_> {
             // The native entry (CD-interop-37): the entry conversions, the catch of `cnEntry`, then the body.
             self.need(ENTRY);
             w.text(&entry_head(self.ir, func));
-            w.text(&format!(
-                " = cnEntry {{ {}{}cn_b_{}(",
-                if func.is_async {
-                    self.need(ASYNC);
-                    "cnLibEnter(); "
-                } else {
-                    ""
-                },
-                if func.method { "this." } else { "" },
-                raw(&func.name)
-            ));
+            w.text(" = cnEntry { ");
+            if func.is_async {
+                self.need(ASYNC);
+                w.text("cnLibEnter(); ");
+            }
             let param_slice = if func.method {
                 &func.params[1..]
             } else {
                 &func.params[..]
             };
+            let mut locals = func.locals.clone();
+            for (index, param) in param_slice.iter().enumerate() {
+                let local = &mut locals[param.local];
+                let (safe, part) = match self.ty(local.ty) {
+                    Type::Optional(inner) => ("?", self.ty(*inner)),
+                    ty => ("", ty),
+                };
+                let convert = match part {
+                    _ if param.mode == canoa_ir::ParamMode::Mut => continue,
+                    Type::Array(_) => "cnListIn",
+                    Type::Map(..) => "cnMapIn",
+                    Type::Set(_) => "cnSetIn",
+                    _ => continue,
+                };
+                let name = spell(&local.name);
+                local.name = Name::Made(canoa_ir::MadeName::PatternParam {
+                    index: index as u32,
+                });
+                w.text(&format!(
+                    "val {}: {} = {}; ",
+                    spell(&local.name),
+                    self.type_name(self.ty(local.ty)),
+                    if safe.is_empty() {
+                        format!("{convert}({name})")
+                    } else {
+                        format!("{name}?.let {{ {convert}(it) }}")
+                    }
+                ));
+            }
+            let entry = Fx {
+                locals: &locals,
+                labels: &func.labels,
+                result: func.result,
+                lazy: false,
+                self_local: func.method.then(|| func.params[0].local),
+                native_mut: &[],
+                block_labels: &[],
+            };
+            for stmt in &func.entry.stmts {
+                self.stmt(w, entry, stmt);
+                w.text("; ");
+            }
+            w.text(&format!(
+                "{}cn_b_{}(",
+                if func.method { "this." } else { "" },
+                raw(&func.name)
+            ));
             for (i, param) in param_slice.iter().enumerate() {
-                let local = &func.locals[param.local];
+                let local = &locals[param.local];
                 let name = spell(&local.name);
                 w.text(if i == 0 { "" } else { ", " });
                 w.text(&if self.is(local.ty, &Type::Int) {
                     format!("cnIntIn({name})")
                 } else if self.is(local.ty, &Type::String) {
                     format!("cnStringIn({name})")
+                } else if matches!(self.ty(local.ty), Type::Optional(inner) if self.is(*inner, &Type::String))
+                {
+                    format!("{name}?.let {{ cnStringIn(it) }}")
+                } else if matches!(self.ty(local.ty), Type::Optional(_)) {
+                    self.native_converted(local.ty, &name)
                 } else if self.is(local.ty, &Type::Char) {
                     self.need(INT);
                     format!("cnCharFrom({name}.toLong())")
@@ -1185,7 +1310,7 @@ impl Printer<'_> {
                 )
             },
             self.fn_name(func),
-            params(self.ir, func),
+            params(self.ir, func, false),
             if self.ty(func.result) == &Type::Void {
                 String::new()
             } else {

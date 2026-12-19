@@ -95,6 +95,7 @@ pub(crate) fn sample() -> FileIr {
                     isolation: Isolation::Nonisolated,
                     kotlin_inline: false,
                     recursive: false,
+                    entry: Default::default(),
                     native: None,
                     owner: None,
                     method: false,

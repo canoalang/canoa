@@ -403,7 +403,11 @@ fn write_entry_head(writer: &mut CodeWriter, ir: &FileIr, func: &Func) {
         writer.type_text(|writer| {
             writer.text(&format!(
                 ": {}",
-                ts_type_in(ir, &ir.types[local.ty], &func.type_params)
+                if parameter.mode == canoa_ir::ParamMode::Mut {
+                    ts_type_in(ir, &ir.types[local.ty], &func.type_params)
+                } else {
+                    read_only(ir, &ir.types[local.ty], &func.type_params)
+                }
             ))
         });
     }
@@ -421,6 +425,40 @@ pub(crate) fn entry_head(ir: &FileIr, func: &Func) -> String {
     let mut writer = CodeWriter::new(INDENT);
     write_entry_head(&mut writer, ir, func);
     writer.finish("head".into()).text
+}
+/// The name, the kind and the head of a `public` type in the recorded API (interop, section 10.2).
+pub(crate) fn type_entry(ir: &FileIr, id: canoa_ir::DeclId) -> (String, &'static str, String) {
+    let declaration = &ir.decls[id];
+    let options = EmitOptions::default();
+    let printer = Printer {
+        ir,
+        options: &options,
+        used: &Cell::default(),
+        sets: &std::cell::RefCell::default(),
+        type_params: &[],
+    };
+    let mut writer = CodeWriter::new(INDENT);
+    printer.type_declaration(&mut writer, declaration);
+    let text = writer.finish("head".into()).text;
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let text = text.strip_suffix(';').unwrap_or(&text);
+    let head = text.replace("; }", " }").replacen("= | ", "= ", 1);
+    (canonical(&declaration.name), declaration.kind.word(), head)
+}
+/// The native type of a read-only parameter: a collection at its top cannot change (CD-ts-13).
+fn read_only(ir: &FileIr, ty: &Type, parameters: &[canoa_ir::TypeParam]) -> String {
+    let text = ts_type_in(ir, ty, parameters);
+    match ty {
+        Type::Optional(inner) => {
+            format!(
+                "{} | undefined",
+                read_only(ir, &ir.types[*inner], parameters)
+            )
+        }
+        Type::Array(_) => format!("readonly {text}"),
+        Type::Map(..) | Type::Set(_) => format!("Readonly{text}"),
+        _ => text,
+    }
 }
 /// The TypeScript type of an IR type (TGT2).
 fn ts_type_in(ir: &FileIr, ty: &Type, parameters: &[canoa_ir::TypeParam]) -> String {
@@ -470,7 +508,11 @@ fn ts_type_in(ir: &FileIr, ty: &Type, parameters: &[canoa_ir::TypeParam]) -> Str
             );
         }
         Type::Array(element) => {
-            return format!("({})[]", ts_type_in(ir, &ir.types[*element], parameters));
+            let text = ts_type_in(ir, &ir.types[*element], parameters);
+            return match ir.types[*element] {
+                Type::Optional(_) | Type::Fn { .. } | Type::Tuple(_) => format!("({text})[]"),
+                _ => format!("{text}[]"),
+            };
         }
         Type::Map(key, value) => {
             return format!(
@@ -1623,26 +1665,81 @@ impl<'a> Printer<'a> {
                 self.rt(w, Rt::Entry);
                 w.text("(() => { ");
             }
-            for parameter in &func.params {
-                let local = &func.locals[parameter.local];
+            let mut locals = func.locals.clone();
+            for (index, parameter) in func.params.iter().enumerate() {
+                let local = &mut locals[parameter.local];
                 let name = spell(&local.name);
-                if let Some((refused, trap)) = refused(self.ty(local.ty), &name) {
-                    w.text(&format!("if ({refused}) "));
+                let (optional, part) = match self.ty(local.ty) {
+                    Type::Optional(inner) => (true, self.ty(*inner)),
+                    ty => (false, ty),
+                };
+                let view = parameter.mode != canoa_ir::ParamMode::Mut
+                    && matches!(part, Type::Array(_) | Type::Map(..) | Type::Set(_));
+                // The body has the types of Canoa, with no read-only view and no `null`.
+                if optional || view {
+                    local.name = Name::Made(canoa_ir::MadeName::PatternParam {
+                        index: index as u32,
+                    });
+                    let value = if optional {
+                        format!("{name} ?? undefined")
+                    } else {
+                        name.clone()
+                    };
+                    w.text(&format!("const {} = ", spell(&local.name)));
+                    if view {
+                        w.text(&if optional {
+                            format!("({value})")
+                        } else {
+                            value
+                        });
+                        let ty = self.type_name(self.ty(local.ty));
+                        w.type_text(|w| w.text(&format!(" as {ty}")));
+                    } else {
+                        w.text(&value);
+                    }
+                    w.text("; ");
+                }
+                local.unused = false;
+                let name = spell(&local.name);
+                if let Some((refused, trap)) = refused(part, &name) {
+                    w.text(&if optional {
+                        format!("if ({name} !== undefined && ({refused})) ")
+                    } else {
+                        format!("if ({refused}) ")
+                    });
                     self.rt(w, trap);
                     w.text("(); ");
                 }
+            }
+            let entry = Fx {
+                locals: &locals,
+                labels: Some(&func.labels),
+                element_places: &[],
+                native_mut: &[],
+                state: None,
+            };
+            for stmt in &func.entry.stmts {
+                self.stmt(w, entry, stmt);
+                w.text(" ");
             }
             w.text(&format!("return cn_b_{}(", canonical(&eff_name)));
             for (index, parameter) in func.params.iter().enumerate() {
                 if index > 0 {
                     w.text(", ");
                 }
-                let local = &func.locals[parameter.local];
+                let local = &locals[parameter.local];
                 let name = spell(&local.name);
-                match *self.ty(local.ty) {
-                    Type::String => w.text(&format!("{name}.toWellFormed()")),
-                    ref ty => w.text(&accepted(ty, &name)),
-                }
+                w.text(&match *self.ty(local.ty) {
+                    Type::String => format!("{name}.toWellFormed()"),
+                    Type::Optional(inner) if *self.ty(inner) == Type::String => {
+                        format!("{name}?.toWellFormed()")
+                    }
+                    Type::Optional(inner) => match accepted(self.ty(inner), &name) {
+                        kept if kept == name => name,
+                        kept => format!("{name} === undefined ? undefined : {kept}"),
+                    },
+                    ref ty => accepted(ty, &name),
+                });
             }
             w.text("); }); }");
             w.newline();
@@ -1847,9 +1944,11 @@ impl<'a> Printer<'a> {
             w.indented(|w| {
                 for field in fields {
                     w.newline();
+                    let absent = declaration.vis == Vis::Public && field.optional;
                     w.text(&format!(
-                        "{}: {};",
+                        "{}{}: {};",
                         canonical(&field.name),
+                        if absent { "?" } else { "" },
                         self.type_name(self.ty(field.ty))
                     ));
                 }

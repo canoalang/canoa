@@ -125,10 +125,6 @@ mod tests {
                 "type Left<T> = { value: T, next: Right<T[]>? }; type Right<T> = { value: T, next: Left<T>? }",
                 "type arguments that grow",
             ),
-            (
-                "public type Box<T> = { value: T }",
-                "public generic native record",
-            ),
         ] {
             let (hir, sigs, _) = checked(source);
             assert!(

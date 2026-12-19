@@ -1,0 +1,13 @@
+[{ x: 11, y: 0 }, { x: 4, y: 0 }]
+[{ x: 1, y: 0 }, { x: 4, y: 0 }]
+{ x: 3, y: 0 }
+0 Dot
+12 Circle({ x: 11, y: 0 }, 2)
+2 Poly([{ x: 11, y: 0 }, { x: 4, y: 0 }], "left")
+right
+{ items: [{ x: 11, y: 0 }, { x: 4, y: 0 }], next: 3 } { x: 4, y: 0 } null
+3
+Map {"one": [0, { x: 11, y: 0 }], "two": [1, { x: 4, y: 0 }], "three": [2, null]}
+Err("empty") Ok(4)
+3
+2

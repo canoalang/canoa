@@ -108,10 +108,6 @@ mod tests {
                 "enum Spiral<T> { Next(value: T, next: Spiral<T[]>?) }; fn read(value: Spiral<int>): int { return match (value) { .Next(_, _) => 1 } }",
                 "type arguments that grow",
             ),
-            (
-                "public enum Public<T> { Value(value: T) }",
-                "public generic native enum",
-            ),
         ] {
             let (hir, sigs, _) = checked(source);
             assert!(

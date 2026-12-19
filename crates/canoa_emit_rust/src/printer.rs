@@ -63,6 +63,38 @@ pub(crate) fn print_module(
 
 /// Exactly the head printed in a module, without its body.
 pub(crate) fn entry_head(ir: &FileIr, func: &Func) -> String {
+    head(ir, &func.type_params, |module, writer| {
+        Body::new(module, func).function_head(writer);
+    })
+}
+
+/// The name, the kind and the head of a `public` type in the recorded API (interop, section 10.2).
+pub(crate) fn type_entry(ir: &FileIr, id: canoa_ir::DeclId) -> (String, &'static str, String) {
+    let declaration = &ir.decls[id];
+    let text = head(ir, &declaration.type_params, |module, writer| {
+        module.type_declaration_scoped(writer, id, declaration);
+    });
+    // The attributes come before the declaration, and the members of an enum with raw values after it.
+    let lines = text.lines().skip_while(|line| line.starts_with("#["));
+    let mut words = Vec::new();
+    for line in lines {
+        words.extend(line.split_whitespace());
+        if line.starts_with('}') || line.ends_with("{}") {
+            break;
+        }
+    }
+    let Name::User(name) = &declaration.name else {
+        unreachable!("a `public` type has a source name")
+    };
+    let head = words.join(" ").replace(", }", " }");
+    (name.to_string(), declaration.kind.word(), head)
+}
+
+fn head(
+    ir: &FileIr,
+    type_params: &[canoa_ir::TypeParam],
+    print: impl FnOnce(&Module<'_>, &mut CodeWriter),
+) -> String {
     let used = Cell::new(false);
     let options = EmitOptions::default();
     let keys = ir.key_parameters();
@@ -75,11 +107,11 @@ pub(crate) fn entry_head(ir: &FileIr, func: &Func) -> String {
         uses_http: &used,
         native_if: &used,
         cfg: None,
-        type_params: &func.type_params,
+        type_params,
         shadowed_types: FxHashSet::default(),
     };
     let mut writer = CodeWriter::new(UNIT);
-    Body::new(&module, func).function_head(&mut writer);
+    print(&module, &mut writer);
     writer.finish("head".into()).text
 }
 
@@ -554,6 +586,7 @@ impl Module<'_> {
                     isolation: canoa_ir::Isolation::Nonisolated,
                     kotlin_inline: false,
                     recursive: false,
+                    entry: Default::default(),
                     native: None,
                     owner: None,
                     method: false,
@@ -604,6 +637,7 @@ impl Module<'_> {
             isolation: canoa_ir::Isolation::MainActor,
             kotlin_inline: false,
             recursive: false,
+            entry: Default::default(),
             native: None,
             owner: None,
             method: false,
@@ -925,6 +959,7 @@ impl Module<'_> {
                     isolation: canoa_ir::Isolation::Nonisolated,
                     kotlin_inline: false,
                     recursive: false,
+                    entry: Default::default(),
                     native: None,
                     owner: None,
                     method: false,
@@ -956,6 +991,7 @@ impl Module<'_> {
                     isolation: canoa_ir::Isolation::MainActor,
                     kotlin_inline: false,
                     recursive: false,
+                    entry: Default::default(),
                     native: None,
                     owner: None,
                     method: false,
@@ -1632,6 +1668,16 @@ impl<'a> Body<'a> {
                 w.text("(\"conversion out of range\"); } ");
             }
         }
+        let mut checked = self.func.clone();
+        for parameter in &self.func.params[usize::from(self.func.method)..] {
+            let local = &mut checked.locals[parameter.local];
+            local.name = Name::User(public_name(&local.name).into());
+        }
+        let checks = Body::new(self.m, &checked);
+        for stmt in &self.func.entry.stmts {
+            checks.stmt(w, stmt);
+            w.text(" ");
+        }
         if self.func.owner.is_some() {
             if self.func.method {
                 let receiver = &self.func.params[0];
@@ -1661,6 +1707,9 @@ impl<'a> Body<'a> {
                 && matches!(self.ty(local.ty), Type::String | Type::Bytes)
             {
                 w.text(".to_owned()");
+            } else if matches!(self.ty(local.ty), Type::Optional(inner) if *self.ty(*inner) == Type::Int)
+            {
+                w.text(&format!(".map({})", self.m.rt("int_in")));
             }
         }
         w.text(")");
@@ -1898,7 +1947,8 @@ impl<'a> Body<'a> {
                 }
                 w.text(&self.type_text(
                     local.ty,
-                    func.vis == Vis::Public || param.mode == ParamMode::Read,
+                    param.mode != ParamMode::Mut
+                        && (func.vis == Vis::Public || param.mode == ParamMode::Read),
                 ));
             });
         }

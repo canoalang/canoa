@@ -594,6 +594,7 @@ impl Codec<'_, '_> {
             isolation: i::Isolation::Nonisolated,
             kotlin_inline: false,
             recursive: false,
+            entry: Default::default(),
             native: None,
             owner: None,
             method: false,

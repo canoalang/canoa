@@ -92,6 +92,7 @@ pub fn print_api(api: &FileIr) -> String {
         .items
         .iter()
         .filter_map(|item| match &item.kind {
+            ItemKind::Type(id) => Some(printer::type_entry(api, *id)),
             ItemKind::Fn(func) if func.vis == canoa_ir::Vis::Public => Some((
                 match &func.name {
                     canoa_ir::Name::User(name) => {
@@ -109,6 +110,7 @@ pub fn print_api(api: &FileIr) -> String {
                     }
                     _ => return None,
                 },
+                "fn",
                 format!(
                     "{}{}",
                     printer::entry_head(api, func),
@@ -127,8 +129,8 @@ pub fn print_api(api: &FileIr) -> String {
         return String::new();
     }
     let mut text = format!("\nmodule {}\n", api.module);
-    for (name, head) in entries {
-        text.push_str(&format!("fn {name}: {head}\n"));
+    for (name, kind, head) in entries {
+        text.push_str(&format!("{kind} {name}: {head}\n"));
     }
     text
 }

@@ -380,6 +380,19 @@ pub fn print_api(api: &FileIr) -> String {
                 let head = file.head(f, &entry_name, "public ");
                 entries.push((name.clone(), format!("fn {name}: {head}{free}")));
             }
+            ItemKind::Type(id) => {
+                let declaration = &api.decls[*id];
+                let name = plain_name(&declaration.name);
+                let scope = File {
+                    type_params: &declaration.type_params,
+                    ..file
+                };
+                let word = declaration.kind.word();
+                entries.push((
+                    name.clone(),
+                    format!("{word} {name}: {}", scope.type_head(*id)),
+                ));
+            }
             ItemKind::State(cell) if cell.vis == Vis::Public => {
                 // The recorded binding head leaves out its initializer.
                 let name = if let Some(owner) = cell.owner {
@@ -544,6 +557,71 @@ impl<'a> File<'a> {
             }
         }
         .into()
+    }
+
+    /// The head of a `public` type in the recorded API (`targets/swift.md`, section 3.8).
+    fn type_head(&self, id: canoa_ir::DeclId) -> String {
+        let declaration = &self.ir.decls[id];
+        let parameters: Vec<_> = declaration
+            .type_params
+            .iter()
+            .enumerate()
+            .map(|(index, p)| self.declared_parameter(id, index, p))
+            .collect();
+        let parameters = if parameters.is_empty() {
+            String::new()
+        } else {
+            format!("<{}>", parameters.join(", "))
+        };
+        let name = self.top(&plain_name(&declaration.name));
+        let (word, raw, members) = match &declaration.kind {
+            canoa_ir::DeclKind::Enum { variants, raw, .. } => {
+                let members = variants
+                    .iter()
+                    .map(|variant| {
+                        let case = canoa_base::swift_variant_name(&plain_name(&variant.name));
+                        let mut text = format!("case {}", swift_name(&case));
+                        if variant.fields.iter().any(|field| field.indirect) {
+                            text.insert_str(0, "indirect ");
+                        }
+                        if !variant.fields.is_empty() {
+                            let fields: Vec<_> = variant
+                                .fields
+                                .iter()
+                                .map(|field| {
+                                    let label = argument_label(&plain_name(&field.name));
+                                    format!("{label}: {}", self.type_name(field.ty))
+                                })
+                                .collect();
+                            text.push_str(&format!("({})", fields.join(", ")));
+                        }
+                        if let Some(value) = &variant.raw {
+                            text.push_str(&format!(" = {}", literal(value)));
+                        }
+                        text
+                    })
+                    .collect::<Vec<_>>();
+                let raw = match raw {
+                    Some(canoa_ir::RawKind::String) => ": String",
+                    Some(canoa_ir::RawKind::Int) => ": Int",
+                    None => "",
+                };
+                ("enum", raw, members)
+            }
+            canoa_ir::DeclKind::Record { fields } => {
+                let members = fields
+                    .iter()
+                    .map(|field| {
+                        let name = swift_name(&plain_name(&field.name));
+                        format!("public var {name}: {}", self.type_name(field.ty))
+                    })
+                    .collect();
+                ("struct", "", members)
+            }
+            _ => unreachable!("a checked `public` type"),
+        };
+        let members = members.join("; ");
+        format!("nonisolated public {word} {name}{parameters}{raw} {{ {members} }}")
     }
 
     fn type_declaration(&self, w: &mut CodeWriter, id: canoa_ir::DeclId, origin: Origin) {
@@ -1667,7 +1745,7 @@ impl<'a> File<'a> {
 
     /// The native entry of a `public` function (`language/interop.md`, section 10.1): the entry conversion of each
     /// parameter (section 9.4), then the call of the body. Swift cannot catch a trap, so it only converts.
-    fn entry(&self, w: &mut CodeWriter, f: &Func) {
+    fn entry(&self, w: &mut CodeWriter, f: &'a Func) {
         let entry_name = if f.owner.is_some() {
             swift_name(&public_name(&f.name))
         } else {
@@ -1686,10 +1764,13 @@ impl<'a> File<'a> {
                 .map(|p| {
                     let local = &f.locals[p.local];
                     let name = swift_name(&plain_name(&local.name));
-                    if *self.ty(local.ty) == Type::Int {
-                        format!("cnIntIn({name})")
-                    } else {
-                        name
+                    match self.ty(local.ty) {
+                        Type::Int => format!("cnIntIn({name})"),
+                        Type::Optional(inner) if *self.ty(*inner) == Type::Int => {
+                            format!("{name}.map(cnIntIn)")
+                        }
+                        _ if p.mode == ParamMode::Mut => format!("&{name}"),
+                        _ => name,
                     }
                 })
                 .collect();
@@ -1698,6 +1779,17 @@ impl<'a> File<'a> {
             } else {
                 ""
             };
+            let body = Body {
+                file: *self,
+                locals: &f.locals,
+                labels: Some(&f.labels),
+                element_places: &[],
+                self_local: f.method.then(|| f.params[0].local),
+            };
+            for stmt in &f.entry.stmts {
+                w.newline();
+                body.stmt(w, stmt, None);
+            }
             let call = format!(
                 "{}{prefix}{}({})",
                 if f.is_async { "await " } else { "" },

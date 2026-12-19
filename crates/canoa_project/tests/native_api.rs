@@ -55,6 +55,113 @@ fn recorded_native_entries_are_stable_across_function_body_edits() {
 }
 
 #[test]
+fn recorded_types_hold_their_fields_variants_and_functions() {
+    let mut workspace = Workspace::new(1);
+    workspace.set_text("canoa.json", Arc::from(r#"{"src":"src","targets":{"ts":{"platform":"node"},"rust":{},"swift":{"module":"PublicApi"},"kotlin":{"platform":"jvm","package":"example"}}}"#));
+    let source = "public type Page<T> = { items: T[], next?: int }\npublic enum Shape { Dot, Circle(radius: float) }\npublic type Todo = { id: int }\nimpl Todo { fn rename(&self, id: int) { self.id = id } }\npublic fn refill(&list: Todo[], rows: int[]?): Page<Todo> { return { items: list } }";
+    workspace.set_text("src/api.cn", Arc::from(source));
+    let snapshot = workspace.snapshot();
+    for (target, expected) in [
+        (
+            Target::Ts,
+            [
+                (
+                    "Page",
+                    "export type Page<T> = { items: T[]; next?: number | undefined }",
+                ),
+                (
+                    "Shape",
+                    "export type Shape = { readonly kind: \"Dot\" } | { readonly kind: \"Circle\"; radius: number }",
+                ),
+                (
+                    "rename",
+                    "export function Todo_rename(self: Todo, id: number): void [free]",
+                ),
+                (
+                    "refill",
+                    "export function refill(list: Todo[], rows: readonly number[] | undefined): Page<Todo> [free]",
+                ),
+            ],
+        ),
+        (
+            Target::Rust,
+            [
+                (
+                    "Page",
+                    "pub struct Page<T> { pub items: ::std::vec::Vec<T>, pub next: ::std::option::Option<i64> }",
+                ),
+                ("Shape", "pub enum Shape { Dot, Circle { radius: f64 } }"),
+                ("rename", "pub fn rename(&mut self, id: i64) [free]"),
+                (
+                    "refill",
+                    "pub fn refill(list: &mut ::std::vec::Vec<Todo>, rows: ::std::option::Option<&[i64]>) -> Page<Todo> [free]",
+                ),
+            ],
+        ),
+        (
+            Target::Swift,
+            [
+                (
+                    "Page",
+                    "nonisolated public struct Page<T> { public var items: [T]; public var next: Int? }",
+                ),
+                (
+                    "Shape",
+                    "nonisolated public enum Shape { case dot; case circle(radius: Double) }",
+                ),
+                (
+                    "rename",
+                    "nonisolated public mutating func rename(_ id: Int) [free]",
+                ),
+                (
+                    "refill",
+                    "nonisolated public func refill(_ list: inout [Todo], _ rows: [Int]?) -> Page<Todo> [free]",
+                ),
+            ],
+        ),
+        (
+            Target::Kotlin,
+            [
+                (
+                    "Page",
+                    "class Page<T>(var items: MutableList<T>, var next: Long?)",
+                ),
+                (
+                    "Shape",
+                    "sealed interface Shape { object Dot; class Circle(var radius: Double) }",
+                ),
+                ("rename", "fun rename(id: Long) [free]"),
+                (
+                    "refill",
+                    "fun refill(list: MutableList<Todo>, rows: List<Long>?): Page<Todo> [free]",
+                ),
+            ],
+        ),
+    ] {
+        for (name, head) in expected {
+            let def = *snapshot
+                .signatures()
+                .defs
+                .iter()
+                .find(|(_, signature)| signature.name.as_ref() == name)
+                .unwrap()
+                .0;
+            assert_eq!(snapshot.native_head(def, target).as_deref(), Some(head));
+        }
+    }
+    let before = snapshot.recorded_api(Target::Kotlin).unwrap();
+    assert!(before.contains("fn Todo.rename: "), "{before}");
+    workspace.set_text(
+        "src/api.cn",
+        Arc::from(source.replace("{ id: int }", "{ id: int, title: string }")),
+    );
+    assert_ne!(
+        workspace.snapshot().recorded_api(Target::Kotlin).unwrap(),
+        before
+    );
+}
+
+#[test]
 fn free_isolation_follows_pure_recursive_calls_and_native_constants() {
     let mut workspace = Workspace::new(1);
     workspace.set_text(

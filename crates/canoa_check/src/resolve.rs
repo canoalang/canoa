@@ -138,7 +138,7 @@ pub enum SigPlace {
 }
 
 /// A part of a declaration by its position (`language/types-and-checking.md`, section 13.1).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum DeclPart {
     Whole,
     Name,
@@ -1232,34 +1232,106 @@ fn resolve_impls(files: &[ResolveInput<'_>], configs: &Configs, sigs: &mut Signa
 /// Native entries are determined by declarations, including types nested in containers.
 fn public_signatures(files: &[ResolveInput<'_>], sigs: &mut Signatures) {
     for input in files.iter().filter(|input| !input.file.is_declaration()) {
-        for (index, declaration) in input.summary.decls.iter().enumerate() {
-            if declaration.vis != Vis::Public || declaration.owner.is_some() {
-                continue;
-            }
+        for index in 0..input.summary.decls.len() {
             let def = DefId {
                 file: input.file,
                 decl: DeclIndex(index as u32),
             };
-            let DefKind::Fn { params, result, .. } = &sigs.defs[&def].kind else {
-                continue;
-            };
-            for (part, ty) in params
-                .iter()
-                .enumerate()
-                .map(|(i, p)| (DeclPart::ParamType(i as u32), &p.ty))
-                .chain(std::iter::once((DeclPart::Result, result)))
+            let signature = &sigs.defs[&def];
+            // A member of an `impl` has the visibility of its type.
+            if signature.vis != Vis::Public
+                || matches!(signature.kind, DefKind::Const(_) | DefKind::Let(_))
             {
-                let Some((code, message)) = public_type_error(ty, sigs) else {
-                    continue;
-                };
+                continue;
+            }
+            let waits = match &signature.kind {
+                DefKind::Alias { .. } => Some("A `public` type alias"),
+                DefKind::Fn { type_params, .. }
+                    if signature.owner.is_some() && !type_params.is_empty() =>
+                {
+                    Some("A member of a generic `public` type")
+                }
+                _ => None,
+            };
+            let mut errors: Vec<_> = waits
+                .map(|what| {
+                    (
+                        DeclPart::Name,
+                        crate::diag::unsupported(Span::default(), what),
+                    )
+                })
+                .into_iter()
+                .collect();
+            for (part, ty) in generic_records::signature(&signature.kind) {
+                if let Some((code, message)) = public_type_error(ty, sigs) {
+                    errors.push((part, diag(code, Span::default(), message)));
+                }
+            }
+            if let DefKind::Fn { params, .. } = &signature.kind {
+                for (index, param) in params.iter().enumerate() {
+                    // `build` reports the pattern of a top-level function at its place.
+                    if signature.owner.is_some() && param.name.is_empty() {
+                        errors.push((
+                            DeclPart::Param(index as u32),
+                            diag(
+                                "public-pattern-parameter",
+                                Span::default(),
+                                "A public function parameter has one name. Destructure it inside the body.",
+                            ),
+                        ));
+                    }
+                    if param.written == Written::Mut && !changes_in_place(&param.ty, sigs) {
+                        errors.push((
+                            DeclPart::ParamType(index as u32),
+                            crate::diag::unsupported(
+                                Span::default(),
+                                "An `&` parameter of this type in a public function",
+                            ),
+                        ));
+                    }
+                }
+            }
+            for (part, diagnostic) in errors {
                 sigs.errors.push(SigError {
-                    diagnostic: diag(code, Span::default(), message),
+                    diagnostic,
                     at: SigPlace::Decl(def, part),
                     label_at: Vec::new(),
                     edit_at: Vec::new(),
                 });
             }
         }
+    }
+}
+
+/// Whether every target changes the caller's value of an `&` parameter in place; the others need VAL6.
+fn changes_in_place(ty: &Ty, sigs: &Signatures) -> bool {
+    match ty {
+        Ty::Error | Ty::Array(_) | Ty::Map(..) | Ty::Set(_) => true,
+        Ty::Named(def, _) => matches!(sigs.defs[def].kind, DefKind::Record { .. }),
+        _ => false,
+    }
+}
+
+/// The path words that Rust takes as no name of an item or a field.
+const RUST_PATH_NAMES: &[&str] = &["self", "super", "crate", "Self"];
+
+/// The names of the fields and the variants of a type, each with its place.
+fn data_names(kind: &DefKind) -> Vec<(DeclPart, Box<str>)> {
+    match kind {
+        DefKind::Record { fields, .. } => (0..)
+            .zip(fields)
+            .map(|(index, field)| (DeclPart::Field(index), field.name.clone()))
+            .collect(),
+        DefKind::Enum { variants, .. } => (0..)
+            .zip(variants)
+            .flat_map(|(index, variant)| {
+                let fields = (0..).zip(&variant.fields).map(move |(at, field)| {
+                    (DeclPart::VariantField(index, at), field.name.clone())
+                });
+                std::iter::once((DeclPart::Variant(index), variant.name.clone())).chain(fields)
+            })
+            .collect(),
+        _ => Vec::new(),
     }
 }
 
@@ -1270,24 +1342,37 @@ fn public_names(files: &[ResolveInput<'_>], configs: &Configs, sigs: &mut Signat
             targets.push(config.target);
         }
     }
-    let mut names: FxHashMap<(Target, Option<FileId>, String), Vec<DefId>> = FxHashMap::default();
+    // The scope of a native name: its target, its file outside Swift and its owner.
+    type NativeName = (Target, Option<FileId>, Box<str>, String);
+    let mut names: FxHashMap<NativeName, Vec<DefId>> = FxHashMap::default();
     let mut reported = canoa_base::FxHashSet::default();
     let mut reserved_declarations = canoa_base::FxHashSet::default();
+    let mut reserved_members = canoa_base::FxHashSet::default();
     let mut reserved_parameters = canoa_base::FxHashSet::default();
     for input in files.iter().filter(|input| !input.file.is_declaration()) {
         for (index, declaration) in input.summary.decls.iter().enumerate() {
-            if declaration.vis != Vis::Public
-                || declaration.owner.is_some()
-                || !matches!(declaration.kind, DeclKind::Fn(_))
-            {
-                continue;
-            }
             let def = DefId {
                 file: input.file,
                 decl: DeclIndex(index as u32),
             };
+            let is_fn = matches!(declaration.kind, DeclKind::Fn(_));
+            if sigs.defs[&def].vis != Vis::Public
+                || !is_fn
+                    && !matches!(
+                        declaration.kind,
+                        DeclKind::Record { .. } | DeclKind::Enum { .. }
+                    )
+            {
+                continue;
+            }
+            // A member shares a name space with the other members of its type.
+            let owner = declaration.owner.map_or("".into(), |owner| {
+                input.summary.decls[owner.0 as usize].name.clone()
+            });
             for &target in &targets {
-                let native = if target == Target::Rust {
+                let native = if !is_fn {
+                    declaration.name.to_string()
+                } else if target == Target::Rust {
                     canoa_base::native_snake_name(&declaration.name)
                 } else {
                     canoa_base::native_camel_name(&declaration.name)
@@ -1302,7 +1387,7 @@ fn public_names(files: &[ResolveInput<'_>], configs: &Configs, sigs: &mut Signat
                     continue;
                 }
                 if target == Target::Rust
-                    && matches!(native.as_str(), "self" | "super" | "crate")
+                    && RUST_PATH_NAMES.contains(&native.as_str())
                     && reserved_declarations.insert(def)
                 {
                     sigs.errors.push(SigError {
@@ -1332,8 +1417,30 @@ fn public_names(files: &[ResolveInput<'_>], configs: &Configs, sigs: &mut Signat
                 } else {
                     "kotlin-reserved-name"
                 };
+                // A member of `Any` (kotlin.md, section 5.4).
+                let reserved = reserved
+                    || target == Target::Kotlin
+                        && is_fn
+                        && !owner.is_empty()
+                        && matches!(native.as_str(), "equals" | "hashCode" | "toString");
                 if reserved && reserved_declarations.insert(def) {
                     sigs.errors.push(SigError { diagnostic: diag(reserved_code, Span::default(), format!("The public native name `{native}` is reserved by the {target:?} runtime.")), at: SigPlace::Decl(def, DeclPart::Name), label_at: Vec::new(), edit_at: Vec::new() });
+                }
+                for (part, name) in data_names(&sigs.defs[&def].kind) {
+                    let (code, taken) = match target {
+                        Target::Rust => ("rust-reserved-public", RUST_PATH_NAMES),
+                        Target::Swift => (reserved_code, canoa_base::SWIFT_STANDARD_NAMES),
+                        Target::Kotlin => (reserved_code, canoa_base::KOTLIN_STANDARD_NAMES),
+                        Target::Ts => continue,
+                    };
+                    if taken.contains(&&*name) && reserved_members.insert((def, part)) {
+                        sigs.errors.push(SigError {
+                            diagnostic: diag(code, Span::default(), format!("The public name `{name}` is reserved by {target:?}. Choose another name.")),
+                            at: SigPlace::Decl(def, part),
+                            label_at: Vec::new(),
+                            edit_at: Vec::new(),
+                        });
+                    }
                 }
                 if let DefKind::Fn { params, .. } = &sigs.defs[&def].kind {
                     for (index, param) in params.iter().enumerate() {
@@ -1351,8 +1458,10 @@ fn public_names(files: &[ResolveInput<'_>], configs: &Configs, sigs: &mut Signat
                         }
                     }
                 }
-                let scope = (target != Target::Swift).then_some(input.file);
-                let prior = names.entry((target, scope, native.clone())).or_default();
+                let scope = (target != Target::Swift || !owner.is_empty()).then_some(input.file);
+                let prior = names
+                    .entry((target, scope, owner.clone(), native.clone()))
+                    .or_default();
                 if let Some(&first) = prior
                     .iter()
                     .find(|first| sigs.defs[first].cfg.0 & sigs.defs[&def].cfg.0 & active != 0)
@@ -1398,7 +1507,10 @@ fn public_type_error(ty: &Ty, sigs: &Signatures) -> Option<(&'static str, String
                 if def.file.is_declaration() && (def.file.0 >= PRELUDE_FILES || matches!(target.name.as_ref(), "Task" | "Range")) {
                     return Some(("boundary-type", format!("`{}` has no native boundary form.", target.name)));
                 }
-                if target.vis != Vis::Public && !def.file.is_declaration() && !matches!(target.kind, DefKind::ExternType { .. }) {
+                if matches!(target.kind, DefKind::ExternType { .. } | DefKind::Opaque { .. }) {
+                    return Some(("not-supported-yet", format!("`{}` in a public signature is not supported yet.", target.name)));
+                }
+                if target.vis != Vis::Public && !def.file.is_declaration() {
                     return Some(("non-public-type-in-public", format!("`{}` is not public and cannot stand in a public signature.", target.name)));
                 }
                 pending.extend(args.iter().rev());
@@ -1407,27 +1519,9 @@ fn public_type_error(ty: &Ty, sigs: &Signatures) -> Option<(&'static str, String
             Ty::Optional(inner) | Ty::Array(inner) | Ty::Set(inner) => pending.push(inner),
             Ty::Map(key, value) => pending.extend([value.as_ref(), key.as_ref()]),
             Ty::Tuple(parts) => pending.extend(parts.iter().rev()),
-            Ty::Fn { params, result, .. } => { pending.push(result); pending.extend(params.iter().rev()); }
+            Ty::Fn { .. } => return Some(("not-supported-yet", "A function value in a public signature is not supported yet.".into())),
             _ => {}
         }
-    }
-    if !matches!(
-        ty,
-        Ty::Error
-            | Ty::Bool
-            | Ty::Int
-            | Ty::Fixed(_)
-            | Ty::Float
-            | Ty::Char
-            | Ty::String
-            | Ty::Bytes
-            | Ty::Void
-            | Ty::Param(_)
-    ) {
-        return Some((
-            "not-supported-yet",
-            "This native public boundary type is not supported yet.".into(),
-        ));
     }
     None
 }
@@ -3094,7 +3188,13 @@ mod tests {
                 "{ name: string }[]",
             ),
             ("public fn impossible(value: never) {}", Some(4005), "never"),
-            ("public fn pending(value: int[]) {}", Some(2699), "int[]"),
+            ("public fn rows(value: int[][]?) {}", None, ""),
+            (
+                "public fn pending(run: () => int) {}",
+                Some(2699),
+                "() => int",
+            ),
+            ("public fn store(&value: int) {}", Some(2699), "int"),
         ] {
             let hirs = sources(&[source]);
             let inputs: Vec<_> = hirs

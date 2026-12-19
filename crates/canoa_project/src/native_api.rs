@@ -81,9 +81,10 @@ impl Snapshot {
             print_api(target, &legalize(&api, caps(target)))
         })
         .ok()?;
-        let prefix = format!("fn {}: ", signature.name);
-        text.lines()
-            .find_map(|line| line.strip_prefix(&prefix).map(str::to_string))
+        text.lines().find_map(|line| {
+            let (entry, head) = line.split_once(": ")?;
+            (entry.rsplit([' ', '.']).next()? == &*signature.name).then(|| head.to_string())
+        })
     }
 }
 fn print_api(target: Target, ir: &canoa_ir::FileIr) -> String {

@@ -1,0 +1,57 @@
+public enum Align: string { Left = "left", Right = "right" }
+public type Point = { x: int, y: int }
+public enum Shape {
+  Dot,
+  Circle(center: Point, radius: float),
+  Poly(points: Point[], align: Align?),
+}
+public type Page<T> = { items: T[], next?: int }
+public type Tree = { name: string, children: Tree[] }
+
+impl Point {
+  const origin: int = 0
+  fn moved(self, by: int): Point { return { x: self.x + by, y: self.y } }
+  fn move(&self, by: int) { self.x += by }
+  fn at(x: int): Point { return { x, y: Point.origin } }
+}
+
+public fn area(shape: Shape): float {
+  return match (shape) {
+    .Dot => 0.0,
+    .Circle(_, radius) => radius * radius * 3.0,
+    .Poly(points, _) => float(points.length),
+  }
+}
+
+public fn flip(align: Align): Align {
+  return align == .Left ? .Right : .Left
+}
+
+public fn push(&points: Point[], x: int): Point[] {
+  points.push(Point.at(x))
+  return points
+}
+
+public fn shift(&point: Point, by: int) { point.move(by) }
+
+public fn second(page: Page<Point>): Point? { return page.items.at(1) }
+
+public fn depth(tree: Tree): int {
+  let most = 0
+  for (const child of tree.children) { most = Math.max(most, depth(child)) }
+  return most + 1
+}
+
+public fn index(points: Point[], names: Set<string>): Map<string, [int, Point?]> {
+  let out = Map<string, [int, Point?]>()
+  for (const name of names) { out.set(name, [out.size, points.at(out.size)]) }
+  return out
+}
+
+public fn parse(text: string?): Result<int, string> {
+  return text == null ? .Err("empty") : .Ok(text!.bytes().length)
+}
+
+public async fn count(rows: int[][]?): int {
+  return rows?.length ?? 0
+}

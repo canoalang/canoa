@@ -401,7 +401,12 @@ impl<'a> Builder<'a> {
     fn vis(&mut self, node: NodeId) -> Vis {
         if let Some(t) = self.token(node, K::PublicKw) {
             // The checker of a binding reports `public-binding`, or that a valid one waits.
-            if !self.prelude && !matches!(self.kind(node), K::FnDecl | K::ConstDecl | K::LetDecl) {
+            if !self.prelude
+                && !matches!(
+                    self.kind(node),
+                    K::FnDecl | K::ConstDecl | K::LetDecl | K::TypeDecl | K::EnumDecl
+                )
+            {
                 let span = self.syn.tok_span(t);
                 self.diagnostics
                     .push(unsupported(span, "A `public` declaration"));
@@ -557,9 +562,6 @@ impl<'a> Builder<'a> {
             && let Some(list) = list
         {
             for param in self.syn.children(list) {
-                if self.kind(param) == K::Param && self.token(param, K::Amp).is_some() {
-                    self.later(param, "An `&` parameter of a public function");
-                }
                 if let Some(pattern) = self.child(param, is_pattern_kind)
                     && self.kind(pattern) != K::BindPattern
                 {
@@ -1552,9 +1554,6 @@ impl<'a> Builder<'a> {
             .unwrap_or_default();
         let fields = self.record_type_fields(record, false);
         if !self.prelude && !type_params.is_empty() {
-            if vis == Vis::Public {
-                self.later(node, "A public generic native record");
-            }
             self.check_generic_bounds(&type_params);
         }
         let texts = fields
@@ -1607,9 +1606,6 @@ impl<'a> Builder<'a> {
             .map(|list| self.type_params(list))
             .unwrap_or_default();
         if !self.prelude && !type_params.is_empty() {
-            if vis == Vis::Public {
-                self.later(node, "A public generic native enum");
-            }
             self.check_generic_bounds(&type_params);
         }
         let raw = self.child(node, is_type_kind).map(|ty| self.ty(ty));

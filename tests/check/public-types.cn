@@ -1,0 +1,31 @@
+type Hidden = { value: int }
+export enum Exported { One }
+extern fn now(): int { ts`0` rust`0` swift`0` kotlin`0L` }
+
+public type Todo = { id: int, tags: string[] }
+public enum Shape { Dot, Circle(center: Todo, radius: float) }
+public type Box<T> = { value: T }
+
+public type Leaky = { hidden: Hidden, exported: Exported?, inline: { x: int } } //~ non-public-type-in-public non-public-type-in-public inline-record-in-public
+public enum Leak { One(hidden: Hidden[]) } //~ non-public-type-in-public
+
+impl Todo {
+  fn label(self): string { return `${self.id}` }
+  fn hide(self): Hidden { return { value: self.id } } //~ non-public-type-in-public
+  fn ignore(self, _: int) {} //~ public-pattern-parameter
+}
+
+public fn change(&list: Todo[], &boxed: Box<int>, &map: Map<string, int>, &set: Set<int>) {
+  list.push({ id: boxed.value, tags: [] })
+  map.set("a", 1)
+  set.add(now())
+}
+
+public type Array = { value: int } //~ swift-reserved-name
+public type Fields = { Self: int, Int: string } //~ rust-reserved-public swift-reserved-name
+public type Meter = { value: int }
+impl Meter {
+  fn toString(self): string { return "" } //~ kotlin-reserved-name
+  fn read_value(self): int { return self.value }
+  fn readValue(self): int { return self.value } //~ public-name-collision
+}

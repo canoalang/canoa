@@ -345,6 +345,13 @@ fun cnIntIn(x: Long): Long {
     return x
 }
 
+/** A native collection as Canoa code holds it: a read-only Kotlin class such as that of `emptyList()` is copied. */
+fun <T> cnListIn(x: List<T>): MutableList<T> = if (x is MutableList<T>) x else ArrayList(x)
+
+fun <K, V> cnMapIn(x: Map<K, V>): MutableMap<K, V> = if (x is MutableMap<K, V>) x else LinkedHashMap(x)
+
+fun <T> cnSetIn(x: Set<T>): MutableSet<T> = if (x is MutableSet<T>) x else LinkedHashSet(x)
+
 /** Replaces unpaired UTF-16 surrogates at a native string boundary (G10). */
 fun cnStringIn(value: String): String {
     val out = StringBuilder(value.length)

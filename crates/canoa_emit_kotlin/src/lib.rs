@@ -196,7 +196,7 @@ pub fn print_api(api: &FileIr) -> String {
         Some(Target::Kotlin),
         "CN0001: `print_api` of Kotlin got an IR that `legalize` did not prepare for Kotlin"
     );
-    let mut entries: Vec<(String, String)> = api
+    let mut entries: Vec<(String, &str, String)> = api
         .items
         .iter()
         .filter_map(|item| match &item.kind {
@@ -210,6 +210,7 @@ pub fn print_api(api: &FileIr) -> String {
                 } else {
                     names::raw(&func.name)
                 },
+                "fn",
                 format!(
                     "{}{}",
                     printer::entry_head(api, func),
@@ -220,11 +221,15 @@ pub fn print_api(api: &FileIr) -> String {
                     }
                 ),
             )),
-            ItemKind::Fn(_)
-            | ItemKind::State(_)
-            | ItemKind::Main(_)
-            | ItemKind::Type(_)
-            | ItemKind::Derived(_) => None,
+            ItemKind::Type(id) => {
+                let declaration = &api.decls[*id];
+                Some((
+                    names::raw(&declaration.name),
+                    declaration.kind.word(),
+                    printer::type_head(api, declaration),
+                ))
+            }
+            ItemKind::Fn(_) | ItemKind::State(_) | ItemKind::Main(_) | ItemKind::Derived(_) => None,
         })
         .collect();
     if entries.is_empty() {
@@ -232,8 +237,8 @@ pub fn print_api(api: &FileIr) -> String {
     }
     entries.sort_by(|a, b| a.0.cmp(&b.0));
     let mut out = format!("\nmodule {}\n", api.module);
-    for (name, head) in entries {
-        out.push_str(&format!("fn {name}: {head}\n"));
+    for (name, kind, head) in entries {
+        out.push_str(&format!("{kind} {name}: {head}\n"));
     }
     out
 }

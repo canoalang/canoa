@@ -960,6 +960,14 @@ pub enum DeclKind {
 }
 
 impl DeclKind {
+    /// The word of the declaration in the recorded API (`language/interop.md`, section 10.2).
+    pub fn word(&self) -> &'static str {
+        match self {
+            Self::Enum { .. } => "enum",
+            _ => "type",
+        }
+    }
+
     /// The native types of an `extern type` for one target.
     pub fn foreign(&self, target: Target) -> impl Iterator<Item = &ForeignEntry> {
         let entries = match self {
@@ -1148,6 +1156,9 @@ pub struct Func {
     pub kotlin_inline: bool,
     /// The function lies on a cycle of the call graph (MOD7).
     pub recursive: bool,
+    /// Set by `legalize`: the checks below the top of each parameter that the native entry of a `public` function
+    /// makes (`language/interop.md`, section 9.4).
+    pub entry: Block,
     /// An `extern fn`; the body holds only the checks of the values of the native code (FFI2).
     pub native: Option<Box<Native>>,
     pub owner: Option<DeclId>,

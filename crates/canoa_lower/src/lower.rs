@@ -427,6 +427,7 @@ pub(crate) fn lower(
                         },
                         kotlin_inline: false,
                         recursive: false,
+                        entry: Default::default(),
                         native: None,
                         owner: None,
                         method: false,
@@ -519,6 +520,7 @@ pub(crate) fn lower(
                     isolation: i::Isolation::MainActor,
                     kotlin_inline: false,
                     recursive: false,
+                    entry: Default::default(),
                     native: None,
                     owner: None,
                     method: false,
@@ -566,6 +568,7 @@ pub(crate) fn lower(
                     },
                     kotlin_inline: false,
                     recursive: is_recursive(facts, def),
+                    entry: Default::default(),
                     native,
                     owner,
                     method: sig.receiver.is_some() && owner.is_some(),
@@ -683,6 +686,7 @@ pub(crate) fn lower(
                         },
                         kotlin_inline: false,
                         recursive: false,
+                        entry: Default::default(),
                         native: None,
                         owner: None,
                         method: false,
@@ -780,7 +784,7 @@ fn is_recursive(facts: &h::FactsView, def: h::DefId) -> bool {
         .is_ok_and(|at| facts.fns[at].1.recursive)
 }
 
-fn generic_parameters(parameters: &[h::TypeParamTy]) -> Vec<i::TypeParam> {
+pub(crate) fn generic_parameters(parameters: &[h::TypeParamTy]) -> Vec<i::TypeParam> {
     parameters
         .iter()
         .map(|parameter| {
@@ -824,7 +828,7 @@ fn generic_parameters(parameters: &[h::TypeParamTy]) -> Vec<i::TypeParam> {
         .collect()
 }
 
-fn visibility(vis: h::Vis) -> i::Vis {
+pub(crate) fn visibility(vis: h::Vis) -> i::Vis {
     match vis {
         h::Vis::Private => i::Vis::Private,
         h::Vis::Export => i::Vis::Export,
@@ -2226,6 +2230,7 @@ cfg: None,
                 },
                 kotlin_inline: false,
                 recursive: false,
+                entry: Default::default(),
                 native: None,
                 owner: None,
                 method: false,
@@ -2284,6 +2289,7 @@ cfg: None,
                 },
                 kotlin_inline: false,
                 recursive: false,
+                entry: Default::default(),
                 native: None,
                 owner: None,
                 method: false,
@@ -2427,6 +2433,7 @@ cfg: None,
             isolation: i::Isolation::Nonisolated,
             kotlin_inline: false,
             recursive: false,
+            entry: Default::default(),
             native: None,
             owner: None,
             method: false,
@@ -2599,6 +2606,7 @@ cfg: None,
                     },
                     kotlin_inline: false,
                     recursive: is_recursive(self.facts, def),
+                    entry: Default::default(),
                     native: native.as_deref().map(native_head),
                     owner: owner_decl,
                     method,
@@ -2690,6 +2698,7 @@ fn copy_head(ty: i::TypeId, name: &str, vis: i::Vis, origin: i::Origin) -> i::Fu
         isolation: i::Isolation::Nonisolated,
         kotlin_inline: false,
         recursive: false,
+        entry: Default::default(),
         native: None,
         owner: None,
         method: false,
@@ -2699,7 +2708,7 @@ fn copy_head(ty: i::TypeId, name: &str, vis: i::Vis, origin: i::Origin) -> i::Fu
     }
 }
 
-fn constant_literal(value: h::Lit, ty: &i::Type) -> i::Lit {
+pub(crate) fn constant_literal(value: h::Lit, ty: &i::Type) -> i::Lit {
     match value {
         h::Lit::Null => i::Lit::Null,
         h::Lit::Bool(value) => i::Lit::Bool(value),

@@ -542,6 +542,7 @@ fn refs_for(
     match &mut item.kind {
         ItemKind::Fn(func) | ItemKind::Derived(canoa_ir::Derived { func, .. }) => {
             pattern_block_copies(&func.body, &func.locals, copy);
+            block(&mut func.entry, visit, copy, printing);
             block(&mut func.body, visit, copy, printing)
         }
         ItemKind::Type(_) => {}

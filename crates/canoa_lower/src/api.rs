@@ -1,6 +1,6 @@
 //! Body-independent native function signatures, shared by API recording and hover.
-use canoa_base::{FileId, IdVec, Span};
-use canoa_check::{DefKind, Facts, Signatures, Ty, Vis};
+use canoa_base::{FileId, FxHashMap, IdVec, Span};
+use canoa_check::{DefId, DefKind, DefSig, Facts, FieldTy, ParamTy, Signatures, Ty, Vis, Written};
 use canoa_ir as i;
 
 pub(crate) fn lower(
@@ -10,7 +10,7 @@ pub(crate) fn lower(
     facts: &Facts,
     decls: crate::ApiDecls,
 ) -> i::FileIr {
-    let mut ir = i::FileIr {
+    let ir = i::FileIr {
         module: module.into(),
         source: i::SourceInfo {
             file: signatures
@@ -51,28 +51,98 @@ pub(crate) fn lower(
         .collect();
     definitions
         .sort_by(|(left, a), (right, b)| a.name.cmp(&b.name).then(left.decl.cmp(&right.decl)));
+    let mut api = Api {
+        ir,
+        signatures,
+        decls: FxHashMap::default(),
+        order: Vec::new(),
+    };
     for (def, signature) in definitions {
-        let DefKind::Fn {
-            type_params,
-            params,
-            result,
-            is_async,
-            ..
-        } = &signature.kind
-        else {
-            continue;
+        let kind = match &signature.kind {
+            DefKind::Record { .. } | DefKind::Enum { .. } => {
+                i::ItemKind::Type(api.declaration(*def))
+            }
+            DefKind::Fn {
+                type_params,
+                receiver,
+                params,
+                result,
+                is_async,
+                ..
+            } => {
+                assert!(
+                    type_params.is_empty(),
+                    "checked native function has no type parameters"
+                );
+                let isolation = if facts.free.contains(&canoa_check::FnKey::Def(*def)) {
+                    i::Isolation::Nonisolated
+                } else {
+                    i::Isolation::MainActor
+                };
+                i::ItemKind::Fn(
+                    api.function(signature, *receiver, params, result, *is_async, isolation),
+                )
+            }
+            _ => continue,
         };
-        assert!(
-            type_params.is_empty(),
-            "checked native function has no type parameters"
-        );
+        api.ir.items.push(i::Item {
+            attrs: Vec::new(),
+            cfg: None,
+            origin: i::Origin::Made(Span::default()),
+            kind,
+        });
+    }
+    // Each type that a signature names, with the types of its fields.
+    let mut next = 0;
+    while let Some(&def) = api.order.get(next) {
+        api.fill(def);
+        next += 1;
+    }
+    let types: Vec<_> = api.ir.types.iter().map(|(ty, _)| ty).collect();
+    for ty in types {
+        api.ir.materialize_record_fields(ty);
+    }
+    api.ir
+}
+
+struct Api<'a> {
+    ir: i::FileIr,
+    signatures: &'a Signatures,
+    decls: FxHashMap<DefId, i::DeclId>,
+    order: Vec<DefId>,
+}
+
+impl Api<'_> {
+    fn function(
+        &mut self,
+        signature: &DefSig,
+        receiver: Option<Written>,
+        params: &[ParamTy],
+        result: &Ty,
+        is_async: bool,
+        isolation: i::Isolation,
+    ) -> i::Func {
+        let owner = signature.owner.and_then(|owner| {
+            let DefKind::Impl { target, .. } = &self.signatures.defs[&owner].kind else {
+                return None;
+            };
+            target.as_ref()
+        });
+        let this = owner.map(|target| self.ty(target));
+        let receiver = receiver
+            .zip(this)
+            .map(|(written, ty)| ("self".into(), ty, written));
+        let mut written: Vec<(Box<str>, i::TypeId, Written)> = receiver.into_iter().collect();
+        let method = !written.is_empty();
+        for param in params {
+            written.push((param.name.clone(), self.ty(&param.ty), param.written));
+        }
         let mut locals = IdVec::new();
-        let params = params
-            .iter()
-            .map(|param| {
-                let ty = ty(&mut ir, &param.ty);
-                let local = locals.push(i::Local {
-                    name: i::Name::User(param.name.clone()),
+        let params = written
+            .into_iter()
+            .map(|(name, ty, written)| i::Param {
+                local: locals.push(i::Local {
+                    name: i::Name::User(name),
                     ty,
                     kind: i::LocalKind::Param,
                     repr: i::LocalRepr::Plain,
@@ -80,55 +150,145 @@ pub(crate) fn lower(
                     unused: false,
                     counter: None,
                     origin: i::Origin::Made(Span::default()),
-                });
-                i::Param {
-                    local,
-                    mode: i::ParamMode::Read,
-                }
+                }),
+                mode: match written {
+                    Written::Plain => i::ParamMode::Read,
+                    Written::Mut => i::ParamMode::Mut,
+                },
             })
             .collect();
-        let result = ty(&mut ir, result);
-        ir.items.push(i::Item {
-            attrs: Vec::new(),
-            cfg: None,
-            origin: i::Origin::Made(Span::default()),
-            kind: i::ItemKind::Fn(i::Func {
-                type_params: Vec::new(),
-                name: i::Name::User(signature.name.clone()),
-                vis: i::Vis::Public,
-                params,
-                result,
-                is_async: *is_async,
-                isolation: if facts.free.contains(&canoa_check::FnKey::Def(*def)) {
-                    i::Isolation::Nonisolated
-                } else {
-                    i::Isolation::MainActor
-                },
-                kotlin_inline: false,
-                recursive: false,
-                native: None,
-                owner: None,
-                method: false,
-                locals,
-                labels: IdVec::new(),
-                body: i::Block { stmts: Vec::new() },
+        i::Func {
+            type_params: Vec::new(),
+            name: i::Name::User(signature.name.clone()),
+            vis: i::Vis::Public,
+            params,
+            result: self.ty(result),
+            is_async,
+            isolation,
+            kotlin_inline: false,
+            recursive: false,
+            entry: Default::default(),
+            native: None,
+            owner: this.map(|ty| match self.ir.types[ty] {
+                i::Type::Named { decl, .. } => decl,
+                _ => unreachable!("an `impl` names a type"),
             }),
-        });
+            method,
+            locals,
+            labels: IdVec::new(),
+            body: i::Block { stmts: Vec::new() },
+        }
     }
-    ir
-}
-fn ty(ir: &mut i::FileIr, ty: &Ty) -> i::TypeId {
-    let ty = match ty {
-        Ty::Void => i::Type::Void,
-        Ty::Bool => i::Type::Bool,
-        Ty::Int => i::Type::Int,
-        Ty::Float => i::Type::Float,
-        Ty::Fixed(fixed) => i::Type::Fixed(*fixed),
-        Ty::Char => i::Type::Char,
-        Ty::Bytes => i::Type::Bytes,
-        Ty::TextWriter => i::Type::TextWriter,
-        Ty::String => i::Type::String,
-        _ => panic!("a checked public function has an unsupported native boundary type: {ty:?}"),
-    };
-    crate::lower::intern(ir, ty)
+
+    fn declaration(&mut self, def: DefId) -> i::DeclId {
+        if let Some(id) = self.decls.get(&def) {
+            return *id;
+        }
+        let signature = &self.signatures.defs[&def];
+        let type_params: &[_] = match &signature.kind {
+            DefKind::Record { type_params, .. } | DefKind::Enum { type_params, .. } => type_params,
+            _ => &[],
+        };
+        let (module, source) = self
+            .signatures
+            .modules
+            .get(&def.file)
+            .cloned()
+            .unwrap_or_else(|| (self.ir.module.clone(), self.ir.source.file.clone()));
+        let id = self.ir.decls.push(i::TypeDecl {
+            local_name: None,
+            cfg: None,
+            type_params: crate::lower::generic_parameters(type_params),
+            name: if self.signatures.prelude_result == Some(def) {
+                i::Name::Made(i::MadeName::Result)
+            } else {
+                i::Name::User(signature.name.clone())
+            },
+            module,
+            source,
+            vis: crate::lower::visibility(signature.vis),
+            kind: i::DeclKind::Record { fields: Vec::new() },
+            native: i::NativeDerives::default(),
+        });
+        self.decls.insert(def, id);
+        self.order.push(def);
+        id
+    }
+
+    fn fill(&mut self, def: DefId) {
+        let kind = match &self.signatures.defs[&def].kind {
+            DefKind::Record { fields, .. } => i::DeclKind::Record {
+                fields: self.fields(fields),
+            },
+            DefKind::Enum { raw, variants, .. } => {
+                let kind = match raw {
+                    Some(Ty::String) => Some(i::RawKind::String),
+                    Some(_) => Some(i::RawKind::Int),
+                    None => None,
+                };
+                let raw_type = match raw {
+                    Some(Ty::String) => i::Type::String,
+                    _ => i::Type::Int,
+                };
+                let variants = variants
+                    .iter()
+                    .map(|variant| i::VariantDecl {
+                        name: i::Name::User(variant.name.clone()),
+                        fields: self.fields(&variant.fields),
+                        raw: variant
+                            .raw
+                            .clone()
+                            .map(|value| crate::lower::constant_literal(value, &raw_type)),
+                    })
+                    .collect();
+                i::DeclKind::Enum {
+                    variants,
+                    raw: kind,
+                    swift_moved_case: false,
+                }
+            }
+            kind => panic!("a checked native boundary has the declaration {kind:?}"),
+        };
+        self.ir.decls[self.decls[&def]].kind = kind;
+    }
+
+    fn fields(&mut self, fields: &[FieldTy]) -> Vec<i::FieldDecl> {
+        fields
+            .iter()
+            .map(|field| i::FieldDecl {
+                name: i::Name::User(field.name.clone()),
+                ty: self.ty(&field.ty),
+                optional: field.optional,
+                default: None,
+                indirect: field.indirect,
+            })
+            .collect()
+    }
+
+    fn ty(&mut self, ty: &Ty) -> i::TypeId {
+        let ty = match ty {
+            Ty::Param(index) => i::Type::Param(*index),
+            Ty::Void => i::Type::Void,
+            Ty::Bool => i::Type::Bool,
+            Ty::Int => i::Type::Int,
+            Ty::Float => i::Type::Float,
+            Ty::Fixed(fixed) => i::Type::Fixed(*fixed),
+            Ty::Char => i::Type::Char,
+            Ty::Bytes => i::Type::Bytes,
+            Ty::String => i::Type::String,
+            Ty::Optional(inner) => i::Type::Optional(self.ty(inner)),
+            Ty::Array(element) => i::Type::Array(self.ty(element)),
+            Ty::Set(element) => i::Type::Set(self.ty(element)),
+            Ty::Map(key, value) => i::Type::Map(self.ty(key), self.ty(value)),
+            Ty::Tuple(parts) => i::Type::Tuple(parts.iter().map(|part| self.ty(part)).collect()),
+            Ty::Named(def, args) => i::Type::Named {
+                decl: self.declaration(*def),
+                args: args.iter().map(|ty| self.ty(ty)).collect(),
+            },
+            _ => {
+                panic!("a checked public function has an unsupported native boundary type: {ty:?}")
+            }
+        };
+        crate::lower::intern(&mut self.ir, ty)
+    }
 }

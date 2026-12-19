@@ -67,6 +67,25 @@ pub(crate) fn run(ir: &mut i::FileIr, target: Target) {
         let i::ItemKind::Fn(func) = &checks.ir.items[index].kind else {
             continue;
         };
+        if func.vis == i::Vis::Public && !func.is_hosted(target) {
+            let origin = checks.ir.items[index].origin;
+            let params: Vec<_> = func
+                .params
+                .iter()
+                .map(|param| (param.local, func.locals[param.local].ty))
+                .collect();
+            let mut stmts = Vec::new();
+            for (local, ty) in params {
+                if !checks.converted(ty) {
+                    stmts.extend(checks.part(read(local, ty, origin), origin));
+                }
+            }
+            let i::ItemKind::Fn(func) = &mut checks.ir.items[index].kind else {
+                unreachable!()
+            };
+            func.entry.stmts = stmts;
+            continue;
+        }
         if !func.calls_native() {
             continue;
         }
@@ -172,6 +191,7 @@ fn head(
         isolation,
         kotlin_inline: false,
         recursive: false,
+        entry: Default::default(),
         native: None,
         owner: None,
         method: false,
