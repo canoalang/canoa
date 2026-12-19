@@ -93,6 +93,7 @@ pub(crate) fn sample() -> FileIr {
                     is_async: false,
                     isolation: Isolation::Nonisolated,
                     kotlin_inline: false,
+                    native: None,
                     owner: None,
                     method: false,
                     locals,
@@ -122,6 +123,7 @@ pub(crate) fn sample() -> FileIr {
         copies: Vec::new(),
         copy_fns: Vec::new(),
         warnings: Vec::new(),
+        raw: Vec::new(),
         legal_for: None,
     }
 }

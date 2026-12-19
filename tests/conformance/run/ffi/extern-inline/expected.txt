@@ -1,0 +1,18 @@
+42
+<n>
+managed
+p:1:a+b!
+q:2:?
+["x", "y"]
+null
+2
+5
+null
+w.
+é
+7
+Infinity
+[2, 4]
+["a", "b", "c"]
+before
+native

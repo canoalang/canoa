@@ -57,7 +57,7 @@ pub(super) fn parts(ty: &Ty) -> Vec<&Ty> {
 
 pub(super) fn signature(kind: &DefKind) -> Vec<(DeclPart, &Ty)> {
     match kind {
-        DefKind::Fn { params, result, .. } | DefKind::ExternFn { params, result, .. } => params
+        DefKind::Fn { params, result, .. } => params
             .iter()
             .enumerate()
             .map(|(i, p)| (DeclPart::ParamType(i as u32), &p.ty))

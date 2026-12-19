@@ -92,8 +92,12 @@ mod tests {
             r#"extern fn hosted(value: string): int
             test "hosted" { const result: int = hosted("value"); assertEqual(result, 7) }"#,
         );
-        assert!(hir.diagnostics.iter().any(|d| d.code.0 == 2699));
-        assert!(sigs.errors.is_empty(), "{:?}", sigs.errors);
+        assert!(hir.diagnostics.is_empty(), "{:?}", hir.diagnostics);
+        assert!(
+            sigs.errors.iter().all(|e| e.diagnostic.code.0 == 2699),
+            "{:?}",
+            sigs.errors
+        );
         assert!(typed.diagnostics.is_empty(), "{:?}", typed.diagnostics);
         let signature = sigs
             .defs
@@ -101,7 +105,7 @@ mod tests {
             .find(|d| d.name.as_ref() == "hosted")
             .unwrap();
         assert!(
-            matches!(&signature.kind, crate::DefKind::ExternFn { params, result: crate::Ty::Int, is_async: false, .. } if params.len() == 1 && params[0].ty == crate::Ty::String)
+            matches!(&signature.kind, crate::DefKind::Fn { params, result: crate::Ty::Int, is_async: false, native: true, .. } if params.len() == 1 && params[0].ty == crate::Ty::String)
         );
         for source in [
             r#"extern fn hosted(value: string): int; test "argument" { hosted(1) }"#,

@@ -174,12 +174,6 @@ fn def_detail(def: DefId, sigs: &Signatures) -> (u8, String) {
             result,
             is_async,
             ..
-        }
-        | DefKind::ExternFn {
-            params,
-            result,
-            is_async,
-            ..
         } => (
             3,
             format!(
@@ -1363,7 +1357,7 @@ pub fn signature_help(file: &FileResult, sigs: &Signatures, at: u32) -> Option<S
         String::new()
     };
     let names = signature.and_then(|d| match &d.kind {
-        DefKind::Fn { params, .. } | DefKind::ExternFn { params, .. } => Some(params),
+        DefKind::Fn { params, .. } => Some(params),
         _ => None,
     });
     let name = signature.map_or("", |d| match &d.kind {
@@ -1503,7 +1497,7 @@ pub fn symbols(file: &FileResult) -> Vec<DocumentSymbol> {
             }
         };
         let kind = match &declaration.kind {
-            K::Fn { .. } | K::ExternFn { .. } => {
+            K::Fn { .. } => {
                 if declaration.parent.is_some() {
                     6
                 } else {
@@ -1537,7 +1531,6 @@ pub fn symbols(file: &FileResult) -> Vec<DocumentSymbol> {
                 name = format!("test {test_name:?}");
                 12
             }
-            K::Raw(_) => return None,
         };
         Some(DocumentSymbol {
             name,

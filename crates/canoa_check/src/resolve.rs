@@ -2,6 +2,7 @@
 
 pub(crate) mod configurations;
 mod display;
+mod externs;
 mod generic_records;
 pub use display::closed_error_type_name;
 pub(crate) use display::displayable;
@@ -426,6 +427,8 @@ pub enum DefKind {
         is_async: bool,
         intrinsic: Option<Box<str>>,
         marks: Marks,
+        /// An `extern fn` (FFI2).
+        native: bool,
     },
     Record {
         type_params: Vec<TypeParamTy>,
@@ -449,12 +452,6 @@ pub enum DefKind {
     /// The type of the name. `None`: a private binding with no written type; step 3 infers it.
     Const(Option<Ty>),
     Let(Option<Ty>),
-    ExternFn {
-        params: Vec<ParamTy>,
-        result: Ty,
-        is_async: bool,
-        inline: Vec<Target>,
-    },
     ExternType {
         entries: Vec<(Target, Box<str>)>,
     },
@@ -870,6 +867,7 @@ pub fn resolve(files: &[ResolveInput<'_>], configs: &Configs) -> Signatures {
     generic_records::validate(&mut sigs, &alias_uses.into_inner());
     resolve_impls(files, configs, &mut sigs);
     public_signatures(files, &mut sigs);
+    externs::signatures(files, configs, &mut sigs);
     public_names(files, configs, &mut sigs);
     visibility::exports(files, configs, &mut sigs);
     visibility::swift_names(files, configs, &mut sigs);
@@ -2087,14 +2085,6 @@ impl Types<'_> {
                         }
                     }
                 }
-                if let DeclKind::ExternFn { inline, .. } = &decl.kind {
-                    return DefKind::ExternFn {
-                        params,
-                        result,
-                        is_async: sig.is_async,
-                        inline: inline.clone(),
-                    };
-                }
                 DefKind::Fn {
                     type_params,
                     receiver: sig.receiver,
@@ -2103,6 +2093,7 @@ impl Types<'_> {
                     is_async: sig.is_async,
                     intrinsic: decl.intrinsic.clone(),
                     marks: sig.marks,
+                    native: matches!(decl.kind, DeclKind::ExternFn { .. }),
                 }
             }
             DeclKind::Impl { type_params } => DefKind::Impl {

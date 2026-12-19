@@ -467,6 +467,7 @@ impl Body {
             is_async: false,
             isolation: Isolation::Nonisolated,
             kotlin_inline: false,
+            native: None,
             owner: None,
             method: false,
             locals: self.locals,
@@ -628,6 +629,7 @@ pub(crate) fn module_with(path: &str, others: Vec<OtherItem>, items: Vec<ItemKin
         })
         .collect();
     FileIr {
+        raw: Vec::new(),
         spawns: false,
         tests: Vec::new(),
         module: path.into(),

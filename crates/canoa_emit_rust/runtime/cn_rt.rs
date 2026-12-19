@@ -40,6 +40,14 @@ pub fn trap(kind: &str) -> ! {
     })
 }
 
+/// The entry conversion of an `int` (FFI9, rule 5).
+pub fn int_in(x: i64) -> i64 {
+    if !(-9007199254740991..=9007199254740991).contains(&x) {
+        trap("conversion out of range");
+    }
+    x
+}
+
 /// The native entry preserves Canoa traps and converts foreign panics.
 pub fn cn_entry<T>(run: impl FnOnce() -> T) -> T {
     match panic::catch_unwind(AssertUnwindSafe(run)) {

@@ -821,7 +821,11 @@ impl<'a> Checker<'a> {
                 )
                 .any(|error| span.start <= error.start && error.start <= span.end)
         });
+        let native = item.is_some_and(|item| {
+            matches!(&self.hir.items[item].kind, ItemKind::Fn { sig, body } if sig.native.is_some() && id == *body)
+        });
         if !initializer
+            && !native
             && !incomplete_body
             && !matches!(check.table.values[result], TypeData::Void | TypeData::Error)
             && !matches!(check.table.values[found], TypeData::Never)
@@ -960,6 +964,7 @@ impl<'a> Checker<'a> {
                 w1_pairs: Vec::new(),
                 // A closure runs on the main actor, and a value of a type parameter cannot be sent there.
                 unknown: if unknown
+                    || native
                     || !check.type_parameters().is_empty() && !check.out.lambda_values.is_empty()
                 {
                     yes
@@ -2423,12 +2428,6 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 let sig = &self.sigs.defs[&def];
                 match &sig.kind {
                     DefKind::Fn {
-                        params,
-                        result,
-                        is_async,
-                        ..
-                    }
-                    | DefKind::ExternFn {
                         params,
                         result,
                         is_async,
@@ -5216,9 +5215,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             }
         }
         let param_sigs = def.and_then(|def| match &self.sigs.defs[&def].kind {
-            DefKind::Fn { params, .. } | DefKind::ExternFn { params, .. } => {
-                Some(params.as_slice())
-            }
+            DefKind::Fn { params, .. } => Some(params.as_slice()),
             _ => None,
         });
         let has_rest = param_sigs.is_some_and(|s| s.last().is_some_and(|p| p.rest));

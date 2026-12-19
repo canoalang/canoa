@@ -1,0 +1,68 @@
+type Pair = { left: int, right: int }
+
+extern fn twice(x: int): int {
+  ts`x`
+  rust`x`
+  ts`x + 1` //~ extern-duplicate-entry
+  swift`x`
+  kotlin`x`
+}
+
+extern fn rest(...names: string[]) { //~ extern-rest-parameter
+  ts`undefined`
+  rust`()`
+  swift`()`
+  kotlin`Unit`
+}
+
+extern fn pattern({ left, right }: Pair, _: int) { //~ extern-pattern-parameter extern-pattern-parameter
+  ts`undefined`
+  rust`()`
+  swift`()`
+  kotlin`Unit`
+}
+
+extern fn writer(out: TextWriter) { //~ boundary-type
+  ts`undefined`
+  rust`()`
+  swift`()`
+  kotlin`Unit`
+}
+
+extern fn stop(): never { //~ boundary-type
+  ts`undefined`
+  rust`()`
+  swift`()`
+  kotlin`Unit`
+}
+
+#if (rust && linux) {
+  rust`fn a() {}` //~ rust-raw-block-condition
+}
+#if (debug) {
+  rust`fn b() {}` //~ rust-raw-block-condition
+  swift`func b() {}`
+}
+#if (rust && !swift) {
+  rust`fn c() {}`
+}
+
+extern fn shape(): string {
+  ts`"one" + //~ raw-text-shape
+    "two"`
+  rust```
+    "onetwo".to_string()
+  ```
+  swift`"onetwo"`
+  kotlin`"onetwo"`
+}
+
+export fn main() {
+  const text: string = twice(1) //~ type-mismatch
+  print(text)
+  twice("x") //~ type-mismatch
+  rest()
+  pattern({ left: 1, right: 2 }, 1)
+  print(shape())
+  stop()
+}

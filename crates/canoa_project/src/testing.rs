@@ -32,7 +32,8 @@ impl Snapshot {
         configuration: Configuration,
     ) -> bool {
         if diagnostic.code.0 != 2699
-            || diagnostic.message != "An `extern fn` is not supported yet in this version."
+            || diagnostic.message
+                != "The host form of an `extern fn` is not supported yet in this version."
         {
             return false;
         }
@@ -41,7 +42,7 @@ impl Snapshot {
         };
         hir.items.iter().any(|(id, item)| {
             configuration.eval(&item.cfg) && hir.index.items[id] == diagnostic.span
-                && matches!(&item.kind, ItemKind::ExternFn { inline, .. } if !inline.iter().any(|raw| raw.target == configuration.target))
+                && matches!(&item.kind, ItemKind::Fn { sig, .. } if sig.native.as_ref().is_some_and(|inline| !inline.iter().any(|raw| raw.target == configuration.target)))
         })
     }
     pub fn test_plan(

@@ -4,7 +4,9 @@
 //! The diagnostics of step 1 here are the forms that the tree shows and later steps cannot see: a form
 //! that M1 does not have (`not-supported-yet`), and the errors that need the syntax.
 
-use canoa_base::{CfgExpr, CfgName, Diagnostic, FileId, IdVec, Interner, LineIndex, Span, Symbol};
+use canoa_base::{
+    CfgExpr, CfgName, Diagnostic, FileId, IdVec, Interner, LineIndex, Platform, Span, Symbol,
+};
 use canoa_syntax::{NodeId, Parse, SyntaxKind as K};
 
 use crate::PatStep;
@@ -66,6 +68,7 @@ pub(crate) fn build(file: FileId, text: &str, parse: &Parse) -> FileHir {
         prelude: file.is_declaration(),
         names: Interner::default(),
         items: IdVec::new(),
+        raw: Vec::new(),
         item_spans: IdVec::new(),
         bodies: IdVec::new(),
         body_spans: IdVec::new(),
@@ -95,6 +98,7 @@ pub(crate) fn build(file: FileId, text: &str, parse: &Parse) -> FileHir {
         text: text.into(),
         names: b.names,
         items: b.items,
+        raw: b.raw,
         bodies: b.bodies,
         types: b.types,
         summary: b.summary,
@@ -170,6 +174,7 @@ struct Builder<'a> {
     prelude: bool,
     names: Interner,
     items: IdVec<ItemId, Item>,
+    raw: Vec<crate::RawText>,
     item_spans: IdVec<ItemId, Span>,
     bodies: IdVec<BodyId, Body>,
     body_spans: IdVec<BodyId, BodySpans>,
@@ -380,7 +385,7 @@ impl<'a> Builder<'a> {
             K::ExternTypeDecl => self.other_decl(node, "An `extern type` declaration"),
             K::TestDecl if self.cfg != CfgExpr::True => self.later(node, "A `test` under `#if`"),
             K::TestDecl => self.test_decl(node),
-            K::RawBlock => self.later(node, "Raw target text"),
+            K::RawBlock => self.raw_block(node),
             K::IfDirective => {
                 self.branches(node, Self::top);
             }
@@ -492,8 +497,8 @@ impl<'a> Builder<'a> {
         let (name, name_text) = self.decl_name(node);
         let user = !self.prelude;
         let is_extern = self.token(node, K::ExternKw).is_some();
-        if user && is_extern {
-            self.later(node, "An `extern fn`");
+        if user && is_extern && owner.is_some() {
+            self.later(node, "An `extern fn` of an `impl`");
         }
         let is_async = self.token(node, K::AsyncKw).is_some();
         if user && is_async {
@@ -552,20 +557,13 @@ impl<'a> Builder<'a> {
             self.diagnostics.push(error);
         }
         let fn_name = self.names.name(name).to_owned();
-        let body = (!is_extern)
-            .then(|| self.body(receiver, &patterns, block, span, owner.is_some(), &fn_name));
-        let inline: Vec<_> = if is_extern {
-            self.child(node, |kind| kind == K::RawBody)
-                .into_iter()
-                .flat_map(|body| self.syn.elems(body))
-                .filter_map(|element| match element {
-                    El::Token(token) if self.syn.tok(token) == K::RawText => self.raw_entry(token),
-                    _ => None,
-                })
-                .collect()
-        } else {
-            Vec::new()
-        };
+        let body = self.body(receiver, &patterns, block, span, owner.is_some(), &fn_name);
+        let native = is_extern.then(|| {
+            if let Some(list) = list {
+                self.extern_parameters(list);
+            }
+            self.raw_entries(node, "fn", &fn_name)
+        });
         let sig_text = FnSigText {
             type_params: type_params.iter().map(|p| self.param_text(p)).collect(),
             receiver,
@@ -584,13 +582,17 @@ impl<'a> Builder<'a> {
             cfg: self.cfg.clone(),
             owner: owner.map(|(decl, _)| decl),
             intrinsic,
-            kind: if is_extern {
-                DeclKind::ExternFn {
+            kind: match &native {
+                Some(entries) => DeclKind::ExternFn {
                     sig: sig_text,
-                    inline: inline.iter().map(|entry| entry.target).collect(),
-                }
-            } else {
-                DeclKind::Fn(sig_text)
+                    // A body with a syntax error says nothing about the targets that need the host form.
+                    inline: if self.error_after(span) {
+                        canoa_base::Target::ALL.to_vec()
+                    } else {
+                        entries.iter().map(|entry| entry.target).collect()
+                    },
+                },
+                None => DeclKind::Fn(sig_text),
             },
         });
         let sig = FnSig {
@@ -599,6 +601,7 @@ impl<'a> Builder<'a> {
             params,
             result,
             is_async,
+            native,
         };
         self.push_item(
             Item {
@@ -608,17 +611,110 @@ impl<'a> Builder<'a> {
                 decl: Some(decl),
                 parent: owner.map(|(_, item)| item),
                 attrs: Vec::new(),
-                kind: if is_extern {
-                    ItemKind::ExternFn { sig, inline }
-                } else {
-                    ItemKind::Fn {
-                        sig,
-                        body: body.expect("ordinary function body"),
-                    }
-                },
+                kind: ItemKind::Fn { sig, body },
             },
             span,
         )
+    }
+
+    /// A parameter of an `extern fn` is a name of the native signature (interop, section 3.8, rule 7).
+    fn extern_parameters(&mut self, list: NodeId) {
+        for param in self.syn.children(list) {
+            if self.kind(param) != K::Param {
+                continue;
+            }
+            let Some(pattern) = self.child(param, is_pattern_kind) else {
+                continue;
+            };
+            let name = self.syn_text(pattern);
+            if self.kind(pattern) != K::BindPattern {
+                let what = if name == "_" { "`_`" } else { "a pattern" };
+                self.diagnostics.push(diag(
+                    "extern-pattern-parameter",
+                    self.span(pattern),
+                    format!("A parameter of an `extern fn` is a name, not {what}."),
+                ));
+            }
+            if let Some(dots) = self.token(param, K::Dot3) {
+                let ty = self
+                    .child(param, is_type_kind)
+                    .map_or_else(|| "T[]".into(), |ty| self.syn_text(ty));
+                let mut error = diag(
+                    "extern-rest-parameter",
+                    self.span(param),
+                    format!("An `extern fn` has no rest parameter; write `{name}: {ty}`."),
+                );
+                error.fixes.push(fix(
+                    self.file,
+                    "Write the array parameter",
+                    false,
+                    vec![(self.syn.tok_span(dots), "".into())],
+                ));
+                self.diagnostics.push(error);
+            }
+        }
+    }
+
+    fn raw_block(&mut self, node: NodeId) {
+        let Some(entry) = self
+            .token(node, K::RawText)
+            .and_then(|token| self.raw_entry(token))
+        else {
+            return;
+        };
+        // Rust writes a native condition on each item, and nothing reads the items of raw text (CD-interop-43).
+        let open = self.cfg.resolve(&|name| match name {
+            CfgName::Target(target) => Some(target == entry.target),
+            CfgName::Platform(
+                Platform::Ios | Platform::Macos | Platform::Linux | Platform::Windows,
+            )
+            | CfgName::Debug => None,
+            CfgName::Platform(_) => Some(false),
+        });
+        if entry.target == canoa_base::Target::Rust
+            && !matches!(open, CfgExpr::True | CfgExpr::False)
+        {
+            self.diagnostics.push(diag(
+                "rust-raw-block-condition",
+                self.span(node),
+                "A Rust raw block cannot stand under a system or `debug` condition; write `#[cfg(...)]` on its items inside the text.",
+            ));
+        }
+        self.raw.push(entry);
+    }
+
+    fn syn_text(&self, node: NodeId) -> String {
+        let span = self.span(node);
+        self.syn.text[span.start as usize..span.end as usize].to_owned()
+    }
+
+    /// The entries of the body of an `extern fn` or an `extern type`: one for each target (interop, section 3.1).
+    fn raw_entries(&mut self, node: NodeId, kind: &str, name: &str) -> Box<[crate::RawText]> {
+        let mut entries: Vec<crate::RawText> = Vec::new();
+        for token in self
+            .child(node, |kind| kind == K::RawBody)
+            .into_iter()
+            .flat_map(|body| self.syn.elems(body))
+            .filter_map(|element| match element {
+                El::Token(token) if self.syn.tok(token) == K::RawText => Some(token),
+                _ => None,
+            })
+        {
+            let Some(entry) = self.raw_entry(token) else {
+                continue;
+            };
+            if entries.iter().any(|first| first.target == entry.target) {
+                let tag = entry.target.word();
+                self.diagnostics.push(diag(
+                    "extern-duplicate-entry",
+                    self.syn.tok_span(token),
+                    format!("`extern {kind}` `{name}` has two `{tag}` entries."),
+                ));
+            } else {
+                entries.push(entry);
+            }
+        }
+        entries.into()
     }
 
     /// Preserve the exact bytes inside a native fence without interpreting them.
@@ -4462,21 +4558,17 @@ mod tests {
     }
 
     #[test]
-    fn gated_extern_functions_preserve_host_and_inline_metadata() {
+    fn extern_functions_preserve_host_and_inline_metadata() {
         let source = "extern fn host(value: int): int\nextern fn inline(value: int): int { rust``value + `1` `` ts`value + 1` }";
         let parse = canoa_syntax::parse(source);
         assert!(parse.errors.is_empty(), "{:?}", parse.errors);
         let hir = build(FileId(10), source, &parse);
-        assert_eq!(hir.diagnostics.len(), 2, "{:?}", hir.diagnostics);
-        assert!(
-            hir.diagnostics
-                .iter()
-                .all(|diagnostic| diagnostic.code.0 == 2699)
-        );
+        assert!(hir.diagnostics.is_empty(), "{:?}", hir.diagnostics);
         for (index, (_, item)) in hir.items.iter().enumerate() {
-            let ItemKind::ExternFn { sig, inline } = &item.kind else {
+            let ItemKind::Fn { sig, .. } = &item.kind else {
                 panic!("extern identity");
             };
+            let inline = sig.native.as_deref().expect("an extern function");
             assert_eq!(sig.params.len(), 1);
             assert!(sig.result.is_some());
             let DeclKind::ExternFn {
@@ -4504,7 +4596,6 @@ mod tests {
                 assert_eq!(&*inline[1].text, "value + 1");
             }
         }
-        assert!(hir.bodies.is_empty(), "native bodies are not Canoa bodies");
     }
 
     #[test]

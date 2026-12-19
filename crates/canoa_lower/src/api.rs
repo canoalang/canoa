@@ -34,6 +34,7 @@ pub(crate) fn lower(
         copies: Vec::new(),
         copy_fns: Vec::new(),
         warnings: Vec::new(),
+        raw: Vec::new(),
         legal_for: None,
     };
     let mut definitions: Vec<_> = signatures
@@ -102,6 +103,7 @@ pub(crate) fn lower(
                     i::Isolation::MainActor
                 },
                 kotlin_inline: false,
+                native: None,
                 owner: None,
                 method: false,
                 locals,

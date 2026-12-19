@@ -63,9 +63,22 @@ pub(crate) fn lower(
         items: Vec::new(),
         copies: Vec::new(),
         copy_fns: Vec::new(),
+        raw: Vec::new(),
         warnings: Vec::new(),
         legal_for: None,
     };
+    for block in &hir.raw {
+        let cfg = match branches.at(hir, block.span) {
+            Branch::First => None,
+            Branch::Second => continue,
+            Branch::Native(cond) => Some(cond),
+        };
+        out.raw.push(i::RawBlock {
+            cfg,
+            target: block.target,
+            text: raw_text(block),
+        });
+    }
     for def in sigs.reexports.get(&file).into_iter().flatten() {
         if branches.drops(*def) {
             continue;
@@ -344,6 +357,7 @@ pub(crate) fn lower(
                             i::Isolation::MainActor
                         },
                         kotlin_inline: false,
+                        native: None,
                         owner: None,
                         method: false,
                         locals: body_ctx.locals,
@@ -430,6 +444,7 @@ pub(crate) fn lower(
                     is_async: false,
                     isolation: i::Isolation::MainActor,
                     kotlin_inline: false,
+                    native: None,
                     owner: None,
                     method: false,
                     locals: body_ctx.locals,
@@ -448,9 +463,12 @@ pub(crate) fn lower(
                 i::ItemKind::Fn(func)
             }
             h::ItemKind::Fn { sig, .. } => {
+                let native = sig.native.as_deref().map(native_texts);
                 let mut stmts = Vec::new();
                 let params = body_ctx.parameters(&mut stmts);
-                body_ctx.root(&mut stmts);
+                if native.is_none() {
+                    body_ctx.root(&mut stmts);
+                }
                 let def = def.expect("function definition");
                 let h::DefKind::Fn { type_params, .. } = &sigs.defs[&def].kind else {
                     unreachable!()
@@ -471,6 +489,7 @@ pub(crate) fn lower(
                         i::Isolation::MainActor
                     },
                     kotlin_inline: false,
+                    native,
                     owner,
                     method: sig.receiver.is_some() && owner.is_some(),
                     locals: body_ctx.locals,
@@ -584,6 +603,7 @@ pub(crate) fn lower(
                             i::Isolation::MainActor
                         },
                         kotlin_inline: false,
+                        native: None,
                         owner: None,
                         method: false,
                         locals: d_ctx.locals,
@@ -747,6 +767,20 @@ pub(crate) fn intern(ir: &mut i::FileIr, ty: i::Type) -> i::TypeId {
         _ => i::TypeClass::Plain,
     });
     ir.types.push(ty)
+}
+fn raw_text(text: &h::RawText) -> i::RawText {
+    i::RawText {
+        text: text.text.clone(),
+        origin: i::Origin::Raw(text.span),
+    }
+}
+/// The inline text of each target of an `extern fn`.
+fn native_texts(entries: &[h::RawText]) -> Box<[Option<i::RawText>; 4]> {
+    let mut texts = [const { None }; 4];
+    for entry in entries {
+        texts[entry.target.index()] = Some(raw_text(entry));
+    }
+    texts.into()
 }
 fn stmt(kind: i::StmtKind, origin: i::Origin) -> i::Stmt {
     i::Stmt {
@@ -2030,6 +2064,7 @@ cfg: None,
                     i::Isolation::MainActor
                 },
                 kotlin_inline: false,
+                native: None,
                 owner: None,
                 method: false,
                 locals: IdVec::new(),
@@ -2084,6 +2119,7 @@ cfg: None,
                     i::Isolation::MainActor
                 },
                 kotlin_inline: false,
+                native: None,
                 owner: None,
                 method: false,
                 locals: IdVec::new(),
@@ -2225,6 +2261,7 @@ cfg: None,
             is_async: false,
             isolation: i::Isolation::Nonisolated,
             kotlin_inline: false,
+            native: None,
             owner: None,
             method: false,
             locals,
@@ -2387,6 +2424,7 @@ cfg: None,
                         i::Isolation::MainActor
                     },
                     kotlin_inline: false,
+                    native: None,
                     owner: owner_decl,
                     method,
                     locals,
@@ -2476,6 +2514,7 @@ fn copy_head(ty: i::TypeId, name: &str, vis: i::Vis, origin: i::Origin) -> i::Fu
         is_async: false,
         isolation: i::Isolation::Nonisolated,
         kotlin_inline: false,
+        native: None,
         owner: None,
         method: false,
         locals,
@@ -3611,7 +3650,7 @@ impl<'a, 'b> Function<'a, 'b> {
             }
         }
         let param_sigs = match &sig.kind {
-            h::DefKind::Fn { params, .. } | h::DefKind::ExternFn { params, .. } => params.clone(),
+            h::DefKind::Fn { params, .. } => params.clone(),
             _ => unreachable!(),
         };
         let has_rest = param_sigs.last().is_some_and(|p| p.rest);

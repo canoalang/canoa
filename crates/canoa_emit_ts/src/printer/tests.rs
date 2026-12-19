@@ -50,6 +50,7 @@ fn file(module: &str, others: Vec<OtherItem>, imports: Vec<Import>, items: Vec<I
         other_items.push(other);
     }
     FileIr {
+        raw: Vec::new(),
         spawns: false,
         tests: Vec::new(),
         module: module.into(),
@@ -404,6 +405,7 @@ impl Body {
             is_async: false,
             isolation: Isolation::Nonisolated,
             kotlin_inline: false,
+            native: None,
             owner: None,
             method: false,
             locals: self.locals,
@@ -2802,6 +2804,7 @@ fn canonical_result_uses_the_runtime_and_user_spelling_remains_an_enum() {
             is_async: false,
             isolation: canoa_ir::Isolation::Nonisolated,
             kotlin_inline: false,
+            native: None,
             owner: None,
             method: false,
             locals: Default::default(),

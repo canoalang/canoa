@@ -11,6 +11,15 @@ impl Target {
     pub fn index(self) -> usize {
         self as usize
     }
+    /// The tag of raw text and the name in an `#if`.
+    pub fn word(self) -> &'static str {
+        match self {
+            Target::Ts => "ts",
+            Target::Rust => "rust",
+            Target::Swift => "swift",
+            Target::Kotlin => "kotlin",
+        }
+    }
 }
 
 /// The platform names of SYN13. On Swift and Rust the platform is the system.

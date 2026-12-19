@@ -38,7 +38,7 @@ pub fn emit(ir: &FileIr, options: &EmitOptions) -> Output {
         source: ir.source.file.clone(),
         // spec gap: TGT6 does not number the parts of the runtime; bit `n` is the `n`-th runtime function in the
         // order of the import, and the one runtime file holds them all.
-        needs: RuntimeNeeds(used),
+        needs: RuntimeNeeds(used as u64),
         shapes: ir.shape_names(),
         has_main: ir
             .items

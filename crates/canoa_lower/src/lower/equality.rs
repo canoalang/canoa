@@ -281,6 +281,7 @@ impl Module<'_> {
             is_async: false,
             isolation: i::Isolation::Nonisolated,
             kotlin_inline: false,
+            native: None,
             owner: None,
             method: false,
             locals,

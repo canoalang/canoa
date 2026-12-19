@@ -1835,7 +1835,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
         matches!(
             self.check.body.exprs[callee],
             Expr::Name(_) | Expr::Member { .. }
-        ) && matches!(self.check.out.res[callee], Some(Res::Def(def)) if matches!(self.check.sigs.defs[&def].kind, DefKind::Fn { result: Ty::Never, receiver: None, .. } | DefKind::ExternFn { result: Ty::Never, .. }))
+        ) && matches!(self.check.out.res[callee], Some(Res::Def(def)) if matches!(self.check.sigs.defs[&def].kind, DefKind::Fn { result: Ty::Never, receiver: None, .. }))
     }
     fn chain(&mut self, steps: &[ExprId]) {
         let Some((&step, rest)) = steps.split_first() else {

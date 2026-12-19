@@ -5,7 +5,7 @@
 
 use std::cell::Cell;
 
-use canoa_base::{Fixed, IdVec, Span};
+use canoa_base::{Fixed, IdVec, Span, Target};
 use canoa_ir::{
     Arg, Arm, AssignOp, BinOp, Block, Call, Callee, CodeWriter, EmitOptions, Expr, ExprKind,
     FileIr, Func, ImportName, Intrinsic, ItemId, ItemKind, ItemRef, LabelId, Lit, Local, LocalId,
@@ -87,13 +87,14 @@ enum Rt {
     ParseFloat,
     CharFrom,
     CharTrap,
+    Flush,
 }
 
-const RESULT_TYPE: u64 = 1 << 62;
-const ERROR_TYPE: u64 = 1 << 63;
-const WRITER_TYPE: u64 = 1 << 61;
+const RESULT_TYPE: u128 = 1 << 126;
+const ERROR_TYPE: u128 = 1 << 127;
+const WRITER_TYPE: u128 = 1 << 125;
 
-const RT_NAMES: [&str; 61] = [
+const RT_NAMES: [&str; 62] = [
     "cn_args",
     "cn_assert",
     "cn_convTrap",
@@ -155,6 +156,7 @@ const RT_NAMES: [&str; 61] = [
     "cn_parseFloat",
     "cn_charFrom",
     "cn_charTrap",
+    "cn_flush",
 ];
 
 /// The reserved words of TypeScript and the globals that the printed forms name. A user name among them is
@@ -489,7 +491,7 @@ fn binary_op(op: AssignOp) -> BinOp {
 
 /// Prints one module; also gives the bits of the functions of the runtime that it names. Two passes: the first finds
 /// those functions, so the import of the runtime holds exactly them (`noUnusedLocals` of TEST3).
-pub(crate) fn print_module(ir: &FileIr, options: &EmitOptions) -> (OutputFile, u64) {
+pub(crate) fn print_module(ir: &FileIr, options: &EmitOptions) -> (OutputFile, u128) {
     let first_used = Cell::new(0);
     let sets = Default::default();
     let first = Printer {
@@ -517,6 +519,13 @@ pub(crate) fn print_module(ir: &FileIr, options: &EmitOptions) -> (OutputFile, u
             w.type_text(|w| w.text(&text));
         } else {
             w.text(&text);
+        }
+    }
+    for block in &ir.raw {
+        if block.target == Target::Ts {
+            w.newline();
+            w.newline();
+            w.mapped(block.text.origin, |w| w.text(&block.text.text));
         }
     }
     printer.items(&mut w);
@@ -854,7 +863,7 @@ struct Printer<'a> {
     ir: &'a FileIr,
     options: &'a EmitOptions,
     /// One bit for each entry of `RT_NAMES` that the text names.
-    used: &'a Cell<u64>,
+    used: &'a Cell<u128>,
     /// The bindings of other modules that the text writes: each needs its `cn_set_<x>`.
     sets: &'a std::cell::RefCell<std::collections::BTreeSet<u32>>,
     type_params: &'a [canoa_ir::TypeParam],
@@ -906,7 +915,7 @@ impl<'a> Printer<'a> {
 
     // ----- The module -----
 
-    fn imports(&self, w: &mut CodeWriter, used: u64) {
+    fn imports(&self, w: &mut CodeWriter, used: u128) {
         if used != 0 {
             let names: Vec<&str> = (0..RT_NAMES.len())
                 .filter(|bit| used & 1 << bit != 0)
@@ -1144,6 +1153,52 @@ impl<'a> Printer<'a> {
         }
     }
 
+    /// The body of an inline `extern fn`: the flush of `print` (STR7), the native expression, then the entry
+    /// conversion of the result (interop, sections 3.3 and 9.4).
+    fn native_body(&self, w: &mut CodeWriter, result: TypeId, text: &canoa_ir::RawText) {
+        let raw = |w: &mut CodeWriter| {
+            w.text("(");
+            w.mapped(text.origin, |w| w.text(&text.text));
+            w.text(");");
+        };
+        w.text("{");
+        w.indented(|w| {
+            w.newline();
+            self.rt(w, Rt::Flush);
+            w.text("();");
+            w.newline();
+            let (optional, ty) = match self.ty(result) {
+                Type::Optional(inner) => (true, self.ty(*inner)),
+                ty => (false, ty),
+            };
+            let kept = accepted(ty, "cn_v");
+            if !optional && kept == "cn_v" && refused(ty, "cn_v").is_none() {
+                w.text("return ");
+                return raw(w);
+            }
+            w.text("const cn_v = ");
+            raw(w);
+            w.newline();
+            if let Some((refused, trap)) = refused(ty, "cn_v") {
+                w.text(&if optional {
+                    format!("if (cn_v != null && ({refused})) ")
+                } else {
+                    format!("if ({refused}) ")
+                });
+                self.rt(w, trap);
+                w.text("();");
+                w.newline();
+            }
+            w.text(&match (optional, kept.as_str()) {
+                (true, "cn_v") => "return cn_v ?? undefined;".into(),
+                (true, kept) => format!("return cn_v == null ? undefined : {kept};"),
+                (false, kept) => format!("return {kept};"),
+            });
+        });
+        w.newline();
+        w.text("}");
+    }
+
     fn func(&self, w: &mut CodeWriter, func: &Func) {
         let scope = Printer {
             ir: self.ir,
@@ -1164,32 +1219,9 @@ impl<'a> Printer<'a> {
             for parameter in &func.params {
                 let local = &func.locals[parameter.local];
                 let name = spell(&local.name);
-                let refused = match *self.ty(local.ty) {
-                    Type::Int => Some(format!("!Number.isSafeInteger({name})")),
-                    Type::Fixed(fixed) if is_wide(fixed) => {
-                        let (head, tail) = kept(fixed);
-                        Some(format!("{head}{name}{tail} !== {name}"))
-                    }
-                    Type::Fixed(fixed) if fixed.is_whole() => {
-                        let (least, most) = fixed.range();
-                        Some(format!(
-                            "!Number.isInteger({name}) || {name} < {least} || {name} > {most}"
-                        ))
-                    }
-                    Type::Char => Some(format!(
-                        "!Number.isInteger({name}) || {name} < 0 || {name} > 1114111 || ({name} >= 55296 && {name} <= 57343)"
-                    )),
-                    _ => None,
-                };
-                if let Some(refused) = refused {
+                if let Some((refused, trap)) = refused(self.ty(local.ty), &name) {
                     w.text(&format!("if ({refused}) "));
-                    self.rt(
-                        w,
-                        match self.ty(local.ty) {
-                            Type::Char => Rt::CharTrap,
-                            _ => Rt::ConvTrap,
-                        },
-                    );
+                    self.rt(w, trap);
                     w.text("(); ");
                 }
             }
@@ -1202,11 +1234,7 @@ impl<'a> Printer<'a> {
                 let name = spell(&local.name);
                 match *self.ty(local.ty) {
                     Type::String => w.text(&format!("{name}.toWellFormed()")),
-                    // `-0` becomes `0` (NUM1).
-                    Type::Int | Type::Char => w.text(&format!("{name} + 0")),
-                    Type::Fixed(Fixed::F32) => w.text(&format!("Math.fround({name})")),
-                    Type::Fixed(fixed) if !is_wide(fixed) => w.text(&format!("{name} + 0")),
-                    _ => w.text(&name),
+                    ref ty => w.text(&accepted(ty, &name)),
                 }
             }
             w.text("); }); }");
@@ -1252,7 +1280,12 @@ impl<'a> Printer<'a> {
             }
             let local = &func.locals[param.local];
             w.mapped(local.origin, |w| {
-                w.text(&fx.local(param.local));
+                // The text of an `extern fn` names the parameter as the declaration does.
+                w.text(&if func.native.is_some() {
+                    spell(&local.name)
+                } else {
+                    fx.local(param.local)
+                });
                 self.annotation(w, local.ty);
             });
         }
@@ -1286,7 +1319,10 @@ impl<'a> Printer<'a> {
         w.text(")");
         self.annotation(w, func.result);
         w.text(" ");
-        self.block(w, fx, &func.body);
+        match func.inline_text(Target::Ts) {
+            Some(text) => self.native_body(w, func.result, text),
+            None => self.block(w, fx, &func.body),
+        }
         Self::export_mangled(w, func.vis, &eff_name);
     }
 
@@ -4099,6 +4135,39 @@ fn is_scratch_let(fx: Fx, stmt: &Stmt) -> bool {
 }
 
 /// Whether a `bigint` holds the type (NUM3).
+/// The test that refuses a value from native code, and its trap (interop, section 9.4).
+fn refused(ty: &Type, name: &str) -> Option<(String, Rt)> {
+    match *ty {
+        Type::Int => Some((format!("!Number.isSafeInteger({name})"), Rt::ConvTrap)),
+        Type::Fixed(fixed) if is_wide(fixed) => {
+            let (head, tail) = kept(fixed);
+            Some((format!("{head}{name}{tail} !== {name}"), Rt::ConvTrap))
+        }
+        Type::Fixed(fixed) if fixed.is_whole() => {
+            let (least, most) = fixed.range();
+            let test = format!("!Number.isInteger({name}) || {name} < {least} || {name} > {most}");
+            Some((test, Rt::ConvTrap))
+        }
+        Type::Char => {
+            let test = format!(
+                "!Number.isInteger({name}) || {name} < 0 || {name} > 1114111 || ({name} >= 55296 && {name} <= 57343)"
+            );
+            Some((test, Rt::CharTrap))
+        }
+        _ => None,
+    }
+}
+
+/// An accepted value as Canoa holds it: `-0` becomes `0` (NUM1), and an `f32` is rounded.
+fn accepted(ty: &Type, name: &str) -> String {
+    match *ty {
+        Type::Int | Type::Char => format!("{name} + 0"),
+        Type::Fixed(Fixed::F32) => format!("Math.fround({name})"),
+        Type::Fixed(fixed) if !is_wide(fixed) => format!("{name} + 0"),
+        _ => name.into(),
+    }
+}
+
 fn is_wide(fixed: Fixed) -> bool {
     fixed.width() == 64
 }

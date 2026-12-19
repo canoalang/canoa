@@ -14,6 +14,8 @@ pub struct FileHir {
     pub text: std::sync::Arc<str>,
     pub names: Interner,
     pub items: IdVec<ItemId, Item>,
+    /// The top-level raw blocks in source order (FFI3).
+    pub raw: Vec<RawText>,
     pub bodies: IdVec<BodyId, Body>,
     pub types: IdVec<TypeExprId, TypeExpr>,
     pub summary: Summary,
@@ -32,7 +34,7 @@ pub struct Item {
     pub vis: Vis,
     /// The conjunction of the `#if` conditions around the item, as written.
     pub cfg: CfgExpr,
-    /// The index of the item in the summary. `None` for a `test` block and a raw block.
+    /// The index of the item in the summary. `None` for a `test` block.
     pub decl: Option<DeclIndex>,
     /// The `impl` that holds the item.
     pub parent: Option<ItemId>,
@@ -85,15 +87,9 @@ pub enum ItemKind {
         name: Box<str>,
         body: BodyId,
     },
-    /// `inline` is empty for the host form (FFI2).
-    ExternFn {
-        sig: FnSig,
-        inline: Vec<RawText>,
-    },
     ExternType {
         entries: Vec<RawText>,
     },
-    Raw(RawText),
 }
 
 /// Target text, byte for byte (FFI3).
@@ -113,6 +109,8 @@ pub struct FnSig {
     /// `None`: no result type is written.
     pub result: Option<TypeExprId>,
     pub is_async: bool,
+    /// The inline texts of an `extern fn`, whose body is empty; a target with no text uses the host form (FFI2).
+    pub native: Option<Box<[RawText]>>,
 }
 
 #[derive(Clone, Debug)]

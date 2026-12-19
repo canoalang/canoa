@@ -1,0 +1,35 @@
+ts```
+export function clockOf(x: number): number {
+  return x * 2;
+}
+```
+rust```
+pub(crate) fn clock_of(x: i64) -> i64 {
+    x * 2
+}
+```
+swift```
+nonisolated func clockOf(_ x: Int) -> Int {
+    return x * 2
+}
+```
+kotlin```
+internal fun clockOf(x: Long): Long {
+    return x * 2
+}
+```
+
+/// Called from another module, with a name that Rust spells in its own form.
+export extern fn doubleOf(firstValue: int): int {
+  ts`clockOf(firstValue)`
+  rust`clock_of(first_value)`
+  swift`clockOf(firstValue)`
+  kotlin`clockOf(firstValue)`
+}
+
+public extern fn nativeName(value: string): string {
+  ts`` `<${value}>` ``
+  rust`format!("<{value}>")`
+  swift`"<\(value)>"`
+  kotlin`"<$value>"`
+}

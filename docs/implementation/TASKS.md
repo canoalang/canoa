@@ -960,6 +960,8 @@ Verification · rust, feature, differential
 - [ ] The nine target-code fixtures pass including triple fences and out-of-configuration errors. Host and inline variants compile against actual native code.
 - [ ] No stub that traps replaces a supported binding.
 
+Progress · Partial local implementation: a synchronous `extern fn` with an inline text for every configured target, and top-level raw blocks, run on four targets. The text is printed byte for byte with its source position; an `int`, fixed-width or `char` result, plain or optional, has its entry check; a signature without a native form is CN4005, and CN4001, CN4003, CN4004, CN4101 and CN9001 have cases and pages (run/ffi/extern-inline, check/ffi-extern-fn.cn). The flush of `print` stands at the start of the generated function, not as a `$Flush()` statement before each call as ir 10.2.6 says; the order of output is the same. The host form, `extern type`, `extern async fn`, a generic extern, an extern in an `impl`, `&` and function parameters, a `Result<T, Error>` result, checked parts below the top of a result, attributes and foreign imports remain outstanding.
+
 Verification · rust, feature
 
 ### M5-06 · Report native errors at the Canoa call site

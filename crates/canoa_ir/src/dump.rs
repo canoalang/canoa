@@ -83,7 +83,11 @@ pub fn dump(ir: &FileIr) -> String {
         match &item.kind {
             ItemKind::Fn(f) | ItemKind::Derived(Derived { func: f, .. }) => {
                 out.push_str(vis(f.vis));
-                out.push_str("fn ");
+                out.push_str(if f.native.is_some() {
+                    "extern fn "
+                } else {
+                    "fn "
+                });
                 out.push_str(&name(&f.name));
                 out.push('(');
                 out.push_str(
@@ -110,6 +114,11 @@ pub fn dump(ir: &FileIr) -> String {
                     flag(f.isolation == Isolation::MainActor, "MainActor"),
                     flag(f.kotlin_inline, "inline")
                 ));
+                for target in canoa_base::Target::ALL {
+                    if let Some(raw) = f.inline_text(target) {
+                        out.push_str(&format!("  inline {} {:?}\n", target.word(), raw.text));
+                    }
+                }
                 d.block(&f.body, 1, &mut out);
                 out.push_str("}\n");
             }

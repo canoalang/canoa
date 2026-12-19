@@ -6,7 +6,7 @@
 use std::cell::Cell;
 use std::fmt::Write as _;
 
-use canoa_base::{CfgExpr, CfgName, Fixed, FxHashSet, Idx, Platform};
+use canoa_base::{CfgExpr, CfgName, Fixed, FxHashSet, Idx, Platform, Target};
 use canoa_ir::{
     Arg, ArmValue, AssignOp, BinOp, Block, Call, Callee, CodeWriter, EmitOptions, Expr, ExprKind,
     FileIr, Func, Import, ImportName, Intrinsic, Item, ItemKind, ItemRef, LabelId, Lit, Local,
@@ -358,6 +358,13 @@ impl Module<'_> {
                 w.newline();
             }
         }
+        for block in &self.ir.raw {
+            if block.target == Target::Rust {
+                w.newline();
+                w.mapped(block.text.origin, |w| w.text(&block.text.text));
+                w.newline();
+            }
+        }
         for item in &self.ir.items {
             if matches!(&item.kind, ItemKind::Derived(derived) if derived.native) {
                 continue;
@@ -510,6 +517,7 @@ impl Module<'_> {
                     is_async: false,
                     isolation: canoa_ir::Isolation::Nonisolated,
                     kotlin_inline: false,
+                    native: None,
                     owner: None,
                     method: false,
                     locals: cell.locals.clone(),
@@ -558,6 +566,7 @@ impl Module<'_> {
             is_async: false,
             isolation: canoa_ir::Isolation::MainActor,
             kotlin_inline: false,
+            native: None,
             owner: None,
             method: false,
             locals: cell.locals.clone(),
@@ -836,6 +845,7 @@ impl Module<'_> {
                     is_async: false,
                     isolation: canoa_ir::Isolation::Nonisolated,
                     kotlin_inline: false,
+                    native: None,
                     owner: None,
                     method: false,
                     locals: cell.locals.clone(),
@@ -865,6 +875,7 @@ impl Module<'_> {
                     is_async: false,
                     isolation: canoa_ir::Isolation::MainActor,
                     kotlin_inline: false,
+                    native: None,
                     owner: None,
                     method: false,
                     locals: cell.locals.clone(),
@@ -1537,7 +1548,40 @@ impl<'a> Body<'a> {
         }
         self.function_head(w);
         w.text(" ");
-        self.block(w, &self.func.body);
+        match self.func.inline_text(Target::Rust) {
+            Some(text) => self.native_body(w, text),
+            None => self.block(w, &self.func.body),
+        }
+    }
+
+    /// The body of an inline `extern fn`: the flush of `print` (STR7), then the native expression in the entry
+    /// conversion of the result (interop, sections 3.3 and 9.4).
+    fn native_body(&self, w: &mut CodeWriter, text: &canoa_ir::RawText) {
+        let checked = match self.ty(self.func.result) {
+            Type::Int => Some(format!("{}(cn_v)", self.m.rt("int_in"))),
+            Type::Optional(inner) if *self.ty(*inner) == Type::Int => {
+                Some(format!("cn_v.map({})", self.m.rt("int_in")))
+            }
+            _ => None,
+        };
+        w.text("{");
+        w.indented(|w| {
+            w.newline();
+            w.text(&format!("{}();", self.m.rt("cn_flush")));
+            w.newline();
+            if checked.is_some() {
+                let ty = self.type_text(self.func.result, false);
+                w.text(&format!("let cn_v: {ty} = "));
+            }
+            w.mapped(text.origin, |w| w.text(&text.text));
+            if let Some(checked) = checked {
+                w.text(";");
+                w.newline();
+                w.text(&checked);
+            }
+        });
+        w.newline();
+        w.text("}");
     }
 
     fn param_bounds(&self, p: &canoa_ir::TypeParam, key: bool) -> Vec<String> {
@@ -1670,7 +1714,8 @@ impl<'a> Body<'a> {
                 if local.changed && func.vis != Vis::Public && param.mode != ParamMode::Mut {
                     w.text("mut ");
                 }
-                w.text(&if func.vis == Vis::Public {
+                // The text of an `extern fn` names its parameters as MOD5 spells them.
+                w.text(&if func.vis == Vis::Public || func.native.is_some() {
                     public_name(&local.name)
                 } else {
                     spell(&local.name)

@@ -153,6 +153,8 @@ pub struct FileIr {
     pub reexports: Vec<ReExport>,
     /// Whether this module starts a task (ASY6).
     pub spawns: bool,
+    /// The top-level raw blocks in source order (FFI3).
+    pub raw: Vec<RawBlock>,
     /// Items in source order; a made item follows the item that caused it.
     pub items: Vec<Item>,
     pub tests: Vec<Test>,
@@ -957,6 +959,8 @@ pub struct Func {
     pub isolation: Isolation,
     /// Kotlin `inline fun` (TGT5).
     pub kotlin_inline: bool,
+    /// An `extern fn` with its inline text for each target (index `Target as usize`); the body is empty (FFI2).
+    pub native: Option<Box<[Option<RawText>; 4]>>,
     pub owner: Option<DeclId>,
     pub method: bool,
     /// Parameters first, then the other locals of the item in IR order.
@@ -965,7 +969,27 @@ pub struct Func {
     pub body: Block,
 }
 
+/// Target text, byte for byte (FFI3).
+#[derive(Clone, Debug)]
+pub struct RawText {
+    pub text: Box<str>,
+    pub origin: Origin,
+}
+
+/// A top-level raw block (FFI3).
+#[derive(Clone, Debug)]
+pub struct RawBlock {
+    pub cfg: Option<NativeCond>,
+    pub target: Target,
+    pub text: RawText,
+}
+
 impl Func {
+    /// The inline text of an `extern fn` for one target.
+    pub fn inline_text(&self, target: Target) -> Option<&RawText> {
+        self.native.as_ref()?[target.index()].as_ref()
+    }
+
     /// The names of its dictionaries in a body with the same type parameters, for TypeScript and
     /// Kotlin: a lambda takes those of the function around it.
     pub fn own_dictionaries(&self) -> impl Iterator<Item = String> {

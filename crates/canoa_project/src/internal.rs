@@ -73,6 +73,7 @@ fn empty_hir(file: FileId, text: &str, panic: Diagnostic) -> FileHir {
         text: text.into(),
         names: Interner::default(),
         items: IdVec::new(),
+        raw: Vec::new(),
         bodies: IdVec::new(),
         types: IdVec::new(),
         summary: Summary {

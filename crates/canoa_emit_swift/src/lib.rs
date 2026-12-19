@@ -75,6 +75,19 @@ pub fn emit(ir: &FileIr, options: &EmitOptions) -> Output {
     };
     let mut w = CodeWriter::new(INDENT);
     w.text(&header_line(&ir.source.file));
+    for block in ir.raw.iter().filter(|block| block.target == Target::Swift) {
+        w.newline();
+        w.newline();
+        if let Some(cond) = &block.cfg {
+            w.text(&format!("#if {}", cond.spell(&condition_name)));
+            w.newline();
+        }
+        w.mapped(block.text.origin, |w| w.text(&block.text.text));
+        if block.cfg.is_some() {
+            w.newline();
+            w.text("#endif");
+        }
+    }
     for item in &ir.items {
         if matches!(&item.kind, ItemKind::Derived(derived) if derived.native) {
             continue;
@@ -1469,6 +1482,9 @@ impl<'a> File<'a> {
         w.mapped(origin, |w| {
             w.text(&self.head(f, &self.fn_name(f), access));
             w.text(" {");
+            if let Some(text) = f.inline_text(Target::Swift) {
+                return self.native_body(w, f.result, text);
+            }
             let body = Body {
                 file: *self,
                 locals: &f.locals,
@@ -1502,6 +1518,26 @@ impl<'a> File<'a> {
             w.newline();
             w.text("}");
         });
+    }
+
+    /// The body of an inline `extern fn`: the flush of `print` (STR7), then the native expression in the entry
+    /// conversion of the result (interop, sections 3.3 and 9.4).
+    fn native_body(&self, w: &mut CodeWriter, result: TypeId, text: &canoa_ir::RawText) {
+        let (head, tail) = match self.ty(result) {
+            Type::Int => ("cnIntIn", ""),
+            Type::Optional(inner) if *self.ty(*inner) == Type::Int => ("", ".map(cnIntIn)"),
+            _ => ("", ""),
+        };
+        w.indented(|w| {
+            w.newline();
+            w.text("cnFlushOut()");
+            w.newline();
+            w.text(&format!("return {head}("));
+            w.mapped(text.origin, |w| w.text(&text.text));
+            w.text(&format!("){tail}"));
+        });
+        w.newline();
+        w.text("}");
     }
 
     /// The native entry of a `public` function (`language/interop.md`, section 10.1): the entry conversion of each

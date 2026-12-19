@@ -1,0 +1,109 @@
+import { doubleOf, nativeName } from "./lib/clock"
+
+type Point = { x: int, label: string }
+enum Level { low, high }
+
+#if (ts || kotlin) {
+  extern fn family(): string {
+    ts`"managed"`
+    kotlin`"managed"`
+  }
+} #else {
+  extern fn family(): string {
+    rust`"managed".to_string()`
+    swift`"managed"`
+  }
+}
+
+extern fn describe(p: Point, tags: string[], level: Level): string {
+  ts`p.label + ":" + p.x + ":" + tags.join("+") + (level === "high" ? "!" : "?")`
+  rust`format!("{}:{}:{}{}", p.label, p.x, tags.join("+"), if level == Level::high { "!" } else { "?" })`
+  swift`p.label + ":" + String(p.x) + ":" + tags.joined(separator: "+") + (level == .high ? "!" : "?")`
+  kotlin`p.label + ":" + p.x + ":" + tags.joinToString("+") + (if (level == Level.high) "!" else "?")`
+}
+extern fn parts(text: string): string[] {
+  ts`text.split("-")`
+  rust`text.split('-').map(|part| part.to_string()).collect()`
+  swift`text.split(separator: "-").map { String($0) }`
+  kotlin`text.split("-").toMutableList()`
+}
+extern fn find(text: string, by: int = 2): int? {
+  ts`text === "" ? null : by`
+  rust`if text.is_empty() { None } else { Some(by) }`
+  swift`text.isEmpty ? nil : by`
+  kotlin`if (text.isEmpty()) null else by`
+}
+extern fn word(text: string?): string? {
+  ts`text === undefined ? null : text + "."`
+  rust`text.map(|text| format!("{text}."))`
+  swift`text.map { $0 + "." }`
+  kotlin`text?.let { it + "." }`
+}
+extern fn letter(): char {
+  ts`"é".codePointAt(0)!`
+  rust`'é'`
+  swift`"\u{e9}" as Unicode.Scalar`
+  kotlin`0xe9`
+}
+extern fn small(value: u8): u8 {
+  ts`value + 1`
+  rust`value + 1`
+  swift`value + 1`
+  kotlin`(value + 1u).toUByte()`
+}
+extern fn minusZero(): int {
+  ts`-0`
+  rust`0`
+  swift`0`
+  kotlin`0L`
+}
+extern fn nothing() {
+  ts`undefined`
+  rust`()`
+  swift`()`
+  kotlin`Unit`
+}
+/// What `print` holds is written before the native code runs.
+#if (!swift) {
+  extern fn write(line: string) {
+    ts`console.log(line)`
+    rust`println!("{line}")`
+    kotlin`println(line)`
+  }
+}
+extern fn large(): int {
+  ts`9007199254740992`
+  rust`9007199254740992`
+  swift`9007199254740992`
+  kotlin`9007199254740992L`
+}
+
+export fn main() {
+  print(doubleOf(21))
+  print(nativeName("n"))
+  print(family())
+  const point: Point = { x: 1, label: "p" }
+  print(describe(point, ["a", "b"], .high))
+  print(describe({ x: 2, label: "q" }, [], .low))
+  print(parts("x-y"))
+  print(find(""))
+  print(find("a"))
+  print(find("a", 5))
+  print(word(null))
+  print(word("w"))
+  print(letter())
+  print(small(6))
+  print(1.0 / float(minusZero()))
+  nothing()
+  print([1, 2].map(doubleOf))
+  let values = parts("a-b")
+  values.push("c")
+  print(values)
+  print("before")
+  #if (swift) {
+    print("native")
+  } #else {
+    write("native")
+  }
+  print(large())
+}
