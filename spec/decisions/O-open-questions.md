@@ -141,3 +141,9 @@ Lab L3, the first task of M5 (A3), confirms it or moves the server to the templa
 **Question.** How does Rust print an `async` lambda that captures a value? CD-rust-12 gives a nested `fn`, because a closure with no expected type cannot name the lifetime of its argument in its result. But a nested `fn` cannot hold a capture.
 
 **Proposal.** A closure with an expected type. `let cn_v: Rc<dyn for<'cn_a> Fn(&'cn_a str) -> CnFuture<'cn_a, R>> = Rc::new(move |a: &str| { let c = c.clone(); Box::pin(async move { f(a, &c).await }) });` takes the lifetimes from the written type, and each call owns its copy of the captures. The compiler prints this form for every `async` function value, with captures or not (`async/lambda`, `async/function-generic`).
+
+## O19 — The budget of the TypeScript stage on TypeScript 6.0
+
+**Question.** Does the budget of 1 second for the TypeScript stage (ROAD, L4) hold on every supported `tsc` version? `canoa check` on one page with the `dom` library takes 0.25 s with 7.0.2 and 1.01 s with 6.0.3 (`labs/typescript-check`). On 6.0.3 an empty project takes 0.35 s with no `dom` library and 1.16 s with it, so the generated code is almost none of the time.
+
+**Proposal.** The budget holds from 7.0. Version 6.0 stays in the table of TOOL9 with no budget, because a project can move to 7.0 and the check gives the same errors on both.

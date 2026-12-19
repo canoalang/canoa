@@ -1,0 +1,716 @@
+{
+ "host": "Linux x86_64",
+ "client_lines": 71,
+ "versions": {
+  "6.0.3": {
+   "accepted": [],
+   "rejections": {
+    "any -> int": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "any -> float": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "any -> bool": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "any -> string": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "any -> char": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "any -> Bytes": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "any -> int?": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "any -> int[]": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "any -> Map<string, int>": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "any -> Set<string>": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "any -> [int, string]": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "any -> P": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "any -> E": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "any -> Error": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "any -> (n: int) => int": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "unknown -> int": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "unknown -> float": [
+     [
+      "CN4601",
+      "TS2322",
+      5
+     ]
+    ],
+    "unknown -> bool": [
+     [
+      "CN4601",
+      "TS2322",
+      5
+     ]
+    ],
+    "unknown -> string": [
+     [
+      "CN4601",
+      "TS2322",
+      5
+     ]
+    ],
+    "unknown -> char": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "unknown -> Bytes": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "unknown -> int?": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "unknown -> int[]": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "unknown -> Map<string, int>": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "unknown -> Set<string>": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "unknown -> [int, string]": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "unknown -> P": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "unknown -> E": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "unknown -> Error": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "unknown -> (n: int) => int": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ]
+   },
+   "pages": [
+    {
+     "modules": 1,
+     "lines": 28,
+     "median_ms": 1009,
+     "max_ms": 1052
+    },
+    {
+     "modules": 20,
+     "lines": 484,
+     "median_ms": 1174,
+     "max_ms": 1848
+    }
+   ],
+   "engine": null
+  },
+  "7.0.2": {
+   "accepted": [],
+   "rejections": {
+    "any -> int": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "any -> float": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "any -> bool": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "any -> string": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "any -> char": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "any -> Bytes": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "any -> int?": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "any -> int[]": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "any -> Map<string, int>": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "any -> Set<string>": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "any -> [int, string]": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "any -> P": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "any -> E": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "any -> Error": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "any -> (n: int) => int": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "unknown -> int": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "unknown -> float": [
+     [
+      "CN4601",
+      "TS2322",
+      5
+     ]
+    ],
+    "unknown -> bool": [
+     [
+      "CN4601",
+      "TS2322",
+      5
+     ]
+    ],
+    "unknown -> string": [
+     [
+      "CN4601",
+      "TS2322",
+      5
+     ]
+    ],
+    "unknown -> char": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "unknown -> Bytes": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "unknown -> int?": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "unknown -> int[]": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "unknown -> Map<string, int>": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "unknown -> Set<string>": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "unknown -> [int, string]": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "unknown -> P": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "unknown -> E": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "unknown -> Error": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "unknown -> (n: int) => int": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ]
+   },
+   "pages": [
+    {
+     "modules": 1,
+     "lines": 28,
+     "median_ms": 251,
+     "max_ms": 429
+    },
+    {
+     "modules": 20,
+     "lines": 484,
+     "median_ms": 265,
+     "max_ms": 806
+    }
+   ],
+   "engine": {
+    "wire": "7.0",
+    "raw hover": "title: string",
+    "library hover": "render: (node: NucloNode) => void",
+    "completions": 271,
+    "start_ms": 38.8,
+    "raw_hover_ms": 28.0,
+    "hover_ms": 0.5,
+    "completion_ms": 2.1,
+    "changed_ms": 0.7
+   }
+  },
+  "7.1.0-dev.jetbrains.20261121.1": {
+   "accepted": [],
+   "rejections": {
+    "any -> int": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "any -> float": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "any -> bool": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "any -> string": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "any -> char": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "any -> Bytes": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "any -> int?": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "any -> int[]": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "any -> Map<string, int>": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "any -> Set<string>": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "any -> [int, string]": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "any -> P": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "any -> E": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "any -> Error": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "any -> (n: int) => int": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "unknown -> int": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "unknown -> float": [
+     [
+      "CN4601",
+      "TS2322",
+      5
+     ]
+    ],
+    "unknown -> bool": [
+     [
+      "CN4601",
+      "TS2322",
+      5
+     ]
+    ],
+    "unknown -> string": [
+     [
+      "CN4601",
+      "TS2322",
+      5
+     ]
+    ],
+    "unknown -> char": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "unknown -> Bytes": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "unknown -> int?": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "unknown -> int[]": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "unknown -> Map<string, int>": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "unknown -> Set<string>": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "unknown -> [int, string]": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "unknown -> P": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "unknown -> E": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "unknown -> Error": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ],
+    "unknown -> (n: int) => int": [
+     [
+      "CN4601",
+      "TS2345",
+      5
+     ]
+    ]
+   },
+   "pages": [
+    {
+     "modules": 1,
+     "lines": 28,
+     "median_ms": 146,
+     "max_ms": 158
+    },
+    {
+     "modules": 20,
+     "lines": 484,
+     "median_ms": 156,
+     "max_ms": 186
+    }
+   ],
+   "engine": {
+    "wire": "7.1",
+    "raw hover": "title: string",
+    "library hover": "render: (node: NucloNode) => void",
+    "completions": 271,
+    "start_ms": 29.8,
+    "raw_hover_ms": 31.3,
+    "hover_ms": 0.8,
+    "completion_ms": 1.7,
+    "changed_ms": 0.7
+   }
+  }
+ }
+}
