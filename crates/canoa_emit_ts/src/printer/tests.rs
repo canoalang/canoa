@@ -442,6 +442,7 @@ fn constant(name: &str, vis: Vis, ty: TypeId, is_let: bool, value: Expr, line: u
         init: StateInit::Constant(value),
         owner: None,
         locals: IdVec::new(),
+        labels: Default::default(),
     };
     item(ItemKind::State(cell), line)
 }
@@ -464,6 +465,7 @@ fn lazy(
         init,
         locals: body.locals,
         owner: None,
+        labels: Default::default(),
     };
     item(ItemKind::State(cell), line)
 }
@@ -2272,6 +2274,7 @@ fn projection_fragments_preserve_casts_assertions_and_index_maps_when_reused() {
         ir: &ir,
         options: &options,
         used: &used,
+        sets: &Default::default(),
         type_params: &[],
     };
     let fx = super::Fx {
@@ -2634,6 +2637,7 @@ fn nested_helper_applications_keep_the_callers_second_type_parameter() {
         ir: &ir,
         options: &options,
         used: &used,
+        sets: &Default::default(),
         type_params: &parameters,
     };
     let kind = canoa_ir::HiddenKind::Derived(canoa_ir::DerivedKind::Copy);

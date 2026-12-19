@@ -1,0 +1,53 @@
+export type Todo = { title: string, done: bool }
+
+fn build(): int[] {
+  print("build table")
+  return [10, 20]
+}
+
+export const table: int[] = build()
+export const limit: int = 2 + 3
+export const first: Todo = { title: "first", done: false }
+
+let queue: Todo[] = []
+let scores: Map<string, int> = Map([["a", 1]])
+let current: Todo? = null
+let visits: int = start()
+
+fn start(): int {
+  print("start visits")
+  return table[0] + 1
+}
+
+export fn add(title: string): int {
+  queue.push({ title: title, done: false })
+  return queue.length
+}
+export fn finish(index: int) {
+  queue[index].done = true
+  current = queue[index]
+}
+export fn all(): Todo[] { return queue }
+export fn last(): Todo? { return current }
+export fn visit(): int { visits += 1; return visits }
+export fn score(name: string): int {
+  scores.set(name, (scores.get(name) ?? 0) + 1)
+  return scores.get(name) ?? 0
+}
+
+// Values and indexes of a change read the same state that it changes.
+export fn mix() {
+  queue.push(queue[0])
+  queue[queue.length - 1].title = queue[0].title + queue[1].title
+  queue[visits - visits].title += queue[queue.length - 1].title
+  queue.push({ title: `${queue.length}`, done: queue[1].done })
+  const held = queue[0]
+  queue = queue.slice(1)
+  print(`${held.title} ${queue.map((todo) => todo.title)}`)
+  for (const todo of queue) {
+    if (queue.length < 5) { queue.push(todo) }
+  }
+  print(queue.length)
+  scores.set("n", scores.size)
+  print(scores)
+}

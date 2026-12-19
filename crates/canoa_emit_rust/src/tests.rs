@@ -2340,6 +2340,7 @@ fn aligned_forms() -> Vec<FileIr> {
             init: StateInit::Constant(int(42)),
             owner: None,
             locals: IdVec::new(),
+            labels: Default::default(),
         }),
     });
     let mut m = Module::new("aligned_forms");

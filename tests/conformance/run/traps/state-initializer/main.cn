@@ -1,0 +1,12 @@
+const table: int[] = load()
+const entry: int = table[5]
+
+fn load(): int[] {
+  print("load")
+  return [10, 20]
+}
+
+export fn main() {
+  print(table.length)
+  print(entry)
+}

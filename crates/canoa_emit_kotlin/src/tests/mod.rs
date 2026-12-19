@@ -319,6 +319,7 @@ fn a_large_string_constant_uses_runtime_initialization() {
         init: canoa_ir::StateInit::Constant(init),
         owner: None,
         locals: Default::default(),
+        labels: Default::default(),
     };
     let ir = module("large", vec![ItemKind::State(cell)]);
     let printed = &emit(&ir, &EmitOptions::default()).files[0].text;

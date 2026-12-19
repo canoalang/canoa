@@ -487,6 +487,7 @@ pub(crate) fn plain_state(name: &str, vis: Vis, ty: TypeId, is_let: bool, value:
         init: StateInit::Constant(value),
         owner: None,
         locals: IdVec::new(),
+        labels: Default::default(),
     })
 }
 
@@ -506,6 +507,7 @@ pub(crate) fn lazy_state(
         init: StateInit::Lazy(block(stmts)),
         owner: None,
         locals: body.locals,
+        labels: Default::default(),
     })
 }
 

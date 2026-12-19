@@ -1,0 +1,20 @@
+type Point = { x: int, y: int = 1 }
+
+let total: int = 0
+const mapped: int[] = [1, 2].map((value) => value + 1)
+const called: int = pure(2) + mapped.length
+const point: Point = { x: 1 }
+const text: string = `${called} ${point}`
+const read: int = total //~ initializer-effect
+const reached: int = reads() //~ initializer-effect
+const printed: int[] = [1].map((value) => { print(value); return value }) //~ initializer-effect
+const hidden: int = read + 1 //~ initializer-effect
+
+fn pure(value: int): int { return value * 2 }
+fn reads(): int { return total + 1 }
+
+export fn main() {
+  total = 3
+  print(text)
+  print([reached, printed.length, hidden])
+}

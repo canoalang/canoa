@@ -4,7 +4,9 @@ pub use isolation::{FreeCause, FreeCauseKind, FreeWitness};
 
 use canoa_base::{Diagnostic, FileId, FxHashMap, FxHashSet, Span};
 
-use crate::{DefId, FileHir, FileTypes, FnKey, LocalFacts};
+use crate::{
+    Arg, BodyId, DefId, Expr, ExprId, FileHir, FileTypes, FnKey, ItemKind, LocalFacts, Res,
+};
 
 /// The closed list of MOD7 for one function.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -55,6 +57,8 @@ pub struct Facts {
     pub constants: FxHashSet<DefId>,
     pub reach_error: FxHashSet<FnKey>,
     pub free: FxHashSet<FnKey>,
+    /// The bodies that may read or write a top-level `let`, spawn, or do something unknown.
+    effects: FxHashSet<FnKey>,
     free_causes: FxHashMap<FnKey, FreeCause>,
     free_calls: FxHashMap<FnKey, Vec<(FnKey, Span)>>,
 }
@@ -190,18 +194,101 @@ pub fn solve_facts(files: &[(FileId, &LocalFacts)], _mode: FactsMode) -> Facts {
     facts
 }
 
-/// Initializers with a visible call or a read of state get VAL8's warning; erroneous bodies do not.
+/// The warning of VAL8 for an initializer with an effect (`language/execution.md`, section 4.5).
 pub fn fact_warnings(
     file: FileId,
     hir: &FileHir,
     types: &FileTypes,
     facts: &Facts,
 ) -> Vec<Diagnostic> {
-    hir.items.iter().filter_map(|(item, value)| {
-        let decl = value.decl?; let key = FnKey::Def(DefId { file, decl });
-        if !matches!(value.kind, crate::ItemKind::Const { .. } | crate::ItemKind::Let { .. }) || facts.reach_error.contains(&key) || facts.constants.contains(&DefId { file, decl }) { return None; }
-        let local = types.local_facts.fns.iter().find(|body| body.key == key)?;
-        if local.calls.is_empty() && local.reads.is_empty() && local.writes.is_empty() { return None; }
-        Some(crate::diag::diag("initializer-effect", hir.index.items[item], format!("The initializer of `{}` has an effect or reads module state; it runs at its first use.", hir.names.name(value.name))))
-    }).collect()
+    hir.items
+        .iter()
+        .filter_map(|(item, value)| {
+            let (ItemKind::Const { init, .. } | ItemKind::Let { init, .. }) = value.kind else {
+                return None;
+            };
+            let key = FnKey::Def(DefId {
+                file,
+                decl: value.decl?,
+            });
+            if facts.reach_error.contains(&key) {
+                return None;
+            }
+            let local = types.local_facts.fns.iter().find(|body| body.key == key)?;
+            let text = InitializerText::new(hir, types, init);
+            let effect = text.prints()
+                || local
+                    .reads
+                    .iter()
+                    .chain(&local.writes)
+                    .any(|(_, span)| text.holds(*span))
+                || local
+                    .calls
+                    .iter()
+                    .any(|(callee, span)| facts.effects.contains(callee) && text.holds(*span));
+            effect.then(|| {
+                let name = hir.names.name(value.name);
+                crate::diag::diag(
+                    "initializer-effect",
+                    hir.index.items[item],
+                    format!(
+                        "This runs at the first use of `{name}`, not at import; do it in `main`."
+                    ),
+                )
+            })
+        })
+        .collect()
+}
+
+/// The text of an initializer: without the bodies of lambda values, which run only when something calls them.
+struct InitializerText<'a> {
+    hir: &'a FileHir,
+    types: &'a FileTypes,
+    init: BodyId,
+    values: Vec<Span>,
+}
+
+impl<'a> InitializerText<'a> {
+    fn new(hir: &'a FileHir, types: &'a FileTypes, init: BodyId) -> Self {
+        let mut text = Self {
+            hir,
+            types,
+            init,
+            values: Vec::new(),
+        };
+        let exprs = &hir.bodies[init].exprs;
+        let mut called = FxHashSet::default();
+        for (_, expr) in exprs.iter() {
+            if let Expr::Call { callee, args, .. } = expr {
+                called.insert(*callee);
+                if text.built_in(*callee) {
+                    called.extend(args.iter().map(|arg| match arg {
+                        Arg::Value(value) | Arg::Spread(value) | Arg::Mut(value) => *value,
+                    }));
+                }
+            }
+        }
+        text.values = exprs
+            .iter()
+            .filter(|(id, expr)| matches!(expr, Expr::Lambda { .. }) && !called.contains(id))
+            .map(|(id, _)| hir.index.bodies[init].exprs[id])
+            .collect();
+        text
+    }
+    fn built_in(&self, callee: ExprId) -> bool {
+        matches!(self.types.bodies[self.init].res[callee], Some(Res::Def(def)) if def.file.is_declaration())
+    }
+    fn holds(&self, span: Span) -> bool {
+        !self
+            .values
+            .iter()
+            .any(|value| value.start <= span.start && span.end <= value.end)
+    }
+    fn prints(&self) -> bool {
+        self.hir.bodies[self.init].exprs.iter().any(|(id, expr)| {
+            matches!(expr, Expr::Name(name) if self.hir.names.name(*name) == "print")
+                && self.built_in(id)
+                && self.holds(self.hir.index.bodies[self.init].exprs[id])
+        })
+    }
 }

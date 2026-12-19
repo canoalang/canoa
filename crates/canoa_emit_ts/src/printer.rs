@@ -404,14 +404,34 @@ fn module_specifier(from: &str, to: &str, options: &EmitOptions) -> String {
     format!("{start}{}{end}", to[common..].join("/"))
 }
 
+/// The write function next to the access function `cn_get_<x>`, or next to its local name.
+fn setter(getter: &str) -> String {
+    format!(
+        "cn_set_{}",
+        getter.strip_prefix("cn_get_").unwrap_or(getter)
+    )
+}
+
+fn binary_op(op: AssignOp) -> BinOp {
+    match op {
+        AssignOp::Add => BinOp::Add,
+        AssignOp::Sub => BinOp::Sub,
+        AssignOp::Mul => BinOp::Mul,
+        AssignOp::Rem => BinOp::Rem,
+        AssignOp::Div => BinOp::Div,
+    }
+}
+
 /// Prints one module; also gives the bits of the functions of the runtime that it names. Two passes: the first finds
 /// those functions, so the import of the runtime holds exactly them (`noUnusedLocals` of TEST3).
 pub(crate) fn print_module(ir: &FileIr, options: &EmitOptions) -> (OutputFile, u64) {
     let first_used = Cell::new(0);
+    let sets = Default::default();
     let first = Printer {
         ir,
         options,
         used: &first_used,
+        sets: &sets,
         type_params: &[],
     };
     first.items(&mut CodeWriter::new(INDENT));
@@ -420,6 +440,7 @@ pub(crate) fn print_module(ir: &FileIr, options: &EmitOptions) -> (OutputFile, u
         ir,
         options,
         used: &used,
+        sets: &sets,
         type_params: &[],
     };
     let mut w = CodeWriter::new(INDENT);
@@ -436,10 +457,12 @@ pub(crate) fn print_module(ir: &FileIr, options: &EmitOptions) -> (OutputFile, u
 /// Declaration forms reuse the legalized IR's type and native-name printers.
 pub(crate) fn print_mirror(ir: &FileIr, options: &EmitOptions) -> String {
     let used = Cell::new(0);
+    let sets = Default::default();
     let printer = Printer {
         ir,
         options,
         used: &used,
+        sets: &sets,
         type_params: &[],
     };
     let mut body = CodeWriter::new(INDENT);
@@ -562,6 +585,14 @@ pub(crate) fn print_mirror(ir: &FileIr, options: &EmitOptions) -> String {
                         canonical(&eff_name),
                         printer.type_name(printer.ty(cell.ty))
                     ));
+                    if cell.is_let {
+                        body.newline();
+                        body.text(&format!(
+                            "export declare function cn_set_{}(cn_v: {}): void;",
+                            canonical(&eff_name),
+                            printer.type_name(printer.ty(cell.ty))
+                        ));
+                    }
                 } else {
                     Printer::export_keyword(&mut body, cell.vis, &eff_name);
                     body.text(&format!(
@@ -743,6 +774,8 @@ struct Printer<'a> {
     options: &'a EmitOptions,
     /// One bit for each entry of `RT_NAMES` that the text names.
     used: &'a Cell<u64>,
+    /// The bindings of other modules that the text writes: each needs its `cn_set_<x>`.
+    sets: &'a std::cell::RefCell<std::collections::BTreeSet<u32>>,
     type_params: &'a [canoa_ir::TypeParam],
 }
 
@@ -819,10 +852,19 @@ impl<'a> Printer<'a> {
                 let names: Vec<String> = import
                     .names
                     .iter()
-                    .filter_map(|name| {
-                        let (exported, local) = match name {
+                    .flat_map(|name| {
+                        let write = match name {
+                            ImportName::Item(id)
+                                if !type_only && self.sets.borrow().contains(&id.0) =>
+                            {
+                                let (exported, local) = self.other_names(&self.ir.others[*id]);
+                                Some((setter(&exported), setter(&local)))
+                            }
+                            _ => None,
+                        };
+                        let name = match name {
                             ImportName::Item(id) if !type_only => {
-                                self.other_names(&self.ir.others[*id])
+                                Some(self.other_names(&self.ir.others[*id]))
                             }
                             ImportName::Type(id)
                                 if type_only
@@ -834,17 +876,20 @@ impl<'a> Printer<'a> {
                                     ) =>
                             {
                                 let name = &self.ir.decls[*id].name;
-                                (
+                                Some((
                                     canonical(name),
                                     spell(self.ir.decls[*id].local_name.as_ref().unwrap_or(name)),
-                                )
+                                ))
                             }
-                            _ => return None,
+                            _ => None,
                         };
+                        name.into_iter().chain(write)
+                    })
+                    .map(|(exported, local)| {
                         if exported == local {
-                            Some(local)
+                            local
                         } else {
-                            Some(format!("{exported} as {local}"))
+                            format!("{exported} as {local}")
                         }
                     })
                     .collect();
@@ -973,6 +1018,7 @@ impl<'a> Printer<'a> {
             ir: self.ir,
             options: self.options,
             used: self.used,
+            sets: self.sets,
             type_params: &func.type_params,
         };
         scope.func_scoped(w, func);
@@ -1090,6 +1136,7 @@ impl<'a> Printer<'a> {
             ir: self.ir,
             options: self.options,
             used: self.used,
+            sets: self.sets,
             type_params: &declaration.type_params,
         };
         scope.type_declaration_scoped(w, declaration);
@@ -1208,7 +1255,7 @@ impl<'a> Printer<'a> {
     fn state(&self, w: &mut CodeWriter, cell: &StateCell) {
         let fx = Fx {
             locals: &cell.locals,
-            labels: None,
+            labels: Some(&cell.labels),
             element_places: &[],
             native_mut: &[],
         };
@@ -1291,6 +1338,14 @@ impl<'a> Printer<'a> {
         });
         w.newline();
         w.text("}");
+        if cell.is_let && cell.vis != Vis::Private {
+            w.newline();
+            w.text(&format!("export function cn_set_{x}(cn_v"));
+            self.annotation(w, cell.ty);
+            w.text(")");
+            w.type_text(|w| w.text(": void"));
+            w.text(&format!(" {{ cn_get_{x}(); {value} = cn_v; }}"));
+        }
     }
 
     /// The start function of MOD3 (`language/execution.md`, section 3.5): `export function cn_main(): void`, or the
@@ -1705,12 +1760,36 @@ impl<'a> Printer<'a> {
             (Some(AssignOp::Sub), Type::Int, Proof::In53) => Some(" -= "),
             _ => None,
         };
+        // An ES module cannot assign a binding that it imports (CD-execution-21).
+        if let Root::State(ItemRef::Other(id)) = place.root
+            && place.steps.is_empty()
+        {
+            self.sets.borrow_mut().insert(id.0);
+            let (_, local) = self.other_names(&self.ir.others[id]);
+            w.text(&format!("{}(", setter(&local)));
+            if let Some(op) = op {
+                self.binary(
+                    w,
+                    fx,
+                    binary_op(op),
+                    Opd::Place(place),
+                    Opd::Expr(value),
+                    ty,
+                    mark,
+                    scratch,
+                );
+            } else {
+                self.expr(w, fx, value);
+            }
+            w.text(");");
+            return;
+        }
         if let (true, Some(x)) = (op.is_none() || native.is_some(), self.lazy_cell(place)) {
             // A store uses the cell first (`language/execution.md`, section 4.3); the other forms read it first.
             w.text(&format!("cn_get_{x}();"));
             w.newline();
         }
-        w.append(&self.store_place(fx, place));
+        w.append(&self.assigned_place(fx, place));
         match (op, native) {
             (_, Some(native)) => {
                 w.text(native);
@@ -1722,17 +1801,10 @@ impl<'a> Printer<'a> {
             }
             (Some(op), None) => {
                 w.text(" = ");
-                let op = match op {
-                    AssignOp::Add => BinOp::Add,
-                    AssignOp::Sub => BinOp::Sub,
-                    AssignOp::Mul => BinOp::Mul,
-                    AssignOp::Rem => BinOp::Rem,
-                    AssignOp::Div => BinOp::Div,
-                };
                 self.binary(
                     w,
                     fx,
-                    op,
+                    binary_op(op),
                     Opd::Place(place),
                     Opd::Expr(value),
                     ty,
@@ -1809,7 +1881,17 @@ impl<'a> Printer<'a> {
         self.project(fx, place, w.finish("".into()), false)
     }
 
-    /// The target of a store: the variable itself.
+    /// The target of `=`. The whole value of a lazy cell is its variable.
+    fn assigned_place(&self, fx: Fx, place: &Place) -> OutputFile {
+        let Some(x) = self.lazy_cell(place) else {
+            return self.store_place(fx, place);
+        };
+        let mut w = CodeWriter::new(INDENT);
+        w.text(&format!("cn_value_{x}"));
+        w.finish("".into())
+    }
+
+    /// A place whose value changes in place.
     fn store_place(&self, fx: Fx, place: &Place) -> OutputFile {
         let mut w = CodeWriter::new(INDENT);
         match place.root {
@@ -1827,14 +1909,15 @@ impl<'a> Printer<'a> {
                     let eff_name = member_name(self.ir, cell.owner, &cell.name, false);
                     w.text(&match cell.init {
                         StateInit::Constant(_) => spell(&eff_name),
-                        StateInit::Lazy(_) => format!("cn_value_{}", canonical(&eff_name)),
+                        StateInit::Lazy(_) => format!("cn_get_{}()", canonical(&eff_name)),
                     });
                 }
                 _ => panic!("a state place names a `State` item"),
             },
-            Root::State(ItemRef::Other(_)) => panic!(
-                "the TypeScript printer of M1 writes no top-level `let` of another module (`cn_set_<x>`)"
-            ),
+            Root::State(ItemRef::Other(id)) => {
+                let (_, local) = self.other_names(&self.ir.others[id]);
+                w.text(&format!("{local}()"));
+            }
         }
         self.project(fx, place, w.finish("".into()), true)
     }

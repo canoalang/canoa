@@ -634,7 +634,7 @@ impl<'a> File<'a> {
                 let body = Body {
                     file: *self,
                     locals: &cell.locals,
-                    labels: None,
+                    labels: Some(&cell.labels),
                     element_places: &[],
                     self_local: None,
                     main_actor: false,
@@ -656,7 +656,7 @@ impl<'a> File<'a> {
                 let body = Body {
                     file: *self,
                     locals: &cell.locals,
-                    labels: None,
+                    labels: Some(&cell.labels),
                     element_places: &[],
                     self_local: None,
                     main_actor: false,
@@ -1522,7 +1522,7 @@ impl<'a> File<'a> {
                 let body = Body {
                     file: *self,
                     locals: &cell.locals,
-                    labels: None,
+                    labels: Some(&cell.labels),
                     element_places: &[],
                     self_local: None,
                     main_actor: false,
@@ -1565,7 +1565,7 @@ impl<'a> File<'a> {
                     let body = Body {
                         file: *self,
                         locals: &cell.locals,
-                        labels: None,
+                        labels: Some(&cell.labels),
                         element_places: &[],
                         self_local: None,
                         main_actor: false,

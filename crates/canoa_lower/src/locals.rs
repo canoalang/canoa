@@ -43,6 +43,7 @@ pub(crate) fn run(ir: &mut FileIr, trim_never: bool) {
                         crate::never::block(body, &ir.types, &quiet);
                     }
                     clean(body, &mut state.locals, &quiet, swift_indices);
+                    renumber_labels(body, &mut state.labels);
                 }
             }
             ItemKind::Main(_) | ItemKind::Type(_) => {}

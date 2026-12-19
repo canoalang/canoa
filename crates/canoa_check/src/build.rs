@@ -940,7 +940,6 @@ impl<'a> Builder<'a> {
                 Some(lambda) if vis != Vis::Private && self.kind(lambda) == K::LambdaExpr => {
                     self.exported_lambda(node, lambda, &name_text)
                 }
-                _ if is_let && vis != Vis::Private => self.later(node, "A top-level `let`"),
                 _ => {}
             }
         }

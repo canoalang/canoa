@@ -1,0 +1,8 @@
+start lazy
+start value
+6 ["z", "y"] 5 null
+6 [] 6 y
+y!
+6 0 6
+[20, 20, 3]
+1

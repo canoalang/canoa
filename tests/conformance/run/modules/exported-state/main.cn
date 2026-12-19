@@ -1,0 +1,28 @@
+import { count, last as latest, lazy, names, show, start } from "./store"
+
+const picks: int[] = [1, 2, 3].map((value) => {
+  for (const other of [1, 2]) {
+    if (value == other) { return 20 }
+  }
+  return value
+})
+const chosen: int = picks.some((value) => value == 3) && picks.every((value) => value > 2) ? 1 : 2
+
+export fn main() {
+  count = 2
+  count += 3
+  count++
+  names.push("y")
+  names[0] = "z"
+  // The store uses the cell before its value runs.
+  lazy = start("value")
+  show()
+  lazy += 1
+  latest = names[1]
+  names = []
+  show()
+  if (latest != null) { print(`${latest}!`) }
+  print(`${count} ${names.length} ${lazy}`)
+  print(picks)
+  print(chosen)
+}

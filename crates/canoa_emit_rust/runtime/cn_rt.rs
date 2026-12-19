@@ -715,6 +715,20 @@ impl<T: Clone> CnCell<T> {
         self.ensure();
         *self.value.borrow_mut() = Some(value);
     }
+    /// The value for one read of a part of it.
+    pub fn view(&self) -> std::cell::Ref<'_, T> {
+        self.ensure();
+        std::cell::Ref::map(self.value.borrow(), |value| {
+            value.as_ref().expect("initialized module state")
+        })
+    }
+    /// The value for one change in place.
+    pub fn change(&self) -> std::cell::RefMut<'_, T> {
+        self.ensure();
+        std::cell::RefMut::map(self.value.borrow_mut(), |value| {
+            value.as_mut().expect("initialized module state")
+        })
+    }
 }
 
 #[derive(Clone, Copy)]

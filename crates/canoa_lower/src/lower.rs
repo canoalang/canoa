@@ -465,6 +465,7 @@ pub(crate) fn lower(
                     is_let: matches!(item.kind, h::ItemKind::Let { .. }),
                     init,
                     locals: body_ctx.locals,
+                    labels: body_ctx.labels,
                     owner,
                 })
             }

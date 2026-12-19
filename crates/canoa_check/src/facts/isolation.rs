@@ -70,7 +70,32 @@ fn direct(body: &FnLocalFacts, facts: &Facts) -> Option<FreeCause> {
             kind: FreeCauseKind::FunctionParameter,
         });
     }
-    // Conservatively true ownership/callback atoms keep a false gate a proof.
+    if unknown(body) {
+        causes.push(FreeCause {
+            span: Span::default(),
+            kind: FreeCauseKind::Unknown,
+        });
+    }
+    causes
+        .into_iter()
+        .min_by_key(|cause| (cause.span.start, cause.span.end))
+}
+
+/// A body that by itself may read or write a top-level `let`, spawn, or do something unknown.
+fn has_effect(body: &FnLocalFacts, bodies: &FxHashMap<FnKey, &FnLocalFacts>) -> bool {
+    body.conservative
+        || !body.reads.is_empty()
+        || !body.writes.is_empty()
+        || body.spawns
+        || unknown(body)
+        || body
+            .calls
+            .iter()
+            .any(|(callee, _)| !bodies.contains_key(callee))
+}
+
+/// Conservatively true ownership/callback atoms keep a false gate a proof.
+fn unknown(body: &FnLocalFacts) -> bool {
     let mut gates = Vec::new();
     for (_, gate) in body.gates.iter() {
         gates.push(match gate {
@@ -80,15 +105,7 @@ fn direct(body: &FnLocalFacts, facts: &Facts) -> Option<FreeCause> {
             Gate::Any(parts) => parts.iter().any(|part| gates[part.0 as usize]),
         });
     }
-    if gates.get(body.unknown.0 as usize).copied().unwrap_or(true) {
-        causes.push(FreeCause {
-            span: Span::default(),
-            kind: FreeCauseKind::Unknown,
-        });
-    }
-    causes
-        .into_iter()
-        .min_by_key(|cause| (cause.span.start, cause.span.end))
+    gates.get(body.unknown.0 as usize).copied().unwrap_or(true)
 }
 
 pub(super) fn infer(files: &[(canoa_base::FileId, &LocalFacts)], facts: &mut Facts) {
@@ -146,6 +163,17 @@ pub(super) fn infer(files: &[(canoa_base::FileId, &LocalFacts)], facts: &mut Fac
         if let Some(cause) = cause {
             facts.free_causes.insert(key, cause);
             work.push_back(key);
+        }
+    }
+    let mut effects: Vec<_> = facts
+        .free_causes
+        .iter()
+        .filter(|(key, _)| has_effect(bodies[key], &bodies))
+        .map(|(&key, _)| key)
+        .collect();
+    while let Some(key) = effects.pop() {
+        if facts.effects.insert(key) {
+            effects.extend(callers.get(&key).into_iter().flatten());
         }
     }
     while let Some(key) = work.pop_front() {

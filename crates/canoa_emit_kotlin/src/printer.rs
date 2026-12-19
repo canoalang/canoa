@@ -930,10 +930,9 @@ impl Printer<'_> {
     }
 
     fn state(&self, w: &mut CodeWriter, cell: &StateCell) {
-        let no_labels = IdVec::new();
         let fx = Fx {
             locals: &cell.locals,
-            labels: &no_labels,
+            labels: &cell.labels,
             result: cell.ty,
             lazy: true,
             self_local: None,

@@ -1,0 +1,10 @@
+export let count: int = 0
+export let names: string[] = ["x"]
+export let lazy: int = start("lazy")
+export let last: string? = null
+
+export fn start(name: string): int {
+  print(`start ${name}`)
+  return name == "lazy" ? 4 : 5
+}
+export fn show() { print(`${count} ${names} ${lazy} ${last}`) }

@@ -109,7 +109,14 @@ fn free_isolation_follows_pure_recursive_calls_and_native_constants() {
             .contains("[free]")
     );
     workspace.set_text("src/api.cn", Arc::from("fn seed(): int { return 1 }; const value: int = seed(); public fn run(): int { return value }"));
-    assert!(workspace.snapshot().recorded_api(Target::Ts).is_none());
+    // A lazy cell belongs to its isolation, so the function that reads it is not free.
+    assert!(
+        !workspace
+            .snapshot()
+            .recorded_api(Target::Ts)
+            .unwrap()
+            .contains("[free]")
+    );
 }
 
 #[test]

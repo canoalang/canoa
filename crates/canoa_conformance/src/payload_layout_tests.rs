@@ -979,6 +979,7 @@ fn calls_invalidate_variant_proofs_of_mutable_shared_state() {
                 init: i::StateInit::Constant(construct(ty, 5, vec![])),
                 owner: None,
                 locals: Default::default(),
+                labels: Default::default(),
             }),
             origin: MADE,
         });

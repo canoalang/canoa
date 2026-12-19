@@ -452,7 +452,7 @@ impl Module<'_> {
                     owner: None,
                     method: false,
                     locals: cell.locals.clone(),
-                    labels: Default::default(),
+                    labels: cell.labels.clone(),
                     body: Block::default(),
                 };
                 let body = Body::new(self, &func);
@@ -495,18 +495,18 @@ impl Module<'_> {
             owner: None,
             method: false,
             locals: cell.locals.clone(),
-            labels: Default::default(),
+            labels: cell.labels.clone(),
             body: block.clone(),
         };
         let body = Body::new(self, &function);
         let ty = body.type_text(cell.ty, false);
         let runtime = self.rt("CnCell");
         w.text(&format!(
-            "::std::thread_local! {{ static cn_cell_{raw}: {runtime}<{ty}> = {runtime}::new({}, || ",
+            "::std::thread_local! {{ static cn_cell_{raw}: &'static {runtime}<{ty}> = ::std::boxed::Box::leak(::std::boxed::Box::new({runtime}::new({}, || ",
             string_literal(&label)
         ));
         body.block(w, block);
-        w.text("); }");
+        w.text("))); }");
         w.newline();
         let visibility = match cell.vis {
             Vis::Private => "",
@@ -516,6 +516,14 @@ impl Module<'_> {
         w.text(&format!(
             "{visibility}fn cn_get_{raw}() -> {ty} {{ cn_cell_{raw}.with(|cn_c| cn_c.get()) }}"
         ));
+        if self.ir.classes[cell.ty] != canoa_ir::TypeClass::Plain {
+            w.newline();
+            w.text(&format!("{visibility}fn cn_view_{raw}() -> ::std::cell::Ref<'static, {ty}> {{ cn_cell_{raw}.with(|cn_c| cn_c.view()) }}"));
+            if cell.is_let {
+                w.newline();
+                w.text(&format!("{visibility}fn cn_change_{raw}() -> ::std::cell::RefMut<'static, {ty}> {{ cn_cell_{raw}.with(|cn_c| cn_c.change()) }}"));
+            }
+        }
         if cell.is_let {
             w.newline();
             w.text(&format!("{visibility}fn cn_set_{raw}(cn_v: {ty}) {{ cn_cell_{raw}.with(|cn_c| cn_c.set(cn_v)); }}"));
@@ -733,7 +741,7 @@ impl Module<'_> {
                     owner: None,
                     method: false,
                     locals: cell.locals.clone(),
-                    labels: Default::default(),
+                    labels: cell.labels.clone(),
                     body: Block::default(),
                 };
                 let body = Body::new(self, &func);
@@ -762,7 +770,7 @@ impl Module<'_> {
                     owner: None,
                     method: false,
                     locals: cell.locals.clone(),
-                    labels: Default::default(),
+                    labels: cell.labels.clone(),
                     body: block.clone(),
                 };
                 let body = Body::new(self, &function);
@@ -1676,13 +1684,10 @@ impl<'a> Body<'a> {
     ) {
         if let Root::State(item) = place.root
             && self.state_cell(item)
+            && place.steps.is_empty()
         {
-            assert!(
-                place.steps.is_empty(),
-                "scalar module state has no projections"
-            );
             let ty = self.root_type(place.root);
-            w.text(&format!("{}(", self.state_accessor(item, true)));
+            w.text(&format!("{}(", self.state_accessor(item, "set")));
             if let Some(op) = op {
                 let read = Expr {
                     kind: ExprKind::Use {
@@ -1692,25 +1697,37 @@ impl<'a> Body<'a> {
                     ty,
                     origin: at,
                 };
-                let op = match op {
-                    AssignOp::Add => BinOp::Add,
-                    AssignOp::Sub => BinOp::Sub,
-                    AssignOp::Mul => BinOp::Mul,
-                    AssignOp::Div => BinOp::Div,
-                    AssignOp::Rem => BinOp::Rem,
-                };
-                self.binary(w, op, &read, value, mark);
+                self.binary(w, binary_op(op), &read, value, mark);
             } else {
                 self.expected(w, value, At::Any, Want::Owned, ty);
             }
             w.text(");");
             return;
         }
-        w.text(&self.place_mode(place, true));
         let ty = self
             .m
             .ir
             .projected_type(self.root_type(place.root), &place.steps);
+        // The new value is ready before the borrow of the cell starts (TGT3).
+        if matches!(place.root, Root::State(item) if self.state_cell(item)) {
+            w.text("{ let cn_v = ");
+            if let Some(op) = op {
+                let read = Expr {
+                    kind: ExprKind::Use {
+                        place: place.clone(),
+                        how: Use::Read,
+                    },
+                    ty,
+                    origin: at,
+                };
+                self.binary(w, binary_op(op), &read, value, mark);
+            } else {
+                self.expected(w, value, At::Any, Want::Owned, ty);
+            }
+            w.text(&format!("; {} = cn_v; }}", self.place_mode(place, true)));
+            return;
+        }
+        w.text(&self.place_mode(place, true));
         let op = match op {
             None => {
                 w.text(" = ");
@@ -1725,11 +1742,7 @@ impl<'a> Body<'a> {
                 w.text(";");
                 return;
             }
-            Some(AssignOp::Add) => BinOp::Add,
-            Some(AssignOp::Sub) => BinOp::Sub,
-            Some(AssignOp::Mul) => BinOp::Mul,
-            Some(AssignOp::Rem) => BinOp::Rem,
-            Some(AssignOp::Div) => BinOp::Div,
+            Some(op) => binary_op(op),
         };
         // Rule 5 of section 6: `v op= e` is `v = <the form of v op e>`.
         let (Origin::Source(span) | Origin::Made(span) | Origin::Raw(span) | Origin::Host(span)) =
@@ -1761,7 +1774,7 @@ impl<'a> Body<'a> {
             ),
         }
     }
-    fn state_accessor(&self, item: ItemRef, setter: bool) -> String {
+    fn state_accessor(&self, item: ItemRef, access: &str) -> String {
         match item {
             ItemRef::Own(id) => {
                 let ItemKind::State(state) = &self.m.ir.items[id.index()].kind else {
@@ -1777,7 +1790,7 @@ impl<'a> Body<'a> {
                     );
                 }
                 let raw = rust_state_raw(self.m.ir, state);
-                format!("cn_{}_{raw}", if setter { "set" } else { "get" })
+                format!("cn_{access}_{raw}")
             }
             ItemRef::Other(id) => {
                 let other = &self.m.ir.others[id];
@@ -1801,7 +1814,7 @@ impl<'a> Body<'a> {
                 } else {
                     raw_name(name)
                 };
-                format!("{prefix}cn_{}_{raw}", if setter { "set" } else { "get" })
+                format!("{prefix}cn_{access}_{raw}")
             }
         }
     }
@@ -1813,14 +1826,37 @@ impl<'a> Body<'a> {
         }
     }
     fn place(&self, place: &Place) -> String {
-        self.place_mode(place, false)
+        let text = self.place_mode(place, false);
+        // The block ends the borrow before other code of the statement runs.
+        if self.views_state(place) {
+            format!("{{ let cn_value = {text}; cn_value }}")
+        } else {
+            text
+        }
+    }
+
+    /// A plain part of a state value is read under a short borrow, without a copy of the value.
+    fn views_state(&self, place: &Place) -> bool {
+        !place.steps.is_empty()
+            && matches!(place.root, Root::State(item) if self.state_cell(item))
+            && self.m.ir.classes[self
+                .m
+                .ir
+                .projected_type(self.root_type(place.root), &place.steps)]
+                == canoa_ir::TypeClass::Plain
     }
 
     fn place_mode(&self, place: &Place, mutable: bool) -> String {
         let mut text = match place.root {
             Root::Local(id) => self.local_name(id),
             Root::State(item) if self.state_cell(item) => {
-                format!("{}()", self.state_accessor(item, false))
+                if mutable {
+                    format!("(*{}())", self.state_accessor(item, "change"))
+                } else if self.views_state(place) {
+                    format!("(*{}())", self.state_accessor(item, "view"))
+                } else {
+                    format!("{}()", self.state_accessor(item, "get"))
+                }
             }
             Root::State(item) => match item {
                 ItemRef::Own(id) => {
@@ -3852,6 +3888,16 @@ fn raw_name(name: &Name) -> String {
         Name::User(name) => name.to_string(),
         Name::Made(name) => name.canonical(),
         _ => panic!("module name"),
+    }
+}
+
+fn binary_op(op: AssignOp) -> BinOp {
+    match op {
+        AssignOp::Add => BinOp::Add,
+        AssignOp::Sub => BinOp::Sub,
+        AssignOp::Mul => BinOp::Mul,
+        AssignOp::Div => BinOp::Div,
+        AssignOp::Rem => BinOp::Rem,
     }
 }
 

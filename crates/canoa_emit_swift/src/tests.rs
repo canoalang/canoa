@@ -119,6 +119,7 @@ impl Module {
             init: StateInit::Constant(init),
             owner: None,
             locals: IdVec::new(),
+            labels: Default::default(),
         }))
     }
 

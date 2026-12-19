@@ -702,6 +702,7 @@ fn v5_calls_invalidate_shared_state_but_keep_read_only_roots() {
                 init: StateInit::Constant(expr(ExprKind::Lit(Lit::Null), optional)),
                 owner: None,
                 locals: IdVec::new(),
+                labels: Default::default(),
             }),
         });
         let read = expr(
@@ -1954,6 +1955,7 @@ mod matches {
                     init: StateInit::Constant(expr(ExprKind::Lit(Lit::Null), optional)),
                     owner: None,
                     locals: IdVec::new(),
+                    labels: Default::default(),
                 }),
             });
             let mut gate = function(&mut ir).clone();

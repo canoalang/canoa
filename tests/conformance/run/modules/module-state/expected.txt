@@ -1,0 +1,22 @@
+main
+5
+first
+1
+2
+1 2
+b
+[false, true]
+start visits
+build table
+12
+13
+[10, 20]
+2
+1
+total 14
+total 14!
+1
+[1, 4, 9]
+aab ["b", "ab", "3"]
+5
+Map {"a": 2, "z": 1, "n": 2}

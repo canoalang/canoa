@@ -16,6 +16,7 @@ mod narrow;
 mod records;
 mod regex;
 mod result;
+#[cfg(test)]
 mod state;
 mod tests_blocks;
 
@@ -517,31 +518,6 @@ impl<'a> Checker<'a> {
         let expected = written.map(|ty| written_type(self.hir, ty, &mut self.table, self.sigs));
         let error = self.table.put(TypeData::Error);
         let result = self.body(body, Some(id), expected.unwrap_or(error), true);
-        let root = self.hir.bodies[body].root;
-        let enum_constant = self.bodies[body.index()]
-            .as_ref()
-            .is_some_and(|typed| matches!(typed.res[root], Some(Res::Variant(..))));
-        let is_state = matches!(item.kind, ItemKind::Let { .. });
-        let scalar_state = is_state
-            && item.vis == crate::Vis::Private
-            && state::scalar_literal_initializer(&self.hir.bodies[body], root)
-            && matches!(
-                self.table.values[result],
-                TypeData::Error
-                    | TypeData::Bool
-                    | TypeData::Int
-                    | TypeData::Float
-                    | TypeData::String
-            );
-        if !self.file.is_declaration()
-            && (is_state && !scalar_state
-                || !is_state
-                    && constant_value(self.hir, &self.hir.bodies[body], root).is_none()
-                    && !enum_constant)
-        {
-            self.diagnostics
-                .push(unsupported(self.hir.index.items[id], "Module state"));
-        }
         self.item_types[id] = result;
         if item.vis == crate::Vis::Export && written.is_none() && item.decl.is_some_and(|decl| matches!(&self.hir.summary.decls[decl.index()].kind, crate::DeclKind::Const(binding) | crate::DeclKind::Let(binding) if binding.ty.is_none())) && !matches!(self.table.values[result], TypeData::Error) {
             let name = self.hir.names.name(item.name);

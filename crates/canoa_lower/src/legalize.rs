@@ -117,7 +117,7 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
                         classes: &classes,
                         state_types: &state_types,
                         locals: &mut state.locals,
-                        labels: None,
+                        labels: Some(&mut state.labels),
                         loops: Vec::new(),
                         block_depth: 0,
                         next: 0,

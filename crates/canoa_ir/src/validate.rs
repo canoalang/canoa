@@ -242,12 +242,11 @@ pub fn validate(ir: &FileIr) {
                 if let Some(decl) = s.owner {
                     require((decl.0 as usize) < ir.decls.len(), "V1", item.origin);
                 }
-                let labels = IdVec::new();
                 let mut v = Visitor::new(
                     ir,
                     &comparable,
                     &s.locals,
-                    &labels,
+                    &s.labels,
                     Some(s.ty),
                     &mut visited,
                     &mut copies,

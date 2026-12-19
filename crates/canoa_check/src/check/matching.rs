@@ -1706,7 +1706,7 @@ mod tests {
     fn guards_cannot_reapply_snapshot_facts_to_a_changed_subject() {
         expect_codes(
             "type R = { flag: bool }; let current: R? = { flag: true }; fn change(): bool { current = null; return false }; export fn f(): int { return match (current) { {} if (change()) => 1, {} => current.flag ? 2 : 3, null => 0, } }",
-            &["not-supported-yet", "optional-member"],
+            &["optional-member"],
         );
     }
     #[test]

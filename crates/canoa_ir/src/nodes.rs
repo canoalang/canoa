@@ -730,8 +730,9 @@ pub struct StateCell {
     pub ty: TypeId,
     pub is_let: bool,
     pub init: StateInit,
-    /// The locals of a lazy initializer.
+    /// The locals and the labels of a lazy initializer.
     pub locals: IdVec<LocalId, Local>,
+    pub labels: IdVec<LabelId, Name>,
     pub owner: Option<DeclId>,
 }
 

@@ -1,0 +1,30 @@
+import { add, all, finish, first, last, limit, mix, score, table, visit } from "./store"
+
+const squares: int[] = [1, 2, 3].map((value) => value * value)
+const total: int = squares.reduce(0, (sum, value) => sum + value)
+let label: string = `total ${total}`
+const big: int = match (total) { 14 => 1, _ => 2 }
+
+export fn main() {
+  print("main")
+  print(limit)
+  print(first.title)
+  print(add("a"))
+  const before = all()
+  print(add("b"))
+  print(`${before.length} ${all().length}`)
+  finish(1)
+  print(last()?.title ?? "none")
+  print(all().map((todo) => todo.done))
+  print(visit())
+  print(visit())
+  print(table)
+  print(score("a"))
+  print(score("z"))
+  print(label)
+  label += "!"
+  print(label)
+  print(big)
+  print(squares)
+  mix()
+}

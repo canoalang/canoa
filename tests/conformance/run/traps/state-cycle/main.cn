@@ -1,0 +1,7 @@
+const a: int = b + 1
+const b: int = a + 1
+
+export fn main() {
+  print("start")
+  print(a)
+}

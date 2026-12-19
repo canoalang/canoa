@@ -9,3 +9,7 @@ conformance/run/functions/lambda-blocks
 conformance/run/errors/result-map
 conformance/run/functions/lambda-shared
 conformance/run/functions/lambda-state
+conformance/run/modules/module-state
+conformance/run/modules/exported-state
+conformance/run/traps/state-cycle
+conformance/run/traps/state-initializer
