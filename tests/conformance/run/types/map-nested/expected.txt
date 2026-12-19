@@ -1,0 +1,9 @@
+2 1 2
+3 true true
+true true true true
+false false
+{ words: Map {"x": 1, "y": 2}, seen: Set ["a", "b"] }
+Map {Left: Map {true: Set [1]}, Right: Map {}}
+[Map {Left: Map {true: Set [1]}, Right: Map {}}]
+[Map {1: "q"}, Set ["z"]]
+true

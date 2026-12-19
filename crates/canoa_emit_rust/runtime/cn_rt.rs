@@ -1521,3 +1521,43 @@ impl<T: Clone> CnSet<T> {
         self.inner.keys()
     }
 }
+
+/// The order of the entries does not count (TYP7).
+impl<K: CnHashKey + Clone, V: Clone + PartialEq> PartialEq for CnMap<K, V> {
+    fn eq(&self, other: &Self) -> bool {
+        self.len == other.len
+            && self.slots.iter().flatten().all(|slot| {
+                other
+                    .find_slot(&slot.key, slot.hash)
+                    .and_then(|index| other.slots[index].as_ref())
+                    .is_some_and(|found| found.value == slot.value)
+            })
+    }
+}
+impl<K: CnShow, V: CnShow> CnShow for CnMap<K, V> {
+    fn cn_show(&self, out: &mut String) {
+        out.push_str("Map {");
+        let mut next = self.head;
+        while let Some(slot) = next.and_then(|index| self.slots[index].as_ref()) {
+            if slot.prev.is_some() {
+                out.push_str(", ");
+            }
+            slot.key.cn_inner(out);
+            out.push_str(": ");
+            slot.value.cn_inner(out);
+            next = slot.next;
+        }
+        out.push('}');
+    }
+}
+impl<T: CnHashKey + Clone> PartialEq for CnSet<T> {
+    fn eq(&self, other: &Self) -> bool {
+        self.inner == other.inner
+    }
+}
+impl<T: CnShow + Clone> CnShow for CnSet<T> {
+    fn cn_show(&self, out: &mut String) {
+        out.push_str("Set ");
+        self.values().cn_show(out);
+    }
+}

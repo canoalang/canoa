@@ -1121,35 +1121,44 @@ extension CnTuple6: CnCompare where A: CnCompare, B: CnCompare, C: CnCompare, D:
 extension CnTuple2: Equatable where A: Equatable, B: Equatable {
     nonisolated public static func == (lhs: Self, rhs: Self) -> Bool { lhs.p0 == rhs.p0 && lhs.p1 == rhs.p1 }
 }
-extension CnTuple2: Hashable where A: Hashable, B: Hashable {
-    nonisolated public func hash(into hasher: inout Hasher) { hasher.combine(p0); hasher.combine(p1) }
-}
 extension CnTuple3: Equatable where A: Equatable, B: Equatable, C: Equatable {
     nonisolated public static func == (lhs: Self, rhs: Self) -> Bool { lhs.p0 == rhs.p0 && lhs.p1 == rhs.p1 && lhs.p2 == rhs.p2 }
-}
-extension CnTuple3: Hashable where A: Hashable, B: Hashable, C: Hashable {
-    nonisolated public func hash(into hasher: inout Hasher) { hasher.combine(p0); hasher.combine(p1); hasher.combine(p2) }
 }
 extension CnTuple4: Equatable where A: Equatable, B: Equatable, C: Equatable, D: Equatable {
     nonisolated public static func == (lhs: Self, rhs: Self) -> Bool { lhs.p0 == rhs.p0 && lhs.p1 == rhs.p1 && lhs.p2 == rhs.p2 && lhs.p3 == rhs.p3 }
 }
-extension CnTuple4: Hashable where A: Hashable, B: Hashable, C: Hashable, D: Hashable {
-    nonisolated public func hash(into hasher: inout Hasher) { hasher.combine(p0); hasher.combine(p1); hasher.combine(p2); hasher.combine(p3) }
-}
 extension CnTuple5: Equatable where A: Equatable, B: Equatable, C: Equatable, D: Equatable, E: Equatable {
     nonisolated public static func == (lhs: Self, rhs: Self) -> Bool { lhs.p0 == rhs.p0 && lhs.p1 == rhs.p1 && lhs.p2 == rhs.p2 && lhs.p3 == rhs.p3 && lhs.p4 == rhs.p4 }
-}
-extension CnTuple5: Hashable where A: Hashable, B: Hashable, C: Hashable, D: Hashable, E: Hashable {
-    nonisolated public func hash(into hasher: inout Hasher) { hasher.combine(p0); hasher.combine(p1); hasher.combine(p2); hasher.combine(p3); hasher.combine(p4) }
 }
 extension CnTuple6: Equatable where A: Equatable, B: Equatable, C: Equatable, D: Equatable, E: Equatable, F: Equatable {
     nonisolated public static func == (lhs: Self, rhs: Self) -> Bool { lhs.p0 == rhs.p0 && lhs.p1 == rhs.p1 && lhs.p2 == rhs.p2 && lhs.p3 == rhs.p3 && lhs.p4 == rhs.p4 && lhs.p5 == rhs.p5 }
 }
-extension CnTuple6: Hashable where A: Hashable, B: Hashable, C: Hashable, D: Hashable, E: Hashable, F: Hashable {
-    nonisolated public func hash(into hasher: inout Hasher) { hasher.combine(p0); hasher.combine(p1); hasher.combine(p2); hasher.combine(p3); hasher.combine(p4); hasher.combine(p5) }
-}
 
-nonisolated public struct CnMap<K: Hashable & Sendable, V: Sendable>: Sendable {
+/// The key of a map and the element of a set (TYP5, TYP7). A string is compared and hashed by its scalars (STR5).
+nonisolated public protocol CnKey: CnEq {
+    associatedtype CnHashKey: Hashable & Sendable
+    var cnHashKey: CnHashKey { get }
+}
+extension CnKey where Self: Hashable & Sendable {
+    nonisolated public var cnHashKey: Self { self }
+}
+extension CnKey where Self: Equatable {
+    nonisolated public func cnEq(_ other: Self) -> Bool { self == other }
+}
+nonisolated public struct CnStr: Hashable, Sendable {
+    let s: String
+    public static func == (a: CnStr, b: CnStr) -> Bool { cnStrEq(a.s, b.s) }
+    public func hash(into h: inout Hasher) {
+        var t = s
+        t.withUTF8 { h.combine(bytes: UnsafeRawBufferPointer($0)) }
+    }
+}
+extension String: CnKey { nonisolated public var cnHashKey: CnStr { CnStr(s: self) } }
+extension Int: CnKey {}
+extension Bool: CnKey {}
+extension Unicode.Scalar: CnKey {}
+
+nonisolated public struct CnMap<K: CnKey & Sendable, V: Sendable>: Sendable {
     private struct Slot: Sendable {
         var key: K
         var value: V
@@ -1158,7 +1167,7 @@ nonisolated public struct CnMap<K: Hashable & Sendable, V: Sendable>: Sendable {
     }
     private var slots: [Slot?] = []
     private var free: [Int] = []
-    private var index: [K: Int] = [:]
+    private var index: [K.CnHashKey: Int] = [:]
     private var head: Int? = nil
     private var tail: Int? = nil
     public private(set) var cnSize: Int = 0
@@ -1172,16 +1181,16 @@ nonisolated public struct CnMap<K: Hashable & Sendable, V: Sendable>: Sendable {
     }
 
     public func cnHas(_ key: K) -> Bool {
-        index[key] != nil
+        index[key.cnHashKey] != nil
     }
 
     public func cnGet(_ key: K) -> V? {
-        guard let i = index[key], let slot = slots[i] else { return nil }
+        guard let i = index[key.cnHashKey], let slot = slots[i] else { return nil }
         return slot.value
     }
 
     public mutating func cnSet(_ key: K, _ value: V) {
-        if let i = index[key] {
+        if let i = index[key.cnHashKey] {
             slots[i]?.value = value
             return
         }
@@ -1201,13 +1210,13 @@ nonisolated public struct CnMap<K: Hashable & Sendable, V: Sendable>: Sendable {
             head = i
         }
         tail = i
-        index[key] = i
+        index[key.cnHashKey] = i
         cnSize += 1
     }
 
     @discardableResult
     public mutating func cnDelete(_ key: K) -> Bool {
-        guard let i = index.removeValue(forKey: key), let slot = slots[i] else {
+        guard let i = index.removeValue(forKey: key.cnHashKey), let slot = slots[i] else {
             return false
         }
         slots[i] = nil
@@ -1269,7 +1278,7 @@ nonisolated public struct CnMap<K: Hashable & Sendable, V: Sendable>: Sendable {
     }
 }
 
-nonisolated public struct CnSet<T: Hashable & Sendable>: Sendable {
+nonisolated public struct CnSet<T: CnKey & Sendable>: Sendable {
     private var inner: CnMap<T, CnVoid> = CnMap()
 
     public init() {}
@@ -1287,4 +1296,27 @@ nonisolated public struct CnSet<T: Hashable & Sendable>: Sendable {
     public mutating func cnDelete(_ value: T) -> Bool { inner.cnDelete(value) }
     public mutating func cnClear() { inner.cnClear() }
     public func cnValues() -> [T] { inner.cnKeys() }
+}
+extension CnMap: CnEq where V: CnEq {
+    nonisolated public func cnEq(_ other: Self) -> Bool {
+        cnSize == other.cnSize && cnEntries().allSatisfy { entry in other.cnGet(entry.p0).map { $0.cnEq(entry.p1) } ?? false }
+    }
+}
+extension CnMap: CnShow where K: CnShow, V: CnShow {
+    nonisolated public func cnShow(_ out: inout CnWriter) {
+        out.write("Map {")
+        for (index, entry) in cnEntries().enumerated() {
+            if index != 0 { out.write(", ") }
+            entry.p0.cnShowInner(&out)
+            out.write(": ")
+            entry.p1.cnShowInner(&out)
+        }
+        out.write("}")
+    }
+}
+extension CnSet: CnEq {
+    nonisolated public func cnEq(_ other: Self) -> Bool { cnSize == other.cnSize && cnValues().allSatisfy { other.cnHas($0) } }
+}
+extension CnSet: CnShow where T: CnShow {
+    nonisolated public func cnShow(_ out: inout CnWriter) { out.write("Set "); cnValues().cnShow(&out) }
 }

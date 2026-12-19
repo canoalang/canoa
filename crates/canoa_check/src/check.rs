@@ -5595,6 +5595,12 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 self.block(&body, false);
                 if in_place {
                     self.check_loop_uses(over, pat, &body);
+                    if self.entry_place(over) {
+                        self.diagnostics.push(unsupported(
+                            self.spans.exprs[over],
+                            "An `&` loop over a map entry",
+                        ));
+                    }
                 }
                 self.scopes.pop();
                 self.loops.pop();
@@ -5631,6 +5637,16 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
     fn write(&mut self, id: ExprId) {
         self.write_place(id, false);
     }
+    fn entry_place(&self, mut place: ExprId) -> bool {
+        loop {
+            place = match self.body.exprs[place] {
+                Expr::Member { receiver, .. } | Expr::Index { receiver, .. } => receiver,
+                Expr::Force(value) => value,
+                Expr::Call { .. } => return true,
+                _ => return false,
+            };
+        }
+    }
     fn write_place(&mut self, id: ExprId, mutating: bool) {
         if matches!(self.table.values[self.out.exprs[id]], TypeData::Error) {
             return;
@@ -5644,6 +5660,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             return;
         }
         let mut root = id;
+        let mut forced = false;
         loop {
             if self.out.chains[root].is_some() && !mutating {
                 break;
@@ -5676,12 +5693,18 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                     root = receiver;
                 }
                 Expr::Call { callee, .. }
-                    if mutating
+                    if forced
                         && matches!(self.out.res[callee], Some(Res::Def(def))
                         if matches!(&self.sigs.defs[&def].kind, DefKind::Fn { intrinsic: Some(key), .. } if key.as_ref() == "map.get"))
                         && matches!(self.body.exprs[root], Expr::Call { .. }) =>
                 {
                     if let Expr::Member { receiver, .. } = self.body.exprs[callee] {
+                        if self.out.chains[id].is_some() {
+                            self.diagnostics.push(unsupported(
+                                self.spans.exprs[id],
+                                "An optional chain that changes a map entry",
+                            ));
+                        }
                         root = receiver;
                     } else {
                         break;
@@ -5689,17 +5712,25 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 }
                 Expr::Call { callee, .. }
                     if matches!(self.out.res[callee], Some(Res::Def(def))
-                    if matches!(&self.sigs.defs[&def].kind, DefKind::Fn { intrinsic: Some(key), .. } if matches!(key.as_ref(), "array.at" | "array.first" | "array.last"))) =>
+                    if matches!(&self.sigs.defs[&def].kind, DefKind::Fn { intrinsic: Some(key), .. } if matches!(key.as_ref(), "array.at" | "array.first" | "array.last" | "array.find" | "map.get"))) =>
                 {
                     let Some(Res::Def(def)) = self.out.res[callee] else {
                         unreachable!()
                     };
-                    self.error("X6", self.spans.exprs[id], format!("`{}` gives a view that cannot change. Find the index, then write the array element.", self.sigs.defs[&def].name));
+                    self.error("X6", self.spans.exprs[id], match self.sigs.defs[&def].name.as_ref() {
+                        "get" => "`get` gives a view that cannot change. Write `!` after it to change the entry of the map.".into(),
+                        name => format!("`{name}` gives a view that cannot change. Find the index, then write the array element."),
+                    });
                     return;
                 }
-                Expr::Force(value) => root = value,
+                Expr::Force(value) => {
+                    forced = true;
+                    root = value;
+                    continue;
+                }
                 _ => break,
             }
+            forced = false;
         }
         if !matches!(self.body.exprs[root], Expr::Name(_)) {
             self.error(

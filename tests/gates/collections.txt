@@ -79,3 +79,7 @@ conformance/run/types/arrays-join-exit
 check/types-array-join.cn
 conformance/run/types/maps-and-sets
 check/types-map-hashable.cn
+conformance/run/types/map-entries
+conformance/run/traps/map-entry-absent
+check/map-entries.cn
+conformance/run/types/map-nested

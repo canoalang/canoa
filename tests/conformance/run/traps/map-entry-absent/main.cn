@@ -1,0 +1,11 @@
+fn effect(): int {
+  print("value")
+  return 1
+}
+export fn main() {
+  let counts = Map<string, int>([["a", 1]])
+  counts.get("a")! = effect()
+  print(counts)
+  counts.get("b")! = effect()
+  print(counts)
+}

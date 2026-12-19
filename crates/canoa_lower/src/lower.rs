@@ -2259,6 +2259,7 @@ struct Function<'a, 'b> {
     local_ids: Vec<Option<i::LocalId>>,
     chain_inputs: FxHashMap<h::ExprId, i::Expr>,
     chain_places: FxHashMap<h::ExprId, i::Place>,
+    entries: Vec<Entry>,
     ctx: &'b mut Module<'a>,
     body: &'a h::Body,
     spans: &'a h::BodySpans,
@@ -2297,6 +2298,14 @@ impl Condition {
         !matches!(self.kind, ConditionKind::Value(..)) && self.work()
     }
 }
+/// A place inside the value of a map, `m.get(k)!` (TYP5): a variable holds the value while it changes.
+#[derive(Clone)]
+struct Entry {
+    map: i::Place,
+    key: i::Expr,
+    local: i::LocalId,
+    loaded: bool,
+}
 /// The statements around a call that copy its `&` arguments in and out.
 #[derive(Default)]
 struct Access {
@@ -2326,6 +2335,7 @@ impl<'a, 'b> Function<'a, 'b> {
             local_ids: vec![None; hir.locals.len()],
             chain_inputs: FxHashMap::default(),
             chain_places: FxHashMap::default(),
+            entries: Vec::new(),
             ctx,
             body: hir,
             spans,
@@ -3484,6 +3494,7 @@ impl<'a, 'b> Function<'a, 'b> {
         access: &mut Access,
     ) -> i::Arg {
         self.payload_copy_sites(source);
+        let entries = self.entries.len();
         let mut place = if let Some(place) = self.chain_places.get(&source) {
             place.clone()
         } else {
@@ -3496,9 +3507,13 @@ impl<'a, 'b> Function<'a, 'b> {
             push_unwrap(&mut place, self.typed.store_narrowed[source]);
             ty = passed;
         }
+        self.load_entries(entries, &mut access.before);
+        let mut written = Vec::new();
+        self.store_entries(entries, &mut written);
         let shared = matches!(place.root, i::Root::State(_))
             && !self.ctx.facts.free.contains(&h::FnKey::Def(callee));
         if !shared && !matches!(place.steps.last(), Some(i::Step::Unwrap { .. })) {
+            access.after.extend(written);
             return i::Arg::Mut(place, i::MutPass::InPlace);
         }
         let origin = i::Origin::Made(self.spans.exprs[source]);
@@ -3543,6 +3558,7 @@ impl<'a, 'b> Function<'a, 'b> {
             },
             origin,
         ));
+        access.after.extend(written);
         i::Arg::Mut(variable, i::MutPass::InPlace)
     }
 
@@ -4187,6 +4203,7 @@ impl<'a, 'b> Function<'a, 'b> {
         }
         let operation = intrinsic(key);
         if i::info(operation).changes_receiver {
+            let entries = self.entries.len();
             self.payload_copy_sites(receiver);
             let mut target = if let Some(place) = self.chain_places.get(&receiver) {
                 place.clone()
@@ -4224,7 +4241,7 @@ impl<'a, 'b> Function<'a, 'b> {
                 ty: actual,
                 origin,
             };
-            return self.convert_and_store(result, want, store);
+            return self.changed_result(result, entries, want, store, out);
         }
         let receiver = self.expr(receiver, out, false);
         if self.ctx.out.types[receiver.ty] == i::Type::Never {
@@ -4636,6 +4653,7 @@ impl<'a, 'b> Function<'a, 'b> {
             unreachable!()
         };
         if i::info(operation).changes_receiver {
+            let entries = self.entries.len();
             self.payload_copy_sites(receiver);
             let mut target = if let Some(place) = self.chain_places.get(&receiver) {
                 place.clone()
@@ -4728,7 +4746,7 @@ impl<'a, 'b> Function<'a, 'b> {
                 ty: actual,
                 origin,
             };
-            return self.convert_and_store(result, want, store);
+            return self.changed_result(result, entries, want, store, out);
         }
         let receiver = self.expr(receiver, out, false);
         if matches!(
@@ -5673,6 +5691,7 @@ impl<'a, 'b> Function<'a, 'b> {
         let mut root_id = id;
         let mut steps = Vec::new();
         let mut explicit = false;
+        let mut entry = None;
         loop {
             if root_id != id && self.typed.narrowed[root_id] && !explicit {
                 steps.push(SourceStep::Projection(i::Step::Unwrap {
@@ -5722,14 +5741,30 @@ impl<'a, 'b> Function<'a, 'b> {
                     explicit = true;
                     root_id = value;
                 }
+                h::Expr::Call {
+                    callee, ref args, ..
+                } if self.map_entry(callee) => {
+                    let h::Expr::Member { receiver, .. } = self.body.exprs[callee] else {
+                        unreachable!("a checked map entry")
+                    };
+                    let h::Arg::Value(key) = args[0] else {
+                        unreachable!("a checked key")
+                    };
+                    entry = Some((receiver, key, self.typed.uncoerced[root_id]));
+                    break;
+                }
                 _ => break,
             }
         }
         steps.reverse();
-        let root = match self.typed.res[root_id].expect("a checked place resolves") {
-            h::Res::Local(local) => i::Root::Local(self.local(local)),
-            h::Res::Def(def) => i::Root::State(self.ctx.item(def)),
-            _ => unreachable!("a record place ends at storage"),
+        let root = if let Some((map, key, ty)) = entry {
+            i::Root::Local(self.entry(map, key, ty, out))
+        } else {
+            match self.typed.res[root_id].expect("a checked place resolves") {
+                h::Res::Local(local) => i::Root::Local(self.local(local)),
+                h::Res::Def(def) => i::Root::State(self.ctx.item(def)),
+                _ => unreachable!("a record place ends at storage"),
+            }
         };
         let steps: Vec<_> = steps
             .into_iter()
@@ -5748,6 +5783,161 @@ impl<'a, 'b> Function<'a, 'b> {
         let mut place = i::Place { root, steps };
         check_indexed_unwraps(&mut place);
         place
+    }
+
+    fn map_entry(&self, callee: h::ExprId) -> bool {
+        matches!(self.typed.res[callee], Some(h::Res::Def(def))
+            if matches!(&self.ctx.sigs.defs[&def].kind, h::DefKind::Fn { intrinsic: Some(key), .. } if key.as_ref() == "map.get"))
+    }
+
+    /// The variable for the value of a map entry. `load_entries` fills it and `store_entries` writes it back.
+    fn entry(
+        &mut self,
+        map: h::ExprId,
+        key: h::ExprId,
+        ty: h::TypeId,
+        out: &mut Vec<i::Stmt>,
+    ) -> i::LocalId {
+        let origin = i::Origin::Made(self.spans.exprs[map]);
+        let map = self.place(map, out);
+        let key = self.expr(key, out, true);
+        let key = self.field_value(key, out);
+        self.temps += 1;
+        let local = self.locals.push(i::Local {
+            name: i::Name::Temp {
+                prefix: i::TempPrefix::T,
+                n: self.temps,
+            },
+            ty: self.ctx.type_ids[ty.index()],
+            kind: i::LocalKind::Let,
+            repr: i::LocalRepr::Plain,
+            changed: true,
+            unused: false,
+            counter: None,
+            origin,
+        });
+        self.entries.push(Entry {
+            map,
+            key,
+            local,
+            loaded: false,
+        });
+        local
+    }
+
+    /// Reads the entries from `from` on, again when the code after the first read may have changed the map.
+    fn load_entries(&mut self, from: usize, out: &mut Vec<i::Stmt>) {
+        for index in from..self.entries.len() {
+            let entry = self.entries[index].clone();
+            let ty = self.locals[entry.local].ty;
+            let origin = self.locals[entry.local].origin;
+            let root = self.root_type(entry.map.root);
+            let map = i::Expr {
+                ty: self.ctx.out.projected_type(root, &entry.map.steps),
+                kind: i::ExprKind::Use {
+                    place: entry.map,
+                    how: i::Use::Read,
+                },
+                origin,
+            };
+            let value = i::Expr {
+                kind: i::ExprKind::Call(call(
+                    i::Callee::Intrinsic(i::Intrinsic::MapGet),
+                    vec![i::Arg::Value(map), i::Arg::Value(entry.key)],
+                    false,
+                    false,
+                )),
+                ty,
+                origin,
+            };
+            out.push(if entry.loaded {
+                self.assign_result(entry.local, value, origin)
+            } else {
+                stmt(
+                    i::StmtKind::Let {
+                        local: entry.local,
+                        init: Some(value),
+                    },
+                    origin,
+                )
+            });
+            self.entries[index].loaded = true;
+        }
+    }
+
+    /// Writes the entries from `from` on back to their maps, the innermost map first.
+    fn store_entries(&mut self, from: usize, out: &mut Vec<i::Stmt>) {
+        for entry in self.entries.split_off(from).into_iter().rev() {
+            let origin = self.locals[entry.local].origin;
+            let ty = self.locals[entry.local].ty;
+            let root = self.root_type(entry.map.root);
+            let map = self.ctx.out.projected_type(root, &entry.map.steps);
+            let i::Type::Map(_, want) = self.ctx.out.types[map] else {
+                unreachable!("a map entry")
+            };
+            let i::Type::Optional(inner) = self.ctx.out.types[ty] else {
+                unreachable!("the result of `get`")
+            };
+            let value = i::Expr {
+                kind: i::ExprKind::Use {
+                    place: i::Place {
+                        root: i::Root::Local(entry.local),
+                        steps: vec![i::Step::Unwrap { proved: false }],
+                    },
+                    how: i::Use::Store(if self.ctx.out.classes[inner] == i::TypeClass::Plain {
+                        i::StoreMark::Plain
+                    } else {
+                        i::StoreMark::Move
+                    }),
+                },
+                ty: inner,
+                origin,
+            };
+            let value = self.temp_as(value, want, out);
+            let void = self.primitive(i::Type::Void);
+            out.push(stmt(
+                i::StmtKind::Expr(i::Expr {
+                    kind: i::ExprKind::Call(call(
+                        i::Callee::Intrinsic(i::Intrinsic::MapSet),
+                        vec![
+                            i::Arg::Mut(entry.map, i::MutPass::InPlace),
+                            i::Arg::Value(entry.key),
+                            i::Arg::Value(value),
+                        ],
+                        false,
+                        false,
+                    )),
+                    ty: void,
+                    origin,
+                }),
+                origin,
+            ));
+        }
+    }
+
+    /// The result of a call that changes its receiver, with the write back of the map entries around it.
+    #[allow(clippy::too_many_arguments)]
+    fn changed_result(
+        &mut self,
+        result: i::Expr,
+        entries: usize,
+        want: i::TypeId,
+        store: bool,
+        out: &mut Vec<i::Stmt>,
+    ) -> i::Expr {
+        if self.entries.len() == entries {
+            return self.convert_and_store(result, want, store);
+        }
+        let origin = result.origin;
+        self.load_entries(entries, out);
+        if self.ctx.out.types[result.ty] == i::Type::Void {
+            out.push(stmt(i::StmtKind::Expr(result), origin));
+            self.store_entries(entries, out);
+            return self.void_marker(want, origin);
+        }
+        let value = self.temp(result, out);
+        self.store_entries(entries, out);
+        self.convert_and_store(value, want, store)
     }
 
     fn project(
@@ -6017,7 +6207,12 @@ impl<'a, 'b> Function<'a, 'b> {
         target: &i::Place,
         out: &mut Vec<i::Stmt>,
     ) -> i::Expr {
-        if target.indices().next().is_none() {
+        if target.indices().next().is_none()
+            && !self
+                .entries
+                .iter()
+                .any(|entry| target.root == i::Root::Local(entry.local))
+        {
             return self.expr(source, out, false);
         }
         i::Expr {
@@ -6323,7 +6518,11 @@ impl<'a, 'b> Function<'a, 'b> {
                 self.bind_pattern(pat, value, out, origin);
             }
             h::Stmt::Assign { place, op, value } => {
+                let entries = self.entries.len();
                 let target = self.place(place, out);
+                if op.is_some() {
+                    self.load_entries(entries, out);
+                }
                 if op.is_none() {
                     self.prepare_state_store(&target, out, origin);
                 }
@@ -6348,7 +6547,9 @@ impl<'a, 'b> Function<'a, 'b> {
                     };
                     let mut branch = Vec::new();
                     let value = self.expr(value, &mut branch, true);
+                    self.load_entries(entries, &mut branch);
                     self.store_assignment(place, target, value, &mut branch, origin);
+                    self.store_entries(entries, &mut branch);
                     out.push(stmt(
                         i::StmtKind::If {
                             cond,
@@ -6384,10 +6585,17 @@ impl<'a, 'b> Function<'a, 'b> {
                         origin,
                     };
                 }
+                if self.entries.len() > entries {
+                    value = self.temp(value, out);
+                    self.load_entries(entries, out);
+                }
                 self.store_assignment(place, target, value, out, origin);
+                self.store_entries(entries, out);
             }
             h::Stmt::Step { place, up } => {
+                let entries = self.entries.len();
                 let target = self.place(place, out);
+                self.load_entries(entries, out);
                 let lhs = self.assignment_read(place, &target, out);
                 let ty = lhs.ty;
                 let rhs = i::Expr {
@@ -6411,6 +6619,7 @@ impl<'a, 'b> Function<'a, 'b> {
                     origin,
                 };
                 self.store_assignment(place, target, value, out, origin);
+                self.store_entries(entries, out);
             }
             h::Stmt::Drop(id) => {
                 let value = self.expr(id, out, false);

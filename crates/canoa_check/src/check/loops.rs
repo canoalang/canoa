@@ -75,6 +75,18 @@ impl BodyCheck<'_, '_> {
                 Some(place)
             }
             Expr::Force(value) => self.loop_place(value),
+            // An entry of a map (values-and-ownership 4.1).
+            Expr::Call { callee, .. }
+                if matches!(self.out.res[callee], Some(Res::Def(def))
+                    if matches!(&self.sigs.defs[&def].kind, DefKind::Fn { intrinsic: Some(key), .. } if key.as_ref() == "map.get")) =>
+            {
+                let Expr::Member { receiver, .. } = self.body.exprs[callee] else {
+                    return None;
+                };
+                let mut place = self.loop_place(receiver)?;
+                place.push(Step::Index);
+                Some(place)
+            }
             _ => None,
         }
     }

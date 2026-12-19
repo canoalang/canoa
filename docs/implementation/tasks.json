@@ -716,7 +716,7 @@
         "Goldens verify order and lookup across all runtimes with Unicode edge cases. No source alias leaks after a value leaves the map.",
         "Compare map-cache results with its reference."
       ],
-      "progress": "Partial local implementation: ordered Map<K, V> and Set<T> with Hashable key/element constraints, insertion-order preserving update/delete+reinsert, Optional value collapse, structural Copy, order-independent Eq, Display formatting, for..of snapshot iteration, and constraint-not-met/map-index diagnostics pass across all four targets in three modes. Map.forEach/Set.forEach now execute with lambda and named-function callbacks (Rust and Swift; TS and Kotlin not executed on this host), m.get(k)! mutating place writeback, and the map-cache benchmark comparison remain open."
+      "progress": "Partial local implementation: ordered Map<K, V> and Set<T> with Hashable key/element constraints, insertion-order preserving update/delete+reinsert, Optional value collapse, structural Copy, order-independent Eq, Display formatting, for..of snapshot iteration, and constraint-not-met/map-index diagnostics pass across all four targets in three modes. Map.forEach/Set.forEach execute with lambda and named-function callbacks. `m.get(k)!` is a place (run/types/map-entries, run/traps/map-entry-absent, check/map-entries.cn): a change reads the entry into a variable and sets it back, so Rust and Swift copy the value at each change. Swift keys are CnKey and compare strings by scalars; Map and Set nest in every compared and displayed type (run/types/map-nested). An `&` loop over a map entry, an optional chain that changes an entry, the 2^31 size trap and the map-cache benchmark comparison remain open."
     },
     {
       "id": "M2-13",

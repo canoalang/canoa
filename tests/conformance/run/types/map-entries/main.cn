@@ -1,0 +1,72 @@
+type Item = { name: string, tags: string[] }
+type Shelf = { items: Map<string, Item>, total: int }
+let shared = Map<string, int>([["s", 1]])
+let calls = 0
+
+impl Item {
+  fn tag(&self, name: string): int {
+    self.tags.push(name)
+    return self.tags.length
+  }
+}
+fn key(name: string): string {
+  calls++
+  return name
+}
+fn add(&n: int, by: int) { n += by }
+fn touch(&counts: Map<string, int>): int {
+  counts.set("a", 100)
+  return 1
+}
+
+export fn main() {
+  let groups = Map<string, int[]>()
+  for (const n of [1, 2, 3, 4, 5]) {
+    const name = n % 2 == 0 ? "even" : "odd"
+    if (groups.get(name) == null) { groups.set(name, []) }
+    groups.get(name)!.push(n)
+  }
+  const before = groups
+  groups.get("odd")![0] = 10
+  groups.get("odd")![1] += 5
+  print(groups)
+  print(before)
+  print(groups.get("even")!.pop())
+  print(groups)
+
+  let counts = Map<string, int>([["a", 1], ["b", 2]])
+  counts.get(key("a"))! = 5
+  counts.get(key("a"))! += 2
+  counts.get("b")!++
+  add(&counts.get("b")!, 10)
+  print(`${counts} ${calls}`)
+  counts.get("b")! = touch(&counts)
+  print(counts)
+
+  let shelf: Shelf = { items: Map<string, Item>([["x", { name: "x", tags: [] }]]), total: 0 }
+  const old = shelf
+  shelf.items.get("x")!.name = "y"
+  shelf.items.get("x")!.name += "!"
+  print(shelf.items.get("x")!.tag("new"))
+  shelf.items.get("x")!.tags.push("more")
+  shelf.total++
+  print(shelf)
+  print(old)
+
+  let nested = Map<string, Map<int, string[]>>([["k", Map<int, string[]>([[1, ["a"]]])]])
+  nested.get("k")!.get(1)!.push("b")
+  nested.get("k")!.set(2, [])
+  nested.get("k")!.get(2)!.push("c")
+  print(nested)
+
+  shared.get("s")! += 4
+  add(&shared.get("s")!, 1)
+  print(shared)
+
+  let maybe = Map<string, int?>([["n", 1]])
+  maybe.get("n")! = 7
+  print(maybe)
+  let rows = [Map<string, int>([["r", 1]])]
+  rows[0].get("r")! *= 9
+  print(rows)
+}

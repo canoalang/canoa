@@ -1,0 +1,29 @@
+enum Side { Left, Right }
+type Index = { words: Map<string, int>, seen: Set<char> }
+
+fn same<T extends Equatable>(a: T, b: T): bool { return a == b }
+
+export fn main() {
+  // One text in two forms: two keys (STR5).
+  let forms = Map<string, int>([["\u{e9}", 1]])
+  forms.set("e\u{301}", 2)
+  print(`${forms.size} ${forms.get("\u{e9}")} ${forms.get("e\u{301}")}`)
+  let words = Set<string>(["\u{e9}", "e\u{301}", "e"])
+  print(`${words.size} ${words.delete("\u{e9}")} ${words.has("e\u{301}")}`)
+
+  const a: Index = { words: Map<string, int>([["x", 1], ["y", 2]]), seen: Set<char>(['a', 'b']) }
+  const b: Index = { words: Map<string, int>([["y", 2], ["x", 1]]), seen: Set<char>(['b', 'a']) }
+  print(`${a == b} ${same(a, b)} ${[a.words] == [b.words]} ${same([a.seen], [b.seen])}`)
+  let c = b
+  c.words.set("x", 3)
+  print(`${a == c} ${same([a.words], [c.words])}`)
+  print(a)
+
+  let sides = Map<Side, Map<bool, Set<int>>>([[.Left, Map<bool, Set<int>>([[true, Set<int>([1])]])]])
+  sides.set(.Right, Map<bool, Set<int>>())
+  print(sides)
+  print([sides])
+  const groups: [Map<int, string>, Set<string>?] = [Map<int, string>([[1, "q"]]), Set<string>(["z"])]
+  print(groups)
+  print(`${sides.get(.Left)!.get(true)!.has(1)}`)
+}

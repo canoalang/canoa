@@ -861,6 +861,13 @@ impl<'a> File<'a> {
             });
             w.newline();
             w.text("}");
+            if declaration.native.swift_hashable && declaration.type_params.is_empty() {
+                w.newline();
+                w.text(&format!(
+                    "extension {}: CnKey {{}}",
+                    self.top(&plain_name(&declaration.name))
+                ));
+            }
             if variants.iter().any(|variant| !variant.fields.is_empty()) {
                 let access = if declaration.vis == Vis::Public {
                     "public "
@@ -1164,7 +1171,7 @@ impl<'a> File<'a> {
                 if let Some(param) = formatter.func.type_params.get(index) {
                     let name = parameter_name(parameter);
                     if param.constraints.hashable {
-                        bounds.push(format!("{name}: Hashable"));
+                        bounds.push(format!("{name}: CnKey"));
                     }
                     if param.constraints.comparable {
                         bounds.push(format!("{name}: CnCompare"));
@@ -1233,7 +1240,7 @@ impl<'a> File<'a> {
     fn param_bounds(&self, p: &canoa_ir::TypeParam) -> Vec<&'static str> {
         let mut bounds = Vec::new();
         if p.constraints.hashable {
-            bounds.push("Hashable");
+            bounds.push("CnKey");
         }
         if p.constraints.comparable {
             bounds.push("CnCompare");

@@ -1,0 +1,17 @@
+type Row = { tags: string[] }
+fn clear(&tags: string[]) { tags = [] }
+fn swap(&a: int, &b: int) { a = b }
+
+export fn main() {
+  const fixed = Map<string, int[]>()
+  fixed.get("a")!.push(1) //~ X6
+  fixed.get("a")! = [] //~ assign-to-read-only
+  let counts = Map<string, int>([["a", 1]])
+  counts.get("a") = 2 //~ X6
+  counts.get("a")! = "text" //~ type-mismatch
+  swap(&counts.get("a")!, &counts.get("b")!) //~ X1
+  let rows = Map<string, Row>()
+  rows.get("a").tags.push("x") //~ optional-member
+  clear(&rows.get("a")!.tags)
+  print(`${rows} ${counts}`)
+}
