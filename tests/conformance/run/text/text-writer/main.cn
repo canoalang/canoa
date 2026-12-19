@@ -1,0 +1,120 @@
+// The writer of numbers-and-text 11.4: built across functions, copied with its buffer.
+type Page = { title: string, body: TextWriter }
+
+enum Out {
+  Closed,
+  Open(w: TextWriter),
+}
+
+const start = TextWriter()
+let log = TextWriter()
+
+fn row(&out: TextWriter, name: string, count: int) {
+  out.write(`<li>${name}: ${count}</li>`)
+}
+
+fn list(items: [string, int][]): string {
+  let out = TextWriter()
+  out.write("<ul>")
+  for (const [name, count] of items) {
+    row(&out, name, count)
+  }
+  out.write("</ul>")
+  return out.toString()
+}
+
+fn parts(&w: TextWriter, f: float, b: bool, c: char, n: u8, big: u64, maybe: int?, none: string?) {
+  w.write(`${f}`)
+  w.write(` ${b} ${c}${n} ${big} ${maybe} ${none} é😀`)
+  w.write("")
+  w.write("a" + "b")
+}
+
+fn twice(&w: TextWriter): string {
+  w.write(`[${w.toString()}]`)
+  return w.toString()
+}
+
+fn reset(&w: TextWriter) {
+  w = TextWriter()
+  w.write("new")
+}
+
+fn until(&w: TextWriter, name: string?): bool {
+  w.write(`<${name ?? return false}>`)
+  return true
+}
+
+fn size(w: TextWriter): int {
+  return w.toString().count()
+}
+
+fn made(text: string): TextWriter {
+  let w = TextWriter()
+  w.write(text)
+  return w
+}
+
+fn kept(w: TextWriter?): string {
+  let copy = w
+  if (copy == null) {
+    return "none"
+  }
+  copy.write("!")
+  return copy.toString()
+}
+
+export fn main() {
+  print(list([["a", 1], ["b", 20]]))
+
+  let w = TextWriter()
+  parts(&w, 1.5, true, 'x', 200, 18446744073709551615, null, "t")
+  print(w.toString())
+
+  // A copy has its own buffer.
+  let a = made("one")
+  let b = a
+  b.write(" two")
+  a.write("!")
+  print(`${a.toString()}|${b.toString()}|${size(b)}`)
+
+  print(twice(&a))
+  reset(&a)
+  print(a.toString())
+  print(`${until(&a, null)} ${until(&a, "n")} ${a.toString()}`)
+
+  let page: Page = { title: "T", body: made("p") }
+  const before = page
+  page.body.write(page.title)
+  row(&page.body, "x", 3)
+  print(`${before.body.toString()} ${page.body.toString()}`)
+
+  let all = [made("0"), made("1")]
+  for (&each of all) {
+    each.write(".")
+  }
+  all[1].write("last")
+  print(all.map((each: TextWriter) => each.toString()))
+
+  const same: Out = .Open(made("in"))
+  let open = same
+  if (open is .Open) {
+    let next = open.w
+    next.write("side")
+    open = .Open(next)
+  }
+  for (const each of [same, open, Out.Closed]) {
+    print(match (each) {
+      .Closed => "closed",
+      .Open(w) => w.toString(),
+    })
+  }
+
+  print(kept(made("maybe")))
+  print(kept(null))
+
+  log.write("state")
+  row(&log, "s", 1)
+  print(log.toString())
+  print(start.toString() == "")
+}

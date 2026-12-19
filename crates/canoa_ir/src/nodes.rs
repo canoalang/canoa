@@ -189,6 +189,7 @@ impl FileIr {
                     .all(|part| eval_ty(ir, *part, env, active, memo, cycled)),
                 Type::Param(index) => env.get(*index as usize).copied().unwrap_or(false),
                 Type::Bytes
+                | Type::TextWriter
                 | Type::Optional(_)
                 | Type::Map(_, _)
                 | Type::Set(_)
@@ -297,6 +298,7 @@ impl FileIr {
         match &self.types[ty] {
             Type::Optional(inner) => self.needs_value_copy(*inner),
             Type::Tuple(_)
+            | Type::TextWriter
             | Type::Array(_)
             | Type::Map(_, _)
             | Type::Set(_)
@@ -312,7 +314,7 @@ impl FileIr {
             _ => false,
         }
     }
-    /// Whether a value of the declaration can hold a function value, which has no equality.
+    /// Whether a value of the declaration can hold a function value or a writer, which have no equality.
     pub fn holds_function(&self, decl: DeclId) -> bool {
         let mut seen = canoa_base::FxHashSet::default();
         let mut decls = vec![decl];
@@ -333,7 +335,7 @@ impl FileIr {
             }
             while let Some(ty) = types.pop() {
                 match &self.types[ty] {
-                    Type::Fn { .. } => return true,
+                    Type::Fn { .. } | Type::TextWriter => return true,
                     Type::Optional(inner) | Type::Array(inner) | Type::Set(inner) => {
                         types.push(*inner)
                     }
@@ -361,6 +363,7 @@ impl FileIr {
                 Type::Param(index) => env.get(*index as usize).copied().unwrap_or(true),
                 Type::String
                 | Type::Bytes
+                | Type::TextWriter
                 | Type::Array(_)
                 | Type::Map(_, _)
                 | Type::Set(_)
@@ -1564,6 +1567,8 @@ pub enum Type {
     Char,
     /// An immutable sequence of `u8` (STR6).
     Bytes,
+    /// A text buffer (STR4).
+    TextWriter,
     Optional(TypeId),
     Array(TypeId),
     Map(TypeId, TypeId),

@@ -560,7 +560,6 @@ export function cn_testCheck(condition) {
 }
 export function cn_resultOk(value) { return value.kind === "Ok" ? value.value : undefined; }
 export function cn_resultErr(value) { return value.kind === "Err" ? value.error : undefined; }
-/** The opaque immutable failure value (ERR5). */
 export class CnError {
     name;
     message;

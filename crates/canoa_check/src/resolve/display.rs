@@ -138,6 +138,7 @@ pub fn closed_error_type_name(ty: &Ty, sigs: &Signatures) -> Option<String> {
             Ty::String => "string".into(),
             Ty::Char => "char".into(),
             Ty::Bytes => "Bytes".into(),
+            Ty::TextWriter => "TextWriter".into(),
             Ty::Fixed(fixed) => format!("{fixed:?}").to_lowercase(),
             Ty::Optional(inner) => format!("{}?", rec(inner)?),
             Ty::Array(inner) => format!("{}[]", rec(inner)?),

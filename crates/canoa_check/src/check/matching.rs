@@ -174,6 +174,7 @@ impl BodyCheck<'_, '_> {
             TypeData::Void
             | TypeData::String
             | TypeData::Bytes
+            | TypeData::TextWriter
             | TypeData::Char
             | TypeData::Bool
             | TypeData::Int

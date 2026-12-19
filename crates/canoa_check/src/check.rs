@@ -44,6 +44,7 @@ pub enum TypeData {
     Char,
     String,
     Bytes,
+    TextWriter,
     Optional(TypeId),
     Array(TypeId),
     Map(TypeId, TypeId),
@@ -259,6 +260,7 @@ impl Table {
             TypeData::Float => Ty::Float,
             TypeData::Char => Ty::Char,
             TypeData::Bytes => Ty::Bytes,
+            TypeData::TextWriter => Ty::TextWriter,
             TypeData::String => Ty::String,
             TypeData::Fixed(fixed) => Ty::Fixed(*fixed),
             TypeData::Optional(inner) => Ty::Optional(Box::new(rec(*inner))),
@@ -297,6 +299,7 @@ impl Table {
             Ty::String => TypeData::String,
             Ty::Char => TypeData::Char,
             Ty::Bytes => TypeData::Bytes,
+            Ty::TextWriter => TypeData::TextWriter,
             Ty::Fixed(t) => TypeData::Fixed(*t),
             Ty::Optional(t) => TypeData::Optional(self.ty(t)),
             Ty::Array(t) => TypeData::Array(self.ty(t)),
@@ -349,6 +352,7 @@ impl Table {
             TypeData::String => "string".into(),
             TypeData::Char => "char".into(),
             TypeData::Bytes => "Bytes".into(),
+            TypeData::TextWriter => "TextWriter".into(),
             TypeData::Param(index) => parameters.get(*index as usize).map_or_else(
                 || format!("T{index}"),
                 |parameter| parameter.name.to_string(),
@@ -1034,6 +1038,7 @@ fn written_type_in(
                 "string" => TypeData::String,
                 "char" => TypeData::Char,
                 "Bytes" => TypeData::Bytes,
+                "TextWriter" => TypeData::TextWriter,
                 "void" => TypeData::Void,
                 "never" => TypeData::Never,
                 name if let Some(fixed) = Fixed::named(name) => TypeData::Fixed(fixed),
@@ -3792,6 +3797,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             TypeData::Bool => "bool",
             TypeData::Char => "char",
             TypeData::Bytes => "Bytes",
+            TypeData::TextWriter => "TextWriter",
             TypeData::Named(def, _) => &self.sigs.defs[&def].name,
             TypeData::Fixed(fixed) => fixed.name(),
             _ => "type",
@@ -3801,8 +3807,10 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             ("int", "isNaN" | "isFinite" | "toFixed") => "float",
             _ => owner,
         };
-        if (matches!(owner, "int" | "float" | "string" | "char" | "Bytes")
-            || Fixed::named(owner).is_some())
+        if (matches!(
+            owner,
+            "int" | "float" | "string" | "char" | "Bytes" | "TextWriter"
+        ) || Fixed::named(owner).is_some())
             && let Some(def) = self.prelude_member(member_owner, &word)
             && let DefKind::Fn {
                 receiver: Some(_),
@@ -4407,6 +4415,30 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
     ) -> TypeId {
         let span = self.spans.exprs[id];
         let error = self.table.put(TypeData::Error);
+        if kind == "TextWriter" {
+            if !type_args.is_empty() {
+                self.error(
+                    "type-argument-count",
+                    self.spans.exprs[callee],
+                    "`TextWriter` takes no type arguments.",
+                );
+            }
+            if !args.is_empty() {
+                self.error(
+                    "argument-count",
+                    span,
+                    format!(
+                        "`TextWriter` takes 0 arguments, and {} are given.",
+                        args.len()
+                    ),
+                );
+            }
+            for arg in &args {
+                self.value(arg_expr(arg), None);
+            }
+            let result = self.table.put(TypeData::TextWriter);
+            return self.constructed(kind, callee, Box::new([]), result, id);
+        }
         let need_targs = if kind == "Map" { 2 } else { 1 };
         if !type_args.is_empty() && type_args.len() != need_targs {
             self.error(
@@ -4488,21 +4520,8 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             let result = self.table.put(TypeData::Map(k, v));
             let pair = self.table.put(TypeData::Tuple(vec![k, v].into()));
             let entries_ty = self.table.put(TypeData::Array(pair));
-            let fn_ty = self.table.put(TypeData::Fn {
-                params: vec![entries_ty].into(),
-                result,
-                is_async: false,
-            });
-            self.out.exprs[callee] = fn_ty;
-            self.out.uncoerced[callee] = fn_ty;
-            let type_def = self.prelude_type("Map");
-            if let Some(def) = type_def {
-                self.out.res[callee] = Some(Res::Def(def));
-                self.out.res[id] = Some(Res::Def(def));
-            }
-            self.event(id, EventKind::Call);
             let _ = optional;
-            return result;
+            return self.constructed(kind, callee, Box::new([entries_ty]), result, id);
         }
         let expected_t = expected.and_then(|t| match self.table.values[t] {
             TypeData::Set(inner) => Some(inner),
@@ -4554,15 +4573,25 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         }
         let result = self.table.put(TypeData::Set(elem));
         let values_ty = self.table.put(TypeData::Array(elem));
+        self.constructed(kind, callee, Box::new([values_ty]), result, id)
+    }
+    /// The call of the constructor of a prelude type, which gives `result`.
+    fn constructed(
+        &mut self,
+        kind: &str,
+        callee: ExprId,
+        params: Box<[TypeId]>,
+        result: TypeId,
+        id: ExprId,
+    ) -> TypeId {
         let fn_ty = self.table.put(TypeData::Fn {
-            params: vec![values_ty].into(),
+            params,
             result,
             is_async: false,
         });
         self.out.exprs[callee] = fn_ty;
         self.out.uncoerced[callee] = fn_ty;
-        let type_def = self.prelude_type("Set");
-        if let Some(def) = type_def {
+        if let Some(def) = self.prelude_type(kind) {
             self.out.res[callee] = Some(Res::Def(def));
             self.out.res[id] = Some(Res::Def(def));
         }
@@ -4603,7 +4632,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         let outer_callee = self.callee.replace(callee);
         let expected = expected.or_else(|| self.partial_result_type(id));
         if let Expr::Name(name) = self.body.exprs[callee]
-            && matches!(self.name(name), "Map" | "Set")
+            && matches!(self.name(name), "Map" | "Set" | "TextWriter")
             && !self.scopes.iter().any(|scope| scope.contains_key(&name))
             && self
                 .sigs

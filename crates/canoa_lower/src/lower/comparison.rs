@@ -665,6 +665,7 @@ impl Module<'_> {
                 | i::Type::Map(_, _)
                 | i::Type::Set(_)
                 | i::Type::Bytes
+                | i::Type::TextWriter
                 | i::Type::Fn { .. }
                 | i::Type::Cell(_) => {
                     unreachable!(

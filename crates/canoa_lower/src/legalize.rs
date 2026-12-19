@@ -1296,9 +1296,21 @@ impl Pass<'_> {
             }
             ExprKind::Call(call) => {
                 let payload_mut = call.args.iter().any(|arg| matches!(arg, Arg::Mut(place, _) if place.steps.iter().any(|step| matches!(step, Step::Payload { .. }))));
+                let writes = matches!(call.callee, Callee::Intrinsic(Intrinsic::TextwriterWrite));
                 for index in 0..call.args.len() {
                     let mut added = Vec::new();
                     match &mut call.args[index] {
+                        // The parts go into the buffer of the writer, with no text in between (STR4).
+                        Arg::Value(Expr {
+                            kind: ExprKind::Template(template),
+                            ..
+                        }) if writes && !payload_mut => {
+                            for part in &mut template.parts {
+                                if let TemplatePart::Hole(hole) = part {
+                                    self.expr(hole, &mut added);
+                                }
+                            }
+                        }
                         Arg::Value(value) => {
                             self.expr(value, &mut added);
                             if payload_mut {

@@ -586,6 +586,14 @@ impl Module<'_> {
             Type::String => self.native_type("String"),
             Type::Bytes if view => return format!("&[{}]", self.native_type("u8")),
             Type::Bytes => return format!("::std::vec::Vec<{}>", self.native_type("u8")),
+            Type::TextWriter => {
+                let text = self.native_type("String");
+                return if view {
+                    format!("&{text}")
+                } else {
+                    text.to_owned()
+                };
+            }
             Type::Array(element) => {
                 return if view {
                     format!("&[{}]", self.type_text(*element, false))
@@ -1607,7 +1615,9 @@ impl<'a> Body<'a> {
                     w.text("let _ = ");
                 }
                 self.expr(w, e, At::Any, Want::Natural);
-                w.text(";");
+                if !writes_parts(e) {
+                    w.text(";");
+                }
             }
             StmtKind::Match { subject, arms, .. } => self.scalar_match(
                 w,
@@ -2329,6 +2339,7 @@ impl<'a> Body<'a> {
                 | Type::Fn { .. }
                 | Type::Cell(_)
                 | Type::Tuple(_)
+                | Type::TextWriter
                 | Type::Map(_, _)
                 | Type::Set(_)
         ) && (is_result(self.m.ir, e.ty)
@@ -2576,6 +2587,9 @@ impl<'a> Body<'a> {
             | Intrinsic::SetDelete
             | Intrinsic::SetClear
             | Intrinsic::SetValues
+            | Intrinsic::TextwriterConstruct
+            | Intrinsic::TextwriterWrite
+            | Intrinsic::TextwriterToString
             | Intrinsic::ResultOk
             | Intrinsic::ResultErr => true,
         }
@@ -4054,6 +4068,44 @@ impl<'a> Body<'a> {
                 self.expr(w, arg(call, 1), At::Any, Want::Owned);
                 w.text("))");
             }
+            Intrinsic::TextwriterConstruct => w.text("::std::string::String::new()"),
+            Intrinsic::TextwriterToString => {
+                w.text("(");
+                self.expr(w, arg(call, 0), At::Any, Want::View);
+                w.text(").clone()");
+            }
+            Intrinsic::TextwriterWrite => {
+                let Arg::Mut(place, _) = &call.args[0] else {
+                    unreachable!()
+                };
+                let parts = [Part::Hole(arg(call, 1))];
+                let many = leaves(&parts) > 1;
+                // An `&` parameter is already the `&mut String`.
+                let parameter = match place.root {
+                    Root::Local(id) if place.steps.is_empty() => self
+                        .func
+                        .params
+                        .iter()
+                        .find(|param| param.local == id && param.mode == ParamMode::Mut)
+                        .map(|_| spell(&self.local(id).name)),
+                    _ => None,
+                };
+                let by_ref = parameter.is_some();
+                let name = parameter.unwrap_or_else(|| self.place_mode(place, true));
+                let out = Out {
+                    name: &name,
+                    by_ref,
+                    inline: true,
+                    end: if many { ";" } else { "" },
+                };
+                if many {
+                    w.text("{ ");
+                }
+                self.write_parts(w, &out, &parts, false);
+                if many {
+                    w.text(" }");
+                }
+            }
             Intrinsic::MapClear | Intrinsic::SetClear => {
                 let Arg::Mut(place, _) = &call.args[0] else {
                     unreachable!()
@@ -4464,6 +4516,7 @@ impl<'a> Body<'a> {
             | Type::Named { .. }
             | Type::Shape { .. }
             | Type::Bytes
+            | Type::TextWriter
             | Type::Array(_)
             | Type::Map(_, _)
             | Type::Set(_)
@@ -4472,6 +4525,13 @@ impl<'a> Body<'a> {
             }
         }
     }
+}
+
+/// Whether the statement is a write of more than one part into a `TextWriter`: a block.
+fn writes_parts(e: &Expr) -> bool {
+    matches!(&e.kind, ExprKind::Call(call)
+        if matches!(call.callee, Callee::Intrinsic(Intrinsic::TextwriterWrite))
+            && leaves(&[Part::Hole(arg(call, 1))]) > 1)
 }
 
 /// The function that writes a value of a fixed width, and the type that it takes (section 7.1).

@@ -141,6 +141,9 @@ pub enum Intrinsic {
     SetDelete,
     SetClear,
     SetValues,
+    TextwriterConstruct,
+    TextwriterWrite,
+    TextwriterToString,
     ResultOk,
     ResultErr,
 }
@@ -789,6 +792,17 @@ static SET_VALUES: IntrinsicInfo = IntrinsicInfo {
     receiver: true,
     ..global("set.values", &[], Effect::Pure)
 };
+/// With an argument, a copy of that writer.
+static TEXT_WRITER_CONSTRUCT: IntrinsicInfo = global("textwriter.construct", &[], Effect::Pure);
+static TEXT_WRITER_WRITE: IntrinsicInfo = IntrinsicInfo {
+    receiver: true,
+    changes_receiver: true,
+    ..global("textwriter.write", &[PLAIN], Effect::Effect)
+};
+static TEXT_WRITER_TO_STRING: IntrinsicInfo = IntrinsicInfo {
+    receiver: true,
+    ..global("textwriter.toString", &[], Effect::Pure)
+};
 static ARRAY_REVERSE: IntrinsicInfo = IntrinsicInfo {
     receiver: true,
     changes_receiver: true,
@@ -929,6 +943,9 @@ pub fn info(key: Intrinsic) -> &'static IntrinsicInfo {
         Intrinsic::SetDelete => &SET_DELETE,
         Intrinsic::SetClear => &SET_CLEAR,
         Intrinsic::SetValues => &SET_VALUES,
+        Intrinsic::TextwriterConstruct => &TEXT_WRITER_CONSTRUCT,
+        Intrinsic::TextwriterWrite => &TEXT_WRITER_WRITE,
+        Intrinsic::TextwriterToString => &TEXT_WRITER_TO_STRING,
         Intrinsic::ResultOk => &RESULT_OK,
         Intrinsic::ResultErr => &RESULT_ERR,
     }
@@ -939,7 +956,7 @@ mod tests {
     use super::*;
     use Intrinsic as I;
 
-    const ALL: [Intrinsic; 133] = [
+    const ALL: [Intrinsic; 136] = [
         I::CorePrint,
         I::CoreAssert,
         I::CoreTestFail,
@@ -1071,6 +1088,9 @@ mod tests {
         I::SetDelete,
         I::SetClear,
         I::SetValues,
+        I::TextwriterConstruct,
+        I::TextwriterWrite,
+        I::TextwriterToString,
         I::ResultOk,
         I::ResultErr,
     ];
@@ -1179,6 +1199,8 @@ mod tests {
                 I::SetDelete,
                 I::SetClear,
                 I::SetValues,
+                I::TextwriterWrite,
+                I::TextwriterToString,
                 I::ResultOk,
                 I::ResultErr
             ]
@@ -1205,6 +1227,7 @@ mod tests {
                 I::SetAdd,
                 I::SetDelete,
                 I::SetClear,
+                I::TextwriterWrite,
             ]
         );
         assert!(info(I::ArrayPush).params[0].stored);

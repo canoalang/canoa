@@ -1,0 +1,15 @@
+<ul><li>a: 1</li><li>b: 20</li></ul>
+1.5 true x200 18446744073709551615 null t é😀ab
+one!|one two|7
+one![one!]
+new
+false true new<n>
+p pT<li>x: 3</li>
+["0.", "1.last"]
+in
+inside
+closed
+maybe!
+none
+state<li>s: 1</li>
+true

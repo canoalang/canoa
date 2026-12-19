@@ -579,6 +579,9 @@ export function cn_resultOk<T, E>(value: CnResult<T, E>): T | undefined { return
 export function cn_resultErr<T, E>(value: CnResult<T, E>): E | undefined { return value.kind === "Err" ? value.error : undefined; }
 
 /** The opaque immutable failure value (ERR5). */
+/** The buffer of a `TextWriter` (STR4). */
+export type CnTextWriter = { s: string };
+
 export class CnError {
   declare private readonly cn_errorBrand: void;
   readonly name: string;

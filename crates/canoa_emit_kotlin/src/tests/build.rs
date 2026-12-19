@@ -200,7 +200,8 @@ pub(crate) fn intrinsic(key: Intrinsic, args: Vec<Expr>) -> Expr {
         | Intrinsic::MapSet
         | Intrinsic::MapClear
         | Intrinsic::SetAdd
-        | Intrinsic::SetClear => VOID,
+        | Intrinsic::SetClear
+        | Intrinsic::TextwriterWrite => VOID,
         Intrinsic::StringCount
         | Intrinsic::ArrayLength
         | Intrinsic::MapSize
@@ -217,7 +218,7 @@ pub(crate) fn intrinsic(key: Intrinsic, args: Vec<Expr>) -> Expr {
         | Intrinsic::FloatNaN
         | Intrinsic::FloatInfinity
         | Intrinsic::MathSqrt => FLOAT,
-        Intrinsic::StringConstruct | Intrinsic::ArrayJoin => STRING,
+        Intrinsic::StringConstruct | Intrinsic::ArrayJoin | Intrinsic::TextwriterToString => STRING,
         canoa_ir::text_intrinsics!() | canoa_ir::number_intrinsics!() => {
             panic!("a text method gives its own result type")
         }
@@ -230,7 +231,8 @@ pub(crate) fn intrinsic(key: Intrinsic, args: Vec<Expr>) -> Expr {
         | Intrinsic::MapEntries
         | Intrinsic::SetConstruct
         | Intrinsic::SetConstructValues
-        | Intrinsic::SetValues => panic!("Map/Set gives its own result type"),
+        | Intrinsic::SetValues
+        | Intrinsic::TextwriterConstruct => panic!("the call gives its own result type"),
     };
     call_of(Callee::Intrinsic(key), args, ty, CHECKED)
 }

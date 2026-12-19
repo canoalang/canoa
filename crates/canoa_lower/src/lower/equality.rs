@@ -71,12 +71,13 @@ pub(super) fn variant_test(operand: i::Expr, variant: u32, origin: i::Origin) ->
     )
 }
 
-/// The records and enums with a function value in a field, which have no equality and no `Display`.
+/// The records and enums with a function value or a writer in a field, which have no equality and no `Display`.
 /// With `bytes`, also those with a `Bytes`, which has no text (TYP7).
 pub(super) fn types_without(sigs: &h::Signatures, bytes: bool) -> canoa_base::FxHashSet<h::DefId> {
     fn holds(ty: &h::Ty, found: &canoa_base::FxHashSet<h::DefId>, bytes: bool) -> bool {
         match ty {
             h::Ty::Fn { .. } => true,
+            h::Ty::TextWriter => true,
             h::Ty::Bytes => bytes,
             h::Ty::Optional(inner) | h::Ty::Array(inner) | h::Ty::Set(inner) => {
                 holds(inner, found, bytes)
@@ -115,10 +116,10 @@ pub(super) fn types_without(sigs: &h::Signatures, bytes: bool) -> canoa_base::Fx
 }
 
 impl Module<'_> {
-    /// Function values have no equality; types that hold one get no helper.
+    /// Function values and writers have no equality; types that hold one get no helper.
     fn contains_fn(&self, ty: i::TypeId) -> bool {
         match &self.out.types[ty] {
-            i::Type::Fn { .. } => true,
+            i::Type::Fn { .. } | i::Type::TextWriter => true,
             i::Type::Optional(inner) | i::Type::Array(inner) | i::Type::Set(inner) => {
                 self.contains_fn(*inner)
             }
@@ -359,7 +360,7 @@ impl Module<'_> {
             expr(i::ExprKind::Call(invocation), BOOL, origin)
         } else if matches!(
             self.out.types[ty],
-            i::Type::Void | i::Type::Never | i::Type::Fn { .. }
+            i::Type::Void | i::Type::Never | i::Type::Fn { .. } | i::Type::TextWriter
         ) {
             boolean(true, origin)
         } else {

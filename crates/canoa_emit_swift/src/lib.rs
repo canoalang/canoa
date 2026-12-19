@@ -414,6 +414,7 @@ impl<'a> File<'a> {
             Type::String => "String",
             Type::Char => "Unicode.Scalar",
             Type::Bytes => "[UInt8]",
+            Type::TextWriter => "CnWriter",
             Type::Optional(inner) if matches!(self.ty(*inner), Type::Fn { .. }) => {
                 return format!("({})?", self.type_name(*inner));
             }
@@ -2978,6 +2979,26 @@ impl<'a> Body<'a> {
                 self.expr(w, arg(call, 1));
                 w.text(")");
             }
+            Intrinsic::TextwriterConstruct => w.text("CnWriter()"),
+            Intrinsic::TextwriterToString => {
+                w.text("(");
+                self.expr(w, arg(call, 0));
+                w.text(").toString()");
+            }
+            Intrinsic::TextwriterWrite => {
+                let Arg::Mut(place, _) = &call.args[0] else {
+                    unreachable!()
+                };
+                let (name, _) = self.place(place);
+                let mut parts = Vec::new();
+                flatten(arg(call, 1), &mut parts);
+                for (index, part) in parts.iter().enumerate() {
+                    if index > 0 {
+                        w.text("; ");
+                    }
+                    self.part(w, &name, part);
+                }
+            }
             Intrinsic::MapClear | Intrinsic::SetClear => {
                 let Arg::Mut(place, _) = &call.args[0] else {
                     unreachable!()
@@ -3158,6 +3179,7 @@ impl<'a> Body<'a> {
                 | Type::Array(_)
                 | Type::Map(_, _)
                 | Type::Bytes
+                | Type::TextWriter
                 | Type::Set(_)
                 | Type::Tuple(_)
                 | Type::Named { .. }
@@ -3395,6 +3417,7 @@ impl<'a> Body<'a> {
                 | Type::Array(_)
                 | Type::Map(_, _)
                 | Type::Bytes
+                | Type::TextWriter
                 | Type::Set(_)
                 | Type::Tuple(_) => {
                     panic!("a hole of a template has a `Display` type")

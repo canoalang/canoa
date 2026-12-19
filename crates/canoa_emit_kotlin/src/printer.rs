@@ -171,6 +171,7 @@ fn kotlin_type_in(ir: &FileIr, ty: &Type, parameters: &[canoa_ir::TypeParam]) ->
         Type::String => "String",
         Type::Char => "Int",
         Type::Bytes => "ByteArray",
+        Type::TextWriter => "StringBuilder",
         Type::Optional(inner) if matches!(ir.types[*inner], Type::Fn { .. }) => {
             return format!("({})?", kotlin_type_in(ir, &ir.types[*inner], parameters));
         }
@@ -2236,6 +2237,9 @@ impl Printer<'_> {
             | Intrinsic::SetDelete
             | Intrinsic::SetClear
             | Intrinsic::SetValues
+            | Intrinsic::TextwriterConstruct
+            | Intrinsic::TextwriterWrite
+            | Intrinsic::TextwriterToString
             | Intrinsic::ArraySort
             | Intrinsic::ArrayToSorted
             | Intrinsic::ArrayMin
@@ -2823,6 +2827,25 @@ impl Printer<'_> {
                 self.expr(w, fx, arg(call, 1));
                 w.text(")");
             }
+            Intrinsic::TextwriterConstruct => {
+                w.text("StringBuilder(");
+                if let Some(Arg::Value(source)) = call.args.first() {
+                    self.expr(w, fx, source);
+                }
+                w.text(")");
+            }
+            Intrinsic::TextwriterToString => {
+                w.text("(");
+                self.expr(w, fx, arg(call, 0));
+                w.text(").toString()");
+            }
+            Intrinsic::TextwriterWrite => {
+                let Arg::Mut(place, _) = &call.args[0] else {
+                    unreachable!()
+                };
+                let out = self.access(fx, place, false);
+                self.append_into(w, fx, &out, &self.parts(Opd::Expr(arg(call, 1))));
+            }
             Intrinsic::MapClear | Intrinsic::SetClear => {
                 let Arg::Mut(place, _) = &call.args[0] else {
                     unreachable!()
@@ -3068,6 +3091,7 @@ impl Printer<'_> {
                     | Type::Array(_)
                     | Type::Map(_, _)
                     | Type::Bytes
+                    | Type::TextWriter
                     | Type::Set(_)
                     | Type::Tuple(_)
                     | Type::Named { .. }

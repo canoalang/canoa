@@ -2142,6 +2142,53 @@ impl<'a, 'b> Visitor<'a, 'b> {
         }
         if matches!(
             key,
+            Intrinsic::TextwriterConstruct
+                | Intrinsic::TextwriterWrite
+                | Intrinsic::TextwriterToString
+        ) {
+            let writes = key == Intrinsic::TextwriterWrite;
+            let count = match key {
+                Intrinsic::TextwriterConstruct => c.args.len().min(1),
+                Intrinsic::TextwriterWrite => 2,
+                _ => 1,
+            };
+            require(c.args.len() == count, "V3", e.origin);
+            let receiver = c.args.first().map(|receiver| match receiver {
+                Arg::Mut(place, MutPass::InPlace) if writes => {
+                    let root = match place.root {
+                        Root::Local(local) => self.local(local, e.origin).ty,
+                        Root::State(reference) => match self.item(reference, e.origin) {
+                            ItemType::State(ty) => ty,
+                            _ => unreachable!(),
+                        },
+                    };
+                    self.ir.projected_type(root, &place.steps)
+                }
+                Arg::Value(value) if !writes => value.ty,
+                _ => {
+                    require(false, "V3", e.origin);
+                    unreachable!()
+                }
+            });
+            if let Some(receiver) = receiver {
+                self.is(receiver, Type::TextWriter, e.origin);
+            }
+            if writes {
+                let text = c.args[1].as_value();
+                require(text.is_some(), "V3", e.origin);
+                let text = text.expect("written text");
+                self.is(text.ty, Type::String, text.origin);
+            }
+            let result = match key {
+                Intrinsic::TextwriterConstruct => Type::TextWriter,
+                Intrinsic::TextwriterWrite => Type::Void,
+                _ => Type::String,
+            };
+            self.is(e.ty, result, e.origin);
+            return;
+        }
+        if matches!(
+            key,
             Intrinsic::SetConstruct
                 | Intrinsic::SetConstructValues
                 | Intrinsic::SetSize
@@ -2457,8 +2504,11 @@ impl<'a, 'b> Visitor<'a, 'b> {
             | Intrinsic::SetAdd
             | Intrinsic::SetDelete
             | Intrinsic::SetClear
-            | Intrinsic::SetValues => {
-                unreachable!("array/map/set intrinsic handled above")
+            | Intrinsic::SetValues
+            | Intrinsic::TextwriterConstruct
+            | Intrinsic::TextwriterWrite
+            | Intrinsic::TextwriterToString => {
+                unreachable!("array/map/set/writer intrinsic handled above")
             }
         };
         self.is(e.ty, result, e.origin);

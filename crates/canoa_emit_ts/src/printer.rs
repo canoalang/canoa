@@ -91,6 +91,7 @@ enum Rt {
 
 const RESULT_TYPE: u64 = 1 << 62;
 const ERROR_TYPE: u64 = 1 << 63;
+const WRITER_TYPE: u64 = 1 << 61;
 
 const RT_NAMES: [&str; 61] = [
     "cn_args",
@@ -333,6 +334,7 @@ fn ts_type_in(ir: &FileIr, ty: &Type, parameters: &[canoa_ir::TypeParam]) -> Str
         Type::Fixed(_) | Type::Char => "number",
         Type::String => "string",
         Type::Bytes => "Uint8Array",
+        Type::TextWriter => "CnTextWriter",
         Type::Optional(inner) if matches!(ir.types[*inner], Type::Fn { .. }) => {
             return format!(
                 "({}) | undefined",
@@ -852,6 +854,9 @@ impl<'a> Printer<'a> {
                 self.used.set(self.used.get() | flag);
             }
         }
+        if contains_writer(self.ir, ty) {
+            self.used.set(self.used.get() | WRITER_TYPE);
+        }
         ts_type_in(self.ir, ty, self.type_params)
     }
 
@@ -911,7 +916,11 @@ impl<'a> Printer<'a> {
                     names.join(", ")
                 ));
             }
-            for (name, flag) in [("CnResult", RESULT_TYPE), ("CnError", ERROR_TYPE)] {
+            for (name, flag) in [
+                ("CnResult", RESULT_TYPE),
+                ("CnError", ERROR_TYPE),
+                ("CnTextWriter", WRITER_TYPE),
+            ] {
                 if used & flag != 0 {
                     w.newline();
                     w.type_text(|w| w.text(&format!(r#"import type {{ {name} }} from "{from}";"#)));
@@ -2413,6 +2422,7 @@ impl<'a> Printer<'a> {
                         }
                         Type::String => *op != BinOp::Add,
                         Type::Bytes
+                        | Type::TextWriter
                         | Type::Param(_)
                         | Type::Fn { .. }
                         | Type::Cell(_)
@@ -2489,8 +2499,13 @@ impl<'a> Printer<'a> {
                     | Intrinsic::SetHas
                     | Intrinsic::SetDelete
                     | Intrinsic::SetClear
-                    | Intrinsic::SetValues => true,
-                    Intrinsic::MapGet | Intrinsic::MapSet | Intrinsic::SetAdd => false,
+                    | Intrinsic::SetValues
+                    | Intrinsic::TextwriterToString => true,
+                    Intrinsic::MapGet
+                    | Intrinsic::MapSet
+                    | Intrinsic::SetAdd
+                    | Intrinsic::TextwriterConstruct
+                    | Intrinsic::TextwriterWrite => false,
                     Intrinsic::ArrayAt
                     | Intrinsic::ArrayFirst
                     | Intrinsic::ArrayLast
@@ -3149,6 +3164,27 @@ impl<'a> Printer<'a> {
                 w.text(".delete(");
                 self.expr(w, fx, arg(call, 1));
                 w.text(")");
+            }
+            Intrinsic::TextwriterConstruct => match call.args.first() {
+                Some(Arg::Value(source)) => {
+                    w.text("{ s: ");
+                    self.operand(w, fx, Opd::Expr(source), !self.atomic(source));
+                    w.text(".s }");
+                }
+                _ => w.text("{ s: \"\" }"),
+            },
+            Intrinsic::TextwriterToString => {
+                self.operand(w, fx, Opd::Expr(arg(call, 0)), !self.atomic(arg(call, 0)));
+                w.text(".s");
+            }
+            Intrinsic::TextwriterWrite => {
+                let Arg::Mut(place, _) = &call.args[0] else {
+                    unreachable!()
+                };
+                let name = self.read_place(fx, place);
+                w.append(&name);
+                w.text(".s += ");
+                self.expr(w, fx, arg(call, 1));
             }
             Intrinsic::MapClear | Intrinsic::SetClear => {
                 let Arg::Mut(place, _) = &call.args[0] else {
@@ -3860,6 +3896,7 @@ impl<'a> Printer<'a> {
             | Type::Array(_)
             | Type::Map(_, _)
             | Type::Bytes
+            | Type::TextWriter
             | Type::Set(_)
             | Type::Tuple(_)) => {
                 panic!("a value of type {ty:?} has no text")
@@ -4080,6 +4117,26 @@ fn enum_tag(variant: &canoa_ir::VariantDecl) -> String {
         .as_ref()
         .map(literal)
         .unwrap_or_else(|| literal(&Lit::Str(canonical(&variant.name).into())))
+}
+
+fn contains_writer(ir: &FileIr, ty: &Type) -> bool {
+    match ty {
+        Type::TextWriter => true,
+        Type::Optional(inner) | Type::Array(inner) | Type::Set(inner) | Type::Cell(inner) => {
+            contains_writer(ir, &ir.types[*inner])
+        }
+        Type::Map(key, value) => [key, value]
+            .iter()
+            .any(|ty| contains_writer(ir, &ir.types[**ty])),
+        Type::Tuple(parts) | Type::Shape { args: parts, .. } | Type::Named { args: parts, .. } => {
+            parts.iter().any(|ty| contains_writer(ir, &ir.types[*ty]))
+        }
+        Type::Fn { params, result } => params
+            .iter()
+            .chain([result])
+            .any(|ty| contains_writer(ir, &ir.types[*ty])),
+        _ => false,
+    }
 }
 
 fn contains_builtin(ir: &FileIr, ty: &Type, name: &Name) -> bool {

@@ -50,6 +50,16 @@ impl Error {
   fn message(self): string
 }
 
+@intrinsic("type.TextWriter")
+type TextWriter
+
+impl TextWriter {
+  @intrinsic("textwriter.write")
+  fn write(&self, text: string)
+
+  @intrinsic("textwriter.toString") @consuming
+  fn toString(self): string
+}
 @intrinsic("type.Bytes")
 type Bytes
 

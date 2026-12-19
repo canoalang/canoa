@@ -1,0 +1,22 @@
+fn size(w: TextWriter): int { return w.toString().count() }
+
+export fn misuse(w: TextWriter, text: string, n: int) {
+  print(w) //~ constraint-not-met
+  print(`${w}`) //~ CN2127
+  print(w == w) //~ not-equatable
+  w.write(text) //~ X6
+  w.clear() //~ unknown-member
+  print(w.length) //~ unknown-member
+  size(text) //~ type-mismatch
+  size("") //~ type-mismatch
+  TextWriter("a") //~ argument-count
+  TextWriter<int>() //~ type-argument-count
+  Set([w]) //~ constraint-not-met
+  let out = TextWriter()
+  out.write(n) //~ type-mismatch
+  out.write() //~ argument-count
+  size(&out) //~ amp-not-expected
+  const line: string = out.write("a") //~ void-value
+}
+
+public fn boundary(w: TextWriter): string { return w.toString() } //~ boundary-type

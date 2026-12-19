@@ -208,6 +208,7 @@ pub(crate) fn lower(
             h::TypeData::String => i::Type::String,
             h::TypeData::Char => i::Type::Char,
             h::TypeData::Bytes => i::Type::Bytes,
+            h::TypeData::TextWriter => i::Type::TextWriter,
             h::TypeData::Optional(inner) => i::Type::Optional(ctx.type_ids[inner.index()]),
             h::TypeData::Array(element) => i::Type::Array(ctx.type_ids[element.index()]),
             h::TypeData::Map(key, value) => {
@@ -675,6 +676,7 @@ pub(crate) fn intern(ir: &mut i::FileIr, ty: i::Type) -> i::TypeId {
             .unwrap_or(i::TypeClass::Plain),
         i::Type::Named { decl, .. } if matches!(ir.decls[decl].kind, i::DeclKind::Enum { ref variants, .. } if variants.iter().all(|variant| variant.fields.is_empty())) => i::TypeClass::Plain,
         i::Type::Param(_)
+        | i::Type::TextWriter
         | i::Type::Array(_)
         | i::Type::Map(_, _)
         | i::Type::Set(_)
@@ -1109,6 +1111,38 @@ impl Module<'_> {
                 native: false,
             };
         }
+        if self.out.types[ty] == i::Type::TextWriter {
+            let value = equality::expr(
+                i::ExprKind::Use {
+                    place: i::Place {
+                        root: i::Root::Local(i::LocalId(0)),
+                        steps: Vec::new(),
+                    },
+                    how: i::Use::Read,
+                },
+                ty,
+                origin,
+            );
+            let copied = equality::expr(
+                i::ExprKind::Call(call(
+                    i::Callee::Intrinsic(i::Intrinsic::TextwriterConstruct),
+                    vec![i::Arg::Value(value)],
+                    false,
+                    false,
+                )),
+                ty,
+                origin,
+            );
+            func.body
+                .stmts
+                .push(stmt(i::StmtKind::Return(Some(copied)), origin));
+            return i::Derived {
+                kind: i::DerivedKind::Copy,
+                of: ty,
+                func,
+                native: false,
+            };
+        }
         if let i::Type::Set(elem_ty) = self.out.types[ty] {
             let values_ty = intern(&mut self.out, i::Type::Array(elem_ty));
             let values = i::Expr {
@@ -1449,7 +1483,8 @@ impl Module<'_> {
             .filter_map(|(ty, kind)| {
                 (matches!(
                     kind,
-                    i::Type::Array(_)
+                    i::Type::TextWriter
+                        | i::Type::Array(_)
                         | i::Type::Map(_, _)
                         | i::Type::Set(_)
                         | i::Type::Tuple(_)
@@ -1983,6 +2018,7 @@ impl Module<'_> {
             h::Ty::String => i::Type::String,
             h::Ty::Char => i::Type::Char,
             h::Ty::Bytes => i::Type::Bytes,
+            h::Ty::TextWriter => i::Type::TextWriter,
             h::Ty::Optional(inner) => i::Type::Optional(self.type_of(inner)),
             h::Ty::Array(element) => i::Type::Array(self.type_of(element)),
             h::Ty::Map(key, value) => i::Type::Map(self.type_of(key), self.type_of(value)),
@@ -3218,7 +3254,7 @@ impl<'a, 'b> Function<'a, 'b> {
             h::DefKind::Opaque { intrinsic } => Some(intrinsic.as_ref()),
             _ => None,
         };
-        if matches!(key, Some("type.Map" | "type.Set")) {
+        if matches!(key, Some("type.Map" | "type.Set" | "type.TextWriter")) {
             return self.collection_constructor(
                 args,
                 key.expect("collection type key"),
@@ -3229,7 +3265,11 @@ impl<'a, 'b> Function<'a, 'b> {
                 origin,
             );
         }
-        if key.is_some_and(|key| key.starts_with("map.") || key.starts_with("set.")) {
+        if key.is_some_and(|key| {
+            ["map.", "set.", "textwriter."]
+                .iter()
+                .any(|owner| key.starts_with(owner))
+        }) {
             return self.collection_call(
                 callee,
                 args,
@@ -4149,6 +4189,7 @@ impl<'a, 'b> Function<'a, 'b> {
             ("type.Map", 1) => i::Intrinsic::MapConstructEntries,
             ("type.Set", 0) => i::Intrinsic::SetConstruct,
             ("type.Set", 1) => i::Intrinsic::SetConstructValues,
+            ("type.TextWriter", 0) => i::Intrinsic::TextwriterConstruct,
             _ => unreachable!("checked collection constructor"),
         };
         let mut arguments = Vec::new();
@@ -4305,6 +4346,11 @@ impl<'a, 'b> Function<'a, 'b> {
                 let value = self.expr(value, out, stored);
                 let value = if stored {
                     self.field_value(value, out)
+                } else if operation == i::Intrinsic::TextwriterWrite
+                    && (simple(&value) || matches!(value.kind, i::ExprKind::Template(_)))
+                {
+                    // The parts of a template go into the buffer one by one (STR4).
+                    value
                 } else {
                     self.temp(value, out)
                 };
@@ -4326,7 +4372,9 @@ impl<'a, 'b> Function<'a, 'b> {
         if self.ctx.out.types[receiver.ty] == i::Type::Never {
             return receiver;
         }
-        let receiver = if simple(&receiver) {
+        let receiver = if simple(&receiver)
+            || operation == i::Intrinsic::TextwriterToString && stable_read(&receiver)
+        {
             receiver
         } else {
             self.temp(receiver, out)
@@ -7567,6 +7615,8 @@ fn intrinsic(key: &str) -> i::Intrinsic {
         "set.add" => i::Intrinsic::SetAdd,
         "set.delete" => i::Intrinsic::SetDelete,
         "set.clear" => i::Intrinsic::SetClear,
+        "textwriter.write" => i::Intrinsic::TextwriterWrite,
+        "textwriter.toString" => i::Intrinsic::TextwriterToString,
         "set.values" => i::Intrinsic::SetValues,
         "result.ok" => i::Intrinsic::ResultOk,
         "result.err" => i::Intrinsic::ResultErr,
