@@ -78,7 +78,9 @@ pub(super) fn signature(kind: &DefKind) -> Vec<(DeclPart, &Ty)> {
                     .map(move |(j, f)| (DeclPart::VariantFieldType(i as u32, j as u32), &f.ty))
             })
             .collect(),
-        DefKind::Const(Some(ty)) | DefKind::Let(Some(ty)) => vec![(DeclPart::Type, ty)],
+        DefKind::Const(Some(ty)) | DefKind::Let(Some(ty)) | DefKind::Alias { ty, .. } => {
+            vec![(DeclPart::Type, ty)]
+        }
         _ => Vec::new(),
     }
 }
@@ -277,83 +279,93 @@ pub(crate) fn argument_errors(
     let mut errors = Vec::new();
     let mut pending = vec![ty];
     while let Some(ty) = pending.pop() {
-        if let Ty::Named(def, args) = ty
-            && let Some(decl) = sigs.defs.get(def)
-        {
-            let params = parameters(&decl.kind);
-            if args.len() != params.len() {
-                errors.push((
-                    if args.is_empty() {
-                        "missing-type-arguments"
-                    } else {
-                        "type-argument-count"
-                    },
-                    format!(
-                        "`{}` takes {} type arguments; {} are given.",
-                        decl.name,
-                        params.len(),
-                        args.len()
-                    ),
-                ));
-            } else {
-                for (parameter, argument) in params.iter().zip(args) {
-                    if matches!(argument, Ty::Error) {
-                        continue;
-                    }
-                    if parameter.no_optional && can_be_optional(argument, owner) {
-                        errors.push(("optional-type-argument",format!("`{}` is written with `?` in `{}`, so its type argument must be nonoptional.",parameter.name,decl.name)));
-                    }
-                    if parameter.bounds.0 & (1 << 3) != 0
-                        && !super::displayable(argument, owner, sigs)
-                    {
-                        errors.push((
-                            "constraint-not-met",
-                            format!(
-                                "Type argument for `{}` of `{}` needs `Display`.",
-                                parameter.name, decl.name
-                            ),
-                        ));
-                    }
-                    if parameter.bounds.0 & 1 != 0
-                        && !equatable(argument, owner, sigs, &mut FxHashSet::default())
-                    {
-                        errors.push((
-                            "constraint-not-met",
-                            format!(
-                                "Type argument for `{}` of `{}` needs `Equatable`.",
-                                parameter.name, decl.name
-                            ),
-                        ));
-                    }
-                    if parameter.bounds.0 & (1 << 1) != 0 && !hashable(argument, owner, sigs) {
-                        errors.push((
-                            "constraint-not-met",
-                            format!(
-                                "Type argument for `{}` of `{}` needs `Hashable`.",
-                                parameter.name, decl.name
-                            ),
-                        ));
-                    }
-                    if parameter.bounds.0 & (1 << 2) != 0
-                        && !comparable(argument, owner, sigs, &mut FxHashSet::default())
-                    {
-                        errors.push((
-                            "constraint-not-met",
-                            format!(
-                                "Type argument for `{}` of `{}` needs `Comparable`.",
-                                parameter.name, decl.name
-                            ),
-                        ));
-                    }
-                }
-            }
-        }
+        errors.extend(application_errors(ty, owner, sigs));
         pending.extend(parts(ty));
     }
     errors
 }
 
-pub(super) fn validate(sigs: &mut Signatures) {
+/// The errors of the type arguments of one named type, without its parts.
+pub(crate) fn application_errors(
+    ty: &Ty,
+    owner: &[TypeParamTy],
+    sigs: &Signatures,
+) -> Vec<(&'static str, String)> {
+    let mut errors = Vec::new();
+    if let Ty::Named(def, args) = ty
+        && let Some(decl) = sigs.defs.get(def)
+    {
+        let params = parameters(&decl.kind);
+        if args.len() != params.len() {
+            errors.push((
+                if args.is_empty() {
+                    "missing-type-arguments"
+                } else {
+                    "type-argument-count"
+                },
+                format!(
+                    "`{}` takes {} type arguments; {} are given.",
+                    decl.name,
+                    params.len(),
+                    args.len()
+                ),
+            ));
+        } else {
+            for (parameter, argument) in params.iter().zip(args) {
+                if matches!(argument, Ty::Error) {
+                    continue;
+                }
+                if parameter.no_optional && can_be_optional(argument, owner) {
+                    errors.push(("optional-type-argument",format!("`{}` is written with `?` in `{}`, so its type argument must be nonoptional.",parameter.name,decl.name)));
+                }
+                if parameter.bounds.0 & (1 << 3) != 0 && !super::displayable(argument, owner, sigs)
+                {
+                    errors.push((
+                        "constraint-not-met",
+                        format!(
+                            "Type argument for `{}` of `{}` needs `Display`.",
+                            parameter.name, decl.name
+                        ),
+                    ));
+                }
+                if parameter.bounds.0 & 1 != 0
+                    && !equatable(argument, owner, sigs, &mut FxHashSet::default())
+                {
+                    errors.push((
+                        "constraint-not-met",
+                        format!(
+                            "Type argument for `{}` of `{}` needs `Equatable`.",
+                            parameter.name, decl.name
+                        ),
+                    ));
+                }
+                if parameter.bounds.0 & (1 << 1) != 0 && !hashable(argument, owner, sigs) {
+                    errors.push((
+                        "constraint-not-met",
+                        format!(
+                            "Type argument for `{}` of `{}` needs `Hashable`.",
+                            parameter.name, decl.name
+                        ),
+                    ));
+                }
+                if parameter.bounds.0 & (1 << 2) != 0
+                    && !comparable(argument, owner, sigs, &mut FxHashSet::default())
+                {
+                    errors.push((
+                        "constraint-not-met",
+                        format!(
+                            "Type argument for `{}` of `{}` needs `Comparable`.",
+                            parameter.name, decl.name
+                        ),
+                    ));
+                }
+            }
+        }
+    }
+    errors
+}
+
+pub(super) fn validate(sigs: &mut Signatures, aliases: &[AliasUse]) {
     loop {
         let mut changes = Vec::new();
         for (&def, declaration) in &sigs.defs {
@@ -411,13 +423,25 @@ pub(super) fn validate(sigs: &mut Signatures) {
             let params = match &mut declaration.kind {
                 DefKind::Fn { type_params, .. }
                 | DefKind::Record { type_params, .. }
-                | DefKind::Enum { type_params, .. } => type_params,
+                | DefKind::Enum { type_params, .. }
+                | DefKind::Alias { type_params, .. } => type_params,
                 _ => continue,
             };
             params[index as usize].no_optional = true;
         }
     }
     let mut errors = Vec::new();
+    for (def, part, ty) in aliases {
+        let owner = parameters(&sigs.defs[def].kind);
+        for (key, message) in application_errors(ty, owner, sigs) {
+            errors.push(SigError {
+                diagnostic: diag(key, Span::default(), message),
+                at: SigPlace::Decl(*def, *part),
+                label_at: Vec::new(),
+                edit_at: Vec::new(),
+            });
+        }
+    }
     for (&def, declaration) in &sigs.defs {
         if def.file.is_declaration() {
             continue;

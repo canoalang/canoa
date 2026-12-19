@@ -391,6 +391,14 @@ impl Table {
             ),
             TypeData::Fixed(fixed) => fixed.name().into(),
             TypeData::Fn { .. } => "function".into(),
+            TypeData::Map(key, value) => format!(
+                "Map<{}, {}>",
+                self.text_in(*key, sigs, parameters),
+                self.text_in(*value, sigs, parameters)
+            ),
+            TypeData::Set(element) => {
+                format!("Set<{}>", self.text_in(*element, sigs, parameters))
+            }
             _ => "type".into(),
         }
     }
@@ -1062,7 +1070,7 @@ fn written_type_in(
                     .and_then(|scope| scope.get(name))
                     .and_then(|bindings| {
                         // An alias is its target, already resolved in the signatures.
-                        if let Some(DefKind::Alias { ty, .. }) = bindings
+                        if let Some(DefKind::Alias { ty, type_params }) = bindings
                             .iter()
                             .find_map(|binding| match binding {
                                 Binding::Def(def) => sigs.defs.get(def).map(|sig| &sig.kind),
@@ -1070,7 +1078,12 @@ fn written_type_in(
                             })
                             .filter(|kind| matches!(kind, DefKind::Alias { .. }))
                         {
-                            let target = table.ty(ty);
+                            if type_params.len() != arguments.len() {
+                                return None;
+                            }
+                            let arguments: Vec<_> =
+                                arguments.iter().map(|ty| table.signature(*ty)).collect();
+                            let target = table.ty(&crate::resolve::substitute_ty(ty, &arguments));
                             return Some(table.values[target].clone());
                         }
                         bindings.iter().find_map(|binding| match binding {
@@ -6175,6 +6188,25 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             TypeData::Void
         })
     }
+    /// The alias that the file sees by `name`.
+    fn alias_named(&self, name: Symbol) -> Option<DefId> {
+        self.sigs
+            .scopes
+            .get(&self.file)?
+            .get(self.hir.names.name(name))?
+            .iter()
+            .find_map(|binding| match binding {
+                Binding::Def(def)
+                    if matches!(
+                        self.sigs.defs.get(def).map(|sig| &sig.kind),
+                        Some(DefKind::Alias { .. })
+                    ) =>
+                {
+                    Some(*def)
+                }
+                _ => None,
+            })
+    }
     fn local_type(&mut self, id: crate::TypeExprId) -> TypeId {
         self.local_type_with_void(id, false)
     }
@@ -6260,6 +6292,34 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                             continue;
                         }
                     }
+                    if let [name] = path[..]
+                        && !parameters
+                            .iter()
+                            .any(|parameter| *parameter.name == *self.hir.names.name(name))
+                        && let Some(alias) = self.alias_named(name)
+                    {
+                        let arguments = args
+                            .iter()
+                            .map(|arg| {
+                                let ty = written_type_in(
+                                    self.hir,
+                                    *arg,
+                                    self.table,
+                                    self.sigs,
+                                    &parameters,
+                                );
+                                self.table.signature(ty)
+                            })
+                            .collect();
+                        for (key, message) in crate::resolve::application_errors(
+                            &crate::resolve::Ty::Named(alias, arguments),
+                            &parameters,
+                            self.sigs,
+                        ) {
+                            self.error(key, self.hir.index.types[id], message);
+                        }
+                        continue;
+                    }
                     let resolved =
                         written_type_in(self.hir, id, self.table, self.sigs, &parameters);
                     if matches!(self.table.values[resolved], TypeData::Error) {
@@ -6288,6 +6348,16 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                         })
                     {
                         self.error("optional-of-type-parameter", self.hir.index.types[id], "This type parameter may already be optional. Write its optional form in the function signature first.");
+                        invalid_optional = true;
+                    }
+                    if matches!(self.table.values[resolved], TypeData::Optional(_))
+                        && matches!(self.hir.types[*inner], crate::TypeExpr::Named { .. })
+                    {
+                        self.error(
+                            "nested-optional",
+                            self.hir.index.types[id],
+                            "An optional type cannot contain another optional type.",
+                        );
                         invalid_optional = true;
                     }
                     pending.push(*inner);

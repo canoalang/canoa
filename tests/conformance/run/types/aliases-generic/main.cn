@@ -1,0 +1,35 @@
+// Aliases with type parameters and of other modules are their targets (types 4.9).
+import { best, swap, Box, Boxes, Index, Maybe, Pair, Score as Points } from "./shapes"
+
+type Named = Pair<string, Points>
+type Twice<T> = Pair<T, T>
+type Apply<T> = (value: T) => T
+type Grid = Twice<Boxes<Points>>
+
+fn values<T>(boxes: Boxes<T>): T[] {
+  return boxes.map((box: Box<T>) => box.value)
+}
+
+fn run<T>(f: Apply<T>, value: T): T {
+  return f(f(value))
+}
+
+fn find(index: Index<string, bool>, key: string): Maybe<Pair<bool, Points>> {
+  return index.get(key)
+}
+
+export fn main() {
+  const named: Named = ["a", 1]
+  print(swap(named))
+  print(best([3, 9, 4]))
+  const grid: Grid = [[{ value: 1 }], [{ value: 2 }, { value: 3 }]]
+  print(values(grid[1]))
+  let index: Index<string, bool> = Map<string, Pair<bool, Points>>()
+  index.set("x", [true, 5])
+  print(find(index, "x"))
+  print(find(index, "y"))
+  const double: Apply<Points> = (value) => value * 2
+  print(run(double, 5))
+  const twice: Twice<string> = ["l", "r"]
+  print(`${twice[0]}${twice[1]}`)
+}

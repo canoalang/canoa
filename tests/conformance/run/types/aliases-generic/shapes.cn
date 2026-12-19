@@ -1,0 +1,19 @@
+export type Score = int
+export type Pair<A, B> = [A, B]
+export type Index<K extends Hashable, V> = Map<K, Pair<V, Score>>
+export type Box<T> = { value: T }
+export type Boxes<T> = Box<T>[]
+export type Maybe<T> = T?
+type Hidden = Score[]
+
+export fn best(scores: Hidden): Score {
+  let top: Score = 0
+  for (const score of scores) {
+    top = Math.max(top, score)
+  }
+  return top
+}
+
+export fn swap<A, B>(pair: Pair<A, B>): Pair<B, A> {
+  return [pair[1], pair[0]]
+}

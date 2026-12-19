@@ -6,7 +6,9 @@ pub use display::closed_error_type_name;
 pub(crate) use display::displayable;
 mod visibility;
 pub use generic_records::substitute_ty;
-pub(crate) use generic_records::{argument_errors, invalid_void_type, recursive_record};
+pub(crate) use generic_records::{
+    application_errors, argument_errors, invalid_void_type, recursive_record,
+};
 
 use canoa_base::{CfgSet, Configs, Diagnostic, FileId, FxHashMap, Span, Target};
 
@@ -688,6 +690,8 @@ pub fn resolve(files: &[ResolveInput<'_>], configs: &Configs) -> Signatures {
         let scope = scope(input, &by_file, &mut sigs.errors);
         sigs.scopes.insert(input.file, scope);
     }
+    let expanding = std::cell::RefCell::default();
+    let alias_uses = std::cell::RefCell::default();
     for input in files {
         for (i, decl) in input.summary.decls.iter().enumerate() {
             let def = DefId {
@@ -699,7 +703,9 @@ pub fn resolve(files: &[ResolveInput<'_>], configs: &Configs) -> Signatures {
                 summary: input.summary,
                 scope: &sigs.scopes[&input.file],
                 by_file: &by_file,
-                depth: std::cell::Cell::new(0),
+                scopes: &sigs.scopes,
+                expanding: &expanding,
+                aliases: &alias_uses,
             };
             let mut errors = Vec::new();
             let kind = types.def_kind(def, decl, &mut errors);
@@ -818,7 +824,7 @@ pub fn resolve(files: &[ResolveInput<'_>], configs: &Configs) -> Signatures {
                 })
         })
         .collect();
-    generic_records::validate(&mut sigs);
+    generic_records::validate(&mut sigs, &alias_uses.into_inner());
     resolve_impls(files, &mut sigs);
     public_signatures(files, &mut sigs);
     public_names(files, configs, &mut sigs);
@@ -1621,14 +1627,20 @@ fn not_exported(
     }
 }
 
+/// A use of an alias in a signature, as the alias applied to its arguments.
+pub(super) type AliasUse = (DefId, DeclPart, Ty);
+
 /// The type space of one file while its declarations get their types.
 struct Types<'a> {
     file: FileId,
     summary: &'a Summary,
     scope: &'a FxHashMap<Box<str>, Vec<Binding>>,
     by_file: &'a FxHashMap<FileId, &'a ResolveInput<'a>>,
-    /// How many aliases the type being resolved is inside: a cycle of aliases never ends.
-    depth: std::cell::Cell<u32>,
+    scopes: &'a FxHashMap<FileId, FxHashMap<Box<str>, Vec<Binding>>>,
+    /// The aliases that the type being resolved is inside.
+    expanding: &'a std::cell::RefCell<Vec<DefId>>,
+    /// Each use of an alias with its written arguments: its target does not name them.
+    aliases: &'a std::cell::RefCell<Vec<AliasUse>>,
 }
 
 impl Types<'_> {
@@ -1891,9 +1903,15 @@ impl Types<'_> {
                     variants,
                 }
             }
-            DeclKind::Alias { ty, .. } => DefKind::Alias {
-                type_params: Vec::new(),
-                ty: self.ty(ty, &[], (def, DeclPart::Type), errors),
+            DeclKind::Alias { type_params, ty } => DefKind::Alias {
+                type_params: type_params.iter().map(type_param).collect(),
+                ty: {
+                    self.expanding.borrow_mut().push(def);
+                    let params: Vec<_> = type_params.iter().collect();
+                    let target = self.ty(ty, &params, (def, DeclPart::Type), errors);
+                    self.expanding.borrow_mut().pop();
+                    target
+                },
             },
             DeclKind::ExternType { entries } => DefKind::ExternType {
                 entries: entries.clone(),
@@ -1988,7 +2006,24 @@ impl Types<'_> {
                     })
                     .collect(),
             ),
-            TypeText::Optional(inner) => Ty::Optional(Box::new(self.ty(inner, params, at, errors))),
+            TypeText::Optional(inner) => {
+                let ty = self.ty(inner, params, at, errors);
+                // Two written `?` are an error of the first step; an alias can hide one.
+                if matches!(ty, Ty::Optional(_)) && matches!(**inner, TypeText::Named { .. }) {
+                    errors.push(SigError {
+                        diagnostic: diag(
+                            "nested-optional",
+                            Span::default(),
+                            "An optional type cannot contain another optional type.",
+                        ),
+                        at: SigPlace::Decl(at.0, at.1),
+                        label_at: Vec::new(),
+                        edit_at: Vec::new(),
+                    });
+                    return Ty::Error;
+                }
+                Ty::Optional(Box::new(ty))
+            }
             TypeText::Array(inner) => Ty::Array(Box::new(self.ty(inner, params, at, errors))),
             TypeText::Tuple(parts) => Ty::Tuple(
                 parts
@@ -2074,15 +2109,8 @@ impl Types<'_> {
                     return ty;
                 }
                 match self.type_decl(name) {
-                    Some(def)
-                        if def.file == self.file
-                            && let Some(DeclKind::Alias { ty, .. }) = self
-                                .summary
-                                .decls
-                                .get(def.decl.0 as usize)
-                                .map(|decl| &decl.kind) =>
-                    {
-                        if self.depth.get() >= 16 {
+                    Some(def) if let Some((summary, type_params, target)) = self.alias(def) => {
+                        if self.expanding.borrow().contains(&def) {
                             errors.push(SigError {
                                 diagnostic: diag(
                                     "alias-cycle",
@@ -2095,10 +2123,41 @@ impl Types<'_> {
                             });
                             return Ty::Error;
                         }
-                        self.depth.set(self.depth.get() + 1);
-                        let expanded = self.ty(ty, &[], at, errors);
-                        self.depth.set(self.depth.get() - 1);
-                        expanded
+                        let arguments = args.len() == type_params.len();
+                        self.aliases.borrow_mut().push((
+                            at.0,
+                            at.1,
+                            Ty::Named(def, args.clone().into()),
+                        ));
+                        if !arguments {
+                            return Ty::Error;
+                        }
+                        let types = Types {
+                            file: def.file,
+                            summary,
+                            scope: &self.scopes[&def.file],
+                            ..*self
+                        };
+                        self.expanding.borrow_mut().push(def);
+                        let uses = self.aliases.borrow().len();
+                        // The errors of the target stand at the alias itself, except its cycle.
+                        let mut inner = Vec::new();
+                        let expanded = types.ty(
+                            target,
+                            &type_params.iter().collect::<Vec<_>>(),
+                            at,
+                            &mut inner,
+                        );
+                        self.aliases.borrow_mut().truncate(uses);
+                        self.expanding.borrow_mut().pop();
+                        let cycle = crate::diag::row("alias-cycle").0;
+                        errors.extend(
+                            inner
+                                .into_iter()
+                                .filter(|error| error.diagnostic.code == cycle)
+                                .take(1),
+                        );
+                        substitute_ty(&expanded, &args)
                     }
                     Some(def) => Ty::Named(def, args.into()),
                     None => {
@@ -2107,6 +2166,15 @@ impl Types<'_> {
                     }
                 }
             }
+        }
+    }
+
+    /// The type parameters and the written target of an alias, with the summary that holds them.
+    fn alias(&self, def: DefId) -> Option<(&Summary, &[TypeParamText], &TypeText)> {
+        let summary = self.by_file.get(&def.file)?.summary;
+        match &summary.decls.get(def.decl.0 as usize)?.kind {
+            DeclKind::Alias { type_params, ty } => Some((summary, type_params, ty)),
+            _ => None,
         }
     }
 

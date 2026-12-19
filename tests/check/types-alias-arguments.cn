@@ -1,0 +1,26 @@
+type Pair<A, B> = [A, B]
+type Keyed<K extends Hashable> = Map<K, int>
+type MaybeInt = int?
+type Maybe<T> = T?
+type Wrong = Pair<int> //~ type-argument-count
+type Twice = MaybeInt? //~ nested-optional
+type Loop<T> = Loop<T[]>[] //~ alias-cycle
+
+fn one(p: Pair<int, int, int>): int { return p[0] } //~ type-argument-count
+fn bare(p: Pair) { print(1) } //~ missing-type-arguments
+fn key(m: Keyed<float>) { print(1) } //~ constraint-not-met
+fn hide(x: Maybe<int?>) { print(1) } //~ optional-type-argument
+
+export fn main() {
+  one([1, 2, 3])
+  bare([1, 2])
+  hide(null)
+  const a: Pair<int> = [1, 2] //~ type-argument-count
+  const b: Keyed<float> = Map() //~ constraint-not-met
+  const c: MaybeInt? = null //~ nested-optional
+  const d: Maybe<int?> = null //~ optional-type-argument
+  const e: Pair = [1, 2] //~ missing-type-arguments
+  const f: MaybeInt<int> = 1 //~ type-argument-count
+  for (const _ of [a == a, c == c]) {}
+  print(b.size + e[0] + (d ?? 1) + f)
+}

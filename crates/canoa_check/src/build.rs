@@ -1202,15 +1202,19 @@ impl<'a> Builder<'a> {
             return;
         }
         let Some(record) = self.child(node, |kind| kind == K::RecordType) else {
-            let generic = self.child(node, |kind| kind == K::TypeParamList).is_some();
             let target = self.child(node, is_type_kind);
-            let Some(target) = target.filter(|_| !generic && !self.prelude) else {
+            let Some(target) = target.filter(|_| !self.prelude) else {
                 self.other_decl(node, "A `type` declaration");
                 return;
             };
             let span = self.span(node);
             let vis = self.vis(node);
             let (name, name_text) = self.decl_name(node);
+            let type_params = self
+                .child(node, |kind| kind == K::TypeParamList)
+                .map(|list| self.type_params(list))
+                .unwrap_or_default();
+            self.check_generic_bounds(&type_params, "A generic alias");
             let ty = self.ty(target);
             let decl = self.push_decl(DeclSig {
                 name: name_text,
@@ -1219,7 +1223,10 @@ impl<'a> Builder<'a> {
                 owner: None,
                 intrinsic: None,
                 kind: DeclKind::Alias {
-                    type_params: Vec::new(),
+                    type_params: type_params
+                        .iter()
+                        .map(|param| self.param_text(param))
+                        .collect(),
                     ty: self.text(ty),
                 },
             });
@@ -1231,10 +1238,7 @@ impl<'a> Builder<'a> {
                     decl: Some(decl),
                     parent: None,
                     attrs: Vec::new(),
-                    kind: ItemKind::Alias {
-                        type_params: Vec::new(),
-                        ty,
-                    },
+                    kind: ItemKind::Alias { type_params, ty },
                 },
                 span,
             );
