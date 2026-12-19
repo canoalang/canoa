@@ -1831,12 +1831,6 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
         }
         self.mark(expression);
     }
-    fn named_function(&self, expression: ExprId) -> bool {
-        matches!(
-            self.check.body.exprs[expression],
-            Expr::Name(_) | Expr::Member { .. }
-        ) && matches!(self.check.out.res[expression], Some(Res::Def(def)) if matches!(self.check.sigs.defs[&def].kind, DefKind::Fn { receiver: None, .. } | DefKind::ExternFn { .. }))
-    }
     fn never_call(&self, callee: ExprId) -> bool {
         matches!(
             self.check.body.exprs[callee],
@@ -1848,7 +1842,10 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
             return;
         };
         let (input, optional) = self.check.body.postfix_input(step).expect("chain step");
-        if optional && !self.named_function(input) {
+        // Only a name has its declaration before typing; the shape of the graph cannot change later.
+        let always_called =
+            matches!(self.check.body.exprs[input], Expr::Name(_)) && self.never_call(input);
+        if optional && !always_called {
             let (present_block, skipped_block) = self.split();
             let initial = Exit {
                 live: self.live,
