@@ -11,6 +11,12 @@ impl Pass<'_> {
         let mut init = subject.clone();
         match mark {
             BindMark::View if self.classes[subject.ty] == TypeClass::Plain => {}
+            BindMark::View if self.classes[subject.ty] == TypeClass::Handle => {
+                let ExprKind::Use { how, .. } = &mut init.kind else {
+                    unreachable!("captured subject")
+                };
+                *how = Use::Store(StoreMark::Share);
+            }
             BindMark::Copied(reason) => {
                 let ExprKind::Use { how, .. } = &mut init.kind else {
                     unreachable!("captured subject")

@@ -197,11 +197,7 @@ impl Function<'_, '_> {
                     counter: None,
                     origin,
                 });
-                let mark = if self.ctx.out.classes[ty] == i::TypeClass::Plain {
-                    i::BindMark::View
-                } else {
-                    i::BindMark::Copied(i::CopyReason::Unproved)
-                };
+                let mark = i::BindMark::copy(self.ctx.out.classes[ty]);
                 let payload = equality::read(local, ty, origin);
                 let payload = if variant == changed {
                     with(self, Some(payload), &mut stmts)

@@ -1,0 +1,64 @@
+// A payload can be a map, a set or a function value; the binding is a view of it (spec 4.9).
+type Entry = { name: string, run: (x: int) => int }
+enum Item {
+  Table(values: Map<string, int>),
+  Names(values: Set<string>),
+  Action(run: (x: int) => int),
+  Held(entry: Entry),
+  Nothing,
+}
+
+fn describe(item: Item): string {
+  return match (item) {
+    .Table(values) => `table ${values.size} ${values.get("a") ?? 0}`,
+    .Names(values) => `names ${values.has("x")}`,
+    .Action(run) => `action ${run(4)}`,
+    .Held(entry) => `held ${entry.name} ${entry.run(5)}`,
+    .Nothing => "nothing",
+  }
+}
+
+fn load(ok: bool): Result<Map<string, int[]>, string> {
+  if (!ok) {
+    return .Err("none")
+  }
+  let table = Map<string, int[]>()
+  table.set("k", [1, 2])
+  return .Ok(table)
+}
+
+fn pick(double: bool): ((x: int) => int)? {
+  if (double) {
+    return (x) => x * 2
+  }
+  return null
+}
+
+export fn main() {
+  let table = Map<string, int>()
+  table.set("a", 7)
+  let names = Set<string>()
+  names.add("x")
+  const by = 3
+  const entry: Entry = { name: "e", run: (x) => x - by }
+  print(describe(.Table(table)))
+  print(describe(.Names(names)))
+  print(describe(.Action((x) => x * by)))
+  print(describe(.Held(entry)))
+  print(describe(.Nothing))
+  for (const ok of [true, false]) {
+    match (load(ok)) {
+      .Ok(values) => {
+        let copy = values
+        copy.set("z", [])
+        print(values.size)
+        print(copy)
+      },
+      .Err(text) => print(text),
+    }
+  }
+  match (pick(true)) {
+    null => print("no function"),
+    _ => print("a function"),
+  }
+}

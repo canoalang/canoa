@@ -1717,6 +1717,16 @@ pub enum StoreMark {
     Copy(CopyReason),
 }
 
+impl BindMark {
+    /// The mark that lowering writes for a binding of this class: a copy of data, or a view.
+    pub fn copy(class: TypeClass) -> Self {
+        match StoreMark::copy(class) {
+            StoreMark::Copy(reason) => Self::Copied(reason),
+            _ => Self::View,
+        }
+    }
+}
+
 impl StoreMark {
     /// The mark that lowering writes for a second value of a place of this class.
     pub fn copy(class: TypeClass) -> Self {

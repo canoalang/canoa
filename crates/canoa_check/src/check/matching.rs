@@ -138,8 +138,11 @@ impl BodyCheck<'_, '_> {
             return true;
         }
         match self.table.values[ty].clone() {
-            TypeData::Optional(inner) | TypeData::Array(inner) => {
+            TypeData::Optional(inner) | TypeData::Array(inner) | TypeData::Set(inner) => {
                 self.executable_match_type(inner, seen)
+            }
+            TypeData::Map(key, value) => {
+                self.executable_match_type(key, seen) && self.executable_match_type(value, seen)
             }
             TypeData::Tuple(parts) => parts
                 .iter()
@@ -178,6 +181,7 @@ impl BodyCheck<'_, '_> {
             | TypeData::Fixed(_)
             | TypeData::Never
             | TypeData::Error
+            | TypeData::Fn { .. }
             | TypeData::Param(_) => true,
             _ => false,
         }

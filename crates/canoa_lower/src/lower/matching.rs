@@ -38,11 +38,7 @@ impl Function<'_, '_> {
                 self.locals[local].kind = i::LocalKind::PatternBind;
                 i::Pattern::Bind {
                     local,
-                    mark: if self.ctx.out.classes[self.locals[local].ty] == i::TypeClass::Plain {
-                        i::BindMark::View
-                    } else {
-                        i::BindMark::Copied(i::CopyReason::Unproved)
-                    },
+                    mark: i::BindMark::copy(self.ctx.out.classes[self.locals[local].ty]),
                 }
             }
             h::Pat::Variant { fields, .. } => i::Pattern::Variant {
