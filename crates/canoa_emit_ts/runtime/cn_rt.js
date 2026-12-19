@@ -189,8 +189,8 @@ export function cn_toFixed(x, d) {
 }
 export function cn_charFrom(n) {
     if (n < 0 || n > 1114111 || (n >= 55296 && n <= 57343))
-        cn_trap("invalid char");
-    return String.fromCodePoint(n);
+        cn_charTrap();
+    return n;
 }
 /** `a ** b` on two `int`: exact; traps for a negative exponent and when the result leaves the range. */
 export function cn_intPow(a, b) {
@@ -270,7 +270,7 @@ function cn_unit(s, p) {
     return i;
 }
 export function cn_strChars(s) {
-    return [...s];
+    return Array.from(s, (c) => c.codePointAt(0));
 }
 export function cn_strAt(s, i) {
     if (i < 0) {
@@ -281,8 +281,7 @@ export function cn_strAt(s, i) {
         if (i < 0)
             return undefined;
     }
-    const c = s.codePointAt(cn_unit(s, i));
-    return c === undefined ? undefined : String.fromCodePoint(c);
+    return s.codePointAt(cn_unit(s, i));
 }
 export function cn_strSlice(s, a, b = CN_MAX) {
     if (!cn_surrogate.test(s))
