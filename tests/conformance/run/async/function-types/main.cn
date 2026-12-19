@@ -1,0 +1,56 @@
+// Async function types in parameters, records, arrays and optionals.
+type Item = { name: string, tags: string[] }
+type Step = async (text: string, tags: string[], item: Item) => string
+
+type Plan = { label: string, step: Step, check: (async (n: int) => bool)? }
+
+async fn join(text: string, tags: string[], item: Item): string {
+  return `${text}:${tags.join("+")}:${item.name}`
+}
+async fn short(text: string): string { return `short ${text}` }
+async fn even(n: int): bool { return n % 2 == 0 }
+
+async fn run(step: Step, item: Item): string {
+  const before = await step("run", item.tags, item)
+  const task = spawn step("task", ["t"], item)
+  return `${before} ${await task}`
+}
+
+async fn parse(text: string): Result<int, string> {
+  if (text == "") { return Result.Err("empty") }
+  return Result.Ok(text.count())
+}
+
+async fn total(texts: string[], count: async (text: string) => Result<int, string>): Result<int, string> {
+  let sum = 0
+  for (const text of texts) {
+    sum += try await count(text)
+  }
+  return Result.Ok(sum)
+}
+
+export async fn main() {
+  const item: Item = { name: "a", tags: ["x", "y"] }
+  print(await run(join, item))
+  print(await run(short, item))
+  print(await run(async (text, tags) => `${text}${tags.length}`, item))
+
+  const plans: Plan[] = [
+    { label: "first", step: join, check: even },
+    { label: "second", step: short, check: null },
+  ]
+  for (const plan of plans) {
+    const step = plan.step
+    print(`${plan.label} ${await step("plan", [], item)}`)
+    const check = plan.check
+    if (check != null) {
+      print(await check(4))
+    }
+  }
+
+  const steps: Step[] = [join, async (text) => text]
+  for (const step of steps) { print(await step("in", ["b"], item)) }
+
+  print(await total(["a", "bc"], parse))
+  print(await total(["a", ""], parse))
+}

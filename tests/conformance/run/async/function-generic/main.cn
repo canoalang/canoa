@@ -1,0 +1,33 @@
+// Async function values in generic functions.
+async fn each<T, U>(values: T[], change: async (value: T) => U): U[] {
+  let out: U[] = []
+  for (const value of values) { out.push(await change(value)) }
+  return out
+}
+
+async fn together<T, U>(values: T[], change: async (value: T) => U): U[] {
+  let tasks: Task<U>[] = []
+  for (const value of values) { tasks.push(spawn change(value)) }
+  return await Task.all(tasks)
+}
+
+fn after<T, U, V>(first: async (value: T) => U, second: async (value: U) => V): async (value: T) => V {
+  return async (value) => {
+    const middle = await first(value)
+    return await second(middle)
+  }
+}
+
+async fn size(text: string): int { return text.count() }
+async fn half(n: int): float { return n / 2 }
+async fn named(name: string?): string { return name ?? "none" }
+
+export async fn main() {
+  print(await each(["a", "bcd"], size))
+  print(await each([1, 2], async (n) => `n${n}`))
+  print(await together([1, 2, 3], half))
+  print(await together(["x", "yz"], async (text: string) => [text, text]))
+  print(await each<string?, string>(["b", null], named))
+  const halfSize = after(size, half)
+  print(await halfSize("abc"))
+}

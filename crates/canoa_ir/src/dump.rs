@@ -220,9 +220,14 @@ fn ty(ir: &FileIr, id: TypeId) -> String {
         }
         Type::Named { decl, .. } => return name(&ir.decls[decl].name),
         Type::Cell(inner) => return format!("cell {}", ty(ir, inner)),
-        Type::Fn { ref params, result } => {
+        Type::Fn {
+            ref params,
+            result,
+            is_async,
+        } => {
             return format!(
-                "({}) => {}",
+                "{}({}) => {}",
+                if is_async { "async " } else { "" },
                 params
                     .iter()
                     .map(|param| ty(ir, *param))

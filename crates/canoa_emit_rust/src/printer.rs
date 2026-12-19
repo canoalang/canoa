@@ -664,19 +664,47 @@ impl Module<'_> {
         )
     }
 
+    /// The type of a function value. The future of an `async` one can hold its arguments.
+    fn function_type(&self, mut params: Vec<String>, result: TypeId, is_async: bool) -> String {
+        let mut result = self.type_text(result, false);
+        let mut binder = String::new();
+        if is_async {
+            let mut life = "'cn_a".to_owned();
+            while result.contains(&life) || params.iter().any(|param| param.contains(&life)) {
+                life.push('a');
+            }
+            let mut held = "'static";
+            for param in &mut params {
+                if param.starts_with('&') || param.starts_with("::std::option::Option<&") {
+                    *param = param.replacen('&', &format!("&{life} "), 1);
+                    held = &life;
+                }
+            }
+            if held != "'static" {
+                binder = format!("for<{life}> ");
+            }
+            self.uses_tasks.set(true);
+            result = format!("{}<{held}, {result}>", self.rt("CnFuture"));
+        }
+        format!(
+            "::std::rc::Rc<dyn {binder}::std::ops::Fn({}) -> {result}>",
+            params.join(", ")
+        )
+    }
+
     fn type_text(&self, ty: TypeId, view: bool) -> String {
         match &self.ir.types[ty] {
             Type::Param(index) => {
                 let name = spell(&self.type_params[*index as usize].name);
                 return if view { format!("&{name}") } else { name };
             }
-            Type::Fn { params, result } => {
-                let params: Vec<_> = params.iter().map(|ty| self.type_text(*ty, true)).collect();
-                let text = format!(
-                    "::std::rc::Rc<dyn ::std::ops::Fn({}) -> {}>",
-                    params.join(", "),
-                    self.type_text(*result, false)
-                );
+            Type::Fn {
+                params,
+                result,
+                is_async,
+            } => {
+                let params = params.iter().map(|ty| self.type_text(*ty, true)).collect();
+                let text = self.function_type(params, *result, *is_async);
                 return if view { format!("&{text}") } else { text };
             }
             Type::Cell(inner) => {
@@ -2977,12 +3005,15 @@ impl<'a> Body<'a> {
                         .collect();
                     name = format!("{name}::<{}>", names.join(", "));
                 }
-                let Type::Fn { params, .. } = self.ty(e.ty) else {
+                let Type::Fn {
+                    params, is_async, ..
+                } = self.ty(e.ty)
+                else {
                     unreachable!("a function value")
                 };
                 let ty = self.type_text(e.ty, false);
                 let taken = self.head(*item).params.len() - captures.len();
-                if captures.is_empty() && taken == params.len() {
+                if !is_async && captures.is_empty() && taken == params.len() {
                     return w.text(&format!("::std::rc::Rc::new({name}) as {ty}"));
                 }
                 // Each call lends the captures to the function.
@@ -3029,11 +3060,12 @@ impl<'a> Body<'a> {
                     };
                     args.push(format!("{view}cn_c{index}"));
                 }
-                w.text(&format!(
-                    "::std::rc::Rc::new(move |{}| {name}({})) as {ty} }}",
-                    list.join(", "),
-                    args.join(", ")
-                ));
+                let held: Vec<_> = (0..captures.len())
+                    .map(|index| format!("cn_c{index}"))
+                    .collect();
+                let call = format!("{name}({})", args.join(", "));
+                w.text(&closure(&list, &call, &held, &ty, *is_async));
+                w.text(" }");
             }
             ExprKind::Coalesce(left, right) => {
                 w.text("match ");
@@ -3692,8 +3724,14 @@ impl<'a> Body<'a> {
             Type::Optional(inner) => *inner,
             _ => ty,
         };
-        let (Type::Fn { params: formal, .. }, Type::Fn { params: actual, .. }) =
-            (formal, self.ty(ty))
+        let (
+            Type::Fn { params: formal, .. },
+            Type::Fn {
+                params: actual,
+                is_async,
+                ..
+            },
+        ) = (formal, self.ty(ty))
         else {
             return None;
         };
@@ -3728,11 +3766,12 @@ impl<'a> Body<'a> {
             });
         }
         Some((
-            format!(
-                "::std::rc::Rc::new(move |{}| cn_f({})) as {}",
-                names.join(", "),
-                args.join(", "),
-                self.type_text(ty, false)
+            closure(
+                &names,
+                &format!("cn_f({})", args.join(", ")),
+                &["cn_f".to_owned()],
+                &self.type_text(ty, false),
+                *is_async,
             ),
             optional,
         ))
@@ -3790,7 +3829,10 @@ impl<'a> Body<'a> {
             types.push(ty);
             args.push((name, arg));
         }
-        let Type::Fn { result, .. } = self.ty(ty) else {
+        let Type::Fn {
+            result, is_async, ..
+        } = self.ty(ty)
+        else {
             unreachable!("a function argument")
         };
         let list: Vec<_> = args
@@ -3799,12 +3841,12 @@ impl<'a> Body<'a> {
             .map(|((name, _), ty)| format!("{name}: {ty}"))
             .collect();
         let args: Vec<_> = args.into_iter().map(|(_, arg)| arg).collect();
-        format!(
-            "::std::rc::Rc::new(move |{}| cn_f({})) as ::std::rc::Rc<dyn ::std::ops::Fn({}) -> {}>",
-            list.join(", "),
-            args.join(", "),
-            types.join(", "),
-            self.type_text(*result, false)
+        closure(
+            &list,
+            &format!("cn_f({})", args.join(", ")),
+            &["cn_f".to_owned()],
+            &self.m.function_type(types, *result, *is_async),
+            *is_async,
         )
     }
 
@@ -4940,6 +4982,22 @@ fn written(fixed: Fixed) -> (&'static str, &'static str) {
     }
 }
 
+/// A function value of the type `ty` that makes one call. The future of an `async` one owns what
+/// the closure holds, so each call takes its own `held` values.
+fn closure(params: &[String], call: &str, held: &[String], ty: &str, is_async: bool) -> String {
+    let params = params.join(", ");
+    if !is_async {
+        return format!("::std::rc::Rc::new(move |{params}| {call}) as {ty}");
+    }
+    let held: String = held
+        .iter()
+        .map(|name| format!("let {name} = {name}.clone(); "))
+        .collect();
+    format!(
+        "{{ let cn_v: {ty} = ::std::rc::Rc::new(move |{params}| {{ {held}::std::boxed::Box::pin(async move {{ {call}.await }}) }}); cn_v }}"
+    )
+}
+
 fn contains_parameter(ir: &FileIr, ty: TypeId) -> bool {
     match &ir.types[ty] {
         Type::Param(_) => true,
@@ -4950,7 +5008,7 @@ fn contains_parameter(ir: &FileIr, ty: TypeId) -> bool {
         Type::Tuple(parts) | Type::Shape { args: parts, .. } | Type::Named { args: parts, .. } => {
             parts.iter().any(|part| contains_parameter(ir, *part))
         }
-        Type::Fn { params, result } => {
+        Type::Fn { params, result, .. } => {
             contains_parameter(ir, *result) || params.iter().any(|ty| contains_parameter(ir, *ty))
         }
         _ => false,

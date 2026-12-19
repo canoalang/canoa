@@ -135,3 +135,9 @@ Lab L3, the first task of M5 (A3), confirms it or moves the server to the templa
 **Question.** What is "the main thread" for the output buffer and the trap function of the Swift runtime (`targets/swift.md`, sections 11.2 and 11.3)? The chapter records the thread of `cnStart` one time. On Linux the main actor leaves that thread at its first wait and goes on in a thread of the dispatch pool. After that, `print` takes the path for other threads, and a trap does not flush the buffer: the output before the trap is lost.
 
 **Proposal.** The thread that the main actor has now. The runtime records it again when a task starts and when a wait ends (`cnResumed`). The compiler does this today, because the case `async/task-trap-later` loses a line with the text of the chapter.
+
+## O18 — The Rust form of an `async` function value with captures
+
+**Question.** How does Rust print an `async` lambda that captures a value? CD-rust-12 gives a nested `fn`, because a closure with no expected type cannot name the lifetime of its argument in its result. But a nested `fn` cannot hold a capture.
+
+**Proposal.** A closure with an expected type. `let cn_v: Rc<dyn for<'cn_a> Fn(&'cn_a str) -> CnFuture<'cn_a, R>> = Rc::new(move |a: &str| { let c = c.clone(); Box::pin(async move { f(a, &c).await }) });` takes the lifetimes from the written type, and each call owns its copy of the captures. The compiler prints this form for every `async` function value, with captures or not (`async/lambda`, `async/function-generic`).

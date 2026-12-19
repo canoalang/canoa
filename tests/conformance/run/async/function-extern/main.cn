@@ -1,0 +1,17 @@
+// An async function value that crosses the native boundary, with values that need a check.
+extern fn pass(work: async (n: u8, name: string?) => u8): async (n: u8, name: string?) => u8 {
+  ts`work`
+  rust`work.clone()`
+  swift`work`
+  kotlin`work`
+}
+
+export async fn main() {
+  const work = pass(async (n, name) => {
+    print(name ?? "no name")
+    return n + 1
+  })
+  print(await work(1, "one"))
+  const task = spawn work(2, null)
+  print(await task)
+}

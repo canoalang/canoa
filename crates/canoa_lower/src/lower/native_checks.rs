@@ -271,7 +271,7 @@ impl Checks<'_> {
                 }
                 i::Type::Map(key, value) => pending.extend([*key, *value]),
                 i::Type::Tuple(parts) => pending.extend(parts),
-                i::Type::Fn { params, result } if functions => {
+                i::Type::Fn { params, result, .. } if functions => {
                     pending.extend(params);
                     pending.push(*result);
                 }
@@ -342,7 +342,7 @@ impl Checks<'_> {
 
     /// Whether a function value needs a wrapper: a value that crosses it needs work.
     fn wraps(&self, ty: i::TypeId, way: Way) -> bool {
-        let i::Type::Fn { params, result } = &self.ir.types[self.present(ty)] else {
+        let i::Type::Fn { params, result, .. } = &self.ir.types[self.present(ty)] else {
             return false;
         };
         params.iter().any(|ty| self.crosses(*ty, way.back())) || self.crosses(*result, way)
@@ -526,7 +526,12 @@ impl Checks<'_> {
                 self.give(function, way, &mut func.locals, &mut stmts, origin);
             }
             Made::Wrapper(way) => {
-                let i::Type::Fn { params, result } = self.ir.types[ty].clone() else {
+                let i::Type::Fn {
+                    params,
+                    result,
+                    is_async,
+                } = self.ir.types[ty].clone()
+                else {
                     unreachable!("a function value")
                 };
                 // The wrapped function is the capture, which comes last.
@@ -544,6 +549,7 @@ impl Checks<'_> {
                     .collect();
                 names.push((value, ty));
                 func = head(&names, result, i::Isolation::MainActor);
+                func.is_async = is_async;
                 let args = params
                     .iter()
                     .enumerate()
@@ -553,11 +559,14 @@ impl Checks<'_> {
                     })
                     .collect();
                 let callee = i::Callee::Local(i::LocalId(params.len() as u32));
-                let called = expr(
+                let mut called = expr(
                     i::ExprKind::Call(call(callee, args, false, false)),
                     result,
                     origin,
                 );
+                if is_async {
+                    called = expr(i::ExprKind::Await(Box::new(called)), result, origin);
+                }
                 self.give(called, way, &mut func.locals, &mut stmts, origin);
             }
         }

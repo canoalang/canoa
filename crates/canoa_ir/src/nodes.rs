@@ -565,7 +565,7 @@ impl FileIr {
                     self.type_keys(keys, *arg, out);
                 }
             }
-            Type::Fn { params, result } => {
+            Type::Fn { params, result, .. } => {
                 for part in params.iter().chain([result]) {
                     self.type_keys(keys, *part, out);
                 }
@@ -1930,6 +1930,7 @@ pub enum Type {
     Cell(TypeId),
     /// A first-class function.
     Fn {
+        is_async: bool,
         params: Vec<TypeId>,
         result: TypeId,
     },

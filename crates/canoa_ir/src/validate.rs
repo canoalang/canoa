@@ -675,13 +675,15 @@ impl<'a, 'b> Visitor<'a, 'b> {
                 Type::Fn {
                     params: a,
                     result: ar,
+                    is_async: aw,
                 },
                 Type::Fn {
                     params: b,
                     result: br,
+                    is_async: bw,
                 },
             ) => {
-                require(a.len() == b.len(), "V3", origin);
+                require(a.len() == b.len() && aw == bw, "V3", origin);
                 for (a, b) in a.iter().zip(b).chain([(ar, br)]) {
                     self.same_bound(*a, *b, bindings, origin);
                 }
@@ -1064,10 +1066,16 @@ impl<'a, 'b> Visitor<'a, 'b> {
                     require(false, "V3", e.origin);
                     unreachable!()
                 };
-                let Type::Fn { params, result } = self.ty(e.ty, e.origin).clone() else {
+                let Type::Fn {
+                    params,
+                    result,
+                    is_async,
+                } = self.ty(e.ty, e.origin).clone()
+                else {
                     require(false, "V3", e.origin);
                     unreachable!()
                 };
+                require(f.is_async == is_async, "V3", e.origin);
                 let taken = f.params.len().checked_sub(captures.len());
                 require(
                     // A generic function value is a lambda of this body, with its type parameters.
@@ -1388,7 +1396,7 @@ impl<'a, 'b> Visitor<'a, 'b> {
                     Callee::Local(local) => {
                         require((local.0 as usize) < self.locals.len(), "V1", e.origin);
                         self.reads[local.0 as usize] = true;
-                        let Type::Fn { params, result } =
+                        let Type::Fn { params, result, .. } =
                             self.ty(self.locals[local].ty, e.origin).clone()
                         else {
                             require(false, "V3", e.origin);

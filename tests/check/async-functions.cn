@@ -1,0 +1,49 @@
+type Handler = { run: async (n: int) => int }
+
+async fn plus(n: int): int { return n + 1 }
+fn minus(n: int): int { return n - 1 }
+fn later(run: async (n: int) => int) { _ = spawn run(1) }
+fn now(run: (n: int) => int) { print(run(1)) }
+
+const initial = async () => await plus(1)
+
+export async fn main() {
+  later((n) => n) //~ async-mismatch
+  later(minus) //~ async-mismatch
+  now(async (n) => n) //~ async-mismatch
+  now(plus) //~ async-mismatch
+  const handler: Handler = { run: (n) => n } //~ async-mismatch
+  print(await handler.run(1))
+  const xs = [1].map(async (n) => n) //~ async-mismatch
+  print(xs)
+  later(plus)
+  now(minus)
+
+  const wrong = async (n: int) => plus(n) //~ ts-floating-call
+  const also = (n: int) => await plus(n) //~ ts-await-sync
+  print(await wrong(1))
+  print(also(1))
+  const inner = async (n: int) => {
+    const sync = () => {
+      return await plus(n) //~ ts-await-sync
+    }
+    return sync()
+  }
+  print(await inner(1))
+
+  initial() //~ ts-floating-call
+  print(await initial())
+
+  // An `await` of a lambda is no wait of the loop around it.
+  let names = ["a", "b"]
+  let tasks: Task<int>[] = []
+  for (&name of names) {
+    const value = name
+    const show = async () => await plus(value.count())
+    tasks.push(spawn show())
+    name = "c"
+  }
+  print(await Task.all(tasks))
+  const read = async () => names.length
+  print(await read())
+}

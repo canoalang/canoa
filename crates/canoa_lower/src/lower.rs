@@ -327,7 +327,12 @@ pub(crate) fn lower(
                     }
                 }
             }
-            h::TypeData::Fn { params, result, .. } => i::Type::Fn {
+            h::TypeData::Fn {
+                params,
+                result,
+                is_async,
+            } => i::Type::Fn {
+                is_async: *is_async,
                 params: params.iter().map(|ty| ctx.type_ids[ty.index()]).collect(),
                 result: ctx.type_ids[result.index()],
             },
@@ -1786,7 +1791,7 @@ impl Module<'_> {
                         found.push(cond);
                     }
                 }
-                i::Type::Fn { params, result } => {
+                i::Type::Fn { params, result, .. } => {
                     pending.extend(params);
                     pending.push(*result);
                 }
@@ -2401,7 +2406,12 @@ cfg: None,
                 i::Type::Tuple(parts.iter().map(|part| self.type_of(part)).collect())
             }
             h::Ty::Never => i::Type::Never,
-            h::Ty::Fn { params, result, .. } => i::Type::Fn {
+            h::Ty::Fn {
+                params,
+                result,
+                is_async,
+            } => i::Type::Fn {
+                is_async: *is_async,
                 params: params.iter().map(|part| self.type_of(part)).collect(),
                 result: self.type_of(result),
             },
@@ -3628,7 +3638,7 @@ impl<'a, 'b> Function<'a, 'b> {
                 h::TypeData::Fn { .. }
             )
         {
-            return self.function_value_call(callee, args, ty, out, store, origin);
+            return self.function_value_call(id, callee, args, target, out);
         }
         let def = match self.typed.res[callee] {
             Some(h::Res::Def(def)) => def,
@@ -4364,7 +4374,6 @@ impl<'a, 'b> Function<'a, 'b> {
                         .out
                         .is_task(self.ctx.type_ids[self.typed.exprs[operand].index()]) =>
             {
-                self.waits = true;
                 let task = self.expr(operand, out, false);
                 let task = if simple(&task) {
                     task
@@ -4381,26 +4390,7 @@ impl<'a, 'b> Function<'a, 'b> {
                     ty: original,
                     origin,
                 };
-                let value = i::Expr {
-                    kind: i::ExprKind::Await(Box::new(wait)),
-                    ty: original,
-                    origin,
-                };
-                return match self.ctx.out.types[original] {
-                    i::Type::Void => {
-                        out.push(stmt(i::StmtKind::Expr(value), origin));
-                        self.void_marker(ty, origin)
-                    }
-                    i::Type::Never => value,
-                    _ => {
-                        let value = self.field_value(value, out);
-                        if value.ty == ty && store {
-                            value
-                        } else {
-                            self.convert_and_store(value, ty, store)
-                        }
-                    }
-                };
+                return self.waited_value(wait, ty, store, out);
             }
             h::Expr::Await(operand) => return self.expr(operand, out, store),
             h::Expr::Spawn(operand) => {
@@ -6753,10 +6743,46 @@ impl<'a, 'b> Function<'a, 'b> {
     }
 
     /// The call that a task runs: each argument is a value of its own, because the body starts later (ASY5).
+    /// Waits for a call in a statement of its own, and gives the result.
+    fn waited_value(
+        &mut self,
+        call: i::Expr,
+        ty: i::TypeId,
+        store: bool,
+        out: &mut Vec<i::Stmt>,
+    ) -> i::Expr {
+        self.waits = true;
+        let origin = call.origin;
+        let value = i::Expr {
+            ty: call.ty,
+            origin,
+            kind: i::ExprKind::Await(Box::new(call)),
+        };
+        match self.ctx.out.types[value.ty] {
+            i::Type::Void => {
+                out.push(stmt(i::StmtKind::Expr(value), origin));
+                self.void_marker(ty, origin)
+            }
+            i::Type::Never => value,
+            _ => {
+                let value = self.field_value(value, out);
+                if value.ty == ty && store {
+                    value
+                } else {
+                    self.convert_and_store(value, ty, store)
+                }
+            }
+        }
+    }
+
     fn spawned_call(&mut self, value: &mut i::Expr, out: &mut Vec<i::Stmt>) {
         let i::ExprKind::Call(invocation) = &mut value.kind else {
             unreachable!("a task runs a call")
         };
+        if let i::Callee::Local(local) = &mut invocation.callee {
+            let function = self.store(self.read(*local, value.origin));
+            *local = lambda::temp_local(&self.temp(function, out));
+        }
         for argument in &mut invocation.args {
             let i::Arg::Value(argument) = argument else {
                 unreachable!("a task holds no `&`")

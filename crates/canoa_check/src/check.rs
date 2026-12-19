@@ -425,8 +425,8 @@ impl Table {
             )
             || matches!(
                 (&self.values[got], &self.values[want]),
-                (TypeData::Fn { params: a, .. }, TypeData::Fn { params: b, result, .. })
-                    if a == b && matches!(self.values[*result], TypeData::Error)
+                (TypeData::Fn { params: a, is_async: waits, .. }, TypeData::Fn { params: b, result, is_async })
+                    if a == b && waits == is_async && matches!(self.values[*result], TypeData::Error)
             )
             || matches!(self.values[want], TypeData::Optional(inner)
                 if !matches!(self.values[got], TypeData::Optional(_)) && self.fits(got, inner))
@@ -806,7 +806,6 @@ impl<'a> Checker<'a> {
         check.find_lambda_values();
         check.check_matches();
         check.check_lambda_names();
-        check.check_async_values();
         check.check_accesses();
         let found = check.out.exprs[body.root];
         let incomplete_body = item.is_some_and(|item| {
@@ -2225,11 +2224,15 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
     /// expected function type (types 6.5, point 3.6); the call passes just those.
     fn shorter_function_value(&self, id: ExprId, ty: TypeId, want: TypeId) -> bool {
         let (
-            TypeData::Fn { params, result, .. },
+            TypeData::Fn {
+                params,
+                result,
+                is_async,
+            },
             TypeData::Fn {
                 params: wanted,
                 result: wanted_result,
-                ..
+                is_async: wanted_async,
             },
         ) = (&self.table.values[ty], &self.table.values[want])
         else {
@@ -2239,6 +2242,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             && matches!(self.body.exprs[id], Expr::Name(_))
             && (self.called.contains(&id)
                 || !matches!(self.out.res[id], Some(Res::Local(local)) if !self.local_lambdas.contains_key(&local)))
+            && is_async == wanted_async
             && params.len() < wanted.len()
             && params
                 .iter()
@@ -2257,7 +2261,10 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             {
                 return self.table.put(TypeData::Error);
             }
-            if self.char_string_mismatch(id, ty, want) || self.array_is_tuple(id, ty, want) {
+            if self.char_string_mismatch(id, ty, want)
+                || self.array_is_tuple(id, ty, want)
+                || self.async_mismatch(id, ty, want)
+            {
                 return self.table.put(TypeData::Error);
             }
             if matches!(self.table.values[want], TypeData::Int)

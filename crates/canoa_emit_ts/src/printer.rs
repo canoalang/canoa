@@ -323,7 +323,11 @@ fn ts_type_in(ir: &FileIr, ty: &Type, parameters: &[canoa_ir::TypeParam]) -> Str
         Type::Cell(inner) => {
             return format!("{{ v: {} }}", ts_type_in(ir, &ir.types[*inner], parameters));
         }
-        Type::Fn { params, result } => {
+        Type::Fn {
+            params,
+            result,
+            is_async,
+        } => {
             let params: Vec<_> = params
                 .iter()
                 .enumerate()
@@ -331,11 +335,12 @@ fn ts_type_in(ir: &FileIr, ty: &Type, parameters: &[canoa_ir::TypeParam]) -> Str
                     format!("a{index}: {}", ts_type_in(ir, &ir.types[*ty], parameters))
                 })
                 .collect();
-            return format!(
-                "({}) => {}",
-                params.join(", "),
-                ts_type_in(ir, &ir.types[*result], parameters)
-            );
+            let result = ts_type_in(ir, &ir.types[*result], parameters);
+            return if *is_async {
+                format!("({}) => Promise<{result}>", params.join(", "))
+            } else {
+                format!("({}) => {result}", params.join(", "))
+            };
         }
         Type::Void => "void",
         Type::Never => "never",
@@ -4744,7 +4749,7 @@ fn contains_writer(ir: &FileIr, ty: &Type) -> bool {
         Type::Tuple(parts) | Type::Shape { args: parts, .. } | Type::Named { args: parts, .. } => {
             parts.iter().any(|ty| contains_writer(ir, &ir.types[*ty]))
         }
-        Type::Fn { params, result } => params
+        Type::Fn { params, result, .. } => params
             .iter()
             .chain([result])
             .any(|ty| contains_writer(ir, &ir.types[*ty])),

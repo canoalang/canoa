@@ -10,9 +10,26 @@ enum Place {
 }
 
 impl BodyCheck<'_, '_> {
-    fn await_place(&self) -> Place {
-        if self.lambda.is_some() {
-            return Place::Other;
+    /// The lambda around a place; a node that is typed again stands in no lambda that is open.
+    fn lambda_around(&self, place: Span) -> Option<ExprId> {
+        self.typing.replay?;
+        let lambdas = self.body.exprs.iter().filter(|(id, expr)| {
+            let span = self.spans.exprs[*id];
+            matches!(expr, Expr::Lambda { .. })
+                && span.start <= place.start
+                && place.end <= span.end
+        });
+        lambdas
+            .min_by_key(|(id, _)| self.spans.exprs[*id].end - self.spans.exprs[*id].start)
+            .map(|(id, _)| id)
+    }
+
+    fn await_place(&self, place: Span) -> Place {
+        if let Some(lambda) = self.lambda.or_else(|| self.lambda_around(place)) {
+            return match self.body.exprs[lambda] {
+                Expr::Lambda { is_async: true, .. } => Place::Async,
+                _ => Place::Other,
+            };
         }
         match self.item.map(|item| &self.hir.items[item].kind) {
             Some(ItemKind::Fn { sig, body }) => {
@@ -58,7 +75,7 @@ impl BodyCheck<'_, '_> {
         expected: Option<TypeId>,
     ) -> TypeId {
         let span = self.spans.exprs[id];
-        match self.await_place() {
+        match self.await_place(span) {
             Place::Async | Place::Test => {}
             Place::Default => self.error(
                 "default-await",
@@ -111,7 +128,7 @@ impl BodyCheck<'_, '_> {
         expected: Option<TypeId>,
     ) -> TypeId {
         let span = self.spans.exprs[id];
-        if self.in_initializer() {
+        if self.in_initializer(span) {
             self.error(
                 "initializer-spawn",
                 span,
@@ -147,8 +164,9 @@ impl BodyCheck<'_, '_> {
     }
 
     /// The text of a top-level initializer, outside each lambda.
-    fn in_initializer(&self) -> bool {
+    fn in_initializer(&self, place: Span) -> bool {
         self.lambda.is_none()
+            && self.lambda_around(place).is_none()
             && self.item.is_some_and(|item| {
                 matches!(
                     self.hir.items[item].kind,
@@ -189,7 +207,7 @@ impl BodyCheck<'_, '_> {
             self.error("ts-then", span, message);
             return self.table.put(TypeData::Error);
         }
-        let initializer = self.in_initializer();
+        let initializer = self.in_initializer(span);
         let mut message =
             "An async call needs `await`, or `spawn` to run it with no wait.".to_string();
         if initializer {
@@ -202,7 +220,7 @@ impl BodyCheck<'_, '_> {
         for (word, offered) in [
             (
                 "await ",
-                matches!(self.await_place(), Place::Async | Place::Test),
+                matches!(self.await_place(span), Place::Async | Place::Test),
             ),
             ("spawn ", !initializer),
         ] {
@@ -295,6 +313,7 @@ impl BodyCheck<'_, '_> {
             .filter(|&wait| {
                 let span = self.spans.exprs[wait];
                 matches!(self.body.exprs[wait], Expr::Await(_))
+                    && !self.in_lambda_of(body, span)
                     && body.iter().any(|&stmt| {
                         let whole = self.spans.stmts[stmt];
                         whole.start <= span.start && span.end <= whole.end
@@ -305,6 +324,20 @@ impl BodyCheck<'_, '_> {
             let name = self.place_name(&place);
             self.wait_error(over, wait, format!("`{name}` can change at an `await`."));
         }
+    }
+
+    /// Whether a lambda that stands in these statements holds the place.
+    fn in_lambda_of(&self, body: &[StmtId], place: Span) -> bool {
+        let within =
+            |outer: Span, inner: Span| outer.start <= inner.start && inner.end <= outer.end;
+        self.body.exprs.iter().any(|(id, expr)| {
+            let span = self.spans.exprs[id];
+            matches!(expr, Expr::Lambda { .. })
+                && within(span, place)
+                && body
+                    .iter()
+                    .any(|&stmt| within(self.spans.stmts[stmt], span))
+        })
     }
 
     fn wait_error(&mut self, place: ExprId, wait: ExprId, message: String) {
@@ -322,30 +355,68 @@ impl BodyCheck<'_, '_> {
         self.diagnostics.push(diagnostic);
     }
 
-    /// An `async` function as a value, which is not supported yet.
-    pub(super) fn check_async_values(&mut self) {
-        let called: canoa_base::FxHashSet<_> = self
-            .body
-            .exprs
-            .iter()
-            .filter_map(|(_, expr)| match expr {
-                Expr::Call { callee, .. } => Some(*callee),
-                _ => None,
-            })
-            .collect();
-        for (id, expr) in self.body.exprs.iter() {
-            if !called.contains(&id)
-                && !matches!(expr, Expr::Lambda { .. })
-                && matches!(
-                    self.table.values[self.out.exprs[id]],
-                    TypeData::Fn { is_async: true, .. }
-                )
-            {
-                self.diagnostics.push(crate::diag::unsupported(
-                    self.spans.exprs[id],
-                    "An `async` function value",
-                ));
-            }
+    /// A function where a function type of the other kind is expected (types 4.8, point 5).
+    pub(super) fn async_mismatch(&mut self, id: ExprId, ty: TypeId, want: TypeId) -> bool {
+        let target = match self.table.values[want] {
+            TypeData::Optional(inner) => inner,
+            _ => want,
+        };
+        let (
+            TypeData::Fn { is_async, .. },
+            TypeData::Fn {
+                params,
+                result,
+                is_async: wanted,
+            },
+        ) = (&self.table.values[ty], &self.table.values[target])
+        else {
+            return false;
+        };
+        let wanted = *wanted;
+        if *is_async == wanted {
+            return false;
         }
+        let span = self.spans.exprs[id];
+        let text = |ty: TypeId| self.table.text(ty, self.sigs);
+        let params: Vec<_> = params.iter().map(|&param| text(param)).collect();
+        let mut text = format!(
+            "`{}({}) => {}`",
+            if wanted { "async " } else { "" },
+            params.join(", "),
+            text(*result)
+        );
+        // The result of a callback can be known only from the function itself.
+        if text.contains("{error}") {
+            text = "The type here".into();
+        }
+        let mut diagnostic = diag(
+            "async-mismatch",
+            span,
+            if wanted {
+                format!("{text} is an `async` function type, and this function is not `async`.")
+            } else {
+                format!("{text} is not an `async` function type, and this function is `async`.")
+            },
+        );
+        if matches!(self.body.exprs[id], Expr::Lambda { .. }) {
+            diagnostic.fixes.push(if wanted {
+                fix(
+                    self.file,
+                    "Insert `async `",
+                    false,
+                    vec![(Span::new(span.start, span.start), "async ".into())],
+                )
+            } else {
+                let rest = self.source(span)["async".len()..].trim_start().len() as u32;
+                fix(
+                    self.file,
+                    "Remove `async`",
+                    false,
+                    vec![(Span::new(span.start, span.end - rest), "".into())],
+                )
+            });
+        }
+        self.diagnostics.push(diagnostic);
+        true
     }
 }

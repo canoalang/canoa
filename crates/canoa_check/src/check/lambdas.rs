@@ -26,11 +26,7 @@ impl BodyCheck<'_, '_> {
         let range = self.spans.exprs[lambda];
         let inside = |span: Span| range.start <= span.start && span.end <= range.end;
         self.body.exprs.iter().all(|(id, expr)| {
-            !inside(self.spans.exprs[id])
-                || !matches!(
-                    expr,
-                    Expr::Await(_) | Expr::Spawn(_) | Expr::New { .. } | Expr::As { .. }
-                )
+            !inside(self.spans.exprs[id]) || !matches!(expr, Expr::New { .. } | Expr::As { .. })
         })
     }
 
@@ -166,7 +162,6 @@ impl BodyCheck<'_, '_> {
                     type_params,
                     receiver: None,
                     params,
-                    is_async: false,
                     intrinsic: None,
                     ..
                 } if type_params.is_empty()
@@ -284,27 +279,30 @@ impl BodyCheck<'_, '_> {
                 _ => ty,
             };
             match &self.table.values[ty] {
-                TypeData::Fn { params, result, .. } => Some((params.to_vec(), *result)),
+                TypeData::Fn { params, result, .. } => Some((ty, params.to_vec(), *result)),
                 _ => None,
             }
         });
+        if let (false, Some((target, ..))) = (malformed, &expected_fn) {
+            let own = self.table.put(TypeData::Fn {
+                params: Box::new([]),
+                result: *target,
+                is_async,
+            });
+            if self.async_mismatch(expression, own, *target) {
+                return self.table.put(TypeData::Error);
+            }
+        }
         let expected_result = expected_fn
             .as_ref()
-            .map(|(_, result)| *result)
+            .map(|(_, _, result)| *result)
             .filter(|result| !matches!(self.table.values[*result], TypeData::Error));
-        let expected_params = expected_fn.map(|(params, _)| params);
-        let unsupported = if is_async {
-            Some("An async lambda")
-        } else if !self.lambda_body_supported(expression) {
-            Some("This lambda body")
-        } else {
-            None
-        };
-        if let Some(what) = unsupported
-            && !malformed
-        {
-            self.diagnostics
-                .push(crate::diag::unsupported(self.spans.exprs[expression], what));
+        let expected_params = expected_fn.map(|(_, params, _)| params);
+        if !malformed && !self.lambda_body_supported(expression) {
+            self.diagnostics.push(crate::diag::unsupported(
+                self.spans.exprs[expression],
+                "This lambda body",
+            ));
             return self.table.put(TypeData::Error);
         }
         if let Some(expected) = &expected_params
@@ -423,7 +421,9 @@ impl BodyCheck<'_, '_> {
                 );
             }
             result.expect("void result")
-        } else if result.is_none() && matches!(self.body.exprs[body], Expr::Call { .. }) {
+        } else if result.is_none()
+            && matches!(self.body.exprs[body], Expr::Call { .. } | Expr::Await(_))
+        {
             // A call may return nothing: `(k: string) => print(k)` has the result `void`.
             self.expr(body, None)
         } else {
@@ -452,7 +452,7 @@ impl BodyCheck<'_, '_> {
         self.table.put(TypeData::Fn {
             params: types.into_boxed_slice(),
             result: found,
-            is_async: false,
+            is_async,
         })
     }
 
@@ -478,9 +478,11 @@ impl BodyCheck<'_, '_> {
                 (Expr::Name(_), Some(Res::Local(local))) => self.local_lambdas.get(&local).copied(),
                 _ => None,
             };
+            // An `async` lambda is a function of its own also where only calls reach it.
+            let waits = matches!(expr, Expr::Lambda { is_async: true, .. });
+            let lambda = if waits { Some(id) } else { lambda };
             if let Some(lambda) = lambda
-                && !callees.contains(&id)
-                && !self.called.contains(&id)
+                && (waits || !callees.contains(&id) && !self.called.contains(&id))
             {
                 values.push(lambda);
             }

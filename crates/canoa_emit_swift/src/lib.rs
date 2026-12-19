@@ -445,14 +445,19 @@ impl<'a> File<'a> {
             Type::Param(index) => {
                 return parameter_name(&self.type_params[*index as usize]);
             }
-            Type::Fn { params, result } => {
+            Type::Fn {
+                params,
+                result,
+                is_async,
+            } => {
                 let params: Vec<_> = params.iter().map(|ty| self.parameter_type(*ty)).collect();
                 // A function without a result gives `Void`, not the value form of `void`.
                 let result = match self.ty(*result) {
                     Type::Void => "Void".to_owned(),
                     _ => self.type_name(*result),
                 };
-                return format!("@MainActor ({}) -> {result}", params.join(", "));
+                let waits = if *is_async { " async" } else { "" };
+                return format!("@MainActor ({}){waits} -> {result}", params.join(", "));
             }
             Type::Cell(inner) => return format!("CnVar<{}>", self.type_name(*inner)),
             Type::Void => "CnVoid",
@@ -1513,7 +1518,7 @@ impl<'a> File<'a> {
             | Type::Shape { args: parts, .. } => parts
                 .iter()
                 .any(|part| self.contains_parameter(*part, index)),
-            Type::Fn { params, result } => {
+            Type::Fn { params, result, .. } => {
                 self.contains_parameter(*result, index)
                     || params.iter().any(|ty| self.contains_parameter(*ty, index))
             }
@@ -2337,7 +2342,8 @@ impl<'a> Body<'a> {
                         format!("{name}: {}", self.file.parameter_type(*ty))
                     })
                     .collect();
-                w.text(&format!("{{ ({}) in {name}(", list.join(", ")));
+                let wait = if func.is_async { "await " } else { "" };
+                w.text(&format!("{{ ({}) in {wait}{name}(", list.join(", ")));
                 for index in 0..taken {
                     w.text(&format!(
                         "{}cn_a{index}",

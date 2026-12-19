@@ -1,0 +1,39 @@
+// A variable that an async lambda shares, changed by a task during a wait.
+async fn read(texts: string[], change: async () => void): string {
+  const before = texts.length
+  await spawn change()
+  return `${before} ${texts.length}`
+}
+
+fn counter(start: int): async (by: int) => int {
+  let count = start
+  return async (by) => {
+    const before = count
+    count += by
+    await spawn (async () => { count += 100 })()
+    return count - before
+  }
+}
+
+export async fn main() {
+  const next = counter(10)
+  print(await next(1))
+  print(await next(2))
+
+  let log: string[] = ["start"]
+  const add = async () => { log.push("more") }
+  // The argument keeps its value while the task changes the variable.
+  print(await read(log, add))
+  const kept = log
+  await spawn add()
+  print(kept)
+  print(log)
+
+  let total = 0
+  for (const n of [1, 2, 3]) {
+    const add = async () => { total += n }
+    await add()
+    await spawn add()
+  }
+  print(total)
+}

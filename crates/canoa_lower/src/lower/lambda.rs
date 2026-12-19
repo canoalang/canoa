@@ -213,7 +213,7 @@ pub(super) fn is_void_marker(value: &i::Expr) -> bool {
             && matches!(invocation.args.as_slice(), [i::Arg::Value(i::Expr { kind: i::ExprKind::Lit(i::Lit::Bool(true)), .. })]))
 }
 
-fn temp_local(value: &i::Expr) -> i::LocalId {
+pub(super) fn temp_local(value: &i::Expr) -> i::LocalId {
     let i::ExprKind::Use { place, .. } = &value.kind else {
         unreachable!("a variable")
     };
@@ -268,8 +268,8 @@ impl Callback {
 }
 
 impl Module<'_> {
-    /// Whether the body touches no module state, itself or through a function that it names, and
-    /// calls no function value.
+    /// Whether the body touches no module state, itself or through a function that it names, calls
+    /// no function value, and neither waits nor starts a task.
     fn lambda_free(&self, body: h::BodyId, lambda: h::ExprId) -> bool {
         let spans = &self.hir.index.bodies[body].exprs;
         let typed = &self.types.bodies[body];
@@ -277,7 +277,12 @@ impl Module<'_> {
             .called_values
             .iter()
             .any(|(id, _)| within(spans[lambda], spans[*id]));
+        let waits = self.hir.bodies[body].exprs.iter().any(|(id, expr)| {
+            matches!(expr, h::Expr::Await(_) | h::Expr::Spawn(_))
+                && within(spans[lambda], spans[id])
+        });
         !calls_value
+            && !waits
             && typed.res.iter().all(|(id, found)| {
                 let Some(h::Res::Def(def)) = found else {
                     return true;
@@ -322,7 +327,12 @@ impl Module<'_> {
                 self.out.items.len(),
                 self.lambda_items[&(body_id, expr)].index()
             );
-            let h::Expr::Lambda { params, body, .. } = self.hir.bodies[body_id].exprs[expr].clone()
+            let h::Expr::Lambda {
+                params,
+                body,
+                is_async,
+                ..
+            } = self.hir.bodies[body_id].exprs[expr].clone()
             else {
                 unreachable!()
             };
@@ -382,7 +392,7 @@ impl Module<'_> {
                 vis: i::Vis::Private,
                 params,
                 result,
-                is_async: false,
+                is_async,
                 isolation: if free {
                     i::Isolation::Nonisolated
                 } else {
@@ -485,7 +495,7 @@ impl Function<'_, '_> {
 
     pub(super) fn lambda_callee(&self, callee: h::ExprId) -> Option<h::ExprId> {
         if matches!(self.body.exprs[callee], h::Expr::Lambda { .. }) {
-            return Some(callee);
+            return Some(callee).filter(|lambda| !self.typed.lambda_values.contains(lambda));
         }
         let Some(h::Res::Local(local)) = self.typed.res[callee] else {
             return None;
@@ -771,13 +781,15 @@ impl Function<'_, '_> {
     /// A call of a local or parameter that holds a function value.
     pub(super) fn function_value_call(
         &mut self,
+        id: h::ExprId,
         callee: h::ExprId,
         args: Vec<h::Arg>,
-        ty: i::TypeId,
+        target: ExprTarget,
         out: &mut Vec<i::Stmt>,
-        store: bool,
-        origin: i::Origin,
     ) -> i::Expr {
+        let ExprTarget {
+            ty, origin, store, ..
+        } = target;
         let function = self.expr(callee, out, false);
         if self.ctx.out.types[function.ty] == i::Type::Never {
             return function;
@@ -807,10 +819,13 @@ impl Function<'_, '_> {
             };
             values.push(i::Arg::Value(value));
         }
-        let i::Type::Fn { result, .. } = self.ctx.out.types[function.ty] else {
+        let i::Type::Fn {
+            result, is_async, ..
+        } = self.ctx.out.types[function.ty]
+        else {
             unreachable!("a function value")
         };
-        let value = i::Expr {
+        let mut value = i::Expr {
             kind: i::ExprKind::Call(call(
                 i::Callee::Local(temp_local(&function)),
                 values,
@@ -820,6 +835,13 @@ impl Function<'_, '_> {
             ty: result,
             origin,
         };
+        if self.spawned.contains(&id) {
+            self.spawned_call(&mut value, out);
+            return value;
+        }
+        if is_async {
+            return self.waited_value(value, ty, store, out);
+        }
         self.convert_and_store(value, ty, store)
     }
 

@@ -170,13 +170,18 @@ fn kotlin_type_in(ir: &FileIr, ty: &Type, parameters: &[canoa_ir::TypeParam]) ->
                 kotlin_type_in(ir, &ir.types[*inner], parameters)
             );
         }
-        Type::Fn { params, result } => {
+        Type::Fn {
+            params,
+            result,
+            is_async,
+        } => {
             let params: Vec<_> = params
                 .iter()
                 .map(|ty| kotlin_type_in(ir, &ir.types[*ty], parameters))
                 .collect();
             return format!(
-                "({}) -> {}",
+                "{}({}) -> {}",
+                if *is_async { "suspend " } else { "" },
                 params.join(", "),
                 kotlin_type_in(ir, &ir.types[*result], parameters)
             );

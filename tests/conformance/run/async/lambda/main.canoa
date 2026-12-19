@@ -1,0 +1,49 @@
+// An async lambda with captures, its calls, tasks and results.
+type Item = { name: string, tags: string[] }
+
+async fn load(id: int): string {
+  return `item ${id}`
+}
+
+fn named(prefix: string): async (id: int) => string {
+  return async (id) => {
+    const text = await load(id)
+    return `${prefix} ${text}`
+  }
+}
+
+export async fn main() {
+  const twice = async (n: int) => n * 2
+  print(await twice(4))
+
+  const item: Item = { name: "a", tags: ["x", "y"] }
+  const describe = async (end: string) => {
+    const text = await load(item.tags.length)
+    return `${item.name} ${text}${end}`
+  }
+  print(await describe("!"))
+  print(await describe("?"))
+
+  const greet = named("hello")
+  const first = spawn greet(1)
+  const second = spawn greet(2)
+  print(await second)
+  print(await first)
+  print(await greet(3))
+
+  const task = spawn (async () => {
+    print("in the task")
+    return 7
+  })()
+  print("before the task")
+  print(await task)
+
+  const quiet = async (text: string) => {
+    if (text == "") { return }
+    const loaded = await load(text.count())
+    print(`${text}: ${loaded}`)
+  }
+  await quiet("")
+  await quiet("four")
+  print(await (async (n: int) => n + 1)(1))
+}
