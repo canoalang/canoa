@@ -4,7 +4,7 @@
 
 use std::cell::Cell;
 
-use canoa_base::{IdVec, Idx, Span};
+use canoa_base::{Fixed, IdVec, Idx, Span};
 use canoa_ir::{
     Arg, ArmValue, AssignOp, BinOp, Block, Call, Callee, CodeWriter, CounterMark, EmitOptions,
     Expr, ExprKind, FileIr, Func, ImportName, Intrinsic, ItemKind, ItemRef, LabelId, Lit, Local,
@@ -167,6 +167,7 @@ fn kotlin_type_in(ir: &FileIr, ty: &Type, parameters: &[canoa_ir::TypeParam]) ->
         Type::Bool => "Boolean",
         Type::Int => "Long",
         Type::Float => "Double",
+        Type::Fixed(fixed) => fixed_name(*fixed),
         Type::String => "String",
         Type::Char => "Int",
         Type::Optional(inner) if matches!(ir.types[*inner], Type::Fn { .. }) => {
@@ -362,6 +363,11 @@ fn word(op: BinOp) -> &'static str {
         BinOp::Le => "<=",
         BinOp::Gt => ">",
         BinOp::Ge => ">=",
+        BinOp::BitAnd => "and",
+        BinOp::BitOr => "or",
+        BinOp::BitXor => "xor",
+        BinOp::Shl => "shl",
+        BinOp::Shr => "shr",
     }
 }
 
@@ -386,6 +392,7 @@ fn int_form(op: BinOp, mark: OpMark) -> Form {
         BinOp::Pow => Form::Fn("cnIntPow", INT),
         BinOp::Eq | BinOp::Ne => Form::Paren(word(op), EQUALITY),
         BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => Form::Bare(word(op), COMPARISON),
+        _ => panic!("CN0001: `int` has no bit operator"),
     }
 }
 
@@ -398,6 +405,7 @@ fn float_form(op: BinOp) -> Form {
         BinOp::Pow => Form::Fn("Math.pow", 0),
         BinOp::Eq | BinOp::Ne => Form::Paren(word(op), EQUALITY),
         BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => Form::Bare(word(op), COMPARISON),
+        _ => panic!("CN0001: `float` has no bit operator"),
     }
 }
 
@@ -1511,7 +1519,7 @@ impl Printer<'_> {
                 canoa_ir::Exit::Break(label) => self.jump(w, fx, "break", *label),
                 canoa_ir::Exit::Continue(label) => self.jump(w, fx, "continue", *label),
             },
-            ExprKind::Lit(lit) => w.text(&literal(lit)),
+            ExprKind::Lit(lit) => w.text(&typed_literal(lit, self.base(expr.ty))),
             ExprKind::FnRef(item, captures) => {
                 let func = self.func_of(*item);
                 let mut name = self.callee_name(*item);
@@ -1702,6 +1710,32 @@ impl Printer<'_> {
                 }
             }
             ExprKind::Call(call) => self.call(w, fx, call, expr.ty),
+            ExprKind::Unary { op, operand, .. }
+                if let Type::Fixed(fixed) = *self.ty(operand.ty)
+                    && fixed != Fixed::F32 =>
+            {
+                let a = Opd::Expr(operand);
+                let narrow = fixed.width() < 32;
+                if *op == UnOp::BitNot {
+                    self.operand(w, fx, a, Ctx::Tight);
+                    return w.text(&if narrow && fixed.is_signed() {
+                        format!(".toInt().inv(){}", to(fixed))
+                    } else {
+                        ".inv()".into()
+                    });
+                }
+                w.text(match fixed {
+                    _ if fixed.is_signed() => "(-",
+                    Fixed::U64 => "(0uL - ",
+                    _ => "(0u - ",
+                });
+                self.operand(w, fx, a, Ctx::Tight);
+                w.text(")");
+                w.text(if narrow { to(fixed) } else { "" });
+            }
+            ExprKind::Unary {
+                op: UnOp::BitNot, ..
+            } => unreachable!("`~` has an operand of a fixed width"),
             ExprKind::Unary {
                 op: UnOp::Neg,
                 operand,
@@ -1757,14 +1791,14 @@ impl Printer<'_> {
         });
     }
 
-    fn scalar_pattern(pattern: &Pattern) -> String {
+    fn scalar_pattern(&self, pattern: &Pattern, ty: TypeId) -> String {
         match pattern {
             Pattern::Wild => "else".into(),
             Pattern::Null => "null".into(),
-            Pattern::Lit(value) => literal(value),
+            Pattern::Lit(value) => typed_literal(value, self.base(ty)),
             Pattern::Or(parts) => parts
                 .iter()
-                .map(Self::scalar_pattern)
+                .map(|part| self.scalar_pattern(part, ty))
                 .collect::<Vec<_>>()
                 .join(", "),
             _ => unreachable!("V14: non-scalar native pattern"),
@@ -1795,7 +1829,7 @@ impl Printer<'_> {
                 };
                 for pattern in alternatives {
                     w.newline();
-                    w.text(&Self::scalar_pattern(pattern));
+                    w.text(&self.scalar_pattern(pattern, subject.ty));
                     if let Some(guard) = guard {
                         w.text(" if (");
                         self.expr(w, fx, guard);
@@ -1818,8 +1852,9 @@ impl Printer<'_> {
     fn shape(&self, fx: Fx<'_>, expr: &Expr) -> Shape {
         match &expr.kind {
             ExprKind::Exit(_) | ExprKind::FnRef(..) => Shape::Atom,
-            ExprKind::Lit(Lit::Int(value)) if *value < 0 => Shape::Negative,
-            ExprKind::Lit(Lit::Float(value)) if value.is_finite() && value.is_sign_negative() => {
+            ExprKind::Lit(lit @ (Lit::Int(_) | Lit::Float(_)))
+                if typed_literal(lit, self.base(expr.ty)).starts_with('-') =>
+            {
                 Shape::Negative
             }
             ExprKind::Lit(_) => Shape::Atom,
@@ -1831,9 +1866,15 @@ impl Printer<'_> {
             ExprKind::Record { .. } | ExprKind::Array(_) | ExprKind::Tuple(_) => Shape::Call,
             ExprKind::Use { how, .. } if self.copy_store(*how, expr.ty) => Shape::Call,
             ExprKind::Use { place, .. } => self.place_shape(fx, place),
-            ExprKind::Call(call) => self.call_shape(fx, call),
-            ExprKind::Unary { op: UnOp::Neg, .. } => Shape::Paren,
+            ExprKind::Call(call) => self.call_shape(fx, call, expr.ty),
+            ExprKind::Unary {
+                op: UnOp::Neg | UnOp::BitNot,
+                ..
+            } => Shape::Paren,
             ExprKind::Unary { op: UnOp::Not, .. } => Shape::Not,
+            ExprKind::Binary { op, lhs, .. } if self.fixed_operation(*op, lhs.ty).is_some() => {
+                Shape::Call
+            }
             ExprKind::Binary {
                 op, lhs, rhs, mark, ..
             } => match self.form(*op, lhs.ty, rhs.ty, *mark).0 {
@@ -1888,6 +1929,7 @@ impl Printer<'_> {
     fn form(&self, op: BinOp, lhs: TypeId, rhs: TypeId, mark: OpMark) -> (Form, bool) {
         match (self.ty(lhs), self.ty(rhs)) {
             (Type::Float, _) | (_, Type::Float) => (float_form(op), true),
+            (Type::Fixed(Fixed::F32), _) => (float_form(op), false),
             (Type::Int, _) => (int_form(op, mark), false),
             (ty, _) => (other_form(op, ty == &Type::String), false),
         }
@@ -1939,6 +1981,9 @@ impl Printer<'_> {
                 }
             }
         }
+        if let Some(fixed) = self.fixed_operation(op, a.ty()) {
+            return self.fixed_binary(w, fx, fixed, op, (a, b), mark.zero_test);
+        }
         let (form, float) = self.form(op, a.ty(), b.ty(), mark);
         match form {
             Form::Fn(name, part) => {
@@ -1979,6 +2024,140 @@ impl Printer<'_> {
         }
     }
 
+    /// The type of an operation whose form is a row of section 6.3 that gives the type of its operands.
+    fn fixed_operation(&self, op: BinOp, ty: TypeId) -> Option<Fixed> {
+        match self.ty(ty) {
+            Type::Fixed(fixed)
+                if fixed.is_whole()
+                    && !matches!(
+                        op,
+                        BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge
+                    ) =>
+            {
+                Some(*fixed)
+            }
+            _ => None,
+        }
+    }
+
+    /// The Kotlin column of section 6.3; `BinOp::Div` is `.div`.
+    fn fixed_binary(
+        &self,
+        w: &mut CodeWriter,
+        fx: Fx<'_>,
+        fixed: Fixed,
+        op: BinOp,
+        (a, b): (Opd<'_>, Opd<'_>),
+        zero_test: bool,
+    ) {
+        let narrow = fixed.width() < 32;
+        if zero_test {
+            self.need(INT);
+            w.text(if op == BinOp::Div { "cnDiv(" } else { "cnRem(" });
+            self.operand(w, fx, a, Ctx::Free);
+            w.text(", ");
+            self.operand(w, fx, b, Ctx::Free);
+            return w.text(")");
+        }
+        w.text("(");
+        match op {
+            BinOp::BitAnd | BinOp::BitOr | BinOp::BitXor => {
+                // Kotlin has the bit functions of `Int` and wider, and of the types without a sign.
+                let widen = if narrow && fixed.is_signed() {
+                    ".toInt()"
+                } else {
+                    ""
+                };
+                self.operand(w, fx, a, Ctx::Tight);
+                w.text(&format!("{widen} {} ", word(op)));
+                self.operand(w, fx, b, Ctx::Tight);
+                w.text(widen);
+            }
+            BinOp::Shl | BinOp::Shr => {
+                self.operand(w, fx, a, Ctx::Tight);
+                let word = match op {
+                    BinOp::Shr if narrow && !fixed.is_signed() => "ushr",
+                    op => word(op),
+                };
+                w.text(&if narrow {
+                    format!(".toInt() {word} (")
+                } else {
+                    format!(" {word} ")
+                });
+                self.operand(w, fx, b, Ctx::Tight);
+                if self.native_number(b.ty()) != "Int" {
+                    w.text(".toInt()");
+                }
+                if narrow {
+                    w.text(&format!(" and {})", fixed.width() - 1));
+                }
+            }
+            BinOp::Add | BinOp::Sub => self.bare(w, fx, a, word(op), ADDITIVE, b, false),
+            _ => self.bare(w, fx, a, word(op), MULTIPLICATIVE, b, false),
+        }
+        w.text(")");
+        let kept = matches!(op, BinOp::BitAnd | BinOp::BitOr | BinOp::BitXor) && !fixed.is_signed();
+        w.text(if narrow && !kept { to(fixed) } else { "" });
+    }
+
+    /// The Kotlin type of a number; `int` and `i64` share one (section 6, rule 8).
+    fn native_number(&self, ty: TypeId) -> &'static str {
+        match self.ty(ty) {
+            Type::Int => "Long",
+            Type::Float => "Double",
+            Type::Fixed(fixed) => fixed_name(*fixed),
+            ty => panic!("{ty:?} is not a number type"),
+        }
+    }
+
+    /// The type without its optional part.
+    fn base(&self, ty: TypeId) -> &Type {
+        match self.ty(ty) {
+            Type::Optional(inner) => self.ty(*inner),
+            ty => ty,
+        }
+    }
+
+    /// A conversion between number types (section 6.5).
+    fn conversion(
+        &self,
+        w: &mut CodeWriter,
+        fx: Fx<'_>,
+        key: Intrinsic,
+        call: &Call,
+        result: TypeId,
+    ) {
+        let value = arg(call, 0);
+        let (from, to) = (self.native_number(value.ty), self.native_number(result));
+        if call.fit_test {
+            self.need(INT);
+            let wide = matches!(from, "Long" | "ULong");
+            w.text(&match (self.ty(result), from) {
+                (Type::Fixed(fixed), _) => format!("cnTo{}(", fixed.name().to_uppercase()),
+                (_, "ULong") => "cnIntFromU64(".into(),
+                _ => "cnIntFromI64(".into(),
+            });
+            self.operand(
+                w,
+                fx,
+                Opd::Expr(value),
+                if wide { Ctx::Free } else { Ctx::Tight },
+            );
+            return w.text(if wide { ")" } else { ".toLong())" });
+        }
+        if from == to {
+            return self.operand(w, fx, Opd::Expr(value), Ctx::Free);
+        }
+        self.operand(w, fx, Opd::Expr(value), Ctx::Tight);
+        w.text(
+            &if key == Intrinsic::FixedConstruct && to == "Float" && from != "Double" {
+                ".toDouble().toFloat()".into()
+            } else {
+                format!(".to{to}()")
+            },
+        );
+    }
+
     /// `a op b` with a bare operator.
     #[allow(
         clippy::too_many_arguments,
@@ -1999,7 +2178,7 @@ impl Printer<'_> {
         self.number(w, fx, b, float, Ctx::Right(at));
     }
 
-    fn call_shape(&self, fx: Fx<'_>, call: &Call) -> Shape {
+    fn call_shape(&self, fx: Fx<'_>, call: &Call, result: TypeId) -> Shape {
         let Callee::Intrinsic(key) = call.callee else {
             return Shape::Call;
         };
@@ -2048,10 +2227,22 @@ impl Printer<'_> {
             | Intrinsic::ArrayMin
             | Intrinsic::ArrayMax
             | Intrinsic::ArrayJoin => Shape::Call,
-            Intrinsic::IntConstruct => self.shape(fx, arg(call, 0)),
-            Intrinsic::FloatConstruct | Intrinsic::StringConstruct
-                if self.passes_through(key, call) =>
+            Intrinsic::IntConstruct
+            | Intrinsic::FloatConstruct
+            | Intrinsic::FixedConstruct
+            | Intrinsic::FixedWrap
+                if call.fit_test
+                    || self.native_number(arg(call, 0).ty) != self.native_number(result) =>
             {
+                Shape::Call
+            }
+            Intrinsic::IntConstruct
+            | Intrinsic::FloatConstruct
+            | Intrinsic::FixedConstruct
+            | Intrinsic::FixedWrap => self.shape(fx, arg(call, 0)),
+            Intrinsic::FixedDiv => Shape::Call,
+            Intrinsic::MathAbs if self.is_unsigned(result) => self.shape(fx, arg(call, 0)),
+            Intrinsic::StringConstruct if self.ty(arg(call, 0).ty) == &Type::String => {
                 self.shape(fx, arg(call, 0))
             }
             Intrinsic::IntMIN => Shape::Negative,
@@ -2071,7 +2262,6 @@ impl Printer<'_> {
             | Intrinsic::CoreAssert
             | Intrinsic::CoreTrap
             | Intrinsic::IntDiv
-            | Intrinsic::FloatConstruct
             | Intrinsic::MathFloor
             | Intrinsic::MathCeil
             | Intrinsic::MathTrunc
@@ -2086,13 +2276,8 @@ impl Printer<'_> {
         }
     }
 
-    /// `float(x)` of a `float` and `string(x)` of a `string` are the value itself.
-    fn passes_through(&self, key: Intrinsic, call: &Call) -> bool {
-        let ty = self.ty(arg(call, 0).ty);
-        match key {
-            Intrinsic::FloatConstruct => ty == &Type::Float,
-            _ => ty == &Type::String,
-        }
+    fn is_unsigned(&self, ty: TypeId) -> bool {
+        matches!(self.ty(ty), Type::Fixed(fixed) if fixed.is_whole() && !fixed.is_signed())
     }
 
     fn call(&self, w: &mut CodeWriter, fx: Fx<'_>, call: &Call, result: TypeId) {
@@ -2353,7 +2538,11 @@ impl Printer<'_> {
                             self.need(FLOAT);
                             w.text("cnFloatText(cn_v)");
                         }
-                        Type::Bool | Type::Int => w.text("cn_v.toString()"),
+                        Type::Fixed(Fixed::F32) => {
+                            self.need(FLOAT);
+                            w.text("cnFloatText(cn_v.toDouble())");
+                        }
+                        Type::Bool | Type::Int | Type::Fixed(_) => w.text("cn_v.toString()"),
                         _ => panic!("structural formatting dictionary requires its helper"),
                     }
                     w.text(" }");
@@ -2389,7 +2578,7 @@ impl Printer<'_> {
                 let Type::Array(element) = self.ty(arg(call, 0).ty) else {
                     unreachable!()
                 };
-                if self.ty(*element) == &Type::Float {
+                if matches!(self.ty(*element), Type::Float | Type::Fixed(Fixed::F32)) {
                     self.need(FLOAT);
                 }
                 if self.ty(*element) == &Type::String {
@@ -2767,7 +2956,17 @@ impl Printer<'_> {
                 }
                 w.text(")");
             }
-            Intrinsic::IntConstruct => self.expr(w, fx, arg(call, 0)),
+            Intrinsic::IntConstruct
+            | Intrinsic::FloatConstruct
+            | Intrinsic::FixedConstruct
+            | Intrinsic::FixedWrap => self.conversion(w, fx, key, call, result),
+            Intrinsic::FixedDiv => {
+                let Type::Fixed(fixed) = *self.ty(result) else {
+                    unreachable!("a quotient of a fixed width")
+                };
+                let operands = (Opd::Expr(arg(call, 0)), Opd::Expr(arg(call, 1)));
+                self.fixed_binary(w, fx, fixed, BinOp::Div, operands, call.mark.zero_test);
+            }
             Intrinsic::IntMIN => w.text("-9007199254740991L"),
             Intrinsic::IntParse => {
                 self.need(INT);
@@ -2807,7 +3006,6 @@ impl Printer<'_> {
                     w.text(")");
                 }
             }
-            Intrinsic::FloatConstruct => self.value(w, fx, arg(call, 0), &Type::Float),
             Intrinsic::FloatNaN => w.text("Double.NaN"),
             Intrinsic::FloatInfinity => w.text("Double.POSITIVE_INFINITY"),
             Intrinsic::MathFloor => math(w, "cnIntFromFloat(Math.floor(", "))"),
@@ -2832,6 +3030,12 @@ impl Printer<'_> {
                         self.expr(w, fx, value);
                         w.text(")");
                     }
+                    Type::Fixed(Fixed::F32) => {
+                        self.need(FLOAT);
+                        w.text("cnFloatText(");
+                        self.operand(w, fx, Opd::Expr(value), Ctx::Tight);
+                        w.text(".toDouble())");
+                    }
                     Type::Optional(_) => {
                         self.template_value(w, fx, &[Part::Value(Opd::Expr(value))]);
                     }
@@ -2839,6 +3043,7 @@ impl Printer<'_> {
                     | Type::Fn { .. }
                     | Type::Cell(_)
                     | Type::Int
+                    | Type::Fixed(_)
                     | Type::Bool
                     | Type::Void
                     | Type::Never
@@ -2869,6 +3074,45 @@ impl Printer<'_> {
     /// A function on numbers and scalars (numbers-and-text, sections 6.1, 6.2 and 6.5).
     fn number_function(&self, w: &mut CodeWriter, fx: Fx<'_>, key: Intrinsic, call: &Call) {
         let int = self.ty(arg(call, 0).ty) == &Type::Int;
+        if let Type::Fixed(fixed) = *self.ty(arg(call, 0).ty)
+            && fixed.is_whole()
+        {
+            let a = Opd::Expr(arg(call, 0));
+            let narrow = fixed.width() < 32;
+            let (head, tail) = match key {
+                Intrinsic::MathAbs if !fixed.is_signed() => {
+                    return self.operand(w, fx, a, Ctx::Free);
+                }
+                Intrinsic::MathSign if !fixed.is_signed() => {
+                    w.text("minOf(");
+                    self.operand(w, fx, a, Ctx::Free);
+                    return w.text(&format!(
+                        ", {})",
+                        typed_literal(&Lit::Int(1), &Type::Fixed(fixed))
+                    ));
+                }
+                Intrinsic::MathAbs => ("Math.abs(", ""),
+                Intrinsic::MathSign if fixed == Fixed::I64 => {
+                    ("java.lang.Long.signum(", ".toLong()")
+                }
+                Intrinsic::MathSign => ("Integer.signum(", ""),
+                _ => {
+                    w.text(if key == Intrinsic::MathMin {
+                        "minOf("
+                    } else {
+                        "maxOf("
+                    });
+                    self.operand(w, fx, a, Ctx::Free);
+                    w.text(", ");
+                    self.expr(w, fx, arg(call, 1));
+                    return w.text(")");
+                }
+            };
+            w.text(head);
+            self.operand(w, fx, a, if narrow { Ctx::Tight } else { Ctx::Free });
+            w.text(if narrow { ".toInt())" } else { ")" });
+            return w.text(if narrow { to(fixed) } else { tail });
+        }
         let (part, name) = match key {
             Intrinsic::FloatIsNaN | Intrinsic::FloatIsFinite | Intrinsic::CharCode => {
                 self.operand(w, fx, Opd::Expr(arg(call, 0)), Ctx::Tight);
@@ -2988,7 +3232,8 @@ impl Printer<'_> {
     }
 
     fn is_float(&self, part: &Part<'_>) -> bool {
-        matches!(part, Part::Value(value) if self.is(value.ty(), &Type::Float))
+        matches!(part, Part::Value(value)
+            if matches!(self.ty(value.ty()), Type::Float | Type::Fixed(Fixed::F32)))
     }
 
     /// `.append(x)` of one part that is not a `float`.
@@ -3004,6 +3249,13 @@ impl Printer<'_> {
             } else if self.ty(*inner) == &Type::Float {
                 self.need(FLOAT);
                 w.text("cnAppendFloat(cn_o, cn_v)");
+            } else if let Type::Fixed(fixed) = *self.ty(*inner) {
+                if fixed == Fixed::F32 {
+                    self.need(FLOAT);
+                    w.text("cnAppendFloat(cn_o, cn_v.toDouble())");
+                } else {
+                    w.text(&format!("cn_o.append(cn_v{})", appended(fixed)));
+                }
             } else {
                 w.text("cn_o.append(cn_v)");
             }
@@ -3017,7 +3269,19 @@ impl Printer<'_> {
         }
         match part {
             Part::Text(text) => w.text(&string_literal(text)),
-            Part::Value(value) => self.operand(w, fx, *value, Ctx::Free),
+            Part::Value(value) => {
+                let widen = match *self.ty(value.ty()) {
+                    Type::Fixed(fixed) => appended(fixed),
+                    _ => "",
+                };
+                let ctx = if widen.is_empty() {
+                    Ctx::Free
+                } else {
+                    Ctx::Tight
+                };
+                self.operand(w, fx, *value, ctx);
+                w.text(widen);
+            }
         }
         w.text(")");
     }
@@ -3027,8 +3291,13 @@ impl Printer<'_> {
         let Part::Value(value) = part else { return };
         self.need(FLOAT);
         w.text(&format!("cnAppendFloat({out}, "));
-        self.operand(w, fx, *value, Ctx::Free);
-        w.text(")");
+        if self.ty(value.ty()) == &Type::Float {
+            self.operand(w, fx, *value, Ctx::Free);
+            w.text(")");
+        } else {
+            self.operand(w, fx, *value, Ctx::Tight);
+            w.text(".toDouble())");
+        }
     }
 
     /// A template as a value (section 11.1): a literal when it has no hole, else
@@ -3091,6 +3360,60 @@ fn text_shape(parts: &[Part<'_>]) -> Shape {
         Shape::Atom
     } else {
         Shape::Call
+    }
+}
+
+/// The Kotlin type of a fixed width (NUM3).
+fn fixed_name(fixed: Fixed) -> &'static str {
+    match fixed {
+        Fixed::I8 => "Byte",
+        Fixed::I16 => "Short",
+        Fixed::I32 => "Int",
+        Fixed::I64 => "Long",
+        Fixed::U8 => "UByte",
+        Fixed::U16 => "UShort",
+        Fixed::U32 => "UInt",
+        Fixed::U64 => "ULong",
+        Fixed::F32 => "Float",
+    }
+}
+
+/// The conversion that gives a narrow type back: Kotlin computes on it with `Int` or `UInt` (section 6.3).
+fn to(fixed: Fixed) -> &'static str {
+    match fixed {
+        Fixed::I8 => ".toByte()",
+        Fixed::I16 => ".toShort()",
+        Fixed::U8 => ".toUByte()",
+        Fixed::U16 => ".toUShort()",
+        _ => unreachable!("a narrow type"),
+    }
+}
+
+/// What makes a value without a sign fit for `.append` (section 7.1).
+fn appended(fixed: Fixed) -> &'static str {
+    match fixed {
+        Fixed::U8 | Fixed::U16 | Fixed::U32 => ".toLong()",
+        Fixed::U64 => ".toString()",
+        _ => "",
+    }
+}
+
+/// A literal of the type `ty` (section 2.4).
+fn typed_literal(lit: &Lit, ty: &Type) -> String {
+    match (lit, ty) {
+        (Lit::Int(value), Type::Fixed(fixed)) => match fixed {
+            Fixed::I8 | Fixed::I16 => format!("({value}){}", to(*fixed)),
+            Fixed::I32 if *value == fixed.range().0 => "Int.MIN_VALUE".into(),
+            Fixed::I32 => value.to_string(),
+            Fixed::I64 if *value == fixed.range().0 => "Long.MIN_VALUE".into(),
+            Fixed::I64 => format!("{value}L"),
+            Fixed::U8 | Fixed::U16 => format!("{value}u{}", to(*fixed)),
+            Fixed::U32 => format!("{value}u"),
+            Fixed::U64 => format!("{value}uL"),
+            Fixed::F32 => unreachable!("an `f32` literal is a float"),
+        },
+        (Lit::Float(value), Type::Fixed(_)) => canoa_ir::float_literal(*value) + "f",
+        _ => literal(lit),
     }
 }
 

@@ -164,6 +164,7 @@ fn ty(ir: &FileIr, id: TypeId) -> String {
         Type::Bool => "bool",
         Type::Int => "int",
         Type::Float => "float",
+        Type::Fixed(fixed) => fixed.name(),
         Type::String => "string",
         Type::Char => "char",
         Type::Optional(inner) => return format!("{}?", ty(ir, inner)),
@@ -257,6 +258,11 @@ fn bin(op: BinOp) -> (&'static str, u8) {
         BinOp::Le => ("<=", 6),
         BinOp::Gt => (">", 6),
         BinOp::Ge => (">=", 6),
+        BinOp::BitAnd => ("&", 8),
+        BinOp::BitOr => ("|", 7),
+        BinOp::BitXor => ("^", 7),
+        BinOp::Shl => ("<<", 8),
+        BinOp::Shr => (">>", 8),
     }
 }
 struct Dump<'a> {
@@ -723,7 +729,11 @@ impl Dump<'_> {
             } => (
                 format!(
                     "{}{}{}",
-                    if *op == UnOp::Neg { "-" } else { "!" },
+                    match op {
+                        UnOp::Neg => "-",
+                        UnOp::Not => "!",
+                        UnOp::BitNot => "~",
+                    },
                     self.expr(operand, 10),
                     self.marks(
                         *mark,

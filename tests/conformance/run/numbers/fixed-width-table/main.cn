@@ -1,0 +1,2979 @@
+// Written by `ci/fixed-width-table.py`: each fixed-width type, each operator, 200 pairs from SplitMix64, seed 1.
+let state: u64 = 1
+
+fn next(): u64 {
+  state += 0x9E3779B97F4A7C15
+  let z = state
+  z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9
+  z = (z ^ (z >> 27)) * 0x94D049BB133111EB
+  return z ^ (z >> 31)
+}
+
+fn mix(h: u64, value: u64): u64 {
+  return (h ^ value) * 1099511628211
+}
+
+fn mixText(start: u64, value: float): u64 {
+  let h = start
+  for (const c of string(value)) { h = mix(h, u64(c.code)) }
+  return h
+}
+
+fn i8Pair0(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i8.wrap(next())
+    const b = i8.wrap(next())
+    h = mix(h, u64.wrap(a + b))
+  }
+  return h
+}
+
+fn i8Pair1(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i8.wrap(next())
+    const b = i8.wrap(next())
+    h = mix(h, u64.wrap(a - b))
+  }
+  return h
+}
+
+fn i8Pair2(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i8.wrap(next())
+    const b = i8.wrap(next())
+    h = mix(h, u64.wrap(a * b))
+  }
+  return h
+}
+
+fn i8Pair3(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i8.wrap(next())
+    const b = i8.wrap(next())
+    if (b != 0) { h = mix(h, u64.wrap(a.div(b))) }
+  }
+  return h
+}
+
+fn i8Pair4(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i8.wrap(next())
+    const b = i8.wrap(next())
+    if (b != 0) { h = mix(h, u64.wrap(a % b)) }
+  }
+  return h
+}
+
+fn i8Pair5(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i8.wrap(next())
+    const b = i8.wrap(next())
+    h = mix(h, u64.wrap(a & b))
+  }
+  return h
+}
+
+fn i8Pair6(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i8.wrap(next())
+    const b = i8.wrap(next())
+    h = mix(h, u64.wrap(a | b))
+  }
+  return h
+}
+
+fn i8Pair7(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i8.wrap(next())
+    const b = i8.wrap(next())
+    h = mix(h, u64.wrap(a ^ b))
+  }
+  return h
+}
+
+fn i8Pair8(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i8.wrap(next())
+    const b = i8.wrap(next())
+    h = mix(h, u64.wrap(a << b))
+  }
+  return h
+}
+
+fn i8Pair9(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i8.wrap(next())
+    const b = i8.wrap(next())
+    h = mix(h, u64.wrap(a >> b))
+  }
+  return h
+}
+
+fn i8Pair10(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i8.wrap(next())
+    const b = i8.wrap(next())
+    h = mix(h, u64.wrap(Math.min(a, b)))
+  }
+  return h
+}
+
+fn i8Pair11(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i8.wrap(next())
+    const b = i8.wrap(next())
+    h = mix(h, u64.wrap(Math.max(a, b)))
+  }
+  return h
+}
+
+fn i8Order0(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i8.wrap(next())
+    const b = i8.wrap(next())
+    h = mix(h, a < b ? 1 : 2)
+  }
+  return h
+}
+
+fn i8Order1(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i8.wrap(next())
+    const b = i8.wrap(next())
+    h = mix(h, a <= b ? 1 : 2)
+  }
+  return h
+}
+
+fn i8Order2(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i8.wrap(next())
+    const b = i8.wrap(next())
+    h = mix(h, a > b ? 1 : 2)
+  }
+  return h
+}
+
+fn i8Order3(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i8.wrap(next())
+    const b = i8.wrap(next())
+    h = mix(h, a >= b ? 1 : 2)
+  }
+  return h
+}
+
+fn i8Order4(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i8.wrap(next())
+    const b = i8.wrap(next())
+    h = mix(h, a == b ? 1 : 2)
+  }
+  return h
+}
+
+fn i8Order5(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i8.wrap(next())
+    const b = i8.wrap(next())
+    h = mix(h, a != b ? 1 : 2)
+  }
+  return h
+}
+
+fn i8One0(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i8.wrap(next())
+    h = mix(h, u64.wrap(-a))
+  }
+  return h
+}
+
+fn i8One1(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i8.wrap(next())
+    h = mix(h, u64.wrap(~a))
+  }
+  return h
+}
+
+fn i8One2(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i8.wrap(next())
+    h = mix(h, u64.wrap(Math.abs(a)))
+  }
+  return h
+}
+
+fn i8One3(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i8.wrap(next())
+    h = mix(h, u64.wrap(Math.sign(a)))
+  }
+  return h
+}
+
+fn i8ToI16(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i8.wrap(next())
+    h = mix(h, u64.wrap(i16.wrap(a)))
+  }
+  return h
+}
+
+fn i8ToI32(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i8.wrap(next())
+    h = mix(h, u64.wrap(i32.wrap(a)))
+  }
+  return h
+}
+
+fn i8ToI64(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i8.wrap(next())
+    h = mix(h, u64.wrap(i64.wrap(a)))
+  }
+  return h
+}
+
+fn i8ToU8(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i8.wrap(next())
+    h = mix(h, u64.wrap(u8.wrap(a)))
+  }
+  return h
+}
+
+fn i8ToU16(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i8.wrap(next())
+    h = mix(h, u64.wrap(u16.wrap(a)))
+  }
+  return h
+}
+
+fn i8ToU32(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i8.wrap(next())
+    h = mix(h, u64.wrap(u32.wrap(a)))
+  }
+  return h
+}
+
+fn i8ToU64(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i8.wrap(next())
+    h = mix(h, u64.wrap(u64.wrap(a)))
+  }
+  return h
+}
+
+fn i8Float(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i8.wrap(next())
+    h = mixText(h, float(a))
+  }
+  return h
+}
+
+fn i8Single(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i8.wrap(next())
+    h = mixText(h, float(f32(a)))
+  }
+  return h
+}
+
+fn i16Pair0(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i16.wrap(next())
+    const b = i16.wrap(next())
+    h = mix(h, u64.wrap(a + b))
+  }
+  return h
+}
+
+fn i16Pair1(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i16.wrap(next())
+    const b = i16.wrap(next())
+    h = mix(h, u64.wrap(a - b))
+  }
+  return h
+}
+
+fn i16Pair2(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i16.wrap(next())
+    const b = i16.wrap(next())
+    h = mix(h, u64.wrap(a * b))
+  }
+  return h
+}
+
+fn i16Pair3(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i16.wrap(next())
+    const b = i16.wrap(next())
+    if (b != 0) { h = mix(h, u64.wrap(a.div(b))) }
+  }
+  return h
+}
+
+fn i16Pair4(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i16.wrap(next())
+    const b = i16.wrap(next())
+    if (b != 0) { h = mix(h, u64.wrap(a % b)) }
+  }
+  return h
+}
+
+fn i16Pair5(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i16.wrap(next())
+    const b = i16.wrap(next())
+    h = mix(h, u64.wrap(a & b))
+  }
+  return h
+}
+
+fn i16Pair6(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i16.wrap(next())
+    const b = i16.wrap(next())
+    h = mix(h, u64.wrap(a | b))
+  }
+  return h
+}
+
+fn i16Pair7(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i16.wrap(next())
+    const b = i16.wrap(next())
+    h = mix(h, u64.wrap(a ^ b))
+  }
+  return h
+}
+
+fn i16Pair8(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i16.wrap(next())
+    const b = i16.wrap(next())
+    h = mix(h, u64.wrap(a << b))
+  }
+  return h
+}
+
+fn i16Pair9(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i16.wrap(next())
+    const b = i16.wrap(next())
+    h = mix(h, u64.wrap(a >> b))
+  }
+  return h
+}
+
+fn i16Pair10(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i16.wrap(next())
+    const b = i16.wrap(next())
+    h = mix(h, u64.wrap(Math.min(a, b)))
+  }
+  return h
+}
+
+fn i16Pair11(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i16.wrap(next())
+    const b = i16.wrap(next())
+    h = mix(h, u64.wrap(Math.max(a, b)))
+  }
+  return h
+}
+
+fn i16Order0(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i16.wrap(next())
+    const b = i16.wrap(next())
+    h = mix(h, a < b ? 1 : 2)
+  }
+  return h
+}
+
+fn i16Order1(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i16.wrap(next())
+    const b = i16.wrap(next())
+    h = mix(h, a <= b ? 1 : 2)
+  }
+  return h
+}
+
+fn i16Order2(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i16.wrap(next())
+    const b = i16.wrap(next())
+    h = mix(h, a > b ? 1 : 2)
+  }
+  return h
+}
+
+fn i16Order3(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i16.wrap(next())
+    const b = i16.wrap(next())
+    h = mix(h, a >= b ? 1 : 2)
+  }
+  return h
+}
+
+fn i16Order4(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i16.wrap(next())
+    const b = i16.wrap(next())
+    h = mix(h, a == b ? 1 : 2)
+  }
+  return h
+}
+
+fn i16Order5(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i16.wrap(next())
+    const b = i16.wrap(next())
+    h = mix(h, a != b ? 1 : 2)
+  }
+  return h
+}
+
+fn i16One0(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i16.wrap(next())
+    h = mix(h, u64.wrap(-a))
+  }
+  return h
+}
+
+fn i16One1(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i16.wrap(next())
+    h = mix(h, u64.wrap(~a))
+  }
+  return h
+}
+
+fn i16One2(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i16.wrap(next())
+    h = mix(h, u64.wrap(Math.abs(a)))
+  }
+  return h
+}
+
+fn i16One3(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i16.wrap(next())
+    h = mix(h, u64.wrap(Math.sign(a)))
+  }
+  return h
+}
+
+fn i16ToI8(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i16.wrap(next())
+    h = mix(h, u64.wrap(i8.wrap(a)))
+  }
+  return h
+}
+
+fn i16ToI32(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i16.wrap(next())
+    h = mix(h, u64.wrap(i32.wrap(a)))
+  }
+  return h
+}
+
+fn i16ToI64(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i16.wrap(next())
+    h = mix(h, u64.wrap(i64.wrap(a)))
+  }
+  return h
+}
+
+fn i16ToU8(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i16.wrap(next())
+    h = mix(h, u64.wrap(u8.wrap(a)))
+  }
+  return h
+}
+
+fn i16ToU16(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i16.wrap(next())
+    h = mix(h, u64.wrap(u16.wrap(a)))
+  }
+  return h
+}
+
+fn i16ToU32(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i16.wrap(next())
+    h = mix(h, u64.wrap(u32.wrap(a)))
+  }
+  return h
+}
+
+fn i16ToU64(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i16.wrap(next())
+    h = mix(h, u64.wrap(u64.wrap(a)))
+  }
+  return h
+}
+
+fn i16Float(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i16.wrap(next())
+    h = mixText(h, float(a))
+  }
+  return h
+}
+
+fn i16Single(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i16.wrap(next())
+    h = mixText(h, float(f32(a)))
+  }
+  return h
+}
+
+fn i32Pair0(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i32.wrap(next())
+    const b = i32.wrap(next())
+    h = mix(h, u64.wrap(a + b))
+  }
+  return h
+}
+
+fn i32Pair1(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i32.wrap(next())
+    const b = i32.wrap(next())
+    h = mix(h, u64.wrap(a - b))
+  }
+  return h
+}
+
+fn i32Pair2(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i32.wrap(next())
+    const b = i32.wrap(next())
+    h = mix(h, u64.wrap(a * b))
+  }
+  return h
+}
+
+fn i32Pair3(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i32.wrap(next())
+    const b = i32.wrap(next())
+    if (b != 0) { h = mix(h, u64.wrap(a.div(b))) }
+  }
+  return h
+}
+
+fn i32Pair4(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i32.wrap(next())
+    const b = i32.wrap(next())
+    if (b != 0) { h = mix(h, u64.wrap(a % b)) }
+  }
+  return h
+}
+
+fn i32Pair5(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i32.wrap(next())
+    const b = i32.wrap(next())
+    h = mix(h, u64.wrap(a & b))
+  }
+  return h
+}
+
+fn i32Pair6(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i32.wrap(next())
+    const b = i32.wrap(next())
+    h = mix(h, u64.wrap(a | b))
+  }
+  return h
+}
+
+fn i32Pair7(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i32.wrap(next())
+    const b = i32.wrap(next())
+    h = mix(h, u64.wrap(a ^ b))
+  }
+  return h
+}
+
+fn i32Pair8(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i32.wrap(next())
+    const b = i32.wrap(next())
+    h = mix(h, u64.wrap(a << b))
+  }
+  return h
+}
+
+fn i32Pair9(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i32.wrap(next())
+    const b = i32.wrap(next())
+    h = mix(h, u64.wrap(a >> b))
+  }
+  return h
+}
+
+fn i32Pair10(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i32.wrap(next())
+    const b = i32.wrap(next())
+    h = mix(h, u64.wrap(Math.min(a, b)))
+  }
+  return h
+}
+
+fn i32Pair11(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i32.wrap(next())
+    const b = i32.wrap(next())
+    h = mix(h, u64.wrap(Math.max(a, b)))
+  }
+  return h
+}
+
+fn i32Order0(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i32.wrap(next())
+    const b = i32.wrap(next())
+    h = mix(h, a < b ? 1 : 2)
+  }
+  return h
+}
+
+fn i32Order1(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i32.wrap(next())
+    const b = i32.wrap(next())
+    h = mix(h, a <= b ? 1 : 2)
+  }
+  return h
+}
+
+fn i32Order2(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i32.wrap(next())
+    const b = i32.wrap(next())
+    h = mix(h, a > b ? 1 : 2)
+  }
+  return h
+}
+
+fn i32Order3(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i32.wrap(next())
+    const b = i32.wrap(next())
+    h = mix(h, a >= b ? 1 : 2)
+  }
+  return h
+}
+
+fn i32Order4(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i32.wrap(next())
+    const b = i32.wrap(next())
+    h = mix(h, a == b ? 1 : 2)
+  }
+  return h
+}
+
+fn i32Order5(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i32.wrap(next())
+    const b = i32.wrap(next())
+    h = mix(h, a != b ? 1 : 2)
+  }
+  return h
+}
+
+fn i32One0(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i32.wrap(next())
+    h = mix(h, u64.wrap(-a))
+  }
+  return h
+}
+
+fn i32One1(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i32.wrap(next())
+    h = mix(h, u64.wrap(~a))
+  }
+  return h
+}
+
+fn i32One2(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i32.wrap(next())
+    h = mix(h, u64.wrap(Math.abs(a)))
+  }
+  return h
+}
+
+fn i32One3(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i32.wrap(next())
+    h = mix(h, u64.wrap(Math.sign(a)))
+  }
+  return h
+}
+
+fn i32ToI8(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i32.wrap(next())
+    h = mix(h, u64.wrap(i8.wrap(a)))
+  }
+  return h
+}
+
+fn i32ToI16(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i32.wrap(next())
+    h = mix(h, u64.wrap(i16.wrap(a)))
+  }
+  return h
+}
+
+fn i32ToI64(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i32.wrap(next())
+    h = mix(h, u64.wrap(i64.wrap(a)))
+  }
+  return h
+}
+
+fn i32ToU8(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i32.wrap(next())
+    h = mix(h, u64.wrap(u8.wrap(a)))
+  }
+  return h
+}
+
+fn i32ToU16(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i32.wrap(next())
+    h = mix(h, u64.wrap(u16.wrap(a)))
+  }
+  return h
+}
+
+fn i32ToU32(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i32.wrap(next())
+    h = mix(h, u64.wrap(u32.wrap(a)))
+  }
+  return h
+}
+
+fn i32ToU64(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i32.wrap(next())
+    h = mix(h, u64.wrap(u64.wrap(a)))
+  }
+  return h
+}
+
+fn i32Float(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i32.wrap(next())
+    h = mixText(h, float(a))
+  }
+  return h
+}
+
+fn i32Single(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i32.wrap(next())
+    h = mixText(h, float(f32(a)))
+  }
+  return h
+}
+
+fn i64Pair0(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i64.wrap(next())
+    const b = i64.wrap(next())
+    h = mix(h, u64.wrap(a + b))
+  }
+  return h
+}
+
+fn i64Pair1(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i64.wrap(next())
+    const b = i64.wrap(next())
+    h = mix(h, u64.wrap(a - b))
+  }
+  return h
+}
+
+fn i64Pair2(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i64.wrap(next())
+    const b = i64.wrap(next())
+    h = mix(h, u64.wrap(a * b))
+  }
+  return h
+}
+
+fn i64Pair3(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i64.wrap(next())
+    const b = i64.wrap(next())
+    if (b != 0) { h = mix(h, u64.wrap(a.div(b))) }
+  }
+  return h
+}
+
+fn i64Pair4(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i64.wrap(next())
+    const b = i64.wrap(next())
+    if (b != 0) { h = mix(h, u64.wrap(a % b)) }
+  }
+  return h
+}
+
+fn i64Pair5(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i64.wrap(next())
+    const b = i64.wrap(next())
+    h = mix(h, u64.wrap(a & b))
+  }
+  return h
+}
+
+fn i64Pair6(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i64.wrap(next())
+    const b = i64.wrap(next())
+    h = mix(h, u64.wrap(a | b))
+  }
+  return h
+}
+
+fn i64Pair7(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i64.wrap(next())
+    const b = i64.wrap(next())
+    h = mix(h, u64.wrap(a ^ b))
+  }
+  return h
+}
+
+fn i64Pair8(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i64.wrap(next())
+    const b = i64.wrap(next())
+    h = mix(h, u64.wrap(a << b))
+  }
+  return h
+}
+
+fn i64Pair9(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i64.wrap(next())
+    const b = i64.wrap(next())
+    h = mix(h, u64.wrap(a >> b))
+  }
+  return h
+}
+
+fn i64Pair10(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i64.wrap(next())
+    const b = i64.wrap(next())
+    h = mix(h, u64.wrap(Math.min(a, b)))
+  }
+  return h
+}
+
+fn i64Pair11(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i64.wrap(next())
+    const b = i64.wrap(next())
+    h = mix(h, u64.wrap(Math.max(a, b)))
+  }
+  return h
+}
+
+fn i64Order0(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i64.wrap(next())
+    const b = i64.wrap(next())
+    h = mix(h, a < b ? 1 : 2)
+  }
+  return h
+}
+
+fn i64Order1(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i64.wrap(next())
+    const b = i64.wrap(next())
+    h = mix(h, a <= b ? 1 : 2)
+  }
+  return h
+}
+
+fn i64Order2(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i64.wrap(next())
+    const b = i64.wrap(next())
+    h = mix(h, a > b ? 1 : 2)
+  }
+  return h
+}
+
+fn i64Order3(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i64.wrap(next())
+    const b = i64.wrap(next())
+    h = mix(h, a >= b ? 1 : 2)
+  }
+  return h
+}
+
+fn i64Order4(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i64.wrap(next())
+    const b = i64.wrap(next())
+    h = mix(h, a == b ? 1 : 2)
+  }
+  return h
+}
+
+fn i64Order5(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i64.wrap(next())
+    const b = i64.wrap(next())
+    h = mix(h, a != b ? 1 : 2)
+  }
+  return h
+}
+
+fn i64One0(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i64.wrap(next())
+    h = mix(h, u64.wrap(-a))
+  }
+  return h
+}
+
+fn i64One1(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i64.wrap(next())
+    h = mix(h, u64.wrap(~a))
+  }
+  return h
+}
+
+fn i64One2(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i64.wrap(next())
+    h = mix(h, u64.wrap(Math.abs(a)))
+  }
+  return h
+}
+
+fn i64One3(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i64.wrap(next())
+    h = mix(h, u64.wrap(Math.sign(a)))
+  }
+  return h
+}
+
+fn i64ToI8(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i64.wrap(next())
+    h = mix(h, u64.wrap(i8.wrap(a)))
+  }
+  return h
+}
+
+fn i64ToI16(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i64.wrap(next())
+    h = mix(h, u64.wrap(i16.wrap(a)))
+  }
+  return h
+}
+
+fn i64ToI32(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i64.wrap(next())
+    h = mix(h, u64.wrap(i32.wrap(a)))
+  }
+  return h
+}
+
+fn i64ToU8(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i64.wrap(next())
+    h = mix(h, u64.wrap(u8.wrap(a)))
+  }
+  return h
+}
+
+fn i64ToU16(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i64.wrap(next())
+    h = mix(h, u64.wrap(u16.wrap(a)))
+  }
+  return h
+}
+
+fn i64ToU32(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i64.wrap(next())
+    h = mix(h, u64.wrap(u32.wrap(a)))
+  }
+  return h
+}
+
+fn i64ToU64(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i64.wrap(next())
+    h = mix(h, u64.wrap(u64.wrap(a)))
+  }
+  return h
+}
+
+fn i64Float(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i64.wrap(next())
+    h = mixText(h, float(a))
+  }
+  return h
+}
+
+fn i64Single(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = i64.wrap(next())
+    h = mixText(h, float(f32(a)))
+  }
+  return h
+}
+
+fn u8Pair0(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u8.wrap(next())
+    const b = u8.wrap(next())
+    h = mix(h, u64.wrap(a + b))
+  }
+  return h
+}
+
+fn u8Pair1(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u8.wrap(next())
+    const b = u8.wrap(next())
+    h = mix(h, u64.wrap(a - b))
+  }
+  return h
+}
+
+fn u8Pair2(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u8.wrap(next())
+    const b = u8.wrap(next())
+    h = mix(h, u64.wrap(a * b))
+  }
+  return h
+}
+
+fn u8Pair3(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u8.wrap(next())
+    const b = u8.wrap(next())
+    if (b != 0) { h = mix(h, u64.wrap(a.div(b))) }
+  }
+  return h
+}
+
+fn u8Pair4(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u8.wrap(next())
+    const b = u8.wrap(next())
+    if (b != 0) { h = mix(h, u64.wrap(a % b)) }
+  }
+  return h
+}
+
+fn u8Pair5(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u8.wrap(next())
+    const b = u8.wrap(next())
+    h = mix(h, u64.wrap(a & b))
+  }
+  return h
+}
+
+fn u8Pair6(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u8.wrap(next())
+    const b = u8.wrap(next())
+    h = mix(h, u64.wrap(a | b))
+  }
+  return h
+}
+
+fn u8Pair7(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u8.wrap(next())
+    const b = u8.wrap(next())
+    h = mix(h, u64.wrap(a ^ b))
+  }
+  return h
+}
+
+fn u8Pair8(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u8.wrap(next())
+    const b = u8.wrap(next())
+    h = mix(h, u64.wrap(a << b))
+  }
+  return h
+}
+
+fn u8Pair9(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u8.wrap(next())
+    const b = u8.wrap(next())
+    h = mix(h, u64.wrap(a >> b))
+  }
+  return h
+}
+
+fn u8Pair10(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u8.wrap(next())
+    const b = u8.wrap(next())
+    h = mix(h, u64.wrap(Math.min(a, b)))
+  }
+  return h
+}
+
+fn u8Pair11(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u8.wrap(next())
+    const b = u8.wrap(next())
+    h = mix(h, u64.wrap(Math.max(a, b)))
+  }
+  return h
+}
+
+fn u8Order0(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u8.wrap(next())
+    const b = u8.wrap(next())
+    h = mix(h, a < b ? 1 : 2)
+  }
+  return h
+}
+
+fn u8Order1(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u8.wrap(next())
+    const b = u8.wrap(next())
+    h = mix(h, a <= b ? 1 : 2)
+  }
+  return h
+}
+
+fn u8Order2(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u8.wrap(next())
+    const b = u8.wrap(next())
+    h = mix(h, a > b ? 1 : 2)
+  }
+  return h
+}
+
+fn u8Order3(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u8.wrap(next())
+    const b = u8.wrap(next())
+    h = mix(h, a >= b ? 1 : 2)
+  }
+  return h
+}
+
+fn u8Order4(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u8.wrap(next())
+    const b = u8.wrap(next())
+    h = mix(h, a == b ? 1 : 2)
+  }
+  return h
+}
+
+fn u8Order5(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u8.wrap(next())
+    const b = u8.wrap(next())
+    h = mix(h, a != b ? 1 : 2)
+  }
+  return h
+}
+
+fn u8One0(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u8.wrap(next())
+    h = mix(h, u64.wrap(-a))
+  }
+  return h
+}
+
+fn u8One1(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u8.wrap(next())
+    h = mix(h, u64.wrap(~a))
+  }
+  return h
+}
+
+fn u8One2(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u8.wrap(next())
+    h = mix(h, u64.wrap(Math.abs(a)))
+  }
+  return h
+}
+
+fn u8One3(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u8.wrap(next())
+    h = mix(h, u64.wrap(Math.sign(a)))
+  }
+  return h
+}
+
+fn u8ToI8(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u8.wrap(next())
+    h = mix(h, u64.wrap(i8.wrap(a)))
+  }
+  return h
+}
+
+fn u8ToI16(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u8.wrap(next())
+    h = mix(h, u64.wrap(i16.wrap(a)))
+  }
+  return h
+}
+
+fn u8ToI32(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u8.wrap(next())
+    h = mix(h, u64.wrap(i32.wrap(a)))
+  }
+  return h
+}
+
+fn u8ToI64(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u8.wrap(next())
+    h = mix(h, u64.wrap(i64.wrap(a)))
+  }
+  return h
+}
+
+fn u8ToU16(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u8.wrap(next())
+    h = mix(h, u64.wrap(u16.wrap(a)))
+  }
+  return h
+}
+
+fn u8ToU32(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u8.wrap(next())
+    h = mix(h, u64.wrap(u32.wrap(a)))
+  }
+  return h
+}
+
+fn u8ToU64(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u8.wrap(next())
+    h = mix(h, u64.wrap(u64.wrap(a)))
+  }
+  return h
+}
+
+fn u8Float(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u8.wrap(next())
+    h = mixText(h, float(a))
+  }
+  return h
+}
+
+fn u8Single(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u8.wrap(next())
+    h = mixText(h, float(f32(a)))
+  }
+  return h
+}
+
+fn u16Pair0(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u16.wrap(next())
+    const b = u16.wrap(next())
+    h = mix(h, u64.wrap(a + b))
+  }
+  return h
+}
+
+fn u16Pair1(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u16.wrap(next())
+    const b = u16.wrap(next())
+    h = mix(h, u64.wrap(a - b))
+  }
+  return h
+}
+
+fn u16Pair2(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u16.wrap(next())
+    const b = u16.wrap(next())
+    h = mix(h, u64.wrap(a * b))
+  }
+  return h
+}
+
+fn u16Pair3(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u16.wrap(next())
+    const b = u16.wrap(next())
+    if (b != 0) { h = mix(h, u64.wrap(a.div(b))) }
+  }
+  return h
+}
+
+fn u16Pair4(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u16.wrap(next())
+    const b = u16.wrap(next())
+    if (b != 0) { h = mix(h, u64.wrap(a % b)) }
+  }
+  return h
+}
+
+fn u16Pair5(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u16.wrap(next())
+    const b = u16.wrap(next())
+    h = mix(h, u64.wrap(a & b))
+  }
+  return h
+}
+
+fn u16Pair6(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u16.wrap(next())
+    const b = u16.wrap(next())
+    h = mix(h, u64.wrap(a | b))
+  }
+  return h
+}
+
+fn u16Pair7(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u16.wrap(next())
+    const b = u16.wrap(next())
+    h = mix(h, u64.wrap(a ^ b))
+  }
+  return h
+}
+
+fn u16Pair8(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u16.wrap(next())
+    const b = u16.wrap(next())
+    h = mix(h, u64.wrap(a << b))
+  }
+  return h
+}
+
+fn u16Pair9(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u16.wrap(next())
+    const b = u16.wrap(next())
+    h = mix(h, u64.wrap(a >> b))
+  }
+  return h
+}
+
+fn u16Pair10(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u16.wrap(next())
+    const b = u16.wrap(next())
+    h = mix(h, u64.wrap(Math.min(a, b)))
+  }
+  return h
+}
+
+fn u16Pair11(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u16.wrap(next())
+    const b = u16.wrap(next())
+    h = mix(h, u64.wrap(Math.max(a, b)))
+  }
+  return h
+}
+
+fn u16Order0(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u16.wrap(next())
+    const b = u16.wrap(next())
+    h = mix(h, a < b ? 1 : 2)
+  }
+  return h
+}
+
+fn u16Order1(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u16.wrap(next())
+    const b = u16.wrap(next())
+    h = mix(h, a <= b ? 1 : 2)
+  }
+  return h
+}
+
+fn u16Order2(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u16.wrap(next())
+    const b = u16.wrap(next())
+    h = mix(h, a > b ? 1 : 2)
+  }
+  return h
+}
+
+fn u16Order3(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u16.wrap(next())
+    const b = u16.wrap(next())
+    h = mix(h, a >= b ? 1 : 2)
+  }
+  return h
+}
+
+fn u16Order4(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u16.wrap(next())
+    const b = u16.wrap(next())
+    h = mix(h, a == b ? 1 : 2)
+  }
+  return h
+}
+
+fn u16Order5(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u16.wrap(next())
+    const b = u16.wrap(next())
+    h = mix(h, a != b ? 1 : 2)
+  }
+  return h
+}
+
+fn u16One0(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u16.wrap(next())
+    h = mix(h, u64.wrap(-a))
+  }
+  return h
+}
+
+fn u16One1(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u16.wrap(next())
+    h = mix(h, u64.wrap(~a))
+  }
+  return h
+}
+
+fn u16One2(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u16.wrap(next())
+    h = mix(h, u64.wrap(Math.abs(a)))
+  }
+  return h
+}
+
+fn u16One3(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u16.wrap(next())
+    h = mix(h, u64.wrap(Math.sign(a)))
+  }
+  return h
+}
+
+fn u16ToI8(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u16.wrap(next())
+    h = mix(h, u64.wrap(i8.wrap(a)))
+  }
+  return h
+}
+
+fn u16ToI16(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u16.wrap(next())
+    h = mix(h, u64.wrap(i16.wrap(a)))
+  }
+  return h
+}
+
+fn u16ToI32(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u16.wrap(next())
+    h = mix(h, u64.wrap(i32.wrap(a)))
+  }
+  return h
+}
+
+fn u16ToI64(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u16.wrap(next())
+    h = mix(h, u64.wrap(i64.wrap(a)))
+  }
+  return h
+}
+
+fn u16ToU8(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u16.wrap(next())
+    h = mix(h, u64.wrap(u8.wrap(a)))
+  }
+  return h
+}
+
+fn u16ToU32(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u16.wrap(next())
+    h = mix(h, u64.wrap(u32.wrap(a)))
+  }
+  return h
+}
+
+fn u16ToU64(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u16.wrap(next())
+    h = mix(h, u64.wrap(u64.wrap(a)))
+  }
+  return h
+}
+
+fn u16Float(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u16.wrap(next())
+    h = mixText(h, float(a))
+  }
+  return h
+}
+
+fn u16Single(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u16.wrap(next())
+    h = mixText(h, float(f32(a)))
+  }
+  return h
+}
+
+fn u32Pair0(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u32.wrap(next())
+    const b = u32.wrap(next())
+    h = mix(h, u64.wrap(a + b))
+  }
+  return h
+}
+
+fn u32Pair1(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u32.wrap(next())
+    const b = u32.wrap(next())
+    h = mix(h, u64.wrap(a - b))
+  }
+  return h
+}
+
+fn u32Pair2(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u32.wrap(next())
+    const b = u32.wrap(next())
+    h = mix(h, u64.wrap(a * b))
+  }
+  return h
+}
+
+fn u32Pair3(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u32.wrap(next())
+    const b = u32.wrap(next())
+    if (b != 0) { h = mix(h, u64.wrap(a.div(b))) }
+  }
+  return h
+}
+
+fn u32Pair4(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u32.wrap(next())
+    const b = u32.wrap(next())
+    if (b != 0) { h = mix(h, u64.wrap(a % b)) }
+  }
+  return h
+}
+
+fn u32Pair5(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u32.wrap(next())
+    const b = u32.wrap(next())
+    h = mix(h, u64.wrap(a & b))
+  }
+  return h
+}
+
+fn u32Pair6(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u32.wrap(next())
+    const b = u32.wrap(next())
+    h = mix(h, u64.wrap(a | b))
+  }
+  return h
+}
+
+fn u32Pair7(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u32.wrap(next())
+    const b = u32.wrap(next())
+    h = mix(h, u64.wrap(a ^ b))
+  }
+  return h
+}
+
+fn u32Pair8(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u32.wrap(next())
+    const b = u32.wrap(next())
+    h = mix(h, u64.wrap(a << b))
+  }
+  return h
+}
+
+fn u32Pair9(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u32.wrap(next())
+    const b = u32.wrap(next())
+    h = mix(h, u64.wrap(a >> b))
+  }
+  return h
+}
+
+fn u32Pair10(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u32.wrap(next())
+    const b = u32.wrap(next())
+    h = mix(h, u64.wrap(Math.min(a, b)))
+  }
+  return h
+}
+
+fn u32Pair11(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u32.wrap(next())
+    const b = u32.wrap(next())
+    h = mix(h, u64.wrap(Math.max(a, b)))
+  }
+  return h
+}
+
+fn u32Order0(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u32.wrap(next())
+    const b = u32.wrap(next())
+    h = mix(h, a < b ? 1 : 2)
+  }
+  return h
+}
+
+fn u32Order1(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u32.wrap(next())
+    const b = u32.wrap(next())
+    h = mix(h, a <= b ? 1 : 2)
+  }
+  return h
+}
+
+fn u32Order2(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u32.wrap(next())
+    const b = u32.wrap(next())
+    h = mix(h, a > b ? 1 : 2)
+  }
+  return h
+}
+
+fn u32Order3(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u32.wrap(next())
+    const b = u32.wrap(next())
+    h = mix(h, a >= b ? 1 : 2)
+  }
+  return h
+}
+
+fn u32Order4(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u32.wrap(next())
+    const b = u32.wrap(next())
+    h = mix(h, a == b ? 1 : 2)
+  }
+  return h
+}
+
+fn u32Order5(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u32.wrap(next())
+    const b = u32.wrap(next())
+    h = mix(h, a != b ? 1 : 2)
+  }
+  return h
+}
+
+fn u32One0(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u32.wrap(next())
+    h = mix(h, u64.wrap(-a))
+  }
+  return h
+}
+
+fn u32One1(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u32.wrap(next())
+    h = mix(h, u64.wrap(~a))
+  }
+  return h
+}
+
+fn u32One2(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u32.wrap(next())
+    h = mix(h, u64.wrap(Math.abs(a)))
+  }
+  return h
+}
+
+fn u32One3(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u32.wrap(next())
+    h = mix(h, u64.wrap(Math.sign(a)))
+  }
+  return h
+}
+
+fn u32ToI8(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u32.wrap(next())
+    h = mix(h, u64.wrap(i8.wrap(a)))
+  }
+  return h
+}
+
+fn u32ToI16(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u32.wrap(next())
+    h = mix(h, u64.wrap(i16.wrap(a)))
+  }
+  return h
+}
+
+fn u32ToI32(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u32.wrap(next())
+    h = mix(h, u64.wrap(i32.wrap(a)))
+  }
+  return h
+}
+
+fn u32ToI64(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u32.wrap(next())
+    h = mix(h, u64.wrap(i64.wrap(a)))
+  }
+  return h
+}
+
+fn u32ToU8(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u32.wrap(next())
+    h = mix(h, u64.wrap(u8.wrap(a)))
+  }
+  return h
+}
+
+fn u32ToU16(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u32.wrap(next())
+    h = mix(h, u64.wrap(u16.wrap(a)))
+  }
+  return h
+}
+
+fn u32ToU64(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u32.wrap(next())
+    h = mix(h, u64.wrap(u64.wrap(a)))
+  }
+  return h
+}
+
+fn u32Float(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u32.wrap(next())
+    h = mixText(h, float(a))
+  }
+  return h
+}
+
+fn u32Single(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u32.wrap(next())
+    h = mixText(h, float(f32(a)))
+  }
+  return h
+}
+
+fn u64Pair0(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u64.wrap(next())
+    const b = u64.wrap(next())
+    h = mix(h, u64.wrap(a + b))
+  }
+  return h
+}
+
+fn u64Pair1(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u64.wrap(next())
+    const b = u64.wrap(next())
+    h = mix(h, u64.wrap(a - b))
+  }
+  return h
+}
+
+fn u64Pair2(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u64.wrap(next())
+    const b = u64.wrap(next())
+    h = mix(h, u64.wrap(a * b))
+  }
+  return h
+}
+
+fn u64Pair3(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u64.wrap(next())
+    const b = u64.wrap(next())
+    if (b != 0) { h = mix(h, u64.wrap(a.div(b))) }
+  }
+  return h
+}
+
+fn u64Pair4(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u64.wrap(next())
+    const b = u64.wrap(next())
+    if (b != 0) { h = mix(h, u64.wrap(a % b)) }
+  }
+  return h
+}
+
+fn u64Pair5(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u64.wrap(next())
+    const b = u64.wrap(next())
+    h = mix(h, u64.wrap(a & b))
+  }
+  return h
+}
+
+fn u64Pair6(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u64.wrap(next())
+    const b = u64.wrap(next())
+    h = mix(h, u64.wrap(a | b))
+  }
+  return h
+}
+
+fn u64Pair7(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u64.wrap(next())
+    const b = u64.wrap(next())
+    h = mix(h, u64.wrap(a ^ b))
+  }
+  return h
+}
+
+fn u64Pair8(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u64.wrap(next())
+    const b = u64.wrap(next())
+    h = mix(h, u64.wrap(a << b))
+  }
+  return h
+}
+
+fn u64Pair9(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u64.wrap(next())
+    const b = u64.wrap(next())
+    h = mix(h, u64.wrap(a >> b))
+  }
+  return h
+}
+
+fn u64Pair10(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u64.wrap(next())
+    const b = u64.wrap(next())
+    h = mix(h, u64.wrap(Math.min(a, b)))
+  }
+  return h
+}
+
+fn u64Pair11(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u64.wrap(next())
+    const b = u64.wrap(next())
+    h = mix(h, u64.wrap(Math.max(a, b)))
+  }
+  return h
+}
+
+fn u64Order0(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u64.wrap(next())
+    const b = u64.wrap(next())
+    h = mix(h, a < b ? 1 : 2)
+  }
+  return h
+}
+
+fn u64Order1(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u64.wrap(next())
+    const b = u64.wrap(next())
+    h = mix(h, a <= b ? 1 : 2)
+  }
+  return h
+}
+
+fn u64Order2(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u64.wrap(next())
+    const b = u64.wrap(next())
+    h = mix(h, a > b ? 1 : 2)
+  }
+  return h
+}
+
+fn u64Order3(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u64.wrap(next())
+    const b = u64.wrap(next())
+    h = mix(h, a >= b ? 1 : 2)
+  }
+  return h
+}
+
+fn u64Order4(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u64.wrap(next())
+    const b = u64.wrap(next())
+    h = mix(h, a == b ? 1 : 2)
+  }
+  return h
+}
+
+fn u64Order5(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u64.wrap(next())
+    const b = u64.wrap(next())
+    h = mix(h, a != b ? 1 : 2)
+  }
+  return h
+}
+
+fn u64One0(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u64.wrap(next())
+    h = mix(h, u64.wrap(-a))
+  }
+  return h
+}
+
+fn u64One1(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u64.wrap(next())
+    h = mix(h, u64.wrap(~a))
+  }
+  return h
+}
+
+fn u64One2(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u64.wrap(next())
+    h = mix(h, u64.wrap(Math.abs(a)))
+  }
+  return h
+}
+
+fn u64One3(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u64.wrap(next())
+    h = mix(h, u64.wrap(Math.sign(a)))
+  }
+  return h
+}
+
+fn u64ToI8(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u64.wrap(next())
+    h = mix(h, u64.wrap(i8.wrap(a)))
+  }
+  return h
+}
+
+fn u64ToI16(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u64.wrap(next())
+    h = mix(h, u64.wrap(i16.wrap(a)))
+  }
+  return h
+}
+
+fn u64ToI32(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u64.wrap(next())
+    h = mix(h, u64.wrap(i32.wrap(a)))
+  }
+  return h
+}
+
+fn u64ToI64(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u64.wrap(next())
+    h = mix(h, u64.wrap(i64.wrap(a)))
+  }
+  return h
+}
+
+fn u64ToU8(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u64.wrap(next())
+    h = mix(h, u64.wrap(u8.wrap(a)))
+  }
+  return h
+}
+
+fn u64ToU16(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u64.wrap(next())
+    h = mix(h, u64.wrap(u16.wrap(a)))
+  }
+  return h
+}
+
+fn u64ToU32(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u64.wrap(next())
+    h = mix(h, u64.wrap(u32.wrap(a)))
+  }
+  return h
+}
+
+fn u64Float(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u64.wrap(next())
+    h = mixText(h, float(a))
+  }
+  return h
+}
+
+fn u64Single(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = u64.wrap(next())
+    h = mixText(h, float(f32(a)))
+  }
+  return h
+}
+
+fn f32Pair0(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = f32(i32.wrap(next())) / f32(int(u16.wrap(next())) + 1)
+    const b = f32(i32.wrap(next())) / f32(int(u16.wrap(next())) + 1)
+    h = mixText(h, float(a + b))
+  }
+  return h
+}
+
+fn f32Pair1(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = f32(i32.wrap(next())) / f32(int(u16.wrap(next())) + 1)
+    const b = f32(i32.wrap(next())) / f32(int(u16.wrap(next())) + 1)
+    h = mixText(h, float(a - b))
+  }
+  return h
+}
+
+fn f32Pair2(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = f32(i32.wrap(next())) / f32(int(u16.wrap(next())) + 1)
+    const b = f32(i32.wrap(next())) / f32(int(u16.wrap(next())) + 1)
+    h = mixText(h, float(a * b))
+  }
+  return h
+}
+
+fn f32Pair3(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = f32(i32.wrap(next())) / f32(int(u16.wrap(next())) + 1)
+    const b = f32(i32.wrap(next())) / f32(int(u16.wrap(next())) + 1)
+    h = mixText(h, float(a / b))
+  }
+  return h
+}
+
+fn f32Pair4(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = f32(i32.wrap(next())) / f32(int(u16.wrap(next())) + 1)
+    const b = f32(i32.wrap(next())) / f32(int(u16.wrap(next())) + 1)
+    h = mixText(h, float(a % b))
+  }
+  return h
+}
+
+fn f32Pair5(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = f32(i32.wrap(next())) / f32(int(u16.wrap(next())) + 1)
+    const b = f32(i32.wrap(next())) / f32(int(u16.wrap(next())) + 1)
+    h = mixText(h, float(Math.min(a, b)))
+  }
+  return h
+}
+
+fn f32Pair6(): u64 {
+  state = 1
+  let h: u64 = 14695981039346656037
+  for (const _ of 0..<200) {
+    const a = f32(i32.wrap(next())) / f32(int(u16.wrap(next())) + 1)
+    const b = f32(i32.wrap(next())) / f32(int(u16.wrap(next())) + 1)
+    h = mixText(h, float(Math.max(a, b)))
+  }
+  return h
+}
+
+export fn main() {
+  print(`i8 + ${i8Pair0()}`)
+  print(`i8 - ${i8Pair1()}`)
+  print(`i8 * ${i8Pair2()}`)
+  print(`i8 div ${i8Pair3()}`)
+  print(`i8 % ${i8Pair4()}`)
+  print(`i8 & ${i8Pair5()}`)
+  print(`i8 | ${i8Pair6()}`)
+  print(`i8 ^ ${i8Pair7()}`)
+  print(`i8 << ${i8Pair8()}`)
+  print(`i8 >> ${i8Pair9()}`)
+  print(`i8 min ${i8Pair10()}`)
+  print(`i8 max ${i8Pair11()}`)
+  print(`i8 < ${i8Order0()}`)
+  print(`i8 <= ${i8Order1()}`)
+  print(`i8 > ${i8Order2()}`)
+  print(`i8 >= ${i8Order3()}`)
+  print(`i8 == ${i8Order4()}`)
+  print(`i8 != ${i8Order5()}`)
+  print(`i8 neg ${i8One0()}`)
+  print(`i8 ~ ${i8One1()}`)
+  print(`i8 abs ${i8One2()}`)
+  print(`i8 sign ${i8One3()}`)
+  print(`i8 i16.wrap ${i8ToI16()}`)
+  print(`i8 i32.wrap ${i8ToI32()}`)
+  print(`i8 i64.wrap ${i8ToI64()}`)
+  print(`i8 u8.wrap ${i8ToU8()}`)
+  print(`i8 u16.wrap ${i8ToU16()}`)
+  print(`i8 u32.wrap ${i8ToU32()}`)
+  print(`i8 u64.wrap ${i8ToU64()}`)
+  print(`i8 float ${i8Float()}`)
+  print(`i8 f32 ${i8Single()}`)
+  print(`i16 + ${i16Pair0()}`)
+  print(`i16 - ${i16Pair1()}`)
+  print(`i16 * ${i16Pair2()}`)
+  print(`i16 div ${i16Pair3()}`)
+  print(`i16 % ${i16Pair4()}`)
+  print(`i16 & ${i16Pair5()}`)
+  print(`i16 | ${i16Pair6()}`)
+  print(`i16 ^ ${i16Pair7()}`)
+  print(`i16 << ${i16Pair8()}`)
+  print(`i16 >> ${i16Pair9()}`)
+  print(`i16 min ${i16Pair10()}`)
+  print(`i16 max ${i16Pair11()}`)
+  print(`i16 < ${i16Order0()}`)
+  print(`i16 <= ${i16Order1()}`)
+  print(`i16 > ${i16Order2()}`)
+  print(`i16 >= ${i16Order3()}`)
+  print(`i16 == ${i16Order4()}`)
+  print(`i16 != ${i16Order5()}`)
+  print(`i16 neg ${i16One0()}`)
+  print(`i16 ~ ${i16One1()}`)
+  print(`i16 abs ${i16One2()}`)
+  print(`i16 sign ${i16One3()}`)
+  print(`i16 i8.wrap ${i16ToI8()}`)
+  print(`i16 i32.wrap ${i16ToI32()}`)
+  print(`i16 i64.wrap ${i16ToI64()}`)
+  print(`i16 u8.wrap ${i16ToU8()}`)
+  print(`i16 u16.wrap ${i16ToU16()}`)
+  print(`i16 u32.wrap ${i16ToU32()}`)
+  print(`i16 u64.wrap ${i16ToU64()}`)
+  print(`i16 float ${i16Float()}`)
+  print(`i16 f32 ${i16Single()}`)
+  print(`i32 + ${i32Pair0()}`)
+  print(`i32 - ${i32Pair1()}`)
+  print(`i32 * ${i32Pair2()}`)
+  print(`i32 div ${i32Pair3()}`)
+  print(`i32 % ${i32Pair4()}`)
+  print(`i32 & ${i32Pair5()}`)
+  print(`i32 | ${i32Pair6()}`)
+  print(`i32 ^ ${i32Pair7()}`)
+  print(`i32 << ${i32Pair8()}`)
+  print(`i32 >> ${i32Pair9()}`)
+  print(`i32 min ${i32Pair10()}`)
+  print(`i32 max ${i32Pair11()}`)
+  print(`i32 < ${i32Order0()}`)
+  print(`i32 <= ${i32Order1()}`)
+  print(`i32 > ${i32Order2()}`)
+  print(`i32 >= ${i32Order3()}`)
+  print(`i32 == ${i32Order4()}`)
+  print(`i32 != ${i32Order5()}`)
+  print(`i32 neg ${i32One0()}`)
+  print(`i32 ~ ${i32One1()}`)
+  print(`i32 abs ${i32One2()}`)
+  print(`i32 sign ${i32One3()}`)
+  print(`i32 i8.wrap ${i32ToI8()}`)
+  print(`i32 i16.wrap ${i32ToI16()}`)
+  print(`i32 i64.wrap ${i32ToI64()}`)
+  print(`i32 u8.wrap ${i32ToU8()}`)
+  print(`i32 u16.wrap ${i32ToU16()}`)
+  print(`i32 u32.wrap ${i32ToU32()}`)
+  print(`i32 u64.wrap ${i32ToU64()}`)
+  print(`i32 float ${i32Float()}`)
+  print(`i32 f32 ${i32Single()}`)
+  print(`i64 + ${i64Pair0()}`)
+  print(`i64 - ${i64Pair1()}`)
+  print(`i64 * ${i64Pair2()}`)
+  print(`i64 div ${i64Pair3()}`)
+  print(`i64 % ${i64Pair4()}`)
+  print(`i64 & ${i64Pair5()}`)
+  print(`i64 | ${i64Pair6()}`)
+  print(`i64 ^ ${i64Pair7()}`)
+  print(`i64 << ${i64Pair8()}`)
+  print(`i64 >> ${i64Pair9()}`)
+  print(`i64 min ${i64Pair10()}`)
+  print(`i64 max ${i64Pair11()}`)
+  print(`i64 < ${i64Order0()}`)
+  print(`i64 <= ${i64Order1()}`)
+  print(`i64 > ${i64Order2()}`)
+  print(`i64 >= ${i64Order3()}`)
+  print(`i64 == ${i64Order4()}`)
+  print(`i64 != ${i64Order5()}`)
+  print(`i64 neg ${i64One0()}`)
+  print(`i64 ~ ${i64One1()}`)
+  print(`i64 abs ${i64One2()}`)
+  print(`i64 sign ${i64One3()}`)
+  print(`i64 i8.wrap ${i64ToI8()}`)
+  print(`i64 i16.wrap ${i64ToI16()}`)
+  print(`i64 i32.wrap ${i64ToI32()}`)
+  print(`i64 u8.wrap ${i64ToU8()}`)
+  print(`i64 u16.wrap ${i64ToU16()}`)
+  print(`i64 u32.wrap ${i64ToU32()}`)
+  print(`i64 u64.wrap ${i64ToU64()}`)
+  print(`i64 float ${i64Float()}`)
+  print(`i64 f32 ${i64Single()}`)
+  print(`u8 + ${u8Pair0()}`)
+  print(`u8 - ${u8Pair1()}`)
+  print(`u8 * ${u8Pair2()}`)
+  print(`u8 div ${u8Pair3()}`)
+  print(`u8 % ${u8Pair4()}`)
+  print(`u8 & ${u8Pair5()}`)
+  print(`u8 | ${u8Pair6()}`)
+  print(`u8 ^ ${u8Pair7()}`)
+  print(`u8 << ${u8Pair8()}`)
+  print(`u8 >> ${u8Pair9()}`)
+  print(`u8 min ${u8Pair10()}`)
+  print(`u8 max ${u8Pair11()}`)
+  print(`u8 < ${u8Order0()}`)
+  print(`u8 <= ${u8Order1()}`)
+  print(`u8 > ${u8Order2()}`)
+  print(`u8 >= ${u8Order3()}`)
+  print(`u8 == ${u8Order4()}`)
+  print(`u8 != ${u8Order5()}`)
+  print(`u8 neg ${u8One0()}`)
+  print(`u8 ~ ${u8One1()}`)
+  print(`u8 abs ${u8One2()}`)
+  print(`u8 sign ${u8One3()}`)
+  print(`u8 i8.wrap ${u8ToI8()}`)
+  print(`u8 i16.wrap ${u8ToI16()}`)
+  print(`u8 i32.wrap ${u8ToI32()}`)
+  print(`u8 i64.wrap ${u8ToI64()}`)
+  print(`u8 u16.wrap ${u8ToU16()}`)
+  print(`u8 u32.wrap ${u8ToU32()}`)
+  print(`u8 u64.wrap ${u8ToU64()}`)
+  print(`u8 float ${u8Float()}`)
+  print(`u8 f32 ${u8Single()}`)
+  print(`u16 + ${u16Pair0()}`)
+  print(`u16 - ${u16Pair1()}`)
+  print(`u16 * ${u16Pair2()}`)
+  print(`u16 div ${u16Pair3()}`)
+  print(`u16 % ${u16Pair4()}`)
+  print(`u16 & ${u16Pair5()}`)
+  print(`u16 | ${u16Pair6()}`)
+  print(`u16 ^ ${u16Pair7()}`)
+  print(`u16 << ${u16Pair8()}`)
+  print(`u16 >> ${u16Pair9()}`)
+  print(`u16 min ${u16Pair10()}`)
+  print(`u16 max ${u16Pair11()}`)
+  print(`u16 < ${u16Order0()}`)
+  print(`u16 <= ${u16Order1()}`)
+  print(`u16 > ${u16Order2()}`)
+  print(`u16 >= ${u16Order3()}`)
+  print(`u16 == ${u16Order4()}`)
+  print(`u16 != ${u16Order5()}`)
+  print(`u16 neg ${u16One0()}`)
+  print(`u16 ~ ${u16One1()}`)
+  print(`u16 abs ${u16One2()}`)
+  print(`u16 sign ${u16One3()}`)
+  print(`u16 i8.wrap ${u16ToI8()}`)
+  print(`u16 i16.wrap ${u16ToI16()}`)
+  print(`u16 i32.wrap ${u16ToI32()}`)
+  print(`u16 i64.wrap ${u16ToI64()}`)
+  print(`u16 u8.wrap ${u16ToU8()}`)
+  print(`u16 u32.wrap ${u16ToU32()}`)
+  print(`u16 u64.wrap ${u16ToU64()}`)
+  print(`u16 float ${u16Float()}`)
+  print(`u16 f32 ${u16Single()}`)
+  print(`u32 + ${u32Pair0()}`)
+  print(`u32 - ${u32Pair1()}`)
+  print(`u32 * ${u32Pair2()}`)
+  print(`u32 div ${u32Pair3()}`)
+  print(`u32 % ${u32Pair4()}`)
+  print(`u32 & ${u32Pair5()}`)
+  print(`u32 | ${u32Pair6()}`)
+  print(`u32 ^ ${u32Pair7()}`)
+  print(`u32 << ${u32Pair8()}`)
+  print(`u32 >> ${u32Pair9()}`)
+  print(`u32 min ${u32Pair10()}`)
+  print(`u32 max ${u32Pair11()}`)
+  print(`u32 < ${u32Order0()}`)
+  print(`u32 <= ${u32Order1()}`)
+  print(`u32 > ${u32Order2()}`)
+  print(`u32 >= ${u32Order3()}`)
+  print(`u32 == ${u32Order4()}`)
+  print(`u32 != ${u32Order5()}`)
+  print(`u32 neg ${u32One0()}`)
+  print(`u32 ~ ${u32One1()}`)
+  print(`u32 abs ${u32One2()}`)
+  print(`u32 sign ${u32One3()}`)
+  print(`u32 i8.wrap ${u32ToI8()}`)
+  print(`u32 i16.wrap ${u32ToI16()}`)
+  print(`u32 i32.wrap ${u32ToI32()}`)
+  print(`u32 i64.wrap ${u32ToI64()}`)
+  print(`u32 u8.wrap ${u32ToU8()}`)
+  print(`u32 u16.wrap ${u32ToU16()}`)
+  print(`u32 u64.wrap ${u32ToU64()}`)
+  print(`u32 float ${u32Float()}`)
+  print(`u32 f32 ${u32Single()}`)
+  print(`u64 + ${u64Pair0()}`)
+  print(`u64 - ${u64Pair1()}`)
+  print(`u64 * ${u64Pair2()}`)
+  print(`u64 div ${u64Pair3()}`)
+  print(`u64 % ${u64Pair4()}`)
+  print(`u64 & ${u64Pair5()}`)
+  print(`u64 | ${u64Pair6()}`)
+  print(`u64 ^ ${u64Pair7()}`)
+  print(`u64 << ${u64Pair8()}`)
+  print(`u64 >> ${u64Pair9()}`)
+  print(`u64 min ${u64Pair10()}`)
+  print(`u64 max ${u64Pair11()}`)
+  print(`u64 < ${u64Order0()}`)
+  print(`u64 <= ${u64Order1()}`)
+  print(`u64 > ${u64Order2()}`)
+  print(`u64 >= ${u64Order3()}`)
+  print(`u64 == ${u64Order4()}`)
+  print(`u64 != ${u64Order5()}`)
+  print(`u64 neg ${u64One0()}`)
+  print(`u64 ~ ${u64One1()}`)
+  print(`u64 abs ${u64One2()}`)
+  print(`u64 sign ${u64One3()}`)
+  print(`u64 i8.wrap ${u64ToI8()}`)
+  print(`u64 i16.wrap ${u64ToI16()}`)
+  print(`u64 i32.wrap ${u64ToI32()}`)
+  print(`u64 i64.wrap ${u64ToI64()}`)
+  print(`u64 u8.wrap ${u64ToU8()}`)
+  print(`u64 u16.wrap ${u64ToU16()}`)
+  print(`u64 u32.wrap ${u64ToU32()}`)
+  print(`u64 float ${u64Float()}`)
+  print(`u64 f32 ${u64Single()}`)
+  print(`f32 + ${f32Pair0()}`)
+  print(`f32 - ${f32Pair1()}`)
+  print(`f32 * ${f32Pair2()}`)
+  print(`f32 / ${f32Pair3()}`)
+  print(`f32 % ${f32Pair4()}`)
+  print(`f32 min ${f32Pair5()}`)
+  print(`f32 max ${f32Pair6()}`)
+}

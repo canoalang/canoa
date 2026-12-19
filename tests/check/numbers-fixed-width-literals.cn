@@ -1,0 +1,23 @@
+export fn main() {
+  const a: u8 = 256 //~ literal-out-of-range
+  const b: u8 = -1 //~ literal-out-of-range
+  const c: i8 = -128
+  const d: u64 = 18446744073709551615
+  const e: i64 = 9223372036854775808 //~ literal-out-of-range
+  const f: f32 = 16777217 //~ literal-out-of-range
+  const g: f32 = 1e39 //~ literal-out-of-range
+  const h: f32 = 0.1
+  const i: u16 = 1.5 //~ literal-out-of-range
+  const j: i32 = 1e3
+  _ = u8(1) + 256 //~ literal-out-of-range
+  _ = u8(300) //~ always-traps
+  _ = u8(-1) //~ always-traps
+  _ = u8.wrap(300)
+  _ = j.div(0) //~ always-traps
+  _ = j % 0 //~ always-traps
+  _ = u8(2.5) //~ constraint-not-met
+  _ = i32("7") //~ constraint-not-met
+  _ = [a, b]
+  _ = [c]
+  _ = `${d} ${e} ${f} ${g} ${h} ${i}`
+}

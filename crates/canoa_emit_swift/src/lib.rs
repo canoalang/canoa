@@ -13,7 +13,7 @@ mod target_tests;
 #[cfg(test)]
 mod tests;
 
-use canoa_base::{FxHashSet, IdVec, Idx, Span, Target};
+use canoa_base::{Fixed, FxHashSet, IdVec, Idx, Span, Target};
 use canoa_ir::{
     Arg, ArmValue, AssignOp, BinOp, Block, Call, Callee, CodeWriter, EmitOptions, Expr, ExprKind,
     FileIr, Func, Intrinsic, Isolation, ItemKind, ItemRef, LabelId, Lit, Local, LocalId, LocalRepr,
@@ -410,6 +410,7 @@ impl<'a> File<'a> {
             Type::Bool => "Bool",
             Type::Int => "Int",
             Type::Float => "Double",
+            Type::Fixed(fixed) => fixed_name(*fixed),
             Type::String => "String",
             Type::Char => "Unicode.Scalar",
             Type::Optional(inner) if matches!(self.ty(*inner), Type::Fn { .. }) => {
@@ -2074,7 +2075,7 @@ impl<'a> Body<'a> {
     fn expr_text(&self, w: &mut CodeWriter, e: &Expr) {
         match &e.kind {
             ExprKind::Exit(_) => unreachable!("legalize splits expression exits for Swift"),
-            ExprKind::Lit(lit) => w.text(&literal(lit)),
+            ExprKind::Lit(lit) => w.text(&typed_literal(lit, self.base(e.ty))),
             ExprKind::FnRef(item, captures) => {
                 let func = self.file.func_of(*item);
                 let name = self.file.fn_name(func);
@@ -2249,10 +2250,16 @@ impl<'a> Body<'a> {
                     _ => w.text(&name),
                 }
             }
-            ExprKind::Call(call) => self.call(w, call),
+            ExprKind::Call(call) => self.call(w, call, e.ty),
             ExprKind::Unary { op, operand, .. } => match op {
-                UnOp::Neg => {
-                    w.text("(-");
+                UnOp::Neg | UnOp::BitNot => {
+                    let wraps = *op == UnOp::Neg
+                        && matches!(self.ty(operand.ty), Type::Fixed(fixed) if fixed.is_whole());
+                    w.text(match op {
+                        UnOp::Neg if wraps => "(0 &- ",
+                        UnOp::Neg => "(-",
+                        _ => "(~",
+                    });
                     self.operand(w, Operand::Expr(operand), Class::Atom);
                     w.text(")");
                 }
@@ -2313,7 +2320,7 @@ impl<'a> Body<'a> {
             Pattern::Wild => "_".into(),
             Pattern::Null => "nil".into(),
             Pattern::Lit(value) => {
-                let value = literal(value);
+                let value = typed_literal(value, self.base(ty));
                 if matches!(self.ty(ty), Type::Optional(_)) {
                     format!(".some({value})")
                 } else {
@@ -2414,18 +2421,24 @@ impl<'a> Body<'a> {
     /// The class of the printed form of `e`; it follows the forms of `expr_text`.
     fn class(&self, e: &Expr) -> Class {
         match &e.kind {
-            ExprKind::Lit(lit) if literal(lit).starts_with('-') => Class::Prefix,
+            ExprKind::Lit(lit) if typed_literal(lit, self.base(e.ty)).starts_with('-') => {
+                Class::Prefix
+            }
             ExprKind::Unary { op: UnOp::Not, .. } => Class::Prefix,
             ExprKind::Binary { op, lhs, .. } => binary_class(*op, self.ty(lhs.ty)),
             ExprKind::Call(call) => match call.callee {
                 Callee::Fn(item) if self.file.func_of(item).is_async => Class::Other,
                 Callee::Intrinsic(Intrinsic::IntMIN) => Class::Prefix,
-                Callee::Intrinsic(Intrinsic::IntConstruct) => self.class(arg(call, 0)),
-                Callee::Intrinsic(Intrinsic::FloatConstruct | Intrinsic::StringConstruct)
-                    if self.ty(arg(call, 0).ty) == self.ty(e.ty) =>
-                {
+                Callee::Intrinsic(Intrinsic::MathAbs) if matches!(self.ty(e.ty), Type::Fixed(fixed) if fixed.is_whole() && !fixed.is_signed()) => {
                     self.class(arg(call, 0))
                 }
+                Callee::Intrinsic(
+                    Intrinsic::IntConstruct
+                    | Intrinsic::FloatConstruct
+                    | Intrinsic::FixedConstruct
+                    | Intrinsic::FixedWrap
+                    | Intrinsic::StringConstruct,
+                ) if self.ty(arg(call, 0).ty) == self.ty(e.ty) => self.class(arg(call, 0)),
                 _ => Class::Atom,
             },
             _ => Class::Atom,
@@ -2511,15 +2524,52 @@ impl<'a> Body<'a> {
             (Type::Int, BinOp::Rem) if mark.zero_test => self.call_form(w, "cnIntRem", &[a, b]),
             (Type::Int, BinOp::Rem) => self.infix(w, a, "%", b, true),
             (Type::Int, BinOp::Pow) => self.call_form(w, "cnIntPow", &[a, b]),
+            (Type::Fixed(Fixed::F32), BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div) => {
+                let op = match op {
+                    BinOp::Add => "+",
+                    BinOp::Sub => "-",
+                    BinOp::Mul => "*",
+                    _ => "/",
+                };
+                self.infix(w, a, op, b, false);
+            }
+            (Type::Fixed(fixed), BinOp::Rem) if fixed.is_whole() => {
+                if mark.zero_test || is_minus_one(b) {
+                    self.call_form(w, "cnWrapRem", &[a, b]);
+                } else {
+                    self.member_form(w, a, "remainderReportingOverflow(dividingBy: ", b);
+                    w.text(".partialValue");
+                }
+            }
+            (
+                Type::Fixed(_),
+                BinOp::Add
+                | BinOp::Sub
+                | BinOp::Mul
+                | BinOp::BitAnd
+                | BinOp::BitOr
+                | BinOp::BitXor
+                | BinOp::Shl
+                | BinOp::Shr,
+            ) => {
+                let op = match op {
+                    BinOp::Add => "&+",
+                    BinOp::Sub => "&-",
+                    BinOp::Mul => "&*",
+                    BinOp::BitAnd => "&",
+                    BinOp::BitOr => "|",
+                    BinOp::BitXor => "^",
+                    BinOp::Shl => "&<<",
+                    _ => "&>>",
+                };
+                self.infix(w, a, op, b, true);
+            }
             (Type::Float, BinOp::Add) => self.infix(w, a, "+", b, false),
             (Type::Float, BinOp::Sub) => self.infix(w, a, "-", b, false),
             (Type::Float, BinOp::Mul) => self.infix(w, a, "*", b, false),
             (Type::Float, BinOp::Div) => self.infix(w, a, "/", b, false),
-            (Type::Float, BinOp::Rem) => {
-                self.operand(w, a, Class::Atom);
-                w.text(".truncatingRemainder(dividingBy: ");
-                self.operand(w, b, Class::Other);
-                w.text(")");
+            (Type::Float | Type::Fixed(Fixed::F32), BinOp::Rem) => {
+                self.member_form(w, a, "truncatingRemainder(dividingBy: ", b);
             }
             (Type::Float, BinOp::Pow) => self.call_form(w, "cnFloatPow", &[a, b]),
             (Type::Bool, BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge) => {
@@ -2543,14 +2593,30 @@ impl<'a> Body<'a> {
             (_, BinOp::Eq) => self.infix(w, a, "==", b, true),
             (_, BinOp::Ne) => self.infix(w, a, "!=", b, true),
             (
-                Type::Int | Type::Float | Type::Char,
+                Type::Int | Type::Float | Type::Fixed(_) | Type::Char,
                 BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge,
             ) => self.infix(w, a, comparison(op), b, false),
             _ => panic!("the checker gives `{op:?}` no operands of the type `{ty:?}`"),
         }
     }
 
-    fn call(&self, w: &mut CodeWriter, call: &Call) {
+    /// `a.name(b)`; `name` ends with the open parenthesis and the label.
+    fn member_form(&self, w: &mut CodeWriter, a: Operand, name: &str, b: Operand) {
+        self.operand(w, a, Class::Atom);
+        w.text(&format!(".{name}"));
+        self.operand(w, b, Class::Other);
+        w.text(")");
+    }
+
+    /// The type without its optional part.
+    fn base(&self, ty: TypeId) -> &Type {
+        match self.ty(ty) {
+            Type::Optional(inner) => self.ty(*inner),
+            ty => ty,
+        }
+    }
+
+    fn call(&self, w: &mut CodeWriter, call: &Call, result: TypeId) {
         let args: Vec<Operand> = call
             .args
             .iter()
@@ -2637,11 +2703,18 @@ impl<'a> Body<'a> {
                 }
             }
             Callee::Local(local) => self.call_form(w, &self.local(local), &args),
-            Callee::Intrinsic(key) => self.intrinsic(w, key, call, &args),
+            Callee::Intrinsic(key) => self.intrinsic(w, key, call, &args, result),
         }
     }
 
-    fn intrinsic(&self, w: &mut CodeWriter, key: Intrinsic, call: &Call, args: &[Operand]) {
+    fn intrinsic(
+        &self,
+        w: &mut CodeWriter,
+        key: Intrinsic,
+        call: &Call,
+        args: &[Operand],
+        result: TypeId,
+    ) {
         match key {
             Intrinsic::ArrayJoin => {
                 let Type::Array(element) = self.ty(arg(call, 0).ty) else {
@@ -3006,17 +3079,50 @@ impl<'a> Body<'a> {
             Intrinsic::CorePrint => self.print(w, arg(call, 0)),
             Intrinsic::CoreAssert => self.call_form(w, "cnAssert", args),
             Intrinsic::CoreTrap => self.call_form(w, "cnTrap", args),
-            // `int(x)` of an `int` is `x`: M1 has no other whole-number type.
-            Intrinsic::IntConstruct => self.expr(w, arg(call, 0)),
+            Intrinsic::IntConstruct
+            | Intrinsic::FloatConstruct
+            | Intrinsic::FixedConstruct
+            | Intrinsic::FixedWrap => {
+                let value = arg(call, 0);
+                let (from, to) = (self.ty(value.ty), self.ty(result));
+                let name = self.file.type_name(result);
+                match (from, to) {
+                    _ if from == to => self.expr(w, value),
+                    (Type::Fixed(Fixed::U64), Type::Int) => self.call_form(w, "cnIntFromU64", args),
+                    (_, Type::Int) if call.fit_test => self.call_form(w, "cnIntFromI64", args),
+                    (_, Type::Fixed(Fixed::F32)) if *from != Type::Float => {
+                        w.text("Float(");
+                        self.call_form(w, "Double", args);
+                        w.text(")");
+                    }
+                    (_, Type::Fixed(fixed)) if fixed.is_whole() => {
+                        w.text(&if call.fit_test {
+                            "cnFit(".to_owned()
+                        } else {
+                            format!("{name}(truncatingIfNeeded: ")
+                        });
+                        self.expr(w, value);
+                        w.text(&if call.fit_test {
+                            format!(", {name}.self)")
+                        } else {
+                            ")".to_owned()
+                        });
+                    }
+                    _ => self.call_form(w, &name, args),
+                }
+            }
+            Intrinsic::FixedDiv if call.mark.zero_test || is_minus_one(args[1]) => {
+                self.call_form(w, "cnWrapDiv", args)
+            }
+            Intrinsic::FixedDiv => {
+                self.member_form(w, args[0], "dividedReportingOverflow(by: ", args[1]);
+                w.text(".partialValue");
+            }
             Intrinsic::IntMIN => w.text("-9007199254740991"),
             Intrinsic::IntParse => self.call_form(w, "cnParseInt", args),
             Intrinsic::IntMAX => w.text("9007199254740991"),
             Intrinsic::IntDiv if call.mark.zero_test => self.call_form(w, "cnIntDiv", args),
             Intrinsic::IntDiv => self.infix(w, args[0], "/", args[1], true),
-            Intrinsic::FloatConstruct => match self.ty(arg(call, 0).ty) {
-                Type::Int => self.call_form(w, "Double", args),
-                _ => self.expr(w, arg(call, 0)),
-            },
             Intrinsic::FloatNaN => w.text("Double.nan"),
             Intrinsic::FloatInfinity => w.text("Double.infinity"),
             Intrinsic::MathFloor => self.rounding(w, args[0], ".down"),
@@ -3035,6 +3141,12 @@ impl<'a> Body<'a> {
             Intrinsic::StringConstruct => match self.ty(arg(call, 0).ty) {
                 Type::String => self.expr(w, arg(call, 0)),
                 Type::Int | Type::Char => self.call_form(w, "String", args),
+                Type::Fixed(fixed) if fixed.is_whole() => self.call_form(w, "String", args),
+                Type::Fixed(_) => {
+                    w.text("cnFloatText(");
+                    self.call_form(w, "Double", args);
+                    w.text(")");
+                }
                 Type::Float => self.call_form(w, "cnFloatText", args),
                 Type::Bool => self.call_form(w, "String", args),
                 Type::Param(_)
@@ -3063,7 +3175,41 @@ impl<'a> Body<'a> {
 
     /// A function on numbers and scalars (numbers-and-text, sections 6.1, 6.2 and 6.5).
     fn number_function(&self, w: &mut CodeWriter, key: Intrinsic, call: &Call, args: &[Operand]) {
-        let int = self.ty(arg(call, 0).ty) == &Type::Int;
+        let ty = self.ty(arg(call, 0).ty);
+        let int = match ty {
+            Type::Int => true,
+            Type::Fixed(fixed) => fixed.is_whole(),
+            _ => false,
+        };
+        if let Type::Fixed(fixed) = ty {
+            match key {
+                Intrinsic::MathAbs if int => {
+                    return if fixed.is_signed() {
+                        self.call_form(w, "cnWrapAbs", args)
+                    } else {
+                        self.operand(w, args[0], Class::Other)
+                    };
+                }
+                Intrinsic::MathSign if int && !fixed.is_signed() => {
+                    w.text("Swift.min(");
+                    self.operand(w, args[0], Class::Other);
+                    return w.text(", 1)");
+                }
+                Intrinsic::MathSign | Intrinsic::MathMin | Intrinsic::MathMax if !int => {
+                    w.text(match key {
+                        Intrinsic::MathSign => "Float(cnFloatSign(",
+                        Intrinsic::MathMin => "Float(cnFloatMin(",
+                        _ => "Float(cnFloatMax(",
+                    });
+                    for (index, value) in args.iter().enumerate() {
+                        w.text(if index == 0 { "" } else { ", " });
+                        self.call_form(w, "Double", &[*value]);
+                    }
+                    return w.text("))");
+                }
+                _ => {}
+            }
+        }
         let name = match key {
             Intrinsic::FloatIsNaN | Intrinsic::FloatIsFinite => {
                 self.operand(w, args[0], Class::Atom);
@@ -3192,6 +3338,12 @@ impl<'a> Body<'a> {
                     self.expr(w, e);
                     w.text(")");
                 }
+                Type::Fixed(fixed) => {
+                    let (head, tail) = written(*fixed, out);
+                    w.text(&head);
+                    self.expr(w, e);
+                    w.text(tail);
+                }
                 Type::Bool => {
                     // spec gap: Swift warns for a statically known ternary condition; String(Bool)
                     // preserves the required boolean text without an unreachable-branch warning.
@@ -3208,6 +3360,10 @@ impl<'a> Body<'a> {
                             w.text(&format!("{out}.write(cn_v)"))
                         }
                         Type::Float => w.text(&format!("cnWriteFloat(&{out}, cn_v)")),
+                        Type::Fixed(fixed) => {
+                            let (head, tail) = written(*fixed, out);
+                            w.text(&format!("{head}cn_v{tail}"));
+                        }
                         Type::Bool => w.text(&format!("{out}.write(String(cn_v))")),
                         other => panic!("an optional template hole of type {other:?}"),
                     }
@@ -3238,6 +3394,52 @@ fn arg(call: &Call, i: usize) -> &Expr {
     }
 }
 
+/// spec gap: swiftc 6.4.2 rejects `MIN.dividedReportingOverflow(by: -1)` on two constants, so a literal `-1`
+/// keeps the function of the runtime.
+fn is_minus_one(divisor: Operand) -> bool {
+    matches!(
+        divisor,
+        Operand::Expr(Expr {
+            kind: ExprKind::Lit(Lit::Int(-1)),
+            ..
+        })
+    )
+}
+
+/// The Swift type of a fixed width (NUM3).
+fn fixed_name(fixed: Fixed) -> &'static str {
+    match fixed {
+        Fixed::I8 => "Int8",
+        Fixed::I16 => "Int16",
+        Fixed::I32 => "Int32",
+        Fixed::I64 => "Int64",
+        Fixed::U8 => "UInt8",
+        Fixed::U16 => "UInt16",
+        Fixed::U32 => "UInt32",
+        Fixed::U64 => "UInt64",
+        Fixed::F32 => "Float",
+    }
+}
+
+/// What stands around a value of a fixed width that goes into the writer `out` (sections 7.1 and 7.2).
+fn written(fixed: Fixed, out: &str) -> (String, &'static str) {
+    match fixed {
+        Fixed::F32 => (format!("cnWriteFloat(&{out}, Double("), "))"),
+        Fixed::I64 | Fixed::U64 => (format!("{out}.write("), ")"),
+        _ => (format!("{out}.write(Int("), "))"),
+    }
+}
+
+/// A literal of the type `ty` (`language/numbers-and-text.md`, section 2.4).
+fn typed_literal(lit: &Lit, ty: &Type) -> String {
+    match (lit, ty) {
+        (Lit::Int(_) | Lit::Float(_), Type::Fixed(fixed)) => {
+            format!("{}({})", fixed_name(*fixed), literal(lit))
+        }
+        _ => literal(lit),
+    }
+}
+
 fn literal(lit: &Lit) -> String {
     match lit {
         Lit::Null => "nil".into(),
@@ -3262,8 +3464,14 @@ fn comparison(op: BinOp) -> &'static str {
 /// The class of the form that `binary` prints.
 fn binary_class(op: BinOp, ty: &Type) -> Class {
     match (ty, op) {
-        (Type::Float, BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div)
-        | (Type::Int | Type::Float, BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge) => Class::Other,
+        (
+            Type::Float | Type::Fixed(Fixed::F32),
+            BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div,
+        )
+        | (
+            Type::Int | Type::Float | Type::Fixed(_),
+            BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge,
+        ) => Class::Other,
         (Type::String, BinOp::Ne) => Class::Prefix,
         _ => Class::Atom,
     }

@@ -424,6 +424,41 @@ nonisolated func cnIntFromFloat(_ x: Double) -> Int {
     return Int(x)
 }
 
+// MARK: - The fixed widths (`language/numbers-and-text.md`, sections 6.3 and 6.5)
+
+/// `a.div(b)`: toward zero; `MIN.div(-1)` is `MIN`.
+@inline(__always)
+nonisolated func cnWrapDiv<T: FixedWidthInteger>(_ a: T, _ b: T) -> T {
+    if b == 0 { cnTrap("division by zero") }
+    return a.dividedReportingOverflow(by: b).partialValue
+}
+
+/// `a % b`: the sign of `a`; `MIN % -1` is 0.
+@inline(__always)
+nonisolated func cnWrapRem<T: FixedWidthInteger>(_ a: T, _ b: T) -> T {
+    if b == 0 { cnTrap("division by zero") }
+    return a.remainderReportingOverflow(dividingBy: b).partialValue
+}
+
+@inline(__always)
+nonisolated func cnWrapAbs<T: FixedWidthInteger & SignedInteger>(_ a: T) -> T { a < 0 ? 0 &- a : a }
+
+/// `T(x)` with `fitTest`.
+@inline(__always)
+nonisolated func cnFit<T: FixedWidthInteger, U: BinaryInteger>(_ x: U, _ type: T.Type) -> T {
+    guard let value = T(exactly: x) else { cnTrap("conversion out of range") }
+    return value
+}
+
+@inline(__always)
+nonisolated func cnIntFromI64(_ x: Int64) -> Int { cnIntIn(Int(x)) }
+
+@inline(__always)
+nonisolated func cnIntFromU64(_ x: UInt64) -> Int {
+    if x > 9_007_199_254_740_991 { cnTrap("conversion out of range") }
+    return Int(x)
+}
+
 // MARK: - `float` (`language/numbers-and-text.md`, sections 4.3, 6.2 and 7.2)
 
 /// The step of `Math.round`: the nearest whole number, a half toward +infinity. Swift `rounded()` takes a half
@@ -1137,6 +1172,16 @@ nonisolated public func cnArrayExtreme<T>(_ values: [T], _ cmp: (T, T) -> Int, _
     return best
 }
 
+/// `join` of the fixed widths.
+nonisolated public func cnJoin<T: CnShow>(_ values: [T], _ separator: String) -> String {
+    var out = CnWriter(capacity: 0)
+    for (index, value) in values.enumerated() {
+        if index > 0 { out.write(separator) }
+        value.cnShow(&out)
+    }
+    return out.finish()
+}
+
 nonisolated public func cnJoin(_ values: [Int], _ separator: String) -> String {
     var out = CnWriter(capacity: 0)
     for (index, value) in values.enumerated() {
@@ -1170,6 +1215,20 @@ nonisolated public protocol CnEq {
 }
 extension Int: CnEq {
     nonisolated public func cnEq(_ other: Int) -> Bool { self == other }
+}
+extension CnEq where Self: FixedWidthInteger {
+    nonisolated public func cnEq(_ other: Self) -> Bool { self == other }
+}
+extension Int8: CnEq {}
+extension Int16: CnEq {}
+extension Int32: CnEq {}
+extension Int64: CnEq {}
+extension UInt8: CnEq {}
+extension UInt16: CnEq {}
+extension UInt32: CnEq {}
+extension UInt64: CnEq {}
+extension Float: CnEq {
+    nonisolated public func cnEq(_ other: Float) -> Bool { self == other }
 }
 extension Bool: CnEq {
     nonisolated public func cnEq(_ other: Bool) -> Bool { self == other }
@@ -1387,6 +1446,18 @@ extension String: CnShow {
 }
 extension Bool: CnShow { nonisolated public func cnShow(_ out: inout CnWriter) { out.write(self ? "true" : "false") } }
 extension Int: CnShow { nonisolated public func cnShow(_ out: inout CnWriter) { out.write(self) } }
+extension CnShow where Self: FixedWidthInteger {
+    nonisolated public func cnShow(_ out: inout CnWriter) { out.write(String(self)) }
+}
+extension Int8: CnShow {}
+extension Int16: CnShow {}
+extension Int32: CnShow {}
+extension Int64: CnShow {}
+extension UInt8: CnShow {}
+extension UInt16: CnShow {}
+extension UInt32: CnShow {}
+extension UInt64: CnShow {}
+extension Float: CnShow { nonisolated public func cnShow(_ out: inout CnWriter) { cnWriteFloat(&out, Double(self)) } }
 extension Double: CnShow { nonisolated public func cnShow(_ out: inout CnWriter) { cnWriteFloat(&out, self) } }
 extension Never: CnShow { nonisolated public func cnShow(_ out: inout CnWriter) {} }
 extension CnVoid: CnShow { nonisolated public func cnShow(_ out: inout CnWriter) {} }
@@ -1421,6 +1492,20 @@ extension Bool: CnCompare {
 }
 extension Int: CnCompare {
     nonisolated public func cnCmp(_ other: Int) -> Int { self < other ? -1 : (self > other ? 1 : 0) }
+}
+extension CnCompare where Self: FixedWidthInteger {
+    nonisolated public func cnCmp(_ other: Self) -> Int { self < other ? -1 : (self > other ? 1 : 0) }
+}
+extension Int8: CnCompare {}
+extension Int16: CnCompare {}
+extension Int32: CnCompare {}
+extension Int64: CnCompare {}
+extension UInt8: CnCompare {}
+extension UInt16: CnCompare {}
+extension UInt32: CnCompare {}
+extension UInt64: CnCompare {}
+extension Float: CnCompare {
+    nonisolated public func cnCmp(_ other: Float) -> Int { Double(self).cnCmp(Double(other)) }
 }
 extension Double: CnCompare {
     nonisolated public func cnCmp(_ other: Double) -> Int {
@@ -1526,6 +1611,14 @@ nonisolated public struct CnStr: Hashable, Sendable {
 }
 extension String: CnKey { nonisolated public var cnHashKey: CnStr { CnStr(s: self) } }
 extension Int: CnKey {}
+extension Int8: CnKey {}
+extension Int16: CnKey {}
+extension Int32: CnKey {}
+extension Int64: CnKey {}
+extension UInt8: CnKey {}
+extension UInt16: CnKey {}
+extension UInt32: CnKey {}
+extension UInt64: CnKey {}
 extension Bool: CnKey {}
 extension Unicode.Scalar: CnKey {}
 

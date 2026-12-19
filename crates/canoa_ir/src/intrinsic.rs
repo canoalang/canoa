@@ -27,6 +27,10 @@ pub enum Intrinsic {
     IntMIN,
     IntMAX,
     IntDiv,
+    /// `T(x)`, `T.wrap(x)` and `x.div(y)` of a fixed width; the types give `T` (NUM3, NUM6).
+    FixedConstruct,
+    FixedWrap,
+    FixedDiv,
     FloatConstruct,
     FloatNaN,
     FloatInfinity,
@@ -214,6 +218,12 @@ static INT_MAX: IntrinsicInfo = global("int.MAX", &[], Effect::Pure);
 static INT_DIV: IntrinsicInfo = IntrinsicInfo {
     receiver: true,
     ..global("int.div", &[PLAIN], Effect::MayTrap)
+};
+static FIXED_CONSTRUCT: IntrinsicInfo = global("fixed.construct", &[PLAIN], Effect::MayTrap);
+static FIXED_WRAP: IntrinsicInfo = global("fixed.wrap", &[PLAIN], Effect::Pure);
+static FIXED_DIV: IntrinsicInfo = IntrinsicInfo {
+    receiver: true,
+    ..global("fixed.div", &[PLAIN], Effect::MayTrap)
 };
 static FLOAT_CONSTRUCT: IntrinsicInfo = global("float.construct", &[PLAIN], Effect::Pure);
 static FLOAT_NAN: IntrinsicInfo = global("float.NaN", &[], Effect::Pure);
@@ -772,6 +782,9 @@ pub fn info(key: Intrinsic) -> &'static IntrinsicInfo {
         Intrinsic::IntMIN => &INT_MIN,
         Intrinsic::IntMAX => &INT_MAX,
         Intrinsic::IntDiv => &INT_DIV,
+        Intrinsic::FixedConstruct => &FIXED_CONSTRUCT,
+        Intrinsic::FixedWrap => &FIXED_WRAP,
+        Intrinsic::FixedDiv => &FIXED_DIV,
         Intrinsic::FloatConstruct => &FLOAT_CONSTRUCT,
         Intrinsic::FloatNaN => &FLOAT_NAN,
         Intrinsic::FloatInfinity => &FLOAT_INFINITY,
@@ -886,7 +899,7 @@ mod tests {
     use super::*;
     use Intrinsic as I;
 
-    const ALL: [Intrinsic; 124] = [
+    const ALL: [Intrinsic; 127] = [
         I::CorePrint,
         I::CoreAssert,
         I::CoreTestFail,
@@ -905,6 +918,9 @@ mod tests {
         I::IntMIN,
         I::IntMAX,
         I::IntDiv,
+        I::FixedConstruct,
+        I::FixedWrap,
+        I::FixedDiv,
         I::FloatConstruct,
         I::FloatNaN,
         I::FloatInfinity,
@@ -1041,6 +1057,7 @@ mod tests {
                 I::ErrorName,
                 I::ErrorMessage,
                 I::IntDiv,
+                I::FixedDiv,
                 I::FloatIsNaN,
                 I::FloatIsFinite,
                 I::FloatToFixed,

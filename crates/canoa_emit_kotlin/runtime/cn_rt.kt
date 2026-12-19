@@ -9,6 +9,9 @@ import kotlin.system.exitProcess
 @JvmName("cnJoinInt")
 fun cnJoin(values: List<Long>, separator: String): String = values.joinToString(separator)
 
+@JvmName("cnJoinFixed")
+fun cnJoin(values: List<Comparable<*>>, separator: String): String = values.joinToString(separator)
+
 @JvmName("cnJoinBool")
 fun cnJoin(values: List<Boolean>, separator: String): String = values.joinToString(separator)
 
@@ -404,8 +407,173 @@ fun cnRoundHalfUp(x: Double): Double {
     return if (x - f >= 0.5) f + 1.0 else f
 }
 
+// The fixed widths (numbers-and-text, sections 6.3 and 6.5): `.div`, `%` and the conversions with their tests.
+
+fun cnDiv(a: Byte, b: Byte): Byte {
+    if (b.toInt() == 0) cnTrap("division by zero")
+    return (a / b).toByte()
+}
+
+fun cnRem(a: Byte, b: Byte): Byte {
+    if (b.toInt() == 0) cnTrap("division by zero")
+    return (a % b).toByte()
+}
+
+fun cnDiv(a: Short, b: Short): Short {
+    if (b.toInt() == 0) cnTrap("division by zero")
+    return (a / b).toShort()
+}
+
+fun cnRem(a: Short, b: Short): Short {
+    if (b.toInt() == 0) cnTrap("division by zero")
+    return (a % b).toShort()
+}
+
+fun cnDiv(a: Int, b: Int): Int {
+    if (b == 0) cnTrap("division by zero")
+    return a / b
+}
+
+fun cnRem(a: Int, b: Int): Int {
+    if (b == 0) cnTrap("division by zero")
+    return a % b
+}
+
+fun cnDiv(a: Long, b: Long): Long {
+    if (b == 0L) cnTrap("division by zero")
+    return a / b
+}
+
+fun cnRem(a: Long, b: Long): Long {
+    if (b == 0L) cnTrap("division by zero")
+    return a % b
+}
+
+fun cnDiv(a: UByte, b: UByte): UByte {
+    if (b.toInt() == 0) cnTrap("division by zero")
+    return (a / b).toUByte()
+}
+
+fun cnRem(a: UByte, b: UByte): UByte {
+    if (b.toInt() == 0) cnTrap("division by zero")
+    return (a % b).toUByte()
+}
+
+fun cnDiv(a: UShort, b: UShort): UShort {
+    if (b.toInt() == 0) cnTrap("division by zero")
+    return (a / b).toUShort()
+}
+
+fun cnRem(a: UShort, b: UShort): UShort {
+    if (b.toInt() == 0) cnTrap("division by zero")
+    return (a % b).toUShort()
+}
+
+fun cnDiv(a: UInt, b: UInt): UInt {
+    if (b == 0u) cnTrap("division by zero")
+    return a / b
+}
+
+fun cnRem(a: UInt, b: UInt): UInt {
+    if (b == 0u) cnTrap("division by zero")
+    return a % b
+}
+
+fun cnDiv(a: ULong, b: ULong): ULong {
+    if (b == 0uL) cnTrap("division by zero")
+    return a / b
+}
+
+fun cnRem(a: ULong, b: ULong): ULong {
+    if (b == 0uL) cnTrap("division by zero")
+    return a % b
+}
+
+fun cnToI8(x: Long): Byte {
+    if (x < -128L || x > 127L) cnTrap("conversion out of range")
+    return x.toByte()
+}
+
+fun cnToI8(x: ULong): Byte {
+    if (x > 127uL) cnTrap("conversion out of range")
+    return x.toByte()
+}
+
+fun cnToI16(x: Long): Short {
+    if (x < -32768L || x > 32767L) cnTrap("conversion out of range")
+    return x.toShort()
+}
+
+fun cnToI16(x: ULong): Short {
+    if (x > 32767uL) cnTrap("conversion out of range")
+    return x.toShort()
+}
+
+fun cnToI32(x: Long): Int {
+    if (x < -2147483648L || x > 2147483647L) cnTrap("conversion out of range")
+    return x.toInt()
+}
+
+fun cnToI32(x: ULong): Int {
+    if (x > 2147483647uL) cnTrap("conversion out of range")
+    return x.toInt()
+}
+
+fun cnToI64(x: ULong): Long {
+    if (x > 9223372036854775807uL) cnTrap("conversion out of range")
+    return x.toLong()
+}
+
+fun cnToU8(x: Long): UByte {
+    if (x < 0L || x > 255L) cnTrap("conversion out of range")
+    return x.toUByte()
+}
+
+fun cnToU8(x: ULong): UByte {
+    if (x > 255uL) cnTrap("conversion out of range")
+    return x.toUByte()
+}
+
+fun cnToU16(x: Long): UShort {
+    if (x < 0L || x > 65535L) cnTrap("conversion out of range")
+    return x.toUShort()
+}
+
+fun cnToU16(x: ULong): UShort {
+    if (x > 65535uL) cnTrap("conversion out of range")
+    return x.toUShort()
+}
+
+fun cnToU32(x: Long): UInt {
+    if (x < 0L || x > 4294967295L) cnTrap("conversion out of range")
+    return x.toUInt()
+}
+
+fun cnToU32(x: ULong): UInt {
+    if (x > 4294967295uL) cnTrap("conversion out of range")
+    return x.toUInt()
+}
+
+fun cnToU64(x: Long): ULong {
+    if (x < 0L) cnTrap("conversion out of range")
+    return x.toULong()
+}
+
+fun cnIntFromI64(x: Long): Long {
+    if (x > CN_MAX_INT || x < -CN_MAX_INT) cnTrap("conversion out of range")
+    return x
+}
+
+fun cnIntFromU64(x: ULong): Long {
+    if (x > 9007199254740991uL) cnTrap("conversion out of range")
+    return x.toLong()
+}
+
 // endregion
 // region float
+
+@JvmName("cnJoinF32")
+fun cnJoin(values: List<Float>, separator: String): String = cnJoin(values.map { it.toDouble() }, separator)
 
 @JvmName("cnJoinFloat")
 fun cnJoin(values: List<Double>, separator: String): String {

@@ -233,6 +233,11 @@ struct Table {
     values: IdVec<TypeId, TypeData>,
     ids: FxHashMap<TypeData, TypeId>,
 }
+/// The names of the types whose call converts a value: `T.wrap` exists for the eight from `i8`.
+const CONVERSIONS: [&str; 12] = [
+    "int", "float", "char", "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32",
+];
+
 impl Table {
     fn put(&mut self, ty: TypeData) -> TypeId {
         if let Some(id) = self.ids.get(&ty) {
@@ -376,6 +381,7 @@ impl Table {
                     .collect::<Vec<_>>()
                     .join(", ")
             ),
+            TypeData::Fixed(fixed) => fixed.name().into(),
             TypeData::Fn { .. } => "function".into(),
             _ => "type".into(),
         }
@@ -1022,6 +1028,7 @@ fn written_type_in(
                 "char" => TypeData::Char,
                 "void" => TypeData::Void,
                 "never" => TypeData::Never,
+                name if let Some(fixed) = Fixed::named(name) => TypeData::Fixed(fixed),
                 "Map" => {
                     if arguments.len() == 2 {
                         TypeData::Map(arguments[0], arguments[1])
@@ -1762,26 +1769,33 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 self.table.put(TypeData::String)
             }
             Expr::Unary(op, value) => {
-                let t = self.value(
-                    value,
-                    expected.filter(|t| {
-                        matches!(self.table.values[*t], TypeData::Int | TypeData::Float)
-                    }),
-                );
+                let t = self.value(value, expected.filter(|t| self.is_number(*t)));
                 match op {
                     UnOp::Not => {
                         self.bool(value, t);
                         self.table.put(TypeData::Bool)
                     }
                     UnOp::Neg
-                        if matches!(
-                            self.table.values[t],
-                            TypeData::Int | TypeData::Float | TypeData::Error | TypeData::Never
-                        ) =>
+                        if self.is_number(t)
+                            || matches!(
+                                self.table.values[t],
+                                TypeData::Error | TypeData::Never
+                            ) =>
                     {
                         t
                     }
-                    UnOp::Neg if matches!(self.table.values[t], TypeData::Optional(_)) => {
+                    UnOp::BitNot
+                        if self.is_fixed_whole(t)
+                            || matches!(
+                                self.table.values[t],
+                                TypeData::Error | TypeData::Never
+                            ) =>
+                    {
+                        t
+                    }
+                    UnOp::Neg | UnOp::BitNot
+                        if matches!(self.table.values[t], TypeData::Optional(_)) =>
+                    {
                         self.error(
                             "optional-operand",
                             span,
@@ -1801,11 +1815,17 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                                 "operator-types"
                             },
                             span,
-                            format!(
-                                "`{}` takes one whole-number type, `i8` to `u64`, and found `{}`.",
-                                if op == UnOp::BitNot { "~" } else { "-" },
-                                self.table.text(t, self.sigs)
-                            ),
+                            if op == UnOp::BitNot {
+                                format!(
+                                    "`~` takes one whole-number type, `i8` to `u64`, and found `{}`.",
+                                    self.table.text(t, self.sigs)
+                                )
+                            } else {
+                                format!(
+                                    "`-` takes a number, and found `{}`.",
+                                    self.table.text(t, self.sigs)
+                                )
+                            },
                         );
                         self.table.put(TypeData::Error)
                     }
@@ -2151,6 +2171,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 && self.assignment.is_some_and(|(value, _)| value == id)
             {
                 self.error("start-as-float", span, "Start it as `0.0`.");
+            } else if self.fixed_width_mismatch(id, ty, want) {
             } else if !self.raw_enum_mismatch(id, ty, want) && !self.record_mismatch(id, ty, want) {
                 self.error(
                     "type-mismatch",
@@ -2206,48 +2227,80 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             Lit::Char(_) => self.table.put(TypeData::Char),
             Lit::Bool(_) => self.table.put(TypeData::Bool),
             Lit::Str(_) => self.table.put(TypeData::String),
-            Lit::Int(text) => {
-                let float = expected.is_some_and(|t| {
-                    let base = match self.table.values[t] {
-                        TypeData::Optional(inner) => inner,
-                        _ => t,
-                    };
-                    matches!(self.table.values[base], TypeData::Float)
-                });
-                if float {
-                    if whole_literal_float(&text).is_some() {
-                        self.table.put(TypeData::Float)
-                    } else {
-                        self.error(
-                            "literal-out-of-range",
-                            span,
-                            format!("`{text}` is not held exactly by `float`."),
-                        );
-                        self.table.put(TypeData::Error)
-                    }
-                } else if integer(&text)
-                    .is_none_or(|v| !(-9_007_199_254_740_991..=9_007_199_254_740_991).contains(&v))
-                {
-                    self.error("literal-out-of-range",span,format!("`{text}` does not fit `int`, whose range is `-9007199254740991..=9007199254740991`."));
-                    self.table.put(TypeData::Error)
-                } else {
-                    self.table.put(TypeData::Int)
-                }
-            }
-            Lit::Float(text) => {
-                let value = text.replace('_', "").parse::<f64>();
-                if value.is_err() || value.is_ok_and(|v| !v.is_finite()) {
-                    self.error(
-                        "literal-out-of-range",
-                        span,
-                        format!("`{text}` does not fit `float`, whose range is finite binary64`."),
-                    );
-                    self.table.put(TypeData::Error)
-                } else {
-                    self.table.put(TypeData::Float)
-                }
-            }
+            Lit::Int(text) => self.number_literal(&text, false, id, expected),
+            Lit::Float(text) => self.number_literal(&text, true, id, expected),
         }
+    }
+    /// A number literal takes the expected number type when that type holds it (NUM4).
+    fn number_literal(
+        &mut self,
+        text: &str,
+        fraction: bool,
+        id: ExprId,
+        expected: Option<TypeId>,
+    ) -> TypeId {
+        let base = expected.map(|ty| match self.table.values[ty] {
+            TypeData::Optional(inner) => inner,
+            _ => ty,
+        });
+        let own = if fraction {
+            TypeData::Float
+        } else {
+            TypeData::Int
+        };
+        let ty = match base.map(|base| &self.table.values[base]) {
+            Some(TypeData::Fixed(fixed)) => TypeData::Fixed(*fixed),
+            Some(TypeData::Float) => TypeData::Float,
+            // A literal with a fraction keeps its own type, whose mismatch names the conversion.
+            Some(TypeData::Int) if fraction && whole_value(text).is_some() => TypeData::Int,
+            _ => own,
+        };
+        let range = match &ty {
+            TypeData::Fixed(fixed) if fixed.is_whole() => Some(fixed.range()),
+            TypeData::Int => Some((-9_007_199_254_740_991, 9_007_199_254_740_991)),
+            _ => None,
+        };
+        let message = if let Some((least, greatest)) = range {
+            (!whole_value(text).is_some_and(|value| (least..=greatest).contains(&value))).then(
+                || {
+                    let name = match &ty {
+                        TypeData::Fixed(fixed) => fixed.name(),
+                        _ => "int",
+                    };
+                    format!(
+                        "`{text}` does not fit `{name}`, whose range is `{least}..={greatest}`."
+                    )
+                },
+            )
+        } else {
+            let single = matches!(ty, TypeData::Fixed(_));
+            let name = if single { "f32" } else { "float" };
+            let exact = if fraction {
+                let clean = text.replace('_', "");
+                let finite = if single {
+                    clean.parse::<f32>().is_ok_and(f32::is_finite)
+                } else {
+                    clean.parse::<f64>().is_ok_and(f64::is_finite)
+                };
+                finite.then_some(0.0)
+            } else {
+                whole_literal_float(text)
+                    .filter(|value| !single || f64::from(*value as f32) == *value)
+            };
+            match exact {
+                Some(_) => None,
+                None if fraction => Some(format!(
+                    "`{text}` does not fit `{name}`, whose range is finite binary{}.",
+                    if single { 32 } else { 64 }
+                )),
+                None => Some(format!("`{text}` is not held exactly by `{name}`.")),
+            }
+        };
+        if let Some(message) = message {
+            self.error("literal-out-of-range", self.spans.exprs[id], message);
+            return self.table.put(TypeData::Error);
+        }
+        self.table.put(ty)
     }
     fn lookup(&mut self, name: Symbol, id: ExprId, expected: Option<TypeId>) -> TypeId {
         let local = if self.typing.replay.is_some() {
@@ -3253,19 +3306,20 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             match self.name(qual) {
                 "int" => Some("int"),
                 "float" => Some("float"),
-                _ => None,
+                name => Fixed::named(name).map(Fixed::name),
             }
         } else {
             None
         };
         if let Some(owner) = static_type {
-            let primitive = self.table.put(if owner == "int" {
-                TypeData::Int
-            } else {
-                TypeData::Float
+            let fixed = Fixed::named(owner);
+            let primitive = self.table.put(match owner {
+                "int" => TypeData::Int,
+                "float" => TypeData::Float,
+                _ => TypeData::Fixed(fixed.expect("a number type")),
             });
             self.out.exprs[receiver] = primitive;
-            if word == "parse" {
+            if word == "parse" && fixed.is_none() {
                 if optional {
                     self.error(
                         "never-null",
@@ -3288,7 +3342,15 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 };
                 return self.table.function(params, result, *is_async);
             }
-            if (owner == "int" && matches!(word.as_str(), "MAX" | "MIN"))
+            if word == "wrap" && fixed.is_some_and(Fixed::is_whole) {
+                self.diagnostics.push(unsupported(
+                    self.spans.exprs[id],
+                    &format!("`{owner}.wrap` as a value"),
+                ));
+                return self.table.put(TypeData::Error);
+            }
+            if ((owner == "int" || fixed.is_some_and(Fixed::is_whole))
+                && matches!(word.as_str(), "MAX" | "MIN"))
                 || (owner == "float"
                     && matches!(word.as_str(), "NaN" | "Infinity" | "MAX" | "EPSILON"))
             {
@@ -3718,6 +3780,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             TypeData::Bool => "bool",
             TypeData::Char => "char",
             TypeData::Named(def, _) => &self.sigs.defs[&def].name,
+            TypeData::Fixed(fixed) => fixed.name(),
             _ => "type",
         };
         // An `int` has the methods of `float` through the implicit conversion (NUM6).
@@ -3725,7 +3788,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             ("int", "isNaN" | "isFinite" | "toFixed") => "float",
             _ => owner,
         };
-        if matches!(owner, "int" | "float" | "string" | "char")
+        if (matches!(owner, "int" | "float" | "string" | "char") || Fixed::named(owner).is_some())
             && let Some(def) = self.prelude_member(member_owner, &word)
             && let DefKind::Fn {
                 receiver: Some(_),
@@ -3792,19 +3855,34 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 })
     }
 
-    /// `int(x)`, `float(x)` and `char(x)` (NUM6; prelude-and-std, section 4.1).
+    /// `int(x)`, `u8(x)`, `u8.wrap(x)`, `char(x)` (NUM6; prelude-and-std, section 4.1).
     fn conversion(&mut self, callee: ExprId, args: &[Arg], id: ExprId) -> TypeId {
-        let Expr::Name(name) = self.body.exprs[callee] else {
-            unreachable!("a conversion names its type")
+        let (name, member) = match self.body.exprs[callee] {
+            Expr::Name(name) => (name, "construct"),
+            Expr::Member { receiver, .. } => match self.body.exprs[receiver] {
+                Expr::Name(name) => (name, "wrap"),
+                _ => unreachable!("a wrap names its type"),
+            },
+            _ => unreachable!("a conversion names its type"),
         };
-        let word = self.name(name).to_owned();
-        let result = self.table.put(match word.as_str() {
+        let target = self.name(name).to_owned();
+        let word = if member == "wrap" {
+            format!("{target}.wrap")
+        } else {
+            target.clone()
+        };
+        let fixed = Fixed::named(&target);
+        let result = self.table.put(match target.as_str() {
             "int" => TypeData::Int,
             "float" => TypeData::Float,
-            _ => TypeData::Char,
+            "char" => TypeData::Char,
+            _ => TypeData::Fixed(fixed.expect("a number type")),
         });
         self.out.exprs[callee] = result;
-        self.out.res[callee] = self.prelude_member(&word, "construct").map(Res::Def);
+        self.out.res[callee] = self.prelude_member(&target, member).map(Res::Def);
+        if let Expr::Member { receiver, .. } = self.body.exprs[callee] {
+            self.out.exprs[receiver] = result;
+        }
         let [Arg::Value(value)] = args else {
             for arg in args {
                 self.value(arg_expr(arg), None);
@@ -3823,12 +3901,42 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             return result;
         }
         let found = self.value(*value, None);
-        let message = match (&self.table.values[found], word.as_str()) {
-            (TypeData::Int | TypeData::Error | TypeData::Never, _)
-            | (TypeData::Float, "float") => return result,
-            (TypeData::Float, _) => "`int(x)` takes a whole number. Choose the rounding: `Math.floor(x)`, `Math.ceil(x)`, `Math.trunc(x)` or `Math.round(x)`.".to_owned(),
-            (TypeData::String, _) => format!("`{word}(x)` converts a number. To read a text write `{word}.parse(s)`."),
-            _ => format!("`{word}(x)` converts a number, and this value is a `{}`.", self.table.text(found, self.sigs)),
+        let whole = target == "int" || fixed.is_some_and(Fixed::is_whole);
+        let source = self.source(self.spans.exprs[*value]).to_owned();
+        // The four rounding functions take a `float`, and an `f32` never converts by itself (NUM3).
+        let rounded = if self.is_fixed(found) {
+            format!("float({source})")
+        } else {
+            source
+        };
+        let found_text = self.table.text(found, self.sigs);
+        let message = match &self.table.values[found] {
+            TypeData::Error | TypeData::Never => return result,
+            TypeData::Float | TypeData::Fixed(Fixed::F32) if target == "int" => format!(
+                "`int(x)` does not round a `{found_text}`. Write `Math.floor({rounded})`, `Math.ceil({rounded})`, `Math.trunc({rounded})` or `Math.round({rounded})`."
+            ),
+            TypeData::Float | TypeData::Fixed(Fixed::F32) if whole => format!(
+                "`{word}(x)` does not round a `{found_text}`. Write `{word}(Math.trunc({rounded}))`."
+            ),
+            TypeData::Int | TypeData::Float | TypeData::Fixed(_) => {
+                if let Some(fixed) = fixed
+                    && whole
+                    && member == "construct"
+                    && let Some(literal) = self.literal_int(*value)
+                    && !(fixed.range().0..=fixed.range().1).contains(&literal)
+                {
+                    self.error(
+                        "always-traps",
+                        self.spans.exprs[id],
+                        "This always traps with `conversion out of range`.",
+                    );
+                }
+                return result;
+            }
+            TypeData::String if matches!(target.as_str(), "int" | "float") => {
+                format!("`{word}(x)` converts a number. To read a text write `{word}.parse(s)`.")
+            }
+            _ => format!("`{word}(x)` converts a number, and this value is a `{found_text}`."),
         };
         self.error("constraint-not-met", self.spans.exprs[*value], message);
         result
@@ -3849,10 +3957,22 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         self.out.res[callee] = self.prelude_member("Math", &word).map(Res::Def);
         self.out.exprs[receiver] = error;
         self.out.exprs[callee] = error;
-        let found = args
-            .iter()
-            .map(|arg| self.value(arg_expr(arg), None))
-            .collect::<Vec<_>>();
+        // A literal takes the fixed width of the other arguments.
+        let literal = |checker: &Self, arg: &Arg| {
+            collections::numeric_literal(checker.body, arg_expr(arg)).is_some()
+        };
+        let mut found = vec![error; args.len()];
+        for (arg, ty) in args.iter().zip(&mut found) {
+            if !literal(self, arg) {
+                *ty = self.value(arg_expr(arg), None);
+            }
+        }
+        let fixed = found.iter().copied().find(|ty| self.is_fixed(*ty));
+        for (arg, ty) in args.iter().zip(&mut found) {
+            if literal(self, arg) {
+                *ty = self.value(arg_expr(arg), fixed);
+            }
+        }
         let many = matches!(word.as_str(), "min" | "max");
         if many && let [Arg::Spread(array)] = args {
             let write = format!("{}.{word}()", self.text(*array));
@@ -3896,7 +4016,20 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         }
         let mut result = TypeData::Int;
         for (arg, ty) in args.iter().zip(&found) {
+            if let Some(fixed) = fixed
+                && *ty != fixed
+                && self.is_number(*ty)
+            {
+                let message = self.fixed_width_message(*ty, fixed);
+                self.error(
+                    "fixed-width-mismatch",
+                    self.spans.exprs[arg_expr(arg)],
+                    message,
+                );
+                return error;
+            }
             match self.table.values[*ty] {
+                TypeData::Fixed(_) => {}
                 TypeData::Int => {}
                 TypeData::Float => result = TypeData::Float,
                 TypeData::Error | TypeData::Never => return error,
@@ -3914,7 +4047,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 }
             }
         }
-        let result = self.table.put(result);
+        let result = fixed.unwrap_or_else(|| self.table.put(result));
         for (arg, ty) in args.iter().zip(found) {
             let value = arg_expr(arg);
             self.out.exprs[value] = self.coerce(value, ty, result);
@@ -4427,7 +4560,13 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         expected: Option<TypeId>,
     ) -> TypeId {
         let span = self.spans.exprs[id];
-        if self.prelude_name(callee, &["int", "float", "char"]) {
+        if self.prelude_name(callee, &CONVERSIONS) {
+            return self.conversion(callee, &args, id);
+        }
+        if let Expr::Member { receiver, name, .. } = self.body.exprs[callee]
+            && self.name(name) == "wrap"
+            && self.prelude_name(receiver, &CONVERSIONS[3..11])
+        {
             return self.conversion(callee, &args, id);
         }
         if let Expr::Member { receiver, name, .. } = self.body.exprs[callee]
@@ -5067,7 +5206,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             param_sigs.unwrap_or_default(),
             changes_receiver,
         );
-        if intrinsic == Some("int.div")
+        if intrinsic.is_some_and(|key| key.ends_with(".div"))
             && args
                 .first()
                 .is_some_and(|a| self.literal_int(arg_expr(a)) == Some(0))
@@ -5094,10 +5233,12 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         if matches!(self.table.values[base], TypeData::Error) {
             return Some(base);
         }
-        if !matches!(self.table.values[base], TypeData::Int | TypeData::Float) {
+        if !self.is_number(base) {
             return None;
         }
-        let base = if collections::numeric_literal(self.body, literal) == Some(true) {
+        let base = if collections::numeric_literal(self.body, literal) == Some(true)
+            && matches!(self.table.values[base], TypeData::Int)
+        {
             self.table.put(TypeData::Float)
         } else {
             base
@@ -5323,20 +5464,6 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         id: ExprId,
         expected: Option<TypeId>,
     ) -> TypeId {
-        if matches!(
-            op,
-            BinOp::BitAnd | BinOp::BitOr | BinOp::BitXor | BinOp::Shl | BinOp::Shr
-        ) {
-            self.error(
-                "bit-operator-types",
-                self.spans.exprs[id],
-                format!(
-                    "`{}` takes one whole-number type, `i8` to `u64`, and found `int`.",
-                    op_text(op)
-                ),
-            );
-            return self.table.put(TypeData::Error);
-        }
         if op == BinOp::Coalesce {
             return self.coalesce(left, right, id, expected);
         }
@@ -5382,7 +5509,9 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             || self.empty_array(right)
             || self.needs_variant_context(right)
             || equality && matches!(self.body.exprs[right], Expr::Lit(Lit::Str(_)));
-        let (left_ty, right_ty) = if left_context && !right_context {
+        let (left_ty, right_ty) = if matches!(op, BinOp::Shl | BinOp::Shr) {
+            (self.value(left, None), self.value(right, None))
+        } else if left_context && !right_context {
             let right_ty = self.value(right, None);
             let expected = if equality && self.raw_enum_def(right_ty).is_some() {
                 Some(right_ty)
@@ -5470,10 +5599,31 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 return self.table.put(TypeData::Bool);
             }
         }
-        if matches!(self.table.values[left_ty], TypeData::Int) {
+        if matches!(
+            op,
+            BinOp::BitAnd | BinOp::BitOr | BinOp::BitXor | BinOp::Shl | BinOp::Shr
+        ) {
+            if !self.bit_operands(op, left_ty, right_ty) {
+                let found = self.bit_operand_text(op, left_ty, right_ty);
+                self.error(
+                    "bit-operator-types",
+                    self.spans.exprs[id],
+                    format!(
+                        "`{}` takes one whole-number type, `i8` to `u64`, and found {found}.",
+                        op_text(op)
+                    ),
+                );
+                return self.table.put(TypeData::Error);
+            }
+            return left_ty;
+        }
+        if matches!(self.table.values[left_ty], TypeData::Int) || self.is_fixed_whole(left_ty) {
             let trap = if op == BinOp::Rem && self.literal_int(right) == Some(0) {
                 Some("division by zero")
-            } else if op == BinOp::Pow && self.literal_int(right).is_some_and(|n| n < 0) {
+            } else if op == BinOp::Pow
+                && matches!(self.table.values[left_ty], TypeData::Int)
+                && self.literal_int(right).is_some_and(|n| n < 0)
+            {
                 Some("negative exponent")
             } else {
                 None
@@ -5485,6 +5635,12 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                     format!("This always traps with `{trap}`."),
                 );
             }
+        }
+        if (self.is_fixed(left_ty) || self.is_fixed(right_ty))
+            && self.is_number(left_ty)
+            && self.is_number(right_ty)
+        {
+            return self.fixed_operator(op, left, right, id, left_ty, right_ty);
         }
         let a = &self.table.values[left_ty];
         let b = &self.table.values[right_ty];
@@ -5632,6 +5788,141 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         self.error(key, self.spans.exprs[id], message);
         self.table.put(TypeData::Error)
     }
+    fn is_fixed(&self, ty: TypeId) -> bool {
+        matches!(self.table.values[ty], TypeData::Fixed(_))
+    }
+    fn is_fixed_whole(&self, ty: TypeId) -> bool {
+        matches!(self.table.values[ty], TypeData::Fixed(fixed) if fixed.is_whole())
+    }
+    fn is_number(&self, ty: TypeId) -> bool {
+        matches!(self.table.values[ty], TypeData::Int | TypeData::Float) || self.is_fixed(ty)
+    }
+    /// Two whole numbers of one fixed width, or a shift with any whole count (NUM3).
+    fn bit_operands(&self, op: BinOp, left: TypeId, right: TypeId) -> bool {
+        self.is_fixed_whole(left)
+            && if matches!(op, BinOp::Shl | BinOp::Shr) {
+                self.is_fixed_whole(right) || matches!(self.table.values[right], TypeData::Int)
+            } else {
+                left == right
+            }
+    }
+    fn bit_operand_text(&self, op: BinOp, left: TypeId, right: TypeId) -> String {
+        let text = |ty| format!("`{}`", self.table.text(ty, self.sigs));
+        if !self.is_fixed_whole(left) {
+            text(left)
+        } else if matches!(op, BinOp::Shl | BinOp::Shr) || !self.is_fixed_whole(right) {
+            text(right)
+        } else {
+            format!("{} and {}", text(left), text(right))
+        }
+    }
+    /// An arithmetic operator or a comparison on numbers, one of them of a fixed width (types 6.6).
+    fn fixed_operator(
+        &mut self,
+        op: BinOp,
+        left: ExprId,
+        right: ExprId,
+        id: ExprId,
+        left_ty: TypeId,
+        right_ty: TypeId,
+    ) -> TypeId {
+        let span = self.spans.exprs[id];
+        if left_ty != right_ty {
+            let message = self.fixed_width_message(left_ty, right_ty);
+            self.error("fixed-width-mismatch", span, message);
+            return self.table.put(TypeData::Error);
+        }
+        match op {
+            BinOp::Div if self.is_fixed_whole(left_ty) => {
+                let (a, b) = (
+                    self.source(self.spans.exprs[left]).to_owned(),
+                    self.source(self.spans.exprs[right]).to_owned(),
+                );
+                let a = if matches!(
+                    self.body.exprs[left],
+                    Expr::Binary(..) | Expr::Unary(..) | Expr::Cond { .. }
+                ) && !a.starts_with('(')
+                {
+                    format!("({a})")
+                } else {
+                    a
+                };
+                let write = format!("{a}.div({b})");
+                let mut diagnostic = diag(
+                    "whole-division",
+                    span,
+                    format!(
+                        "`/` is not defined on `{}`. Write `{write}`.",
+                        self.table.text(left_ty, self.sigs)
+                    ),
+                );
+                let title = format!("Write `{write}`");
+                diagnostic
+                    .fixes
+                    .push(fix(self.file, title, false, vec![(span, write)]));
+                self.diagnostics.push(diagnostic);
+                left_ty
+            }
+            BinOp::Pow => {
+                let message = format!(
+                    "`**` is not defined on `{}`. Convert first: `float({}) ** {}`.",
+                    self.table.text(left_ty, self.sigs),
+                    self.source(self.spans.exprs[left]),
+                    self.source(self.spans.exprs[right]),
+                );
+                self.error("fixed-width-power", span, message);
+                self.table.put(TypeData::Error)
+            }
+            BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => {
+                self.table.put(TypeData::Bool)
+            }
+            _ => left_ty,
+        }
+    }
+    fn fixed_width_message(&self, left: TypeId, right: TypeId) -> String {
+        let (left, right) = (
+            self.table.text(left, self.sigs),
+            self.table.text(right, self.sigs),
+        );
+        format!("`{left}` and `{right}` are different number types. Convert one: `{left}(x)`.")
+    }
+    /// A number where a number of another fixed-width type is expected (types 5.1).
+    fn fixed_width_mismatch(&mut self, id: ExprId, got: TypeId, want: TypeId) -> bool {
+        let want = match self.table.values[want] {
+            TypeData::Optional(inner) => inner,
+            _ => want,
+        };
+        if !(self.is_fixed(got) || self.is_fixed(want))
+            || !self.is_number(got)
+            || !self.is_number(want)
+        {
+            return false;
+        }
+        let span = self.spans.exprs[id];
+        let target = self.table.text(want, self.sigs);
+        let source = self.source(span);
+        // A conversion to a whole number takes no fraction (NUM6).
+        let write = match (&self.table.values[got], &self.table.values[want]) {
+            (_, TypeData::Float | TypeData::Fixed(Fixed::F32)) => format!("{target}({source})"),
+            (TypeData::Float, _) => format!("{target}(Math.trunc({source}))"),
+            (TypeData::Fixed(Fixed::F32), _) => format!("{target}(Math.trunc(float({source})))"),
+            _ => format!("{target}({source})"),
+        };
+        let mut diagnostic = diag(
+            "fixed-width-mismatch",
+            span,
+            format!(
+                "`{}` and `{target}` are different number types. Convert one: `{write}`.",
+                self.table.text(got, self.sigs)
+            ),
+        );
+        let title = format!("Write `{write}`");
+        diagnostic
+            .fixes
+            .push(fix(self.file, title, false, vec![(span, write)]));
+        self.diagnostics.push(diagnostic);
+        true
+    }
     fn bool(&mut self, id: ExprId, ty: TypeId) {
         if !matches!(
             self.table.values[ty],
@@ -5644,7 +5935,10 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 self.spans.exprs[id],
                 format!("`{text}` is a `{name}`, not a `bool`."),
             );
-            if matches!(self.table.values[ty], TypeData::Int | TypeData::Float) {
+            if matches!(
+                self.table.values[ty],
+                TypeData::Int | TypeData::Float | TypeData::Fixed(_)
+            ) {
                 d.fixes.push(fix(
                     self.file,
                     "Compare with zero",
@@ -6016,12 +6310,47 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                     if op == BinOp::Div && matches!(self.table.values[ty], TypeData::Int) {
                         self.error("division-gives-float", self.spans.stmts[id], "`/` gives a `float`. Write `n.div(2)` (toward zero) or `Math.floor(n / 2)` (down).");
                     }
-                    let got = self.value(value, Some(ty));
-                    if !matches!(self.table.values[got], TypeData::Error)
+                    let shift = matches!(op, BinOp::Shl | BinOp::Shr);
+                    let got = self.value(value, (!shift).then_some(ty));
+                    let bits = shift || matches!(op, BinOp::BitAnd | BinOp::BitOr | BinOp::BitXor);
+                    if bits
+                        && !matches!(self.table.values[got], TypeData::Error)
+                        && !matches!(self.table.values[ty], TypeData::Error)
+                    {
+                        if !self.bit_operands(op, ty, got) {
+                            let found = self.bit_operand_text(op, ty, got);
+                            self.error(
+                                "bit-operator-types",
+                                self.spans.stmts[id],
+                                format!(
+                                    "`{}=` takes one whole-number type, `i8` to `u64`, and found {found}.",
+                                    op_text(op)
+                                ),
+                            );
+                        }
+                    } else if op == BinOp::Div && self.is_fixed_whole(ty) {
+                        let (a, b) = (
+                            self.source(self.spans.exprs[place]),
+                            self.source(self.spans.exprs[value]),
+                        );
+                        let write = format!("{a} = {a}.div({b})");
+                        let message = format!(
+                            "`/` is not defined on `{}`. Write `{write}`.",
+                            self.table.text(ty, self.sigs)
+                        );
+                        let span = self.spans.stmts[id];
+                        let mut diagnostic = diag("whole-division", span, message);
+                        let title = format!("Write `{write}`");
+                        diagnostic
+                            .fixes
+                            .push(fix(self.file, title, false, vec![(span, write)]));
+                        self.diagnostics.push(diagnostic);
+                    } else if !matches!(self.table.values[got], TypeData::Error)
                         && !matches!(self.table.values[ty], TypeData::Error)
                     {
                         let a = &self.table.values[ty];
                         if !(matches!(a, TypeData::Int | TypeData::Float)
+                            || matches!(a, TypeData::Fixed(_)) && op != BinOp::Pow
                             || op == BinOp::Add && matches!(a, TypeData::String))
                         {
                             self.error(
@@ -6044,10 +6373,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             }
             Stmt::Step { place, .. } => {
                 let ty = self.value(place, None);
-                if !matches!(
-                    self.table.values[ty],
-                    TypeData::Int | TypeData::Float | TypeData::Error
-                ) {
+                if !self.is_number(ty) && !matches!(self.table.values[ty], TypeData::Error) {
                     self.error(
                         "operator-types",
                         self.spans.exprs[place],
@@ -6622,6 +6948,31 @@ pub fn whole_literal_float(text: &str) -> Option<f64> {
         .unwrap_or(&exact)
         .trim_start_matches('0');
     (exact == digits.trim_start_matches('0')).then_some(value)
+}
+
+/// The exact value of a number literal, when it is whole and an `i128` holds it.
+pub fn whole_value(text: &str) -> Option<i128> {
+    integer(text).or_else(|| {
+        let text = text.replace('_', "").to_lowercase();
+        let (mantissa, exponent) = text.split_once('e').unwrap_or((&text, "0"));
+        let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+        let fraction = fraction.trim_end_matches('0');
+        let digits = format!("{whole}{fraction}");
+        if digits.trim_start_matches(['-', '0']).is_empty() {
+            return Some(0);
+        }
+        let zeros = exponent
+            .parse::<i64>()
+            .ok()?
+            .checked_sub(fraction.len() as i64)?;
+        let digits = digits.parse::<i128>().ok()?;
+        let power = 10i128.checked_pow(u32::try_from(zeros.unsigned_abs()).ok()?)?;
+        if zeros >= 0 {
+            digits.checked_mul(power)
+        } else {
+            (digits % power == 0).then(|| digits / power)
+        }
+    })
 }
 
 pub(crate) fn integer(text: &str) -> Option<i128> {

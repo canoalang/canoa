@@ -96,7 +96,7 @@ fn expr(kind: ExprKind, ty: TypeId) -> Expr {
 }
 
 fn int(value: i64) -> Expr {
-    expr(ExprKind::Lit(Lit::Int(value)), INT)
+    expr(ExprKind::Lit(Lit::Int(value.into())), INT)
 }
 
 fn float(value: f64) -> Expr {

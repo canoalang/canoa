@@ -195,6 +195,57 @@ pub fn int_from_float(x: f64) -> i64 {
     x as i64
 }
 
+// ----- The fixed widths (NUM3, NUM6; `numbers-and-text.md`, sections 6.3 and 6.5) -----
+
+/// The whole-number types of a fixed width.
+pub trait CnWhole: Copy {
+    fn wrap_div(self, by: Self) -> Option<Self>;
+    fn wrap_rem(self, by: Self) -> Option<Self>;
+}
+
+/// `a.div(b)`: toward zero; `MIN.div(-1)` is `MIN`.
+#[inline(always)]
+pub fn wrap_div<T: CnWhole>(a: T, b: T) -> T {
+    match a.wrap_div(b) {
+        Some(quotient) => quotient,
+        None => trap("division by zero"),
+    }
+}
+
+/// `a % b`: the sign of `a`; `MIN % -1` is 0.
+#[inline(always)]
+pub fn wrap_rem<T: CnWhole>(a: T, b: T) -> T {
+    match a.wrap_rem(b) {
+        Some(remainder) => remainder,
+        None => trap("division by zero"),
+    }
+}
+
+/// `T(x)` with `fitTest`.
+#[inline(always)]
+pub fn fit<T: TryFrom<U>, U>(x: U) -> T {
+    match T::try_from(x) {
+        Ok(value) => value,
+        Err(_) => trap("conversion out of range"),
+    }
+}
+
+#[inline(always)]
+pub fn int_from_i64(x: i64) -> i64 {
+    if out_of_range(x) {
+        trap("conversion out of range")
+    }
+    x
+}
+
+#[inline(always)]
+pub fn int_from_u64(x: u64) -> i64 {
+    if x > MAX as u64 {
+        trap("conversion out of range")
+    }
+    x as i64
+}
+
 // ----- `float` (NUM2; `numbers-and-text.md`, sections 4 and 6.2) -----
 
 /// The step of `Math.round`: the nearest whole number, a tie toward +Infinity. `f64::round` takes a
@@ -329,6 +380,11 @@ pub fn to_fixed_text(x: f64, d: i64) -> String {
 
 /// Appends the decimal digits of `x`, with `-` in front of a negative value. No allocation.
 pub fn write_int(out: &mut String, x: i64) {
+    let _ = write!(out, "{x}");
+}
+
+/// Appends the decimal digits of a `u64`.
+pub fn write_uint(out: &mut String, x: u64) {
     let _ = write!(out, "{x}");
 }
 
@@ -1499,6 +1555,76 @@ impl CnHashKey for String {
     }
     fn cn_key_eq(&self, other: &Self) -> bool {
         self == other
+    }
+}
+
+impl CnHashKey for f32 {
+    fn cn_hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        f64::from(*self).cn_hash(state);
+    }
+    fn cn_key_eq(&self, other: &Self) -> bool {
+        f64::from(*self).cn_key_eq(&f64::from(*other))
+    }
+}
+
+macro_rules! whole {
+    ($($name:ty),+) => {$(
+        impl CnWhole for $name {
+            #[inline(always)]
+            fn wrap_div(self, by: Self) -> Option<Self> {
+                if by == 0 { None } else { Some(self.wrapping_div(by)) }
+            }
+            #[inline(always)]
+            fn wrap_rem(self, by: Self) -> Option<Self> {
+                if by == 0 { None } else { Some(self.wrapping_rem(by)) }
+            }
+        }
+    )+};
+}
+whole!(i8, i16, i32, i64, u8, u16, u32, u64);
+
+/// What `i64` has above, because `int` shares it.
+macro_rules! fixed {
+    ($($name:ty),+) => {$(
+        impl CnText for $name {
+            fn write_text(&self, out: &mut String) {
+                let _ = write!(out, "{self}");
+            }
+        }
+        impl CnShow for $name {
+            fn cn_show(&self, out: &mut String) {
+                let _ = write!(out, "{self}");
+            }
+        }
+        impl CnCompare for $name {
+            fn cn_cmp(&self, other: &Self) -> i64 {
+                self.cmp(other) as i64
+            }
+        }
+        impl CnHashKey for $name {
+            fn cn_hash<H: std::hash::Hasher>(&self, state: &mut H) {
+                std::hash::Hash::hash(self, state);
+            }
+            fn cn_key_eq(&self, other: &Self) -> bool {
+                self == other
+            }
+        }
+    )+};
+}
+fixed!(i8, i16, i32, u8, u16, u32, u64);
+impl CnText for f32 {
+    fn write_text(&self, out: &mut String) {
+        write_float(out, f64::from(*self));
+    }
+}
+impl CnShow for f32 {
+    fn cn_show(&self, out: &mut String) {
+        write_float(out, f64::from(*self));
+    }
+}
+impl CnCompare for f32 {
+    fn cn_cmp(&self, other: &Self) -> i64 {
+        f64::from(*self).cn_cmp(&f64::from(*other))
     }
 }
 

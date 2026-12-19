@@ -18,22 +18,17 @@ use crate::{
 };
 
 /// The type names of the prelude that are not in the language of M1.
-const LATER_TYPES: [&str; 14] = [
-    "i8",
-    "i16",
-    "i32",
-    "i64",
-    "u8",
-    "u16",
-    "u32",
-    "u64",
-    "f32",
-    "Array",
-    "Task",
-    "Bytes",
-    "Range",
-    "TextWriter",
-];
+const LATER_TYPES: [&str; 5] = ["Array", "Task", "Bytes", "Range", "TextWriter"];
+
+fn unsigned_shift(span: Span, op: &str) -> canoa_base::Diagnostic {
+    diag(
+        "unsigned-shift",
+        span,
+        format!(
+            "Canoa has no `{op}`. On an unsigned type, `u8` to `u64`, `>>` shifts in zeros: `u32(x) >> n`."
+        ),
+    )
+}
 
 /// The marks of the prelude dialect (`language/prelude-and-std.md`, section 2.2).
 const PRELUDE_MARKS: [&str; 6] = [
@@ -854,7 +849,9 @@ impl<'a> Builder<'a> {
         let user = !self.prelude;
         if user
             && let Some(t) = self.token(node, K::Ident)
-            && (PRELUDE_TYPES.contains(&&*name_text) || LATER_TYPES.contains(&&*name_text))
+            && (PRELUDE_TYPES.contains(&&*name_text)
+                || canoa_base::Fixed::named(&name_text).is_some()
+                || LATER_TYPES.contains(&&*name_text))
         {
             let message = format!(
                 "`impl` stands in the module that declares `{name_text}`. Write a plain function."
@@ -2563,10 +2560,13 @@ impl<'a> Builder<'a> {
 
     fn assign(&mut self, b: &mut BodyB, node: NodeId) -> Stmt {
         let elems = self.syn.elems(node);
-        let op_token = elems.iter().find_map(|el| match el {
-            El::Token(t) if self.syn.tok(*t) != K::Semicolon => Some(*t),
-            _ => None,
-        });
+        let op_tokens: Vec<u32> = (elems.iter())
+            .filter_map(|el| match el {
+                El::Token(t) if self.syn.tok(*t) != K::Semicolon => Some(*t),
+                _ => None,
+            })
+            .collect();
+        let op_token = op_tokens.first().copied();
         let children = self.syn.children(node);
         let place = match children.first() {
             Some(&place) => self.expr(b, place),
@@ -2585,6 +2585,17 @@ impl<'a> Builder<'a> {
             Some(K::PercentEq) => Some(BinOp::Rem),
             Some(K::Star2Eq) => Some(BinOp::Pow),
             Some(K::Question2Eq) => Some(BinOp::Coalesce),
+            Some(K::AmpEq) => Some(BinOp::BitAnd),
+            Some(K::PipeEq) => Some(BinOp::BitOr),
+            Some(K::CaretEq) => Some(BinOp::BitXor),
+            Some(K::ShlEq) => Some(BinOp::Shl),
+            Some(K::Gt) if op_tokens.len() == 3 => Some(BinOp::Shr),
+            Some(K::Gt) if op_tokens.len() == 4 => {
+                let span = self.span(node);
+                self.diagnostics.push(unsigned_shift(span, ">>>="));
+                let missing = b.expr(Expr::Missing, span);
+                return Stmt::Expr(missing);
+            }
             Some(_) => {
                 let t = op_token.unwrap_or_default();
                 let what = format!("The operator `{}`", self.syn.tok_text(t));
@@ -3254,6 +3265,10 @@ impl<'a> Builder<'a> {
         let span = self.span(node);
         let op = match self.bin_op(node) {
             Ok(op) => op,
+            Err(text) if text == ">>>" => {
+                self.diagnostics.push(unsigned_shift(span, &text));
+                return b.expr(Expr::Missing, span);
+            }
             Err(text) => return self.missing(b, node, &format!("The operator `{text}`")),
         };
         let children = self.syn.children(node);
@@ -3955,37 +3970,87 @@ mod tests {
                 "isNaN Some(DeclIndex(6)) Some(\"float.isNaN\")",
                 "isFinite Some(DeclIndex(6)) Some(\"float.isFinite\")",
                 "toFixed Some(DeclIndex(6)) Some(\"float.toFixed\")",
+                "i8 None None",
+                "construct Some(DeclIndex(16)) Some(\"i8.construct\")",
+                "wrap Some(DeclIndex(16)) Some(\"i8.wrap\")",
+                "MIN Some(DeclIndex(16)) Some(\"i8.MIN\")",
+                "MAX Some(DeclIndex(16)) Some(\"i8.MAX\")",
+                "div Some(DeclIndex(16)) Some(\"i8.div\")",
+                "i16 None None",
+                "construct Some(DeclIndex(22)) Some(\"i16.construct\")",
+                "wrap Some(DeclIndex(22)) Some(\"i16.wrap\")",
+                "MIN Some(DeclIndex(22)) Some(\"i16.MIN\")",
+                "MAX Some(DeclIndex(22)) Some(\"i16.MAX\")",
+                "div Some(DeclIndex(22)) Some(\"i16.div\")",
+                "i32 None None",
+                "construct Some(DeclIndex(28)) Some(\"i32.construct\")",
+                "wrap Some(DeclIndex(28)) Some(\"i32.wrap\")",
+                "MIN Some(DeclIndex(28)) Some(\"i32.MIN\")",
+                "MAX Some(DeclIndex(28)) Some(\"i32.MAX\")",
+                "div Some(DeclIndex(28)) Some(\"i32.div\")",
+                "i64 None None",
+                "construct Some(DeclIndex(34)) Some(\"i64.construct\")",
+                "wrap Some(DeclIndex(34)) Some(\"i64.wrap\")",
+                "MIN Some(DeclIndex(34)) Some(\"i64.MIN\")",
+                "MAX Some(DeclIndex(34)) Some(\"i64.MAX\")",
+                "div Some(DeclIndex(34)) Some(\"i64.div\")",
+                "u8 None None",
+                "construct Some(DeclIndex(40)) Some(\"u8.construct\")",
+                "wrap Some(DeclIndex(40)) Some(\"u8.wrap\")",
+                "MIN Some(DeclIndex(40)) Some(\"u8.MIN\")",
+                "MAX Some(DeclIndex(40)) Some(\"u8.MAX\")",
+                "div Some(DeclIndex(40)) Some(\"u8.div\")",
+                "u16 None None",
+                "construct Some(DeclIndex(46)) Some(\"u16.construct\")",
+                "wrap Some(DeclIndex(46)) Some(\"u16.wrap\")",
+                "MIN Some(DeclIndex(46)) Some(\"u16.MIN\")",
+                "MAX Some(DeclIndex(46)) Some(\"u16.MAX\")",
+                "div Some(DeclIndex(46)) Some(\"u16.div\")",
+                "u32 None None",
+                "construct Some(DeclIndex(52)) Some(\"u32.construct\")",
+                "wrap Some(DeclIndex(52)) Some(\"u32.wrap\")",
+                "MIN Some(DeclIndex(52)) Some(\"u32.MIN\")",
+                "MAX Some(DeclIndex(52)) Some(\"u32.MAX\")",
+                "div Some(DeclIndex(52)) Some(\"u32.div\")",
+                "u64 None None",
+                "construct Some(DeclIndex(58)) Some(\"u64.construct\")",
+                "wrap Some(DeclIndex(58)) Some(\"u64.wrap\")",
+                "MIN Some(DeclIndex(58)) Some(\"u64.MIN\")",
+                "MAX Some(DeclIndex(58)) Some(\"u64.MAX\")",
+                "div Some(DeclIndex(58)) Some(\"u64.div\")",
+                "f32 None None",
+                "construct Some(DeclIndex(64)) Some(\"f32.construct\")",
                 "Math None None",
-                "E Some(DeclIndex(16)) Some(\"math.E\")",
-                "LN10 Some(DeclIndex(16)) Some(\"math.LN10\")",
-                "LN2 Some(DeclIndex(16)) Some(\"math.LN2\")",
-                "LOG10E Some(DeclIndex(16)) Some(\"math.LOG10E\")",
-                "LOG2E Some(DeclIndex(16)) Some(\"math.LOG2E\")",
-                "PI Some(DeclIndex(16)) Some(\"math.PI\")",
-                "SQRT1_2 Some(DeclIndex(16)) Some(\"math.SQRT1_2\")",
-                "SQRT2 Some(DeclIndex(16)) Some(\"math.SQRT2\")",
-                "abs Some(DeclIndex(16)) Some(\"math.abs\")",
-                "sign Some(DeclIndex(16)) Some(\"math.sign\")",
-                "min Some(DeclIndex(16)) Some(\"math.min\")",
-                "max Some(DeclIndex(16)) Some(\"math.max\")",
-                "floor Some(DeclIndex(16)) Some(\"math.floor\")",
-                "ceil Some(DeclIndex(16)) Some(\"math.ceil\")",
-                "trunc Some(DeclIndex(16)) Some(\"math.trunc\")",
-                "round Some(DeclIndex(16)) Some(\"math.round\")",
-                "sqrt Some(DeclIndex(16)) Some(\"math.sqrt\")",
-                "sin Some(DeclIndex(16)) Some(\"math.sin\")",
-                "cos Some(DeclIndex(16)) Some(\"math.cos\")",
-                "tan Some(DeclIndex(16)) Some(\"math.tan\")",
-                "asin Some(DeclIndex(16)) Some(\"math.asin\")",
-                "acos Some(DeclIndex(16)) Some(\"math.acos\")",
-                "atan Some(DeclIndex(16)) Some(\"math.atan\")",
-                "atan2 Some(DeclIndex(16)) Some(\"math.atan2\")",
-                "exp Some(DeclIndex(16)) Some(\"math.exp\")",
-                "log Some(DeclIndex(16)) Some(\"math.log\")",
-                "log2 Some(DeclIndex(16)) Some(\"math.log2\")",
-                "log10 Some(DeclIndex(16)) Some(\"math.log10\")",
-                "cbrt Some(DeclIndex(16)) Some(\"math.cbrt\")",
-                "hypot Some(DeclIndex(16)) Some(\"math.hypot\")",
+                "E Some(DeclIndex(66)) Some(\"math.E\")",
+                "LN10 Some(DeclIndex(66)) Some(\"math.LN10\")",
+                "LN2 Some(DeclIndex(66)) Some(\"math.LN2\")",
+                "LOG10E Some(DeclIndex(66)) Some(\"math.LOG10E\")",
+                "LOG2E Some(DeclIndex(66)) Some(\"math.LOG2E\")",
+                "PI Some(DeclIndex(66)) Some(\"math.PI\")",
+                "SQRT1_2 Some(DeclIndex(66)) Some(\"math.SQRT1_2\")",
+                "SQRT2 Some(DeclIndex(66)) Some(\"math.SQRT2\")",
+                "abs Some(DeclIndex(66)) Some(\"math.abs\")",
+                "sign Some(DeclIndex(66)) Some(\"math.sign\")",
+                "min Some(DeclIndex(66)) Some(\"math.min\")",
+                "max Some(DeclIndex(66)) Some(\"math.max\")",
+                "floor Some(DeclIndex(66)) Some(\"math.floor\")",
+                "ceil Some(DeclIndex(66)) Some(\"math.ceil\")",
+                "trunc Some(DeclIndex(66)) Some(\"math.trunc\")",
+                "round Some(DeclIndex(66)) Some(\"math.round\")",
+                "sqrt Some(DeclIndex(66)) Some(\"math.sqrt\")",
+                "sin Some(DeclIndex(66)) Some(\"math.sin\")",
+                "cos Some(DeclIndex(66)) Some(\"math.cos\")",
+                "tan Some(DeclIndex(66)) Some(\"math.tan\")",
+                "asin Some(DeclIndex(66)) Some(\"math.asin\")",
+                "acos Some(DeclIndex(66)) Some(\"math.acos\")",
+                "atan Some(DeclIndex(66)) Some(\"math.atan\")",
+                "atan2 Some(DeclIndex(66)) Some(\"math.atan2\")",
+                "exp Some(DeclIndex(66)) Some(\"math.exp\")",
+                "log Some(DeclIndex(66)) Some(\"math.log\")",
+                "log2 Some(DeclIndex(66)) Some(\"math.log2\")",
+                "log10 Some(DeclIndex(66)) Some(\"math.log10\")",
+                "cbrt Some(DeclIndex(66)) Some(\"math.cbrt\")",
+                "hypot Some(DeclIndex(66)) Some(\"math.hypot\")",
             ]
         "#]]
         .assert_debug_eq(&decls);

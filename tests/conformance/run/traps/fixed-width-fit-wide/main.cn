@@ -1,0 +1,8 @@
+fn sign(n: u64): i64 {
+  return i64(n)
+}
+
+export fn main() {
+  print(sign(9223372036854775807))
+  print(sign(9223372036854775808))
+}

@@ -1,0 +1,8 @@
+fn plain(n: int): u64 {
+  return u64(n)
+}
+
+export fn main() {
+  print(plain(0))
+  print(plain(-1))
+}

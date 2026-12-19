@@ -1,0 +1,12 @@
+fn rest(a: u8, b: u8): u8 {
+  return a % b
+}
+
+fn quotient(a: i64, b: i64): i64 {
+  return a.div(b)
+}
+
+export fn main() {
+  print(rest(7, 4))
+  print(quotient(7, 0))
+}

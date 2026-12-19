@@ -63,7 +63,7 @@ fn expr(kind: ExprKind, ty: TypeId) -> Expr {
 }
 
 pub(crate) fn int(value: i64) -> Expr {
-    expr(ExprKind::Lit(Lit::Int(value)), INT)
+    expr(ExprKind::Lit(Lit::Int(value.into())), INT)
 }
 
 pub(crate) fn float(value: f64) -> Expr {
@@ -188,6 +188,9 @@ pub(crate) fn intrinsic(key: Intrinsic, args: Vec<Expr>) -> Expr {
         | Intrinsic::ArrayLast
         | Intrinsic::ArrayPop
         | Intrinsic::ArrayShift => panic!("the array element gives the result type"),
+        Intrinsic::FixedConstruct | Intrinsic::FixedWrap | Intrinsic::FixedDiv => {
+            panic!("the call names its fixed width")
+        }
         Intrinsic::ResultOk | Intrinsic::ResultErr => panic!("Result gives the result type"),
         Intrinsic::ArraySort
         | Intrinsic::ArrayUnshift

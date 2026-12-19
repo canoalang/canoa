@@ -941,6 +941,7 @@ impl<'a, 'b> Visitor<'a, 'b> {
                                 | Type::Bool
                                 | Type::Int
                                 | Type::Float
+                                | Type::Fixed(_)
                                 | Type::String
                                 | Type::Char
                         ),
@@ -1122,6 +1123,19 @@ impl<'a, 'b> Visitor<'a, 'b> {
                 "V3",
                 e.origin,
             ),
+            // A literal of a fixed width is inside its range (NUM4).
+            ExprKind::Lit(Lit::Int(value))
+                if let Type::Fixed(fixed) = *self.ty(e.ty, e.origin)
+                    && fixed.is_whole() =>
+            {
+                require(
+                    (fixed.range().0..=fixed.range().1).contains(value),
+                    "V3",
+                    e.origin,
+                );
+            }
+            ExprKind::Lit(Lit::Float(_))
+                if *self.ty(e.ty, e.origin) == Type::Fixed(canoa_base::Fixed::F32) => {}
             ExprKind::Lit(l) => self.is(
                 e.ty,
                 match l {
@@ -1466,10 +1480,17 @@ impl<'a, 'b> Visitor<'a, 'b> {
                     }
                     UnOp::Neg => {
                         require(
-                            matches!(self.ty(operand.ty, e.origin), Type::Int | Type::Float),
+                            matches!(
+                                self.ty(operand.ty, e.origin),
+                                Type::Int | Type::Float | Type::Fixed(_)
+                            ),
                             "V3",
                             e.origin,
                         );
+                        self.same(e.ty, operand.ty, e.origin);
+                    }
+                    UnOp::BitNot => {
+                        require(is_whole(self.ty(operand.ty, e.origin)), "V3", e.origin);
                         self.same(e.ty, operand.ty, e.origin);
                     }
                 }
@@ -1484,8 +1505,13 @@ impl<'a, 'b> Visitor<'a, 'b> {
                 self.scratch(*scratch, e.origin);
                 self.expr(lhs);
                 self.expr(rhs);
-                self.same(lhs.ty, rhs.ty, e.origin);
                 let operand = self.ty(lhs.ty, e.origin);
+                if matches!(op, BinOp::Shl | BinOp::Shr) {
+                    let count = self.ty(rhs.ty, e.origin);
+                    require(*count == Type::Int || is_whole(count), "V3", e.origin);
+                } else {
+                    self.same(lhs.ty, rhs.ty, e.origin);
+                }
                 let comparison = matches!(
                     op,
                     BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge
@@ -1495,7 +1521,12 @@ impl<'a, 'b> Visitor<'a, 'b> {
                         if matches!(op, BinOp::Eq | BinOp::Ne) {
                             matches!(
                                 operand,
-                                Type::Bool | Type::Int | Type::Float | Type::String | Type::Char
+                                Type::Bool
+                                    | Type::Int
+                                    | Type::Float
+                                    | Type::Fixed(_)
+                                    | Type::String
+                                    | Type::Char
                             ) || self.ir.is_plain_enum(lhs.ty)
                                 || matches!(operand, Type::Optional(_))
                                     && (matches!(lhs.kind, ExprKind::Lit(Lit::Null))
@@ -1503,11 +1534,23 @@ impl<'a, 'b> Visitor<'a, 'b> {
                         } else {
                             matches!(
                                 operand,
-                                Type::Bool | Type::Int | Type::Float | Type::String | Type::Char
+                                Type::Bool
+                                    | Type::Int
+                                    | Type::Float
+                                    | Type::Fixed(_)
+                                    | Type::String
+                                    | Type::Char
                             )
                         }
+                    } else if matches!(
+                        op,
+                        BinOp::BitAnd | BinOp::BitOr | BinOp::BitXor | BinOp::Shl | BinOp::Shr
+                    ) {
+                        is_whole(operand)
                     } else {
                         matches!(operand, Type::Int | Type::Float)
+                            || matches!(operand, Type::Fixed(fixed)
+                                if *op != BinOp::Pow && (*op != BinOp::Div || !fixed.is_whole()))
                             || (*op == BinOp::Add && *operand == Type::String)
                     },
                     "V3",
@@ -1726,7 +1769,7 @@ impl<'a, 'b> Visitor<'a, 'b> {
                 unreachable!()
             };
             require(
-                matches!(self.ty(receiver.ty, e.origin), Type::Array(element) if matches!(self.ir.types[*element], Type::Bool | Type::Int | Type::Float | Type::String | Type::Char)),
+                matches!(self.ty(receiver.ty, e.origin), Type::Array(element) if matches!(self.ir.types[*element], Type::Bool | Type::Int | Type::Float | Type::Fixed(_) | Type::String | Type::Char)),
                 "V3",
                 e.origin,
             );
@@ -2191,7 +2234,10 @@ impl<'a, 'b> Visitor<'a, 'b> {
             );
             for (argument, want) in args.iter().zip(parameters) {
                 require(
-                    matches!(want, Type::Int | Type::Float | Type::String | Type::Char),
+                    matches!(
+                        want,
+                        Type::Int | Type::Float | Type::Fixed(_) | Type::String | Type::Char
+                    ),
                     "V3",
                     e.origin,
                 );
@@ -2284,7 +2330,8 @@ impl<'a, 'b> Visitor<'a, 'b> {
                     2
                 }
             }
-            Intrinsic::IntDiv | Intrinsic::CoreTestFail => 2,
+            Intrinsic::IntDiv | Intrinsic::FixedDiv | Intrinsic::CoreTestFail => 2,
+            Intrinsic::FixedConstruct | Intrinsic::FixedWrap => 1,
             Intrinsic::CoreTestFailEqual => 3,
             Intrinsic::CoreTrap => {
                 if args.is_empty() {
@@ -2328,6 +2375,17 @@ impl<'a, 'b> Visitor<'a, 'b> {
             | Intrinsic::FloatNaN
             | Intrinsic::FloatInfinity
             | Intrinsic::MathSqrt => Type::Float,
+            Intrinsic::FixedConstruct | Intrinsic::FixedWrap | Intrinsic::FixedDiv => {
+                let ty = self.ty(e.ty, e.origin);
+                require(
+                    is_whole(ty)
+                        || key == Intrinsic::FixedConstruct
+                            && *ty == Type::Fixed(canoa_base::Fixed::F32),
+                    "V3",
+                    e.origin,
+                );
+                ty.clone()
+            }
             Intrinsic::StringConstruct | Intrinsic::CoreTestQuote => Type::String,
             Intrinsic::ArrayLength
             | Intrinsic::ArrayPush
@@ -2390,6 +2448,7 @@ impl<'a, 'b> Visitor<'a, 'b> {
                         Type::Bool
                             | Type::Int
                             | Type::Float
+                            | Type::Fixed(_)
                             | Type::String
                             | Type::Char
                             | Type::Never
@@ -2421,8 +2480,10 @@ impl<'a, 'b> Visitor<'a, 'b> {
                     *t == Type::String
                 }
                 Intrinsic::IntDiv => *t == Type::Int,
-                Intrinsic::IntConstruct | Intrinsic::FloatConstruct => {
-                    matches!(t, Type::Int | Type::Float)
+                Intrinsic::FixedDiv => a.ty == e.ty,
+                Intrinsic::FixedWrap => *t == Type::Int || is_whole(t),
+                Intrinsic::IntConstruct | Intrinsic::FloatConstruct | Intrinsic::FixedConstruct => {
+                    matches!(t, Type::Int | Type::Float | Type::Fixed(_))
                 }
                 _ => *t == Type::Float,
             };
@@ -2828,4 +2889,9 @@ impl<'a, 'b> Visitor<'a, 'b> {
 enum ItemType<'a> {
     Fn(&'a Func),
     State(TypeId),
+}
+
+/// A whole number of a fixed width (NUM3).
+fn is_whole(ty: &Type) -> bool {
+    matches!(ty, Type::Fixed(fixed) if fixed.is_whole())
 }

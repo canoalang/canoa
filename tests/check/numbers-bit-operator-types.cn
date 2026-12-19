@@ -1,3 +1,10 @@
 export fn main() {
   _ = 1 & 2 //~ bit-operator-types
+  _ = ~1 //~ bit-operator-types
+  _ = 1.5 | 2 //~ bit-operator-types
+  const a: u8 = 6
+  const b: i8 = 3
+  _ = a & 2
+  _ = ~a << 1
+  _ = a ^ b //~ bit-operator-types
 }

@@ -12,7 +12,7 @@ fn named(ir: &i::FileIr, name: &str) -> i::TypeId {
         .unwrap()
 }
 fn int(n: i64) -> i::Expr {
-    expr(i::ExprKind::Lit(i::Lit::Int(n)), INT)
+    expr(i::ExprKind::Lit(i::Lit::Int(n.into())), INT)
 }
 fn operation(ir: &i::FileIr, kind: i::DerivedKind, ty: i::TypeId, args: Vec<i::Expr>) -> i::Expr {
     let item = ir

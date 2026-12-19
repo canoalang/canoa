@@ -5,7 +5,7 @@
 
 use std::cell::Cell;
 
-use canoa_base::{IdVec, Span};
+use canoa_base::{Fixed, IdVec, Span};
 use canoa_ir::{
     Arg, Arm, AssignOp, BinOp, Block, Call, Callee, CodeWriter, EmitOptions, Expr, ExprKind,
     FileIr, Func, ImportName, Intrinsic, ItemId, ItemKind, ItemRef, LabelId, Lit, Local, LocalId,
@@ -320,6 +320,8 @@ fn ts_type_in(ir: &FileIr, ty: &Type, parameters: &[canoa_ir::TypeParam]) -> Str
         Type::Never => "never",
         Type::Bool => "boolean",
         Type::Int | Type::Float => "number",
+        Type::Fixed(fixed) if is_wide(*fixed) => "bigint",
+        Type::Fixed(_) => "number",
         Type::String | Type::Char => "string",
         Type::Optional(inner) if matches!(ir.types[*inner], Type::Fn { .. }) => {
             return format!(
@@ -857,6 +859,14 @@ impl<'a> Printer<'a> {
 
     fn ty(&self, id: TypeId) -> &'a Type {
         &self.ir.types[id]
+    }
+
+    /// The type without its optional part.
+    fn base(&self, id: TypeId) -> &'a Type {
+        match self.ty(id) {
+            Type::Optional(inner) => self.ty(*inner),
+            ty => ty,
+        }
     }
 
     fn item(&self, id: ItemId) -> &'a ItemKind {
@@ -1451,14 +1461,14 @@ impl<'a> Printer<'a> {
 
     // ----- Statements -----
 
-    fn scalar_test(pattern: &Pattern) -> String {
+    fn scalar_test(&self, pattern: &Pattern, ty: TypeId) -> String {
         match pattern {
             Pattern::Wild => "true".into(),
             Pattern::Null => "cn_v === undefined".into(),
-            Pattern::Lit(value) => format!("cn_v === {}", literal(value)),
+            Pattern::Lit(value) => format!("cn_v === {}", typed_literal(value, self.base(ty))),
             Pattern::Or(parts) => parts
                 .iter()
-                .map(Self::scalar_test)
+                .map(|part| self.scalar_test(part, ty))
                 .collect::<Vec<_>>()
                 .join(" || "),
             _ => unreachable!("V14: non-scalar native pattern"),
@@ -1493,7 +1503,7 @@ impl<'a> Printer<'a> {
                 if !last || arm.guard.is_some() {
                     w.text("if (");
                     w.text("(");
-                    w.text(&Self::scalar_test(&arm.pattern));
+                    w.text(&self.scalar_test(&arm.pattern, subject.ty));
                     w.text(")");
                     if let Some(guard) = &arm.guard {
                         w.text(" && (");
@@ -1556,7 +1566,10 @@ impl<'a> Printer<'a> {
                 w.text(" = ");
                 match init {
                     Some(init) => self.expr(w, fx, init),
-                    None => w.text("0"),
+                    None => w.text(match self.ty(fx.locals[*local].ty) {
+                        Type::Fixed(fixed) if is_wide(*fixed) => "0n",
+                        _ => "0",
+                    }),
                 }
             });
         }
@@ -2110,7 +2123,7 @@ impl<'a> Printer<'a> {
     fn expr_text(&self, w: &mut CodeWriter, fx: Fx, expr: &Expr) {
         match &expr.kind {
             ExprKind::Exit(_) => unreachable!("legalize splits expression exits for TypeScript"),
-            ExprKind::Lit(lit) => w.text(&literal(lit)),
+            ExprKind::Lit(lit) => w.text(&typed_literal(lit, self.base(expr.ty))),
             ExprKind::FnRef(item, captures) => {
                 let name = self.callee_name(*item);
                 let func = self.function(*item);
@@ -2279,6 +2292,12 @@ impl<'a> Printer<'a> {
                 let a = Opd::Expr(operand);
                 match (op, self.ty(operand.ty)) {
                     (UnOp::Neg, Type::Int) => self.seq(w, fx, a, a, &[T("(0 - "), A, T(")")]),
+                    (UnOp::Neg | UnOp::BitNot, Type::Fixed(fixed)) if fixed.is_whole() => {
+                        let (head, tail) = kept(*fixed);
+                        let sign = if *op == UnOp::Neg { "-" } else { "~" };
+                        self.seq(w, fx, a, a, &[T(head), T(sign), A, T(tail)]);
+                    }
+                    (UnOp::BitNot, ty) => panic!("no TypeScript form of `~` on {ty:?}"),
                     (UnOp::Neg, _) => self.seq(w, fx, a, a, &[T("(-"), A, T(")")]),
                     (UnOp::Not, _) => self.seq(w, fx, a, a, &[T("!"), A]),
                 }
@@ -2343,7 +2362,7 @@ impl<'a> Printer<'a> {
             | ExprKind::Variant { .. }
             | ExprKind::Array(_)
             | ExprKind::Tuple(_) => true,
-            ExprKind::Unary { op, .. } => *op == UnOp::Neg,
+            ExprKind::Unary { op, .. } => *op != UnOp::Not,
             ExprKind::And(..) | ExprKind::Or(..) | ExprKind::Is { .. } => false,
             ExprKind::Binary {
                 op, lhs, scratch, ..
@@ -2352,7 +2371,7 @@ impl<'a> Printer<'a> {
                 scratch.x.is_some()
                     || scratch.y.is_some()
                     || match self.ty(lhs.ty) {
-                        Type::Int => !order,
+                        Type::Int | Type::Fixed(_) => !order,
                         Type::Float => {
                             matches!(op, BinOp::Rem | BinOp::Pow | BinOp::Eq | BinOp::Ne)
                         }
@@ -2376,9 +2395,15 @@ impl<'a> Printer<'a> {
             ExprKind::Call(call) => match call.callee {
                 Callee::Fn(_) | Callee::Hidden { .. } | Callee::Local(_) => true,
                 Callee::Intrinsic(key) => match key {
-                    Intrinsic::IntConstruct | Intrinsic::FloatConstruct => {
-                        self.atomic(arg(call, 0))
+                    Intrinsic::IntConstruct
+                    | Intrinsic::FloatConstruct
+                    | Intrinsic::FixedConstruct
+                    | Intrinsic::FixedWrap => {
+                        let value = arg(call, 0);
+                        self.conversion(key, value.ty, expr.ty, call).is_some()
+                            || self.atomic(value)
                     }
+                    Intrinsic::FixedDiv => true,
                     Intrinsic::StringConstruct => {
                         let value = arg(call, 0);
                         *self.ty(value.ty) != Type::String || self.atomic(value)
@@ -2515,6 +2540,15 @@ impl<'a> Printer<'a> {
         w.text(")");
     }
 
+    /// The type of the value of an operand.
+    fn operand_type(&self, fx: Fx, operand: Opd) -> &Type {
+        match operand {
+            Opd::Expr(expr) => self.ty(expr.ty),
+            Opd::Place(place) => self.place_type(fx, place),
+            Opd::Scratch(id) => self.ty(fx.locals[id].ty),
+        }
+    }
+
     /// The name of a scratch local that a form names.
     fn scratch(fx: Fx, slot: Option<LocalId>) -> String {
         fx.local(slot.expect("the form names its scratch local (`toolchain/ir.md`, V15)"))
@@ -2596,6 +2630,69 @@ impl<'a> Printer<'a> {
                 (Type::Int, BinOp::Add | BinOp::Sub | BinOp::Mul, Proof::NoCheck) => {
                     panic!("`+`, `-` and `*` on `int` carry a range mark (NUM1)")
                 }
+                (
+                    Type::Fixed(Fixed::F32),
+                    BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Rem,
+                    _,
+                ) => seq(w, &[T("Math.fround("), A, T(operator(op)), B, T(")")]),
+                (
+                    Type::Fixed(fixed),
+                    BinOp::Add
+                    | BinOp::Sub
+                    | BinOp::Mul
+                    | BinOp::BitAnd
+                    | BinOp::BitOr
+                    | BinOp::BitXor,
+                    _,
+                ) => {
+                    let (head, tail) = kept(*fixed);
+                    if op == BinOp::Mul && !is_wide(*fixed) {
+                        seq(
+                            w,
+                            &[
+                                T(head),
+                                T("Math.imul("),
+                                ArgA,
+                                T(", "),
+                                ArgB,
+                                T(")"),
+                                T(tail),
+                            ],
+                        );
+                    } else {
+                        seq(w, &[T(head), A, T(operator(op)), B, T(tail)]);
+                    }
+                }
+                (Type::Fixed(fixed), BinOp::Shl | BinOp::Shr, _) => {
+                    let (head, tail) = match op {
+                        BinOp::Shl => kept(*fixed),
+                        _ => ("(", ")"),
+                    };
+                    // `>>>` shifts zeros into the types without a sign that a `number` holds.
+                    let operator = match op {
+                        BinOp::Shl => " << ",
+                        _ if fixed.is_signed() || is_wide(*fixed) => " >> ",
+                        _ => " >>> ",
+                    };
+                    let last = fixed.width() - 1;
+                    let count = match self.operand_type(fx, b) {
+                        Type::Fixed(count) => is_wide(*count),
+                        _ => false,
+                    };
+                    let (open, close) = match (count, is_wide(*fixed)) {
+                        (false, false) => ("(", format!(" & {last})")),
+                        (false, true) => ("BigInt(", format!(" & {last})")),
+                        (true, false) => ("Number(", format!(" & {last}n)")),
+                        (true, true) => ("(", format!(" & {last}n)")),
+                    };
+                    seq(
+                        w,
+                        &[T(head), A, T(operator), T(open), B, T(&close), T(tail)],
+                    );
+                }
+                (Type::Fixed(fixed), BinOp::Rem, _) => {
+                    self.division(w, fx, *fixed, false, mark.zero_test, a, b);
+                }
                 (Type::Int, BinOp::Div, _) => seq(w, &[T("("), A, T(" / "), B, T(")")]),
                 (Type::Int, BinOp::Rem, _) => {
                     let end = if mark.non_negative { ")" } else { " + 0)" };
@@ -2669,7 +2766,11 @@ impl<'a> Printer<'a> {
                     self.operand(w, fx, b, true);
                     w.text(")");
                 }
-                (Type::Int | Type::Float, BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge, _) => {
+                (
+                    Type::Int | Type::Float | Type::Fixed(_),
+                    BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge,
+                    _,
+                ) => {
                     seq(w, &[A, T(operator(op)), B]);
                 }
                 _ => panic!("no TypeScript form of {op:?} on {ty:?}"),
@@ -2760,7 +2861,12 @@ impl<'a> Printer<'a> {
                 let element = call.type_args[0];
                 let scalar = matches!(
                     self.ty(element),
-                    Type::Bool | Type::Int | Type::Float | Type::String | Type::Char
+                    Type::Bool
+                        | Type::Int
+                        | Type::Float
+                        | Type::Fixed(_)
+                        | Type::String
+                        | Type::Char
                 );
                 if key != Intrinsic::ArrayIncludes {
                     self.rt(w, Rt::Index);
@@ -2768,7 +2874,9 @@ impl<'a> Printer<'a> {
                 w.text("(");
                 self.expr(w, fx, arg(call, 0));
                 let member = match (key, scalar, self.ty(element)) {
-                    (Intrinsic::ArrayIncludes, true, Type::Float) => "indexOf",
+                    (Intrinsic::ArrayIncludes, true, Type::Float | Type::Fixed(Fixed::F32)) => {
+                        "indexOf"
+                    }
                     (Intrinsic::ArrayIncludes, true, _) => "includes",
                     (Intrinsic::ArrayIncludes, false, _) => "some",
                     (Intrinsic::ArrayIndexOf, true, _) => "indexOf",
@@ -2792,7 +2900,9 @@ impl<'a> Printer<'a> {
                     w.text(")");
                 }
                 w.text(")");
-                if key == Intrinsic::ArrayIncludes && self.ty(element) == &Type::Float {
+                if key == Intrinsic::ArrayIncludes
+                    && matches!(self.ty(element), Type::Float | Type::Fixed(Fixed::F32))
+                {
                     w.text(" >= 0");
                 }
                 w.text(")");
@@ -3091,13 +3201,36 @@ impl<'a> Printer<'a> {
                 self.rt(w, Rt::Trap);
                 self.args(w, fx, call);
             }
-            Intrinsic::IntConstruct => {
+            Intrinsic::IntConstruct
+            | Intrinsic::FloatConstruct
+            | Intrinsic::FixedConstruct
+            | Intrinsic::FixedWrap => {
                 let value = arg(call, 0);
-                assert!(
-                    *self.ty(value.ty) == Type::Int,
-                    "the TypeScript printer of M1 has no fixed-width numbers for `int(x)`"
-                );
-                self.expr(w, fx, value);
+                match self.conversion(key, value.ty, result, call) {
+                    None => self.expr(w, fx, value),
+                    Some(Conversion::Wrapped { head, tail }) => {
+                        w.text(&head);
+                        self.expr(w, fx, value);
+                        w.text(&tail);
+                    }
+                    Some(Conversion::Tested { test, value: text }) => {
+                        let t = Self::scratch(fx, call.scratch.t);
+                        w.text(&format!("({t} = "));
+                        self.expr(w, fx, value);
+                        w.text(&format!(", {} && ", test.replace('@', &t)));
+                        self.rt(w, Rt::ConvTrap);
+                        w.text(&format!("(), {})", text.replace('@', &t)));
+                    }
+                }
+            }
+            Intrinsic::FixedDiv => {
+                let Type::Fixed(fixed) = *self.ty(result) else {
+                    unreachable!("a quotient of a fixed width")
+                };
+                let operands = (Opd::Expr(arg(call, 0)), Opd::Expr(arg(call, 1)));
+                self.stored(w, fx, operands, call.scratch, |w, a, b| {
+                    self.division(w, fx, fixed, true, call.mark.zero_test, a, b);
+                });
             }
             Intrinsic::IntParse => {
                 self.rt(w, Rt::ParseInt);
@@ -3139,7 +3272,6 @@ impl<'a> Printer<'a> {
                     self.seq(w, fx, a, b, &pieces);
                 });
             }
-            Intrinsic::FloatConstruct => self.expr(w, fx, arg(call, 0)),
             Intrinsic::FloatNaN => w.text("NaN"),
             Intrinsic::FloatInfinity => w.text("Infinity"),
             Intrinsic::MathFloor => self.rounding(w, fx, call, "floor"),
@@ -3152,7 +3284,7 @@ impl<'a> Printer<'a> {
             }
             Intrinsic::StringConstruct => self.text_of(w, fx, arg(call, 0)),
             canoa_ir::text_intrinsics!() => self.text_method(w, fx, key, call),
-            canoa_ir::number_intrinsics!() => self.number_function(w, fx, key, call),
+            canoa_ir::number_intrinsics!() => self.number_function(w, fx, key, call, result),
             Intrinsic::StringCount => {
                 self.rt(w, Rt::StrCount);
                 self.args(w, fx, call);
@@ -3161,7 +3293,54 @@ impl<'a> Printer<'a> {
     }
 
     /// A function on numbers and scalars (numbers-and-text, sections 6.1, 6.2 and 6.5).
-    fn number_function(&self, w: &mut CodeWriter, fx: Fx, key: Intrinsic, call: &Call) {
+    fn number_function(
+        &self,
+        w: &mut CodeWriter,
+        fx: Fx,
+        key: Intrinsic,
+        call: &Call,
+        result: TypeId,
+    ) {
+        if let Type::Fixed(fixed) = *self.ty(result)
+            && fixed.is_whole()
+            && (is_wide(fixed) || key == Intrinsic::MathAbs)
+        {
+            let (head, tail) = kept(fixed);
+            let a = Opd::Expr(arg(call, 0));
+            if matches!(key, Intrinsic::MathMin | Intrinsic::MathMax) {
+                let order = if key == Intrinsic::MathMin {
+                    " < "
+                } else {
+                    " > "
+                };
+                let operands = (a, Opd::Expr(arg(call, 1)));
+                return self.stored(w, fx, operands, call.scratch, |w, a, b| {
+                    let pieces = [T("("), A, T(order), B, T(" ? "), A, T(" : "), B, T(")")];
+                    self.seq(w, fx, a, b, &pieces);
+                });
+            }
+            if key == Intrinsic::MathAbs && !fixed.is_signed() {
+                return self.operand(w, fx, a, true);
+            }
+            if !is_wide(fixed) {
+                return self.seq(
+                    w,
+                    fx,
+                    a,
+                    a,
+                    &[T(head), T("Math.abs("), ArgA, T(")"), T(tail)],
+                );
+            }
+            let t = Self::scratch(fx, call.scratch.t);
+            w.text(&format!("({t} = "));
+            self.operand(w, fx, a, false);
+            w.text(&match (key, fixed.is_signed()) {
+                (Intrinsic::MathAbs, _) => format!(", {t} < 0n ? {head}-{t}{tail} : {t})"),
+                (_, true) => format!(", {t} > 0n ? 1n : {t} < 0n ? -1n : 0n)"),
+                (_, false) => format!(", {t} > 0n ? 1n : 0n)"),
+            });
+            return;
+        }
         match key {
             Intrinsic::FloatParse => self.rt(w, Rt::ParseFloat),
             Intrinsic::FloatToFixed => self.rt(w, Rt::ToFixed),
@@ -3178,6 +3357,131 @@ impl<'a> Printer<'a> {
             }
         }
         self.args(w, fx, call);
+    }
+
+    /// `a.div(b)` and `a % b` on a fixed width: `Q` and `M` of section 6.3, after the zero test.
+    #[allow(clippy::too_many_arguments)] // the operands and the marks of one form
+    fn division(
+        &self,
+        w: &mut CodeWriter,
+        fx: Fx,
+        fixed: Fixed,
+        quotient: bool,
+        zero_test: bool,
+        a: Opd,
+        b: Opd,
+    ) {
+        let wide = is_wide(fixed);
+        let (head, tail) = match (quotient, fixed) {
+            (true, Fixed::I64) => ("BigInt.asIntN(64, ", ")"),
+            (true, Fixed::I8) => ("((", ") << 24 >> 24)"),
+            (true, Fixed::I16) => ("((", ") << 16 >> 16)"),
+            (true, Fixed::U8 | Fixed::U16 | Fixed::U32) => ("((", ") >>> 0)"),
+            (_, Fixed::I8 | Fixed::I16 | Fixed::I32) => ("((", ") | 0)"),
+            _ => ("(", ")"),
+        };
+        let form = [
+            T(head),
+            A,
+            T(if quotient { " / " } else { " % " }),
+            B,
+            T(tail),
+        ];
+        if zero_test {
+            let test = if wide { " === 0n && " } else { " === 0 && " };
+            self.seq(
+                w,
+                fx,
+                a,
+                b,
+                &[T("("), B, T(test), R(Rt::DivTrap), T("(), ")],
+            );
+            self.seq(w, fx, a, b, &form);
+            w.text(")");
+        } else {
+            self.seq(w, fx, a, b, &form);
+        }
+    }
+
+    /// The form of a conversion between number types (section 6.5); `None` when it is the operand alone.
+    fn conversion(
+        &self,
+        key: Intrinsic,
+        from: TypeId,
+        to: TypeId,
+        call: &Call,
+    ) -> Option<Conversion> {
+        let wide = |ty: &Type| matches!(ty, Type::Fixed(fixed) if is_wide(*fixed));
+        let (from, to) = (self.ty(from), self.ty(to));
+        let wrapped = |head: &str, tail: &str| {
+            Some(Conversion::Wrapped {
+                head: head.into(),
+                tail: tail.into(),
+            })
+        };
+        if from == to {
+            return None;
+        }
+        if *to == Type::Fixed(Fixed::F32) {
+            return if wide(from) {
+                wrapped("Math.fround(Number(", "))")
+            } else {
+                wrapped("Math.fround(", ")")
+            };
+        }
+        if key == Intrinsic::FixedWrap {
+            let Type::Fixed(fixed) = *to else {
+                unreachable!("`wrap` gives a fixed width")
+            };
+            let (head, tail) = kept(fixed);
+            return Some(match (wide(from), is_wide(fixed)) {
+                (false, true) => Conversion::Wrapped {
+                    head: format!("{head}BigInt("),
+                    tail: format!("){tail}"),
+                },
+                (true, false) => Conversion::Wrapped {
+                    head: format!("{head}Number(BigInt.asIntN(32, "),
+                    tail: format!(")){tail}"),
+                },
+                _ => Conversion::Wrapped {
+                    head: head.into(),
+                    tail: tail.into(),
+                },
+            });
+        }
+        let change = match (wide(from), wide(to)) {
+            (true, false) => "Number",
+            (false, true) => "BigInt",
+            _ => "",
+        };
+        if !call.fit_test {
+            return if change.is_empty() {
+                None
+            } else {
+                wrapped(&format!("{change}("), ")")
+            };
+        }
+        let (low, high) = match to {
+            Type::Fixed(fixed) => fixed.range(),
+            _ => (-9_007_199_254_740_991, 9_007_199_254_740_991),
+        };
+        let end = if wide(from) { "n" } else { "" };
+        let test = match (from, to) {
+            (Type::Fixed(Fixed::I64), Type::Int) => {
+                format!("(@ > {high}{end} || @ < {low}{end})")
+            }
+            (Type::Fixed(Fixed::U64), Type::Int | Type::Fixed(Fixed::I64)) => {
+                format!("@ > {high}{end}")
+            }
+            (_, Type::Fixed(Fixed::U64)) => format!("@ < 0{end}"),
+            _ => format!("(@ < {low}{end} || @ > {high}{end})"),
+        };
+        let value = if change.is_empty() {
+            "@".into()
+        } else {
+            format!("{change}(@)")
+        };
+        Some(Conversion::Tested { test, value })
     }
 
     /// A method of `string` (numbers-and-text, sections 9.2 and 10.13).
@@ -3404,7 +3708,9 @@ impl<'a> Printer<'a> {
                             w.text("(cn_v)");
                         }
                         Type::String | Type::Char => w.text("cn_v"),
-                        Type::Bool | Type::Int | Type::Float => w.text("String(cn_v)"),
+                        Type::Bool | Type::Int | Type::Float | Type::Fixed(_) => {
+                            w.text("String(cn_v)")
+                        }
                         _ if self.ir.is_error(argument.of) => {
                             self.rt(w, Rt::ErrorShow);
                             w.text("(cn_v)");
@@ -3454,7 +3760,7 @@ impl<'a> Printer<'a> {
                 self.expr(w, fx, value);
                 w.text(") ?? null)");
             }
-            Type::Int | Type::Float | Type::Bool => {
+            Type::Int | Type::Float | Type::Fixed(_) | Type::Bool => {
                 w.text("String(");
                 self.expr(w, fx, value);
                 w.text(")");
@@ -3576,6 +3882,11 @@ fn operator(op: BinOp) -> &'static str {
         BinOp::Div => " / ",
         BinOp::Rem => " % ",
         BinOp::Pow => " ** ",
+        BinOp::BitAnd => " & ",
+        BinOp::BitOr => " | ",
+        BinOp::BitXor => " ^ ",
+        BinOp::Shl => " << ",
+        BinOp::Shr => " >> ",
         BinOp::Eq => " === ",
         BinOp::Ne => " !== ",
         BinOp::Lt => " < ",
@@ -3587,6 +3898,47 @@ fn operator(op: BinOp) -> &'static str {
 
 fn is_scratch_let(fx: Fx, stmt: &Stmt) -> bool {
     matches!(stmt.kind, StmtKind::Let { local, .. } if fx.locals[local].kind == LocalKind::Scratch)
+}
+
+/// Whether a `bigint` holds the type (NUM3).
+fn is_wide(fixed: Fixed) -> bool {
+    fixed.width() == 64
+}
+
+/// `K_T`, the form that keeps a result in its type (`language/numbers-and-text.md`, section 5.1).
+fn kept(fixed: Fixed) -> (&'static str, &'static str) {
+    match fixed {
+        Fixed::I8 => ("((", ") << 24 >> 24)"),
+        Fixed::I16 => ("((", ") << 16 >> 16)"),
+        Fixed::I32 => ("((", ") | 0)"),
+        Fixed::U8 => ("((", ") & 255)"),
+        Fixed::U16 => ("((", ") & 65535)"),
+        Fixed::U32 => ("((", ") >>> 0)"),
+        Fixed::I64 => ("BigInt.asIntN(64, ", ")"),
+        Fixed::U64 => ("BigInt.asUintN(64, ", ")"),
+        Fixed::F32 => ("Math.fround(", ")"),
+    }
+}
+
+/// The printed form of a conversion between number types.
+enum Conversion {
+    Wrapped {
+        head: String,
+        tail: String,
+    },
+    /// The operand is stored first; `@` is its name.
+    Tested {
+        test: String,
+        value: String,
+    },
+}
+
+/// A literal of the type `ty` (`language/numbers-and-text.md`, section 2.4).
+fn typed_literal(lit: &Lit, ty: &Type) -> String {
+    match (lit, ty) {
+        (Lit::Int(value), Type::Fixed(fixed)) if is_wide(*fixed) => format!("{value}n"),
+        _ => literal(lit),
+    }
 }
 
 fn literal(lit: &Lit) -> String {

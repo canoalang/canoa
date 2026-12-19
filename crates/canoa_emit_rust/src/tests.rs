@@ -282,7 +282,7 @@ fn ex(kind: ExprKind, ty: TypeId) -> Expr {
 }
 
 fn int(n: i64) -> Expr {
-    ex(ExprKind::Lit(Lit::Int(n)), INT)
+    ex(ExprKind::Lit(Lit::Int(n.into())), INT)
 }
 
 fn float(x: f64) -> Expr {

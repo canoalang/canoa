@@ -71,7 +71,7 @@ fn param(f: &i::Func, index: usize) -> i::Expr {
 }
 fn int(value: i64, ty: i::TypeId) -> i::Expr {
     i::Expr {
-        kind: i::ExprKind::Lit(i::Lit::Int(value)),
+        kind: i::ExprKind::Lit(i::Lit::Int(value.into())),
         ty,
         origin: MADE,
     }
@@ -140,7 +140,7 @@ fn matched(subject: i::Expr, arms: Vec<i::ValueArm>, ty: i::TypeId) -> i::Expr {
     }
 }
 fn literal(value: i64) -> i::Pattern {
-    i::Pattern::Lit(i::Lit::Int(value))
+    i::Pattern::Lit(i::Lit::Int(value.into()))
 }
 fn program() -> i::FileIr {
     let mut workspace = Workspace::new(1);

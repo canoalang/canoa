@@ -1,0 +1,11 @@
+fn top(x: u32): u32 {
+  let y = x >> 1
+  y >>= 1
+  _ = x >>> 1 //~ unsigned-shift
+  y >>>= 1 //~ unsigned-shift
+  return y
+}
+
+export fn main() {
+  print(top(8))
+}

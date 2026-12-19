@@ -1,0 +1,24 @@
+fn half(x: float): float {
+  return x / 2
+}
+
+fn rates(n: int, a: i32, b: u8, r: f32): int {
+  _ = n + a //~ fixed-width-mismatch
+  _ = a * b //~ fixed-width-mismatch
+  _ = r - 0.5
+  _ = a < n //~ fixed-width-mismatch
+  _ = a == b //~ fixed-width-mismatch
+  _ = half(r) //~ fixed-width-mismatch
+  _ = Math.max(a, n) //~ fixed-width-mismatch
+  const wide: i64 = a //~ fixed-width-mismatch
+  _ = wide
+  const row = [n]
+  _ = row[b] //~ fixed-width-mismatch
+  let total = n
+  total += a //~ fixed-width-mismatch
+  return total + int(a) + int(b) << 0 //~ bit-operator-types
+}
+
+export fn main() {
+  print(rates(1, 2, 3, 4))
+}

@@ -1,0 +1,142 @@
+// The forms of the fixed widths: literals, operators, conversions, text, and their use as ordinary values.
+type Pixel = { r: u8, alpha: f32, tag: i64 }
+
+let calls = 0
+
+fn next(): u8 {
+  calls++
+  return 200
+}
+
+fn fnv1a(data: u8[]): u32 {
+  let h: u32 = 0x811c9dc5
+  for (const b of data) { h = (h ^ u32(b)) * 0x01000193 }
+  return h
+}
+
+fn largest<T extends Comparable>(a: T, b: T): T {
+  return a > b ? a : b
+}
+
+fn same<T extends Equatable>(a: T, b: T): bool {
+  return a == b
+}
+
+fn shown<T extends Display>(a: T): string {
+  return `<${a}>`
+}
+
+fn kind(n: u16): string {
+  return match (n) {
+    0 => "none",
+    1 | 2 => "few",
+    65535 => "all",
+    _ => "many",
+  }
+}
+
+fn size(x: f32): string {
+  return match (x) {
+    0 => "zero",
+    0.5 => "half",
+    _ => "other",
+  }
+}
+
+export fn main() {
+  print(fnv1a([0x66, 0x6f, 0x6f]))
+
+  // The ends of the types wrap.
+  let a: i8 = 127
+  a++
+  print(a)
+  a--
+  print(a)
+  let b: u8 = 0
+  b -= 1
+  print(b)
+  b += 2
+  print(b)
+  const low: i32 = i32.MIN
+  print(`${-low} ${low - 1} ${Math.abs(low)} ${~low}`)
+  const wide = u64.MAX
+  print(`${wide} ${wide + 1} ${wide * wide} ${-wide} ${~wide}`)
+  print(`${i64.MIN} ${i64.MAX} ${i64.MIN - 1} ${i64.MIN.div(-1)} ${i64.MIN % -1}`)
+  print(`${i8.MIN} ${i8.MAX} ${i16.MIN} ${i16.MAX} ${u8.MAX} ${u16.MAX} ${u32.MAX} ${u32.MIN}`)
+
+  // A shift takes its count modulo the width; a signed type keeps its sign.
+  const sign: i8 = -128
+  const top: u8 = 0x80
+  const one: u32 = 1
+  const count: i64 = -1
+  const small: i32 = 33
+  print(`${sign >> 7} ${top >> 7} ${one << 32} ${one << small} ${one << count} ${sign >> count}`)
+  const long: i64 = -8
+  const bits: u64 = 1
+  print(`${long >> 1} ${long << 62} ${bits << count} ${u64.MAX >> 63} ${bits << small}`)
+
+  // Compound assignment, also on an element and a field.
+  let word: u16 = 0xff00
+  word &= 0x0ff0
+  word |= 1
+  word ^= 0xffff
+  word <<= 4
+  word >>= 2
+  print(word)
+  let cells: u8[] = [250, 1, 2]
+  cells[0] += 10
+  cells[1] <<= 7
+  cells[2] %= 2
+  print(cells)
+  let pixel: Pixel = { r: 255, alpha: 0.1, tag: -5 }
+  pixel.r *= 3
+  pixel.alpha *= 3
+  pixel.tag %= 3
+  print(pixel)
+
+  // `div` and `%` read their operands one time, in order.
+  print(`${next().div(next() - 190)} ${next() % (next() - 190)} ${calls}`)
+
+  // Conversions.
+  const n = 300
+  print(`${u8.wrap(n)} ${i8.wrap(n)} ${i16(n)} ${u64(n)} ${i64(n)} ${u16.wrap(-1)} ${u64.wrap(-1)}`)
+  print(`${u32.wrap(u64.MAX)} ${i32.wrap(u64.MAX)} ${i64.wrap(u64.MAX)} ${u64.wrap(i64.MIN)}`)
+  print(`${int(u8.MAX) + 1} ${int(long) * 2} ${int(bits)} ${float(u64.MAX)} ${float(sign) / 3}`)
+  print(`${i8(sign)} ${i32(Math.trunc(2.9))} ${u8(top)} ${i16(top)} ${u32(u8.MAX) << 24}`)
+
+  // `f32` rounds each result.
+  const x: f32 = 0.1
+  const y = x * 3
+  print(`${x} ${y} ${float(y) > 0.3} ${y / 0} ${-y} ${y % 0.25} ${x + 1 - x}`)
+  print(`${f32(0.2)} ${f32(16777217)} ${f32(u64.MAX)} ${f32(1e300)} ${f32(x) == x}`)
+  print(`${Math.abs(-y)} ${Math.sign(-y)} ${Math.min(x, y)} ${Math.max(x, y)}`)
+
+  // `Math` on the whole types.
+  const p: i16 = -300
+  const q: i16 = 7
+  print(`${Math.abs(p)} ${Math.sign(p)} ${Math.min(p, q)} ${Math.max(p, q)} ${Math.abs(i8.MIN)}`)
+  print(`${Math.abs(long)} ${Math.sign(long)} ${Math.min(long, count)} ${Math.max(long, count)}`)
+  print(`${Math.abs(bits)} ${Math.sign(bits)} ${Math.sign(top)} ${Math.min(bits, wide)}`)
+
+  // Ordinary values: generics, keys, optionals, patterns, arrays.
+  print(`${largest(p, q)} ${largest(wide, 3)} ${same(x, 0.1)} ${shown(wide)} ${shown(y)}`)
+  let names: Map<u64, string> = Map()
+  names.set(wide, "max")
+  names.set(0, "min")
+  print(`${names.get(wide) ?? "?"} ${names.get(1) ?? "?"} ${names.size}`)
+  const seen: Set<i8> = Set([1, -1, 1])
+  print(`${seen.size} ${seen.has(-1)}`)
+  let maybe: u32? = null
+  print(`${maybe ?? 9}`)
+  maybe = 4000000000
+  print(`${maybe}`)
+  print(`${kind(0)} ${kind(2)} ${kind(65535)} ${kind(9)} ${size(-0.0)} ${size(0.5)} ${size(x)}`)
+  let all: i64[] = [3, -1, 2]
+  all.sort()
+  print(`${all.join(",")} ${all.includes(2)} ${all.indexOf(9) ?? -1}`)
+  const reals: f32[] = [0.5, 0.1]
+  print(`${reals.join(" ")} ${reals.includes(x)} ${reals.min() ?? 0}`)
+  const pair: [u8, f32] = [1, 2.5]
+  print(pair)
+  print(string(wide) + string(x) + string(sign))
+}

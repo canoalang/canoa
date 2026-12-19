@@ -195,10 +195,12 @@ impl BodyCheck<'_, '_> {
             match common.map(|ty| (ty, self.table.values[ty].clone())) {
                 None => has_float.then_some(float),
                 Some((ty, TypeData::Int)) => Some(if has_float { float } else { ty }),
-                Some((ty, TypeData::Float)) => Some(ty),
+                Some((ty, TypeData::Float | TypeData::Fixed(_))) => Some(ty),
                 Some((_, TypeData::Optional(inner)))
-                    if matches!(self.table.values[inner], TypeData::Float)
-                        || !has_float && matches!(self.table.values[inner], TypeData::Int) =>
+                    if matches!(
+                        self.table.values[inner],
+                        TypeData::Float | TypeData::Fixed(_)
+                    ) || !has_float && matches!(self.table.values[inner], TypeData::Int) =>
                 {
                     Some(inner)
                 }

@@ -1,0 +1,14 @@
+fn share(a: i32, b: i32): i32 {
+  let c = a / b //~ whole-division
+  c /= b //~ whole-division
+  return c
+}
+
+fn ratio(a: f32, b: f32): f32 {
+  return a / b
+}
+
+export fn main() {
+  print(share(7, 2))
+  print(ratio(7, 2))
+}

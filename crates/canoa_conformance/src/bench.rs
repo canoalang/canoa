@@ -898,24 +898,40 @@ mod tests {
         assert!(output_paths(&root, &root.join("output"), &report).is_ok());
     }
 
-    fn floating_project(root: &Path, target: Target) -> Vec<OutputFile> {
-        let name = "numeric-loop-float";
+    const LOOPS: [&str; 3] = ["numeric-loop-float", "numeric-loop-i32", "numeric-loop-i64"];
+
+    /// The digest of a loop from exact integers.
+    fn digest(name: &str, size: u64) -> i128 {
+        let (start, prime, width) = match name {
+            "numeric-loop-i32" => (-2_128_831_035, 16_777_619, 32),
+            "numeric-loop-i64" => (-3_750_763_034_362_895_579, 1_099_511_628_211, 64),
+            _ => return i128::from(size * size.saturating_sub(1) / 2),
+        };
+        let half = 1_i128 << (width - 1);
+        (0..i128::from(size)).fold(start, |hash: i128, value| {
+            ((hash ^ value) * prime + half).rem_euclid(2 * half) - half
+        })
+    }
+
+    fn loop_project(root: &Path, name: &str, target: Target) -> Vec<OutputFile> {
         let case = source_case(&root.join("benchmarks").join(name), name).unwrap();
         let printed = crate::compile::print_benchmark(&case, target).unwrap();
         native::benchmark_project(target, &printed).unwrap()
     }
 
     #[test]
-    fn canonical_floating_loop_compiles_with_the_real_argument_reader() {
+    fn canonical_numeric_loops_compile_with_the_real_argument_reader() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        for target in Target::ALL {
-            floating_project(&root, target);
+        for name in LOOPS {
+            for target in Target::ALL {
+                loop_project(&root, name, target);
+            }
         }
     }
 
     #[test]
     #[ignore = "needs the pinned four-target native toolchains"]
-    fn floating_references_match_the_independent_exact_digest() {
+    fn numeric_references_match_the_independent_exact_digest() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let mut report = initial(&root).unwrap();
         let tools = Tools {
@@ -925,65 +941,75 @@ mod tests {
         };
         for target in Target::ALL {
             versions(&mut report, &root, target, &tools).unwrap();
-            let dir = root
-                .join("benchmarks/numeric-loop-float")
-                .join(canoa_project::target_name(target));
-            let paths = files(&dir).unwrap();
-            let outputs: Vec<_> = paths
-                .iter()
-                .map(|path| OutputFile {
-                    path: path
-                        .strip_prefix(&dir)
-                        .unwrap()
-                        .to_string_lossy()
-                        .replace('\\', "/")
-                        .into(),
-                    text: String::new(),
-                    map: Default::default(),
-                    type_text: Vec::new(),
-                })
-                .collect();
-            let generated = root
-                .join("target/float-loop-check")
-                .join(canoa_project::target_name(target));
-            let project = floating_project(&root, target);
-            native::write_project(&generated, &project).unwrap();
-            for (path, files, reference) in [(&dir, &outputs, true), (&generated, &project, false)]
-            {
-                let launches = native::build_benchmark(
-                    target,
-                    path,
-                    files,
-                    &tools,
-                    reference,
-                    &mut |dir, program, args| report.command(dir, program, args).map(|_| ()),
-                )
-                .unwrap();
-                let kind = if reference { "reference" } else { "generated" };
-                for launch in launches {
-                    for size in [0_u64, 1, 2, 9, 100, 1_000_000, 100_000_000] {
-                        let mut args = launch.first.clone();
-                        args.push(size.to_string());
-                        let args: Vec<_> = args.iter().map(String::as_str).collect();
-                        let actual = report
-                            .command(&launch.dir, launch.program.to_str().unwrap(), &args)
-                            .unwrap();
-                        assert_eq!(
-                            actual,
-                            format!("{}\n", size * size.saturating_sub(1) / 2),
-                            "{kind} {target:?} {} n={size}",
-                            engine(launch.variant)
-                        );
-                        println!(
-                            "{kind} {} {} n={size}: exact digest verified",
-                            canoa_project::target_name(target),
-                            engine(launch.variant)
-                        );
+            for name in LOOPS {
+                let dir = root
+                    .join("benchmarks")
+                    .join(name)
+                    .join(canoa_project::target_name(target));
+                let paths = files(&dir).unwrap();
+                let outputs: Vec<_> = paths
+                    .iter()
+                    .map(|path| OutputFile {
+                        path: path
+                            .strip_prefix(&dir)
+                            .unwrap()
+                            .to_string_lossy()
+                            .replace('\\', "/")
+                            .into(),
+                        text: String::new(),
+                        map: Default::default(),
+                        type_text: Vec::new(),
+                    })
+                    .collect();
+                let generated = root
+                    .join("target/numeric-loop-check")
+                    .join(name)
+                    .join(canoa_project::target_name(target));
+                let project = loop_project(&root, name, target);
+                native::write_project(&generated, &project).unwrap();
+                for (path, files, reference) in
+                    [(&dir, &outputs, true), (&generated, &project, false)]
+                {
+                    let launches = native::build_benchmark(
+                        target,
+                        path,
+                        files,
+                        &tools,
+                        reference,
+                        &mut |dir, program, args| report.command(dir, program, args).map(|_| ()),
+                    )
+                    .unwrap();
+                    let kind = if reference { "reference" } else { "generated" };
+                    for launch in launches {
+                        let full = if name == "numeric-loop-i64" {
+                            10_000_000
+                        } else {
+                            100_000_000
+                        };
+                        for size in [0_u64, 1, 2, 9, 100, 1_000_000, full] {
+                            let mut args = launch.first.clone();
+                            args.push(size.to_string());
+                            let args: Vec<_> = args.iter().map(String::as_str).collect();
+                            let actual = report
+                                .command(&launch.dir, launch.program.to_str().unwrap(), &args)
+                                .unwrap();
+                            assert_eq!(
+                                actual,
+                                format!("{}\n", digest(name, size)),
+                                "{kind} {name} {target:?} {} n={size}",
+                                engine(launch.variant)
+                            );
+                            println!(
+                                "{kind} {name} {} {} n={size}: exact digest verified",
+                                canoa_project::target_name(target),
+                                engine(launch.variant)
+                            );
+                        }
                     }
                 }
-            }
-            for path in files(&dir).unwrap() {
-                report.hash(&root, &path).unwrap();
+                for path in files(&dir).unwrap() {
+                    report.hash(&root, &path).unwrap();
+                }
             }
         }
         let path = root.join("target/bench/reference-oracle-fixture.json");

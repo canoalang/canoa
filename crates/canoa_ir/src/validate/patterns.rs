@@ -73,7 +73,12 @@ fn check(
                 (Lit::Int(value), Type::Int) => {
                     (-9_007_199_254_740_991..=9_007_199_254_740_991).contains(value)
                 }
-                (Lit::Float(value), Type::Float) => value.is_finite(),
+                (Lit::Int(value), Type::Fixed(fixed)) if fixed.is_whole() => {
+                    (fixed.range().0..=fixed.range().1).contains(value)
+                }
+                (Lit::Float(value), Type::Float | Type::Fixed(canoa_base::Fixed::F32)) => {
+                    value.is_finite()
+                }
                 _ => false,
             };
             require(valid, "V3", origin);

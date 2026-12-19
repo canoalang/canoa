@@ -1,0 +1,8 @@
+fn narrow(n: int): i8 {
+  return i8(n)
+}
+
+export fn main() {
+  print(narrow(-128))
+  print(narrow(128))
+}

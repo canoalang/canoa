@@ -1,0 +1,13 @@
+export fn main(args: string[]) {
+  const n = int.parse(args[0])!
+  assert(n >= 0 && n <= 100000000)
+  let i = 0
+  let value: i32 = 0
+  let hash: i32 = -2128831035
+  while (i < n) {
+    hash = (hash ^ value) * 16777619
+    value += 1
+    i += 1
+  }
+  print(hash)
+}

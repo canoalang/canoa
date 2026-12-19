@@ -1,0 +1,9 @@
+fn square(a: i32, r: f32): float {
+  _ = a ** a //~ fixed-width-power
+  _ = r ** 2 //~ fixed-width-power
+  return float(a) ** 2
+}
+
+export fn main() {
+  print(square(3, 2))
+}

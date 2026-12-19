@@ -177,6 +177,7 @@ impl BodyCheck<'_, '_> {
             | TypeData::Bool
             | TypeData::Int
             | TypeData::Float
+            | TypeData::Fixed(_)
             | TypeData::Never
             | TypeData::Error
             | TypeData::Param(_) => true,
@@ -827,14 +828,27 @@ impl BodyCheck<'_, '_> {
             (Lit::Int(value), TypeData::Int) => integer(value)
                 .filter(|value| (-9_007_199_254_740_991..=9_007_199_254_740_991).contains(value))
                 .map(Key::Int),
-            (Lit::Int(value), TypeData::Float) => whole_literal_float(value)
-                .map(|value| Key::Float(if value == 0.0 { 0 } else { value.to_bits() })),
+            (Lit::Int(value) | Lit::Float(value), TypeData::Fixed(fixed)) if fixed.is_whole() => {
+                super::whole_value(value)
+                    .filter(|value| (fixed.range().0..=fixed.range().1).contains(value))
+                    .map(Key::Int)
+            }
+            (Lit::Int(value), TypeData::Fixed(_)) => whole_literal_float(value)
+                .filter(|value| f64::from(*value as f32) == *value)
+                .map(float_key),
+            (Lit::Float(value), TypeData::Fixed(_)) => value
+                .replace('_', "")
+                .parse::<f32>()
+                .ok()
+                .filter(|value| value.is_finite())
+                .map(|value| float_key(value.into())),
+            (Lit::Int(value), TypeData::Float) => whole_literal_float(value).map(float_key),
             (Lit::Float(value), TypeData::Float) => value
                 .replace('_', "")
                 .parse::<f64>()
                 .ok()
                 .filter(|value| value.is_finite())
-                .map(|value| Key::Float(if value == 0.0 { 0 } else { value.to_bits() })),
+                .map(float_key),
             _ => {
                 self.pattern_error(
                     pat,
@@ -1389,6 +1403,11 @@ fn defaults(matrix: &Matrix) -> Matrix {
         }
     }
     found
+}
+
+/// Both zeros match one literal.
+fn float_key(value: f64) -> Key {
+    Key::Float(if value == 0.0 { 0 } else { value.to_bits() })
 }
 
 #[cfg(test)]

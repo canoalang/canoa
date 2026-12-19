@@ -5,7 +5,15 @@ use super::*;
 const INT: i::TypeId = i::TypeId(3);
 
 fn integer(value: i64, origin: i::Origin) -> i::Expr {
-    expr(i::ExprKind::Lit(i::Lit::Int(value)), INT, origin)
+    expr(i::ExprKind::Lit(i::Lit::Int(value.into())), INT, origin)
+}
+
+/// `<` on these types is the operator of the target. On a `float` it is not `compare`, which orders a NaN.
+pub(super) fn native_order(ty: &i::Type) -> bool {
+    matches!(
+        ty,
+        i::Type::Int | i::Type::Float | i::Type::Fixed(_) | i::Type::String | i::Type::Char
+    )
 }
 
 impl Module<'_> {
@@ -57,7 +65,9 @@ impl Module<'_> {
                     )
                 {
                     let ty = self.type_ids[typed.exprs[*left].index()];
-                    pending.push(ty);
+                    if !native_order(&self.out.types[ty]) {
+                        pending.push(ty);
+                    }
                 }
                 if let h::Expr::Call { callee, .. } = expression
                     && let Some(args) = typed.type_args.get(&id)
@@ -507,8 +517,15 @@ impl Module<'_> {
                         origin,
                     ));
                 }
-                i::Type::Int | i::Type::Float | i::Type::String | i::Type::Char => {
-                    if self.out.types[ty] == i::Type::Float {
+                i::Type::Int
+                | i::Type::Float
+                | i::Type::Fixed(_)
+                | i::Type::String
+                | i::Type::Char => {
+                    if matches!(
+                        self.out.types[ty],
+                        i::Type::Float | i::Type::Fixed(canoa_base::Fixed::F32)
+                    ) {
                         let both_nan = expr(
                             i::ExprKind::Cond {
                                 cond: Box::new(binary(

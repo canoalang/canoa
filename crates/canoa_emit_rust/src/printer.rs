@@ -6,7 +6,7 @@
 use std::cell::Cell;
 use std::fmt::Write as _;
 
-use canoa_base::{FxHashSet, Idx};
+use canoa_base::{Fixed, FxHashSet, Idx};
 use canoa_ir::{
     Arg, ArmValue, AssignOp, BinOp, Block, Call, Callee, CodeWriter, EmitOptions, Expr, ExprKind,
     FileIr, Func, Import, ImportName, Intrinsic, Item, ItemKind, ItemRef, LabelId, Lit, Local,
@@ -224,6 +224,15 @@ fn public_name(name: &Name) -> String {
     };
     ident(&canoa_base::native_snake_name(name))
 }
+/// The Rust type of a fixed width (NUM3), also the suffix of its literals: the two languages share the names.
+fn typed_literal(lit: &Lit, ty: &Type) -> String {
+    match (lit, ty) {
+        (Lit::Int(value), Type::Fixed(fixed)) => format!("{value}{}", fixed.name()),
+        (Lit::Float(value), Type::Fixed(_)) => canoa_ir::float_literal(*value) + "f32",
+        _ => literal(lit),
+    }
+}
+
 /// A literal from its value and its type (`numbers-and-text.md`, sections 2.4 and 8.3).
 fn literal(lit: &Lit) -> String {
     match lit {
@@ -572,6 +581,7 @@ impl Module<'_> {
             Type::Char => self.native_type("char"),
             Type::Int => self.native_type("i64"),
             Type::Float => self.native_type("f64"),
+            Type::Fixed(fixed) => self.native_type(fixed.name()),
             Type::String if view => return format!("&{}", self.native_type("str")),
             Type::String => self.native_type("String"),
             Type::Array(element) => {
@@ -1288,6 +1298,37 @@ impl<'a> Body<'a> {
 
     fn rt(&self, name: &str) -> String {
         self.m.rt(name)
+    }
+
+    /// The type without its optional part.
+    fn base(&self, ty: TypeId) -> &Type {
+        match self.ty(ty) {
+            Type::Optional(inner) => self.ty(*inner),
+            ty => ty,
+        }
+    }
+
+    /// The fixed width of the value (NUM3).
+    fn fixed(&self, e: &Expr) -> Option<Fixed> {
+        match self.ty(e.ty) {
+            Type::Fixed(fixed) => Some(*fixed),
+            _ => None,
+        }
+    }
+
+    /// The name of the native number type; `int` and `i64` share one (section 6, rule 8).
+    fn number_type(&self, ty: TypeId) -> &'static str {
+        match self.ty(ty) {
+            Type::Fixed(fixed) => fixed.name(),
+            Type::Int => "i64",
+            Type::Float => "f64",
+            ty => panic!("{ty:?} is not a number type"),
+        }
+    }
+
+    /// Whether the value is a whole number: an `int` or of a fixed width.
+    fn is_whole(&self, e: &Expr) -> bool {
+        self.is_int(e) || self.fixed(e).is_some_and(Fixed::is_whole)
     }
 
     fn is_int(&self, e: &Expr) -> bool {
@@ -2405,18 +2446,28 @@ impl<'a> Body<'a> {
                 Callee::Fn(_) | Callee::Hidden { .. } | Callee::Local(_) => true,
                 Callee::Intrinsic(key) => self.intrinsic_atomic(key, call),
             },
-            ExprKind::Unary { .. } | ExprKind::And(..) | ExprKind::Or(..) => false,
+            ExprKind::Unary { op, operand, .. } => {
+                *op == UnOp::Neg && self.fixed(operand).is_some_and(Fixed::is_whole)
+            }
+            ExprKind::And(..) | ExprKind::Or(..) => false,
             ExprKind::Binary { op, lhs, mark, .. } => match op {
                 BinOp::Pow => true,
-                BinOp::Add | BinOp::Sub | BinOp::Mul => self.is_int(lhs),
-                BinOp::Rem => self.is_int(lhs) && mark.zero_test,
+                BinOp::Add | BinOp::Sub | BinOp::Mul => self.is_whole(lhs),
+                BinOp::Rem => {
+                    self.is_int(lhs) && mark.zero_test
+                        || self.fixed(lhs).is_some_and(Fixed::is_whole)
+                }
+                BinOp::Shl | BinOp::Shr => true,
                 BinOp::Div
                 | BinOp::Eq
                 | BinOp::Ne
                 | BinOp::Lt
                 | BinOp::Le
                 | BinOp::Gt
-                | BinOp::Ge => false,
+                | BinOp::Ge
+                | BinOp::BitAnd
+                | BinOp::BitOr
+                | BinOp::BitXor => false,
             },
             ExprKind::Cond { .. } | ExprKind::Match { .. } => true,
         }
@@ -2424,9 +2475,21 @@ impl<'a> Body<'a> {
 
     fn intrinsic_atomic(&self, key: Intrinsic, call: &Call) -> bool {
         match key {
-            Intrinsic::IntConstruct => self.atomic(arg(call, 0)),
             // `float(x)` of an `int` is the cast `x as f64`.
-            Intrinsic::FloatConstruct => !self.is_int(arg(call, 0)) && self.atomic(arg(call, 0)),
+            Intrinsic::IntConstruct | Intrinsic::FloatConstruct => {
+                let value = arg(call, 0);
+                let same = self.number_type(value.ty)
+                    == if key == Intrinsic::IntConstruct {
+                        "i64"
+                    } else {
+                        "f64"
+                    };
+                call.fit_test
+                    || key == Intrinsic::IntConstruct && !same
+                    || same && self.atomic(value)
+            }
+            Intrinsic::FixedConstruct | Intrinsic::FixedWrap => call.fit_test,
+            Intrinsic::FixedDiv => true,
             Intrinsic::IntMIN => false,
             Intrinsic::IntDiv => call.mark.zero_test,
             Intrinsic::CorePrint
@@ -2519,7 +2582,7 @@ impl<'a> Body<'a> {
                 canoa_ir::Exit::Break(label) => self.jump_text(w, "break", *label),
                 canoa_ir::Exit::Continue(label) => self.jump_text(w, "continue", *label),
             },
-            ExprKind::Lit(lit) => w.text(&literal(lit)),
+            ExprKind::Lit(lit) => w.text(&typed_literal(lit, self.base(e.ty))),
             ExprKind::FnRef(item, captures) => {
                 let mut name = self.callee_name(*item);
                 let type_params = &self.head(*item).type_params;
@@ -2806,19 +2869,22 @@ impl<'a> Body<'a> {
             ExprKind::Call(call) => match self.generic_result(call, e.ty) {
                 Some((function, optional)) => {
                     w.text(if optional { "" } else { "{ let cn_f = " });
-                    self.call(w, call);
+                    self.call(w, call, e.ty);
                     w.text(&if optional {
                         format!(".map(|cn_f| {function})")
                     } else {
                         format!("; {function} }}")
                     });
                 }
-                None => self.call(w, call),
+                None => self.call(w, call, e.ty),
             },
             ExprKind::Unary { op, operand, .. } => {
+                if *op == UnOp::Neg && self.fixed(operand).is_some_and(Fixed::is_whole) {
+                    return self.method_form(w, operand, "wrapping_neg", &[]);
+                }
                 w.text(match op {
                     UnOp::Neg => "-",
-                    UnOp::Not => "!",
+                    UnOp::Not | UnOp::BitNot => "!",
                 });
                 self.expr(w, operand, At::Operand, Want::Natural);
             }
@@ -2856,7 +2922,7 @@ impl<'a> Body<'a> {
             Pattern::Wild => "_".into(),
             Pattern::Null => "::std::option::Option::None".into(),
             Pattern::Lit(value) => {
-                let text = literal(value);
+                let text = typed_literal(value, self.base(ty));
                 if matches!(self.ty(ty), Type::Optional(_)) {
                     format!("::std::option::Option::Some({text})")
                 } else {
@@ -2959,14 +3025,25 @@ impl<'a> Body<'a> {
             BinOp::Le => " <= ",
             BinOp::Gt => " > ",
             BinOp::Ge => " >= ",
-            BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Rem | BinOp::Pow => "",
+            BinOp::Add
+            | BinOp::Sub
+            | BinOp::Mul
+            | BinOp::Div
+            | BinOp::Rem
+            | BinOp::Pow
+            | BinOp::BitAnd
+            | BinOp::BitOr
+            | BinOp::BitXor
+            | BinOp::Shl
+            | BinOp::Shr => "",
         };
         if !comparison.is_empty() {
             return self.comparison(w, lhs, comparison, rhs);
         }
         match self.ty(lhs.ty) {
             Type::Int => self.int_op(w, op, lhs, rhs, mark),
-            Type::Float => {
+            Type::Fixed(fixed) if fixed.is_whole() => self.fixed_op(w, op, lhs, rhs, mark),
+            Type::Float | Type::Fixed(_) => {
                 let text = match op {
                     BinOp::Add => " + ",
                     BinOp::Sub => " - ",
@@ -3013,6 +3090,43 @@ impl<'a> Body<'a> {
         self.expr(w, rhs, At::Operand, want);
     }
 
+    /// The Rust column of the table of section 6.3: every operation wraps.
+    fn fixed_op(&self, w: &mut CodeWriter, op: BinOp, lhs: &Expr, rhs: &Expr, mark: OpMark) {
+        let method = match op {
+            BinOp::Add => "wrapping_add",
+            BinOp::Sub => "wrapping_sub",
+            BinOp::Mul => "wrapping_mul",
+            BinOp::Rem if mark.zero_test => {
+                return self.call_form(w, &self.rt("wrap_rem"), &[lhs, rhs]);
+            }
+            BinOp::Rem => "wrapping_rem",
+            BinOp::BitAnd => return self.infix(w, lhs, " & ", rhs),
+            BinOp::BitOr => return self.infix(w, lhs, " | ", rhs),
+            BinOp::BitXor => return self.infix(w, lhs, " ^ ", rhs),
+            BinOp::Shl | BinOp::Shr => {
+                self.expr(w, lhs, At::Operand, Want::Natural);
+                w.text(if op == BinOp::Shl {
+                    ".wrapping_shl("
+                } else {
+                    ".wrapping_shr("
+                });
+                self.convert(w, rhs, "u32");
+                return w.text(")");
+            }
+            _ => panic!("no operator {op:?} on a fixed width after the checker"),
+        };
+        self.method_form(w, lhs, method, &[rhs]);
+    }
+
+    /// `e as ty`, or `e` alone when it has that native type (section 6, rule 8).
+    fn convert(&self, w: &mut CodeWriter, e: &Expr, ty: &str) {
+        if self.number_type(e.ty) == ty {
+            self.expr(w, e, At::Any, Want::Natural);
+        } else {
+            self.cast(w, e, ty);
+        }
+    }
+
     /// The Rust column of the table of section 6.1, by the mark.
     fn int_op(&self, w: &mut CodeWriter, op: BinOp, lhs: &Expr, rhs: &Expr, mark: OpMark) {
         let function = match (op, mark.proof) {
@@ -3042,8 +3156,8 @@ impl<'a> Body<'a> {
             (BinOp::Rem, _) if mark.zero_test => "int_rem",
             (BinOp::Rem, _) => return self.infix(w, lhs, " % ", rhs),
             (BinOp::Pow, _) => "int_pow",
-            (BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge, _) => {
-                unreachable!("`binary` prints the comparisons")
+            _ => {
+                unreachable!("`binary` prints the comparisons, and `int` has no bit operator")
             }
         };
         self.call_form(w, &self.rt(function), &[lhs, rhs]);
@@ -3281,7 +3395,7 @@ impl<'a> Body<'a> {
         )
     }
 
-    fn call(&self, w: &mut CodeWriter, call: &Call) {
+    fn call(&self, w: &mut CodeWriter, call: &Call, result: TypeId) {
         match call.callee {
             Callee::Hidden { kind, .. } => match kind {
                 canoa_ir::DerivedKind::Show | canoa_ir::DerivedKind::Inner => {
@@ -3448,7 +3562,7 @@ impl<'a> Body<'a> {
                 }
                 w.text(")");
             }
-            Callee::Intrinsic(key) => self.intrinsic(w, key, call),
+            Callee::Intrinsic(key) => self.intrinsic(w, key, call, result),
         }
     }
 
@@ -3509,7 +3623,37 @@ impl<'a> Body<'a> {
 
     /// A function on numbers and scalars (numbers-and-text, sections 6.1, 6.2 and 6.5).
     fn number_function(&self, w: &mut CodeWriter, key: Intrinsic, call: &Call) {
-        let int = self.is_int(arg(call, 0));
+        let int = self.is_whole(arg(call, 0));
+        if let Some(fixed) = self.fixed(arg(call, 0)) {
+            let a = arg(call, 0);
+            match key {
+                Intrinsic::MathAbs if fixed.is_whole() && !fixed.is_signed() => {
+                    return self.expr(w, a, At::Any, Want::Natural);
+                }
+                Intrinsic::MathAbs if fixed.is_whole() => {
+                    return self.method_form(w, a, "wrapping_abs", &[]);
+                }
+                Intrinsic::MathSign if fixed.is_whole() && !fixed.is_signed() => {
+                    self.expr(w, a, At::Operand, Want::Natural);
+                    return w.text(&format!(".min(1{})", fixed.name()));
+                }
+                Intrinsic::MathSign | Intrinsic::MathMin | Intrinsic::MathMax
+                    if !fixed.is_whole() =>
+                {
+                    w.text(&self.rt(match key {
+                        Intrinsic::MathSign => "float_sign(",
+                        Intrinsic::MathMin => "float_min(",
+                        _ => "float_max(",
+                    }));
+                    for index in 0..call.args.len() {
+                        w.text(if index == 0 { "" } else { ", " });
+                        self.cast(w, arg(call, index), "f64");
+                    }
+                    return w.text(") as f32");
+                }
+                _ => {}
+            }
+        }
         let method = match key {
             Intrinsic::CharCode => return self.cast(w, arg(call, 0), "i64"),
             Intrinsic::FloatParse => {
@@ -3599,7 +3743,7 @@ impl<'a> Body<'a> {
         w.text(tail);
     }
 
-    fn intrinsic(&self, w: &mut CodeWriter, key: Intrinsic, call: &Call) {
+    fn intrinsic(&self, w: &mut CodeWriter, key: Intrinsic, call: &Call, result: TypeId) {
         match key {
             Intrinsic::ArrayJoin => {
                 let Type::Array(element) = self.ty(arg(call, 0).ty) else {
@@ -4017,7 +4161,35 @@ impl<'a> Body<'a> {
                 self.expr(w, arg(call, 0), At::Any, Want::View);
                 w.text(")");
             }
+            Intrinsic::IntConstruct if call.fit_test => {
+                let value = arg(call, 0);
+                let function = match self.fixed(value) {
+                    Some(Fixed::U64) => "int_from_u64",
+                    _ => "int_from_i64",
+                };
+                self.call_form(w, &self.rt(function), &[value]);
+            }
+            Intrinsic::IntConstruct if self.number_type(arg(call, 0).ty) != "i64" => {
+                self.call_form(w, "i64::from", &[arg(call, 0)]);
+            }
             Intrinsic::IntConstruct => self.expr(w, arg(call, 0), At::Any, Want::Natural),
+            Intrinsic::FixedConstruct | Intrinsic::FixedWrap => {
+                let value = arg(call, 0);
+                let ty = self.number_type(result);
+                if call.fit_test {
+                    self.call_form(w, &self.rt(&format!("fit::<{ty}, _>")), &[value]);
+                } else if ty == "f32" && self.is_whole(value) {
+                    self.cast(w, value, "f64 as f32");
+                } else {
+                    self.convert(w, value, ty);
+                }
+            }
+            Intrinsic::FixedDiv if call.mark.zero_test => {
+                self.call_form(w, &self.rt("wrap_div"), &[arg(call, 0), arg(call, 1)]);
+            }
+            Intrinsic::FixedDiv => {
+                self.method_form(w, arg(call, 0), "wrapping_div", &[arg(call, 1)]);
+            }
             // Rule 7 of section 6: a prelude constant is a literal.
             Intrinsic::IntMIN => w.text("-9007199254740991i64"),
             Intrinsic::IntMAX => w.text("9007199254740991i64"),
@@ -4027,10 +4199,7 @@ impl<'a> Body<'a> {
             Intrinsic::IntDiv => self.infix(w, arg(call, 0), " / ", arg(call, 1)),
             // spec gap: the IR has no node for the conversion of an `int` to a `float` (row "`int` to
             // `float`" of section 6.1); `float(x)` of an `int` is that conversion.
-            Intrinsic::FloatConstruct if self.is_int(arg(call, 0)) => {
-                self.cast(w, arg(call, 0), "f64")
-            }
-            Intrinsic::FloatConstruct => self.expr(w, arg(call, 0), At::Any, Want::Natural),
+            Intrinsic::FloatConstruct => self.convert(w, arg(call, 0), "f64"),
             Intrinsic::FloatNaN => w.text("f64::NAN"),
             Intrinsic::FloatInfinity => w.text("f64::INFINITY"),
             Intrinsic::MathFloor => self.to_int(w, arg(call, 0), "floor"),
@@ -4212,6 +4381,12 @@ impl<'a> Body<'a> {
                 self.cast(w, e, "f64");
                 w.text(")");
             }
+            Type::Fixed(fixed) => {
+                let (function, ty) = written(*fixed);
+                w.text(&format!("{}({}, ", self.rt(function), out.arg()));
+                self.convert(w, e, ty);
+                w.text(")");
+            }
             Type::Optional(inner) => {
                 w.text("match ");
                 self.expr(w, e, At::Any, Want::View);
@@ -4232,6 +4407,14 @@ impl<'a> Body<'a> {
                         }),
                         out.arg()
                     )),
+                    Type::Fixed(fixed) => {
+                        let (function, ty) = written(*fixed);
+                        w.text(&format!("{}({}, cn_v", self.rt(function), out.arg()));
+                        if ty != fixed.name() {
+                            w.text(&format!(" as {ty}"));
+                        }
+                        w.text(")");
+                    }
                     other => panic!("an optional template hole of type {other:?}"),
                 }
                 w.text(&format!(", None => {}.push_str(\"null\") }}", out.name));
@@ -4250,6 +4433,15 @@ impl<'a> Body<'a> {
                 panic!("a template hole of type {other:?}")
             }
         }
+    }
+}
+
+/// The function that writes a value of a fixed width, and the type that it takes (section 7.1).
+fn written(fixed: Fixed) -> (&'static str, &'static str) {
+    match fixed {
+        Fixed::F32 => ("write_float", "f64"),
+        Fixed::U64 => ("write_uint", "u64"),
+        _ => ("write_int", "i64"),
     }
 }
 

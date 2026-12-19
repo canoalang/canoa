@@ -65,18 +65,7 @@ pub enum Ty {
     Foreign,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum Fixed {
-    I8,
-    I16,
-    I32,
-    I64,
-    U8,
-    U16,
-    U32,
-    U64,
-    F32,
-}
+pub use canoa_base::Fixed;
 
 /// One bit for each capability of TYP7, then one bit for each prelude constraint
 /// (`AnyNumber`, `AnyWhole`, `Joinable`: `language/prelude-and-std.md`, section 2.2, point 8).
@@ -2188,19 +2177,10 @@ fn builtin(name: &str, args: &[Ty]) -> Option<Ty> {
         "char" => Ty::Char,
         "void" => Ty::Void,
         "never" => Ty::Never,
-        "i8" => Ty::Fixed(Fixed::I8),
-        "i16" => Ty::Fixed(Fixed::I16),
-        "i32" => Ty::Fixed(Fixed::I32),
-        "i64" => Ty::Fixed(Fixed::I64),
-        "u8" => Ty::Fixed(Fixed::U8),
-        "u16" => Ty::Fixed(Fixed::U16),
-        "u32" => Ty::Fixed(Fixed::U32),
-        "u64" => Ty::Fixed(Fixed::U64),
-        "f32" => Ty::Fixed(Fixed::F32),
         "Array" => Ty::Array(arg(0)),
         "Map" => Ty::Map(arg(0), arg(1)),
         "Set" => Ty::Set(arg(0)),
-        _ => return None,
+        _ => return Fixed::named(name).map(Ty::Fixed),
     })
 }
 

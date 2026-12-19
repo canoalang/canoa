@@ -16,7 +16,7 @@ tests compile this source for all four targets. With the native toolchains
 installed, run the release programs and their handwritten references with
 
 ```sh
-cargo test -p canoa_conformance floating_references_match_the_independent_exact_digest -- --ignored --nocapture
+cargo test -p canoa_conformance numeric_references_match_the_independent_exact_digest -- --ignored --nocapture
 ```
 
 The test checks both programs against the formula at 0, 1, 2, 9, 100, 1,000,000

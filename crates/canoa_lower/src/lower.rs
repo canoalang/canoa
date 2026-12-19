@@ -200,6 +200,7 @@ pub(crate) fn lower(
             h::TypeData::Bool => i::Type::Bool,
             h::TypeData::Int => i::Type::Int,
             h::TypeData::Float => i::Type::Float,
+            h::TypeData::Fixed(fixed) => i::Type::Fixed(*fixed),
             h::TypeData::String => i::Type::String,
             h::TypeData::Char => i::Type::Char,
             h::TypeData::Optional(inner) => i::Type::Optional(ctx.type_ids[inner.index()]),
@@ -436,20 +437,7 @@ pub(crate) fn lower(
                     let origin = i::Origin::Source(body_ctx.spans.exprs[root]);
                     let kind = i::ExprKind::Lit(match value {
                         h::Lit::Null => i::Lit::Null,
-                        h::Lit::Int(s) => {
-                            if body_ctx.ctx.out.types[ty] == i::Type::Float {
-                                i::Lit::Float(
-                                    h::whole_literal_float(&s)
-                                        .expect("an exactly represented float literal"),
-                                )
-                            } else {
-                                i::Lit::Int(parse_int(&s) as i64)
-                            }
-                        }
-                        h::Lit::Float(s) => i::Lit::Float(s.parse().expect("constant float")),
-                        h::Lit::Bool(v) => i::Lit::Bool(v),
-                        h::Lit::Str(s) => i::Lit::Str(s),
-                        h::Lit::Char(value) => i::Lit::Char(value),
+                        value => constant_literal(value, &body_ctx.ctx.out.types[ty]),
                     });
                     i::Expr { kind, ty, origin }
                 } else {
@@ -1983,6 +1971,7 @@ impl Module<'_> {
             h::Ty::Param(index) => i::Type::Param(*index),
             h::Ty::Int => i::Type::Int,
             h::Ty::Float => i::Type::Float,
+            h::Ty::Fixed(fixed) => i::Type::Fixed(*fixed),
             h::Ty::Bool => i::Type::Bool,
             h::Ty::String => i::Type::String,
             h::Ty::Char => i::Type::Char,
@@ -2229,13 +2218,21 @@ fn constant_literal(value: h::Lit, ty: &i::Type) -> i::Lit {
         h::Lit::Bool(value) => i::Lit::Bool(value),
         h::Lit::Str(value) => i::Lit::Str(value),
         h::Lit::Char(value) => i::Lit::Char(value),
-        h::Lit::Float(value) => {
-            i::Lit::Float(value.replace('_', "").parse().expect("checked float"))
+        h::Lit::Float(value) if *ty == i::Type::Fixed(canoa_base::Fixed::F32) => {
+            let single: f32 = value.replace('_', "").parse().expect("checked f32");
+            i::Lit::Float(single.into())
         }
-        h::Lit::Int(value) if *ty == i::Type::Float => {
+        h::Lit::Int(value)
+            if matches!(ty, i::Type::Float | i::Type::Fixed(canoa_base::Fixed::F32)) =>
+        {
             i::Lit::Float(h::whole_literal_float(&value).expect("exact floating literal"))
         }
-        h::Lit::Int(value) => i::Lit::Int(parse_int(&value) as i64),
+        h::Lit::Float(value) if !matches!(ty, i::Type::Int | i::Type::Fixed(_)) => {
+            i::Lit::Float(value.replace('_', "").parse().expect("checked float"))
+        }
+        h::Lit::Int(value) | h::Lit::Float(value) => {
+            i::Lit::Int(h::whole_value(&value).expect("a checked whole literal"))
+        }
     }
 }
 struct Function<'a, 'b> {
@@ -2768,7 +2765,9 @@ impl<'a, 'b> Function<'a, 'b> {
                         | i::BinOp::Ge
                 ) =>
             {
-                if *op == i::BinOp::Div
+                if matches!(self.ctx.out.types[lhs.ty], i::Type::Fixed(_)) {
+                    lhs.ty
+                } else if *op == i::BinOp::Div
                     || self.ctx.out.types[lhs.ty] == i::Type::Float
                     || self.ctx.out.types[rhs.ty] == i::Type::Float
                 {
@@ -2779,7 +2778,7 @@ impl<'a, 'b> Function<'a, 'b> {
             }
             i::ExprKind::Unary {
                 operand,
-                op: i::UnOp::Neg,
+                op: i::UnOp::Neg | i::UnOp::BitNot,
                 ..
             } => operand.ty,
             _ => target.original,
@@ -3104,6 +3103,19 @@ impl<'a, 'b> Function<'a, 'b> {
             ""
         };
         let kind = match (primitive, name) {
+            (owner, "MIN" | "MAX") if let Some(fixed) = canoa_base::Fixed::named(owner) => {
+                let range = fixed.range();
+                let value = i::Expr {
+                    kind: i::ExprKind::Lit(i::Lit::Int(if name == "MIN" {
+                        range.0
+                    } else {
+                        range.1
+                    })),
+                    ty: original,
+                    origin,
+                };
+                return self.convert_and_store(value, ty, store);
+            }
             ("int", "MAX") => i::ExprKind::Lit(if self.ctx.out.types[ty] == i::Type::Float {
                 i::Lit::Float(9_007_199_254_740_991.0)
             } else {
@@ -3475,7 +3487,22 @@ impl<'a, 'b> Function<'a, 'b> {
         }
         self.text_defaults(operation, &mut values, origin);
         let div = key == Some("int.div");
-        let mut invocation = call(callee_kind, values, div, div);
+        let zero = div
+            || operation == Some(i::Intrinsic::FixedDiv)
+                && values
+                    .get(1)
+                    .and_then(i::Arg::as_value)
+                    .is_some_and(nonliteral_divisor);
+        let fit = operation.is_some_and(|operation| {
+            matches!(
+                operation,
+                i::Intrinsic::IntConstruct | i::Intrinsic::FixedConstruct
+            ) && values[0]
+                .as_value()
+                .is_some_and(|value| !self.conversion_fits(value.ty, original))
+        });
+        let mut invocation = call(callee_kind, values, div, zero);
+        invocation.fit_test = fit;
         if !call_type_args.is_empty() {
             invocation.type_args = call_type_args;
             invocation.hidden = call_hidden;
@@ -3526,6 +3553,19 @@ impl<'a, 'b> Function<'a, 'b> {
                     self.convert_and_store(value, ty, store)
                 }
             }
+        }
+    }
+
+    /// Whether every value of one number type is a value of the other.
+    fn conversion_fits(&self, from: i::TypeId, to: i::TypeId) -> bool {
+        let range = |ty: i::TypeId| match self.ctx.out.types[ty] {
+            i::Type::Int => Some((-9_007_199_254_740_991, 9_007_199_254_740_991)),
+            i::Type::Fixed(fixed) if fixed.is_whole() => Some(fixed.range()),
+            _ => None,
+        };
+        match (range(from), range(to)) {
+            (Some(from), Some(to)) => to.0 <= from.0 && from.1 <= to.1,
+            _ => true,
         }
     }
 
@@ -3776,7 +3816,8 @@ impl<'a, 'b> Function<'a, 'b> {
             ) && (matches!(
                 lhs_type,
                 i::Type::Param(_) | i::Type::Array(_) | i::Type::Tuple(_) | i::Type::Shape { .. }
-            ) || self.ctx.cmp_fns.contains_key(&lhs.ty))
+            ) || !comparison::native_order(&lhs_type)
+                && self.ctx.cmp_fns.contains_key(&lhs.ty))
             {
                 let comparison = self.ctx.compare(lhs, rhs, origin);
                 return i::Expr {
@@ -3795,14 +3836,13 @@ impl<'a, 'b> Function<'a, 'b> {
                     origin,
                 };
             }
+            let zero = matches!(op, h::BinOp::Rem)
+                && (lhs_type == i::Type::Int || fixed_divisor(&lhs_type, &rhs));
             i::ExprKind::Binary {
                 op: binary(op),
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
-                mark: mark(
-                    lhs_type == i::Type::Int,
-                    matches!(op, h::BinOp::Rem) && lhs_type == i::Type::Int,
-                ),
+                mark: mark(lhs_type == i::Type::Int, zero),
                 scratch: i::Scratch::default(),
             }
         };
@@ -3887,21 +3927,17 @@ impl<'a, 'b> Function<'a, 'b> {
             }
             h::Expr::Lit(lit) => i::ExprKind::Lit(match lit {
                 h::Lit::Null => i::Lit::Null,
-                h::Lit::Bool(v) => i::Lit::Bool(v),
-                h::Lit::Str(s) => i::Lit::Str(s),
-                h::Lit::Char(value) => i::Lit::Char(value),
-                h::Lit::Int(s) => {
-                    if self.ctx.out.types[original] == i::Type::Float {
-                        i::Lit::Float(
-                            h::whole_literal_float(&s)
-                                .expect("an exactly represented float literal"),
-                        )
-                    } else {
-                        i::Lit::Int(parse_int(&s) as i64)
+                lit => {
+                    let literal = constant_literal(lit, &self.ctx.out.types[original]);
+                    if matches!(self.ctx.out.types[original], i::Type::Fixed(_)) {
+                        let value = i::Expr {
+                            kind: i::ExprKind::Lit(literal),
+                            ty: original,
+                            origin,
+                        };
+                        return self.convert_and_store(value, ty, store);
                     }
-                }
-                h::Lit::Float(s) => {
-                    i::Lit::Float(s.replace('_', "").parse().expect("a checked float literal"))
+                    literal
                 }
             }),
             h::Expr::Name(_) => return self.expr_name(id, ty, origin, store),
@@ -3982,6 +4018,7 @@ impl<'a, 'b> Function<'a, 'b> {
                 let operand = self.expr(value, out, false);
                 if let i::ExprKind::Lit(i::Lit::Int(v)) = operand.kind
                     && op == h::UnOp::Neg
+                    && !matches!(self.ctx.out.types[operand.ty], i::Type::Fixed(_))
                 {
                     return i::Expr {
                         kind: i::ExprKind::Lit(i::Lit::Int(-v)),
@@ -3999,10 +4036,10 @@ impl<'a, 'b> Function<'a, 'b> {
                     };
                 }
                 i::ExprKind::Unary {
-                    op: if op == h::UnOp::Not {
-                        i::UnOp::Not
-                    } else {
-                        i::UnOp::Neg
+                    op: match op {
+                        h::UnOp::Not => i::UnOp::Not,
+                        h::UnOp::Neg => i::UnOp::Neg,
+                        h::UnOp::BitNot => i::UnOp::BitNot,
                     },
                     operand: Box::new(operand),
                     mark: mark(self.ctx.out.types[ty] == i::Type::Int, false),
@@ -5066,7 +5103,12 @@ impl<'a, 'b> Function<'a, 'b> {
     fn display_value(&mut self, value: i::Expr, _out: &mut Vec<i::Stmt>) -> i::Expr {
         if matches!(
             self.ctx.out.types[value.ty],
-            i::Type::Bool | i::Type::Int | i::Type::Float | i::Type::String | i::Type::Char
+            i::Type::Bool
+                | i::Type::Int
+                | i::Type::Float
+                | i::Type::Fixed(_)
+                | i::Type::String
+                | i::Type::Char
         ) {
             return value;
         }
@@ -6896,6 +6938,7 @@ impl<'a, 'b> Function<'a, 'b> {
                 if let Some(op) = op {
                     let lhs = old.expect("compound assignment has its old value");
                     let ty = lhs.ty;
+                    let zero = fixed_divisor(&self.ctx.out.types[ty], &value);
                     value = i::Expr {
                         kind: i::ExprKind::Binary {
                             op: binary(op),
@@ -6903,7 +6946,8 @@ impl<'a, 'b> Function<'a, 'b> {
                             rhs: Box::new(value),
                             mark: mark(
                                 self.ctx.out.types[ty] == i::Type::Int,
-                                op == h::BinOp::Rem && self.ctx.out.types[ty] == i::Type::Int,
+                                op == h::BinOp::Rem
+                                    && (self.ctx.out.types[ty] == i::Type::Int || zero),
                             ),
                             scratch: i::Scratch::default(),
                         },
@@ -6925,11 +6969,16 @@ impl<'a, 'b> Function<'a, 'b> {
                 let lhs = self.assignment_read(place, &target, out);
                 let ty = lhs.ty;
                 let rhs = i::Expr {
-                    kind: i::ExprKind::Lit(if self.ctx.out.types[ty] == i::Type::Float {
-                        i::Lit::Float(1.0)
-                    } else {
-                        i::Lit::Int(1)
-                    }),
+                    kind: i::ExprKind::Lit(
+                        if matches!(
+                            self.ctx.out.types[ty],
+                            i::Type::Float | i::Type::Fixed(canoa_base::Fixed::F32)
+                        ) {
+                            i::Lit::Float(1.0)
+                        } else {
+                            i::Lit::Int(1)
+                        },
+                    ),
                     ty,
                     origin,
                 };
@@ -7273,6 +7322,13 @@ pub(super) fn stable_read(expr: &i::Expr) -> bool {
 pub(super) fn stable_place(expr: &i::Expr) -> bool {
     matches!(&expr.kind, i::ExprKind::Use { place, .. } if place.steps.iter().all(|step| !matches!(step, i::Step::Unwrap { proved: false } | i::Step::Index { .. })))
 }
+/// Whether a remainder on a fixed width has to test its divisor for zero (CD-numtext-13).
+fn fixed_divisor(ty: &i::Type, divisor: &i::Expr) -> bool {
+    matches!(ty, i::Type::Fixed(fixed) if fixed.is_whole()) && nonliteral_divisor(divisor)
+}
+fn nonliteral_divisor(divisor: &i::Expr) -> bool {
+    !matches!(divisor.kind, i::ExprKind::Lit(i::Lit::Int(value)) if value != 0)
+}
 fn simple(e: &i::Expr) -> bool {
     matches!(e.kind, i::ExprKind::Lit(_))
         || matches!(&e.kind, i::ExprKind::Variant { payload, .. } if payload.is_empty())
@@ -7328,6 +7384,16 @@ fn intrinsic(key: &str) -> i::Intrinsic {
         "char.construct" => i::Intrinsic::CharConstruct,
         "char.code" => i::Intrinsic::CharCode,
         "int.div" => i::Intrinsic::IntDiv,
+        key if let Some((owner, member)) = key.split_once('.')
+            && canoa_base::Fixed::named(owner).is_some() =>
+        {
+            match member {
+                "construct" => i::Intrinsic::FixedConstruct,
+                "wrap" => i::Intrinsic::FixedWrap,
+                "div" => i::Intrinsic::FixedDiv,
+                _ => unreachable!("a function of a fixed-width type"),
+            }
+        }
         "string.construct" => i::Intrinsic::StringConstruct,
         "string.count" => i::Intrinsic::StringCount,
         "string.isEmpty" => i::Intrinsic::StringIsEmpty,
@@ -7419,30 +7485,11 @@ fn binary(op: h::BinOp) -> i::BinOp {
         h::BinOp::Le => i::BinOp::Le,
         h::BinOp::Gt => i::BinOp::Gt,
         h::BinOp::Ge => i::BinOp::Ge,
+        h::BinOp::BitAnd => i::BinOp::BitAnd,
+        h::BinOp::BitOr => i::BinOp::BitOr,
+        h::BinOp::BitXor => i::BinOp::BitXor,
+        h::BinOp::Shl => i::BinOp::Shl,
+        h::BinOp::Shr => i::BinOp::Shr,
         _ => unreachable!("unsupported binary operator"),
     }
-}
-fn parse_int(text: &str) -> i128 {
-    let text = text.replace('_', "");
-    let negative = text.starts_with('-');
-    let digits = text.strip_prefix('-').unwrap_or(&text);
-    let (s, radix) = digits
-        .strip_prefix("0x")
-        .or_else(|| digits.strip_prefix("0X"))
-        .map(|s| (s, 16))
-        .or_else(|| {
-            digits
-                .strip_prefix("0b")
-                .or_else(|| digits.strip_prefix("0B"))
-                .map(|s| (s, 2))
-        })
-        .or_else(|| {
-            digits
-                .strip_prefix("0o")
-                .or_else(|| digits.strip_prefix("0O"))
-                .map(|s| (s, 8))
-        })
-        .unwrap_or((digits, 10));
-    let value = i128::from_str_radix(s, radix).expect("a checked int literal");
-    if negative { -value } else { value }
 }

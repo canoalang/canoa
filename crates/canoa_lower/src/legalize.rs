@@ -388,6 +388,10 @@ impl Pass<'_> {
             origin,
         }
     }
+    /// Whether TypeScript holds the type in a `bigint` (NUM3).
+    fn is_wide(&self, ty: TypeId) -> bool {
+        matches!(self.types[ty], Type::Fixed(fixed) if fixed.width() == 64)
+    }
     fn scratch(&mut self, ty: TypeId, prefix: TempPrefix, origin: Origin) -> LocalId {
         self.next += 1;
         self.locals.push(Local {
@@ -1314,7 +1318,11 @@ impl Pass<'_> {
                     }
                 }
                 if self.target == Target::Ts
-                    && matches!(call.callee, Callee::Intrinsic(Intrinsic::IntDiv))
+                    && let Callee::Intrinsic(key) = call.callee
+                    && (key == Intrinsic::IntDiv
+                        || key == Intrinsic::FixedDiv && call.mark.zero_test
+                        || matches!(key, Intrinsic::MathMin | Intrinsic::MathMax)
+                            && self.is_wide(expr.ty))
                 {
                     let a = call.args.first().and_then(Arg::as_value).map(|e| e.ty);
                     let b = call.args.get(1).and_then(Arg::as_value).map(|e| e.ty);
@@ -1338,6 +1346,22 @@ impl Pass<'_> {
                 {
                     call.scratch.t = Some(self.scratch(expr.ty, TempPrefix::T, expr.origin));
                 }
+                // The test of a conversion, and the sign of a `bigint`, read their operand again.
+                if self.target == Target::Ts
+                    && let Callee::Intrinsic(key) = call.callee
+                    && (call.fit_test
+                        || match self.types[expr.ty] {
+                            Type::Fixed(fixed) if fixed.width() == 64 => {
+                                key == Intrinsic::MathSign
+                                    || key == Intrinsic::MathAbs && fixed.is_signed()
+                            }
+                            _ => false,
+                        })
+                    && let Some(value) = call.args.first().and_then(Arg::as_value)
+                {
+                    let ty = value.ty;
+                    call.scratch.t = Some(self.scratch(ty, TempPrefix::T, expr.origin));
+                }
             }
             ExprKind::Unary { operand, .. } => self.expr(operand, prefix),
             ExprKind::Is { operand, .. } => self.expr(operand, prefix),
@@ -1355,6 +1379,13 @@ impl Pass<'_> {
                 mark,
                 scratch,
             } => {
+                if self.target == Target::Ts
+                    && matches!(self.types[lhs.ty], Type::Fixed(_))
+                    && mark.zero_test
+                {
+                    scratch.x = Some(self.scratch(lhs.ty, TempPrefix::T, expr.origin));
+                    scratch.y = Some(self.scratch(rhs.ty, TempPrefix::T, expr.origin));
+                }
                 if self.target == Target::Ts && self.types[lhs.ty] == Type::Int {
                     if mark.proof == Proof::Checked
                         && matches!(op, BinOp::Add | BinOp::Sub | BinOp::Mul)

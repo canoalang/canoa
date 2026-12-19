@@ -1,0 +1,8 @@
+fn whole(n: i64): int {
+  return int(n)
+}
+
+export fn main() {
+  print(whole(-9007199254740991))
+  print(whole(-9007199254740992))
+}

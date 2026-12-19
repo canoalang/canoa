@@ -85,7 +85,7 @@ fn read(f: &i::Func, parameter: usize) -> i::Expr {
 }
 fn integer(n: i64, ty: i::TypeId) -> i::Expr {
     i::Expr {
-        kind: i::ExprKind::Lit(i::Lit::Int(n)),
+        kind: i::ExprKind::Lit(i::Lit::Int(n.into())),
         ty,
         origin: MADE,
     }
@@ -109,7 +109,7 @@ fn matches(subject: i::Expr, arms: Vec<i::ValueArm>, ty: i::TypeId) -> i::Expr {
     }
 }
 fn literal(n: i64) -> i::Pattern {
-    i::Pattern::Lit(i::Lit::Int(n))
+    i::Pattern::Lit(i::Lit::Int(n.into()))
 }
 fn invocation(reference: usize, args: Vec<i::Arg>, ty: i::TypeId) -> i::Expr {
     i::Expr {

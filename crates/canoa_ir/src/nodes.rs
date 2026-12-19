@@ -1,7 +1,7 @@
 //! The IR of one module (`toolchain/ir.md`, section 4), for the language of M1. Each type has the shape
 //! that the chapter gives it; a later step adds the fields and variants of its forms.
 
-use canoa_base::{Diagnostic, IdVec, Span, Target};
+use canoa_base::{Diagnostic, Fixed, IdVec, Span, Target};
 
 use crate::{DeclId, Intrinsic, ItemId, LabelId, LocalId, OtherId, ShapeId, TypeId};
 
@@ -172,6 +172,7 @@ impl FileIr {
                 | Type::Bool
                 | Type::Int
                 | Type::Float
+                | Type::Fixed(_)
                 | Type::String
                 | Type::Char => true,
                 Type::Array(element) => eval_ty(ir, *element, env, active, memo, cycled),
@@ -1235,7 +1236,7 @@ pub enum FieldFrom {
 pub enum Lit {
     Null,
     Bool(bool),
-    Int(i64),
+    Int(i128),
     Float(f64),
     Str(Box<str>),
     Char(char),
@@ -1245,6 +1246,7 @@ pub enum Lit {
 pub enum UnOp {
     Neg,
     Not,
+    BitNot,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -1261,6 +1263,11 @@ pub enum BinOp {
     Le,
     Gt,
     Ge,
+    BitAnd,
+    BitOr,
+    BitXor,
+    Shl,
+    Shr,
 }
 
 /// The marks of an operation (NUM1; section 6.4).
@@ -1535,6 +1542,8 @@ pub enum Type {
     Bool,
     Int,
     Float,
+    /// A number of a fixed width (NUM3).
+    Fixed(Fixed),
     String,
     Char,
     Optional(TypeId),

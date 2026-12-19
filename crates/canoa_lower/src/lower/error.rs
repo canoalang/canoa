@@ -269,6 +269,7 @@ fn signature_type(module: &Module<'_>, ty: i::TypeId) -> h::Ty {
         i::Type::Bool => h::Ty::Bool,
         i::Type::Int => h::Ty::Int,
         i::Type::Float => h::Ty::Float,
+        i::Type::Fixed(fixed) => h::Ty::Fixed(*fixed),
         i::Type::String => h::Ty::String,
         i::Type::Char => h::Ty::Char,
         i::Type::Param(index) => h::Ty::Param(*index),

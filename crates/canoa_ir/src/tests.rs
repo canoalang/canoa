@@ -14,7 +14,7 @@ fn expr(kind: ExprKind, ty: TypeId) -> Expr {
     }
 }
 fn lit(n: i64) -> Expr {
-    expr(ExprKind::Lit(Lit::Int(n)), INT)
+    expr(ExprKind::Lit(Lit::Int(n.into())), INT)
 }
 fn stmt(kind: StmtKind) -> Stmt {
     Stmt {

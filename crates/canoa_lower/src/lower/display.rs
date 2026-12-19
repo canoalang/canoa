@@ -83,7 +83,9 @@ impl Module<'_> {
         let op = match self.out.types[v.ty] {
             i::Type::String if kind == i::DerivedKind::Show => return v,
             i::Type::String => Some(i::Intrinsic::CoreTestQuote),
-            i::Type::Bool | i::Type::Int | i::Type::Float => Some(i::Intrinsic::StringConstruct),
+            i::Type::Bool | i::Type::Int | i::Type::Float | i::Type::Fixed(_) => {
+                Some(i::Intrinsic::StringConstruct)
+            }
             _ => None,
         };
         if let Some(op) = op {
@@ -154,6 +156,7 @@ impl Module<'_> {
                 | i::Type::Bool
                 | i::Type::Int
                 | i::Type::Float
+                | i::Type::Fixed(_)
                 | i::Type::String
                 | i::Type::Char
                 | i::Type::Param(_)

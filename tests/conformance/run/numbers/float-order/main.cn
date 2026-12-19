@@ -1,0 +1,24 @@
+// `<`, `<=`, `>` and `>=` on a `float` are the IEEE comparisons, so each one with a NaN is false. The order of
+// `sort` is `compare` (VAL10), with a NaN after every number.
+fn orders(a: float, b: float): string {
+  return `${a < b} ${a <= b} ${a > b} ${a >= b}`
+}
+
+fn narrow(a: f32, b: f32): string {
+  return `${a < b} ${a <= b} ${a > b} ${a >= b}`
+}
+
+export fn main() {
+  const nan = float.NaN
+  print(orders(1, 2))
+  print(orders(1, nan))
+  print(orders(nan, 1))
+  print(orders(nan, nan))
+  print(orders(-0.0, 0.0))
+  print(narrow(1, f32(nan)))
+  print(narrow(f32(nan), 1))
+  let values = [nan, 2.0, -1.0]
+  values.sort()
+  print(values)
+  print(`${"a" < "b"} ${"b" <= "a"} ${'x' > 'a'}`)
+}

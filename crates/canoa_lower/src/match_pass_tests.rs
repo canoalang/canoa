@@ -35,7 +35,7 @@ fn read(local: LocalId, ty: TypeId) -> Expr {
 }
 fn literal(n: i64, ty: TypeId) -> Expr {
     Expr {
-        kind: ExprKind::Lit(Lit::Int(n)),
+        kind: ExprKind::Lit(Lit::Int(n.into())),
         ty,
         origin: MADE,
     }

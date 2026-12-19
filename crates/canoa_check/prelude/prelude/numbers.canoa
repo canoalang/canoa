@@ -48,6 +48,147 @@ impl float {
   fn toFixed(self, digits: int): string
 }
 
+impl i8 {
+  @intrinsic("i8.construct")
+  fn construct<N extends AnyWhole>(value: N): i8
+
+  @intrinsic("i8.wrap")
+  fn wrap<N extends AnyWhole>(value: N): i8
+
+  @intrinsic("i8.MIN")
+  const MIN: i8 = -128
+
+  @intrinsic("i8.MAX")
+  const MAX: i8 = 127
+
+  @intrinsic("i8.div")
+  fn div(self, divisor: i8): i8
+}
+
+impl i16 {
+  @intrinsic("i16.construct")
+  fn construct<N extends AnyWhole>(value: N): i16
+
+  @intrinsic("i16.wrap")
+  fn wrap<N extends AnyWhole>(value: N): i16
+
+  @intrinsic("i16.MIN")
+  const MIN: i16 = -32768
+
+  @intrinsic("i16.MAX")
+  const MAX: i16 = 32767
+
+  @intrinsic("i16.div")
+  fn div(self, divisor: i16): i16
+}
+
+impl i32 {
+  @intrinsic("i32.construct")
+  fn construct<N extends AnyWhole>(value: N): i32
+
+  @intrinsic("i32.wrap")
+  fn wrap<N extends AnyWhole>(value: N): i32
+
+  @intrinsic("i32.MIN")
+  const MIN: i32 = -2147483648
+
+  @intrinsic("i32.MAX")
+  const MAX: i32 = 2147483647
+
+  @intrinsic("i32.div")
+  fn div(self, divisor: i32): i32
+}
+
+impl i64 {
+  @intrinsic("i64.construct")
+  fn construct<N extends AnyWhole>(value: N): i64
+
+  @intrinsic("i64.wrap")
+  fn wrap<N extends AnyWhole>(value: N): i64
+
+  @intrinsic("i64.MIN")
+  const MIN: i64 = -9223372036854775808
+
+  @intrinsic("i64.MAX")
+  const MAX: i64 = 9223372036854775807
+
+  @intrinsic("i64.div")
+  fn div(self, divisor: i64): i64
+}
+
+impl u8 {
+  @intrinsic("u8.construct")
+  fn construct<N extends AnyWhole>(value: N): u8
+
+  @intrinsic("u8.wrap")
+  fn wrap<N extends AnyWhole>(value: N): u8
+
+  @intrinsic("u8.MIN")
+  const MIN: u8 = 0
+
+  @intrinsic("u8.MAX")
+  const MAX: u8 = 255
+
+  @intrinsic("u8.div")
+  fn div(self, divisor: u8): u8
+}
+
+impl u16 {
+  @intrinsic("u16.construct")
+  fn construct<N extends AnyWhole>(value: N): u16
+
+  @intrinsic("u16.wrap")
+  fn wrap<N extends AnyWhole>(value: N): u16
+
+  @intrinsic("u16.MIN")
+  const MIN: u16 = 0
+
+  @intrinsic("u16.MAX")
+  const MAX: u16 = 65535
+
+  @intrinsic("u16.div")
+  fn div(self, divisor: u16): u16
+}
+
+impl u32 {
+  @intrinsic("u32.construct")
+  fn construct<N extends AnyWhole>(value: N): u32
+
+  @intrinsic("u32.wrap")
+  fn wrap<N extends AnyWhole>(value: N): u32
+
+  @intrinsic("u32.MIN")
+  const MIN: u32 = 0
+
+  @intrinsic("u32.MAX")
+  const MAX: u32 = 4294967295
+
+  @intrinsic("u32.div")
+  fn div(self, divisor: u32): u32
+}
+
+impl u64 {
+  @intrinsic("u64.construct")
+  fn construct<N extends AnyWhole>(value: N): u64
+
+  @intrinsic("u64.wrap")
+  fn wrap<N extends AnyWhole>(value: N): u64
+
+  @intrinsic("u64.MIN")
+  const MIN: u64 = 0
+
+  @intrinsic("u64.MAX")
+  const MAX: u64 = 18446744073709551615
+
+  @intrinsic("u64.div")
+  fn div(self, divisor: u64): u64
+}
+
+impl f32 {
+  @intrinsic("f32.construct")
+  fn construct<N extends AnyNumber>(value: N): f32
+}
+
 impl Math {
   @intrinsic("math.E")
   const E: float = 2.718281828459045

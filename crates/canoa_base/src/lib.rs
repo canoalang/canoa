@@ -5,6 +5,7 @@
 mod codes;
 mod config;
 mod diagnostic;
+mod fixed;
 mod ids;
 mod interner;
 mod line_index;
@@ -16,6 +17,7 @@ pub mod ts_forms;
 pub use codes::{CODES, CodeInfo, code_info};
 pub use config::{CfgExpr, CfgName, CfgSet, Configs, Configuration, Platform, Target};
 pub use diagnostic::{Code, Diagnostic, Fix, Label, Severity, TextEdit};
+pub use fixed::Fixed;
 pub use ids::{IdVec, Idx};
 pub use interner::{Interner, Symbol};
 pub use line_index::{Encoding, LineCol, LineIndex};

@@ -49,7 +49,11 @@ impl Function<'_, '_> {
             .lines
             .starts()
             .partition_point(|&at| at <= origin_span(origin).start) as i64;
-        let line = equality::expr(i::ExprKind::Lit(i::Lit::Int(line)), i::TypeId(3), origin);
+        let line = equality::expr(
+            i::ExprKind::Lit(i::Lit::Int(line.into())),
+            i::TypeId(3),
+            origin,
+        );
         let (intrinsic, arguments) = if equal {
             (
                 i::Intrinsic::CoreTestFailEqual,
