@@ -114,14 +114,15 @@ pub(crate) fn print_module(ir: &FileIr, options: &EmitOptions) -> (OutputFile, u
 /// `print_api` print it with this one function (`toolchain/ir.md`, section 12.7).
 pub(crate) fn entry_head(ir: &FileIr, func: &Func) -> String {
     let result = match (&func.entry.back, &entry_values(ir, func)[..]) {
-        (None, _) => result(ir, &ir.types[func.result]),
+        (None, _) => result(ir, func, func.result),
         (_, []) => String::new(),
-        (_, [(_, ty)]) => result(ir, &ir.types[*ty]),
+        (_, [(_, ty)]) => result(ir, func, *ty),
         _ => format!(": {}", holder_name(ir, func)),
     };
     format!(
-        "{}fun {}{}{}",
+        "{}fun {}{}{}{}",
         if func.is_async { "suspend " } else { "" },
+        own_type_parameters(ir, func),
         camel(&raw(&func.name)),
         params(ir, func, true),
         result
@@ -276,23 +277,59 @@ fn params(ir: &FileIr, func: &Func, native: bool) -> String {
         };
         params.push(format!(
             "{}cn_p{index}_{suffix}: {signature}",
-            if need.unused { "_" } else { "" }
+            if need.unused && !native { "_" } else { "" }
         ));
+    }
+    if native {
+        // A list factory of each type parameter, which generated code does not use (FFI9).
+        for (index, param) in func.type_params.iter().enumerate() {
+            let name = spell(&param.name);
+            params.push(format!("cn_p{index}_list: () -> MutableList<{name}>"));
+        }
     }
     format!("({})", params.join(", "))
 }
 
 /// The result type of a head; none for `void`.
-fn result(ir: &FileIr, ty: &Type) -> String {
-    match ty {
+fn result(ir: &FileIr, func: &Func, ty: TypeId) -> String {
+    match &ir.types[ty] {
         Type::Void => String::new(),
-        ty => format!(": {}", kotlin_type(ir, ty)),
+        ty => format!(": {}", kotlin_type_in(ir, ty, &func.type_params)),
     }
 }
 
-fn kotlin_type(ir: &FileIr, ty: &Type) -> String {
-    kotlin_type_in(ir, ty, &[])
+/// Whether a literal of the type is a `const val` (`targets/kotlin.md`, section 5.7).
+fn has_const_val(ty: &Type) -> bool {
+    matches!(ty, Type::Int | Type::Float | Type::Bool | Type::String)
 }
+
+/// The head of a `public` constant in the recorded API (`language/interop.md`, section 10.2).
+pub(crate) fn constant_head(ir: &FileIr, cell: &StateCell) -> String {
+    let ty = &ir.types[cell.ty];
+    let keyword = if has_const_val(ty) {
+        "const val"
+    } else {
+        "val"
+    };
+    let name = camel(&raw(&cell.name));
+    format!("{keyword} {name}: {}", kotlin_type_in(ir, ty, &[]))
+}
+
+/// The type parameters that the head of a function declares: a method has those of its class in scope.
+fn own_type_parameters(ir: &FileIr, func: &Func) -> String {
+    let owner = func.owner.filter(|_| func.method);
+    let start = owner.map_or(0, |decl| ir.decls[decl].type_params.len());
+    let names: Vec<_> = func.type_params[start..]
+        .iter()
+        .map(|p| spell(&p.name))
+        .collect();
+    if names.is_empty() {
+        String::new()
+    } else {
+        format!("<{}> ", names.join(", "))
+    }
+}
+
 fn kotlin_type_in(ir: &FileIr, ty: &Type, parameters: &[canoa_ir::TypeParam]) -> String {
     match ty {
         Type::Param(index) => return spell(&parameters[*index as usize].name),
@@ -1376,6 +1413,14 @@ impl Printer<'_> {
                     name
                 });
             }
+            for (index, name) in func.own_dictionaries().enumerate() {
+                w.text(if index == 0 && param_slice.is_empty() {
+                    ""
+                } else {
+                    ", "
+                });
+                w.text(&name);
+            }
             w.text(")");
             if func.entry.back.is_some() {
                 self.give_back(w, entry, func, &returned);
@@ -1402,12 +1447,6 @@ impl Printer<'_> {
                 w.newline();
             }
         }
-        let type_param_start = if func.method {
-            func.owner
-                .map_or(0, |decl| self.ir.decls[decl].type_params.len())
-        } else {
-            0
-        };
         let vis = if func.owner.is_some() {
             ""
         } else {
@@ -1423,18 +1462,7 @@ impl Printer<'_> {
             } else {
                 ""
             },
-            if func.type_params.len() <= type_param_start {
-                String::new()
-            } else {
-                format!(
-                    "<{}> ",
-                    func.type_params[type_param_start..]
-                        .iter()
-                        .map(|p| spell(&p.name))
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                )
-            },
+            own_type_parameters(self.ir, func),
             self.fn_name(func),
             params(self.ir, func, false),
             if self.ty(func.result) == &Type::Void {
@@ -1502,7 +1530,7 @@ impl Printer<'_> {
             StateInit::Constant(value) => {
                 let keyword = match &value.kind {
                     _ if cell.is_let => "var",
-                    _ if matches!(self.ty(cell.ty), Type::Optional(_)) => "val",
+                    _ if !has_const_val(self.ty(cell.ty)) => "val",
                     ExprKind::Lit(Lit::Str(text)) if text.encode_utf16().count() > 21845 => "val",
                     ExprKind::Lit(_) => "const val",
                     _ => "val",
@@ -1514,6 +1542,12 @@ impl Printer<'_> {
                 };
                 w.text(&format!("{vis}{keyword} {state_name}: {ty} = "));
                 self.value(w, fx, value, self.ty(cell.ty));
+                // Canoa code uses its own name, which no local of it hides; native code uses the name of MOD5.
+                let native = camel(&raw(&cell.name));
+                if cell.vis == Vis::Public && cell.owner.is_none() && native != state_name {
+                    w.newline();
+                    w.text(&format!("{keyword} {native}: {ty} = {state_name}"));
+                }
             }
             StateInit::Lazy(block) => {
                 self.need(CELL);

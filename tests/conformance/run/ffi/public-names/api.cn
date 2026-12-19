@@ -1,0 +1,41 @@
+// The native names follow MOD5; Canoa code, the text and the JSON of a value keep the Canoa names.
+public const max_size: int = 3
+public const low_level = "low"
+public const mark: char = 'é'
+public const most: u64 = 18446744073709551615
+public const least: i64 = -9223372036854775808
+public const zero: float = -0
+public const half: f32 = 0.5
+
+public enum Level { Low, High }
+public const level: Level = .High
+
+public type Item = { due_date: int, isOK: bool, note_text?: string }
+public enum Move { Stop, Go(step_count: int, toLeft: bool) }
+
+public fn add_all(item: Item): int {
+  const maxSize = 5
+  return item.due_date + maxSize + max_size
+}
+
+public fn go(move: Move): Item {
+  return match (move) {
+    .Stop => ({ due_date: 0, isOK: false }),
+    .Go(step_count, toLeft) => ({ due_date: step_count, isOK: toLeft }),
+  }
+}
+
+public fn touch(&item: Item) {
+  item.due_date += 1
+  item.note_text = "n"
+}
+
+public type Page<T> = { all_items: T[] }
+
+impl Page<T> {
+  fn map<U>(self, act: (item: T) => U): Page<U> {
+    return { all_items: self.all_items.map((item) => act(item)) }
+  }
+}
+
+public fn pair<T>(x: T): T[] { return [x, x] }

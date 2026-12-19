@@ -162,6 +162,69 @@ fn recorded_types_hold_their_fields_variants_and_functions() {
 }
 
 #[test]
+fn recorded_heads_hold_hidden_parameters_constants_and_native_names() {
+    let mut workspace = Workspace::new(1);
+    workspace.set_text("canoa.json", Arc::from(r#"{"src":"src","targets":{"ts":{"platform":"node"},"rust":{},"swift":{"module":"PublicApi"},"kotlin":{"platform":"jvm","package":"example"}}}"#));
+    workspace.set_text(
+        "src/api.cn",
+        Arc::from("public const max_size: int = 3\npublic type Item = { due_date: int }\npublic fn take_first<T extends Equatable>(&list: T[], &n: int): T? { n += 1; return list.at(0) }\npublic fn keep(act: (n: int) => int, error: Error) {}"),
+    );
+    let snapshot = workspace.snapshot();
+    for (name, heads) in [
+        (
+            "max_size",
+            [
+                "export const maxSize: number",
+                "pub const MAX_SIZE: i64",
+                "nonisolated public let maxSize: Int",
+                "const val maxSize: Long",
+            ],
+        ),
+        (
+            "Item",
+            [
+                "export type Item = { dueDate: number }",
+                "pub struct Item { pub due_date: i64 }",
+                "nonisolated public struct Item { public var dueDate: Int }",
+                "class Item(var dueDate: Long)",
+            ],
+        ),
+        (
+            "take_first",
+            [
+                "export function takeFirst<T>(list: T[], n: number, cn_p0_copy: (cn_v: T) => T, cn_p0_eq: (cn_a0: T, cn_a1: T) => boolean): cn_holder_take_first<T> [free]",
+                "pub fn take_first<T: ::std::clone::Clone + 'static + ::std::cmp::PartialEq>(list: &mut ::std::vec::Vec<T>, n: &mut i64) -> ::std::option::Option<T> [free]",
+                "nonisolated public func takeFirst<T: CnEq>(_ list: inout [T], _ n: inout Int) -> T? [free]",
+                "fun <T> takeFirst(list: MutableList<T>, n: Long, cn_p0_copy: (T) -> T, cn_p0_eq: (T, T) -> Boolean, cn_p0_list: () -> MutableList<T>): cn_holder_take_first<T> [free]",
+            ],
+        ),
+        (
+            "keep",
+            [
+                "export function keep(act: (a0: number) => number, error: CnError): void",
+                "pub fn keep(act: ::std::rc::Rc<dyn ::std::ops::Fn(i64) -> i64>, error: &cn_rt::CnError)",
+                "@MainActor public func keep(_ act: @escaping @MainActor (Int) -> Int, _ error: CnError)",
+                "fun keep(act: (Long) -> Long, error: CnError)",
+            ],
+        ),
+    ] {
+        let def = *snapshot
+            .signatures()
+            .defs
+            .iter()
+            .find(|(def, signature)| signature.name.as_ref() == name && !def.file.is_declaration())
+            .unwrap()
+            .0;
+        for (target, head) in [Target::Ts, Target::Rust, Target::Swift, Target::Kotlin]
+            .into_iter()
+            .zip(heads)
+        {
+            assert_eq!(snapshot.native_head(def, target).as_deref(), Some(head));
+        }
+    }
+}
+
+#[test]
 fn free_isolation_follows_pure_recursive_calls_and_native_constants() {
     let mut workspace = Workspace::new(1);
     workspace.set_text(

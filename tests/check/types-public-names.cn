@@ -9,3 +9,8 @@ public fn crate() {} //~ rust-reserved-public
 public fn fatal_error() {} //~ swift-reserved-name
 public fn run() {} //~ kotlin-reserved-name
 public fn reservedParameter(Array: int) {} //~ swift-reserved-name
+
+public const max_size: int = 1
+public fn maxSize() {} //~ public-name-collision
+public type Item = { due_date: int, dueDate: int } //~ public-name-collision
+public enum Move { Go(step_count: int, stepCount: int), Turn(step_count: int) } //~ public-name-collision

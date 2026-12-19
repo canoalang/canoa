@@ -229,7 +229,12 @@ pub fn print_api(api: &FileIr) -> String {
                     printer::type_head(api, declaration),
                 ))
             }
-            ItemKind::Fn(_) | ItemKind::State(_) | ItemKind::Main(_) | ItemKind::Derived(_) => None,
+            ItemKind::State(cell) => Some((
+                names::raw(&cell.name),
+                "const",
+                printer::constant_head(api, cell),
+            )),
+            ItemKind::Fn(_) | ItemKind::Main(_) | ItemKind::Derived(_) => None,
         })
         .collect();
     if entries.is_empty() {

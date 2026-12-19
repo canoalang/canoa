@@ -407,7 +407,7 @@ pub fn print_api(api: &FileIr) -> String {
                 let kind = if cell.is_let { "let" } else { "const" };
                 entries.push((
                     name.clone(),
-                    format!("{kind} {name}: {}", file.state_head(cell)),
+                    format!("{kind} {name}: {}", file.native_state_head(cell)),
                 ));
             }
             _ => {}
@@ -1329,8 +1329,11 @@ impl<'a> File<'a> {
 
     fn state_name(&self, name: &Name, vis: Vis) -> String {
         match vis {
-            Vis::Public => self.top(&public_name(name)),
-            Vis::Private => self.top(&plain_name(name)),
+            // No local of Canoa code hides its own name; a converted name is only for native code (MOD5).
+            Vis::Public if public_name(name) != plain_name(name) => {
+                self.top(&format!("cn_b_{}", public_name(name)))
+            }
+            Vis::Public | Vis::Private => self.top(&plain_name(name)),
             Vis::Export => self.top(&crate::text::export_name(&plain_name(name))),
         }
     }
@@ -1833,18 +1836,22 @@ impl<'a> File<'a> {
 
     /// The head of a state cell: `nonisolated let` for a `const`, `@MainActor var` for a `let`
     /// (`language/execution.md`, section 4.7).
-    fn state_head(&self, cell: &StateCell) -> String {
+    /// The head that native code sees, with the name of MOD5.
+    fn native_state_head(&self, cell: &StateCell) -> String {
+        self.state_head(cell, &self.top(&public_name(&cell.name)), cell.vis)
+    }
+
+    fn state_head(&self, cell: &StateCell, name: &str, vis: Vis) -> String {
         let (isolation, binding) = if cell.is_let {
             ("@MainActor", "var")
         } else {
             ("nonisolated", "let")
         };
-        let access = match cell.vis {
+        let access = match vis {
             Vis::Private => "private ",
             Vis::Export => "",
             Vis::Public => "public ",
         };
-        let name = self.state_name(&cell.name, cell.vis);
         format!(
             "{isolation} {access}{binding} {name}: {}",
             self.type_name(cell.ty)
@@ -1910,7 +1917,11 @@ impl<'a> File<'a> {
             if eff_name.is_some() {
                 renamed.name = cell_name.clone();
             }
-            w.text(&self.state_head(&renamed));
+            let name = self.state_name(&renamed.name, cell.vis);
+            let converted =
+                cell.vis == Vis::Public && name != self.top(&public_name(&renamed.name));
+            let vis = if converted { Vis::Export } else { cell.vis };
+            w.text(&self.state_head(&renamed, &name, vis));
             match &cell.init {
                 StateInit::Constant(init) => {
                     w.text(" = ");
@@ -1926,6 +1937,10 @@ impl<'a> File<'a> {
                 StateInit::Lazy(_) => {
                     panic!("a lazy state cell is M2 (`language/execution.md`, section 4.7)")
                 }
+            }
+            if converted {
+                w.newline();
+                w.text(&format!("{} = {name}", self.native_state_head(&renamed)));
             }
         });
     }

@@ -1246,11 +1246,6 @@ fn public_signatures(files: &[ResolveInput<'_>], sigs: &mut Signatures) {
             }
             let waits = match &signature.kind {
                 DefKind::Alias { .. } => Some("A `public` type alias"),
-                DefKind::Fn { type_params, .. }
-                    if signature.owner.is_some() && !type_params.is_empty() =>
-                {
-                    Some("A member of a generic `public` type")
-                }
                 _ => None,
             };
             let mut errors: Vec<_> = waits
@@ -1351,8 +1346,11 @@ fn public_names(files: &[ResolveInput<'_>], configs: &Configs, sigs: &mut Signat
                 decl: DeclIndex(index as u32),
             };
             let is_fn = matches!(declaration.kind, DeclKind::Fn(_));
+            let constant =
+                declaration.owner.is_none() && matches!(declaration.kind, DeclKind::Const(_));
             if sigs.defs[&def].vis != Vis::Public
                 || !is_fn
+                    && !constant
                     && !matches!(
                         declaration.kind,
                         DeclKind::Record { .. } | DeclKind::Enum { .. }
@@ -1365,12 +1363,12 @@ fn public_names(files: &[ResolveInput<'_>], configs: &Configs, sigs: &mut Signat
                 input.summary.decls[owner.0 as usize].name.clone()
             });
             for &target in &targets {
-                let native = if !is_fn {
-                    declaration.name.to_string()
-                } else if target == Target::Rust {
-                    canoa_base::native_snake_name(&declaration.name)
+                let native = if constant && target == Target::Rust {
+                    canoa_base::rust_state_name(&declaration.name)
+                } else if is_fn || constant {
+                    canoa_base::native_member_name(&declaration.name, target)
                 } else {
-                    canoa_base::native_camel_name(&declaration.name)
+                    declaration.name.to_string()
                 };
                 let active = configs
                     .list
@@ -1421,7 +1419,33 @@ fn public_names(files: &[ResolveInput<'_>], configs: &Configs, sigs: &mut Signat
                 if reserved && reserved_declarations.insert(def) {
                     sigs.errors.push(SigError { diagnostic: diag(reserved_code, Span::default(), format!("The public native name `{native}` is reserved by the {target:?} runtime.")), at: SigPlace::Decl(def, DeclPart::Name), label_at: Vec::new(), edit_at: Vec::new() });
                 }
+                let mut fields: Vec<(String, DeclPart, Box<str>)> = Vec::new();
                 for (part, name) in data_names(&sigs.defs[&def].kind) {
+                    if !matches!(part, DeclPart::Variant(_)) {
+                        let native = canoa_base::native_member_name(&name, target);
+                        // The fields of one variant share a name space, and so do the fields of a record.
+                        let scope = |part: &DeclPart| match part {
+                            DeclPart::VariantField(variant, _) => Some(*variant),
+                            _ => None,
+                        };
+                        let first = fields.iter().find(|(other, at, written)| {
+                            *other == native && scope(at) == scope(&part) && *written != name
+                        });
+                        if let Some((_, _, written)) = first
+                            && reserved_members.insert((def, part))
+                        {
+                            let message = format!(
+                                "`{written}` and `{name}` have the same {target:?} native name `{native}`."
+                            );
+                            sigs.errors.push(SigError {
+                                diagnostic: diag("public-name-collision", Span::default(), message),
+                                at: SigPlace::Decl(def, part),
+                                label_at: Vec::new(),
+                                edit_at: Vec::new(),
+                            });
+                        }
+                        fields.push((native, part, name.clone()));
+                    }
                     let (code, taken) = match target {
                         Target::Rust => ("rust-reserved-public", RUST_PATH_NAMES),
                         Target::Swift => (reserved_code, canoa_base::SWIFT_STANDARD_NAMES),
@@ -3190,6 +3214,11 @@ mod tests {
                 "",
             ),
             (
+                "public fn same<T>(value: T): T { return value }; public const max_size: int = 1",
+                None,
+                "",
+            ),
+            (
                 "type Hidden = { name: string }; public fn act(run: (value: Hidden) => int) {}",
                 Some(4007),
                 "(value: Hidden) => int",
@@ -3238,9 +3267,12 @@ mod tests {
     }
 
     #[test]
-    fn public_generic_entries_remain_gated_and_impl_visibility_is_rejected() {
+    fn public_entries_reject_patterns_and_impl_visibility() {
         for (source, code) in [
-            ("public fn identity<T>(value: T): T { return value }", 2699),
+            (
+                "public fn identity<T extends Json>(value: T): T { return value }",
+                2699,
+            ),
             (
                 "type User = { name: string }; impl User { public fn label(self): string { return self.name } }",
                 2208,

@@ -90,6 +90,17 @@ pub(crate) fn type_entry(ir: &FileIr, id: canoa_ir::DeclId) -> (String, &'static
     (name.to_string(), declaration.kind.word(), head)
 }
 
+/// The name, the kind and the head of a `public` constant in the recorded API.
+pub(crate) fn constant_entry(
+    ir: &FileIr,
+    cell: &canoa_ir::StateCell,
+) -> (String, &'static str, String) {
+    let text = head(ir, &[], |module, writer| {
+        writer.text(&module.constant_head(cell));
+    });
+    (raw_name(&cell.name), "const", text)
+}
+
 fn head(
     ir: &FileIr,
     type_params: &[canoa_ir::TypeParam],
@@ -596,25 +607,26 @@ impl Module<'_> {
                 };
                 let body = Body::new(self, &func);
                 self.guard(w);
-                w.text(match cell.vis {
-                    Vis::Private => "",
-                    Vis::Export => "pub(crate) ",
-                    Vis::Public => "pub ",
-                });
-                let state_name = rust_state_ident(self.ir, cell);
-                w.text(&format!(
-                    "const {state_name}: {} = ",
-                    if self.ir.types[cell.ty] == Type::String {
-                        "&'static str".to_owned()
-                    } else {
-                        body.type_text(cell.ty, true)
-                    }
-                ));
+                w.text(&format!("{} = ", self.constant_head(cell)));
                 body.expected(w, init, At::Any, Want::View, cell.ty);
                 w.text(";");
             }
             ItemKind::Main(main) => self.start(w, main),
         }
+    }
+
+    fn constant_head(&self, cell: &canoa_ir::StateCell) -> String {
+        let vis = match cell.vis {
+            Vis::Private => "",
+            Vis::Export => "pub(crate) ",
+            Vis::Public => "pub ",
+        };
+        let ty = if self.ir.types[cell.ty] == Type::String {
+            "&'static str".to_owned()
+        } else {
+            self.type_text(cell.ty, true)
+        };
+        format!("{vis}const {}: {ty}", rust_state_ident(self.ir, cell))
     }
 
     fn lazy_state(&self, w: &mut CodeWriter, cell: &canoa_ir::StateCell) {

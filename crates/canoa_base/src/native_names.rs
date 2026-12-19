@@ -156,6 +156,15 @@ pub fn native_snake_name(name: &str) -> String {
     out
 }
 
+/// The native name of a `public` function, field or variable (MOD5).
+pub fn native_member_name(name: &str, target: crate::Target) -> String {
+    if target == crate::Target::Rust {
+        native_snake_name(name)
+    } else {
+        native_camel_name(name)
+    }
+}
+
 /// The Rust name of a top-level `const` or `let`, in every visibility (CD-rust-3).
 pub fn rust_state_name(name: &str) -> String {
     native_snake_name(name).to_uppercase()

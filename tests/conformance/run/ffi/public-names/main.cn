@@ -1,0 +1,21 @@
+import * as json from "std:json"
+import { add_all, go, half, Item, least, level, Level, mark, most, Page, pair, touch, zero } from "./api"
+import { low_level, max_size } from "./shared"
+
+export fn main() {
+  let item: Item = { due_date: 1, isOK: true }
+  touch(&item)
+  print(item)
+  const maxSize = 7
+  print(add_all(item) + max_size + maxSize)
+  const { due_date, isOK } = go(.Go(4, true))
+  print(`${due_date} ${isOK}`)
+  print(item == { ...item, due_date: 9 })
+  print(json.encode(item))
+  print(json.decode<Item>(json.encode(item)))
+  const page: Page<int> = { all_items: pair(1) }
+  print(page.map((n) => `n${n}`))
+  print(`${low_level} ${mark} ${most} ${least} ${half}`)
+  print(1.0 / zero)
+  print(level == Level.High)
+}

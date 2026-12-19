@@ -597,7 +597,6 @@ impl<'a> Checker<'a> {
         self.item_types[id] = result;
         let mut needs_type = item.vis != crate::Vis::Private && !self.hir.is_pattern_part(item);
         if item.vis == crate::Vis::Public && !self.file.is_declaration() {
-            let decl = self.hir.index.items[id];
             let initializer = &self.hir.bodies[body];
             if matches!(initializer.exprs[initializer.root], Expr::Missing)
                 || matches!(self.table.values[result], TypeData::Error)
@@ -613,11 +612,6 @@ impl<'a> Checker<'a> {
                         crate::DeclPart::Name,
                     )));
                 needs_type = false;
-            } else {
-                self.diagnostics.push(unsupported(
-                    Span::new(decl.start, decl.start + "public".len() as u32),
-                    "A `public` constant",
-                ));
             }
         }
         if needs_type && written.is_none() && item.decl.is_some_and(|decl| matches!(&self.hir.summary.decls[decl.index()].kind, crate::DeclKind::Const(binding) | crate::DeclKind::Let(binding) if binding.ty.is_none())) && !matches!(self.table.values[result], TypeData::Error) {
@@ -7074,9 +7068,7 @@ pub fn constant_value(hir: &FileHir, body: &Body, id: ExprId) -> Option<Lit> {
         }
     };
     match &body.exprs[id] {
-        Expr::Lit(lit @ (Lit::Null | Lit::Int(_) | Lit::Float(_) | Lit::Bool(_) | Lit::Str(_))) => {
-            Some(lit.clone())
-        }
+        Expr::Lit(lit) => Some(lit.clone()),
         Expr::Template(parts) if parts.iter().all(|p| matches!(p, TemplatePart::Text(_))) => {
             Some(Lit::Str(
                 parts
@@ -7104,9 +7096,13 @@ pub fn constant_value(hir: &FileHir, body: &Body, id: ExprId) -> Option<Lit> {
                 _ => None,
             }
         }
-        Expr::Unary(op, value) => {
-            let value = constant_value(hir, body, *value)?;
+        Expr::Unary(op, operand) => {
+            let value = constant_value(hir, body, *operand)?;
             match (op, value) {
+                // The type of the literal has its own range, and its own `-0`.
+                (UnOp::Neg, Lit::Int(s)) if matches!(body.exprs[*operand], Expr::Lit(_)) => {
+                    Some(Lit::Int(format!("-{s}").into()))
+                }
                 (UnOp::Not, Lit::Bool(v)) => Some(Lit::Bool(!v)),
                 (UnOp::Neg, Lit::Int(s)) => integer(&s).and_then(|n| checked_int(-n)),
                 (UnOp::Neg, Lit::Float(s)) => {

@@ -117,6 +117,45 @@ impl Mode {
     return true
   }
 }
+public type Roll<T> = { items: T[], next?: int }
+impl Roll<T> {
+  fn first(self): T? { return self.items.at(0) }
+  fn add(&self, item: T) { self.items.push(item) }
+  fn one(item: T): Roll<T> { return { items: [item] } }
+  fn map<U>(self, act: (item: T) => U): Roll<U> {
+    return { items: self.items.map((item) => act(item)), next: self.next }
+  }
+}
+public fn twin<T>(x: T): T[] { return [x, x] }
+public fn position<T extends Equatable>(list: T[], item: T): int? { return list.indexOf(item) }
+public fn biggest<T extends Comparable>(list: T[]): T? {
+  let best: T? = null
+  for (const item of list) { if (best == null || item > best) { best = item } }
+  return best
+}
+public fn join<T extends Display>(list: T[]): string { return list.map((item) => `${item}`).join("-") }
+public fn turn<T>(&a: T, &b: T) {
+  const old = a
+  a = b
+  b = old
+}
+public fn none<T>(): T? { return null }
+public fn group<K extends Hashable, V>(keys: K[], value: V): Map<K, V> {
+  let out = Map<K, V>()
+  for (const key of keys) { out.set(key, value) }
+  return out
+}
+public enum Level { Low, High }
+public const max_size: int = -3
+public const greeting = "hi"
+public const level: Level = .High
+public const mark: char = 'x'
+public const most: u64 = 18446744073709551615
+public const rate: f32 = 0.5
+public fn size_plus(): int {
+  const maxSize = 5
+  return maxSize + max_size
+}
 public fn bump(&n: int) { n += 1 }
 public fn trade(&a: int, &b: int): int {
   const old = a
@@ -144,7 +183,7 @@ public async fn tick(&n: int): int {
 }
 '''
 TYPES_EXPECTED = (
-    '1:Ada 2:Lin\n1 of 2 done\n2:Bob\n0:blank\n10\n5 none\na 7\n2 1 3\n2\n0 12 1\nright\nAda 0\n4\n1 empty\n3\n12 Bob\n0 14 0\n7 9 true\n5 6 8 4 9\nbad worse no\nt true u\n2 1 5 -4\nax y 5\n1 2 1\n3 8 4 8\n')
+    '1:Ada 2:Lin\n1 of 2 done\n2:Bob\n0:blank\n10\n5 none\na 7\n2 1 3\n2\n0 12 1\nright\nAda 0\n4\n1 empty\n3\n12 Bob\n0 14 0\n7 9 true\n5 6 8 4 9\nbad worse no\nt true u\n2 1 5 -4\nax y 5\n1 2 1\n3 8 4 8\n1 2 2 1 2\n2 1 3 1-2 b a 2\n-3 2 hi 120 18446744073709551615 0.5\n')
 EXPECTED = 'ready\nHello, Ada\n42\n1.5\ntrue\n255 -3 4000000000 -5 18446744073709551615\n0\n0.05000000074505806\n98\n2 7 9\nnote 7\n'
 
 
@@ -198,6 +237,13 @@ const traded = todos.trade(5, 1); console.log(todos.bump(1), traded.p0, traded.p
 const cut = todos.cut("", 4); console.log(todos.tail("a"), cut.p0, cut.p1); assert.equal(cut.result, undefined);
 const filled = todos.fill(null, [1, "p"]); const again = todos.fill(filled.p0, filled.p1); console.log(again.p0.join(" "), again.p1[0] - 2);
 const made = todos.nextAdder(2); const ticked = await todos.tick(3); console.log(made.p0, made.result(7), ticked.p0, ticked.result);
+const copy = value => value, same = (a, b) => a === b, show = value => String(value);
+const page = { items: [], next: 2 }; todos.Roll_add(page, 1, copy); const mapped = todos.Roll_map(page, n => n + 1, copy, copy);
+console.log(todos.Roll_first(page, copy), mapped.items[0], mapped.next, todos.Roll_one(1, copy).items[0], todos.twin(1, copy).length);
+const turned = todos.turn("a", "b", copy); assert.equal(todos.none(copy), undefined);
+console.log(todos.twin(1, copy).length, todos.position([1, 2], 2, copy, same), todos.biggest([1, 3], copy, same, (a, b) => a - b), todos.join([1, 2], copy, show, show), turned.p0, turned.p1, todos.group(["x", "y"], 1, copy, copy, same).size);
+assert.throws(() => todos.Roll_first({ items: [], next: 0.5 }, copy), error => error.message.includes("conversion out of range"));
+console.log(todos.maxSize, todos.sizePlus(), todos.greeting, todos.mark, String(todos.most), todos.rate); assert.equal(todos.level, "High");
 for (const bad of [() => todos.bump(0.5), () => todos.cut("", 0.5), () => todos.fill([0.5], [1, ""]), () => todos.nextAdder(1).result(0.5)])
   assert.throws(bad, error => error.message.includes("conversion out of range"));
 for (const bad of [() => todos.each([1], () => 0.5), () => todos.adder(1)(0.5), () => todos.maybeAdder(1)(0.5), () => todos.twice(run => run(0.5)), () => (todos.keep(() => 0.5), todos.fire(1))])
@@ -254,7 +300,12 @@ fn types() {
     let (mut s, mut empty, mut n) = ("a".to_string(), String::new(), Some(4)); tail(&mut s); assert!(cut(&mut empty, &mut n).is_none()); println!("{s} {empty} {}", n.unwrap());
     let (mut numbers, mut pair) = (None, (1, "p".to_string())); fill(&mut numbers, &mut pair); fill(&mut numbers, &mut pair); let numbers = numbers.unwrap(); println!("{} {} {}", numbers[0], numbers[1], pair.0 - 2);
     let (mut n, mut m) = (2, 3); let made = next_adder(&mut n); let ticked = now(tick(&mut m)); println!("{n} {} {m} {ticked}", made(7));
-    for call in [|| { bump(&mut i64::MAX.clone()); }, || { cut(&mut String::new(), &mut Some(i64::MAX)); }, || { fill(&mut Some(vec![i64::MAX]), &mut (1, String::new())); }, || { total(&[vec![1], vec![i64::MAX]]); }, || { maybe(Some(i64::MAX)); }, || { swap(&(i64::MAX, String::new())); }, || { Todo { id: i64::MAX, title: String::new(), done: false, note: None }.label(); },
+    let mut page = Roll { items: vec![], next: Some(2) }; page.add(&1i64); let mapped = page.map(Rc::new(|n| *n + 1));
+    println!("{} {} {} {} {}", page.first().unwrap(), mapped.items[0], mapped.next.unwrap(), Roll::one(&1i64).items[0], twin(&1i64).len());
+    let (mut x, mut y) = ("a".to_string(), "b".to_string()); turn(&mut x, &mut y); assert!(none::<i64>().is_none());
+    println!("{} {} {} {} {x} {y} {}", twin(&1i64).len(), position(&[1i64, 2], &2).unwrap(), biggest(&[1i64, 3]).unwrap(), join(&[1i64, 2]), group(&["x".to_string(), "y".to_string()], &1i64).keys().len());
+    assert!(LEVEL == Level::High); println!("{MAX_SIZE} {} {GREETING} {} {MOST} {RATE}", size_plus(), MARK as u32);
+    for call in [|| { Roll::<i64> { items: vec![], next: Some(i64::MAX) }.first(); }, || { bump(&mut i64::MAX.clone()); }, || { cut(&mut String::new(), &mut Some(i64::MAX)); }, || { fill(&mut Some(vec![i64::MAX]), &mut (1, String::new())); }, || { total(&[vec![1], vec![i64::MAX]]); }, || { maybe(Some(i64::MAX)); }, || { swap(&(i64::MAX, String::new())); }, || { Todo { id: i64::MAX, title: String::new(), done: false, note: None }.label(); },
         || { area(&Shape::Circle { center: Point { x: 0, y: i64::MIN }, radius: 1.0 }); }, || { shift(&mut Point { x: i64::MAX, y: 0 }, 1); }, || { now(size(&[i64::MAX])); },
         || { each(&[1], Rc::new(|_| i64::MAX)); }, || { adder(1)(i64::MAX); }, || { maybe_adder(Some(1)).unwrap()(i64::MAX); }, || { twice(Rc::new(|run| run(i64::MAX))); }, || { keep(Some(Rc::new(|_| i64::MAX))); fire(1); }, || { now(wait(Rc::new(|_| Box::pin(async { i64::MAX })))); }] {
         let trap = std::panic::catch_unwind(call).unwrap_err();
@@ -315,6 +366,10 @@ tokio = { version = "1.54.1", features = ["rt", "sync", "time"] }
     var s = "a", empty = "", some: Int? = 4; tail(&s); precondition(cut(&empty, &some) == nil); print(s, empty, some!)
     var numbers: [Int]? = nil, both = CnTuple2(1, "p"); fill(&numbers, &both); fill(&numbers, &both); print(numbers![0], numbers![1], both.p0 - 2)
     var start = 2, count = 3; let made = nextAdder(&start); let ticked = await tick(&count); print(start, made(7), count, ticked)
+    var page = Roll<Int>(items: [], next: 2); page.add(1); let mapped = page.map { $0 + 1 }; print(page.first()!, mapped.items[0], mapped.next!, Roll.one(1).items[0], twin(1).count)
+    var x = "a", y = "b"; turn(&x, &y); let nothing: Int? = none(); precondition(nothing == nil)
+    print(twin(1).count, position([1, 2], 2)!, biggest([1, 3])!, join([1, 2]), x, y, group(["x", "y"], 1).cnSize)
+    precondition(level == .high); print(maxSize, sizePlus(), greeting, mark.value, most, rate)
 } }
 ''', encoding='utf-8')
                 program = output / 'entry'
@@ -375,12 +430,18 @@ suspend fun types() {
     val s = StringBuilder("a"); val empty = StringBuilder(); example.todos.tail(s); val cut = example.todos.cut(empty, 4L); check(cut.result == null); println("$s $empty ${cut.p1}")
     val filled = example.todos.fill(null, example.CnTuple2(1L, "p")); val again = example.todos.fill(filled.p0, filled.p1); println("${again.p0!!.joinToString(" ")} ${again.p1.v0 - 2}")
     val made = example.todos.nextAdder(2L); val ticked = example.todos.tick(3L); println("${made.p0} ${made.result(7L)} ${ticked.p0} ${ticked.result}")
+    val copy = { n: Long -> n }; val text = { s: String -> s }; val same = { a: Long, b: Long -> a == b }; val show = { n: Long -> n.toString() }; val longs = { ArrayList<Long>() }; val strings = { ArrayList<String>() }
+    val page = example.todos.Roll<Long>(mutableListOf(), 2L); page.add(1L, copy, longs); val mapped = page.map({ it + 1L }, copy, copy, longs, longs)
+    println("${page.first(copy, longs)} ${mapped.items[0]} ${mapped.next} ${example.todos.Roll.one(1L, copy, longs).items[0]} ${example.todos.twin(1L, copy, longs).size}")
+    val turned = example.todos.turn("a", "b", text, strings); check(example.todos.none<Long>(copy, longs) == null)
+    println("${example.todos.twin(1L, copy, longs).size} ${example.todos.position(listOf(1L, 2L), 2L, copy, same, longs)} ${example.todos.biggest(listOf(1L, 3L), copy, same, { a, b -> a.compareTo(b).toLong() }, longs)} ${example.todos.join(listOf(1L, 2L), copy, show, show, longs)} ${turned.p0} ${turned.p1} ${example.todos.group(listOf("x", "y"), 1L, text, copy, { a, b -> a == b }, strings, longs).size}")
+    check(example.todos.level == example.todos.Level.High); println("${example.todos.maxSize} ${example.todos.sizePlus()} ${example.todos.greeting} ${example.todos.mark} ${example.todos.most} ${example.todos.rate}")
     check(example.todos.total(emptyList()) == 0L && example.todos.sumMap(emptyMap()) == 0L && example.todos.letters(emptySet()) == 0L)
     check(example.todos.word("\uD800") == "\uFFFD")
     val big = Long.MAX_VALUE
     for (bad in listOf<() -> Unit>({ example.todos.total(listOf(mutableListOf(big))) }, { example.todos.maybe(big) }, { example.todos.sumMap(mapOf("a" to big)) }, { example.todos.swap(example.CnTuple2(big, "")) },
         { example.todos.Todo(big, "", false, null).label() }, { example.todos.area(example.todos.Shape.Circle(example.todos.Point(0L, big), 1.0)) }, { example.todos.shift(example.todos.Point(big, 0L), 1L) },
-        { example.todos.bump(big) }, { example.todos.cut(StringBuilder(), big) }, { example.todos.fill(mutableListOf(big), example.CnTuple2(1L, "")) }, { example.todos.nextAdder(1L).result(big) },
+        { example.todos.Roll<Long>(mutableListOf(), big).first(copy, longs) }, { example.todos.bump(big) }, { example.todos.cut(StringBuilder(), big) }, { example.todos.fill(mutableListOf(big), example.CnTuple2(1L, "")) }, { example.todos.nextAdder(1L).result(big) },
         { example.todos.each(listOf(1L)) { big } }, { example.todos.adder(1L)(big) }, { example.todos.maybeAdder(1L)!!(big) }, { example.todos.twice { run -> run(big) } }, { example.todos.keep { big }; example.todos.fire(1L) }))
         check(runCatching(bad).exceptionOrNull()?.message == "canoa: trap: conversion out of range")
     check(runCatching { example.todos.letters(setOf(0xD800)) }.exceptionOrNull()?.message == "canoa: trap: invalid char")

@@ -223,6 +223,7 @@ pub fn print_api(api: &FileIr) -> String {
                     }
                 ),
             )),
+            ItemKind::State(cell) => Some(printer::constant_entry(api, cell)),
             _ => None,
         })
         .collect();

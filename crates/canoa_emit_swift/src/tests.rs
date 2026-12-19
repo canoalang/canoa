@@ -1653,12 +1653,13 @@ fn a_public_function_has_an_entry_and_a_body() {
             }
 
             // src/public_fn.cn:2
-            nonisolated public let maxSize: Int = 64
+            nonisolated let cn_b_maxSize: Int = 64
+            nonisolated public let maxSize: Int = cn_b_maxSize
 
             // src/public_fn.cn:3
             @MainActor func main() {
                 cnPrint { cn_o in cn_o.write(cn_b_areaOf(3, 4)) }
-                cnPrint { cn_o in cn_o.write(maxSize) }
+                cnPrint { cn_o in cn_o.write(cn_b_maxSize) }
             }
 
             // src/public_fn.cn:4
@@ -1963,12 +1964,13 @@ fn a_name_space_prefixes_every_top_level_name_and_the_file() {
         }
 
         // src/public_fn.cn:2
-        nonisolated public let c0042_maxSize: Int = 64
+        nonisolated let c0042_cn_b_maxSize: Int = 64
+        nonisolated public let c0042_maxSize: Int = c0042_cn_b_maxSize
 
         // src/public_fn.cn:3
         @MainActor func c0042_main() {
             cnPrint { cn_o in cn_o.write(c0042_cn_b_areaOf(3, 4)) }
-            cnPrint { cn_o in cn_o.write(c0042_maxSize) }
+            cnPrint { cn_o in cn_o.write(c0042_cn_b_maxSize) }
         }
 
         // src/public_fn.cn:4

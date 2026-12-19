@@ -536,20 +536,20 @@ impl<'a> Builder<'a> {
         if user {
             self.check_generic_bounds(&type_params);
         }
-        if user && is_extern {
+        if user && (is_extern || vis == Vis::Public) {
             for bound in type_params.iter().flat_map(|param| &param.bounds) {
                 if matches!(self.text(*bound), TypeText::Named { path, .. } if path.len() == 1 && &*path[0] == "Json")
                 {
                     self.diagnostics.push(unsupported(
                         self.type_spans[*bound],
-                        "A `Json` constraint of an `extern fn`",
+                        if is_extern {
+                            "A `Json` constraint of an `extern fn`"
+                        } else {
+                            "A `Json` constraint of a `public` function"
+                        },
                     ));
                 }
             }
-        }
-        if user && vis == Vis::Public && !type_params.is_empty() {
-            self.diagnostics
-                .push(unsupported(span, "A generic public native entry"));
         }
         let list = self.child(node, |k| k == K::ParamList);
         let (receiver, params, texts, patterns) = match list {

@@ -386,6 +386,10 @@ fn public_name(name: &Name) -> String {
         canoa_base::native_camel_name(&canonical(name)).into(),
     ))
 }
+/// The name of a `public` constant for native code.
+fn native_constant(name: &Name) -> String {
+    canoa_base::native_camel_name(&canonical(name))
+}
 fn write_entry_head(writer: &mut CodeWriter, ir: &FileIr, func: &Func) {
     let entry = if func.owner.is_some() {
         spell(&member_name(ir, func.owner, &func.name, false))
@@ -393,7 +397,9 @@ fn write_entry_head(writer: &mut CodeWriter, ir: &FileIr, func: &Func) {
         public_name(&func.name)
     };
     let waits = if func.is_async { "async " } else { "" };
-    writer.text(&format!("export {waits}function {entry}("));
+    writer.text(&format!("export {waits}function {entry}"));
+    writer.type_text(|writer| writer.text(&type_parameters(&func.type_params)));
+    writer.text("(");
     for (index, parameter) in func.params.iter().enumerate() {
         if index > 0 {
             writer.text(", ");
@@ -411,6 +417,13 @@ fn write_entry_head(writer: &mut CodeWriter, ir: &FileIr, func: &Func) {
             ))
         });
     }
+    for (index, (name, signature)) in hidden_heads(&func.type_params).into_iter().enumerate() {
+        if index > 0 || !func.params.is_empty() {
+            writer.text(", ");
+        }
+        writer.text(&name);
+        writer.type_text(|writer| writer.text(&format!(": {signature}")));
+    }
     writer.text(")");
     writer.type_text(|writer| {
         let result = if func.entry_values(&ir.types).len() > 1 {
@@ -425,6 +438,25 @@ fn write_entry_head(writer: &mut CodeWriter, ir: &FileIr, func: &Func) {
         })
     });
 }
+/// The name and the type of each hidden parameter (`language/interop.md`, section 9.2, note 4).
+fn hidden_heads(parameters: &[canoa_ir::TypeParam]) -> Vec<(String, String)> {
+    canoa_ir::hidden_params(parameters)
+        .map(|(index, need)| {
+            let name = spell(&parameters[index].name);
+            let canoa_ir::HiddenKind::Derived(kind) = need.kind;
+            let signature = match kind {
+                canoa_ir::DerivedKind::Show | canoa_ir::DerivedKind::Inner => {
+                    format!("(cn_v: {name}) => string")
+                }
+                canoa_ir::DerivedKind::Copy => format!("(cn_v: {name}) => {name}"),
+                canoa_ir::DerivedKind::Eq => format!("(cn_a0: {name}, cn_a1: {name}) => boolean"),
+                canoa_ir::DerivedKind::Cmp => format!("(cn_a0: {name}, cn_a1: {name}) => number"),
+            };
+            (kind.parameter(index), signature)
+        })
+        .collect()
+}
+
 /// The type parameters of a head, or of the use of a type: `<T, U>`, or nothing.
 fn type_parameters(parameters: &[canoa_ir::TypeParam]) -> String {
     let names: Vec<_> = parameters.iter().map(|p| spell(&p.name)).collect();
@@ -442,6 +474,18 @@ fn holder_name(ir: &FileIr, func: &Func) -> String {
         canonical(&member_name(ir, func.owner, &func.name, false)),
         type_parameters(&func.type_params)
     )
+}
+/// The head of a `public` constant in the recorded API (`language/interop.md`, section 10.2).
+pub(crate) fn constant_entry(
+    ir: &FileIr,
+    cell: &canoa_ir::StateCell,
+) -> (String, &'static str, String) {
+    let Name::User(name) = &cell.name else {
+        unreachable!("a `public` constant has a source name")
+    };
+    let ty = ts_type_in(ir, &ir.types[cell.ty], &[]);
+    let head = format!("export const {}: {ty}", native_constant(&cell.name));
+    (name.to_string(), "const", head)
 }
 pub(crate) fn entry_head(ir: &FileIr, func: &Func) -> String {
     let mut writer = CodeWriter::new(INDENT);
@@ -912,30 +956,11 @@ pub(crate) fn print_mirror(ir: &FileIr, options: &EmitOptions) -> String {
                         scope.type_name(scope.ty(local.ty))
                     ));
                 }
-                for (index, need) in canoa_ir::hidden_params(&func.type_params) {
-                    let name = spell(&func.type_params[index].name);
-                    let canoa_ir::HiddenKind::Derived(kind) = need.kind;
-                    let (suffix, signature) = match kind {
-                        canoa_ir::DerivedKind::Show => {
-                            ("show", format!("(cn_v: {name}) => string"))
-                        }
-                        canoa_ir::DerivedKind::Inner => {
-                            ("inner", format!("(cn_v: {name}) => string"))
-                        }
-                        canoa_ir::DerivedKind::Copy => {
-                            ("copy", format!("(cn_v: {name}) => {name}"))
-                        }
-                        canoa_ir::DerivedKind::Eq => {
-                            ("eq", format!("(cn_a0: {name}, cn_a1: {name}) => boolean"))
-                        }
-                        canoa_ir::DerivedKind::Cmp => {
-                            ("cmp", format!("(cn_a0: {name}, cn_a1: {name}) => number"))
-                        }
-                    };
-                    params.push(format!(
-                        "{}cn_p{index}_{suffix}: {signature}",
-                        if need.unused { "_" } else { "" }
-                    ));
+                for ((_, need), (name, signature)) in
+                    canoa_ir::hidden_params(&func.type_params).zip(hidden_heads(&func.type_params))
+                {
+                    let mark = if need.unused { "_" } else { "" };
+                    params.push(format!("{mark}{name}: {signature}"));
                 }
                 types.push(func.result);
                 let result = scope.type_name(scope.ty(func.result));
@@ -1784,6 +1809,14 @@ impl<'a> Printer<'a> {
                     ref ty => accepted(ty, &name),
                 });
             }
+            for (index, name) in func.own_dictionaries().enumerate() {
+                w.text(if index == 0 && func.params.is_empty() {
+                    ""
+                } else {
+                    ", "
+                });
+                w.text(&name);
+            }
             w.text("); ");
             if holder {
                 if let Some((value, _)) = gives {
@@ -1878,28 +1911,15 @@ impl<'a> Printer<'a> {
             });
         }
         let mut hidden_separator = !func.params.is_empty();
-        for (index, need) in canoa_ir::hidden_params(&func.type_params) {
-            let name = spell(&func.type_params[index].name);
+        for ((_, need), (name, signature)) in
+            canoa_ir::hidden_params(&func.type_params).zip(hidden_heads(&func.type_params))
+        {
             if hidden_separator {
                 w.text(", ");
             }
             hidden_separator = true;
-            let canoa_ir::HiddenKind::Derived(kind) = need.kind;
-            let (suffix, signature) = match kind {
-                canoa_ir::DerivedKind::Show => ("show", format!("(cn_v: {name}) => string")),
-                canoa_ir::DerivedKind::Inner => ("inner", format!("(cn_v: {name}) => string")),
-                canoa_ir::DerivedKind::Copy => ("copy", format!("(cn_v: {name}) => {name}")),
-                canoa_ir::DerivedKind::Eq => {
-                    ("eq", format!("(cn_a0: {name}, cn_a1: {name}) => boolean"))
-                }
-                canoa_ir::DerivedKind::Cmp => {
-                    ("cmp", format!("(cn_a0: {name}, cn_a1: {name}) => number"))
-                }
-            };
-            w.text(&format!(
-                "{}cn_p{index}_{suffix}",
-                if need.unused { "_" } else { "" }
-            ));
+            let mark = if need.unused { "_" } else { "" };
+            w.text(&format!("{mark}{name}"));
             w.type_text(|w| w.text(&format!(": {signature}")));
         }
         w.text(")");
@@ -2075,6 +2095,13 @@ impl<'a> Printer<'a> {
                 self.expr(w, fx, init);
                 w.text(";");
                 Self::export_mangled(w, cell.vis, &eff_name);
+                // Canoa code uses its own name, which no local of it hides; native code uses the name of MOD5.
+                let native = native_constant(&cell.name);
+                if cell.vis == Vis::Public && cell.owner.is_none() && native != canonical(&eff_name)
+                {
+                    w.newline();
+                    w.text(&format!("export {{ {} as {native} }};", spell(&eff_name)));
+                }
             }
             StateInit::Lazy(block) => self.lazy(w, fx, cell, block),
         }

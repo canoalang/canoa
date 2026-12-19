@@ -70,18 +70,33 @@ pub(crate) fn lower(
                 is_async,
                 ..
             } => {
-                assert!(
-                    type_params.is_empty(),
-                    "checked native function has no type parameters"
-                );
                 let isolation = if facts.free.contains(&canoa_check::FnKey::Def(*def)) {
                     i::Isolation::Nonisolated
                 } else {
                     i::Isolation::MainActor
                 };
-                i::ItemKind::Fn(
-                    api.function(signature, *receiver, params, result, *is_async, isolation),
-                )
+                let mut func =
+                    api.function(signature, *receiver, params, result, *is_async, isolation);
+                func.type_params = crate::lower::generic_parameters(type_params);
+                i::ItemKind::Fn(func)
+            }
+            // The head of a constant has no value, so `null` stands for it.
+            DefKind::Const(Some(ty)) if signature.owner.is_none() => {
+                let ty = api.ty(ty);
+                i::ItemKind::State(i::StateCell {
+                    name: i::Name::User(signature.name.clone()),
+                    vis: i::Vis::Public,
+                    ty,
+                    is_let: false,
+                    init: i::StateInit::Constant(i::Expr {
+                        kind: i::ExprKind::Lit(i::Lit::Null),
+                        ty,
+                        origin: i::Origin::Made(Span::default()),
+                    }),
+                    locals: IdVec::new(),
+                    labels: IdVec::new(),
+                    owner: None,
+                })
             }
             _ => continue,
         };
@@ -123,12 +138,17 @@ impl Api<'_> {
         isolation: i::Isolation,
     ) -> i::Func {
         let owner = signature.owner.and_then(|owner| {
-            let DefKind::Impl { target, .. } = &self.signatures.defs[&owner].kind else {
+            let DefKind::Impl {
+                target: Some(Ty::Named(target, _)),
+                type_params,
+            } = &self.signatures.defs[&owner].kind
+            else {
                 return None;
             };
-            target.as_ref()
+            let args = (0..type_params.len() as u32).map(Ty::Param).collect();
+            Some(Ty::Named(*target, args))
         });
-        let this = owner.map(|target| self.ty(target));
+        let this = owner.map(|target| self.ty(&target));
         let receiver = receiver
             .zip(this)
             .map(|(written, ty)| ("self".into(), ty, written));

@@ -88,7 +88,10 @@ pub(super) fn swift_names(files: &[ResolveInput<'_>], configs: &Configs, sigs: &
             let name = if declaration.vis == Vis::Public
                 && matches!(
                     declaration.kind,
-                    DeclKind::Fn(_) | DeclKind::ExternFn { .. }
+                    DeclKind::Fn(_)
+                        | DeclKind::ExternFn { .. }
+                        | DeclKind::Const(_)
+                        | DeclKind::Let(_)
                 ) {
                 canoa_base::native_camel_name(&declaration.name)
             } else {

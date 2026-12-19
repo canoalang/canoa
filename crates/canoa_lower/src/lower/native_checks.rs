@@ -68,6 +68,7 @@ pub(crate) fn run(ir: &mut i::FileIr, target: Target) {
             continue;
         };
         if func.vis == i::Vis::Public && !func.is_hosted(target) {
+            checks.owner = Some(index);
             let origin = checks.ir.items[index].origin;
             let params: Vec<_> = func
                 .params
