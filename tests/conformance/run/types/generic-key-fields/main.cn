@@ -1,0 +1,73 @@
+// A type parameter that is the key of a `Map` or the element of a `Set` inside a declaration.
+type Bag<T extends Hashable> = {
+  seen: Set<T> = Set<T>(),
+  total: int = 0,
+}
+
+impl Bag<T> {
+  fn add(&self, value: T) {
+    self.seen.add(value)
+    self.total += 1
+  }
+
+  fn has(self, value: T): bool {
+    return self.seen.has(value)
+  }
+}
+
+enum Place<K extends Hashable, V> {
+  Nowhere,
+  At(index: Map<K, V>, bag: Bag<K>),
+}
+
+// The parameters change place in the recursive field, so both are keys.
+type Swap<A extends Hashable, B extends Hashable> = {
+  own: Set<A>,
+  other: Swap<B, A>[] = [],
+}
+
+type Holder<T> = { parts: [Map<string, T>, int] }
+
+fn fill<T extends Hashable>(a: T, b: T): Bag<T> {
+  let bag: Bag<T> = {}
+  bag.add(a)
+  bag.add(b)
+  bag.add(a)
+  return bag
+}
+
+fn same<T extends Hashable>(a: Bag<T>, b: Bag<T>): bool {
+  return a == b
+}
+
+fn hold<T>(value: T): Holder<T> {
+  return { parts: [Map<string, T>([["k", value]]), 1] }
+}
+
+enum Color { Red, Blue }
+
+export fn main() {
+  const bag = fill("a", "b")
+  print(bag)
+  print(bag.has("b"))
+  print(bag.has("c"))
+  print(same(bag, fill("b", "a")))
+  print(same(fill(1, 2), fill(1, 3)))
+  print(fill(Color.Red, Color.Blue).seen.has(.Blue))
+
+  const index: Map<int, string> = Map<int, string>([[1, "one"]])
+  const place: Place<int, string> = .At(index, fill(1, 1))
+  print(place)
+  print(place == .Nowhere)
+  print(place == .At(index, fill(1, 1)))
+
+  const inner: Swap<string, int> = { own: Set<string>(["x"]) }
+  const outer: Swap<int, string> = { own: Set<int>([1]), other: [inner] }
+  print(outer)
+  print(outer == { ...outer })
+
+  const held = hold([1.5])
+  print(held)
+  print(held == hold([1.5]))
+  print(held == hold([2.5]))
+}

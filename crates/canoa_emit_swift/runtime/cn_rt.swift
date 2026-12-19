@@ -1651,8 +1651,8 @@ extension UInt64: CnKey {}
 extension Bool: CnKey {}
 extension Unicode.Scalar: CnKey {}
 
-nonisolated public struct CnMap<K: CnKey & Sendable, V: Sendable>: Sendable {
-    private struct Slot: Sendable {
+nonisolated public struct CnMap<K: CnKey, V> {
+    fileprivate struct Slot {
         var key: K
         var value: V
         var prev: Int?
@@ -1771,7 +1771,10 @@ nonisolated public struct CnMap<K: CnKey & Sendable, V: Sendable>: Sendable {
     }
 }
 
-nonisolated public struct CnSet<T: CnKey & Sendable>: Sendable {
+extension CnMap.Slot: Sendable where K: Sendable, V: Sendable {}
+extension CnMap: Sendable where K: Sendable, V: Sendable {}
+
+nonisolated public struct CnSet<T: CnKey> {
     private var inner: CnMap<T, CnVoid> = CnMap()
 
     public init() {}
@@ -1790,6 +1793,7 @@ nonisolated public struct CnSet<T: CnKey & Sendable>: Sendable {
     public mutating func cnClear() { inner.cnClear() }
     public func cnValues() -> [T] { inner.cnKeys() }
 }
+extension CnSet: Sendable where T: Sendable {}
 extension CnMap: CnEq where V: CnEq {
     nonisolated public func cnEq(_ other: Self) -> Bool {
         cnSize == other.cnSize && cnEntries().allSatisfy { entry in other.cnGet(entry.p0).map { $0.cnEq(entry.p1) } ?? false }

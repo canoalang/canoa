@@ -1,0 +1,23 @@
+fn nothing<T>(): T[] {
+  return []
+}
+
+export type Page<T> = {
+  items: T[] = nothing(),
+  next?: T,
+  size: int = 20,
+  last: T? = null,
+  seen: Map<string, T> = Map<string, T>(),
+  label: string = "page",
+}
+
+type Rank<T extends Comparable & Hashable> = {
+  value: T,
+  others: T[] = [],
+  set: Set<T> = Set<T>(),
+}
+
+export fn rank<T extends Comparable & Hashable>(value: T): int {
+  const one: Rank<T> = { value }
+  return one.others.length + one.set.size + 1
+}

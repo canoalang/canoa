@@ -1,0 +1,55 @@
+import { Page, rank } from "./page"
+
+// A default of a generic record is computed for each literal, with the type arguments of the literal.
+type Pair<A, B> = {
+  first: A,
+  rest: B[] = [],
+  tries: int = 3,
+  back: A? = null,
+  made: int = count(),
+}
+
+let made = 0
+
+fn count(): int {
+  made += 1
+  return made
+}
+
+type Cell<T> = {
+  value: T,
+  history: Page<T> = {},
+}
+
+fn wrap<T>(value: T): Cell<T> {
+  return { value }
+}
+
+fn both<A, B>(a: A, b: B): Pair<A, B> {
+  let pair: Pair<A, B> = { first: a }
+  pair.rest.push(b)
+  return pair
+}
+
+export fn main() {
+  const empty: Page<int> = {}
+  print(empty)
+  let names: Page<string> = { next: "b", size: 2 }
+  names.items.push("a")
+  names.seen.set("a", "A")
+  print(names)
+  const other: Page<string> = {}
+  print(other.items.length)
+  const a: Pair<string, float> = { first: "x" }
+  const b: Pair<string, float> = { first: "y", tries: 1 }
+  print(a)
+  print(b.made)
+  print(both(1, "z"))
+  print(both([1], true).rest)
+  print(wrap("cell"))
+  print(wrap([2]).history.items.length)
+  print(rank("r"))
+  const changed: Page<string> = { ...names, label: "more" }
+  print(changed.label)
+  print(changed.items)
+}

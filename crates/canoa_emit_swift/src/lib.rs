@@ -64,7 +64,9 @@ pub fn emit(ir: &FileIr, options: &EmitOptions) -> Output {
             _ => None,
         })
         .collect();
+    let keys = ir.key_parameters();
     let file = File {
+        keys: &keys,
         ir,
         type_params: &[],
         prefix: &prefix,
@@ -300,7 +302,9 @@ pub fn project_files(modules: &[ModuleMeta], options: &EmitOptions) -> Vec<Outpu
 /// the empty line, the line `module <path>` and one entry for each `public` declaration in the byte order of its
 /// Canoa name; nothing for a module with no `public` declaration (`language/interop.md`, section 10.2).
 pub fn print_api(api: &FileIr) -> String {
+    let keys = api.key_parameters();
     let file = File {
+        keys: &keys,
         ir: api,
         type_params: &[],
         prefix: "",
@@ -371,6 +375,7 @@ pub fn print_api(api: &FileIr) -> String {
 struct File<'a> {
     finite: &'a [bool],
     empty_enums: &'a FxHashSet<canoa_ir::DeclId>,
+    keys: &'a [FxHashSet<u32>],
     ir: &'a FileIr,
     prefix: &'a str,
     type_params: &'a [canoa_ir::TypeParam],
@@ -766,7 +771,8 @@ impl<'a> File<'a> {
             let parameters = declaration
                 .type_params
                 .iter()
-                .map(parameter_name)
+                .enumerate()
+                .map(|(index, p)| self.declared_parameter(id, index, p))
                 .collect::<Vec<_>>();
             let parameters = if parameters.is_empty() {
                 String::new()
@@ -994,7 +1000,8 @@ impl<'a> File<'a> {
         let parameters = declaration
             .type_params
             .iter()
-            .map(parameter_name)
+            .enumerate()
+            .map(|(index, p)| self.declared_parameter(id, index, p))
             .collect::<Vec<_>>();
         let (parameters, conformance) = if parameters.is_empty() {
             (String::new(), ": Sendable")
@@ -1251,9 +1258,22 @@ impl<'a> File<'a> {
         };
         scope.head_scoped(f, name, access)
     }
-    fn param_bounds(&self, p: &canoa_ir::TypeParam) -> Vec<&'static str> {
+    fn declared_parameter(
+        &self,
+        id: canoa_ir::DeclId,
+        index: usize,
+        p: &canoa_ir::TypeParam,
+    ) -> String {
+        let bound = if self.keys[id.index()].contains(&(index as u32)) {
+            ": CnKey"
+        } else {
+            ""
+        };
+        format!("{}{bound}", parameter_name(p))
+    }
+    fn param_bounds(&self, p: &canoa_ir::TypeParam, key: bool) -> Vec<&'static str> {
         let mut bounds = Vec::new();
-        if p.constraints.hashable {
+        if key || p.constraints.hashable {
             bounds.push("CnKey");
         }
         if p.constraints.comparable {
@@ -1323,12 +1343,20 @@ impl<'a> File<'a> {
                     .any(|p| self.contains_parameter(f.locals[p.local].ty, *index as u32))
                     || self.contains_parameter(f.result, *index as u32)
             })
-            .map(|(_, p)| p)
             .collect();
+        let mut keys = FxHashSet::default();
+        for ty in f
+            .params
+            .iter()
+            .map(|p| f.locals[p.local].ty)
+            .chain([f.result])
+        {
+            self.ir.type_keys(self.keys, ty, &mut keys);
+        }
         let where_clauses: Vec<_> = f.type_params[..owner_k]
             .iter()
             .filter_map(|p| {
-                let bounds = self.param_bounds(p);
+                let bounds = self.param_bounds(p, false);
                 (!bounds.is_empty())
                     .then(|| format!("{}: {}", parameter_name(p), bounds.join(" & ")))
             })
@@ -1359,9 +1387,9 @@ impl<'a> File<'a> {
                     "<{}>",
                     binders
                         .iter()
-                        .map(|p| {
+                        .map(|(index, p)| {
                             let name = parameter_name(p);
-                            let bounds = self.param_bounds(p);
+                            let bounds = self.param_bounds(p, keys.contains(&(*index as u32)));
                             if bounds.is_empty() {
                                 name
                             } else {

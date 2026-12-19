@@ -304,8 +304,11 @@ pub(crate) fn lower(
                     let mut stmts = Vec::new();
                     let value = body_ctx.expr(root, &mut stmts, true);
                     stmts.push(stmt(i::StmtKind::Return(Some(value)), origin));
+                    let h::DefKind::Record { type_params, .. } = &sigs.defs[&def].kind else {
+                        unreachable!("only records have defaults")
+                    };
                     let func = i::Func {
-                        type_params: Vec::new(),
+                        type_params: generic_parameters(type_params),
                         name: default_name(hir.names.name(item.name), hir.names.name(field.name)),
                         vis: if item.vis == h::Vis::Private {
                             i::Vis::Private
@@ -1797,6 +1800,33 @@ impl Module<'_> {
         }
     }
 
+    /// The hidden arguments that a call of a generic function with these type arguments passes.
+    fn hidden_arguments(
+        &mut self,
+        parameters: &[i::TypeParam],
+        type_args: &[i::TypeId],
+    ) -> Vec<i::HiddenArg> {
+        let mut hidden = Vec::new();
+        for (parameter, &of) in parameters.iter().zip(type_args) {
+            for need in &parameter.needs {
+                let i::HiddenKind::Derived(kind) = need.kind;
+                let item = match kind {
+                    i::DerivedKind::Eq => self.eq_fns.get(&of).copied(),
+                    i::DerivedKind::Show | i::DerivedKind::Inner => self.format_reference(kind, of),
+                    _ => None,
+                };
+                hidden.push(i::HiddenArg {
+                    type_args: Vec::new(),
+                    kind: need.kind,
+                    of,
+                    item,
+                    hidden: Vec::new(),
+                });
+            }
+        }
+        hidden
+    }
+
     fn field_default(&mut self, def: h::DefId, field: u32) -> i::ItemRef {
         if def.file == self.file {
             return i::ItemRef::Own(self.default_own[&(def, field)]);
@@ -1805,9 +1835,14 @@ impl Module<'_> {
             return i::ItemRef::Other(*id);
         }
         let signature = &self.sigs.defs[&def];
-        let h::DefKind::Record { fields, .. } = &signature.kind else {
+        let h::DefKind::Record {
+            type_params,
+            fields,
+        } = &signature.kind
+        else {
             unreachable!()
         };
+        let fn_type_params = generic_parameters(type_params);
         let name = default_name(&signature.name, &fields[field as usize].name);
         let result = fields[field as usize].ty.clone();
         let result = self.type_of(&result);
@@ -1820,7 +1855,7 @@ impl Module<'_> {
             module: module.clone(),
             source: source.clone(),
             kind: i::OtherKind::Fn(i::Func {
-                type_params: Vec::new(),
+                type_params: fn_type_params,
                 name,
                 vis: i::Vis::Export,
                 params: Vec::new(),
@@ -3431,32 +3466,15 @@ impl<'a, 'b> Function<'a, 'b> {
                     .collect()
             })
             .unwrap_or_default();
-        let mut call_hidden = Vec::new();
-        if !call_type_args.is_empty() {
+        let call_hidden = if call_type_args.is_empty() {
+            Vec::new()
+        } else {
             let h::DefKind::Fn { type_params, .. } = &sig.kind else {
                 unreachable!()
             };
-            for (index, parameter) in generic_parameters(type_params).iter().enumerate() {
-                for need in &parameter.needs {
-                    let of = call_type_args[index];
-                    let i::HiddenKind::Derived(kind) = need.kind;
-                    let item = match kind {
-                        i::DerivedKind::Eq => self.ctx.eq_fns.get(&of).copied(),
-                        i::DerivedKind::Show | i::DerivedKind::Inner => {
-                            self.ctx.format_reference(kind, of)
-                        }
-                        _ => None,
-                    };
-                    call_hidden.push(i::HiddenArg {
-                        type_args: Vec::new(),
-                        kind: need.kind,
-                        of,
-                        item,
-                        hidden: Vec::new(),
-                    });
-                }
-            }
-        }
+            self.ctx
+                .hidden_arguments(&generic_parameters(type_params), &call_type_args)
+        };
         let provided_fixed = args.len().min(fixed_len);
         for arg in &args[..provided_fixed] {
             let id = match *arg {
@@ -6438,6 +6456,12 @@ impl<'a, 'b> Function<'a, 'b> {
                 h::RecordPart::Shorthand(_) => unreachable!(),
             }
         }
+        let (type_params, type_args) = match &self.ctx.out.types[ty] {
+            i::Type::Named { decl, args } => {
+                (self.ctx.out.decls[*decl].type_params.clone(), args.clone())
+            }
+            _ => Default::default(),
+        };
         for (index, declaration) in declarations.iter().enumerate() {
             if last[index].is_some() {
                 continue;
@@ -6447,24 +6471,28 @@ impl<'a, 'b> Function<'a, 'b> {
                 .out
                 .record_field(ty, index)
                 .expect("record field")
-                .default;
+                .default
+                .cloned();
             let from = if default.is_some() {
                 i::FieldFrom::Default
             } else {
                 i::FieldFrom::Absent
             };
             let mut value = match default {
-                Some(i::FieldDefault::Constant(value)) => value.clone(),
-                Some(i::FieldDefault::Hidden(reference)) => i::Expr {
-                    kind: i::ExprKind::Call(call(
-                        i::Callee::Fn(*reference),
-                        Vec::new(),
-                        false,
-                        false,
-                    )),
-                    ty: declaration.ty,
-                    origin,
-                },
+                Some(i::FieldDefault::Constant(mut value)) => {
+                    value.ty = self.ctx.subst(value.ty, &type_args);
+                    value
+                }
+                Some(i::FieldDefault::Hidden(reference)) => {
+                    let mut invocation = call(i::Callee::Fn(reference), Vec::new(), false, false);
+                    invocation.type_args = type_args.clone();
+                    invocation.hidden = self.ctx.hidden_arguments(&type_params, &type_args);
+                    i::Expr {
+                        kind: i::ExprKind::Call(invocation),
+                        ty: declaration.ty,
+                        origin,
+                    }
+                }
                 None => {
                     assert!(matches!(
                         self.ctx.out.types[declaration.ty],

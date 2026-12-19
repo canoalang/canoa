@@ -21,7 +21,9 @@ pub(crate) const UNIT: &str = "    ";
 /// The output file of one module at `path`, and whether the module names the runtime.
 pub(crate) fn print_module(ir: &FileIr, options: &EmitOptions, path: String) -> (OutputFile, bool) {
     let uses_runtime = Cell::new(false);
+    let keys = ir.key_parameters();
     let module = Module {
+        keys: &keys,
         ir,
         options,
         uses_runtime: &uses_runtime,
@@ -49,7 +51,9 @@ pub(crate) fn print_module(ir: &FileIr, options: &EmitOptions, path: String) -> 
 pub(crate) fn entry_head(ir: &FileIr, func: &Func) -> String {
     let used = Cell::new(false);
     let options = EmitOptions::default();
+    let keys = ir.key_parameters();
     let module = Module {
+        keys: &keys,
         ir,
         options: &options,
         uses_runtime: &used,
@@ -291,6 +295,7 @@ struct Module<'a> {
     /// The module names `cn_rt`.
     uses_runtime: &'a Cell<bool>,
     type_params: &'a [canoa_ir::TypeParam],
+    keys: &'a [FxHashSet<u32>],
     shadowed_types: FxHashSet<&'a str>,
 }
 
@@ -434,6 +439,7 @@ impl Module<'_> {
         match &item.kind {
             ItemKind::Fn(func) | ItemKind::Derived(canoa_ir::Derived { func, .. }) => {
                 let scope = Module {
+                    keys: self.keys,
                     ir: self.ir,
                     options: self.options,
                     uses_runtime: self.uses_runtime,
@@ -690,7 +696,7 @@ impl Module<'_> {
             shadowed_types: self.shadowed_types.clone(),
             ..*self
         };
-        scope.type_declaration_scoped(w, declaration);
+        scope.type_declaration_scoped(w, id, declaration);
         scope.display_conformance(w, id);
         scope.comparison_conformance(w, id);
         scope.impl_block(w, id);
@@ -716,9 +722,17 @@ impl Module<'_> {
         } else {
             format!("<{}>", params.join(", "))
         };
+        let bounded: Vec<_> = (0..params.len())
+            .map(|index| self.declared_parameter(id, index))
+            .collect();
+        let bounded = if bounded.is_empty() {
+            String::new()
+        } else {
+            format!("<{}>", bounded.join(", "))
+        };
         w.newline();
         w.text(&format!(
-            "impl{generics} {}{generics} {{",
+            "impl{bounded} {}{generics} {{",
             spell(&declaration.name)
         ));
         w.indented(|w| {
@@ -854,6 +868,9 @@ impl Module<'_> {
             .enumerate()
             .map(|(index, parameter)| {
                 let mut bounds = Vec::new();
+                if self.keys[id.index()].contains(&(index as u32)) {
+                    bounds.push(self.rt("CnHashKey"));
+                }
                 if cmp
                     .func
                     .type_params
@@ -929,6 +946,12 @@ impl Module<'_> {
         let mut bindings = Vec::new();
         for (index, parameter) in declaration.type_params.iter().enumerate() {
             let mut bounds = Vec::new();
+            if self.keys[id.index()].contains(&(index as u32)) {
+                bounds.push(self.rt("CnHashKey"));
+            }
+            if self.holds_map(show.of) {
+                bounds.push("::std::clone::Clone".to_string());
+            }
             for formatter in std::iter::once(show).chain(inner) {
                 if let Some(param) = formatter.func.type_params.get(index) {
                     if param.needs.iter().any(|need| {
@@ -1002,7 +1025,42 @@ impl Module<'_> {
         w.newline();
         w.text("}");
     }
-    fn type_declaration_scoped(&self, w: &mut CodeWriter, declaration: &canoa_ir::TypeDecl) {
+    /// Whether a value of `ty` has a `Map` or a `Set` in it: the functions that walk one clone its entries.
+    fn holds_map(&self, ty: TypeId) -> bool {
+        let mut pending = vec![ty];
+        let mut seen = FxHashSet::default();
+        while let Some(ty) = pending.pop() {
+            if !seen.insert(ty) {
+                continue;
+            }
+            match &self.ir.types[ty] {
+                Type::Map(..) | Type::Set(_) => return true,
+                Type::Optional(inner) | Type::Array(inner) => pending.push(*inner),
+                Type::Tuple(parts) | Type::Shape { args: parts, .. } => pending.extend(parts),
+                Type::Named { decl, args } => {
+                    pending.extend(args);
+                    pending.extend(self.ir.decls[*decl].kind.fields().map(|field| field.ty));
+                }
+                _ => {}
+            }
+        }
+        false
+    }
+    /// A type parameter of a declaration, with the constraint of a key when the declaration uses it as one.
+    fn declared_parameter(&self, id: canoa_ir::DeclId, index: usize) -> String {
+        let name = spell(&self.ir.decls[id].type_params[index].name);
+        if self.keys[id.index()].contains(&(index as u32)) {
+            format!("{name}: {}", self.rt("CnHashKey"))
+        } else {
+            name
+        }
+    }
+    fn type_declaration_scoped(
+        &self,
+        w: &mut CodeWriter,
+        id: canoa_ir::DeclId,
+        declaration: &canoa_ir::TypeDecl,
+    ) {
         if matches!(
             declaration.name,
             Name::Made(canoa_ir::MadeName::Result | canoa_ir::MadeName::Error)
@@ -1033,7 +1091,8 @@ impl Module<'_> {
             let parameters = declaration
                 .type_params
                 .iter()
-                .map(|p| spell(&p.name))
+                .enumerate()
+                .map(|(index, _)| self.declared_parameter(id, index))
                 .collect::<Vec<_>>();
             let parameters = if parameters.is_empty() {
                 String::new()
@@ -1178,7 +1237,8 @@ impl Module<'_> {
         let parameters = declaration
             .type_params
             .iter()
-            .map(|p| spell(&p.name))
+            .enumerate()
+            .map(|(index, _)| self.declared_parameter(id, index))
             .collect::<Vec<_>>();
         let parameters = if parameters.is_empty() {
             String::new()
@@ -1418,25 +1478,25 @@ impl<'a> Body<'a> {
         self.block(w, &self.func.body);
     }
 
-    fn param_bounds(&self, p: &canoa_ir::TypeParam) -> Vec<String> {
+    fn param_bounds(&self, p: &canoa_ir::TypeParam, key: bool) -> Vec<String> {
         let mut bounds = Vec::new();
         if p.needs
             .iter()
             .any(|n| n.kind == canoa_ir::HiddenKind::Derived(canoa_ir::DerivedKind::Copy))
-            || (self.func.params.iter().any(|param| {
-                matches!(
-                    self.ty(self.local(param.local).ty),
-                    Type::Map(_, _) | Type::Set(_)
-                )
-            }) && (p.constraints.equatable
-                || p.needs.iter().any(|n| {
-                    matches!(
-                        n.kind,
-                        canoa_ir::HiddenKind::Derived(
-                            canoa_ir::DerivedKind::Show | canoa_ir::DerivedKind::Inner
+            || (self
+                .func
+                .params
+                .iter()
+                .any(|param| self.m.holds_map(self.local(param.local).ty))
+                && (p.constraints.equatable
+                    || p.needs.iter().any(|n| {
+                        matches!(
+                            n.kind,
+                            canoa_ir::HiddenKind::Derived(
+                                canoa_ir::DerivedKind::Show | canoa_ir::DerivedKind::Inner
+                            )
                         )
-                    )
-                })))
+                    })))
         {
             bounds.push("::std::clone::Clone".to_string());
         }
@@ -1447,10 +1507,11 @@ impl<'a> Body<'a> {
         ) {
             bounds.push("'static".to_string());
         }
-        if p.constraints.hashable {
-            bounds.extend(["::std::cmp::PartialEq".into(), self.rt("CnHashKey")]);
-        } else if p.constraints.equatable {
+        if p.constraints.hashable || p.constraints.equatable {
             bounds.push("::std::cmp::PartialEq".into());
+        }
+        if key || p.constraints.hashable {
+            bounds.push(self.rt("CnHashKey"));
         }
         if p.constraints.comparable {
             bounds.push(self.rt("CnCompare"));
@@ -1494,10 +1555,20 @@ impl<'a> Body<'a> {
             .owner
             .map_or(0, |decl| self.m.ir.decls[decl].type_params.len());
         if func.type_params.len() > owner_k {
+            let mut keys = FxHashSet::default();
+            for ty in func
+                .params
+                .iter()
+                .map(|param| self.local(param.local).ty)
+                .chain([func.result])
+            {
+                self.m.ir.type_keys(self.m.keys, ty, &mut keys);
+            }
             let params = func.type_params[owner_k..]
                 .iter()
-                .map(|p| {
-                    let bounds = self.param_bounds(p);
+                .zip(owner_k as u32..)
+                .map(|(p, index)| {
+                    let bounds = self.param_bounds(p, keys.contains(&index));
                     let name = spell(&p.name);
                     if bounds.is_empty() {
                         name
@@ -1559,7 +1630,7 @@ impl<'a> Body<'a> {
         let owner_bounds: Vec<_> = func.type_params[..owner_k]
             .iter()
             .filter_map(|p| {
-                let bounds = self.param_bounds(p);
+                let bounds = self.param_bounds(p, false);
                 (!bounds.is_empty()).then(|| format!("{}: {}", spell(&p.name), bounds.join(" + ")))
             })
             .collect();

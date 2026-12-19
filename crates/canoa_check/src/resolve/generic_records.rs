@@ -572,8 +572,6 @@ pub(super) fn validate(sigs: &mut Signatures, aliases: &[AliasUse]) {
                 None
             } else if (0..type_params.len()).any(|index| !used.contains(&(index as u32))) {
                 Some("A generic record with an unused type parameter")
-            } else if fields.iter().any(|f| f.has_default) {
-                Some("A generic record field default")
             } else {
                 sigs.growing
                     .contains(&def)

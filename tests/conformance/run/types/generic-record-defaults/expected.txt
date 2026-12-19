@@ -1,0 +1,12 @@
+{ items: [], next: null, size: 20, last: null, seen: Map {}, label: "page" }
+{ items: ["a"], next: "b", size: 2, last: null, seen: Map {"a": "A"}, label: "page" }
+0
+{ first: "x", rest: [], tries: 3, back: null, made: 1 }
+2
+{ first: 1, rest: ["z"], tries: 3, back: null, made: 3 }
+[true]
+{ value: "cell", history: { items: [], next: null, size: 20, last: null, seen: Map {}, label: "page" } }
+0
+1
+more
+["a"]

@@ -118,10 +118,6 @@ mod tests {
         for (source, reason) in [
             ("type Empty<T> = { value: int }", "unused type parameter"),
             (
-                "type Defaults<T> = { value: T, count: int = 1 }",
-                "field default",
-            ),
-            (
                 "type Spiral<T> = { value: T, next: Spiral<T[]>? }",
                 "type arguments that grow",
             ),

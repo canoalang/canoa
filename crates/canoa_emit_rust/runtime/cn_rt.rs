@@ -1674,7 +1674,7 @@ pub struct CnMap<K, V> {
     len: usize,
 }
 
-impl<K: CnHashKey + Clone, V: Clone> CnMap<K, V> {
+impl<K: CnHashKey, V> CnMap<K, V> {
     pub fn new() -> Self {
         Self {
             buckets: std::collections::HashMap::new(),
@@ -1722,7 +1722,10 @@ impl<K: CnHashKey + Clone, V: Clone> CnMap<K, V> {
         self.find_slot(key, hash).is_some()
     }
 
-    pub fn get(&self, key: &K) -> Option<V> {
+    pub fn get(&self, key: &K) -> Option<V>
+    where
+        V: Clone,
+    {
         let hash = Self::key_hash(key);
         let idx = self.find_slot(key, hash)?;
         self.slots[idx].as_ref().map(|s| s.value.clone())
@@ -1847,7 +1850,7 @@ pub struct CnSet<T> {
     inner: CnMap<T, ()>,
 }
 
-impl<T: CnHashKey + Clone> CnSet<T> {
+impl<T: CnHashKey> CnSet<T> {
     pub fn new() -> Self {
         Self {
             inner: CnMap::new(),
@@ -1890,7 +1893,7 @@ impl<T: Clone> CnSet<T> {
 }
 
 /// The order of the entries does not count (TYP7).
-impl<K: CnHashKey + Clone, V: Clone + PartialEq> PartialEq for CnMap<K, V> {
+impl<K: CnHashKey, V: PartialEq> PartialEq for CnMap<K, V> {
     fn eq(&self, other: &Self) -> bool {
         self.len == other.len
             && self.slots.iter().flatten().all(|slot| {
@@ -1917,7 +1920,7 @@ impl<K: CnShow, V: CnShow> CnShow for CnMap<K, V> {
         out.push('}');
     }
 }
-impl<T: CnHashKey + Clone> PartialEq for CnSet<T> {
+impl<T: CnHashKey> PartialEq for CnSet<T> {
     fn eq(&self, other: &Self) -> bool {
         self.inner == other.inner
     }

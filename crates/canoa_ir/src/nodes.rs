@@ -1,7 +1,7 @@
 //! The IR of one module (`toolchain/ir.md`, section 4), for the language of M1. Each type has the shape
 //! that the chapter gives it; a later step adds the fields and variants of its forms.
 
-use canoa_base::{Diagnostic, Fixed, IdVec, Span, Target};
+use canoa_base::{Diagnostic, Fixed, FxHashSet, IdVec, Idx, Span, Target};
 
 use crate::{DeclId, Intrinsic, ItemId, LabelId, LocalId, OtherId, ShapeId, TypeId};
 
@@ -467,6 +467,65 @@ impl FileIr {
                 .map(|index| self.record_field(ty, index).expect("record field"))
                 .collect(),
         )
+    }
+
+    /// The type parameters of each declaration that are the key of a `Map` or the element of a `Set` in it. Rust
+    /// and Swift write the key constraint where these types stand, also when no key is used there.
+    pub fn key_parameters(&self) -> Vec<FxHashSet<u32>> {
+        let mut keys = vec![FxHashSet::default(); self.decls.len()];
+        loop {
+            let mut changed = false;
+            for (id, declaration) in self.decls.iter() {
+                let mut found = FxHashSet::default();
+                for field in declaration.kind.fields() {
+                    self.type_keys(&keys, field.ty, &mut found);
+                }
+                let known = &mut keys[id.index()];
+                changed |= found.len() > known.len();
+                *known = found;
+            }
+            if !changed {
+                return keys;
+            }
+        }
+    }
+
+    /// Adds the type parameters that are a key in `ty`; `keys` is the result of `key_parameters`.
+    pub fn type_keys(&self, keys: &[FxHashSet<u32>], ty: TypeId, out: &mut FxHashSet<u32>) {
+        let key = |ty: TypeId, out: &mut FxHashSet<u32>| {
+            if let Type::Param(index) = self.types[ty] {
+                out.insert(index);
+            }
+        };
+        match &self.types[ty] {
+            Type::Map(of, value) => {
+                key(*of, out);
+                self.type_keys(keys, *value, out);
+            }
+            Type::Set(of) => key(*of, out),
+            Type::Optional(inner) | Type::Array(inner) | Type::Cell(inner) => {
+                self.type_keys(keys, *inner, out)
+            }
+            Type::Tuple(parts) | Type::Shape { args: parts, .. } => {
+                for part in parts {
+                    self.type_keys(keys, *part, out);
+                }
+            }
+            Type::Named { decl, args } => {
+                for (index, arg) in args.iter().enumerate() {
+                    if keys[decl.index()].contains(&(index as u32)) {
+                        key(*arg, out);
+                    }
+                    self.type_keys(keys, *arg, out);
+                }
+            }
+            Type::Fn { params, result } => {
+                for part in params.iter().chain([result]) {
+                    self.type_keys(keys, *part, out);
+                }
+            }
+            _ => {}
+        }
     }
 
     pub fn is_error(&self, ty: TypeId) -> bool {
