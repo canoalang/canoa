@@ -1,0 +1,113 @@
+// The sorts that take a function, the searches from the end, and `compare` (prelude 3 and 8.1).
+type Deal = { name: string, price: float, tags: string[] }
+enum Rank { Low, High(v: int) }
+
+let names = ["pear", "fig", "apple"]
+
+fn byName(a: Deal, b: Deal): int { return compare(a.name, b.name) }
+
+fn sorted<T>(xs: T[], order: (a: T, b: T) => int): T[] { return xs.toSorted(order) }
+
+fn smallest<T extends Comparable>(xs: T[]): T[] {
+  let copy = xs
+  copy.sort((a, b) => compare(a, b))
+  return copy
+}
+
+fn keyed<T, K extends Comparable>(xs: T[], key: (value: T) => K): T[] {
+  let copy = xs
+  copy.sortBy((x) => key(x))
+  return copy
+}
+
+fn inPlace(&xs: int[], sign: int) {
+  xs.sort((a, b) => sign * (a - b))
+}
+
+fn scaled(&limit: int, &xs: int[]) {
+  xs.sortBy((x) => { limit += 1; return (x - 20) * (x - 20) })
+}
+
+fn longest(a: string, b: string): int { return b.count() - a.count() }
+
+fn show(deals: Deal[]): string { return deals.map((d) => d.name).join(" ") }
+
+fn shortest(a: string, b: string): int { return names.length * (a.count() - b.count()) }
+
+export fn main() {
+  let xs = [30, 4, 100, 7]
+  xs.sort((a, b) => b - a)
+  print(xs)
+  const up = xs.toSorted((a, b) => a - b)
+  print(`${up} ${xs}`)
+  xs.sort((a, b) => a > b ? 5000000000 : a < b ? -5000000000 : 0)
+  print(xs)
+
+  let deals: Deal[] = [
+    { name: "b", price: 2.5, tags: ["x"] },
+    { name: "c", price: -1, tags: [] },
+    { name: "a", price: 2.5, tags: ["y"] }
+  ]
+  deals.sortBy((d) => d.price)
+  print(show(deals))
+  deals.sortBy((d) => d.name)
+  print(show(deals))
+  deals.sortBy((d) => [-d.price, d.name])
+  print(show(deals))
+  deals.sort(byName)
+  print(show(deals))
+  const back = sorted(deals, (a, b) => byName(b, a))
+  print(`${show(back)} ${show(deals)}`)
+  deals[1].tags.push("z")
+  deals[1].tags.sort((a, b) => compare(b, a))
+  print(deals[1].tags)
+
+  names.sort(longest)
+  print(names)
+  names.sort(shortest)
+  print(names)
+  names.sortBy((n) => n)
+  print(names)
+
+  let holes: int?[] = [3, null, 1, null, 2]
+  holes.sort((a, b) => (a ?? 10) - (b ?? 10))
+  print(holes)
+  holes.sortBy((a) => a ?? -1)
+  print(holes)
+  print(sorted(holes, (a, b) => (b ?? 0) - (a ?? 0)))
+  let texts: string?[] = ["b", null, "a"]
+  texts.sort((a, b) => compare(a ?? "", b ?? ""))
+  print(texts)
+
+  print(smallest(["b", "a"]))
+  print(smallest([[2, 1], [1, 9], [1]]))
+  print(keyed([3, 1, 2], (x) => -x))
+  print(keyed(["bb", "a", "cc"], (x) => x.count()))
+
+  let nums = [10, 30, 20]
+  inPlace(&nums, -1)
+  print(nums)
+  let limit = 0
+  scaled(&limit, &nums)
+  print(`${nums} ${limit}`)
+  let calls = 0
+  nums.sort((a, b) => { calls += 1; return a - b })
+  print(`${nums} ${calls > 0}`)
+  let table = Map<string, int[]>([["a", [3, 1, 2]]])
+  table.get("a")!.sort((a, b) => a - b)
+  print(table)
+
+  const ends = [1, 8, 3, 6, 5]
+  print(ends.findLast((x) => x % 2 == 0))
+  print(ends.findLast((x) => x > 9))
+  print(ends.findLastIndex((x) => x % 2 == 0))
+  print(ends.findLastIndex((x, i) => x > 9 || i == 0))
+  print(ends.findLastIndex((x) => x > 9) ?? -1)
+  print(ends.findIndex((x) => x == 3) ?? -1)
+
+  print([compare(1, 2), compare("b", "a"), compare([1, 2], [1, 2])])
+  print(compare(Rank.Low, Rank.High(1)))
+  print(compare(0.0, -0.0))
+  const empty: int[] = []
+  print(empty.toSorted((a, b) => a - b))
+}

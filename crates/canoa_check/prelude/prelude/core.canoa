@@ -11,6 +11,9 @@ fn assert(condition: bool, message?: string)
 @intrinsic("core.trap")
 fn trap(message: string): never
 
+@intrinsic("core.compare")
+fn compare<T extends Comparable>(a: T, b: T): int
+
 @intrinsic("core.assertEqual")
 fn assertEqual<T extends Equatable & Display>(actual: T, expected: T)
 

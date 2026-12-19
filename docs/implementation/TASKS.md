@@ -653,6 +653,8 @@ Verification · rust, feature
 - [ ] All row keys have their required examples. Formatting keeps the 52 goldens and every valid input is idempotent.
 - [ ] Rechecking after a safe fix removes its intended problem without changing unrelated source.
 
+Progress · Every prelude operation of appendix A runs on the four targets except `Range` as a value with `reversed` and `step`. `sort(comparator)`, `toSorted(comparator)`, `sortBy`, `findLast`, `findLastIndex` and `compare` are in run/functions/array-sort-by and check/array-sort-by.cn, with the row `ts-sort-float`. A comparison of the declarations with appendix A found two wrong signatures, now right: `findIndex` gives `int?`, and `reduce` takes the function first and gives it the index. A comparator that names an `&` parameter stays CN2699. The remaining rows of SYN14, SYN15 and VAL13 are open.
+
 Verification · rust, feature, audit
 
 ### M3-04 · Run test blocks from the CLI

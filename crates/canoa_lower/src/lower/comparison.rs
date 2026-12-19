@@ -17,7 +17,32 @@ pub(super) fn native_order(ty: &i::Type) -> bool {
 }
 
 impl Module<'_> {
-    pub(super) fn prepare_comparison(&mut self, first: u32) {
+    /// The pairs of key and index that `sortBy` sorts.
+    pub(super) fn key_pairs(&mut self) -> Vec<i::TypeId> {
+        let mut pairs = Vec::new();
+        for (body_id, body) in self.hir.bodies.iter() {
+            let typed = &self.types.bodies[body_id];
+            for (_, expression) in body.exprs.iter() {
+                if let h::Expr::Call { callee, args, .. } = expression
+                    && let Some(h::Res::Def(def)) = typed.res[*callee]
+                    && let h::DefKind::Fn {
+                        intrinsic: Some(key),
+                        ..
+                    } = &self.sigs.defs[&def].kind
+                    && key.as_ref() == "array.sortBy"
+                    && let [h::Arg::Value(function)] = args[..]
+                    && let h::TypeData::Fn { result, .. } =
+                        self.types.types[typed.uncoerced[function]]
+                {
+                    let key = self.type_ids[result.index()];
+                    pairs.push(intern(&mut self.out, i::Type::Tuple(vec![key, INT])));
+                }
+            }
+        }
+        pairs
+    }
+
+    pub(super) fn prepare_comparison(&mut self, first: u32, mut pending: Vec<i::TypeId>) {
         let param_count = self
             .out
             .types
@@ -41,7 +66,6 @@ impl Module<'_> {
         let capable = self.out.comparable_types_for(&generic_params);
         let concrete_capable = self.out.comparable_types();
         let mut needed = canoa_base::FxHashSet::default();
-        let mut pending = Vec::new();
         for (ty, kind) in self.out.types.iter() {
             if let i::Type::Named { decl, args } = kind
                 && self.decl_order[decl.index()].file == self.file

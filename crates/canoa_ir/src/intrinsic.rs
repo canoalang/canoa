@@ -122,6 +122,7 @@ pub enum Intrinsic {
     ArrayIndexOf,
     ArrayLastIndexOf,
     ArraySort,
+    ArraySortCmp,
     ArrayToSorted,
     ArrayMin,
     ArrayMax,
@@ -585,6 +586,11 @@ static ARRAY_SORT: IntrinsicInfo = IntrinsicInfo {
     changes_receiver: true,
     ..global("array.sort", &[], Effect::Effect)
 };
+static ARRAY_SORT_CMP: IntrinsicInfo = IntrinsicInfo {
+    receiver: true,
+    changes_receiver: true,
+    ..global("array.sort.cmp", &[PLAIN], Effect::Effect)
+};
 static ARRAY_TO_SORTED: IntrinsicInfo = IntrinsicInfo {
     receiver: true,
     consuming: true,
@@ -997,6 +1003,7 @@ pub fn info(key: Intrinsic) -> &'static IntrinsicInfo {
         Intrinsic::ArrayIndexOf => &ARRAY_INDEX_OF,
         Intrinsic::ArrayLastIndexOf => &ARRAY_LAST_INDEX_OF,
         Intrinsic::ArraySort => &ARRAY_SORT,
+        Intrinsic::ArraySortCmp => &ARRAY_SORT_CMP,
         Intrinsic::ArrayToSorted => &ARRAY_TO_SORTED,
         Intrinsic::ArrayMin => &ARRAY_MIN,
         Intrinsic::ArrayMax => &ARRAY_MAX,
@@ -1094,7 +1101,7 @@ mod tests {
     use super::*;
     use Intrinsic as I;
 
-    const ALL: [Intrinsic; 165] = [
+    const ALL: [Intrinsic; 166] = [
         I::CorePrint,
         I::CoreAssert,
         I::CoreTestFail,
@@ -1204,6 +1211,7 @@ mod tests {
         I::ArrayIndexOf,
         I::ArrayLastIndexOf,
         I::ArraySort,
+        I::ArraySortCmp,
         I::ArrayToSorted,
         I::ArrayMin,
         I::ArrayMax,
@@ -1347,6 +1355,7 @@ mod tests {
                 I::ArrayIndexOf,
                 I::ArrayLastIndexOf,
                 I::ArraySort,
+                I::ArraySortCmp,
                 I::ArrayToSorted,
                 I::ArrayMin,
                 I::ArrayMax,
@@ -1390,6 +1399,7 @@ mod tests {
                 I::ArrayReverse,
                 I::ArraySplice,
                 I::ArraySort,
+                I::ArraySortCmp,
                 I::MapSet,
                 I::MapDelete,
                 I::MapClear,

@@ -48,6 +48,7 @@ enum Rt {
     Sized,
     PushAll,
     SpliceAll,
+    Sort,
     Swap,
     ConcatAll,
     Filled,
@@ -175,7 +176,7 @@ const RUNTIME_TYPES: [(canoa_ir::MadeName, &str, u128); 13] = [
     ),
 ];
 
-const RT_NAMES: [&str; 99] = [
+const RT_NAMES: [&str; 100] = [
     "cn_args",
     "cn_assert",
     "cn_convTrap",
@@ -197,6 +198,7 @@ const RT_NAMES: [&str; 99] = [
     "cn_sized",
     "cn_pushAll",
     "cn_spliceAll",
+    "cn_sort",
     "cn_swap",
     "cn_concatAll",
     "cn_filled",
@@ -3439,7 +3441,7 @@ impl<'a> Printer<'a> {
                     | Intrinsic::ArrayIncludes
                     | Intrinsic::ArrayIndexOf
                     | Intrinsic::ArrayLastIndexOf => false,
-                    Intrinsic::ArrayPush | Intrinsic::ArraySort => false,
+                    Intrinsic::ArrayPush | Intrinsic::ArraySort | Intrinsic::ArraySortCmp => false,
                     Intrinsic::ArrayToSorted
                     | Intrinsic::ArrayMin
                     | Intrinsic::ArrayMax
@@ -3811,6 +3813,25 @@ impl<'a> Printer<'a> {
                 w.text(".sort(");
                 self.hidden_argument(w, &call.hidden[0]);
                 w.text("), undefined)");
+            }
+            Intrinsic::ArraySortCmp => {
+                let Arg::Mut(place, _) = &call.args[0] else {
+                    unreachable!()
+                };
+                let comparator = arg(call, 1);
+                let Type::Fn { params, .. } = self.ty(comparator.ty) else {
+                    unreachable!("a comparator")
+                };
+                // The native sort puts `undefined` at the end without a call of the comparator.
+                let null = matches!(self.ty(params[0]), Type::Optional(_) | Type::Param(_));
+                if null {
+                    self.rt(w, Rt::Sort);
+                }
+                w.text("(");
+                w.append(&self.store_place(fx, place));
+                w.text(if null { ", " } else { ".sort(" });
+                self.expr(w, fx, comparator);
+                w.text(if null { ")" } else { "), undefined)" });
             }
             Intrinsic::ArrayToSorted | Intrinsic::ArrayMin | Intrinsic::ArrayMax => {
                 let copied = key == Intrinsic::ArrayToSorted || self.ir.needs_value_copy(result);

@@ -989,6 +989,7 @@ impl<'a> Checker<'a> {
                 // A closure runs on the main actor, and a value of a type parameter cannot be sent there.
                 unknown: if unknown
                     || native
+                    || !check.comparators.is_empty()
                     || check
                         .out
                         .res
@@ -1483,6 +1484,8 @@ struct BodyCheck<'a, 'b> {
     accesses: Vec<loops::Accesses>,
     /// Arguments of the prelude parameters declared `@called` (VAL7).
     called: canoa_base::FxHashSet<ExprId>,
+    /// The comparators: the sort of the target calls them, so each is a value.
+    comparators: canoa_base::FxHashSet<ExprId>,
     /// The result type that each `return` and `try` of a lambda leaves with.
     lambda_exits: FxHashMap<ExprId, TypeId>,
     /// The lambda whose body is typed now, and the values that each lambda with an
@@ -1598,6 +1601,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             local_lambdas,
             accesses: Vec::new(),
             called: canoa_base::FxHashSet::default(),
+            comparators: canoa_base::FxHashSet::default(),
             lambda_exits: FxHashMap::default(),
             waited: Default::default(),
             chained: Default::default(),
@@ -2332,7 +2336,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 && self.assignment.is_some_and(|(value, _)| value == id)
             {
                 self.error("start-as-float", span, "Start it as `0.0`.");
-            } else if self.fixed_width_mismatch(id, ty, want) {
+            } else if self.fixed_width_mismatch(id, ty, want) || self.float_comparator(ty, want) {
             } else if !self.raw_enum_mismatch(id, ty, want) && !self.record_mismatch(id, ty, want) {
                 self.error(
                     "type-mismatch",
@@ -2779,6 +2783,97 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 vec![(self.spans.exprs[id], includes)],
             ),
         ]
+    }
+
+    /// The row `ts-sort-float`: a comparator of `sort` that gives a `float`.
+    fn float_comparator(&mut self, ty: TypeId, want: TypeId) -> bool {
+        let Some(lambda) = self
+            .lambda
+            .filter(|lambda| self.comparators.contains(lambda))
+        else {
+            return false;
+        };
+        if !matches!(self.table.values[ty], TypeData::Float)
+            || !matches!(self.table.values[want], TypeData::Int)
+        {
+            return false;
+        }
+        let Some((call, callee)) = self.body.exprs.iter().find_map(|(id, expr)| match expr {
+            Expr::Call { callee, args, .. } => args
+                .iter()
+                .any(|arg| arg_expr(arg) == lambda)
+                .then_some((id, *callee)),
+            _ => None,
+        }) else {
+            return false;
+        };
+        if !matches!(self.body.exprs[callee], Expr::Member { name, .. } if self.name(name) == "sort")
+        {
+            return false;
+        }
+        let receiver = self.receiver_source(callee).to_string();
+        let text = self.source(self.spans.exprs[call]).to_string();
+        let used = |name: &str| {
+            text.split(|c: char| !c.is_alphanumeric() && c != '_')
+                .any(|word| word == name)
+                || self
+                    .scopes
+                    .iter()
+                    .any(|scope| scope.keys().any(|symbol| self.name(*symbol) == name))
+        };
+        let name = std::iter::once("p".to_string())
+            .chain((2..).map(|n| format!("p{n}")))
+            .find(|name| !used(name))
+            .expect("a free name");
+        let key = self.compared_path(lambda);
+        let write = format!(
+            "{receiver}.sortBy(({name}) => {})",
+            key.as_ref()
+                .map_or("...".into(), |path| format!("{name}{path}"))
+        );
+        let mut diagnostic = diag(
+            "type-mismatch",
+            self.spans.exprs[lambda],
+            format!("A comparator gives an `int`. Sort by a key: `{write}`."),
+        );
+        if key.is_some() {
+            diagnostic.fixes.push(fix(
+                self.file,
+                "Sort by the key",
+                false,
+                vec![(self.spans.exprs[call], write)],
+            ));
+        }
+        self.diagnostics.push(diagnostic);
+        true
+    }
+
+    /// The `.<path>` of a comparator `(a, b) => a.<path> - b.<path>`.
+    fn compared_path(&self, lambda: ExprId) -> Option<String> {
+        let Expr::Lambda { params, body, .. } = &self.body.exprs[lambda] else {
+            return None;
+        };
+        let Expr::Binary(BinOp::Sub, left, right) = self.body.exprs[*body] else {
+            return None;
+        };
+        let [first, second] = &params[..] else {
+            return None;
+        };
+        let path = |side: ExprId, param: crate::PatId| {
+            let mut root = side;
+            while let Expr::Member { receiver, .. } = self.body.exprs[root] {
+                root = receiver;
+            }
+            let Some(Res::Local(local)) = self.out.res[root] else {
+                return None;
+            };
+            let whole = self.source(self.spans.exprs[side]);
+            let start = self.source(self.spans.exprs[root]);
+            matches!(self.body.pats[param], crate::Pat::Bind(own) if own == local)
+                .then(|| whole[start.len()..].to_string())
+        };
+        let (left, right) = (path(left, *first)?, path(right, *second)?);
+        (left == right).then_some(left)
     }
 
     fn index_of_message(&self, left: ExprId) -> String {
@@ -3599,13 +3694,26 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                         | "count"
                         | "findIndex"
                         | "find"
+                        | "findLast"
+                        | "findLastIndex"
+                        | "sortBy"
                         | "map"
                         | "flatMap"
                         | "filter"
                         | "reduce"
                 ) =>
             {
-                self.out.res[id] = self.prelude_member("Array", &word).map(Res::Def);
+                let compared = matches!(word.as_str(), "sort" | "toSorted")
+                    && self.body.exprs.iter().any(|(_, expr)| {
+                        matches!(expr, Expr::Call { callee, args, .. }
+                            if *callee == id && !args.is_empty())
+                    });
+                let def = if compared {
+                    self.comparator_member(&word)
+                } else {
+                    self.prelude_member("Array", &word)
+                };
+                self.out.res[id] = def.map(Res::Def);
                 if word == "length" {
                     return self.table.put(TypeData::Int);
                 }
@@ -3618,6 +3726,29 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                     }
                     "includes" => (vec![element], self.table.put(TypeData::Bool)),
                     "indexOf" | "lastIndexOf" => (vec![element], self.table.optional(int)),
+                    "sort" | "toSorted" if compared => {
+                        let comparator = self.table.put(TypeData::Fn {
+                            params: vec![element, element].into(),
+                            result: int,
+                            is_async: false,
+                        });
+                        let result = if word == "sort" {
+                            self.table.put(TypeData::Void)
+                        } else {
+                            ty
+                        };
+                        (vec![comparator], result)
+                    }
+                    "sortBy" => {
+                        // The lambda decides the type of the key.
+                        let error = self.table.put(TypeData::Error);
+                        let key = self.table.put(TypeData::Fn {
+                            params: vec![element].into(),
+                            result: error,
+                            is_async: false,
+                        });
+                        (vec![key], self.table.put(TypeData::Void))
+                    }
                     "toReversed" | "toSorted" => (Vec::new(), ty),
                     "entries" => {
                         let pair = self
@@ -3634,14 +3765,14 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                     "reduce" => {
                         let error = self.table.put(TypeData::Error);
                         let callback = self.table.put(TypeData::Fn {
-                            params: vec![error, element].into(),
+                            params: vec![error, element, int].into(),
                             result: error,
                             is_async: false,
                         });
-                        (vec![error, callback], error)
+                        (vec![callback, error], error)
                     }
-                    "forEach" | "some" | "every" | "count" | "findIndex" | "find" | "map"
-                    | "flatMap" | "filter" => {
+                    "forEach" | "some" | "every" | "count" | "findIndex" | "find" | "findLast"
+                    | "findLastIndex" | "map" | "flatMap" | "filter" => {
                         let void = self.table.put(TypeData::Void);
                         let bool_ty = self.table.put(TypeData::Bool);
                         let callback_result = match word.as_str() {
@@ -3657,8 +3788,9 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                         });
                         let result = match word.as_str() {
                             "forEach" => void,
-                            "count" | "findIndex" => int,
-                            "find" => self.table.optional(element),
+                            "count" => int,
+                            "findIndex" | "findLastIndex" => self.table.optional(int),
+                            "find" | "findLast" => self.table.optional(element),
                             "map" | "flatMap" => callback_result,
                             "filter" => ty,
                             _ => bool_ty,
@@ -4425,7 +4557,17 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             let parent = sig.owner.and_then(|id| self.sigs.defs.get(&id));
             (id.file.is_declaration()
                 && sig.name.as_ref() == name
-                && parent.is_some_and(|p| p.name.as_ref() == owner))
+                && parent.is_some_and(|p| p.name.as_ref() == owner)
+                && !matches!(&sig.kind, DefKind::Fn { intrinsic: Some(key), .. }
+                    if key.ends_with(".cmp")))
+            .then_some(*id)
+        })
+    }
+    /// `sort` or `toSorted` of an array with a comparator.
+    fn comparator_member(&self, word: &str) -> Option<DefId> {
+        self.sigs.defs.iter().find_map(|(id, sig)| {
+            matches!(&sig.kind, DefKind::Fn { intrinsic: Some(key), .. }
+                if key.strip_prefix("array.").and_then(|key| key.strip_suffix(".cmp")) == Some(word))
             .then_some(*id)
         })
     }
@@ -5022,6 +5164,9 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                     && let Arg::Value(callback) = arg
                 {
                     self.called.insert(*callback);
+                    if intrinsic.is_some_and(|key| key.ends_with(".cmp")) {
+                        self.comparators.insert(*callback);
+                    }
                 }
             }
         }
@@ -5069,7 +5214,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             return self.table.put(TypeData::Named(def, arguments));
         }
         if intrinsic == Some("array.reduce") && args.len() == 2 {
-            let start = arg_expr(&args[0]);
+            let start = arg_expr(&args[1]);
             let literal = collections::numeric_literal(self.body, start).is_some();
             let expected = expected.filter(|_| literal || self.generic_context_form(start));
             let whole = expected;
@@ -5078,18 +5223,42 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             let start = wanted.unwrap_or(found);
             let TypeData::Fn {
                 params: callback, ..
-            } = self.table.values[params[1]].clone()
+            } = self.table.values[params[0]].clone()
             else {
                 unreachable!()
             };
             let wanted = self.table.put(TypeData::Fn {
-                params: vec![start, callback[1]].into(),
+                params: vec![start, callback[1], callback[2]].into(),
                 result: start,
                 is_async: false,
             });
-            self.value(arg_expr(&args[1]), Some(wanted));
+            self.value(arg_expr(&args[0]), Some(wanted));
             self.callee = outer_callee;
             return start;
+        }
+        if intrinsic == Some("array.sortBy") && args.len() == 1 {
+            let argument = arg_expr(&args[0]);
+            let wanted = self.callback_type(type_args, id, None, |_| None);
+            let wanted = self.callback_with_result(params[0], wanted);
+            self.value(argument, Some(wanted));
+            // The callback keeps its own type: its result is the type of the key.
+            self.out.exprs[argument] = self.out.uncoerced[argument];
+            if let TypeData::Fn { result: key, .. } =
+                self.table.values[self.out.uncoerced[argument]]
+                && let Some(reason) = self.ordering_problem(key)
+            {
+                self.error(
+                    "constraint-not-met",
+                    self.spans.exprs[argument],
+                    format!("The key needs `Comparable`: {reason}."),
+                );
+            }
+            if let Expr::Member { receiver, .. } = self.body.exprs[callee] {
+                self.write_place(receiver, true);
+            }
+            self.call_accesses(callee, &args, &[], true);
+            self.callee = outer_callee;
+            return result;
         }
         if matches!(intrinsic, Some("array.map" | "array.flatMap")) && args.len() == 1 {
             let argument = arg_expr(&args[0]);

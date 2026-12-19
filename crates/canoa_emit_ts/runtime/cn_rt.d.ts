@@ -90,6 +90,7 @@ export declare function cn_sized<T>(xs: T[]): T[];
 /** A spread argument must not use the host's argument stack or mutate before the size test. */
 export declare function cn_pushAll<T>(xs: T[], items: T[]): void;
 export declare function cn_swap<T>(xs: T[], i: number, j: number): void;
+export declare function cn_sort<T>(xs: T[], order: (a: T, b: T) => number): void;
 export declare function cn_spliceAll<T>(xs: T[], start: number, deleteCount: number, items: T[]): T[];
 export declare function cn_concatAll<T>(xs: T[], others: T[][]): T[];
 export declare function cn_filled<T>(count: number, value: T, copy: (value: T) => T): T[];

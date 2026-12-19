@@ -459,7 +459,9 @@ impl BodyCheck<'_, '_> {
             let waits = matches!(expr, Expr::Lambda { is_async: true, .. });
             let lambda = if waits { Some(id) } else { lambda };
             if let Some(lambda) = lambda
-                && (waits || !callees.contains(&id) && !self.called.contains(&id))
+                && (waits
+                    || !callees.contains(&id)
+                        && (!self.called.contains(&id) || self.comparators.contains(&id)))
             {
                 values.push(lambda);
             }
@@ -499,7 +501,11 @@ impl BodyCheck<'_, '_> {
             let Some(def) = self.prelude_member(owner, self.name(name)) else {
                 continue;
             };
-            if let DefKind::Fn { params, .. } = &self.sigs.defs[&def].kind {
+            let compared = matches!(self.name(name), "sort" | "toSorted") && !args.is_empty();
+            if compared && let [Arg::Value(comparator)] = args[..] {
+                self.comparators.insert(comparator);
+                called.push(comparator);
+            } else if let DefKind::Fn { params, .. } = &self.sigs.defs[&def].kind {
                 for (param, arg) in params.iter().zip(args) {
                     if let (true, Arg::Value(callback)) = (param.marks.0 & 1 != 0, arg) {
                         called.push(*callback);
@@ -531,6 +537,13 @@ impl BodyCheck<'_, '_> {
             let value = self.out.lambda_values.contains(&lambda);
             for (id, local) in self.captured_names(lambda) {
                 let kind = self.body.locals[local].kind;
+                if in_place(kind) && self.comparators.contains(&lambda) {
+                    self.diagnostics.push(crate::diag::unsupported(
+                        self.spans.exprs[id],
+                        "An `&` parameter in a comparator",
+                    ));
+                    continue;
+                }
                 if in_place(kind) && (value || !self.called.contains(&lambda)) {
                     let name = self.name(self.body.locals[local].name).to_string();
                     let mut diagnostic = crate::diag::diag(

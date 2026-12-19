@@ -2856,6 +2856,7 @@ impl Printer<'_> {
             | Intrinsic::TextwriterWrite
             | Intrinsic::TextwriterToString
             | Intrinsic::ArraySort
+            | Intrinsic::ArraySortCmp
             | Intrinsic::ArrayToSorted
             | Intrinsic::ArrayMin
             | Intrinsic::ArrayMax
@@ -3258,6 +3259,16 @@ impl Printer<'_> {
                     self.hidden_argument(w, &call.hidden[0]);
                     w.text(")(cn_a, cn_b).toInt() })");
                 }
+            }
+            Intrinsic::ArraySortCmp => {
+                let Arg::Mut(place, _) = &call.args[0] else {
+                    unreachable!()
+                };
+                w.text("cnArrSort(");
+                w.text(&self.access(fx, place, true));
+                w.text(", ");
+                self.expr(w, fx, arg(call, 1));
+                w.text(")");
             }
             Intrinsic::ArrayToSorted | Intrinsic::ArrayMin | Intrinsic::ArrayMax => {
                 let copied = key == Intrinsic::ArrayToSorted || self.ir.needs_value_copy(result);

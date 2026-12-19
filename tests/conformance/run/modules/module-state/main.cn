@@ -1,7 +1,7 @@
 import { add, all, finish, first, last, limit, mix, score, table, visit } from "./store"
 
 const squares: int[] = [1, 2, 3].map((value) => value * value)
-const total: int = squares.reduce(0, (sum, value) => sum + value)
+const total: int = squares.reduce((sum, value) => sum + value, 0)
 let label: string = `total ${total}`
 const big: int = match (total) { 14 => 1, _ => 2 }
 

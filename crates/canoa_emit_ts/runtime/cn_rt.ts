@@ -611,6 +611,12 @@ export function cn_swap<T>(xs: T[], i: number, j: number): void {
   xs[j] = old;
 }
 
+export function cn_sort<T>(xs: T[], order: (a: T, b: T) => number): void {
+  const boxes = xs.map((value) => ({ value }));
+  boxes.sort((a, b) => order(a.value, b.value));
+  for (let i = 0; i < boxes.length; ++i) xs[i] = boxes[i]!.value;
+}
+
 export function cn_spliceAll<T>(xs: T[], start: number, deleteCount: number, items: T[]): T[] {
   const length = xs.length;
   const position = start < 0 ? Math.max(0, length + start) : Math.min(start, length);

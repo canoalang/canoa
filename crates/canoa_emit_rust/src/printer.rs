@@ -3097,6 +3097,7 @@ impl<'a> Body<'a> {
             | Intrinsic::ArrayIndexOf
             | Intrinsic::ArrayLastIndexOf
             | Intrinsic::ArraySort
+            | Intrinsic::ArraySortCmp
             | Intrinsic::ArrayToSorted
             | Intrinsic::ArrayMin
             | Intrinsic::ArrayMax
@@ -4215,10 +4216,23 @@ impl<'a> Body<'a> {
             _ => name.into(),
         }
     }
+    /// The argument that a function value takes for an element behind a reference.
+    fn lent_element(&self, element: TypeId, name: &str) -> String {
+        match self.ty(element) {
+            Type::Optional(inner) if self.m.ir.classes[element] != canoa_ir::TypeClass::Plain => {
+                let text = matches!(self.ty(*inner), Type::String | Type::Bytes | Type::Array(_));
+                format!("{name}.{}()", if text { "as_deref" } else { "as_ref" })
+            }
+            _ => self.comparison_view(element, element, name),
+        }
+    }
     fn comparison_closure(&self, w: &mut CodeWriter, call: &Call, ordering: bool) {
         let element = call.type_args[0];
         let suffix = if ordering { ".cmp(&0)" } else { "" };
-        if let Some(item) = call.hidden[0].item {
+        if let Some(item) = call.hidden[0].item
+            && (self.head(item).type_params.is_empty()
+                || !matches!(self.ty(element), Type::Tuple(_)))
+        {
             let head = self.head(item);
             let param_ty = head.locals[head.params[0].local].ty;
             let name = self.callee_name(item);
@@ -4398,6 +4412,24 @@ impl<'a> Body<'a> {
                 w.text(".sort_by(");
                 self.comparison_closure(w, call, true);
                 w.text(")");
+            }
+            Intrinsic::ArraySortCmp => {
+                let Arg::Mut(place, _) = &call.args[0] else {
+                    unreachable!()
+                };
+                let comparator = arg(call, 1);
+                let Type::Fn { params, .. } = self.ty(comparator.ty) else {
+                    unreachable!("a comparator")
+                };
+                let element = params[0];
+                w.text("{ let cn_f = &");
+                self.expr(w, comparator, At::Operand, Want::View);
+                w.text(&format!(
+                    "; {}.sort_by(|cn_a, cn_b| cn_f({}, {}).cmp(&0)) }}",
+                    self.place_mode(place, true),
+                    self.lent_element(element, "cn_a"),
+                    self.lent_element(element, "cn_b"),
+                ));
             }
             Intrinsic::ArrayToSorted | Intrinsic::ArrayMin | Intrinsic::ArrayMax => {
                 w.text(if key == Intrinsic::ArrayToSorted {

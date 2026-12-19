@@ -73,13 +73,28 @@ impl Array<T> {
   fn filter(self, @called f: (value: T, index: int) => bool): T[]
 
   @intrinsic("array.reduce")
-  fn reduce<U>(self, start: U, @called f: (total: U, value: T) => U): U
+  fn reduce<A>(self, @called f: (accumulator: A, value: T, index: int) => A, @stored initial: A): A
 
   @intrinsic("array.find")
   fn find(self, @called f: (value: T, index: int) => bool): T?
 
   @intrinsic("array.findIndex")
-  fn findIndex(self, @called f: (value: T, index: int) => bool): int
+  fn findIndex(self, @called f: (value: T, index: int) => bool): int?
+
+  @intrinsic("array.findLast")
+  fn findLast(self, @called f: (value: T, index: int) => bool): T?
+
+  @intrinsic("array.findLastIndex")
+  fn findLastIndex(self, @called f: (value: T, index: int) => bool): int?
+
+  @intrinsic("array.sort.cmp")
+  fn sort(&self, @called comparator: (a: T, b: T) => int)
+
+  @intrinsic("array.sortBy")
+  fn sortBy<K extends Comparable>(&self, @called key: (value: T) => K)
+
+  @intrinsic("array.toSorted.cmp") @consuming
+  fn toSorted(self, @called comparator: (a: T, b: T) => int): T[]
 
   @intrinsic("array.count")
   fn count(self, @called f: (value: T, index: int) => bool): int

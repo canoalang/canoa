@@ -3,8 +3,8 @@ export fn invalid(input: int[], maybe: (int?)[], missing: Missing[]) {
   let values = input
   let nullable = maybe
   let nested = missing
-  values.sort(1) //~ argument-count
-  values.toSorted(1) //~ argument-count
+  values.sort(1) //~ type-mismatch
+  values.toSorted(1) //~ type-mismatch
   values.min(0) //~ argument-count
   values.max(0) //~ argument-count
   nullable.sort() //~ constraint-not-met

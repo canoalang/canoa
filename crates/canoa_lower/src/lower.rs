@@ -12,6 +12,7 @@ mod lambda;
 mod matching;
 pub(crate) mod native_checks;
 mod result;
+mod sorting;
 mod testing;
 
 use canoa_base::{FileId, FxHashMap, IdVec, Idx, Span, Symbol};
@@ -352,8 +353,9 @@ pub(crate) fn lower(
         let ty = ctx.nominal_type(def);
         ctx.out.materialize_record_fields(ty);
     }
+    let pairs = ctx.key_pairs();
     ctx.prepare_equality(index);
-    ctx.prepare_comparison(index + ctx.eq_structural.len() as u32);
+    ctx.prepare_comparison(index + ctx.eq_structural.len() as u32, pairs);
     ctx.raw_from_base = index + ctx.eq_structural.len() as u32 + ctx.cmp_types.len() as u32;
     for (id, kept) in &kept {
         let id = *id;
@@ -3833,6 +3835,24 @@ impl<'a, 'b> Function<'a, 'b> {
                 .map(|ty| self.ctx.type_ids[ty.index()]);
             return self.test_assertion(args, key == Some("core.assertEqual"), common, out, origin);
         }
+        if key == Some("core.compare") {
+            let common = self.ctx.type_ids[self.typed.type_args[&id][0].index()];
+            let mut values = Vec::new();
+            for arg in args {
+                let h::Arg::Value(value) = arg else {
+                    unreachable!("checked compare argument")
+                };
+                let value = self.expr(value, out, false);
+                if self.ctx.out.types[value.ty] == i::Type::Never {
+                    return value;
+                }
+                values.push(self.temp_as(value, common, out));
+            }
+            let right = values.pop().expect("the second value");
+            let left = values.pop().expect("the first value");
+            let result = self.ctx.compare(left, right, origin);
+            return self.convert_and_store(result, ty, store);
+        }
         if let Some(
             key @ ("http.headers.entries"
             | "http.request.text"
@@ -5103,7 +5123,7 @@ impl<'a, 'b> Function<'a, 'b> {
         let i::Type::Array(element) = self.ctx.out.types[array.ty] else {
             unreachable!("checked array receiver")
         };
-        let h::Arg::Value(cb_expr) = args[args.len() - 1] else {
+        let h::Arg::Value(cb_expr) = args[0] else {
             unreachable!("checked array callback")
         };
         let callback = self.callback(cb_expr, out);
@@ -5121,6 +5141,20 @@ impl<'a, 'b> Function<'a, 'b> {
             )),
             ty: entries_ty,
             origin,
+        };
+        let over = if key.starts_with("array.findLast") {
+            i::Expr {
+                kind: i::ExprKind::Call(call(
+                    i::Callee::Intrinsic(i::Intrinsic::ArrayToReversed),
+                    vec![i::Arg::Value(over)],
+                    false,
+                    false,
+                )),
+                ty: entries_ty,
+                origin,
+            }
+        } else {
+            over
         };
         let new_local = |this: &mut Self, ty: i::TypeId, kind: i::LocalKind, changed: bool| {
             this.temps += 1;
@@ -5154,7 +5188,7 @@ impl<'a, 'b> Function<'a, 'b> {
         let value_use = equality::project(elem_use.clone(), i::Step::Elem(1), element);
         let maybe = self.primitive(i::Type::Optional(element));
         if key == "array.reduce" {
-            let h::Arg::Value(init_expr) = args[0] else {
+            let h::Arg::Value(init_expr) = args[1] else {
                 unreachable!("checked reduce start")
             };
             let init = self.expr(init_expr, out, false);
@@ -5168,7 +5202,7 @@ impl<'a, 'b> Function<'a, 'b> {
                 origin,
             ));
             let mut body = Vec::new();
-            let values = vec![self.read(acc, origin), value_use];
+            let values = vec![self.read(acc, origin), value_use, index_use];
             if let Some(step) = self.invoke(&callback, values, actual, &mut body, origin) {
                 body.push(stmt(
                     i::StmtKind::Assign {
@@ -5288,8 +5322,11 @@ impl<'a, 'b> Function<'a, 'b> {
             let (ty, init) = match key {
                 "array.some" => (boolean, literal(self, i::Lit::Bool(false), boolean)),
                 "array.every" => (boolean, literal(self, i::Lit::Bool(true), boolean)),
-                "array.findIndex" => (int, literal(self, i::Lit::Int(-1), int)),
-                "array.find" => (maybe, literal(self, i::Lit::Null, maybe)),
+                "array.findIndex" | "array.findLastIndex" => {
+                    let maybe = self.primitive(i::Type::Optional(int));
+                    (maybe, literal(self, i::Lit::Null, maybe))
+                }
+                "array.find" | "array.findLast" => (maybe, literal(self, i::Lit::Null, maybe)),
                 _ => (int, literal(self, i::Lit::Int(0), int)),
             };
             let acc = new_local(self, ty, i::LocalKind::Temp, true);
@@ -5326,14 +5363,14 @@ impl<'a, 'b> Function<'a, 'b> {
                     },
                     els: i::Block::default(),
                 },
-                "array.find" => i::StmtKind::If {
+                "array.find" | "array.findLast" => i::StmtKind::If {
                     cond: cb_call,
                     then: i::Block {
                         stmts: vec![assign(value_use), stmt(i::StmtKind::Break(None), origin)],
                     },
                     els: i::Block::default(),
                 },
-                "array.findIndex" => i::StmtKind::If {
+                "array.findIndex" | "array.findLastIndex" => i::StmtKind::If {
                     cond: cb_call,
                     then: i::Block {
                         stmts: vec![assign(index_use), stmt(i::StmtKind::Break(None), origin)],
@@ -5394,6 +5431,28 @@ impl<'a, 'b> Function<'a, 'b> {
         let _ = value;
         self.convert_and_store(result, want, store)
     }
+    /// The place of an array that a method changes, and its type.
+    fn changed_array(
+        &mut self,
+        receiver: h::ExprId,
+        out: &mut Vec<i::Stmt>,
+    ) -> (i::Place, i::TypeId) {
+        self.payload_copy_sites(receiver);
+        let mut target = if let Some(place) = self.chain_places.get(&receiver) {
+            place.clone()
+        } else {
+            self.place(receiver, out)
+        };
+        let root_ty = self.root_type(target.root);
+        let mut array = self.ctx.out.projected_type(root_ty, &target.steps);
+        if let i::Type::Optional(inner) = self.ctx.out.types[array]
+            && self.typed.narrowed[receiver]
+        {
+            push_unwrap(&mut target, self.typed.store_narrowed[receiver]);
+            array = inner;
+        }
+        (target, array)
+    }
     #[allow(clippy::too_many_arguments)]
     fn array_call(
         &mut self,
@@ -5414,12 +5473,20 @@ impl<'a, 'b> Function<'a, 'b> {
                 | "array.count"
                 | "array.findIndex"
                 | "array.find"
+                | "array.findLast"
+                | "array.findLastIndex"
                 | "array.map"
                 | "array.flatMap"
                 | "array.filter"
                 | "array.reduce"
         ) {
             return self.array_loop_call(callee, args, key, actual, want, out, store, origin);
+        }
+        if matches!(
+            key,
+            "array.sort.cmp" | "array.sortBy" | "array.toSorted.cmp"
+        ) {
+            return self.sort_call(callee, &args, key, actual, want, out, store, origin);
         }
         let operation = intrinsic(key);
         if operation == i::Intrinsic::ArrayFilled {
@@ -5460,20 +5527,7 @@ impl<'a, 'b> Function<'a, 'b> {
         };
         if i::info(operation).changes_receiver {
             let entries = self.changed_entries(receiver);
-            self.payload_copy_sites(receiver);
-            let mut target = if let Some(place) = self.chain_places.get(&receiver) {
-                place.clone()
-            } else {
-                self.place(receiver, out)
-            };
-            let root_ty = self.root_type(target.root);
-            let mut array = self.ctx.out.projected_type(root_ty, &target.steps);
-            if let i::Type::Optional(inner) = self.ctx.out.types[array]
-                && self.typed.narrowed[receiver]
-            {
-                push_unwrap(&mut target, self.typed.store_narrowed[receiver]);
-                array = inner;
-            }
+            let (target, array) = self.changed_array(receiver, out);
             let mut arguments = vec![i::Arg::Mut(target, i::MutPass::InPlace)];
             if matches!(
                 operation,
@@ -8374,6 +8428,7 @@ fn intrinsic(key: &str) -> i::Intrinsic {
         "array.indexOf" => i::Intrinsic::ArrayIndexOf,
         "array.lastIndexOf" => i::Intrinsic::ArrayLastIndexOf,
         "array.sort" => i::Intrinsic::ArraySort,
+        "array.sort.cmp" => i::Intrinsic::ArraySortCmp,
         "array.toSorted" => i::Intrinsic::ArrayToSorted,
         "array.min" => i::Intrinsic::ArrayMin,
         "array.max" => i::Intrinsic::ArrayMax,

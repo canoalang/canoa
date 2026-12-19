@@ -207,6 +207,7 @@ pub(crate) fn intrinsic(key: Intrinsic, args: Vec<Expr>) -> Expr {
             panic!("an argument gives the result type")
         }
         Intrinsic::ArraySort
+        | Intrinsic::ArraySortCmp
         | Intrinsic::ArrayUnshift
         | Intrinsic::ArrayClear
         | Intrinsic::ArraySwap

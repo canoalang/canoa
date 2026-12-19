@@ -10,10 +10,11 @@ struct Candidate {
 }
 
 /// The prelude methods whose type argument is the result of the callback.
-const CALLBACK_METHODS: [&str; 5] = [
+const CALLBACK_METHODS: [&str; 6] = [
     "array.map",
     "array.flatMap",
     "array.reduce",
+    "array.sortBy",
     "result.map",
     "result.mapErr",
 ];
@@ -672,8 +673,10 @@ impl BodyCheck<'_, '_> {
                     intrinsic,
                     ..
                 } if intrinsic.as_deref().is_none_or(|key| {
-                    matches!(key, "core.assertEqual" | "string.construct" | "task.all")
-                        || key.starts_with("json.")
+                    matches!(
+                        key,
+                        "core.assertEqual" | "core.compare" | "string.construct" | "task.all"
+                    ) || key.starts_with("json.")
                         || key.starts_with("http.")
                 }) =>
                 {

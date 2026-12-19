@@ -1175,6 +1175,10 @@ nonisolated public func cnShift<T>(_ xs: inout [T]) -> T? {
     return xs.isEmpty ? nil : xs.removeFirst()
 }
 
+@MainActor public func cnSortCmp<T>(_ xs: inout [T], _ order: @MainActor (T, T) -> Int) {
+    xs.sort(by: { order($0, $1) < 0 })
+}
+
 nonisolated public func cnUnshift<T>(_ xs: inout [T], _ items: [T]) {
     cnArraySize(xs.count + items.count)
     xs.insert(contentsOf: items, at: 0)

@@ -83,7 +83,7 @@ export fn main() {
   print([1, 2, 3].map((value) => { calls += 1; return value * calls }))
   print([1, 2, 3, 4].filter((value) => { calls += 1; return value % 2 == 0 }))
   print([1, 2, 3, 4].some((value) => { calls += 1; return value == 2 }))
-  print([1, 2, 3].reduce(0, (sum, value) => { calls += 1; return sum + value }))
+  print([1, 2, 3].reduce((sum, value) => { calls += 1; return sum + value }, 0))
   print([3, 4].find((value) => value > n))
   print(calls)
 

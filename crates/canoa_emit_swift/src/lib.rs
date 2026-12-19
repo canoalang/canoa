@@ -3160,6 +3160,16 @@ impl<'a> Body<'a> {
                     w.text("$0.cnCmp($1) < 0 })");
                 }
             }
+            Intrinsic::ArraySortCmp => {
+                let Arg::Mut(place, _) = &call.args[0] else {
+                    unreachable!()
+                };
+                w.text("cnSortCmp(&");
+                w.text(&self.place_mode(place, true).0);
+                w.text(", ");
+                self.expr(w, arg(call, 1));
+                w.text(")");
+            }
             Intrinsic::ArrayMin | Intrinsic::ArrayMax => {
                 w.text("cnArrayExtreme(");
                 self.expr(w, arg(call, 0));

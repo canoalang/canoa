@@ -1984,6 +1984,7 @@ impl<'a, 'b> Visitor<'a, 'b> {
                 | Intrinsic::ArrayUnshift
                 | Intrinsic::ArrayClear
                 | Intrinsic::ArraySwap
+                | Intrinsic::ArraySortCmp
                 | Intrinsic::ArrayReverse
                 | Intrinsic::ArraySlice
                 | Intrinsic::ArraySplice
@@ -1995,6 +1996,7 @@ impl<'a, 'b> Visitor<'a, 'b> {
                 Intrinsic::ArrayAt
                 | Intrinsic::ArrayPush
                 | Intrinsic::ArrayUnshift
+                | Intrinsic::ArraySortCmp
                 | Intrinsic::ArrayConcat => 2,
                 Intrinsic::ArraySwap | Intrinsic::ArraySlice => 3,
                 Intrinsic::ArraySplice => 4,
@@ -2043,6 +2045,13 @@ impl<'a, 'b> Visitor<'a, 'b> {
                         _ => value.ty,
                     };
                     self.is(ty, Type::Int, value.origin);
+                } else if key == Intrinsic::ArraySortCmp {
+                    require(
+                        matches!(self.ty(value.ty, value.origin), Type::Fn { params, is_async: false, .. }
+                            if **params == [element, element]),
+                        "V3",
+                        value.origin,
+                    );
                 } else {
                     self.is(value.ty, Type::Int, value.origin);
                 }
@@ -2723,6 +2732,7 @@ impl<'a, 'b> Visitor<'a, 'b> {
             | Intrinsic::ArrayIndexOf
             | Intrinsic::ArrayLastIndexOf
             | Intrinsic::ArraySort
+            | Intrinsic::ArraySortCmp
             | Intrinsic::ArrayToSorted
             | Intrinsic::ArrayMin
             | Intrinsic::ArrayMax

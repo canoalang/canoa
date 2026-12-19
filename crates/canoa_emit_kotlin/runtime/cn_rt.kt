@@ -26,6 +26,10 @@ fun <T> cnArrExtreme(values: List<T>, cmp: (T, T) -> Long, maximum: Boolean): T?
     return best
 }
 
+fun <T> cnArrSort(values: MutableList<T>, cmp: (T, T) -> Long) {
+    values.sortWith(Comparator { a, b -> cmp(a, b).compareTo(0L) })
+}
+
 fun <T> cnArrToSorted(values: List<T>, cmp: (T, T) -> Long): MutableList<T> =
     values.sortedWith(Comparator { a, b -> cmp(a, b).toInt() }).toMutableList()
 

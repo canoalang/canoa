@@ -1,0 +1,20 @@
+type P = { price: float, name: string }
+let held: P[] = []
+export fn main() {
+  let xs: P[] = held
+  const items = xs
+  xs.sort((a, b) => a.price - b.price) //~ type-mismatch
+  held.sort((p, q) => q.price - p.price) //~ type-mismatch
+  print(xs.toSorted((a, b) => a.price - b.price)) //~ type-mismatch
+  xs.sort((a, b) => a.name.count() - xs.length) //~ X2
+  xs.sortBy((p) => `${p.name}${xs.length}`) //~ X2
+  xs.sortBy((p) => print(p)) //~ constraint-not-met
+  xs.sortBy() //~ argument-count
+  xs.sortBy<int, int>((p) => 1) //~ type-argument-count
+  items.sort((a, b) => 1) //~ X6
+  items.sortBy((p) => p.name) //~ X6
+  print(items.findIndex((p) => p.name == "a") + 1) //~ optional-operand
+  print(items.reduce((total, p) => total + p.name, 0)) //~ string-plus
+  print(compare(1, "a")) //~ type-mismatch
+  print(compare(Error("a"), Error("b"))) //~ constraint-not-met
+}
