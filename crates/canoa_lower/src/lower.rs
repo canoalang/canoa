@@ -51,6 +51,7 @@ pub(crate) fn lower(
         shapes: Default::default(),
         others: IdVec::new(),
         imports: Vec::new(),
+        reexports: Vec::new(),
         spawns: false,
         tests: Vec::new(),
         items: Vec::new(),
@@ -59,6 +60,24 @@ pub(crate) fn lower(
         warnings: Vec::new(),
         legal_for: None,
     };
+    for def in sigs.reexports.get(&file).into_iter().flatten() {
+        let kind = match &sigs.defs[def].kind {
+            h::DefKind::Record { .. } | h::DefKind::Enum { .. } => i::ReExportKind::Type,
+            // Every use of an alias has its target; the module prints no alias.
+            h::DefKind::Alias { .. } => continue,
+            h::DefKind::Const(_) if facts.constants.contains(def) => i::ReExportKind::Value,
+            h::DefKind::Const(_) => i::ReExportKind::State { is_let: false },
+            h::DefKind::Let(_) => i::ReExportKind::State { is_let: true },
+            _ => i::ReExportKind::Value,
+        };
+        let (module, source) = sigs.modules[&def.file].clone();
+        out.reexports.push(i::ReExport {
+            name: i::Name::User(sigs.defs[def].name.clone()),
+            module,
+            source,
+            kind,
+        });
+    }
     for ty in [
         i::Type::Void,
         i::Type::Never,

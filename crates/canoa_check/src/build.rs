@@ -1704,15 +1704,23 @@ impl<'a> Builder<'a> {
             .token(node, K::StringLit)
             .map(|t| string_value(self.syn.tok_text(t)))
             .unwrap_or_default();
-        if self.token(node, K::Star).is_none() || (spec.contains(':') && !spec.starts_with("std:"))
-        {
-            self.later(node, "A re-export");
-        }
+        let foreign = spec.contains(':') && !spec.starts_with("std:");
         let names = if self.token(node, K::Star).is_some() {
             let alias = self.token(node, K::AsKw).map(|_| self.alias(node));
             ImportNames::ReExportAll(alias)
         } else {
             let names = self.import_specs(node);
+            if foreign {
+                let name = names.first().map_or("name", |(name, _)| name);
+                self.report(
+                    node,
+                    diag(
+                        "foreign-reexport",
+                        self.span(node),
+                        format!("A foreign name is not re-exported. Import it in each module that uses it: `import {{ {name} }} from \"{spec}\"`."),
+                    ),
+                );
+            }
             ImportNames::ReExport(names.into_iter().map(|(name, _)| name).collect())
         };
         self.import_sites.push(crate::ImportSite {

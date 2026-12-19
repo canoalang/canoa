@@ -1,0 +1,16 @@
+export { Corner, Score } from "./corner"
+import { Corner } from "./corner"
+
+export enum Kind {
+  Wide,
+  Tall,
+}
+export type Shape = { kind: Kind, at: Corner<int> }
+export const limit = 10
+export const names: string[] = ["wide", "tall"]
+export let hits = 0
+
+export fn area(shape: Shape): int {
+  hits += 1
+  return shape.at.x * shape.at.y
+}

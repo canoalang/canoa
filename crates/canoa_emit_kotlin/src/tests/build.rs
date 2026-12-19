@@ -650,6 +650,7 @@ pub(crate) fn module_with(path: &str, others: Vec<OtherItem>, items: Vec<ItemKin
         shapes: Default::default(),
         others: table,
         imports,
+        reexports: Vec::new(),
         items,
         copies: Vec::new(),
         copy_fns: Vec::new(),

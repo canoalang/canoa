@@ -1,0 +1,10 @@
+// One mistake on the way gives one error: these uses report nothing more.
+import { gone, loop, missing, secret, shared } from "./a"
+
+export fn main() {
+  print(shared)
+  print(gone)
+  print(loop)
+  print(missing)
+  print(secret)
+}

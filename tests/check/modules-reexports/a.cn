@@ -1,0 +1,8 @@
+export { missing } from "./c" //~ name-not-exported
+export { secret } from "./c" //~ name-not-exported
+export { shared, loop } from "./b" //~ reexport-cycle
+export { one } from "./c"
+export { one } from "./b" //~ duplicate-name
+export fn two(): int { return 2 }
+export { two } from "./c" //~ duplicate-name
+export { gone } from "./nowhere" //~ module-not-found

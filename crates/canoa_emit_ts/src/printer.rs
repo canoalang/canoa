@@ -511,6 +511,14 @@ pub(crate) fn print_module(ir: &FileIr, options: &EmitOptions) -> (OutputFile, u
     let mut w = CodeWriter::new(INDENT);
     w.text(&header_line(&ir.source.file));
     printer.imports(&mut w, first.used.get());
+    for (type_only, text) in printer.reexports(options) {
+        w.newline();
+        if type_only {
+            w.type_text(|w| w.text(&text));
+        } else {
+            w.text(&text);
+        }
+    }
     printer.items(&mut w);
     w.newline();
     (
@@ -764,6 +772,12 @@ pub(crate) fn print_mirror(ir: &FileIr, options: &EmitOptions) -> String {
             "import type {{ {name} }} from \"{prefix}cn_rt.js\";\n"
         ));
     }
+    let mut layout = options.clone();
+    layout.vite = false;
+    for (_, line) in printer.reexports(&layout) {
+        imports.push_str(&line.replace(".ts\";", "\";"));
+        imports.push('\n');
+    }
     let text = body.finish("mirror".into()).text;
     format!("{imports}{}\n", text.trim_start_matches('\n'))
 }
@@ -991,6 +1005,41 @@ impl<'a> Printer<'a> {
                 }
             }
         }
+    }
+
+    /// One `export { ... } from` for the names of one module, values before types (FFI8).
+    fn reexports(&self, options: &EmitOptions) -> Vec<(bool, String)> {
+        let mut lines: Vec<(bool, &str, Vec<String>)> = Vec::new();
+        for item in &self.ir.reexports {
+            let type_only = item.kind == canoa_ir::ReExportKind::Type;
+            let name = canonical(&item.name);
+            let names = match item.kind {
+                canoa_ir::ReExportKind::State { is_let: false } => vec![format!("cn_get_{name}")],
+                canoa_ir::ReExportKind::State { is_let: true } => {
+                    vec![format!("cn_get_{name}"), format!("cn_set_{name}")]
+                }
+                _ => vec![name],
+            };
+            match lines
+                .iter_mut()
+                .find(|line| (line.0, line.1) == (type_only, &*item.source))
+            {
+                Some(line) => line.2.extend(names),
+                None => lines.push((type_only, &item.source, names)),
+            }
+        }
+        lines
+            .into_iter()
+            .map(|(type_only, source, names)| {
+                let specifier = module_specifier(&self.ir.source.file, source, options);
+                let word = if type_only { "type " } else { "" };
+                let names = names.join(", ");
+                (
+                    type_only,
+                    format!("export {word}{{ {names} }} from \"{specifier}\";"),
+                )
+            })
+            .collect()
     }
 
     /// The name that another module exports for one of its items, and the name of its binding here.

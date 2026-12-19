@@ -174,7 +174,7 @@ mod tests {
             hir,
             &typed,
             &signatures,
-            &facts.view(&typed.local_facts),
+            &facts.view(&typed.local_facts, &[]),
             &crate::plain_options(),
         )
     }

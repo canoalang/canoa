@@ -75,6 +75,7 @@ fn file(module: &str, others: Vec<OtherItem>, imports: Vec<Import>, items: Vec<I
         shapes: Default::default(),
         others: other_items,
         imports,
+        reexports: Vec::new(),
         items,
         copies: Vec::new(),
         copy_fns: Vec::new(),

@@ -4,6 +4,17 @@ use crate::*;
 
 pub fn dump(ir: &FileIr) -> String {
     let mut out = String::new();
+    for item in &ir.reexports {
+        let (word, mark) = match item.kind {
+            ReExportKind::Type => ("type ", " #type-only"),
+            _ => ("", ""),
+        };
+        let name = name(&item.name);
+        out.push_str(&format!(
+            "export {word}{{ {name} }} from {}{mark}\n",
+            item.module
+        ));
+    }
     for (i, item) in ir.items.iter().enumerate() {
         if i > 0 {
             out.push('\n');

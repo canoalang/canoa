@@ -20,6 +20,7 @@ def check(binary, node, compiler):
         (shared / 'src/user.cn').write_text('export type User = { name: string }')
         (root / 'canoa.json').write_text(json.dumps(dict(name='app', src='src', targets=target, dependencies={'shared': '../shared'})))
         (root / 'src/api.canoa').write_text('import { User } from "shared/user"; export fn greet(user: User): string { return user.name }; export fn identity<T>(value: T): T { return value }; export type Box<T> = { value: T }; export fn box<T>(value: T): Box<T> { return { value: value } }; export enum Outcome<T, E> { Success(value: T), Failure(error: E), Empty }; export fn outcome<T>(value: T): Outcome<T, string> { return .Success(value) }; export fn result<T>(value: T): Result<T, string> { return .Ok(value) }; export fn done(): Result<void, string> { return .Ok() }; export fn describe<T extends Display>(value: T): string { return string(value) }; export fn letter(value: char): char { return value }; export fn makeError(message: string): Error { return Error(message) }; export fn errorResult(value: Error): Result<int, Error> { return .Err(value) }; fn hidden() {}')
+        (root / 'src/index.cn').write_text('export { greet, Box } from "./api"\nexport { User } from "shared/user"\n')
         removable = root / 'src/removable.cn'
         removable.write_text('export const value: int = 2')
         def exchange(messages):
@@ -62,6 +63,10 @@ def check(binary, node, compiler):
         command = [node, str(compiler), '-p', str(root / 'tsconfig.json')]
         good = subprocess.run(command, text=True, capture_output=True, timeout=30)
         assert good.returncode == 0, good.stdout + good.stderr
+        assert 'export { greet } from "./api.canoa";' in (root / '.canoa/types/src/index.d.cn.ts').read_text()
+        entry.write_text('import { greet } from "./index.cn"; import type { Box, User } from "./index.cn"; const user: User = {name:"Ada"}; const box: Box<string> = {value: greet(user)}; void box;')
+        reexported = subprocess.run(command, text=True, capture_output=True, timeout=30)
+        assert reexported.returncode == 0, reexported.stdout + reexported.stderr
         entry.write_text('import { greet } from "./api.canoa"; greet({name: 42});')
         bad = subprocess.run(command, text=True, capture_output=True, timeout=30)
         assert bad.returncode != 0 and 'TS2322' in bad.stdout, bad.stdout + bad.stderr

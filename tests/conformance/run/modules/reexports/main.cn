@@ -1,0 +1,19 @@
+// A re-export leads to the module that declares the name (types 3.5, rule 6).
+import { area, Corner, hits, Kind, limit, names, Score, Shape as Form } from "./shapes"
+
+fn double(score: Score): Score {
+  return score * 2
+}
+
+export fn main() {
+  const form: Form = { kind: .Wide, at: { x: 1, y: 2 } }
+  print(form)
+  print(area(form) + limit)
+  const corner: Corner<int> = { x: 3, y: 4 }
+  print(corner)
+  hits += 5
+  print(hits)
+  print(names)
+  print(form.kind == Kind.Wide)
+  print(double(21))
+}

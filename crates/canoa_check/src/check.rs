@@ -9269,7 +9269,7 @@ export fn main() {
                 .filter(|f| f.unknown)
                 .all(|f| f.recursive && f.spawns && f.copies == u64::MAX)
         );
-        let view = facts.view(&typed.local_facts);
+        let view = facts.view(&typed.local_facts, &[]);
         assert!(view.fns.windows(2).all(|pair| pair[0].0 < pair[1].0));
         assert_eq!(view.constants.len(), 1);
         assert_eq!(view.reach_error.len(), 2);

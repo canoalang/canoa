@@ -130,6 +130,8 @@ pub struct FileIr {
     /// The items of other modules that the nodes name, in the order of their first occurrence (rule 6).
     pub others: IdVec<OtherId, OtherItem>,
     pub imports: Vec<Import>,
+    /// The names of `export { a } from "./m"`, in source order (MOD1, FFI8). Only TypeScript prints them.
+    pub reexports: Vec<ReExport>,
     /// Whether this module starts a task (ASY6).
     pub spawns: bool,
     /// Items in source order; a made item follows the item that caused it.
@@ -577,6 +579,27 @@ pub struct Import {
     /// Source path, including .cn or .canoa, for target import specifiers.
     pub source: Box<str>,
     pub names: Vec<ImportName>,
+}
+
+/// A name that the file exports from the module that declares it (CD-types-10).
+#[derive(Clone, Debug)]
+pub struct ReExport {
+    pub name: Name,
+    /// The module that declares the item, also behind other re-exports.
+    pub module: Box<str>,
+    /// Source path of that module, including its source extension.
+    pub source: Box<str>,
+    pub kind: ReExportKind,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ReExportKind {
+    Value,
+    Type,
+    /// Module state behind its access functions.
+    State {
+        is_let: bool,
+    },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

@@ -165,6 +165,16 @@ impl Snapshot {
                 broken.insert(file);
             }
         }
+        // A name or a type of a broken module has the type `{error}` in each module that reaches it.
+        let importers: Vec<_> = list
+            .iter()
+            .map(|&(file, _)| file)
+            .filter(|&file| {
+                let key = self.check_key(file);
+                key.reach.iter().any(|(next, _)| broken.contains(next))
+            })
+            .collect();
+        broken.extend(importers);
         if let (
             Goal::Emit {
                 target,
@@ -619,7 +629,10 @@ impl Snapshot {
         facts: &Facts,
     ) -> (Vec<Lowered<'a>>, Vec<(FileId, Diagnostic)>) {
         let mut errors = Vec::new();
-        let view = match catch("Facts::view", || facts.view(&types.local_facts)) {
+        let reexports = self.signatures.reexports.get(&file);
+        let view = match catch("Facts::view", || {
+            facts.view(&types.local_facts, reexports.map_or(&[], Vec::as_slice))
+        }) {
             Ok(view) => view,
             Err(panic) => return (Vec::new(), vec![(file, panic)]),
         };

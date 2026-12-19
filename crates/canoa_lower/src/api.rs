@@ -27,6 +27,7 @@ pub(crate) fn lower(
         shapes: Default::default(),
         others: IdVec::new(),
         imports: Vec::new(),
+        reexports: Vec::new(),
         spawns: false,
         tests: Vec::new(),
         items: Vec::new(),

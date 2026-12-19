@@ -1,0 +1,8 @@
+// The error of an imported module is reported there only.
+import { f, Box } from "./lib"
+
+export fn main() {
+  const box: Box = { a: 1 }
+  print(f(1, box))
+  print(box)
+}

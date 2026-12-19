@@ -1,0 +1,4 @@
+export const one = 1
+export const shared = 2
+fn secret(): int { return 3 }
+export const two: int = secret() //~ swift-name-collision

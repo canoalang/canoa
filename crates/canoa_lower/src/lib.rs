@@ -317,7 +317,7 @@ mod source_tests {
             typed.diagnostics
         );
         let facts = solve_facts(&[(FileId(10), &typed.local_facts)], FactsMode::Conservative);
-        let view = facts.view(&typed.local_facts);
+        let view = facts.view(&typed.local_facts, &[]);
         lower(
             FileId(10),
             "main",
@@ -1133,7 +1133,7 @@ mod source_tests {
                 hir,
                 &typed,
                 &signatures,
-                &facts.view(&typed.local_facts),
+                &facts.view(&typed.local_facts, &[]),
                 &[],
                 &plain_options(),
             );

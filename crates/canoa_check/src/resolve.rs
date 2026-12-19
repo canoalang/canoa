@@ -84,6 +84,8 @@ pub struct Signatures {
     pub initializers_run_no_code: canoa_base::FxHashSet<DefId>,
     /// Generic types with no end of different applications, such as a `Nest<T>` that holds a `Nest<T[]>`.
     pub growing: canoa_base::FxHashSet<DefId>,
+    /// The declarations behind the names that each file re-exports, in source order.
+    pub reexports: FxHashMap<FileId, Vec<DefId>>,
     pub defs: FxHashMap<DefId, DefSig>,
     /// The top-level names that each file sees: its own declarations, its imports, the prelude.
     pub scopes: FxHashMap<FileId, FxHashMap<Box<str>, Vec<Binding>>>,
@@ -689,6 +691,28 @@ pub fn resolve(files: &[ResolveInput<'_>], configs: &Configs) -> Signatures {
         }
         let scope = scope(input, &by_file, &mut sigs.errors);
         sigs.scopes.insert(input.file, scope);
+    }
+    let found = reexports(files, &by_file);
+    sigs.errors.extend(found);
+    for input in files {
+        let names = input
+            .summary
+            .imports
+            .iter()
+            .filter_map(|import| match &import.names {
+                ImportNames::ReExport(names) => Some(names),
+                _ => None,
+            });
+        let found: Vec<_> = names
+            .flatten()
+            .filter_map(|name| match exported(&by_file, input.file, name) {
+                Exported::Def(def) => Some(def),
+                _ => None,
+            })
+            .collect();
+        if !found.is_empty() {
+            sigs.reexports.insert(input.file, found);
+        }
     }
     let expanding = std::cell::RefCell::default();
     let alias_uses = std::cell::RefCell::default();
@@ -1495,9 +1519,11 @@ fn scope(
     let imports = input.summary.imports.iter().zip(input.imports).enumerate();
     for (i, (import, target)) in imports {
         let rejection = match &import.names {
-            ImportNames::Names(names) if import.spec.starts_with("std:") => {
-                for (_, local) in names {
-                    add(local, Binding::Error);
+            ImportNames::Names(_) | ImportNames::ReExport(_) if import.spec.starts_with("std:") => {
+                if let ImportNames::Names(names) = &import.names {
+                    for (_, local) in names {
+                        add(local, Binding::Error);
+                    }
                 }
                 Some((
                     "std-named-import",
@@ -1537,30 +1563,38 @@ fn scope(
             });
             continue;
         }
-        let ImportNames::Names(names) = &import.names else {
-            continue;
+        let names: &[_] = match &import.names {
+            ImportNames::Names(names) => names,
+            _ => &[],
         };
         match target {
             ImportTarget::Module(other) => {
                 let Some(other) = by_file.get(other) else {
                     continue;
                 };
-                for (n, (name, local)) in names.iter().enumerate() {
-                    let found = defs(other.file, other.summary)
-                        .into_iter()
-                        .find(|(_, decl)| names_a_decl(decl) && decl.name == *name);
-                    match found {
-                        Some((def, decl)) if decl.vis != Vis::Private => {
-                            add(local, Binding::Def(def));
+                if let ImportNames::ReExport(names) = &import.names {
+                    for (n, name) in names.iter().enumerate() {
+                        if let Exported::Missing(private) = exported(by_file, other.file, name) {
+                            let error = not_exported(input.file, i, n, &import.spec, name, private);
+                            errors.push(error);
                         }
-                        found => {
+                    }
+                }
+                let ImportNames::Names(names) = &import.names else {
+                    continue;
+                };
+                for (n, (name, local)) in names.iter().enumerate() {
+                    match exported(by_file, other.file, name) {
+                        Exported::Def(def) => add(local, Binding::Def(def)),
+                        Exported::Broken => add(local, Binding::Error),
+                        Exported::Missing(private) => {
                             errors.push(not_exported(
                                 input.file,
                                 i,
                                 n,
                                 &import.spec,
                                 name,
-                                found.map(|(def, _)| def),
+                                private,
                             ));
                             add(local, Binding::Error);
                         }
@@ -1595,6 +1629,199 @@ fn scope(
         }
     }
     scope
+}
+
+/// What a module exports with a name; a re-export leads to the module that declares it (CD-types-10).
+enum Exported {
+    Def(DefId),
+    /// No export; the private declaration of that name, when there is one.
+    Missing(Option<DefId>),
+    /// The error of an import or a re-export on the way is the one diagnostic of the mistake.
+    Broken,
+}
+
+/// The module after `from` of the first re-export of `name` in a file, with its place.
+fn reexport<'a>(input: &'a ResolveInput<'_>, name: &str) -> Option<(&'a ImportTarget, SigPlace)> {
+    let imports = input.summary.imports.iter().zip(input.imports).enumerate();
+    for (index, (import, target)) in imports {
+        if let ImportNames::ReExport(names) = &import.names
+            && let Some(position) = names.iter().position(|found| **found == *name)
+        {
+            let at = SigPlace::ImportName(input.file, index as u32, position as u32);
+            return Some((target, at));
+        }
+    }
+    None
+}
+
+fn exported(
+    by_file: &FxHashMap<FileId, &ResolveInput<'_>>,
+    mut file: FileId,
+    name: &str,
+) -> Exported {
+    let mut seen = canoa_base::FxHashSet::default();
+    loop {
+        let Some(input) = by_file.get(&file).filter(|_| seen.insert(file)) else {
+            return Exported::Broken;
+        };
+        let found = input
+            .summary
+            .decls
+            .iter()
+            .enumerate()
+            .filter(|(_, decl)| names_a_decl(decl) && *decl.name == *name)
+            .map(|(index, decl)| {
+                let def = DefId {
+                    file,
+                    decl: DeclIndex(index as u32),
+                };
+                (def, decl.vis)
+            })
+            .next();
+        if let Some((def, vis)) = found
+            && vis != Vis::Private
+        {
+            return Exported::Def(def);
+        }
+        match reexport(input, name) {
+            None => return Exported::Missing(found.map(|(def, _)| def)),
+            Some((ImportTarget::Module(next), _)) => {
+                if matches!(exported_here(by_file, *next, name), Some(false)) {
+                    return Exported::Broken;
+                }
+                file = *next;
+            }
+            Some(_) => return Exported::Broken,
+        }
+    }
+}
+
+/// Whether the module declares or re-exports `name` for others; `None` when it is not part of the build.
+fn exported_here(
+    by_file: &FxHashMap<FileId, &ResolveInput<'_>>,
+    file: FileId,
+    name: &str,
+) -> Option<bool> {
+    let input = by_file.get(&file)?;
+    Some(
+        reexport(input, name).is_some()
+            || input
+                .summary
+                .decls
+                .iter()
+                .any(|decl| names_a_decl(decl) && *decl.name == *name && decl.vis != Vis::Private),
+    )
+}
+
+/// The errors of the re-exports themselves: their cycles and two exported names that are equal.
+fn reexports(
+    files: &[ResolveInput<'_>],
+    by_file: &FxHashMap<FileId, &ResolveInput<'_>>,
+) -> Vec<SigError> {
+    let mut errors = Vec::new();
+    let mut cycles = canoa_base::FxHashSet::default();
+    for input in files.iter().filter(|input| !input.file.is_declaration()) {
+        let mut exports: FxHashMap<&str, SigPlace> = input
+            .summary
+            .decls
+            .iter()
+            .enumerate()
+            .filter(|(_, decl)| names_a_decl(decl) && decl.vis != Vis::Private)
+            .map(|(index, decl)| {
+                let def = DefId {
+                    file: input.file,
+                    decl: DeclIndex(index as u32),
+                };
+                (decl.name.as_ref(), SigPlace::Decl(def, DeclPart::Name))
+            })
+            .collect();
+        for (index, import) in input.summary.imports.iter().enumerate() {
+            let ImportNames::ReExport(names) = &import.names else {
+                continue;
+            };
+            for (position, name) in names.iter().enumerate() {
+                let at = SigPlace::ImportName(input.file, index as u32, position as u32);
+                if let Some(&first) = exports.get(name.as_ref()) {
+                    let mut diagnostic = diag(
+                        "duplicate-name",
+                        Span::default(),
+                        format!("This module already exports `{name}`."),
+                    );
+                    diagnostic.labels.push(crate::diag::label(
+                        input.file,
+                        Span::default(),
+                        "First export of this name.",
+                    ));
+                    errors.push(SigError {
+                        diagnostic,
+                        at,
+                        label_at: vec![first],
+                        edit_at: Vec::new(),
+                    });
+                    continue;
+                }
+                exports.insert(name, at);
+                let Some(cycle) = reexport_cycle(by_file, input.file, name) else {
+                    continue;
+                };
+                if cycle
+                    .iter()
+                    .all(|file| cycles.insert((*file, name.clone())))
+                {
+                    let path = cycle
+                        .iter()
+                        .chain([&input.file])
+                        .map(|file| {
+                            let path = by_file[file].path;
+                            format!("`{}`", path.rsplit_once('.').map_or(path, |(path, _)| path))
+                        })
+                        .collect::<Vec<_>>()
+                        .join(" -> ");
+                    errors.push(SigError {
+                        diagnostic: diag(
+                            "reexport-cycle",
+                            Span::default(),
+                            format!("The re-exports of `{name}` form a cycle: {path}."),
+                        ),
+                        at,
+                        label_at: Vec::new(),
+                        edit_at: Vec::new(),
+                    });
+                }
+            }
+        }
+    }
+    errors
+}
+
+/// The files on the cycle of re-exports of `name` that starts and ends at `start`.
+fn reexport_cycle(
+    by_file: &FxHashMap<FileId, &ResolveInput<'_>>,
+    start: FileId,
+    name: &str,
+) -> Option<Vec<FileId>> {
+    let mut cycle = vec![start];
+    loop {
+        let input = by_file.get(cycle.last()?)?;
+        let declared = input
+            .summary
+            .decls
+            .iter()
+            .any(|decl| names_a_decl(decl) && *decl.name == *name && decl.vis != Vis::Private);
+        let Some((ImportTarget::Module(next), _)) = reexport(input, name) else {
+            return None;
+        };
+        if declared {
+            return None;
+        }
+        if *next == start {
+            return Some(cycle);
+        }
+        if cycle.contains(next) {
+            return None;
+        }
+        cycle.push(*next);
+    }
 }
 
 fn not_exported(

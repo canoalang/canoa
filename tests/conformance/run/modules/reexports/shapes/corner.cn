@@ -1,0 +1,2 @@
+export type Corner<T> = { x: T, y: T }
+export type Score = int

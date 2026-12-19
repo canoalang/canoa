@@ -733,7 +733,7 @@ Verification · rust, differential, audit
 - [ ] A root package imports a shared package, invalid graphs report the correct path and rebuilding unchanged input writes nothing.
 - [ ] No user file is overwritten or removed. Record invalidation counts and byte parity.
 
-Progress · Partial local implementation: dependency graph resolution, safe target layouts, root-only fmt/fix, native execution on four targets, editor dependency invalidation and watch recovery pass regression tests. Remaining package/incremental acceptance and prerequisite integration are not signed off.
+Progress · Partial local implementation: dependency graph resolution, safe target layouts, root-only fmt/fix, native execution on four targets, editor dependency invalidation and watch recovery pass regression tests. `export { a, b } from` leads each importer to the module that declares the name, also through other re-exports and packages; TypeScript and its mirror print the line (run/modules/reexports, check/modules-reexports, ci/test_mirror.py), with CN2206 and CN4202. A module that reaches one with an error is not lowered, so the error is reported one time. `import * as m` of a Canoa module remains. Remaining package/incremental acceptance and prerequisite integration are not signed off.
 
 Verification · rust, init
 

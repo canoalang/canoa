@@ -1,0 +1,2 @@
+export type Box = { a: Gone } //~ unknown-type
+export fn f(x: Gone, y: Box): int { return y.a } //~ unknown-type

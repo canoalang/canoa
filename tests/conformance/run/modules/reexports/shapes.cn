@@ -1,0 +1,3 @@
+export { area, Kind, limit, Shape } from "./shapes/shape"
+export { Corner, Score } from "./shapes/shape"
+export { hits, names } from "./shapes/shape"

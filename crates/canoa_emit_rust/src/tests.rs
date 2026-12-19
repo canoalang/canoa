@@ -102,6 +102,7 @@ impl Module {
                 shapes: Default::default(),
                 others: IdVec::new(),
                 imports: Vec::new(),
+                reexports: Vec::new(),
                 items: Vec::new(),
                 copies: Vec::new(),
                 copy_fns: Vec::new(),

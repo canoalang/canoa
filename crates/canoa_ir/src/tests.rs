@@ -77,6 +77,7 @@ pub(crate) fn sample() -> FileIr {
         shapes: Default::default(),
         others: IdVec::new(),
         imports: Vec::new(),
+        reexports: Vec::new(),
         spawns: false,
         tests: Vec::new(),
         items: vec![

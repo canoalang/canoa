@@ -1,0 +1,7 @@
+{ kind: Wide, at: { x: 1, y: 2 } }
+12
+{ x: 3, y: 4 }
+6
+["wide", "tall"]
+true
+42
