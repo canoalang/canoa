@@ -9,5 +9,5 @@ fn rhs(): int {
 
 export fn main() {
   let value = keep(null)
-  value! = rhs()
+  value! = rhs(); _ = value
 }

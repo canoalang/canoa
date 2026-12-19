@@ -12,5 +12,5 @@ fn rhs(): int {
 
 export fn main() {
   let value = keep({ child: null })
-  value!.child!.value = rhs()
+  value!.child!.value = rhs(); _ = value
 }

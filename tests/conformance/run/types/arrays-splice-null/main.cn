@@ -3,5 +3,5 @@ fn selected(): Box? { return null }
 fn mark(value: int): int { print(value); return value }
 export fn main() {
   let holder = selected()
-  holder!.values.splice(mark(0), mark(1), mark(2))
+  holder!.values.splice(mark(0), mark(1), mark(2)); _ = holder
 }

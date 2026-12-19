@@ -55,12 +55,12 @@ export fn main() {
   const boxes: Box[] = [{ value: 1, text: "a" }]
   for (const box of boxes) {
     let copy = box
-    copy.value = 9; assert(box.value == 1); assert(box.text == "a")
+    copy.value = 9; _ = copy; assert(box.value == 1); assert(box.text == "a")
   }
   const maybe_boxes: (Box?)[] = [null, { value: 1, text: "a" }]
   for (const box of maybe_boxes) {
     let copy = box
-    if (box != null && copy != null) { copy.value = 9; assert(box.value == 1) }
+    if (box != null && copy != null) { copy.value = 9; _ = copy; assert(box.value == 1) }
   }
   for (const _ of [1, 2]) { sum++ }
   assert(sum == 9)

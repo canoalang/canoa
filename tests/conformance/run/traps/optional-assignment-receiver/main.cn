@@ -12,5 +12,5 @@ fn rhs(): int {
 export fn main() {
   let missing = holder(null)
   print("before")
-  missing!.value ??= rhs()
+  missing!.value ??= rhs(); _ = missing
 }

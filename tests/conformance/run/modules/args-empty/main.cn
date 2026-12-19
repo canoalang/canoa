@@ -2,7 +2,7 @@ export fn main(args: string[]) {
   assert(args.length == 0)
   assert((args.at(0) ?? "fallback") == "fallback")
   let copy = args
-  copy.push("local")
+  copy.push("local"); _ = copy
   assert(args.length == 0)
   print("empty args")
 }

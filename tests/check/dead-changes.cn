@@ -1,0 +1,97 @@
+type Todo = { title: string, done: bool, tags: string[] }
+type Order = { owner: Todo, count: int }
+let board: Todo[] = []
+
+impl Todo {
+  fn finish(&self) { self.done = true }
+}
+fn bump(&n: int) { n++ }
+
+fn dead(source: Todo[]) {
+  let todos = source
+  let first = todos[0]
+  first.done = true //~ dead-change
+  let title = todos[0].title
+  title += "!" //~ dead-change
+  let found = todos.find((t) => t.done)!
+  found.done = true //~ dead-change
+  let last = todos[1]
+  last.finish() //~ dead-change
+  let total = 0
+  total += 1 //~ dead-change
+  todos[0].done = true
+  print(todos[0].done)
+  let xs = [1]
+  xs.push(2) //~ dead-change
+  let i = 0
+  while (i < 3) {
+    let row = todos[i]
+    print(row.title)
+    row.done = true //~ dead-change
+    i++
+  }
+  i = 9 //~ dead-change
+}
+
+fn alive(flag: bool): int {
+  let total = 0
+  for (const n of [1, 2]) { total += n }
+  let kept = 0
+  const show = () => { print(kept) }
+  kept = 2
+  show()
+  let n = 1
+  bump(&n)
+  let steps = 0
+  while (true) {
+    steps += 1
+    if (steps > 3) { break }
+  }
+  let text = "a"
+  if (flag) { text = "b" } else { text = "c" }
+  print(text)
+  let early = 1
+  if (flag) {
+    early = 2
+    return early
+  }
+  let list: int[] = []
+  list.push(1)
+  return total + list.length
+}
+
+fn copies(source: Todo[], &order: Order) {
+  let todos = source
+  todos[1].done = true
+  let user = todos[0]
+  user.done = true //~ W3
+  user.done = false
+  print(user.title)
+  print(todos[0].title)
+  let owner = order.owner
+  owner.title = "x" //~ W3
+  print(`${owner.title} ${order.count}`)
+  let shared = board[0]
+  shared.done = true //~ W3
+  print(shared.done)
+  let wanted = { ...todos[0] }
+  wanted.done = true
+  print(wanted.done)
+  let gone = todos[1]
+  gone.done = true
+  print(gone.done)
+  let view = board.find((t) => t.done)!
+  view.done = false //~ W3
+  print(view.done)
+}
+fn readOnly(source: Todo): string {
+  let local = source
+  local.title = "y"
+  return local.title + source.title
+}
+export fn main() {
+  dead([])
+  let order: Order = { owner: { title: "", done: false, tags: [] }, count: 0 }
+  copies([], &order)
+  print(`${alive(true)} ${readOnly(order.owner)}`)
+}

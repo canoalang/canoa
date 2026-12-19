@@ -4,13 +4,13 @@ fn forged(): Error {
 
 fn mutateName() {
   let value = Error("before")
-  value = Error("after")
+  value = Error("after") //~ dead-change
   value.name = "changed" //~ not-a-place
 }
 
 fn mutateMessage() {
   let value = Error("before")
-  value = Error("after")
+  value = Error("after") //~ dead-change
   value.message = "changed" //~ not-a-place
 }
 

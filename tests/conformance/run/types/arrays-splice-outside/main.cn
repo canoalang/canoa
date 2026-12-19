@@ -1,5 +1,5 @@
 fn mark(value: int): int { print(value); return value }
 export fn main() {
   let rows = [[1]]
-  rows[mark(1)].splice(mark(0), mark(1), mark(2), mark(3))
+  rows[mark(1)].splice(mark(0), mark(1), mark(2), mark(3)); _ = rows
 }

@@ -27,7 +27,7 @@ export fn main() {
     notes[1].value = 99
     sum += note.value
     let copy = note
-    copy.value = 8
+    copy.value = 8; _ = copy
   }
   assert(sum == 3); assert(notes[0].value == 1)
   let steps = 0
@@ -51,7 +51,7 @@ export fn main() {
   let maybe = selected()
   let optional_sum = 0
   if (maybe != null) {
-    for (const value of maybe) { maybe = null; optional_sum += value }
+    for (const value of maybe) { maybe = null; _ = maybe; optional_sum += value }
   }
   assert(optional_sum == 3)
   let presence = 0

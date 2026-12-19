@@ -15,7 +15,7 @@ mod tests {
                 const user: User = { name: "Ada" }
                 const original: Choice<User, string> = make(user)
                 let copied = forward(1, original)
-                if (copied is .Left) { copied.value.name = "Grace" }
+                if (copied is .Left) { copied.value.name = "Grace"; _ = copied }
                 const explicit = Choice.Left<User, string>(user)
                 const empty: Choice<User, string> = .Empty
                 const explicitEmpty = Choice.Empty<User, string>()

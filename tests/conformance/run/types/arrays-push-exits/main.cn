@@ -1,4 +1,4 @@
 fn index(): int { print("index"); return 1 }
 fn value(number: int?): int? { print("value"); return number }
-fn push(number: int?) { let rows = [[1]]; rows[index()].push(value(number) ?? return) }
+fn push(number: int?) { let rows = [[1]]; rows[index()].push(value(number) ?? return); _ = rows }
 export fn main() { push(null); print("done"); push(3) }

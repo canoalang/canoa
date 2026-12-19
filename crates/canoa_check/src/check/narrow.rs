@@ -1,5 +1,6 @@
 //! Sparse path versions for NARROW. Branches journal changed paths; loops get
 //! phis only for paths written in the loop. No edge stores a whole environment.
+use super::changes::Access;
 use super::*;
 use canoa_base::FxHashSet;
 
@@ -109,10 +110,11 @@ pub(super) struct Flow {
     suppressed: Vec<bool>,
     unreachable: Vec<Option<Span>>,
     pub(super) completes: bool,
-    graph: Cfg,
+    pub(super) graph: Cfg,
     edges: Vec<(BlockId, BlockId)>,
     read_blocks: Vec<Option<BlockId>>,
     write_blocks: Vec<Option<BlockId>>,
+    pub(super) accesses: Vec<(BlockId, Access)>,
 }
 impl Flow {
     pub(super) fn possible_cases(&self, expression: ExprId) -> Option<Vec<bool>> {
@@ -487,6 +489,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
                 edges,
                 read_blocks: vec![None; body.exprs.len()],
                 write_blocks: vec![None; body.exprs.len()],
+                accesses: Vec::new(),
             },
             roots: FxHashMap::default(),
             fields: FxHashMap::default(),
@@ -552,6 +555,11 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
             {
                 self.flow.store_reads[expression.index()] = Some(self.environment[path]);
             }
+        }
+    }
+    fn access(&mut self, access: Access) {
+        if self.live {
+            self.flow.accesses.push((self.current, access));
         }
     }
     fn mark_write(&mut self, expression: ExprId) {
@@ -974,6 +982,28 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
             }
         }
     }
+    /// The receiver of a call of a `&self` method.
+    fn changed_receiver(&self, call: ExprId) -> Option<ExprId> {
+        let Expr::Call { callee, .. } = self.check.body.exprs[call] else {
+            return None;
+        };
+        let Some(Res::Def(def)) = self.check.out.res[callee] else {
+            return None;
+        };
+        match (
+            &self.check.sigs.defs[&def].kind,
+            &self.check.body.exprs[callee],
+        ) {
+            (
+                DefKind::Fn {
+                    receiver: Some(crate::Written::Mut),
+                    ..
+                },
+                Expr::Member { receiver, .. },
+            ) => Some(*receiver),
+            _ => None,
+        }
+    }
     fn call_writes(&self, expression: ExprId) -> Vec<(PathId, bool)> {
         let (callee, args) = match &self.check.body.exprs[expression] {
             Expr::Call { callee, args, .. } => (Some(*callee), args),
@@ -987,16 +1017,9 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
                 _ => None,
             })
             .collect();
-        if let Some(callee) = callee
+        if let Some(receiver) = self.changed_receiver(expression)
+            && let Some(callee) = callee
             && let Some(Res::Def(def)) = self.check.out.res[callee]
-            && matches!(
-                self.check.sigs.defs[&def].kind,
-                DefKind::Fn {
-                    receiver: Some(crate::Written::Mut),
-                    ..
-                }
-            )
-            && let Expr::Member { receiver, .. } = self.check.body.exprs[callee]
             && let Some(path) = self.write_paths[receiver.index()]
         {
             let replaces = !matches!(&self.check.sigs.defs[&def].kind,
@@ -1014,6 +1037,12 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
             if let Arg::Mut(value) = arg {
                 self.mark_write(*value);
             }
+        }
+        if let Some(place) = self.changed_receiver(expression) {
+            self.access(Access::Receiver {
+                place,
+                call: expression,
+            });
         }
         for (path, replaces) in self.call_writes(expression) {
             if replaces {
@@ -1354,6 +1383,9 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
         }
         self.flow.read_blocks[expression.index()] = Some(self.current);
         self.flow.suppressed[expression.index()] = self.suppressed;
+        if matches!(self.check.body.exprs[expression], Expr::Name(_)) {
+            self.access(Access::Name(expression));
+        }
         if self.live
             && let Some(path) = self.expression_paths[expression.index()]
             && self.flow.paths[path].tracked
@@ -2060,6 +2092,9 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
         match self.check.body.stmts[statement].clone() {
             Stmt::Bind { pat, init, .. } => {
                 self.expr(init);
+                if let crate::Pat::Bind(local) = self.check.body.pats[pat] {
+                    self.access(Access::Declare(local));
+                }
                 self.write_binding(pat, Some(init));
             }
             Stmt::Assign { place, op, value } => {
@@ -2070,6 +2105,10 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
                         this.expr(value);
                         this.mark_store(place);
                         this.mark_write(place);
+                        this.access(Access::Assign {
+                            place,
+                            replaces: false,
+                        });
                         if let Some(path) = this.write_paths[place.index()] {
                             this.write_at(
                                 path,
@@ -2084,6 +2123,10 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
                     self.expr(value);
                     self.mark_store(place);
                     self.mark_write(place);
+                    self.access(Access::Assign {
+                        place,
+                        replaces: op.is_none(),
+                    });
                     if let Some(path) = self.write_paths[place.index()] {
                         self.write_at(
                             path,
@@ -2097,6 +2140,10 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
                 self.expr(place);
                 self.mark_store(place);
                 self.mark_write(place);
+                self.access(Access::Assign {
+                    place,
+                    replaces: false,
+                });
                 if let Some(path) = self.write_paths[place.index()] {
                     self.kill(path);
                     self.refine(path, self.flow.paths[path].all.without(0));
@@ -2644,6 +2691,7 @@ mod tests {
                     const saved = box
                     box = replacement
                     print(saved.stage.number)
+                    _ = box
                 }
             }
         "#;

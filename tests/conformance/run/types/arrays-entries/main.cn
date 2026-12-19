@@ -9,21 +9,21 @@ export fn main() {
   assert(indexed[0][0] == 0); assert(indexed[0][1] == 10)
   const [at, number] = indexed[1]
   assert(at == 1); assert(number == 20)
-  numbers[0] = 99
+  numbers[0] = 99; _ = numbers
   assert(indexed[0][1] == 10)
   const empty: int[] = []
   assert(empty.entries().length == 0)
   assert(source().entries()[1][1] == 6)
   let rows = [[1], [2]]
   const indexed_rows = rows.entries()
-  rows[0].push(8)
+  rows[0].push(8); _ = rows
   assert(indexed_rows[0][1].length == 1)
   let saved = indexed_rows[0][1]
-  saved.push(9)
+  saved.push(9); _ = saved
   assert(indexed_rows[0][1].length == 1)
   let notes: Note[] = make()
   const indexed_notes = notes.entries()
-  notes[0].value = 99
+  notes[0].value = 99; _ = notes
   assert(indexed_notes[0][1].value == 10)
   const nullable: (int?)[] = [null, 7]
   const indexed_nullable = nullable.entries()
@@ -31,7 +31,7 @@ export fn main() {
   assert((indexed_nullable[1][1] ?? -1) == 7)
   let optional_notes: (Note?)[] = [null, { value: 4 }]
   const indexed_optional_notes = optional_notes.entries()
-  optional_notes[1]!.value = 8
+  optional_notes[1]!.value = 8; _ = optional_notes
   assert(indexed_optional_notes[0][1] == null)
   assert(indexed_optional_notes[1][1]!.value == 4)
   const pairs: [int, string][] = [[1, "a"], [2, "b"]]

@@ -649,7 +649,7 @@ mod source_tests {
     fn array_ordering_uses_checked_comparison_helpers() {
         use canoa_ir::{DerivedKind, ExprKind, ItemKind, StmtKind};
         let ir = from_source(
-            "type Tree = { children: Tree[] }; type Missing = { value: int? }; export fn main() { let xs = [2.0, float.NaN]; xs.sort(); assert(xs.min()! == 2.0); let trees: Tree[] = [{ children: [] }]; trees.sort() }",
+            "type Tree = { children: Tree[] }; type Missing = { value: int? }; export fn main() { let xs = [2.0, float.NaN]; xs.sort(); assert(xs.min()! == 2.0); let trees: Tree[] = [{ children: [] }]; trees.sort(); _ = trees }",
         );
         for prepared in
             std::iter::once(ir.clone()).chain(Target::ALL.map(|target| legalize(&ir, caps(target))))

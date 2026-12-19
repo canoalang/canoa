@@ -1,5 +1,6 @@
 //! Step 3: the check of one file (architecture, section 9).
 
+mod changes;
 mod chars;
 mod collections;
 mod display;
@@ -663,6 +664,9 @@ impl<'a> Checker<'a> {
             check.error(key, self.hir.index.bodies[id].exprs[body.root], message);
         }
         check.finish_warnings();
+        if !incomplete_body {
+            check.check_changes();
+        }
         let fact = item.and_then(|item| {
             if matches!(self.hir.items[item].kind, ItemKind::Test { .. }) {
                 let index = self
@@ -6318,6 +6322,7 @@ mod tests {
                 while (flag) {
                     const values = [current]
                     current = 1
+                    print(current)
                     print(values[0] + 1)
                     current = null
                 }

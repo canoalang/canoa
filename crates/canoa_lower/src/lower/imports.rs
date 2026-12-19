@@ -96,7 +96,7 @@ mod tests {
         with_source(
             reverse,
             r#"import { Box as First } from "./a"; import { Box as Second } from "./b";
-            export fn main() { const a:First<int[]>={value:[1]}; const b:Second<int[]>={other:[2]}; let c=a; let d=b; c.value.push(3); d.other.push(4); print(a.value.length+b.other.length) }"#,
+            export fn main() { const a:First<int[]>={value:[1]}; const b:Second<int[]>={other:[2]}; let c=a; let d=b; c.value.push(3); d.other.push(4); _ = c; _ = d; print(a.value.length+b.other.length) }"#,
         )
     }
     fn with_source(reverse: bool, source: &str) -> i::FileIr {

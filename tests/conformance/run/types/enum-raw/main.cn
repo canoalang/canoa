@@ -30,7 +30,7 @@ export fn main() {
     print(choice.raw)
   }
   let changed = Status.all
-  changed[0] = .Done
+  changed[0] = .Done; _ = changed
   assert(Status.all[0] == .Draft)
   assert(choices[0] == .Draft)
   assert(Status.all.length == 3)

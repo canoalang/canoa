@@ -4,7 +4,7 @@ export enum Payload { Data(count: int, detail: Detail, values: int[]), Empty }
 export fn unproven(input: Payload) {
   let payload = input
   payload.count = 1 //~ payload-needs-narrowing
-  payload = .Empty
+  payload = .Empty //~ dead-change
   payload.count = 2 //~ unknown-member
 }
 export fn parameter(payload: Payload) {

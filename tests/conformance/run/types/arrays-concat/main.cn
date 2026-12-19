@@ -7,10 +7,10 @@ export fn main() {
   let joined = source.concat([2], ...parts)
   assert(joined.length == 4); assert(joined[0] == 1); assert(joined[1] == 2)
   assert(joined[2] == 3); assert(joined[3] == 4)
-  joined[0] = 9
+  joined[0] = 9; _ = joined
   assert(source[0] == 1); assert(parts[0][0] == 3)
   let no_args = source.concat()
-  no_args[0] = 8
+  no_args[0] = 8; _ = no_args
   assert(source[0] == 1)
   let empty: int[] = []
   assert(empty.concat().length == 0)

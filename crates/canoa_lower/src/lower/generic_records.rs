@@ -106,7 +106,7 @@ mod tests {
             export fn main() {
                 let original: Envelope<int> = .Value(1)
                 let copied = original
-                if (copied is .Value) { copied.value = 2 }
+                if (copied is .Value) { copied.value = 2; _ = copied }
                 assert(unwrap(original, 0) == 1)
                 assert(same(original, original))
                 const absent: Only<never>? = null

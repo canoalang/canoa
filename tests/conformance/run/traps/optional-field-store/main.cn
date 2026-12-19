@@ -11,5 +11,5 @@ fn rhs(): int {
 
 export fn main() {
   let value = keep(null)
-  value!.value = rhs()
+  value!.value = rhs(); _ = value
 }

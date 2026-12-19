@@ -1,3 +1,3 @@
 fn left(): int { print("left"); return -1 }
 fn right(): int { print("right"); return 0 }
-export fn main() { let values = [1]; values.swap(left(), right()) }
+export fn main() { let values = [1]; values.swap(left(), right()); _ = values }

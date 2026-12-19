@@ -2,13 +2,13 @@
 use super::*;
 
 #[derive(PartialEq, Eq)]
-enum Step {
+pub(super) enum Step {
     Field(u32),
     Payload(u32, u32),
     Index,
 }
-struct LoopPlace {
-    root: Res,
+pub(super) struct LoopPlace {
+    pub(super) root: Res,
     steps: Vec<Step>,
 }
 impl LoopPlace {
@@ -24,7 +24,7 @@ impl LoopPlace {
     }
 }
 impl BodyCheck<'_, '_> {
-    fn loop_place(&self, id: ExprId) -> Option<LoopPlace> {
+    pub(super) fn loop_place(&self, id: ExprId) -> Option<LoopPlace> {
         match self.body.exprs[id] {
             Expr::Name(_) => match self.out.res[id]? {
                 root @ (Res::Local(_) | Res::Def(_)) => Some(LoopPlace {

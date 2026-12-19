@@ -33,7 +33,7 @@ fn originalSubject(stage: Stage): int {
 fn mutableSubject(input: Stage): int {
   let stage = input
   const result = match (stage) { .Won(_) => stage.amount, _ => -8 }
-  stage = .Empty
+  stage = .Empty; _ = stage
   return result
 }
 fn nested(box: Box): int {
@@ -48,7 +48,7 @@ fn recordSnapshot(input: Box, replacement: Box): int {
   let box = input
   if (box.stage is .Won) {
     const saved = box
-    box = replacement
+    box = replacement; _ = box
     return saved.stage.amount
   }
   return -12
@@ -57,7 +57,7 @@ fn snapshot(input: Stage): int {
   let stage = input
   if (stage is .Won) {
     const saved = stage
-    stage = .Empty
+    stage = .Empty; _ = stage
     return saved.amount
   }
   return -10

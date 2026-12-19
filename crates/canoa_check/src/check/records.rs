@@ -18,6 +18,7 @@ mod tests {
                 const wrapped: Box<User> = box(user)
                 let copied = forward(1, wrapped)
                 copied.value.name = "Grace"
+                _ = copied
                 const { value } = wrapped
                 const name: string = value.name
                 print(name)

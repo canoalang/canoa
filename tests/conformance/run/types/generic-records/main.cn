@@ -8,12 +8,12 @@ export fn main() {
   const initial: User = { name: "Ada", age: 20 }
   const wrapped: Box<User> = box(initial)
   let copied = forward("unused", wrapped)
-  copied.value.name = "Changed"
+  copied.value.name = "Changed"; _ = copied
   assert(initial.name == "Ada" && wrapped.value.name == "Ada")
   assert(sameSecond(1, wrapped, box(initial)))
   const { value } = wrapped
   let unpacked = value
-  unpacked.age = 88
+  unpacked.age = 88; _ = unpacked
   assert(wrapped.value.age == 20)
   const spread: Box<User> = { ...wrapped }
   assert(same(spread, wrapped))
@@ -22,10 +22,10 @@ export fn main() {
   copiedList[0].value.age += 1
   assert(boxList[0].value.age == 20)
   let sliced = copySlice(boxList)
-  sliced[0].value.age = 55
+  sliced[0].value.age = 55; _ = sliced
   assert(boxList[0].value.age == 20)
   copiedList[0] = wrapped
-  copiedList[0].value.name = "Array store"
+  copiedList[0].value.name = "Array store"; _ = copiedList
   assert(wrapped.value.name == "Ada")
   let filled = filledNumbers()
   filled[0].value[0] = 9
@@ -42,17 +42,17 @@ export fn main() {
   const other: Box<User> = box(initial)
   let target: Box<User> = box(initial)
   target = other
-  target.value.name = "Stored"
+  target.value.name = "Stored"; _ = target
   assert(other.value.name == "Ada")
   let outer: Container<User> = { boxed: wrapped }
   outer.boxed = other
-  outer.boxed.value.age = 99
+  outer.boxed.value.age = 99; _ = outer
   assert(other.value.age == 20)
 
   const replacement: User[] = [initial]
   let listBox: Box<User[]> = { value: replacement }
   listBox.value = replacement
-  listBox.value[0].age = 77
+  listBox.value[0].age = 77; _ = listBox
   assert(replacement[0].age == 20)
   const secondListBox: Box<User[]> = { value: replacement }
   assert(sameSecond("unused", secondListBox, box(replacement)))

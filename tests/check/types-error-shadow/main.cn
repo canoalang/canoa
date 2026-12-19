@@ -10,5 +10,5 @@ fn wrongTarget(): Result<int, UserError> {
 
 export fn ordinaryRecord() {
   let value: UserError = { message: "before" }
-  value.message = "after"
+  value.message = "after" //~ dead-change
 }

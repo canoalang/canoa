@@ -6,14 +6,14 @@ use canoa_project::{BuildOptions, Files, Goal, Request, Workspace};
 const SOURCE: &str = r#"
 export fn choose(mode: int): int {
   let value = 0
-  if (mode == 0) { value = 1 }
+  if (mode == 0) { value = 1; _ = value }
   value = 2
   return value
 }
 export fn nested(flag: bool): int {
   let value = 0
-  if (flag) { value = 1 }
-  value = 2
+  if (flag) { value = 1; _ = value }
+  value = 2; _ = value
   value = 3
   return value
 }
@@ -110,7 +110,11 @@ fn labeled() -> i::FileIr {
             "nested" => {
                 let outer = label(func);
                 let inner = label(func);
-                let mut body: Vec<_> = func.body.stmts.drain(1..4).collect();
+                let mut body: Vec<_> = func
+                    .body
+                    .stmts
+                    .drain(1..func.body.stmts.len() - 1)
+                    .collect();
                 let last = body.pop().unwrap();
                 let i::StmtKind::If { then, .. } = &mut body[0].kind else {
                     panic!("nested conditional")

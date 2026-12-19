@@ -6,7 +6,7 @@ export fn main() {
   const original = [1, 2, 3]
   let reversed = original.toReversed()
   assert(reversed.length == 3); assert(reversed[0] == 3); assert(reversed[2] == 1)
-  reversed[0] = 8
+  reversed[0] = 8; _ = reversed
   assert(original[0] == 1); assert(original[2] == 3)
   const twice = original.toReversed().toReversed()
   assert(twice[0] == 1); assert(twice[2] == 3)
