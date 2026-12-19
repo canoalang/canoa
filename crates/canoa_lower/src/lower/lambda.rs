@@ -668,6 +668,7 @@ impl Function<'_, '_> {
             result,
             used: false,
         });
+        let outer_result = self.result.replace(ty);
         let outer_loops = std::mem::take(&mut self.loop_labels);
         let outer_copies = std::mem::take(&mut self.copied_loops);
         let mut stmts = Vec::new();
@@ -688,6 +689,7 @@ impl Function<'_, '_> {
                 stmts.push(self.assign_result(result.expect("a value result"), value, origin));
             }
         }
+        self.result = outer_result;
         self.loop_labels = outer_loops;
         self.copied_loops = outer_copies;
         self.local_ids = outer_ids;

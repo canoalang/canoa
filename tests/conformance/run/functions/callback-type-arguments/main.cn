@@ -1,0 +1,55 @@
+// The type argument of a callback method is written, or comes from the expected type (types 6.4).
+type Point = { x: int, label?: string }
+
+enum Shape { Dot, Line(length: int) }
+
+type Problem = { text: string }
+
+fn whole(x: int): int {
+  return x + 1
+}
+
+fn points(xs: int[]): Point[] {
+  return xs.map((x) => ({ x }))
+}
+
+fn shapes(xs: int[]): Shape[] {
+  return xs.map((x) => x == 0 ? .Dot : .Line(x))
+}
+
+fn parse(n: int): Result<int, string> {
+  return n > 0 ? .Ok(n) : .Err("low")
+}
+
+fn named(n: int): Result<Point, Problem> {
+  const point: Result<Point, string> = parse(n).map((x) => ({ x, label: "ok" }))
+  return point.mapErr((text) => ({ text }))
+}
+
+fn tried(n: int): Result<int, Error> {
+  const value = try parse(n).mapErr((text) => Error(`bad ${text}`))
+  return .Ok(value * 2)
+}
+
+export fn main() {
+  const xs = [0, 1, 2]
+  print(points(xs))
+  print(shapes(xs))
+  const halves: float[] = xs.map((x) => x)
+  print(halves.map((x) => x / 2))
+  print(xs.map<int?>((x) => x == 1 ? null : x))
+  print(xs.map<int>(whole))
+  const pairs: Point[] = xs.flatMap((x) => [{ x }, { x: x * 10 }])
+  print(pairs.length)
+  print(xs.flatMap<Shape>((x) => x == 0 ? [] : [.Line(x), .Dot]))
+  const even: int[] = xs.reduce([], (all, x) => x % 2 == 0 ? [...all, x] : all)
+  print(even)
+  print(xs.reduce<float>(0, (total, x) => total + x / 2))
+  const sum: float = xs.reduce(1, (total, x) => total + x / 4)
+  print(sum)
+  print(named(3))
+  print(named(0))
+  print(tried(3))
+  print(tried(0))
+  print(parse(1).map<string>((n) => `n${n}`))
+}

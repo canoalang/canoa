@@ -1,0 +1,108 @@
+// A `try` in a lambda that is called in place leaves the lambda only, and the changes before it stay.
+fn half(n: int): Result<int, string> {
+  if (n % 2 != 0) {
+    return .Err(`odd ${n}`)
+  }
+  return .Ok(n.div(2))
+}
+
+fn check(n: int): Result<void, string> {
+  _ = try half(n)
+  return .Ok()
+}
+
+fn collect(&out: int[], &count: int, values: int[]): string[] {
+  const results: Result<string, string>[] = values.map((n) => {
+    count += 1
+    const h = try half(n)
+    out.push(h)
+    return .Ok(`half ${h}`)
+  })
+  let texts: string[] = []
+  for (const result of results) {
+    match (result) {
+      .Ok(text) => texts.push(text),
+      .Err(text) => texts.push(text),
+    }
+  }
+  return texts
+}
+
+fn rows(&seen: string[], values: int[][]): Result<int, Error> {
+  const results: Result<int, Error>[] = values.map((row) => {
+    let total = 0
+    for (const n of row) {
+      try check(n)
+      seen.push(`${n}`)
+      total += try half(n)
+    }
+    return .Ok(total)
+  })
+  let sum = 0
+  for (const result of results) {
+    sum += try result
+  }
+  return .Ok(sum)
+}
+
+// The inner lambda leaves itself, not the outer one.
+fn nested(&steps: int, values: int[][]): Result<int[], string>[] {
+  return values.map((row) => {
+    const parts: Result<int, string>[] = row.map((n) => {
+      steps += 1
+      return .Ok((try half(n)) + steps)
+    })
+    let all: int[] = []
+    for (const part of parts) {
+      all.push(try part)
+    }
+    steps += 100
+    return .Ok(all)
+  })
+}
+
+type Log = { lines: string[] }
+
+impl Log {
+  fn read(&self, values: int[]): Result<int, string>[] {
+    return values.map((n) => {
+      self.lines.push(`in ${n}`)
+      const h = try half(n)
+      self.lines.push(`out ${h}`)
+      return .Ok(h)
+    })
+  }
+}
+
+fn shared(values: int[]): int {
+  let seen = 0
+  const results: Result<int, string>[] = values.map((n) => {
+    seen += 1
+    const h = try half(n)
+    seen += 10
+    return .Ok(h)
+  })
+  return seen * 10 + results.length
+}
+
+export fn main() {
+  let out: int[] = []
+  let count = 0
+  print(collect(&out, &count, [2, 3, 8]))
+  print(out)
+  print(count)
+
+  let seen: string[] = []
+  print(rows(&seen, [[2, 4], [6, 7, 8]]))
+  print(seen)
+  print(rows(&seen, [[2, 4], [6]]))
+
+  let steps = 0
+  print(nested(&steps, [[2, 4], [6, 7], [8]]))
+  print(steps)
+
+  let log: Log = { lines: [] }
+  print(log.read([4, 5]))
+  print(log)
+  print(shared([2, 3, 4]))
+}

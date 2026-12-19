@@ -4912,7 +4912,23 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         }
         if matches!(intrinsic, Some("result.map" | "result.mapErr")) && args.len() == 1 {
             let argument = arg_expr(&args[0]);
-            self.value(argument, Some(params[0]));
+            let position = usize::from(intrinsic == Some("result.mapErr"));
+            // `try` converts the error itself, so the function does not give the type of the new error.
+            let expected = expected.filter(|_| {
+                position == 0
+                    || self.typing.contexts[id.index()]
+                        .partial_result
+                        .is_none_or(|partial| !self.is_core_error(partial.error))
+            });
+            let prelude_result = self.sigs.prelude_result;
+            let wanted = self.callback_type(type_args, id, expected, |ty| match ty {
+                TypeData::Named(def, arguments) if prelude_result == Some(*def) => {
+                    arguments.get(position).copied()
+                }
+                _ => None,
+            });
+            let wanted = self.callback_with_result(params[0], wanted);
+            self.value(argument, Some(wanted));
             // The callback keeps its own type: its result is the new type argument.
             self.out.exprs[argument] = self.out.uncoerced[argument];
             let mapped = match self.table.values[self.out.uncoerced[argument]] {
@@ -4926,7 +4942,6 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             if matches!(self.table.values[mapped], TypeData::Error) {
                 return mapped;
             }
-            let position = usize::from(intrinsic == Some("result.mapErr"));
             if position == 1 && matches!(self.table.values[mapped], TypeData::Void) {
                 self.error(
                     "type-mismatch",
@@ -4939,7 +4954,13 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             return self.table.put(TypeData::Named(def, arguments));
         }
         if intrinsic == Some("array.reduce") && args.len() == 2 {
-            let start = self.value(arg_expr(&args[0]), None);
+            let start = arg_expr(&args[0]);
+            let literal = collections::numeric_literal(self.body, start).is_some();
+            let expected = expected.filter(|_| literal || self.generic_context_form(start));
+            let whole = expected;
+            let wanted = self.callback_type(type_args, id, expected, |_| whole);
+            let found = self.value(start, wanted);
+            let start = wanted.unwrap_or(found);
             let TypeData::Fn {
                 params: callback, ..
             } = self.table.values[params[1]].clone()
@@ -4957,7 +4978,17 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         }
         if matches!(intrinsic, Some("array.map" | "array.flatMap")) && args.len() == 1 {
             let argument = arg_expr(&args[0]);
-            self.value(argument, Some(params[0]));
+            let flat = intrinsic == Some("array.flatMap");
+            let wanted = self.callback_type(type_args, id, expected, |ty| match ty {
+                TypeData::Array(element) => Some(*element),
+                _ => None,
+            });
+            let wanted = match wanted {
+                Some(element) if flat => Some(self.table.put(TypeData::Array(element))),
+                wanted => wanted,
+            };
+            let wanted = self.callback_with_result(params[0], wanted);
+            self.value(argument, Some(wanted));
             // The callback keeps its own type: its result is the element type of the array.
             self.out.exprs[argument] = self.out.uncoerced[argument];
             let mapped = match self.table.values[self.out.uncoerced[argument]] {
@@ -4965,7 +4996,6 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 _ => self.table.put(TypeData::Error),
             };
             self.callee = outer_callee;
-            let flat = intrinsic == Some("array.flatMap");
             if !flat && matches!(self.table.values[mapped], TypeData::Void) {
                 let mut diagnostic = diag(
                     "void-value",

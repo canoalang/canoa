@@ -9,6 +9,15 @@ struct Candidate {
     expected: bool,
 }
 
+/// The prelude methods whose type argument is the result of the callback.
+const CALLBACK_METHODS: [&str; 5] = [
+    "array.map",
+    "array.flatMap",
+    "array.reduce",
+    "result.map",
+    "result.mapErr",
+];
+
 impl BodyCheck<'_, '_> {
     pub(super) fn type_parameters(&self) -> &[crate::TypeParamTy] {
         self.item
@@ -538,7 +547,7 @@ impl BodyCheck<'_, '_> {
         failed
     }
 
-    fn generic_context_form(&self, expression: ExprId) -> bool {
+    pub(super) fn generic_context_form(&self, expression: ExprId) -> bool {
         if self.empty_array(expression)
             || self.needs_variant_context(expression)
             || matches!(
@@ -563,6 +572,54 @@ impl BodyCheck<'_, '_> {
     pub(super) fn display_argument_problem(&mut self, ty: TypeId) -> Option<&'static str> {
         (!crate::resolve::displayable(&self.table.signature(ty), self.type_parameters(), self.sigs))
             .then_some("it contains a value without Display")
+    }
+
+    /// The type argument `U` of a method of `CALLBACK_METHODS` that the call writes, or that the expected
+    /// type of the call gives with `pick` (types 6.4, steps 1 and 5).
+    pub(super) fn callback_type(
+        &mut self,
+        written: &[crate::TypeExprId],
+        call: ExprId,
+        expected: Option<TypeId>,
+        pick: impl FnOnce(&TypeData) -> Option<TypeId>,
+    ) -> Option<TypeId> {
+        if written.len() > 1 {
+            self.error(
+                "type-argument-count",
+                self.spans.exprs[call],
+                format!(
+                    "This function takes 1 type arguments, and {} are given.",
+                    written.len()
+                ),
+            );
+        }
+        if let Some(&written) = written.first() {
+            return Some(self.local_type(written));
+        }
+        expected
+            .and_then(|expected| pick(&self.table.values[expected]))
+            .filter(|&ty| !matches!(self.table.values[ty], TypeData::Error))
+    }
+
+    /// The type of a callback with the result that its type argument gives.
+    pub(super) fn callback_with_result(
+        &mut self,
+        callback: TypeId,
+        result: Option<TypeId>,
+    ) -> TypeId {
+        match (self.table.values[callback].clone(), result) {
+            (
+                TypeData::Fn {
+                    params, is_async, ..
+                },
+                Some(result),
+            ) => self.table.put(TypeData::Fn {
+                params,
+                result,
+                is_async,
+            }),
+            _ => callback,
+        }
     }
 
     pub(super) fn instantiate_call(
@@ -630,7 +687,10 @@ impl BodyCheck<'_, '_> {
             _ => None,
         };
         let Some((type_params, declared_params, declared_result, is_async)) = signature else {
-            if !written.is_empty() {
+            let callback = matches!(self.out.res[callee], Some(Res::Def(def))
+                if matches!(&self.sigs.defs[&def].kind, DefKind::Fn { intrinsic: Some(key), .. }
+                    if CALLBACK_METHODS.contains(&key.as_ref())));
+            if !written.is_empty() && !callback {
                 self.error(
                     "type-argument-count",
                     self.spans.exprs[call],
@@ -1579,9 +1639,11 @@ mod display_tests {
                 Some(name)
             );
         }
-        assert!(
-            crate::closed_error_type_name(&Ty::Named(box_id, Box::from([Ty::Param(0)])), &sigs)
-                .is_none()
+        let open = Ty::Named(box_id, Box::from([Ty::Param(0)]));
+        assert_eq!(
+            crate::closed_error_type_name(&open, &sigs).as_deref(),
+            Some("Box")
         );
+        assert!(crate::closed_error_type_name(&Ty::Array(Box::new(open)), &sigs).is_none());
     }
 }

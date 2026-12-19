@@ -1,0 +1,18 @@
+export fn main() {
+  const xs = [1, 2]
+  const a: string[] = xs.map((x) => x) //~ type-mismatch
+  const b = xs.map<string>((x) => x) //~ type-mismatch
+  const c = xs.map<int, int>((x) => x) //~ type-argument-count
+  const d = xs.filter<int>((x) => x > 1) //~ type-argument-count
+  const e: string[] = xs.reduce([], (all, x) => [...all, x]) //~ type-mismatch
+  const r: Result<int, string> = .Ok(1)
+  const f: Result<string, string> = r.map((x) => x) //~ type-mismatch
+  const g = xs.reduce([], (all, x) => all) //~ empty-array-no-type
+  print(a)
+  print(b)
+  print(c)
+  print(d)
+  print(e)
+  print(f)
+  print(g)
+}

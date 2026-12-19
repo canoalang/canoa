@@ -1,0 +1,15 @@
+[{ x: 0, label: null }, { x: 1, label: null }, { x: 2, label: null }]
+[Dot, Line(1), Line(2)]
+[0, 0.5, 1]
+[0, null, 2]
+[1, 2, 3]
+6
+[Line(1), Dot, Line(2), Dot]
+[0, 2]
+1.5
+1.75
+Ok({ x: 3, label: "ok" })
+Err({ text: "low" })
+Ok(6)
+Err(Error: bad low)
+Ok("n1")

@@ -1,0 +1,11 @@
+["half 1", "odd 3", "half 4"]
+[1, 4]
+3
+Err(string: odd 7)
+["2", "4", "6"]
+Ok(6)
+[Ok([2, 4]), Err("odd 7"), Ok([109])]
+205
+[Ok(2), Err("odd 5")]
+{ lines: ["in 4", "out 2", "in 5"] }
+233

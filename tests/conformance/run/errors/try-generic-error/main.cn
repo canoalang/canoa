@@ -1,0 +1,42 @@
+// The name of a converted error is the declared name, also when its arguments hold a type parameter (ERR1).
+type Rejected<T> = { value: T, reason: string }
+
+enum Problem<T> { Empty, Bad(value: T) }
+
+fn accept<T>(value: T, ok: bool): Result<T, Rejected<T>> {
+  if (ok) {
+    return .Ok(value)
+  }
+  return .Err({ value, reason: "no" })
+}
+
+fn pick<T>(values: T[]): Result<T, Problem<T>> {
+  if (values.length == 0) {
+    return .Err(.Empty)
+  }
+  return .Err(.Bad(values[0]))
+}
+
+fn checked<T extends Display>(value: T, ok: bool): Result<T, Error> {
+  return .Ok(try accept(value, ok))
+}
+
+fn picked<T extends Display>(values: T[]): Result<T, Error> {
+  return .Ok(try pick(values))
+}
+
+fn show<T extends Display>(result: Result<T, Error>) {
+  match (result) {
+    .Ok(value) => print(value),
+    .Err(error) => print(`${error.name} / ${error.message}`),
+  }
+}
+
+export fn main() {
+  show(checked(1, true))
+  show(checked(1, false))
+  show(checked(["a"], false))
+  show(picked(["x"]))
+  const none: int[] = []
+  show(picked(none))
+}

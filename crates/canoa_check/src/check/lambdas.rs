@@ -451,16 +451,8 @@ impl BodyCheck<'_, '_> {
     }
 
     /// Whether the body holds `try`, which an inlined lambda cannot leave with yet.
-    fn lambda_exits_early(&self, lambda: ExprId) -> bool {
-        let range = self.spans.exprs[lambda];
-        self.body.exprs.iter().any(|(id, expr)| {
-            let span = self.spans.exprs[id];
-            matches!(expr, Expr::Try(_)) && range.start <= span.start && span.end <= range.end
-        })
-    }
-
     /// The lambdas that the lowering keeps as a value. A lambda that only calls reach is written
-    /// where it is called, unless its `try` has to leave it.
+    /// where it is called.
     pub(super) fn find_lambda_values(&mut self) {
         self.out.lambda_values.clear();
         let callees: canoa_base::FxHashSet<_> = self
@@ -476,16 +468,7 @@ impl BodyCheck<'_, '_> {
         let mut values = Vec::new();
         for (id, expr) in self.body.exprs.iter() {
             let lambda = match (expr, self.out.res[id]) {
-                (Expr::Lambda { .. }, _) => {
-                    if self.lambda_exits_early(id)
-                        && self.captured_names(id).iter().any(|(_, local)| {
-                            !self.capturable(*local) && !in_place(self.body.locals[*local].kind)
-                        })
-                    {
-                        values.push(id);
-                    }
-                    (!bound.contains(&id)).then_some(id)
-                }
+                (Expr::Lambda { .. }, _) => (!bound.contains(&id)).then_some(id),
                 (Expr::Name(_), Some(Res::Local(local))) => self.local_lambdas.get(&local).copied(),
                 _ => None,
             };
@@ -578,9 +561,7 @@ impl BodyCheck<'_, '_> {
                     self.diagnostics.push(diagnostic);
                     continue;
                 }
-                let what = if in_place(kind) && self.lambda_exits_early(lambda) {
-                    "A `try` in a lambda that names a place of the caller"
-                } else if self.local_lambdas.get(&local) == Some(&lambda) {
+                let what = if self.local_lambdas.get(&local) == Some(&lambda) {
                     "A lambda that calls itself"
                 } else if matches!(self.table.values[self.out.locals[local]], TypeData::Foreign) {
                     "A lambda capture of a foreign value"
@@ -798,17 +779,13 @@ mod tests {
 
     #[test]
     fn lambda_values_without_a_lowering_stay_gated() {
-        for source in [
-            "fn g(): Result<int, string> { return .Ok(1) }; fn run(&n: int): Result<int, string> { [1].forEach((x) => { n += try g() }); return .Ok(n) }",
-            "fn wrap<T>(fs: ((x: T) => T)[], value: T): T { return fs[0](value) }; export fn run() { print(wrap([(x: int) => x], 2)) }",
-        ] {
-            let (_, _, typed) = checked(source);
-            assert!(
-                typed.diagnostics.iter().any(|d| d.code.0 == 2699),
-                "{source}: {:?}",
-                typed.diagnostics
-            );
-        }
+        let source = "fn wrap<T>(fs: ((x: T) => T)[], value: T): T { return fs[0](value) }; export fn run() { print(wrap([(x: int) => x], 2)) }";
+        let (_, _, typed) = checked(source);
+        assert!(
+            typed.diagnostics.iter().any(|d| d.code.0 == 2699),
+            "{:?}",
+            typed.diagnostics
+        );
     }
     #[test]
     fn lambda_values_share_and_keep_their_captures() {

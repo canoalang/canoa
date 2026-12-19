@@ -4024,6 +4024,22 @@ impl<'a, 'b> Function<'a, 'b> {
             h::Expr::Try(operand) => {
                 let value = self.expr(operand, out, true);
                 let mut value = self.convert_error(value, origin);
+                if self.inline.is_some() {
+                    let held = self.return_error(value, out, origin);
+                    let i::Type::Named { args, .. } = &self.ctx.out.types[held.ty] else {
+                        unreachable!("checked try operand")
+                    };
+                    let success = args[0];
+                    if success == i::TypeId(0) {
+                        return self.void_marker(success, origin);
+                    }
+                    let step = i::Step::Payload {
+                        variant: 0,
+                        field: 0,
+                    };
+                    let value = equality::project(held, step, success);
+                    return self.convert_and_store(value, ty, store);
+                }
                 if !self.copied_loops.is_empty() {
                     value = self.return_error(value, out, origin);
                 }
@@ -6894,7 +6910,8 @@ impl<'a, 'b> Function<'a, 'b> {
         self.leave_copied_loops(at + 1, None, out);
         self.loop_labels[at].1
     }
-    /// Returns the error of a `try` in a loop over a copy, after the copy is stored back.
+    /// Leaves the function, or the lambda that is written in place, with the error of `value`. The copies of
+    /// the loops around the `try` are stored back first.
     fn return_error(
         &mut self,
         value: i::Expr,
@@ -6926,7 +6943,12 @@ impl<'a, 'b> Function<'a, 'b> {
         );
         let mut stmts = Vec::new();
         let returned = self.leave_copied_loops(0, Some(returned), &mut stmts);
-        stmts.push(stmt(i::StmtKind::Return(returned), origin));
+        let leave = if self.inline.is_some() {
+            i::StmtKind::Break(Some(self.inline_return(returned, &mut stmts, origin)))
+        } else {
+            i::StmtKind::Return(returned)
+        };
+        stmts.push(stmt(leave, origin));
         out.push(stmt(
             i::StmtKind::If {
                 cond: equality::variant_test(held.clone(), 1, origin),

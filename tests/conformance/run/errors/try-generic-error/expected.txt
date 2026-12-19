@@ -1,0 +1,5 @@
+1
+Rejected / { value: 1, reason: "no" }
+Rejected / { value: ["a"], reason: "no" }
+Problem / Bad("x")
+Problem / Empty

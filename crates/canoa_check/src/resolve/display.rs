@@ -107,9 +107,8 @@ pub(crate) fn displayable(ty: &Ty, owner: &[TypeParamTy], sigs: &Signatures) -> 
     }
 }
 
-/// ERR1 name of a closed error type. Declaration names omit only the root's
-/// arguments; structural names retain the written forms of all nested types.
-/// No declaration fields are expanded when deciding closedness.
+/// ERR1 name of an error type. The name of a declared type has no arguments, so it is known also when they
+/// hold a type parameter; a structural name has the written forms of all nested types, which must be closed.
 pub fn closed_error_type_name(ty: &Ty, sigs: &Signatures) -> Option<String> {
     fn expand(ty: &Ty, sigs: &Signatures, aliases: &mut FxHashSet<DefId>) -> Option<Ty> {
         let mut ty = ty.clone();
@@ -189,10 +188,8 @@ pub fn closed_error_type_name(ty: &Ty, sigs: &Signatures) -> Option<String> {
     }
     let mut aliases = FxHashSet::default();
     let root = expand(ty, sigs, &mut aliases)?;
-    let name = written(&root, sigs, &aliases)?;
-    Some(if let Ty::Named(def, _) = root {
-        sigs.defs.get(&def)?.name.to_string()
-    } else {
-        name
-    })
+    if let Ty::Named(def, _) = root {
+        return Some(sigs.defs.get(&def)?.name.to_string());
+    }
+    written(&root, sigs, &aliases)
 }
