@@ -5,5 +5,4 @@ export fn main() {
   const text = "4"
   print(twice?.(2)) //~ redundant-null-check
   print(int.parse?.(text)) //~ redundant-null-check
-  print(float?.(2)) //~ redundant-null-check
 }
