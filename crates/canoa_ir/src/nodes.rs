@@ -183,6 +183,21 @@ pub fn byte_type(types: &IdVec<TypeId, Type>) -> TypeId {
 }
 
 impl FileIr {
+    /// The type of the value that native code returns for the result of an `extern fn`, and whether a failure of the
+    /// native code becomes an `Err`: `T` and `true` for `Result<T, Error>` (ERR5).
+    pub fn native_result(&self, result: TypeId) -> (TypeId, bool) {
+        let made = |ty: TypeId, name| match &self.types[ty] {
+            Type::Named { decl, args } if self.decls[*decl].name == Name::Made(name) => {
+                Some(&args[..])
+            }
+            _ => None,
+        };
+        match made(result, MadeName::Result) {
+            Some(&[value, error]) if made(error, MadeName::Error).is_some() => (value, true),
+            _ => (result, false),
+        }
+    }
+
     /// TYP7's greatest solution for Comparable on the implemented data types.
     pub fn comparable_types(&self) -> Vec<bool> {
         self.comparable_types_for(&[])

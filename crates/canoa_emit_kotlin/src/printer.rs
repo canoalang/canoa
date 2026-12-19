@@ -874,7 +874,8 @@ impl Printer<'_> {
     /// The body of an `extern fn`: the flush of `print` (STR7), then the native expression or the call of the
     /// host function, in the entry conversion of the result (interop, sections 3.3 and 9.4).
     fn native_body(&self, w: &mut CodeWriter, func: &Func) {
-        let (optional, ty) = match self.ty(func.result) {
+        let (value, fails) = self.ir.native_result(func.result);
+        let (optional, ty) = match self.ty(value) {
             Type::Optional(inner) => (true, self.ty(*inner)),
             ty => (false, ty),
         };
@@ -890,24 +891,49 @@ impl Printer<'_> {
             Type::Char => self.need(INT),
             _ => {}
         }
+        let text = |w: &mut CodeWriter| match func.inline_text(Target::Kotlin) {
+            Some(text) => w.mapped(text.origin, |w| w.text(&text.text)),
+            None => {
+                let args: Vec<_> = func
+                    .params
+                    .iter()
+                    .map(|param| spell(&func.locals[param.local].name))
+                    .collect();
+                w.text(&format!("cn_h_{}({})", raw(&func.name), args.join(", ")));
+            }
+        };
         w.indented(|w| {
             w.newline();
             w.text("cnFlush()");
             w.newline();
-            w.text(&format!("return {head}("));
-            match func.inline_text(Target::Kotlin) {
-                Some(text) => w.mapped(text.origin, |w| w.text(&text.text)),
-                None => {
-                    let args: Vec<_> = func
-                        .params
-                        .iter()
-                        .map(|param| spell(&func.locals[param.local].name))
-                        .collect();
-                    let name = raw(&func.name);
-                    w.text(&format!("cn_h_{name}({})", args.join(", ")));
-                }
+            if !fails {
+                w.text(&format!("return {head}("));
+                text(w);
+                return w.text(&format!("){tail}"));
             }
-            w.text(&format!("){tail}"));
+            let value_type = self.type_name(ty);
+            let optional = if optional { "?" } else { "" };
+            let types = format!("<{value_type}{optional}, CnError>");
+            w.text("try {");
+            w.indented(|w| {
+                w.newline();
+                if *ty == Type::Void {
+                    text(w);
+                    w.newline();
+                    return w.text(&format!("return Result.Ok{types}(Unit)"));
+                }
+                w.text(&format!("return Result.Ok{types}({head}("));
+                text(w);
+                w.text(&format!("){tail})"));
+            });
+            w.newline();
+            w.text("} catch (cn_e: Exception) {");
+            w.indented(|w| {
+                w.newline();
+                w.text(&format!("return Result.Err{types}(cnError(cn_e))"));
+            });
+            w.newline();
+            w.text("}");
         });
         w.newline();
         w.text("}");

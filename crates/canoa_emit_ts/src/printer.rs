@@ -88,13 +88,14 @@ enum Rt {
     CharFrom,
     CharTrap,
     Flush,
+    ErrorIn,
 }
 
 const RESULT_TYPE: u128 = 1 << 126;
 const ERROR_TYPE: u128 = 1 << 127;
 const WRITER_TYPE: u128 = 1 << 125;
 
-const RT_NAMES: [&str; 62] = [
+const RT_NAMES: [&str; 63] = [
     "cn_args",
     "cn_assert",
     "cn_convTrap",
@@ -157,6 +158,7 @@ const RT_NAMES: [&str; 62] = [
     "cn_charFrom",
     "cn_charTrap",
     "cn_flush",
+    "cn_error",
 ];
 
 /// The reserved words of TypeScript and the globals that the printed forms name. A user name among them is
@@ -1193,12 +1195,12 @@ impl<'a> Printer<'a> {
     /// The body of an `extern fn`: the flush of `print` (STR7), the native expression or the call of the host
     /// function, then the entry conversion of the result (interop, sections 3.3 and 9.4).
     fn native_body(&self, w: &mut CodeWriter, func: &Func) {
-        let result = func.result;
+        let (result, fails) = self.ir.native_result(func.result);
         let raw = |w: &mut CodeWriter| match func.inline_text(Target::Ts) {
             Some(text) => {
                 w.text("(");
                 w.mapped(text.origin, |w| w.text(&text.text));
-                w.text(");");
+                w.text(")");
             }
             None => {
                 let args: Vec<_> = func
@@ -1206,7 +1208,7 @@ impl<'a> Printer<'a> {
                     .iter()
                     .map(|param| spell(&func.locals[param.local].name))
                     .collect();
-                w.text(&format!("{}({});", host_name(func), args.join(", ")));
+                w.text(&format!("{}({})", host_name(func), args.join(", ")));
             }
         };
         w.text("{");
@@ -1215,36 +1217,69 @@ impl<'a> Printer<'a> {
             self.rt(w, Rt::Flush);
             w.text("();");
             w.newline();
-            let (optional, ty) = match self.ty(result) {
-                Type::Optional(inner) => (true, self.ty(*inner)),
-                ty => (false, ty),
-            };
-            let kept = accepted(ty, "cn_v");
-            if !optional && kept == "cn_v" && refused(ty, "cn_v").is_none() {
-                w.text("return ");
-                return raw(w);
+            if !fails {
+                return self.native_value(w, result, raw, |value| format!("return {value};"));
             }
-            w.text("const cn_v = ");
-            raw(w);
-            w.newline();
-            if let Some((refused, trap)) = refused(ty, "cn_v") {
-                w.text(&if optional {
-                    format!("if (cn_v != null && ({refused})) ")
-                } else {
-                    format!("if ({refused}) ")
-                });
-                self.rt(w, trap);
-                w.text("();");
+            w.text("try {");
+            w.indented(|w| {
                 w.newline();
-            }
-            w.text(&match (optional, kept.as_str()) {
-                (true, "cn_v") => "return cn_v ?? undefined;".into(),
-                (true, kept) => format!("return cn_v == null ? undefined : {kept};"),
-                (false, kept) => format!("return {kept};"),
+                self.native_value(w, result, raw, |value| {
+                    format!("return {{ kind: \"Ok\", value: {value} }};")
+                });
             });
+            w.newline();
+            w.text("} catch (cn_e) {");
+            w.indented(|w| {
+                w.newline();
+                w.text("return { kind: \"Err\", error: ");
+                self.rt(w, Rt::ErrorIn);
+                w.text("(cn_e) };");
+            });
+            w.newline();
+            w.text("}");
         });
         w.newline();
         w.text("}");
+    }
+
+    /// The statements that take the value of native code and give it, converted, to `done` (interop, section 9.4).
+    fn native_value(
+        &self,
+        w: &mut CodeWriter,
+        result: TypeId,
+        raw: impl Fn(&mut CodeWriter),
+        done: impl Fn(&str) -> String,
+    ) {
+        let (optional, ty) = match self.ty(result) {
+            Type::Optional(inner) => (true, self.ty(*inner)),
+            ty => (false, ty),
+        };
+        if matches!(ty, Type::Void) {
+            raw(w);
+            w.text(";");
+            w.newline();
+            return w.text(&done("undefined"));
+        }
+        w.text("const cn_v = ");
+        raw(w);
+        w.text(";");
+        w.newline();
+        if let Some((refused, trap)) = refused(ty, "cn_v") {
+            w.text(&if optional {
+                format!("if (cn_v != null && ({refused})) ")
+            } else {
+                format!("if ({refused}) ")
+            });
+            self.rt(w, trap);
+            w.text("();");
+            w.newline();
+        }
+        let kept = accepted(ty, "cn_v");
+        w.text(&done(&match (optional, kept.as_str()) {
+            (true, "cn_v") => "cn_v ?? undefined".into(),
+            (true, kept) => format!("cn_v == null ? undefined : {kept}"),
+            (false, _) => kept,
+        }));
     }
 
     fn func(&self, w: &mut CodeWriter, func: &Func) {

@@ -1,0 +1,58 @@
+// A failure of native code is the `Err` of an `extern fn` with the result `Result<T, Error>` (interop, section 3.7).
+extern fn readSetting(key: string): Result<string, Error>
+export extern fn readCount(key: string): Result<int, Error>
+extern fn save(key: string): Result<void, Error>
+
+extern fn parse(text: string): Result<int, Error> {
+  ts`JSON.parse(text)`
+  rust`text.parse::<i64>()`
+  swift`parseText(text)`
+  kotlin`text.toLong()`
+}
+extern fn lookup(key: string): Result<int?, Error> {
+  ts`key === "" ? null : lookupText(key)`
+  rust`if key.is_empty() { Ok(None) } else { crate::host::lookup_text(key).map(Some) }`
+  swift`key.isEmpty ? nil : lookupText(key)`
+  kotlin`if (key.isEmpty()) null else conformance.lookupText(key)`
+}
+
+ts`import { lookupText } from "./host.ts";`
+
+fn describe(value: Result<string, Error>): string {
+  return match (value) {
+    .Ok(text) => `ok ${text}`,
+    .Err(error) => `failed: ${error.message}`
+  }
+}
+
+fn total(keys: string[]): Result<int, Error> {
+  let sum = 0
+  for (const key of keys) {
+    sum += try readCount(key)
+  }
+  return .Ok(sum)
+}
+
+export fn main() {
+  print(describe(readSetting("a")))
+  print(describe(readSetting("")))
+  print(total(["a", "bb"]))
+  match (total(["a", ""])) {
+    .Ok(sum) => print(sum),
+    .Err(error) => print(error.message)
+  }
+  print(save("a"))
+  match (save("")) {
+    .Ok(_) => print("saved"),
+    .Err(error) => print(error.message)
+  }
+  print(parse("12"))
+  match (parse("x")) {
+    .Ok(value) => print(value),
+    .Err(error) => print(error.message.count() > 0)
+  }
+  print(lookup(""))
+  print(lookup("abc"))
+  // A failed check of the value is a trap, not an `Err`.
+  print(parse("9007199254740992"))
+}

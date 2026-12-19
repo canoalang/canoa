@@ -1,0 +1,10 @@
+ok <a>
+failed: no such key
+Ok(3)
+no such key
+Ok()
+no such key
+Ok(12)
+true
+Ok(null)
+Ok(3)

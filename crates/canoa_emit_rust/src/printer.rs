@@ -1566,20 +1566,34 @@ impl<'a> Body<'a> {
     /// The body of an `extern fn`: the flush of `print` (STR7), then the native expression or the call of the
     /// host function, in the entry conversion of the result (interop, sections 3.3 and 9.4).
     fn native_body(&self, w: &mut CodeWriter) {
-        let checked = match self.ty(self.func.result) {
-            Type::Int => Some(format!("{}(cn_v)", self.m.rt("int_in"))),
+        let (value, fails) = self.m.ir.native_result(self.func.result);
+        let int_in = self.m.rt("int_in");
+        let check = match self.ty(value) {
+            Type::Int => Some(int_in),
             Type::Optional(inner) if *self.ty(*inner) == Type::Int => {
-                Some(format!("cn_v.map({})", self.m.rt("int_in")))
+                Some(format!("|cn_v| cn_v.map({int_in})"))
             }
             _ => None,
+        };
+        let checked = if fails {
+            let check = check.map_or(String::new(), |check| format!(".map({check})"));
+            Some(format!("cn_v{check}.map_err({})", self.m.rt("error_in")))
+        } else {
+            check.map(|_| match self.ty(value) {
+                Type::Int => format!("{}(cn_v)", self.m.rt("int_in")),
+                _ => format!("cn_v.map({})", self.m.rt("int_in")),
+            })
         };
         w.text("{");
         w.indented(|w| {
             w.newline();
             w.text(&format!("{}();", self.m.rt("cn_flush")));
             w.newline();
-            if checked.is_some() {
-                let ty = self.type_text(self.func.result, false);
+            if fails {
+                // The host chooses the error type of its `Result`.
+                w.text("let cn_v = ");
+            } else if checked.is_some() {
+                let ty = self.type_text(value, false);
                 w.text(&format!("let cn_v: {ty} = "));
             }
             match self.func.inline_text(Target::Rust) {

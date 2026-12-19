@@ -1456,6 +1456,12 @@ nonisolated public struct CnError: Sendable, CnEq {
     public let name: String
     public let message: String
     nonisolated public init(_ message: String) { self.name = "Error"; self.message = message }
+    /// The failure of native code: the simple name of its type and its text.
+    public init(_ error: any Swift.Error) {
+        let path = String(describing: Swift.type(of: error)).prefix { $0 != "<" }
+        self.name = path.split(separator: ".").last.map { String($0) } ?? "Error"
+        self.message = String(describing: error)
+    }
     nonisolated public init(name: String, message: String) { self.name = name; self.message = message }
     nonisolated public func cnEq(_ other: CnError) -> Bool { cnStrEq(name, other.name) && cnStrEq(message, other.message) }
     nonisolated public func cnShow() -> String { name.isEmpty ? message : message.isEmpty ? name : name + ": " + message }

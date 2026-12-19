@@ -105,5 +105,7 @@ export declare class CnError {
     constructor(name: string, message: string);
 }
 export declare function cn_errorFrom(name: string, message: string): CnError;
+/** The `Error` of a native failure (ERR5); a trap and a limit go on. */
+export declare function cn_error(e: unknown): CnError;
 export declare function cn_errorEq(left: CnError, right: CnError): boolean;
 export declare function cn_errorShow(value: CnError): string;

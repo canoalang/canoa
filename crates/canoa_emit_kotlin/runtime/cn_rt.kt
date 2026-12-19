@@ -1046,6 +1046,11 @@ fun <T, E> cnResultErr(result: Result<T, E>): E? = if (result is Result.Err) res
 
 // Opaque immutable failure values (ERR5).
 class CnError(@JvmField val name: String, @JvmField val message: String)
+/** The `Error` of a native failure; a trap and a cancellation go on. */
+fun cnError(e: Exception): CnError {
+    if (e is CnTrap || e is kotlin.coroutines.cancellation.CancellationException) throw e
+    return CnError(e::class.simpleName ?: "Error", e.message ?: "")
+}
 fun cnErrorEq(left: CnError, right: CnError): Boolean = left.name == right.name && left.message == right.message
 fun cnShowError(value: CnError): String = if (value.name.isEmpty()) value.message else if (value.message.isEmpty()) value.name else value.name + ": " + value.message
 

@@ -1169,6 +1169,13 @@ impl CnError {
 pub fn error_from(name: String, message: String) -> std::sync::Arc<CnError> {
     std::sync::Arc::new(CnError { name, message })
 }
+/// The `Error` of a native failure: the simple name of its type and its text.
+pub fn error_in<E: std::fmt::Display>(error: E) -> std::sync::Arc<CnError> {
+    let path = std::any::type_name::<E>();
+    let path = path.split('<').next().unwrap_or(path);
+    let name = path.rsplit("::").next().unwrap_or(path);
+    error_from(name.to_owned(), error.to_string())
+}
 pub fn error_name(value: &CnError) -> &str {
     &value.name
 }

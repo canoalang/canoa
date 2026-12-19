@@ -1525,29 +1525,55 @@ impl<'a> File<'a> {
     /// The body of an `extern fn`: the flush of `print` (STR7), then the native expression or the call of the
     /// host function, in the entry conversion of the result (interop, sections 3.3 and 9.4).
     fn native_body(&self, w: &mut CodeWriter, f: &Func) {
-        let (head, tail) = match self.ty(f.result) {
+        let (value, fails) = self.ir.native_result(f.result);
+        let (head, tail) = match self.ty(value) {
             Type::Int => ("cnIntIn", ""),
             Type::Optional(inner) if *self.ty(*inner) == Type::Int => ("", ".map(cnIntIn)"),
             _ => ("", ""),
+        };
+        let text = |w: &mut CodeWriter| match f.inline_text(Target::Swift) {
+            Some(text) => w.mapped(text.origin, |w| w.text(&text.text)),
+            None => {
+                let args: Vec<_> = f
+                    .params
+                    .iter()
+                    .map(|p| swift_name(&plain_name(&f.locals[p.local].name)))
+                    .collect();
+                let name = swift_name(&public_name(&f.name));
+                w.text(&format!("{name}({})", args.join(", ")));
+            }
         };
         w.indented(|w| {
             w.newline();
             w.text("cnFlushOut()");
             w.newline();
-            w.text(&format!("return {head}("));
-            match f.inline_text(Target::Swift) {
-                Some(text) => w.mapped(text.origin, |w| w.text(&text.text)),
-                None => {
-                    let args: Vec<_> = f
-                        .params
-                        .iter()
-                        .map(|p| swift_name(&plain_name(&f.locals[p.local].name)))
-                        .collect();
-                    let name = swift_name(&public_name(&f.name));
-                    w.text(&format!("{name}({})", args.join(", ")));
-                }
+            if !fails {
+                w.text(&format!("return {head}("));
+                text(w);
+                return w.text(&format!("){tail}"));
             }
-            w.text(&format!("){tail}"));
+            w.text("do {");
+            w.indented(|w| {
+                w.newline();
+                if *self.ty(value) == Type::Void {
+                    w.text("try ");
+                    text(w);
+                    w.newline();
+                    return w.text("return .ok(CnVoid())");
+                }
+                w.text(&format!("let cn_v: {} = try ", self.type_name(value)));
+                text(w);
+                w.newline();
+                w.text(&format!("return .ok({head}(cn_v){tail})"));
+            });
+            w.newline();
+            w.text("} catch {");
+            w.indented(|w| {
+                w.newline();
+                w.text("return .err(CnError(error))");
+            });
+            w.newline();
+            w.text("}");
         });
         w.newline();
         w.text("}");

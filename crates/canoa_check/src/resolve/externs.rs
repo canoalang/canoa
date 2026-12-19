@@ -107,14 +107,17 @@ fn later(what: &str) -> String {
 /// top of the value (interop, section 9.4).
 fn unchecked(result: &Ty, sigs: &Signatures) -> Option<&'static str> {
     let number = |ty: &Ty| matches!(ty, Ty::Int | Ty::Fixed(_) | Ty::Char);
-    let top = match result {
-        Ty::Optional(inner) => inner,
+    // A failure of the native code becomes the `Err` of `Result<T, Error>` (ERR5).
+    let value = match result {
+        Ty::Named(_, args) if is_error_result(result, sigs) => &args[0],
         _ => result,
+    };
+    let top = match value {
+        Ty::Optional(inner) => inner,
+        _ => value,
     };
     if holds(result, sigs, &|ty| matches!(ty, Ty::Fn { .. })) {
         Some("A function value at the native boundary")
-    } else if is_error_result(result, sigs) {
-        Some("An `extern fn` that returns a `Result<T, Error>`")
     } else if !number(top) && holds(top, sigs, &number) {
         Some("A number or a `char` inside the result of an `extern fn`")
     } else {

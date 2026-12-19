@@ -566,5 +566,11 @@ export class CnError {
     constructor(name, message) { this.name = name; this.message = message; Object.freeze(this); }
 }
 export function cn_errorFrom(name, message) { return new CnError(name, message); }
+/** The `Error` of a native failure (ERR5); a trap and a limit go on. */
+export function cn_error(e) {
+    if (cn_isTrap(e) || cn_isLimit(e))
+        throw e;
+    return e instanceof Error ? new CnError(e.name, e.message) : new CnError("Error", String(e));
+}
 export function cn_errorEq(left, right) { return left.name === right.name && left.message === right.message; }
 export function cn_errorShow(value) { return value.name.length === 0 ? value.message : value.message.length === 0 ? value.name : `${value.name}: ${value.message}`; }
