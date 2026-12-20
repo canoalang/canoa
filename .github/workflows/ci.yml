@@ -42,7 +42,7 @@ jobs:
       - run: python3 ci/record.py install -- ./ci/install.sh linux
       - run: python3 ci/record.py format -- cargo fmt --check
       - run: python3 ci/record.py clippy -- cargo clippy --workspace --all-targets -- -D warnings
-      - run: python3 ci/record.py workspace -- cargo test --workspace -- --test-threads=1
+      - run: python3 ci/record.py workspace -- cargo test --workspace --no-fail-fast -- --test-threads=1
       - name: Check both supported native TypeScript compilers
         env:
           CANOA_NATIVE_TS_TESTS: '1'
@@ -152,7 +152,7 @@ jobs:
           path: target/ci/gradle/gradle-9.8.1-bin.zip
           key: gradle-9.8.1-${{ runner.os }}-${{ hashFiles('ci/install-gradle.sh', 'ci/fetch-verified.sh') }}
       - run: python3 ci/record.py install -- ./ci/install.sh macos
-      - run: python3 ci/record.py workspace -- cargo test --workspace -- --test-threads=1
+      - run: python3 ci/record.py workspace -- cargo test --workspace --no-fail-fast -- --test-threads=1
       - name: Check both supported native TypeScript compilers
         env:
           CANOA_NATIVE_TS_TESTS: '1'
@@ -216,6 +216,8 @@ jobs:
           retention-days: 14
   windows:
     runs-on: windows-2025
+    env:
+      PYTHONUTF8: '1' # The scripts read the UTF-8 output of the tools.
     steps:
       - uses: actions/checkout@v4
       - run: python ci/record.py checkout -- git rev-parse HEAD
@@ -227,7 +229,7 @@ jobs:
           bun-version: '1.4'
       - run: python -B -m unittest discover -s ci -p test_record.py
       - run: python ci/record.py install -- pwsh -NoProfile -File ci/install.ps1
-      - run: python ci/record.py workspace -- cargo test --workspace -- --test-threads=1
+      - run: python ci/record.py workspace -- cargo test --workspace --no-fail-fast -- --test-threads=1
       - name: Check both supported native TypeScript compilers
         env:
           CANOA_NATIVE_TS_TESTS: '1'
