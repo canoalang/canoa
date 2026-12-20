@@ -1,0 +1,5 @@
+// VAL12, VAL13: the values of a call are read before the call starts, so this is legal.
+fn add(&n: int, by: int) { n += by }
+export fn f(&xs: int[]) {
+  add(&xs[0], xs.length)
+}

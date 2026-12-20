@@ -1,0 +1,1 @@
+export async fn load(id: int): Promise<string> { return "" } //~ unknown-type

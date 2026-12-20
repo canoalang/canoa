@@ -1,0 +1,1 @@
+export fn oldest(ages: Record<string, int>): int { return 0 } //~ unknown-type

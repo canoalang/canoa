@@ -1,0 +1,4 @@
+export fn f(x: float) {
+  const h = Math.f16round(x) //~ unknown-member
+  print(h)
+}

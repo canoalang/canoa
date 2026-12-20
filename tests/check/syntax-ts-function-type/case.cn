@@ -1,0 +1,6 @@
+export fn close() {}
+
+export fn f() {
+  let onDone: Function = close //~ unknown-type
+  onDone()
+}

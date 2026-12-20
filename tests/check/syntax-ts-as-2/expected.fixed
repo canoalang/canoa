@@ -1,0 +1,4 @@
+export fn f() {
+  const sizes = [1, 2, 3]
+  print(sizes.length)
+}

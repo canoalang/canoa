@@ -1,0 +1,5 @@
+export fn f(price: float, tax: float) {
+const total = price
+  + tax //~ dropped-value dropped-value
+  print(total)
+}

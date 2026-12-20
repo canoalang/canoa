@@ -1,0 +1,2 @@
+Canoa 0.1 has no `finally`. Write the code after the block, and before each `return` in it.
+`defer` comes in a later release.

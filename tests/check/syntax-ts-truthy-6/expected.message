@@ -1,0 +1,1 @@
+`name` is a `string`, not a `bool`. Write `!name.isEmpty`.

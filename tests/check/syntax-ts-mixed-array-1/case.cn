@@ -1,0 +1,3 @@
+export fn f() {
+  const row = [1, "two"]; row.map((x) => x) //~ array-is-tuple
+}

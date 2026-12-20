@@ -1,0 +1,1 @@
+`++` and `--` are statements, and give no value. Write `count++` on a line of its own, then use `count`.

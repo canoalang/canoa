@@ -1,0 +1,15 @@
+// VAL13, X6: `&` on a place that cannot change.
+type Todo = { title: string, done: bool }
+fn finish(&todo: Todo) { todo.done = true }
+fn grow(&n: int) { n += 1 }
+fn make(): Todo { return { title: "new", done: false } }
+export fn f(n: int, &xs: int[]) {
+  const todo = make()
+  finish(&todo) //~ X6
+  grow(&n) //~ X6
+  for (const x of xs) { grow(&x) } //~ X6
+  const pair: [int, string] = [1, "a"]
+  grow(&pair[0]) //~ X6
+  finish(&make()) //~ X6
+  grow(&xs[0])
+}

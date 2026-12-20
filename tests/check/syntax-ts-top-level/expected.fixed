@@ -1,0 +1,6 @@
+const names = ["Ann", "Bo"]
+export fn main() {
+  for (const n of names) {
+    print(n)
+  }
+}

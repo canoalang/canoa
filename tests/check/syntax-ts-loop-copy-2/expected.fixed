@@ -1,0 +1,5 @@
+export type Todo = { title: string, done: bool }
+
+export fn f(&xs: Todo[]) {
+  for (&x of xs) { x.done = true }
+}

@@ -1,0 +1,4 @@
+export async fn f() {
+  const res = await fetch("/api/users") //~ unknown-name
+  print(res.isErr)
+}

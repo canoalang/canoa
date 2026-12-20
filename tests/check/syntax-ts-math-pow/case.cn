@@ -1,0 +1,4 @@
+export fn f(side: int) {
+  const area = Math.pow(side, 2) //~ unknown-member
+  print(area)
+}

@@ -1,0 +1,6 @@
+export type Todo = { title: string, done: bool }
+
+export fn f(todo: Todo, change: Todo) {
+  const next = { ...todo, ...change }
+  print(next.title)
+}

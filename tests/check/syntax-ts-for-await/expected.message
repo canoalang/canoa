@@ -1,0 +1,1 @@
+Canoa 0.1 has no async loop. Await each task in a plain `for`: `for (const t of tasks) { const x = await t }`.

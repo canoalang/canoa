@@ -1,0 +1,6 @@
+export fn f() {
+let low = 0, high = 10 //~ ts-multi-binding
+  low += 1
+  high += low
+  print(high)
+}

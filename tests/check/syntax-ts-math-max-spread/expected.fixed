@@ -1,0 +1,4 @@
+export fn f(scores: int[]) {
+  const top = scores.max()
+  print(top ?? 0)
+}

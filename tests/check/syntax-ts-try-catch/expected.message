@@ -1,0 +1,1 @@
+Canoa has no `try ... catch`. `try f()` passes a failure to the caller; to handle it here write `match (f()) { .Ok(x) => ..., .Err(e) => ... }`.

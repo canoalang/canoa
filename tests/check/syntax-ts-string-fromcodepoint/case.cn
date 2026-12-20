@@ -1,0 +1,4 @@
+export fn f() {
+  const smile = String.fromCodePoint(0x1F600) //~ unknown-name
+  print(smile)
+}

@@ -7,6 +7,7 @@ publish.workspace = true
 
 [dependencies]
 canoa_base.workspace = true
+canoa_syntax.workspace = true
 canoa_project.workspace = true
 canoa_host.workspace = true
 serde_json.workspace = true

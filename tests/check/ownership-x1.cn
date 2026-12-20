@@ -1,0 +1,17 @@
+// VAL13, X1: two `&` arguments of one call overlap. The receiver of a `&self` function counts.
+export type Cell = { count: int }
+export type Bag = { items: int[] }
+impl Bag {
+  fn take(&self, &from: int[]) { self.items.push(from.pop() ?? 0) }
+}
+fn swap(&a: int, &b: int) {
+  const t = a
+  a = b
+  b = t
+}
+export fn f(&xs: int[], &cell: Cell, &bag: Bag, i: int, j: int) {
+  swap(&xs[i], &xs[j]) //~ X1
+  swap(&cell.count, &cell.count) //~ X1
+  bag.take(&bag.items) //~ X1
+  xs.swap(i, j)
+}

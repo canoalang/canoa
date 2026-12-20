@@ -1,0 +1,1 @@
+Canoa has the 64-bit whole-number type `i64`, and `int` holds 53 bits: write `i64`.

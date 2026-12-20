@@ -1,0 +1,5 @@
+export type Todo = { title: string, done: bool }
+
+export fn f(&todos: Todo[]) {
+  for (const t of todos) { t.done = true } //~ assign-to-read-only
+}

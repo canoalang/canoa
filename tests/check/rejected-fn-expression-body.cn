@@ -1,0 +1,2 @@
+// SYN15: a `fn` has a block.
+export fn double(n: int): int => n * 2 //~ fn-expression-body

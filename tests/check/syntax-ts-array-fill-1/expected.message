@@ -1,0 +1,1 @@
+Canoa has no `fill`. Make a new array with `Array.filled(n, v)`, or set each element: `for (&x of xs) { x = v }`.

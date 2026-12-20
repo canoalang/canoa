@@ -1,0 +1,1 @@
+Canoa has no default export. Give the value a name and export it: `export const <name>: <T> = ...`.

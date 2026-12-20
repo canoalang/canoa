@@ -1,0 +1,6 @@
+export type Event = { day: string }
+
+export fn f(events: Event[]) {
+  const byDay = Object.groupBy(events, (e) => e.day) //~ unknown-name
+  print(byDay.size)
+}

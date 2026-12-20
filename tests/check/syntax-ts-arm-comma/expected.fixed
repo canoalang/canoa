@@ -1,0 +1,8 @@
+export enum Shape { Circle(radius: float), Square(side: float) }
+
+export fn f(shape: Shape): float {
+  return match (shape) {
+    .Circle(r) => r,
+    .Square(s) => s,
+  }
+}

@@ -1,0 +1,1 @@
+Canoa has scalars, not UTF-16 units: `string(char(65))`.

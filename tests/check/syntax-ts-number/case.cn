@@ -1,0 +1,4 @@
+export fn f() {
+  const count: number = 0 //~ unknown-type
+  print(count)
+}

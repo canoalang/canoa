@@ -1,0 +1,4 @@
+export fn f(groups: int[][]) {
+  const all = groups.flatMap((x) => x)
+  print(all.length)
+}

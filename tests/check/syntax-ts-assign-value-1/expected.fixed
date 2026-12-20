@@ -1,0 +1,4 @@
+export fn f(&low: int, &high: int) {
+high = 0
+low = high
+}

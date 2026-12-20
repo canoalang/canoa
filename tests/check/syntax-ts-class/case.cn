@@ -1,0 +1,6 @@
+export class Counter { //~ ts-class
+  count: int = 0
+  label: string = "clicks"
+  increment(): void { this.count = this.count + 1 }
+  text(): string { return `${this.label}: ${this.count}` }
+}

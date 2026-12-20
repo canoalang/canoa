@@ -1,0 +1,9 @@
+export fn f() {
+  let n = 0
+  do { //~ ts-do-while
+    n += 1
+    if (n == 2) { continue }
+    print(n)
+  } while (n < 3)
+  print(n)
+}

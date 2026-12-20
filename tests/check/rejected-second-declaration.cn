@@ -1,0 +1,11 @@
+// SYN15: one name has one declaration in a scope. An inner block may use the name again.
+export fn f(n: int) {
+  const a = n
+  print(a)
+  const a = n + 1 //~ duplicate-name
+  print(a)
+  if (n > 0) {
+    const a = "inner"
+    print(a)
+  }
+}

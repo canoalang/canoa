@@ -1,0 +1,1 @@
+export fn show(n) { print(n) } //~ missing-parameter-type

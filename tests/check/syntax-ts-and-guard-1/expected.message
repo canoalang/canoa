@@ -1,0 +1,1 @@
+`&&` takes `bool` values. Read through an optional with `?.`: `user?.address`.

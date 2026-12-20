@@ -1,0 +1,4 @@
+export fn f(text: string) {
+  const out = text.replace("a", "b") //~ unknown-member
+  print(out)
+}

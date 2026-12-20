@@ -1,0 +1,1 @@
+export enum Mode: string { Light = "light", Dark = "dark" }

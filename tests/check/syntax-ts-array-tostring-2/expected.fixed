@@ -1,0 +1,4 @@
+export fn f(xss: int[][]) {
+  const text = xss.join(",")
+  print(text)
+}

@@ -1,0 +1,4 @@
+export fn f() {
+  const grid = Array.filled(9, 0)
+  print(grid.length)
+}

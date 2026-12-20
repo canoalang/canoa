@@ -1,0 +1,4 @@
+export fn f() {
+  const smile = string(char(0x1F600))
+  print(smile)
+}

@@ -1,0 +1,3 @@
+"use strict" //~ top-level-statement
+
+export fn main() { print("hi") }

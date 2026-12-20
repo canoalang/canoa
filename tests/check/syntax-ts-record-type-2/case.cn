@@ -1,0 +1,1 @@
+export fn oldest(ages: { [key: string]: int }): int { return 0 } //~ ts-record-type

@@ -4,6 +4,7 @@
 
 mod api_check;
 mod build;
+mod import_rows;
 mod internal;
 mod json;
 mod memo;

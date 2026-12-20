@@ -1,0 +1,1 @@
+The indexes of an array are a range: `0..<xs.length`.

@@ -1,0 +1,1 @@
+`Mode` is an enum: write `.Light`. For text from outside: `Mode.from(text)`.

@@ -1,0 +1,2 @@
+export type Todo = { title: string, done: bool }
+impl Todo { fn empty(): Todo { return { title: "", done: false } } }

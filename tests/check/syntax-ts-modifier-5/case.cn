@@ -1,0 +1,3 @@
+abstract fn area(): float { return 0.0 } //~ ts-modifier
+
+export fn main() { print(area()) }

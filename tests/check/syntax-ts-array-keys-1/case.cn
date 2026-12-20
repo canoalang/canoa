@@ -1,0 +1,3 @@
+export fn f(names: string[]) {
+  for (const i of names.keys()) { print(i) } //~ unknown-member
+}

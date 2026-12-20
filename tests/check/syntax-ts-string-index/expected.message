@@ -1,0 +1,1 @@
+A `string` has no `[]`. Write `s.at(i)`, or `for (const c of s)`.

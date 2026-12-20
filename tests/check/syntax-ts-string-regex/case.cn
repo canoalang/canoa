@@ -1,0 +1,4 @@
+export fn f(text: string, pattern: string) {
+  const m = text.match(pattern) //~ unknown-member
+  print(m)
+}

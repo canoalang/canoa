@@ -1,0 +1,5 @@
+import * as process from "std:process"
+export fn f() {
+  const args = process.args()
+  print(args)
+}

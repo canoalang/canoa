@@ -1,0 +1,4 @@
+export fn f(text: string) {
+  const port = parseInt(text) //~ unknown-name
+  print(port)
+}

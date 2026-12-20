@@ -1,0 +1,1 @@
+A `const` binding protects the whole value, so Canoa has no `freeze`: `const o = ...`.

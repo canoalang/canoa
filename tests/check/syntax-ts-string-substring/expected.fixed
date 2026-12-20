@@ -1,0 +1,4 @@
+export fn f(text: string) {
+  const head = text.slice(0, 3)
+  print(head)
+}

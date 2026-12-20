@@ -1,0 +1,5 @@
+export fn f() {
+  let total = 3
+  total = total ** 2
+  print(total)
+}

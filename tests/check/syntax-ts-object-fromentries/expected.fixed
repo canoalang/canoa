@@ -1,0 +1,4 @@
+export fn f(pairs: [string, int][]) {
+  const ages = Map(pairs)
+  print(ages.size)
+}

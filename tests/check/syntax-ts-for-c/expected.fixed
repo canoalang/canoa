@@ -1,0 +1,5 @@
+export fn f(names: string[]) {
+for (const i of 0..<names.length) {
+  print(names[i])
+}
+}

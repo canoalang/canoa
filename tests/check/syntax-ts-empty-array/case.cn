@@ -1,0 +1,4 @@
+export fn f() {
+  const ids = [] //~ empty-array-no-type
+  print(ids.length)
+}

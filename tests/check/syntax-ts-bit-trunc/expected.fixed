@@ -1,0 +1,4 @@
+export fn f(price: float) {
+  const whole = Math.trunc(price)
+  print(whole)
+}

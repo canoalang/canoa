@@ -1,0 +1,26 @@
+// VAL13, X4: a running task holds no `&` place, and a shared variable does not cross an `await`.
+type Counter = { n: int }
+impl Counter {
+  async fn add(&self) { self.n += 1 }
+}
+let total = 0
+let counter: Counter = { n: 0 }
+let items: int[] = [1]
+async fn grow(&n: int) { n += 1 }
+async fn pause() { print("pause") }
+export async fn f() {
+  let n = 0
+  await grow(&n)
+  const first = spawn grow(&n) //~ X4
+  await first
+  let own: Counter = { n: 0 }
+  const second = spawn own.add() //~ X4
+  await second
+  await grow(&total) //~ X4
+  await counter.add() //~ X4
+  for (&x of items) { //~ X4
+    x += 1
+    await pause()
+  }
+  print(n + own.n)
+}

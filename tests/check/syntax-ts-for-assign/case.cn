@@ -1,0 +1,5 @@
+export type Todo = { title: string, done: bool }
+
+export fn f(todos: Todo[]) {
+  for (t of todos) { print(t.title) } //~ ts-for-assign
+}

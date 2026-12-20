@@ -1,0 +1,1 @@
+Canoa has no `describe`: write each test as `test "name" { ... }` at the top level, and call the set-up code in it.

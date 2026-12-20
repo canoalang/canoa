@@ -1,0 +1,4 @@
+export fn f() {
+  let data: any = null //~ unknown-type
+  print(data == null)
+}

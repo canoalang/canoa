@@ -169,15 +169,15 @@ impl BodyCheck<'_, '_> {
             let mut diagnostic = diag(
                 "try-error-type",
                 self.spans.exprs[id],
-                format!(
-                    "This Result has error type `{}`, but the function returns error type `{}`.",
-                    self.table.text(error, self.sigs),
-                    self.table.text(expected_error, self.sigs)
-                ),
+                self.try_error_message(operand, error, expected_error),
             );
             let span = self.spans.exprs[operand];
-            let text = self.text(operand);
-            let replacement = if matches!(self.body.exprs[operand], Expr::Call { .. }) {
+            let text = self.source(span);
+            let postfix = matches!(
+                self.body.exprs[operand],
+                Expr::Call { .. } | Expr::Name(_) | Expr::Member { .. } | Expr::Index { .. }
+            ) || self.body.parenthesized.contains(&operand);
+            let replacement = if postfix {
                 format!("{text}.mapErr((e) => e)")
             } else {
                 format!("({text}).mapErr((e) => e)")
@@ -193,9 +193,31 @@ impl BodyCheck<'_, '_> {
         }
         success
     }
+    /// The message of the row `ts-try-error`.
+    fn try_error_message(&self, operand: ExprId, error: TypeId, expected: TypeId) -> String {
+        let short = |span: Span, bare: &str| {
+            let words: Vec<_> = self.source(span).split_whitespace().collect();
+            let text = words.join(" ");
+            if text.chars().count() > 40 {
+                bare.to_owned()
+            } else {
+                text
+            }
+        };
+        let whole = self.spans.exprs[operand];
+        let function = match self.body.exprs[operand] {
+            Expr::Call { callee, .. } => self.spans.exprs[callee],
+            _ => whole,
+        };
+        crate::ts_rows::templates("ts-try-error")[0]
+            .replace("<f>", &short(function, "f"))
+            .replace("<E2>", &self.table.text(error, self.sigs))
+            .replace("<E>", &self.table.text(expected, self.sigs))
+            .replace("<call>", &short(whole, "call"))
+    }
     pub(super) fn dropped_result(&mut self, id: ExprId) {
         let span = self.spans.exprs[id];
-        let text = self.text(id);
+        let text = self.source(span);
         let mut diagnostic = diag(
             "dropped-result",
             span,

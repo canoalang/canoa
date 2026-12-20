@@ -1,0 +1,4 @@
+export fn f() {
+  const start = Date.now() //~ unknown-name
+  print(start)
+}

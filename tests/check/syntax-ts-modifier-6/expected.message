@@ -1,0 +1,1 @@
+A TypeScript name is declared with `extern`, `extern fn fetchJson(...): T`, or imported from `ts:global`.

@@ -1,0 +1,4 @@
+export fn f(a: int) {
+  const h = Math.imul(a, 31) //~ unknown-member
+  print(h)
+}

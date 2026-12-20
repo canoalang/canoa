@@ -1,0 +1,1 @@
+Canoa has no overloads: write one `fn` with an options record, or one `fn` for each form with a name of its own.

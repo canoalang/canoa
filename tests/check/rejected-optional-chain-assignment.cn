@@ -1,0 +1,5 @@
+// SYN15: an assignment needs a place that exists.
+export type Todo = { title: string, done: bool }
+export fn f(&todo: Todo?) {
+  todo?.done = true //~ assign-through-optional-chain
+}

@@ -473,7 +473,11 @@ impl Parser<'_> {
                 let message = format!(
                     "Canoa has no classes. Data is a record type, `type {name} = {{ ... }}`, and its functions go in `impl {name} {{ fn m(self) {{ ... }} }}`."
                 );
-                self.ts_item(TS_CLASS, message);
+                let word = self.pos;
+                if let Some((error, open)) = self.ts_item(TS_CLASS, message) {
+                    let fix = self.class_items(word, open);
+                    self.errors[error].fixes.extend(fix);
+                }
                 (K::TsForm, false)
             }
             K::Ident
@@ -500,16 +504,20 @@ impl Parser<'_> {
 
     /// An opaque item form, `class` or `namespace`: its tokens up to the `}` of its body (section 9.4).
     /// The span runs to the last token before the body (typescript-forms, section 2.3, rule 3).
-    fn ts_item(&mut self, code: Name, message: String) {
+    /// Returns the error and the `{` of the body.
+    fn ts_item(&mut self, code: Name, message: String) -> Option<(usize, usize)> {
         let start = self.here().start;
         self.bump_plain();
         while !self.at(K::LBrace) && !self.is_sync() {
             self.skip_group();
         }
-        self.error(code, Span::new(start, self.after_prev().start), message);
-        if self.at(K::LBrace) {
-            self.skip_group();
+        let error = self.error(code, Span::new(start, self.after_prev().start), message);
+        let open = self.pos;
+        if !self.at(K::LBrace) {
+            return None;
         }
+        self.skip_group();
+        Some((error?, open))
     }
 
     /// Whether the significant token `i` starts an opaque item: `class`, `namespace` or `module`.
@@ -686,7 +694,18 @@ impl Parser<'_> {
             self.error_fix(TYPE_WITHOUT_EQ, self.here(), message, fixes);
             self.record_type(false);
         } else if self.eat(K::Eq) {
+            let from = self.pos;
+            let errors = self.errors.len();
             self.ty();
+            if self
+                .nodes
+                .last()
+                .is_some_and(|node| node.kind == K::IntersectionType)
+                && self.errors.len() == errors + 1
+            {
+                let fix = self.joined_record(from);
+                self.errors[errors].fixes.extend(fix);
+            }
         }
     }
 
@@ -1128,6 +1147,7 @@ impl Parser<'_> {
             }
             K::SwitchKw => {
                 let start = self.here().start;
+                let word = self.pos;
                 self.bump();
                 let from = self.pos + 1;
                 self.head();
@@ -1135,9 +1155,14 @@ impl Parser<'_> {
                 let message = format!(
                     "Canoa has no `switch`. Write `match ({x}) {{ pattern => {{ ... }} }}`; an arm never falls through to the next."
                 );
-                self.error(TS_SWITCH, Span::new(start, self.end_offset()), message);
+                let error = self.error(TS_SWITCH, Span::new(start, self.end_offset()), message);
                 if self.at(K::LBrace) {
+                    let open = self.pos;
                     self.skip_group();
+                    if let Some(error) = error {
+                        let fix = self.switch_match(word, open);
+                        self.errors[error].fixes.extend(fix);
+                    }
                 }
                 K::TsForm
             }
@@ -1410,7 +1435,7 @@ impl Parser<'_> {
         if self.eat(K::AwaitKw) {
             row = Some((
                 TS_FOR_AWAIT,
-                "Canoa 0.1 has no async loop: `await` each task in a plain `for`.",
+                "Canoa 0.1 has no async loop. Await each task in a plain `for`: `for (const t of tasks) { const x = await t }`.",
             ));
             kind = K::TsForm;
         }
@@ -1505,11 +1530,18 @@ impl Parser<'_> {
         } else if row.is_none() && kind == K::ForStmt {
             self.no_parens(head);
         }
+        let mut three_parts = None;
         if let Some((code, message)) = row {
-            self.error(code, Span::new(at.start, self.end_offset()), message);
+            let error = self.error(code, Span::new(at.start, self.end_offset()), message);
+            three_parts = error.filter(|_| parens && code == TS_FOR_C);
             kind = K::TsForm;
         }
+        let close = self.pos - 1;
         self.body("for");
+        if let Some(error) = three_parts {
+            let fix = self.range_loop(at.start, head - 1, close);
+            self.errors[error].fixes.extend(fix);
+        }
         kind
     }
 
@@ -1563,7 +1595,16 @@ impl Parser<'_> {
             for _ in 0..len {
                 self.bump();
             }
+            let errors = self.errors.len();
             self.expr();
+            let second = self.span_at(op + 2);
+            let chain = self.errors[errors..]
+                .iter()
+                .position(|error| error.span == second);
+            if let Some(chain) = chain {
+                let fix = self.assign_lines(self.stmt_start);
+                self.errors[errors + chain].fixes.extend(fix);
+            }
             self.compound_assign(op);
             return K::AssignStmt;
         }
@@ -1600,7 +1641,12 @@ impl Parser<'_> {
         let text = format!("{x} = {x} {binary} {y}");
         let span = Span::new(self.span_at(self.stmt_start).start, self.end_offset());
         let fixes = vec![fix(format!("Write `{text}`"), safe, vec![(span, text)])];
-        let message = format!("Canoa has no `{binary}=`. Write `x = x {binary} y`.");
+        let (place, value) = (
+            self.part(self.stmt_start, op, "x"),
+            self.part(op + 1, self.pos, "y"),
+        );
+        let message =
+            format!("Canoa has no `{binary}=`. Write `{place} = {place} {binary} {value}`.");
         self.error_fix(TS_COMPOUND_ASSIGN, self.span_at(op), message, fixes);
     }
 }

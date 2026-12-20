@@ -1,0 +1,1 @@
+An `int` is always whole. For a `float` write `x.isFinite() && x % 1 == 0`.

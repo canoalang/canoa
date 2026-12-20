@@ -1,0 +1,4 @@
+export fn f(price: float) {
+  const whole = price | 0 //~ bit-operator-types
+  print(whole)
+}

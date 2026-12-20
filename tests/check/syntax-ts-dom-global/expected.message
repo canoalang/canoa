@@ -1,0 +1,1 @@
+`document` is a TypeScript global. Import it on a TypeScript target: `import { document } from "ts:global"`.

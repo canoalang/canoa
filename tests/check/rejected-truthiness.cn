@@ -1,0 +1,7 @@
+// SYN15, SYN17: only a `bool` is a condition.
+export fn f(count: int, name: string, found: int?, xs: int[]) {
+  if (count) { print("count") } //~ not-bool
+  while (name) { break } //~ not-bool
+  print(found ? "yes" : "no") //~ not-bool
+  print(!xs) //~ not-bool
+}

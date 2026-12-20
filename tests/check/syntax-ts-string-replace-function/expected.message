@@ -1,0 +1,1 @@
+`replaceAll` takes the replacement as a `string` in Canoa: write `text.split("x").join(r)`, where `r` is the replacement text.

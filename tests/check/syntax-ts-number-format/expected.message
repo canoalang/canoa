@@ -1,0 +1,1 @@
+Canoa 0.1 formats a number with `x.toFixed(d)` only, and has no locale.

@@ -5,7 +5,7 @@ use std::sync::Arc;
 use canoa_base::{Diagnostic, FileId, FxHashMap, FxHashSet, Platform, Severity, Target, par_map};
 use canoa_check::{
     Facts, FactsMode, FileHir, FileTypes, LocalFacts, SigError, SigPlace, Signatures, check,
-    fact_warnings, sig_diagnostic, solve_facts,
+    fact_warnings, refine_ts_rows, sig_diagnostic, solve_facts,
 };
 use canoa_ir::{
     EmitOptions, FileIr, LowerOptions, ModuleMeta, Output, OutputFile, SourceInfo, SpanMap,
@@ -524,6 +524,7 @@ impl Snapshot {
         types: &FileTypes,
         out: &mut Vec<(FileId, Diagnostic)>,
     ) {
+        let first = out.len();
         let step1 = slot.parse.errors.iter().chain(&slot.hir.diagnostics);
         out.extend(step1.map(|error| (file, error.clone())));
         out.extend(
@@ -538,6 +539,15 @@ impl Snapshot {
                 .map(|error| (file, self.sig_diagnostic(error))),
         );
         out.extend(types.diagnostics.iter().map(|error| (file, error.clone())));
+        // A file that is not UTF-8 has no text.
+        if slot.hir.text.is_empty() {
+            return;
+        }
+        for (_, diagnostic) in &mut out[first..] {
+            self.import_row(file, &slot.hir, diagnostic);
+        }
+        let hir = types.hir(&slot.hir);
+        refine_ts_rows(file, hir, types, &self.signatures, out, first);
     }
 
     /// The errors of steps 1 and 2 of the ten declaration files, as CN0003 (section 16, point 7).

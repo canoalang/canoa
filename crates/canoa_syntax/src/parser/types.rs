@@ -140,7 +140,7 @@ impl Parser<'_> {
         }
         self.close(m, K::IntersectionType);
         if !constraint {
-            // The fix of the row (one record with the fields of both) is not given in M1.
+            // `type_decl` gives the fix: one record with the fields of both.
             let message = "Canoa has no intersection type; `&` joins capabilities only in a constraint: `<T extends Equatable & Display>`.";
             if let Some(i) = self.error(TS_INTERSECTION, amp, message)
                 && records
@@ -492,8 +492,18 @@ impl Parser<'_> {
         let message = ts_modifier_message(word, &name);
         let error = self.error(TS_MODIFIER, self.span_at(i), message)?;
         if word != "declare" {
-            let edit = self.delete_word(i);
-            self.errors[error].fixes = vec![fix(format!("Remove `{word}`"), true, vec![edit])];
+            // The fix of the first `readonly` field covers the other fields of its record.
+            let mut edits = vec![self.delete_word(i)];
+            let mut at = i + 1;
+            while word == "readonly" && !matches!(self.kind_at(at), K::RBrace | K::RParen | EOF) {
+                if self.kind_at(at) == K::ReadonlyKw
+                    && (self.kind_at(at - 1) == K::Comma || self.nl_at(at))
+                {
+                    edits.push(self.delete_word(at));
+                }
+                at = self.group_end(at);
+            }
+            self.errors[error].fixes = vec![fix(format!("Remove `{word}`"), true, edits)];
         }
         Some(error)
     }

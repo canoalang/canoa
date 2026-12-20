@@ -20,9 +20,6 @@ use crate::{
     TypeExprId, TypeParam, TypeParamText, TypeText, UnOp, Variant, VariantText, Vis, Written,
 };
 
-/// The type names of the prelude that are not in the language of M1.
-const LATER_TYPES: [&str; 1] = ["Array"];
-
 fn unsigned_shift(span: Span, op: &str) -> canoa_base::Diagnostic {
     diag(
         "unsigned-shift",
@@ -44,7 +41,7 @@ const PRELUDE_MARKS: [&str; 6] = [
 ];
 
 /// The names that an `impl` of a user file cannot extend: the types and name spaces of the prelude.
-const PRELUDE_TYPES: [&str; 12] = [
+const PRELUDE_TYPES: [&str; 13] = [
     "int",
     "float",
     "bool",
@@ -57,10 +54,19 @@ const PRELUDE_TYPES: [&str; 12] = [
     "TextWriter",
     "Range",
     "Task",
+    "Array",
 ];
 
+/// The text with its first letter in upper case.
+fn first_upper(text: &str) -> String {
+    let mut chars = text.chars();
+    chars.next().map_or(String::new(), |first| {
+        format!("{}{}", first.to_ascii_uppercase(), chars.as_str())
+    })
+}
+
 pub(crate) fn is_prelude_impl_name(name: &str) -> bool {
-    PRELUDE_TYPES.contains(&name) || LATER_TYPES.contains(&name)
+    PRELUDE_TYPES.contains(&name)
 }
 
 pub(crate) fn build(file: FileId, text: &str, parse: &Parse) -> FileHir {
@@ -95,7 +101,7 @@ pub(crate) fn build(file: FileId, text: &str, parse: &Parse) -> FileHir {
     }
     b.top_level_statements();
     b.occurrences.sort_by_key(|o| (o.span.start, o.span.end));
-    FileHir {
+    let mut hir = FileHir {
         file,
         text: text.into(),
         names: b.names,
@@ -125,8 +131,13 @@ pub(crate) fn build(file: FileId, text: &str, parse: &Parse) -> FileHir {
             .filter(|d| d.severity == canoa_base::Severity::Error)
             .map(|d| (d.code, d.span))
             .collect(),
-        diagnostics: b.diagnostics,
-    }
+        diagnostics: Vec::new(),
+    };
+    let mut diagnostics = b.diagnostics;
+    let dropped = crate::diag::row("dropped-value").0;
+    diagnostics.retain(|d| d.code != dropped || !hir.cut_short(d.span));
+    hir.diagnostics = diagnostics;
+    hir
 }
 
 /// One body while it is built: the vectors of `Body` and `BodySpans`.
@@ -505,7 +516,17 @@ impl<'a> Builder<'a> {
 
     /// The name token of a declaration, with its occurrence.
     fn decl_name(&mut self, node: NodeId) -> (Symbol, Box<str>) {
-        match self.token(node, K::Ident).or_else(|| {
+        // `abstract` and `declare` before the word of the declaration are no names (row `ts-modifier`).
+        let word = self.syn.elems(node).into_iter().find(|el| match el {
+            El::Token(t) => !matches!(self.syn.tok_text(*t), "abstract" | "declare"),
+            El::Node(_) => false,
+        });
+        let after_word = |t: &u32| !matches!(word, Some(El::Token(word)) if *t < word);
+        let names = self.syn.elems(node).into_iter().filter_map(|el| match el {
+            El::Token(t) if self.syn.tok(t) == K::Ident => Some(t),
+            _ => None,
+        });
+        match names.into_iter().find(after_word).or_else(|| {
             self.prelude
                 .then(|| self.token(node, K::DeleteKw))
                 .flatten()
@@ -1012,8 +1033,7 @@ impl<'a> Builder<'a> {
         if user
             && let Some(t) = self.token(node, K::Ident)
             && (PRELUDE_TYPES.contains(&&*name_text)
-                || canoa_base::Fixed::named(&name_text).is_some()
-                || LATER_TYPES.contains(&&*name_text))
+                || canoa_base::Fixed::named(&name_text).is_some())
         {
             let message = format!(
                 "`impl` stands in the module that declares `{name_text}`. Write a plain function."
@@ -1354,14 +1374,32 @@ impl<'a> Builder<'a> {
         );
         let mut error = diag("exported-lambda", span, message);
         let params = self.child(lambda, |k| k == K::ParamList);
-        let typed = params.is_some_and(|list| {
-            self.syn
-                .children(list)
-                .into_iter()
-                .all(|p| self.child(p, is_type_kind).is_some())
+        // The types that the `const` writes stand for those that the lambda leaves out.
+        let written = self.child(node, |kind| kind == K::FnType);
+        let parts = written.map(|ty| self.syn.children(ty)).unwrap_or_default();
+        let written_result = parts.iter().rfind(|&&part| is_type_kind(self.kind(part)));
+        let written_params: Vec<_> = parts
+            .iter()
+            .find(|&&part| self.kind(part) == K::ParamList)
+            .map(|&list| self.syn.children(list))
+            .unwrap_or_default()
+            .into_iter()
+            .map(|param| self.child(param, is_type_kind))
+            .collect();
+        let typed = params.and_then(|list| {
+            let params = self.syn.children(list).into_iter().enumerate();
+            let params = params.map(|(index, param)| {
+                let text = self.syn.slice(self.span(param));
+                if self.child(param, is_type_kind).is_some() {
+                    return Some(text.to_owned());
+                }
+                let ty = (*written_params.get(index)?)?;
+                Some(format!("{text}: {}", self.syn.slice(self.span(ty))))
+            });
+            params.collect::<Option<Vec<_>>>()
         });
         let body = self.syn.children(lambda).last().copied();
-        if let (Some(params), Some(body), true) = (params, body, typed) {
+        if let (Some(params), Some(body)) = (typed, body) {
             let word = if self.token(node, K::PublicKw).is_some() {
                 "public"
             } else {
@@ -1372,6 +1410,7 @@ impl<'a> Builder<'a> {
                 .children(lambda)
                 .into_iter()
                 .find(|&c| is_type_kind(self.kind(c)) && Some(c) != Some(body))
+                .or(written_result.copied())
                 .map(|ty| format!(": {}", self.syn.slice(self.span(ty))))
                 .unwrap_or_default();
             let body_text = self.syn.slice(self.span(body));
@@ -1381,8 +1420,13 @@ impl<'a> Builder<'a> {
                 format!("{{ return {body_text} }}")
             };
             let text = format!(
-                "{word} fn {name}{}{result} {body_text}",
-                self.syn.slice(self.span(params))
+                "{word} {}fn {name}({}){result} {body_text}",
+                if self.token(lambda, K::AsyncKw).is_some() {
+                    "async "
+                } else {
+                    ""
+                },
+                params.join(", ")
             );
             error.fixes.push(fix(
                 self.file,
@@ -1401,14 +1445,27 @@ impl<'a> Builder<'a> {
             if self.kind(field) != K::FieldDecl {
                 continue;
             }
-            let token = self
+            let mut tokens = self
                 .syn
                 .elems(field)
                 .into_iter()
-                .find_map(|element| match element {
+                .filter_map(|element| match element {
                     El::Token(token) => Some(token),
                     El::Node(_) => None,
-                });
+                })
+                .peekable();
+            let mut token = tokens.next();
+            // A word of the row `ts-modifier` before the name is no name.
+            while let Some(word) = token
+                && matches!(
+                    self.syn.tok(word),
+                    K::ReadonlyKw | K::PrivateKw | K::ProtectedKw | K::PublicKw | K::StaticKw
+                )
+                && let Some(&next) = tokens.peek()
+                && !matches!(self.syn.tok(next), K::Colon | K::Question)
+            {
+                token = tokens.next();
+            }
             let name = match token {
                 Some(token) => {
                     let span = self.syn.tok_span(token);
@@ -1518,7 +1575,11 @@ impl<'a> Builder<'a> {
                 .map(|list| self.type_params(list))
                 .unwrap_or_default();
             self.check_generic_bounds(&type_params);
-            let ty = self.ty(target);
+            let ty = if self.kind(target) == K::UnionType {
+                self.union_type(target, Some((node, &name_text)))
+            } else {
+                self.ty(target)
+            };
             let decl = self.push_decl(DeclSig {
                 name: name_text,
                 vis,
@@ -1705,11 +1766,10 @@ impl<'a> Builder<'a> {
                     Some(Lit::Int(_)) => Some("int"),
                     _ => None,
                 });
-                let mut diagnostic = diag(
-                    "raw-value-enum",
-                    span,
-                    "An enum with raw values names their type: `enum Name: string { ... }` or `enum Name: int { ... }`.",
-                );
+                let message = crate::ts_rows::templates("ts-enum-raw")
+                    .remove(usize::from(inferred == Some("int")))
+                    .replace("<Name>", &name_text);
+                let mut diagnostic = diag("raw-value-enum", span, message);
                 if raw.is_none()
                     && type_params.is_empty()
                     && let Some(inferred) = inferred
@@ -2244,36 +2304,92 @@ impl<'a> Builder<'a> {
             .decls
             .iter()
             .any(|decl| &*decl.name == "main" && decl.owner.is_none());
-        for (i, &stmt) in stmts.iter().enumerate() {
+        let mut moved = false;
+        for &stmt in &stmts {
             let span = self.span(stmt);
-            let mut error = diag(
-                "top-level-statement",
-                span,
-                "A module holds declarations. Put this code in `export fn main()`.",
-            );
-            if i == 0 && !has_main {
-                let end = self.syn.text.len() as u32;
-                let mut edits: Vec<(Span, String)> = stmts
-                    .iter()
-                    .map(|&s| (self.span(s), String::new()))
-                    .collect();
-                let lines: Vec<String> = stmts
-                    .iter()
-                    .map(|&s| format!("  {}\n", self.syn.slice(self.span(s))))
-                    .collect();
-                edits.push((
-                    Span::new(end, end),
-                    format!("\nexport fn main() {{\n{}}}\n", lines.concat()),
-                ));
-                error.fixes.push(fix(
-                    self.file,
-                    "Move the statements into `export fn main()`",
-                    false,
-                    edits,
-                ));
-            }
+            let (message, row_fix) = self.statement_row(stmt).unwrap_or_else(|| {
+                let move_all = (!moved && !has_main).then(|| self.move_into_main(&stmts));
+                moved = true;
+                (
+                    crate::ts_rows::templates("ts-top-level").remove(0),
+                    move_all,
+                )
+            });
+            let mut error = diag("top-level-statement", span, message);
+            error.fixes.extend(row_fix);
             self.report(stmt, error);
         }
+    }
+
+    /// The fix of `ts-top-level`: every statement goes, in order, into a `main` at the place of the first one.
+    fn move_into_main(&self, stmts: &[NodeId]) -> canoa_base::Fix {
+        let mut edits = Vec::new();
+        let mut lines = String::new();
+        for &stmt in stmts {
+            let span = self.span(stmt);
+            for line in self.syn.slice(span).lines() {
+                let indent = if line.trim().is_empty() { "" } else { "  " };
+                lines.push_str(&format!("{indent}{line}\n"));
+            }
+            edits.push((span, String::new()));
+        }
+        edits[0].1 = format!("export fn main() {{\n{lines}}}");
+        let title = "Move the statements into `main`";
+        fix(self.file, title, false, edits)
+    }
+
+    /// The rows `ts-use-strict` and `ts-test-call`, for a statement at the top level.
+    fn statement_row(&self, stmt: NodeId) -> Option<(String, Option<canoa_base::Fix>)> {
+        let text = |node: NodeId| self.syn.slice(self.span(node));
+        let expr = *self.syn.children(stmt).first()?;
+        if matches!(text(expr), "\"use strict\"" | "'use strict'") {
+            let remove = crate::ts_rows::remove_line(self.file, self.syn.text, self.span(stmt));
+            return Some((
+                crate::ts_rows::templates("ts-use-strict").remove(0),
+                Some(remove),
+            ));
+        }
+        if self.kind(expr) != K::CallExpr {
+            return None;
+        }
+        let parts = self.syn.children(expr);
+        let name = text(*parts.first()?);
+        let args = self.syn.children(*parts.last()?);
+        let message = |index: usize| crate::ts_rows::templates("ts-test-call").remove(index);
+        if matches!(
+            name,
+            "describe" | "beforeEach" | "afterEach" | "beforeAll" | "afterAll"
+        ) {
+            return Some((message(1).replace("<name>", name), None));
+        }
+        let &[title, lambda] = args.as_slice() else {
+            return None;
+        };
+        let block = self.syn.children(lambda).last().copied()?;
+        let params = self.child(lambda, |kind| kind == K::ParamList)?;
+        if !matches!(name, "test" | "it")
+            || self.syn.first_token(title) != Some(K::StringLit)
+            || self.kind(lambda) != K::LambdaExpr
+            || self.kind(block) != K::Block
+            || !self.syn.children(params).is_empty()
+        {
+            return None;
+        }
+        let title = format!("\"{}\"", text(title).trim_matches(['"', '\'']));
+        let hole = title.trim_matches('"');
+        let hole = if hole.chars().count() > 40 {
+            "name"
+        } else {
+            hole
+        };
+        let write = format!("test {title} {}", text(block));
+        let write = fix(
+            self.file,
+            "Write a `test`",
+            true,
+            vec![(self.span(stmt), write)],
+        );
+        Some((message(0).replace("<name>", hole), Some(write)))
     }
 
     // ----- Types -----
@@ -2281,6 +2397,103 @@ impl<'a> Builder<'a> {
     fn new_type(&mut self, ty: TypeExpr, span: Span) -> TypeExprId {
         self.type_spans.push(span);
         self.types.push(ty)
+    }
+
+    /// The rows `ts-nullable`, `ts-literal-union` and `ts-union`; `decl`: the `type` whose right side is the union.
+    fn union_type(&mut self, node: NodeId, decl: Option<(NodeId, &str)>) -> TypeExprId {
+        let span = self.span(node);
+        let members = self.syn.children(node);
+        let text = |member: NodeId| self.syn.slice(self.span(member));
+        let absent = |member: &NodeId| matches!(text(*member), "null" | "undefined");
+        let literal = |member: NodeId| {
+            (self.kind(member) == K::LiteralType)
+                .then(|| self.syn.first_token(member))
+                .flatten()
+        };
+        let values: Vec<NodeId> = members.iter().copied().filter(|m| !absent(m)).collect();
+        let name = decl.map_or("Name", |(_, name)| name);
+        let all = |kind: K| members.iter().all(|&member| literal(member) == Some(kind));
+        let (message, variants, raw) = match values.as_slice() {
+            &[value] if values.len() < members.len() && literal(value).is_none() => {
+                let ty = text(value);
+                let ty = match self.kind(value) {
+                    K::FnType => format!("({ty})?"),
+                    K::OptionalType => ty.to_owned(),
+                    _ => format!("{ty}?"),
+                };
+                let error = diag(
+                    "union-type",
+                    span,
+                    crate::ts_rows::templates("ts-nullable")[0].replace("<T>?", &ty),
+                );
+                let write = fix(self.file, format!("Write `{ty}`"), true, vec![(span, ty)]);
+                let mut error = error;
+                error.fixes.push(write);
+                self.report(node, error);
+                return self.new_type(TypeExpr::Missing, span);
+            }
+            _ if all(K::StringLit) => {
+                let variants = members.iter().map(|&member| {
+                    let value = text(member).trim_matches(['"', '\'']);
+                    let name = value
+                        .split(|c: char| !c.is_ascii_alphanumeric())
+                        .map(first_upper)
+                        .collect::<String>();
+                    let digit = name.starts_with(|c: char| c.is_ascii_digit());
+                    let name = if digit { format!("V{name}") } else { name };
+                    Some((name, format!(" = \"{value}\"")))
+                });
+                let message = format!(
+                    "A set of strings is an enum with raw values: `enum {name}: string {{ ... }}`."
+                );
+                (message, variants.collect::<Option<Vec<_>>>(), ": string")
+            }
+            _ if all(K::IntLit) => {
+                let variants = members.iter().map(|&member| {
+                    let value = crate::check::integer(text(member))?;
+                    Some((format!("Value{value}"), format!(" = {}", text(member))))
+                });
+                let message = format!(
+                    "A set of numbers is an enum with raw values: `enum {name}: int {{ ... }}`."
+                );
+                (message, variants.collect(), ": int")
+            }
+            _ => {
+                let variants = members.iter().map(|&member| {
+                    if self.kind(member) != K::PathType {
+                        return None;
+                    }
+                    let path = text(member).split('<').next()?;
+                    let name = first_upper(path.rsplit('.').next()?.trim());
+                    Some((name, format!("(value: {})", text(member))))
+                });
+                let message =
+                    format!("Canoa has no union type. Write an enum: `enum {name} {{ ... }}`.");
+                (message, variants.collect(), "")
+            }
+        };
+        let mut error = diag("union-type", span, message);
+        if let (Some((decl, name)), Some(variants)) = (decl, variants)
+            && self.child(decl, |kind| kind == K::TypeParamList).is_none()
+            && let Some(word) = self.token(decl, K::TypeKw)
+        {
+            let mut names: Vec<_> = variants.iter().map(|(name, _)| name).collect();
+            names.sort_unstable();
+            names.dedup();
+            if names.len() == variants.len() && !names.iter().any(|name| name.is_empty()) {
+                let variants: Vec<_> = variants
+                    .iter()
+                    .map(|(name, rest)| format!("{name}{rest}"))
+                    .collect();
+                let whole = Span::new(self.syn.tok_span(word).start, span.end);
+                let text = format!("enum {name}{raw} {{ {} }}", variants.join(", "));
+                error
+                    .fixes
+                    .push(fix(self.file, "Write an enum", false, vec![(whole, text)]));
+            }
+        }
+        self.report(node, error);
+        self.new_type(TypeExpr::Missing, span)
     }
 
     fn ty(&mut self, node: NodeId) -> TypeExprId {
@@ -2302,13 +2515,6 @@ impl<'a> Builder<'a> {
                     })
                     .collect();
                 let args = self.child(node, |k| k == K::TypeArgList);
-                let first = idents.first().map(|&t| self.syn.tok_text(t));
-                let later = first.is_some_and(|name| LATER_TYPES.contains(&name));
-                if user && idents.len() == 1 && later {
-                    let what = format!("The type `{}`", first.expect("a later type has a name"));
-                    self.report(node, unsupported(span, &what));
-                    return self.new_type(TypeExpr::Missing, span);
-                }
                 let mut path = Vec::new();
                 for t in idents {
                     let at = self.syn.tok_span(t);
@@ -2426,17 +2632,7 @@ impl<'a> Builder<'a> {
                     span,
                 )
             }
-            K::UnionType => {
-                if user {
-                    let error = diag(
-                        "union-type",
-                        span,
-                        "Canoa has no union type. Write an enum: `enum <Name> { ... }`.",
-                    );
-                    self.report(node, error);
-                }
-                self.new_type(TypeExpr::Missing, span)
-            }
+            K::UnionType => self.union_type(node, None),
             kind => {
                 if user {
                     let what = match kind {
@@ -3209,7 +3405,30 @@ impl<'a> Builder<'a> {
                 message.push_str(" To continue the line above, end that line with the operator.");
             }
             let span = self.span(e);
-            self.report(e, diag("dropped-value", span, message));
+            let mut error = diag("dropped-value", span, message);
+            // The fix of `ts-dropped-value`: the operator goes to the end of the line above.
+            let above = self.syn.text[..span.start as usize].trim_end();
+            let sign = self.syn.text.as_bytes()[span.start as usize];
+            let gap = &self.syn.text[above.len()..span.start as usize];
+            let end = above.len() as u32;
+            if matches!(sign, b'+' | b'-')
+                && gap.contains('\n')
+                && b.stmt_spans.iter().any(|(_, span)| span.end == end)
+            {
+                let rest = self.syn.slice(Span::new(span.start + 1, span.end));
+                let rest = span.end - rest.trim_start().len() as u32;
+                let sign = char::from(sign);
+                error.fixes.push(fix(
+                    self.file,
+                    format!("Move `{sign}` to the end of the line above"),
+                    false,
+                    vec![
+                        (Span::new(end, end), format!(" {sign}")),
+                        (Span::new(span.start, rest), String::new()),
+                    ],
+                ));
+            }
+            self.report(e, error);
         }
         let value = if plus {
             self.expr_child(b, e)
@@ -4805,10 +5024,11 @@ mod tests {
                 CN2322 chained-comparison `a < 1 < 2`: `a < b < c` compares a `bool`. Write `a < b && b < c`.
                   fix Write `a < b && b < c`: 82..82 " && 1"
                 CN2614 dropped-value `-a`: This line computes a value and drops it. To continue the line above, end that line with the operator.
+                  fix Move `-` to the end of the line above: 90..90 " -", 93..94 ""
                 CN2341 local-fn `g`: A `fn` inside a function is not part of Canoa yet. Write a lambda in a `const`, or a private function of the module.
                 CN1201 missing-body `fn h()`: A function needs a body: `{ ... }`.
                 CN2211 top-level-statement `x = 1`: A module holds declarations. Put this code in `export fn main()`.
-                  fix Move the statements into `export fn main()`: 117..122 "", 123..123 "\nexport fn main() {\n  x = 1\n}\n"
+                  fix Move the statements into `main`: 117..122 "export fn main() {\n  x = 1\n}"
             "#]],
         );
     }

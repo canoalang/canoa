@@ -1,0 +1,5 @@
+// SYN15: an operator is not a function of a type. `==` comes from the capabilities.
+export type Vec = { x: float, y: float }
+impl Vec {
+  fn +(self, other: Vec): Vec { return { x: self.x + other.x, y: self.y + other.y } } //~ expected-token expected-token
+}

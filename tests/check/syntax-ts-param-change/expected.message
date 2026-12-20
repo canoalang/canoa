@@ -1,0 +1,1 @@
+`xs` is a parameter, and parameters are read-only. Write `&xs` to change the caller's value, or copy it: `let t = xs`.

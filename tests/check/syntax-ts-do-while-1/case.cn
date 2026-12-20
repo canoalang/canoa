@@ -1,0 +1,9 @@
+export fn next(): string { return "" }
+
+export fn f() {
+  let line = "a"
+do { //~ ts-do-while
+  line = next()
+} while (line != "")
+  print(line)
+}

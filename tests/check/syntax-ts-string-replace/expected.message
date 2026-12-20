@@ -1,0 +1,1 @@
+`replace` changes the first match only. Write `text.replaceAll(a, b)` for every match, or `text.splitOnce(a)` for the first.

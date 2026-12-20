@@ -1,0 +1,2 @@
+A `for` declares its own variable: `for (const t of ...)`.
+In TypeScript this loop assigns a variable that is declared before it.

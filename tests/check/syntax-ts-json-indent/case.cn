@@ -1,0 +1,6 @@
+export type Todo = { title: string }
+
+export fn f(todo: Todo) {
+  const text = JSON.stringify(todo, null, 2) //~ unknown-name
+  print(text)
+}

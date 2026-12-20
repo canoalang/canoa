@@ -1,0 +1,17 @@
+export extern type Node {
+  ts`Node`
+  rust`i64`
+  swift`Int`
+  kotlin`Long`
+}
+extern type Element {
+  ts`Element`
+  rust`i64`
+  swift`Int`
+  kotlin`Long`
+}
+
+export fn f(node: Node) {
+  const el = <Element>node //~ ts-as
+  print(el)
+}

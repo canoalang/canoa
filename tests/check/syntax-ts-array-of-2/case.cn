@@ -1,0 +1,4 @@
+export fn f() {
+  const row = Array.of(1, "two") //~ unknown-member
+  print(row[0])
+}

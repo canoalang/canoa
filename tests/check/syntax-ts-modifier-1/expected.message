@@ -1,0 +1,1 @@
+A `const` binding is read-only as a whole, so Canoa has no `readonly`. Remove it.

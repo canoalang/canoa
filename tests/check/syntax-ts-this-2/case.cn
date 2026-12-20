@@ -1,0 +1,3 @@
+fn title(): string { return this } //~ this-keyword
+
+export fn main() { print(title()) }

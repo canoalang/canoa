@@ -1,0 +1,8 @@
+// SYN15: a task starts only with `spawn`.
+export async fn load(): int { return 1 }
+export async fn f() {
+  load() //~ ts-floating-call
+  const n = load() //~ ts-floating-call
+  const task = spawn load()
+  print(await task)
+}

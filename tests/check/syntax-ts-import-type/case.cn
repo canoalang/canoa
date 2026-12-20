@@ -1,0 +1,3 @@
+import type { Todo } from "./todo" //~ ts-import-type
+
+export fn f(todo: Todo) { print(todo.title) }

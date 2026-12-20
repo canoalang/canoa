@@ -1,0 +1,1 @@
+A `const` binding is read-only as a whole, so a type has no read-only form: write `int[]`.

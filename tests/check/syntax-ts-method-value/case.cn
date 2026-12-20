@@ -1,0 +1,4 @@
+export fn f(names: string[], trimmed: string) {
+  const clean = names.map(trimmed.trim) //~ method-without-call
+  print(clean.length)
+}

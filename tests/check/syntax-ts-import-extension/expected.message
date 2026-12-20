@@ -1,0 +1,1 @@
+An import names the module by its path, without `.js`: `"./todo"`.

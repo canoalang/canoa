@@ -1,0 +1,4 @@
+export fn f(ids: int[]) {
+  const text = ids.join(",")
+  print(text)
+}

@@ -1,0 +1,7 @@
+export fn add(&xs: string[], x: string) { xs.push(x) }
+
+export fn f() {
+  const names = ["Bo"]
+  add(names, "Ann") //~ amp-missing
+  print(names.length)
+}

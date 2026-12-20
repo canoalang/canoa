@@ -1,0 +1,1 @@
+The code of a scalar is `name.at(i)?.code`; the position counts scalars.

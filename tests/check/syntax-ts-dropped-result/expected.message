@@ -1,0 +1,1 @@
+`save(todo)` can fail and its result is dropped. Write `try save(todo)`, handle it with `match`, or drop it on purpose: `_ = save(todo)`.

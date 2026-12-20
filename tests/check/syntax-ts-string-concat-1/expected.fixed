@@ -1,0 +1,4 @@
+export fn f(first: string, last: string) {
+  const full = first + " " + last
+  print(full)
+}

@@ -1,0 +1,7 @@
+export enum Shape { Circle(radius: float), Square(side: float) }
+export enum Form { Circle(size: float), Line }
+
+export fn f(): Shape {
+  const s: Shape = Circle(2.0) //~ unknown-name
+  return s
+}

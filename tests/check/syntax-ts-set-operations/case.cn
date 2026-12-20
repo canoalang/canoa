@@ -1,0 +1,4 @@
+export fn f(a: Set<string>, b: Set<string>) {
+  const both = a.intersection(b) //~ unknown-member
+  print(both.size)
+}

@@ -33,6 +33,10 @@ A check case is one file `check/<area>-<name>.cn` (or `.canoa`) or a folder
 name exactly the diagnostics expected on that line. Numeric codes also work.
 Unknown marks are errors of the suite. Expectations follow the specification.
 
+A row case is a folder `check/syntax-<key>/` (or `-1`, `-2`, ...) for a key of SYN14.
+It also holds `expected.message`, each fixed text (`expected.fixed`, `expected.fixed2`)
+and `expected.safe`, the number of the fix that is safe (testing, section 4.5).
+
 `--bless` writes the run case golden output and end only when all configured
 runs agree. Review these changes as code. `skip.json` is the only way to skip
 a target or expect a failure, using `skip.schema.json`. Gate lists reject xfails.

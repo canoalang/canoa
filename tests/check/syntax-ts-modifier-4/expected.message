@@ -1,0 +1,1 @@
+A function of an `impl` without `self` is static, so Canoa has no `static`. Remove it.

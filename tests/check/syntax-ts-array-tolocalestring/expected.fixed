@@ -1,0 +1,4 @@
+export fn f(prices: float[]) {
+  const text = prices.join(", ")
+  print(text)
+}

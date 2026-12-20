@@ -1,0 +1,1 @@
+A record has fixed fields, so Canoa has no `delete`. Keep the keys in a `Map` and write `m.delete(k)`.

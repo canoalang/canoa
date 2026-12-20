@@ -1,0 +1,4 @@
+export fn f(xs: int[]) {
+  const all = [...xs, "two"] //~ mixed-array
+  print(all)
+}

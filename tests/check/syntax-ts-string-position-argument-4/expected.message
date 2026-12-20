@@ -1,0 +1,1 @@
+`endsWith` takes one argument in Canoa: write `line.slice(0, 1).endsWith("#")`.

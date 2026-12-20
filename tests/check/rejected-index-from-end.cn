@@ -1,0 +1,2 @@
+// SYN15: no index from the end. `xs.last()` and `xs.at(-1)` read it.
+export fn tail(xs: int[]): int { return xs[^1] } //~ expected-expression

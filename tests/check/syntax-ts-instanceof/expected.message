@@ -1,0 +1,1 @@
+Every type is known when compiling, so Canoa has no `instanceof`. For an enum write `shape is .Variant`, or `match`.

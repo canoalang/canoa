@@ -1,0 +1,4 @@
+export fn f(line: string) {
+  const words = line.split(/\s+/) //~ ts-regex
+  print(words.length)
+}

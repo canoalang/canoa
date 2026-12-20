@@ -1,0 +1,1 @@
+A set of strings is an enum with raw values: `enum Mode: string { ... }`.

@@ -1,0 +1,1 @@
+Canoa has no `toSpliced`. Copy, then change the copy: `let ys = xs.slice()`, then `ys.splice(...)`.

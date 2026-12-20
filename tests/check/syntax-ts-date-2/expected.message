@@ -1,0 +1,1 @@
+The clock is `time.now()` from `std:time`, in milliseconds. Canoa 0.1 has no dates.

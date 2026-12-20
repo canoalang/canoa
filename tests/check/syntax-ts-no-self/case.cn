@@ -1,0 +1,9 @@
+export type Todo = { title: string, done: bool }
+
+impl Todo {
+  fn toggle(todo: Todo) { print(todo.title) }
+}
+
+export fn f(todo: Todo) {
+  todo.toggle() //~ static-called-as-method
+}

@@ -1,0 +1,1 @@
+Canoa has no `reduceRight`. Write `xs.toReversed().reduce(f, init)`; the index of the callback then counts in the reversed array.

@@ -1,0 +1,4 @@
+export fn f(xs: int[]) {
+  const ys = xs.with(0, 9) //~ unknown-member
+  print(ys.length)
+}

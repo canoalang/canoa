@@ -1,0 +1,1 @@
+A record type is written with `type`: `type Point = { ... }`.

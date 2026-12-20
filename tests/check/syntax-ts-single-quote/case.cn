@@ -1,0 +1,4 @@
+export fn f() {
+  const label = 'done' //~ ts-single-quote
+  print(label)
+}

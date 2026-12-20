@@ -1,0 +1,5 @@
+export type Todo = { title: string, done: bool }
+
+export fn f(todos: Todo[]): Todo[] {
+  return todos.map((t) => { ...t, done: true }) //~ ts-lambda-record
+}

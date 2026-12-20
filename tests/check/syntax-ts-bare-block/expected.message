@@ -1,0 +1,1 @@
+A block stands after `if`, `else`, `while`, `for`, `=>` or a declaration. Remove the braces.

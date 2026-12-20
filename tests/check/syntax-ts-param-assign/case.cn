@@ -1,0 +1,1 @@
+export fn clean(text: string): string { text = text.trim(); return text } //~ assign-to-read-only

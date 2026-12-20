@@ -13,6 +13,7 @@ mod prelude;
 mod resolve;
 mod summary;
 mod syntax;
+mod ts_rows;
 mod warnings;
 
 use canoa_base::{FileId, ids};
@@ -25,6 +26,7 @@ pub use prelude::declaration_files;
 pub use resolve::configurations::conditional_names;
 pub use resolve::*;
 pub use summary::*;
+pub use ts_rows::refine_ts_rows;
 
 ids!(
     ItemId, BodyId, ExprId, StmtId, PatId, LocalId, TypeExprId, DeclIndex, TypeId, BlockId, GateId

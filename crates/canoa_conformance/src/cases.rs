@@ -57,6 +57,8 @@ pub struct CheckCase {
     /// Recorded APIs by target name, when the folder has a `.canoa/api` directory: the case is
     /// then built with the API comparison of stage A.
     pub recorded: Option<Vec<(String, Arc<str>)>>,
+    /// The files of the test of a row of SYN14, when the name is one of a row case (testing, section 4.5).
+    pub row: Option<crate::rows::RowCase>,
 }
 
 pub enum CheckText {
@@ -188,13 +190,28 @@ pub fn load(tests: &Path) -> Result<Suite, String> {
         } else {
             None
         };
+        let row = if folder {
+            let text = files.iter().find_map(|(path, text)| match text {
+                CheckText::Utf8(text) if path == crate::rows::CASE => Some(text.clone()),
+                _ => None,
+            });
+            let file = |file: &str| read(&base.join(file));
+            crate::rows::load(&name, text.as_deref(), file)?
+        } else {
+            None
+        };
         check.push(CheckCase {
             name,
             files,
             missing_folders,
             recorded,
+            row,
         });
     }
+    let met = read(&tests.join("gates/met.txt"))?
+        .is_some_and(|text| text.lines().any(|line| line.trim() == "m3"));
+    let names = check.iter().map(|case| case.name.as_str());
+    crate::rows::check_set(&names.collect::<Vec<_>>(), met)?;
     let skips = match read(&conformance.join("skip.json"))? {
         Some(text) => parse_skips(&text)?,
         None => Vec::new(),

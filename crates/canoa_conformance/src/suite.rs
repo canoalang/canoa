@@ -154,6 +154,7 @@ fn run_random(options: &Options, seeds: &[u64]) -> Result<bool, String> {
                 files,
                 missing_folders: Vec::new(),
                 recorded: None,
+                row: None,
             };
             compile::check_case(&case, build).map(Option::unwrap_or_default)
         });

@@ -1,0 +1,1 @@
+`await` stands only in an `async fn`, an `async` lambda or a `test` block.

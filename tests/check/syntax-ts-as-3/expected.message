@@ -1,0 +1,1 @@
+`as` does not convert a Canoa value. Convert with a call: `int(x)`, `float(x)`, `string(x)`; from `float` to `int` write `Math.floor`, `Math.ceil`, `Math.round` or `Math.trunc`.

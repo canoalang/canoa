@@ -1,0 +1,1 @@
+Canoa has no `for` with three parts. Loop over a range: `for (const i of 0..<n) { ... }`, or write a `while`.

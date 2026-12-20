@@ -1,0 +1,6 @@
+export type Todo = { title: string, done: bool }
+
+export fn f(todo: Todo, change: Todo) {
+  const next = Object.assign({}, todo, change) //~ unknown-name
+  print(next.title)
+}

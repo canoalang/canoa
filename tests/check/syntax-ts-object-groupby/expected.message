@@ -1,0 +1,1 @@
+Canoa 0.1 has no `groupBy`. Fill a `Map` in a loop: `m.get(k)!.push(x)`.

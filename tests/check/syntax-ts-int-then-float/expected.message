@@ -1,0 +1,1 @@
+`total` is an `int` because it starts as `0`. Start it as `0.0`.

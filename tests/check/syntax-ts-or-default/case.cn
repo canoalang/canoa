@@ -1,0 +1,4 @@
+export fn f(name: string?) {
+  const label = name || "anonymous" //~ not-bool
+  print(label)
+}

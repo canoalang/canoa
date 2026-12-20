@@ -1,0 +1,3 @@
+fn title(): string { return self }
+
+export fn main() { print(title()) }

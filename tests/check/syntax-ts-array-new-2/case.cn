@@ -1,0 +1,4 @@
+export fn f() {
+  const xs = new Array(3) //~ new-on-canoa-value
+  print(xs)
+}

@@ -1,0 +1,1 @@
+Canoa has no type functions: declare the record type that you need, such as `type TodoPatch = { title?: string, done?: bool }`.

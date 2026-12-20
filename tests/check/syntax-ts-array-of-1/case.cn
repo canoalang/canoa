@@ -1,0 +1,4 @@
+export fn f() {
+  const xs = Array.of(1, 2, 3) //~ unknown-member
+  print(xs.length)
+}

@@ -1,0 +1,1 @@
+A function type writes its parameters and its result: `(x: int) => int`.

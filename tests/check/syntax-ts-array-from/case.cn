@@ -1,0 +1,4 @@
+export fn f(word: string) {
+  const letters = Array.from(word) //~ unknown-member
+  print(letters.length)
+}

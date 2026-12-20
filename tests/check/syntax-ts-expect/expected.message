@@ -1,0 +1,1 @@
+Canoa checks a value with `assertEqual(sum(1, 2), 3)` or `assert(sum(1, 2))`.

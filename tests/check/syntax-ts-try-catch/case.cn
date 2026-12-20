@@ -1,0 +1,6 @@
+export type Todo = { title: string, done: bool }
+export fn save(todo: Todo): Result<string, Error> { return .Ok(todo.title) }
+
+export fn f(todo: Todo) {
+  try { save(todo) } catch (e) { print(e) } //~ ts-try-catch
+}

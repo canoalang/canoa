@@ -1,0 +1,4 @@
+export fn f(price: float) {
+  const text = price.toPrecision(3) //~ unknown-member
+  print(text)
+}

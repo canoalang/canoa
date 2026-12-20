@@ -1,0 +1,7 @@
+import * as json from "std:json"
+export type Todo = { title: string }
+
+export fn f(todo: Todo) {
+  const text = json.encode(todo)
+  print(text)
+}

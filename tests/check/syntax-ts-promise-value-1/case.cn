@@ -1,0 +1,3 @@
+export fn f(): int {
+  return Promise.resolve(0) //~ unknown-name
+}

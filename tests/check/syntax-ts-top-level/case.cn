@@ -1,0 +1,4 @@
+const names = ["Ann", "Bo"]
+for (const n of names) { //~ top-level-statement
+  print(n)
+}

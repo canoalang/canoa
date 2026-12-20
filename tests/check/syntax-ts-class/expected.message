@@ -1,0 +1,1 @@
+Canoa has no classes. Data is a record type, `type Counter = { ... }`, and its functions go in `impl Counter { fn m(self) { ... } }`.

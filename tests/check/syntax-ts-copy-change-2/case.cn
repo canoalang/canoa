@@ -1,0 +1,7 @@
+export type Todo = { title: string, done: bool }
+
+export fn f(&todos: Todo[]) {
+  let first = todos[0]
+  print(first.title)
+  first.done = true //~ dead-change
+}

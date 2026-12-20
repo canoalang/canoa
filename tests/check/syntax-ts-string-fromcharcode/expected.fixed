@@ -1,0 +1,4 @@
+export fn f() {
+  const a = string(char(65))
+  print(a)
+}

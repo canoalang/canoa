@@ -347,8 +347,10 @@ impl BodyCheck<'_, '_> {
                     self.table.put(TypeData::Error)
                 }
             } else {
-                // The call that holds the lambda has an error of its own.
+                // The call that holds the lambda has an error of its own. A missing body has no place.
+                let end = self.spans.pats[param].end;
                 if !expected_type.is_some_and(|ty| matches!(self.table.values[ty], TypeData::Error))
+                    && !self.malformed(Span::new(end, self.spans.exprs[body].start.max(end)))
                 {
                     self.error(
                         "lambda-parameter-type",

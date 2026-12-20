@@ -1,0 +1,1 @@
+`current` can change in the call to `log`. Take a `const` first: `const user = current ?? return`.

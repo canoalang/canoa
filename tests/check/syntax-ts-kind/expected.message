@@ -1,0 +1,1 @@
+An enum has no `kind` field. Test with `shape is .Variant`, or use `match (shape)`.

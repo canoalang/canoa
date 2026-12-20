@@ -1,0 +1,1 @@
+Canoa has no `flat`. Join one level with `xs.flatMap((x) => x)`.

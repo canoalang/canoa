@@ -1,0 +1,5 @@
+export fn f() {
+  let low = int.MAX
+  low = 1
+  print(low)
+}

@@ -1,0 +1,1 @@
+Canoa has no `as const`: a `const` binding is read-only as a whole, and a literal keeps its own type.

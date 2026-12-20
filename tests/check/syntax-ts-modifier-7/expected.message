@@ -1,0 +1,1 @@
+A file is a module, so Canoa has no `namespace`. Put the declarations in a file of their own and import it.

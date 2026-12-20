@@ -1,0 +1,11 @@
+// VAL13, X2: a lambda argument names a place that overlaps an `&` argument of the same call.
+fn each(&xs: int[], change: (x: int) => int) {
+  for (&x of xs) { x = change(x) }
+}
+export fn f() {
+  let xs = [1, 2]
+  each(&xs, (x) => x + xs.length) //~ X2
+  const n = xs.length
+  each(&xs, (x) => x + n)
+  print(xs)
+}

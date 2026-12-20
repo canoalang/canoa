@@ -1,0 +1,5 @@
+export type Item = { price: float }
+
+export fn f(&items: Item[]) {
+  items.sort((a, b) => a.price - b.price) //~ type-mismatch
+}

@@ -1,0 +1,1 @@
+The limits of `int` are `int.MAX` and `int.MIN`.

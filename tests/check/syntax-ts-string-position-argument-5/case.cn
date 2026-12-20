@@ -1,0 +1,4 @@
+export fn f(text: string) {
+  const i = text.lastIndexOf("a", 2) //~ argument-count
+  print(i)
+}

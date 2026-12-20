@@ -1,0 +1,1 @@
+An `Error` has a `name` and a `message`, and no `stack`.

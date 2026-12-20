@@ -1,0 +1,4 @@
+export fn f(x: float) {
+  const y = Math.tanh(x) //~ unknown-member
+  print(y)
+}

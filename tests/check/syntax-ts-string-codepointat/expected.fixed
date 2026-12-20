@@ -1,0 +1,4 @@
+export fn f(name: string) {
+  const code = name.at(0)?.code
+  print(code ?? 0)
+}

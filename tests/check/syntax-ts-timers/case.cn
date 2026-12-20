@@ -1,0 +1,3 @@
+export fn f() {
+  setTimeout(() => print("late"), 100) //~ unknown-name
+}

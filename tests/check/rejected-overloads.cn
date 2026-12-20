@@ -1,0 +1,9 @@
+// SYN15: one name in one scope is one function.
+export fn area(side: int): int { return side * side }
+export fn area(width: int, height: int): int { return width * height } //~ duplicate-name
+
+export type Box = { side: int }
+impl Box {
+  fn grow(&self) { self.side += 1 }
+  fn grow(&self, by: int) { self.side += by } //~ duplicate-member
+}

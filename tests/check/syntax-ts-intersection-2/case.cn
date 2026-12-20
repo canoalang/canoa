@@ -1,0 +1,1 @@
+export fn show(value: int & string) { print("shown") } //~ ts-intersection

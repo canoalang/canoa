@@ -1,0 +1,1 @@
+`json.decode<T>(s)` names the type and gives a `Result`; `json.encode(v)` writes the value. Both are in `std:json`.

@@ -1,0 +1,4 @@
+export fn f(hash: i32) {
+  const half = hash >>> 1 //~ unsigned-shift
+  print(half)
+}

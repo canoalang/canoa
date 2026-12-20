@@ -1,0 +1,5 @@
+// SYN15: `&` joins capabilities only, in a constraint.
+export type Named = { name: string }
+export type Aged = { age: int }
+export type Person = Named & Aged //~ ts-intersection
+export fn both<T extends Equatable & Display>(a: T, b: T): bool { return a == b }

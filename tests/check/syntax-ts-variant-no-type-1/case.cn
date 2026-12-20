@@ -1,0 +1,6 @@
+export enum Shape { Circle(radius: float), Square(side: float) }
+
+export fn f(): Shape {
+  const s = .Circle(2.0) //~ variant-no-type
+  return s
+}

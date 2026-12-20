@@ -1,0 +1,5 @@
+// SYN15: no types made from types or values.
+export type Point = { x: float, y: float }
+export type Key = keyof Point //~ ts-type-template
+export type Copy = typeof origin //~ ts-type-template
+export type X = Point["x"] //~ ts-type-template

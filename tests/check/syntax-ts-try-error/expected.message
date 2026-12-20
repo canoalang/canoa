@@ -1,0 +1,1 @@
+`json.decode` fails with `JsonError`, and this function fails with `ApiError`. Convert: `try json.decode<Config>(text).mapErr((e) => ...)`.

@@ -1,0 +1,3 @@
+extern fn fetchJson(url: string): string
+
+export fn main() { print(fetchJson("a")) }

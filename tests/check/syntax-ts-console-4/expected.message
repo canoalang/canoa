@@ -1,0 +1,1 @@
+`print` takes one value. Join the values in a template: `` print(`${a} ${b}`) ``.

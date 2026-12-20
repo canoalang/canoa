@@ -1,0 +1,4 @@
+export fn f(word: string) {
+  const letters = word.chars()
+  print(letters.length)
+}

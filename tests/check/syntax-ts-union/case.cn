@@ -1,0 +1,3 @@
+type UserId = { id: int }
+type OrderId = { id: int }
+export type Id = UserId | OrderId //~ union-type

@@ -1,0 +1,2 @@
+Canoa 0.1 has no regular expressions: search with the methods of `string`, such as `includes`, `split` and `replaceAll`.
+`std:regex` comes in a later release.

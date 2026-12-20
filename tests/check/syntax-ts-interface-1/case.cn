@@ -1,0 +1,1 @@
+export interface Point { x: float; y: float } //~ ts-interface

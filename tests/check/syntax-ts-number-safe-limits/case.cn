@@ -1,0 +1,5 @@
+export fn f() {
+  let low = Number.MAX_SAFE_INTEGER //~ unknown-name
+  low = 1
+  print(low)
+}

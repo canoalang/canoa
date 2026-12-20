@@ -1,0 +1,3 @@
+const names: string[] = []
+
+export fn main() { names.push("Ann") } //~ X6

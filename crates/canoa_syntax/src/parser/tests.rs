@@ -1144,11 +1144,11 @@ fn assignments() {
                   `]`
                 `=`
                 NameExpr s
-            ts-compound-assign 80..83: Canoa has no `**=`. Write `x = x ** y`.
+            ts-compound-assign 80..83: Canoa has no `**=`. Write `l = l ** 1`.
               safe fix Write `l = l ** 1`: 78..85 "l = l ** 1"
-            ts-compound-assign 88..91: Canoa has no `&&=`. Write `x = x && y`.
+            ts-compound-assign 88..91: Canoa has no `&&=`. Write `m = m && n`.
               safe fix Write `m = m && n`: 86..93 "m = m && n"
-            ts-compound-assign 96..99: Canoa has no `||=`. Write `x = x || y`.
+            ts-compound-assign 96..99: Canoa has no `||=`. Write `o = o || p`.
               safe fix Write `o = o || p`: 94..101 "o = o || p"
         "#]],
     );
@@ -2652,14 +2652,17 @@ fn ts_statements() {
               safe fix Put the body in braces: 116..116 "{ ", 119..119 " }"
             ts-bare-block 122..123: A block stands after `if`, `else`, `while`, `for`, `=>` or a declaration. Remove the braces.
             ts-for-c 140..167: Canoa has no `for` with three parts. Loop over a range: `for (const i of 0..<n) { ... }`, or write a `while`.
+              fix Write `for (const i of 0..<n)`: 140..167 "for (const i of 0..<n)"
             ts-for-in 183..204: Canoa has no `for ... in`. Loop over the keys of a map, `for (const k of m.keys())`, or over the indexes of an array, `for (const i of 0..<xs.length)`.
-            ts-for-await 220..248: Canoa 0.1 has no async loop: `await` each task in a plain `for`.
+            ts-for-await 220..248: Canoa 0.1 has no async loop. Await each task in a plain `for`: `for (const t of tasks) { const x = await t }`.
             ts-do-while 264..266: Canoa has no `do ... while`. Write `while (true) { ... if (!(i < 10)) { break } }`.
               safe fix Write a `while (true)` loop: 264..266 "while (true)", 272..272 "\n  if (!(i < 10)) { break }", 274..289 ""
             ts-switch 292..305: Canoa has no `switch`. Write `match (mode) { pattern => { ... } }`; an arm never falls through to the next.
+              fix Write a `match`: 292..322 "match (mode) {\n    1 => {\n      go()\n    }\n    _ => {}\n  }"
             ts-pre-increment 325..327: `++` and `--` stand after the place: `i--`.
               safe fix Write `i--`: 325..327 "", 328..328 "--"
             ts-assign-value 337..338: An assignment is a statement, and gives no value. Write each assignment on a line of its own.
+              safe fix Write each assignment on its own line: 331..340 "b = 0\n  a = b"
             ts-throw 343..365: Canoa has no exceptions. A failure is a value: `return .Err(Error("bad"))`. For a bug that must stop the program: `trap("bad")`.
               fix Write `return .Err(Error("bad"))`: 343..365 "return .Err(Error(\"bad\"))"
             ts-try-catch 368..371: Canoa has no `try ... catch`. `try f()` passes a failure to the caller; to handle it here write `match (f()) { .Ok(x) => ..., .Err(e) => ... }`.

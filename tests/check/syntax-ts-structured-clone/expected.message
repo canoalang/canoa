@@ -1,0 +1,1 @@
+A binding has its own value, so a copy is a binding: `const b = a`.

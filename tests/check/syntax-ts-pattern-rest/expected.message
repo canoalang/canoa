@@ -1,0 +1,1 @@
+A pattern has no rest: read the fields by name, and for an array write `xs[0]` and `xs.slice(1)`.

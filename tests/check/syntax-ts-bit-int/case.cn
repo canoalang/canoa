@@ -1,0 +1,4 @@
+export fn f(n: int) {
+  const odd = n & 1 //~ bit-operator-types
+  print(odd)
+}

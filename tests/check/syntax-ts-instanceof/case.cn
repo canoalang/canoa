@@ -1,0 +1,5 @@
+export enum Shape { Circle(radius: float), Square(side: float) }
+
+export fn f(shape: Shape) {
+  if (shape instanceof Circle) { } //~ ts-instanceof
+}

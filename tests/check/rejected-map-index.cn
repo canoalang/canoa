@@ -1,0 +1,6 @@
+// SYN15: a map reads with `get` and writes with `set`.
+export fn f(&ages: Map<string, int>) {
+  const age = ages["Ann"] //~ map-index
+  ages["Bo"] = 3 //~ map-index
+  print(ages.size)
+}

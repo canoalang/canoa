@@ -1,0 +1,5 @@
+export fn f() {
+  let count = 0
+  ++count //~ ts-pre-increment
+  print(count)
+}

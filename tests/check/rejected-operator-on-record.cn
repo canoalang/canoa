@@ -1,0 +1,4 @@
+// SYN15: `+` takes numbers and strings. The order of a record comes from its fields, with no function.
+export type Vec = { x: float, y: float }
+export fn add(a: Vec, b: Vec): Vec { return a + b } //~ operator-types
+export fn less(a: Vec, b: Vec): bool { return a < b }

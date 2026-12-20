@@ -1,0 +1,6 @@
+export type User = { name: string }
+export fn save(user: User) { print(user.name) }
+
+export fn f(user: User?) {
+  user && save(user) //~ dropped-value
+}

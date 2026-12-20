@@ -1,0 +1,4 @@
+export fn f(name: string, age: int) {
+  const full = name.concat(age) //~ unknown-member
+  print(full)
+}

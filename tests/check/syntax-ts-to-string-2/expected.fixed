@@ -1,0 +1,4 @@
+export fn f(xs: Set<int>) {
+  const text = string(xs)
+  print(text)
+}

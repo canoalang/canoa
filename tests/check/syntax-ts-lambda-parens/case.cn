@@ -1,0 +1,3 @@
+export fn f(xs: int[]): int[] {
+  return xs.map(x => x * 2) //~ ts-lambda-parens
+}

@@ -1,0 +1,1 @@
+Canoa has no intersection type; `&` joins capabilities only in a constraint: `<T extends Equatable & Display>`.

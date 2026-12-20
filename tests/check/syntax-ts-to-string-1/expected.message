@@ -1,0 +1,1 @@
+The text of a value is `string(count)`, or a template: `` `${count}` ``.

@@ -1,0 +1,1 @@
+`split` takes one argument in Canoa: write `csv.split(",").slice(0, 2)`.

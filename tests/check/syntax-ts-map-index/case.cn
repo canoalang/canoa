@@ -1,0 +1,4 @@
+export fn f(ages: Map<string, int>, name: string) {
+  const age = ages[name] //~ map-index
+  print(age ?? 0)
+}

@@ -1,0 +1,1 @@
+`a < b < c` compares a `bool`. Write `a < b && b < c`.

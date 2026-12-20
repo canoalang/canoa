@@ -1,0 +1,1 @@
+Read the environment with `env.get("PORT")` from `std:env`, and the arguments with `process.args()` from `std:process`.

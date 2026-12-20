@@ -1,0 +1,1 @@
+Canoa orders strings by scalar, with no locale: `compare(a, b)`.

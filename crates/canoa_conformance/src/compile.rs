@@ -166,6 +166,7 @@ fn print_cases(
 
 /// Builds a `check` case to step 5 (`Goal::Copies`, with the warnings and hints of every step) and
 /// compares its diagnostics with its marks (TEST2): `None` when they agree.
+/// A row case then passes the steps of its row (testing, section 4.5).
 pub fn check_case(case: &CheckCase, options: BuildOptions) -> Result<Option<Vec<String>>, String> {
     let mut expected = Vec::new();
     for (path, text) in &case.files {
@@ -175,10 +176,32 @@ pub fn check_case(case: &CheckCase, options: BuildOptions) -> Result<Option<Vec<
         };
         expected.extend(marks(path, mark_text)?);
     }
-    let reported = guarded(|| {
+    let text = case.row.as_ref().map(|row| row.plain.as_str());
+    let (reported, diagnostics) = diagnose(case, options, text)?;
+    let mut problems = compare(expected, &reported).unwrap_or_default();
+    if let Some(row) = &case.row {
+        let again = |fixed: &str| diagnose(case, options, Some(fixed)).map(|(_, found)| found);
+        problems.extend(crate::rows::problems(row, &diagnostics, again)?);
+    }
+    Ok((!problems.is_empty()).then_some(problems))
+}
+
+/// The diagnostics of a `check` case, with `row` in place of the text of `case.cn`: the place and the message of
+/// each one, and those of `case.cn`.
+type Diagnosed = (Vec<(Place, String)>, Vec<Diagnostic>);
+
+fn diagnose(
+    case: &CheckCase,
+    options: BuildOptions,
+    row: Option<&str>,
+) -> Result<Diagnosed, String> {
+    guarded(|| {
         let mut workspace = Workspace::new(1);
         for (path, text) in &case.files {
             match text {
+                _ if row.is_some() && path == crate::rows::CASE => {
+                    workspace.set_text(path, row.unwrap_or_default().into())
+                }
                 CheckText::Utf8(text) => workspace.set_text(path, text.clone()),
                 CheckText::NotUtf8 { prefix, .. } => workspace.set_not_utf8(path, prefix.clone()),
             };
@@ -213,9 +236,14 @@ pub fn check_case(case: &CheckCase, options: BuildOptions) -> Result<Option<Vec<
             .iter()
             .map(|(file, diagnostic)| place(&snapshot, *file, diagnostic))
             .collect();
-        places
-    })?;
-    Ok(compare(expected, &reported))
+        let of_case = built
+            .diagnostics
+            .iter()
+            .filter(|(file, _)| snapshot.path(*file) == crate::rows::CASE)
+            .map(|(_, diagnostic)| diagnostic.clone())
+            .collect();
+        (places, of_case)
+    })
 }
 
 #[cfg(test)]

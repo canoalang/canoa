@@ -1,0 +1,1 @@
+A table with keys known at run time is a `Map`: `Map<string, int>`.

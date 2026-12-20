@@ -1,0 +1,4 @@
+export fn f() {
+  const path = String.raw`C:\dir` //~ ts-tagged-template
+  print(path)
+}

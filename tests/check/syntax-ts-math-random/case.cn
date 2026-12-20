@@ -1,0 +1,4 @@
+export fn f() {
+  const r = Math.random() //~ unknown-member
+  print(r)
+}

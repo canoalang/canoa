@@ -1,0 +1,5 @@
+export fn f() {
+  let low = Infinity //~ unknown-name
+  low = 1.0
+  print(low)
+}

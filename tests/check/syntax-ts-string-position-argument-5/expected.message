@@ -1,0 +1,1 @@
+`lastIndexOf` takes one argument in Canoa: write `text.slice(0, 2 + "a".count()).lastIndexOf("a")`.

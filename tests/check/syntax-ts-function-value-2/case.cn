@@ -1,0 +1,4 @@
+export fn f(xs: int[]) {
+  const twice = xs.map(function (x: int): int { return x * 2 }) //~ ts-function-value
+  print(twice)
+}

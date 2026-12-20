@@ -1,0 +1,1 @@
+Canoa has one absent value, `null`, and an optional type is written `T?`: `string?`.

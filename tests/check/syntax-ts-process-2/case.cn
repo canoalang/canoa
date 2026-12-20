@@ -1,0 +1,4 @@
+export fn f() {
+  const args = process.argv //~ unknown-name
+  print(args)
+}

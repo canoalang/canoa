@@ -1,0 +1,6 @@
+export async fn load(id: int): string { return string(id) }
+
+export async fn f() {
+  const pages = await Task.all([spawn load(1), spawn load(2)])
+  print(pages.length)
+}

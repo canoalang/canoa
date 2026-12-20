@@ -1,0 +1,1 @@
+Canoa tests a condition with `assert(c, m)`, which traps, or fails the test, when `c` is `false`.

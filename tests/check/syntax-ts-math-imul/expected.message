@@ -1,0 +1,1 @@
+Multiply in a fixed-width type: `i32(a) * i32(b)`. Canoa 0.1 has no bit count.

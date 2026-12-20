@@ -1,0 +1,5 @@
+export fn f() {
+  let low = float.Infinity
+  low = 1.0
+  print(low)
+}

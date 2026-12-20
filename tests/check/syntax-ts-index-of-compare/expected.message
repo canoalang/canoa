@@ -1,0 +1,1 @@
+`indexOf` gives `null` when nothing is found: write `names.indexOf(name) == null`, or `names.includes(name)`.

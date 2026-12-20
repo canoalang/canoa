@@ -1,0 +1,5 @@
+export type Todo = { title: string }
+
+impl Todo {
+  fn done(self): bool { return this.done } //~ this-keyword method-without-call
+}

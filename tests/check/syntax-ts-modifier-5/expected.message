@@ -1,0 +1,1 @@
+Canoa has no abstract types or functions: a function has a body, and a type is a record or an enum. Remove `abstract`.

@@ -1,0 +1,1 @@
+Canoa has no `>>>`. On an unsigned type, `u8` to `u64`, `>>` shifts in zeros: `u32(x) >> n`.

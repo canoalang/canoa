@@ -1,0 +1,1 @@
+Canoa has no array with empty slots. Write `Array.filled(3, v)` with a first value.

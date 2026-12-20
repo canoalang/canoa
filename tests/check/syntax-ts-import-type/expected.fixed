@@ -1,0 +1,3 @@
+import { Todo } from "./todo"
+
+export fn f(todo: Todo) { print(todo.title) }

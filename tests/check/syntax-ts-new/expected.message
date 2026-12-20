@@ -1,0 +1,1 @@
+`new` is for TypeScript values. A Canoa value is built without it: `Set(...)`, and a record with a literal `{ ... }`.

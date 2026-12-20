@@ -1,0 +1,4 @@
+export fn f(prices: float[]) {
+  const text = prices.toLocaleString() //~ unknown-member
+  print(text)
+}

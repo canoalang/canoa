@@ -1,0 +1,5 @@
+export fn f() {
+  let done: boolean = false //~ unknown-type
+  done = !done
+  print(done)
+}

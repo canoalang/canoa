@@ -1,0 +1,1 @@
+export enum Align { Left = "left", Right = "right" } //~ raw-value-enum

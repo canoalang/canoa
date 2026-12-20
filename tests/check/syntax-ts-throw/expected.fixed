@@ -1,0 +1,3 @@
+export fn f(): Result<int, Error> {
+  return .Err(Error("port must be above 0"))
+}

@@ -1,0 +1,1 @@
+To drop the fraction write `Math.trunc(price)`.

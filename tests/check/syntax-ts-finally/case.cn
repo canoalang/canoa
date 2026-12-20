@@ -1,0 +1,6 @@
+export fn work() { print("work") }
+fn close() { print("close") }
+
+export fn f() {
+  try { work() } finally { close() } //~ ts-finally
+}

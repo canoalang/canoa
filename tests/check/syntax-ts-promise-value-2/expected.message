@@ -1,0 +1,2 @@
+Canoa has no `Promise` values. An `async fn` returns its value, and `spawn` makes a running `Task<T>`.
+`Task.race` comes in a later release.

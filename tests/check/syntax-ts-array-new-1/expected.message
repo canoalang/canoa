@@ -1,0 +1,1 @@
+An array of `n` copies of a value is `Array.filled(9, 0)`.

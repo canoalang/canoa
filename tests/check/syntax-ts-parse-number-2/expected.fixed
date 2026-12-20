@@ -1,0 +1,4 @@
+export fn f(count: int) {
+  const ratio = float(count)
+  print(ratio)
+}

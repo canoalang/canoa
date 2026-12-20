@@ -1,0 +1,3 @@
+export fn f(done: bool) {
+  if done { print("ok") } //~ ts-no-parens
+}

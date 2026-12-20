@@ -1,0 +1,1 @@
+`{` after `=>` starts a block. A record result takes parentheses: `=> ({ ... })`.

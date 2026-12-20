@@ -1,0 +1,4 @@
+import { document } from "ts:global"
+export fn f() {
+  document.title = "Todos"
+}

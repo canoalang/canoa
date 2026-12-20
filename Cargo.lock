@@ -100,6 +100,7 @@ dependencies = [
  "canoa_ir",
  "canoa_lower",
  "canoa_project",
+ "canoa_syntax",
  "expect-test",
  "serde_json",
 ]

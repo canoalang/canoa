@@ -1,0 +1,4 @@
+export fn f(name: string) {
+  const first = name[0] //~ string-index
+  print(first)
+}

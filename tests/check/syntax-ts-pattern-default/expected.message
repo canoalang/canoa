@@ -1,0 +1,1 @@
+A pattern has no default; Canoa puts it on the field of the record type, `size: T = 10`, or reads the field with `?? 10`.

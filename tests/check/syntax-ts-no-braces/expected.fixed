@@ -1,0 +1,4 @@
+export fn f(xs: int[]): int {
+  if (xs.length == 0) { return 0 }
+  return xs[0]
+}

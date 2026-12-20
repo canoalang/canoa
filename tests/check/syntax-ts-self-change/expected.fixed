@@ -1,0 +1,5 @@
+export type Todo = { title: string, done: bool }
+
+impl Todo {
+  fn finish(&self) { self.done = true }
+}

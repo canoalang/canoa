@@ -1,0 +1,1 @@
+Canoa 0.1 writes JSON without indentation and without a replacer: `json.encode(v)`.

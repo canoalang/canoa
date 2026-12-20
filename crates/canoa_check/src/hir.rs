@@ -194,6 +194,16 @@ pub struct Body {
 }
 
 impl FileHir {
+    /// Whether the parser reported an error on the rest of the line of an expression, so that the
+    /// expression may be one part of a larger form.
+    pub(crate) fn cut_short(&self, span: Span) -> bool {
+        let rest = &self.text[span.end as usize..];
+        let space = rest.len() - rest.trim_start_matches([' ', '\t']).len();
+        let next = span.end + space as u32;
+        self.syntax_errors
+            .iter()
+            .any(|error| (span.end..=next).contains(&error.start))
+    }
     /// Whether the item is one name of a top-level binding with a pattern.
     pub(crate) fn is_pattern_part(&self, item: &Item) -> bool {
         item.decl.is_some_and(|decl| {

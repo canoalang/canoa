@@ -1,0 +1,1 @@
+A record has fixed fields: read them by name, `o.title`. For keys known at run time use a `Map`.

@@ -1,0 +1,4 @@
+export fn g(x: float) {
+  const f = f32(x)
+  print(f)
+}

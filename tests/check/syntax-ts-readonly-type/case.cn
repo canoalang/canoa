@@ -1,0 +1,1 @@
+export fn sum(xs: ReadonlyArray<int>): int { return xs.length } //~ unknown-type

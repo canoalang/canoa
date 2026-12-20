@@ -1,0 +1,9 @@
+import * as json from "std:json"
+
+export type Config = { port: int }
+export enum ApiError { BadJson(text: string) }
+
+export fn f(text: string): Result<int, ApiError> {
+  const config = try json.decode<Config>(text) //~ try-error-type
+  return .Ok(config.port)
+}

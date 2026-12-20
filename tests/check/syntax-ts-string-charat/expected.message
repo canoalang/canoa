@@ -1,0 +1,1 @@
+A scalar of a string is `name.at(i)`, which gives `char?`.

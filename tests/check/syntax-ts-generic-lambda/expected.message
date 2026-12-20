@@ -1,0 +1,1 @@
+Canoa has no generic lambda. Write a generic `fn`: `fn id<T>(x: T) { ... }`.

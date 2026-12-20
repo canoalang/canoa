@@ -1,0 +1,13 @@
+export fn f(code: int) {
+switch (code) { //~ ts-switch
+  case 200:
+  case 204:
+    print("ok")
+    break
+  case 404:
+    print("missing")
+    break
+  default:
+    print("error")
+}
+}

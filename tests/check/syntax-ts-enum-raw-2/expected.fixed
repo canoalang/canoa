@@ -1,0 +1,1 @@
+export enum Level: int { Low = 1, High = 2 }

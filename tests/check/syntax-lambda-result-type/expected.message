@@ -1,0 +1,1 @@
+A lambda takes its result type from its use. Remove `: T`.

@@ -1,0 +1,11 @@
+// VAL13, G11: a callee that stores its callback makes no error in a caller.
+let saved: (() => void)[] = []
+fn keep(run: () => void) { saved.push(run) }
+fn call(run: () => void) { run() }
+export fn f() {
+  let n = 0
+  keep(() => { n += 1 })
+  call(() => { n += 1 })
+  for (const run of saved) { run() }
+  print(n)
+}

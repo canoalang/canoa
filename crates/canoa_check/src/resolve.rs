@@ -2844,40 +2844,16 @@ fn builtin(name: &str, args: &[Ty]) -> Option<Ty> {
     })
 }
 
-/// `unknown-type`, with the message and the fixes of the row of SYN14 for a TypeScript type name.
 fn unknown_type(name: &str, (def, part): (DefId, DeclPart)) -> SigError {
-    let at = SigPlace::Decl(def, part);
-    let (message, fixes): (String, Vec<(&str, bool)>) = match name {
-        "number" => (
-            "Canoa has two number types, `int` for whole numbers and `float` for numbers with a fraction: write `int` or `float`.".into(),
-            vec![("int", false), ("float", false)],
-        ),
-        "boolean" => (
-            "The type of `true` and `false` is `bool`.".into(),
-            vec![("bool", true)],
-        ),
-        "undefined" => (
-            "Canoa has one absent value, `null`, and an optional type is written `T?`.".into(),
-            Vec::new(),
-        ),
-        _ => (format!("Cannot find the type `{name}`."), Vec::new()),
-    };
-    let mut diagnostic = diag("unknown-type", Span::default(), message);
-    let mut edit_at = Vec::new();
-    for (text, safe) in fixes {
-        diagnostic.fixes.push(fix(
-            def.file,
-            format!("Write `{text}`"),
-            safe,
-            vec![(Span::default(), text.into())],
-        ));
-        edit_at.push(vec![at]);
-    }
     SigError {
-        diagnostic,
-        at,
+        diagnostic: diag(
+            "unknown-type",
+            Span::default(),
+            format!("Cannot find the type `{name}`."),
+        ),
+        at: SigPlace::Decl(def, part),
         label_at: Vec::new(),
-        edit_at,
+        edit_at: Vec::new(),
     }
 }
 
@@ -3499,12 +3475,6 @@ mod tests {
         for name in ["boolean", "Missing", "MissingRaw"] {
             assert!(diagnostics.iter().any(|error| at(error.span) == name));
         }
-        let boolean = diagnostics
-            .iter()
-            .find(|error| at(error.span) == "boolean")
-            .unwrap();
-        assert_eq!(at(boolean.fixes[0].edits[0].span), "boolean");
-        assert_eq!(boolean.fixes[0].edits[0].text, "bool");
         let def = DefId {
             file: FileId(10),
             decl: DeclIndex(0),

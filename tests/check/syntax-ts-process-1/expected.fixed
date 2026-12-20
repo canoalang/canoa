@@ -1,0 +1,5 @@
+import * as env from "std:env"
+export fn f() {
+  const port = env.get("PORT") ?? "8080"
+  print(port)
+}

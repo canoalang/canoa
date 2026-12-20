@@ -1,0 +1,4 @@
+export fn f(names: string[]) {
+  const line = names.join(',') //~ char-string
+  print(line)
+}

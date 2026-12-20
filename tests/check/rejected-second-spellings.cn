@@ -1,0 +1,6 @@
+// SYN15: one spelling for each thing.
+export fn f(n: number): string | null { //~ unknown-type union-type
+  const text = 'two words' //~ ts-single-quote
+  print(n)
+  return text
+}

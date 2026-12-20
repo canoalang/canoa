@@ -1,0 +1,5 @@
+type Todo = { title: string }
+const todo: Todo = { title: "a" }
+async fn save(todo: Todo) { print(todo.title) }
+
+export async fn main() { await save(todo) }

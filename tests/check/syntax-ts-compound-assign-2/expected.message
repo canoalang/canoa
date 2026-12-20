@@ -1,0 +1,1 @@
+Canoa has no `**=`. Write `xs[next()] = xs[next()] ** 2`.

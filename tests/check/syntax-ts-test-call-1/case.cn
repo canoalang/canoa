@@ -1,0 +1,3 @@
+test("adds two numbers", () => { //~ top-level-statement
+  assertEqual(1 + 2, 3)
+})

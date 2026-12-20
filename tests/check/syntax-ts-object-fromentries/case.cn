@@ -1,0 +1,4 @@
+export fn f(pairs: [string, int][]) {
+  const ages = Object.fromEntries(pairs) //~ unknown-name
+  print(ages.size)
+}

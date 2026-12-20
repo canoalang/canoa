@@ -1,0 +1,5 @@
+export type Todo = { title: string, done: bool }
+
+export fn f(o: Todo) {
+  if (o.hasOwnProperty("id")) { } //~ unknown-member
+}

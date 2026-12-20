@@ -1,0 +1,3 @@
+export fn f(i: int, n: int) {
+  if (0 < i < n) { } //~ chained-comparison
+}

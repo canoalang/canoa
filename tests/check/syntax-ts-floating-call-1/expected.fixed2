@@ -1,0 +1,6 @@
+export type Todo = { title: string, done: bool }
+export async fn save(todo: Todo) { print(todo.title) }
+
+export async fn f(todo: Todo) {
+  spawn save(todo)
+}

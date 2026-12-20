@@ -1,0 +1,4 @@
+export fn f() {
+  const tiny = Number.MIN_VALUE //~ unknown-name
+  print(tiny)
+}

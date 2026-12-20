@@ -4,6 +4,7 @@
 
 mod exprs;
 mod items;
+mod ts_fixes;
 mod types;
 
 #[cfg(test)]

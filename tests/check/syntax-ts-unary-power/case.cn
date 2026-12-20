@@ -1,0 +1,5 @@
+export fn f(x: int) {
+  const y = -x ** 2 //~ ts-unary-power
+  print(y)
+  print(-2 ** 2) //~ ts-unary-power
+}

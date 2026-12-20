@@ -1,0 +1,4 @@
+export fn f(name: string) {
+  const code = name.charCodeAt(0) //~ unknown-member
+  print(code ?? 0)
+}

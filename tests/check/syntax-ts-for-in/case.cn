@@ -1,0 +1,3 @@
+export fn f(ages: Map<string, int>) {
+  for (const k in ages) { print(k) } //~ ts-for-in
+}

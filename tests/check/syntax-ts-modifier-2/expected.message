@@ -1,0 +1,1 @@
+A declaration without `export` is private to its module, so Canoa has no `private`. Remove it.

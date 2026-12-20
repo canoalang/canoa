@@ -48,6 +48,13 @@ pub(crate) fn module(
         }
     }
     let mut warnings = Vec::new();
+    // Code at the top level or with a syntax error has its own error, and can use every declaration.
+    let top_level = crate::diag::row("top-level-statement").0;
+    let unread_code = !hir.syntax_errors.is_empty()
+        || hir
+            .diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.code == top_level);
     for (id, item) in hir.items.iter() {
         let Some(decl) = item.decl else {
             continue;
@@ -66,6 +73,7 @@ pub(crate) fn module(
             continue;
         }
         if matches!(types.types[types.items[id]], TypeData::Error)
+            || unread_code
             || declaration_error(def, span, hir, signatures, types)
         {
             continue;

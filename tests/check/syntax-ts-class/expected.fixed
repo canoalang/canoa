@@ -1,0 +1,5 @@
+export type Counter = { count: int = 0, label: string = "clicks" }
+impl Counter {
+  fn increment(&self): void { self.count = self.count + 1 }
+  fn text(self): string { return `${self.label}: ${self.count}` }
+}

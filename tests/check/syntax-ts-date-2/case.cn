@@ -1,0 +1,4 @@
+export fn f() {
+  const at = Date.parse("2026-01-01") //~ unknown-name
+  print(at)
+}

@@ -1,0 +1,1 @@
+Canoa has scalars, not UTF-16 units. The code of a scalar is `name.at(i)?.code`.

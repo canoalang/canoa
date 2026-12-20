@@ -1,0 +1,9 @@
+export type User = { name: string }
+
+let current: User? = null
+
+fn log(text: string) { current = null; print(text) }
+
+export fn f() {
+  if (current != null) { log("hi"); print(current.name) } //~ optional-member
+}

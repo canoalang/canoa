@@ -1,0 +1,3 @@
+fn label(n: int, unit: string = ""): string { return `${n}${unit}` }
+
+export fn main() { print(label(1)) }

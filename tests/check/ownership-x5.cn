@@ -1,0 +1,18 @@
+// VAL13, X5: a lambda value captures an `&` parameter, `&self` or the variable of `for (&x of ...)`.
+type Counter = { n: int }
+impl Counter {
+  fn later(&self): () => void { return () => { self.n += 1 } } //~ X5
+}
+export fn f(&n: int): () => void { return () => { n += 1 } } //~ X5
+export fn g(&xs: int[]) {
+  for (&x of xs) {
+    const read = () => x //~ X5
+    print(read())
+  }
+  let counter: Counter = { n: 0 }
+  counter.later()()
+  print(counter.n)
+}
+export fn h(&n: int, xs: int[]) {
+  xs.forEach((x) => { n += x })
+}

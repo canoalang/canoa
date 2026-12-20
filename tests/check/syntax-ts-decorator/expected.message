@@ -1,0 +1,1 @@
+Canoa has no decorators. Call the function on the value: `memoize(value)`.

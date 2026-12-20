@@ -1,0 +1,10 @@
+export fn next(): string { return "" }
+
+export fn f() {
+  let line = "a"
+while (true) {
+  line = next()
+  if (!(line != "")) { break }
+}
+  print(line)
+}

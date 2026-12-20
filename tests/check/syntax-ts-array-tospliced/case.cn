@@ -1,0 +1,4 @@
+export fn f(xs: int[]) {
+  const ys = xs.toSpliced(1, 1) //~ unknown-member
+  print(ys.length)
+}

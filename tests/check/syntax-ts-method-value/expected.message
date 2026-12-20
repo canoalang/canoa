@@ -1,0 +1,1 @@
+`trim` is a method. Call it, or write a lambda: `(x) => x.trim()`.

@@ -1,0 +1,1 @@
+Canoa has no prototypes, and a record has fixed fields. For keys known at run time use a `Map` and `m.has(k)`.

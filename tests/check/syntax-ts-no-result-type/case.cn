@@ -1,0 +1,1 @@
+export fn twice(n: int) { return n * 2 } //~ missing-result-type

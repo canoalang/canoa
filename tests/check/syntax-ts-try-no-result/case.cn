@@ -1,0 +1,3 @@
+fn load(): Result<int, Error> { return .Ok(1) }
+
+export fn main() { const c = try load() } //~ try-outside-result

@@ -1,0 +1,1 @@
+Canoa never normalizes a string, and 0.1 has no `normalize`.

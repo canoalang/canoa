@@ -1,0 +1,1 @@
+namespace geometry { export fn area(): float { return 0.0 } } //~ ts-modifier

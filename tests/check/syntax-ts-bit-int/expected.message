@@ -1,0 +1,1 @@
+Bit operators take a whole-number type of fixed width, `i8` to `u64`, and `int` is not one: `i32(n) & 1`.

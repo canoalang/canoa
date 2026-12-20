@@ -1,0 +1,1 @@
+Wait for several tasks with `await Task.all([spawn a(), spawn b()])`; for tasks of different types, `spawn` each, then `await` each.

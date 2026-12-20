@@ -1,0 +1,1 @@
+`startsWith` takes one argument in Canoa: write `line.slice(1).startsWith("#")`.

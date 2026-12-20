@@ -1,0 +1,5 @@
+// SYN15: a string has no `length` and no index, because both hide a walk over the text.
+export fn f(text: string) {
+  print(text.length) //~ unknown-member
+  print(text[0]) //~ string-index
+}

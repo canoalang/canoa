@@ -26,6 +26,7 @@ mod native;
 mod options;
 mod random;
 mod report;
+mod rows;
 mod selftest;
 mod suite;
 

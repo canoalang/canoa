@@ -1,0 +1,5 @@
+fn label(n: int): string
+fn label(n: int, unit: string): string //~ duplicate-name
+fn label(n: int, unit: string = ""): string { return `${n}${unit}` }
+
+export fn main() { print(label(1)) }

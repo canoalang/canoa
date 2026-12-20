@@ -1,0 +1,5 @@
+export async fn load(id: int): string { return string(id) }
+
+export async fn f() {
+  load(1).then((page) => print(page)) //~ ts-then
+}

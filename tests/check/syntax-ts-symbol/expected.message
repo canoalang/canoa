@@ -1,0 +1,1 @@
+Canoa has no symbols: a set of unique values is an enum, `enum <Name> { A, B }`.

@@ -1,0 +1,1 @@
+export type Point = { readonly x: float, readonly y: float } //~ ts-modifier ts-modifier

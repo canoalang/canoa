@@ -1,0 +1,1 @@
+export fn sum(xs: int[]): int { return xs.length }

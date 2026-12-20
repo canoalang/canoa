@@ -1,0 +1,4 @@
+export fn f(defaults: int[]) {
+  const limits = Object.freeze(defaults) //~ unknown-name
+  print(limits.length)
+}

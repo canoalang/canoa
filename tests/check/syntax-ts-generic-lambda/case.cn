@@ -1,0 +1,4 @@
+export fn f() {
+  const id = <T>(x: T) => x //~ ts-generic-lambda
+  print(id(1))
+}

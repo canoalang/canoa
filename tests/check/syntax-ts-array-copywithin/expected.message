@@ -1,0 +1,1 @@
+Canoa 0.1 has no `copyWithin`. Assign the elements, or exchange two with `xs.swap(i, j)`.

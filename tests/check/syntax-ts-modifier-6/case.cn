@@ -1,0 +1,3 @@
+declare function fetchJson(url: string): string //~ ts-modifier ts-function
+
+export fn main() { print(fetchJson("a")) }

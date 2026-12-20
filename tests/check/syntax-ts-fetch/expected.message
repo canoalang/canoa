@@ -1,0 +1,1 @@
+A request is `await http.fetch({ url: "/api/users" })` from `std:http`, and gives a `Result`.

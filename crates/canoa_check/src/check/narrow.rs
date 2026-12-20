@@ -851,7 +851,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
                         self.track(path);
                     }
                 }
-                Expr::Binary(BinOp::Coalesce, a, _) | Expr::Match { on: a, .. } => {
+                Expr::Binary(BinOp::Coalesce | BinOp::And, a, _) | Expr::Match { on: a, .. } => {
                     if let Some(path) = self.expression_paths[a.index()] {
                         self.track(path);
                     }
@@ -1483,6 +1483,13 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
                                     },
                                 ));
                             }
+                        }
+                    }
+                    // An optional alone as a test is `not-bool`; its use after the test gets no second error.
+                    Expr::Name(_) | Expr::Member { .. } => {
+                        for path in self.tested_paths(expression) {
+                            let non_null = self.flow.paths[path].all.without(0);
+                            refinements.push((path, Some(non_null), None));
                         }
                     }
                     Expr::Is { value, variant } => {
@@ -2439,6 +2446,7 @@ impl BodyCheck<'_, '_> {
         ]
         .map(|name| crate::diag::row(name).0);
         let mut notes = Vec::new();
+        let mut rows = Vec::new();
         for (index, diagnostic) in self.diagnostics.entries.iter().enumerate() {
             let Some(diagnostic) = diagnostic else {
                 continue;
@@ -2476,6 +2484,22 @@ impl BodyCheck<'_, '_> {
                         Root::Global(def) => &self.sigs.defs[&def].name,
                     };
                     match self.body.exprs[call] {
+                        // The row `ts-narrow-lost`: the note is the whole message.
+                        Expr::Call { callee, .. }
+                            if matches!(
+                                flow.paths[flow.values[version].path].root,
+                                Root::Global(_)
+                            ) =>
+                        {
+                            rows.push((
+                                index,
+                                format!(
+                                    "`{root}` can change in the call to `{}`. Take a `const` first: `const user = {root} ?? return`.",
+                                    self.text(callee)
+                                ),
+                            ));
+                            continue;
+                        }
                         Expr::Call { callee, .. } => format!(
                             "`{root}` can change in the call to `{}`. Take a `const` first: `const user = {root} ?? return`",
                             self.text(callee)
@@ -2505,6 +2529,13 @@ impl BodyCheck<'_, '_> {
                 }
             };
             notes.push((index, note));
+        }
+        for (index, message) in rows {
+            let diagnostic = self.diagnostics.entries[index]
+                .as_mut()
+                .expect("live diagnostic");
+            diagnostic.message = message;
+            diagnostic.fixes.clear();
         }
         for (index, note) in notes {
             self.diagnostics.entries[index]

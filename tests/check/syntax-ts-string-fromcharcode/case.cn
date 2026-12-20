@@ -1,0 +1,4 @@
+export fn f() {
+  const a = String.fromCharCode(65) //~ unknown-name
+  print(a)
+}

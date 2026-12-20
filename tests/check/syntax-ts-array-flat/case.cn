@@ -1,0 +1,4 @@
+export fn f(groups: int[][]) {
+  const all = groups.flat() //~ unknown-member
+  print(all.length)
+}

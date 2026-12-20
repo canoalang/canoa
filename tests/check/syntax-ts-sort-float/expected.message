@@ -1,0 +1,1 @@
+A comparator gives an `int`. Sort by a key: `items.sortBy((p) => p.price)`.

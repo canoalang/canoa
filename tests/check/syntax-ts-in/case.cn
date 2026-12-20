@@ -1,0 +1,3 @@
+export fn f(ages: Map<string, int>) {
+  if ("id" in ages) { } //~ ts-in
+}

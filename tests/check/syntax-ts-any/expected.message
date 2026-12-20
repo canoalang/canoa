@@ -1,0 +1,1 @@
+Canoa has no `any`: write the type, and for JSON of unknown shape write `json.Value`.

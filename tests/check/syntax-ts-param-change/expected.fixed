@@ -1,0 +1,1 @@
+export fn add(&xs: int[], x: int) { xs.push(x) }

@@ -1,0 +1,1 @@
+`int.parse(s)` and `float.parse(s)` read the whole text, and give `null` when it is not a number.

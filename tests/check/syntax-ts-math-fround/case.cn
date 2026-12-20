@@ -1,0 +1,4 @@
+export fn g(x: float) {
+  const f = Math.fround(x) //~ unknown-member
+  print(f)
+}

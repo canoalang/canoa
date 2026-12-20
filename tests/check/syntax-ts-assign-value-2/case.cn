@@ -1,0 +1,5 @@
+export fn f(&xs: int[]) {
+  let b = 1
+  xs[0] = b = 2 //~ ts-assign-value
+  print(b)
+}

@@ -1,0 +1,4 @@
+export fn f() {
+  const inc = (x = 0) => x + 1 //~ lambda-parameter
+  print(inc(1))
+}

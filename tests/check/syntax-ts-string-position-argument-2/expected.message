@@ -1,0 +1,1 @@
+`indexOf` takes one argument in Canoa: write `text.slice(2).indexOf("a")`, whose result counts from `2`.

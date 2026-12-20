@@ -305,7 +305,7 @@ impl Parser<'_> {
                 K::CondExpr
             }
             Op::Assign => {
-                // The fix of the row (one line for each target) needs the statement; M1 gives none.
+                // The statement gives the fix: one line for each target.
                 let message = "An assignment is a statement, and gives no value. Write each assignment on a line of its own.";
                 self.error(TS_ASSIGN_VALUE, at, message);
                 for _ in 0..len {

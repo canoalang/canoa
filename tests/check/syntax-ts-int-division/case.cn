@@ -1,0 +1,4 @@
+export fn f(xs: int[]) {
+  const mid = xs[xs.length / 2] //~ division-gives-float
+  print(mid)
+}

@@ -1,0 +1,4 @@
+export fn f() {
+  let total: int //~ binding-without-value
+  print(total)
+}

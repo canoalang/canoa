@@ -1,0 +1,6 @@
+export type User = { address: string }
+
+export fn f(user: User?) {
+  const city = user && user.address //~ not-bool
+  print(city)
+}

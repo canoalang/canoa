@@ -1,0 +1,5 @@
+export fn f() {
+  let total: i64 = 0
+  total += 1
+  print(total)
+}

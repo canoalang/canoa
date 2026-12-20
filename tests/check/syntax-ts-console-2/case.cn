@@ -1,0 +1,3 @@
+export fn f(total: int) {
+  print("total", total) //~ argument-count
+}

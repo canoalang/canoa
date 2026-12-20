@@ -300,11 +300,16 @@ impl BodyCheck<'_, '_> {
             return self.table.put(TypeData::Array(element));
         }
         if spread {
-            self.error(
-                "mixed-array",
-                self.spans.exprs[id],
-                "The elements and spreads need one common element type.",
-            );
+            let first = self.table.text(types[0], self.sigs);
+            let other = types[1..]
+                .iter()
+                .map(|ty| self.table.text(*ty, self.sigs))
+                .find(|other| *other != first)
+                .unwrap_or_else(|| first.clone());
+            let message = crate::ts_rows::templates("ts-mixed-array")[0]
+                .replace("<A>", &first)
+                .replace("<B>", &other);
+            self.error("mixed-array", self.spans.exprs[id], message);
             return self.table.put(TypeData::Error);
         }
         if !(2..=6).contains(&types.len()) {
@@ -385,7 +390,7 @@ impl BodyCheck<'_, '_> {
             TypeData::Map(..) => self.error(
                 "map-index",
                 self.spans.exprs[id],
-                "Use `map.get(key)` to read a map, or `map.set(key, value)` to write it.",
+                "A `Map` has no `[]`. Write `m.get(k)` or `m.set(k, v)`.",
             ),
             TypeData::Error | TypeData::Never => return receiver_ty,
             _ => self.error(

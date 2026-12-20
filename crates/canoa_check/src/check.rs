@@ -1303,6 +1303,8 @@ struct TypingContext {
     value: bool,
     callee: Option<ExprId>,
     assignment: Option<(ExprId, LocalId)>,
+    /// The type that the place of the called expression expects.
+    called_for: Option<TypeId>,
     // Only exits need their enclosing labels during node-local replay.
     loops: Option<Vec<Option<Symbol>>>,
     suppressed: bool,
@@ -1537,6 +1539,8 @@ struct BodyCheck<'a, 'b> {
     facts: NodeFacts,
     callee: Option<ExprId>,
     assignment: Option<(ExprId, LocalId)>,
+    /// The type that the place of the called expression expects.
+    called_for: Option<TypeId>,
     statement_matches: canoa_base::FxHashSet<ExprId>,
     match_patterns: FxHashMap<PatId, matching::Pattern>,
 }
@@ -1658,6 +1662,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             facts: NodeFacts::new(body.exprs.len() + body.stmts.len()),
             callee: None,
             assignment: None,
+            called_for: None,
         }
     }
     fn settle_types(&mut self) {
@@ -1674,6 +1679,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             self.diagnostics.suppressed = context.suppressed;
             let callee = std::mem::replace(&mut self.callee, context.callee);
             let assignment = std::mem::replace(&mut self.assignment, context.assignment);
+            let called_for = std::mem::replace(&mut self.called_for, context.called_for);
             let loops = context
                 .loops
                 .map(|loops| std::mem::replace(&mut self.loops, loops));
@@ -1728,6 +1734,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             self.diagnostics.suppressed = suppressed;
             self.callee = callee;
             self.assignment = assignment;
+            self.called_for = called_for;
             if let Some(loops) = loops {
                 self.loops = loops;
             }
@@ -1770,6 +1777,11 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             Expr::Name(s) => self.name(*s).into(),
             Expr::Lit(Lit::Int(s) | Lit::Float(s)) => s.to_string(),
             Expr::Lit(Lit::Bool(v)) => v.to_string(),
+            Expr::Lit(Lit::Str(_) | Lit::Char(_))
+                if self.source(self.spans.exprs[id]).len() <= 40 =>
+            {
+                self.source(self.spans.exprs[id]).into()
+            }
             Expr::Member { receiver, name, .. } => {
                 format!("{}.{}", self.text(*receiver), self.name(*name))
             }
@@ -1853,6 +1865,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         context.expected = expected;
         context.callee = self.callee;
         context.assignment = self.assignment;
+        context.called_for = self.called_for;
         context.suppressed = self.diagnostics.suppressed;
         if matches!(self.body.exprs[id], Expr::Break(_) | Expr::Continue(_)) {
             context.loops = Some(self.loops.clone());
@@ -2238,7 +2251,9 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                     let _ = q;
                     d.fixes.push(fix(self.file, "Write a lambda", false, vec![(span, fix_text)]));
                 }
-                self.diagnostics.push(d);
+                if !self.hir.cut_short(span) {
+                    self.diagnostics.push(d);
+                }
             } else if let Some(Res::Def(def)) = self.out.res[id]
                 && let DefKind::Fn { params, .. } = &self.sigs.defs[&def].kind
                 && params
@@ -2363,7 +2378,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 && matches!(self.table.values[ty], TypeData::Float)
                 && self.assignment.is_some_and(|(value, _)| value == id)
             {
-                self.error("start-as-float", span, "Start it as `0.0`.");
+                self.start_as_float(span);
             } else if self.fixed_width_mismatch(id, ty, want) || self.float_comparator(ty, want) {
             } else if !self.raw_enum_mismatch(id, ty, want) && !self.record_mismatch(id, ty, want) {
                 self.error(
@@ -2383,12 +2398,16 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             want
         }
     }
-    fn literal(&mut self, lit: Lit, id: ExprId, expected: Option<TypeId>) -> TypeId {
-        let span = self.spans.exprs[id];
-        if self.hir.syntax_errors.iter().any(|error| {
+    /// The parser or the lexer reported an error in this place.
+    fn malformed(&self, span: Span) -> bool {
+        self.hir.syntax_errors.iter().any(|error| {
             error.start < span.end && span.start < error.end
                 || error.start == error.end && span.start <= error.start && error.start < span.end
-        }) {
+        })
+    }
+    fn literal(&mut self, lit: Lit, id: ExprId, expected: Option<TypeId>) -> TypeId {
+        let span = self.spans.exprs[id];
+        if self.malformed(span) {
             return self.table.put(TypeData::Error);
         }
         match lit {
@@ -2627,11 +2646,21 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                         self.spans.exprs[id],
                         format!("Cannot find `{spelling}`."),
                     );
-                    if let [(name, def)] = candidates.as_slice() {
-                        let contextual = expected.is_some_and(|ty| {
-                            let ty = match self.table.values[ty] { TypeData::Optional(inner) => inner, _ => ty };
-                            matches!(self.table.values[ty], TypeData::Named(found, _) if found == *def)
-                        });
+                    let expected = expected.or(self.called_for.filter(|_| self.callee == Some(id)));
+                    let wanted = expected.and_then(|ty| {
+                        let ty = match self.table.values[ty] {
+                            TypeData::Optional(inner) => inner,
+                            _ => ty,
+                        };
+                        match self.table.values[ty] {
+                            TypeData::Named(def, _) => Some(def),
+                            _ => None,
+                        }
+                    });
+                    let contextual = candidates.iter().find(|(_, def)| Some(*def) == wanted);
+                    let one = candidates.len() == 1;
+                    if let Some((name, _)) = contextual.or(candidates.first().filter(|_| one)) {
+                        let contextual = contextual.is_some();
                         let suggestion = if contextual {
                             format!(".{spelling}")
                         } else {
@@ -2642,7 +2671,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                         diagnostic.fixes.push(fix(
                             self.file,
                             format!("Write `{suggestion}`"),
-                            true,
+                            one,
                             vec![(self.spans.exprs[id], suggestion)],
                         ));
                     }
@@ -2651,6 +2680,28 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 self.table.put(TypeData::Error)
             }
         }
+    }
+    /// The row `ts-int-then-float`: the variable of this assignment starts as a whole number.
+    fn start_as_float(&mut self, span: Span) {
+        let Some((_, local)) = self.assignment else {
+            return;
+        };
+        let start = self.inferred_initializers[local.index()]
+            .filter(|&init| collections::numeric_literal(self.body, init).is_some())
+            .map(|init| self.spans.exprs[init]);
+        let literal = start.map_or("literal", |start| self.source(start));
+        let message = crate::ts_rows::templates("ts-int-then-float")[0]
+            .replace("<name>", self.name(self.body.locals[local].name))
+            .replace("<literal>", literal);
+        let mut diagnostic = diag("start-as-float", span, message);
+        if let Some(start) = start {
+            let text = format!("{literal}.0");
+            let title = format!("Write `{text}`");
+            diagnostic
+                .fixes
+                .push(fix(self.file, title, false, vec![(start, text)]));
+        }
+        self.diagnostics.push(diagnostic);
     }
     fn record_origin(&self, mut id: ExprId) -> Option<(LocalId, ExprId)> {
         for _ in 0..=self.body.locals.len() {
@@ -2700,12 +2751,19 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         let mut diagnostic = diag(
             "literal-for-enum",
             self.spans.exprs[id],
-            format!(
-                "Expected `{}`, found `{}`. Write a variant or use `{}.from(...)`.",
-                self.table.text(want, self.sigs),
-                self.table.text(got, self.sigs),
-                self.sigs.defs[&def].name
-            ),
+            match matched {
+                Some(variant) if matches!(literal, Lit::Str(_)) => {
+                    crate::ts_rows::templates("ts-enum-text")[0]
+                        .replace("<enum>", &self.sigs.defs[&def].name)
+                        .replace("<V>", &variant.name)
+                }
+                _ => format!(
+                    "Expected `{}`, found `{}`. Write a variant or use `{}.from(...)`.",
+                    self.table.text(want, self.sigs),
+                    self.table.text(got, self.sigs),
+                    self.sigs.defs[&def].name
+                ),
+            },
         );
         if let Some(variant) = matched {
             diagnostic.fixes.push(fix(
@@ -2720,14 +2778,18 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
     }
 
     fn array_is_tuple(&mut self, id: ExprId, got: TypeId, want: TypeId) -> bool {
+        matches!(self.table.values[want], TypeData::Array(_)) && self.tuple_as_array(id, id, got)
+    }
+
+    /// A use as an array of a variable whose array literal became a tuple.
+    fn tuple_as_array(&mut self, place: ExprId, id: ExprId, got: TypeId) -> bool {
         let Some(Res::Local(local)) = self.out.res[id] else {
             return false;
         };
         let Some(literal) = self.inferred_initializers[local.index()] else {
             return false;
         };
-        if !matches!(self.table.values[want], TypeData::Array(_))
-            || !matches!(self.table.values[got], TypeData::Tuple(_))
+        if !matches!(self.table.values[got], TypeData::Tuple(_))
             || !matches!(self.body.exprs[literal], Expr::Array(_))
         {
             return false;
@@ -2735,7 +2797,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         let tuple = self.table.text(got, self.sigs);
         let mut diagnostic = diag(
             "array-is-tuple",
-            self.spans.exprs[id],
+            self.spans.exprs[place],
             format!(
                 "This literal is the tuple `{tuple}`, because its elements have different types."
             ),
@@ -2978,7 +3040,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                     diagnostic.fixes.push(fix(
                         self.file,
                         format!("Write `{target}` at the record binding"),
-                        true,
+                        false,
                         vec![(Span::new(span.end, span.end), format!(": {target}"))],
                     ));
                 }
@@ -3663,6 +3725,14 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 return primitive;
             }
         }
+        if word != "filled" && self.prelude_name(receiver, &["Array"]) {
+            self.error(
+                "unknown-member",
+                self.spans.exprs[id],
+                format!("`Array` has no member `{word}`."),
+            );
+            return self.table.put(TypeData::Error);
+        }
         let ty = self.value(receiver, None);
         let ty = self.chain_input(id, receiver, ty, optional);
         if self.is_foreign(ty) {
@@ -4120,6 +4190,10 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             }
             _ => {}
         }
+        if self.tuple_as_array(id, receiver, ty) {
+            return self.table.put(TypeData::Error);
+        }
+        let owner_text;
         let owner = match self.table.values[ty] {
             TypeData::Int => "int",
             TypeData::Float => "float",
@@ -4131,7 +4205,10 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             TypeData::Range => "Range",
             TypeData::Named(def, _) => &self.sigs.defs[&def].name,
             TypeData::Fixed(fixed) => fixed.name(),
-            _ => "type",
+            _ => {
+                owner_text = self.table.text(ty, self.sigs);
+                &owner_text
+            }
         };
         // An `int` has the methods of `float` through the implicit conversion (NUM6).
         let member_owner = match (owner, word.as_str()) {
@@ -5017,7 +5094,9 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         let context = matches!(self.body.exprs[callee], Expr::Variant(_))
             .then_some(expected)
             .flatten();
+        let outer_called = std::mem::replace(&mut self.called_for, expected);
         let ty = self.value(callee, context);
+        self.called_for = outer_called;
         let ty = self.chain_input(id, callee, ty, optional);
         self.callee = outer_callee;
         if self.is_foreign(ty) {
@@ -6028,8 +6107,10 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             return self.table.put(TypeData::Error);
         }
         if matches!(op, BinOp::And | BinOp::Or) {
-            self.bool(left, left_ty);
-            self.bool(right, right_ty);
+            // `name || "none"` has one error, at the left operand: the form is a default or a guard (SYN14).
+            if !self.bool(left, left_ty) {
+                self.bool(right, right_ty);
+            }
             return self.table.put(TypeData::Bool);
         }
         let index_of = self.index_of_fixes(op, left, right, id);
@@ -6407,11 +6488,13 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         self.diagnostics.push(diagnostic);
         true
     }
-    fn bool(&mut self, id: ExprId, ty: TypeId) {
-        if !matches!(
+    /// Whether the expression has the error `not-bool`.
+    fn bool(&mut self, id: ExprId, ty: TypeId) -> bool {
+        let bad = !matches!(
             self.table.values[ty],
             TypeData::Bool | TypeData::Error | TypeData::Never | TypeData::Foreign
-        ) {
+        );
+        if bad {
             let text = self.text(id);
             let name = self.table.text(ty, self.sigs);
             let mut d = diag(
@@ -6432,6 +6515,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             }
             self.diagnostics.push(d);
         }
+        bad
     }
     fn set_local_type(&mut self, local: LocalId, ty: TypeId) {
         if self.out.locals[local] != ty {
@@ -6440,6 +6524,10 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         }
     }
     fn bind(&mut self, pat: PatId, mut ty: TypeId, mutable: Option<bool>) {
+        // A pattern with a syntax error, such as `[first, ...rest]`, has its own diagnostic.
+        if !matches!(self.body.pats[pat], Pat::Bind(_)) && self.malformed(self.spans.pats[pat]) {
+            ty = self.table.put(TypeData::Error);
+        }
         self.out.pats[pat] = ty;
         if let Pat::Tuple(parts) = self.body.pats[pat].clone() {
             let elements = match self.table.values[ty].clone() {
@@ -6947,6 +7035,15 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 self.value(expr, None);
                 false
             }
+            // `ok && run()` has the error of its statement; `run()` may give no value (row `ts-and-guard`).
+            Stmt::Expr(expr)
+                if let Expr::Binary(BinOp::And, condition, then) = self.body.exprs[expr] =>
+            {
+                self.expr(condition, None);
+                self.expr(then, None);
+                self.out.exprs[expr] = self.table.put(TypeData::Error);
+                false
+            }
             Stmt::Expr(expr) => {
                 let ty = self.expr(expr, None);
                 if matches!(
@@ -6970,6 +7067,8 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                         | Expr::Block(_)
                         | Expr::Match { .. }
                 ) && !matches!(self.table.values[ty], TypeData::Error)
+                    && !self.malformed(self.spans.exprs[expr])
+                    && !self.hir.cut_short(self.spans.exprs[expr])
                 {
                     self.error(
                         "dropped-value",
@@ -7264,6 +7363,8 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         }
     }
     fn finish_warnings(&mut self) {
+        // The code with a syntax error can change every variable.
+        let unread_code = self.malformed(self.spans.exprs[self.body.root]);
         // One pattern shares its declaration keyword. Replacing it by `const`
         // is safe only if none of that declaration's bindings changes.
         let changed_keywords: canoa_base::FxHashSet<_> = self
@@ -7307,7 +7408,10 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                     vec![(span, "_".into())],
                 ));
                 self.diagnostics.push(d);
-            } else if !self.changed[id.index()] && matches!(local.kind, crate::LocalKind::Let) {
+            } else if !self.changed[id.index()]
+                && matches!(local.kind, crate::LocalKind::Let)
+                && !unread_code
+            {
                 let keyword = self.spans.local_keywords[id]
                     .filter(|keyword| !changed_keywords.contains(keyword));
                 let message = if keyword.is_some() {
@@ -8033,7 +8137,7 @@ mod tests {
             (
                 "",
                 "touch()",
-                "`current` can change in the call to `touch`. Take a `const` first: `const user = current ?? return`",
+                "`current` can change in the call to `touch`. Take a `const` first: `const user = current ?? return`.",
             ),
             (
                 "const total: int = number();",
@@ -8055,7 +8159,12 @@ mod tests {
                 .iter()
                 .find(|error| error.code == crate::diag::row("optional-member").0)
                 .unwrap();
-            assert_eq!(error.notes, [expected]);
+            // The row `ts-narrow-lost` gives the message; a hidden call gives a note.
+            if effect == "touch()" {
+                assert_eq!(error.message, expected);
+            } else {
+                assert_eq!(error.notes, [expected]);
+            }
         }
         let (_, _, typed) = checked(
             "type Note = { value: int }; let current: Note? = null; const total: int = 1 + 2; export fn run() { if (current != null) { _ = total; print(current.value) } }",
@@ -9189,7 +9298,7 @@ export fn main() {
             (
                 "type Todo = { title: string }; fn take(value: Todo) { print(value.title) }; export fn main() { const todo = { title: \"milk\" }; const forwarded = todo; take(forwarded) }",
                 "inline-to-named",
-                true,
+                false,
                 "const todo: Todo = { title: \"milk\" }",
             ),
             (

@@ -1,0 +1,5 @@
+export fn f() {
+  let name: string? = undefined //~ unknown-name
+  name = "Ann"
+  print(name)
+}

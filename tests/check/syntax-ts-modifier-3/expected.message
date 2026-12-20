@@ -1,0 +1,1 @@
+Canoa has no subclasses, so it has no `protected`. Remove it.

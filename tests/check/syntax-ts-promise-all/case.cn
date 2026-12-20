@@ -1,0 +1,6 @@
+export async fn load(id: int): string { return string(id) }
+
+export async fn f() {
+  const pages = await Promise.all([load(1), load(2)]) //~ unknown-name ts-floating-call ts-floating-call
+  print(pages.length)
+}

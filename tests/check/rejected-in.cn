@@ -1,0 +1,2 @@
+// SYN15: no `in` operator.
+export fn has(x: int, xs: int[]): bool { return x in xs } //~ ts-in

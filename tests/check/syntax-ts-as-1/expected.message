@@ -1,0 +1,1 @@
+A type assertion is written `node as Element`, and is for TypeScript values only.

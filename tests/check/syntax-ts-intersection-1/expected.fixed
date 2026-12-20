@@ -1,0 +1,5 @@
+type Named = { name: string }
+type Aged = { age: int }
+type Person = { name: string, age: int }
+
+export fn f(person: Person) { print(person.name) }

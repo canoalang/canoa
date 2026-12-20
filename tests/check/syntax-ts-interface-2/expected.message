@@ -1,0 +1,2 @@
+A record type is written with `type`: `type Circle = { ... }`.
+A record type has no `extends`: write the fields of `Shape` in it.

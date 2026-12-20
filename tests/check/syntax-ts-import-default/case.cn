@@ -1,0 +1,3 @@
+import Todo from "./todo" //~ ts-import-default
+
+export fn f(todo: Todo) { print(todo.title) }

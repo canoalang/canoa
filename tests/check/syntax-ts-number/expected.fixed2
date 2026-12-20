@@ -1,0 +1,4 @@
+export fn f() {
+  const count: float = 0
+  print(count)
+}

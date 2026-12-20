@@ -1,0 +1,4 @@
+export fn f(scores: int[]) {
+  const top = Math.max(...scores) //~ argument-count
+  print(top ?? 0)
+}

@@ -1,0 +1,1 @@
+A prefix operator before `**` needs parentheses: `(-x) ** 2` or `-(x ** 2)`.

@@ -1,0 +1,13 @@
+export fn f(code: int) {
+match (code) {
+  200 | 204 => {
+    print("ok")
+  }
+  404 => {
+    print("missing")
+  }
+  _ => {
+    print("error")
+  }
+}
+}

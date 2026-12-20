@@ -1,0 +1,4 @@
+// SYN15: a lambda stands in the parentheses of the call.
+export fn f(xs: int[]) {
+  xs.forEach { x => print(x) } //~ statement-end ts-lambda-parens
+}

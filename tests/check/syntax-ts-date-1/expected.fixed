@@ -1,0 +1,5 @@
+import * as time from "std:time"
+export fn f() {
+  const start = time.now()
+  print(start)
+}

@@ -1,0 +1,1 @@
+This literal is the tuple `[int, string]`, because its elements have different types.

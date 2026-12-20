@@ -1,0 +1,6 @@
+// VAL13, X3: the body of `for (&x of xs)` uses `xs` other than through `x`.
+export fn f(&xs: int[]) {
+  for (&x of xs) { x += xs.length } //~ X3
+  for (&x of xs) { xs.push(x) } //~ X3
+  for (const i of 0..<xs.length) { xs[i] += xs.length }
+}

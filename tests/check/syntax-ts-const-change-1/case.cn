@@ -1,0 +1,3 @@
+export fn f() {
+  const xs: int[] = []; xs.push(1); print(xs) //~ X6
+}

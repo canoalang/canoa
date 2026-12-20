@@ -1,0 +1,3 @@
+// SYN15: a type parameter has no default.
+export type Box<T = int> = { value: T } //~ ts-type-param-default
+export fn id<T = int>(x: T): T { return x } //~ ts-type-param-default

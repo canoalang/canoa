@@ -1,0 +1,1 @@
+An `async fn` writes the awaited type, `: string`, and a running call is a `Task<string>`.

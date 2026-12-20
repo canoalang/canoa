@@ -1,0 +1,4 @@
+export fn f() {
+  const seen = new Set<string>() //~ new-on-canoa-value
+  print(seen.size)
+}

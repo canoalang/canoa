@@ -1,0 +1,1 @@
+`split("")` is not the list of scalars in Canoa: write `word.chars()`.

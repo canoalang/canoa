@@ -1,0 +1,4 @@
+export fn f(name: string) {
+  const key = name.normalize() //~ unknown-member
+  print(key)
+}

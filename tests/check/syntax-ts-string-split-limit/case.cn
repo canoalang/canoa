@@ -1,0 +1,4 @@
+export fn f(csv: string) {
+  const head = csv.split(",", 2) //~ argument-count
+  print(head.length)
+}

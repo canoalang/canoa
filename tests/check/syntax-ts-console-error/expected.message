@@ -1,0 +1,1 @@
+Canoa 0.1 has no portable writer for standard error: write `print(x)`. On a TypeScript target, `import { console } from "ts:global"` gives the TypeScript `console`.

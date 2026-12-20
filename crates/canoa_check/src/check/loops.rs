@@ -222,18 +222,41 @@ impl BodyCheck<'_, '_> {
         let span = self.spans.exprs[value];
         let got = self.typed(value, None);
         if !matches!(argument, Arg::Mut(_)) {
+            let mut root = value;
+            while let Expr::Member { receiver, .. } | Expr::Index { receiver, .. } =
+                self.body.exprs[root]
+            {
+                root = receiver;
+            }
+            let root_changes = match self.out.res[root] {
+                Some(Res::Local(local)) => matches!(
+                    self.body.locals[local].kind,
+                    crate::LocalKind::Let
+                        | crate::LocalKind::Param(crate::Written::Mut)
+                        | crate::LocalKind::LoopVar { in_place: true }
+                ),
+                Some(Res::Def(def)) => matches!(self.sigs.defs[&def].kind, DefKind::Let(_)),
+                _ => false,
+            };
             let mut diagnostic = diag(
                 "amp-missing",
                 span,
-                format!("`{parameter}` is an `&` parameter. Write `&` before the argument."),
+                format!(
+                    "`{parameter}` is an `&` parameter. Write `&{}`.",
+                    self.source(span)
+                ),
             );
             diagnostic.fixes.push(fix(
                 self.file,
                 "Write `&`",
-                true,
+                root_changes,
                 vec![(Span::new(span.start, span.start), "&".into())],
             ));
             self.diagnostics.push(diagnostic);
+            // With the `&`, the call changes the variable.
+            if let Some(Res::Local(local)) = self.out.res[root] {
+                self.changed[local.index()] = true;
+            }
             return;
         }
         // A test of the place does not change the type that the variable has.

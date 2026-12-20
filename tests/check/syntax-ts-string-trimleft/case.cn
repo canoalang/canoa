@@ -1,0 +1,4 @@
+export fn f(line: string) {
+  const rest = line.trimLeft() //~ unknown-member
+  print(rest)
+}

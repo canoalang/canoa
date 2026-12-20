@@ -1,0 +1,4 @@
+export fn f(xs: int[]) {
+  const s = xs.toReversed().reduce((acc, x) => acc + x, 0)
+  print(s)
+}

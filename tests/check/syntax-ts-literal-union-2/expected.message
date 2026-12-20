@@ -1,0 +1,1 @@
+A set of numbers is an enum with raw values: `enum Level: int { ... }`.

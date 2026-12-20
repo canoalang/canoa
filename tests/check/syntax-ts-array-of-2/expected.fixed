@@ -1,0 +1,4 @@
+export fn f() {
+  const row = [1, "two"]
+  print(row[0])
+}

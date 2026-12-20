@@ -1,0 +1,1 @@
+A `string` has no `length`, because a count reads the whole text: test with `name.isEmpty`, or count with `name.count()`.

@@ -1,0 +1,7 @@
+export enum Mode: string { Light = "light", Dark = "dark" }
+
+export fn f(): Mode {
+  let mode: Mode = "light" //~ literal-for-enum
+  mode = .Dark
+  return mode
+}

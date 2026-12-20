@@ -1,0 +1,1 @@
+`toggle` has no `self` parameter, so it is called as `Todo.toggle(...)`. To make it a method, write `self` or `&self` first.

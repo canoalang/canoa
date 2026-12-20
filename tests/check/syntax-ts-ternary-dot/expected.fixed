@@ -1,0 +1,6 @@
+export enum Mode { Light, Dark }
+
+export fn f(dark: bool): Mode {
+  const mode = dark ? .Dark : .Light
+  return mode
+}

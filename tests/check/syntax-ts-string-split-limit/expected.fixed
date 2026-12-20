@@ -1,0 +1,4 @@
+export fn f(csv: string) {
+  const head = csv.split(",").slice(0, 2)
+  print(head.length)
+}

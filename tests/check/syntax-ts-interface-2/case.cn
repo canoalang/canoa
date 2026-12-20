@@ -1,0 +1,2 @@
+export type Shape = { name: string }
+export interface Circle extends Shape { radius: float } //~ ts-interface

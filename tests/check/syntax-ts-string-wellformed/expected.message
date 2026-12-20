@@ -1,0 +1,1 @@
+A Canoa string is always well formed: `isWellFormed()` would be `true`, and `toWellFormed()` the string itself.

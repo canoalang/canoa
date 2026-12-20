@@ -1,0 +1,1 @@
+Canoa declares a variable with `let`, or with `const` when it never changes: `let count = ...`.

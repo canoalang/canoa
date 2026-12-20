@@ -1,0 +1,4 @@
+export fn f(text: string) {
+  const out = text.replaceAll("x", (m) => m.toUpperCase()) //~ type-mismatch lambda-parameter-type
+  print(out)
+}

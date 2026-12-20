@@ -1,0 +1,1 @@
+An async call needs `await`, or `spawn` to run it with no wait. A top-level initializer cannot wait for a task or start one. Do it in `main`.

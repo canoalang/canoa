@@ -1,0 +1,1 @@
+Canoa has no `in`. Test a key with `m.has(k)`, and an element with `xs.includes(x)`.

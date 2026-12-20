@@ -1,0 +1,3 @@
+export fn f(xs: int[]) {
+  if (xs.length > 0) { print(xs.length) }
+}

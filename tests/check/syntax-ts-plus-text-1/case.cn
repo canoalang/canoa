@@ -1,0 +1,4 @@
+export fn f(n: int) {
+  const line = "n = " + n //~ string-plus
+  print(line)
+}

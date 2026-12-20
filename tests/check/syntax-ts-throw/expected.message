@@ -1,0 +1,1 @@
+Canoa has no exceptions. A failure is a value: `return .Err(Error("port must be above 0"))`. For a bug that must stop the program: `trap("port must be above 0")`.

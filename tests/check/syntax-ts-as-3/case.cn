@@ -1,0 +1,4 @@
+export fn f(count: int) {
+  const n = count as int //~ as-on-canoa-value
+  print(n)
+}
