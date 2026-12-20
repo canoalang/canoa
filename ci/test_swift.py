@@ -39,6 +39,8 @@ elif name in ("rustup", "npm"):
 elif name == "sudo":
     if args[:2] == ["-n", "sh"]:
         sys.exit(subprocess.call(args[1:]))
+    if args == ["-n", "apt-get", "update"]:
+        sys.exit(0)
     assert args[:2] == ["xcode-select", "-s"]
     sys.exit(subprocess.call([str(root / "bin/xcode-select"), *args[1:]]))
 elif name == "xcode-select":
@@ -151,7 +153,8 @@ class SwiftInstallerTests(unittest.TestCase):
         result = subprocess.run([str(install), "linux"], cwd=self.root, env=self.env,
                                 text=True, capture_output=True, timeout=10)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertTrue(any(call[:3] == ["sudo", "-n", "sh"] for call in self.calls()))
+        sudo = [call[1:3] for call in self.calls() if call[0] == "sudo"]
+        self.assertEqual(sudo, [["-n", "apt-get"], ["-n", "sh"]])
         self.assertEqual((self.root / "post-install").read_text(), "executed")
         self.assertIn(["npm", "ci", "--prefix", "tests/conformance", "--ignore-scripts"], self.calls())
 

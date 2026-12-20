@@ -24,6 +24,8 @@ case "${1:-}" in
     if [ -s "$post_install" ]; then
       if [ "${RUNNER_ENVIRONMENT:-}" = github-hosted ]; then
         # Swiftly's dependency installer needs package-manager privileges on hosted CI.
+        # The package index of the runner image can name versions that the mirrors no longer hold.
+        sudo -n apt-get update
         sudo -n sh "$post_install"
       else
         sh "$post_install"
