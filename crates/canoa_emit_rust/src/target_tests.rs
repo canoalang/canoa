@@ -116,7 +116,13 @@ fn every_case_compiles_and_runs() {
             metas.push(output.meta);
         }
         for file in project_files(&metas, &options) {
-            write(&src, &file.path, &file.text);
+            // The part `task` of a name space needs `tokio`, which plain rustc lacks; the conformance build compiles it.
+            let text = if &*file.path == "cn_rt.rs" {
+                crate::RUNTIME
+            } else {
+                &file.text
+            };
+            write(&src, &file.path, text);
         }
         root += &format!("    pub mod {namespace} {{ include!(\"{namespace}/cn_root.rs\"); }}\n");
         let module = modules[0].module.replace('-', "_").replace('/', "::");

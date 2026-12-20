@@ -22,9 +22,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use canoa_ir::{EmitOptions, FileIr, ItemKind, ModuleMeta, Vis};
 
 use super::build::*;
+use super::meta;
 use super::samples::{End, SAMPLES};
 use crate::names::package;
-use crate::{PARTS, emit, project_files};
+use crate::{HTTP, JSON, PARTS, emit, project_files};
 
 /// The settings of TEST3 for Kotlin.
 const STRICT: [&str; 7] = [
@@ -168,11 +169,13 @@ fn the_samples_compile_with_the_settings_of_test3_and_run_on_the_jvm() {
             metas.push(output.meta);
         }
     }
+    // No sample uses `json` or `http`, whose behavior the conformance cases check; this build still compiles them.
+    metas.push(meta(JSON | HTTP));
     let needs = metas.iter().fold(0, |all, meta| all | meta.needs.0);
     assert_eq!(
         needs,
         PARTS.iter().fold(0, |all, (_, bit)| all | bit),
-        "the samples use every part of the runtime"
+        "the build has every part of the runtime"
     );
     for file in project_files(&metas, &EmitOptions::default()) {
         let path = src.join(&*file.path);
