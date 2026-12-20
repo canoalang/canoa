@@ -15,7 +15,7 @@ MANIFEST = {'name': 'test', 'src': 'src', 'targets': {'ts': {'platform': 'browse
 
 def run(binary, node):
     with tempfile.TemporaryDirectory(prefix='canoa service café-') as directory:
-        root = Path(directory)
+        root = Path(directory).resolve()  # The service answers with real paths.
         (root / 'src').mkdir()
         manifest = root / 'canoa.json'
         manifest.write_text(json.dumps(MANIFEST), encoding='utf-8')

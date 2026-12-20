@@ -35,7 +35,7 @@ def run(binary, node, bun, fixture=FIXTURE):
     modules = {f'./{name}': f'./{source.stem}.mjs' for source in sources
                for name in (source.stem, source.name, source.name + '.ts')}
     with tempfile.TemporaryDirectory(prefix='canoa-generic-service-') as folder:
-        root = Path(folder)
+        root = Path(folder).resolve()  # The service takes real paths.
         (root / 'src').mkdir()
         for source in sources:
             shutil.copyfile(source, root / 'src' / source.name)

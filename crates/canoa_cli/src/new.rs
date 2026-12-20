@@ -72,7 +72,10 @@ fn next_steps(name: &str, template: &str, directory: &Path, ios_name: Option<&st
         } else {
             directory.into()
         };
-        let package = package.display();
+        let package = package
+            .display()
+            .to_string()
+            .replace(std::path::MAIN_SEPARATOR, "/");
         let _ = write!(
             steps,
             "\nMake the Xcode project of the app:\n  1. In Xcode, create an iOS App project named {app}, with the interface SwiftUI, and save it in the folder {package}/App.\n  2. Move to the trash the files {app}App.swift and ContentView.swift that Xcode made.\n  3. Add the folder {package} as a local package, and the library AppCore to the app target.\n  4. Add the files {package}/App/{app}App.swift and {package}/App/ContentView.swift to the app target.\n  5. Add a Run Script phase, first in the list, with the text \"$SRCROOT/../canoa-xcode.sh\", and turn off \"Based on dependency analysis\".\n  6. Set ENABLE_USER_SCRIPT_SANDBOXING to NO for the app target.\n"

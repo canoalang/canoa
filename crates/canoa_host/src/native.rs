@@ -13,16 +13,7 @@ pub fn check_native(
     root: &Path,
     compile: bool,
 ) -> Result<TypeScriptCheck, HostError> {
-    let root = std::fs::canonicalize(root).map_err(|error| crate::io(root, error))?;
-    #[cfg(windows)]
-    let root = {
-        let text = root.to_string_lossy();
-        PathBuf::from(if let Some(tail) = text.strip_prefix(r"\\?\UNC\") {
-            format!(r"\\{tail}")
-        } else {
-            text.strip_prefix(r"\\?\").unwrap_or(&text).to_string()
-        })
-    };
+    let root = crate::tool_path(root).map_err(|error| crate::io(root, error))?;
     let mut result = crate::check_typescript(snapshot, &root, compile)?;
     if compile {
         for target in &snapshot.project().targets {

@@ -227,7 +227,7 @@ pub fn prepare_scratch(
     plan: &ScratchPlan,
     built: &Built,
 ) -> Result<ScratchPrepared, HostError> {
-    let root = std::fs::canonicalize(root).map_err(|error| crate::io(root, error))?;
+    let root = crate::tool_path(root).map_err(|error| crate::io(root, error))?;
     let target = target_name(plan.target);
     let program = match scratch_tool(&root, plan.target, plan.testing) {
         Ok(program) => program,
@@ -466,8 +466,11 @@ mod tests {
     #[cfg(unix)]
     fn inherited_launch_preserves_argument_bytes_cwd_and_status() {
         use std::os::unix::ffi::OsStringExt;
-        let folder =
-            std::env::temp_dir().join(format!("canoa-scratch-launch-{}", std::process::id()));
+        // The shell reports the real path, and the temporary folder of macOS is a link.
+        let folder = std::env::temp_dir()
+            .canonicalize()
+            .unwrap()
+            .join(format!("canoa-scratch-launch-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let output = folder.join("argument");
         let mut launch = ScratchLaunch {
@@ -502,8 +505,10 @@ mod tests {
     #[test]
     #[cfg(unix)]
     fn captured_launch_preserves_bytes_stdin_eof_status_and_restarts() {
-        let folder =
-            std::env::temp_dir().join(format!("canoa-scratch-capture-{}", std::process::id()));
+        let folder = std::env::temp_dir()
+            .canonicalize()
+            .unwrap()
+            .join(format!("canoa-scratch-capture-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let mut launch = ScratchLaunch {
             program: PathBuf::from("/bin/sh"),

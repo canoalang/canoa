@@ -11,7 +11,7 @@ REPO = Path(__file__).resolve().parents[1]
 
 def check(binary, node, compiler):
     with tempfile.TemporaryDirectory(prefix='canoa-mirror-') as folder:
-        parent = Path(folder)
+        parent = Path(folder).resolve()  # The service answers with real paths.
         root, shared = parent / 'app', parent / 'shared'
         for package in [root, shared]:
             (package / 'src').mkdir(parents=True)

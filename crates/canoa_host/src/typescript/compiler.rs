@@ -15,7 +15,7 @@ fn package(start: &Path, name: &str) -> Option<PathBuf> {
         };
         let manifest = folder.join("package.json");
         if manifest.is_file() {
-            return std::fs::canonicalize(manifest)
+            return crate::tool_path(&manifest)
                 .ok()
                 .and_then(|p| p.parent().map(Path::to_path_buf));
         }

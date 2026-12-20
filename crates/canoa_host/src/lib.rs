@@ -243,6 +243,21 @@ pub fn canonical_path(path: &Path) -> Result<Option<PathBuf>, HostError> {
     }
 }
 
+/// The real path in the form that native tools take: they do not read the `\\?\` form of Windows.
+pub(crate) fn tool_path(path: &Path) -> std::io::Result<PathBuf> {
+    let path = std::fs::canonicalize(path)?;
+    #[cfg(windows)]
+    let path = {
+        let text = path.to_string_lossy();
+        PathBuf::from(if let Some(tail) = text.strip_prefix(r"\\?\UNC\") {
+            format!(r"\\{tail}")
+        } else {
+            text.strip_prefix(r"\\?\").unwrap_or(&text).to_string()
+        })
+    };
+    Ok(path)
+}
+
 /// A named process setting; callers choose which settings belong in their metadata.
 pub fn environment_variable(name: &str) -> Option<OsString> {
     std::env::var_os(name)
