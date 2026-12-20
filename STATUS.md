@@ -23,7 +23,7 @@ primitive or aggregate error conversion pass strict native probes on all four
 targets. Generic error conversion, `Result.map`/`mapErr`, callbacks and native/JSON boundaries remain gated.
 Rust borrowed-string argument and escaping getter materialization retain documented linear costs, and full production qualification remains open
 in the audit. Also added the C11 `import-alias-shadow` regression (passing TS/Rust/Kotlin, Swift skipped under `MOD5`), fixed Kotlin single-overload linear indexing (`cnIdx`), and fixed Rust `generic_argument` plain tuple/shape view borrowing (`enum-values` passing all 3 modes).
-Upstream `kotlinc 2.4.10` exhibits exponential `O(2^depth)` K2 `AbstractTypeChecker` type-check time on `conformance/run/types/generic-display-depth` (`31` nested mutable containers) and continues to require excluding that single case when running the full Kotlin conformance batch.
+Upstream `kotlinc 2.4.10` exhibits exponential `O(2^depth)` K2 `AbstractTypeChecker` type-check time on nested mutable containers. `conformance/run/types/generic-display-depth` therefore nests `16` layers, which runs on all four targets; a unit test of `canoa_lower` keeps the check of `32` layers in Canoa itself.
 
 Semantic editor tooling is now implemented in `canoa_ide` and `canoa_lsp`, exposed
 through `canoa lsp` and `canoa lsp --stdio`. VS Code and Zed packages now launch

@@ -1,25 +1,23 @@
-import { make31, second } from "./library"
+import { make15, second } from "./library"
 let calls = 0
 fn seed(): string {
   calls++
   return "deep"
 }
 export fn main() {
-  const original = make31(seed())
+  const original = make15(seed())
   let changed = original
-  changed.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value[
+  changed.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value[
     0
-  ][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][
-    0
-  ][0][0] = "changed"
+  ][0][0][0][0][0][0][0][0][0][0][0][0][0][0] = "changed"
   assert(
     string(original) ==
-      "{ value: { value: { value: { value: { value: { value: { value: { value: { value: { value: { value: { value: { value: { value: { value: { value: { value: { value: { value: { value: { value: { value: { value: { value: { value: { value: { value: { value: { value: { value: { value: { value: [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[\"deep\"]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]] } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } }",
+      "{ value: { value: { value: { value: { value: { value: { value: { value: { value: { value: { value: { value: { value: { value: { value: { value: [[[[[[[[[[[[[[[\"deep\"]]]]]]]]]]]]]]] } } } } } } } } } } } } } } } }",
   )
   assert(
-    changed.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value[
+    changed.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value.value[
       0
-    ][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0] ==
+    ][0][0][0][0][0][0][0][0][0][0][0][0][0][0] ==
       "changed",
   )
   assert(calls == 1)
