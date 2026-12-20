@@ -662,12 +662,18 @@ fn serve(
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// A path with no drive is not absolute on Windows.
+    const ROOT: &str = if cfg!(windows) {
+        "C:/project"
+    } else {
+        "/project"
+    };
     fn service() -> Service {
         let mut inputs = Server {
-            root: "file:///project".into(),
+            root: session::file_uri(Path::new(ROOT)),
             ..Server::default()
         };
-        inputs.workspace.set_root_folder("/project");
+        inputs.workspace.set_root_folder(ROOT);
         inputs.workspace.set_text(
             "canoa.json",
             Arc::from(
@@ -679,7 +685,7 @@ mod tests {
             Arc::from("export fn greet(name: string): string { return `hello ${name}` }"),
         );
         Service {
-            root: "/project".into(),
+            root: ROOT.into(),
             inputs,
             pairs: BTreeMap::new(),
             folder_error: None,
@@ -693,11 +699,11 @@ mod tests {
             project["diagnostics"].as_array().unwrap().is_empty(),
             "{project}"
         );
-        assert_eq!(project["packages"][0]["src"], "/project/src");
+        assert_eq!(project["packages"][0]["src"], format!("{ROOT}/src"));
         let result = service
             .handle(
                 "transform",
-                &json!({"path":"/project/src/greet.cn","platform":"browser","mode":"debug"}),
+                &json!({"path":format!("{ROOT}/src/greet.cn"),"platform":"browser","mode":"debug"}),
             )
             .unwrap();
         assert!(result["code"].as_str().unwrap().contains("function greet"));
@@ -719,14 +725,14 @@ mod tests {
         let healthy = service
             .handle(
                 "transform",
-                &json!({"path":"/project/src/greet.cn","platform":"browser","mode":"debug"}),
+                &json!({"path":format!("{ROOT}/src/greet.cn"),"platform":"browser","mode":"debug"}),
             )
             .unwrap();
         assert!(healthy["code"].is_string(), "{healthy}");
         let broken = service
             .handle(
                 "transform",
-                &json!({"path":"/project/src/broken.cn","platform":"browser","mode":"debug"}),
+                &json!({"path":format!("{ROOT}/src/broken.cn"),"platform":"browser","mode":"debug"}),
             )
             .unwrap();
         assert!(broken["code"].is_null());
@@ -742,7 +748,10 @@ mod tests {
                 "transform",
                 json!({"path":"relative.cn","platform":"browser","mode":"debug"}),
             ),
-            ("update", json!({"path":"/project/src/greet.cn","text":1})),
+            (
+                "update",
+                json!({"path":format!("{ROOT}/src/greet.cn"),"text":1}),
+            ),
         ] {
             assert_eq!(service.handle(method, &p).unwrap_err().0, -32602);
         }
