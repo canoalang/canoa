@@ -2780,6 +2780,80 @@ fn generic_enum_declarations_keep_all_binders_on_partial_and_empty_variants() {
 }
 
 #[test]
+fn type_parameters_that_no_field_names_take_the_underscore() {
+    let mut ir = file("phantom", Vec::new(), Vec::new(), Vec::new());
+    let parameter = ir.types.push(Type::Param(0));
+    ir.classes.push(TypeClass::Owned);
+    let declaration = |name: &str, kind| canoa_ir::TypeDecl {
+        local_name: None,
+        cfg: None,
+        type_params: vec![canoa_ir::TypeParam {
+            name: user("T"),
+            constraints: Default::default(),
+            needs: Vec::new(),
+        }],
+        name: user(name),
+        module: "phantom".into(),
+        source: "src/phantom.cn".into(),
+        vis: Vis::Export,
+        kind,
+        native: Default::default(),
+    };
+    let field = |name: &str, ty| canoa_ir::FieldDecl {
+        name: user(name),
+        ty,
+        optional: false,
+        default: None,
+        indirect: false,
+    };
+    let variant = |name: &str| canoa_ir::VariantDecl {
+        name: user(name),
+        fields: Vec::new(),
+        raw: None,
+    };
+    let tag = ir.decls.push(declaration(
+        "Tag",
+        canoa_ir::DeclKind::Record {
+            fields: vec![field("name", STRING)],
+        },
+    ));
+    let side = ir.decls.push(declaration(
+        "Side",
+        canoa_ir::DeclKind::Enum {
+            variants: vec![variant("Left"), variant("Right")],
+            raw: None,
+            swift_moved_case: false,
+        },
+    ));
+    let tag_of = ir.types.push(Type::Named {
+        decl: tag,
+        args: vec![parameter],
+    });
+    ir.classes.push(TypeClass::Owned);
+    let held = ir.decls.push(declaration(
+        "Ref",
+        canoa_ir::DeclKind::Record {
+            fields: vec![field("tag", tag_of)],
+        },
+    ));
+    for declaration in [tag, side, held] {
+        ir.items.push(Item {
+            attrs: Vec::new(),
+            cfg: None,
+            origin: Origin::Made(Span::default()),
+            kind: ItemKind::Type(declaration),
+        });
+    }
+    let text = &crate::emit(&ir, &EmitOptions::default()).files[0].text;
+    assert!(text.contains("type Tag<_T> = {"), "{text}");
+    assert!(
+        text.contains(r#"type Side<_T> = "Left" | "Right";"#),
+        "{text}"
+    );
+    assert!(text.contains("type Ref<T> = {\n  tag: Tag<T>;"), "{text}");
+}
+
+#[test]
 fn canonical_result_uses_the_runtime_and_user_spelling_remains_an_enum() {
     let mut ir = file("canonical", Vec::new(), Vec::new(), Vec::new());
     let first = ir.types.push(canoa_ir::Type::Param(0));

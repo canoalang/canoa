@@ -585,17 +585,6 @@ pub(super) fn validate(sigs: &mut Signatures, aliases: &[AliasUse]) {
             && !type_params.is_empty()
             && variants.iter().all(|variant| variant.raw.is_none())
         {
-            let mut used = FxHashSet::default();
-            let mut pending: Vec<_> = variants
-                .iter()
-                .flat_map(|variant| variant.fields.iter().map(|field| &field.ty))
-                .collect();
-            while let Some(ty) = pending.pop() {
-                if let Ty::Param(index) = ty {
-                    used.insert(*index);
-                }
-                pending.extend(parts(ty));
-            }
             let duplicate = type_params.iter().enumerate().any(|(i, parameter)| {
                 type_params[..i]
                     .iter()
@@ -603,8 +592,6 @@ pub(super) fn validate(sigs: &mut Signatures, aliases: &[AliasUse]) {
             });
             let unsupported = if duplicate {
                 None
-            } else if (0..type_params.len()).any(|index| !used.contains(&(index as u32))) {
-                Some("A generic enum with an unused type parameter")
             } else {
                 sigs.growing
                     .contains(&def)
@@ -619,20 +606,9 @@ pub(super) fn validate(sigs: &mut Signatures, aliases: &[AliasUse]) {
                 });
             }
         }
-        if let DefKind::Record {
-            type_params,
-            fields,
-        } = &declaration.kind
+        if let DefKind::Record { type_params, .. } = &declaration.kind
             && !type_params.is_empty()
         {
-            let mut used = FxHashSet::default();
-            let mut pending: Vec<_> = fields.iter().map(|f| &f.ty).collect();
-            while let Some(ty) = pending.pop() {
-                if let Ty::Param(index) = ty {
-                    used.insert(*index);
-                }
-                pending.extend(parts(ty));
-            }
             let duplicate = type_params.iter().enumerate().any(|(i, param)| {
                 type_params[..i]
                     .iter()
@@ -640,8 +616,6 @@ pub(super) fn validate(sigs: &mut Signatures, aliases: &[AliasUse]) {
             });
             let unsupported = if duplicate {
                 None
-            } else if (0..type_params.len()).any(|index| !used.contains(&(index as u32))) {
-                Some("A generic record with an unused type parameter")
             } else {
                 sigs.growing
                     .contains(&def)

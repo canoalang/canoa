@@ -18,6 +18,9 @@ use canoa_ir::{
 /// One level of indentation.
 pub(crate) const UNIT: &str = "    ";
 
+/// The marker field of a value whose type has a phantom type parameter (`targets/rust.md`, section 5.1, point 5).
+const MARKER: &str = "cn_marker: ::std::marker::PhantomData";
+
 /// The output file of one module at `path`, and whether the module names the runtime.
 pub(crate) fn print_module(
     ir: &FileIr,
@@ -29,8 +32,10 @@ pub(crate) fn print_module(
     let uses_http = Cell::new(false);
     let native_if = Cell::new(false);
     let keys = ir.key_parameters();
+    let phantoms = ir.phantom_parameters();
     let module = Module {
         keys: &keys,
+        phantoms: &phantoms,
         ir,
         options,
         uses_runtime: &uses_runtime,
@@ -120,8 +125,10 @@ fn head(
     let used = Cell::new(false);
     let options = EmitOptions::default();
     let keys = ir.key_parameters();
+    let phantoms = ir.phantom_parameters();
     let module = Module {
         keys: &keys,
+        phantoms: &phantoms,
         ir,
         options: &options,
         uses_runtime: &used,
@@ -375,6 +382,8 @@ struct Module<'a> {
     cfg: Option<&'a CfgExpr>,
     type_params: &'a [canoa_ir::TypeParam],
     keys: &'a [FxHashSet<u32>],
+    /// The phantom type parameters of each declaration (`FileIr::phantom_parameters`).
+    phantoms: &'a [Vec<bool>],
     shadowed_types: FxHashSet<&'a str>,
 }
 
@@ -1257,6 +1266,236 @@ impl Module<'_> {
             name
         }
     }
+    /// The type of the marker field of a declaration with phantom type parameters (section 5.1, point 5).
+    fn marker(&self, id: canoa_ir::DeclId) -> Option<String> {
+        let names: Vec<_> = self.ir.decls[id]
+            .type_params
+            .iter()
+            .zip(&self.phantoms[id.index()])
+            .filter(|(_, phantom)| **phantom)
+            .map(|(parameter, _)| spell(&parameter.name))
+            .collect();
+        match names.as_slice() {
+            [] => None,
+            [name] => Some(format!("::std::marker::PhantomData<fn() -> {name}>")),
+            _ => Some(format!(
+                "::std::marker::PhantomData<fn() -> ({})>",
+                names.join(", ")
+            )),
+        }
+    }
+    /// Whether a value of `ty` holds the marker field: in a record, or in the first variant of an enum.
+    fn marked(&self, ty: TypeId) -> bool {
+        matches!(&self.ir.types[ty], Type::Named { decl, .. } if self.phantoms[decl.index()].contains(&true))
+    }
+    /// The impls of the derive list of a declaration with a marker, each with the bound of its trait on the
+    /// parameters that are not phantom only (section 5.1, point 6).
+    fn phantom_impls(
+        &self,
+        w: &mut CodeWriter,
+        id: canoa_ir::DeclId,
+        declaration: &canoa_ir::TypeDecl,
+    ) {
+        let names: Vec<_> = declaration
+            .type_params
+            .iter()
+            .map(|parameter| spell(&parameter.name))
+            .collect();
+        let head = |path: &str| {
+            let parameters: Vec<_> = names
+                .iter()
+                .enumerate()
+                .map(|(index, name)| {
+                    let mut bounds = Vec::new();
+                    if self.keys[id.index()].contains(&(index as u32)) {
+                        bounds.push(self.rt("CnHashKey"));
+                    }
+                    if !self.phantoms[id.index()][index] {
+                        bounds.push(path.to_string());
+                    }
+                    if bounds.is_empty() {
+                        name.clone()
+                    } else {
+                        format!("{name}: {}", bounds.join(" + "))
+                    }
+                })
+                .collect();
+            format!(
+                "impl<{}> {path} for {}<{}>",
+                parameters.join(", "),
+                spell(&declaration.name),
+                names.join(", ")
+            )
+        };
+        let item = |w: &mut CodeWriter, path: &str, lines: Vec<String>| {
+            w.newline();
+            self.guard(w);
+            w.text(&head(path));
+            if lines.is_empty() {
+                w.text(" {}");
+                return;
+            }
+            w.text(" {");
+            w.indented(|w| {
+                for line in lines {
+                    w.newline();
+                    w.text(&line);
+                }
+            });
+            w.newline();
+            w.text("}");
+        };
+        let block = |open: String, lines: Vec<String>| {
+            let mut out = vec![open];
+            out.extend(lines.into_iter().map(|line| format!("{UNIT}{line}")));
+            out.push("}".to_string());
+            out
+        };
+        let native = declaration.native;
+        match &declaration.kind {
+            canoa_ir::DeclKind::Record { fields } => {
+                let mut values: Vec<_> = fields
+                    .iter()
+                    .map(|field| {
+                        let name = spell(&field.name);
+                        format!("{name}: ::std::clone::Clone::clone(&self.{name})")
+                    })
+                    .collect();
+                values.push(MARKER.to_string());
+                item(
+                    w,
+                    "::std::clone::Clone",
+                    block(
+                        "fn clone(&self) -> Self {".into(),
+                        vec![format!("Self {{ {} }}", values.join(", "))],
+                    ),
+                );
+                if native.rust_partial_eq {
+                    let equal: Vec<_> = fields
+                        .iter()
+                        .map(|field| {
+                            let name = spell(&field.name);
+                            format!("self.{name} == other.{name}")
+                        })
+                        .collect();
+                    let equal = if equal.is_empty() {
+                        "true".to_string()
+                    } else {
+                        equal.join(" && ")
+                    };
+                    item(
+                        w,
+                        "::std::cmp::PartialEq",
+                        block("fn eq(&self, other: &Self) -> bool {".into(), vec![equal]),
+                    );
+                }
+            }
+            canoa_ir::DeclKind::Enum { variants, .. } => {
+                // The first variant holds the marker; a variant without fields is a unit variant.
+                let pattern = |index: usize, variant: &canoa_ir::VariantDecl, prefix: &str| {
+                    let name = spell(&variant.name);
+                    if index > 0 && variant.fields.is_empty() {
+                        return format!("Self::{name}");
+                    }
+                    let mut parts: Vec<_> = variant
+                        .fields
+                        .iter()
+                        .enumerate()
+                        .map(|(at, field)| format!("{}: {prefix}{at}", spell(&field.name)))
+                        .collect();
+                    parts.push("..".into());
+                    format!("Self::{name} {{ {} }}", parts.join(", "))
+                };
+                let arms = variants
+                    .iter()
+                    .enumerate()
+                    .map(|(index, variant)| {
+                        let name = spell(&variant.name);
+                        let mut values: Vec<_> = variant
+                            .fields
+                            .iter()
+                            .enumerate()
+                            .map(|(at, field)| {
+                                format!(
+                                    "{}: ::std::clone::Clone::clone(cn_a{at})",
+                                    spell(&field.name)
+                                )
+                            })
+                            .collect();
+                        if index == 0 {
+                            values.push(MARKER.to_string());
+                        }
+                        let value = if values.is_empty() {
+                            format!("Self::{name}")
+                        } else {
+                            format!("Self::{name} {{ {} }}", values.join(", "))
+                        };
+                        format!("{} => {value},", pattern(index, variant, "cn_a"))
+                    })
+                    .collect();
+                item(
+                    w,
+                    "::std::clone::Clone",
+                    block(
+                        "fn clone(&self) -> Self {".into(),
+                        block("match self {".into(), arms),
+                    ),
+                );
+                if native.rust_copy {
+                    item(w, "::std::marker::Copy", Vec::new());
+                }
+                if native.rust_partial_eq {
+                    let mut arms: Vec<_> = variants
+                        .iter()
+                        .enumerate()
+                        .map(|(index, variant)| {
+                            let equal: Vec<_> = (0..variant.fields.len())
+                                .map(|at| format!("cn_a{at} == cn_b{at}"))
+                                .collect();
+                            format!(
+                                "({}, {}) => {},",
+                                pattern(index, variant, "cn_a"),
+                                pattern(index, variant, "cn_b"),
+                                if equal.is_empty() {
+                                    "true".to_string()
+                                } else {
+                                    equal.join(" && ")
+                                }
+                            )
+                        })
+                        .collect();
+                    if variants.len() > 1 {
+                        arms.push("_ => false,".into());
+                    }
+                    item(
+                        w,
+                        "::std::cmp::PartialEq",
+                        block(
+                            "fn eq(&self, other: &Self) -> bool {".into(),
+                            block("match (self, other) {".into(), arms),
+                        ),
+                    );
+                }
+                if native.rust_eq_hash {
+                    item(w, "::std::cmp::Eq", Vec::new());
+                    item(
+                        w,
+                        "::std::hash::Hash",
+                        block(
+                            "fn hash<H: ::std::hash::Hasher>(&self, state: &mut H) {".into(),
+                            vec![
+                                "::std::hash::Hash::hash(&::std::mem::discriminant(self), state);"
+                                    .into(),
+                            ],
+                        ),
+                    );
+                }
+            }
+            canoa_ir::DeclKind::Opaque
+            | canoa_ir::DeclKind::Foreign { .. }
+            | canoa_ir::DeclKind::Alias(_) => {}
+        }
+    }
     fn type_declaration_scoped(
         &self,
         w: &mut CodeWriter,
@@ -1307,6 +1546,7 @@ impl Module<'_> {
             }
             return;
         }
+        let marker = self.marker(id);
         if let canoa_ir::DeclKind::Enum { variants, raw, .. } = &declaration.kind {
             let native = declaration.native;
             let derives = [
@@ -1317,7 +1557,7 @@ impl Module<'_> {
                 (native.rust_eq_hash, "Hash"),
             ]
             .into_iter()
-            .filter_map(|(enabled, name)| enabled.then_some(name))
+            .filter_map(|(enabled, name)| (enabled && marker.is_none()).then_some(name))
             .collect::<Vec<_>>();
             self.guard(w);
             if !derives.is_empty() {
@@ -1345,30 +1585,36 @@ impl Module<'_> {
                 spell(&declaration.name)
             ));
             w.indented(|w| {
-                for variant in variants {
+                for (index, variant) in variants.iter().enumerate() {
                     w.newline();
                     w.text(&spell(&variant.name));
-                    if !variant.fields.is_empty() {
-                        w.text(" { ");
-                        for (index, field) in variant.fields.iter().enumerate() {
-                            if index > 0 {
-                                w.text(", ");
-                            }
+                    let mut fields: Vec<_> = variant
+                        .fields
+                        .iter()
+                        .map(|field| {
                             let ty = self.type_text(field.ty, false);
                             let ty = if field.indirect {
                                 format!("::std::boxed::Box<{ty}>")
                             } else {
                                 ty
                             };
-                            w.text(&format!("{}: {ty}", spell(&field.name)));
-                        }
-                        w.text(" }");
+                            format!("{}: {ty}", spell(&field.name))
+                        })
+                        .collect();
+                    if let Some(marker) = marker.as_ref().filter(|_| index == 0) {
+                        fields.push(format!("cn_marker: {marker}"));
+                    }
+                    if !fields.is_empty() {
+                        w.text(&format!(" {{ {} }}", fields.join(", ")));
                     }
                     w.text(",");
                 }
             });
             w.newline();
             w.text("}");
+            if marker.is_some() {
+                self.phantom_impls(w, id, declaration);
+            }
             if native.rust_eq_hash && variants.iter().all(|v| v.fields.is_empty()) {
                 let name = spell(&declaration.name);
                 w.newline();
@@ -1465,7 +1711,7 @@ impl Module<'_> {
             unreachable!()
         };
         self.guard(w);
-        if declaration.native.rust_clone {
+        if declaration.native.rust_clone && marker.is_none() {
             w.text(if declaration.native.rust_partial_eq {
                 "#[derive(Clone, PartialEq)]"
             } else {
@@ -1504,9 +1750,16 @@ impl Module<'_> {
                 w.newline();
                 w.text(&format!("{vis}{}: {ty},", spell(&field.name)));
             }
+            if let Some(marker) = &marker {
+                w.newline();
+                w.text(&format!("{vis}cn_marker: {marker},"));
+            }
         });
         w.newline();
         w.text("}");
+        if marker.is_some() {
+            self.phantom_impls(w, id, declaration);
+        }
     }
 
     /// The explicit MOD3 sequence of the native start function.
@@ -3778,9 +4031,12 @@ impl<'a> Body<'a> {
                 }
                 w.text(")");
             }
-            ExprKind::Is { operand, variant } => {
+            ExprKind::Is {
+                operand,
+                variant: variant_index,
+            } => {
                 let variants = self.m.ir.enum_variants(operand.ty).expect("enum test");
-                let variant = &variants[*variant as usize];
+                let variant = &variants[*variant_index as usize];
                 w.text("matches!(");
                 self.expr(w, operand, At::Any, Want::View);
                 w.text(&format!(
@@ -3790,7 +4046,9 @@ impl<'a> Body<'a> {
                 ));
                 if is_result(self.m.ir, operand.ty) {
                     w.text("(..)");
-                } else if !variant.fields.is_empty() {
+                } else if !variant.fields.is_empty()
+                    || *variant_index == 0 && self.m.marked(operand.ty)
+                {
                     w.text(" { .. }");
                 }
                 w.text(")");
@@ -3853,7 +4111,8 @@ impl<'a> Body<'a> {
                     w.text(")");
                     return;
                 }
-                if !payload.is_empty() {
+                let marked = *variant == 0 && self.m.marked(*ty);
+                if !payload.is_empty() || marked {
                     w.text(" { ");
                     let fields = &self.m.ir.enum_variants(*ty).expect("enum variant")
                         [*variant as usize]
@@ -3882,6 +4141,10 @@ impl<'a> Body<'a> {
                         if field.indirect {
                             w.text(")");
                         }
+                    }
+                    if marked {
+                        w.text(if payload.is_empty() { "" } else { ", " });
+                        w.text(MARKER);
                     }
                     w.text(" }");
                 }
@@ -3921,6 +4184,10 @@ impl<'a> Body<'a> {
                     if declaration.indirect {
                         w.text(")");
                     }
+                }
+                if self.m.marked(*ty) {
+                    w.text(if fields.is_empty() { "" } else { ", " });
+                    w.text(MARKER);
                 }
                 w.text(" }");
             }
@@ -4320,6 +4587,7 @@ impl<'a> Body<'a> {
             | Type::Set(_)
                 if want == Want::View
                     && contains_parameter(self.m.ir, formal)
+                    && self.m.ir.classes[formal] != canoa_ir::TypeClass::Plain
                     && self.m.ir.classes[value.ty] == canoa_ir::TypeClass::Plain =>
             {
                 w.text("&");

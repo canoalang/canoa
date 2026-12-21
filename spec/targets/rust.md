@@ -467,6 +467,33 @@ pub(crate) fn cn_default_Todo_tags() -> Vec<String> {
 2. A field default is the function `cn_default_<Ty>_<field>` that lowering makes (`../toolchain/ir.md`, section 12.5). A literal that leaves out the field calls it at the literal (VAL12, point 5): `{ id: 1, title: "a" }` prints `Todo { id: 1i64, title: "a".to_string(), done: cn_default_Todo_done(), note: None, tags: cn_default_Todo_tags() }`. A left-out optional field with no default is `None`.
 3. The derive list is `Clone`, then `Copy` for a plain enum, also a generic one by section 5.2 (CD-rust-1; a record is never plain), then `PartialEq` when the type is `Equatable`, then `Eq, Hash` for an enum without payload (`../toolchain/ir.md`, section 11, row 12). A record never derives `Eq` or `Hash`; a map key of a record type is hashed through its `Hashable` impl (section 6.1).
 4. A field whose type holds the record itself, not inside an array, a map or a set, is `Box<T>` (`Option<Box<T>>` when optional). A literal prints `Box::new(v)`, and a read prints `*x.f` or `&*x.f` (TGT3).
+5. A type parameter of a record or an enum is *phantom* when no field type names it, or names it only as the type argument of a phantom type parameter of a named type, this type too. rustc rejects a type parameter that no field names and one that only the type itself names (E0392; section 16). So a type with phantom type parameters has one more field after the others, `cn_marker: ::std::marker::PhantomData<fn() -> T>`, with the visibility of the other fields; with two or more phantom type parameters its type is `::std::marker::PhantomData<fn() -> (A, B)>`, in the order of the type parameters. The field holds no data, and `fn() -> T` is `Copy`, `Send` and `Sync` for every `T`. The IR has no such field and Canoa code never names it: the text, the order, the equality and the codec of section 6 read the other fields, and they take no function of a phantom type argument (`../toolchain/ir.md`, section 8.5, rule 1). Every literal writes it last, `cn_marker: ::std::marker::PhantomData`, and a pattern leaves it out with `..`. The field is part of the native type: the recorded API and the hover show it (section 3.9), and native code that builds such a value writes it (CD-rust-27).
+6. A type with a phantom type parameter derives nothing. A derive bounds every type parameter: `#[derive(Clone, Copy)]` makes `Id<String>` not `Copy` though `Id<string>` is plain (section 5.2), and `#[derive(PartialEq)]` makes `==` on `Tag<T>` ask `T: PartialEq`, while `Tag<T>` is `Equatable` for every `T` (`../language/types-and-checking.md`, section 10.2; section 16). So the printer writes the impls of the derive list of point 3 right after the type. A type parameter keeps the bound of the type head, and only one that is not phantom also gets the trait of the impl. `clone` builds the value again from `::std::clone::Clone::clone` of each field (CD-rust-24) and a new marker; `eq` joins `==` of the fields with `&&`, and is `true` for a type with no other field; `Copy` and `Eq` are empty impls; `hash` hashes `::std::mem::discriminant(self)`, because only an enum without payload has it. Section 5.2 gives the enum forms.
+
+```canoa
+// src/tags.cn
+export type Tag<T> = { name: string }
+```
+
+```rust
+// src/tags.cn:1
+pub(crate) struct Tag<T> {
+    pub(crate) name: String,
+    pub(crate) cn_marker: ::std::marker::PhantomData<fn() -> T>,
+}
+impl<T> ::std::clone::Clone for Tag<T> {
+    fn clone(&self) -> Self {
+        Self { name: ::std::clone::Clone::clone(&self.name), cn_marker: ::std::marker::PhantomData }
+    }
+}
+impl<T> ::std::cmp::PartialEq for Tag<T> {
+    fn eq(&self, other: &Self) -> bool {
+        self.name == other.name
+    }
+}
+```
+
+The literal `{ name: "a" }` of type `Tag<User>` prints `Tag::<User> { name: "a".to_string(), cn_marker: ::std::marker::PhantomData }`.
 
 ### 5.2 Enums
 
@@ -507,6 +534,57 @@ enum Event {
 ```
 
 A variant literal `Event.Key("q")` prints `Event::Key { name: "q".to_string() }`, `.Quit` prints `Event::Quit`, and the pattern `.Click(x, y)` prints `Event::Click { x: x, y: y }`. A pattern that ignores a field prints `field: _`.
+
+**Phantom type parameters.** An enum with a phantom type parameter (section 5.1, point 5) holds the marker field in its first variant, after the fields of that variant; a first variant without fields becomes a struct variant with the marker alone. The other variants keep their form, so a `match` stays exhaustive and no variant is added. A literal of the first variant writes the marker last, and a test or a pattern of it reads the rest with `..`: `Id.Known(7)` of type `Id<User>` prints `Id::<User>::Known { value: 7i64, cn_marker: ::std::marker::PhantomData }`, `.Left` prints `Side::<User>::Left { cn_marker: ::std::marker::PhantomData }`, and `s is .Left` prints `matches!(s, Side::<User>::Left { .. })`. The impls of section 5.1, point 6 match the variants: `clone` and `eq` bind the fields of a variant as `cn_a<i>` and `cn_b<i>`, and `eq` ends with `_ => false` when the enum has two or more variants. The `Copy` impl stands by the rule of the previous paragraph: when the enum is plain with `int` put for each type parameter.
+
+```canoa
+// src/tags.cn
+enum Id<T> { Known(value: int), Unknown }
+enum Side<T> { Left, Right }
+```
+
+```rust
+// src/tags.cn:2
+enum Id<T> {
+    Known { value: i64, cn_marker: ::std::marker::PhantomData<fn() -> T> },
+    Unknown,
+}
+impl<T> ::std::clone::Clone for Id<T> {
+    fn clone(&self) -> Self {
+        match self {
+            Self::Known { value: cn_a0, .. } => Self::Known { value: ::std::clone::Clone::clone(cn_a0), cn_marker: ::std::marker::PhantomData },
+            Self::Unknown => Self::Unknown,
+        }
+    }
+}
+impl<T> ::std::marker::Copy for Id<T> {}
+impl<T> ::std::cmp::PartialEq for Id<T> {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Known { value: cn_a0, .. }, Self::Known { value: cn_b0, .. }) => cn_a0 == cn_b0,
+            (Self::Unknown, Self::Unknown) => true,
+            _ => false,
+        }
+    }
+}
+
+// src/tags.cn:3
+enum Side<T> {
+    Left { cn_marker: ::std::marker::PhantomData<fn() -> T> },
+    Right,
+}
+```
+
+`Side<T>` has the same three impls, then `Eq` and `Hash`:
+
+```rust
+impl<T> ::std::cmp::Eq for Side<T> {}
+impl<T> ::std::hash::Hash for Side<T> {
+    fn hash<H: ::std::hash::Hasher>(&self, state: &mut H) {
+        ::std::hash::Hash::hash(&::std::mem::discriminant(self), state);
+    }
+}
+```
 
 **Raw value.** A raw-value enum is an enum without payload with three generated members (SYN5): `raw`, `from` and `all`.
 
@@ -4840,6 +4918,7 @@ All checks ran with rustc 1.100.1 on x86-64 Linux, with `-D warnings`. The build
 | `std::convert::Infallible` in every type position, `match e {}` around a call, method call, function-value call, await, parameter, field and element | `rustc --edition 2024 -D warnings`, with and without `-O` | compiles, no warning (1.100.1); floor case uses a local enum with no variant, needs `unreachable_code` at calls (R5-057) |
 | an only-called parameter of a recursive function | `rustc --edition 2024 -D warnings`, with and without `-O` | `impl FnMut` with changing closure types reaches the recursion limit; `&mut dyn FnMut` works with mutual recursion, a generic function and a method (R5-060) |
 | a recursive `async fn` | `rustc --edition 2024 -D warnings`, with and without `-O` | without `Box::pin`: E0733; with a box at each await of a recursive async call: compiles, also with mutual recursion and an async method; a spawn needs no box (R5-060) |
+| phantom type parameters (CD-rust-27) | `rustc --edition 2024 -D warnings` | `struct Tag<T> { name: String }` gave E0392 and `enum Chain<T> { Link { next: Box<Chain<T>> }, End }` the error "type parameter `T` is only used recursively"; with the marker field and `#[derive(Clone, Copy, PartialEq)]`, a second use of a copied `Id<String>` gave E0382 and `a == b` on `&Tag<T>` gave E0369; the impls of sections 5.1 and 5.2 compile and run, and so does the case `run/types/unused-type-param/` |
 
 ## 17. Chapter decisions
 
@@ -4871,6 +4950,7 @@ All checks ran with rustc 1.100.1 on x86-64 Linux, with `-D warnings`. The build
 | CD-rust-24 | A copy of a value whose type has `TypeDecl::clone_method` is printed `Clone::clone(r)`, not `<e>.clone()`. | An inherent method `clone` comes before the trait method and gave another value (section 16). | 3.5, 7, 9 |
 | CD-rust-25 | A `const` alias of a part of a top-level `let` takes its reference from a guard `cn_g<n>` of the view of the cell, and `::std::mem::drop(cn_g<n>);` follows the statement of its block that holds its last use or the last use of an alias that takes its reference from it. | The owner adopted alternative (a) of conflict C12 (2026-12-21): the alias of program 8 of values-and-ownership.md, section 12.8 is an alias on all four targets, and a `Ref` that lives to the end of its block made a later write in that block panic "already borrowed". The pass checks the same span (values-and-ownership.md, CD-ownership-42). | 3.7, 7.5, 9 |
 | CD-rust-26 | A `split` whose list is held by a local that is never assigned and is only iterated, indexed and measured, and whose text and separator are literals, parts of another view form, or locals that are never assigned, moved or an alias, prints the view form of row 131: its parts are `&str` views of the text, and section 4.4 converts a part to `String` where it is stored, returned, captured or passed owned. The iterator `s.split(t)` stands for the list when one `for` that consumes it is its only use. | The owner adopted alternative (a) of conflict C19 (2026-12-21): the materialized form allocated one `String` for each part, and `text-scan` ran at 3.46 times the hand-written Rust against the budget 1.5 (section 14). A text that is never assigned, moved or an alias outlives the list, so rustc accepts the borrow, and the parts are the values of `../language/numbers-and-text.md`, section 10.4. | 4.4, 13 |
+| CD-rust-27 | A record or an enum with a phantom type parameter has the field `cn_marker: ::std::marker::PhantomData<fn() -> T>` (one tuple for several), in an enum in its first variant, and writes the impls of its derive list with no bound on a phantom type parameter. | The owner adopted alternative (a) of conflict C13 (2026-12-21): rustc rejects an unused type parameter (E0392), and a derive bounds every type parameter, so `Id<String>` would not be `Copy` and `==` on `Tag<T>` would ask `T: PartialEq` (section 16). `fn() -> T` holds no data and keeps the type `Copy`, `Send` and `Sync`; no variant is added, so a `match` stays exhaustive. | 5.1, 5.2 |
 
 ## 18. Problems found in decisions and chapters
 

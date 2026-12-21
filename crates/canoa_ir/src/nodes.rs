@@ -728,6 +728,65 @@ impl FileIr {
         }
     }
 
+    /// The phantom type parameters of each record and enum: those that no field type names, or names only as a
+    /// phantom type parameter of a named type, this one too. A value holds no data of them (`targets/rust.md`,
+    /// section 5.1, point 5), so no derived function needs a function of their type arguments.
+    pub fn phantom_parameters(&self) -> Vec<Vec<bool>> {
+        let mut phantoms: Vec<_> = self
+            .decls
+            .iter()
+            .map(|(_, declaration)| {
+                let generic = matches!(
+                    declaration.kind,
+                    DeclKind::Record { .. } | DeclKind::Enum { .. }
+                );
+                vec![generic; declaration.type_params.len()]
+            })
+            .collect();
+        loop {
+            let mut changed = false;
+            for (id, declaration) in self.decls.iter() {
+                let mut held = Vec::new();
+                for field in declaration.kind.fields() {
+                    self.held_parameters(&phantoms, field.ty, &mut held);
+                }
+                for index in held {
+                    if let Some(phantom) = phantoms[id.index()].get_mut(index as usize) {
+                        changed |= *phantom;
+                        *phantom = false;
+                    }
+                }
+            }
+            if !changed {
+                return phantoms;
+            }
+        }
+    }
+
+    /// Adds the type parameters that a value of `ty` holds data of: all in `ty` but the type arguments of phantom
+    /// type parameters; `phantoms` is the result of `phantom_parameters`.
+    pub fn held_parameters(&self, phantoms: &[Vec<bool>], ty: TypeId, out: &mut Vec<u32>) {
+        match &self.types[ty] {
+            Type::Param(index) => {
+                if !out.contains(index) {
+                    out.push(*index);
+                }
+            }
+            Type::Named { decl, args } => {
+                for (arg, phantom) in args.iter().zip(&phantoms[decl.index()]) {
+                    if !phantom {
+                        self.held_parameters(phantoms, *arg, out);
+                    }
+                }
+            }
+            _ => {
+                for part in self.type_parts(ty) {
+                    self.held_parameters(phantoms, part, out);
+                }
+            }
+        }
+    }
+
     pub fn is_task(&self, ty: TypeId) -> bool {
         matches!(&self.types[ty], Type::Named { decl, .. } if self.decls[*decl].name == Name::Made(MadeName::Task))
     }

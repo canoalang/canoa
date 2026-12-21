@@ -583,6 +583,11 @@ pub(crate) const CASES: &[Case] = &[
     ok("modules", modules, "hey!\n42\n"),
     ok("keywords", keywords, "5\n"),
     ok("unreachable", unreachable, "5\n"),
+    ok(
+        "unused_parameters",
+        unused_parameters,
+        "true\ntrue\ntrue\nfalse\nfalse\n",
+    ),
     Case {
         name: "main_int",
         modules: main_int,
@@ -1156,6 +1161,155 @@ fn unreachable() -> Vec<FileIr> {
     let positive = m.func(f.build("positive", Vis::Private, INT, body));
     let main = FnB::new().main(vec![print(call(positive, vec![int(5)], INT))]);
     vec![m.main(main)]
+}
+
+/// A record and two enums whose type parameter no field names: the marker field and the impls of
+/// `../../spec/targets/rust.md`, sections 5.1 and 5.2.
+fn unused_parameters() -> Vec<FileIr> {
+    let mut m = Module::new("unused_parameters");
+    m.ir.types.push(Type::Param(0));
+    m.ir.classes.push(TypeClass::Owned);
+    let field = |name: &str, ty| canoa_ir::FieldDecl {
+        name: user(name),
+        ty,
+        optional: false,
+        default: None,
+        indirect: false,
+    };
+    let variant = |name: &str, fields| canoa_ir::VariantDecl {
+        name: user(name),
+        fields,
+        raw: None,
+    };
+    let enumeration = |variants| canoa_ir::DeclKind::Enum {
+        variants,
+        raw: None,
+        swift_moved_case: false,
+    };
+    let derives = |rust_copy, rust_eq_hash| canoa_ir::NativeDerives {
+        rust_clone: true,
+        rust_copy,
+        rust_partial_eq: true,
+        rust_eq_hash,
+        ..Default::default()
+    };
+    let mut named = |name: &str, kind, native, class| {
+        let decl = m.ir.decls.push(canoa_ir::TypeDecl {
+            local_name: None,
+            cfg: None,
+            type_params: vec![canoa_ir::TypeParam {
+                name: user("T"),
+                constraints: Default::default(),
+                needs: Vec::new(),
+            }],
+            name: user(name),
+            module: "unused_parameters".into(),
+            source: "src/unused_parameters.cn".into(),
+            vis: Vis::Private,
+            kind,
+            native,
+        });
+        m.ir.items.push(Item {
+            attrs: Vec::new(),
+            cfg: None,
+            kind: ItemKind::Type(decl),
+            origin: AT,
+        });
+        m.ir.classes.push(class);
+        m.ir.types.push(Type::Named {
+            decl,
+            args: vec![STRING],
+        })
+    };
+    let tag = named(
+        "Tag",
+        canoa_ir::DeclKind::Record {
+            fields: vec![field("name", STRING)],
+        },
+        derives(false, false),
+        TypeClass::Owned,
+    );
+    let id = named(
+        "Id",
+        enumeration(vec![
+            variant("Known", vec![field("value", INT)]),
+            variant("Unknown", vec![]),
+        ]),
+        derives(true, false),
+        TypeClass::Plain,
+    );
+    let side = named(
+        "Side",
+        enumeration(vec![variant("Left", vec![]), variant("Right", vec![])]),
+        derives(true, true),
+        TypeClass::Plain,
+    );
+    let mut f = FnB::new();
+    let (t, i, s) = (f.var("t", tag), f.var("i", id), f.var("s", side));
+    let is = |operand: Expr, variant| {
+        ex(
+            ExprKind::Is {
+                operand: Box::new(operand),
+                variant,
+            },
+            BOOL,
+        )
+    };
+    let main = vec![
+        let_(
+            t,
+            ex(
+                ExprKind::Record {
+                    ty: tag,
+                    fields: vec![canoa_ir::FieldInit {
+                        field: 0,
+                        value: text("a"),
+                        from: canoa_ir::FieldFrom::Written,
+                    }],
+                },
+                tag,
+            ),
+        ),
+        let_(
+            i,
+            ex(
+                ExprKind::Variant {
+                    ty: id,
+                    variant: 0,
+                    payload: vec![int(7)],
+                },
+                id,
+            ),
+        ),
+        let_(
+            s,
+            ex(
+                ExprKind::Variant {
+                    ty: side,
+                    variant: 0,
+                    payload: Vec::new(),
+                },
+                side,
+            ),
+        ),
+        print(cmp(BinOp::Eq, f.get(t), f.copy(t))),
+        print(cmp(BinOp::Eq, f.get(i), f.get(i))),
+        print(is(f.get(s), 0)),
+        print(is(f.get(i), 1)),
+        print(cmp(
+            BinOp::Eq,
+            f.get(s),
+            ex(
+                ExprKind::Variant {
+                    ty: side,
+                    variant: 1,
+                    payload: Vec::new(),
+                },
+                side,
+            ),
+        )),
+    ];
+    vec![m.main(f.main(main))]
 }
 
 /// `main` returns the status of the process (MOD3).
@@ -2023,6 +2177,130 @@ fn unreachable_is_the_macro() {
                 cn_rt::cn_end(0)
             }
         "#]],
+    );
+}
+
+#[test]
+fn unused_parameters_have_a_marker_and_impls_without_their_bound() {
+    check(
+        "unused_parameters",
+        expect![[r#"
+            ==> unused_parameters.cn.rs
+            // Generated by canoa from src/unused_parameters.cn. Do not edit.
+
+            use crate::canoa::cn_rt;
+
+            // src/unused_parameters.cn:1
+            struct Tag<T> {
+                name: String,
+                cn_marker: ::std::marker::PhantomData<fn() -> T>,
+            }
+            impl<T> ::std::clone::Clone for Tag<T> {
+                fn clone(&self) -> Self {
+                    Self { name: ::std::clone::Clone::clone(&self.name), cn_marker: ::std::marker::PhantomData }
+                }
+            }
+            impl<T> ::std::cmp::PartialEq for Tag<T> {
+                fn eq(&self, other: &Self) -> bool {
+                    self.name == other.name
+                }
+            }
+
+            // src/unused_parameters.cn:1
+            enum Id<T> {
+                Known { value: i64, cn_marker: ::std::marker::PhantomData<fn() -> T> },
+                Unknown,
+            }
+            impl<T> ::std::clone::Clone for Id<T> {
+                fn clone(&self) -> Self {
+                    match self {
+                        Self::Known { value: cn_a0, .. } => Self::Known { value: ::std::clone::Clone::clone(cn_a0), cn_marker: ::std::marker::PhantomData },
+                        Self::Unknown => Self::Unknown,
+                    }
+                }
+            }
+            impl<T> ::std::marker::Copy for Id<T> {}
+            impl<T> ::std::cmp::PartialEq for Id<T> {
+                fn eq(&self, other: &Self) -> bool {
+                    match (self, other) {
+                        (Self::Known { value: cn_a0, .. }, Self::Known { value: cn_b0, .. }) => cn_a0 == cn_b0,
+                        (Self::Unknown, Self::Unknown) => true,
+                        _ => false,
+                    }
+                }
+            }
+
+            // src/unused_parameters.cn:1
+            enum Side<T> {
+                Left { cn_marker: ::std::marker::PhantomData<fn() -> T> },
+                Right,
+            }
+            impl<T> ::std::clone::Clone for Side<T> {
+                fn clone(&self) -> Self {
+                    match self {
+                        Self::Left { .. } => Self::Left { cn_marker: ::std::marker::PhantomData },
+                        Self::Right => Self::Right,
+                    }
+                }
+            }
+            impl<T> ::std::marker::Copy for Side<T> {}
+            impl<T> ::std::cmp::PartialEq for Side<T> {
+                fn eq(&self, other: &Self) -> bool {
+                    match (self, other) {
+                        (Self::Left { .. }, Self::Left { .. }) => true,
+                        (Self::Right, Self::Right) => true,
+                        _ => false,
+                    }
+                }
+            }
+            impl<T> ::std::cmp::Eq for Side<T> {}
+            impl<T> ::std::hash::Hash for Side<T> {
+                fn hash<H: ::std::hash::Hasher>(&self, state: &mut H) {
+                    ::std::hash::Hash::hash(&::std::mem::discriminant(self), state);
+                }
+            }
+            impl <T> cn_rt::CnHashKey for Side<T> {
+                fn cn_hash<H: ::std::hash::Hasher>(&self, state: &mut H) { ::std::hash::Hash::hash(self, state); }
+                fn cn_key_eq(&self, other: &Self) -> bool { self == other }
+            }
+
+            // src/unused_parameters.cn:4
+            fn main() {
+                let t = Tag::<String> { name: "a".to_string(), cn_marker: ::std::marker::PhantomData };
+                let i = Id::<String>::Known { value: 7i64, cn_marker: ::std::marker::PhantomData };
+                let s = Side::<String>::Left { cn_marker: ::std::marker::PhantomData };
+                cn_rt::print(|cn_o| cn_o.push_str(if t == ::std::clone::Clone::clone(&t) { "true" } else { "false" }));
+                cn_rt::print(|cn_o| cn_o.push_str(if i == i { "true" } else { "false" }));
+                cn_rt::print(|cn_o| cn_o.push_str(if matches!(s, Side::<String>::Left { .. }) { "true" } else { "false" }));
+                cn_rt::print(|cn_o| cn_o.push_str(if matches!(i, Id::<String>::Unknown) { "true" } else { "false" }));
+                cn_rt::print(|cn_o| cn_o.push_str(if s == Side::<String>::Right { "true" } else { "false" }));
+            }
+
+            // src/unused_parameters.cn:4
+            pub fn cn_main(args: impl ::std::iter::IntoIterator<Item = ::std::ffi::OsString>) -> ::std::primitive::i32 {
+                cn_rt::cn_start();
+                crate::canoa::cn_isolate();
+                cn_rt::cn_set_args(args);
+                cn_rt::cn_main_task(|| main());
+                cn_rt::cn_end(0)
+            }
+        "#]],
+    );
+    // The marker is part of the native type, so the recorded API and the hover show it (section 3.9).
+    let mut ir = unused_parameters().remove(0);
+    for index in 0..ir.decls.len() {
+        ir.decls[canoa_ir::DeclId(index as u32)].vis = Vis::Public;
+    }
+    let api = crate::print_api(&ir);
+    assert!(
+        api.contains(
+            "type Tag: pub struct Tag<T> { pub name: String, pub cn_marker: ::std::marker::PhantomData<fn() -> T> }\n"
+        ),
+        "{api}"
+    );
+    assert!(
+        api.contains("enum Side: pub enum Side<T> { Left { cn_marker: ::std::marker::PhantomData<fn() -> T> }, Right }\n"),
+        "{api}"
     );
 }
 

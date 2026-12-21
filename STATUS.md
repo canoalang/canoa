@@ -36,8 +36,9 @@ Uncommitted local work on top of `6a82859`; nothing here is a sign-off, and `tes
 - **Conflict C14.** derived-list misses its budget on every runtime because ir 10.2.10 refuses a chain node
   when two lambdas may trap, and every `int` operation counts as one that may; the note proposes treating
   lambdas that can only overflow as one. It waits for the language lead.
-- **Conflict C13.** A generic record or enum with an unused type parameter stays CN2699: rustc rejects it
-  (E0392) and rust.md 5.1 and 5.2 give no form, so it waits for the language lead.
+- **Conflict C13 adopted ((a)).** A generic record or enum with an unused (phantom) type parameter compiles on
+  four targets: Rust gives it the field `cn_marker: PhantomData<fn() -> T>` and writes its impls without that
+  bound (rust.md 5.1 points 5 and 6, 5.2, CD-rust-27); Swift, TypeScript and Kotlin say it in the type head.
 - **Checks.** The run area passes on four targets in five modes (604 passed, 2 skipped, 0 failed; in one full run
   `async/extern-host` gave a null probe note on Kotlin under load and passed in two runs after it), the check
   area (675 passed; 346 diagnostic codes verified by passing check cases, none missing), the workspace unit

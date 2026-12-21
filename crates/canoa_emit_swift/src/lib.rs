@@ -747,7 +747,11 @@ impl<'a> File<'a> {
         let declaration = &self.ir.decls[id];
         let name = self.top(&plain_name(&declaration.name));
         // Canoa cannot see whether a native type is `Sendable`, so a type that holds one does not say that it is.
-        if !declaration.type_params.is_empty() && !self.ir.holds_foreign(id) {
+        // A unit enum holds no value of its type parameters and says it in its head.
+        if !declaration.type_params.is_empty()
+            && !declaration.native.swift_hashable
+            && !self.ir.holds_foreign(id)
+        {
             let bounds = declaration
                 .type_params
                 .iter()
@@ -1026,12 +1030,15 @@ impl<'a> File<'a> {
             } else {
                 format!("<{}>", parameters.join(", "))
             };
-            let conformance = if !declaration.type_params.is_empty() || self.ir.holds_foreign(id) {
+            let conformance = if self.ir.holds_foreign(id) {
                 ""
             } else if declaration.native.swift_hashable {
                 "Hashable, Sendable"
             } else if declaration.native.swift_equatable {
+                // Also with type parameters: a unit enum holds no value of them.
                 "Equatable, Sendable"
+            } else if !declaration.type_params.is_empty() {
+                ""
             } else {
                 "Sendable"
             };
@@ -1128,7 +1135,7 @@ impl<'a> File<'a> {
             });
             w.newline();
             w.text("}");
-            if declaration.native.swift_hashable && declaration.type_params.is_empty() {
+            if declaration.native.swift_hashable {
                 w.newline();
                 w.text(&format!(
                     "extension {}: CnKey {{}}",

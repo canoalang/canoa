@@ -199,6 +199,14 @@ fn generic_head(ir: &i::FileIr, of: i::TypeId, kind: i::DerivedKind) -> Vec<i::T
     let mut indices = Vec::new();
     collect_parameters(&ir.types, of, &mut indices);
     let count = indices.iter().copied().max().map_or(0, |index| index + 1);
+    // A value holds no data of a phantom type parameter, so only its copy is asked for.
+    let mut held = Vec::new();
+    ir.held_parameters(&ir.phantom_parameters(), of, &mut held);
+    let needed = if kind == i::DerivedKind::Copy {
+        &indices
+    } else {
+        &held
+    };
     (0..count)
         .map(|index| i::TypeParam {
             name: i::Name::User(
@@ -209,13 +217,13 @@ fn generic_head(ir: &i::FileIr, of: i::TypeId, kind: i::DerivedKind) -> Vec<i::T
                 .into(),
             ),
             constraints: i::CapSet {
-                equatable: kind == i::DerivedKind::Eq && indices.contains(&index),
-                comparable: kind == i::DerivedKind::Cmp && indices.contains(&index),
+                equatable: kind == i::DerivedKind::Eq && needed.contains(&index),
+                comparable: kind == i::DerivedKind::Cmp && needed.contains(&index),
                 display: matches!(kind, i::DerivedKind::Show | i::DerivedKind::Inner)
-                    && indices.contains(&index),
+                    && needed.contains(&index),
                 ..i::CapSet::default()
             },
-            needs: if indices.contains(&index) {
+            needs: if needed.contains(&index) {
                 (if matches!(kind, i::DerivedKind::Show | i::DerivedKind::Inner) {
                     vec![i::DerivedKind::Show, i::DerivedKind::Inner]
                 } else {

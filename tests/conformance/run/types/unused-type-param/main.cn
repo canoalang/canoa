@@ -1,0 +1,110 @@
+import * as json from "std:json"
+
+// Type parameters that no field and no payload names, or names only as such a parameter of a
+// named type (conflict C13; rust.md, sections 5.1 and 5.2).
+type Tag<T> = { name: string, count: int = 0 }
+enum Id<T> { Known(value: int), Unknown }
+enum Side<T> { Left, Right }
+type Ref<T> = { tag: Tag<T>, id: Id<T> }
+enum Chain<T> { Link(next: Chain<T>), End }
+type Pair<A, B> = { first: A, id: Id<B> }
+
+type User = { name: string }
+type Order = { total: float, lines: string[] }
+
+fn same<T>(a: Tag<T>, b: Tag<T>): bool {
+  return a == b
+}
+
+fn twice<T>(id: Id<T>): Id<T>[] {
+  return [id, id]
+}
+
+fn renamed<T>(tag: Tag<T>, name: string): Tag<T> {
+  let copy = tag
+  copy.name = name
+  return copy
+}
+
+fn read<T>(id: Id<T>): int {
+  return match (id) {
+    .Known(value) => value,
+    .Unknown => -1,
+  }
+}
+
+fn depth<T>(chain: Chain<T>): int {
+  return match (chain) {
+    .Link(next) => 1 + depth(next),
+    .End => 0,
+  }
+}
+
+export fn main() {
+  const user: Tag<User> = { name: "user" }
+  let copy = user
+  copy.name = "changed"
+  print(user)
+  print(copy)
+  print(user == copy)
+  print(user < copy)
+  print(same(user, renamed(copy, "user")))
+
+  const id: Id<User> = .Known(7)
+  const other = id
+  print(id == other)
+  print(read(id))
+  print(twice(id))
+  const unknown: Id<Order> = .Unknown
+  print(read(unknown))
+  print(unknown)
+  print(unknown is .Unknown)
+  const ids: Id<User>[] = [id, .Unknown, .Known(1)]
+  print(ids.toSorted())
+
+  const sides: Set<Side<Order>> = Set([.Left, .Right, .Left])
+  print(sides.size)
+  let counts: Map<Side<User>, int> = Map()
+  counts.set(.Left, 1)
+  counts.set(.Right, 2)
+  counts.set(.Left, 3)
+  print(counts)
+  const left: Side<User> = .Left
+  print(left == .Left)
+  print(left is .Right)
+
+  const ref: Ref<Order> = { tag: { name: "order" }, id: .Known(3) }
+  let refCopy = ref
+  refCopy.tag.count += 1
+  print(ref)
+  print(refCopy)
+  print(ref == refCopy)
+
+  const pair: Pair<string, Order> = { first: "a", id: .Unknown }
+  const pairCopy = pair
+  print(pair == pairCopy)
+  print(pairCopy)
+
+  const chain: Chain<User> = .Link(.Link(.End))
+  print(depth(chain))
+  print(chain)
+
+  const increment: Tag<(n: int) => int> = { name: "increment" }
+  const decrement: Tag<(n: int) => int> = { name: "decrement" }
+  const otherIncrement: Tag<(n: int) => int> = { name: "increment" }
+  print(increment)
+  print(increment == otherIncrement)
+  print(increment == decrement)
+  print(decrement < increment)
+  const counter: Pair<int, (n: int) => int> = { first: 1, id: .Known(2) }
+  print(counter)
+
+  const text = json.encode(user)
+  print(text)
+  print(json.decode<Tag<User>>(text))
+  print(json.encode(id))
+  print(json.decode<Id<User>>(json.encode(id)))
+  print(json.decode<Side<Order>>(json.encode(left)))
+  print(json.encode(chain))
+  print(json.encode(increment))
+}

@@ -1,0 +1,3 @@
+main.cn:45:14  copy  used-later  one Tag<User>  user
+main.cn:77:17  copy  used-later  one Ref<Order>  ref
+2 copies: used-later 2

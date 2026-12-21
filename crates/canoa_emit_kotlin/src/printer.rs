@@ -991,6 +991,15 @@ impl Printer<'_> {
                             w.text(")");
                         }
                         w.text(&format!(" : {}{parameters}", spell(&declaration.name)));
+                        // A variant without fields of a generic enum is equal to each value of its class, as an
+                        // `object` is to itself, also as a key of a `Map` or a `Set` (section 5.2).
+                        if variant.fields.is_empty() && !declaration.type_params.is_empty() {
+                            let stars = vec!["*"; declaration.type_params.len()].join(", ");
+                            w.text(&format!(
+                                " {{ override fun equals(other: Any?): Boolean = other is {}<{stars}>; override fun hashCode(): Int = {index} }}",
+                                spell(&variant.name)
+                            ));
+                        }
                     } else {
                         w.text(&spell(&variant.name));
                         if let Some(value) = &variant.raw {
@@ -2479,13 +2488,10 @@ impl Printer<'_> {
                 let variants = self.ir.enum_variants(operand.ty).expect("enum test");
                 w.text("(");
                 self.expr(w, fx, operand);
-                w.text(
-                    if variants.iter().any(|variant| !variant.fields.is_empty()) {
-                        ") is "
-                    } else {
-                        ") == "
-                    },
-                );
+                // A generic enum is a sealed interface, also without payload (section 5.2).
+                let sealed = variants.iter().any(|variant| !variant.fields.is_empty())
+                    || matches!(self.ty(operand.ty), Type::Named { args, .. } if !args.is_empty());
+                w.text(if sealed { ") is " } else { ") == " });
                 w.text(&self.enum_case(operand.ty, *variant, true));
             }
             ExprKind::Try(_) => unreachable!("try must be legalized for Kotlin"),

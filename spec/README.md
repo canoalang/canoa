@@ -110,7 +110,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | [language/typescript-forms.md](language/typescript-forms.md#22-chapter-decisions) | `CD-tsforms-n` | 28 |
 | [language/diagnostics.md](language/diagnostics.md#12-chapter-decisions) | `CD-diagnostics-n` | 36 |
 | [targets/typescript.md](targets/typescript.md#20-index-of-the-chapter-decisions) | `CD-ts-n` | 59 |
-| [targets/rust.md](targets/rust.md#17-chapter-decisions) | `CD-rust-n` | 26 |
+| [targets/rust.md](targets/rust.md#17-chapter-decisions) | `CD-rust-n` | 27 |
 | [targets/swift.md](targets/swift.md#17-chapter-decisions) | `CD-swift-n` | 42 |
 | [targets/kotlin.md](targets/kotlin.md#17-index-of-the-chapter-decisions) | `CD-kotlin-n` | 34 |
 | [toolchain/architecture.md](toolchain/architecture.md#21-index-of-the-chapter-decisions) | `CD-architecture-n` | 69 |
@@ -119,7 +119,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | [toolchain/editors-and-lsp.md](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems) | `CD-editors-n` | 55 |
 | [toolchain/npm-and-vite.md](toolchain/npm-and-vite.md#14-chapter-decisions) | `CD-npm-n` | 48 |
 | [toolchain/testing.md](toolchain/testing.md#16-chapter-decisions) | `CD-testing-n` | 58 |
-| Total | | 927 |
+| Total | | 928 |
 
 ### language/tour.md
 
@@ -696,7 +696,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 ### targets/rust.md
 
-26 chapter decisions, `CD-rust-n`. Full rules: [targets/rust.md, "17. Chapter decisions"](targets/rust.md#17-chapter-decisions).
+27 chapter decisions, `CD-rust-n`. Full rules: [targets/rust.md, "17. Chapter decisions"](targets/rust.md#17-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -726,6 +726,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-rust-24 | 3.5, 7, 9 | A copy of a value whose type has `TypeDecl::clone_method` is printed `Clone::clone(r)`, not `<e>.clone()` |
 | CD-rust-25 | 3.7, 7.5, 9 | A `const` alias of a part of a top-level `let` borrows from a guard `cn_g<n>` that a `drop` ends after its last use |
 | CD-rust-26 | 4.4, 13 | A `split` whose list is only iterated, indexed and measured keeps `&str` parts (`Vec<&str>` or the iterator); a part that escapes becomes a `String` (owner, conflict C19) |
+| CD-rust-27 | 5.1, 5.2 | A phantom type parameter gets the field `cn_marker: PhantomData<fn() -> T>` (in an enum, in the first variant), and the derive list becomes impls with no bound on it (owner, conflict C13) |
 
 ### targets/swift.md
 

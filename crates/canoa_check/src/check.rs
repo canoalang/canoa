@@ -9232,18 +9232,11 @@ export fn main() {
     }
 
     #[test]
-    fn unused_enum_type_parameters_stay_gated() {
+    fn unused_enum_type_parameters_need_a_type_argument() {
         let (_, sigs, typed) = checked(
             "enum Pending<T> { Empty }; export fn invalid() { const value = Pending.Empty; print(value) }",
         );
-        assert!(
-            sigs.errors
-                .iter()
-                .any(|error| error.diagnostic.code.0 == 2699
-                    && error.diagnostic.message.contains("unused type parameter")),
-            "{:?}",
-            sigs.errors
-        );
+        assert!(sigs.errors.is_empty(), "{:?}", sigs.errors);
         assert!(
             typed
                 .diagnostics

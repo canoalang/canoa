@@ -138,6 +138,71 @@ mod tests {
     }
 
     #[test]
+    fn phantom_type_parameters_take_no_constraint_functions() {
+        let ir = crate::source_tests::from_source(
+            r#"
+            type Tag<T> = { name: string }
+            type Ref<T> = { tag: Tag<T> }
+            enum Side<T> { Left, Right }
+            fn same<T>(left: Ref<T>, right: Ref<T>): bool { return left == right }
+            export fn main() {
+                const tag: Tag<(n: int) => int> = { name: "a" }
+                const other: Tag<(n: int) => int> = { name: "a" }
+                print(tag)
+                print(tag == other)
+                print(tag < other)
+                const side: Side<string> = .Left
+                print(side)
+                const ref: Ref<int> = { tag: { name: "b" } }
+                print(same(ref, ref))
+            }
+            "#,
+        );
+        i::validate(&ir);
+        for item in &ir.items {
+            let func = match &item.kind {
+                i::ItemKind::Derived(derived) if derived.kind != i::DerivedKind::Copy => {
+                    &derived.func
+                }
+                i::ItemKind::Fn(func) if func.name == i::Name::User("same".into()) => func,
+                _ => continue,
+            };
+            for param in &func.type_params {
+                assert_eq!(param.constraints, i::CapSet::default());
+                assert!(
+                    param
+                        .needs
+                        .iter()
+                        .all(|need| need.kind == i::HiddenKind::Derived(i::DerivedKind::Copy))
+                );
+            }
+        }
+        // `Tag<(n: int) => int>` holds no function, so its equality is its derived function.
+        let tag = (ir.decls.iter())
+            .find_map(|(id, declaration)| {
+                (declaration.name == i::Name::User("Tag".into())).then_some(id)
+            })
+            .unwrap();
+        let mut main = (ir.items.iter())
+            .find_map(|item| match &item.kind {
+                i::ItemKind::Fn(func) if func.name == i::Name::User("main".into()) => {
+                    Some(func.body.clone())
+                }
+                _ => None,
+            })
+            .unwrap();
+        let mut native = false;
+        generics::walk_block(&mut main, &mut |expr| {
+            native |= matches!(&expr.kind, i::ExprKind::Binary { op: i::BinOp::Eq, lhs, .. }
+                if matches!(ir.types[lhs.ty], i::Type::Named { decl, .. } if decl == tag));
+        });
+        assert!(!native);
+        for target in canoa_base::Target::ALL {
+            i::validate(&crate::legalize(&ir, crate::caps(target)));
+        }
+    }
+
+    #[test]
     fn closed_enum_inner_text_substitutes_payloads_and_skips_impossible_variants() {
         let ir = crate::source_tests::from_source_tests(
             r#"

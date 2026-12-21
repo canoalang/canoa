@@ -408,7 +408,7 @@ enum class Align(@JvmField val raw: String) {
 
 `all` builds a new list at each read, because an array is not shared (VAL3).
 
-An enum with payload is a `sealed interface`. Each variant is a class nested in it, with one `var` property for each payload field (TYP3: `var` payload fields). A variant with no payload is an `object` when the enum has no type parameter, and a class with no property when it has one. A generic enum gives its type parameters to every variant class, with no variance (CD-kotlin-10):
+An enum with payload is a `sealed interface`. Each variant is a class nested in it, with one `var` property for each payload field (TYP3: `var` payload fields). A variant with no payload is an `object` when the enum has no type parameter, and a class with no property when it has one. Such a class has `override fun equals(other: Any?): Boolean = other is <V><*>` and `override fun hashCode(): Int = <i>`, where `<i>` is the index of the variant, so two of its values are equal, as an `object` is to itself, also as the key of a `Map` or a `Set`. An enum with a type parameter is a sealed interface also when no variant has a payload (a phantom type parameter, `rust.md`, section 5.1, point 5), and a test of its variant is `is <Name>.<V><*>`. A generic enum gives its type parameters to every variant class, with no variance (CD-kotlin-10):
 
 ```canoa
 export enum Shape {

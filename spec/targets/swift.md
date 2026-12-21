@@ -536,7 +536,7 @@ extension Outcome: Sendable where T: Sendable {}
 ```
 
 1. An alias is a `typealias` with the word of its visibility. Uses print the alias name.
-2. A generic type has the type parameters with no constraint. `Sendable` is conditional on every type parameter. The derived conformances are conditional on the protocols that their parts need: `extension Pair: CnShow where A: CnShow, B: CnShow`, and the same for `CnEq`, `CnCompare` and `CnJson` (`../toolchain/ir.md`, section 8.5).
+2. A generic type has the type parameters with no constraint. `Sendable` is conditional on every type parameter. The derived conformances are conditional on the protocols that their parts need: `extension Pair: CnShow where A: CnShow, B: CnShow`, and the same for `CnEq`, `CnCompare` and `CnJson` (`../toolchain/ir.md`, section 8.5). A phantom type parameter (`rust.md`, section 5.1, point 5) is a part of no value, so no conformance names it. An enum without payload holds no value of its type parameters: also when it has some, its head is `enum Side<T>: Hashable, Sendable`, with no conditional `Sendable`, and `extension Side: CnKey {}` follows (section 5.2).
 3. The accessors of `Outcome` follow the rule of section 5.2 and are generic with the enum.
 
 ### 5.4 `impl`: methods, `&self` methods and static functions

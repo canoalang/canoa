@@ -102,24 +102,28 @@ mod tests {
     }
     #[test]
     fn unsupported_enum_contracts_stay_explicit_without_expanding_recursive_applications() {
-        for (source, reason) in [
-            ("enum Phantom<T> { Empty }", "unused type parameter"),
-            (
-                "enum Spiral<T> { Next(value: T, next: Spiral<T[]>?) }; fn read(value: Spiral<int>): int { return match (value) { .Next(_, _) => 1 } }",
-                "type arguments that grow",
-            ),
-        ] {
-            let (hir, sigs, _) = checked(source);
-            assert!(
-                hir.diagnostics
-                    .iter()
-                    .chain(sigs.errors.iter().map(|error| &error.diagnostic))
-                    .any(|d| d.code.0 == 2699 && d.message.to_ascii_lowercase().contains(reason)),
-                "{source}: {:?} {:?}",
-                hir.diagnostics,
-                sigs.errors
-            );
-        }
+        let (hir, sigs, _) = checked(
+            "enum Spiral<T> { Next(value: T, next: Spiral<T[]>?) }; fn read(value: Spiral<int>): int { return match (value) { .Next(_, _) => 1 } }",
+        );
+        assert!(
+            hir.diagnostics
+                .iter()
+                .chain(sigs.errors.iter().map(|error| &error.diagnostic))
+                .any(|d| d.code.0 == 2699
+                    && d.message
+                        .to_ascii_lowercase()
+                        .contains("type arguments that grow")),
+            "{:?} {:?}",
+            hir.diagnostics,
+            sigs.errors
+        );
+        // A type parameter that no payload names is accepted (conflict C13, rust.md, section 5.2).
+        let (hir, sigs, typed) = checked(
+            "enum Phantom<T> { Empty, Full }; enum Id<T> { Known(value: int), Unknown }; export fn main() { const p: Phantom<string> = .Empty; const id: Id<string> = .Known(1); print(p == .Full); print(id) }",
+        );
+        assert!(hir.diagnostics.is_empty(), "{:?}", hir.diagnostics);
+        assert!(sigs.errors.is_empty(), "{:?}", sigs.errors);
+        assert!(typed.diagnostics.is_empty(), "{:?}", typed.diagnostics);
         let (hir, sigs, typed) = checked(
             "enum Ordered<T extends Comparable> { Value(value: T) }; fn smaller<T extends Comparable>(a: Ordered<T>, b: Ordered<T>): bool { return a < b }; export fn main() { print(smaller(Ordered.Value(1), Ordered.Value(2))) }",
         );

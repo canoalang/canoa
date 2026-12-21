@@ -116,7 +116,6 @@ mod tests {
     #[test]
     fn unsupported_record_features_are_rejected_explicitly() {
         for (source, reason) in [
-            ("type Empty<T> = { value: int }", "unused type parameter"),
             (
                 "type Spiral<T> = { value: T, next: Spiral<T[]>? }",
                 "type arguments that grow",
@@ -137,6 +136,13 @@ mod tests {
                 sigs.errors
             );
         }
+        // A type parameter that no field names is accepted (conflict C13, rust.md, section 5.1).
+        let (hir, sigs, typed) = checked(
+            "type Tag<T> = { name: string }; fn same<T>(a: Tag<T>, b: Tag<T>): bool { return a == b }; export fn main() { const t: Tag<int> = { name: \"a\" }; print(same(t, t)) }",
+        );
+        assert!(hir.diagnostics.is_empty(), "{:?}", hir.diagnostics);
+        assert!(sigs.errors.is_empty(), "{:?}", sigs.errors);
+        assert!(typed.diagnostics.is_empty(), "{:?}", typed.diagnostics);
         let (hir, sigs, typed) = checked(
             "export type Box<T extends Comparable> = { value: T }; export fn ordered(left: Box<int>, right: Box<int>): bool { return left < right }",
         );

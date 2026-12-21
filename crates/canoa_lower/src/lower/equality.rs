@@ -119,19 +119,23 @@ pub(super) fn types_without(sigs: &h::Signatures, bytes: bool) -> canoa_base::Fx
 
 impl Module<'_> {
     /// Function values and writers have no equality; types that hold one get no helper.
-    fn contains_fn(&self, ty: i::TypeId) -> bool {
+    /// `phantoms` is `FileIr::phantom_parameters`: a phantom type argument stands for no data.
+    fn contains_fn(&self, phantoms: &[Vec<bool>], ty: i::TypeId) -> bool {
         match &self.out.types[ty] {
             i::Type::Fn { .. } | i::Type::TextWriter | i::Type::Range | i::Type::Foreign => true,
             i::Type::Optional(inner) | i::Type::Array(inner) | i::Type::Set(inner) => {
-                self.contains_fn(*inner)
+                self.contains_fn(phantoms, *inner)
             }
-            i::Type::Map(key, value) => self.contains_fn(*key) || self.contains_fn(*value),
+            i::Type::Map(key, value) => {
+                self.contains_fn(phantoms, *key) || self.contains_fn(phantoms, *value)
+            }
             i::Type::Tuple(parts) | i::Type::Shape { args: parts, .. } => {
-                parts.iter().any(|part| self.contains_fn(*part))
+                parts.iter().any(|part| self.contains_fn(phantoms, *part))
             }
             i::Type::Named { decl, args } => {
                 self.function_types.contains(&self.decl_order[decl.index()])
-                    || args.iter().any(|arg| self.contains_fn(*arg))
+                    || (args.iter().zip(&phantoms[decl.index()]))
+                        .any(|(arg, phantom)| !phantom && self.contains_fn(phantoms, *arg))
             }
             _ => false,
         }
@@ -150,8 +154,9 @@ impl Module<'_> {
             .iter()
             .map(|(ty, kind)| (ty, kind.clone()))
             .collect();
+        let phantoms = self.out.phantom_parameters();
         for (ty, kind) in types {
-            if self.contains_fn(ty) {
+            if self.contains_fn(&phantoms, ty) {
                 continue;
             }
             let reference = match kind {
@@ -345,11 +350,14 @@ impl Module<'_> {
                             .expect("equality generic binder")
                     })
                     .collect();
+                let mut held = Vec::new();
+                self.out
+                    .held_parameters(&self.out.phantom_parameters(), ty, &mut held);
                 invocation.hidden = invocation
                     .type_args
                     .iter()
                     .enumerate()
-                    .filter(|(index, _)| indices.contains(&(*index as u32)))
+                    .filter(|(index, _)| held.contains(&(*index as u32)))
                     .map(|(_, of)| of)
                     .map(|of| i::HiddenArg {
                         type_args: Vec::new(),

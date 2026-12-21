@@ -336,6 +336,17 @@ parameter an error with a fix that removes it. Recommendation: (a), because the
 other three targets already accept the declaration. Owner: the language lead
 (rust §5.1 and §5.2); implementation follows in M2-10.
 
+**Decision (2026-12-21).** The owner adopted (a). The checker no longer refuses the declaration. A type
+parameter is phantom when no field or payload names it outside a function type (`FileIr::phantom_parameters`).
+On Rust the type gets `cn_marker: ::std::marker::PhantomData<fn() -> T>` (the first variant of an enum holds it),
+derives nothing, and gets `Clone`, `PartialEq`, `Eq`, `Hash`, `PartialOrd`, `Ord` and `Debug` impls whose bounds
+name only the parameters it holds (rust.md 5.1 points 5 and 6, 5.2, CD-rust-27). Swift states the conformances
+of a unit enum in its head (swift.md 5.3 point 2), TypeScript prefixes an unused parameter with `_`
+(typescript.md 5.3), and Kotlin makes a generic enum a sealed interface also without payloads, with `equals` and
+`hashCode` on its unit-variant classes (kotlin.md 5.2). Tests: `unused_parameters_have_a_marker_and_impls_without_their_bound`
+(Rust), the checker, lowering and TypeScript tests, and `run/types/unused-type-param` on four targets in five
+modes; the full run area passes (1,289 cases), with 678 check cases and diagnostic coverage 349 of 349.
+
 ## C14 — The derived-list workload cannot fuse under the chain rule
 
 [benchmarks/derived-list](../../benchmarks/derived-list/main.cn) runs
@@ -684,6 +695,7 @@ run case passes; the swiftpm example is regenerated. Here, medians of three runs
 | L5 uses 20 distinct current conformance programs, not 20 legacy ports | M1-06, PR #15 | tests/gates/l5.txt; recorder checks selection, 20 distinct source hashes, each target and trap coverage |
 | macOS host changes from macos-15 to xcode-27 with Swift 6.4.2/SDK and budgets retained | M1-06, PR #15 | CD-testing-47 and index updated; failed old-host artifact retained; final Linux/macOS/Windows and core-Wasm jobs passed |
 | C16 (b), C17 (c), C18 (c): the errors CN4014 `boundary-amp-function`, CN4015 `boundary-json-constraint` and CN2625 `try-generic-error` | M4-02, M2-11, 2026-12-21 | interop 10.1 rules 12 and 13, ERR1; pages and `tests/check/` cases; 678 check cases pass; diagnostic coverage 349 of 349 |
+| C13 (a): a phantom type parameter gets the Rust field `cn_marker: PhantomData<fn() -> T>` and impls without its bound; the other targets say it in the type head | M2-10, 2026-12-21 | rust.md 5.1 points 5 and 6, 5.2 (CD-rust-27), swift.md 5.3, typescript.md 5.3, kotlin.md 5.2; `run/types/unused-type-param` on four targets in five modes |
 | C19 (a) on Rust: `&str` parts of a `split` that does not escape; Swift keeps `[String]` (the `Substring` form measured slower) | M3-02, 2026-12-21 | rust.md row 131 and 4.4 (CD-rust-26); `split-views` and two trap cases; text-scan Rust 1.39, Swift 8.54 here |
 | C15 (c): the Kotlin list class only at the top of a place; `primitive_lists` on for `int[]`, `i64[]` and `float[]` locals and parameters | M2-16, M3-01, 2026-12-21 | kotlin.md 15.4 (CD-kotlin-32), TGT5, ir 4.8; `primitive_lists.rs`, `run/types/arrays-primitive-lists`; matmul on Kotlin 4.52 here |
 | C12 (a): a Rust guard for an alias of a top-level `let`, dropped after the statement of its last use | M2-16, 2026-12-21 | rust.md 7.5 rule 6 (CD-rust-25), values-and-ownership 9.8 (CD-ownership-42); `state_alias.rs`, `run/ownership/state-alias`, `08-self-change` with five copies |

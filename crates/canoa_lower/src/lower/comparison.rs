@@ -349,11 +349,14 @@ impl Module<'_> {
                         .expect("comparison generic binder")
                 })
                 .collect();
+            let mut held = Vec::new();
+            self.out
+                .held_parameters(&self.out.phantom_parameters(), ty, &mut held);
             invocation.hidden = invocation
                 .type_args
                 .iter()
                 .enumerate()
-                .filter(|(index, _)| indices.contains(&(*index as u32)))
+                .filter(|(index, _)| held.contains(&(*index as u32)))
                 .map(|(_, of)| i::HiddenArg {
                     type_args: Vec::new(),
                     kind: i::HiddenKind::Derived(i::DerivedKind::Cmp),

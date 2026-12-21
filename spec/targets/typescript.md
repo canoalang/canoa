@@ -400,6 +400,8 @@ export function cn_copy_Box<T>(x: Box<T>, cn_p0_copy: (v: T) => T): Box<T> {
 
 A derived item of a generic type has the type parameters of the type and one hidden parameter for each derived function that its body calls on a type parameter (`../toolchain/ir.md`, section 8.5). `Box` is owned, so it has a copy item; its other derived items exist only when they are used, because `Box<T>` is `Equatable` or `Display` only when `T` is (section 6.1).
 
+A type parameter of a record or an enum that no field type names is written with the prefix `_`: the head of `type Tag<T> = { name: string }` is `type Tag<_T> = {`. `noUnusedParameters` of section 2.3 rejects the name `T` there (TS6133 or TS6196 with both compilers of section 2.2) and accepts `_T`. A use of the type is unchanged (`Tag<User>`), and a type parameter that a field type names only as the argument of another type (`type Ref<T> = { tag: Tag<T> }`) keeps its name. Both are phantom type parameters (`rust.md`, section 5.1, point 5): a value holds no data of them, so a derived item takes no hidden function for them (`../toolchain/ir.md`, section 8.5, rule 1).
+
 ### 5.4 An `impl`
 
 ```canoa

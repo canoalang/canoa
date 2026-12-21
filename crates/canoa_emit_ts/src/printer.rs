@@ -2117,16 +2117,7 @@ impl<'a> Printer<'a> {
             return;
         }
         if let canoa_ir::DeclKind::Enum { variants, .. } = &declaration.kind {
-            let parameters = declaration
-                .type_params
-                .iter()
-                .map(|p| spell(&p.name))
-                .collect::<Vec<_>>();
-            let parameters = if parameters.is_empty() {
-                String::new()
-            } else {
-                format!("<{}>", parameters.join(", "))
-            };
+            let parameters = self.declared_parameters(declaration);
             w.type_text(|w| {
                 let vis = if declaration.vis == Vis::Private {
                     ""
@@ -2178,16 +2169,7 @@ impl<'a> Printer<'a> {
             if declaration.vis != Vis::Private {
                 w.text("export ");
             }
-            let parameters = declaration
-                .type_params
-                .iter()
-                .map(|p| spell(&p.name))
-                .collect::<Vec<_>>();
-            let parameters = if parameters.is_empty() {
-                String::new()
-            } else {
-                format!("<{}>", parameters.join(", "))
-            };
+            let parameters = self.declared_parameters(declaration);
             w.text(&format!(
                 "type {}{parameters} = {{",
                 spell(&declaration.name)
@@ -2215,6 +2197,30 @@ impl<'a> Printer<'a> {
                 ));
             }
         });
+    }
+
+    /// The type parameters of a record or an enum. One that no field type names gets the prefix `_`, which
+    /// `noUnusedParameters` accepts (section 5.3).
+    fn declared_parameters(&self, declaration: &canoa_ir::TypeDecl) -> String {
+        fn names(ir: &FileIr, ty: TypeId, index: u32) -> bool {
+            match &ir.types[ty] {
+                Type::Param(found) => *found == index,
+                Type::Named { args, .. } => args.iter().any(|arg| names(ir, *arg, index)),
+                _ => (ir.type_parts(ty).into_iter()).any(|part| names(ir, part, index)),
+            }
+        }
+        let parameters: Vec<_> = (declaration.type_params.iter().enumerate())
+            .map(|(index, p)| {
+                let named =
+                    (declaration.kind.fields()).any(|field| names(self.ir, field.ty, index as u32));
+                format!("{}{}", if named { "" } else { "_" }, spell(&p.name))
+            })
+            .collect();
+        if parameters.is_empty() {
+            String::new()
+        } else {
+            format!("<{}>", parameters.join(", "))
+        }
     }
 
     /// `: <type>`, as type-only text (TGT2).

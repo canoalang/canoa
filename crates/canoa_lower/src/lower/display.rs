@@ -215,9 +215,16 @@ impl Module<'_> {
             return Some(reference);
         }
         let args = match self.out.types[ty].clone() {
-            i::Type::Named { args, .. } | i::Type::Shape { args, .. } | i::Type::Tuple(args) => {
-                args
+            // The text shows no data of a phantom type parameter.
+            i::Type::Named { decl, args } => {
+                let phantoms = self.out.phantom_parameters();
+                args.into_iter()
+                    .zip(&phantoms[decl.index()])
+                    .filter(|(_, phantom)| !**phantom)
+                    .map(|(arg, _)| arg)
+                    .collect()
             }
+            i::Type::Shape { args, .. } | i::Type::Tuple(args) => args,
             i::Type::Array(inner) | i::Type::Set(inner) | i::Type::Optional(inner) => vec![inner],
             i::Type::Map(k, v) => vec![k, v],
             _ => vec![],
