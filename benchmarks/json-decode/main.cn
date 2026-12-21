@@ -1,0 +1,33 @@
+// Measures `json.decode` of a list of n records; the text is built first with a `TextWriter`.
+import * as json from "std:json"
+
+type Rec = { id: int, name: string, score: int, active: bool, tags: string[] }
+
+export fn main(args: string[]) {
+  const n = int.parse(args[0])!
+  assert(n >= 0 && n <= 1000000)
+  let w = TextWriter()
+  w.write("[")
+  for (const i of 0..<n) {
+    if (i > 0) {
+      w.write(",")
+    }
+    const name = i % 10 == 0 ? `say \\"hi\\" ${i}` : `user ${i}`
+    w.write(
+      `{"id":${i},"name":"${name}","score":${i * 37 % 1000},"active":${i % 3 == 0},"tags":["a","t${i % 10}"]}`,
+    )
+  }
+  w.write("]")
+  const recs = json.decode<Rec[]>(w.toString()).ok()!
+  let digest = 0
+  for (const rec of recs) {
+    digest = (digest * 31 + rec.id + rec.score + rec.tags.length) % 1000000007
+    if (rec.active) {
+      digest += 1
+    }
+    if (rec.name.startsWith("say")) {
+      digest += 2
+    }
+  }
+  print(`${recs.length} ${digest}`)
+}

@@ -1,0 +1,23 @@
+// Measures cutting a text of about 50 kB into lines and fields, n times, and parsing two numbers of each line.
+export fn main(args: string[]) {
+  const n = int.parse(args[0])!
+  assert(n >= 0 && n <= 100000)
+  let rows: string[] = []
+  for (const i of 0..<3000) {
+    rows.push(`${i},user${i},${i * 37 % 1000}`)
+  }
+  const text = rows.join("\n")
+  let digest = 0
+  for (const round of 0..<n) {
+    for (const line of text.split("\n")) {
+      const fields = line.split(",")
+      const id = int.parse(fields[0]) ?? 0
+      const score = int.parse(fields[2]) ?? 0
+      digest = (digest * 31 + id + score + round) % 1000000007
+      if (fields[1].startsWith("user1")) {
+        digest += 1
+      }
+    }
+  }
+  print(digest)
+}

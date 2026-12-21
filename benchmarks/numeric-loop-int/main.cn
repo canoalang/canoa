@@ -1,0 +1,14 @@
+// Measures a checked `int` loop: a modular hash whose every step depends on the one before.
+export fn main(args: string[]) {
+  const n = int.parse(args[0])!
+  assert(n >= 0 && n <= 100000000)
+  let i = 0
+  let value = 0
+  let hash = 7
+  while (i < n) {
+    hash = (hash * 31 + value) % 1000000007
+    value += 1
+    i += 1
+  }
+  print(hash)
+}

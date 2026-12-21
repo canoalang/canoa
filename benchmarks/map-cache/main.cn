@@ -1,0 +1,13 @@
+// Measures `Map<string, int>`: a word count (get then set) and a lookup of other keys.
+export fn main(args: string[]) {
+  const n = int.parse(args[0])!
+  assert(n >= 0 && n <= 10000000)
+  let counts: Map<string, int> = Map()
+  let hits = 0
+  for (const i of 0..<n) {
+    const word = `w${i * 7919 % 127}`
+    counts.set(word, (counts.get(word) ?? 0) + 1)
+    hits += counts.get(`w${i * 31 % 181}`) ?? 0
+  }
+  print(`${counts.size} ${hits}`)
+}

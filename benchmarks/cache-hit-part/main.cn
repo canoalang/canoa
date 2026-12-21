@@ -1,0 +1,34 @@
+// Measures a cache hit that returns a part of the state: the list of lines of one entry.
+type Entry = { key: string, lines: string[] }
+type Cache = { entries: Map<string, Entry>, hits: int }
+
+fn lookup(&cache: Cache, key: string): string[]? {
+  const entry = cache.entries.get(key)
+  if (entry == null) {
+    return null
+  }
+  cache.hits += 1
+  return entry.lines
+}
+
+export fn main(args: string[]) {
+  const n = int.parse(args[0])!
+  assert(n >= 0 && n <= 1000000)
+  let cache: Cache = { entries: Map(), hits: 0 }
+  for (const k of 0..<20) {
+    let lines: string[] = []
+    for (const j of 0..<20) {
+      lines.push(`line ${k}.${j}`)
+    }
+    cache.entries.set(`k${k}`, { key: `k${k}`, lines: lines })
+  }
+  let digest = 0
+  for (const i of 0..<n) {
+    const lines = lookup(&cache, `k${i % 24}`)
+    if (lines != null) {
+      const at = i % 20
+      digest = (digest * 31 + lines.length + (lines[at].endsWith("7") ? 1 : 0)) % 1000000007
+    }
+  }
+  print(`${digest} ${cache.hits}`)
+}

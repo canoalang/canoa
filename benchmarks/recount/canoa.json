@@ -1,0 +1,16 @@
+{
+  "src": ".",
+  "targets": {
+    "ts": {
+      "platform": "node"
+    },
+    "rust": {},
+    "swift": {
+      "module": "Conformance"
+    },
+    "kotlin": {
+      "package": "conformance",
+      "platform": "jvm"
+    }
+  }
+}

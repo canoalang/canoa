@@ -1,0 +1,43 @@
+// Measures a view model built from parts of the state: a name, a list of labels and one record.
+type Item = { id: int, name: string, qty: int, tags: string[] }
+type State = { items: Item[], owner: string, labels: string[] }
+type View = { owner: string, labels: string[], count: int, first: Item }
+
+fn viewOf(state: State, i: int): View {
+  const index = i % state.items.length
+  return {
+    owner: state.owner,
+    labels: state.labels,
+    count: state.items.length,
+    first: state.items[index],
+  }
+}
+
+export fn main(args: string[]) {
+  const n = int.parse(args[0])!
+  assert(n >= 0 && n <= 10000000)
+  let items: Item[] = []
+  for (const i of 0..<10) {
+    items.push({ id: i, name: `item ${i}`, qty: i % 7, tags: ["new", "stock"] })
+  }
+  let labels: string[] = []
+  for (const j of 0..<10) {
+    labels.push(`label ${j}`)
+  }
+  const state: State = { items: items, owner: "bench", labels: labels }
+  let digest = 0
+  for (const i of 0..<n) {
+    const view = viewOf(state, i)
+    digest =
+      (
+        digest * 31 +
+          view.labels.length +
+          view.count +
+          view.first.qty +
+          view.first.id +
+          view.owner.count()
+      ) %
+        1000000007
+  }
+  print(digest)
+}

@@ -1,0 +1,27 @@
+// Measures a loop that reads one field of a state while it changes another field of the same state.
+type Item = { id: int, qty: int }
+type State = { items: Item[], total: int }
+
+fn recount(&state: State) {
+  state.total = 0
+  for (const it of state.items) {
+    state.total += it.qty
+  }
+}
+
+export fn main(args: string[]) {
+  const n = int.parse(args[0])!
+  assert(n >= 0 && n <= 1000000)
+  let items: Item[] = []
+  for (const i of 0..<10000) {
+    items.push({ id: i, qty: i % 7 })
+  }
+  let state: State = { items: items, total: 0 }
+  let digest = 0
+  for (const round of 0..<n) {
+    state.items[round * 7919 % 10000].qty += round % 5 + 1
+    recount(&state)
+    digest = (digest * 31 + state.total) % 1000000007
+  }
+  print(`${digest} ${state.total}`)
+}

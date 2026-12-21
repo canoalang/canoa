@@ -1,0 +1,51 @@
+// Measures an HTML table of n rows rendered from small components that escape their text.
+import * as html from "std:html"
+
+type Row = { id: int, name: string, email: string, score: int, active: bool }
+
+fn makeName(i: int): string {
+  if (i % 10 == 3) {
+    return `Tom & "Jerry" <${i}>`
+  }
+  if (i % 10 == 7) {
+    return `O'Neil ${i}`
+  }
+  return `User ${i}`
+}
+
+fn cell(&w: TextWriter, text: string) {
+  w.write(`<td>${html.escape(text)}</td>`)
+}
+
+fn renderRow(&w: TextWriter, row: Row) {
+  w.write(`<tr class="${row.active ? "on" : "off"}"><td>${row.id}</td>`)
+  cell(&w, row.name)
+  cell(&w, row.email)
+  w.write(`<td>${row.score}</td></tr>\n`)
+}
+
+fn renderPage(&w: TextWriter, title: string, rows: Row[]) {
+  w.write(`<h1>${html.escape(title)}</h1>\n<table data-rows="${rows.length}">\n`)
+  for (const row of rows) {
+    renderRow(&w, row)
+  }
+  w.write("</table>\n")
+}
+
+export fn main(args: string[]) {
+  const n = int.parse(args[0])!
+  assert(n >= 0 && n <= 1000000)
+  let rows: Row[] = []
+  for (const i of 0..<n) {
+    rows.push({
+      id: i,
+      name: makeName(i),
+      email: `user${i}@example.com`,
+      score: i % 100,
+      active: i % 3 == 0,
+    })
+  }
+  let w = TextWriter()
+  renderPage(&w, "Users <all>", rows)
+  print(w.toString().count())
+}

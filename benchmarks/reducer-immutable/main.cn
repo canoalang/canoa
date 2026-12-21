@@ -1,0 +1,77 @@
+// Measures a reducer in the immutable style: each action builds a new state of 10,000 records.
+type Item = { id: int, name: string, qty: int, tags: string[] }
+type Meta = { owner: string, labels: string[] }
+type State = { items: Item[], total: int, version: int, meta: Meta }
+
+enum Action { Add(id: int, amount: int), Rename(id: int, name: string), Clear }
+
+fn initial(): State {
+  let items: Item[] = []
+  let total = 0
+  for (const i of 0..<10000) {
+    const qty = i % 7
+    items.push({ id: i, name: `item ${i}`, qty: qty, tags: ["new", "stock"] })
+    total += qty
+  }
+  return { items: items, total: total, version: 0, meta: { owner: "bench", labels: ["a", "b"] } }
+}
+
+fn action(i: int): Action {
+  const id = i * 7919 % 10000
+  if (i % 2000 == 1999) {
+    return .Clear
+  }
+  if (i % 10 == 9) {
+    return .Rename(id, `renamed ${i}`)
+  }
+  return .Add(id, i % 13 + 1)
+}
+
+fn reduce(state: State, action: Action): State {
+  match (action) {
+    .Add(id, amount) => {
+      return {
+        ...state,
+        items: state.items.map((it) => it.id == id ? { ...it, qty: it.qty + amount } : it),
+        total: state.total + amount,
+        version: state.version + 1,
+      }
+    }
+    .Rename(id, name) => {
+      return {
+        ...state,
+        items: state.items.map((it) => it.id == id ? { ...it, name: name } : it),
+        version: state.version + 1,
+      }
+    }
+    .Clear => {
+      return {
+        ...state,
+        items: state.items.map((it) => ({ ...it, qty: 0 })),
+        total: 0,
+        version: state.version + 1,
+      }
+    }
+  }
+}
+
+fn checksum(state: State): int {
+  let sum = 0
+  for (const it of state.items) {
+    sum = (sum * 31 + it.qty + it.id) % 1000000007
+    if (it.name.startsWith("renamed")) {
+      sum += 1
+    }
+  }
+  return sum + state.total + state.version
+}
+
+export fn main(args: string[]) {
+  const n = int.parse(args[0])!
+  assert(n >= 0 && n <= 100000)
+  let state = initial()
+  for (const i of 0..<n) {
+    state = reduce(state, action(i))
+  }
+  print(checksum(state))
+}

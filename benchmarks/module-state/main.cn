@@ -1,0 +1,36 @@
+// Measures module state: a counter and a list of 1,000 numbers that three functions read and change.
+let counter = 0
+let values: int[] = []
+
+fn bump(step: int) {
+  counter += step
+}
+
+fn record() {
+  const slot = counter % 1000
+  values[slot] = (values[slot] + counter) % 1000003
+}
+
+fn peek(): int {
+  const slot = counter * 7 % 1000
+  return counter + values[slot]
+}
+
+export fn main(args: string[]) {
+  const n = int.parse(args[0])!
+  assert(n >= 0 && n <= 100000000)
+  for (const i of 0..<1000) {
+    values.push(i)
+  }
+  let digest = 0
+  for (const i of 0..<n) {
+    bump(i % 7 + 1)
+    record()
+    digest = (digest * 31 + peek()) % 1000000007
+  }
+  let sum = 0
+  for (const v of values) {
+    sum += v
+  }
+  print(`${digest} ${sum}`)
+}

@@ -1,0 +1,16 @@
+// Measures `filter` then `reduce` over a list of records, ten times with a changing filter.
+type Item = { id: int, qty: int }
+
+export fn main(args: string[]) {
+  const n = int.parse(args[0])!
+  assert(n >= 0 && n <= 4000000)
+  let items: Item[] = []
+  for (const i of 0..<n) {
+    items.push({ id: i, qty: i * 7 % 100 })
+  }
+  let digest = 0
+  for (const round of 0..<10) {
+    digest += items.filter((it) => (it.qty + round) % 3 == 0).reduce((sum, it) => sum + it.id, 0)
+  }
+  print(digest)
+}

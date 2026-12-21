@@ -25,9 +25,9 @@ cargo run --release -p canoa_conformance -- --bench numeric-loop-float --target 
 and report are `target/bench/` and `target/bench/report.json`; explicit `--work-dir`
 and `--json` override those paths. A missing workload remains `pending` and the
 command returns 1. Invalid names or incompatible case/mode options return 2.
-The `float`, `i32` and `i64` loops have a canonical Canoa program and native
-references. The generated and reference programs share an exact digest test. The
-other 17 workloads still need programs. Reports retain raw attempts, derived statistics, build
+Every workload has a canonical Canoa program and the four native references; the
+`float`, `i32` and `i64` loops also share an exact digest test between the
+generated and reference programs. Reports retain raw attempts, derived statistics, build
 commands and streams, input hashes and detected input changes. Fixed-host and
 same-CPU baseline checks are explicitly unverified, even if diagnostic ratios
 fit a budget. A changed input fails the result while preserving its initial hash.

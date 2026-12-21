@@ -1,0 +1,22 @@
+// Measures `json.encode` of a list of n records with a string, numbers, a bool and a list of strings.
+import * as json from "std:json"
+
+type Rec = { id: int, name: string, score: int, active: bool, tags: string[] }
+
+export fn main(args: string[]) {
+  const n = int.parse(args[0])!
+  assert(n >= 0 && n <= 1000000)
+  let recs: Rec[] = []
+  for (const i of 0..<n) {
+    const name = i % 10 == 0 ? `say "hi" ${i}` : `user ${i}`
+    recs.push({
+      id: i,
+      name: name,
+      score: i * 37 % 1000,
+      active: i % 3 == 0,
+      tags: ["a", `t${i % 10}`],
+    })
+  }
+  const text = json.encode(recs)
+  print(`${text.count()} ${text.slice(0, 100)}`)
+}

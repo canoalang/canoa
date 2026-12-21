@@ -1,0 +1,95 @@
+// Measures an enum state machine whose payload is large: the draft of 1,000 lines moves from state to state.
+type Draft = { title: string, lines: string[] }
+
+enum Doc { Empty, Editing(draft: Draft, dirty: bool), Saved(draft: Draft, revision: int) }
+
+enum Event { Open(title: string), Type(slot: int, line: string), Save }
+
+fn event(i: int): Event {
+  if (i == 0) {
+    return .Open("bench")
+  }
+  if (i % 100 == 99) {
+    return .Save
+  }
+  return .Type(i % 1000, `line ${i}`)
+}
+
+// The take-over line of lab L6 (values-and-ownership.md, section 11.3): `step` owns its document.
+fn step(input: Doc, event: Event): Doc {
+  const doc = input
+  match (doc) {
+    .Empty => {
+      match (event) {
+        .Open(title) => {
+          return .Editing({ title: title, lines: Array.filled(1000, "") }, false)
+        }
+        _ => {
+          return doc
+        }
+      }
+    }
+    .Editing(draft, dirty) => {
+      match (event) {
+        .Type(slot, line) => {
+          let next = draft
+          next.lines[slot] = line
+          return .Editing(next, true)
+        }
+        .Save => {
+          return dirty ? .Saved(draft, 1) : doc
+        }
+        .Open(_) => {
+          return doc
+        }
+      }
+    }
+    .Saved(draft, revision) => {
+      match (event) {
+        .Type(slot, line) => {
+          let next = draft
+          next.lines[slot] = line
+          return .Editing(next, true)
+        }
+        .Save => {
+          return .Saved(draft, revision + 1)
+        }
+        .Open(_) => {
+          return doc
+        }
+      }
+    }
+  }
+}
+
+fn chars(draft: Draft): int {
+  let total = 0
+  for (const line of draft.lines) {
+    total += line.count()
+  }
+  return total
+}
+
+fn digest(doc: Doc): string {
+  match (doc) {
+    .Empty => {
+      return "empty"
+    }
+    .Editing(draft, dirty) => {
+      return `editing ${draft.lines.length} ${chars(draft)} ${dirty}`
+    }
+    .Saved(draft, revision) => {
+      return `saved ${draft.lines.length} ${chars(draft)} ${revision}`
+    }
+  }
+}
+
+export fn main(args: string[]) {
+  const n = int.parse(args[0])!
+  assert(n >= 0 && n <= 10000000)
+  let doc = Doc.Empty
+  for (const i of 0..<n) {
+    doc = step(doc, event(i))
+  }
+  print(digest(doc))
+}

@@ -1,0 +1,43 @@
+// Measures a tree walk that stores only the leaves; the tree is read, never copied.
+enum Tree { Leaf(value: int), Node(left: Tree, right: Tree) }
+
+fn build(lo: int, hi: int): Tree {
+  if (hi - lo == 1) {
+    return .Leaf(lo)
+  }
+  const mid = lo + (hi - lo).div(2)
+  return .Node(build(lo, mid), build(mid, hi))
+}
+
+fn collect(tree: Tree, &out: int[]) {
+  match (tree) {
+    .Leaf(value) => {
+      out.push(value)
+    }
+    .Node(left, right) => {
+      collect(left, &out)
+      collect(right, &out)
+    }
+  }
+}
+
+export fn main(args: string[]) {
+  const n = int.parse(args[0])!
+  assert(n >= 0 && n <= 4000000)
+  if (n == 0) {
+    print("0 0")
+    return
+  }
+  const tree = build(0, n)
+  let digest = 0
+  let count = 0
+  for (const round of 0..<5) {
+    let leaves: int[] = []
+    collect(tree, &leaves)
+    count += leaves.length
+    for (const value of leaves) {
+      digest = (digest * 31 + value + round) % 1000000007
+    }
+  }
+  print(`${count} ${digest}`)
+}
