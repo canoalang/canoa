@@ -635,6 +635,16 @@ paragraph **`cnStrEq`**: the result is the same, the paragraph lists no such ste
 measured on `canoa-bench` first. Owner: the Swift target lead, with the testing lead (TEST4) for the budgets
 and the language lead for the paragraph **`cnStrEq`**.
 
+**Decision (2026-12-21).** The owner adopted (a) and (d). On Swift, row 18 of ir 11.4 (CD-ir-47) keeps a
+template value whose holes are all `string` and `int` (not a call with `Call::append` or of an `RtOp`, and with
+no `Lambda`, which have no value form or may span lines); the printer writes it as a string literal with `\(e')`
+for each hole (swift.md 7.7, CD-swift-42; `TemplateValue::StringAndIntHoles` in the caps). `cnStrEq` first
+answers `true` when the two values have the same 16 bytes of representation (numbers-and-text, the paragraph
+**`cnStrEq`**). Tests: `swift_template_values_keep_only_string_and_int_holes`,
+`templates_with_string_and_int_holes_interpolate` and the runtime case "strings" with long strings; every Swift
+run case passes; the swiftpm example is regenerated. Here, medians of three runs (not gate evidence): map-cache
+1.98 to 1.22 (budget 1.5), reducer-in-place 1.40 to 1.23 (budget 1.1), state-machine 1.83 to 1.52 (budget 1.1).
+
 ## Adopted decisions, implementation and regression
 
 | Explicit decision | Implemented by | Evidence / regression |
@@ -642,6 +652,7 @@ and the language lead for the paragraph **`cnStrEq`**.
 | L5 uses 20 distinct current conformance programs, not 20 legacy ports | M1-06, PR #15 | tests/gates/l5.txt; recorder checks selection, 20 distinct source hashes, each target and trap coverage |
 | macOS host changes from macos-15 to xcode-27 with Swift 6.4.2/SDK and budgets retained | M1-06, PR #15 | CD-testing-47 and index updated; failed old-host artifact retained; final Linux/macOS/Windows and core-Wasm jobs passed |
 | C16 (b), C17 (c), C18 (c): the errors CN4014 `boundary-amp-function`, CN4015 `boundary-json-constraint` and CN2625 `try-generic-error` | M4-02, M2-11, 2026-12-21 | interop 10.1 rules 12 and 13, ERR1; pages and `tests/check/` cases; 678 check cases pass; diagnostic coverage 349 of 349 |
+| C22 (a) and (d): Swift template values with `string` and `int` holes as interpolation; `cnStrEq` answers `true` for the same representation | M2-12, M2-18, 2026-12-21 | ir 11.4 row 18 (CD-ir-47), swift.md 7.7 (CD-swift-42), numbers-and-text **`cnStrEq`**; emitter, lowering and runtime tests; map-cache 1.22 here |
 | C14 (a): the lambdas of a chain that only overflow count as one lambda that is not quiet; a `%` by a literal other than 0 is quiet | M2-16, 2026-12-21 | ir 10.2.10 and CD-ir-25; `chain_node` in `canoa_lower`; `run/std/chain-nodes`, `run/traps/chain-overflow` |
 | C20 (a) with (b): a service reference per dev server from `configResolved` to `closeServer`; `config` releases before it throws | M4-07, 2026-12-21 | npm-and-vite 6.2 and `npm/canoa/src/vite.ts`; `npm/canoa/test/vite.test.ts` (12 tests); `npm/test_plugins.py` |
 | C21 (b): numeric-loop-float bounds `n` with a `trap` branch and counts with a range loop | M2-18, 2026-12-21 | `benchmarks/numeric-loop-float/main.cn`; Kotlin 0.99 here; the digest test of the loop references |

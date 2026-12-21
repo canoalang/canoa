@@ -85,39 +85,17 @@ nonisolated func cn_b_requests() -> [Call] {
 @MainActor func cn_b_report(_ call: Call, _ reply: Reply) -> String {
     let cn_t1: String = (call.body ?? "")
     let cn_t2: Int = reply.status
-    var cn_w3 = CnWriter(capacity: 106)
-    cn_w3.write("> ")
-    cn_w3.write(call.method)
-    cn_w3.write(" ")
-    cn_w3.write(call.path)
-    cn_w3.write(" ")
-    cn_w3.write(cn_t1)
-    cn_w3.write("\n< ")
-    cn_w3.write(cn_t2)
-    cn_w3.write(" ")
-    cn_w3.write(reply.kind)
-    cn_w3.write("\n")
-    cn_w3.write(reply.text)
-    cn_w3.write("\n")
-    var text: String = cn_w3.finish()
+    var text: String = "> \(call.method) \(call.path) \(cn_t1)\n< \(cn_t2) \(reply.kind)\n\(reply.text)\n"
     if cnStrEq(reply.kind, "application/json") {
-        let cn_t4: String
+        let cn_t3: String
         if cnStrEq(call.path, "/api/summary") {
-            let cn_t5: String = cn_show_cn_Result(cn_b_summaryOf(reply))
-            var cn_w6 = CnWriter(capacity: 19)
-            cn_w6.write("= ")
-            cn_w6.write(cn_t5)
-            cn_w6.write("\n")
-            cn_t4 = cn_w6.finish()
+            let cn_t4: String = cn_show_cn_Result(cn_b_summaryOf(reply))
+            cn_t3 = "= \(cn_t4)\n"
         } else {
-            let cn_t7: String = cn_show_cn_Result(cn_b_todosOf(reply))
-            var cn_w8 = CnWriter(capacity: 19)
-            cn_w8.write("= ")
-            cn_w8.write(cn_t7)
-            cn_w8.write("\n")
-            cn_t4 = cn_w8.finish()
+            let cn_t5: String = cn_show_cn_Result(cn_b_todosOf(reply))
+            cn_t3 = "= \(cn_t5)\n"
         }
-        text = (text + cn_t4)
+        text = (text + cn_t3)
     }
     return text
 }
@@ -189,29 +167,16 @@ nonisolated private func cn_inner_3<CnT0: CnShow>(_ cn_v: [CnT0]) -> String {
         }
         cn_s1 += cnInnerText(cn_v[cnIndex(cn_i2, cn_v.count)])
     }
-    var cn_w3 = CnWriter(capacity: 17)
-    cn_w3.write(cn_s1)
-    cn_w3.write("]")
-    return cn_w3.finish()
+    return "\(cn_s1)]"
 }
 
 // ../../shared/src/contract.cn:1
 nonisolated private func cn_inner_cn_Result<CnT0: CnShow, CnT1: CnShow>(_ cn_v: CnResult<CnT0, CnT1>) -> String {
     if (cn_v).cnIs_Ok {
-        var cn_w1 = CnWriter(capacity: 20)
-        cn_w1.write("Ok")
-        cn_w1.write("(")
-        cn_w1.write(cnInnerText(cn_v.cnGet_Ok_value))
-        cn_w1.write(")")
-        return cn_w1.finish()
+        return "Ok(\(cnInnerText(cn_v.cnGet_Ok_value)))"
     }
     if (cn_v).cnIs_Err {
-        var cn_w2 = CnWriter(capacity: 21)
-        cn_w2.write("Err")
-        cn_w2.write("(")
-        cn_w2.write(cnInnerText(cn_v.cnGet_Err_error))
-        cn_w2.write(")")
-        return cn_w2.finish()
+        return "Err(\(cnInnerText(cn_v.cnGet_Err_error)))"
     }
     cnUnreachable()
 }

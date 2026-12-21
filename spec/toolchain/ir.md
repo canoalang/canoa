@@ -2655,7 +2655,7 @@ A cell says whether the printer of the target prints the form as it stands in th
 | 15 | the checks of an `&` argument after the later arguments | no | no | yes | no |
 | 16 | a read of a cell in a statement that writes it (`split`) | yes | no | yes | yes |
 | 17 | copy in, copy out (`MutPass::CopyInOut`) | no | no | no | no |
-| 18 | a template as a value | yes | yes, with the scratch local `s` | no | yes |
+| 18 | a template as a value | yes | yes, with the scratch local `s` | only when every hole is a `string` or an `int` that is not a call with `Call::append` or of an `RtOp` and holds no `Lambda` | yes |
 | 19 | append forms and builders | no | yes | yes | yes |
 | 20 | a form that reads an operand two times, with an operand that is not simple | no: the scratch locals `x` and `y` | no | no | no |
 | 21 | code after an expression of type `never` | yes | no | no | yes |
@@ -2675,7 +2675,8 @@ Notes on the rows:
 - Row 15: TypeScript, Rust and Kotlin test the place of an `&` argument where the argument stands; Swift tests it when the access starts, after the later arguments, through the runtime accessors of `../targets/swift.md`, section 7.6, whose `_modify` runs there (`../language/values-and-ownership.md`, section 5.2; R5-070).
 - Row 16 follows VAL7 and TGT3 (CD-ownership-7): a Rust cell is borrowed for the whole statement. rustc 1.100.1 panicked with "RefCell already mutably borrowed" on `c.borrow_mut().push(c.borrow()[0])`, and with "RefCell already borrowed" on `*c.borrow_mut() = vec![c.borrow()[0] + 10]`.
 - Row 17 follows VAL6: no target has copy in, copy out; every `CopyInOut` becomes a store into a temporary, an access in place and a store back. The first store is a copy only when the type of the place is neither plain nor a handle (lead decision L15).
-- Rows 18 and 19 follow STR4 (`../language/numbers-and-text.md`, sections 11.1 to 11.3): TypeScript keeps a template literal and `+=` on strings, Swift writes a template value with statements, and only Rust, Swift and Kotlin have append forms.
+- Rows 18 and 19 follow STR4 (`../language/numbers-and-text.md`, sections 11.1 to 11.3): TypeScript keeps a template literal and `+=` on strings, Swift writes a template value with statements unless row 18 leaves it a value, and only Rust, Swift and Kotlin have append forms.
+- Row 18 on Swift: a `string` hole and an `int` hole have the same text in a Swift interpolation `\(e)` as in Canoa. A `float` hole does not, because its `description` is not the text of NUM5, and every other hole keeps the writer too. A hole with `Call::append` writes into a buffer, and so does a call of an `RtOp` (`Quote` and `Builtin` print a call that takes the writer); the body of a `Lambda` may take more than one line, which an interpolation does not allow (swiftc: "cannot find ')' to match opening '(' in string interpolation"). With the templates of two benchmarks as interpolation in place of the writer, `reducer-in-place` took 0.043 s in place of 0.049 s at size 3,000,000, and `map-cache` 0.65 s in place of 0.79 s at n = 3,000,000 (measured on 2026-12-21). The owner chose the interpolation of `string` and `int` holes on 2026-12-21 (conflict C22 of `../../tests/diagnostics/conflicts/README.md`; CD-ir-47); the other exclusions follow from the forms above.
 - Row 20 follows VAL12, point 1: rule 6 of `../language/numbers-and-text.md`, section 6, and its section 1.1.
 - Row 21 follows TEST2, its second way (R1-072): the rule for code after `never` of `../language/types-and-checking.md`, section 15, and the move of the code after a `NativeIf` (rule 4 of the row).
 - Row 22 follows TEST2, TEST3 and TOOL2: `tsc` with `noUnusedLocals` rejects an unused declaration that is not exported. `tsc` 7.0.2 gave TS6133 for an unused derived function of a private type, and TS6196 for the private type that only that function named. The other targets accept such a declaration under TEST3. Kotlin prints such an item, but step 12 of `legalize` still removes a JSON item that nothing names on Kotlin, because TOOL2 gives a JSON codec only to the module that uses it there (section 8.1, rule 3; CD-ir-44).
@@ -2711,7 +2712,7 @@ pub struct Caps {
     pub mut_check_after_args: bool,      // row 15
     pub cell_reads_in_writes: bool,      // row 16
     pub copy_in_out: bool,               // row 17
-    pub template_value: bool,            // row 18
+    pub template_value: TemplateValue,   // row 18
     pub append_forms: bool,              // row 19
     pub reads_operand_twice: bool,       // row 20
     pub code_after_never: bool,          // row 21
@@ -2733,6 +2734,11 @@ pub enum MutValue { Native, StoreBack, StoreBackStringBuilder }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum DefaultParams { None, NotOptional, NotMainActor, All }
 
+/// Row 18. `StringAndIntHoles` (Swift): a template value only when every hole is a `string` or an `int` that is not a
+/// call with `Call::append` or of an `RtOp` and holds no `Lambda` (section 11.4).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TemplateValue { StringAndIntHoles, All }
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum CopyForm { Function, Clone, Implicit }
 
@@ -2745,7 +2751,7 @@ pub static TS: Caps = Caps {
     mut_value: MutValue::StoreBack, default_params: DefaultParams::NotOptional, string_patterns: true,
     native_if: false, copy: CopyForm::Function, derives: Derives::None, old_value_first: true,
     store_check_after_value: false, mut_check_after_args: false, cell_reads_in_writes: true,
-    copy_in_out: false, template_value: true, append_forms: false, reads_operand_twice: false,
+    copy_in_out: false, template_value: TemplateValue::All, append_forms: false, reads_operand_twice: false,
     code_after_never: true, unused_private_items: false, mut_reads_after: true,
     bound_guards: false, break_in_match_arm: true,
 };
@@ -2756,7 +2762,7 @@ pub static RUST: Caps = Caps {
     mut_value: MutValue::Native, default_params: DefaultParams::None, string_patterns: true,
     native_if: true, copy: CopyForm::Clone, derives: Derives::Rust, old_value_first: false,
     store_check_after_value: true, mut_check_after_args: false, cell_reads_in_writes: false,
-    copy_in_out: false, template_value: true, append_forms: true, reads_operand_twice: false,
+    copy_in_out: false, template_value: TemplateValue::All, append_forms: true, reads_operand_twice: false,
     code_after_never: false, unused_private_items: true, mut_reads_after: false,
     bound_guards: true, break_in_match_arm: true,
 };
@@ -2766,8 +2772,8 @@ pub static SWIFT: Caps = Caps {
     place_before_value: true, fields_in_written_order: false, native_try: false,
     mut_value: MutValue::Native, default_params: DefaultParams::NotMainActor, string_patterns: false,
     native_if: true, copy: CopyForm::Implicit, derives: Derives::Swift, old_value_first: false,
-    store_check_after_value: false, mut_check_after_args: true, cell_reads_in_writes: true,
-    copy_in_out: false, template_value: false, append_forms: true, reads_operand_twice: false,
+    store_check_after_value: false, mut_check_after_args: true, cell_reads_in_writes: true, copy_in_out: false,
+    template_value: TemplateValue::StringAndIntHoles, append_forms: true, reads_operand_twice: false,
     code_after_never: false, unused_private_items: true, mut_reads_after: true,
     bound_guards: true, break_in_match_arm: false,
 };
@@ -2778,7 +2784,7 @@ pub static KOTLIN: Caps = Caps {
     mut_value: MutValue::StoreBackStringBuilder, default_params: DefaultParams::All, string_patterns: true,
     native_if: false, copy: CopyForm::Function, derives: Derives::None, old_value_first: true,
     store_check_after_value: false, mut_check_after_args: false, cell_reads_in_writes: true,
-    copy_in_out: false, template_value: true, append_forms: true, reads_operand_twice: false,
+    copy_in_out: false, template_value: TemplateValue::All, append_forms: true, reads_operand_twice: false,
     code_after_never: true, unused_private_items: true, mut_reads_after: true,
     bound_guards: false, break_in_match_arm: true,
 };
@@ -3199,16 +3205,20 @@ stock.count = cn_t1
 
 Target: Swift. On Rust the template keeps its place, and `legalize` sets `Template::scratch.s` to a new scratch local with the prefix `S`.
 
-Rule: hoist each `Template` that has no `append` and at least one hole (section 9.2). Step 4 of the hoist writes `let w: string #builder = ""` and `w += <the template, with append>`, where `w` has the prefix `W`, and the node becomes `move w`. The Swift printer writes the `Let` of a builder as `var cn_w1 = CnWriter(capacity: c)` and `move` of a builder as `cn_w1.finish()` (`../language/numbers-and-text.md`, section 11.1).
+Rule: hoist each `Template` that has no `append` and a hole that is not a `string` or an `int`, a hole that is a call with `Call::append` or a call of an `RtOp`, or a hole that holds a `Lambda` (section 9.2). Step 4 of the hoist writes `let w: string #builder = ""` and `w += <the template, with append>`, where `w` has the prefix `W`, and the node becomes `move w`. The Swift printer writes the `Let` of a builder as `var cn_w1 = CnWriter(capacity: c)` and `move` of a builder as `cn_w1.finish()` (`../language/numbers-and-text.md`, section 11.1). Every other `Template` keeps its place: its holes have the same text in a Swift interpolation as in Canoa, so the Swift printer writes it as a string literal with its text parts escaped as in a literal and `\(e')` for each hole, where a hole that is a template gives its parts (`../targets/swift.md`, section 7.7). A template with no hole is a plain string literal (CD-ir-47).
 
 ```text
-// before
-const line: string = `sold ${k} of ${name}`
+// before: `k` is an `int`, `name` a `string`, `price` a `float`
+const line: string = `sold ${k} of ${name} at ${price}`
+const label: string = `sold ${k} of ${name}`
 // after
 let cn_w1: string #builder = ""
-cn_w1 += `sold ${k} of ${name}` #append
+cn_w1 += `sold ${k} of ${name} at ${price}` #append
 const line: string = move cn_w1
+const label: string = `sold ${k} of ${name}`
 ```
+
+The Swift printer writes the last line as `let label: String = "sold \(k) of \(name)"`.
 
 #### Row 19: append forms and builders
 
@@ -3305,7 +3315,7 @@ The validator checks these conditions after `legalize` (section 13, V14). A unit
 | 15 | no argument after a checked `Arg::Mut` that is not quiet |
 | 16 | no `split` |
 | 17 | no `MutPass::CopyInOut` |
-| 18 | no `Template` with a hole and no `append`, outside an append position |
+| 18 | no `Template` with no `append`, outside an append position, with a hole that is not a `string` or an `int`, a hole that is a call with `Call::append` or a call of an `RtOp`, or a hole that holds a `Lambda` |
 | 19 | no `AppendForm` item, no `append` mark, no `Builder` |
 | 20 | every operand that a printed form reads two times is simple or has its scratch local |
 | 21 | no statement after a statement that does not complete; no `Return(Some(e))` with `e` of type `never`; no statement after a `NativeIf` one of whose branches does not complete |
@@ -3666,6 +3676,7 @@ export fn sell(&items: Item[], read at: int?, read k: int): string {
 | CD-ir-44 | One IR serves both rules of TOOL2 for JSON codecs: lowering makes the writer and the reader of each named `Json` type of the file, used or not, and the items of the other types that the file encodes or decodes. On Rust and Swift `legalize` gives `native` to the JSON items of structural types and of named types of other modules, except the items of section 8.4, rule 5, and a call of such an item calls the runtime trait or protocol. On TypeScript and Kotlin it removes a JSON item that nothing names. | 8.1, 8.4, 11.1, 11.3 |
 | CD-ir-45 | The reader of a record keeps the flag `ki` "the key was read" also for an optional field with a default other than `null`, so a `null` in the text is not taken for a missing key. | 8.3.4 |
 | CD-ir-46 | On Rust and Swift a shape needs a JSON codec when the legalized IR of a module holds a JSON item of it; the printer lists such shapes in `ModuleMeta::json_shapes`, and step 7 writes one generic codec for each list of field names. | 8.1, 12.3 |
+| CD-ir-47 | On Swift, row 18 hoists only a template value with a hole that is not a `string` or an `int`, a hole that is a call with `Call::append` or a call of an `RtOp`, or a hole that holds a `Lambda`; every other template value stays, and the printer writes it as a string literal with interpolation. The owner chose the interpolation of `string` and `int` holes on 2026-12-21 (conflict C22 of `../../tests/diagnostics/conflicts/README.md`). | 11.1, 11.4 |
 
 ### 15.2 Problems in the decisions
 

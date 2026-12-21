@@ -580,11 +580,7 @@ extension Counter {
 
     // src/todo.cn:49
     nonisolated func label() -> String {
-        var cn_w1 = CnWriter(capacity: 33)
-        cn_w1.write(self.name)
-        cn_w1.write("=")
-        cn_w1.write(self.count)
-        return cn_w1.finish()
+        return "\(self.name)=\(self.count)"
     }
 
     // src/todo.cn:53
@@ -1691,7 +1687,7 @@ extension Optional {
 
 ### 7.7 Templates, builders, `print` and `TextWriter`
 
-- **A template value.** `template_value` is false, so a template in a value place is a builder (row 18): `var cn_w1 = CnWriter(capacity: c)`, its parts, and `cn_w1.finish()`. A template with no hole is a string literal.
+- **A template value.** `template_value` is `StringAndIntHoles` (`../toolchain/ir.md`, section 11.4, row 18). A template in a value place whose holes are all `string` and `int` values, none of them a call with `Call::append` or of an `RtOp` and none holding a `Lambda`, is a string literal with interpolation: its text parts with the escapes of `Lit::Str` (section 7.2), and `\(e')` for each hole, with the parts of a hole that is a template in its place: `"sold \(k) of \(name)"`. Such a hole has the same text in Swift interpolation as in Canoa; a `float` does not, because its `description` is not the text of NUM5. Every other template in a value place is a builder (row 18): `var cn_w1 = CnWriter(capacity: c)`, its parts, and `cn_w1.finish()`. A template with no hole is a string literal. The owner chose the interpolation of `string` and `int` holes on 2026-12-21 (conflict C22 of `../../tests/diagnostics/conflicts/README.md`). (CD-swift-42)
 - **Parts.** Each hole writes into the writer by `../language/numbers-and-text.md`, section 11.1: `cn_w1.write("text")`; `string` and `char` `cn_w1.write(e')`; `bool` `cn_w1.write(e' ? "true" : "false")`; `int` `cn_w1.write(e')`; `i8` to `u32` `cn_w1.write(Int(e'))`; `i64`, `u64` `cn_w1.write(e')`; `float` `cnWriteFloat(&cn_w1, e')`; `f32` `cnWriteFloat(&cn_w1, Double(e'))`; an optional `if let cn_v = e' { <the part of cn_v> } else { cn_w1.write("null") }`; a named type `cn_show_T_into(&cn_w1, e')`; a structural type `cn_show_<n>_into(&cn_w1, e')`; a type parameter (kind `Show`) `e'.cnShow(&cn_w1)`; the inner text of a type parameter (kind `Inner`) `e'.cnShowInner(&cn_w1)`; a call of a function with an append form `cn_f_into(&cn_w1, args')`; `x.toFixed(d)` `cnWriteFixed(&cn_w1, x', d')`.
 - **Builders.** A local with the mark `#builder` is `var s = CnWriter()`; `s += e` writes the parts of `e` into `s`; a read is `s.toString()`; a read with the store mark `move` (the last use of `s`) is `s.finish()`, which copies the bytes too (STR4) (`../language/numbers-and-text.md`, section 11.2).
 - **Append forms.** Every function that returns `string`, methods included, has the append form `cn_<name>_into(_ cn_out: inout CnWriter, args)` (the `AppendForm` item, `../toolchain/ir.md`, section 4.3, rule 7), with the isolation word of the function and its visibility, except that a `public` function has an internal append form (`../language/numbers-and-text.md`, section 11.3). Its body is form A or form B of that section (`cn_describe_into`, section 15.2). A call in append position uses it: `cn_describe_into(&cn_o, big!)`.
@@ -2586,7 +2582,9 @@ The lab numbers come from the decisions. The numbers marked "here" were measured
 | run-time exclusivity check on module state | 14.25 ns for each access, against 0.84 ns with `@exclusivity(unchecked)`; the check stays on | TGT4, C-18 |
 | a template into a byte writer | interpolation is 11 times slower, a writer over `[UInt8]` 2.2 times | TGT4 lab |
 | a template of five parts (two `Int`, three literals) | 40 to 42 ns with `CnWriter`; 93 to 99 ns with `x += "#\(i): \(n);"` (about 2.3 times); 193 to 196 ns when the writer storage keeps the exclusivity check | here |
+| a template value with `string` and `int` holes, as a new string (the benchmarks `reducer-in-place` at size 3,000,000 and `map-cache` at n = 3,000,000) | interpolation 0.043 s and 0.65 s, against 0.049 s and 0.79 s with `CnWriter`; so section 7.7 writes interpolation | C22, 2026-12-21 |
 | `cnStrEq` on two short strings, most of them different | 3.5 to 3.8 ns, against 2.2 to 2.3 ns for the native `==` (the native test runs first, `../language/numbers-and-text.md`, section 8.5); 13 ns when the bytes are compared first | here |
+| `cnStrEq` on the equal keys of `map-cache` (n = 10,000,000) | the program takes 2.37 s; 2.1 s with the first test of the 16 bytes of representation; 1.96 s with the native `==` alone, which is not exact | C22, 2026-12-21 |
 | one update `m.cnSetWith(k) { ... }` with a 4 to 6 byte `string` key | 47 to 48 ns, against 31 to 36 ns for `Dictionary` with `d[k, default: 0] += 1` (about 1.5 times); 258 to 261 ns without whole-module optimization, because the generic `CnMap` is not specialized across files | here |
 | a payload changed in place | 0.01 µs for one event, against 67 µs when the payload is copied (no hidden case); 0.05 µs against 245 µs for "replaced as a whole" | TYP3; ownership lab, sections 5.4, P2.2 and P2.4 |
 | `cnIntAdd`, `cnIndex` | two compares and a branch each; the interval proof removes them (`In32`, `In53`, `Index`) | `../language/numbers-and-text.md`, section 3.4 |
@@ -4955,6 +4953,7 @@ The R5 checks below extend the table above; the rulings record the complete sour
 | CD-swift-39 | `cnPrint` with one part stands on one line; with more parts each part is one line and `}` stands on its own line. | 7.7 |
 | CD-swift-40 | An `&` argument or a `&self` receiver whose place has an `Index`, an `Entry` or an `Unwrap` step that is not proved prints that step through a runtime accessor: `[cnPlace: i]` of `Array`, `[cnPlace: k]` of `CnMap`, `.cnPlace` of `Optional`. Its `_modify` accessor runs the check when the access starts, after the later arguments. | 7.6, 12.2 |
 | CD-swift-41 | The JSON item of a structural type that holds `Bytes`, and of a named type whose type arguments hold `Bytes` at a generic place (`Box<Bytes>`, `Result<Bytes, string>`), is not native: the printer writes private functions `cn_jsonw_<n>` and `cn_jsonr_<n>` in the file that uses it. | 6.4 |
+| CD-swift-42 | A template value whose holes are all `string` and `int` values, none of them a call with `Call::append` or of an `RtOp` and none holding a `Lambda`, is a string literal with interpolation `\(e')`; every other template value is a builder (`../toolchain/ir.md`, row 18, CD-ir-47). The owner chose the interpolation of `string` and `int` holes on 2026-12-21 (conflict C22 of `../../tests/diagnostics/conflicts/README.md`). | 7.7 |
 
 ## 18. Problems found in decisions and chapters
 

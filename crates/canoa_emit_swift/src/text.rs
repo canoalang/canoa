@@ -116,8 +116,12 @@ pub(crate) fn public_name(name: &Name) -> String {
 
 /// A string literal from its scalars (section 8.3).
 pub(crate) fn string_literal(text: &str) -> String {
-    let mut out = String::with_capacity(text.len() + 2);
-    out.push('"');
+    format!("\"{}\"", escaped(text))
+}
+
+/// The scalars of a string literal between its quotes, with the escapes of section 8.3.
+pub(crate) fn escaped(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
     for c in text.chars() {
         match c {
             '"' => out.push_str("\\\""),
@@ -131,7 +135,6 @@ pub(crate) fn string_literal(text: &str) -> String {
             c => out.push(c),
         }
     }
-    out.push('"');
     out
 }
 

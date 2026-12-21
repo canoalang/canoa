@@ -32,18 +32,7 @@ nonisolated func cn_show_Call(_ cn_v: Call) -> String {
 
 // ../../shared/src/client.cn:5
 nonisolated func cn_inner_Call(_ cn_v: Call) -> String {
-    var cn_w1 = CnWriter(capacity: 76)
-    cn_w1.write("{ ")
-    cn_w1.write("method: ")
-    cn_w1.write(cnTestQuote(cn_v.method))
-    cn_w1.write(", ")
-    cn_w1.write("path: ")
-    cn_w1.write(cnTestQuote(cn_v.path))
-    cn_w1.write(", ")
-    cn_w1.write("body: ")
-    cn_w1.write(cn_inner_1(cn_v.body))
-    cn_w1.write(" }")
-    return cn_w1.finish()
+    return "{ method: \(cnTestQuote(cn_v.method)), path: \(cnTestQuote(cn_v.path)), body: \(cn_inner_1(cn_v.body)) }"
 }
 
 // ../../shared/src/client.cn:8
@@ -81,20 +70,7 @@ nonisolated func cn_show_Reply(_ cn_v: Reply) -> String {
 
 // ../../shared/src/client.cn:8
 nonisolated func cn_inner_Reply(_ cn_v: Reply) -> String {
-    var cn_w1 = CnWriter(capacity: 16)
-    cn_w1.write(cn_v.status)
-    var cn_w2 = CnWriter(capacity: 76)
-    cn_w2.write("{ ")
-    cn_w2.write("status: ")
-    cn_w2.write(cn_w1.finish())
-    cn_w2.write(", ")
-    cn_w2.write("kind: ")
-    cn_w2.write(cnTestQuote(cn_v.kind))
-    cn_w2.write(", ")
-    cn_w2.write("text: ")
-    cn_w2.write(cnTestQuote(cn_v.text))
-    cn_w2.write(" }")
-    return cn_w2.finish()
+    return "{ status: \(cn_v.status), kind: \(cnTestQuote(cn_v.kind)), text: \(cnTestQuote(cn_v.text)) }"
 }
 
 // ../../shared/src/client.cn:10
@@ -134,12 +110,9 @@ nonisolated public func changeTodo(_ id: Int, _ change: Change) -> Call {
 nonisolated func cn_b_changeTodo(_ id: Int, _ change: Change) -> Call {
     let cn_t1: String = "POST"
     let cn_t2: Int = id
-    var cn_w3 = CnWriter(capacity: 27)
-    cn_w3.write("/api/todos/")
-    cn_w3.write(cn_t2)
-    let cn_t4: String = cn_w3.finish()
-    let cn_t5: String = cn_b_writeChange(change)
-    return Call(method: cn_t1, path: cn_t4, body: cn_t5)
+    let cn_t3: String = "/api/todos/\(cn_t2)"
+    let cn_t4: String = cn_b_writeChange(change)
+    return Call(method: cn_t1, path: cn_t3, body: cn_t4)
 }
 
 // ../../shared/src/client.cn:22
@@ -151,12 +124,9 @@ nonisolated public func removeTodo(_ id: Int) -> Call {
 nonisolated func cn_b_removeTodo(_ id: Int) -> Call {
     let cn_t1: String = "DELETE"
     let cn_t2: Int = id
-    var cn_w3 = CnWriter(capacity: 27)
-    cn_w3.write("/api/todos/")
-    cn_w3.write(cn_t2)
-    let cn_t4: String = cn_w3.finish()
-    let cn_t5: String? = nil
-    return Call(method: cn_t1, path: cn_t4, body: cn_t5)
+    let cn_t3: String = "/api/todos/\(cn_t2)"
+    let cn_t4: String? = nil
+    return Call(method: cn_t1, path: cn_t3, body: cn_t4)
 }
 
 // ../../shared/src/client.cn:26

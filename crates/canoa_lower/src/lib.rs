@@ -1554,6 +1554,40 @@ mod source_tests {
         .assert_eq(&canoa_ir::dump(&ir));
     }
     #[test]
+    fn swift_template_values_keep_only_string_and_int_holes() {
+        // Row 18: a writer only for a template with a hole that is not a `string` or an `int` (C22).
+        let ir = from_source(
+            "fn named(i: int, s: string): string { return `renamed ${i} of ${s}` }; fn mixed(x: float, ok: bool): string { return `x ${x} ${ok}` }; export fn main() { print(named(1, \"a\")); print(mixed(0.5, true)) }",
+        );
+        let swift = legalize(&ir, caps(Target::Swift));
+        canoa_ir::validate(&swift);
+        expect_test::expect![[r#"
+            fn named(read i: int, read s: string): string {
+              const cn_t1: int = i
+              const cn_t2: string = copy(unproved) s
+              return `renamed ${cn_t1} of ${cn_t2}`
+            }
+
+            fn mixed(read x: float, read ok: bool): string {
+              const cn_t1: float = x
+              const cn_t2: bool = ok
+              let cn_w3: string #builder = ""
+              cn_w3 += `x ${cn_t1} ${cn_t2}` #NoCheck
+              return move cn_w3
+            }
+
+            export fn main(): void {
+              const cn_t1: string = named(1, "a")
+              @core.print(cn_t1)
+              const cn_t2: string = mixed(0.5, true)
+              @core.print(cn_t2)
+            }
+
+            main cn_main -> main
+        "#]]
+        .assert_eq(&canoa_ir::dump(&swift));
+    }
+    #[test]
     fn narrowed_source_proofs_validate_on_four_targets() {
         let ir = from_source(include_str!(
             "../../../tests/conformance/run/types/optional-narrowing/main.cn"

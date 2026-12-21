@@ -696,9 +696,12 @@ nonisolated func cnFloatText(_ x: Double) -> String {
 
 // MARK: - `string` (`language/numbers-and-text.md`, section 8.5)
 
-/// `a == b` on strings (STR5): equal scalars. The native `==` is canonical equivalence, which equal bytes imply,
-/// so its `false` is the answer; its `true` is tested again on the bytes.
+/// `a == b` on strings (STR5): equal scalars. Two values with the same 16 bytes of representation hold the same
+/// bytes. The native `==` is canonical equivalence, which equal bytes imply, so its `false` is the answer; its
+/// `true` is tested again on the bytes.
 nonisolated func cnStrEq(_ a: String, _ b: String) -> Bool {
+    if MemoryLayout<String>.size == 16,
+        unsafeBitCast(a, to: (UInt64, UInt64).self) == unsafeBitCast(b, to: (UInt64, UInt64).self) { return true }
     if a != b { return false }
     var a = a, b = b // `withUTF8` makes a bridged string native on these copies
     return a.withUTF8 { x in

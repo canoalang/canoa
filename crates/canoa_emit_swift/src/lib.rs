@@ -23,7 +23,7 @@ use canoa_ir::{
 };
 
 use crate::text::{
-    argument_label, float_literal, plain_name, public_name, string_literal, swift_name,
+    argument_label, escaped, float_literal, plain_name, public_name, string_literal, swift_name,
 };
 
 /// `Self` in a protocol conformance always names the conforming type.
@@ -2909,19 +2909,21 @@ impl<'a> Body<'a> {
             ExprKind::And(a, b) => self.infix(w, Operand::Expr(a), "&&", Operand::Expr(b), true),
             ExprKind::Or(a, b) => self.infix(w, Operand::Expr(a), "||", Operand::Expr(b), true),
             ExprKind::Template(_) => {
-                // A template with a hole is a value only in a writer after row 18; one with none is a literal.
+                // Row 18 leaves a value only with `string` and `int` holes: an interpolated literal.
                 let mut parts = Vec::new();
                 flatten(e, &mut parts);
-                let mut text = String::new();
+                w.text("\"");
                 for part in parts {
                     match part {
-                        Part::Text(t) => text.push_str(t),
-                        Part::Hole(_) => {
-                            panic!("row 18 leaves no template with a hole outside a writer")
+                        Part::Text(t) => w.text(&escaped(t)),
+                        Part::Hole(hole) => {
+                            w.text("\\(");
+                            self.expr(w, hole);
+                            w.text(")");
                         }
                     }
                 }
-                w.text(&string_literal(&text));
+                w.text("\"");
             }
             ExprKind::Match { subject, arms, .. } => self.scalar_match(
                 w,

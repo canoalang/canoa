@@ -22,7 +22,7 @@ pub struct Caps {
     pub mut_check_after_args: bool,    // row 15
     pub cell_reads_in_writes: bool,    // row 16
     pub copy_in_out: bool,             // row 17
-    pub template_value: bool,          // row 18
+    pub template_value: TemplateValue, // row 18
     pub append_forms: bool,            // row 19
     pub reads_operand_twice: bool,     // row 20
     pub code_after_never: bool,        // row 21
@@ -47,6 +47,14 @@ pub enum MutValue {
 pub enum DefaultParams {
     None,
     NotOptional,
+    All,
+}
+
+/// Row 18. `StringAndIntHoles` (Swift): a template value only when every hole is a `string` or an `int`, whose
+/// text in Swift interpolation is the Canoa text.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TemplateValue {
+    StringAndIntHoles,
     All,
 }
 
@@ -83,7 +91,7 @@ pub static TS: Caps = Caps {
     mut_check_after_args: false,
     cell_reads_in_writes: true,
     copy_in_out: false,
-    template_value: true,
+    template_value: TemplateValue::All,
     append_forms: false,
     reads_operand_twice: false,
     code_after_never: true,
@@ -109,7 +117,7 @@ pub static RUST: Caps = Caps {
     mut_check_after_args: false,
     cell_reads_in_writes: false,
     copy_in_out: false,
-    template_value: true,
+    template_value: TemplateValue::All,
     append_forms: true,
     reads_operand_twice: false,
     code_after_never: false,
@@ -135,7 +143,7 @@ pub static SWIFT: Caps = Caps {
     mut_check_after_args: true,
     cell_reads_in_writes: true,
     copy_in_out: false,
-    template_value: false,
+    template_value: TemplateValue::StringAndIntHoles,
     append_forms: true,
     reads_operand_twice: false,
     code_after_never: false,
@@ -161,7 +169,7 @@ pub static KOTLIN: Caps = Caps {
     mut_check_after_args: false,
     cell_reads_in_writes: true,
     copy_in_out: false,
-    template_value: true,
+    template_value: TemplateValue::All,
     append_forms: true,
     reads_operand_twice: false,
     code_after_never: true,
@@ -205,7 +213,7 @@ mod tests {
             flag(c.mut_check_after_args).into(),
             flag(c.cell_reads_in_writes).into(),
             flag(c.copy_in_out).into(),
-            flag(c.template_value).into(),
+            format!("{:?}", c.template_value),
             flag(c.append_forms).into(),
             flag(c.reads_operand_twice).into(),
             flag(c.code_after_never).into(),
@@ -228,10 +236,10 @@ mod tests {
             .map(|target| row(caps(target)))
             .collect();
         expect![[r#"
-            Ts: Nowhere - - + - - StoreBack NotOptional + - Function None + - - + - + - - + -
-            Rust: Anywhere + + - + + Native None + + Clone Rust - + - - - + + - - +
-            Swift: WholeValue - + + - - Native All - + Implicit Swift - - + + - - + - - +
-            Kotlin: Anywhere + - + + - StoreBackStringBuilder All + - Function None + - - + - + + - + +
+            Ts: Nowhere - - + - - StoreBack NotOptional + - Function None + - - + - All - - + -
+            Rust: Anywhere + + - + + Native None + + Clone Rust - + - - - All + - - +
+            Swift: WholeValue - + + - - Native All - + Implicit Swift - - + + - StringAndIntHoles + - - +
+            Kotlin: Anywhere + - + + - StoreBackStringBuilder All + - Function None + - - + - All + - + +
         "#]]
         .assert_eq(&table);
     }

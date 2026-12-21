@@ -66,8 +66,8 @@ Uncommitted local work on top of `6a82859`; nothing here is a sign-off, and `tes
     on Swift went from 0.32 s to 0.22 s against 0.15 s for the reference (scratch timing, not `--bench`).
   - `state-machine` on Swift (2.0 times): each template allocates a `CnWriter`, and the payload is read through
     accessors after `if` tests.
-  - smaller misses on `map-cache` (Swift, conflict C22), `reducer-in-place` (Swift, conflict C22; Node 1.15
-    against 1.1 not studied) and `tree-leaves` (Kotlin 1.57 against 1.5, not studied).
+  - smaller misses on `reducer-in-place` (Swift 1.23 after C22; Node 1.15 against 1.1, the specified range
+    tests of `int`) and `tree-leaves` (Kotlin 1.57 against 1.5, not studied).
 - **Conflict C19.** text-scan misses its budget of 1.5 on Rust (3.42 times) and Swift (17.81, then 10.83 after
   `cnStrSplit` and `cnParseInt` scan UTF-8 bytes once): rust.md row 131 and swift.md row 128 make each part of
   `split` a new string, where the references iterate over views. The note proposes a view form for parts that
@@ -84,10 +84,10 @@ Uncommitted local work on top of `6a82859`; nothing here is a sign-off, and `tes
   (`m.entry(&k)`, rust.md row 193) and Swift (`m.cnSetWith(k) { ... }`, swift.md 7.6, CD-swift-29), as TGT3
   asks; an update whose value reads the map again keeps the read and the write apart. map-cache on Swift went
   from 2.21 to 1.99 times the reference here; the rest is mostly the writer of the key templates (M2-12).
-- **Conflict C22.** The Swift template writer (`template_value: false`, IR row 18) costs a large part of the
-  Swift misses of reducer-in-place (1.36 against 1.1; interpolation takes the net time from 0.049 to 0.043 s)
-  and map-cache (1.99 against 1.5). Variant tests through accessors cost about 0.001 s. It waits for the Swift
-  target lead. tree-leaves now passes on Node, Bun, Rust and Swift here, Kotlin 1.57 against 1.5.
+- **Conflict C22 adopted ((a) and (d)).** A Swift template value whose holes are all `string` and `int` is
+  string interpolation (row 18, CD-ir-47; swift.md 7.7), and `cnStrEq` answers `true` at once for two values with
+  the same representation. Swift here: map-cache 1.22 (budget 1.5), reducer-in-place 1.23 and state-machine 1.52
+  (budget 1.1). tree-leaves passes on Node, Bun, Rust and Swift here, Kotlin 1.57 against 1.5.
 - **Conflict C21 adopted (b).** numeric-loop-float bounds `n` with a branch that ends in `trap` and counts with
   a range loop, so Kotlin gets the `Int` counter of CD-numtext-14: 0.99 times the reference here, against 2.17
   with the `while` counter. Recount on Kotlin is inside its budget here (1.45 against 1.5).

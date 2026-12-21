@@ -336,10 +336,12 @@ fn the_runtime_passes_its_native_tests() {
         ("a\u{0}", "a"),
         ("\u{7F}", "\u{80}"),
     ];
-    let expected: String = pairs
+    let mut expected: String = pairs
         .iter()
         .map(|(a, b)| format!("{} {}\n", a == b, a.cmp(b) as i8))
         .collect();
+    // Long strings: two with their own storage, canonically equal ones with other scalars, one value with itself.
+    expected.push_str("true false true\n");
     assert_text(
         &run(&program, &["strings"], None).stdout,
         &expected,

@@ -229,6 +229,12 @@ case "strings":
         ("\u{FF5E}", "\u{1F600}"), ("\u{1F600}", "\u{1F600}"), ("a\u{0}", "a"), ("\u{7F}", "\u{80}"),
     ]
     for (a, b) in pairs { printLine("\(cnStrEq(a, b)) \(cnStrCompare(a, b))") }
+    // Long strings (more than 15 UTF-8 bytes) built at run time: equal with their own storage, canonically equal with
+    // other scalars, and one value with itself.
+    let long = String(repeating: "\u{E9}", count: 12)
+    let same = String(repeating: "\u{E9}", count: 12)
+    let decomposed = String(repeating: "e\u{301}", count: 12)
+    printLine("\(cnStrEq(long, same)) \(cnStrEq(long, decomposed)) \(cnStrEq(long, long))")
 case "writer":
     var w = CnWriter(capacity: 1)
     w.write("ab")

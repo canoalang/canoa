@@ -1097,7 +1097,7 @@ Step 3 moves the surrogates (U+D800 to U+DFFF) above U+E000 to U+FFFF, so a pair
 
 **`cn_rt::str_compare`** is `a.cmp(b)` turned into `-1`, `0` or `1`; Rust orders `str` by bytes.
 
-**`cnStrEq`** (Swift): when the native `a == b` is `false`, return `false` (equal bytes are always canonically equal); otherwise return `true` when the UTF-8 counts are equal and `memcmp` of the contiguous UTF-8 storage gives 0 (STR5). A string that has no contiguous UTF-8 storage (a bridged string) is first made native with `makeContiguousUTF8()` on a copy.
+**`cnStrEq`** (Swift): first, when `MemoryLayout<String>.size` is 16 and the two values have the same 16 bytes of representation, return `true`, because two such values hold the same bytes, so the answer equals the bytewise one (the owner chose this step on 2026-12-21: conflict C22 of `../../tests/diagnostics/conflicts/README.md`). Then, when the native `a == b` is `false`, return `false` (equal bytes are always canonically equal); otherwise return `true` when the UTF-8 counts are equal and `memcmp` of the contiguous UTF-8 storage gives 0 (STR5). A string that has no contiguous UTF-8 storage (a bridged string) is first made native with `makeContiguousUTF8()` on a copy.
 
 **`cnStrCompare`** (Swift): `memcmp` of the two UTF-8 storages over the shorter length; when it gives 0, the shorter text is less.
 
@@ -1498,7 +1498,7 @@ A template compiles to the fastest native text building of the target (STR4):
 
 | | TypeScript | Rust | Swift | Kotlin |
 | --- | --- | --- | --- | --- |
-| The template as a value | a template literal | `{ let mut cn_s = String::with_capacity(c); <parts into cn_s>; cn_s }` | `legalize` makes statements: `var cn_w = CnWriter(capacity: c)`, `<parts into cn_w>`, then the value `cn_w.finish()` (`cn_w` is a temporary with a number, section 1.1) | `StringBuilder(c)<parts as .append calls>.toString()` |
+| The template as a value | a template literal | `{ let mut cn_s = String::with_capacity(c); <parts into cn_s>; cn_s }` | a string literal with interpolation, `"text \(e) text"`, when every hole is a `string` or an `int`, whose text in interpolation is the Canoa text, and row 18 of `../toolchain/ir.md`, section 11.4, leaves the template a value; otherwise `legalize` makes statements: `var cn_w = CnWriter(capacity: c)`, `<parts into cn_w>`, then the value `cn_w.finish()` (`cn_w` is a temporary with a number, section 1.1) | `StringBuilder(c)<parts as .append calls>.toString()` |
 | The template in append position, into `out` | (no append position) | `<parts into out>` | `<parts into out>` | `out<parts as .append calls>` |
 
 `c` is the length in bytes (Rust, Swift) or units (Kotlin) of the literal parts plus 16 for each hole; it is a hint and not normative. A template with no hole is a string literal. A Kotlin string template and Rust `format!` are never printed (STR4).

@@ -2,11 +2,7 @@
 
 // ../../shared/src/json.cn:5
 nonisolated private func problem(_ error: CnJsonError) -> String {
-    var cn_w1 = CnWriter(capacity: 36)
-    cn_w1.write(error.message)
-    cn_w1.write(" at ")
-    cn_w1.write(error.path)
-    return cn_w1.finish()
+    return "\(error.message) at \(error.path)"
 }
 
 // ../../shared/src/json.cn:9
@@ -341,15 +337,11 @@ nonisolated private func cn_jsonr14(_ cn_a0: CnJsonReader, _ cn_a1: Int) -> CnRe
 
 // ../../shared/src/json.cn:1
 nonisolated private func cn_jsonw15(_ cn_a0: inout CnWriter, _ cn_a1: Summary) {
-    var cn_w1 = CnWriter(capacity: 16)
-    cn_w1.write(cn_a1.total)
-    var cn_w2 = CnWriter(capacity: 16)
-    cn_w2.write(cn_a1.done)
-    cn_a0.write("{\"total\":"); cn_a0.write(cn_w1.finish()); cn_a0.write(",\"done\":"); cn_a0.write(cn_w2.finish()); cn_a0.write(",\"share\":")
+    cn_a0.write("{\"total\":"); cn_a0.write(cn_a1.total); cn_a0.write(",\"done\":"); cn_a0.write(cn_a1.done); cn_a0.write(",\"share\":")
     if ((cn_a1.share - cn_a1.share) == 0.0) {
-        var cn_w3 = CnWriter(capacity: 16)
-        cnWriteFloat(&cn_w3, cn_a1.share)
-        cn_a0.write(cn_w3.finish())
+        var cn_w1 = CnWriter(capacity: 16)
+        cnWriteFloat(&cn_w1, cn_a1.share)
+        cn_a0.write(cn_w1.finish())
     } else {
         cn_a0.write("null")
     }
@@ -401,10 +393,8 @@ nonisolated private func cn_jsonr16(_ cn_a0: CnJsonReader, _ cn_a1: Int) -> CnRe
 // ../../shared/src/json.cn:1
 nonisolated private func cn_jsonw17(_ cn_a0: inout CnWriter, _ cn_a1: Todo) {
     var cn_w1 = CnWriter(capacity: 16)
-    cn_w1.write(cn_a1.id)
-    var cn_w2 = CnWriter(capacity: 16)
-    cn_w2.write(String(cn_a1.done))
-    cn_a0.write("{\"id\":"); cn_a0.write(cn_w1.finish()); cn_a0.write(",\"title\":"); cn_a0.write(cnJsonQuote(cn_a1.title)); cn_a0.write(",\"done\":"); cn_a0.write(cn_w2.finish()); cn_a0.write("}")
+    cn_w1.write(String(cn_a1.done))
+    cn_a0.write("{\"id\":"); cn_a0.write(cn_a1.id); cn_a0.write(",\"title\":"); cn_a0.write(cnJsonQuote(cn_a1.title)); cn_a0.write(",\"done\":"); cn_a0.write(cn_w1.finish()); cn_a0.write("}")
 }
 
 // ../../shared/src/json.cn:1

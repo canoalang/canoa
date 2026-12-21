@@ -111,15 +111,15 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | [language/diagnostics.md](language/diagnostics.md#12-chapter-decisions) | `CD-diagnostics-n` | 36 |
 | [targets/typescript.md](targets/typescript.md#20-index-of-the-chapter-decisions) | `CD-ts-n` | 59 |
 | [targets/rust.md](targets/rust.md#17-chapter-decisions) | `CD-rust-n` | 24 |
-| [targets/swift.md](targets/swift.md#17-chapter-decisions) | `CD-swift-n` | 41 |
+| [targets/swift.md](targets/swift.md#17-chapter-decisions) | `CD-swift-n` | 42 |
 | [targets/kotlin.md](targets/kotlin.md#17-index-of-the-chapter-decisions) | `CD-kotlin-n` | 34 |
 | [toolchain/architecture.md](toolchain/architecture.md#21-index-of-the-chapter-decisions) | `CD-architecture-n` | 69 |
-| [toolchain/ir.md](toolchain/ir.md#15-index-of-the-chapter-decisions) | `CD-ir-n` | 46 |
+| [toolchain/ir.md](toolchain/ir.md#15-index-of-the-chapter-decisions) | `CD-ir-n` | 47 |
 | [toolchain/cli-and-projects.md](toolchain/cli-and-projects.md#17-chapter-decisions) | `CD-cli-n` | 52 |
 | [toolchain/editors-and-lsp.md](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems) | `CD-editors-n` | 55 |
 | [toolchain/npm-and-vite.md](toolchain/npm-and-vite.md#14-chapter-decisions) | `CD-npm-n` | 48 |
 | [toolchain/testing.md](toolchain/testing.md#16-chapter-decisions) | `CD-testing-n` | 58 |
-| Total | | 922 |
+| Total | | 924 |
 
 ### language/tour.md
 
@@ -726,7 +726,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 ### targets/swift.md
 
-41 chapter decisions, `CD-swift-n`. Full rules: [targets/swift.md, "17. Chapter decisions"](targets/swift.md#17-chapter-decisions).
+42 chapter decisions, `CD-swift-n`. Full rules: [targets/swift.md, "17. Chapter decisions"](targets/swift.md#17-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -771,6 +771,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-swift-39 | 7.7 | `cnPrint` with one part stands on one line ... |
 | CD-swift-40 | 7.6, 12.2 | An `&` argument or a `&self` receiver whose place has an `Index`, an `Entry` or an `Unwrap` step that is not proved prints that step through a runtime accessor: `[cnPlace: i]` of `Array`, `[cnPlace: k]` ... |
 | CD-swift-41 | 6.4 | The JSON item of a structural type that holds `Bytes`, and of a named type whose type arguments hold `Bytes` at a generic place (`Box<Bytes>`, `Result<Bytes, string>`), is not native: the printer writes private ... |
+| CD-swift-42 | 7.7 | A template value whose holes are all `string` and `int` values ... is a string literal with interpolation (owner, conflict C22) |
 
 ### targets/kotlin.md
 
@@ -891,7 +892,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 ### toolchain/ir.md
 
-46 chapter decisions, `CD-ir-n`. Full rules: [toolchain/ir.md, "15. Index of the chapter decisions"](toolchain/ir.md#15-index-of-the-chapter-decisions).
+47 chapter decisions, `CD-ir-n`. Full rules: [toolchain/ir.md, "15. Index of the chapter decisions"](toolchain/ir.md#15-index-of-the-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -941,6 +942,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-ir-44 | 8.1, 8.4, 11.1, 11.3 | One IR serves both rules of TOOL2 for JSON codecs: lowering makes the writer and the reader of each named `Json` type of the file, used or not, and the items of the other ... |
 | CD-ir-45 | 8.3.4 | The reader of a record keeps the flag `ki` "the key was read" also for an ... |
 | CD-ir-46 | 8.1, 12.3 | On Rust and Swift a shape needs a JSON codec when the legalized IR of a ... |
+| CD-ir-47 | 11.1, 11.4 | On Swift, row 18 hoists only a template value with a hole that is not a `string` or an `int` ... (owner, conflict C22) |
 
 ### toolchain/cli-and-projects.md
 

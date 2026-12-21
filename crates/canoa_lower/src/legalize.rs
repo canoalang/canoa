@@ -1663,7 +1663,14 @@ impl Pass<'_> {
                 if self.target == Target::Rust {
                     template.scratch.s = Some(self.scratch(expr.ty, TempPrefix::S, expr.origin));
                 }
-                if self.target == Target::Swift {
+                // Row 18: only a hole that is not a `string` or an `int` needs the writer; the others have the same
+                // text in Swift interpolation (C22).
+                if self.target == Target::Swift
+                    && template.parts.iter().any(|part| {
+                        matches!(part, TemplatePart::Hole(hole)
+                            if !matches!(self.types[hole.ty], Type::String | Type::Int))
+                    })
+                {
                     self.next += 1;
                     let origin = Origin::Made(span(expr.origin));
                     let writer = self.locals.push(Local {

@@ -35,24 +35,11 @@ nonisolated func cn_show_Todo(_ cn_v: Todo) -> String {
 
 // ../../shared/src/todo.cn:1
 nonisolated func cn_inner_Todo(_ cn_v: Todo) -> String {
-    var cn_w1 = CnWriter(capacity: 16)
-    cn_w1.write(cn_v.id)
-    let cn_t2: String = cn_w1.finish()
-    let cn_t3: String = cnTestQuote(cn_v.title)
-    var cn_w4 = CnWriter(capacity: 16)
-    cn_w4.write(String(cn_v.done))
-    var cn_w5 = CnWriter(capacity: 73)
-    cn_w5.write("{ ")
-    cn_w5.write("id: ")
-    cn_w5.write(cn_t2)
-    cn_w5.write(", ")
-    cn_w5.write("title: ")
-    cn_w5.write(cn_t3)
-    cn_w5.write(", ")
-    cn_w5.write("done: ")
-    cn_w5.write(cn_w4.finish())
-    cn_w5.write(" }")
-    return cn_w5.finish()
+    let cn_t1: String = "\(cn_v.id)"
+    let cn_t2: String = cnTestQuote(cn_v.title)
+    var cn_w3 = CnWriter(capacity: 16)
+    cn_w3.write(String(cn_v.done))
+    return "{ id: \(cn_t1), title: \(cn_t2), done: \(cn_w3.finish()) }"
 }
 
 // ../../shared/src/todo.cn:4
@@ -86,12 +73,7 @@ nonisolated func cn_show_Draft(_ cn_v: Draft) -> String {
 
 // ../../shared/src/todo.cn:4
 nonisolated func cn_inner_Draft(_ cn_v: Draft) -> String {
-    var cn_w1 = CnWriter(capacity: 27)
-    cn_w1.write("{ ")
-    cn_w1.write("title: ")
-    cn_w1.write(cnTestQuote(cn_v.title))
-    cn_w1.write(" }")
-    return cn_w1.finish()
+    return "{ title: \(cnTestQuote(cn_v.title)) }"
 }
 
 // ../../shared/src/todo.cn:7
@@ -158,22 +140,13 @@ nonisolated func cn_show_Change(_ cn_v: Change) -> String {
 // ../../shared/src/todo.cn:7
 nonisolated func cn_inner_Change(_ cn_v: Change) -> String {
     if (cn_v).cnIs_Rename {
-        var cn_w1 = CnWriter(capacity: 24)
-        cn_w1.write("Rename")
-        cn_w1.write("(")
-        cn_w1.write(cnTestQuote(cn_v.cnGet_Rename_title))
-        cn_w1.write(")")
-        return cn_w1.finish()
+        return "Rename(\(cnTestQuote(cn_v.cnGet_Rename_title)))"
     }
     if (cn_v).cnIs_Finish {
-        var cn_w2 = CnWriter(capacity: 6)
-        cn_w2.write("Finish")
-        return cn_w2.finish()
+        return "Finish"
     }
     if (cn_v).cnIs_Reopen {
-        var cn_w3 = CnWriter(capacity: 6)
-        cn_w3.write("Reopen")
-        return cn_w3.finish()
+        return "Reopen"
     }
     cnUnreachable()
 }
@@ -212,29 +185,11 @@ nonisolated func cn_show_Summary(_ cn_v: Summary) -> String {
 
 // ../../shared/src/todo.cn:9
 nonisolated func cn_inner_Summary(_ cn_v: Summary) -> String {
-    var cn_w1 = CnWriter(capacity: 16)
-    cn_w1.write(cn_v.total)
-    let cn_t2: String = cn_w1.finish()
+    let cn_t1: String = "\(cn_v.total)"
+    let cn_t2: String = "\(cn_v.done)"
     var cn_w3 = CnWriter(capacity: 16)
-    cn_w3.write(cn_v.done)
-    let cn_t4: String = cn_w3.finish()
-    var cn_w5 = CnWriter(capacity: 16)
-    cnWriteFloat(&cn_w5, cn_v.share)
-    var cn_w6 = CnWriter(capacity: 100)
-    cn_w6.write("{ ")
-    cn_w6.write("total: ")
-    cn_w6.write(cn_t2)
-    cn_w6.write(", ")
-    cn_w6.write("done: ")
-    cn_w6.write(cn_t4)
-    cn_w6.write(", ")
-    cn_w6.write("share: ")
-    cn_w6.write(cn_w5.finish())
-    cn_w6.write(", ")
-    cn_w6.write("next: ")
-    cn_w6.write(cn_inner_1(cn_v.next))
-    cn_w6.write(" }")
-    return cn_w6.finish()
+    cnWriteFloat(&cn_w3, cn_v.share)
+    return "{ total: \(cn_t1), done: \(cn_t2), share: \(cn_w3.finish()), next: \(cn_inner_1(cn_v.next)) }"
 }
 
 // ../../shared/src/todo.cn:11
@@ -270,11 +225,7 @@ nonisolated func cn_b_titleProblem(_ title: String) -> String? {
     let cn_t3: Int = length
     if cn_t3 > 80 {
         let cn_t4: Int = length
-        var cn_w5 = CnWriter(capacity: 59)
-        cn_w5.write("The title has ")
-        cn_w5.write(cn_t4)
-        cn_w5.write(" characters. The limit is 80.")
-        return cn_w5.finish()
+        return "The title has \(cn_t4) characters. The limit is 80."
     }
     return nil
 }
