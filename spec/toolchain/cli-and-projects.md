@@ -2631,6 +2631,15 @@ and the line `repositories { mavenCentral() }` is removed, because `dependencyRe
     └── kotlin/dev/example/<n>/android/MainActivity.kt   section 10.7
 ```
 
+and `<name>/gradle.properties`, in full:
+
+```properties
+# The Android module runs lint and R8, which need more than the default heap of the Gradle daemon.
+org.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8
+```
+
+With the defaults of the Gradle 9.8.1 daemon (`-Xmx512m -XX:MaxMetaspaceSize=384m`), `./gradlew build` of the module with AGP 9.5.1 stops with `OutOfMemoryError: Metaspace` (measured).
+
 `package.json` gets the script `"android": "./gradlew :android:assembleDebug"`. The Android SDK is found by Gradle from `ANDROID_HOME` or `local.properties`, which Android Studio writes.
 
 ### 12.6 `library`

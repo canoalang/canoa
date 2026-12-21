@@ -11,7 +11,7 @@ import androidx.compose.runtime.produceState
 import dev.example.kotlin.android.kotlin.contract.contract
 
 // One screen: the report of the contract test against the server of the host machine
-// (`10.0.2.2` is the host of an emulator). Built, not run.
+// (`10.0.2.2` is the host of an emulator). `ci/test_gradle.py --device <serial>` runs it.
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

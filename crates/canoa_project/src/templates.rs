@@ -373,9 +373,27 @@ fn kotlin(files: &mut Vec<NewFile>, name: &str, tail: &str, base: &str, options:
                     )
                     .replace("repositories { mavenCentral() }\n", "");
                 file.bytes = value.into_bytes();
+            } else if file.path.as_ref() == "package.json" {
+                let value = String::from_utf8(file.bytes.clone())
+                    .expect("text seed")
+                    .replace(
+                        "\"check\": \"canoa check --compile\"",
+                        "\"check\": \"canoa check --compile\",\n    \"android\": \"./gradlew :android:assembleDebug\"",
+                    );
+                file.bytes = value.into_bytes();
             }
         }
+        // The module has no Canoa file; git keeps its source folder by an empty file (§12.5).
+        files.push(NewFile {
+            path: "android/src/main/canoa/.gitkeep".into(),
+            bytes: Vec::new(),
+            executable: false,
+        });
         for (path, value) in [
+            (
+                "gradle.properties",
+                seed!("kotlin/android-gradle.properties"),
+            ),
             (
                 "android/build.gradle.kts",
                 seed!("kotlin/android/build.gradle.kts"),
@@ -599,9 +617,16 @@ mod tests {
         o.name = "class".into();
         o.version = "1.2.3-preview.4".into();
         let plan = new_project_plan(&o).unwrap();
-        assert_eq!(plan.files.len(), 18);
+        assert_eq!(plan.files.len(), 20);
         assert!(content(&plan, "canoa.json").contains("dev.example.class_app"));
         assert!(content(&plan, "package.json").contains("\"canoa\": \"1.2.3-preview.4\""));
+        // §12.5: the script `android`, the empty source folder of the module, and the memory of lint and R8.
+        assert!(
+            content(&plan, "package.json")
+                .contains("\"android\": \"./gradlew :android:assembleDebug\"")
+        );
+        assert_eq!(content(&plan, "android/src/main/canoa/.gitkeep"), "");
+        assert!(content(&plan, "gradle.properties").contains("-XX:MaxMetaspaceSize=1g"));
         assert!(content(&plan, "build.gradle.kts").contains("9.5.1"));
         assert!(!content(&plan, "build.gradle.kts").contains("repositories { mavenCentral() }"));
         assert!(content(&plan, "settings.gradle.kts").contains("include(\"android\")"));
@@ -650,7 +675,7 @@ mod tests {
         o.android = true;
         o.name = "foundation".into();
         let plan = new_project_plan(&o).unwrap();
-        assert_eq!(plan.files.len(), 50);
+        assert_eq!(plan.files.len(), 52);
         assert_eq!(plan.ios_name.as_deref(), Some("MyFoundation"));
         assert_eq!(
             plan.files

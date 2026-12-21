@@ -81,6 +81,8 @@ jobs:
       - run: python3 ci/record.py declaration-mirror -- python3 ci/test_mirror.py target/debug/canoa
       - run: python3 ci/record.py examples -- python3 ci/test_examples.py target/debug/canoa --native rust --native ts --native swift --native kotlin --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib"
       - run: PATH="${{ github.workspace }}/target/ci/gradle/gradle-9.8.1/bin:$PATH" python3 ci/record.py example-projects -- ./ci/examples.sh
+      - name: Rebuild the Kotlin example and the Android template with Gradle
+        run: python3 ci/record.py gradle-example -- python3 -B ci/test_gradle.py target/debug/canoa
       - run: python3 ci/record.py raw-enum-native -- python3 ci/test_raw_enums.py target/debug/canoa --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib"
       - run: python3 ci/record.py public-boundary -- python3 ci/test_public.py target/debug/canoa --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib"
       - run: python3 ci/record.py http -- python3 ci/test_http.py target/debug/canoa

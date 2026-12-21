@@ -1291,8 +1291,10 @@ Verification · mobile
 
 **Acceptance**
 
-- [ ] Gradle build and test pass, the Android module builds, and Kotlin output equals the TS response fixture. Cross-check Swift in M6-06.
-- [ ] Capture JDK and emulator versions and generated-file ownership.
+- [x] Gradle build and test pass, the Android module builds, and Kotlin output equals the TS response fixture. Cross-check Swift in M6-06.
+- [x] Capture JDK and emulator versions and generated-file ownership.
+
+Progress · On 2026-12-21: ci/test_gradle.py (new; the CI step gradle-example) builds a copy of examples/kotlin and the `kotlin --android` template with Gradle and checks a clean build (2 JVM tests, debug and release APK, no Canoa warning), the ownership of every output folder (manifest owner, files, header, hash), the package names and CN_ANDROID (true on Android, false on the JVM), the installed JVM client against a server that replays the API with stdout equal to the TypeScript fixture examples/shared/contract.txt, an unchanged rebuild (UP-TO-DATE, same bytes), a new module and an edit, a rename (the old file leaves both outputs and manifests), a Canoa error (CN2121, `canoa build failed`, nothing written), the PRJ5 messages, and `--device` runs the APK on an emulator. Run here with --offline --device on the AVD Canoa_API34 (Android 14, API 34, image android-34 google_apis x86_64 r14, emulator 37.1.11.0): every step passes. Against the real API, the JVM client and the APK both give contract.txt (27 replies). Versions: Temurin 25.0.5.1, Gradle 9.8.1, Kotlin 2.4.10, AGP 9.5.1, compileSdk 36, minSdk 34. Fixed: examples/kotlin/android lacked kotlinx-coroutines-core (CN5112); the `--android` template stopped with OutOfMemoryError: Metaspace under the daemon defaults, so it writes gradle.properties (cli-and-projects 12.5), the .gitkeep and the `android` script; `canoa build` now passes the platform of canoa.json to step 7 (commit ce88b21). Open, outside this task: the manifest of PRJ7 is written as an object of hashes where cli-and-projects 8.4 gives a list of {path, hash}; the default source folder by ecosystem (5.4 rule 3, CD-cli-27) is not implemented. The CI step has not run on GitHub.
 
 Verification · mobile
 
