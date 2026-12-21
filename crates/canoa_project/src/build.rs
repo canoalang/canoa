@@ -197,10 +197,16 @@ impl Snapshot {
                 target,
                 platform,
                 emit,
-            } => (
-                vec![self.lower_config(*target, *platform, debug)],
-                Some((*target, self.emit_options(*target, emit, debug))),
-            ),
+            } => {
+                // Step 7 reads the platform that lowering has, the first of `canoa.json` when the request names none.
+                let config = self.lower_config(*target, *platform, debug);
+                let emit = EmitOptions {
+                    platform: emit.platform.or(config.platform),
+                    ..emit.clone()
+                };
+                let options = self.emit_options(*target, &emit, debug);
+                (vec![config], Some((*target, options)))
+            }
         };
 
         // Point 5: step 4 over every file of the unit, sorted by path.
@@ -924,6 +930,41 @@ mod tests {
         let emit = snapshot.emit_options(Target::Ts, &EmitOptions::default(), true);
         assert!(!emit.debug && emit.native.is_none());
         assert_eq!(line_starts("a\nb\n"), [0, 2, 4]);
+    }
+
+    /// `targets.kotlin.platform` reaches step 7: the part `platform` of the Kotlin runtime (kotlin.md 12.1, rule 4).
+    #[test]
+    fn the_platform_of_canoa_json_chooses_cn_android() {
+        for (platform, value) in [("jvm", "false"), ("android", "true")] {
+            let mut workspace = Workspace::new(2);
+            workspace.set_text(
+                "canoa.json",
+                Arc::from(format!(
+                    r#"{{"targets": {{"kotlin": {{"platform": "{platform}", "package": "dev.app"}}}}}}"#
+                )),
+            );
+            workspace.set_text(
+                "src/main.cn",
+                Arc::from("export fn twice(x: float): float {\n  return x * 2.0\n}\n"),
+            );
+            let built = workspace.snapshot().build(&request(Goal::Emit {
+                target: Target::Kotlin,
+                platform: None,
+                emit: EmitOptions::default(),
+            }));
+            assert_eq!(built.diagnostics, Vec::new());
+            let runtime = built
+                .outputs
+                .iter()
+                .find(|file| &*file.path == "cn_rt.kt")
+                .expect("the runtime");
+            assert!(
+                runtime
+                    .text
+                    .contains(&format!("const val CN_ANDROID: Boolean = {value}\n")),
+                "{platform}"
+            );
+        }
     }
 
     #[test]
