@@ -246,9 +246,9 @@ nonisolated public func `open`(_ todos: [Todo]) -> [Todo] {
 // ../../shared/src/todo.cn:11
 nonisolated func cn_b_open(_ todos: [Todo]) -> [Todo] {
     var cn_t1: [Todo] = []
-    for cn_t2 in cnEntries(todos) {
-        if cn_lambda_0_5(cn_t2.p1) {
-            cnPush(&cn_t1, cn_t2.p1)
+    for cn_t2 in todos {
+        if !cn_t2.done {
+            cnPush(&cn_t1, cn_t2)
         }
     }
     return cn_t1
@@ -287,40 +287,38 @@ nonisolated func cn_b_titleProblem(_ title: String) -> String? {
 
 // ../../shared/src/todo.cn:27
 @MainActor func cn_b_change(_ todo: Todo, _ change: Change) -> CnResult<Todo, String> {
-    let cn_t1: Change = change
-    let cn_t2: Change = cn_t1
-    if (cn_t2).cnIs_Rename {
-        let title: String = cn_t2.cnGet_Rename_title
+    if (change).cnIs_Rename {
+        let title: String = change.cnGet_Rename_title
         do {
-            let cn_t3: String = title
-            let problem: String? = cn_b_titleProblem(cn_t3)
+            let problem: String? = cn_b_titleProblem(title)
             if (problem != nil) {
-                let cn_t4: String = problem!
-                return CnResult<Todo, String>.err(cn_t4)
+                let cn_t1: String = problem!
+                return CnResult<Todo, String>.err(cn_t1)
             }
-            let cn_t5: Int = todo.id
-            let cn_t6: Bool = todo.done
-            let cn_t7: String = String(cnStrTrim(title))
-            let cn_t8: Todo = Todo(id: cn_t5, title: cn_t7, done: cn_t6)
-            return CnResult<Todo, String>.ok(cn_t8)
+            let cn_t2: Int = todo.id
+            let cn_t3: Bool = todo.done
+            let cn_t4: String = String(cnStrTrim(title))
+            let cn_t5: String = cn_t4
+            let cn_t6: Todo = Todo(id: cn_t2, title: cn_t5, done: cn_t3)
+            return CnResult<Todo, String>.ok(cn_t6)
         }
     }
-    if (cn_t2).cnIs_Finish {
+    if (change).cnIs_Finish {
         do {
-            let cn_t9: Int = todo.id
-            let cn_t10: String = todo.title
-            let cn_t11: Bool = true
-            let cn_t12: Todo = Todo(id: cn_t9, title: cn_t10, done: cn_t11)
-            return CnResult<Todo, String>.ok(cn_t12)
+            let cn_t7: Int = todo.id
+            let cn_t8: String = todo.title
+            let cn_t9: Bool = true
+            let cn_t10: Todo = Todo(id: cn_t7, title: cn_t8, done: cn_t9)
+            return CnResult<Todo, String>.ok(cn_t10)
         }
     }
-    if (cn_t2).cnIs_Reopen {
+    if (change).cnIs_Reopen {
         do {
-            let cn_t13: Int = todo.id
-            let cn_t14: String = todo.title
-            let cn_t15: Bool = false
-            let cn_t16: Todo = Todo(id: cn_t13, title: cn_t14, done: cn_t15)
-            return CnResult<Todo, String>.ok(cn_t16)
+            let cn_t11: Int = todo.id
+            let cn_t12: String = todo.title
+            let cn_t13: Bool = false
+            let cn_t14: Todo = Todo(id: cn_t11, title: cn_t12, done: cn_t13)
+            return CnResult<Todo, String>.ok(cn_t14)
         }
     }
     cnUnreachable()
@@ -336,39 +334,31 @@ nonisolated public func summary(_ todos: [Todo]) -> Summary {
 nonisolated func cn_b_summary(_ todos: [Todo]) -> Summary {
     let total: Int = (todos).count
     let cn_t1: Int = total
-    let cn_t2: [Todo] = todos
-    let cn_t3: Int = (cn_b_open(cn_t2)).count
-    let done: Int = cnIntSub(cn_t1, cn_t3)
-    let cn_t4: Int = total
-    let cn_t5: Int = done
-    let cn_t6: Double
-    let cn_t7: Int = total
-    if (cn_t7 == 0) {
-        cn_t6 = 0.0
+    let cn_t2: Int = (cn_b_open(todos)).count
+    let done: Int = (cn_t1 &- cn_t2)
+    let cn_t3: Int = total
+    let cn_t4: Int = done
+    let cn_t5: Double
+    let cn_t6: Int = total
+    if (cn_t6 == 0) {
+        cn_t5 = 0.0
     } else {
-        let cn_t8: Double = Double(done)
-        let cn_t9: Double = Double(total)
-        cn_t6 = cn_t8 / cn_t9
+        let cn_t7: Double = Double(done)
+        let cn_t8: Double = Double(total)
+        cn_t5 = cn_t7 / cn_t8
     }
-    let cn_t10: Double = cn_t6
-    let cn_t11: [Todo] = todos
-    let cn_t12: [Todo] = cn_b_open(cn_t11)
-    let cn_t13: Int = 0
-    let cn_t14: Todo? = cnAt(cn_t12, cn_t13)
-    let cn_t15: Todo? = cn_t14
-    let cn_t16: String?
-    if (cn_t15 != nil) {
-        cn_t16 = cn_t15!.title
+    let cn_t9: Double = cn_t5
+    let cn_t10: [Todo] = cn_b_open(todos)
+    let cn_t11: Int = 0
+    let cn_t12: Todo? = cnAt(cn_t10, cn_t11)
+    let cn_t13: String?
+    if (cn_t12 != nil) {
+        cn_t13 = cn_t12!.title
     } else {
-        cn_t16 = nil
+        cn_t13 = nil
     }
-    let cn_t17: String? = cn_t16
-    return Summary(total: cn_t4, done: cn_t5, share: cn_t10, next: cn_t17)
-}
-
-// ../../shared/src/todo.cn:12
-nonisolated private func cn_lambda_0_5(_ todo: Todo) -> Bool {
-    return !todo.done
+    let cn_t14: String? = cn_t13
+    return Summary(total: cn_t3, done: cn_t4, share: cn_t9, next: cn_t14)
 }
 
 // ../../shared/src/todo.cn:1

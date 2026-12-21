@@ -83,50 +83,41 @@ nonisolated func cn_b_requests() -> [Call] {
 
 // ../../shared/src/contract.cn:48
 @MainActor func cn_b_report(_ call: Call, _ reply: Reply) -> String {
-    let cn_t1: String = call.method
-    let cn_t2: String = call.path
-    let cn_t3: String = (call.body ?? "")
-    let cn_t4: Int = reply.status
-    let cn_t5: String = reply.kind
-    let cn_t6: String = reply.text
-    var cn_w7 = CnWriter(capacity: 106)
-    cn_w7.write("> ")
-    cn_w7.write(cn_t1)
-    cn_w7.write(" ")
-    cn_w7.write(cn_t2)
-    cn_w7.write(" ")
-    cn_w7.write(cn_t3)
-    cn_w7.write("\n< ")
-    cn_w7.write(cn_t4)
-    cn_w7.write(" ")
-    cn_w7.write(cn_t5)
-    cn_w7.write("\n")
-    cn_w7.write(cn_t6)
-    cn_w7.write("\n")
-    var text: String = cn_w7.finish()
-    let cn_t8: String = reply.kind
-    if cnStrEq(cn_t8, "application/json") {
-        let cn_t9: String = text
-        let cn_t10: String
-        let cn_t11: String = call.path
-        if cnStrEq(cn_t11, "/api/summary") {
-            let cn_t12: Reply = reply
-            let cn_t13: String = cn_show_cn_Result(cn_b_summaryOf(cn_t12))
-            var cn_w14 = CnWriter(capacity: 19)
-            cn_w14.write("= ")
-            cn_w14.write(cn_t13)
-            cn_w14.write("\n")
-            cn_t10 = cn_w14.finish()
+    let cn_t1: String = (call.body ?? "")
+    let cn_t2: Int = reply.status
+    var cn_w3 = CnWriter(capacity: 106)
+    cn_w3.write("> ")
+    cn_w3.write(call.method)
+    cn_w3.write(" ")
+    cn_w3.write(call.path)
+    cn_w3.write(" ")
+    cn_w3.write(cn_t1)
+    cn_w3.write("\n< ")
+    cn_w3.write(cn_t2)
+    cn_w3.write(" ")
+    cn_w3.write(reply.kind)
+    cn_w3.write("\n")
+    cn_w3.write(reply.text)
+    cn_w3.write("\n")
+    var text: String = cn_w3.finish()
+    if cnStrEq(reply.kind, "application/json") {
+        let cn_t4: String
+        if cnStrEq(call.path, "/api/summary") {
+            let cn_t5: String = cn_show_cn_Result(cn_b_summaryOf(reply))
+            var cn_w6 = CnWriter(capacity: 19)
+            cn_w6.write("= ")
+            cn_w6.write(cn_t5)
+            cn_w6.write("\n")
+            cn_t4 = cn_w6.finish()
         } else {
-            let cn_t15: Reply = reply
-            let cn_t16: String = cn_show_cn_Result(cn_b_todosOf(cn_t15))
-            var cn_w17 = CnWriter(capacity: 19)
-            cn_w17.write("= ")
-            cn_w17.write(cn_t16)
-            cn_w17.write("\n")
-            cn_t10 = cn_w17.finish()
+            let cn_t7: String = cn_show_cn_Result(cn_b_todosOf(reply))
+            var cn_w8 = CnWriter(capacity: 19)
+            cn_w8.write("= ")
+            cn_w8.write(cn_t7)
+            cn_w8.write("\n")
+            cn_t4 = cn_w8.finish()
         }
-        text = (cn_t9 + cn_t10)
+        text = (text + cn_t4)
     }
     return text
 }

@@ -3,10 +3,10 @@
   "version": "0.1.0",
   "files": {
     "cn_rec.swift": "36651c9f76176e93",
-    "cn_rt.swift": "25cd6a91189775fa",
-    "shared.client.cn.swift": "bf77b1c3e093a3b2",
-    "shared.contract.cn.swift": "d31938f70cec7b78",
-    "shared.json.cn.swift": "a59f678a670d26da",
-    "shared.todo.cn.swift": "bc3c4f358feb59df"
+    "cn_rt.swift": "52469fb9f9d9e6fc",
+    "shared.client.cn.swift": "a5eeec37a5b453ca",
+    "shared.contract.cn.swift": "42d6bb190b3dcfac",
+    "shared.json.cn.swift": "129a4e391dfcc259",
+    "shared.todo.cn.swift": "e8c48100f2f3a522"
   }
 }

@@ -138,9 +138,8 @@ nonisolated func cn_b_changeTodo(_ id: Int, _ change: Change) -> Call {
     cn_w3.write("/api/todos/")
     cn_w3.write(cn_t2)
     let cn_t4: String = cn_w3.finish()
-    let cn_t5: Change = change
-    let cn_t6: String = cn_b_writeChange(cn_t5)
-    return Call(method: cn_t1, path: cn_t4, body: cn_t6)
+    let cn_t5: String = cn_b_writeChange(change)
+    return Call(method: cn_t1, path: cn_t4, body: cn_t5)
 }
 
 // ../../shared/src/client.cn:22
@@ -184,11 +183,10 @@ nonisolated func cn_b_getSummary() -> Call {
     let cn_t1: CnResult<[Todo], String>
     let cn_t2: Int = reply.status
     if cn_t2 < 300 {
-        let cn_t3: String = reply.text
-        cn_t1 = cn_b_readTodos(cn_t3)
+        cn_t1 = cn_b_readTodos(reply.text)
     } else {
-        let cn_t4: String = reply.text
-        cn_t1 = CnResult<[Todo], String>.err(cn_t4)
+        let cn_t3: String = reply.text
+        cn_t1 = CnResult<[Todo], String>.err(cn_t3)
     }
     return cn_t1
 }
@@ -204,11 +202,10 @@ nonisolated func cn_b_getSummary() -> Call {
     let cn_t1: CnResult<Summary, String>
     let cn_t2: Int = reply.status
     if cn_t2 < 300 {
-        let cn_t3: String = reply.text
-        cn_t1 = cn_b_readSummary(cn_t3)
+        cn_t1 = cn_b_readSummary(reply.text)
     } else {
-        let cn_t4: String = reply.text
-        cn_t1 = CnResult<Summary, String>.err(cn_t4)
+        let cn_t3: String = reply.text
+        cn_t1 = CnResult<Summary, String>.err(cn_t3)
     }
     return cn_t1
 }

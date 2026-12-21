@@ -2,13 +2,11 @@
 
 // ../../shared/src/json.cn:5
 nonisolated private func problem(_ error: CnJsonError) -> String {
-    let cn_t1: String = error.message
-    let cn_t2: String = error.path
-    var cn_w3 = CnWriter(capacity: 36)
-    cn_w3.write(cn_t1)
-    cn_w3.write(" at ")
-    cn_w3.write(cn_t2)
-    return cn_w3.finish()
+    var cn_w1 = CnWriter(capacity: 36)
+    cn_w1.write(error.message)
+    cn_w1.write(" at ")
+    cn_w1.write(error.path)
+    return cn_w1.finish()
 }
 
 // ../../shared/src/json.cn:9
@@ -19,8 +17,7 @@ nonisolated public func writeTodos(_ todos: [Todo]) -> String {
 
 // ../../shared/src/json.cn:9
 nonisolated func cn_b_writeTodos(_ todos: [Todo]) -> String {
-    let cn_t1: [Todo] = todos
-    return cn_jsone1(cn_t1)
+    return cn_jsone1(todos)
 }
 
 // ../../shared/src/json.cn:13
@@ -30,24 +27,21 @@ nonisolated public func readTodos(_ text: String) -> CnResult<[Todo], String> {
 
 // ../../shared/src/json.cn:13
 nonisolated func cn_b_readTodos(_ text: String) -> CnResult<[Todo], String> {
-    let cn_t1: String = text
-    let cn_t2: CnResult<[Todo], CnJsonError> = cn_jsond2(cn_t1)
-    let cn_t3: CnResult<[Todo], CnJsonError> = cn_t2
-    let cn_t4: CnResult<[Todo], String>
+    let cn_t1: CnResult<[Todo], CnJsonError> = cn_jsond2(text)
+    let cn_t2: CnResult<[Todo], String>
     cn_l1: do {
-        if (cn_t3).cnIs_Ok {
-            let cn_t5: [Todo] = cn_t3.cnGet_Ok_value
-            cn_t4 = CnResult<[Todo], String>.ok(cn_t5)
+        if (cn_t1).cnIs_Ok {
+            cn_t2 = CnResult<[Todo], String>.ok((consume cn_t1).cnGet_Ok_value)
             break cn_l1
         }
-        if (cn_t3).cnIs_Err {
-            let cn_t6: CnJsonError = cn_t3.cnGet_Err_error
-            cn_t4 = CnResult<[Todo], String>.err(problem(cn_t6))
+        if (cn_t1).cnIs_Err {
+            let cn_t3: CnJsonError = cn_t1.cnGet_Err_error
+            cn_t2 = CnResult<[Todo], String>.err(problem(cn_t3))
             break cn_l1
         }
         cnUnreachable()
     }
-    return cn_t4
+    return cn_t2
 }
 
 // ../../shared/src/json.cn:17
@@ -57,8 +51,7 @@ nonisolated public func writeDraft(_ draft: Draft) -> String {
 
 // ../../shared/src/json.cn:17
 nonisolated func cn_b_writeDraft(_ draft: Draft) -> String {
-    let cn_t1: Draft = draft
-    return cn_jsone3(cn_t1)
+    return cn_jsone3(draft)
 }
 
 // ../../shared/src/json.cn:21
@@ -68,24 +61,21 @@ nonisolated public func readDraft(_ text: String) -> CnResult<Draft, String> {
 
 // ../../shared/src/json.cn:21
 nonisolated func cn_b_readDraft(_ text: String) -> CnResult<Draft, String> {
-    let cn_t1: String = text
-    let cn_t2: CnResult<Draft, CnJsonError> = cn_jsond4(cn_t1)
-    let cn_t3: CnResult<Draft, CnJsonError> = cn_t2
-    let cn_t4: CnResult<Draft, String>
+    let cn_t1: CnResult<Draft, CnJsonError> = cn_jsond4(text)
+    let cn_t2: CnResult<Draft, String>
     cn_l1: do {
-        if (cn_t3).cnIs_Ok {
-            let cn_t5: Draft = cn_t3.cnGet_Ok_value
-            cn_t4 = CnResult<Draft, String>.ok(cn_t5)
+        if (cn_t1).cnIs_Ok {
+            cn_t2 = CnResult<Draft, String>.ok((consume cn_t1).cnGet_Ok_value)
             break cn_l1
         }
-        if (cn_t3).cnIs_Err {
-            let cn_t6: CnJsonError = cn_t3.cnGet_Err_error
-            cn_t4 = CnResult<Draft, String>.err(problem(cn_t6))
+        if (cn_t1).cnIs_Err {
+            let cn_t3: CnJsonError = cn_t1.cnGet_Err_error
+            cn_t2 = CnResult<Draft, String>.err(problem(cn_t3))
             break cn_l1
         }
         cnUnreachable()
     }
-    return cn_t4
+    return cn_t2
 }
 
 // ../../shared/src/json.cn:25
@@ -95,8 +85,7 @@ nonisolated public func writeChange(_ change: Change) -> String {
 
 // ../../shared/src/json.cn:25
 nonisolated func cn_b_writeChange(_ change: Change) -> String {
-    let cn_t1: Change = change
-    return cn_jsone5(cn_t1)
+    return cn_jsone5(change)
 }
 
 // ../../shared/src/json.cn:29
@@ -106,24 +95,21 @@ nonisolated public func readChange(_ text: String) -> CnResult<Change, String> {
 
 // ../../shared/src/json.cn:29
 nonisolated func cn_b_readChange(_ text: String) -> CnResult<Change, String> {
-    let cn_t1: String = text
-    let cn_t2: CnResult<Change, CnJsonError> = cn_jsond6(cn_t1)
-    let cn_t3: CnResult<Change, CnJsonError> = cn_t2
-    let cn_t4: CnResult<Change, String>
+    let cn_t1: CnResult<Change, CnJsonError> = cn_jsond6(text)
+    let cn_t2: CnResult<Change, String>
     cn_l1: do {
-        if (cn_t3).cnIs_Ok {
-            let cn_t5: Change = cn_t3.cnGet_Ok_value
-            cn_t4 = CnResult<Change, String>.ok(cn_t5)
+        if (cn_t1).cnIs_Ok {
+            cn_t2 = CnResult<Change, String>.ok((consume cn_t1).cnGet_Ok_value)
             break cn_l1
         }
-        if (cn_t3).cnIs_Err {
-            let cn_t6: CnJsonError = cn_t3.cnGet_Err_error
-            cn_t4 = CnResult<Change, String>.err(problem(cn_t6))
+        if (cn_t1).cnIs_Err {
+            let cn_t3: CnJsonError = cn_t1.cnGet_Err_error
+            cn_t2 = CnResult<Change, String>.err(problem(cn_t3))
             break cn_l1
         }
         cnUnreachable()
     }
-    return cn_t4
+    return cn_t2
 }
 
 // ../../shared/src/json.cn:33
@@ -134,8 +120,7 @@ nonisolated public func writeSummary(_ summary: Summary) -> String {
 
 // ../../shared/src/json.cn:33
 nonisolated func cn_b_writeSummary(_ summary: Summary) -> String {
-    let cn_t1: Summary = summary
-    return cn_jsone7(cn_t1)
+    return cn_jsone7(summary)
 }
 
 // ../../shared/src/json.cn:37
@@ -145,24 +130,21 @@ nonisolated public func readSummary(_ text: String) -> CnResult<Summary, String>
 
 // ../../shared/src/json.cn:37
 nonisolated func cn_b_readSummary(_ text: String) -> CnResult<Summary, String> {
-    let cn_t1: String = text
-    let cn_t2: CnResult<Summary, CnJsonError> = cn_jsond8(cn_t1)
-    let cn_t3: CnResult<Summary, CnJsonError> = cn_t2
-    let cn_t4: CnResult<Summary, String>
+    let cn_t1: CnResult<Summary, CnJsonError> = cn_jsond8(text)
+    let cn_t2: CnResult<Summary, String>
     cn_l1: do {
-        if (cn_t3).cnIs_Ok {
-            let cn_t5: Summary = cn_t3.cnGet_Ok_value
-            cn_t4 = CnResult<Summary, String>.ok(cn_t5)
+        if (cn_t1).cnIs_Ok {
+            cn_t2 = CnResult<Summary, String>.ok((consume cn_t1).cnGet_Ok_value)
             break cn_l1
         }
-        if (cn_t3).cnIs_Err {
-            let cn_t6: CnJsonError = cn_t3.cnGet_Err_error
-            cn_t4 = CnResult<Summary, String>.err(problem(cn_t6))
+        if (cn_t1).cnIs_Err {
+            let cn_t3: CnJsonError = cn_t1.cnGet_Err_error
+            cn_t2 = CnResult<Summary, String>.err(problem(cn_t3))
             break cn_l1
         }
         cnUnreachable()
     }
-    return cn_t4
+    return cn_t2
 }
 
 // ../../shared/src/json.cn:1
@@ -279,9 +261,9 @@ nonisolated private func cn_jsonr10(_ cn_a0: CnJsonReader, _ cn_a1: Int) -> CnRe
     for cn_i3 in Swift.stride(from: 0, to: cn_t1, by: 1) {
         let cn_t4: CnResult<Todo, CnJsonError> = cn_jsonr18(cn_a0, cnJsonItem(cn_a0, cn_a1, cn_i3))
         if (cn_t4).cnIs_Err {
-            return CnResult<[Todo], CnJsonError>.err(cn_t4.cnGet_Err_error)
+            return CnResult<[Todo], CnJsonError>.err((consume cn_t4).cnGet_Err_error)
         }
-        let cn_t5: Todo = cn_t4.cnGet_Ok_value
+        let cn_t5: Todo = (consume cn_t4).cnGet_Ok_value
         cnPush(&cn_t2, cn_t5)
     }
     return CnResult<[Todo], CnJsonError>.ok(cn_t2)
@@ -410,9 +392,9 @@ nonisolated private func cn_jsonr16(_ cn_a0: CnJsonReader, _ cn_a1: Int) -> CnRe
     let cn_t8: Int = cnJsonField(cn_a0, cn_a1, "next")
     let cn_t9: CnResult<String?, CnJsonError> = cn_jsonr19(cn_a0, cn_t8)
     if (cn_t9).cnIs_Err {
-        return CnResult<Summary, CnJsonError>.err(cn_t9.cnGet_Err_error)
+        return CnResult<Summary, CnJsonError>.err((consume cn_t9).cnGet_Err_error)
     }
-    let cn_t10: String? = cn_t9.cnGet_Ok_value
+    let cn_t10: String? = (consume cn_t9).cnGet_Ok_value
     return CnResult<Summary, CnJsonError>.ok(Summary(total: cn_t3!, done: cn_t5!, share: cn_t7!, next: cn_t10))
 }
 
