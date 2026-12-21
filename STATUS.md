@@ -40,10 +40,12 @@ Uncommitted local work on top of `6a82859`; nothing here is a sign-off, and `tes
   lambdas that can only overflow as one. It waits for the language lead.
 - **Conflict C13.** A generic record or enum with an unused type parameter stays CN2699: rustc rejects it
   (E0392) and rust.md 5.1 and 5.2 give no form, so it waits for the language lead.
-- **Checks.** The run area passes on four targets in five modes (604 passed, 2 skipped, 0 failed), the check
+- **Checks.** The run area passes on four targets in five modes (604 passed, 2 skipped, 0 failed; in one full run
+  `async/extern-host` gave a null probe note on Kotlin under load and passed in two runs after it), the check
   area (675 passed; 346 diagnostic codes verified by passing check cases, none missing), the workspace unit
-  tests (1,131 passed and one watch test that passes alone, 22 ignored), clippy with `-D warnings`, `cargo fmt --check`, `ci/test_lsp.py` and
-  `ci/test_packages.py` pass (2026-12-21). On this host the file-watch tests (`canoa_host` watch, the watch part of
+  tests (1,133 passed, 22 ignored), clippy with `-D warnings`, `cargo fmt --check`, `ci/test_lsp.py` and
+  `ci/test_packages.py` pass (2026-12-21). The hosted workflow M1 passes on Linux, macOS, Windows and `core-wasm`
+  at `e89d5d1`, and the nightly random programs pass in all five shards. On this host the file-watch tests (`canoa_host` watch, the watch part of
   `ci/test_packages.py`) pass only when the user's inotify watches are free: another program held about 1.03 million
   of the 1,048,576 allowed, and `Watch::new` then fails with "OS file watch limit reached".
 - **Local benchmarks (not gate evidence).** On this 20-core `powersave` machine the ten M2 workloads ran once
