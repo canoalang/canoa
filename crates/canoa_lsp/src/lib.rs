@@ -516,29 +516,44 @@ impl Server {
         } else {
             self.diagnostics()
         };
-        if !self.loose {
-            let snapshot = self.workspace.snapshot();
-            let mut diagnostics = snapshot.project_diagnostics();
-            // Section 2.6, rule 8: the CN0001 of the project step 2 gives the message too.
-            diagnostics.extend(snapshot.resolve_panic());
-            snapshot.sort_diagnostics(&mut diagnostics);
-            let message = diagnostics
-                .iter()
-                .find(|(_, d)| d.severity == Severity::Error)
-                .map(|(file, d)| format!("`{}`: {}", snapshot.path(*file), d.message));
-            if message.is_none() {
-                self.project_message = None;
-            }
-            if !self.open.keys().any(|path| path.ends_with("canoa.json"))
-                && message != self.project_message
-            {
-                if let Some(message) = &message {
-                    messages.push(json!({"jsonrpc":"2.0","method":"window/showMessage","params":{"type":1,"message":message}}));
-                }
-                self.project_message = message;
+        messages.extend(self.project_error_message());
+        messages
+    }
+    /// The `window/showMessage` of section 2.6, rule 8 when the first project error changes while
+    /// no `canoa.json` is open. A CN0001 of a project step (2, 4 or 7) is on the root `canoa.json`:
+    /// step 2 runs with the snapshot, steps 4 and 7 in the jobs of tier 2 and stage B.
+    pub(crate) fn project_error_message(&mut self) -> Option<Value> {
+        if self.loose {
+            return None;
+        }
+        let snapshot = self.workspace.snapshot();
+        let mut diagnostics = snapshot.project_diagnostics();
+        diagnostics.extend(snapshot.resolve_panic());
+        for (tier_snapshot, tier_diagnostics) in self.tier2.iter().chain(self.stage_b.iter()) {
+            if Arc::ptr_eq(tier_snapshot, &snapshot) {
+                diagnostics.extend(
+                    tier_diagnostics
+                        .iter()
+                        .filter(|(file, d)| *file == canoa_project::ROOT && d.code.0 == 1)
+                        .cloned(),
+                );
             }
         }
-        messages
+        snapshot.sort_diagnostics(&mut diagnostics);
+        let message = diagnostics
+            .iter()
+            .find(|(_, d)| d.severity == Severity::Error)
+            .map(|(file, d)| format!("`{}`: {}", snapshot.path(*file), d.message));
+        if message.is_none() {
+            self.project_message = None;
+        }
+        if self.open.keys().any(|path| path.ends_with("canoa.json"))
+            || message == self.project_message
+        {
+            return None;
+        }
+        self.project_message = message.clone();
+        message.map(|message| json!({"jsonrpc":"2.0","method":"window/showMessage","params":{"type":1,"message":message}}))
     }
     pub fn diagnostics(&mut self) -> Vec<Value> {
         let snapshot = self.workspace.snapshot();

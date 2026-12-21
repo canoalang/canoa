@@ -19,6 +19,7 @@ fn unversioned(record: String) -> String {
 fn panics_at_the_fault_points() {
     a_panic_in_a_handler();
     a_panic_in_step_2();
+    a_panic_in_step_4();
     a_panic_in_a_tier_2_job();
     a_panic_while_the_server_applies_did_change();
 }
@@ -107,6 +108,37 @@ fn a_panic_in_step_2() {
           }
         }
         []"#]].assert_eq(&unversioned(format!("{closed}\n{}\n{open}", json(&pull))));
+}
+
+/// A panic in step 4, which only a tier-2 job runs, gives the message of section 2.6, rule 8 when
+/// that job ends, while the root `canoa.json` is not open.
+fn a_panic_in_step_4() {
+    canoa_base::arm_fault(Some("facts"));
+    let mut scene = Scene::new(&[("canoa.json", PROJECT), ("src/main.cn", MAIN)]);
+    scene.open("src/main.cn");
+    let opened = scene.messages();
+    let message = (0..2_000).find_map(|_| {
+        scene.idle();
+        let messages = scene.messages();
+        if messages == "[]" {
+            std::thread::sleep(Duration::from_millis(5));
+            return None;
+        }
+        Some(messages)
+    });
+    canoa_base::arm_fault(None);
+    expect![[r#"
+        []
+        [
+          {
+            "method": "window/showMessage",
+            "params": {
+              "message": "`canoa.json`: The compiler failed in step 4: the armed fault `facts`",
+              "type": 1
+            }
+          }
+        ]"#]]
+    .assert_eq(&format!("{opened}\n{}", message.unwrap_or_default()));
 }
 
 /// A panic outside the steps in a tier-2 job gives an empty tier-2 result, and the next idle wait

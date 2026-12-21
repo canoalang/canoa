@@ -72,7 +72,7 @@ pub struct Slot {
 
 /// The id of the root `canoa.json`, reserved by `Workspace::new`: a diagnostic of the project and the
 /// CN0001 of a project step always have a file (section 16, CD-architecture-29).
-pub(crate) const ROOT: FileId = FileId(FileId::DECLARATION_FILES);
+pub const ROOT: FileId = FileId(FileId::DECLARATION_FILES);
 const ROOT_PATH: &str = "canoa.json";
 /// The prelude files: the reach of every file holds them (section 12.3).
 const PRELUDE: [FileId; 4] = [FileId(0), FileId(1), FileId(2), FileId(3)];

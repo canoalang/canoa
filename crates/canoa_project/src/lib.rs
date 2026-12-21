@@ -46,7 +46,7 @@ pub use project::{
 };
 pub use tool::{Tool, ToolFile, ToolPlace, map_tool_errors};
 pub use typescript::*;
-pub use workspace::{Package, Project, Slot, Snapshot, TargetConfig, Workspace};
+pub use workspace::{Package, Project, ROOT, Slot, Snapshot, TargetConfig, Workspace};
 pub use write::{Manifest, WritePlan, fnv1a64, plan_writes};
 
 // spec gap: `canoa_conformance` and `canoa_host` may not depend on `canoa_check` or `canoa_ir`

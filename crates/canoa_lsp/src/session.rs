@@ -261,6 +261,8 @@ impl Session {
                     root.server.stage_b = Some((current, result));
                     if previous != root.server.diagnostics() {
                         output.extend(root.server.diagnostic_refresh(true));
+                    } else {
+                        output.extend(root.server.project_error_message());
                     }
                 }
             }
@@ -308,6 +310,8 @@ impl Session {
                     root.server.tier2 = Some((current, result));
                     if previous != root.server.diagnostics() {
                         output.extend(root.server.diagnostic_refresh(true));
+                    } else {
+                        output.extend(root.server.project_error_message());
                     }
                 } else {
                     root.dirty = true;

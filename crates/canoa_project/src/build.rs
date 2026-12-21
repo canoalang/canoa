@@ -605,7 +605,10 @@ impl Snapshot {
                 .iter()
                 .map(|(file, local)| (*file, &**local))
                 .collect();
-            match catch(4, || solve_facts(&files, mode)) {
+            match catch(4, || {
+                canoa_base::fault("facts");
+                solve_facts(&files, mode)
+            }) {
                 Ok(facts) => Solved { facts, panic: None },
                 Err(panic) => Solved {
                     facts: Facts::default(),
