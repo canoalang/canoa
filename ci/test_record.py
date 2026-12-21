@@ -66,13 +66,15 @@ Path('target/ci-evidence/result.json').write_text('[{"path":"check/a.cn","result
             self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
             self.assertEqual(self.metadata(directory)['casePaths'], ['check/a.cn'])
 
-    def test_a_skipped_case_passes_in_an_area_but_not_in_a_list(self):
+    def test_a_skipped_case_passes_and_an_expected_failure_fails_only_in_a_list(self):
         with tempfile.TemporaryDirectory() as directory:
             (Path(directory) / 'selection.txt').write_text('check/a.cn\n')
-            code = """from pathlib import Path
-Path('target/ci-evidence/result.json').write_text('[{"path":"check/a.cn","result":"skip","runs":[]}]')"""
-            self.assertEqual(self.run_record(directory, code, report=True).returncode, 0)
-            self.assertEqual(self.run_record(directory, code, report=True, selection='selection.txt').returncode, 1)
+            for result, in_list in [('skip', 0), ('xfail', 1)]:
+                code = f"""from pathlib import Path
+Path('target/ci-evidence/result.json').write_text('[{{"path":"check/a.cn","result":"{result}","runs":[]}}]')"""
+                self.assertEqual(self.run_record(directory, code, report=True).returncode, 0)
+                self.assertEqual(self.run_record(directory, code, report=True, selection='selection.txt').returncode,
+                                 in_list)
 
     def test_reports_actual_variants_and_keeps_incomplete_coverage_distinct(self):
         with tempfile.TemporaryDirectory() as directory:

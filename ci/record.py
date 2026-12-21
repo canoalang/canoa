@@ -96,8 +96,9 @@ def main():
                     raise ValueError('duplicate case results')
                 data['variants'] = sorted({'/'.join((run['mode'], run['target'], run['variant'], run.get('engine', 'native')))
                                            for row in report for run in row['runs']})
-                # A whole area may hold a skipped case; each case of a list must pass.
-                passes = ('ok',) if '--list' in command else ('ok', 'skip', 'xfail')
+                # A case with an `unsupported` target passes (testing.md, section 6.6); a case of a gate list has no
+                # `xfail` entry (CD-testing-49), so in a list only an expected failure fails.
+                passes = ('ok', 'skip') if '--list' in command else ('ok', 'skip', 'xfail')
                 if any(row['result'] not in passes for row in report):
                     code = code or 1
                 if '--list' in command:
