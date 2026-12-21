@@ -58,7 +58,8 @@ Uncommitted local work on top of `6a82859`; nothing here is a sign-off, and `tes
     consuming form of rust.md section 9 (`xs.into_iter().map(...).collect()`), which reuses the buffer; at
     n = 5000 the generated program takes 0.09 s, the reference 0.11 s, the old form 0.31 s (not rerun
     through `--bench`).
-  - `derived-list` (1.7 to 2.8 times): both lambdas may trap, so CD-ir-25 keeps one loop per step (conflict C14).
+  - `derived-list` now fuses its `filter` and `reduce` into one loop (conflict C14 adopted (a)): 0.75 to 1.13
+    times the reference here, against 1.7 to 2.8 before.
   - Every user `xs.push(v)` used to build a one-element list in a temporary and append it, on all four
     targets. Lowering now passes the values as a list literal, as `@array.push(&xs, v)` of ir.md 10.2, and
     the printers write one push (`cn_rt::push`, `cnPush`, `.add`, `.push`). `tree-leaves` at n = 1,000,000

@@ -2496,10 +2496,10 @@ With `options.chain_nodes` on, lowering makes one `Chain` node of a receiver, on
 
 The printers run the lambdas of a chain in two orders: Rust and Swift run all steps for one element before the next element, and stop at the first result of `find`, `some`, `every`, `includes` or a `break`; TypeScript and Kotlin run each step over the whole array before the next step (STD1). So lowering makes the node only where the two orders give the same result (G1; CD-ir-25):
 
-1. the end is `Collect`, `length`, `join`, `reduce` or `count`, and at most one lambda of the chain, the reducer included, is not quiet; or
+1. the end is `Collect`, `length`, `join`, `reduce` or `count`, and at most one lambda of the chain, the reducer included, is not quiet, where all the lambdas of the chain that only overflow count together as one lambda that is not quiet; or
 2. the end is `includes`, `some`, `every`, `find` or `Iterate`, and every lambda of the chain is quiet.
 
-A lambda is quiet when every expression of its body is quiet (section 9.1) and its body assigns no capture. Lowering judges this before the interval analysis, so every operation on `int` counts as one that may trap. Every other chain is one call for each method, the plain form (STD1, ROAD rule 4).
+A lambda is quiet when every expression of its body is quiet (section 9.1) and its body assigns no capture. Lowering judges this before the interval analysis, so every operation on `int` counts as one that may trap, except a `%` whose right operand is an `int` literal other than 0, which cannot trap (`../language/numbers-and-text.md`, section 3.2). A lambda **only overflows** when it is not quiet, its body assigns no capture, and it would be quiet if no `+`, `-` or `*` on `int` outside index position (`../language/numbers-and-text.md`, section 3.3.7) could trap. So its only parts that are not quiet are these operations, and each of them can only trap with `integer overflow`. The trap line holds only the kind (`../language/execution.md`, section 1). So when every other lambda of the chain is quiet, the lambdas write no output and change nothing, and the two orders either both complete with the same result or both trap with `canoa: trap: integer overflow`, whichever operation traps first (CD-ir-25). Every other chain is one call for each method, the plain form (STD1, ROAD rule 4).
 
 ```canoa
 // stats.cn
@@ -2517,6 +2517,8 @@ export fn openCount(read todos: Todo[]): int {
 ```
 
 Both lambdas are quiet, so the node is legal by point 1 and by point 2.
+
+In `items.filter((it) => (it.qty + round) % 3 == 0).reduce((sum, it) => sum + it.id, 0)`, with `round` a constant, both lambdas only overflow: `% 3` cannot trap, and each `+` on `int` may trap with `integer overflow`. They count as one lambda that is not quiet, so the node is legal by point 1, and `filter` runs in the loop of `reduce`.
 
 #### 10.2.11 Module state, `main`, tests and target forms
 
@@ -3642,7 +3644,7 @@ export fn sell(&items: Item[], read at: int?, read k: int): string {
 | CD-ir-22 | Lowering wraps a function value that is not a lambda at a `@called` prelude parameter, whatever its count, and where a function type with more parameters is expected, on every target (TYP6); a wrap and an adapter carry `Lambda::wrap`. | 4.8, 10.2.8 |
 | CD-ir-23 | In the copy of an append form, each `Exit` with `return` is first split into an `if` statement (section 9.3). It does not force form B. | 10.2.9 |
 | CD-ir-24 | The append form of a method is a method; it is `Export` when its function is `Export` or `Public`, and `Private` otherwise. | 10.2.9 |
-| CD-ir-25 | Lowering makes a chain node only where the two orders of the printers give the same result. | 10.2.10 |
+| CD-ir-25 | Lowering makes a chain node only where the two orders of the printers give the same result. The lambdas of a chain that only overflow (their only parts that are not quiet are `+`, `-` and `*` on `int` outside index position, and they assign no capture) count together as one lambda that is not quiet, and a `%` by an `int` literal other than 0 cannot trap (C14). | 10.2.10 |
 | CD-ir-26 | The IR carries the warning-free forms of TEST2: lowering writes redundant tests as plain forms, and `legalize` computes `changed`, `unused`, the unused private items and the imports at its end. | 10.3 |
 | CD-ir-27 | The capability table has the rows 16 to 25 in addition to the rows of TGT7 (R1-097; row 24: R5-047; row 25: R5-064). | 11.1 |
 | CD-ir-28 | `legalize` runs its rewrites in the order of section 11.3 and ends with the clean-up step. | 11.3 |

@@ -34,6 +34,9 @@ export fn main() {
   print(xs.filter((x) => loud(x)).map((x) => x > 2).length)
   print(xs.map((x) => x * 10).filter((x) => loud(x)).length)
   print(xs.filter((x) => x > 1).reduce((sum, x) => sum + x, 0))
+  // lambdas whose only operations that may trap are `+`, `-` and `*` on `int` count as one loud lambda
+  print(xs.filter((x) => (x + 1) % 3 == 0).reduce((sum, x) => sum + x * 10, 0))
+  print(xs.map((x) => x - 3).filter((x) => x * x > 1).length)
   // two loud lambdas: one loop for each step
   print(xs.filter((x) => loud(x)).filter((x) => loud(x + 1)).length)
   // a loud lambda with an end that stops: one loop for each step

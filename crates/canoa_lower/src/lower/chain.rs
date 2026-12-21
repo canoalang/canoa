@@ -34,7 +34,8 @@ impl Links {
 impl Function<'_, '_> {
     /// The chain under `receiver` when lowering may fuse it with its end: `end` is the callback of the end,
     /// which takes `values` values, and `stops` says that the end may stop before the last element. Then
-    /// every lambda must be quiet; otherwise at most one lambda, the end included, may be loud.
+    /// every lambda must be quiet; otherwise at most one lambda, the end included, may be loud, and the
+    /// lambdas that only overflow count as one.
     pub(super) fn chain(
         &self,
         receiver: h::ExprId,
@@ -53,10 +54,14 @@ impl Function<'_, '_> {
             source = inner;
         }
         steps.reverse();
-        let loud = (steps.iter().map(|step| step.2))
-            .chain(end.map(|end| end.0))
-            .filter(|&callback| !self.quiet_lambda(callback))
-            .count();
+        let lambdas = || (steps.iter().map(|step| step.2)).chain(end.map(|end| end.0));
+        let overflows = lambdas().any(|callback| {
+            !self.quiet_lambda(callback, false) && self.quiet_lambda(callback, true)
+        });
+        let loud = lambdas()
+            .filter(|&callback| !self.quiet_lambda(callback, true))
+            .count()
+            + usize::from(overflows);
         (!steps.is_empty() && loud <= usize::from(!stops)).then_some(Chain { source, steps })
     }
 
@@ -226,8 +231,9 @@ impl Function<'_, '_> {
 
     /// A lambda written at the call whose body is quiet (`toolchain/ir.md`, section 9.1): it calls nothing,
     /// cannot trap and reads only values that do not change. Before the interval analysis an operation on
-    /// `int` may trap.
-    fn quiet_lambda(&self, callback: h::ExprId) -> bool {
+    /// `int` may trap. With `overflow`, a `+`, `-` or `*` on `int`, which can only trap with
+    /// `integer overflow`, counts as quiet (CD-ir-25).
+    fn quiet_lambda(&self, callback: h::ExprId, overflow: bool) -> bool {
         let h::Expr::Lambda { body, .. } = self.body.exprs[callback] else {
             return false;
         };
@@ -244,16 +250,13 @@ impl Function<'_, '_> {
             },
             _ => body,
         };
-        self.quiet(value)
+        self.quiet(value, overflow)
     }
 
-    fn quiet(&self, expr: h::ExprId) -> bool {
-        let float = |expr: h::ExprId| {
-            matches!(
-                self.ctx.types.types[self.typed.exprs[expr]],
-                h::TypeData::Float
-            )
-        };
+    fn quiet(&self, expr: h::ExprId, overflow: bool) -> bool {
+        let is =
+            |expr: h::ExprId, ty: h::TypeData| self.ctx.types.types[self.typed.exprs[expr]] == ty;
+        let quiet = |expr| self.quiet(expr, overflow);
         match &self.body.exprs[expr] {
             h::Expr::Lit(_) => true,
             h::Expr::Name(_) => {
@@ -263,26 +266,33 @@ impl Function<'_, '_> {
                 receiver,
                 optional: false,
                 ..
-            } => matches!(self.typed.res[expr], Some(h::Res::Field(..))) && self.quiet(*receiver),
-            h::Expr::Unary(h::UnOp::Not, value) => self.quiet(*value),
-            h::Expr::Unary(h::UnOp::Neg, value) => float(*value) && self.quiet(*value),
+            } => matches!(self.typed.res[expr], Some(h::Res::Field(..))) && quiet(*receiver),
+            h::Expr::Unary(h::UnOp::Not, value) => quiet(*value),
+            h::Expr::Unary(h::UnOp::Neg, value) => is(*value, h::TypeData::Float) && quiet(*value),
             h::Expr::Binary(op, lhs, rhs) => {
                 use h::BinOp::*;
+                let int = is(expr, h::TypeData::Int);
                 let pure = match op {
                     Eq | Ne | Lt | Le | Gt | Ge | And | Or => true,
-                    Add | Sub | Mul | Div => float(*lhs),
+                    Add | Sub | Mul => is(*lhs, h::TypeData::Float) || overflow && int,
+                    Div => is(*lhs, h::TypeData::Float),
+                    // `%` on `int` never leaves the range, so only a divisor of 0 traps (NUM2).
+                    Rem => {
+                        int && matches!(&self.body.exprs[*rhs], h::Expr::Lit(h::Lit::Int(value))
+                            if h::whole_value(value).is_some_and(|value| value != 0))
+                    }
                     _ => false,
                 };
-                pure && self.quiet(*lhs) && self.quiet(*rhs)
+                pure && quiet(*lhs) && quiet(*rhs)
             }
             h::Expr::Cond {
                 cond,
                 then,
                 otherwise,
-            } => self.quiet(*cond) && self.quiet(*then) && self.quiet(*otherwise),
+            } => quiet(*cond) && quiet(*then) && quiet(*otherwise),
             h::Expr::Template(parts) => parts.iter().all(|part| match part {
                 h::TemplatePart::Text(_) => true,
-                h::TemplatePart::Value(value) => self.quiet(*value),
+                h::TemplatePart::Value(value) => quiet(*value),
             }),
             _ => false,
         }
@@ -328,8 +338,24 @@ mod tests {
     const SOURCE: &str = "export type Todo = { title: string, done: bool }\n\
         export fn openCount(todos: Todo[]): int {\n  \
         return todos.filter((t) => !t.done).map((t) => t.title).length\n}\n\
-        export fn loud(xs: int[]): int {\n  \
-        return xs.filter((x) => x % 2 == 0).map((x) => x + 1).length\n}\n";
+        export type Item = { id: int, qty: int }\n\
+        export fn derived(items: Item[], round: int): int {\n  \
+        return items.filter((it) => (it.qty + round) % 3 == 0).reduce((sum, it) => sum + it.id, 0)\n}\n\
+        export fn counted(xs: int[]): int {\n  \
+        return xs.map((x) => x - 1).filter((x) => x * 2 > 3).length\n}\n\
+        export fn stops(xs: int[]): bool {\n  \
+        return xs.map((x) => x + 1).some((x) => x > 3)\n}\n\
+        export fn rem(xs: int[], k: int): int {\n  \
+        return xs.filter((x) => x % k == 0).map((x) => x + 1).length\n}\n\
+        export fn index(xs: int[], ys: int[]): int {\n  \
+        return xs.filter((x) => ys[x + 1] > 0).reduce((sum, x) => sum + x, 0)\n}\n\
+        export fn check(x: int): bool {\n  return x > 0\n}\n\
+        export fn call(xs: int[]): int {\n  \
+        return xs.filter((x) => check(x)).reduce((sum, x) => sum + x, 0)\n}\n\
+        export fn capture(xs: int[]): int {\n  \
+        let seen = 0\n  \
+        const kept = xs.filter((x) => {\n    seen += 1\n    return x > 0\n  }).map((x) => x + 1).length\n  \
+        return kept + seen\n}\n";
 
     fn lowered(chain_nodes: bool) -> String {
         let options = LowerOptions {
@@ -366,9 +392,18 @@ mod tests {
         // Quiet steps run in the loop of `length`, with no list between them (CD-ir-25).
         let fast = lowered(true);
         assert_eq!(loops(&fast, "openCount"), 1, "{fast}");
-        // Two steps that may trap keep one loop for each step.
-        assert_eq!(loops(&fast, "loud"), 2, "{fast}");
+        // Lambdas that only overflow count as one loud lambda, and `% 3` cannot trap: one loop.
+        assert_eq!(loops(&fast, "derived"), 1, "{fast}");
+        assert_eq!(loops(&fast, "counted"), 1, "{fast}");
+        // An end that stops still needs quiet lambdas.
+        assert_eq!(loops(&fast, "stops"), 2, "{fast}");
+        // A `%` by a variable, an index, a call or a changed capture is loud besides the overflows: one
+        // loop for each step.
+        for function in ["rem", "index", "call", "capture"] {
+            assert_eq!(loops(&fast, function), 2, "{function}: {fast}");
+        }
         let plain = lowered(false);
         assert_eq!(loops(&plain, "openCount"), 2, "{plain}");
+        assert_eq!(loops(&plain, "derived"), 2, "{plain}");
     }
 }

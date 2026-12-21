@@ -1,0 +1,20 @@
+// Lambdas whose only operations that may trap are `+`, `-` and `*` on `int` count as one loud lambda,
+// so `filter` runs in the loop of `reduce` (ir, section 10.2.10; CD-ir-25). That loop traps in the
+// reducer at the second element; one loop for each step would trap in the filter at the third. The
+// trap line holds only the kind, so it is `integer overflow` on every target.
+type Item = { id: int, qty: int }
+
+fn total(items: Item[], round: int): int {
+  return items.filter((it) => (it.qty + round) % 3 == 1).reduce((sum, it) => sum + it.id, 0)
+}
+
+export fn main() {
+  print(total([{ id: 1, qty: 3 }, { id: 2, qty: 4 }], 1))
+  const items: Item[] = [
+    { id: 1, qty: 3 },
+    { id: 9007199254740991, qty: 6 },
+    { id: 5, qty: 9007199254740991 },
+  ]
+  print(total(items, 1))
+  print("not reached")
+}

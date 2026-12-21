@@ -357,6 +357,16 @@ budget. Recommendation: (a), because it keeps G1 and needs no new analysis.
 Owner: the language lead (ir §10.2.10, CD-ir-25); the M2 benchmark gate waits
 for the answer and for the fixed bench host.
 
+**Decision (2026-12-21).** The owner adopted (a). Rule 1 of ir 10.2.10 now counts the lambdas of a chain that
+only overflow (their only parts that are not quiet are `+`, `-` and `*` on `int` outside index position, and they
+assign no capture) as one lambda that is not quiet; rule 2 (ends that stop) is unchanged. The text above takes
+`% 3` as one that cannot trap, so the same paragraph and CD-ir-25 also say that a `%` by an `int` literal other
+than 0 is quiet (numbers-and-text 3.4 gives it `NoCheck` and no zero test). `crates/canoa_lower/src/lower/chain.rs`
+implements it; its test `chain_node` fuses the derived-list chain and keeps the plain form for an end that stops,
+a `%` by a variable, an index, a call and an assigned capture. `run/std/chain-nodes` gains two such chains, and
+the new `run/traps/chain-overflow` traps in the fused loop with the same line on four targets. derived-list here:
+Node 1.09, Bun 1.08, Rust 1.13, Swift 0.75, Kotlin 1.09 (budget 1.5; not gate evidence).
+
 ## C15 — A nested list from generic code has no Kotlin speed form
 
 The Kotlin speed form ([kotlin §15.4](../../../spec/targets/kotlin.md), TGT5)
@@ -616,6 +626,7 @@ and the language lead for the paragraph **`cnStrEq`**.
 | --- | --- | --- |
 | L5 uses 20 distinct current conformance programs, not 20 legacy ports | M1-06, PR #15 | tests/gates/l5.txt; recorder checks selection, 20 distinct source hashes, each target and trap coverage |
 | macOS host changes from macos-15 to xcode-27 with Swift 6.4.2/SDK and budgets retained | M1-06, PR #15 | CD-testing-47 and index updated; failed old-host artifact retained; final Linux/macOS/Windows and core-Wasm jobs passed |
+| C14 (a): the lambdas of a chain that only overflow count as one lambda that is not quiet; a `%` by a literal other than 0 is quiet | M2-16, 2026-12-21 | ir 10.2.10 and CD-ir-25; `chain_node` in `canoa_lower`; `run/std/chain-nodes`, `run/traps/chain-overflow` |
 | C20 (a) with (b): a service reference per dev server from `configResolved` to `closeServer`; `config` releases before it throws | M4-07, 2026-12-21 | npm-and-vite 6.2 and `npm/canoa/src/vite.ts`; `npm/canoa/test/vite.test.ts` (12 tests); `npm/test_plugins.py` |
 | C21 (b): numeric-loop-float bounds `n` with a `trap` branch and counts with a range loop | M2-18, 2026-12-21 | `benchmarks/numeric-loop-float/main.cn`; Kotlin 0.99 here; the digest test of the loop references |
 
