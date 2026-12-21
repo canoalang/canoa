@@ -549,6 +549,12 @@ with `for (const i of 0..<n)`, which takes `Counter32` today, as its reference t
 budget above 1.1 for this workload. Recommendation: (b), because the workload measures the float additions,
 not the counter. Owner: the testing lead (TEST4) for the workload, the language lead for (a).
 
+**Decision (2026-12-21).** The owner adopted (b). A range loop alone kept the `Long` counter (2.20 times): `n` comes
+from `int.parse` and an `assert` call refines nothing (numbers-and-text 3.3.5, rule 4). So the workload bounds `n`
+with a branch that ends in `trap` and counts with `for (const _ of 0..<n)`, which takes `Counter32`. Here: Kotlin
+0.99, Node 0.93, Bun 1.01, Rust 1.00, Swift 1.00 times the reference (not gate evidence); the digests of
+`numeric_references_match_the_independent_exact_digest` pass on the five engines.
+
 ## C22 — The Swift template writer costs a large part of two budget misses
 
 [ir.md](../../../spec/toolchain/ir.md) section 12 sets `template_value: false` for Swift, so every template in a
@@ -600,6 +606,7 @@ and the language lead for the paragraph **`cnStrEq`**.
 | --- | --- | --- |
 | L5 uses 20 distinct current conformance programs, not 20 legacy ports | M1-06, PR #15 | tests/gates/l5.txt; recorder checks selection, 20 distinct source hashes, each target and trap coverage |
 | macOS host changes from macos-15 to xcode-27 with Swift 6.4.2/SDK and budgets retained | M1-06, PR #15 | CD-testing-47 and index updated; failed old-host artifact retained; final Linux/macOS/Windows and core-Wasm jobs passed |
+| C21 (b): numeric-loop-float bounds `n` with a `trap` branch and counts with a range loop | M2-18, 2026-12-21 | `benchmarks/numeric-loop-float/main.cn`; Kotlin 0.99 here; the digest test of the loop references |
 
 Both decisions were explicitly supplied by the owner during M1-06. The
 [M1-06 evidence procedure](../../README.md#m1-06-ci-evidence) links the host

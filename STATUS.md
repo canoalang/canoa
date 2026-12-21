@@ -65,9 +65,8 @@ Uncommitted local work on top of `6a82859`; nothing here is a sign-off, and `tes
     on Swift went from 0.32 s to 0.22 s against 0.15 s for the reference (scratch timing, not `--bench`).
   - `state-machine` on Swift (2.0 times): each template allocates a `CnWriter`, and the payload is read through
     accessors after `if` tests.
-  - smaller misses on `map-cache` (Swift, conflict C22), `numeric-loop-float` (Kotlin, conflict C21),
-    `reducer-in-place` (Swift, conflict C22; Node 1.15 against 1.1 not studied) and `tree-leaves` (Kotlin
-    1.57 against 1.5, not studied).
+  - smaller misses on `map-cache` (Swift, conflict C22), `reducer-in-place` (Swift, conflict C22; Node 1.15
+    against 1.1 not studied) and `tree-leaves` (Kotlin 1.57 against 1.5, not studied).
 - **Conflict C19.** text-scan misses its budget of 1.5 on Rust (3.42 times) and Swift (17.81, then 10.83 after
   `cnStrSplit` and `cnParseInt` scan UTF-8 bytes once): rust.md row 131 and swift.md row 128 make each part of
   `split` a new string, where the references iterate over views. The note proposes a view form for parts that
@@ -88,10 +87,9 @@ Uncommitted local work on top of `6a82859`; nothing here is a sign-off, and `tes
   Swift misses of reducer-in-place (1.36 against 1.1; interpolation takes the net time from 0.049 to 0.043 s)
   and map-cache (1.99 against 1.5). Variant tests through accessors cost about 0.001 s. It waits for the Swift
   target lead. tree-leaves now passes on Node, Bun, Rust and Swift here, Kotlin 1.57 against 1.5.
-- **Conflict C21.** numeric-loop-float misses its Kotlin budget (2.17 times against 1.1 here) because its
-  `while` counter is a `Long`; only a range loop gets the `Int` counter of CD-numtext-14. On the JVM the same
-  loop takes 185 ms with a `Long` counter and 84 ms with an `Int`. It waits for the testing lead; recount on
-  Kotlin is now inside its budget here (1.45 against 1.5).
+- **Conflict C21 adopted (b).** numeric-loop-float bounds `n` with a branch that ends in `trap` and counts with
+  a range loop, so Kotlin gets the `Int` counter of CD-numtext-14: 0.99 times the reference here, against 2.17
+  with the `while` counter. Recount on Kotlin is inside its budget here (1.45 against 1.5).
 - **Conflict C20.** Two restarts of Vite in the normative code of npm-and-vite 6.2 break section 5.7 rule 4
   and CD-npm-44: inline plugins release the service on restart, and a failed restart sends no `shutdown`
   on close. It waits for the tooling lead. The plugin and Bun rows of section 11 pass otherwise

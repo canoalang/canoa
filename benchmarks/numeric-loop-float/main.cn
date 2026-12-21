@@ -1,13 +1,15 @@
+// Measures `float` additions. The branch bounds `n` for the interval analysis (numbers-and-text 3.3.5, rule 4),
+// so the range loop has a 32-bit counter on Kotlin, as the reference counts with `repeat(n)` (conflict C21).
 export fn main(args: string[]) {
   const n = int.parse(args[0])!
-  assert(n >= 0 && n <= 100000000)
-  let i = 0
+  if (n < 0 || n > 100000000) {
+    trap("the size is from 0 to 100000000")
+  }
   let value = 0.0
   let sum = 0.0
-  while (i < n) {
+  for (const _ of 0..<n) {
     sum += value
     value += 1.0
-    i += 1
   }
   print(sum)
 }
