@@ -37,3 +37,28 @@ pub fn swift_variant_name(name: &str) -> String {
         None => String::new(),
     }
 }
+
+/// A fault point: a place where a scene of `canoa_lsp` makes the compiler panic, to test the
+/// catches of architecture, section 16 (`editors-and-lsp.md`, section 5.1, the row `errors`).
+/// Without the feature `fault` it does nothing.
+#[cfg(not(feature = "fault"))]
+#[inline]
+pub fn fault(_point: &str) {}
+
+/// A fault point: it panics when `point` is the point that `arm_fault` armed.
+#[cfg(feature = "fault")]
+pub fn fault(point: &str) {
+    // The guard is dropped before the panic, so the lock is never poisoned.
+    if *ARMED.lock().unwrap() == Some(point) {
+        panic!("the armed fault `{point}`");
+    }
+}
+
+/// Arms the fault point `point`, or none: it holds for every thread until the next call.
+#[cfg(feature = "fault")]
+pub fn arm_fault(point: Option<&'static str>) {
+    *ARMED.lock().unwrap() = point;
+}
+
+#[cfg(feature = "fault")]
+static ARMED: std::sync::Mutex<Option<&'static str>> = std::sync::Mutex::new(None);

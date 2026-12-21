@@ -578,7 +578,8 @@ mod tests {
             built
                 .diagnostics
                 .iter()
-                .any(|(_, d)| d.code.0 == 1 && d.message.contains("print_api")),
+                .any(|(_, d)| d.code.0 == 1
+                    && d.message.starts_with("The compiler failed in step 6: ")),
             "{:?}",
             built.diagnostics
         );

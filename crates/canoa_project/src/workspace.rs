@@ -616,11 +616,13 @@ impl Workspace {
                 })
             })
             .collect();
-        let (mut signatures, resolve_panic) =
-            match catch("resolve", || resolve(&inputs, &self.project.configs)) {
-                Ok(signatures) => (signatures, None),
-                Err(panic) => (Signatures::default(), Some(panic)),
-            };
+        let (mut signatures, resolve_panic) = match catch(2, || {
+            canoa_base::fault("resolve");
+            resolve(&inputs, &self.project.configs)
+        }) {
+            Ok(signatures) => (signatures, None),
+            Err(panic) => (Signatures::default(), Some(panic)),
+        };
         for package in 0..self.project.packages.len() {
             let summaries: Vec<_> = inputs
                 .iter()
@@ -903,6 +905,12 @@ impl Snapshot {
             .filter(|(_, diagnostic)| (5000..6000).contains(&diagnostic.code.0))
             .cloned()
             .collect()
+    }
+
+    /// The CN0001 of a panic in step 2, on the root `canoa.json` (section 16, rule 2); `build`
+    /// reports it too.
+    pub fn resolve_panic(&self) -> Option<(FileId, Diagnostic)> {
+        self.unit.resolve_panic.clone().map(|panic| (ROOT, panic))
     }
 
     pub fn file(&self, path: &str) -> Option<FileId> {

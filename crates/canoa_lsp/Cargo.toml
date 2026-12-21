@@ -15,6 +15,7 @@ lsp-server.workspace = true
 gen-lsp-types.workspace = true
 
 [dev-dependencies]
+canoa_base = { workspace = true, features = ["fault"] }
 expect-test.workspace = true
 
 [lints]

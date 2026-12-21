@@ -250,6 +250,7 @@ impl Server {
                 if !self.is_open(&path) {
                     return vec![];
                 }
+                canoa_base::fault("didChange");
                 let snapshot = self.workspace.snapshot();
                 let Some(file) = snapshot.file(&path) else {
                     return vec![];
@@ -332,6 +333,7 @@ impl Server {
             return vec![error(-32602, "Document is outside the workspace")];
         };
         let snapshot = self.workspace.snapshot();
+        canoa_base::fault("request");
         let Some(file) = snapshot.file(&path) else {
             return vec![response(empty_result(method))];
         };
@@ -517,6 +519,8 @@ impl Server {
         if !self.loose {
             let snapshot = self.workspace.snapshot();
             let mut diagnostics = snapshot.project_diagnostics();
+            // Section 2.6, rule 8: the CN0001 of the project step 2 gives the message too.
+            diagnostics.extend(snapshot.resolve_panic());
             snapshot.sort_diagnostics(&mut diagnostics);
             let message = diagnostics
                 .iter()
@@ -696,7 +700,7 @@ fn panic_message(panic: &(dyn std::any::Any + Send)) -> String {
         .downcast_ref::<String>()
         .map(String::as_str)
         .or_else(|| panic.downcast_ref::<&str>().copied())
-        .unwrap_or("a non-string panic");
+        .unwrap_or("no text");
     format!(
         "The compiler failed outside the steps: {text}. This is a bug of Canoa. Report it with the version `{}` of `canoa`.",
         env!("CARGO_PKG_VERSION")

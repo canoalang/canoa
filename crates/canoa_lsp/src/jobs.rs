@@ -12,6 +12,7 @@ impl Job {
         let work = snapshot.clone();
         std::thread::spawn(move || {
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                canoa_base::fault("tier-2");
                 let mut diagnostics = Vec::new();
                 for file in files {
                     let built = work.build(&Request {

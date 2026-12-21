@@ -192,7 +192,7 @@ mod tests {
         let panic = Diagnostic::new(
             Code(1),
             Span::new(19, 99),
-            "The compiler panicked in `check`: boom",
+            "The compiler failed in step 3: boom",
         );
         let out = human(&snapshot, &[(root, unknown), (main, unused), (main, panic)]);
         expect![[r#"
@@ -219,7 +219,7 @@ mod tests {
               |
               = help: Remove the variable (canoa fix applies it)
 
-            error[CN0001]: The compiler panicked in `check`: boom
+            error[CN0001]: The compiler failed in step 3: boom
              --> src/main.cn:2:7
               |
             2 |     let é = 1

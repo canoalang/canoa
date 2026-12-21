@@ -5,6 +5,10 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[features]
+# The fault points of `fault`, for the scenes of `canoa_lsp` only: dev-dependencies enable it.
+fault = []
+
 [dependencies]
 rustc-hash.workspace = true
 

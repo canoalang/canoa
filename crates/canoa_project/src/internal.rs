@@ -15,21 +15,23 @@ pub(crate) const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Runs one step function. A panic becomes CN0001 with an empty span at the start of the file; the
 /// caller puts it on the file of the step, or on the root `canoa.json` for a project step.
-pub(crate) fn catch<T>(step: &str, run: impl FnOnce() -> T) -> Result<T, Diagnostic> {
+/// The message and the note are the template of CN0001 (`language/diagnostics.md`, section 7.9), with the number of
+/// the step of TOOL2.
+pub(crate) fn catch<T>(step: u8, run: impl FnOnce() -> T) -> Result<T, Diagnostic> {
     catch_unwind(AssertUnwindSafe(run)).map_err(|payload| {
         let text = payload
             .downcast_ref::<&str>()
             .copied()
             .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
-            .unwrap_or("a panic with no message");
+            .unwrap_or("no text");
         Diagnostic {
             notes: vec![format!(
-                "This is a bug of the compiler. Please report it with the version: canoa {VERSION}."
+                "This is a bug of Canoa. Report it with the version `{VERSION}` of `canoa`."
             )],
             ..Diagnostic::new(
                 Code(1),
                 Span::default(),
-                format!("The compiler panicked in `{step}`: {text}"),
+                format!("The compiler failed in step {step}: {text}"),
             )
         }
     })
@@ -38,11 +40,11 @@ pub(crate) fn catch<T>(step: &str, run: impl FnOnce() -> T) -> Result<T, Diagnos
 /// Step 1 of one file, with the fallbacks of section 16: a `Parse` with one `ErrorToken` inside one
 /// `ErrorNode`, and a `FileHir` with no item and an empty summary that holds the CN0001.
 pub(crate) fn step1(file: FileId, text: &str) -> (Parse, FileHir) {
-    let parse = match catch("parse", || parse(text)) {
+    let parse = match catch(1, || parse(text)) {
         Ok(parse) => parse,
         Err(panic) => return (error_parse(text), empty_hir(file, text, panic)),
     };
-    match catch("lower_hir", || lower_hir(file, text, &parse)) {
+    match catch(1, || lower_hir(file, text, &parse)) {
         Ok(hir) => (parse, hir),
         Err(panic) => (parse, empty_hir(file, text, panic)),
     }
@@ -173,15 +175,14 @@ mod tests {
 
     #[test]
     fn a_panic_becomes_cn0001() {
-        let panic =
-            catch("check", || -> u32 { panic!("index out of bounds") }).expect_err("a panic");
+        let panic = catch(3, || -> u32 { panic!("index out of bounds") }).expect_err("a panic");
         assert_eq!(
             (panic.code, panic.severity, panic.span),
             (Code(1), Severity::Error, Span::default())
         );
-        expect!["The compiler panicked in `check`: index out of bounds"].assert_eq(&panic.message);
+        expect!["The compiler failed in step 3: index out of bounds"].assert_eq(&panic.message);
         assert!(panic.notes[0].contains(VERSION));
-        assert_eq!(catch("check", || 7), Ok(7));
+        assert_eq!(catch(3, || 7), Ok(7));
     }
 
     #[test]

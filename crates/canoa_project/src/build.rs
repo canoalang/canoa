@@ -223,7 +223,7 @@ impl Snapshot {
             .map(|(&(file, slot), types)| (file, slot, &**types))
             .collect();
         let warnings = par_map(threads, &checked, |&(file, slot, types)| {
-            catch("fact_warnings", || {
+            catch(4, || {
                 fact_warnings(file, types.hir(&slot.hir), types, &solved.facts)
             })
             .unwrap_or_else(|panic| vec![panic])
@@ -351,8 +351,8 @@ impl Snapshot {
                 emit: emit.clone(),
             };
             lowered.slot.out.get(&key, || {
-                catch("legalize", || legalize(&lowered.ir, caps(target)))
-                    .and_then(|legal| catch("emit", || emit_module(target, &legal, &emit)))
+                catch(6, || legalize(&lowered.ir, caps(target)))
+                    .and_then(|legal| catch(6, || emit_module(target, &legal, &emit)))
             })
         });
         let mut modules = Vec::new();
@@ -385,7 +385,7 @@ impl Snapshot {
             let mut metas: Vec<ModuleMeta> =
                 modules.iter().map(|output| output.meta.clone()).collect();
             metas.sort_by(|a, b| a.module.cmp(&b.module));
-            let project = match catch("project_files", || project_files(target, &metas, &emit)) {
+            let project = match catch(7, || project_files(target, &metas, &emit)) {
                 Ok(files) => files,
                 Err(panic) => {
                     built.diagnostics.push((ROOT, panic));
@@ -410,7 +410,7 @@ impl Snapshot {
             }
             if target == Target::Ts && !project.is_empty() {
                 let records: Vec<_> = metas.iter().collect();
-                match catch("project_files", || canoa_emit_ts::mirror(&records, &emit)) {
+                match catch(7, || canoa_emit_ts::mirror(&records, &emit)) {
                     Ok(files) => built.tool_files.extend(files),
                     Err(panic) => built.diagnostics.push((ROOT, panic)),
                 }
@@ -509,7 +509,7 @@ impl Snapshot {
     /// Step 3 of one file through its cell.
     pub(crate) fn types(&self, file: FileId, slot: &Slot) -> Arc<FileTypes> {
         slot.types.get(&self.check_key(file), || {
-            catch("check", || {
+            catch(3, || {
                 check(file, &slot.hir, &self.signatures, &self.project.configs)
             })
             .unwrap_or_else(|panic| error_types(&slot.hir, panic))
@@ -587,7 +587,7 @@ impl Snapshot {
                 .map(|slot| &*slot.hir)
                 .expect("a place of step 2 names a file with a slot")
         };
-        catch("sig_diagnostic", || sig_diagnostic(error, hir_of)).unwrap_or_else(|panic| panic)
+        catch(2, || sig_diagnostic(error, hir_of)).unwrap_or_else(|panic| panic)
     }
 
     /// Step 4 through the facts cell of the workspace.
@@ -605,7 +605,7 @@ impl Snapshot {
                 .iter()
                 .map(|(file, local)| (*file, &**local))
                 .collect();
-            match catch("solve_facts", || solve_facts(&files, mode)) {
+            match catch(4, || solve_facts(&files, mode)) {
                 Ok(facts) => Solved { facts, panic: None },
                 Err(panic) => Solved {
                     facts: Facts::default(),
@@ -627,7 +627,7 @@ impl Snapshot {
     ) -> (Vec<Lowered<'a>>, Vec<(FileId, Diagnostic)>) {
         let mut errors = Vec::new();
         let reexports = self.signatures.reexports.get(&file);
-        let view = match catch("Facts::view", || {
+        let view = match catch(5, || {
             facts.view(&types.local_facts, reexports.map_or(&[], Vec::as_slice))
         }) {
             Ok(view) => view,
@@ -636,7 +636,7 @@ impl Snapshot {
         let check = self.check_key(file);
         let mut groups: Vec<(Vec<LowerConfig>, IrKey)> = Vec::new();
         for config in configs {
-            let branches = match catch("branches", || {
+            let branches = match catch(5, || {
                 branches(types.hir(&slot.hir), types, &self.signatures, config)
             }) {
                 Ok(branches) => branches,
@@ -672,7 +672,7 @@ impl Snapshot {
                         &key.options,
                     )
                 };
-                catch("lower", lowered).map(|mut ir| {
+                catch(5, lowered).map(|mut ir| {
                     // spec gap: `lower` gets no workspace path, and the header line of PRJ6 and the
                     // position comments of TOOL11 read `FileIr::source`. `build` fills it.
                     ir.source = SourceInfo {

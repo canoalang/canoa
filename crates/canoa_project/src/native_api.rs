@@ -54,7 +54,7 @@ impl Snapshot {
             })
             .collect();
         modules.sort_by(|a, b| a.0.cmp(&b.0));
-        catch("print_api", || {
+        catch(6, || {
             let mut text = format!("canoa-api 1 {}\n", target_name(target));
             for (module, file) in modules {
                 let api = lower_api(file, &module, &self.signatures, facts, ApiDecls::Public);
@@ -77,7 +77,7 @@ impl Snapshot {
         }
         let solved = self.native_facts()?;
         let module = self.module(def.file, self.slot(def.file)?);
-        let text = catch("native_head", || {
+        let text = catch(6, || {
             let api = lower_api(
                 def.file,
                 &module,
