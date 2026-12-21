@@ -79,10 +79,13 @@ jobs:
       - run: python3 ci/record.py generic-service -- python3 ci/test_generic_service.py target/debug/canoa
       - run: python3 ci/record.py declaration-mirror -- python3 ci/test_mirror.py target/debug/canoa
       - run: python3 ci/record.py examples -- python3 ci/test_examples.py target/debug/canoa --native rust --native ts --native swift --native kotlin --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib"
+      - run: PATH="${{ github.workspace }}/target/ci/gradle/gradle-9.8.1/bin:$PATH" python3 ci/record.py example-projects -- ./ci/examples.sh
       - run: python3 ci/record.py raw-enum-native -- python3 ci/test_raw_enums.py target/debug/canoa --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib"
       - run: python3 ci/record.py public-boundary -- python3 ci/test_public.py target/debug/canoa --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib"
       - run: python3 ci/record.py http -- python3 ci/test_http.py target/debug/canoa
       - run: python3 ci/record.py watch -- python3 ci/test_watch.py target/debug/canoa
+      - run: python3 ci/record.py packages -- python3 -B ci/test_packages.py target/debug/canoa
+      - run: python3 ci/record.py lsp-stdio -- python3 -B ci/test_lsp.py target/debug/canoa
       - run: python3 ci/record.py init -- python3 ci/test_init.py target/debug/canoa
       - name: Test offline npm packages
         env:
@@ -179,6 +182,10 @@ jobs:
       - run: python3 ci/record.py examples -- python3 ci/test_examples.py target/debug/canoa --native rust --native ts --native swift --native kotlin --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib"
       - run: python3 ci/record.py raw-enum-native -- python3 ci/test_raw_enums.py target/debug/canoa --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib"
       - run: python3 ci/record.py http -- python3 ci/test_http.py target/debug/canoa
+      - name: Test offline npm packages
+        env:
+          CANOA_TEST_BINARY: target/debug/canoa
+        run: python3 ci/record.py npm-packages -- python3 -B npm/test_packages.py
       - run: python3 ci/record.py gate --report target/ci-evidence/gate-result.json -- ./ci/gate.sh m1 --fail-on-test-error
       - run: python3 ci/record.py records --report target/ci-evidence/records.report.json -- target/release/canoa_conformance --list tests/gates/records.txt --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib" --work-dir target/conformance/records --json target/ci-evidence/records.report.json
       - run: python3 ci/record.py optionals --report target/ci-evidence/optionals.report.json -- target/release/canoa_conformance --list tests/gates/optionals.txt --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib" --work-dir target/conformance/optionals --json target/ci-evidence/optionals.report.json
@@ -248,8 +255,8 @@ jobs:
       - run: python ci/record.py declaration-mirror -- python ci/test_mirror.py target/debug/canoa.exe
       - run: python ci/record.py examples -- python ci/test_examples.py target/debug/canoa.exe --native rust --native ts
       - run: python ci/record.py raw-enum-native -- python ci/test_raw_enums.py target/debug/canoa.exe --target rust --target ts
-      - run: python ci/record.py conformance-build -- cargo build --release -p canoa_conformance
-      - run: python ci/record.py checks --report target/ci-evidence/checks.report.json -- target/release/canoa_conformance.exe --case check --mode normal --work-dir target/conformance/checks --json target/ci-evidence/checks.report.json
+      - run: python ci/record.py conformance-build -- cargo build --release -p canoa_conformance -p canoa_cli
+      - run: python ci/record.py checks --report target/ci-evidence/checks.report.json -- target/release/canoa_conformance.exe --case check --mode normal --target ts --target rust --work-dir target/conformance/checks --json target/ci-evidence/checks.report.json
       - run: python ci/record.py m1 --report target/ci-evidence/m1.report.json -- target/release/canoa_conformance.exe --list tests/gates/m1.txt --mode normal --target ts --target rust --json target/ci-evidence/m1.report.json
       - run: python ci/record.py records --report target/ci-evidence/records.report.json -- target/release/canoa_conformance.exe --list tests/gates/records.txt --target ts --target rust --work-dir target/conformance/records --json target/ci-evidence/records.report.json
       - run: python ci/record.py optionals --report target/ci-evidence/optionals.report.json -- target/release/canoa_conformance.exe --list tests/gates/optionals.txt --target ts --target rust --work-dir target/conformance/optionals --json target/ci-evidence/optionals.report.json

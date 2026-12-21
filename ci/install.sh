@@ -4,6 +4,16 @@ set -eu
 case "${1:-}" in linux|macos) ;; *) echo 'usage: ci/install.sh linux|macos' >&2; exit 2;; esac
 rustup toolchain install 1.98 stable --profile minimal
 rustup component add clippy rustfmt --toolchain stable
+# The conformance runner builds its Rust projects offline: their packages must be here first.
+packages=target/ci/rust-packages
+mkdir -p "$packages/src"
+: > "$packages/src/lib.rs"
+{
+  printf '[package]\nname = "packages"\nversion = "0.0.0"\nedition = "2024"\nrust-version = "1.98"\n\n[dependencies]\n'
+  grep '^tokio = ' crates/canoa_conformance/src/native.rs
+  printf '\n[workspace]\n'
+} > "$packages/Cargo.toml"
+cargo fetch --manifest-path "$packages/Cargo.toml"
 node --version | grep -qx 'v26.14.0'
 bun --version | grep -q '^1\.4\.'
 case "$1" in

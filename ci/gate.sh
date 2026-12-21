@@ -1,7 +1,11 @@
 #!/bin/sh
 set -eu
 step=${1:-m1}
-case "$step" in m1) ;; *) echo "gate $step is not implemented yet"; exit 0;; esac
+case "$step" in
+  m1) ;;
+  m2|m3|m4|m5|m6) exec python3 ci/gate_steps.py "$@" ;;
+  *) echo 'usage: ci/gate.sh m1 [--fail-on-test-error] | ci/gate.sh m2|m3|m4|m5|m6 [item...]' >&2; exit 2 ;;
+esac
 mode=${2:-}
 case "$mode" in
   ''|--fail-on-test-error) ;;
@@ -18,7 +22,7 @@ record() { python3 ci/record.py "$@"; }
 evidence=target/ci-evidence
 mkdir -p "$evidence"
 # An unattempted stage must never inherit evidence from an earlier invocation.
-for stage in conformance-build m1-cold m1-warm l5-cold l5-warm gate-unit checks coverage; do
+for stage in conformance-build m1-cold m1-warm l5-cold l5-warm gate-unit gate-steps checks coverage; do
   rm -f "$evidence/$stage.stdout" "$evidence/$stage.stderr" \
     "$evidence/$stage.metadata.json" "$evidence/$stage.report.json"
 done
@@ -37,7 +41,7 @@ run_l5() {
     --kotlin-lib "$(pwd)/target/ci/kotlin/kotlinc/lib" --work-dir target/conformance/l5 \
     --json "$evidence/$stage.report.json"
 }
-record conformance-build -- cargo build --release -p canoa_conformance || execution_failed "$?"
+record conformance-build -- cargo build --release -p canoa_conformance -p canoa_cli || execution_failed "$?"
 run_gate m1-cold || execution_failed "$?"
 start=$(date +%s)
 run_gate m1-warm || execution_failed "$?"
@@ -51,8 +55,10 @@ end=$(date +%s)
 l5_elapsed=$((end - start))
 echo "l5 warm suite: $l5_elapsed seconds"
 record gate-unit -- python3 -B -m unittest discover -s ci -p test_diagnostic_coverage.py || execution_failed "$?"
+record gate-steps -- python3 -B -m unittest discover -s ci -p test_gate_steps.py || execution_failed "$?"
 record checks --report "$evidence/checks.report.json" -- \
-  target/release/canoa_conformance check --mode normal --json "$evidence/checks.report.json" || execution_failed "$?"
+  target/release/canoa_conformance check --mode normal --kotlin-lib "$(pwd)/target/ci/kotlin/kotlinc/lib" \
+    --json "$evidence/checks.report.json" || execution_failed "$?"
 audit_status=0
 record coverage --report "$evidence/coverage.report.json" -- \
   python3 ci/diagnostic-coverage.py --results "$evidence/checks.report.json" \

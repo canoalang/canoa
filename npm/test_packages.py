@@ -70,6 +70,14 @@ def check():
         if real:
             env['CANOA_BINARY'] = str(Path(real).resolve())
             assert '0.1.0' in run(['node', str(installed), '--version']).stdout
+            # `canoa check` through the installed launcher passes the status of the real executable through.
+            (consumer / 'canoa.json').write_text('{"src":"src","targets":{"ts":{"platform":"node"}}}')
+            (consumer / 'src').mkdir()
+            (consumer / 'src/main.cn').write_text('export fn main() {\n  print("ok")\n}\n')
+            run(['node', str(installed), 'check'], consumer)
+            (consumer / 'src/main.cn').write_text('export fn main() {\n  const x: int = "no"\n  print(x)\n}\n')
+            failed = run(['node', str(installed), 'check'], consumer, status=1)
+            assert 'CN' in failed.stdout + failed.stderr, failed
         shutil.rmtree(consumer / f'node_modules/@canoa/cli-{platform}')
         env.pop('CANOA_BINARY', None)
         run(['node', str(installed)], status=2)

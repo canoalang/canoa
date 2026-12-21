@@ -6,16 +6,34 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
+import time
 
 REPO = Path(__file__).resolve().parents[1]
 PACKAGE = REPO / 'npm/canoa'
+
+
+def services(binary, root):
+    """The `canoa service` processes of `binary` that still run in `root` (Linux: `/proc`)."""
+    found = []
+    for entry in Path('/proc').iterdir():
+        try:
+            args = (entry / 'cmdline').read_bytes().split(b'\0')
+            cwd = Path(os.readlink(entry / 'cwd'))
+        except (OSError, ValueError):
+            continue
+        if Path(os.fsdecode(args[0])).name == binary.name and args[1:2] == [b'service'] and cwd.is_relative_to(root):
+            found.append(int(entry.name))
+    return found
 
 
 def check(binary, node, bun, suite):
     env = dict(os.environ, CANOA_BINARY=str(binary))
     with tempfile.TemporaryDirectory(prefix='canoa plugins café ') as folder:
         root = Path(folder)
+        # npm/canoa/test writes its fixtures under TMPDIR, so the check for a left service covers them.
+        env.update(TMPDIR=str(root), PATH=os.pathsep.join([str(Path(bun).parent), env.get('PATH', '')]))
         (root / 'src').mkdir()
         (root / 'node_modules').mkdir()
         (root / 'node_modules/canoa').symlink_to(PACKAGE, target_is_directory=True)
@@ -34,6 +52,11 @@ def check(binary, node, bun, suite):
             assert (result.returncode == 0) == (status == 0), (args, result.stdout, result.stderr)
             if expected is not None:
                 assert result.stdout == expected, (args, result.stdout, result.stderr)
+            if sys.platform.startswith('linux'):
+                deadline = time.monotonic() + 5
+                while (left := services(binary, root.resolve())) and time.monotonic() < deadline:
+                    time.sleep(0.05)
+                assert not left, (args, 'left a canoa service running', left)
             return result
 
         if suite in ["all", "client"]:
@@ -47,7 +70,9 @@ def check(binary, node, bun, suite):
             runner.write_text(harness.replace('VITE_MODULE', json.dumps((PACKAGE / 'node_modules/vite/dist/node/index.js').as_uri())).replace('from CANOA_PLUGIN;', 'from ' + json.dumps((PACKAGE / 'lib/vite.js').as_uri()) + ';'))
             run([node, runner])
             run([node, root / 'dist/entry.js'], expected='["hello Ada",42]\n')
+            run([node, '--test', PACKAGE / 'test/vite.test.ts'])
         if suite in ["all", "bun"]:
+            run([node, '--test', PACKAGE / 'test/bun/loader.test.ts'])
             for mode in ['development', 'production']:
                 env['NODE_ENV'] = mode
                 run([bun, '--preload', './preload.ts', './src/entry.mjs'], expected='["hello Ada",42]\n')

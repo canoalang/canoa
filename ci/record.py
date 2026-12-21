@@ -89,14 +89,16 @@ def main():
             report = json.loads(args.report.read_text(encoding='utf-8'))
             if isinstance(report, list):
                 if not report or any(not isinstance(row, dict) or not isinstance(row.get('path'), str)
-                                     or row.get('result') not in ('ok', 'FAILED') for row in report):
+                                     or row.get('result') not in ('ok', 'FAILED', 'skip', 'xfail') for row in report):
                     raise ValueError('expected nonempty conformance results')
                 data['casePaths'] = [row['path'] for row in report]
                 if len(set(data['casePaths'])) != len(report):
                     raise ValueError('duplicate case results')
                 data['variants'] = sorted({'/'.join((run['mode'], run['target'], run['variant'], run.get('engine', 'native')))
                                            for row in report for run in row['runs']})
-                if any(row['result'] != 'ok' for row in report):
+                # A whole area may hold a skipped case; each case of a list must pass.
+                passes = ('ok',) if '--list' in command else ('ok', 'skip', 'xfail')
+                if any(row['result'] not in passes for row in report):
                     code = code or 1
                 if '--list' in command:
                     selection = Path(command[command.index('--list') + 1])

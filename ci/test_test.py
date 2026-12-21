@@ -296,6 +296,15 @@ def check(binary, targets):
         for target in targets:
             run = invoke(binary, root, '--target', target, command='run')
             assert run.returncode == 0 and run.stdout == 'main only\n', (target, run.stdout, run.stderr)
+            # An ordinary build writes no test: neither its name nor its body is in the output.
+            with tempfile.TemporaryDirectory(prefix='canoa-build-') as out:
+                build = invoke(binary, root, '--target', target, '--out-dir', out, command='build')
+                assert build.returncode == 0, (target, build.stdout, build.stderr)
+                written = [p for p in Path(out).rglob('*') if p.is_file()]
+                assert written, (target, build.stdout)
+                for file in written:
+                    text = file.read_text(encoding='utf-8')
+                    assert 'omitted' not in text and 'test executed' not in text, (target, file)
         del config['main']
         (root / 'canoa.json').write_text(json.dumps(config), encoding='utf-8')
         path.write_text('test "checked normally" { const number: int = "wrong" }\n', encoding='utf-8')
