@@ -1002,6 +1002,11 @@ impl CnText for bool {
         out.push_str(if *self { "true" } else { "false" });
     }
 }
+impl CnText for char {
+    fn write_text(&self, out: &mut String) {
+        out.push(*self);
+    }
+}
 impl CnText for i64 {
     fn write_text(&self, out: &mut String) {
         write!(out, "{self}").expect("write to string");
@@ -1123,6 +1128,20 @@ pub fn fail_test(message: &str, line: i64) {
         }
     });
 }
+/// The alias probe (TEST7, point 3): one line on standard error (ir, CD-ir-37).
+static PROBED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+pub fn probe(func: &str, line: i64, name: &str, text: &str) {
+    let line = format!("canoa: probe: {func}:{line} {name} = {text}\n");
+    PROBED.fetch_add(line.len(), std::sync::atomic::Ordering::Relaxed);
+    let _ = std::io::stderr().lock().write_all(line.as_bytes());
+}
+
+/// Whether the probe still writes: its lines stop after 1 MiB.
+pub fn probe_on() -> bool {
+    PROBED.load(std::sync::atomic::Ordering::Relaxed) < 1 << 20
+}
+
 pub fn fail_test_equal(actual: &str, expected: &str, line: i64) {
     fail_test(&format!("expected {expected}, got {actual}"), line);
 }
@@ -1323,14 +1342,6 @@ impl CnShow for () {
 impl CnShow for std::convert::Infallible {
     fn cn_show(&self, _out: &mut String) {
         match *self {}
-    }
-}
-impl<T: CnShow + ?Sized> CnShow for std::sync::Arc<T> {
-    fn cn_show(&self, out: &mut String) {
-        (**self).cn_show(out);
-    }
-    fn cn_inner(&self, out: &mut String) {
-        (**self).cn_inner(out);
     }
 }
 impl<T: CnShow + ?Sized> CnShow for Box<T> {
@@ -1551,11 +1562,6 @@ impl<T: CnCompare + ?Sized> CnCompare for &T {
     }
 }
 impl<T: CnCompare + ?Sized> CnCompare for Box<T> {
-    fn cn_cmp(&self, other: &Self) -> i64 {
-        (**self).cn_cmp(&**other)
-    }
-}
-impl<T: CnCompare + ?Sized> CnCompare for std::sync::Arc<T> {
     fn cn_cmp(&self, other: &Self) -> i64 {
         (**self).cn_cmp(&**other)
     }
@@ -1828,6 +1834,25 @@ impl<K: CnHashKey, V> CnMap<K, V> {
             }
             return;
         }
+        self.insert(key, value, hash);
+    }
+
+    /// `m.set(k, E[m.get(k)])`: one lookup for the read and the write (TGT3).
+    pub fn entry<'a, 'q>(&'a mut self, key: &'q K) -> CnEntry<'a, 'q, K, V> {
+        let hash = Self::key_hash(key);
+        let found = self.find_slot(key, hash);
+        CnEntry {
+            map: self,
+            key,
+            hash,
+            found,
+        }
+    }
+
+    /// A key that the map does not hold, with its value, at the end of the order.
+    fn insert(&mut self, key: K, value: V, hash: u64) {
+        // A new entry grows the map: its size stays at most 2^31 - 1 (TYP5).
+        grow(self.len + 1);
         let prev = self.tail;
         let slot = MapSlot {
             key,
@@ -1896,6 +1921,34 @@ impl<K: CnHashKey, V> CnMap<K, V> {
         self.head = None;
         self.tail = None;
         self.len = 0;
+    }
+}
+
+/// The place of one key in a map, found once for its read and its write.
+pub struct CnEntry<'a, 'q, K, V> {
+    map: &'a mut CnMap<K, V>,
+    key: &'q K,
+    hash: u64,
+    found: Option<usize>,
+}
+
+impl<K: CnHashKey + Clone, V: Clone> CnEntry<'_, '_, K, V> {
+    /// The value of the key before the write.
+    pub fn get(&self) -> Option<V> {
+        let slot = self.map.slots[self.found?].as_ref()?;
+        Some(slot.value.clone())
+    }
+
+    /// Stores the value; clones the key only when it is new.
+    pub fn set(&mut self, value: V) {
+        match self.found {
+            Some(idx) => {
+                if let Some(slot) = &mut self.map.slots[idx] {
+                    slot.value = value;
+                }
+            }
+            None => self.map.insert(self.key.clone(), value, self.hash),
+        }
     }
 }
 

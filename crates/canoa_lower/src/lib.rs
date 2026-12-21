@@ -4,11 +4,13 @@
 mod api;
 mod caps;
 mod cleanup;
+mod intervals;
 mod legalize;
 mod locals;
 mod lower;
 mod matching;
 mod never;
+mod ownership;
 mod store_back;
 
 use canoa_base::{CfgExpr, CfgName, FileId, Platform, Target};
@@ -348,12 +350,20 @@ mod source_tests {
         from_source_with_public(source, &[])
     }
     fn from_source_with_public(source: &str, public: &[&str]) -> FileIr {
-        from_source_options(source, public, false)
+        from_source_options(source, public, &plain_options())
     }
     pub(super) fn from_source_tests(source: &str) -> FileIr {
-        from_source_options(source, &[], true)
+        let options = LowerOptions {
+            tests: true,
+            ..plain_options()
+        };
+        from_source_options(source, &[], &options)
     }
-    fn from_source_options(source: &str, public: &[&str], tests: bool) -> FileIr {
+    pub(super) fn from_source_options(
+        source: &str,
+        public: &[&str],
+        options: &LowerOptions,
+    ) -> FileIr {
         let mut hirs: Vec<_> = declaration_files()
             .iter()
             .enumerate()
@@ -408,10 +418,7 @@ mod source_tests {
             &signatures,
             &view,
             &[],
-            &LowerOptions {
-                tests,
-                ..plain_options()
-            },
+            options,
         )
     }
     #[test]

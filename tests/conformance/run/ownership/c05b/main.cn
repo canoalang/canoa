@@ -1,0 +1,12 @@
+// C05b: a lambda that changes a captured `let` is called many times, so the callee takes a changing function.
+fn each(xs: int[], f: (x: int) => void) {
+  for (const x of xs) {
+    f(x)
+  }
+}
+
+export fn main() {
+  let total = 0
+  each([1, 2, 3], (x) => { total = total + x })
+  print(total)
+}

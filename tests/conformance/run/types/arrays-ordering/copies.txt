@@ -1,0 +1,4 @@
+main.canoa:33:23  copy  changes-while-viewed  a list of int[]  rows
+main.canoa:39:25  copy  changes-while-viewed  a list of Ranked  ranked
+main.canoa:43:23  copy  used-later  each element: Ranked  ranked
+3 copies: used-later 1, changes-while-viewed 2

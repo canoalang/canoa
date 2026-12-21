@@ -1,0 +1,3 @@
+main.cn:22:45  copy  param-stored  one string  s
+main.cn:66:21  copy  used-later  a list of int  none
+2 copies: used-later 1, param-stored 1

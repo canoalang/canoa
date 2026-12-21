@@ -1,0 +1,32 @@
+// A type of a module hides the prelude type of the same name, with its methods (types 3.3).
+type Range = { ends: [int, int], label: string }
+type Map = { label: string }
+type Bytes = { size: int }
+
+impl Range {
+  fn contains(self, x: int): bool {
+    return self.ends[0] <= x && x <= self.ends[1]
+  }
+}
+
+impl Map {
+  fn from(label: string): Map {
+    return { label }
+  }
+}
+
+fn total(all: Bytes[]): int {
+  return all.reduce((sum, one) => sum + one.size, 0)
+}
+
+export fn main() {
+  const s: Range = { ends: [3, 8], label: "s" }
+  print(`${s.label} ${s.contains(8)} ${s.contains(9)}`)
+  const m: Map = Map.from("map")
+  print(m.label)
+  const all: Bytes[] = [{ size: 2 }, { size: 5 }]
+  print(total(all))
+  for (const i of 0..<2) {
+    print(i)
+  }
+}

@@ -1,0 +1,23 @@
+yes
+none
+[["X-Test", "no"], ["Accept", "a"], ["Host", "h"]]
+Headers { "X-Test": "no", "Accept": "a", "Host": "h" }
+true
+true
+false
+200 text/plain; charset=utf-8 héllo 😀
+200 text/html; charset=utf-8 <p>hi</p>
+200 application/json [1,2]
+201 application/json {"id":3,"title":"write"}
+400 text/plain; charset=utf-8 $.id expected a number, found a string
+400 text/plain; charset=utf-8 $ invalid UTF-8
+404 text/plain; charset=utf-8 nothing
+Ok({ id: 4, title: "read" })
+Err({ message: "invalid JSON", path: "$" })
+true
+4
+true
+Timeout slow true
+Network InvalidUrl
+http://example.test/slow GET 300 true
+any:8080

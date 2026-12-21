@@ -69,6 +69,18 @@ pub(crate) fn diag(name: &str, span: Span, message: impl Into<String>) -> Diagno
     }
 }
 
+/// W2: a copy in every round of a loop (`language/values-and-ownership.md`, section 10.2). The note gives the
+/// reason of the copy in the words of section 11.2.
+pub fn copy_in_loop(span: Span, ty: &str, reason: String) -> Diagnostic {
+    let mut diagnostic = diag(
+        "W2",
+        span,
+        format!("this copies a `{ty}` in every round of the loop"),
+    );
+    diagnostic.notes.push(reason);
+    diagnostic
+}
+
 /// The one diagnostic of a construct outside the language of M1.
 pub(crate) fn unsupported(span: Span, what: &str) -> Diagnostic {
     diag(

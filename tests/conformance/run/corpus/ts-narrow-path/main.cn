@@ -1,0 +1,42 @@
+// POC program `test/ts/narrow-path.ns`, unchanged except for the extension and two rows of the guide:
+// S6 (`.length` of a string is `.count()`) and S28 (a lambda whose body is `count += 2`, `count--` or
+// `count = to` has a block body).
+// A null check narrows a member path of a read-only binding, and a lambda can have a change as its body.
+type Inner = { n: int, label: string? }
+type Todo = { id: int, note: string?, inner: Inner?, due: int? }
+
+fn describe(t: Todo): string {
+  if (t.note != null && t.note.count() > 2) { return `note ${t.note.trim()}` }
+  if (t.inner == null) { return "no inner" }
+  const label = t.inner.label != null ? t.inner.label.toUpperCase() : "-"
+  const read = () => t.inner.n + 1
+  return `inner ${read()} ${label}`
+}
+
+fn due(t: Todo): int {
+  if (t.due == null) { return -1 }
+  return t.due + 1
+}
+
+export fn main() {
+  const todos: Todo[] = [
+    { id: 1, note: " milk ", inner: null, due: 4 },
+    { id: 2, note: null, inner: null, due: null },
+    { id: 3, note: "x", inner: { n: 1, label: "hi" }, due: null },
+    { id: 4, note: null, inner: { n: 5, label: null }, due: 0 },
+  ]
+  for (const t of todos) {
+    print(`${describe(t)} ${due(t)}`)
+    if (t.note != null) { print(t.note.count()) }
+  }
+  let count = 0
+  const inc = () => { count += 2 }
+  const dec = () => { count-- }
+  const reset = (to: int) => { count = to }
+  inc()
+  inc()
+  dec()
+  print(count)
+  reset(10)
+  print(count)
+}

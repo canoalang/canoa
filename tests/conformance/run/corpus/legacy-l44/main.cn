@@ -1,0 +1,52 @@
+// Port of the POC program `examples/legacy/l44` (undo and redo stacks of snapshots).
+// No edit by hand.
+type Editor = { doc: string[], undo: string[][], redo: string[][] }
+
+fn show(doc: string[]): string {
+  let out = ""
+  for (const line of doc) { out += line + "|" }
+  return out
+}
+
+fn edit(ed: Editor, line: string): Editor {
+  let e = ed
+  e.undo.push(e.doc)
+  e.doc.push(line)
+  e.redo = []
+  return e
+}
+
+fn undo(ed: Editor): Editor {
+  let e = ed
+  const prev = e.undo.pop()
+  if (prev == null) { return e }
+  e.redo.push(e.doc)
+  e.doc = prev
+  return e
+}
+
+fn redo(ed: Editor): Editor {
+  let e = ed
+  const next = e.redo.pop()
+  if (next == null) { return e }
+  e.undo.push(e.doc)
+  e.doc = next
+  return e
+}
+
+export fn main() {
+  let ed: Editor = { doc: [], undo: [], redo: [] }
+  ed = edit(ed, "a")
+  ed = edit(ed, "b")
+  ed = edit(ed, "c")
+  print(`${show(ed.doc)} undo=${ed.undo.length} redo=${ed.redo.length}`)
+  const saved = ed
+  ed = undo(undo(ed))
+  print(`${show(ed.doc)} undo=${ed.undo.length} redo=${ed.redo.length}`)
+  ed = redo(ed)
+  print(`${show(ed.doc)} undo=${ed.undo.length} redo=${ed.redo.length}`)
+  ed = edit(ed, "z")
+  print(`${show(ed.doc)} undo=${ed.undo.length} redo=${ed.redo.length}`)
+  ed = redo(ed)
+  print(`${show(ed.doc)} ${show(saved.doc)} ${show(saved.undo[1])}`)
+}

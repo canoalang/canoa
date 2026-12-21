@@ -168,6 +168,44 @@ impl<'a> Proofs<'a> {
         let Some(source) = self.copied_path(value) else {
             return;
         };
+        self.equivalence(dest, source);
+    }
+    /// A view binding of a pattern names a part of the subject (values-and-ownership, section 4.1), so a fact
+    /// of either holds for the other while neither changes.
+    fn discover_views(&mut self, pattern: &Pattern, path: Path) {
+        match pattern {
+            Pattern::Bind {
+                local,
+                mark: BindMark::View,
+            } => {
+                let dest = self.root(Root::Local(*local));
+                self.equivalence(dest, path);
+            }
+            Pattern::Variant {
+                variant,
+                payload: Some(parts),
+            } => {
+                for (index, part) in parts.iter().enumerate() {
+                    let child = self.member(path, Part::Payload(*variant, index as u32));
+                    self.discover_views(part, child);
+                }
+            }
+            Pattern::Tuple(parts) => {
+                for (index, part) in parts.iter().enumerate() {
+                    let child = self.field(path, index as u32);
+                    self.discover_views(part, child);
+                }
+            }
+            Pattern::Record(fields) => {
+                for (index, part) in fields {
+                    let child = self.field(path, *index);
+                    self.discover_views(part, child);
+                }
+            }
+            _ => {}
+        }
+    }
+    fn equivalence(&mut self, dest: Path, source: Path) {
         if self.suffix(source, dest).is_some()
             || self.suffix(dest, source).is_some()
             || self
@@ -241,6 +279,8 @@ impl<'a> Proofs<'a> {
             let target = part.map_or(other, |part| self.member(other, part));
             let proof = if version == UNKNOWN {
                 UNKNOWN
+            } else if (version, equivalent) == (PRESENT, PRESENT) {
+                PRESENT
             } else {
                 self.value(&[version, equivalent])
             };
@@ -579,14 +619,18 @@ impl<'a> Proofs<'a> {
             self.set(path, version);
         }
         if let Some(source) = value.and_then(|value| self.copied_path(value)) {
-            let tokens: Vec<_> = self
-                .equivalents
-                .iter()
-                .filter_map(|&(a, b, token)| (a == path && b == source).then_some(token))
-                .collect();
-            for token in tokens {
-                self.set(token, PRESENT);
-            }
+            self.connect(path, source);
+        }
+    }
+    /// The equivalence of `dest` and `source` holds from here on.
+    fn connect(&mut self, dest: Path, source: Path) {
+        let tokens: Vec<_> = self
+            .equivalents
+            .iter()
+            .filter_map(|&(a, b, token)| (a == dest && b == source).then_some(token))
+            .collect();
+        for token in tokens {
+            self.set(token, PRESENT);
         }
     }
     fn call_paths(&self, exempt: Option<Root>) -> Vec<Path> {
@@ -667,8 +711,12 @@ impl<'a> Proofs<'a> {
     fn discover_expr(&mut self, expr: &Expr) {
         if let ExprKind::Match { subject, arms, .. } = &expr.kind {
             self.discover_expr(subject);
+            let subject = self.copied_path(subject);
             for arm in arms {
                 self.discover_pattern(&arm.pattern);
+                if let Some(path) = subject {
+                    self.discover_views(&arm.pattern, path);
+                }
                 self.depth += 1;
                 if let Some(guard) = &arm.guard {
                     self.discover_expr(guard);
@@ -742,8 +790,12 @@ impl<'a> Proofs<'a> {
                 }
                 StmtKind::Match { subject, arms, .. } => {
                     self.discover_expr(subject);
+                    let subject = self.copied_path(subject);
                     for arm in arms {
                         self.discover_pattern(&arm.pattern);
+                        if let Some(path) = subject {
+                            self.discover_views(&arm.pattern, path);
+                        }
                         self.depth += 1;
                         if let Some(guard) = &arm.guard {
                             self.discover_expr(guard);
@@ -953,15 +1005,19 @@ impl<'a> Proofs<'a> {
             live: self.live,
             changes: Vec::new(),
         };
+        // The branch for null never runs where the place is present.
+        let present = path.is_some_and(|path| self.present[path] == PRESENT);
         let yes = self.branch(&start, |this| {
             if let Some(path) = path {
                 this.establish(path, None, if non_null { PRESENT } else { UNKNOWN });
             }
+            this.live &= non_null || !present;
         });
         let no = self.branch(&start, |this| {
             if let Some(path) = path {
                 this.establish(path, None, if non_null { UNKNOWN } else { PRESENT });
             }
+            this.live &= !non_null || !present;
         });
         Branches { yes, no }
     }
@@ -990,6 +1046,9 @@ impl<'a> Proofs<'a> {
                 }
                 if !matches!(self.ir.types[ty], Type::Optional(_)) {
                     self.set(dest, PRESENT);
+                }
+                if let Some(path) = path {
+                    self.connect(dest, path);
                 }
             }
             Pattern::Null => {
@@ -1022,13 +1081,14 @@ impl<'a> Proofs<'a> {
                     self.variant_facts(path, base, *variant);
                 }
                 if let Some(parts) = payload {
-                    let fields = self.ir.enum_variants(base).expect("enum")[*variant as usize]
-                        .fields
-                        .clone();
-                    for (index, (part, field)) in parts.iter().zip(fields).enumerate() {
+                    for (index, part) in parts.iter().enumerate() {
+                        let ty = self
+                            .ir
+                            .enum_variant_field(base, *variant as usize, index)
+                            .expect("validated variant pattern");
                         let child = path
                             .map(|path| self.member(path, Part::Payload(*variant, index as u32)));
-                        self.pattern_facts(part, field.ty, child);
+                        self.pattern_facts(part, ty, child);
                     }
                 }
             }
@@ -1116,10 +1176,11 @@ impl<'a> Proofs<'a> {
         for (pattern, guard, value, body) in arms {
             self.apply(&remaining);
             let stable = path.filter(|_| !changed);
+            // The failure of a `null` arm proves the subject and the places it holds a snapshot of.
             if Self::matches_null(pattern)
                 && let Some(path) = stable
             {
-                self.set(path, PRESENT);
+                self.establish(path, None, PRESENT);
             }
             if Self::matches_anything(pattern) {
                 self.live = false;
@@ -1545,6 +1606,20 @@ mod tests {
         let mut done = Proofs::new(proofs.ir, proofs.locals);
         std::mem::swap(&mut done, proofs);
         done.finish();
+    }
+    #[test]
+    fn a_null_test_of_a_present_place_has_a_dead_null_branch() {
+        snapshot_case(|proofs, source, _, value| {
+            proofs.establish(source, None, PRESENT);
+            // `x != null && …` after `x` is known present: the `no` side of `x != null` never runs.
+            let parts = proofs.null_branches(Some(source), true);
+            assert!(parts.yes.live && !parts.no.live);
+            proofs.merge(&[parts.yes, parts.no]);
+            proofs.require_present(Some(source), value.origin);
+            let mut done = Proofs::new(proofs.ir, proofs.locals);
+            std::mem::swap(&mut done, proofs);
+            done.finish();
+        });
     }
     #[test]
     #[should_panic(expected = "V5")]

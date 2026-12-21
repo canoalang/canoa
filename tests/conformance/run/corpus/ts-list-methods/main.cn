@@ -1,0 +1,29 @@
+// POC program `test/ts/list-methods.ns`, ported with the same output and the same trap. Edits:
+// `xs.insert(i, x)` is `xs.splice(i, 0, x)` and `xs.removeAt(i)` is `xs.splice(i, 1)[0]`, which keeps
+// the trap `index out of range` on an empty list (S10); the POC comment `//! trap` is the file
+// `expected.end`. The last `print` reads `xs` after the trap line (a change of `xs` that nothing
+// reads is the error `dead-change`).
+type Box = { items: int[] }
+
+export fn main() {
+  let xs = [1, 2, 3]
+  const before = xs
+  xs.splice(1, 0, 9)
+  xs.splice(4, 0, 7)
+  xs.splice(0, 0, 0)
+  print(`${xs.length} ${xs[0]} ${xs[2]} ${xs[5]}`)
+  const r = xs.splice(2, 1)[0]
+  print(`${r} ${xs.length}`)
+  print(`${before.length} ${before[1]}`)
+  let b: Box = { items: [4, 5, 6] }
+  const kept = b
+  b.items.splice(0, 0, 3)
+  const last = b.items.splice(3, 1)[0]
+  b.items.clear()
+  print(`${last} ${b.items.length} ${kept.items.length}`)
+  const copy = xs
+  xs.clear()
+  print(`${xs.length} ${copy.length}`)
+  _ = xs.splice(0, 1)[0]
+  print(xs.length)
+}

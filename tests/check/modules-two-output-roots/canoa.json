@@ -1,0 +1,8 @@
+{
+  "src": "canoa",
+  "targets": {
+    "rust": { "out": "generated" },
+    "swift": { "module": "App", "out": "Sources/App/Generated" }, //~ two-output-roots
+    "kotlin": { "package": "app", "platform": "jvm", "out": "src/main/kotlin/generated" } //~ two-output-roots
+  }
+}

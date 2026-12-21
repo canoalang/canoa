@@ -638,6 +638,22 @@ impl Workspace {
             .iter()
             .map(|(&file, module)| (file, (module.clone(), self.paths[file.0 as usize].clone())))
             .collect();
+        signatures.swift_imports = inputs
+            .iter()
+            .map(|input| {
+                let swift = input.summary.imports.iter().filter_map(|import| {
+                    match canoa_check::foreign_specifier(&import.spec) {
+                        Some((Target::Swift, module))
+                            if import.cfg == canoa_base::CfgExpr::True =>
+                        {
+                            Some(Box::from(module))
+                        }
+                        _ => None,
+                    }
+                });
+                (input.file, swift.collect())
+            })
+            .collect();
         for &file in &files {
             if let Some(key) = keys[file.0 as usize].as_mut() {
                 key.entry = signatures.entry == Some(file);
@@ -818,6 +834,18 @@ impl Snapshot {
 
     pub fn project(&self) -> &Project {
         &self.project
+    }
+
+    /// The values that the memos of a file made and the kept values that they gave since the file's last
+    /// `set_text`, for steps 3, 5 and 6 (architecture, section 12.5).
+    pub fn memo_counts(&self, file: FileId) -> Option<[crate::Counts; 3]> {
+        let slot = self.slots.get(file.0 as usize)?.as_ref()?;
+        Some([slot.types.counts(), slot.ir.counts(), slot.out.counts()])
+    }
+
+    /// The solves of step 4 since the workspace was made, and the kept solutions that it gave.
+    pub fn facts_counts(&self) -> crate::Counts {
+        self.facts.counts()
     }
 
     pub fn signatures(&self) -> &Signatures {

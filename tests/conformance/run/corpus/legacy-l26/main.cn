@@ -1,0 +1,39 @@
+// Port of the POC program `examples/legacy/l26` (two-sum with a Map<int, int>, an optional result).
+// Edits: S1 (`0..xs.length - 1` becomes `0..<xs.length`), S9 (`{}` becomes `Map()`).
+type Pair = { i: int, j: int }
+
+fn twoSum(xs: int[], target: int): Pair? {
+  let seen: Map<int, int> = Map()
+  for (const j of 0..<xs.length) {
+    const i = seen.get(target - xs[j])
+    if (i != null) { return { i, j } }
+    seen.set(xs[j], j)
+  }
+  return null
+}
+
+fn countPairs(xs: int[], target: int): int {
+  let freq: Map<int, int> = Map()
+  let pairs = 0
+  for (const x of xs) {
+    pairs += freq.get(target - x) ?? 0
+    freq.set(x, (freq.get(x) ?? 0) + 1)
+  }
+  return pairs
+}
+
+fn describe(p: Pair?): string {
+  if (p == null) { return "none" }
+  return `${p.i},${p.j}`
+}
+
+export fn main() {
+  const xs = [2, 7, 11, 15, 3, 6]
+  print(describe(twoSum(xs, 9)))
+  print(describe(twoSum(xs, 26)))
+  print(describe(twoSum(xs, 100)))
+  print(`${countPairs(xs, 9)} ${countPairs([1, 1, 1, 1], 2)} ${countPairs([], 5)}`)
+  let ys = xs
+  ys[0] = 7
+  print(`${describe(twoSum(ys, 14))} ${describe(twoSum(xs, 14))}`)
+}

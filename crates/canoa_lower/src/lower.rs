@@ -1,3 +1,4 @@
+mod chain;
 mod comparison;
 mod display;
 mod equality;
@@ -11,6 +12,8 @@ mod json;
 mod lambda;
 mod matching;
 pub(crate) mod native_checks;
+mod owned;
+mod probe;
 mod result;
 mod sorting;
 mod testing;
@@ -39,13 +42,10 @@ pub(crate) fn lower(
         .get(&file)
         .map(|p| p.1.clone())
         .unwrap_or_else(|| format!("{module}.cn").into());
-    // M1 has the plain form of ownership and every numeric check (ROAD rule 4).
+    // Each fast form lands behind its gate (ROAD rule 4).
     let options = i::LowerOptions {
-        ownership: false,
-        interval_proof: false,
         builders: false,
         append_forms: false,
-        chain_nodes: false,
         kotlin_inline: false,
         ..*options
     };
@@ -255,6 +255,7 @@ pub(crate) fn lower(
         lambda_order,
         raw_from: Vec::new(),
         raw_from_base: 0,
+        fn_bodies: FxHashMap::default(),
         format_fns: FxHashMap::default(),
         format_types: Vec::new(),
         format_own,
@@ -508,6 +509,11 @@ pub(crate) fn lower(
             _ => continue,
         };
         let def = kept.def;
+        if let h::ItemKind::Fn { .. } = item.kind
+            && let Some(def) = def
+        {
+            ctx.fn_bodies.insert(def, body);
+        }
         let mut body_ctx = Function::new(&mut ctx, body);
         body_ctx.result = Some(result);
         let kind = match &item.kind {
@@ -763,6 +769,8 @@ pub(crate) fn lower(
         });
     }
     ctx.finish_json();
+    // The probe reads the liveness of the plain form, so both builds of TEST7 probe the same bindings.
+    let probes = options.probe.then(|| ctx.mark_probes());
     ctx.finish_formats();
     ctx.finish_copy_functions();
     ctx.out.copy_fns.sort_by_key(|copy| copy.of);
@@ -800,9 +808,26 @@ pub(crate) fn lower(
     // A kept branch that leaves ends its block: a dropped one may be all that proves the rest
     // (ir, section 3.2, rule 5).
     if !ctx.branches.stmts.is_empty() {
-        crate::locals::drop_unreached(&mut ctx.out);
+        crate::locals::trim(&mut ctx.out);
+    }
+    ctx.out.warnings = h::lost_writes(hir, types, sigs, facts);
+    let take_overs = ctx.own_parameters();
+    let mut forwarded = FxHashMap::default();
+    if options.ownership {
+        let known = ctx.known_effects();
+        forwarded = crate::ownership::run(&mut ctx.out, &known, &take_overs);
+    }
+    if options.ownership || !ctx.branches.stmts.is_empty() {
+        crate::locals::note_unused(&mut ctx.out);
+    }
+    // The text calls of the probe get their hidden arguments with the others.
+    if let Some(probes) = &probes {
+        ctx.expand_probes(probes, &forwarded);
     }
     ctx.resolve_hidden_copies();
+    if options.interval_proof {
+        crate::intervals::run(&mut ctx.out);
+    }
     for item in &mut ctx.out.items {
         match &mut item.kind {
             i::ItemKind::Fn(func) | i::ItemKind::Derived(canoa_ir::Derived { func, .. }) => {
@@ -812,6 +837,7 @@ pub(crate) fn lower(
             i::ItemKind::State(state) => {
                 if let i::StateInit::Lazy(body) = &state.init {
                     crate::locals::renumber(body, &mut state.locals);
+                    crate::locals::renumber_labels(body, &mut state.labels);
                 }
             }
             i::ItemKind::Main(_) | i::ItemKind::Type(_) => {}
@@ -821,6 +847,43 @@ pub(crate) fn lower(
     crate::cleanup::order_others(&mut ctx.out);
     ctx.out
 }
+impl Module<'_> {
+    /// What the functions of the source may change, by the facts.
+    fn known_effects(&self) -> FxHashMap<i::ItemRef, crate::ownership::Effects> {
+        let named = |def: &h::DefId| match self.own.get(def) {
+            Some(id) => Some(i::ItemRef::Own(*id)),
+            None => self.other.get(def).map(|id| i::ItemRef::Other(*id)),
+        };
+        (self.facts.fns.iter())
+            .filter_map(|(key, facts)| {
+                let item = match key {
+                    h::FnKey::Def(def) => named(def)?,
+                    h::FnKey::Default(def, index) => {
+                        let key = (*def, *index);
+                        match self.default_own.get(&key) {
+                            Some(id) => i::ItemRef::Own(*id),
+                            None => i::ItemRef::Other(*self.default_other.get(&key)?),
+                        }
+                    }
+                    h::FnKey::Test(..) => return None,
+                };
+                let (wild, writes) = match &facts.writes {
+                    h::StateSet::All => (true, Default::default()),
+                    h::StateSet::Some(defs) => {
+                        (facts.unknown, defs.iter().filter_map(named).collect())
+                    }
+                };
+                let effects = crate::ownership::Effects {
+                    wild,
+                    writes,
+                    ..Default::default()
+                };
+                Some((item, effects))
+            })
+            .collect()
+    }
+}
+
 fn is_recursive(facts: &h::FactsView, def: h::DefId) -> bool {
     facts
         .fns
@@ -919,7 +982,7 @@ fn attributes(item: &h::Item) -> Vec<i::TargetAttr> {
 }
 
 /// An `extern fn` of another module: its targets with an inline text.
-fn native_head(targets: &[canoa_base::Target]) -> Box<i::Native> {
+pub(crate) fn native_head(targets: &[canoa_base::Target]) -> Box<i::Native> {
     let texts = canoa_base::Target::ALL.map(|target| {
         targets.contains(&target).then(|| i::RawText {
             text: "".into(),
@@ -1075,6 +1138,8 @@ struct Module<'a> {
     lambda_order: Vec<(h::BodyId, h::ExprId)>,
     raw_from: Vec<(h::DefId, i::Func, i::Origin)>,
     raw_from_base: u32,
+    /// The body of each function of the file, for the take-over fix (`owned.rs`).
+    fn_bodies: FxHashMap<h::DefId, h::BodyId>,
     format_fns: FxHashMap<(i::DerivedKind, i::TypeId), i::ItemRef>,
     format_types: Vec<(i::DerivedKind, i::TypeId)>,
     format_own: FxHashMap<(h::DefId, i::DerivedKind), i::ItemId>,
@@ -2051,9 +2116,58 @@ cfg: None,
             },
             native: i::NativeDerives::default(),
         });
+        if def.file != self.file
+            && let h::DefKind::ExternType { entries } = &signature.kind
+        {
+            self.swift_entry(id, def.file, entries);
+        }
         self.decl_ids.insert(def, id);
         self.decl_order.push(def);
         id
+    }
+
+    /// Swift prints the native text of an `extern type` of another module wherever the type appears
+    /// (`targets/swift.md`, section 5.9), so the file gets its entry and the Swift imports of its module.
+    fn swift_entry(
+        &mut self,
+        id: i::DeclId,
+        file: FileId,
+        entries: &[(canoa_base::Target, Box<str>)],
+    ) {
+        let swift = entries
+            .iter()
+            .filter(|(target, _)| *target == canoa_base::Target::Swift);
+        let entries: Vec<_> = swift
+            .map(|(target, text)| i::ForeignEntry {
+                cfg: None,
+                target: *target,
+                text: i::RawText {
+                    text: text.clone(),
+                    origin: i::Origin::Made(Span::default()),
+                },
+            })
+            .collect();
+        if entries.is_empty() {
+            return;
+        }
+        if let i::DeclKind::Foreign { entries: lowered } = &mut self.out.decls[id].kind {
+            *lowered = entries;
+        }
+        for module in self.sigs.swift_imports.get(&file).into_iter().flatten() {
+            let imports = &mut self.out.foreign_imports;
+            if !imports
+                .iter()
+                .any(|import| import.target == canoa_base::Target::Swift && import.spec == *module)
+            {
+                imports.push(i::ForeignImport {
+                    cfg: None,
+                    target: canoa_base::Target::Swift,
+                    spec: module.clone(),
+                    names: Vec::new(),
+                    origin: i::Origin::Made(Span::default()),
+                });
+            }
+        }
     }
 
     fn declared_name(&self, def: h::DefId) -> i::Name {
@@ -3600,6 +3714,10 @@ impl<'a, 'b> Function<'a, 'b> {
         if self.ctx.hir.names.name(name) == "length"
             && matches!(self.ctx.out.types[receiver_ty], i::Type::Array(_))
         {
+            if let Some(chain) = self.chain(receiver, None, false) {
+                let value = self.chain_length(chain, out, origin);
+                return self.convert_and_store(value, ty, store);
+            }
             let receiver = self.expr(receiver, out, false);
             return self.convert_and_store(
                 i::Expr {
@@ -3940,7 +4058,7 @@ impl<'a, 'b> Function<'a, 'b> {
             && has_receiver
         {
             if changes_receiver {
-                values.push(self.mut_argument(receiver, def, out, &mut access));
+                values.push(self.mut_argument(receiver, out, &mut access));
             } else {
                 let mut value = self.expr(receiver, out, false);
                 if self.ctx.out.types[value.ty] == i::Type::Never {
@@ -4004,7 +4122,7 @@ impl<'a, 'b> Function<'a, 'b> {
             let id = match *arg {
                 h::Arg::Value(id) => id,
                 h::Arg::Mut(id) => {
-                    values.push(self.mut_argument(id, def, out, &mut access));
+                    values.push(self.mut_argument(id, out, &mut access));
                     continue;
                 }
                 h::Arg::Spread(_) => unreachable!("a spread stands in a rest argument"),
@@ -4224,12 +4342,18 @@ impl<'a, 'b> Function<'a, 'b> {
         }
     }
 
+    /// Whether the code that runs while the place is lent may use its variable by name (VAL6). The plain form
+    /// copies every shared variable in and out.
+    fn copies_in_and_out(&self, place: h::ExprId) -> bool {
+        (self.typed.lent.iter().find(|lent| lent.place == place))
+            .is_some_and(|lent| !self.ctx.out.options.ownership || self.ctx.facts.reached(lent))
+    }
+
     /// An `&` argument (VAL6). A value that the callee can reach by its name, or that lies inside an optional,
     /// goes in and out through a variable of the caller.
     fn mut_argument(
         &mut self,
         source: h::ExprId,
-        callee: h::DefId,
         out: &mut Vec<i::Stmt>,
         access: &mut Access,
     ) -> i::Arg {
@@ -4250,10 +4374,9 @@ impl<'a, 'b> Function<'a, 'b> {
         self.load_entries(entries, &mut access.before);
         let mut written = Vec::new();
         self.store_entries(entries, &mut written);
-        let shared = matches!(place.steps.first(), Some(i::Step::Cell))
-            || matches!(place.root, i::Root::State(_))
-                && !self.ctx.facts.free.contains(&h::FnKey::Def(callee));
-        if !shared && !matches!(place.steps.last(), Some(i::Step::Unwrap { .. })) {
+        if !self.copies_in_and_out(source)
+            && !matches!(place.steps.last(), Some(i::Step::Unwrap { .. }))
+        {
             access.after.extend(written);
             return i::Arg::Mut(place, i::MutPass::InPlace);
         }
@@ -4661,7 +4784,7 @@ impl<'a, 'b> Function<'a, 'b> {
             }
             h::Expr::Try(operand) => {
                 let value = self.expr(operand, out, true);
-                let mut value = self.convert_error(value, origin);
+                let mut value = self.convert_error(value, out, origin);
                 if self.inline.is_some() {
                     let held = self.return_error(value, out, origin);
                     let i::Type::Named { args, .. } = &self.ctx.out.types[held.ty] else {
@@ -4843,10 +4966,11 @@ impl<'a, 'b> Function<'a, 'b> {
                 otherwise,
             } => {
                 let cond = self.source_condition(cond);
+                // Each branch stores its value in the temporary of the result.
                 let mut a = Vec::new();
-                let then = self.expr(then, &mut a, store);
+                let then = self.expr(then, &mut a, true);
                 let mut b = Vec::new();
-                let els = self.expr(otherwise, &mut b, store);
+                let els = self.expr(otherwise, &mut b, true);
                 let (value, then, els) =
                     self.conditional_parts((then, a), (els, b), out, origin, ty);
                 self.condition_branch(cond, then, els, out, origin);
@@ -4958,7 +5082,7 @@ impl<'a, 'b> Function<'a, 'b> {
                             false,
                         )),
                         ty: entries_ty,
-                        origin,
+                        origin: i::Origin::Made(origin_span(origin)),
                     };
                     (entries, pair, Some((k, v)))
                 }
@@ -4972,7 +5096,7 @@ impl<'a, 'b> Function<'a, 'b> {
                             false,
                         )),
                         ty: values_ty,
-                        origin,
+                        origin: i::Origin::Made(origin_span(origin)),
                     };
                     (values, elem, None)
                 }
@@ -5108,7 +5232,7 @@ impl<'a, 'b> Function<'a, 'b> {
         };
         self.convert_and_store(result, want, store)
     }
-    /// `forEach`, `some`, `every` and `count` of an array: a loop over its entries that calls
+    /// `forEach`, `some`, `every` and `count` of an array: a loop over its elements that calls
     /// the callback with the value and, when the callback takes it, the index.
     #[allow(clippy::too_many_arguments)]
     fn array_loop_call(
@@ -5125,46 +5249,41 @@ impl<'a, 'b> Function<'a, 'b> {
         let h::Expr::Member { receiver, .. } = self.body.exprs[callee] else {
             unreachable!()
         };
-        let array = self.expr(receiver, out, false);
+        let h::Arg::Value(cb_expr) = args[0] else {
+            unreachable!("checked array callback")
+        };
+        let first_values = if key == "array.reduce" { 2 } else { 1 };
+        // A chain under the call runs its steps in the loop of the call (STD1).
+        let stops = matches!(key, "array.some" | "array.every" | "array.find");
+        let ends = stops
+            || matches!(
+                key,
+                "array.count" | "array.map" | "array.flatMap" | "array.filter" | "array.reduce"
+            );
+        let chain = ends
+            .then(|| self.chain(receiver, Some((cb_expr, first_values)), stops))
+            .flatten();
+        let array = self.expr(
+            chain.as_ref().map_or(receiver, |chain| chain.source),
+            out,
+            false,
+        );
         if self.ctx.out.types[array.ty] == i::Type::Never {
             return array;
         }
         let i::Type::Array(element) = self.ctx.out.types[array.ty] else {
             unreachable!("checked array receiver")
         };
-        let h::Arg::Value(cb_expr) = args[0] else {
-            unreachable!("checked array callback")
+        // The operation walks the value of the receiver at the call.
+        let array = self.temp(array, out);
+        let links = match &chain {
+            Some(chain) => self.links(chain, out, origin),
+            None => chain::Links::default(),
         };
+        let element = links.last().map_or(element, |last| self.locals[last].ty);
         let callback = self.callback(cb_expr, out);
-        let array = self.callback_receiver(&callback, array, out);
         let int = self.primitive(i::Type::Int);
         let boolean = self.primitive(i::Type::Bool);
-        let pair = self.primitive(i::Type::Tuple(vec![int, element]));
-        let entries_ty = self.primitive(i::Type::Array(pair));
-        let over = i::Expr {
-            kind: i::ExprKind::Call(call(
-                i::Callee::Intrinsic(i::Intrinsic::ArrayEntries),
-                vec![i::Arg::Value(array)],
-                false,
-                false,
-            )),
-            ty: entries_ty,
-            origin,
-        };
-        let over = if key.starts_with("array.findLast") {
-            i::Expr {
-                kind: i::ExprKind::Call(call(
-                    i::Callee::Intrinsic(i::Intrinsic::ArrayToReversed),
-                    vec![i::Arg::Value(over)],
-                    false,
-                    false,
-                )),
-                ty: entries_ty,
-                origin,
-            }
-        } else {
-            over
-        };
         let new_local = |this: &mut Self, ty: i::TypeId, kind: i::LocalKind, changed: bool| {
             this.temps += 1;
             this.locals.push(i::Local {
@@ -5181,20 +5300,51 @@ impl<'a, 'b> Function<'a, 'b> {
                 origin,
             })
         };
-        let elem_local = new_local(self, pair, i::LocalKind::LoopVar, false);
-        let elem_use = i::Expr {
-            kind: i::ExprKind::Use {
-                place: i::Place {
-                    root: i::Root::Local(elem_local),
-                    steps: Vec::new(),
+        let backward = key.starts_with("array.findLast");
+        let item = match links.last() {
+            Some(last) => last,
+            None => new_local(
+                self,
+                element,
+                if backward {
+                    i::LocalKind::Temp
+                } else {
+                    i::LocalKind::LoopVar
                 },
-                how: i::Use::Read,
-            },
-            ty: pair,
-            origin,
+                false,
+            ),
         };
-        let index_use = equality::project(elem_use.clone(), i::Step::Elem(0), int);
-        let value_use = equality::project(elem_use.clone(), i::Step::Elem(1), element);
+        let value_use = self.read(item, origin);
+        // The element that the call keeps has a name of its own: its store is a store of the call, at the
+        // receiver (section 7.7).
+        let at = i::Origin::Source(self.spans.exprs[receiver]);
+        let kept = |this: &mut Self| {
+            this.temps += 1;
+            let local = this.locals.push(i::Local {
+                name: i::Name::Temp {
+                    prefix: i::TempPrefix::E,
+                    n: this.temps,
+                },
+                ty: element,
+                kind: i::LocalKind::Temp,
+                repr: i::LocalRepr::Plain,
+                changed: false,
+                unused: false,
+                counter: None,
+                origin,
+            });
+            let bind = stmt(
+                i::StmtKind::Let {
+                    local,
+                    init: Some(value_use.clone()),
+                },
+                origin,
+            );
+            (bind, this.read(local, at))
+        };
+        let counted = callback.takes() > first_values || key == "array.findIndex" || backward;
+        let index = counted.then(|| new_local(self, int, i::LocalKind::Temp, true));
+        let index_use = index.map(|index| self.read(index, origin));
         if key == "array.reduce" {
             let h::Arg::Value(init_expr) = args[1] else {
                 unreachable!("checked reduce start")
@@ -5210,7 +5360,10 @@ impl<'a, 'b> Function<'a, 'b> {
                 origin,
             ));
             let mut body = Vec::new();
-            let values = vec![self.read(acc, origin), value_use, index_use];
+            let values = [self.read(acc, origin), value_use]
+                .into_iter()
+                .chain(index_use)
+                .collect();
             if let Some(step) = self.invoke(&callback, values, actual, &mut body, origin) {
                 body.push(stmt(
                     i::StmtKind::Assign {
@@ -5226,17 +5379,11 @@ impl<'a, 'b> Function<'a, 'b> {
                     origin,
                 ));
             }
-            out.push(stmt(
-                i::StmtKind::ForEach {
-                    label: None,
-                    binding: i::LoopBinding::One(elem_local),
-                    over,
-                    kind: i::LoopKind::Consume,
-                    body: i::Block { stmts: body },
-                    scratch: i::Scratch::default(),
-                },
-                origin,
-            ));
+            if chain.is_some() {
+                self.chain_walk(array, links, body, out, origin);
+            } else {
+                self.walk(array, item, index, backward, body, out, origin);
+            }
             let result = self.read(acc, origin);
             return self.convert_and_store(result, want, store);
         }
@@ -5252,7 +5399,10 @@ impl<'a, 'b> Function<'a, 'b> {
         let mut body = Vec::new();
         let cb_call = self.invoke(
             &callback,
-            vec![value_use.clone(), index_use.clone()],
+            [value_use.clone()]
+                .into_iter()
+                .chain(index_use.clone())
+                .collect(),
             callback_result,
             &mut body,
             origin,
@@ -5269,6 +5419,11 @@ impl<'a, 'b> Function<'a, 'b> {
         let cb_call = cb_call.unwrap_or_else(|| literal(self, i::Lit::Bool(true), boolean));
         let filter = key == "array.filter";
         let flat = key == "array.flatMap";
+        let named = if filter || matches!(key, "array.find" | "array.findLast") {
+            kept(self)
+        } else {
+            (stmt(i::StmtKind::Unreachable, origin), value_use.clone())
+        };
         let (accumulator, consume, value) = if key == "array.map" || flat || filter {
             let builder = new_local(self, actual, i::LocalKind::Temp, true);
             out.push(stmt(
@@ -5298,7 +5453,11 @@ impl<'a, 'b> Function<'a, 'b> {
                             kind: i::ExprKind::Array(vec![if flat {
                                 i::ArrayPart::Spread(cb_call.clone())
                             } else {
-                                i::ArrayPart::Elem(if filter { value_use } else { cb_call.clone() })
+                                i::ArrayPart::Elem(if filter {
+                                    named.1.clone()
+                                } else {
+                                    cb_call.clone()
+                                })
                             }]),
                             ty: actual,
                             origin,
@@ -5315,7 +5474,9 @@ impl<'a, 'b> Function<'a, 'b> {
                 stmt(
                     i::StmtKind::If {
                         cond: cb_call,
-                        then: i::Block { stmts: vec![push] },
+                        then: i::Block {
+                            stmts: vec![named.0.clone(), push],
+                        },
                         els: i::Block::default(),
                     },
                     origin,
@@ -5374,14 +5535,21 @@ impl<'a, 'b> Function<'a, 'b> {
                 "array.find" | "array.findLast" => i::StmtKind::If {
                     cond: cb_call,
                     then: i::Block {
-                        stmts: vec![assign(value_use), stmt(i::StmtKind::Break(None), origin)],
+                        stmts: vec![
+                            named.0.clone(),
+                            assign(named.1.clone()),
+                            stmt(i::StmtKind::Break(None), origin),
+                        ],
                     },
                     els: i::Block::default(),
                 },
                 "array.findIndex" | "array.findLastIndex" => i::StmtKind::If {
                     cond: cb_call,
                     then: i::Block {
-                        stmts: vec![assign(index_use), stmt(i::StmtKind::Break(None), origin)],
+                        stmts: vec![
+                            assign(index_use.expect("a counted loop")),
+                            stmt(i::StmtKind::Break(None), origin),
+                        ],
                     },
                     els: i::Block::default(),
                 },
@@ -5395,49 +5563,126 @@ impl<'a, 'b> Function<'a, 'b> {
                         ],
                     },
                 },
-                _ => {
-                    let sum = i::Expr {
-                        kind: i::ExprKind::Binary {
-                            op: i::BinOp::Add,
-                            lhs: Box::new(self.read(acc, origin)),
-                            rhs: Box::new(literal(self, i::Lit::Int(1), int)),
-                            mark: mark(true, false),
-                            scratch: i::Scratch::default(),
-                        },
-                        ty: int,
-                        origin,
-                    };
-                    i::StmtKind::If {
-                        cond: cb_call,
-                        then: i::Block {
-                            stmts: vec![assign(sum)],
-                        },
-                        els: i::Block::default(),
-                    }
-                }
+                _ => i::StmtKind::If {
+                    cond: cb_call,
+                    then: i::Block {
+                        stmts: vec![self.step(acc, i::BinOp::Add, origin)],
+                    },
+                    els: i::Block::default(),
+                },
             };
             (Some(acc), vec![stmt(body, origin)], Some(ty))
         };
         if completes {
             body.extend(consume);
         }
-        out.push(stmt(
-            i::StmtKind::ForEach {
-                label: None,
-                binding: i::LoopBinding::One(elem_local),
-                over,
-                kind: i::LoopKind::Consume,
-                body: i::Block { stmts: body },
-                scratch: i::Scratch::default(),
-            },
-            origin,
-        ));
+        if chain.is_some() {
+            self.chain_walk(array, links, body, out, origin);
+        } else {
+            self.walk(array, item, index, backward, body, out, origin);
+        }
         let result = match accumulator {
             Some(acc) => self.read(acc, origin),
             None => self.void_marker(actual, origin),
         };
         let _ = value;
         self.convert_and_store(result, want, store)
+    }
+    /// The loop of an operation over the elements of `array`. `index` counts them.
+    #[allow(clippy::too_many_arguments)]
+    fn walk(
+        &mut self,
+        array: i::Expr,
+        item: i::LocalId,
+        index: Option<i::LocalId>,
+        backward: bool,
+        mut body: Vec<i::Stmt>,
+        out: &mut Vec<i::Stmt>,
+        origin: i::Origin,
+    ) {
+        let int = self.primitive(i::Type::Int);
+        let zero = equality::expr(i::ExprKind::Lit(i::Lit::Int(0)), int, origin);
+        let length = self.array_intrinsic(i::Intrinsic::ArrayLength, array.clone(), int);
+        if let Some(index) = index {
+            let init = if backward { length } else { zero.clone() };
+            out.push(stmt(
+                i::StmtKind::Let {
+                    local: index,
+                    init: Some(init),
+                },
+                origin,
+            ));
+        }
+        if !backward {
+            body.extend(index.map(|index| self.step(index, i::BinOp::Add, origin)));
+            out.push(sorting::for_each(item, array, body, origin));
+            return;
+        }
+        let index = index.expect("a loop from the end counts");
+        let element = self.locals[item].ty;
+        let elem_may_be_null = matches!(
+            self.ctx.out.types[element],
+            i::Type::Optional(_) | i::Type::Param(_)
+        );
+        let step = i::Step::Index {
+            index: Box::new(self.read(index, origin)),
+            check: i::IndexCheck { elem_may_be_null },
+        };
+        let value = equality::project(array, step, element);
+        let value = self.convert_and_store(value, element, true);
+        let more = i::ExprKind::Binary {
+            op: i::BinOp::Gt,
+            lhs: Box::new(self.read(index, origin)),
+            rhs: Box::new(zero),
+            mark: mark(false, false),
+            scratch: i::Scratch::default(),
+        };
+        let boolean = self.primitive(i::Type::Bool);
+        let init = stmt(
+            i::StmtKind::Let {
+                local: item,
+                init: Some(value),
+            },
+            origin,
+        );
+        let stmts = [self.step(index, i::BinOp::Sub, origin), init];
+        out.push(stmt(
+            i::StmtKind::While {
+                label: None,
+                cond: equality::expr(more, boolean, origin),
+                body: i::Block {
+                    stmts: stmts.into_iter().chain(body).collect(),
+                },
+            },
+            origin,
+        ));
+    }
+    /// `count += 1` of a counter that stays inside the length of an array.
+    fn step(&self, count: i::LocalId, op: i::BinOp, origin: i::Origin) -> i::Stmt {
+        let ty = self.locals[count].ty;
+        let value = i::ExprKind::Binary {
+            op,
+            lhs: Box::new(self.read(count, origin)),
+            rhs: Box::new(equality::expr(i::ExprKind::Lit(i::Lit::Int(1)), ty, origin)),
+            mark: i::OpMark {
+                proof: i::Proof::In53,
+                ..mark(false, false)
+            },
+            scratch: i::Scratch::default(),
+        };
+        stmt(
+            i::StmtKind::Assign {
+                place: i::Place {
+                    root: i::Root::Local(count),
+                    steps: Vec::new(),
+                },
+                op: None,
+                value: equality::expr(value, ty, origin),
+                mark: mark(false, false),
+                scratch: i::Scratch::default(),
+            },
+            origin,
+        )
     }
     /// The place of an array that a method changes, and its type.
     fn changed_array(
@@ -5576,15 +5821,13 @@ impl<'a, 'b> Function<'a, 'b> {
                         i::ArrayPart::Elem(value)
                     });
                 }
-                let values = self.temp(
-                    i::Expr {
-                        kind: i::ExprKind::Array(parts),
-                        ty: array,
-                        origin,
-                    },
-                    out,
-                );
-                arguments.push(i::Arg::Value(values));
+                // The values stay a list literal in the call, as in `@array.push(&xs, v)` (section 10.2),
+                // so a printer writes one push with no list in between; each value is already a temporary.
+                arguments.push(i::Arg::Value(i::Expr {
+                    kind: i::ExprKind::Array(parts),
+                    ty: array,
+                    origin,
+                }));
             } else {
                 for arg in args {
                     let h::Arg::Value(value) = arg else {
@@ -6716,12 +6959,19 @@ impl<'a, 'b> Function<'a, 'b> {
                         while let h::TypeData::Optional(inner) = self.ctx.types.types[ty] {
                             ty = inner;
                         }
+                        let ty = self.ctx.type_ids[ty.index()];
+                        let name = self.ctx.out.source_type(ty, &[]);
                         self.ctx.out.copies.push(i::CopySite {
                             origin: i::Origin::Source(self.spans.exprs[receiver]),
-                            ty: self.ctx.type_ids[ty.index()],
+                            ty,
                             reason: i::CopyReason::SwiftPayload,
                             in_loop: self.in_loop,
                             targets: i::TargetSet(1 << canoa_base::Target::Swift.index()),
+                            what: format!("one {name}").into(),
+                            note: i::CopyNote::text(format!(
+                                "the payload of the `public` enum `{name}` changes in place"
+                            )),
+                            fix: None,
                         });
                     }
                     source = receiver;
@@ -6772,7 +7022,10 @@ impl<'a, 'b> Function<'a, 'b> {
                     };
                     steps.push(SourceStep::Index(
                         index,
-                        matches!(self.ctx.types.types[element], h::TypeData::Optional(_)),
+                        matches!(
+                            self.ctx.types.types[element],
+                            h::TypeData::Optional(_) | h::TypeData::Param(_)
+                        ),
                     ));
                     root_id = receiver;
                 }
@@ -7500,7 +7753,7 @@ impl<'a, 'b> Function<'a, 'b> {
         &mut self,
         label: Option<Symbol>,
         pat: h::PatId,
-        source: i::Expr,
+        (over, source): (h::ExprId, i::Expr),
         entries: usize,
         body: &[h::StmtId],
         out: &mut Vec<i::Stmt>,
@@ -7516,7 +7769,7 @@ impl<'a, 'b> Function<'a, 'b> {
             let entries = self.entries.split_off(entries);
             (source, Some(LoopCopy::Entries(entries)))
         } else {
-            self.copied_source(source, body, out)
+            self.copied_source(over, source, out)
         };
         let label_id = self.label(label);
         self.loop_labels.push((label, label_id));
@@ -7551,49 +7804,16 @@ impl<'a, 'b> Function<'a, 'b> {
     /// itself (values-and-ownership 9.8).
     fn copied_source(
         &mut self,
+        over: h::ExprId,
         source: i::Expr,
-        body: &[h::StmtId],
         out: &mut Vec<i::Stmt>,
     ) -> (i::Expr, Option<LoopCopy>) {
+        if !self.copies_in_and_out(over) {
+            return (source, None);
+        }
         let i::ExprKind::Use { place, .. } = &source.kind else {
             unreachable!("the place of an `&` loop")
         };
-        let shared = match place.root {
-            i::Root::State(_) => true,
-            i::Root::Local(root) => {
-                matches!(place.steps.first(), Some(i::Step::Cell))
-                    || self
-                        .typed
-                        .shared
-                        .iter()
-                        .any(|local| self.local_ids[local.index()] == Some(root))
-            }
-        };
-        // No prelude call reaches a variable by itself, so only a call of another function counts.
-        let reaches = |id: h::ExprId| match self.typed.res[id] {
-            Some(h::Res::Def(def)) => {
-                matches!(
-                    self.ctx.sigs.defs[&def].kind,
-                    h::DefKind::Fn {
-                        intrinsic: None,
-                        ..
-                    }
-                ) && !self.ctx.facts.free.contains(&h::FnKey::Def(def))
-            }
-            _ => matches!(
-                self.ctx.types.types[self.typed.exprs[id]],
-                h::TypeData::Fn { .. }
-            ),
-        };
-        let reached = shared
-            && self.body.exprs.iter().any(|(id, _)| {
-                body.iter()
-                    .any(|stmt| lambda::within(self.spans.stmts[*stmt], self.spans.exprs[id]))
-                    && reaches(id)
-            });
-        if !reached {
-            return (source, None);
-        }
         let mut place = place.clone();
         let held = self.temp(source, out);
         while matches!(place.steps.last(), Some(i::Step::Unwrap { .. })) {
@@ -8004,7 +8224,9 @@ impl<'a, 'b> Function<'a, 'b> {
                 if self.typed.chains[expr].is_some()
                     && self.ctx.types.types[self.typed.exprs[expr]] == h::TypeData::Void =>
             {
-                if let Some(value) = self.chain_expr(expr, out) {
+                if let Some(value) = self.chain_expr(expr, out)
+                    && !lambda::is_void_marker(&value)
+                {
                     out.push(stmt(i::StmtKind::Expr(value), origin));
                 }
             }
@@ -8214,7 +8436,7 @@ impl<'a, 'b> Function<'a, 'b> {
                                         false,
                                     )),
                                     ty: entries_ty,
-                                    origin,
+                                    origin: i::Origin::Made(origin_span(origin)),
                                 }
                             }
                             i::Type::Set(elem) => {
@@ -8227,7 +8449,7 @@ impl<'a, 'b> Function<'a, 'b> {
                                         false,
                                     )),
                                     ty: values_ty,
-                                    origin,
+                                    origin: i::Origin::Made(origin_span(origin)),
                                 }
                             }
                             i::Type::String => {
@@ -8249,7 +8471,15 @@ impl<'a, 'b> Function<'a, 'b> {
                         self.array_each(label, pat, source, &body, out, origin);
                         return;
                     }
-                    self.mutable_array_each(label, pat, source, entries, &body, out, origin);
+                    self.mutable_array_each(
+                        label,
+                        pat,
+                        (over, source),
+                        entries,
+                        &body,
+                        out,
+                        origin,
+                    );
                     return;
                 };
                 let label_id = self.label(label);

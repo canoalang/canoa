@@ -1,0 +1,5 @@
+main.cn:32:26  copy  cannot-move  one string?  name
+main.cn:79:3  copy  changes-while-viewed  a list of int  grown
+main.cn:99:21  copy  param-stored  one string  tag
+main.cn:100:12  copy  cannot-move  one Point  point
+4 copies: cannot-move 2, changes-while-viewed 1, param-stored 1

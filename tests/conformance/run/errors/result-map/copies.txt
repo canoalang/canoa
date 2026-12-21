@@ -1,0 +1,12 @@
+main.cn:6:10  copy  param-stored  one string  value.map(f)
+main.cn:15:31  copy  param-stored  one string  text
+main.cn:30:8  copy  used-later  one string  good.map((value) => value * 2)
+main.cn:31:8  copy  used-later  one string  bad.map((value) => value * 2)
+main.cn:34:8  copy  used-later  one string  good.map((value) => value + step)
+main.cn:36:8  copy  used-later  one string  good.map(add)
+main.cn:41:9  copy  used-later  one string  good.map((value) => `<${value}>`)
+main.cn:53:8  copy  used-later  one string  nothing.map(() => 1)
+main.cn:54:8  copy  used-later  one string  failed.map(() => 1)
+main.cn:60:17  copy  used-later  one Box  boxed.mapErr(label)
+main.cn:63:9  copy  used-later  one Box  boxed
+11 copies: used-later 9, param-stored 2

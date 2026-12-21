@@ -1,0 +1,22 @@
+// The module that lazy-import imports.
+fn make(): string[] {
+  return ["a", "b"]
+}
+
+export const names: string[] = make()
+
+export fn first(): string {
+  return names.find((n) => n.count() > 0) ?? ""
+}
+
+export type Tag = { text: string }
+
+export fn shout(t: Tag): string {
+  return t.text.toUpperCase()
+}
+
+impl Tag {
+  fn loud(self): string {
+    return shout(self)
+  }
+}

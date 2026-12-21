@@ -1,0 +1,23 @@
+ok a 1 x 5
+$.name: expected a string, found a number
+$.inner: missing field
+$.inner.n: not a whole number
+$.inner.n: missing field
+$.list[1].tags[1]: expected a string, found a number
+$.map["j"].n: expected a number, found a string
+$.opt.n: expected a number, found a boolean
+$.shapes[1].height: missing field
+$.shapes[0]: expected an object, found a string
+$.shapes[0].radius: expected a number, found a string
+$.shapes[0].height: expected a number, found a string
+$.shapes[0].kind: unknown variant "Hex"
+$.shapes[0].kind: expected a string, found a number
+$.shapes[0].kind: missing field
+$.pair[1]: expected a string, found a number
+$.pair: expected 2 elements, found 1
+$.set[1]: expected a number, found a string
+$.big: out of range for i64
+$.b: out of range for u8
+$.name: expected a string, found null
+$: expected an object, found an array
+$: invalid JSON

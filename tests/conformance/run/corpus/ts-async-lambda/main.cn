@@ -1,0 +1,25 @@
+// POC program `test/ts/async-lambda.ns`, ported with the same output. Rows S5, S17: the function type
+// of a parameter names its parameters (`async (n: int) => int`), and `spawn(f).join()` is
+// `spawn f()` and `await task`; the lambda is called, so `spawn (async () => ...)()` spawns the call.
+async fn work(n: int): int {
+  return n * 2
+}
+
+async fn apply(f: async (n: int) => int, n: int): int {
+  return await f(n)
+}
+
+export async fn main() {
+  let base = 1
+  const f = async (n: int) => await work(n) + base
+  const g = async () => {
+    base += 1
+    return await f(1)
+  }
+  print(await f(2))
+  print(await g())
+  print(await apply(f, 5))
+  print(await apply(async (n) => n + 100, 5))
+  const t = spawn (async () => await f(3))()
+  print(await t)
+}

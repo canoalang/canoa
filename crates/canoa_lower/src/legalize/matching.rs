@@ -42,7 +42,18 @@ impl Pass<'_> {
                     *how = Use::Store(StoreMark::Copy(reason));
                 }
             }
-            _ => panic!("V14: borrowed pattern binding preparation is pending"),
+            BindMark::View => {
+                let ExprKind::Use { how, .. } = &mut init.kind else {
+                    unreachable!("captured subject")
+                };
+                *how = Use::Store(StoreMark::Alias);
+            }
+            BindMark::Moved => {
+                let ExprKind::Use { how, .. } = &mut init.kind else {
+                    unreachable!("captured subject")
+                };
+                *how = Use::Store(StoreMark::Move);
+            }
         }
         init.origin = self.locals[local].origin;
         self.locals[local].kind = LocalKind::Const;
@@ -232,17 +243,13 @@ impl Pass<'_> {
         origin: Origin,
     ) -> Stmt {
         assert_eq!(arms.len(), guards.len());
-
-        assert!(
-            self.classes[subject.ty] == TypeClass::Plain || !self.ownership,
-            "V14: borrowed match subjects need view preparation before guard fallthrough"
-        );
         let origin = Origin::Made(span(origin));
         // Binding projections and their presence tests must use the same
         // captured path, including optional record/tuple subjects.
         let captured = matches!(&subject.kind,
             ExprKind::Use { place: Place { root: Root::Local(local), steps }, how: Use::Read }
-            if steps.is_empty() && self.locals[*local].kind == LocalKind::Temp && !self.locals[*local].changed);
+            if steps.is_empty() && self.locals[*local].kind == LocalKind::Temp && !self.locals[*local].changed)
+            || self.stays(&subject);
         let subject = if captured {
             subject
         } else {

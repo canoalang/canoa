@@ -1,0 +1,15 @@
+// A trap inside a hole of `print` leaves no part of its line: only the first line stands.
+fn count(): int {
+  let n = 0
+  for (const i of 0..<3) {
+    n += 1
+  }
+  return n
+}
+
+export fn main() {
+  const n = count()
+  print("first")
+  print(`total: ${int.MAX + n}`)
+  print("not reached")
+}

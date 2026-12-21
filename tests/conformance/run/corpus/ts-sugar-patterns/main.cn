@@ -1,0 +1,137 @@
+// POC program `test/ts/sugar-patterns.ns`, ported with the same output. Causes: STR, SYN. A pattern
+// has no comparison, no range, no `as`, no array form and no rest (SYN1, SYN6), so: `> 89` is a
+// binding with a guard (`x if (x > 89)`); `0..9` (which included 9, S1) is a guard with two
+// comparisons; the array patterns of `first` test `xs.length` and read by index and `slice`; `Circle(r)
+// as c` is `.Circle(r)`; `match { n < 10 => ... }` with no subject is an `if` chain; `1..5 as k` is a
+// guard on a binding. `do { } while (c)` is `while (true)` with the test at the end (S25), `loop` is
+// `while (true)`, `for ... where` is an `if` in the body, the lambdas have parentheses, and the raw
+// string `r"..."` is a string with escaped backslashes. `where` is a name that Canoa keeps for later,
+// so the function is `where_` (S27). Enums (S2), block bodies (S5).
+// Patterns, control flow, lambdas, impl (rows 17 to 26, 33, 46, 62, 79)
+enum Shape { Circle(radius: float), Rect(width: float, height: float), Empty }
+
+type Point = { x: int, y: int }
+
+impl Point {
+  fn sum(self): int {
+    return self.x + self.y
+  }
+
+  fn scale(&self, k: int) {
+    self.x *= k
+    self.y *= k
+  }
+}
+
+fn grade(n: int): string {
+  return match (n) {
+    x if (x > 89) => "A",
+    x if (x > 79) => "B",
+    x if (x >= 50) => "C",
+    _ => "F",
+  }
+}
+
+fn digits(n: int): string {
+  return match (n) {
+    x if (x >= 0 && x <= 9) => "one",
+    x if (x >= 10 && x < 100) => "two",
+    _ => "many",
+  }
+}
+
+fn describe(p: [int, int]): string {
+  return match (p) {
+    [0, 0] => "origin",
+    [0, y] => `on y axis at ${y}`,
+    [x, 0] => `on x axis at ${x}`,
+    [a, b] => `at ${a},${b}`,
+  }
+}
+
+fn first(xs: int[]): string {
+  return match (xs.length) {
+    0 => "empty",
+    1 => `one ${xs[0]}`,
+    _ => `${xs[0]} ${xs[1]} and ${xs.slice(2).length} more`,
+  }
+}
+
+fn where_(pt: Point): string {
+  return match (pt) {
+    { x: 0, y: 0 } => "origin",
+    { x: 0, y } => `x is 0, y is ${y}`,
+    { x, y: 0 } => `y is 0, x is ${x}`,
+    _ => "elsewhere",
+  }
+}
+
+fn area(s: Shape): float {
+  return match (s) {
+    .Circle(r) => r * r,
+    .Rect(w, h) => w * h,
+    .Empty => 0.0,
+  }
+}
+
+fn size(n: int): string {
+  if (n < 10) { return "small" }
+  if (n < 100) { return "medium" }
+  return "large"
+}
+
+fn named(n: int): string {
+  return match (n) {
+    k if (k >= 1 && k <= 5) => `low ${k}`,
+    _ => "high",
+  }
+}
+
+export fn main() {
+  print(grade(95))
+  print(grade(85))
+  print(grade(50))
+  print(grade(0))
+  print(digits(7))
+  print(digits(70))
+  print(digits(700))
+  print(describe([0, 0]))
+  print(describe([0, 7]))
+  print(describe([4, 0]))
+  print(describe([2, 3]))
+  print(first([]))
+  print(first([1]))
+  print(first([1, 2, 3, 4]))
+  print(where_({ x: 0, y: 0 }))
+  print(where_({ x: 0, y: 5 }))
+  print(where_({ x: 3, y: 0 }))
+  print(where_({ x: 3, y: 4 }))
+  print(area(.Circle(2.0)))
+  print(size(5))
+  print(size(50))
+  print(size(500))
+  print(named(3))
+  print(named(30))
+  let pt: Point = { x: 2, y: 3 }
+  print(pt.sum())
+  pt.scale(10)
+  print(pt.sum())
+  let i = 0
+  while (true) {
+    i += 1
+    if (i != 2) { print(`do ${i}`) }
+    if (!(i < 4)) { break }
+  }
+  let n = 0
+  while (true) {
+    n += 1
+    if (n > 2) { break }
+  }
+  print(n)
+  for (const v of [1, 2, 3, 4, 5, 6]) {
+    if (v % 2 == 0) { print(`even ${v}`) }
+  }
+  print([1, 2, 3].map((x) => x * 10))
+  print([1, 2, 3, 4].filter((x) => x > 2).map((x) => x + 1))
+  print("a\\n\\t")
+}

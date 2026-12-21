@@ -1,0 +1,2 @@
+main.cn:7:3  copy  changes-while-viewed  a list of int  const { items, meta } = state
+1 copy: changes-while-viewed 1

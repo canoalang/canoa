@@ -1,0 +1,7 @@
+inner
+outer x end
+in f
+result
+inner
+inner
+x x

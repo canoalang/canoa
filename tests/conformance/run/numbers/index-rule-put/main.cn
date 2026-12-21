@@ -1,0 +1,16 @@
+// `ys[p * q] = f()`: `f` does not run before the bounds check, so the output holds no line of `f`.
+fn f(): int {
+  print("f ran")
+  return 1
+}
+
+fn put(&ys: int[], p: int, q: int) {
+  if (p < 0 || q < 0) { return }
+  ys[p * q] = f()
+}
+
+export fn main() {
+  let ys = [1, 2, 3]
+  put(&ys, 1073741824, 1073741824)
+  print(ys)
+}

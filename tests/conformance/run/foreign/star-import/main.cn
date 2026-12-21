@@ -1,0 +1,15 @@
+// `import * as m` binds a module of TypeScript: each member that the program uses keeps the import.
+import * as path from "ts:node:path"
+
+#if (ts) {
+  import * as url from "ts:node:url"
+}
+
+export fn main() {
+  const d: string = path.dirname("/a/b.txt")
+  print(d)
+  #if (ts) {
+    const text: string = url.fileURLToPath("file:///a/c.txt")
+    print(text)
+  }
+}

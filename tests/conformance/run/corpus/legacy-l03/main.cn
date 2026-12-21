@@ -1,0 +1,52 @@
+// Port of the POC program `examples/legacy/l03` (queue with a head index: BFS on an int[][] grid).
+// Edits: S1 (`1..rows` becomes `1..=rows`, `0..3` becomes `0..=3`).
+type Pos = { r: int, c: int }
+
+fn blankGrid(rows: int, cols: int): int[][] {
+  let g: int[][] = []
+  for (const r of 1..=rows) {
+    let row: int[] = []
+    for (const c of 1..=cols) {
+      row.push(-1)
+    }
+    g.push(row)
+  }
+  return g
+}
+
+fn shortest(maze: int[][], start: Pos, goal: Pos): int {
+  let dist = blankGrid(maze.length, maze[0].length)
+  let queue: Pos[] = [start]
+  let head = 0
+  dist[start.r][start.c] = 0
+  const dr = [1, -1, 0, 0]
+  const dc = [0, 0, 1, -1]
+  while (head < queue.length) {
+    const cur = queue[head]
+    head += 1
+    for (const d of 0..=3) {
+      const nr = cur.r + dr[d]
+      const nc = cur.c + dc[d]
+      if (nr < 0 || nr >= maze.length || nc < 0 || nc >= maze[0].length) { continue }
+      if (maze[nr][nc] == 1 || dist[nr][nc] != -1) { continue }
+      dist[nr][nc] = dist[cur.r][cur.c] + 1
+      queue.push({ r: nr, c: nc })
+    }
+  }
+  print(`visited ${queue.length}`)
+  return dist[goal.r][goal.c]
+}
+
+export fn main() {
+  let maze: int[][] = [
+    [0, 0, 0, 0],
+    [1, 1, 0, 1],
+    [0, 0, 0, 0],
+    [0, 1, 1, 0],
+  ]
+  print(`${shortest(maze, { r: 0, c: 0 }, { r: 3, c: 3 })}`)
+  const open = maze
+  maze[1][2] = 1
+  print(`${shortest(maze, { r: 0, c: 0 }, { r: 3, c: 3 })}`)
+  print(`${shortest(open, { r: 0, c: 0 }, { r: 2, c: 0 })}`)
+}

@@ -1,0 +1,10 @@
+// A test whose body differs on Swift: `canoa test` lists each target and the points of G10.
+test "same everywhere" {
+  assertEqual(2 + 2, 4)
+}
+
+test "differs on swift" {
+  #if (swift) {
+    assertEqual(1, 2)
+  }
+}

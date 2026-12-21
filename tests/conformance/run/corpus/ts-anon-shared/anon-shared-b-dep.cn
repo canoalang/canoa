@@ -1,0 +1,8 @@
+// The other module of anon-shared, with the same types with no name.
+export fn pairB(): [int, string] {
+  return [2, "b"]
+}
+
+export fn pointB(): { x: int, y: int } {
+  return { x: 3, y: 4 }
+}

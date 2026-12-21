@@ -1,0 +1,13 @@
+null
+5
+{"a":1}
+{"a":1,"b":2}
+{"kind":"Rect","width":2}
+{"kind":"Rect","width":2,"height":3}
+[1,null]
+[null,"x"]
+{"a":null,"b":1}
+{}
+{"kind":"Ok"}
+{"x":null}
+{"x":5}

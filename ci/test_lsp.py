@@ -104,24 +104,64 @@ def check(binary):
         def details(identifier):
             response = replies[identifier]
             assert 'error' not in response, response
-            return {item['label']: item['detail'] for item in response['result']['items']}
+            return {item['label']: item.get('detail') for item in response['result']['items']}
 
-        assert details(2).get('name') == 'name: string', replies[2]
-        assert details(2).get('age') == 'age: int', replies[2]
-        assert details(10).get('name') == 'name: int', replies[10]
-        assert details(11).get('name') == 'name: string', replies[11]
-        assert details(12).get('changed') == 'changed: bool', replies[12]
-        assert details(13).get('saved') == 'saved: bool', replies[13]
-        assert details(3).get('outer') == 'outer: string', replies[3]
-        assert details(4).get('outer') == 'outer: int', replies[4]
-        assert details(5).get('changed') == 'changed: int', replies[5]
-        assert details(6).get('changed') == 'changed: int', replies[6]
+        # The detail of an item is the head line of its target (editors-and-lsp 3.3 and 3.4).
+        assert details(2).get('name') == 'User.name: string', replies[2]
+        assert details(2).get('age') == 'User.age: int', replies[2]
+        assert details(10).get('name') == 'User.name: int', replies[10]
+        assert details(11).get('name') == 'User.name: string', replies[11]
+        assert details(12).get('changed') == 'const changed: bool', replies[12]
+        assert details(13).get('saved') == 'const saved: bool', replies[13]
+        assert details(3).get('outer') == 'const outer: string', replies[3]
+        assert details(4).get('outer') == 'const outer: int', replies[4]
+        assert details(5).get('changed') == 'const changed: int', replies[5]
+        assert details(6).get('changed') == 'const changed: int', replies[6]
         assert replies[7]['error']['code'] == -32602
         assert replies[8]['error']['code'] == -32601
         assert replies[9]['result'] is None
         assert replies[14].get('result') is None or replies[14].get('error', {}).get('code') == -32602
         assert any(message.get('method') == 'textDocument/publishDiagnostics' for message in notifications)
         print('LSP stdio: imported record types, shadowing, unsaved versions, UTF-16 and lifecycle passed')
+
+
+def scene(binary, extension):
+    """The five answers that the gate of M4 names, in one file with this extension."""
+    with tempfile.TemporaryDirectory(prefix='canoa-lsp-scene-') as directory:
+        root = Path(directory)
+        (root / 'src').mkdir()
+        (root / 'canoa.json').write_text('{"src":"src","targets":{"ts":{"platform":"node"}}}', encoding='utf-8')
+        path = root / f'src/main.{extension}'
+        source = ('export fn main() {\n  const user = { name: "Ada" }\n  print( user.name )\n'
+                  '  const age: int = "one"\n  print(age)\n}\n')
+        path.write_text(source, encoding='utf-8')
+        document = {'uri': path.as_uri()}
+        at = {'textDocument': document, 'position': {'line': 2, 'character': 11}}
+        inside = {'textDocument': document, 'position': {'line': 2, 'character': 14}}
+        messages = [
+            {'id': 1, 'method': 'initialize', 'params': {'rootUri': root.as_uri()}},
+            {'method': 'initialized', 'params': {}},
+            {'method': 'textDocument/didOpen', 'params': {'textDocument': {
+                **document, 'languageId': 'canoa', 'version': 1, 'text': source}}},
+            {'id': 2, 'method': 'textDocument/diagnostic', 'params': {'textDocument': document}},
+            {'id': 3, 'method': 'textDocument/completion', 'params': inside},
+            {'id': 4, 'method': 'textDocument/hover', 'params': at},
+            {'id': 5, 'method': 'textDocument/definition', 'params': at},
+            {'id': 6, 'method': 'textDocument/formatting', 'params': {
+                'textDocument': document, 'options': {'tabSize': 2, 'insertSpaces': True}}},
+            {'id': 7, 'method': 'shutdown'}, {'method': 'exit'}]
+        replies, _ = exchange(binary, messages)
+        found = [(item['code'], item['range']['start']['line']) for item in replies[2]['result']['items']]
+        assert found == [('CN2121', 3)], replies[2]
+        # A field of an anonymous shape has no head line, so its item has no detail.
+        fields = {item['label']: item for item in replies[3]['result']['items']}
+        assert fields['name']['kind'] == 5 and 'detail' not in fields['name'], replies[3]
+        assert 'const user: { name: string }' in str(replies[4]['result']['contents']), replies[4]
+        assert replies[5]['result'] == [{'uri': path.as_uri(), 'range': {
+            'start': {'line': 1, 'character': 8}, 'end': {'line': 1, 'character': 12}}}], replies[5]
+        assert replies[6]['result'] == [{'newText': 'user.name', 'range': {
+            'start': {'line': 2, 'character': 8}, 'end': {'line': 2, 'character': 19}}}], replies[6]
+        print(f'LSP stdio: diagnostics, completion, hover, definition and formatting in a .{extension} file passed')
 
 
 def multi_root(binary):
@@ -145,7 +185,7 @@ def multi_root(binary):
                     'line': 0, 'character': text.index('print(lo') + len('print(lo')}}})
         messages.extend([{'id': 5, 'method': 'shutdown'}, {'method': 'exit'}])
         replies, _ = exchange(binary, messages)
-        for identifier, expected in [(2, 'local: int'), (3, 'local: string')]:
+        for identifier, expected in [(2, 'const local: int'), (3, 'const local: string')]:
             items = replies[identifier]['result']['items']
             assert any(item['label'] == 'local' and item['detail'] == expected for item in items), replies[identifier]
         loose = replies[4].get('result') or {}
@@ -178,8 +218,8 @@ def lambda_types(binary):
         inside = {item['label']: item.get('detail', '') for item in replies[2]['result']['items']}
         outside = {item['label']: item.get('detail', '') for item in replies[3]['result']['items']}
         assert inside.get('value') == 'value: int', replies[2]
-        assert outside.get('result') == 'result: int', replies[3]
-        assert outside.get('counter') == 'counter: int', replies[3]
+        assert outside.get('result') == 'const result: int', replies[3]
+        assert outside.get('counter') == 'let counter: int', replies[3]
         assert 'value' not in outside, replies[3]
         assert 'step' in outside and 'int' in outside['step'], replies[3]
         print('LSP stdio: typed lambda parameters, inferred calls, lexical scope and module state passed')
@@ -225,11 +265,11 @@ def generic_record_types(binary):
         details = {identifier: {item['label']: item.get('detail', '')
                                for item in replies[identifier]['result']['items']}
                    for identifier in [2, 3, 4, 5]}
-        assert details[2].get('name') == 'name: string', replies[2]
-        assert details[2].get('age') == 'age: int', replies[2]
+        assert details[2].get('name') == 'User.name: string', replies[2]
+        assert details[2].get('age') == 'User.age: int', replies[2]
         assert 'Box' in details[3].get('wrapped', '') and 'User' in details[3]['wrapped'], replies[3]
-        assert details[4].get('name') == 'name: int', replies[4]
-        assert details[5].get('name') == 'name: string', replies[5]
+        assert details[4].get('name') == 'User.name: int', replies[4]
+        assert details[5].get('name') == 'User.name: string', replies[5]
         print('LSP stdio: generic record applications, inferred fields and dependency invalidation passed')
 
 
@@ -262,8 +302,8 @@ def test_body_types(binary):
         replies, _ = exchange(binary, messages)
         first = {item['label']: item.get('detail', '') for item in replies[2]['result']['items']}
         second = {item['label']: item.get('detail', '') for item in replies[3]['result']['items']}
-        assert first.get('name') == 'name: string', replies[2]
-        assert second.get('count') == 'count: int', replies[3]
+        assert first.get('name') == 'User.name: string', replies[2]
+        assert second.get('count') == 'const count: int', replies[3]
         assert 'user' not in second, replies[3]
         assertions = {item['label']: item.get('detail', '') for item in replies[5]['result']['items']}
         assert 'actual: T' in assertions.get('assertEqual', ''), replies[5]
@@ -327,17 +367,18 @@ def generic_enum_types(binary, enum_type="Envelope<User>", variant="Value", with
         details = {identifier: {item['label']: item.get('detail', '')
                                for item in replies[identifier]['result']['items']}
                    for identifier in [2, 3, 4, 5]}
-        assert details[2].get('name') == 'name: string', replies[2]
-        assert details[2].get('age') == 'age: int', replies[2]
-        assert details[3].get('value') == 'value: User', replies[3]
-        assert details[4].get('name') == 'name: int', replies[4]
-        assert details[5].get('name') == 'name: string', replies[5]
+        # A payload field's head line names its variant and writes its declared type.
+        assert details[2].get('name') == 'User.name: string', replies[2]
+        assert details[2].get('age') == 'User.age: int', replies[2]
+        assert details[3].get('value') == f"{enum_type.split('<')[0]}.{variant}.value: T", replies[3]
+        assert details[4].get('name') == 'User.name: int', replies[4]
+        assert details[5].get('name') == 'User.name: string', replies[5]
         if with_try:
             for identifier, expected in [(7, 'string'), (8, 'int'), (9, 'string')]:
                 fields = {item['label']: item.get('detail', '')
                           for item in replies[identifier]['result']['items']}
-                assert fields.get('name') == f'name: {expected}', replies[identifier]
-                assert fields.get('age') == 'age: int', replies[identifier]
+                assert fields.get('name') == f'User.name: {expected}', replies[identifier]
+                assert fields.get('age') == 'User.age: int', replies[identifier]
         print(f'LSP stdio: {enum_type} payload types, narrowing and dependency invalidation passed')
 
 
@@ -367,11 +408,10 @@ def result_void_types(binary):
         fields = {item['label']: item.get('detail', '') for item in replies[2]['result']['items']}
         assert 'value' not in fields, replies[2]
         fields = {item['label']: item.get('detail', '') for item in replies[3]['result']['items']}
-        assert fields.get('error') == 'error: string', replies[3]
-        signatures = replies[4]['result']['signatures']
-        assert signatures and all(not item['parameters'] for item in signatures), replies[4]
-        assert all('value: void' not in item['label'] for item in signatures), replies[4]
-        print('LSP stdio: void Result hides payload fields and has a zero-argument Ok constructor')
+        assert fields.get('error') == 'Result.Err.error: E', replies[3]
+        # A variant is not a declaration, so a call of `.Ok` has no signature help (3.6, step 2).
+        assert replies[4]['result'] is None, replies[4]
+        print('LSP stdio: void Result hides payload fields')
 
 
 def error_types(binary):
@@ -409,13 +449,14 @@ def error_types(binary):
         replies, _ = exchange(binary, messages)
         for identifier in [2, 4]:
             fields = {item['label']: item for item in replies[identifier]['result']['items']}
-            assert fields['name']['detail'] == 'name: string', replies[identifier]
-            assert fields['message']['detail'] == 'message: string', replies[identifier]
-            assert fields['name']['kind'] == fields['message']['kind'] == 10, replies[identifier]
+            # A method marked `@property` is offered as a field; its detail is the head of the method (3.3, 3.4).
+            assert fields['name']['detail'] == 'impl Error\nfn name(self): string', replies[identifier]
+            assert fields['message']['detail'] == 'impl Error\nfn message(self): string', replies[identifier]
+            assert fields['name']['kind'] == fields['message']['kind'] == 5, replies[identifier]
             assert 'stack' not in fields and 'cause' not in fields, replies[identifier]
         for identifier, expected in [(3, 'int'), (5, 'bool')]:
             fields = {item['label']: item for item in replies[identifier]['result']['items']}
-            assert fields['message']['detail'] == f'message: {expected}', replies[identifier]
+            assert fields['message']['detail'] == f'Error.message: {expected}', replies[identifier]
             assert fields['message']['kind'] == 5, replies[identifier]
         signatures = replies[6]['result']['signatures']
         assert signatures and all(len(item['parameters']) == 1 for item in signatures), replies[6]
@@ -468,24 +509,26 @@ def generic_display_types(binary):
         replies, _ = exchange(binary, messages)
         for identifier in [2, 6]:
             fields = {item['label']: item.get('detail', '') for item in replies[identifier]['result']['items']}
-            assert fields.get('count') == 'fn count(): int', replies[identifier]
+            assert fields.get('count') == 'impl string\nfn count(self): int', replies[identifier]
         for identifier, kind in [(3, 'string'), (5, 'int')]:
             fields = {item['label']: item.get('detail', '') for item in replies[identifier]['result']['items']}
-            assert fields.get('name') == 'name: ' + kind, replies[identifier]
+            assert fields.get('name') == 'User.name: ' + kind, replies[identifier]
         for identifier, expected in [(8, 'char'), (9, 'string')]:
             fields = {item['label']: item.get('detail', '') for item in replies[identifier]['result']['items']}
-            assert fields.get('letter') == 'letter: ' + expected, replies[identifier]
+            assert fields.get('letter') == 'const letter: ' + expected, replies[identifier]
         signatures = replies[4]['result']['signatures']
-        assert signatures and all('value: string?' in item['label']
-                                  and item['label'].endswith(': string')
-                                  for item in signatures), replies[4]
-        print('LSP stdio: generic Display results, optional arguments and nested dependency types passed')
+        # The label is the head of the function as declared (3.6, step 3).
+        assert [item['label'] for item in signatures] == ['export fn text<T extends Display>(value: T): string'], replies[4]
+        assert len(signatures[0]['parameters']) == 1, replies[4]
+        print('LSP stdio: generic Display results, declared signature heads and nested dependency types passed')
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('binary', type=Path)
     binary = parser.parse_args().binary.resolve()
+    for extension in ('cn', 'canoa'):
+        scene(binary, extension)
     check(binary)
     multi_root(binary)
     lambda_types(binary)

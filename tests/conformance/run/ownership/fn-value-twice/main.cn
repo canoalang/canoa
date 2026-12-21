@@ -1,0 +1,17 @@
+// One part of the call holds `f` and another part names it, so `f` is kept and a mutable borrow cannot be taken twice.
+fn twice(a: (x: int) => int, b: (x: int) => int): int {
+  return a(1) + b(2)
+}
+
+fn h(f: (x: int) => int): int {
+  return twice(f, f)
+}
+
+export fn main() {
+  let n = 0
+  print(h((x) => {
+    n += x
+    return n
+  }))
+  print(n)
+}

@@ -590,15 +590,16 @@ impl BodyCheck<'_, '_> {
         let mut values = Vec::new();
         for (id, expr) in self.body.exprs.iter() {
             let lambda = match (expr, self.out.res[id]) {
-                (Expr::Lambda { .. }, _) => (!bound.contains(&id)).then_some(id),
+                (Expr::Lambda { .. }, _) => Some(id),
                 (Expr::Name(_), Some(Res::Local(local))) => self.local_lambdas.get(&local).copied(),
                 _ => None,
             };
-            // An `async` lambda is a function of its own also where only calls reach it.
+            // An `async` lambda is a function of its own also where only calls reach it, and so is
+            // a lambda bound to a name: only a lambda written at a `@called` argument is direct (VAL7).
             let waits = matches!(expr, Expr::Lambda { is_async: true, .. });
-            let lambda = if waits { Some(id) } else { lambda };
             if let Some(lambda) = lambda
                 && (waits
+                    || bound.contains(&id)
                     || !callees.contains(&id)
                         && (!self.called.contains(&id) || self.comparators.contains(&id)))
             {
@@ -982,8 +983,13 @@ mod tests {
                 "fn make(): (x: int) => int { return (x) => x }; export fn run(xs: int[]): int[] { const f = make(); return xs.map(f) }",
                 false,
             ),
+            // A lambda bound to a name is a function value (VAL7): its call is a cause of ASY3 ("Known cost").
             (
                 "export fn run(): int { const f = (x: int) => x; return f(1) }",
+                false,
+            ),
+            (
+                "export fn run(xs: int[]): int[] { return xs.map((x) => x + 1) }",
                 true,
             ),
             (

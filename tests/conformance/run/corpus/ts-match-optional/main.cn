@@ -1,0 +1,66 @@
+// POC program `test/ts/match-optional.ns`, ported with the same output. Edits: enums with `.Variant`
+// patterns and `Shape.Circle(...)` where no type is expected (S2); block bodies (S5); `1, 2` of a
+// pattern is `1 | 2` and a guard is `if (cond)`; a binding of a `match` has the type of the subject,
+// so the arms that follow `null` read the narrowed subject path (`t.note`, `s`) (TYP9, 9.1).
+// A match on an optional value (`null` is a pattern), and variant values with no type annotation.
+enum Shape { Circle(radius: float), Rect(width: float, height: float), Empty }
+enum Box<T> { Full(value: T), Hollow }
+type Todo = { id: int, note: string?, shape: Shape? }
+
+fn size(s: Shape): string {
+  return match (s) {
+    .Circle(r) => `c ${r}`,
+    .Rect(w, h) => `r ${w} ${h}`,
+    .Empty => "e",
+  }
+}
+
+fn note(t: Todo): string {
+  return match (t.note) {
+    null => "none",
+    "x" => "ex",
+    _ => t.note.toUpperCase(),
+  }
+}
+
+fn shape(s: Shape?): string {
+  match (s) {
+    .Circle(r) if (r > 1.0) => { return "big" }
+    null => { return "no shape" }
+    .Empty => { return "empty" }
+    _ => { return size(s) }
+  }
+}
+
+fn count(n: int?): string {
+  return match (n) {
+    0 => "zero",
+    1 | 2 => "few",
+    x => `${x ?? -1}`,
+  }
+}
+
+fn unbox(b: Box<int>?): int {
+  return match (b) {
+    .Full(n) => n,
+    _ => 0,
+  }
+}
+
+export fn main() {
+  const all: Shape[] = [.Circle(2.0), .Rect(1.0, 2.0), .Empty]
+  for (const s of all) { print(size(s)) }
+  const c = Shape.Circle(1.0)
+  let d = Shape.Rect(1.0, 2.0)
+  d = .Empty
+  const xs = [c, d, Shape.Circle(0.5)]
+  const pair = { a: Shape.Circle(4.0), n: xs.length }
+  print(`${size(c)} ${size(d)} ${size(pair.a)} ${pair.n}`)
+  print(xs.map((x) => size(x)))
+  print(note({ id: 1, note: null, shape: null }))
+  print(note({ id: 1, note: "x", shape: null }))
+  print(note({ id: 1, note: "hello", shape: null }))
+  print(`${shape(null)}, ${shape(.Circle(3.0))}, ${shape(.Empty)}, ${shape(.Rect(1.0, 1.0))}, ${shape(.Circle(0.5))}`)
+  print(`${count(0)} ${count(2)} ${count(9)} ${count(null)}`)
+  print(`${unbox(.Full(7))} ${unbox(.Hollow)} ${unbox(null)}`)
+}

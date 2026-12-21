@@ -1,0 +1,21 @@
+ok same everywhere
+FAILED differs on swift
+  ts: ok
+  rust: ok
+  swift: FAILED: expected 2, got 1 at swift-only.cn:8
+  kotlin: ok
+
+Results differ between targets. These are the differences that G10 allows:
+  1. time and memory use
+  2. which ready task runs next
+  3. the last bit of a Math function that is not exact
+  4. the case mapping of a character newer than the oldest supported Unicode version
+  5. the content of a place whose change was in progress when a trap unwound
+  6. on Swift, and on Rust with panic = "abort", a trap always stops the process
+  7. the calls of the comparator of sort and toSorted
+  8. limits: recursion depth, memory, the size of a collection
+  9. the text of a trap after the first line
+  10. a string from foreign code that holds half of a surrogate pair
+  11. values from outside: clocks, the environment, arguments, the network, foreign code
+A test whose output depends on one of these points has more than one correct result.
+In portable code, a difference that no point explains is a bug of Canoa (G1).

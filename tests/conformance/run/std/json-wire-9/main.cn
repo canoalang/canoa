@@ -1,0 +1,22 @@
+// Wire row enum without payload: the variant name, or the raw value of a raw-value enum.
+import * as json from "std:json"
+
+enum Color { Red, Green }
+enum Level: int { Low = 1, High = 7 }
+enum Mode: string { Dark = "dark\"mode", Light = "light" }
+type Theme = { color: Color, level: Level, mode: Mode }
+
+export fn main() {
+  const green: Color = .Green
+  print(json.encode(green))
+  const high: Level = .High
+  print(json.encode(high))
+  const dark: Mode = .Dark
+  print(json.encode(dark))
+  const theme: Theme = { color: .Red, level: .Low, mode: .Light }
+  const text = json.encode(theme)
+  print(text)
+  print(json.decode<Theme>(text) == .Ok(theme))
+  const colors: Color[] = [.Green, .Red]
+  print(json.encode(colors))
+}

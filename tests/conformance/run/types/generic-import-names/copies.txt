@@ -1,0 +1,9 @@
+first.cn:4:19  copy  param-stored  one T  value
+inferred.cn:7:21  copy  used-later  one Box<int[]>  first
+inferred.cn:8:22  copy  used-later  one Box<int[]>  second
+main.cn:8:21  copy  used-later  one Box<int[]>  first
+main.cn:9:22  copy  used-later  one Box<int[]>  second
+main.cn:14:17  copy  used-later  one Box<int[]>  first
+main.cn:15:18  copy  used-later  one Box<int[]>  second
+second.canoa:4:19  copy  param-stored  one T  value
+8 copies: used-later 6, param-stored 2

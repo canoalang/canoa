@@ -1,0 +1,10 @@
+main.cn:9:25  copy  param-stored  one T  x
+main.cn:9:29  copy  used-later  one T  best
+main.cn:9:44  copy  param-stored  one T  x
+main.cn:16:9  copy  param-stored  one T  x
+main.cn:16:14  copy  param-stored  one T  target
+main.cn:23:14  copy  param-stored  one T  x
+main.cn:23:27  copy  param-stored  one T  x
+main.cn:31:24  copy  param-stored  one T  x
+main.cn:31:39  copy  param-stored  one T  x
+9 copies: used-later 1, param-stored 8

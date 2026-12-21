@@ -1,0 +1,8 @@
+main.cn:4:55  copy  param-stored  one T  value
+main.cn:10:57  copy  param-stored  one T  value
+main.cn:11:25  copy  cannot-move  each element: U  tasks
+main.cn:16:32  copy  param-stored  one T  value
+main.cn:23:48  copy  param-stored  one string?  name
+main.cn:29:62  copy  param-stored  one string  text
+main.cn:29:68  copy  param-stored  one string  text
+7 copies: cannot-move 1, param-stored 6

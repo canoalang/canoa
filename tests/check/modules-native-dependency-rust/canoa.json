@@ -1,0 +1,6 @@
+{
+  "src": "src",
+  "targets": {
+    "rust": { "out": "generated" } //~ native-dependency-missing
+  }
+}

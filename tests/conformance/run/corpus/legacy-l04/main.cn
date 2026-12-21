@@ -1,0 +1,50 @@
+// Port of the POC program `examples/legacy/l04` (sliding window).
+// Edits: S1 (`0..n - 1` becomes `0..<n`).
+type Window = { start: int, size: int, sum: int }
+
+fn windowSums(xs: int[], k: int): int[] {
+  let sums: int[] = []
+  let sum = 0
+  for (const i of 0..<xs.length) {
+    sum += xs[i]
+    if (i >= k) { sum -= xs[i - k] }
+    if (i >= k - 1) { sums.push(sum) }
+  }
+  return sums
+}
+
+fn bestWindow(xs: int[], k: int): Window {
+  const sums = windowSums(xs, k)
+  let best: Window = { start: 0, size: k, sum: sums[0] }
+  for (const i of 1..<sums.length) {
+    if (sums[i] > best.sum) { best = { start: i, size: k, sum: sums[i] } }
+  }
+  return best
+}
+
+fn longestUnder(xs: int[], budget: int): Window {
+  let best: Window = { start: 0, size: 0, sum: 0 }
+  let left = 0
+  let sum = 0
+  for (const right of 0..<xs.length) {
+    sum += xs[right]
+    while (sum > budget) {
+      sum -= xs[left]
+      left += 1
+    }
+    if (right - left + 1 > best.size) { best = { start: left, size: right - left + 1, sum: sum } }
+  }
+  return best
+}
+
+export fn main() {
+  const temps = [3, -1, 4, 1, 5, 9, -2, 6, 5, 3]
+  let line = ""
+  for (const s of windowSums(temps, 3)) { line += `${s} ` }
+  print(line)
+  const b = bestWindow(temps, 3)
+  print(`best ${b.sum} at ${b.start}`)
+  const w = longestUnder([2, 1, 3, 1, 1, 4, 2, 1], 6)
+  print(`longest ${w.size} sum ${w.sum} from ${w.start}`)
+  print(`${bestWindow(temps, 10).sum} ${windowSums(temps, 11).length}`)
+}

@@ -1,5 +1,6 @@
 //! The cases of `tests/conformance/run` (TEST1) and `tests/check` (TEST2), read through the host.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -29,20 +30,34 @@ pub const CHECK_PROJECT: &str = r#"{
 }
 "#;
 
+/// What starts a run case (testing, section 5.3).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Entry {
+    /// `main.cn` or `main.canoa`.
+    Main,
+    /// `main.ts`, which imports the Canoa modules of the case: its top-level code runs.
+    Ts,
+    /// The test program of a case of the area `tests` (testing, section 5.9).
+    Tests,
+}
+
 #[derive(Clone)]
 pub struct RunCase {
     /// The folder below `run/`, with `/`: `numbers/forms`. The report names it `run/numbers/forms`.
     pub name: String,
     /// The name space of the case (TEST1): `c` and its number in the sorted list of all cases.
     pub id: String,
+    pub entry: Entry,
     /// The root `canoa.json` (from the folder, or made) and the source files, by workspace path.
     pub files: Vec<(String, Arc<str>)>,
     /// `None` when the folder has no `expected.txt` yet (`--bless` writes it).
     pub expected_out: Option<String>,
     /// `exit: <code>` or `trap: <first line after the prefix>`.
     pub expected_end: String,
+    /// `copies.txt` (values-and-ownership, section 11.4).
+    pub copies: Option<String>,
     pub args: Vec<String>,
-    /// The host files of each target: the name below `host/<target>/` and the text.
+    /// The hand-written files of each target: the name below `host/<target>/`, or `main.ts`, and the text.
     pub host: Vec<(Target, String, Arc<str>)>,
     pub bun: bool,
     pub node: bool,
@@ -59,6 +74,11 @@ pub struct CheckCase {
     pub recorded: Option<Vec<(String, Arc<str>)>>,
     /// The files of the test of a row of SYN14, when the name is one of a row case (testing, section 4.5).
     pub row: Option<crate::rows::RowCase>,
+    /// The arguments of `canoa` of a client case: the line of `command.txt` (testing, section 4.6). `files` then
+    /// holds every file of the folder.
+    pub command: Option<Vec<String>>,
+    /// The host files of each target.
+    pub host: Vec<(Target, String, Arc<str>)>,
 }
 
 pub enum CheckText {
@@ -75,139 +95,26 @@ pub struct Suite {
 pub fn load(tests: &Path) -> Result<Suite, String> {
     let conformance = tests.join("conformance");
     let run_root = conformance.join("run");
+    let packages = read(&conformance.join("package.json"))?.unwrap_or_default();
     let mut run = Vec::new();
-    for (i, (dir, sources)) in group_run(&run_root, &find(&run_root)?)?
-        .into_iter()
-        .enumerate()
-    {
-        let project = read(&dir.join("canoa.json"))?.unwrap_or_else(|| Arc::from(RUN_PROJECT));
-        let files = workspace_files(project, &dir, &sources)?;
-        let expected_end = match read(&dir.join("expected.end"))? {
-            Some(text) => parse_end(&text)
-                .map_err(|error| format!("{}: {error}", dir.join("expected.end").display()))?,
-            None => "exit: 0".to_string(),
-        };
-        let name = relative(&dir, &run_root)?;
-        let (area, short) = name
-            .split_once('/')
-            .ok_or_else(|| format!("{name}: a run case needs an area and name"))?;
-        const AREAS: &[&str] = &[
-            "syntax",
-            "numbers",
-            "text",
-            "values",
-            "types",
-            "functions",
-            "modules",
-            "order",
-            "errors",
-            "traps",
-            "async",
-            "tests",
-            "ownership",
-            "ffi",
-            "foreign",
-            "prelude",
-            "std",
-            "corpus",
-        ];
-        if !AREAS.contains(&area)
-            || short.is_empty()
-            || !short
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-        {
-            return Err(format!("{name}: invalid run case name or area"));
-        }
-        if run
-            .iter()
-            .any(|c: &RunCase| c.name.to_lowercase() == name.to_lowercase())
-        {
-            return Err(format!("{name}: case names differ only by letter case"));
-        }
-        if expected_end == "exit: 0" && read(&dir.join("expected.end"))?.is_some() {
-            return Err(format!("{name}: omit expected.end for exit: 0"));
-        }
-        let (node, bun) = match read(&dir.join("engines.txt"))? {
-            None => (true, false),
-            Some(s) => parse_engines(&s).map_err(|e| format!("{name}: {e}"))?,
-        };
-        run.push(RunCase {
-            name,
-            id: format!("c{:04}", i + 1),
-            files,
-            expected_out: read(&dir.join("expected.txt"))?.map(|text| text.to_string()),
-            expected_end,
-            args: read(&dir.join("args.txt"))?.map_or_else(Vec::new, |text| parse_args(&text)),
-            host: host_files(&dir)?,
-            bun,
-            node,
-        });
+    for (at, (name, files)) in group(walk(&run_root)?, |_| 2).into_iter().enumerate() {
+        let case = run_case(
+            &run_root,
+            &name,
+            format!("c{:04}", at + 1),
+            &files,
+            &packages,
+        );
+        run.push(case.map_err(|error| format!("conformance/run/{name}: {error}"))?);
     }
     let check_root = tests.join("check");
     let mut check = Vec::new();
-    for (name, base, folder, sources) in group_check(&check_root, &find(&check_root)?)? {
-        // A case of one file has no `canoa.json` of its own: the one of its area folder is not its file.
-        let own = if folder {
-            read(&base.join("canoa.json"))?
-        } else {
-            None
-        };
-        let CaseConfiguration {
-            files: configs,
-            missing_folders,
-        } = configuration_files(own.unwrap_or_else(|| Arc::from(CHECK_PROJECT)), &base)?;
-        let mut files: Vec<_> = configs
-            .into_iter()
-            .map(|(path, text)| (path, CheckText::Utf8(text)))
-            .collect();
-        for source in sources {
-            let bytes = canoa_host::read_bytes(&source)
-                .map_err(|error| error.to_string())?
-                .ok_or_else(|| format!("{}: the file is gone", source.display()))?;
-            let text = match std::str::from_utf8(&bytes) {
-                Ok(text) => CheckText::Utf8(Arc::from(text)),
-                Err(error) => CheckText::NotUtf8 {
-                    prefix: Arc::from(
-                        std::str::from_utf8(&bytes[..error.valid_up_to()])
-                            .expect("prefix before the first UTF-8 error"),
-                    ),
-                    // Only the expectation scanner sees replacement characters, not the compiler.
-                    mark_text: String::from_utf8_lossy(&bytes).into_owned(),
-                },
-            };
-            files.push((relative(&source, &base)?, text));
-        }
-        let api = base.join(".canoa/api");
-        let recorded = if folder && api.is_dir() {
-            let mut recorded = Vec::new();
-            for target in ["ts", "rust", "swift", "kotlin"] {
-                if let Some(text) = read(&api.join(format!("{target}.txt")))? {
-                    recorded.push((target.to_string(), text));
-                }
-            }
-            Some(recorded)
-        } else {
-            None
-        };
-        let row = if folder {
-            let text = files.iter().find_map(|(path, text)| match text {
-                CheckText::Utf8(text) if path == crate::rows::CASE => Some(text.clone()),
-                _ => None,
-            });
-            let file = |file: &str| read(&base.join(file));
-            crate::rows::load(&name, text.as_deref(), file)?
-        } else {
-            None
-        };
-        check.push(CheckCase {
-            name,
-            files,
-            missing_folders,
-            recorded,
-            row,
-        });
+    for (name, files) in group(walk(&check_root)?, check_depth) {
+        let case = check_case(&check_root, &name, &files, &packages);
+        check.push(case.map_err(|error| format!("check/{name}: {error}"))?);
     }
+    distinct(run.iter().map(|case| case.name.as_str()))?;
+    distinct(check.iter().map(|case| case.name.as_str()))?;
     let met = read(&tests.join("gates/met.txt"))?
         .is_some_and(|text| text.lines().any(|line| line.trim() == "m3"));
     let names = check.iter().map(|case| case.name.as_str());
@@ -219,27 +126,348 @@ pub fn load(tests: &Path) -> Result<Suite, String> {
     Ok(Suite { run, check, skips })
 }
 
-fn host_files(case: &Path) -> Result<Vec<(Target, String, Arc<str>)>, String> {
-    let mut found = Vec::new();
-    for target in Target::ALL {
-        let dir = case.join("host").join(canoa_project::target_name(target));
-        let entries = canoa_host::folder_entries(&dir).map_err(|error| error.to_string())?;
-        for (path, _) in entries.into_iter().flatten() {
-            let text = read(&path)?.ok_or_else(|| format!("{}: no text", path.display()))?;
-            found.push((target, relative(&path, &dir)?, text));
-        }
+/// The areas of a run case (testing, section 5.4).
+const AREAS: &[&str] = &[
+    "syntax",
+    "numbers",
+    "text",
+    "values",
+    "types",
+    "functions",
+    "modules",
+    "order",
+    "errors",
+    "traps",
+    "async",
+    "tests",
+    "ownership",
+    "ffi",
+    "foreign",
+    "prelude",
+    "std",
+    "corpus",
+];
+
+/// The files of a run case that are no Canoa source and no host file (testing, section 5.3).
+const RUN_FILES: &[&str] = &[
+    "main.ts",
+    "expected.txt",
+    "expected.end",
+    "args.txt",
+    "engines.txt",
+    "copies.txt",
+    "canoa.json",
+    "package.json",
+];
+
+fn run_case(
+    root: &Path,
+    name: &str,
+    id: String,
+    files: &[String],
+    packages: &str,
+) -> Result<RunCase, String> {
+    let dir = root.join(name);
+    let (area, short) = (name.split_once('/')).ok_or("a run case is a folder <area>/<name>/")?;
+    if !AREAS.contains(&area) {
+        return Err(format!("`{area}` is no area"));
     }
-    Ok(found)
+    valid_name(short)?;
+    let project = read(&dir.join("canoa.json"))?.unwrap_or_else(|| Arc::from(RUN_PROJECT));
+    let sources: Vec<_> = files.iter().filter(|file| is_source(file)).collect();
+    let workspace = workspace_files(project, &dir, &sources)?;
+    let known = |file: &str| {
+        is_source(file)
+            || host_file(file).is_some()
+            || RUN_FILES.contains(&file)
+            || workspace.iter().any(|(path, _)| path == file)
+    };
+    if let Some(other) = files.iter().find(|file| !known(file)) {
+        return Err(format!("no file of a run case has the name {other}"));
+    }
+    if let Some(text) = read(&dir.join("package.json"))? {
+        crate::json::check_packages(&text, packages)?;
+    }
+    let expected_end = match read(&dir.join("expected.end"))? {
+        Some(text) => parse_end(&text).map_err(|error| format!("expected.end: {error}"))?,
+        None => "exit: 0".to_string(),
+    };
+    let (node, bun) = match read(&dir.join("engines.txt"))? {
+        None => (true, false),
+        Some(text) => parse_engines(&text)?,
+    };
+    let args = match read(&dir.join("args.txt"))? {
+        None => Vec::new(),
+        Some(text) => parse_args(&text)?,
+    };
+    let entry = entry(area, files)?;
+    let mut host = host_files(&dir, files)?;
+    if entry == Entry::Ts {
+        host.push((Target::Ts, "main.ts".into(), required(&dir, "main.ts")?));
+    }
+    let case = RunCase {
+        name: name.to_string(),
+        id,
+        entry,
+        files: workspace,
+        expected_out: read(&dir.join("expected.txt"))?.map(|text| text.to_string()),
+        expected_end,
+        copies: read(&dir.join("copies.txt"))?.map(|text| text.to_string()),
+        args,
+        host,
+        bun,
+        node,
+    };
+    if files.iter().any(|file| file == "canoa.json") {
+        crate::compile::check_project(&case)?;
+    }
+    Ok(case)
 }
 
-fn find(dir: &Path) -> Result<Vec<PathBuf>, String> {
-    canoa_host::find_sources(&[dir.to_path_buf()])
-        .map(|sources| sources.files)
-        .map_err(|error| error.to_string())
+/// What starts a case, from the names of its files.
+fn entry(area: &str, files: &[String]) -> Result<Entry, String> {
+    let mains: Vec<_> = (files.iter().map(String::as_str))
+        .filter(|file| matches!(*file, "main.cn" | "main.canoa" | "main.ts"))
+        .collect();
+    match (&mains[..], area) {
+        ([], "tests") => Ok(Entry::Tests),
+        (_, "tests") => Err(format!("a case of the area tests holds no {}", mains[0])),
+        (["main.ts"], _) => Ok(Entry::Ts),
+        ([_], _) => Ok(Entry::Main),
+        _ => Err("a case holds one of main.cn, main.canoa and main.ts".to_string()),
+    }
+}
+
+/// The last part of a case path (testing, section 5.3).
+fn valid_name(name: &str) -> Result<(), String> {
+    let valid = |b: u8| b.is_ascii_alphanumeric() || b == b'_' || b == b'-';
+    if name.is_empty() || !name.bytes().all(valid) {
+        return Err("a case name has only letters, digits, `_` and `-`".to_string());
+    }
+    Ok(())
+}
+
+/// The file systems of macOS and Windows do not tell apart two names that differ only in the case of letters.
+fn distinct<'a>(names: impl Iterator<Item = &'a str>) -> Result<(), String> {
+    let mut seen = std::collections::BTreeMap::new();
+    for name in names {
+        if let Some(other) = seen.insert(name.to_lowercase(), name) {
+            return Err(format!(
+                "{other} and {name} differ only in the case of letters"
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The file that makes a check case a client case.
+const COMMAND: &str = "command.txt";
+
+/// `files` is one empty name for a case of one file.
+fn check_case(
+    root: &Path,
+    name: &str,
+    files: &[String],
+    packages: &str,
+) -> Result<CheckCase, String> {
+    let at = root.join(name);
+    let folder = files != [""];
+    if !folder && !is_source(name) {
+        return Err("a check case is a .cn file, a .canoa file or a folder".to_string());
+    }
+    let short = name.rsplit('/').next().unwrap_or(name);
+    let stem = short.strip_suffix(".cn").or(short.strip_suffix(".canoa"));
+    valid_name(stem.filter(|_| !folder).unwrap_or(short))?;
+    // A case of one file has no `canoa.json` of its own.
+    let own = if folder {
+        read(&at.join("canoa.json"))?
+    } else {
+        None
+    };
+    if files.iter().any(|file| file == COMMAND) {
+        return client_case(name, &at, files, own.is_some());
+    }
+    let CaseConfiguration {
+        files: configs,
+        missing_folders,
+    } = configuration_files(own.unwrap_or_else(|| Arc::from(CHECK_PROJECT)), &at)?;
+    let known = |file: &str| {
+        is_source(file)
+            || host_file(file).is_some()
+            || recorded_api(file)
+            || file == "package.json"
+            || crate::rows::FILES.contains(&file)
+            || configs.iter().any(|(path, _)| path == file)
+    };
+    if let Some(other) = files.iter().find(|file| folder && !known(file)) {
+        return Err(format!("no file of a check case has the name {other}"));
+    }
+    if folder && let Some(text) = read(&at.join("package.json"))? {
+        crate::json::check_packages(&text, packages)?;
+    }
+    let mut found: Vec<_> = configs
+        .into_iter()
+        .map(|(path, text)| (path, CheckText::Utf8(text)))
+        .collect();
+    let sources = files.iter().filter(|file| is_source(file));
+    let sources: Vec<(&str, PathBuf)> = if folder {
+        sources.map(|file| (file.as_str(), at.join(file))).collect()
+    } else {
+        vec![(name, at.clone())]
+    };
+    for (path, source) in sources {
+        let bytes = canoa_host::read_bytes(&source)
+            .map_err(|error| error.to_string())?
+            .ok_or_else(|| format!("{}: the file is gone", source.display()))?;
+        let text = match std::str::from_utf8(&bytes) {
+            Ok(text) => CheckText::Utf8(Arc::from(text)),
+            Err(error) => CheckText::NotUtf8 {
+                prefix: Arc::from(
+                    std::str::from_utf8(&bytes[..error.valid_up_to()])
+                        .expect("prefix before the first UTF-8 error"),
+                ),
+                // Only the expectation scanner sees replacement characters, not the compiler.
+                mark_text: String::from_utf8_lossy(&bytes).into_owned(),
+            },
+        };
+        found.push((path.to_string(), text));
+    }
+    let api = at.join(".canoa/api");
+    let recorded = if folder && api.is_dir() {
+        let mut recorded = Vec::new();
+        for target in ["ts", "rust", "swift", "kotlin"] {
+            if let Some(text) = read(&api.join(format!("{target}.txt")))? {
+                recorded.push((target.to_string(), text));
+            }
+        }
+        Some(recorded)
+    } else {
+        None
+    };
+    let row = if folder {
+        let text = found.iter().find_map(|(path, text)| match text {
+            CheckText::Utf8(text) if path == crate::rows::CASE => Some(text.clone()),
+            _ => None,
+        });
+        crate::rows::load(name, text.as_deref(), |file| read(&at.join(file)))?
+    } else {
+        None
+    };
+    Ok(CheckCase {
+        name: name.to_string(),
+        files: found,
+        missing_folders,
+        recorded,
+        row,
+        command: None,
+        host: host_files(&at, files)?,
+    })
+}
+
+/// A case that runs the binary `canoa` on every file of its folder (testing, section 4.6).
+fn client_case(name: &str, base: &Path, files: &[String], own: bool) -> Result<CheckCase, String> {
+    let text = required(base, COMMAND)?;
+    let Some(line @ ("check" | "check --compile" | "build")) = text.strip_suffix('\n') else {
+        return Err(format!(
+            "{COMMAND} is one line, `check`, `check --compile` or `build`"
+        ));
+    };
+    if !own {
+        return Err("a client case has its own canoa.json".to_string());
+    }
+    let texts = files.iter().filter(|file| *file != COMMAND).map(|file| {
+        let text = required(base, file)?;
+        Ok((file.clone(), CheckText::Utf8(text)))
+    });
+    Ok(CheckCase {
+        name: name.to_string(),
+        files: texts.collect::<Result<_, String>>()?,
+        missing_folders: Vec::new(),
+        recorded: None,
+        row: None,
+        command: Some(line.split(' ').map(str::to_string).collect()),
+        host: Vec::new(),
+    })
+}
+
+/// The target and the name below `host/<target>/`.
+fn host_file(file: &str) -> Option<(Target, &str)> {
+    let (target, name) = file.strip_prefix("host/")?.split_once('/')?;
+    Some((canoa_project::target_by_name(target)?, name))
+}
+
+/// A file below `.canoa/api`, which records the public API of one target.
+fn recorded_api(file: &str) -> bool {
+    file.strip_prefix(".canoa/api/").is_some_and(|name| {
+        let target = name
+            .strip_suffix(".txt")
+            .and_then(canoa_project::target_by_name);
+        target.is_some() || name == ".gitkeep"
+    })
+}
+
+fn host_files(case: &Path, files: &[String]) -> Result<Vec<(Target, String, Arc<str>)>, String> {
+    let host = files
+        .iter()
+        .filter_map(|file| Some((file, host_file(file)?)));
+    host.map(|(file, (target, name))| Ok((target, name.to_string(), required(case, file)?)))
+        .collect()
+}
+
+/// Every file below `root`, by its path with `/`, sorted.
+fn walk(root: &Path) -> Result<Vec<String>, String> {
+    let mut files = Vec::new();
+    let mut pending = vec![root.to_path_buf()];
+    while let Some(dir) = pending.pop() {
+        let entries = canoa_host::folder_entries(&dir).map_err(|error| error.to_string())?;
+        for (path, is_dir) in entries.into_iter().flatten() {
+            if is_dir {
+                pending.push(path);
+            } else {
+                files.push(relative(&path, root)?);
+            }
+        }
+    }
+    files.sort();
+    Ok(files)
+}
+
+/// How many parts the path of a check case has: `<area>-<name>`, or `<name>` in a folder of its area.
+fn check_depth(file: &str) -> usize {
+    match file.split_once('/') {
+        Some((area, _)) if !area.contains('-') => 2,
+        _ => 1,
+    }
+}
+
+/// The files of each case, by the path of the case: its first parts. A file with no more parts is a case whose one
+/// file has an empty name.
+fn group(files: Vec<String>, depth: impl Fn(&str) -> usize) -> BTreeMap<String, Vec<String>> {
+    let mut cases = BTreeMap::<String, Vec<String>>::new();
+    for file in files {
+        let end = file.match_indices('/').nth(depth(&file) - 1);
+        let (case, rest) = match end {
+            Some((at, _)) => (&file[..at], &file[at + 1..]),
+            None => (file.as_str(), ""),
+        };
+        cases
+            .entry(case.to_string())
+            .or_default()
+            .push(rest.to_string());
+    }
+    cases
+}
+
+fn is_source(file: &str) -> bool {
+    file.ends_with(".cn") || file.ends_with(".canoa")
 }
 
 fn read(path: &Path) -> Result<Option<Arc<str>>, String> {
     canoa_host::read_text(path).map_err(|error| error.to_string())
+}
+
+fn required(base: &Path, file: &str) -> Result<Arc<str>, String> {
+    read(&base.join(file))?.ok_or_else(|| format!("{file}: no text"))
 }
 
 struct CaseConfiguration {
@@ -304,13 +532,11 @@ fn configuration_files(project: Arc<str>, base: &Path) -> Result<CaseConfigurati
 fn workspace_files(
     project: Arc<str>,
     base: &Path,
-    sources: &[PathBuf],
+    sources: &[&String],
 ) -> Result<Vec<(String, Arc<str>)>, String> {
     let mut files = configuration_files(project, base)?.files;
     for source in sources {
-        let text =
-            read(source)?.ok_or_else(|| format!("{}: the file is gone", source.display()))?;
-        files.push((relative(source, base)?, text));
+        files.push((source.to_string(), required(base, source)?));
     }
     Ok(files)
 }
@@ -329,83 +555,16 @@ fn relative(path: &Path, base: &Path) -> Result<String, String> {
         .ok_or_else(|| format!("{}: the path is not UTF-8", path.display()))
 }
 
-fn is_main(path: &Path) -> bool {
-    path.file_name()
-        .is_some_and(|name| name == "main.cn" || name == "main.canoa")
-}
-
-/// The `run` cases: a case is a folder below `run/` that holds `main.cn` or `main.canoa`; every
-/// other source file belongs to the nearest case folder above it. Sorted by folder.
-fn group_run(root: &Path, sources: &[PathBuf]) -> Result<Vec<(PathBuf, Vec<PathBuf>)>, String> {
-    let mut cases: Vec<(PathBuf, Vec<PathBuf>)> = Vec::new();
-    for dir in sources
-        .iter()
-        .filter(|path| is_main(path))
-        .filter_map(|path| path.parent())
-    {
-        if !cases.iter().any(|(known, _)| known == dir) {
-            cases.push((dir.to_path_buf(), Vec::new()));
-        }
-    }
-    cases.sort();
-    for source in sources {
-        let owner = cases
-            .iter_mut()
-            .filter(|(dir, _)| source.starts_with(dir))
-            .max_by_key(|(dir, _)| dir.components().count())
-            .ok_or_else(|| {
-                format!(
-                    "{}: no case folder holds this file; a case folder below {} holds main.cn or main.canoa",
-                    source.display(),
-                    root.display()
-                )
-            })?;
-        owner.1.push(source.clone());
-    }
-    Ok(cases)
-}
-
-/// The `check` cases: the name, the folder of the workspace, whether the case is a folder, and the
-/// sources; sorted by name.
-type CheckGroup = (String, PathBuf, bool, Vec<PathBuf>);
-
-fn group_check(root: &Path, sources: &[PathBuf]) -> Result<Vec<CheckGroup>, String> {
-    let mut cases: Vec<CheckGroup> = Vec::new();
-    for source in sources {
-        let name = relative(source, root)?;
-        let parts: Vec<&str> = name.split('/').collect();
-        if parts.len() == 1 || (parts.len() == 2 && !parts[0].contains('-')) {
-            let base = source.parent().unwrap_or(root).to_path_buf();
-            cases.push((name.clone(), base, false, vec![source.clone()]));
-            continue;
-        }
-        let depth = if parts[0].contains('-') { 1 } else { 2 };
-        let folder = parts[..depth].join("/");
-        match cases.iter_mut().find(|(known, ..)| *known == folder) {
-            Some(case) => case.3.push(source.clone()),
-            None => cases.push((
-                folder.clone(),
-                root.join(&folder),
-                true,
-                vec![source.clone()],
-            )),
-        }
-    }
-    cases.sort();
-    Ok(cases)
-}
-
 /// `expected.end` (TEST1) in the form of the report: `exit: <code>` or `trap: <first line>`.
 pub fn parse_end(text: &str) -> Result<String, String> {
-    let line = text.strip_suffix('\n').unwrap_or(text);
-    let line = line.strip_suffix('\r').unwrap_or(line);
-    if let Some(code) = line.strip_prefix("exit: ")
-        && let Ok(code) = code.parse::<u8>()
-    {
-        return Ok(format!("exit: {code}"));
+    if text == "exit: 0\n" {
+        return Err("a case that ends with `exit: 0` has no expected.end".to_string());
     }
-    match line.strip_prefix("trap: ") {
-        Some(kind) if !kind.is_empty() && !kind.contains('\n') => Ok(line.to_string()),
+    let line = text.strip_suffix('\n').filter(|line| !line.contains('\n'));
+    let exit = |code: &str| code.parse().is_ok_and(|n: u8| n.to_string() == code);
+    match line.and_then(|line| line.split_once(": ")) {
+        Some(("exit", code)) if exit(code) => Ok(format!("exit: {code}")),
+        Some(("trap", kind)) if !kind.is_empty() => Ok(format!("trap: {kind}")),
         _ => Err("the end is one line, `exit: <0 to 255>` or `trap: <the first line after canoa: trap: >`".to_string()),
     }
 }
@@ -426,18 +585,28 @@ pub fn parse_engines(text: &str) -> Result<(bool, bool), String> {
 }
 
 /// One argument per line of `args.txt` (TEST1).
-pub fn parse_args(text: &str) -> Vec<String> {
-    text.lines().map(str::to_string).collect()
+pub fn parse_args(text: &str) -> Result<Vec<String>, String> {
+    if !text.is_empty() && !text.ends_with('\n') {
+        return Err("args.txt: the last line has no line feed".to_string());
+    }
+    let lines = text.split_terminator('\n');
+    Ok(lines.map(str::to_string).collect())
 }
 
 #[cfg(test)]
 mod tests {
-    use expect_test::expect;
-
     use super::*;
 
-    fn paths(list: &[&str]) -> Vec<PathBuf> {
-        list.iter().map(PathBuf::from).collect()
+    fn names(list: &[&str]) -> Vec<String> {
+        list.iter().map(ToString::to_string).collect()
+    }
+
+    /// The gate of M3. `load` allows a key with no case until `met.txt` names `m3`.
+    #[test]
+    fn every_key_has_its_row_cases() {
+        let suite = load(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests")).unwrap();
+        let names: Vec<_> = suite.check.iter().map(|case| case.name.as_str()).collect();
+        assert_eq!(crate::rows::check_set(&names, true), Ok(()));
     }
 
     #[test]
@@ -477,51 +646,114 @@ mod tests {
     }
 
     #[test]
-    fn a_run_case_is_a_folder_with_main() {
-        let sources = paths(&[
-            "/t/run/modules/both/main.cn",
-            "/t/run/modules/both/util.canoa",
-            "/t/run/modules/both/lib/deep.cn",
-            "/t/run/numbers/forms/main.canoa",
+    fn a_case_holds_the_files_below_its_folder() {
+        let files = names(&[
+            "check-a.cn",
+            "modules/both/lib/deep.cn",
+            "modules/both/main.cn",
         ]);
-        expect![[r#"
-            [
-                (
-                    "/t/run/modules/both",
-                    [
-                        "/t/run/modules/both/main.cn",
-                        "/t/run/modules/both/util.canoa",
-                        "/t/run/modules/both/lib/deep.cn",
-                    ],
-                ),
-                (
-                    "/t/run/numbers/forms",
-                    [
-                        "/t/run/numbers/forms/main.canoa",
-                    ],
-                ),
-            ]
-        "#]]
-        .assert_debug_eq(&group_run(Path::new("/t/run"), &sources).unwrap());
-        let stray = group_run(Path::new("/t/run"), &paths(&["/t/run/a/b/util.cn"])).unwrap_err();
-        assert!(stray.starts_with("/t/run/a/b/util.cn: no case folder holds this file"));
+        let run = group(files.clone(), |_| 2);
+        assert_eq!(run["modules/both"], ["lib/deep.cn", "main.cn"]);
+        assert_eq!(run["check-a.cn"], [""]);
+        let check = group(files, check_depth);
+        assert_eq!(check["modules/both"], ["lib/deep.cn", "main.cn"]);
+        assert_eq!(check["check-a.cn"], [""]);
     }
 
     #[test]
-    fn a_check_case_is_a_file_or_a_folder() {
-        let root = Path::new("/t/check");
-        let folder = root.join("modules").join("same");
-        let area = root.join("numbers");
-        let first = folder.join("util.canoa");
-        let second = folder.join("util.cn");
-        let file = area.join("plus.cn");
-        let sources = [first.clone(), second.clone(), file.clone()];
+    fn the_files_of_a_case_give_its_entry() {
+        let of = |area, files: &[&str]| entry(area, &names(files));
+        assert_eq!(of("modules", &["main.cn", "util.canoa"]), Ok(Entry::Main));
+        assert_eq!(of("numbers", &["main.canoa"]), Ok(Entry::Main));
+        assert_eq!(of("ffi", &["main.ts", "todos.cn"]), Ok(Entry::Ts));
+        assert_eq!(of("tests", &["sums.cn", "lib/main.cn"]), Ok(Entry::Tests));
+        assert!(of("tests", &["main.cn"]).is_err());
+        assert!(of("modules", &["util.cn"]).is_err());
+        assert!(of("modules", &["main.cn", "main.canoa"]).is_err());
+        assert!(of("ffi", &["main.cn", "main.ts"]).is_err());
+    }
+
+    /// A case folder below `target`, with the given files. Each call has its own name.
+    fn loaded(name: &str, files: &[(&str, &str)]) -> Result<RunCase, String> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/conformance-cases");
+        let dir = root.join(name);
+        canoa_host::fresh_folder(&dir).unwrap();
+        for (path, text) in files {
+            assert!(canoa_host::create_file(&dir.join(path), text.as_bytes()).unwrap());
+        }
+        let packages = r#"{"devDependencies":{"left":"1.2.3"}}"#;
+        run_case(&root, name, "c0001".into(), &walk(&dir)?, packages)
+    }
+
+    #[test]
+    fn a_run_case_has_only_the_files_of_the_chapter() {
+        let main = ("main.cn", "export fn main() {}");
+        let case = |name: &str, more: (&str, &str)| loaded(name, &[main, more]).err();
+        assert_eq!(case("syntax/fine", ("host/ts/host.ts", "")), None);
         assert_eq!(
-            group_check(root, &sources).unwrap(),
-            [
-                ("modules/same".into(), folder, true, vec![first, second]),
-                ("numbers/plus.cn".into(), area, false, vec![file]),
-            ]
+            case("syntax/other", ("notes.md", "")).unwrap(),
+            "no file of a run case has the name notes.md"
+        );
+        let package = |version: &str| format!(r#"{{"dependencies":{{"left":"{version}"}}}}"#);
+        assert_eq!(
+            case("foreign/same", ("package.json", &package("1.2.3"))),
+            None
+        );
+        assert_eq!(
+            case("foreign/newer", ("package.json", &package("1.2.4"))).unwrap(),
+            "package.json: tests/conformance/package.json does not hold left 1.2.4"
+        );
+        assert_eq!(
+            case("nowhere/a", ("a.cn", "")).unwrap(),
+            "`nowhere` is no area"
+        );
+        assert!(case("syntax/a.b", ("a.cn", "")).is_some());
+        assert!(distinct(["a/B", "a/b"].into_iter()).is_err());
+    }
+
+    #[test]
+    fn the_project_of_a_run_case_fits_the_shared_native_project() {
+        let case = |name: &str, entry: &str, project: &str| {
+            loaded(name, &[(entry, ""), ("canoa.json", project)]).err()
+        };
+        let project = |targets: &str| format!(r#"{{"src":".","targets":{{{targets}}}}}"#);
+        let node = r#""ts":{"platform":"node"}"#;
+        assert_eq!(case("ffi/ts", "main.ts", &project(node)), None);
+        assert_eq!(
+            case(
+                "ffi/two",
+                "main.ts",
+                &project(&format!(r#"{node},"rust":{{}}"#))
+            )
+            .unwrap(),
+            "canoa.json: a case with main.ts configures the target ts only"
+        );
+        assert_eq!(
+            case(
+                "ffi/web",
+                "main.cn",
+                &project(r#""ts":{"platform":"browser"}"#)
+            )
+            .unwrap(),
+            "canoa.json: the platform of ts is node"
+        );
+        assert_eq!(
+            case(
+                "ffi/swift",
+                "main.cn",
+                &project(r#""swift":{"module":"App"}"#)
+            )
+            .unwrap(),
+            "canoa.json: the module of swift is Conformance"
+        );
+        let kotlin = r#""kotlin":{"package":"app","platform":"jvm"}"#;
+        assert_eq!(
+            case("ffi/kotlin", "main.cn", &project(kotlin)).unwrap(),
+            "canoa.json: the package of kotlin is conformance"
+        );
+        assert_eq!(
+            case("ffi/src", "main.cn", r#"{"targets":{"rust":{}}}"#).unwrap(),
+            "canoa.json: the source folder of a case is `.`"
         );
     }
 
@@ -529,9 +761,12 @@ mod tests {
     fn the_end_has_two_forms() {
         assert_eq!(parse_end("exit: 3\n"), Ok("exit: 3".to_string()));
         assert_eq!(
-            parse_end("trap: integer overflow\r\n"),
+            parse_end("trap: integer overflow\n"),
             Ok("trap: integer overflow".to_string())
         );
+        assert!(parse_end("trap: integer overflow").is_err());
+        assert!(parse_end("exit: 0\n").is_err());
+        assert!(parse_end("exit: 03\n").is_err());
         assert!(parse_end("exit: 256\n").is_err());
         assert!(parse_end("trap: \n").is_err());
         assert!(parse_end("trap: a\nb\n").is_err());
@@ -548,8 +783,9 @@ mod tests {
 
     #[test]
     fn args_are_one_on_each_line() {
-        assert_eq!(parse_args("a b\n\nc\n"), ["a b", "", "c"]);
-        assert!(parse_args("").is_empty());
+        assert_eq!(parse_args("a b\n\nc\n").unwrap(), ["a b", "", "c"]);
+        assert!(parse_args("").unwrap().is_empty());
+        assert!(parse_args("a").is_err());
     }
 
     #[test]

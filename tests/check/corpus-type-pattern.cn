@@ -1,0 +1,29 @@
+// POC program `test/ts/type-pattern.ns`, as a check case. A union of types is the error `union-type`
+// (TYP4: an enum with payloads replaces it), and a type used as a pattern (`n: float`, `string(s)`) is
+// not a pattern (SYN6): the error is `expected-token` at the `:` or the `(`, and the name `s` of the
+// last pattern is then unknown. The arms keep the guard as `if (cond)`.
+type Size = float | string //~ union-type
+type Value = int | bool | string //~ union-type
+
+fn width(w: Size): string {
+  return match (w) {
+    n: float if (n > 100.0) => "wide", //~ expected-token
+    n: float => `${n}dp`, //~ expected-token
+    s: string => s, //~ expected-token
+  }
+}
+
+fn kind(v: Value): string {
+  return match (v) {
+    _: int => "int", //~ expected-token
+    b: bool => b ? "yes" : "no", //~ expected-token
+    string(s) => `text ${s}`, //~ expected-token unknown-name
+  }
+}
+
+export fn main() {
+  const sizes: Size[] = [12.5, "auto", 500.0]
+  for (const s of sizes) { print(width(s)) }
+  const values: Value[] = [1, true, "x"]
+  print(values.map((v) => kind(v)).join(" | "))
+}

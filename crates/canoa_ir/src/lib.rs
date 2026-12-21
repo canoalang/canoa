@@ -2,14 +2,17 @@
 //! with its span maps, and what a printer gives back.
 
 mod classes;
+mod copies;
 mod dump;
 mod float_text;
 mod intrinsic;
+mod map_update;
 mod nodes;
 mod output;
 mod record_dependencies;
 mod substitution;
 mod validate;
+pub mod walk;
 mod writer;
 
 use canoa_base::ids;
@@ -18,6 +21,7 @@ pub use validate::{validate, validate_pattern};
 
 pub use float_text::{float_literal, float_text};
 pub use intrinsic::*;
+pub use map_update::*;
 pub use nodes::*;
 pub use output::*;
 pub use writer::*;

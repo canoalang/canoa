@@ -1,0 +1,17 @@
+// A module that sugar-ns imports as a namespace.
+export enum Shape { Circle(radius: float), Square(side: float) }
+
+export type Box = { w: int, h: int }
+
+export fn area(b: Box): int {
+  return b.w * b.h
+}
+
+export fn describe(s: Shape): string {
+  return match (s) {
+    .Circle(r) => `circle ${r}`,
+    .Square(a) => `square ${a}`,
+  }
+}
+
+export const unit: Box = { w: 1, h: 1 }

@@ -1,0 +1,36 @@
+// Port of the POC program `examples/legacy/l14` (filter and map pipelines with closures).
+// Edits: S6 (`s.name.length` becomes `s.name.count()`), S27 (`class` is reserved for later, so the
+// constant is `class_`).
+type Student = { name: string, score: int }
+
+fn curve(xs: Student[], bonus: int): Student[] {
+  return xs.map((s) => ({ name: s.name, score: s.score + bonus }))
+}
+
+fn passing(xs: Student[], cutoff: int): Student[] {
+  return xs.filter((s) => s.score >= cutoff)
+}
+
+fn describe(xs: Student[]): string {
+  let out = ""
+  for (const s of xs) { out += `${s.name}:${s.score} ` }
+  return out
+}
+
+export fn main() {
+  const class_: Student[] = [
+    { name: "ana", score: 48 },
+    { name: "bo", score: 71 },
+    { name: "cy", score: 55 },
+    { name: "di", score: 39 },
+    { name: "ed", score: 62 },
+  ]
+  const cutoff = 60
+  print(describe(passing(class_, cutoff)))
+  const curved = curve(class_, 7)
+  print(describe(passing(curved, cutoff)))
+  const names = passing(curved, cutoff).map((s) => s.name.count())
+  print(`${names.length} ${names[0]} ${names[1]}`)
+  const scores = curved.map((s) => s.score).filter((n) => n % 2 == 1)
+  print(`${scores.length} ${scores[0]} ${class_[0].score}`)
+}

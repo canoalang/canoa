@@ -1,0 +1,23 @@
+// Port of the POC program `examples/legacy/r01` (inferred result types, inline records, string methods).
+// Edits: S5 (`fn origin()`, `fn label(p: Point)` and `fn moved(dx: int)` write their result types).
+type Point = { x: int, y: int }
+
+fn origin(): Point { return { x: 0, y: 0 } }
+fn label(p: Point): string { return `(${p.x}, ${p.y})` }
+fn moved(dx: int): { x: int, y: int, type: string } {
+  const o = origin()
+  return { x: o.x + dx, y: o.y, type: "moved" }
+}
+
+export fn main() {
+  const a = { name: "box", size: 3, tags: ["a", "b"] }
+  let b = { ...a, size: 4 }
+  b.size += 1
+  const m = moved(5)
+  const q: Point = { x: m.x, y: m.y }
+  print(`${a.name} ${a.size} ${b.size} ${b.tags.length} ${m.type} ${label(q)}`)
+  print(`${a == { name: "box", size: 3, tags: ["a", "b"] }}`)
+  const t = "  Hello World  "
+  print(`[${t.trim()}] ${t.toLowerCase().trim()} ${t.toUpperCase().trim()}`)
+  print(`${t.includes("World")} ${t.includes("")} ${t.includes("x")} ${t.trim().startsWith("He")} ${t.trim().endsWith("ld")} ${t.startsWith("He")}`)
+}

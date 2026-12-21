@@ -1,0 +1,9 @@
+// `p + q` in index position traps with `index out of range`, not `integer overflow`, in the plain and the fast form.
+fn sum(xs: int[], p: int, q: int): int {
+  if (p < 0 || q < 0) { return -1 }
+  return xs[p + q]
+}
+
+export fn main() {
+  print(sum([1, 2, 3], int.MAX, int.MAX))
+}

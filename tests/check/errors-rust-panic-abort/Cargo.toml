@@ -1,0 +1,16 @@
+[workspace]
+
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2024"
+
+[profile.release]
+panic = "abort"
+
+[profile.small]
+inherits = "release"
+panic = "abort"
+
+[profile.test]
+panic = "abort"

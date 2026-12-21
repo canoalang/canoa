@@ -1,29 +1,6 @@
 //! Build test programs, restart stopped runs, and compare their observable results.
 use super::*;
-use canoa_project::{CliTestTarget, TestCase, TestResult, parse_test_run};
-
-pub(super) struct CaseReport {
-    case: TestCase,
-    targets: Vec<(Target, Option<TestResult>)>,
-}
-impl CaseReport {
-    fn runs(&self) -> impl Iterator<Item = &(Target, Option<TestResult>)> {
-        self.targets.iter().filter(|(_, result)| result.is_some())
-    }
-    fn differs(&self) -> bool {
-        let mut runs = self.runs().filter_map(|(_, result)| result.as_ref());
-        let Some(first) = runs.next() else {
-            return false;
-        };
-        runs.any(|run| run.line != first.line || run.output != first.output)
-    }
-    pub(super) fn failed(&self) -> bool {
-        self.differs() || self.runs().any(|(_, result)| !result.as_ref().unwrap().ok)
-    }
-    fn needs_host(&self) -> bool {
-        self.targets.iter().any(|(_, result)| result.is_none())
-    }
-}
+use canoa_project::{CliTestTarget, DIFFERENCES, TestCase, TestResult, add_result, run_tests};
 
 pub(super) fn run(args: &Args, cwd: &Path) -> Out {
     let mut report = Report::default();
@@ -68,7 +45,7 @@ fn prepare(args: &Args, cwd: &Path, report: &mut Report) -> Result<(), Failure> 
     };
     let mut plans = Vec::new();
     for target in targets {
-        let plan = match snapshot.test_plan(target, run::system_platform(), debug) {
+        let plan = match snapshot.test_plan(target, canoa_host::system_platform(), debug) {
             Ok(plan) => plan,
             Err(error) => {
                 report
@@ -78,28 +55,12 @@ fn prepare(args: &Args, cwd: &Path, report: &mut Report) -> Result<(), Failure> 
             }
         };
         let mut runnable = Vec::new();
-        let mut positions = Vec::new();
         for (index, case) in plan.tests.iter().enumerate() {
-            let position = report
-                .tests
-                .iter()
-                .position(|test| test.case.file == case.file && test.case.index == case.index)
-                .unwrap_or_else(|| {
-                    report.tests.push(CaseReport {
-                        case: case.clone(),
-                        targets: vec![],
-                    });
-                    report.tests.len() - 1
-                });
-            if plan
-                .excluded
-                .iter()
-                .any(|exclusion| exclusion.test == index)
-            {
-                report.tests[position].targets.push((target, None));
+            let excluded = (plan.excluded.iter()).any(|exclusion| exclusion.test == index);
+            if excluded {
+                add_result(&mut report.tests, case, target, None);
             } else {
                 runnable.push(case.clone());
-                positions.push(position);
             }
         }
         if let Some(failure) = canoa_host::check_scratch_tools(&root, target, true) {
@@ -113,9 +74,9 @@ fn prepare(args: &Args, cwd: &Path, report: &mut Report) -> Result<(), Failure> 
             );
             continue;
         }
-        plans.push((target, plan, runnable, positions));
+        plans.push((target, plan, runnable));
     }
-    for (target, plan, runnable, positions) in plans {
+    for (target, plan, runnable) in plans {
         let clock = Stopwatch::start();
         let built = snapshot.build(&Request {
             files: Files::Some(plan.scratch.files.clone()),
@@ -200,62 +161,27 @@ fn prepare(args: &Args, cwd: &Path, report: &mut Report) -> Result<(), Failure> 
             continue;
         };
         let clock = Stopwatch::start();
-        let mut start = 0;
-        while start < runnable.len() {
-            let arguments = if start == 0 {
-                vec![]
-            } else {
-                vec![OsString::from(runnable[start].name.as_ref())]
-            };
-            let captured = match launch.capture(&arguments, &root) {
-                Ok(captured) => captured,
-                Err(error) => {
-                    skip(
-                        report,
-                        target,
-                        Failure {
-                            kind: "host",
-                            message: error.to_string(),
-                        },
-                    );
-                    break;
-                }
-            };
-            let parsed = parse_test_run(
-                &runnable,
-                start,
-                captured.exit,
-                &captured.stdout,
-                &captured.stderr,
+        let mut results = Vec::new();
+        let ran = run_tests(&runnable, &mut results, |start| {
+            let arguments: Vec<OsString> = start.map(Into::into).into_iter().collect();
+            launch.capture(&arguments, &root)
+        });
+        for result in results {
+            let case = &runnable[result.test];
+            add_result(&mut report.tests, case, target, Some(result));
+        }
+        if let Err(error) = ran {
+            skip(
+                report,
+                target,
+                Failure {
+                    kind: "host",
+                    message: error.to_string(),
+                },
             );
-            for result in parsed.results {
-                let position = positions[result.test];
-                report.tests[position].targets.push((target, Some(result)));
-            }
-            match parsed.restart {
-                Some(next) if next > start => start = next,
-                Some(_) => {
-                    return Err(Failure {
-                        kind: "internal",
-                        message: "The test protocol did not advance.".into(),
-                    });
-                }
-                None => break,
-            }
         }
         report.timings.push(("run".into(), clock.elapsed()));
     }
-    for test in &mut report.tests {
-        test.targets.sort_by_key(|(target, _)| match target {
-            Target::Ts => 0,
-            Target::Rust => 1,
-            Target::Swift => 2,
-            Target::Kotlin => 3,
-        });
-    }
-    report
-        .tests
-        .sort_by(|a, b| (&a.case.module, a.case.index).cmp(&(&b.case.module, b.case.index)));
     Ok(())
 }
 fn has_errors(report: &Report) -> bool {
@@ -287,7 +213,7 @@ pub(super) fn render(args: &Args, report: &Report, out: &mut Out) {
         if test.targets.is_empty() {
             continue;
         }
-        let rendered = test_text(test);
+        let rendered = test.text();
         let ran = test.runs().next().is_some();
         let result = if test.failed() {
             failed += 1;
@@ -388,74 +314,6 @@ pub(super) fn render(args: &Args, report: &Report, out: &mut Out) {
         }
     }
 }
-fn test_text(test: &CaseReport) -> String {
-    let mut rendered = String::new();
-    let runs: Vec<_> = test.runs().collect();
-    if test.differs() {
-        let _ = writeln!(rendered, "FAILED {}", test.case.name);
-        let outputs_differ = runs
-            .windows(2)
-            .any(|pair| pair[0].1.as_ref().unwrap().output != pair[1].1.as_ref().unwrap().output);
-        for (target, result) in &runs {
-            let result = result.as_ref().unwrap();
-            let line = String::from_utf8_lossy(&result.line);
-            let status = if result.ok {
-                "ok"
-            } else {
-                line.strip_prefix(&format!("FAILED {}: ", test.case.name))
-                    .unwrap_or(&line)
-            };
-            let _ = writeln!(
-                rendered,
-                "  {}: {}{status}",
-                target_name(*target),
-                if result.ok { "" } else { "FAILED: " }
-            );
-            if outputs_differ {
-                if result.output.is_empty() {
-                    rendered.push_str("    (no output)\n");
-                } else {
-                    for line in String::from_utf8_lossy(&result.output).split_terminator('\n') {
-                        let _ = writeln!(rendered, "    | {line}");
-                    }
-                    if !result.output.ends_with(b"\n") {
-                        rendered.push_str("    (no line feed at the end)\n");
-                    }
-                }
-            }
-        }
-    } else if let Some((_, result)) = runs.first() {
-        let result = result.as_ref().unwrap();
-        let _ = writeln!(rendered, "{}", String::from_utf8_lossy(&result.line));
-    }
-    for (target, result) in &runs {
-        let result = result.as_ref().unwrap();
-        if !result.stderr.is_empty() {
-            if test.differs() {
-                let _ = writeln!(rendered, "  {} standard error:", target_name(*target));
-            }
-            rendered.push_str(&String::from_utf8_lossy(&result.stderr));
-            if !result.stderr.ends_with(b"\n") {
-                rendered.push('\n');
-            }
-        }
-    }
-    let hosts: Vec<_> = test
-        .targets
-        .iter()
-        .filter(|(_, result)| result.is_none())
-        .map(|(target, _)| target_name(*target))
-        .collect();
-    if !hosts.is_empty() {
-        let _ = writeln!(
-            rendered,
-            "needs the host project: {} ({})",
-            test.case.name,
-            hosts.join(", ")
-        );
-    }
-    rendered
-}
 fn failure_location(case: &TestCase, result: &TestResult) -> Option<(String, String, u32)> {
     let line = std::str::from_utf8(&result.line).ok()?;
     let text = line.strip_prefix(&format!("FAILED {}: ", case.name))?;
@@ -467,10 +325,11 @@ fn failure_location(case: &TestCase, result: &TestResult) -> Option<(String, Str
     }
     Some((text.into(), case.source.to_string(), case.line))
 }
-const DIFFERENCES: &str = "\nResults differ between targets. These are the differences that G10 allows:\n  1. time and memory use\n  2. which ready task runs next\n  3. the last bit of a Math function that is not exact\n  4. the case mapping of a character newer than the oldest supported Unicode version\n  5. the content of a place whose change was in progress when a trap unwound\n  6. on Swift, and on Rust with panic = \"abort\", a trap always stops the process\n  7. the calls of the comparator of sort and toSorted\n  8. limits: recursion depth, memory, the size of a collection\n  9. the text of a trap after the first line\n  10. a string from foreign code that holds half of a surrogate pair\n  11. values from outside: clocks, the environment, arguments, the network, foreign code\nA test whose output depends on one of these points has more than one correct result.\nIn portable code, a difference that no point explains is a bug of Canoa (G1).\n";
 
 #[cfg(test)]
 mod tests {
+    use canoa_project::CaseReport;
+
     use super::*;
     fn case(targets: Vec<(Target, Option<TestResult>)>) -> CaseReport {
         CaseReport {
@@ -603,7 +462,7 @@ mod tests {
                 diagnostics: vec![(
                     FileId(11),
                     Diagnostic::new(
-                        Code(2121),
+                        canoa_base::Code(2121),
                         canoa_base::Span::default(),
                         "Expected int, found string.",
                     ),
@@ -641,7 +500,7 @@ mod tests {
                 tests: vec![make()],
                 diagnostics: vec![(
                     FileId(10),
-                    Diagnostic::new(Code(code), canoa_base::Span::default(), "error"),
+                    Diagnostic::new(canoa_base::Code(code), canoa_base::Span::default(), "error"),
                 )],
                 ..Report::default()
             };

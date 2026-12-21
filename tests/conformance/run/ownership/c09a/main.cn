@@ -1,0 +1,12 @@
+// C09a: `todos.length` is read before the `&` access of the same call starts (values first), so the call is legal.
+type Counter = { n: int }
+
+fn addLen(&c: Counter, len: int) {
+  c.n += len
+}
+
+export fn main() {
+  let todos: Counter[] = [{ n: 1 }, { n: 5 }]
+  addLen(&todos[0], todos.length)
+  print(`${todos[0].n} ${todos[1].n}`)
+}

@@ -1,0 +1,30 @@
+// POC program `test/ts/sugar-alt-bind.ns`, ported with the same output. Edits: `enum Shape` and
+// `.Variant` patterns (S2); the alternatives are `p | q` and a guard is `if (cond)`; block bodies (S5).
+// Row 18: alternatives that bind the same names (`.Circle(r) | .Square(r) =>`).
+enum Shape { Circle(radius: float), Square(side: float), Rect(width: float, height: float), Empty }
+
+fn size(s: Shape): float {
+  return match (s) {
+    .Circle(r) | .Square(r) => r * 2.0,
+    .Rect(w, h) => w + h,
+    .Empty => 0.0,
+  }
+}
+
+fn tag(s: Shape): string {
+  return match (s) {
+    .Circle(r) | .Square(r) if (r > 3.0) => `big ${r}`,
+    .Circle(_) | .Square(_) => "small",
+    .Rect(_, _) | .Empty => "other",
+  }
+}
+
+export fn main() {
+  print(size(.Circle(1.5)))
+  print(size(.Square(2.0)))
+  print(size(.Rect(2.0, 3.0)))
+  print(size(.Empty))
+  print(tag(.Circle(5.0)))
+  print(tag(.Square(1.0)))
+  print(tag(.Empty))
+}

@@ -1,0 +1,43 @@
+// Port of the POC program `examples/legacy/l38` (subsets by doubling, then filters by sum and size).
+// Edits: S1 (`0..7` becomes `0..=7`).
+fn subsets(items: int[]): int[][] {
+  let all: int[][] = [[]]
+  for (const x of items) {
+    let more: int[][] = []
+    for (const s of all) {
+      let t = s
+      t.push(x)
+      more.push(t)
+    }
+    all = [...all, ...more]
+  }
+  return all
+}
+
+fn sum(xs: int[]): int {
+  let total = 0
+  for (const x of xs) { total += x }
+  return total
+}
+
+fn show(xs: int[]): string {
+  let line = "{"
+  for (const x of xs) { line += `${x} ` }
+  return line + "}"
+}
+
+export fn main() {
+  const all = subsets([2, 3, 5, 7])
+  print(`${all.length}`)
+  let first = ""
+  for (const i of 0..=7) { first += show(all[i]) + " " }
+  print(first)
+  const target = all.filter((s) => sum(s) == 10)
+  let hits = ""
+  for (const s of target) { hits += show(s) + " " }
+  print(`sum 10: ${hits}`)
+  const pairs = all.filter((s) => s.length == 2)
+  print(`pairs: ${pairs.length} first ${show(pairs[0])} last ${show(pairs[5])}`)
+  const biggest = all[15]
+  print(`${show(biggest)} ${sum(biggest)} ${show(all[0])}`)
+}

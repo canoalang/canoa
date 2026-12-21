@@ -1,0 +1,30 @@
+fn f(): int {
+  print("f ran")
+  return 1
+}
+
+export fn sum(xs: int[], p: int, q: int): int {
+  if (p < 0 || q < 0) { return -1 }
+  return xs[p + q]
+}
+
+export fn scaled(xs: int[], a: int, b: int, c: int): int {
+  if (a < 0 || b < 0 || c < 0) { return -1 }
+  return xs[(a + b) * c]
+}
+
+export fn put(&ys: int[], p: int, q: int) {
+  if (p < 0 || q < 0) { return }
+  ys[p * q] = f()
+}
+
+export fn matmul(a: float[], b: float[], &c: float[], n: int) {
+  for (const i of 0..<n) {
+    for (const k of 0..<n) {
+      const aik = a[i * n + k]
+      for (const j of 0..<n) {
+        c[i * n + j] += aik * b[k * n + j]
+      }
+    }
+  }
+}

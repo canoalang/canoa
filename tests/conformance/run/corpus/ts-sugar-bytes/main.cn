@@ -1,0 +1,20 @@
+// POC program `test/ts/sugar-bytes.ns`, ported with the same output. Cause: STR. `b"..."` is
+// `"...".bytes()`, a `Bytes` value, not a list of `int` (STR6, S15): `sum` takes `Bytes` and adds the
+// `u8` values of `toArray()` as `int`; `abc[1]` reads a `u8`; the empty `int[]` is the `Bytes` of `""`.
+// Row 70 (part): the UTF-8 bytes of a string, with values from 0 to 255.
+fn sum(bytes: Bytes): int {
+  let n = 0
+  for (const b of bytes.toArray()) { n += int(b) }
+  return n
+}
+
+export fn main() {
+  const abc = "abc".bytes()
+  print(abc.length)
+  print(abc[1])
+  print(sum("AB\n".bytes()))
+  print("é".bytes().length)
+  print("\u{41}\u{1F600}".bytes().length)
+  const empty = "".bytes()
+  print(empty.length)
+}

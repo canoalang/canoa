@@ -1,0 +1,12 @@
+// C09b: two `&` arguments through one array overlap (X1), because an index matches every index.
+fn exchange(&a: int, &b: int) {
+  const t = a
+  a = b
+  b = t
+}
+
+export fn main() {
+  let xs = [1, 2, 3]
+  exchange(&xs[0], &xs[2]) //~ X1
+  print(xs.join(","))
+}

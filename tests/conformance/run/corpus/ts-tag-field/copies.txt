@@ -1,0 +1,7 @@
+main.canoa:8:12  copy  used-later  one string  tag
+main.canoa:13:18  copy  param-stored  one string  s
+main.canoa:20:16  copy  changes-while-viewed  one Node  n
+main.canoa:25:14  copy  changes-while-viewed  one Tagged  t
+main.canoa:29:23  copy  used-later  one Tagged  t
+main.canoa:30:15  copy  changes-while-viewed  a list of Tagged  ts
+6 copies: used-later 2, changes-while-viewed 3, param-stored 1

@@ -8,3 +8,7 @@ tests/check/syntax/invalid-utf8/broken.cn binary
 
 # Preserve the deliberately lone CR in this lexer fixture.
 tests/check/syntax-lone-cr.cn binary
+
+# Preserve the carriage returns that these programs print.
+tests/conformance/run/prelude/string-lines/expected.txt -text
+tests/conformance/run/prelude/string-trimStart/expected.txt -text

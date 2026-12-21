@@ -1,0 +1,22 @@
+// Port of the POC program `examples/legacy/e03` (value semantics of nested records and arrays).
+// No edit by hand: `a.tags.length` of an array and the whole program keep their form.
+public type Address = { city: string, zip: string }
+public type User = { name: string, address: Address, tags: string[] }
+
+fn moved(u: User, city: string): User {
+  let r = u
+  r.address.city = city
+  return r
+}
+
+export fn main() {
+  let a: User = { name: "Ana", address: { city: "Recife", zip: "50000" }, tags: ["admin"] }
+  const b = a
+  a.address.city = "Rio"
+  a.tags.push("dev")
+  const c = moved(a, "Natal")
+  print(`${a.address.city} ${a.tags.length}`)
+  print(`${b.address.city} ${b.tags.length}`)
+  print(`${c.address.city} ${c.tags.length}`)
+  print(`${a == c} ${a == { ...c, address: { city: "Rio", zip: "50000" } }}`)
+}

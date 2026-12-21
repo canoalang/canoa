@@ -1,0 +1,42 @@
+// Port of the POC program `examples/legacy/l27` (anagram groups: the sorted letters are the key of a Map).
+// Edits: `split("")` becomes `chars()` (STR2) and `key += c` becomes `key += string(c)` (a `char` is not a
+// `string`), S8 (the `bool` comparator `a < b` on strings becomes the plain `sort()`, ascending by
+// scalar), S9 (`{}` becomes `Map()`).
+fn sortedLetters(w: string): string {
+  let letters = w.chars()
+  letters.sort()
+  let key = ""
+  for (const c of letters) { key += string(c) }
+  return key
+}
+
+fn groupAnagrams(words: string[]): Map<string, string[]> {
+  let groups: Map<string, string[]> = Map()
+  for (const w of words) {
+    const k = sortedLetters(w)
+    let g = groups.get(k) ?? []
+    g.push(w)
+    groups.set(k, g)
+  }
+  return groups
+}
+
+fn show(xs: string[]): string {
+  let out = ""
+  for (const x of xs) { out += `${x} ` }
+  return out
+}
+
+export fn main() {
+  const words = ["listen", "google", "silent", "gogole", "enlist", "cat", "act", "tac", "dog"]
+  const groups = groupAnagrams(words)
+  for (const k of groups.keys()) {
+    const g = groups.get(k) ?? []
+    if (g.length > 1) { print(`${k}: ${show(g)}`) }
+  }
+  let single = 0
+  for (const k of groups.keys()) {
+    if ((groups.get(k) ?? []).length == 1) { single += 1 }
+  }
+  print(`${groups.keys().length} groups, ${single} single`)
+}

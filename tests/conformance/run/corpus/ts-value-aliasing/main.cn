@@ -1,0 +1,84 @@
+// POC program `test/ts/value-aliasing.ns`, ported; the golden file is new (one line differs). Edits:
+// records are no `Set` element and no `Map` key in 0.1 (TYP5: [next]), so the keys are `string`
+// values made from the fields (`key`, `tagKey`; the length of `a` keeps the key of `Tag` one to one);
+// `xs.get(0)` is `xs.at(0)` (S11); `{}` for a map is `Map()` (S9); the statement `run()` moves into
+// `export fn main()` (S16). `a.x = 77` changes a copy that nothing reads (the error `dead-change`),
+// so the line `get` also prints `a?.x`: `get 1 77` (the copy changed, the element did not).
+// Value semantics where a value has a holder that the code does not name: an element that `at` or `filter` gives,
+// a `?:` of two variables, record keys of a Set and a Map in another field order, and a `return` of a local.
+type P = { x: int, y: int }
+type Tag = { a: string, b: string }
+
+fn key(p: P): string {
+  return `${p.x},${p.y}`
+}
+
+fn tagKey(t: Tag): string {
+  return `${t.a.count()}:${t.a}|${t.b}`
+}
+
+fn fresh(): P {
+  let p: P = { x: 1, y: 1 }
+  p.x = 2
+  return p
+}
+
+fn alias(a: P): P {
+  const c = a
+  return c
+}
+
+fn kept(): P {
+  let p: P = { x: 5, y: 0 }
+  top = p
+  return p
+}
+
+let top: P = { x: 0, y: 0 }
+
+fn run() {
+  let xs: P[] = [{ x: 1, y: 1 }, { x: 2, y: 2 }]
+  let ys = xs.filter((p) => p.x > 1)
+  ys[0].x = 99
+  let a = xs.at(0)
+  if (a != null) {
+    a.x = 77
+  }
+  print(`filter ${xs[1].x} ${ys[0].x}, get ${xs[0].x} ${a?.x ?? 0}`)
+  let m: Map<string, P> = Map()
+  m.set("k", { x: 5, y: 5 })
+  let b = m.get("k")
+  if (b != null) {
+    b.x = 55
+  }
+  print(`map get ${m.get("k")?.x ?? 0} ${b?.x ?? 0}`)
+  let p1: P = { x: 1, y: 1 }
+  let p2: P = { x: 2, y: 2 }
+  let c = p1.x == 1 ? p1 : p2
+  c.x = 50
+  print(`cond ${p1.x} ${c.x}`)
+  const first: P = { x: 1, y: 2 }
+  const second: P = { y: 2, x: 1 }
+  const s: Set<string> = Set([key(first), key(second)])
+  let m2: Map<string, int> = Map()
+  m2.set(key({ x: 1, y: 2 }), 1)
+  const t1: Tag = { a: "1,b:\"2", b: "3" }
+  const t2: Tag = { a: "1", b: "2,b:\"3" }
+  const tags: Set<string> = Set([tagKey(t1), tagKey(t2)])
+  print(`set ${s.size}, map ${m2.has(key({ y: 2, x: 1 }))}, tags ${tags.size}`)
+  let f = fresh()
+  f.y = 3
+  let src: P = { x: 10, y: 0 }
+  let d = alias(src)
+  d.x = 11
+  let k = kept()
+  k.x = 50
+  print(`return ${f.x} ${f.y}, alias ${src.x} ${d.x}, kept ${top.x} ${k.x}`)
+  const base: P = { x: 100, y: 0 }
+  const zs = [1, 2].map((v) => v + base.x)
+  print(`lambda ${zs[0]} ${zs[1]}`)
+}
+
+export fn main() {
+  run()
+}

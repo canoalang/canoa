@@ -1,0 +1,18 @@
+// An `extern async fn` is awaited in `main`, in the host form on every target and in the inline form.
+extern async fn loadNote(id: int): string?
+
+extern async fn triple(n: int): int {
+  ts`n * 3`
+  rust`n * 3`
+  swift`n * 3`
+  kotlin`n * 3`
+}
+
+export async fn main() {
+  print(await loadNote(7))
+  print(await loadNote(0))
+  const task = spawn loadNote(2)
+  print("spawned")
+  print(await task)
+  print(await triple(14))
+}

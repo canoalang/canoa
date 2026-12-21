@@ -1,0 +1,12 @@
+// The other module of modules: top-level bindings that it imports.
+
+export type Spacing = { sm: float, lg: float }
+
+export const space: Spacing = { sm: 8, lg: 16 }
+export let hits = 0
+/** Imported and not used: the `use` still names its static. */
+export const unused: Spacing = { sm: 1, lg: 2 }
+
+export fn hit() {
+  hits += 1
+}

@@ -1,0 +1,52 @@
+// Port of the POC program `examples/legacy/l49` (a UI builder with a rest parameter and a spread argument).
+// Edits: S9 (`{}` becomes `Map()`).
+type Node = { name: string, text: string, kids: Node[] }
+
+fn el(name: string, ...kids: Node[]): Node {
+  return { name, text: "", kids }
+}
+
+fn txt(s: string): Node {
+  return { name: "#text", text: s, kids: [] }
+}
+
+fn li(s: string): Node {
+  return el("li", txt(s))
+}
+
+fn withKids(n: Node, ...more: Node[]): Node {
+  let c = n
+  c.kids = [...c.kids, ...more]
+  return c
+}
+
+fn html(n: Node): string {
+  if (n.name == "#text") { return n.text }
+  let out = `<${n.name}>`
+  for (const k of n.kids) { out += html(k) }
+  return out + `</${n.name}>`
+}
+
+fn tags(n: Node): string[] {
+  if (n.name == "#text") { return [] }
+  let out = [n.name]
+  for (const k of n.kids) { out = [...out, ...tags(k)] }
+  return out
+}
+
+export fn main() {
+  const items = ["milk", "eggs", "tea"].map((s) => li(s))
+  const page = el("div", el("h1", txt("Todo")), el("ul", ...items), el("p"))
+  print(html(page))
+  let counts: Map<string, int> = Map()
+  for (const t of tags(page)) {
+    counts.set(t, (counts.get(t) ?? 0) + 1)
+  }
+  let line = ""
+  for (const k of counts.keys()) { line += `${k}=${counts.get(k) ?? 0} ` }
+  print(line)
+  const base = el("ul", li("a"))
+  const longer = withKids(base, li("b"), li("c"))
+  print(`${base.kids.length} ${longer.kids.length} ${html(longer)}`)
+  print(`${el("br").kids.length} ${withKids(base).kids.length}`)
+}

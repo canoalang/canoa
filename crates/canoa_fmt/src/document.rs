@@ -90,29 +90,46 @@ impl Doc {
             kind: Kind::Choice(Box::new(self), Box::new(fallback)),
         }
     }
-    fn first_line(&self) -> (usize, bool) {
+    /// Whether the text holds no line end that always prints.
+    pub fn can_be_flat(&self) -> bool {
+        self.width.is_some()
+    }
+    /// The column after the first line that the printer gives from `column`, and whether the line ends inside.
+    fn first_line(&self, column: usize, broken: bool) -> (usize, bool) {
         match &self.kind {
             Kind::Text(text) => (
-                text.split('\n').next().unwrap_or("").chars().count(),
+                column + text.split('\n').next().unwrap_or("").chars().count(),
                 text.contains('\n'),
             ),
-            Kind::Break(text) => (text.len(), false),
-            Kind::Hardline => (0, true),
-            Kind::IfBroken(_) => (0, false),
-            Kind::Indent(inner)
-            | Kind::Group(inner)
-            | Kind::Flat(inner)
-            | Kind::Choice(inner, _) => inner.first_line(),
-            Kind::Sequence(docs) => {
-                let mut width = 0;
-                for doc in docs {
-                    let (next, end) = doc.first_line();
-                    width += next;
-                    if end {
-                        return (width, true);
-                    }
+            Kind::Break(_) if broken => (column, true),
+            Kind::Break(text) => (column + text.len(), false),
+            Kind::Hardline => (column, true),
+            Kind::IfBroken(text) => (column + if broken { text.len() } else { 0 }, false),
+            Kind::Indent(inner) => inner.first_line(column, broken),
+            Kind::Group(inner) | Kind::Flat(inner) => match inner.width {
+                Some(width) if column + width <= 100 || matches!(self.kind, Kind::Flat(_)) => {
+                    (column + width, false)
                 }
-                (width, false)
+                _ => inner.first_line(column, true),
+            },
+            Kind::Choice(inner, fallback) => {
+                let line = inner.first_line(column, broken);
+                if line.0 <= 100 {
+                    line
+                } else {
+                    fallback.first_line(column, broken)
+                }
+            }
+            Kind::Sequence(docs) => {
+                let mut column = column;
+                for doc in docs {
+                    let (next, end) = doc.first_line(column, broken);
+                    if end {
+                        return (next, true);
+                    }
+                    column = next;
+                }
+                (column, false)
             }
         }
     }
@@ -187,7 +204,7 @@ impl Printer {
     fn doc(&mut self, doc: &Doc, indent: usize, flat: bool, force: bool, following: usize) {
         match &doc.kind {
             Kind::Choice(first, fallback) => {
-                let chosen = if self.column + first.first_line().0 <= 100 {
+                let chosen = if first.first_line(self.column, false).0 <= 100 {
                     first
                 } else {
                     fallback

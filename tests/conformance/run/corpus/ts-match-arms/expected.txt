@@ -1,0 +1,5 @@
+circle 1.5
+other line 3
+other 2
+other 3
+dot shape

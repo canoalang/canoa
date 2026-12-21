@@ -1,0 +1,380 @@
+// POC program `test/std/dates.ns`, rewritten. Cause: STD. `std:time` of 0.1 has `now`, `monotonic` and
+// `sleep` only (prelude-and-std 18.1): calendars and the text of a date are [next], and no case reads
+// a clock (G10, point 11). So the dates of the POC are made here, in Canoa, from the same samples, and
+// the case checks the calendar arithmetic (`civilFromMillis`, `millisFromCivil`, `addMonths`,
+// `parseIso`, `formatIso`, `formatDuration`) and the loops, the strings, `int` and `Map` work that it
+// needs. Rows S1, S5, S12: `1..12` is `1..=12`, block bodies, `long` is `int` (53 bits). The five values
+// of the POC beyond 2^53 (the largest and the smallest `long`, and two near them) and
+// `formatDuration(9223372036854775807)` are out of the range of `int` and are not in this case. The
+// golden file is the POC golden file without those lines; every other line is the POC line.
+type DateTime = { year: int, month: int, day: int, hour: int, minute: int, second: int, millis: int }
+
+const DAY = 86400000
+
+fn fdiv(a: int, b: int): int {
+  const q = a.div(b)
+  return a % b != 0 && (a < 0) != (b < 0) ? q - 1 : q
+}
+
+fn fmod(a: int, b: int): int {
+  return a - fdiv(a, b) * b
+}
+
+fn pad(n: int, width: int): string {
+  let text = `${n}`
+  while (text.count() < width) { text = "0" + text }
+  return text
+}
+
+fn at(year: int, month: int, day: int, hour: int = 0, minute: int = 0, second: int = 0, millis: int = 0): DateTime {
+  return { year, month, day, hour, minute, second, millis }
+}
+
+fn isLeapYear(y: int): bool {
+  return fmod(y, 4) == 0 && (fmod(y, 100) != 0 || fmod(y, 400) == 0)
+}
+
+fn daysInMonth(y: int, m: int): int {
+  if (m == 2) { return isLeapYear(y) ? 29 : 28 }
+  return m == 4 || m == 6 || m == 9 || m == 11 ? 30 : 31
+}
+
+fn daysFromCivil(year: int, month: int, day: int): int {
+  const y = month <= 2 ? year - 1 : year
+  const era = fdiv(y, 400)
+  const yoe = y - era * 400
+  const doy = fdiv(153 * (month + (month > 2 ? -3 : 9)) + 2, 5) + day - 1
+  const doe = yoe * 365 + fdiv(yoe, 4) - fdiv(yoe, 100) + doy
+  return era * 146097 + doe - 719468
+}
+
+fn millisFromCivil(t: DateTime): int {
+  const time = ((t.hour * 60 + t.minute) * 60 + t.second) * 1000 + t.millis
+  return daysFromCivil(t.year, t.month, t.day) * DAY + time
+}
+
+fn civilFromMillis(ms: int): DateTime {
+  const days = fdiv(ms, DAY)
+  const rest = ms - days * DAY
+  const z = days + 719468
+  const era = fdiv(z, 146097)
+  const doe = z - era * 146097
+  const yoe = fdiv(doe - fdiv(doe, 1460) + fdiv(doe, 36524) - fdiv(doe, 146096), 365)
+  const doy = doe - (365 * yoe + fdiv(yoe, 4) - fdiv(yoe, 100))
+  const mp = fdiv(5 * doy + 2, 153)
+  const day = doy - fdiv(153 * mp + 2, 5) + 1
+  const month = mp < 10 ? mp + 3 : mp - 9
+  const year = yoe + era * 400 + (month <= 2 ? 1 : 0)
+  return {
+    year, month, day,
+    hour: fdiv(rest, 3600000), minute: fdiv(rest % 3600000, 60000),
+    second: fdiv(rest % 60000, 1000), millis: rest % 1000,
+  }
+}
+
+fn dayOfWeek(ms: int): int {
+  return fmod(fdiv(ms, DAY) + 4, 7)
+}
+
+fn dayOfYear(t: DateTime): int {
+  return daysFromCivil(t.year, t.month, t.day) - daysFromCivil(t.year, 1, 1) + 1
+}
+
+fn startOfDay(ms: int): int {
+  return fdiv(ms, DAY) * DAY
+}
+
+fn addDays(ms: int, n: int): int {
+  return ms + n * DAY
+}
+
+fn addMonths(ms: int, n: int): int {
+  const t = civilFromMillis(ms)
+  const total = t.year * 12 + (t.month - 1) + n
+  const year = fdiv(total, 12)
+  const month = fmod(total, 12) + 1
+  return millisFromCivil({ ...t, year, month, day: Math.min(t.day, daysInMonth(year, month)) })
+}
+
+fn formatIso(ms: int): string {
+  const t = civilFromMillis(ms)
+  return `${pad(t.year, 4)}-${pad(t.month, 2)}-${pad(t.day, 2)}T${pad(t.hour, 2)}:${pad(t.minute, 2)}:${pad(t.second, 2)}.${pad(t.millis, 3)}Z`
+}
+
+fn seconds(n: int): int {
+  return n * 1000
+}
+
+fn minutes(n: int): int {
+  return n * 60000
+}
+
+fn hours(n: int): int {
+  return n * 3600000
+}
+
+fn days(n: int): int {
+  return n * DAY
+}
+
+fn formatDuration(ms: int): string {
+  if (ms == 0) { return "0s" }
+  const sign = ms < 0 ? "-" : ""
+  let rest = ms < 0 ? -ms : ms
+  let parts: string[] = []
+  const d = fdiv(rest, DAY)
+  rest -= d * DAY
+  const h = fdiv(rest, 3600000)
+  rest -= h * 3600000
+  const m = fdiv(rest, 60000)
+  rest -= m * 60000
+  const s = fdiv(rest, 1000)
+  const milli = rest - s * 1000
+  if (d > 0) { parts.push(`${d}d`) }
+  if (h > 0) { parts.push(`${h}h`) }
+  if (m > 0) { parts.push(`${m}m`) }
+  if (milli > 0) {
+    parts.push(`${s}.${pad(milli, 3)}s`)
+  } else if (s > 0) {
+    parts.push(`${s}s`)
+  }
+  return sign + parts.join(" ")
+}
+
+// Reads `count` digits from `i`: the number, or null when a character is not a digit.
+fn digits(cs: char[], i: int, count: int): int? {
+  if (i + count > cs.length) { return null }
+  let value = 0
+  for (const k of 0..<count) {
+    const c = cs[i + k]
+    if (c < '0' || c > '9') { return null }
+    value = value * 10 + (c.code - '0'.code)
+  }
+  return value
+}
+
+fn parseIso(s: string): int? {
+  const cs = s.chars()
+  const year = digits(cs, 0, 4)
+  const month = digits(cs, 5, 2)
+  const day = digits(cs, 8, 2)
+  if (year == null || month == null || day == null) { return null }
+  if (cs[4] != '-' || cs[7] != '-') { return null }
+  if (month < 1 || month > 12 || day < 1 || day > daysInMonth(year, month)) { return null }
+  let hour = 0
+  let minute = 0
+  let second = 0
+  let milli = 0
+  let offset = 0
+  let i = 10
+  if (cs.length > 10) {
+    if (cs[10] != 'T') { return null }
+    const h = digits(cs, 11, 2)
+    const mi = digits(cs, 14, 2)
+    const se = digits(cs, 17, 2)
+    if (h == null || mi == null || se == null) { return null }
+    if (cs[13] != ':' || cs[16] != ':') { return null }
+    if (h > 23 || mi > 59 || se > 59) { return null }
+    hour = h
+    minute = mi
+    second = se
+    i = 19
+    if (i < cs.length && cs[i] == '.') {
+      i += 1
+      let count = 0
+      let scale = 100
+      while (i < cs.length && cs[i] >= '0' && cs[i] <= '9') {
+        if (count < 3) { milli += (cs[i].code - '0'.code) * scale }
+        scale = scale.div(10)
+        count += 1
+        i += 1
+      }
+      if (count == 0) { return null }
+    }
+    if (i < cs.length) {
+      if (cs[i] == 'Z') {
+        i += 1
+      } else if (cs[i] == '+' || cs[i] == '-') {
+        const oh = digits(cs, i + 1, 2)
+        const om = digits(cs, i + 4, 2)
+        if (oh == null || om == null) { return null }
+        if (cs[i + 3] != ':' || oh > 23 || om > 59) { return null }
+        const total = oh * 60 + om
+        offset = cs[i] == '+' ? total : -total
+        i += 6
+      }
+    }
+  }
+  if (i != cs.length) { return null }
+  return millisFromCivil({ year, month, day, hour, minute, second, millis: milli }) - offset * 60000
+}
+
+fn show(ms: int) {
+  print(`${ms} ${formatIso(ms)} ${millisFromCivil(civilFromMillis(ms)) == ms}`)
+}
+
+fn parsed(s: string) {
+  const ms = parseIso(s)
+  print(ms == null ? `${s} null` : `${s} ${ms} ${formatIso(ms)}`)
+}
+
+fn addedDays(ms: int, n: int) {
+  print(`${formatIso(ms)} ${n >= 0 ? "+" : ""}${n} days ${formatIso(addDays(ms, n))}`)
+}
+
+fn addedMonths(ms: int, n: int) {
+  print(`${formatIso(ms)} ${n >= 0 ? "+" : ""}${n} months ${formatIso(addMonths(ms, n))}`)
+}
+
+export fn main() {
+  // Time to text and back: the epoch, a millisecond before it, leap days, 1900 and 2100 (not leap), 1600 (leap), the
+  // first and the last moment of the years 1 and 9999, the year 0, and the day of the change of the calendar of Rome.
+  const samples: int[] = [
+    0, -1, 1, -86400000, 951782400000, -2203934400000, -2203891200000, 4107542399999, 4107542400000, -62135596800000,
+    253402300799999, 1795355109123, -11670998400000, 1709251199999, 1709251200000, -12220243200000, -12219292800000,
+    -30610224000000, -62135596799999, -23215049510990, -446751900000, -62167219200000, -62135596800001,
+  ]
+  for (const ms of samples) { show(ms) }
+
+  // Date and time of day to time.
+  const dates: DateTime[] = [
+    at(1970, 1, 1), at(1969, 12, 31, 23, 59, 59, 999), at(2000, 2, 29), at(1900, 2, 28, 12), at(1900, 3, 1),
+    at(2100, 2, 28, 23, 59, 59, 999), at(2100, 3, 1), at(1, 1, 1), at(9999, 12, 31, 23, 59, 59, 999),
+    at(2026, 11, 22, 13, 45, 9, 123), at(1600, 2, 29), at(1234, 5, 6, 7, 8, 9, 10), at(1955, 11, 5, 6, 15),
+  ]
+  for (const d of dates) { print(`${d.year}-${d.month}-${d.day} ${millisFromCivil(d)}`) }
+  print(civilFromMillis(-1))
+  print(civilFromMillis(951782400000 + 3600000 * 5 + 61001))
+
+  // Years and months.
+  print([1900, 2000, 2023, 2024, 2100, 1600, 1, 4, 0, 9999, 400, 100].map((y) => isLeapYear(y)))
+  for (const y of [1900, 2000, 2023, 2024, 2100]) {
+    let lengths: int[] = []
+    for (const m of 1..=12) { lengths.push(daysInMonth(y, m)) }
+    print(y)
+    print(lengths)
+  }
+
+  // Day of the week (0 is Sunday) and of the year.
+  const weekdays: int[] = [0, -1, 951782400000, 1795355109123, -62135596800000, 253402300799999, -2208988800000, 1709251199999]
+  for (const ms of weekdays) {
+    const t = civilFromMillis(ms)
+    print(`${formatIso(ms)} ${dayOfWeek(ms)} ${dayOfYear(t)}`)
+  }
+  for (const t of [at(2024, 12, 31), at(2023, 12, 31), at(2000, 3, 1), at(1900, 3, 1), at(2024, 1, 1), at(2100, 12, 31)]) {
+    print(`${t.year}-${t.month}-${t.day} ${dayOfYear(t)}`)
+  }
+
+  // Start of a day.
+  const starts: int[] = [0, -1, 86399999, 86400000, 1795355109123, -446751900000]
+  for (const ms of starts) { print(`${ms} ${startOfDay(ms)}`) }
+
+  // Days: the leap day, the end of a year, before 1970.
+  addedDays(millisFromCivil(at(2024, 2, 28, 10, 30)), 1)
+  addedDays(millisFromCivil(at(2024, 2, 28, 10, 30)), 2)
+  addedDays(millisFromCivil(at(2023, 2, 28, 10, 30)), 1)
+  addedDays(millisFromCivil(at(2000, 1, 1)), 365)
+  addedDays(millisFromCivil(at(2001, 1, 1)), 365)
+  addedDays(millisFromCivil(at(1970, 1, 1)), -1)
+  addedDays(millisFromCivil(at(1970, 1, 1)), -365 * 70)
+  addedDays(millisFromCivil(at(1900, 3, 1, 23, 59, 59, 999)), -1)
+  addedDays(millisFromCivil(at(2026, 11, 22, 13, 45, 9, 123)), 10000)
+  addedDays(millisFromCivil(at(2026, 11, 22, 13, 45, 9, 123)), -10000)
+  addedDays(millisFromCivil(at(1, 1, 1)), 0)
+
+  // Months: the day goes to the end of a shorter month; the time of day stays.
+  const t0 = at(2026, 11, 22, 13, 45, 9, 123)
+  addedMonths(millisFromCivil(at(2023, 1, 31)), 1)
+  addedMonths(millisFromCivil(at(2024, 1, 31)), 1)
+  addedMonths(millisFromCivil(at(2000, 1, 31)), 1)
+  addedMonths(millisFromCivil(at(1900, 1, 31)), 1)
+  addedMonths(millisFromCivil(at(2023, 3, 31, 8)), -1)
+  addedMonths(millisFromCivil(at(2024, 3, 31, 8)), -1)
+  addedMonths(millisFromCivil(at(2023, 1, 31)), 13)
+  addedMonths(millisFromCivil(at(2023, 12, 15)), 1)
+  addedMonths(millisFromCivil(at(2024, 1, 15)), -1)
+  addedMonths(millisFromCivil(at(2024, 1, 15)), -13)
+  addedMonths(millisFromCivil(at(2024, 2, 29)), 12)
+  addedMonths(millisFromCivil(at(2024, 2, 29)), 48)
+  addedMonths(millisFromCivil(at(2024, 2, 29)), -12)
+  addedMonths(millisFromCivil(at(2024, 5, 31)), 1)
+  addedMonths(millisFromCivil(at(2024, 5, 31)), 6)
+  addedMonths(millisFromCivil(at(1970, 1, 1)), -1)
+  addedMonths(millisFromCivil(at(1970, 1, 31)), -2)
+  addedMonths(millisFromCivil(t0), 0)
+  addedMonths(millisFromCivil(t0), 1)
+  addedMonths(millisFromCivil(t0), 3)
+  addedMonths(millisFromCivil(t0), -11)
+  addedMonths(millisFromCivil(t0), -12 * 2000)
+  addedMonths(millisFromCivil(t0), 12 * 7000)
+  addedMonths(millisFromCivil(at(1, 1, 1)), 119987)
+
+  // Parse: valid texts.
+  for (const s of [
+    "1970-01-01", "2000-02-29", "2024-02-29", "1900-02-28", "0001-01-01", "0000-01-01", "9999-12-31",
+    "2026-11-22T13:45:09", "2026-11-22T13:45:09Z", "2026-11-22T13:45:09.123Z", "2026-11-22T13:45:09.123",
+    "2026-11-22T13:45:09.1Z", "2026-11-22T13:45:09.12", "2026-11-22T13:45:09.123456", "2026-11-22T13:45:09.9999999999Z",
+    "1969-12-31T23:59:59.999Z", "9999-12-31T23:59:59.999Z", "1970-01-01T00:00:00Z", "1970-01-01T00:00:00.001Z",
+    "2026-11-22T13:45:09.123+02:00", "2026-11-22T13:45:09.123-05:30", "2026-11-22T13:45:09+00:00", "2026-11-22T13:45:09-00:00",
+    "2026-11-22T00:00:00+14:00", "2026-11-22T23:59:59-23:59", "0001-01-01T00:00:00+01:00", "9999-12-31T22:59:59.999-01:00",
+    "2024-02-29T12:00:00+00:00", "2026-01-01T00:00:00+02:00", "1970-01-01T00:00:00.000Z", "2026-11-22T13:45:09.000+01:00",
+  ]) { parsed(s) }
+
+  // Parse: texts that are not valid, and days that do not exist.
+  for (const s of [
+    "", "abc", "2023", "2023-01", "2023-1-1", "2023/01/01", "20230101", " 2023-01-01", "2023-01-01 ", "-2023-01-01", "+2023-01-01",
+    "2023-02-29", "2023-02-30", "2024-02-30", "1900-02-29", "2100-02-29", "2023-04-31", "2023-06-31", "2023-13-01", "2023-00-10",
+    "2023-01-00", "2023-01-32", "2023-1-01", "2023-01-1", "2023-01-0a", "a023-01-01", "2023-01-01T", "2023-01-01T12",
+    "2023-01-01T12:00", "2023-01-01T12:00:0", "2023-01-01 12:00:00", "2023-01-01t12:00:00", "2023-01-01T25:00:00",
+    "2023-01-01T24:00:00", "2023-01-01T12:60:00", "2023-01-01T12:00:60", "2023-01-01T1a:00:00", "2023-01-01T12:00:00.",
+    "2023-01-01T12:00:00.Z", "2023-01-01T12:00:00.12x", "2023-01-01T12:00:00z", "2023-01-01T12:00:00Zjunk",
+    "2023-01-01T12:00:00+0200", "2023-01-01T12:00:00+02", "2023-01-01T12:00:00+2:00", "2023-01-01T12:00:00+24:00",
+    "2023-01-01T12:00:00+02:60", "2023-01-01T12:00:00+0a:00", "2023-01-01T12:00:00+02:00Z", "2023-01-01T12:00:00 +02:00",
+    "2023-01-01T12:00:00Z+02:00", "2023-01-01Z", "2023-01-01+02:00", "2023-01-01T12:00:00.123.456Z", "2023-02-29T12:00:00Z",
+    "2023-01-01T12:00:00,123Z", "٢٠٢٣-٠١-٠١", "２０２３-01-01", "2023-01-01T12:00:00😀",
+  ]) { parsed(s) }
+
+  // Round trip of the text.
+  for (const ms of samples) {
+    const back = parseIso(formatIso(ms))
+    if (back == null || back != ms) { print(`round trip failed for ${ms}`) }
+  }
+
+  // Durations.
+  print([seconds(1), seconds(-3), minutes(2), hours(3), days(4), days(1) + hours(2) + minutes(3) + seconds(4) + 5])
+  const spans: int[] = [
+    0, 1, 5, 50, 500, 999, 1000, 1001, 4005, 59999, 60000, 61000, 90 * 60000, 3600000, 3600001, 86400000, 86400001,
+    86400000 + 2 * 3600000 + 3 * 60000 + 4005, 2 * 86400000 + 59 * 1000, 7 * 86400000 + 12 * 3600000, 100000 * 86400000 + 1,
+    -1, -1000, -4005, -(86400000 + 2 * 3600000 + 3 * 60000 + 4005), -3600000,
+  ]
+  for (const ms of spans) { print(`${ms} ${formatDuration(ms)}`) }
+  print(formatDuration(days(2) + minutes(30)))
+
+  // Far from today (checked with java.time): the year 10000.
+  const far: int[] = [253402300800000]
+  for (const ms of far) {
+    const t = civilFromMillis(ms)
+    print(`${ms} ${t.year}-${t.month}-${t.day} ${t.hour}:${t.minute}:${t.second}.${t.millis} ${dayOfWeek(ms)} ${dayOfYear(t)}`)
+  }
+  print(millisFromCivil(civilFromMillis(253402300800000)) == 253402300800000)
+  const bases: int[] = [1795355109123, -446751900000]
+  for (const ms of bases) {
+    for (const n of [-24000, 100000, 7, -1]) { print(`${ms} ${n} ${addMonths(ms, n)}`) }
+  }
+
+  // A sweep over the years 1 to 9999 (about 100000 times, 36 days apart), with the checksum of the fields, the day
+  // of the week and the day of the year.
+  let sum = 0
+  let bad = 0
+  let n = 0
+  let ms = -62135596800000
+  const step = 3155693013
+  while (ms <= 253402300799999) {
+    const t = civilFromMillis(ms)
+    if (millisFromCivil(t) != ms) { bad += 1 }
+    sum += t.year + t.month * 3 + t.day * 5 + t.hour * 7 + t.minute * 11 + t.second * 13 + t.millis * 17 + dayOfWeek(ms) * 19 + dayOfYear(t) * 23
+    n += 1
+    ms += step
+  }
+  print(`${n} ${sum} ${bad}`)
+}

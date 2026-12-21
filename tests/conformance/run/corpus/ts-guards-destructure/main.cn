@@ -1,0 +1,76 @@
+// POC program `test/ts/guards-destructure.ns`, ported with the same output. Edits: `enum Shape` with
+// `.Variant` patterns (S2); a guard is `if (cond)` and alternatives are `p | q`; `n.length` of a string
+// is `n.count()` (S6); array patterns do not exist (SYN1), so `const [a, _, c] = xs` reads by index and
+// the tuples have a tuple type; block bodies (S5).
+// Decision 65: a guard on a match arm. Decision 66: destructuring in `const`, `let`, and `for`.
+enum Shape { Circle(radius: float), Rect(width: float, height: float), Empty }
+type Todo = { id: int, title: string, done: bool, note: string? }
+type Pair = { left: Todo, count: int }
+
+fn size(s: Shape): string {
+  return match (s) {
+    .Circle(r) if (r > 10.0) => "big circle",
+    .Circle(r) if (r > 1.0) => "circle",
+    .Circle(_) => "dot",
+    .Rect(w, h) if (w == h) => `square ${w}`,
+    .Rect(w, h) => `rect ${w}x${h}`,
+    .Empty => "empty",
+  }
+}
+
+fn grade(n: int): string {
+  return match (n) {
+    0 => "zero",
+    x if (x < 0) => "negative",
+    1 | 2 | 3 if (n % 2 == 1) => "small odd",
+    x if (x < 10) => `small ${x}`,
+    _ => "large",
+  }
+}
+
+fn describe(t: Todo): string {
+  const { id, title: name, done } = t
+  let out = ""
+  match (t.note ?? "") {
+    "" => { out = "no note" }
+    n if (n.count() > 3) => { out = `long ${n}` }
+    n => { out = n }
+  }
+  return `${id} ${name} ${done} ${out}`
+}
+
+fn first(xs: int[]): int {
+  const a = xs[0]
+  const c = xs[2]
+  const doubled: [int, int] = [a * 2, c * 2]
+  let [x, y] = doubled
+  x += 1
+  y += x
+  return y
+}
+
+export fn main() {
+  const shapes: Shape[] = [.Circle(20.0), .Circle(2.0), .Circle(0.5), .Rect(2.0, 2.0), .Rect(1.0, 3.0), .Empty]
+  for (const s of shapes) { print(size(s)) }
+  let grades = ""
+  for (const n of [0, -4, 1, 2, 7, 12]) { grades += `${grade(n)}; ` }
+  print(grades)
+  const todos: Todo[] = [
+    { id: 1, title: "a", done: true, note: null },
+    { id: 2, title: "b", done: false, note: "hello" },
+    { id: 3, title: "c", done: false, note: "hi" },
+  ]
+  for (const t of todos) { print(describe(t)) }
+  let open = 0
+  for (const { done, id } of todos) {
+    if (!done) { open += id }
+  }
+  print(open)
+  print(first([1, 2, 3]))
+  const pair: Pair = { left: todos[1], count: 2 }
+  const { left, count } = pair
+  const { title } = left
+  print(`${title} ${count}`)
+  const products: [int, int][] = [[1, 2], [3, 4]]
+  for (const [p, q] of products) { print(p * q) }
+}

@@ -1,0 +1,3 @@
+main.cn:7:10  copy  cannot-move  a list of Item  store
+main.cn:12:10  copy  cannot-move  one Item  xs[0]
+2 copies: cannot-move 2

@@ -1,0 +1,16 @@
+// POC program `test/ts/lazy-import.ns`, ported with the same output. Edits: the statements of the
+// file move into `export fn main()` (S16); the call `label.loud()` of an imported function as a method
+// becomes a method `loud` of `Tag` in the helper module (S7); the helper module `lazy-import-dep`
+// keeps its name and writes block bodies (S5).
+// A top-level binding whose value needs a call, read from another module: the importer calls it too.
+// An alias of an import: `first as head` is a name of this file only.
+import { names, first as head, shout as loud, Tag as Label } from "./lazy-import-dep"
+
+export fn main() {
+  for (const n of names) { print(n) }
+  print(head())
+  const label: Label = { text: "hi" }
+  print(loud(label))
+  print(label.loud())
+  print(`${names.includes("b")} ${names.join("+")} ${names.find((n) => n == "b") ?? ""}`)
+}

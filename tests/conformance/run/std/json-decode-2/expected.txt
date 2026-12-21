@@ -1,0 +1,31 @@
+1
+1
+1000
+0
+$: not a whole number
+9007199254740991
+$: out of range for int
+-9007199254740991
+$: not a whole number
+255
+$: out of range for u8
+$: out of range for u8
+0
+-128
+$: out of range for i8
+127
+{ id: 12 }
+{ id: 1000 }
+$.id: not a whole number
+{ id: -9223372036854775808 }
+{ id: 0 }
+{ id: 9223372036854775807 }
+$.id: out of range for i64
+$.id: out of range for i64
+$.id: invalid digits
+$.id: invalid digits
+$.id: invalid digits
+18446744073709551615
+$: out of range for u64
+$: out of range for u64
+$: out of range for u64

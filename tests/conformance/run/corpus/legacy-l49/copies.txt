@@ -1,0 +1,6 @@
+main.canoa:24:35  copy  param-stored  one string  n.text
+main.canoa:32:14  copy  param-stored  one string  n.name
+main.canoa:43:16  copy  used-later  one string  t
+main.canoa:46:19  copy  used-later  each element: string  counts
+main.canoa:49:27  copy  used-later  one Node  base
+5 copies: used-later 3, param-stored 2

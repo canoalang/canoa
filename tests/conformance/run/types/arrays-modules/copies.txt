@@ -1,0 +1,5 @@
+main.cn:5:22  copy  used-later  a list of Note  original
+main.cn:6:22  copy  used-later  a list of Note  saved
+main.cn:6:32  copy  used-later  a list of Note  original
+main.cn:8:14  copy  cannot-move  one Note  joined[0]
+4 copies: used-later 3, cannot-move 1

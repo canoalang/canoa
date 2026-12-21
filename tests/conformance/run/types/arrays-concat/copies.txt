@@ -1,0 +1,8 @@
+main.cn:7:38  copy  used-later  a list of int[]  parts
+main.cn:22:23  copy  used-later  each element: int[]  nested
+main.cn:22:37  copy  used-later  a list of int[]  nested
+main.cn:26:21  copy  used-later  each element: Note  notes
+main.cn:26:34  copy  used-later  a list of Note  notes
+main.cn:26:45  copy  used-later  a list of Note  notes
+main.cn:31:51  copy  used-later  a list of int?  nullable
+7 copies: used-later 7

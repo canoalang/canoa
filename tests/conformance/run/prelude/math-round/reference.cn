@@ -1,0 +1,18 @@
+fn truncF(x: float): float {
+  return x - x % 1.0
+}
+
+fn truncInt(x: float): int {
+  return int.parse(`${truncF(x)}`) ?? 0
+}
+
+export fn roundRef(x: float): int {
+  let t = truncInt(x)
+  if (float(t) > x) {
+    t -= 1
+  }
+  if (x - float(t) >= 0.5) {
+    return t + 1
+  }
+  return t
+}

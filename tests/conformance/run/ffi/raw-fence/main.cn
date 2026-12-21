@@ -1,0 +1,27 @@
+// A fence is a run of n backticks; a run of another length inside the raw text is part of the text.
+extern fn quoted(value: string): string {
+  ts```"`" + value + "`"```
+  rust```format!("`{value}`")```
+  swift```"`\(value)`"```
+  kotlin```"`$value`"```
+}
+
+extern fn greet(name: string): string {
+  ts`` `Hi ${name}` ``
+  rust`format!("Hi {name}")`
+  swift`"Hi \(name)"`
+  kotlin`"Hi $name"`
+}
+
+extern fn fenced(value: string): string {
+  ts````"```" + value````
+  rust````format!("```{value}")````
+  swift````"```\(value)"````
+  kotlin````"```$value"````
+}
+
+export fn main() {
+  print(quoted("x"))
+  print(greet("Ana"))
+  print(fenced("z"))
+}

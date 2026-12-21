@@ -1,0 +1,6 @@
+{
+  "src": "Sources/App/canoa",
+  "targets": {
+    "swift": { "module": "App" } //~ target-not-checked
+  }
+}

@@ -1,0 +1,55 @@
+// Port of the POC program `examples/legacy/l23` (a graph as adjacency lists: BFS and a recursive DFS with `&` lists).
+// Edits: S1 (`0..n - 1` becomes `0..<n`), S3 (`seen: &bool[]` becomes `&seen: bool[]`, the same for `order`).
+fn buildGraph(n: int, edges: int[][]): int[][] {
+  let adj: int[][] = []
+  for (const i of 0..<n) { adj.push([]) }
+  for (const e of edges) {
+    adj[e[0]].push(e[1])
+    adj[e[1]].push(e[0])
+  }
+  return adj
+}
+
+fn bfs(adj: int[][], start: int): int[] {
+  let dist: int[] = []
+  for (const v of adj) { dist.push(-1) }
+  dist[start] = 0
+  let queue = [start]
+  let head = 0
+  while (head < queue.length) {
+    const v = queue[head]
+    head += 1
+    for (const w of adj[v]) {
+      if (dist[w] < 0) {
+        dist[w] = dist[v] + 1
+        queue.push(w)
+      }
+    }
+  }
+  return dist
+}
+
+fn dfs(adj: int[][], v: int, &seen: bool[], &order: int[]) {
+  seen[v] = true
+  order.push(v)
+  for (const w of adj[v]) {
+    if (!seen[w]) { dfs(adj, w, &seen, &order) }
+  }
+}
+
+fn show(xs: int[]): string {
+  let out = ""
+  for (const x of xs) { out += `${x} ` }
+  return out
+}
+
+export fn main() {
+  const adj = buildGraph(7, [[0, 1], [0, 2], [1, 3], [2, 3], [3, 4], [5, 6]])
+  print(`bfs ${show(bfs(adj, 0))}`)
+  let seen: bool[] = []
+  for (const v of adj) { seen.push(false) }
+  let order: int[] = []
+  dfs(adj, 0, &seen, &order)
+  print(`dfs ${show(order)}`)
+  print(`reached ${order.length} of ${adj.length}`)
+}

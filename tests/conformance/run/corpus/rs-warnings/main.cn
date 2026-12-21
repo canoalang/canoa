@@ -1,0 +1,44 @@
+// POC program `test/rs/warnings.ns`, ported with the same output. Cause: NUM. `number` is `float`
+// in the helper module `tokens`; the statements of the file move into `export fn main()` (S16); the
+// function types name their parameters (TYP6); block bodies (S5); `table[code & 15]` needs a
+// fixed-width `code` for the bit operator (NUM3), so `code` is an `i32` and the index is `int(...)`.
+// The Rust output has no unused-parens, unused-variable, or unused-import warning: test/rs.ts compiles it with
+// those lints denied. An unused import, lambda and function parameters, a loop binding, a bitwise index.
+import { space, hits, hit, unused, Spacing } from "./tokens"
+
+fn each(xs: int[], f: (value: int, index: int) => void) {
+  for (const i of 0..<xs.length) { f(xs[i], i) }
+}
+
+/** `post` is only a word of a string here: the parameter is unused. */
+fn report(post: int): string {
+  return "report this post"
+}
+
+fn count(n: int): int {
+  let c = 0
+  for (const k of 0..<n) { c += 1 }
+  return c
+}
+
+fn apply(f: (value: int) => int, x: int): int {
+  return f(x)
+}
+
+type Pic = { src: string, w: int }
+
+/** `src` is only a field name in the body: the parameter is unused. */
+fn pic(src: string): Pic {
+  return { src: "x", w: 1 }
+}
+
+let total = 0
+
+export fn main() {
+  each([1, 2, 3], (x, i) => { total += x })
+  const table = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+  const code: i32 = 171
+  hit()
+  print(`${total} ${report(1)} ${count(4)} ${apply((v) => 7, 1)} ${table[int(code & 15)]} ${space.sm} ${hits}`)
+  print(pic("y").src)
+}

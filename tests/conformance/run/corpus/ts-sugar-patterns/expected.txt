@@ -1,0 +1,36 @@
+A
+B
+C
+F
+one
+two
+many
+origin
+on y axis at 7
+on x axis at 4
+at 2,3
+empty
+one 1
+1 2 and 2 more
+origin
+x is 0, y is 5
+y is 0, x is 3
+elsewhere
+4
+small
+medium
+large
+low 3
+high
+5
+50
+do 1
+do 3
+do 4
+3
+even 2
+even 4
+even 6
+[10, 20, 30]
+[4, 5]
+a\n\t

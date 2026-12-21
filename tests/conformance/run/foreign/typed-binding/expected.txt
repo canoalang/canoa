@@ -1,0 +1,4 @@
+{ id: 7, name: "n", tags: ["a", "b"], inner: { ok: true }, extra: null }
+7 2
+8 3
+null

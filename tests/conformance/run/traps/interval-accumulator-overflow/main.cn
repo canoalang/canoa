@@ -1,0 +1,13 @@
+// An accumulator whose sum can leave the range keeps its range test (NUM1): `integer overflow` at the third step of the loop.
+fn grow(xs: int[]): int {
+  let s = 9007199254740983
+  for (const x of xs) {
+    s += 4
+    print(s)
+  }
+  return s
+}
+
+export fn main() {
+  print(grow([1, 2, 3]))
+}

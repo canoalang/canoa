@@ -1,0 +1,18 @@
+// Wire row record: an object with the fields in declaration order, a default field written like any other, the Canoa name as key.
+import * as json from "std:json"
+
+type User = { id: int, name: string, tags: string[] = [] }
+type Wrapper = { user: User, type: string }
+
+export fn main() {
+  const user: User = { name: "Bo", id: 2 }
+  print(json.encode(user))
+  const wrapper: Wrapper = { type: "admin", user: { id: 1, name: "Ana", tags: ["x"] } }
+  const text = json.encode(wrapper)
+  print(text)
+  print(json.decode<Wrapper>(text) == .Ok(wrapper))
+  print(json.encode({ name: "Ana", age: 31 }))
+  print(json.encode({ age: 31, name: "Ana" }))
+  const people: User[] = [user]
+  print(json.encode(people))
+}

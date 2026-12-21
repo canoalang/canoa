@@ -178,7 +178,7 @@ impl Session {
                 )
             {
                 refresh(root)?;
-                messages = root.server.diagnostic_refresh();
+                messages = root.server.diagnostic_refresh(false);
             }
 
             if method == "textDocument/didOpen"
@@ -260,7 +260,7 @@ impl Session {
                     let previous = root.server.diagnostics();
                     root.server.stage_b = Some((current, result));
                     if previous != root.server.diagnostics() {
-                        output.extend(root.server.diagnostic_refresh());
+                        output.extend(root.server.diagnostic_refresh(true));
                     }
                 }
             }
@@ -298,7 +298,7 @@ impl Session {
                 refresh(root)?;
                 root.edited = canoa_host::Stopwatch::start();
                 root.dirty = true;
-                output.extend(root.server.diagnostic_refresh());
+                output.extend(root.server.diagnostic_refresh(true));
             }
             if let Some(result) = root.job.as_ref().and_then(|job| job.poll()) {
                 let job = root.job.take().expect("job was polled");
@@ -307,7 +307,7 @@ impl Session {
                     let previous = root.server.diagnostics();
                     root.server.tier2 = Some((current, result));
                     if previous != root.server.diagnostics() {
-                        output.extend(root.server.diagnostic_refresh());
+                        output.extend(root.server.diagnostic_refresh(true));
                     }
                 } else {
                     root.dirty = true;

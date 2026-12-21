@@ -1,0 +1,5 @@
+main.cn:2:50  copy  param-stored  each element: Note  notes
+main.cn:18:25  copy  used-later  each element: int[]  matrix
+main.cn:22:27  copy  used-later  each element: int[]  repeated
+main.cn:30:27  copy  used-later  each element: Note?  nullable
+4 copies: used-later 3, param-stored 1

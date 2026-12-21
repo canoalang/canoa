@@ -1,0 +1,51 @@
+// Port of the POC program `examples/legacy/l45` (an event queue: a stable-sorted list of timed enum events).
+// Edits: S2 (`Event` becomes an enum with named payloads, variants with a leading dot), S8 (the `bool`
+// comparator `a.at < b.at` becomes the stable key sort `sortBy((t) => t.at)`).
+enum Event { Click(x: int, y: int), Key(key: string), Tick(n: int), Quit }
+type Timed = { at: int, ev: Event }
+type Report = { log: string, handled: int, pending: int }
+
+fn label(ev: Event): string {
+  return match (ev) {
+    .Click(x, y) => `click(${x},${y})`,
+    .Key(k) => `key(${k})`,
+    .Tick(n) => `tick(${n})`,
+    .Quit => "quit",
+  }
+}
+
+fn followUps(t: Timed): Timed[] {
+  return match (t.ev) {
+    .Click(x, y) => [{ at: t.at + 2, ev: .Tick(y) }],
+    .Key(k) => k == "a" ? [{ at: t.at + 3, ev: .Key("b") }] : [],
+    .Tick(n) => n > 0 ? [{ at: t.at + 1, ev: .Tick(n - 1) }] : [],
+    .Quit => [],
+  }
+}
+
+fn run(initial: Timed[]): Report {
+  let queue = initial
+  queue.sortBy((t) => t.at)
+  let head = 0
+  let log = ""
+  while (head < queue.length) {
+    const t = queue[head]
+    head += 1
+    log += `${t.at}:${label(t.ev)} `
+    if (t.ev == .Quit) { break }
+    for (const f of followUps(t)) { queue.push(f) }
+    queue.sortBy((t) => t.at)
+  }
+  return { log, handled: head, pending: queue.length - head }
+}
+
+export fn main() {
+  const events: Timed[] = [
+    { at: 5, ev: .Key("a") }, { at: 0, ev: .Click(3, 2) }, { at: 1, ev: .Tick(1) },
+    { at: 9, ev: .Quit }, { at: 20, ev: .Key("never") },
+  ]
+  const r = run(events)
+  print(r.log)
+  print(`handled ${r.handled}, pending ${r.pending}`)
+  print(`${events.length} ${events[0].at} ${label(events[0].ev)}`)
+}

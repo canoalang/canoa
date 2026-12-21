@@ -1,0 +1,10 @@
+"notes" (5)
+editing notes: hello|world|again *
+unknown: dance
+blank line rejected
+editing a: 1
+saved a r1: 1|2
+no draft
+1 2
+no title
+"a" (1)

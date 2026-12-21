@@ -1,0 +1,18 @@
+// Wire row `Error`: an object with `name`, then `message`.
+import * as json from "std:json"
+
+type Failure = { problem: Error, retry: bool }
+
+export fn main() {
+  print(json.encode(Error("broken")))
+  print(json.encode(Error("two\nlines \"quoted\"")))
+  const failure: Failure = { problem: Error("disk full"), retry: true }
+  const text = json.encode(failure)
+  print(text)
+  match (json.decode<Failure>(text)) {
+    .Ok(back) => print(back.problem.message),
+    .Err(e) => print(e),
+  }
+  const outcome: Result<int, Error> = .Err(Error("no"))
+  print(json.encode(outcome))
+}

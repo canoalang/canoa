@@ -1,0 +1,21 @@
+// A trap inside one task of `Task.all`: it waits for every task, then raises the trap of the first such task (not Swift: a trap there stops the process at once).
+async fn fine(n: int): int {
+  return n
+}
+
+async fn slow(): int {
+  print("slow done")
+  return 2
+}
+
+async fn fails(text: string): int {
+  trap(text)
+}
+
+export async fn main() {
+  const tasks = [spawn fine(1), spawn fails("first trap"), spawn slow(), spawn fails("second trap")]
+  print("before")
+  const all = await Task.all(tasks)
+  print("never")
+  print(all)
+}

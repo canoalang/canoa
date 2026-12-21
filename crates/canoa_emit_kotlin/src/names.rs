@@ -57,6 +57,7 @@ pub(crate) fn raw(name: &Name) -> String {
                 TempPrefix::S => 's',
                 TempPrefix::I => 'i',
                 TempPrefix::W => 'w',
+                TempPrefix::E => 'e',
             };
             format!("cn_{letter}{n}")
         }

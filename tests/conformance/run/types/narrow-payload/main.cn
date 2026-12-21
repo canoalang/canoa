@@ -49,7 +49,7 @@ fn recordSnapshot(input: Box, replacement: Box): int {
   if (box.stage is .Won) {
     const saved = box
     box = replacement; _ = box
-    return saved.stage.amount
+    if (saved.stage is .Won) { return saved.stage.amount }
   }
   return -12
 }
@@ -58,7 +58,7 @@ fn snapshot(input: Stage): int {
   if (stage is .Won) {
     const saved = stage
     stage = .Empty; _ = stage
-    return saved.amount
+    if (saved is .Won) { return saved.amount }
   }
   return -10
 }
@@ -72,7 +72,8 @@ fn recursive(chain: Chain): int {
 }
 fn known(): int {
   const stage = Stage.Won(31)
-  return stage.amount
+  if (stage is .Won) { return stage.amount }
+  return -13
 }
 fn predicate(amount: int): bool {
   print(amount)

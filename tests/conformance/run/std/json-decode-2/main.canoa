@@ -1,0 +1,29 @@
+// Decode rule 2, whole numbers: a JSON number that is whole and in range; `i64` and `u64` also take a string of digits.
+import * as json from "std:json"
+
+type Id = { id: i64 }
+
+fn show<T extends Json & Display>(result: Result<T, json.JsonError>) {
+  match (result) {
+    .Ok(value) => print(value),
+    .Err(e) => print(`${e.path}: ${e.message}`),
+  }
+}
+
+export fn main() {
+  for (const text of ["1", "1.0", "1e3", "-0", "1.5", "9007199254740991", "9007199254740992", "-9007199254740991", "1e400"]) {
+    show(json.decode<int>(text))
+  }
+  for (const text of ["255", "256", "-1", "-0"]) {
+    show(json.decode<u8>(text))
+  }
+  for (const text of ["-128", "-129", "127"]) {
+    show(json.decode<i8>(text))
+  }
+  for (const text of ["12", "1e3", "1.5", "\"-9223372036854775808\"", "\"-0\"", "\"9223372036854775807\"", "\"9223372036854775808\"", "9223372036854775807", "\"01\"", "\"+1\"", "\"\""]) {
+    show(json.decode<Id>("{\"id\":" + text + "}"))
+  }
+  for (const text of ["\"18446744073709551615\"", "-1", "\"-1\"", "\"18446744073709551616\""]) {
+    show(json.decode<u64>(text))
+  }
+}

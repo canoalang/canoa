@@ -1,0 +1,6 @@
+main.cn:21:31  copy  used-later  a list of int  values
+main.cn:28:22  copy  used-later  one Item  item
+main.cn:31:15  copy  cannot-move  one string  told
+main.cn:38:25  copy  used-later  one string  text
+main.cn:41:25  copy  cannot-move  each element: string  all
+5 copies: used-later 3, cannot-move 2

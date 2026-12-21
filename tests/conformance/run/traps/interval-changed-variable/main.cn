@@ -1,0 +1,16 @@
+// A variable that an `&` argument or a lambda changes keeps no interval from before the change (NUM1): `n + 1` traps once `n` is `int.MAX`.
+fn setMax(&v: int) {
+  v = int.MAX
+}
+
+export fn main() {
+  let m = 0
+  setMax(&m)
+  print(m - 1)
+  let n = 0
+  const toMax = () => { n = int.MAX }
+  toMax()
+  print(n - 1)
+  print(n + 1)
+  print("not reached")
+}

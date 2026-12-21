@@ -1,0 +1,60 @@
+// POC program `test/ts/tuples.ns`, ported with the same output (the record `Range` of the POC is `Span`, see the repro of the report). Cause: NUM. `a / b` on two `int`
+// values is `a.div(b)` (S13); `min` and `max` are `Math.min` and `Math.max`; block bodies (S5); the map
+// literal is `Map([...])` and `reduce` takes the initial value last (S9); a tuple is no `Set`
+// element in 0.1 (TYP5: [next]), so the key of `seen` is a `string` made from the two parts; a tuple
+// is replaced as a whole (CN2343), so `point[0] = ...` is `point = [...]`.
+// Decision 87: tuples. `[int, string]` is the record with no name and the fields `_0`, `_1`.
+type Span = { ends: [int, int], label: string }
+
+fn divmod(a: int, b: int): [int, int] {
+  return [a.div(b), a % b]
+}
+
+fn minMax(xs: int[]): [int, int]? {
+  if (xs.length == 0) { return null }
+  let low = xs[0]
+  let high = xs[0]
+  for (const x of xs) {
+    low = Math.min(low, x)
+    high = Math.max(high, x)
+  }
+  return [low, high]
+}
+
+fn describe([name, age]: [string, int]): string {
+  return `${name} is ${age}`
+}
+
+export fn main() {
+  const [q, r] = divmod(17, 5)
+  print(`${q} ${r}`)
+  const pair: [string, int] = ["ana", 30]
+  print(pair)
+  print(`${pair[0]} ${pair[1] + 1}`)
+  print(describe(pair))
+  print(describe(["bo", 4]))
+  let point: [float, float, bool] = [1.5, 2.0, true]
+  point = [point[0] + 1.0, point[1], point[2]]
+  print(point)
+  const pairs: [string, int][] = [["a", 1], ["b", 2]]
+  for (const [k, v] of pairs) { print(`${k}=${v}`) }
+  print(pairs.map(([k, v]) => `${k}${v}`).join(","))
+  print(pair == ["ana", 30])
+  const range = minMax([4, 9, 2])
+  if (range != null) { print(range[1] - range[0]) }
+  print(minMax([]) == null)
+  const span: Span = { ends: [3, 8], label: "s" }
+  print(`${span.label} ${span.ends[0]}..${span.ends[1]}`)
+  let scores: Map<string, int> = Map([["ana", 3], ["bo", 5]])
+  scores.set("cy", 1)
+  for (const [name, score] of scores.entries()) { print(`${name}: ${score}`) }
+  print(scores.entries())
+  const none: [string, int] = ["", 0]
+  const best = scores.entries().reduce((acc, e) => e[1] > acc[1] ? e : acc, none)
+  print(best[0])
+  const pairsSeen: [int, int][] = [[1, 2], [1, 2], [2, 1]]
+  let seen: Set<string> = Set()
+  for (const t of pairsSeen) { seen.add(`${t[0]},${t[1]}`) }
+  const probe: [int, int] = [2, 1]
+  print(seen.has(`${probe[0]},${probe[1]}`))
+}

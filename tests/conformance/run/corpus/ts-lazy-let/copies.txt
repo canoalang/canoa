@@ -1,0 +1,2 @@
+main.cn:31:18  copy  changes-while-viewed  one Counter  counter
+1 copy: changes-while-viewed 1

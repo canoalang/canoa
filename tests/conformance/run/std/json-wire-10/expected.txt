@@ -1,0 +1,7 @@
+{"kind":"Circle","radius":1.5}
+{"kind":"Rect","width":2,"height":3}
+{"kind":"Rect","width":4}
+{"kind":"Empty"}
+true
+{"kind":"Ok","value":1}
+{"kind":"Err","error":"no"}

@@ -1,0 +1,15 @@
+// Wire row `string`: the escapes of the table; `/`, U+007F, U+2028 and every other scalar are written as themselves.
+import * as json from "std:json"
+
+export fn main() {
+  print(json.encode("plain"))
+  print(json.encode("quote\" slash\\ solidus/"))
+  print(json.encode("controls \u{8}\t\n\u{c}\r end"))
+  print(json.encode("low \u{0}\u{1}\u{1b}\u{1f} high"))
+  print(json.encode("é 😀 \u{7f}|\u{2028}|\u{2029}"))
+  print(json.encode(""))
+  match (json.decode<string>(json.encode("round \u{1b} \"trip\" 😀"))) {
+    .Ok(text) => print(text == "round \u{1b} \"trip\" 😀"),
+    .Err(e) => print(e),
+  }
+}

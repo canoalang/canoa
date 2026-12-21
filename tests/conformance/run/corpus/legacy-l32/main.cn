@@ -1,0 +1,42 @@
+// Port of the POC program `examples/legacy/l32` (Pascal's triangle as an int[][]; a saved row stays unchanged).
+// Edits: S1 (`0..n - 1` becomes `0..<n`, `0..i` becomes `0..=i`).
+fn pascal(n: int): int[][] {
+  let rows: int[][] = []
+  for (const i of 0..<n) {
+    let row: int[] = []
+    for (const j of 0..=i) {
+      if (j == 0 || j == i) {
+        row.push(1)
+      } else {
+        row.push(rows[i - 1][j - 1] + rows[i - 1][j])
+      }
+    }
+    rows.push(row)
+  }
+  return rows
+}
+
+fn show(row: int[]): string {
+  let line = ""
+  for (const x of row) { line += `${x} ` }
+  return line
+}
+
+fn sum(row: int[]): int {
+  let total = 0
+  for (const x of row) { total += x }
+  return total
+}
+
+export fn main() {
+  let tri = pascal(7)
+  for (const row of tri) { print(show(row)) }
+  const saved = tri[6]
+  tri[6][3] = 0
+  tri[6].push(99)
+  print(`${show(saved)}| ${saved.length}`)
+  print(`${show(tri[6])}| ${tri[6].length}`)
+  let sums = ""
+  for (const row of pascal(7)) { sums += `${sum(row)} ` }
+  print(sums)
+}

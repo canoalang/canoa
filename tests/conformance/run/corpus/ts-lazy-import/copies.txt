@@ -1,0 +1,4 @@
+lazy-import-dep.cn:9:10  copy  cannot-move  a list of string  names
+main.cn:10:19  copy  cannot-move  a list of string  names
+main.cn:15:54  copy  cannot-move  a list of string  names
+3 copies: cannot-move 3

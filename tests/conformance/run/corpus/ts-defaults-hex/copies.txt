@@ -1,0 +1,3 @@
+main.cn:23:35  copy  param-stored  one string  p
+main.cn:28:34  copy  param-stored  one string  b.label
+2 copies: param-stored 2

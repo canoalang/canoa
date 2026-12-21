@@ -1,0 +1,4 @@
+6 4 10 15 12 13 9 14 
+best 15 at 3
+longest 4 sum 6 from 1
+33 0

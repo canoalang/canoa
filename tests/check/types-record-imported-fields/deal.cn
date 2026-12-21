@@ -1,0 +1,2 @@
+// A record of another module: the errors on its fields stand at the use, in the importing file.
+export type Deal = { title: string, amount: int }

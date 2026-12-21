@@ -1,0 +1,17 @@
+// A lambda argument that calls a function that writes the variable of the `&` argument gives W1.
+let total = 0
+
+fn addToTotal(x: int) {
+  total += x
+}
+
+fn apply(&acc: int, f: (x: int) => void) {
+  acc += 1
+  [10].forEach(f)
+  acc += 1
+}
+
+export fn main() {
+  apply(&total, (x) => { addToTotal(x) }) //~ W1
+  print(total)
+}

@@ -1,0 +1,5 @@
+main.canoa:43:11  copy  used-later  each element: string  m
+main.canoa:52:19  copy  used-later  a map of string to int  m
+main.canoa:108:17  copy  used-later  a set of int  s
+main.canoa:120:21  copy  used-later  a map of string to Box  boxes
+4 copies: used-later 4

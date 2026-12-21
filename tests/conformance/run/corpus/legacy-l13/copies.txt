@@ -1,0 +1,5 @@
+main.cn:27:13  copy  used-later  a list of Emp  staff
+main.cn:30:13  copy  used-later  a list of Emp  staff
+main.cn:31:21  copy  cannot-move  one string  e.name
+main.cn:33:21  copy  cannot-move  one string  e.dept
+4 copies: used-later 2, cannot-move 2

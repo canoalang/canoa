@@ -1,0 +1,3 @@
+main.cn:31:14  copy  cannot-move  one Note  notes_copy[0]
+main.cn:38:9  copy  cannot-move  one string  optional_notes[1]?.text
+2 copies: cannot-move 2

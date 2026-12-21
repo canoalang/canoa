@@ -1,0 +1,5 @@
+the 3
+cat 2
+and 2
+7 distinct, 4 once, 11 total
+true false -1

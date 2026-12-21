@@ -1,0 +1,7 @@
+main.cn:9:21  copy  cannot-move  one Item  task
+main.cn:12:24  copy  cannot-move  one Item  task
+main.cn:16:18  copy  used-later  one Task<Item>  task
+main.cn:17:28  copy  cannot-move  each element: Item  tasks
+main.cn:21:32  copy  cannot-move  each element: Item  tasks
+main.cn:24:16  copy  cannot-move  one Item  task
+6 copies: used-later 1, cannot-move 5

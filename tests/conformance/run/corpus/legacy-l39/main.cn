@@ -1,0 +1,52 @@
+// Port of the POC program `examples/legacy/l39` (N-queens by backtracking with `&` parameters).
+// Edits: S1 (`0..n - 1` becomes `0..<n`), S3 (`queens: &int[]` becomes `&queens: int[]`, `found: &Search`
+// becomes `&found: Search`).
+type Search = { count: int, first: int[] }
+
+fn safe(queens: int[], col: int): bool {
+  const row = queens.length
+  for (const r of 0..<row) {
+    const c = queens[r]
+    if (c == col || c - col == r - row || col - c == r - row) { return false }
+  }
+  return true
+}
+
+fn place(n: int, &queens: int[], &found: Search) {
+  if (queens.length == n) {
+    if (found.count == 0) { found.first = queens }
+    found.count++
+    return
+  }
+  for (const col of 0..<n) {
+    if (safe(queens, col)) {
+      queens.push(col)
+      place(n, &queens, &found)
+      queens.pop()
+    }
+  }
+}
+
+fn solve(n: int): Search {
+  let found: Search = { count: 0, first: [] }
+  let queens: int[] = []
+  place(n, &queens, &found)
+  return found
+}
+
+fn board(queens: int[]): string {
+  let out = ""
+  for (const col of queens) {
+    for (const c of 0..<queens.length) { out += c == col ? "Q" : "." }
+    out += "/"
+  }
+  return out
+}
+
+export fn main() {
+  for (const n of [4, 5, 6]) {
+    const s = solve(n)
+    print(`n=${n}: ${s.count} solutions, first ${board(s.first)}`)
+  }
+  print(`${solve(1).count} ${solve(2).count} ${solve(3).count}`)
+}

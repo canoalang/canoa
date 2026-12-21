@@ -1,0 +1,22 @@
+// NUM1 interval proofs in async functions: a range proved before an `await` holds after it, and a loop with an `await` in its body.
+async fn step(): int {
+  return 1
+}
+
+async fn bounded(n: int): int {
+  if (n < 0 || n > 100) { return -1 }
+  const k = await step()
+  return n * 1000 + k
+}
+
+async fn sum(n: int): int {
+  let s = 0
+  for (const i of 0..<n) { s += await step() + i }
+  return s
+}
+
+export async fn main() {
+  print(await bounded(42))
+  print(await bounded(200))
+  print(await sum(4))
+}

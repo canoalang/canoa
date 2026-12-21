@@ -1,0 +1,5 @@
+pair 3 + 11
+true
+0 4 9 25 49 
+true false
+6 15

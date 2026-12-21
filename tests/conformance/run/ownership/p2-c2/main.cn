@@ -1,0 +1,12 @@
+// P2-C2: an `extern fn` may run a lambda that another `extern fn` kept, so `before` is a copy of `scores`.
+extern fn onTick(callback: () => void)
+extern fn runTicks()
+
+let scores: int[] = [1, 2, 3]
+
+export fn main() {
+  onTick(() => { scores.push(4) })
+  const before = scores
+  runTicks()
+  print(`${before.length} ${scores.length}`)
+}

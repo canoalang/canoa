@@ -1,0 +1,2 @@
+mod-names-b-dep.cn:19:41  copy  param-stored  one string  i.text
+1 copy: param-stored 1

@@ -1,0 +1,44 @@
+// POC program `test/ts/match-arms.ns`, ported with the same output. Edits: `enum Shape` with
+// `.Variant` patterns and values (S2).
+// A `match` statement whose arms declare the same names (each case is a block), and a `_` arm over the variants that
+// no arm names (one `default:`, not a copy of the arm for each variant).
+enum Shape { Dot, Circle(radius: float), Square(side: float), Line(from: float, to: float) }
+
+fn describe(s: Shape, n: int): string {
+  let out = ""
+  match (s) {
+    .Circle(r) => {
+      const label = "circle"
+      out = `${label} ${r}`
+    }
+    _ => {
+      const label = "other"
+      match (s) {
+        .Line(a, b) => {
+          const label2 = `${label} line`
+          out = `${label2} ${a + b}`
+        }
+        _ => {
+          const label2 = `${label} ${n}`
+          out = label2
+        }
+      }
+    }
+  }
+  return out
+}
+
+fn kind(s: Shape): string {
+  return match (s) {
+    .Dot => "dot",
+    _ => "shape",
+  }
+}
+
+export fn main() {
+  print(describe(.Circle(1.5), 0))
+  print(describe(.Line(1.0, 2.0), 1))
+  print(describe(.Square(2.0), 2))
+  print(describe(.Dot, 3))
+  print(`${kind(.Dot)} ${kind(.Square(1.0))}`)
+}

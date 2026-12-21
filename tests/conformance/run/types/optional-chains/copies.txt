@@ -1,0 +1,2 @@
+main.canoa:27:23  copy  used-later  one Root  original
+1 copy: used-later 1

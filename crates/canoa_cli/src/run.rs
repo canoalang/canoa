@@ -80,7 +80,7 @@ fn prepare(
         report.diagnostics.extend(checked.diagnostics);
         return Ok(None);
     }
-    let plan = match snapshot.scratch_plan(target, system_platform(), debug) {
+    let plan = match snapshot.scratch_plan(target, canoa_host::system_platform(), debug) {
         Ok(plan) => plan,
         Err(error) => {
             report.diagnostics.extend(checked.diagnostics);
@@ -151,20 +151,6 @@ fn host(error: HostError) -> Failure {
     Failure {
         kind: "host",
         message: error.to_string(),
-    }
-}
-
-pub(super) fn system_platform() -> Platform {
-    if cfg!(target_os = "windows") {
-        Platform::Windows
-    } else if cfg!(target_os = "macos") {
-        Platform::Macos
-    } else if cfg!(target_os = "linux") {
-        Platform::Linux
-    } else if cfg!(target_os = "ios") {
-        Platform::Ios
-    } else {
-        Platform::OtherSystem
     }
 }
 

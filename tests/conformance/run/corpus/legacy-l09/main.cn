@@ -1,0 +1,48 @@
+// Port of the POC program `examples/legacy/l09` (dedupe with a Set and a Map).
+// Edits: S9 (`{}` as an empty map becomes `Map()`).
+fn dedupeSorted(xs: int[]): int[] {
+  let out: int[] = []
+  for (const x of xs) {
+    if (out.length == 0 || out[out.length - 1] != x) { out.push(x) }
+  }
+  return out
+}
+
+fn dedupeFirst(xs: string[]): string[] {
+  let seen: Set<string> = Set([])
+  let out: string[] = []
+  for (const x of xs) {
+    if (!seen.has(x)) {
+      seen.add(x)
+      out.push(x)
+    }
+  }
+  return out
+}
+
+fn repeated(xs: string[]): string[] {
+  let counts: Map<string, int> = Map()
+  for (const x of xs) {
+    counts.set(x, (counts.get(x) ?? 0) + 1)
+  }
+  return dedupeFirst(xs).filter((w: string) => (counts.get(w) ?? 0) > 1)
+}
+
+fn join(xs: string[]): string {
+  let s = ""
+  for (const x of xs) { s += x + " " }
+  return s
+}
+
+export fn main() {
+  const sorted = [1, 1, 2, 3, 3, 3, 5, 5, 8]
+  let line = ""
+  for (const v of dedupeSorted(sorted)) { line += `${v} ` }
+  print(line)
+  const words = "to be or not to be that is the question be".split(" ")
+  const unique = dedupeFirst(words)
+  print(join(unique))
+  print(`${words.length} ${unique.length}`)
+  print(join(repeated(words)))
+  print(`${dedupeFirst(unique) == unique} ${dedupeSorted([7, 7, 7]).length}`)
+}

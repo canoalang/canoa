@@ -1,0 +1,22 @@
+// POC program `test/ts/import-forms.ns`, ported with the same output. Row S20: `#if ts` is
+// `#if (ts)`, and `#else` follows the closing brace of the branch. Foreign imports with an alias
+// (`import { a as b }`) and of a whole module (`import * as m`) are written with the `ts:` prefix; a foreign value gets a Canoa type before use (CN4301).
+#if (ts) {
+  import * as path from "ts:node:path"
+  import { basename as base, extname } from "ts:node:path"
+}
+
+fn name(file: string): string {
+  #if (ts) {
+    const stem: string = base(file)
+    const ext: string = extname(file)
+    const dir: string = path.dirname(file)
+    return `${stem} ${ext} ${dir}`
+  } #else {
+    return "b.txt .txt /a"
+  }
+}
+
+export fn main() {
+  print(name("/a/b.txt"))
+}

@@ -1,0 +1,8 @@
+// A foreign exception of an `extern fn` with no `Result` ends the program with the trap `foreign exception`.
+extern fn broken(n: int): int
+
+export fn main() {
+  print("before")
+  print(broken(1))
+  print("never")
+}

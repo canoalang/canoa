@@ -1,0 +1,4 @@
+main.cn:12:34  copy  param-stored  each element: string  fields
+main.cn:33:16  copy  changes-while-viewed  one json.Value  built
+main.cn:38:33  copy  used-later  one json.Value  copy
+3 copies: used-later 1, changes-while-viewed 1, param-stored 1

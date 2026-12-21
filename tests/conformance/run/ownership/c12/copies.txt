@@ -1,0 +1,2 @@
+main.cn:7:39  copy  used-later  one Point  a
+1 copy: used-later 1

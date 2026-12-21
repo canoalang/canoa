@@ -10,7 +10,7 @@ use canoa_project::OutputFile;
 use crate::bench_config::{self, Budgets};
 use crate::bench_host::{self, Capture};
 use crate::bench_measure::{self, Experiment, Program};
-use crate::cases::{RUN_PROJECT, RunCase};
+use crate::cases::{Entry, RUN_PROJECT, RunCase};
 use crate::native::{self, Tools, Variant};
 use crate::options::{self, Options};
 
@@ -362,8 +362,10 @@ fn source_case(dir: &Path, name: &str) -> Result<RunCase, String> {
         name: name.into(),
         id: String::new(),
         files: source,
+        entry: Entry::Main,
         expected_out: None,
         expected_end: "exit: 0".into(),
+        copies: None,
         args: Vec::new(),
         host: Vec::new(),
         node: true,
@@ -755,17 +757,95 @@ pub fn run(options: &Options) -> Result<bool, String> {
         type_text: Vec::new(),
     };
     native::write(path.parent().ok_or("report path has no parent")?, &[output])?;
-    // Measurements on an unqualified host are diagnostic; they cannot turn a formal budget gate green.
-    Ok(!report.rows.is_empty()
+    Ok(passes(&report))
+}
+
+/// Measurements on an unqualified host are diagnostic; they cannot turn a formal budget gate green, and a
+/// pending or failed row fails the run.
+fn passes(report: &Report) -> bool {
+    !report.rows.is_empty()
         && report
             .rows
             .iter()
-            .all(|row| row.result == "measured" && row.budget.is_none()))
+            .all(|row| row.result == "measured" && row.budget.is_none())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg(unix)]
+    fn a_missing_part_of_a_workload_stays_pending_and_fails_the_run() {
+        let root = resolved(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")).unwrap();
+        let fixture = root.join("target/benchmark-pending-fixture");
+        let dir = fixture.join("benchmarks");
+        let write = |name: &str, contents: &str| {
+            native::write(
+                &dir,
+                &[OutputFile {
+                    path: name.into(),
+                    text: contents.into(),
+                    map: Default::default(),
+                    type_text: Vec::new(),
+                }],
+            )
+            .unwrap()
+        };
+        write("no-program/workload.toml", "size = 10\nstep = \"none\"\n");
+        write("no-reference/workload.toml", "size = 10\nstep = \"none\"\n");
+        write("no-reference/main.cn", "export fn main() {}\n");
+        let options = options::parse(vec!["--bench".into()]).unwrap();
+        let mut report = initial(&root).unwrap();
+        for name in ["no-config", "no-program", "no-reference"] {
+            execute(
+                &mut report,
+                &fixture,
+                &options,
+                &Budgets::new(),
+                name,
+                Target::Ts,
+            );
+        }
+        let rows: Vec<_> = report
+            .rows
+            .iter()
+            .map(|row| {
+                (
+                    row.workload.as_str(),
+                    row.result,
+                    row.engine,
+                    row.reason.as_str(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                (
+                    "no-config",
+                    "pending",
+                    "not-run",
+                    "missing workload.toml; see benchmarks/README.md for the feature owner"
+                ),
+                (
+                    "no-program",
+                    "pending",
+                    "not-run",
+                    "missing canonical Canoa main.cn"
+                ),
+                (
+                    "no-reference",
+                    "pending",
+                    "not-run",
+                    "missing hand-written reference program"
+                ),
+            ]
+        );
+        assert!(!passes(&report));
+        report.rows.clear();
+        assert!(!passes(&report), "a run with no row proves nothing");
+    }
 
     #[test]
     #[cfg(unix)]

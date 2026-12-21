@@ -1,0 +1,20 @@
+// A library getter calls a Canoa lambda that changes a top-level `let` while a view of it is live.
+import { hook } from "ts:./lib.ts"
+
+type Doc = { n: int, tags: string[] }
+
+let doc: Doc = { n: 1, tags: ["a"] }
+
+export fn main() {
+  hook.register(() => {
+    doc.n = 2
+    doc.tags.push("b")
+  })
+  const view = doc
+  const size: int = hook.size
+  print(view.n)
+  print(view.tags.length)
+  print(doc.n)
+  print(doc.tags.length)
+  print(size)
+}

@@ -1,0 +1,15 @@
+// C10: the copy of a value of a type parameter goes through the copy function of its type.
+type Point = { n: int, tags: string[] }
+
+fn pair<T>(x: T): T[] {
+  return [x, x]
+}
+
+export fn main() {
+  const p: Point = { n: 1, tags: [] }
+  let ps = pair(p)
+  ps[0].n = 5
+  ps[1].tags.push("t")
+  print(`${ps[0].n} ${ps[1].n} ${p.n}`)
+  print(`${ps[0].tags.length} ${ps[1].tags.length} ${p.tags.length}`)
+}

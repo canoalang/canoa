@@ -1,0 +1,2 @@
+main.cn:9:16  copy  param-stored  one string?  p?.nick
+1 copy: param-stored 1

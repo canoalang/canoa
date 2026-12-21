@@ -1,0 +1,4 @@
+main.cn:11:16  copy  used-later  one Todo  todos
+main.cn:13:9  copy  used-later  one Todo  todos
+main.cn:25:26  copy  cannot-move  one string  t.title
+3 copies: used-later 2, cannot-move 1

@@ -1,0 +1,11 @@
+// C19: an index matches every index, so `first` is a copy when `todos[i]` changes while it lives.
+type Todo = { title: string, done: bool }
+
+export fn main() {
+  let todos: Todo[] = [{ title: "a", done: false }]
+  const i = todos.length - 1
+  const first = todos[0]
+  todos[i].done = true
+  print(first.done)
+  print(todos[0].done)
+}

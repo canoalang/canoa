@@ -1,0 +1,22 @@
+// POC program `test/ts/destructure-rest.ns`: the forms that Canoa rejects (SYN1). A pattern has no
+// default (`ts-pattern-default`) and no rest (`ts-pattern-rest`); an array has no pattern
+// (`array-pattern`). The run case `ts-destructure-rest` holds the program that Canoa accepts.
+type Opts = { size: int?, label: string?, id: int }
+
+fn show({ size = 10, id }: Opts): string { //~ ts-pattern-default
+  return `${id}:${size}`
+}
+
+export fn main() {
+  const o: Opts = { size: null, label: "big", id: 1 }
+  const { size = 7 } = o //~ ts-pattern-default
+  print(`${size} ${show(o)}`)
+  const [first, ...rest] = [1, 2, 3, 4] //~ ts-pattern-rest
+  print(rest)
+  const pair = [5, 6]
+  const [a, b = 9] = pair //~ ts-pattern-default
+  print(`${first} ${a} ${b}`)
+  const words = ["x", "y"]
+  const [k, l] = words //~ array-pattern
+  print(`${k}${l}`)
+}

@@ -1,0 +1,2 @@
+reference.cn:5:12  copy  param-stored  one string  s
+1 copy: param-stored 1

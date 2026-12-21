@@ -1078,10 +1078,20 @@ impl BodyCheck<'_, '_> {
             if parameter.bounds.0 & (1 << 4) != 0 {
                 match self.json_types(argument) {
                     Err(reason) => self.error("constraint-not-met", self.spans.exprs[call], reason),
-                    Ok(types) if !only_encodes => {
-                        self.json_defaults(types, self.spans.exprs[call]);
+                    Ok(types) => {
+                        let ty = self.table.signature(argument);
+                        if let Some(target) = crate::resolve::shared_json(&ty, self.sigs) {
+                            let text =
+                                crate::check::type_text(&ty, self.type_parameters(), self.sigs);
+                            self.error(
+                                "json-type-argument",
+                                self.spans.exprs[call],
+                                crate::resolve::shared_json_message(&text, target),
+                            );
+                        } else if !only_encodes {
+                            self.json_defaults(types, self.spans.exprs[call]);
+                        }
                     }
-                    Ok(_) => {}
                 }
             }
             if parameter.bounds.0 & (1 << 1) != 0 && !self.is_hashable(argument) {

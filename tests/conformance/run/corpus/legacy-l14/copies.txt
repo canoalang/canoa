@@ -1,0 +1,3 @@
+main.canoa:7:33  copy  param-stored  one string  s.name
+main.canoa:11:10  copy  param-stored  each kept element: Student  xs
+2 copies: param-stored 2

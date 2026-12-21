@@ -1,0 +1,13 @@
+// C01: a use of `b` is a use of `a`, so `let c = a` copies and the change of `c` stays out of `b`.
+type Point = { n: int, tags: string[] }
+
+export fn main() {
+  const a: Point = { n: 1, tags: ["x"] }
+  const b = a
+  let c = a
+  c.n = 99
+  c.tags.push("y")
+  print(b.n)
+  print(c.n)
+  print(`${a.tags.length} ${b.tags.length} ${c.tags.length}`)
+}

@@ -1,0 +1,17 @@
+// C15: a trap in the middle of a change of a top-level `let` in a task; the program prints no value of the variable.
+let counter = 0
+
+fn bumpThenTrap(&n: int) {
+  n = n + 1
+  trap("boom")
+}
+
+async fn work() {
+  bumpThenTrap(&counter)
+}
+
+export async fn main() {
+  print("start")
+  await spawn work()
+  print(counter)
+}

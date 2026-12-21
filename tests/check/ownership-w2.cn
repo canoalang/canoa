@@ -1,0 +1,23 @@
+// W2 (values-and-ownership, section 10.2): `history.push(c)` copies a `State` in each round, because
+// `c = next(c)` uses `c` later. `next` stores its parameter on every path, so `c = next(c)` moves `c`.
+// The copies of `name`, a `string`, are copies of a shared type and give no W2.
+type State = { items: int[], version: int }
+
+fn next(s: State): State {
+  return { ...s, version: s.version + 1 }
+}
+
+export fn main() {
+  let history: State[] = []
+  let names: string[] = []
+  let c: State = { items: [1, 2, 3], version: 0 }
+  const name = "a"
+  let i = 0
+  while (i < 3) {
+    history.push(c) //~ W2
+    names.push(name)
+    c = next(c)
+    i += 1
+  }
+  print(`${history.length} ${c.version} ${names.length}`)
+}

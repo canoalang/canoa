@@ -1,0 +1,6 @@
+main.canoa:8:18  copy  used-later  one string  w
+main.canoa:15:15  copy  param-stored  each element: string  counts
+main.canoa:23:36  copy  param-stored  one string  w
+main.canoa:30:19  copy  param-stored  each element: string  counts
+main.canoa:40:16  copy  used-later  each kept element: string  ranked
+5 copies: used-later 2, param-stored 3

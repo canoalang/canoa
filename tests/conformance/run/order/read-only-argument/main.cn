@@ -1,0 +1,18 @@
+// A read-only argument keeps the value that it had when it was evaluated, also when a later argument changes it.
+type Rec = { n: int }
+
+let p: Rec = { n: 1 }
+
+fn bump(): int {
+  p.n = 10
+  return 1
+}
+
+fn rd(r: Rec, k: int): int {
+  return r.n + k
+}
+
+export fn main() {
+  print(rd(p, bump()))
+  print(p.n)
+}

@@ -1,0 +1,136 @@
+// POC program `test/ts/sugar-loops2.ns`, ported with the same output. Causes: NUM, SYN. `by` is
+// `.step(n)` on a range in ascending order, with `.reversed()` for a negative step (SYN7), and a
+// range includes its end with `..=` (S1); the C-style `for` is a `for` over a range or a `while`, and
+// `for (;;)` is `while (true)` (S25); `>>>` is a shift of the unsigned type with `wrap` in and out
+// (S23): `ushr32` and `ushr64`, whose POC `int` is `i32` and `long` is `i64` (S12); the labeled
+// loops stay as they are.
+// Rows 2, 27, 28, 29: `>>>`, the C-style `for`, `by` in a range, and labeled `break` and `continue`.
+fn firstPair(grid: int[][], target: int): string {
+  let found = "none"
+  rows: for (const r of 0..<grid.length) {
+    for (const c of 0..<grid[r].length) {
+      if (grid[r][c] < 0) { continue rows }
+      if (grid[r][c] == target) {
+        found = `${r},${c}`
+        break rows
+      }
+    }
+  }
+  return found
+}
+
+fn deep(): int {
+  let n = 0
+  outer: for (const a of 0..<4) {
+    for (const b of 0..<4) {
+      for (const c of 0..<4) {
+        if (c == 2) { continue outer }
+        if (a == 2) { break outer }
+        n += 1
+      }
+    }
+  }
+  return n
+}
+
+fn labeledWhile(): int {
+  let i = 0
+  let hits = 0
+  scan: while (i < 10) {
+    i++
+    let j = 0
+    while (j < 10) {
+      j++
+      if (j > 3) { continue scan }
+      if (i > 5) { break scan }
+      hits++
+    }
+  }
+  return hits
+}
+
+fn ushr32(x: i32, n: int): i32 {
+  return i32.wrap(u32.wrap(x) >> n)
+}
+
+fn ushr64(x: i64, n: int): i64 {
+  return i64.wrap(u64.wrap(x) >> n)
+}
+
+export fn main() {
+  print(firstPair([[1, -1, 3], [4, 5, 6], [7, 8, 9]], 5))
+  print(firstPair([[1, 2], [3, 4]], 9))
+  print(deep())
+  print(labeledWhile())
+
+  // a step
+  let up = ""
+  for (const i of (1..=10).step(3)) { up += `${i} ` }
+  print(up)
+  let down = ""
+  for (const i of (2..=10).step(2).reversed()) { down += `${i} ` }
+  print(down)
+  let excl = ""
+  for (const i of (0..<10).step(4)) { excl += `${i} ` }
+  print(excl)
+  let exclDown = ""
+  for (const i of (5..=10).step(5).reversed()) { exclDown += `${i} ` }
+  print(exclDown)
+  let none = 0
+  for (const i of (5..=1).step(2)) { none += i }
+  print(none)
+  let skip = ""
+  const top = 20
+  for (const i of (0..=top).step(5)) {
+    if (i == 10) { continue }
+    skip += `${i} `
+  }
+  print(skip)
+  const big: int = 3_000_000_000
+  let total: int = 0
+  for (const i of (big..=(big + 20)).step(10)) { total += i }
+  print(total)
+
+  // the C-style loops
+  let s = ""
+  for (const i of 0..<5) { s += `${i}` }
+  print(s)
+  let t = ""
+  let a = 10
+  while (a > 0) {
+    t += `${a} `
+    a -= 3
+  }
+  print(t)
+  let u = ""
+  let i = 0
+  let j = 10
+  while (i < j) {
+    if (i == 4) {
+      i += 2
+      continue
+    }
+    u += `${i}:${j} `
+    j--
+    i += 2
+  }
+  print(u)
+  let k = 0
+  while (true) {
+    k++
+    if (k > 3) { break }
+  }
+  print(k)
+
+  // `>>>`
+  print(ushr32(-8, 28))
+  print(ushr32(-1, 1))
+  print(ushr32(16, 2))
+  print(ushr32(-1, 32))
+  const w: i64 = -1
+  print(ushr64(w, 60))
+  print(ushr64(w, 1))
+  let m: i32 = -256
+  m = ushr32(m, 24)
+  print(m)
+}

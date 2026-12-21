@@ -1,0 +1,21 @@
+// POC program `test/ts/sugar-spread.ns`, unchanged except for the extension and S5 (`fn join` writes a block body).
+// Row 5: a list goes to a rest parameter with `...`; the list is the parameter, so no length is needed when compiling.
+fn total(...xs: int[]): int {
+  let n = 0
+  for (const x of xs) { n += x }
+  return n
+}
+
+fn join(sep: string, ...parts: string[]): string {
+  return parts.join(sep)
+}
+
+export fn main() {
+  const xs = [1, 2, 3]
+  print(total(...xs))
+  print(total(10, 20))
+  print(total())
+  const words = ["a", "b", "c"]
+  print(join("-", ...words))
+  print(join("+", "x", "y"))
+}

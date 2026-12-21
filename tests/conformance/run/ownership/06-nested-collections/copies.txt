@@ -1,0 +1,7 @@
+main.cn:9:10  copy  param-stored  one Member  xs[0]
+main.cn:13:26  copy  param-stored  one T  xs[0]
+main.cn:21:16  copy  used-later  one string  team.name
+main.cn:22:17  copy  used-later  one string  team.name
+main.cn:59:27  copy  used-later  one Member  ana
+main.cn:65:17  copy  used-later  one Team  core
+6 copies: used-later 4, param-stored 2

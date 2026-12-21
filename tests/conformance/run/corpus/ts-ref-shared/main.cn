@@ -1,0 +1,40 @@
+// POC program `test/ts/ref-shared.ns`, ported with the same output. Edit: the parameters `n: &int`,
+// `xs: &string[]` and `b: &Box` are `&n: int`, `&xs: string[]` and `&b: Box` (S3).
+// An `&` argument that is a top-level `let` or a `let` that a lambda captures.
+type Box = { n: int, tags: string[] }
+
+let total = 0
+let names: string[] = []
+let box: Box = { n: 1, tags: [] }
+
+fn inc(&n: int) { n += 1 }
+fn add(&xs: string[], s: string) { xs.push(s) }
+fn twice(&n: int): int {
+  n = n * 2
+  return n
+}
+fn grow(&b: Box) {
+  b.n += 10
+  b.tags.push("g")
+}
+
+export fn main() {
+  inc(&total)
+  inc(&total)
+  add(&names, "a")
+  grow(&box)
+  inc(&box.n)
+  add(&box.tags, "t")
+  let local = 5
+  let list: string[] = []
+  const later = () => {
+    local += 1
+    list.push("x")
+  }
+  inc(&local)
+  add(&list, "y")
+  later()
+  const doubled = twice(&total)
+  print(`${total} ${names.length} ${local} ${list.length} ${doubled}`)
+  print(`${box.n} ${box.tags.length}`)
+}

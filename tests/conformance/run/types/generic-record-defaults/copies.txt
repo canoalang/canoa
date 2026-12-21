@@ -1,0 +1,5 @@
+main.cn:25:12  copy  param-stored  one T  value
+main.cn:29:35  copy  param-stored  one A  a
+main.cn:30:18  copy  param-stored  one B  b
+page.cn:21:26  copy  param-stored  one T  value
+4 copies: param-stored 4

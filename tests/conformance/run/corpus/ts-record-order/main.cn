@@ -1,0 +1,37 @@
+// POC program `test/ts/record-order.ns`, ported with the same output. Edits: block body (S5);
+// the comparator `(a, b) => a < b` is dropped, because `toSorted()` orders records by `compare`,
+// field by field in the order of the declaration (S8, STD1).
+// Row 45: `<`, `<=`, `>`, `>=` on a record compare the fields in the order of the declaration.
+type Version = { major: int, minor: int, patch: int }
+
+type Person = { last: string, first: string, age: int }
+
+type Span = { from: Version, to: Version, open: bool }
+
+fn newest(a: Version, b: Version): Version {
+  return a > b ? a : b
+}
+
+export fn main() {
+  const v1: Version = { major: 1, minor: 2, patch: 3 }
+  const v2: Version = { major: 1, minor: 10, patch: 0 }
+  const v3: Version = { major: 1, minor: 2, patch: 3 }
+  print(v1 < v2)
+  print(v1 <= v3)
+  print(v1 < v3)
+  print(v2 >= v1)
+  print(newest(v1, v2).minor)
+  const ann: Person = { last: "Lee", first: "Ann", age: 30 }
+  const bob: Person = { last: "Lee", first: "Bob", age: 20 }
+  const cy: Person = { last: "Adams", first: "Cy", age: 50 }
+  print(ann < bob)
+  print(cy < ann)
+  let people = [bob, ann, cy]
+  people = people.toSorted()
+  print(people.map((p) => p.first).join(" "))
+  const s1: Span = { from: v1, to: v2, open: false }
+  const s2: Span = { from: v1, to: v2, open: true }
+  const s3: Span = { from: v1, to: v1, open: true }
+  print(s1 < s2)
+  print(s3 < s1)
+}

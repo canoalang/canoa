@@ -1,0 +1,2 @@
+main.cn:13:27  copy  shared-across-call  a list of int  list
+1 copy: shared-across-call 1

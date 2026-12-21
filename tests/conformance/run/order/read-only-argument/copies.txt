@@ -1,0 +1,2 @@
+main.cn:16:12  copy  shared-across-call  one Rec  p
+1 copy: shared-across-call 1

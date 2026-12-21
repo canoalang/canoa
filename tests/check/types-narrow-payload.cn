@@ -52,9 +52,11 @@ export fn descendant(input: Box, replacement: Box) {
 }
 export fn knownConstructor() {
   const stage = Stage.Won(1)
+  print(stage.amount) //~ payload-needs-narrowing
   _ = match (stage) {
     .Won(_) => 1,
-    .Empty => 0, //~ unreachable-arm
+    .Lost => 2,
+    .Empty => 0,
   }
 }
 export fn main() {}

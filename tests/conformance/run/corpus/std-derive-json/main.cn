@@ -1,0 +1,51 @@
+// POC program `test/std/derive-json.ns`, rewritten. Cause: STD; rows S2, S4, S12, S15. `toJson`,
+// `fromJson` and `parseJson` of the POC are `json.encode` and `json.decode`, whose codecs the compiler
+// derives from the type (prelude-and-std 17). `long` is `i64`, which the wire format writes as a
+// string; `Circle(float)` is `Circle(radius: float)` (S2); `Ok(j) => fromJson(j)` is one `decode` of
+// the text; `byte` is `u8`; `b"ok"` is `"ok".bytes().toArray()` (S15); the messages and the paths of
+// the errors are those of STD3 (the POC wrote `$.name: expected a string`). The golden file is new.
+import * as json from "std:json"
+
+type Address = { city: string, zip: string }
+enum Shape { Circle(radius: float), Rect(width: float, height: float), Empty }
+type Packet = { tag: u8, body: u8[] }
+type User = {
+  id: int, name: string, active: bool, score: float, big: i64, address: Address, tags: string[], nick: string?,
+  shapes: Shape[], attrs: Map<string, int>, pos: [int, int],
+}
+
+fn failure<T>(result: Result<T, json.JsonError>): string {
+  return match (result) {
+    .Ok(_) => "ok?",
+    .Err(e) => `error: ${e.path}: ${e.message}`,
+  }
+}
+
+export fn main() {
+  const u: User = {
+    id: 7, name: "Ana", active: true, score: 1.5, big: 1234567890123, address: { city: "Recife", zip: "50000" },
+    tags: ["a", "b"], nick: null, shapes: [.Circle(2.0), .Rect(1.0, 3.0), .Empty], attrs: Map(), pos: [3, 4],
+  }
+  const text = json.encode(u)
+  print(text)
+  match (json.decode<User>(text)) {
+    .Ok(v) => print(`${v.name} ${v.address.city} ${v.big} ${v.shapes.length} ${v.pos[1]} ${v.nick ?? "none"}`),
+    .Err(e) => print(`error: ${e.message}`),
+  }
+  // `decode<T>(text)` gives the type in the call.
+  match (json.decode<Address>("{\"city\": \"Rio\", \"zip\": \"20000\"}")) {
+    .Ok(a) => print(`${a.city} ${a.zip}`),
+    .Err(e) => print(e.message),
+  }
+  print(failure(json.decode<User>("{\"id\": 1, \"name\": 5}")))
+  // A byte is a JSON number from 0 to 255: another number is an error.
+  const p: Packet = { tag: 7, body: "ok".bytes().toArray() }
+  const packet = json.encode(p)
+  print(packet)
+  for (const t of [packet, "{\"tag\": 256, \"body\": []}", "{\"tag\": 1, \"body\": [1.5]}"]) {
+    match (json.decode<Packet>(t)) {
+      .Ok(q) => print(q == p),
+      .Err(e) => print(`error: ${e.path}: ${e.message}`),
+    }
+  }
+}

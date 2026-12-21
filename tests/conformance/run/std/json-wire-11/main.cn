@@ -1,0 +1,16 @@
+// Wire row `T[]` and `Set<T>`: an array, in index order or in insertion order.
+import * as json from "std:json"
+
+export fn main() {
+  const empty: int[] = []
+  print(json.encode(empty))
+  print(json.encode([3, 1, 2]))
+  print(json.encode(["b", "a"]))
+  const grid: int[][] = [[1], [], [2, 3]]
+  print(json.encode(grid))
+  const unique = Set([3, 1, 2, 3])
+  print(json.encode(unique))
+  const words: Set<string> = Set(["z", "a"])
+  print(json.encode(words))
+  print(json.decode<Set<int>>("[3,1,2,3]") == .Ok(unique))
+}

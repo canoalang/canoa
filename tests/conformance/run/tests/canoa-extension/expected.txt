@@ -1,0 +1,2 @@
+ok sum of a pair
+FAILED sum fails: expected 3, got 2 at spec.canoa:13

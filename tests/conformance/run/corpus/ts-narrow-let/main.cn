@@ -1,0 +1,37 @@
+// POC program `test/ts/narrow-let.ns`, unchanged except for the extension and S6 (`s.inner.label.length` of a
+// string is `.count()`).
+// Decision 59, extended: a null check narrows a member path of a local `let` until the next change of that `let`.
+type Inner = { n: int, label: string? }
+type State = { user: string?, inner: Inner?, count: int }
+
+fn describe(start: State): string {
+  let s = start
+  let out = ""
+  if (s.user != null) {
+    out += s.user.toUpperCase()
+    s.count += 1
+    out += `${s.count}`
+  }
+  if (s.inner != null && s.inner.label != null) { out += ` ${s.inner.label.count()}` }
+  if (s.inner == null) { return out + " none" }
+  out += ` n${s.inner.n}`
+  s.inner = null
+  out += s.inner == null ? " cleared" : " kept"
+  return out
+}
+
+fn loops(start: State): int {
+  let s = start
+  let total = 0
+  while (s.inner != null) {
+    total += s.inner.n
+    s.inner = total > 5 ? null : { n: s.inner.n + 2, label: null }
+  }
+  return total
+}
+
+export fn main() {
+  print(describe({ user: "ana", inner: { n: 3, label: "abc" }, count: 0 }))
+  print(describe({ user: null, inner: null, count: 0 }))
+  print(loops({ user: null, inner: { n: 1, label: null }, count: 0 }))
+}

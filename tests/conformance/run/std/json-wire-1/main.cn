@@ -1,0 +1,15 @@
+// Wire row `bool`: `true` or `false`, alone, in an array and in a record.
+import * as json from "std:json"
+
+type Flags = { on: bool, off: bool }
+
+export fn main() {
+  print(json.encode(true))
+  print(json.encode(false))
+  const list: bool[] = [true, false, true]
+  print(json.encode(list))
+  const flags: Flags = { on: true, off: false }
+  print(json.encode(flags))
+  print(json.decode<bool>("true"))
+  print(json.decode<Flags>(json.encode(flags)) == .Ok(flags))
+}

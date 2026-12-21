@@ -1,0 +1,38 @@
+// A listing of a payload that `is` narrows through a view binding of `match` moves the payload when the subject
+// is dead after it (values-and-ownership, sections 4.1 and 7.7): the view names a part of the subject, so the
+// narrowing proves the moved place too.
+enum Shape { Many(items: string[]), Table(fields: Map<string, int>) }
+
+fn make(n: int): Result<Shape, string> {
+  if (n > 0) {
+    return .Ok(.Many(["a", "b"]))
+  }
+  if (n == 0) {
+    return .Ok(.Table(Map([["x", 1], ["y", 2]])))
+  }
+  return .Err("none")
+}
+
+fn show(n: int) {
+  match (make(n)) {
+    .Ok(value) => {
+      if (value is .Many) {
+        for (const [i, x] of value.items.entries()) {
+          print(`${i} ${x}`)
+        }
+      }
+      if (value is .Table) {
+        for (const [k, v] of value.fields.entries()) {
+          print(`${k} ${v}`)
+        }
+      }
+    }
+    .Err(e) => print(e),
+  }
+}
+
+export fn main() {
+  show(1)
+  show(0)
+  show(-1)
+}

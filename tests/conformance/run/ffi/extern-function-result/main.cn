@@ -1,0 +1,32 @@
+// The value of an `extern fn` with the result `Result<T, Error>` is a function value: it gets the wrapper of its
+// result, and a failure is the `Err` (interop, sections 3.7 and 9.4).
+extern fn scaler(by: int): Result<(x: int) => int, Error> {
+  ts`(() => { if (by === 0) throw new Error("zero"); return (x: number) => x * by; })()`
+  rust`if by == 0 { Err("zero".to_string()) } else { Ok(std::rc::Rc::new(move |x: i64| x * by) as std::rc::Rc<dyn Fn(i64) -> i64>) }`
+  swift`makeScaler(by)`
+  kotlin`if (by == 0L) throw IllegalStateException("zero") else { x: Long -> x * by }`
+}
+
+swift`
+struct Failure: Error, CustomStringConvertible {
+    let description: String
+}
+func makeScaler(_ by: Int) throws -> @MainActor (Int) -> Int {
+    if by == 0 { throw Failure(description: "zero") }
+    return { x in x * by }
+}`
+
+fn apply(by: int, x: int): Result<int, Error> {
+  const f = try scaler(by)
+  return .Ok(f(x))
+}
+
+export fn main() {
+  print(apply(3, 5))
+  match (apply(0, 5)) {
+    .Ok(value) => print(value),
+    .Err(error) => print(`failed: ${error.message}`),
+  }
+  // 2^52 times 4 is past the range of `int`: the wrapper checks the result of the native function.
+  print(apply(4503599627370496, 4))
+}

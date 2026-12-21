@@ -1,0 +1,18 @@
+// P2-C6: a projection of a temporary is a temporary, so a binding of `makeList().first()!` owns its value.
+type Item = { n: int, tags: string[] }
+
+let made = 0
+
+fn makeList(): Item[] {
+  made += 1
+  return [{ n: 1, tags: ["a"] }, { n: 2, tags: ["b"] }]
+}
+
+export fn main() {
+  let first = makeList().first()!
+  first.tags.push("x")
+  const second = makeList()[1]
+  print(`${first.n} ${first.tags.join(",")}`)
+  print(`${second.n} ${second.tags.join(",")}`)
+  print(made)
+}

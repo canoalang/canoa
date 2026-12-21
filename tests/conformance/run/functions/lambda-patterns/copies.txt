@@ -1,0 +1,6 @@
+main.cn:6:24  copy  param-stored  each element: Point  points
+main.cn:12:9  copy  used-later  each element: (string, int)  sizes
+main.cn:19:34  copy  cannot-move  one Point  points[0]
+main.cn:19:49  copy  cannot-move  one Point  points[1]
+main.cn:34:17  copy  used-later  each element: int[]  rows
+5 copies: used-later 2, cannot-move 2, param-stored 1

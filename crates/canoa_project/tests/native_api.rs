@@ -467,19 +467,174 @@ fn module_state_changes_public_isolation_with_a_source_call_chain() {
 }
 
 #[test]
-fn pure_local_lambda_keeps_public_signatures_free() {
+fn a_lambda_at_a_called_argument_keeps_public_signatures_free() {
     let mut workspace = Workspace::new(1);
     workspace.set_text("canoa.json", Arc::from(r#"{"src":"src","targets":{"ts":{"platform":"node"},"rust":{},"swift":{"module":"LambdaApi"},"kotlin":{"platform":"jvm","package":"example"}}}"#));
-    workspace.set_text("src/api.cn", Arc::from("public fn transformed(value: int): int { const step = (x: int) => x + 1; return step(value) }"));
+    // A lambda bound to a name is a function value (VAL7), and its call is a cause of ASY3 ("Known cost").
+    workspace.set_text("src/api.cn", Arc::from("public fn transformed(value: int): int { const step = (x: int) => x + 1; return step(value) }\npublic fn mapped(xs: int[]): int[] { return xs.map((x) => x + 1) }"));
     let snapshot = workspace.snapshot();
     for target in [Target::Ts, Target::Rust, Target::Swift, Target::Kotlin] {
         let text = snapshot
             .recorded_api(target)
             .expect("typed pure lambda has a native public signature");
-        assert!(text.contains("[free]"), "{text}");
+        let entry = |name: &str| {
+            (text.lines())
+                .find(|line| line.starts_with(&format!("fn {name}:")))
+                .unwrap_or_else(|| panic!("no entry {name}: {text}"))
+        };
+        assert!(!entry("transformed").contains("[free]"), "{text}");
+        assert!(entry("mapped").contains("[free]"), "{text}");
         assert!(
             !text.contains("lambda"),
             "private lifted functions are not API entries: {text}"
+        );
+    }
+}
+
+#[test]
+fn a_non_public_extern_shows_its_host_head_its_inline_head_or_its_alias() {
+    let mut workspace = Workspace::new(1);
+    workspace.set_text("canoa.json", Arc::from(r#"{"src":"src","targets":{"ts":{"platform":"node"},"rust":{},"swift":{"module":"Externs"},"kotlin":{"platform":"jvm","package":"example"}}}"#));
+    let source = "extern fn deviceName(): string
+extern fn share(title: string, tags: string[]): bool
+extern async fn loadNote(id: int): string?
+extern fn readSetting(key: string): Result<string, Error>
+extern fn first<T>(xs: T[]): T?
+extern fn nowMs(): int {
+  ts`Date.now()`
+  rust`0`
+  swift`0`
+  kotlin`System.currentTimeMillis()`
+}
+export extern fn side(firstValue: int): int {
+  ts`firstValue + 1`
+  swift`firstValue + 1`
+}
+extern type View { ts`HTMLElement` swift`UIView` kotlin`android.view.View` }
+export extern type Timer { ts`Date` rust`std::time::Instant` swift`any Clock` kotlin`java.time.Clock` }
+";
+    workspace.set_text("src/api.cn", Arc::from(source));
+    let snapshot = workspace.snapshot();
+    let before: Vec<_> = [Target::Ts, Target::Rust, Target::Swift, Target::Kotlin]
+        .map(|target| snapshot.recorded_api(target).expect("a valid package"))
+        .into();
+    for (name, heads) in [
+        (
+            "deviceName",
+            [
+                Some("export function deviceName(): string"),
+                Some("pub fn device_name() -> String"),
+                Some("func deviceName() -> String"),
+                Some("fun deviceName(): String"),
+            ],
+        ),
+        (
+            "share",
+            [
+                Some("export function share(title: string, tags: readonly string[]): boolean"),
+                Some("pub fn share(title: &str, tags: &[String]) -> bool"),
+                Some("func share(_ title: String, _ tags: [String]) -> Bool"),
+                Some("fun share(title: String, tags: List<String>): Boolean"),
+            ],
+        ),
+        (
+            "loadNote",
+            [
+                Some("export async function loadNote(id: number): Promise<string | undefined>"),
+                Some("pub async fn load_note(id: i64) -> ::std::option::Option<String>"),
+                Some("func loadNote(_ id: Int) async -> String?"),
+                Some("suspend fun loadNote(id: Long): String?"),
+            ],
+        ),
+        (
+            "readSetting",
+            [
+                Some("export function readSetting(key: string): string"),
+                Some(
+                    "pub fn read_setting(key: &str) -> ::std::result::Result<String, impl ::std::fmt::Display>",
+                ),
+                Some("func readSetting(_ key: String) throws -> String"),
+                Some("fun readSetting(key: String): String"),
+            ],
+        ),
+        (
+            "first",
+            [
+                Some(
+                    "export function first<T>(xs: readonly T[], cn_p0_copy: (cn_v: T) => T): T | undefined",
+                ),
+                Some(
+                    "pub fn first<T: ::std::clone::Clone + 'static>(xs: &[T]) -> ::std::option::Option<T>",
+                ),
+                Some("func first<T>(_ xs: [T]) -> T?"),
+                Some(
+                    "fun <T> first(xs: List<T>, cn_p0_copy: (T) -> T, cn_p0_list: () -> MutableList<T>): T?",
+                ),
+            ],
+        ),
+        (
+            "nowMs",
+            [
+                Some("function nowMs(): number"),
+                Some("fn nowMs() -> i64"),
+                Some("@MainActor private func nowMs() -> Int"),
+                Some("private fun nowMs(): Long"),
+            ],
+        ),
+        (
+            "side",
+            [
+                Some("export function side(firstValue: number): number"),
+                Some("pub fn side(first_value: i64) -> i64"),
+                Some("@MainActor func side(_ firstValue: Int) -> Int"),
+                Some("fun side(firstValue: Long): Long"),
+            ],
+        ),
+        (
+            "View",
+            [
+                Some("type View = HTMLElement"),
+                None,
+                Some("UIView"),
+                Some("private typealias View = android.view.View"),
+            ],
+        ),
+        (
+            "Timer",
+            [
+                Some("export type Timer = Date"),
+                Some("pub(crate) type Timer = std::time::Instant;"),
+                Some("any Clock"),
+                Some("typealias Timer = java.time.Clock"),
+            ],
+        ),
+    ] {
+        let def = *snapshot
+            .signatures()
+            .defs
+            .iter()
+            .find(|(def, signature)| signature.name.as_ref() == name && !def.file.is_declaration())
+            .unwrap()
+            .0;
+        for (target, head) in [Target::Ts, Target::Rust, Target::Swift, Target::Kotlin]
+            .into_iter()
+            .zip(heads)
+        {
+            assert_eq!(
+                snapshot.native_head(def, target).as_deref(),
+                head,
+                "{name} on {target:?}"
+            );
+        }
+    }
+    // The entries go to no file.
+    for (target, text) in [Target::Ts, Target::Rust, Target::Swift, Target::Kotlin]
+        .into_iter()
+        .zip(before)
+    {
+        assert_eq!(
+            text,
+            format!("canoa-api 1 {}\n", canoa_project::target_name(target))
         );
     }
 }

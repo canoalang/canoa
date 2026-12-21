@@ -68,6 +68,17 @@ pub(crate) fn entry_head(ir: &FileIr, func: &Func) -> String {
     })
 }
 
+/// The head of an `extern fn` that is not `public` (`language/interop.md`, section 10.2, rule 6): the head of its
+/// generated function, or in the host form the head of its host function, which is a native entry (section 3.2).
+pub(crate) fn extern_head(ir: &FileIr, func: &Func) -> String {
+    if !func.is_hosted(Target::Rust) {
+        return entry_head(ir, func);
+    }
+    let mut host = func.clone();
+    host.vis = Vis::Public;
+    entry_head(ir, &host)
+}
+
 /// The name, the kind and the head of a `public` type in the recorded API (interop, section 10.2).
 pub(crate) fn type_entry(ir: &FileIr, id: canoa_ir::DeclId) -> (String, &'static str, String) {
     let declaration = &ir.decls[id];
@@ -262,6 +273,7 @@ fn spell(name: &Name) -> String {
                 TempPrefix::S => "s",
                 TempPrefix::I => "i",
                 TempPrefix::W => "w",
+                TempPrefix::E => "e",
             };
             format!("cn_{prefix}{n}")
         }
@@ -681,13 +693,11 @@ impl Module<'_> {
             w.newline();
             self.guard(w);
             w.text(&format!("{visibility}fn cn_view_{raw}() -> ::std::cell::Ref<'static, {ty}> {{ cn_cell_{raw}.with(|cn_c| cn_c.view()) }}"));
-            if cell.is_let {
-                w.newline();
-                self.guard(w);
-                w.text(&format!("{visibility}fn cn_change_{raw}() -> ::std::cell::RefMut<'static, {ty}> {{ cn_cell_{raw}.with(|cn_c| cn_c.change()) }}"));
-            }
         }
         if cell.is_let {
+            w.newline();
+            self.guard(w);
+            w.text(&format!("{visibility}fn cn_change_{raw}() -> ::std::cell::RefMut<'static, {ty}> {{ cn_cell_{raw}.with(|cn_c| cn_c.change()) }}"));
             w.newline();
             self.guard(w);
             w.text(&format!("{visibility}fn cn_set_{raw}(cn_v: {ty}) {{ cn_cell_{raw}.with(|cn_c| cn_c.set(cn_v)); }}"));
@@ -713,7 +723,7 @@ impl Module<'_> {
         let mut result = self.type_text(result, false);
         let mut binder = String::new();
         if is_async {
-            let mut life = "'cn_a".to_owned();
+            let mut life = "'a".to_owned();
             while result.contains(&life) || params.iter().any(|param| param.contains(&life)) {
                 life.push('a');
             }
@@ -1551,11 +1561,26 @@ impl Module<'_> {
     }
 }
 
+/// The value is another name of a place, not a value of its own.
+fn is_alias(value: &Expr) -> bool {
+    matches!(
+        value.kind,
+        ExprKind::Use {
+            how: Use::Store(StoreMark::Alias),
+            ..
+        }
+    )
+}
+
 /// The printer of one function.
 struct Body<'a> {
     m: &'a Module<'a>,
     func: &'a Func,
     element_views: FxHashSet<LocalId>,
+    /// The locals that are another name of a place: each holds a reference, as a read-only parameter does.
+    aliases: FxHashSet<LocalId>,
+    /// The statement printed now may hold a borrow of a state cell to its end (section 7.5, rule 2).
+    borrows: Cell<bool>,
 }
 
 impl<'a> Body<'a> {
@@ -1567,29 +1592,38 @@ impl<'a> Body<'a> {
             .filter(|param| param.mode == ParamMode::Mut)
             .map(|param| param.local)
             .collect();
+        let mut aliases = FxHashSet::default();
         let mut blocks = vec![&func.body];
         while let Some(block) = blocks.pop() {
             for statement in &block.stmts {
                 match &statement.kind {
+                    StmtKind::Let {
+                        local,
+                        init: Some(value),
+                    }
+                    | StmtKind::Assign {
+                        place:
+                            Place {
+                                root: Root::Local(local),
+                                ..
+                            },
+                        value,
+                        ..
+                    } if is_alias(value) => {
+                        aliases.insert(*local);
+                    }
                     StmtKind::ForEach {
                         binding: canoa_ir::LoopBinding::One(local),
                         kind,
-                        body,
                         ..
-                    } => {
-                        if *kind != canoa_ir::LoopKind::Consume {
-                            element_views.insert(*local);
-                        }
-                        blocks.push(body);
-                    }
-                    StmtKind::ForRange { body, .. }
-                    | StmtKind::While { body, .. }
-                    | StmtKind::Scope(body)
-                    | StmtKind::Labeled { body, .. } => blocks.push(body),
-                    StmtKind::If { then, els, .. } | StmtKind::NativeIf { then, els, .. } => {
-                        blocks.extend([then, els])
+                    } if *kind != canoa_ir::LoopKind::Consume => {
+                        element_views.insert(*local);
                     }
                     _ => {}
+                }
+                blocks.extend(canoa_ir::walk::child_blocks(statement));
+                for value in canoa_ir::walk::statement_values(statement) {
+                    blocks.extend(canoa_ir::walk::expr_blocks(value));
                 }
             }
         }
@@ -1597,7 +1631,15 @@ impl<'a> Body<'a> {
             m,
             func,
             element_views,
+            aliases,
+            borrows: Cell::new(false),
         }
+    }
+    /// The local holds a reference in the form of a read-only parameter.
+    fn borrowed(&self, local: LocalId) -> bool {
+        self.aliases.contains(&local)
+            || (self.func.params.iter())
+                .any(|param| param.local == local && param.mode == ParamMode::Read)
     }
     fn element_view(&self, expr: &Expr) -> bool {
         matches!(&expr.kind, ExprKind::Use { place: Place { root: Root::Local(local), steps }, .. }
@@ -2041,16 +2083,36 @@ impl<'a> Body<'a> {
                 if param.mode == ParamMode::Mut {
                     w.text("&mut ");
                 }
-                w.text(&self.type_text(
-                    local.ty,
-                    param.mode != ParamMode::Mut
-                        && (func.vis == Vis::Public && self.function_view(local.ty).is_none()
-                            || func.vis != Vis::Public && param.mode == ParamMode::Read),
-                ));
+                let view = param.mode != ParamMode::Mut
+                    && (func.vis == Vis::Public && self.function_view(local.ty).is_none()
+                        || func.vis != Vis::Public && param.mode == ParamMode::Read);
+                // A cell that the body only reads and writes needs no `Rc`; a cell that the body captures again
+                // takes the clone that the capture binds (TGT3, "Reference counts").
+                w.text(&match *self.ty(local.ty) {
+                    Type::Cell(_) if view && names_cell(&func.body, param.local) => {
+                        self.type_text(local.ty, false)
+                    }
+                    Type::Cell(inner) if view => {
+                        format!("&::std::cell::RefCell<{}>", self.type_text(inner, false))
+                    }
+                    _ => self.type_text(local.ty, view),
+                });
             });
         }
         w.text(")");
-        if !matches!(self.ty(func.result), Type::Void) {
+        if func.vis == Vis::Public
+            && func.is_hosted(Target::Rust)
+            && let (value, true) = self.m.ir.native_result(func)
+        {
+            // A host function chooses its error type (`language/interop.md`, section 10.2, rule 6).
+            let value = match self.ty(value) {
+                Type::Void => "()".into(),
+                _ => self.type_text(value, false),
+            };
+            w.text(&format!(
+                " -> ::std::result::Result<{value}, impl ::std::fmt::Display>"
+            ));
+        } else if !matches!(self.ty(func.result), Type::Void) {
             w.text(" -> ");
             w.text(&self.type_text(func.result, false));
         }
@@ -2073,24 +2135,211 @@ impl<'a> Body<'a> {
         }
         w.text("{");
         w.indented(|w| {
-            for stmt in &block.stmts {
+            let mut index = 0;
+            while let Some(stmt) = block.stmts.get(index) {
                 w.newline();
+                if self.collect_map(w, &block.stmts[index..]) {
+                    index += 2;
+                    continue;
+                }
+                if let Some(update) = self.map_update(&block.stmts[index..]) {
+                    w.mapped(block.stmts[index + update.end].origin, |w| {
+                        self.print_map_update(w, &block.stmts[index..], &update)
+                    });
+                    index += update.end + 1;
+                    continue;
+                }
                 w.mapped(stmt.origin, |w| self.stmt(w, stmt));
+                index += 1;
             }
         });
         w.newline();
         w.text("}");
     }
 
+    /// `m.set(k, E[m.get(k)])` with one key is one lookup (row 193, TGT3). An update stays a read and a write when
+    /// its bindings read an alias, which may name the map that the entry holds, and when its key is a string
+    /// parameter or alias, which may be a `&str` and not the `&String` that the entry takes.
+    fn map_update(&self, stmts: &[Stmt]) -> Option<canoa_ir::MapUpdate> {
+        let update = canoa_ir::map_update(stmts, &self.func.locals, &self.m.ir.types)?;
+        let values = &stmts[update.start + 1..update.end];
+        let text_view = matches!(self.ty(self.local(update.key).ty), Type::String)
+            && (self.aliases.contains(&update.key)
+                || (self.func.params.iter()).any(|param| param.local == update.key));
+        (!text_view && !(self.aliases.iter()).any(|&local| canoa_ir::mentions(values, local)))
+            .then_some(update)
+    }
+
+    /// `{ let mut cn_e = m.entry(&k); let got = cn_e.get(); ...; cn_e.set(v); }`.
+    fn print_map_update(&self, w: &mut CodeWriter, stmts: &[Stmt], update: &canoa_ir::MapUpdate) {
+        let StmtKind::Expr(Expr {
+            kind: ExprKind::Call(set),
+            ..
+        }) = &stmts[update.end].kind
+        else {
+            unreachable!("a map update")
+        };
+        let Arg::Mut(map, _) = &set.args[0] else {
+            unreachable!("a map update")
+        };
+        w.text("{");
+        w.indented(|w| {
+            w.newline();
+            w.text(&format!(
+                "let mut cn_e = {}.entry(&({}));",
+                self.place_mode(map, true),
+                self.local_name(update.key)
+            ));
+            w.newline();
+            w.text(&format!(
+                "let {} = cn_e.get();",
+                self.local_name(update.got)
+            ));
+            for stmt in &stmts[update.start + 1..update.end] {
+                w.newline();
+                self.stmt(w, stmt);
+            }
+            w.newline();
+            w.text("cn_e.set(");
+            self.expected(w, arg(set, 2), At::Any, Want::Owned, update.value_ty);
+            w.text(");");
+        });
+        w.newline();
+        w.text("}");
+    }
+
+    /// `let v = []` and a loop that moves each element of an owned list into one push on `v` print as
+    /// `let v: Vec<T> = xs.into_iter().map(|x| { ...; e }).collect();`, the form of a consuming chain
+    /// (section 9, consuming forms): the list reuses its memory when the element types match. Only a body
+    /// that can run in a closure takes this form: no jump leaves it and it does not wait, try or spawn.
+    fn collect_map(&self, w: &mut CodeWriter, stmts: &[Stmt]) -> bool {
+        let [first, second, rest @ ..] = stmts else {
+            return false;
+        };
+        let StmtKind::Let {
+            local: result,
+            init: Some(init),
+        } = &first.kind
+        else {
+            return false;
+        };
+        let StmtKind::ForEach {
+            label: None,
+            binding: canoa_ir::LoopBinding::One(element),
+            over,
+            kind: canoa_ir::LoopKind::Consume,
+            body,
+            ..
+        } = &second.kind
+        else {
+            return false;
+        };
+        let Some((
+            Stmt {
+                kind:
+                    StmtKind::Expr(Expr {
+                        kind: ExprKind::Call(push),
+                        ..
+                    }),
+                ..
+            },
+            steps,
+        )) = body.stmts.split_last()
+        else {
+            return false;
+        };
+        let pushed = match (&push.callee, push.args.as_slice()) {
+            (Callee::Intrinsic(Intrinsic::ArrayPush), [Arg::Mut(place, _), Arg::Value(values)])
+                if place.root == Root::Local(*result) && place.steps.is_empty() =>
+            {
+                match &values.kind {
+                    ExprKind::Array(parts) => match parts.as_slice() {
+                        [canoa_ir::ArrayPart::Elem(value)] => value,
+                        _ => return false,
+                    },
+                    _ => return false,
+                }
+            }
+            _ => return false,
+        };
+        let local = self.local(*result);
+        let Type::Array(item) = self.ty(local.ty) else {
+            return false;
+        };
+        if !matches!(&init.kind, ExprKind::Array(parts) if parts.is_empty())
+            || !matches!(self.ty(over.ty), Type::Array(_))
+            || !closure_safe(steps, *result, false, &mut Vec::new())
+            || !closure_value(pushed, *result, false, &[])
+            || assigns_outer(steps, &mut Vec::new())
+        {
+            return false;
+        }
+        // `over` and the pushed value stand outside any statement of their own: they take no borrow.
+        let before = self.borrows.replace(false);
+        w.mapped(first.origin, |w| {
+            w.text(if changes(rest, *result) {
+                "let mut "
+            } else {
+                "let "
+            });
+            w.mapped(local.origin, |w| w.text(&spell(&local.name)));
+            w.text(&format!(": {} = ", self.type_text(local.ty, false)));
+            self.expr(w, over, At::Operand, Want::Owned);
+            let element = self.local(*element);
+            let name = if element.unused {
+                "_".into()
+            } else {
+                spell(&element.name)
+            };
+            w.text(&format!(".into_iter().map(|{name}| {{"));
+            w.indented(|w| {
+                for stmt in steps {
+                    w.newline();
+                    w.mapped(stmt.origin, |w| self.stmt(w, stmt));
+                }
+                w.newline();
+                self.expected(w, pushed, At::Any, Want::Owned, *item);
+            });
+            w.newline();
+            w.text("}).collect();");
+        });
+        self.borrows.set(before);
+        true
+    }
+
     fn stmt(&self, w: &mut CodeWriter, stmt: &Stmt) {
+        let before = self.borrows.replace(may_borrow(stmt));
+        self.stmt_text(w, stmt);
+        self.borrows.set(before);
+    }
+
+    fn stmt_text(&self, w: &mut CodeWriter, stmt: &Stmt) {
         match &stmt.kind {
-            StmtKind::Let { local, init } => {
-                let local = self.local(*local);
+            StmtKind::Let { local: id, init } => {
+                let local = self.local(*id);
                 w.text(if local.changed { "let mut " } else { "let " });
                 w.mapped(local.origin, |w| w.text(&spell(&local.name)));
                 match init {
                     Some(init) => {
-                        if matches!(init.kind, ExprKind::Lit(Lit::Null)) {
+                        // The uses of these values may leave a type argument open.
+                        if is_alias(init) {
+                            w.text(": ");
+                            w.text(&self.type_text(local.ty, true));
+                            w.text(" = ");
+                            self.expected(w, init, At::Any, Want::View, local.ty);
+                            w.text(";");
+                            return;
+                        }
+                        if matches!(
+                            &init.kind,
+                            ExprKind::Lit(Lit::Null)
+                                | ExprKind::Call(Call {
+                                    callee: Callee::Intrinsic(
+                                        Intrinsic::MapConstruct | Intrinsic::SetConstruct
+                                    ),
+                                    ..
+                                })
+                        ) {
                             w.text(": ");
                             w.text(&self.type_text(local.ty, false));
                         }
@@ -2099,7 +2348,7 @@ impl<'a> Body<'a> {
                     }
                     None => {
                         w.text(": ");
-                        w.text(&self.type_text(local.ty, false));
+                        w.text(&self.type_text(local.ty, self.aliases.contains(id)));
                     }
                 }
                 w.text(";");
@@ -2272,7 +2521,9 @@ impl<'a> Body<'a> {
                 },
             ] => {
                 w.text(" else ");
+                let before = self.borrows.replace(may_borrow(stmt));
                 w.mapped(stmt.origin, |w| self.if_stmt(w, cond, then, els));
+                self.borrows.set(before);
             }
             _ => {
                 w.text(" else ");
@@ -2359,7 +2610,12 @@ impl<'a> Body<'a> {
         let op = match op {
             None => {
                 w.text(" = ");
-                self.expected(w, value, At::Any, Want::Owned, ty);
+                let want = if is_alias(value) {
+                    Want::View
+                } else {
+                    Want::Owned
+                };
+                self.expected(w, value, At::Any, want, ty);
                 w.text(";");
                 return;
             }
@@ -2482,7 +2738,17 @@ impl<'a> Body<'a> {
             Root::State(item) if self.state_cell(item) => {
                 if mutable {
                     format!("(*{}())", self.state_accessor(item, "change"))
-                } else if self.views_state(place) {
+                } else if self.views_state(place)
+                    || self.borrows.get()
+                        && !place.steps.is_empty()
+                        && place
+                            .steps
+                            .iter()
+                            .all(|step| matches!(step, canoa_ir::Step::Field(_)))
+                        && self.m.ir.classes[self.root_type(place.root)]
+                            != canoa_ir::TypeClass::Plain
+                {
+                    // Rule 2 of section 7.5: a part is read through the borrow, with no copy of the whole value.
                     format!("(*{}())", self.state_accessor(item, "view"))
                 } else {
                     format!("{}()", self.state_accessor(item, "get"))
@@ -2531,16 +2797,17 @@ impl<'a> Body<'a> {
         };
         let mut ty = self.root_type(place.root);
         let mut view = match place.root {
-            Root::Local(id) => self.func.params.iter().any(|param| {
-                param.local == id
-                    && param.mode == ParamMode::Read
+            Root::Local(id) => {
+                self.borrowed(id)
                     && (is_result(self.m.ir, ty)
                         || self.m.ir.classes[ty] != canoa_ir::TypeClass::Plain)
-            }),
+            }
             Root::State(item) => {
                 !self.state_cell(item) && self.m.ir.classes[ty] != canoa_ir::TypeClass::Plain
             }
         };
+        // After a cell the place is a temporary of the statement, and a view into it ends with the statement.
+        let mut temporary = false;
         for (position, step) in place.steps.iter().enumerate() {
             match step {
                 canoa_ir::Step::Cell => {
@@ -2553,6 +2820,7 @@ impl<'a> Body<'a> {
                     };
                     ty = self.m.ir.projected_type(ty, std::slice::from_ref(step));
                     view = false;
+                    temporary = true;
                 }
                 canoa_ir::Step::Field(index) => {
                     let field = self
@@ -2643,9 +2911,15 @@ impl<'a> Body<'a> {
                             _ => value.into(),
                         }
                     };
-                    text = format!(
-                        "{{ let cn_value = match {borrowed} {{ {pattern} => {read}{fallback} }}; cn_value }}"
-                    );
+                    // A block would end the temporary at its end (edition 2024), and parentheses are a warning
+                    // where the read is an argument.
+                    text = if temporary && !plain {
+                        format!("match {borrowed} {{ {pattern} => {read}{fallback} }}")
+                    } else {
+                        format!(
+                            "{{ let cn_value = match {borrowed} {{ {pattern} => {read}{fallback} }}; cn_value }}"
+                        )
+                    };
                     ty = applied;
                     view = !plain;
                 }
@@ -2708,6 +2982,98 @@ impl<'a> Body<'a> {
         text
     }
 
+    /// A value that leaves a part of a local, and whether the form is a prefix form or a `match`.
+    fn moved(&self, e: &Expr) -> Option<(String, bool)> {
+        let ExprKind::Use {
+            place:
+                Place {
+                    root: Root::Local(local),
+                    steps,
+                },
+            how: Use::Store(StoreMark::Move),
+        } = &e.kind
+        else {
+            return None;
+        };
+        let parts = |step: &&canoa_ir::Step| {
+            matches!(
+                step,
+                canoa_ir::Step::Unwrap { .. } | canoa_ir::Step::Payload { .. }
+            )
+        };
+        // The rest of the value around an optional stays in use.
+        if let [outer @ .., canoa_ir::Step::Unwrap { proved }] = &steps[..]
+            && self.local(*local).changed
+            && outer.iter().any(|step| parts(&step))
+        {
+            let outer = Place {
+                root: Root::Local(*local),
+                steps: outer.to_vec(),
+            };
+            let taken = format!("{}.take()", self.place_mode(&outer, true));
+            return Some(match proved {
+                true => (format!("{taken}.unwrap()"), false),
+                false => (format!("{}({taken})", self.rt("unwrap")), false),
+            });
+        }
+        let mut text = self.local_name(*local);
+        let mut ty = self.local(*local).ty;
+        let mut open = false;
+        for step in steps {
+            let closed = |text: &str, open: bool| {
+                if open {
+                    format!("({text})")
+                } else {
+                    text.to_string()
+                }
+            };
+            let next = self.m.ir.projected_type(ty, std::slice::from_ref(step));
+            (text, open) = match step {
+                canoa_ir::Step::Field(index) => {
+                    let field =
+                        (self.m.ir.record_field(ty, *index as usize)).expect("record field");
+                    let part = format!("{}.{}", closed(&text, open), spell(field.name));
+                    match field.indirect {
+                        true => (format!("*{part}"), true),
+                        false => (part, false),
+                    }
+                }
+                canoa_ir::Step::Elem(index) => (format!("{}.{index}", closed(&text, open)), false),
+                canoa_ir::Step::Unwrap { proved: true } => {
+                    (format!("{}.unwrap()", closed(&text, open)), false)
+                }
+                canoa_ir::Step::Unwrap { proved: false } => {
+                    (format!("{}({text})", self.rt("unwrap")), false)
+                }
+                canoa_ir::Step::Payload { variant, field } => {
+                    let variants = self.m.ir.enum_variants(ty).expect("enum payload");
+                    let variant = &variants[*variant as usize];
+                    let field = &variant.fields[*field as usize];
+                    let pattern = if is_result(self.m.ir, ty) {
+                        "(cn_payload)".to_string()
+                    } else {
+                        format!(" {{ {}: cn_payload, .. }}", spell(&field.name))
+                    };
+                    let form = format!(
+                        "match {text} {{ {}::{}{pattern} => {}cn_payload{} }}",
+                        self.enum_path(ty),
+                        spell(&variant.name),
+                        if field.indirect { "*" } else { "" },
+                        if variants.len() == 1 {
+                            ""
+                        } else {
+                            ", _ => unreachable!()"
+                        }
+                    );
+                    (form, true)
+                }
+                canoa_ir::Step::Cell | canoa_ir::Step::Index { .. } => return None,
+            };
+            ty = next;
+        }
+        Some((text, open))
+    }
+
     fn root_type(&self, root: Root) -> TypeId {
         match root {
             Root::Local(id) => self.local(id).ty,
@@ -2734,7 +3100,7 @@ impl<'a> Body<'a> {
             return true;
         }
         if self.m.ir.classes[e.ty] == canoa_ir::TypeClass::Plain && !is_result(self.m.ir, e.ty)
-            || moves_unwrapped(e)
+            || moves_part(e)
         {
             return false;
         }
@@ -2760,11 +3126,7 @@ impl<'a> Body<'a> {
                         steps,
                     },
                 ..
-            } if steps.is_empty() => self
-                .func
-                .params
-                .iter()
-                .any(|param| param.local == *id && param.mode == ParamMode::Read),
+            } if steps.is_empty() => self.borrowed(*id),
             ExprKind::Use {
                 place:
                     Place {
@@ -2980,7 +3342,13 @@ impl<'a> Body<'a> {
             if never_match {
                 w.text("match ");
             }
-            self.form(w, e);
+            match self.moved(e) {
+                Some((text, true)) if at != At::Any || !before.is_empty() || !after.is_empty() => {
+                    w.text(&format!("({text})"));
+                }
+                Some((text, _)) => w.text(&text),
+                None => self.form(w, e),
+            }
             if never_match {
                 w.text(" {}");
             }
@@ -3078,6 +3446,8 @@ impl<'a> Body<'a> {
             | Intrinsic::CellNew
             | Intrinsic::CoreTestFail
             | Intrinsic::CoreTestFailEqual
+            | Intrinsic::CoreProbe
+            | Intrinsic::CoreProbeOn
             | Intrinsic::CoreTestQuote
             | Intrinsic::CoreAssert
             | Intrinsic::CoreTrap
@@ -3229,6 +3599,10 @@ impl<'a> Body<'a> {
                     let ty = func.locals[param.local].ty;
                     let view = match self.ty(ty) {
                         _ if self.m.ir.classes[ty] == canoa_ir::TypeClass::Plain => "",
+                        Type::Cell(_) if names_cell(&func.body, param.local) => {
+                            args.push(format!("cn_c{index}.clone()"));
+                            continue;
+                        }
                         Type::Optional(inner) => {
                             if matches!(
                                 self.ty(*inner),
@@ -3474,18 +3848,6 @@ impl<'a> Body<'a> {
                 }
                 w.text(" }");
             }
-            ExprKind::Use {
-                place:
-                    Place {
-                        root: Root::Local(local),
-                        ..
-                    },
-                ..
-            } if moves_unwrapped(e) => w.text(&format!(
-                "{}({})",
-                self.rt("unwrap"),
-                self.local_name(*local)
-            )),
             ExprKind::Use { place, .. } => w.text(&self.place(place)),
             ExprKind::Call(call) => match self.generic_result(call, e.ty) {
                 Some((function, optional)) => {
@@ -3850,13 +4212,11 @@ impl<'a> Body<'a> {
                 }
                 if matches!(self.ty(value.ty), Type::Optional(_)) {
                     self.expr(w, value, At::Operand, Want::Owned);
-                    w.text(
-                        if matches!(self.ty(*inner), Type::Array(_) | Type::Bytes | Type::String) {
-                            ".as_deref()"
-                        } else {
-                            ".as_ref()"
-                        },
-                    );
+                    w.text(match self.ty(*inner) {
+                        _ if want != Want::View => "",
+                        Type::Array(_) | Type::Bytes | Type::String => ".as_deref()",
+                        _ => ".as_ref()",
+                    });
                 } else {
                     w.text("::std::option::Option::Some(");
                     self.generic_argument(w, value, *inner, bindings, want);
@@ -4586,7 +4946,16 @@ impl<'a> Body<'a> {
                 w.text(&self.rt("arr_filled("));
                 self.expr(w, arg(call, 0), At::Any, Want::Natural);
                 w.text(", ");
-                self.expr(w, arg(call, 1), At::Any, Want::Owned);
+                let value = arg(call, 1);
+                self.expr(w, value, At::Any, Want::Owned);
+                // The call reads its argument, and `arr_filled` takes it.
+                if self.m.ir.options.ownership
+                    && self.m.ir.classes[value.ty] != canoa_ir::TypeClass::Plain
+                    && matches!(value.kind, ExprKind::Use { how: Use::Read, .. })
+                    && !self.is_view(value)
+                {
+                    w.text(".clone()");
+                }
                 w.text(")");
             }
             Intrinsic::ArrayEntries => {
@@ -4964,10 +5333,16 @@ impl<'a> Body<'a> {
                 self.expr(w, arg(call, 0), At::Any, Want::Natural);
                 w.text(")");
             }
-            Intrinsic::CoreTestFail | Intrinsic::CoreTestFailEqual | Intrinsic::CoreTestQuote => {
+            Intrinsic::CoreTestFail
+            | Intrinsic::CoreTestFailEqual
+            | Intrinsic::CoreTestQuote
+            | Intrinsic::CoreProbe
+            | Intrinsic::CoreProbeOn => {
                 w.text(&self.rt(match key {
                     Intrinsic::CoreTestFail => "fail_test(",
                     Intrinsic::CoreTestFailEqual => "fail_test_equal(",
+                    Intrinsic::CoreProbe => "probe(",
+                    Intrinsic::CoreProbeOn => "probe_on(",
                     _ => "test_quote(",
                 }));
                 for (index, argument) in call.args.iter().enumerate() {
@@ -5304,6 +5679,213 @@ fn written(fixed: Fixed) -> (&'static str, &'static str) {
 
 /// A function value of the type `ty` that makes one call. The future of an `async` one owns what
 /// the closure holds, so each call takes its own `held` values.
+/// Whether `block` names the cell `local` itself, not only its content: a capture or an argument of the cell.
+fn names_cell(block: &Block, local: LocalId) -> bool {
+    fn bare(place: &Place, local: LocalId) -> bool {
+        place.root == Root::Local(local)
+            && !matches!(place.steps.first(), Some(canoa_ir::Step::Cell))
+    }
+    fn expr(value: &Expr, local: LocalId) -> bool {
+        let here = match &value.kind {
+            ExprKind::Use { place, .. } => bare(place, local),
+            ExprKind::Call(call) => (call.args.iter())
+                .any(|arg| matches!(arg, Arg::Mut(place, _) if bare(place, local))),
+            _ => false,
+        };
+        here || canoa_ir::walk::children(value, true)
+            .into_iter()
+            .any(|child| expr(child, local))
+            || matches!(&value.kind, ExprKind::Match { arms, .. } if arms.iter().any(|arm| {
+                matches!(&arm.value, ArmValue::Leave(body) if names_cell(body, local))
+            }))
+    }
+    block.stmts.iter().any(|stmt| {
+        matches!(&stmt.kind, StmtKind::Assign { place, .. } if bare(place, local))
+            || canoa_ir::walk::statement_values(stmt)
+                .into_iter()
+                .any(|value| expr(value, local))
+            || canoa_ir::walk::child_blocks(stmt)
+                .into_iter()
+                .any(|block| names_cell(block, local))
+    })
+}
+
+/// Whether `stmts` can run inside a closure (`collect_map`): no jump leaves them, nothing waits, tries or
+/// spawns, and they do not name `result`. An unlabeled jump is safe in a loop of `stmts` (`inner`), a
+/// labeled one when `labels`, the labels of `stmts`, hold its label.
+fn closure_safe(stmts: &[Stmt], result: LocalId, inner: bool, labels: &mut Vec<LabelId>) -> bool {
+    stmts.iter().all(|stmt| {
+        let (label, inner) = match &stmt.kind {
+            StmtKind::Return(_) => return false,
+            StmtKind::Break(label) | StmtKind::Continue(label) => {
+                return label.map_or(inner, |label| labels.contains(&label));
+            }
+            StmtKind::Assign { place, .. } if place.root == Root::Local(result) => return false,
+            StmtKind::Labeled { label, .. } => (Some(*label), inner),
+            StmtKind::ForEach { label, .. }
+            | StmtKind::ForRange { label, .. }
+            | StmtKind::While { label, .. } => (*label, true),
+            _ => (None, inner),
+        };
+        if !canoa_ir::walk::statement_values(stmt)
+            .into_iter()
+            .all(|value| closure_value(value, result, inner, labels))
+        {
+            return false;
+        }
+        labels.extend(label);
+        let safe = canoa_ir::walk::child_blocks(stmt)
+            .into_iter()
+            .all(|block| closure_safe(&block.stmts, result, inner, labels));
+        if label.is_some() {
+            labels.pop();
+        }
+        safe
+    })
+}
+
+fn closure_value(value: &Expr, result: LocalId, inner: bool, labels: &[LabelId]) -> bool {
+    let here = match &value.kind {
+        ExprKind::Await(_) | ExprKind::Try(_) | ExprKind::Spawn(_) => false,
+        ExprKind::Exit(canoa_ir::Exit::Return(_)) => false,
+        ExprKind::Exit(canoa_ir::Exit::Break(label) | canoa_ir::Exit::Continue(label)) => {
+            label.map_or(inner, |label| labels.contains(&label))
+        }
+        ExprKind::Use { place, .. } => place.root != Root::Local(result),
+        ExprKind::Call(call) => !call
+            .args
+            .iter()
+            .any(|arg| matches!(arg, Arg::Mut(place, _) if place.root == Root::Local(result))),
+        _ => true,
+    };
+    here && canoa_ir::walk::children(value, true)
+        .into_iter()
+        .all(|child| closure_value(child, result, inner, labels))
+        && leave_blocks(value)
+            .all(|block| closure_safe(&block.stmts, result, inner, &mut labels.to_vec()))
+}
+
+/// The blocks of the arms of a `match` value that leave (`ArmValue::Leave`); `children` holds the rest.
+fn leave_blocks(value: &Expr) -> impl Iterator<Item = &Block> {
+    let arms = match &value.kind {
+        ExprKind::Match { arms, .. } => arms.as_slice(),
+        _ => &[],
+    };
+    arms.iter().filter_map(|arm| match &arm.value {
+        ArmValue::Leave(body) => Some(body),
+        _ => None,
+    })
+}
+
+/// Whether a borrow of a state cell may last to the end of `stmt` (section 7.5, rule 2): the statement is a
+/// temporary scope in Rust, it runs no user code, no function value and no wait, it changes nothing in place,
+/// and it reads at most one top-level binding, so no initializer runs and no write meets the borrow.
+fn may_borrow(stmt: &Stmt) -> bool {
+    fn quiet(value: &Expr, state: &mut Option<ItemRef>) -> bool {
+        let here = match &value.kind {
+            ExprKind::Await(_)
+            | ExprKind::Spawn(_)
+            | ExprKind::Try(_)
+            | ExprKind::Exit(_)
+            | ExprKind::Foreign(_)
+            | ExprKind::ToCanoa(_)
+            | ExprKind::FnRef(..) => false,
+            ExprKind::Match { arms, .. } => arms
+                .iter()
+                .all(|arm| !matches!(arm.value, ArmValue::Leave(_))),
+            ExprKind::Call(call) => {
+                matches!(call.callee, Callee::Intrinsic(_) | Callee::Hidden { .. })
+                    && call.args.iter().all(|arg| matches!(arg, Arg::Value(_)))
+            }
+            ExprKind::Use { place, .. } => match place.root {
+                Root::State(item) => *state.get_or_insert(item) == item,
+                Root::Local(_) => true,
+            },
+            _ => true,
+        };
+        here && canoa_ir::walk::children(value, true)
+            .into_iter()
+            .all(|child| quiet(child, state))
+    }
+    let scope = match &stmt.kind {
+        StmtKind::Let { init, .. } => !init.as_ref().is_some_and(is_alias),
+        StmtKind::Assign { place, .. } => matches!(place.root, Root::Local(_)),
+        StmtKind::Expr(_)
+        | StmtKind::Drop(_)
+        | StmtKind::Return(_)
+        | StmtKind::If { .. }
+        | StmtKind::While { .. } => true,
+        _ => false,
+    };
+    let mut state = None;
+    scope
+        && canoa_ir::walk::statement_values(stmt)
+            .into_iter()
+            .all(|value| quiet(value, &mut state))
+}
+
+/// Whether `stmts` assign a local that they do not declare. A loop may move such a local when it assigns it
+/// again, and a closure may not (E0507), so `collect_map` keeps the loop.
+fn assigns_outer(stmts: &[Stmt], declared: &mut Vec<LocalId>) -> bool {
+    fn value(e: &Expr, declared: &mut Vec<LocalId>) -> bool {
+        leave_blocks(e).any(|block| assigns_outer(&block.stmts, declared))
+            || canoa_ir::walk::children(e, true)
+                .into_iter()
+                .any(|child| value(child, declared))
+    }
+    stmts.iter().any(|stmt| {
+        match &stmt.kind {
+            StmtKind::Let { local, .. } => declared.push(*local),
+            StmtKind::Assign { place, .. } => {
+                if let Root::Local(local) = place.root
+                    && !declared.contains(&local)
+                {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+        canoa_ir::walk::statement_values(stmt)
+            .into_iter()
+            .any(|e| value(e, declared))
+            || canoa_ir::walk::child_blocks(stmt)
+                .into_iter()
+                .any(|block| assigns_outer(&block.stmts, declared))
+    })
+}
+
+/// Whether `stmts` change `local` after its first value: an assignment, an `&` argument or a `for (&x of ...)`.
+fn changes(stmts: &[Stmt], local: LocalId) -> bool {
+    fn value(e: &Expr, local: LocalId) -> bool {
+        matches!(&e.kind, ExprKind::Call(call) if call.args.iter().any(|arg| matches!(arg, Arg::Mut(place, _) if place.root == Root::Local(local))))
+            || canoa_ir::walk::children(e, true)
+                .into_iter()
+                .any(|child| value(child, local))
+            || leave_blocks(e).any(|block| changes(&block.stmts, local))
+    }
+    stmts.iter().any(|stmt| {
+        let here = match &stmt.kind {
+            StmtKind::Assign { place, .. } => place.root == Root::Local(local),
+            StmtKind::ForEach {
+                over:
+                    Expr {
+                        kind: ExprKind::Use { place, .. },
+                        ..
+                    },
+                kind: canoa_ir::LoopKind::Mut(_),
+                ..
+            } => place.root == Root::Local(local),
+            _ => false,
+        };
+        here || canoa_ir::walk::statement_values(stmt)
+            .into_iter()
+            .any(|e| value(e, local))
+            || canoa_ir::walk::child_blocks(stmt)
+                .into_iter()
+                .any(|block| changes(&block.stmts, local))
+    })
+}
+
 fn closure(params: &[String], call: &str, held: &[String], ty: &str, is_async: bool) -> String {
     let params = params.join(", ");
     if !is_async {
@@ -5403,11 +5985,12 @@ fn state_name(name: &Name) -> String {
 }
 
 /// A move out of an optional local takes the value itself, not a view of it.
-fn moves_unwrapped(e: &Expr) -> bool {
+/// The value leaves an optional or a payload that a local holds.
+fn moves_part(e: &Expr) -> bool {
     matches!(&e.kind, ExprKind::Use {
         place: Place { root: Root::Local(_), steps },
         how: Use::Store(StoreMark::Move),
-    } if matches!(steps[..], [canoa_ir::Step::Unwrap { .. }]))
+    } if steps.iter().any(|step| matches!(step, canoa_ir::Step::Unwrap { .. } | canoa_ir::Step::Payload { .. })))
 }
 
 /// A condition of `#[cfg(...)]` (interop, section 7.2).

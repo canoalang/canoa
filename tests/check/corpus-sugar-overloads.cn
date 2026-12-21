@@ -1,0 +1,33 @@
+// POC program `test/ts/sugar-overloads.ns`, as a check case. Canoa has no overloads (SYN15): a
+// second `fn` with one name is `duplicate-name`, a second method with one name in two `impl` blocks
+// of one type is `duplicate-member`, and the call of a function as a method (`c.describe()`) is
+// `function-called-as-method`. Two overloads of `describe` and the two `speak` methods stay: each
+// further overload of the POC is one more `duplicate-name`, and each call that picks one of them is
+// a `type-mismatch`. Block bodies (S5).
+type Cat = { name: string }
+type Dog = { name: string, tricks: int }
+
+fn describe(x: int): string { return `int ${x}` }
+fn describe(x: string): string { return `string ${x}` } //~ duplicate-name
+fn describe(c: Cat): string { return `cat ${c.name}` } //~ duplicate-name
+
+impl Cat {
+  fn speak(self): string { return "meow" }
+}
+
+impl Dog {
+  fn speak(self): string { return "woof" }
+}
+
+impl Dog {
+  fn speak(self, times: int): string { return "woof".repeat(times) } //~ duplicate-member
+}
+
+export fn main() {
+  const c: Cat = { name: "tom" }
+  const d: Dog = { name: "rex", tricks: 3 }
+  print(describe(5))
+  print(c.speak())
+  print(d.speak())
+  print(c.describe()) //~ function-called-as-method
+}

@@ -1,0 +1,17 @@
+$: half of a surrogate pair
+$: half of a surrogate pair
+$: half of a surrogate pair
+$: half of a surrogate pair
+$: half of a surrogate pair
+ok 😀
+ok 😀!
+$.id: half of a surrogate pair
+$.kind: half of a surrogate pair
+$: half of a surrogate pair
+$: half of a surrogate pair
+{ name: "Ana" }
+{ name: "Ana" }
+$.name: half of a surrogate pair
+{ name: "Bo" }
+$["k"][0]: half of a surrogate pair
+$: half of a surrogate pair

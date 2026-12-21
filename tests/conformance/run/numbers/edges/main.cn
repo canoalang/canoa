@@ -1,0 +1,10 @@
+// The 2,945 edge cases of the number lab: each result of the lab table that is not a trap, one line each.
+import { run0 } from "./c0"
+import { run1 } from "./c1"
+import { run2 } from "./c2"
+
+export fn main() {
+  run0()
+  run1()
+  run2()
+}

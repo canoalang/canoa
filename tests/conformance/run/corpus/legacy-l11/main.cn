@@ -1,0 +1,42 @@
+// Port of the POC program `examples/legacy/l11` (a snapshot stays the same while the real list is restocked in place).
+// Edits: S3 (`item: &Item` becomes `&item: Item`).
+type Item = { sku: string, qty: int, price: int }
+
+fn restock(&item: Item, min: int, to: int): int {
+  if (item.qty >= min) { return 0 }
+  const added = to - item.qty
+  item.qty = to
+  return added
+}
+
+fn worth(items: Item[]): int {
+  let sum = 0
+  for (const it of items) { sum += it.qty * it.price }
+  return sum
+}
+
+fn lowStock(items: Item[], min: int): string {
+  let out = ""
+  for (const it of items) {
+    if (it.qty < min) { out += it.sku + " " }
+  }
+  return out
+}
+
+export fn main() {
+  let stock: Item[] = [
+    { sku: "bolt", qty: 3, price: 2 },
+    { sku: "nut", qty: 12, price: 1 },
+    { sku: "gear", qty: 0, price: 15 },
+    { sku: "cog", qty: 4, price: 9 },
+  ]
+  const before = stock
+  print(`low: ${lowStock(stock, 5)}`)
+  let added = 0
+  for (&it of stock) {
+    added += restock(&it, 5, 10)
+  }
+  print(`added ${added}, worth ${worth(before)} -> ${worth(stock)}`)
+  print(`low: ${lowStock(stock, 5)}`)
+  print(`snapshot ${before[2].qty} ${stock[2].qty} ${before == stock}`)
+}

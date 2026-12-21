@@ -1,0 +1,80 @@
+# corpus
+conformance/run/corpus/ts-async-lambda
+conformance/run/corpus/ts-gaps
+conformance/run/corpus/ts-gaps2
+conformance/run/corpus/ts-import-forms
+conformance/run/corpus/ts-sugar-attrs
+conformance/run/corpus/ts-sugar-more
+conformance/run/corpus/ts-sugar-spawn-stmt
+conformance/run/corpus/std-dates
+conformance/run/corpus/std-derive-json
+conformance/run/corpus/std-http
+conformance/run/corpus/std-json-errors
+conformance/run/corpus/std-json-text
+conformance/run/corpus/std-json
+conformance/run/corpus/std-math
+conformance/run/corpus/std-process
+conformance/run/corpus/std-time
+# async
+conformance/run/async/task-start
+conformance/run/async/failure-at-await
+conformance/run/async/unobserved-trap
+conformance/run/async/end-of-program
+conformance/run/async/task-all
+conformance/run/async/module-state-await
+conformance/run/async/spawn-lambda
+conformance/run/async/trap-in-task-all
+# test-await
+conformance/run/tests/await
+# target-code
+conformance/run/ffi/extern-host
+conformance/run/ffi/extern-inline
+conformance/run/ffi/extern-async
+conformance/run/ffi/extern-type
+check/ffi-extern-outside-configuration.cn
+conformance/run/ffi/foreign-failure
+conformance/run/ffi/foreign-exception
+conformance/run/ffi/raw-block
+conformance/run/ffi/raw-fence
+# foreign
+conformance/run/foreign/member-call
+conformance/run/foreign/new
+conformance/run/foreign/callback
+conformance/run/foreign/typed-binding
+conformance/run/foreign/getter-view
+check/foreign-any-rejected
+check/foreign-wrong-argument
+check/foreign-narrowing-ends
+# ts-import
+conformance/run/ffi/ts-imports-canoa
+# json
+conformance/run/std/json-wire-1
+conformance/run/std/json-wire-2
+conformance/run/std/json-wire-3
+conformance/run/std/json-wire-4
+conformance/run/std/json-wire-5
+conformance/run/std/json-wire-6
+conformance/run/std/json-wire-7
+conformance/run/std/json-wire-8
+conformance/run/std/json-wire-9
+conformance/run/std/json-wire-10
+conformance/run/std/json-wire-11
+conformance/run/std/json-wire-12
+conformance/run/std/json-wire-13
+conformance/run/std/json-wire-14
+conformance/run/std/json-wire-15
+conformance/run/std/json-wire-16
+conformance/run/std/json-wire-17
+conformance/run/std/json-wire-18
+conformance/run/std/json-decode-1
+conformance/run/std/json-decode-2
+conformance/run/std/json-decode-3
+conformance/run/std/json-decode-4
+conformance/run/std/json-decode-5
+conformance/run/std/json-decode-6
+conformance/run/std/json-decode-7
+# wrong-host-function
+check/ffi-wrong-host-function-ts
+check/ffi-wrong-host-function-rust
+check/ffi-wrong-host-function-swift
+check/ffi-wrong-host-function-kotlin

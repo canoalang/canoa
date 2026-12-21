@@ -1,0 +1,8 @@
+main.cn:11:16  copy  param-stored  one Item  b[j]
+main.cn:14:16  copy  param-stored  one Item  a[i]
+main.cn:19:14  copy  param-stored  one Item  a[i]
+main.cn:23:14  copy  param-stored  one Item  b[j]
+main.cn:30:32  copy  param-stored  a list of Item  xs
+main.cn:35:30  copy  param-stored  one Item  xs[i]
+main.cn:35:57  copy  param-stored  one Item  xs[i]
+7 copies: param-stored 7

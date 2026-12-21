@@ -1,0 +1,15 @@
+// P2-C5: `bumpBox` writes the top-level `box` by name; the call copies in and copies out, so the store back wins.
+type Counter = { n: int }
+
+let box: Counter = { n: 0 }
+
+fn bumpBox(&c: Counter) {
+  c.n = c.n + 1
+  box.n = box.n + 10
+  c.n = c.n + 1
+}
+
+export fn main() {
+  bumpBox(&box)
+  print(box.n)
+}

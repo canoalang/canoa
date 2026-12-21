@@ -1,0 +1,46 @@
+// Port of the POC program `examples/legacy/l19` (a list of enum values as an event log).
+// Edits: S2 (`Event` becomes an enum with named payloads, variants with a leading dot), S3
+// (`acc: &Account` becomes `&acc: Account`).
+enum Event { Deposit(amount: int), Withdraw(amount: int), Fee, Freeze }
+type Account = { balance: int, frozen: bool, rejected: int }
+
+fn apply(&acc: Account, e: Event) {
+  match (e) {
+    .Deposit(n) => { if (!acc.frozen) { acc.balance += n } else { acc.rejected++ } }
+    .Withdraw(n) => { if (!acc.frozen && n <= acc.balance) { acc.balance -= n } else { acc.rejected++ } }
+    .Fee => { acc.balance -= 2 }
+    .Freeze => { acc.frozen = true }
+  }
+}
+
+fn running(log: Event[]): int[] {
+  let acc: Account = { balance: 0, frozen: false, rejected: 0 }
+  let out: int[] = []
+  for (const e of log) {
+    apply(&acc, e)
+    out.push(acc.balance)
+  }
+  return out
+}
+
+fn isMoney(e: Event): bool {
+  return match (e) {
+    .Deposit(_) => true,
+    .Withdraw(_) => true,
+    .Fee => false,
+    .Freeze => false,
+  }
+}
+
+export fn main() {
+  const log: Event[] = [.Deposit(50), .Withdraw(80), .Fee, .Withdraw(20), .Freeze, .Deposit(5), .Deposit(10)]
+  const bal = running(log)
+  print(`${bal.length} ${bal[0]} ${bal[1]} ${bal[2]} ${bal[3]} ${bal[6]}`)
+  let acc: Account = { balance: 0, frozen: false, rejected: 0 }
+  for (const e of log) { apply(&acc, e) }
+  print(`${acc.balance} ${acc.frozen} ${acc.rejected}`)
+  const money = log.filter(isMoney)
+  print(`${money.length} ${money == log}`)
+  const half: Event[] = [.Deposit(50), .Withdraw(80), .Fee]
+  print(`${running(half) == [50, 50, 48]} ${running(half).length}`)
+}

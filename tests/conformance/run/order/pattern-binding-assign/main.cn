@@ -1,0 +1,33 @@
+// A pattern binding keeps the old payload when its arm assigns the subject.
+type Job = { id: int, retries: int }
+
+enum Phase {
+  Idle,
+  Running(job: Job, step: int),
+  Done(summary: string),
+}
+
+fn start(): Phase {
+  return .Running({ id: 7, retries: 1 }, 2)
+}
+
+fn text(phase: Phase): string {
+  return match (phase) {
+    .Idle => "idle",
+    .Running(job, step) => `running ${job.id} ${step}`,
+    .Done(summary) => `done: ${summary}`,
+  }
+}
+
+export fn main() {
+  let phase = start()
+  match (phase) {
+    .Running(job, step) => {
+      phase = .Done(`job ${job.id}`)
+      print(`${job.id} ${job.retries} ${step} -> ${text(phase)}`)
+    }
+    _ => {
+      print("not running")
+    }
+  }
+}

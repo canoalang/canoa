@@ -25,6 +25,8 @@ mod regex;
 mod result;
 #[cfg(test)]
 mod state;
+mod stores;
+pub use stores::Lent;
 mod tests_blocks;
 
 use std::sync::Arc;
@@ -121,6 +123,8 @@ pub struct BodyTypes {
     /// The local `let`s that a lambda shares with the code around it (VAL1).
     pub shared: canoa_base::FxHashSet<LocalId>,
     pub cfg: Cfg,
+    /// The places that a call or a loop lends while other code may reach their variable.
+    pub lent: Vec<Lent>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -272,6 +276,117 @@ struct Table {
     values: IdVec<TypeId, TypeData>,
     ids: FxHashMap<TypeData, TypeId>,
 }
+/// A type as a declaration writes it.
+pub(crate) fn type_text(ty: &Ty, parameters: &[crate::TypeParamTy], sigs: &Signatures) -> String {
+    let mut table = Table::default();
+    let id = table.ty(ty);
+    table.text_in(id, sigs, parameters)
+}
+
+/// A type of a table of step 3 as hover and completion write it (`toolchain/editors-and-lsp.md`, section 3.1).
+pub fn type_text_in(
+    values: &IdVec<TypeId, TypeData>,
+    id: TypeId,
+    parameters: &[crate::TypeParamTy],
+    sigs: &Signatures,
+) -> String {
+    write_type(values, id, sigs, parameters, "{foreign}")
+}
+
+/// A type of a signature as hover and completion write it (`toolchain/editors-and-lsp.md`, section 3.1).
+pub fn ty_text(ty: &Ty, parameters: &[crate::TypeParamTy], sigs: &Signatures) -> String {
+    let mut table = Table::default();
+    let id = table.ty(ty);
+    write_type(&table.values, id, sigs, parameters, "{foreign}")
+}
+
+fn write_type(
+    values: &IdVec<TypeId, TypeData>,
+    id: TypeId,
+    sigs: &Signatures,
+    parameters: &[crate::TypeParamTy],
+    foreign: &str,
+) -> String {
+    let text = |id: TypeId| write_type(values, id, sigs, parameters, foreign);
+    match &values[id] {
+        TypeData::Error => "{error}".into(),
+        TypeData::Never => "never".into(),
+        TypeData::Void => "void".into(),
+        TypeData::Bool => "bool".into(),
+        TypeData::Int => "int".into(),
+        TypeData::Float => "float".into(),
+        TypeData::String => "string".into(),
+        TypeData::Char => "char".into(),
+        TypeData::Bytes => "Bytes".into(),
+        TypeData::TextWriter => "TextWriter".into(),
+        TypeData::Range => "Range".into(),
+        TypeData::Param(index) => parameters.get(*index as usize).map_or_else(
+            || format!("T{index}"),
+            |parameter| parameter.name.to_string(),
+        ),
+        TypeData::Optional(t) | TypeData::Array(t) => {
+            let part = text(*t);
+            let part = match values[*t] {
+                TypeData::Fn { .. } => format!("({part})"),
+                _ => part,
+            };
+            match values[id] {
+                TypeData::Optional(_) => format!("{part}?"),
+                _ => format!("{part}[]"),
+            }
+        }
+        TypeData::Tuple(parts) => format!(
+            "[{}]",
+            parts
+                .iter()
+                .map(|part| text(*part))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        TypeData::Named(def, args) => {
+            let name = &sigs.defs[def].name;
+            if args.is_empty() {
+                name.to_string()
+            } else {
+                format!(
+                    "{name}<{}>",
+                    args.iter()
+                        .map(|ty| text(*ty))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )
+            }
+        }
+        TypeData::Shape(fields) => format!(
+            "{{ {} }}",
+            fields
+                .iter()
+                .map(|(name, ty)| format!("{name}: {}", text(*ty)))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        TypeData::Fixed(fixed) => fixed.name().into(),
+        TypeData::Fn {
+            params,
+            result,
+            is_async,
+        } => {
+            let params: Vec<_> = (params.iter()).map(|ty| text(*ty)).collect();
+            format!(
+                "{}({}) => {}",
+                if *is_async { "async " } else { "" },
+                params.join(", "),
+                text(*result)
+            )
+        }
+        TypeData::Map(key, value) => format!("Map<{}, {}>", text(*key), text(*value)),
+        TypeData::Set(element) => {
+            format!("Set<{}>", text(*element))
+        }
+        TypeData::Foreign => foreign.into(),
+    }
+}
+
 /// The names of the types whose call converts a value: `T.wrap` exists for the eight from `i8`.
 const CONVERSIONS: [&str; 12] = [
     "int", "float", "char", "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32",
@@ -381,89 +496,7 @@ impl Table {
         self.text_in(id, sigs, &[])
     }
     fn text_in(&self, id: TypeId, sigs: &Signatures, parameters: &[crate::TypeParamTy]) -> String {
-        match &self.values[id] {
-            TypeData::Error => "{error}".into(),
-            TypeData::Never => "never".into(),
-            TypeData::Void => "void".into(),
-            TypeData::Bool => "bool".into(),
-            TypeData::Int => "int".into(),
-            TypeData::Float => "float".into(),
-            TypeData::String => "string".into(),
-            TypeData::Char => "char".into(),
-            TypeData::Bytes => "Bytes".into(),
-            TypeData::TextWriter => "TextWriter".into(),
-            TypeData::Range => "Range".into(),
-            TypeData::Param(index) => parameters.get(*index as usize).map_or_else(
-                || format!("T{index}"),
-                |parameter| parameter.name.to_string(),
-            ),
-            TypeData::Optional(t) | TypeData::Array(t) => {
-                let part = self.text_in(*t, sigs, parameters);
-                let part = match self.values[*t] {
-                    TypeData::Fn { .. } => format!("({part})"),
-                    _ => part,
-                };
-                match self.values[id] {
-                    TypeData::Optional(_) => format!("{part}?"),
-                    _ => format!("{part}[]"),
-                }
-            }
-            TypeData::Tuple(parts) => format!(
-                "[{}]",
-                parts
-                    .iter()
-                    .map(|part| self.text_in(*part, sigs, parameters))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ),
-            TypeData::Named(def, args) => {
-                let name = &sigs.defs[def].name;
-                if args.is_empty() {
-                    name.to_string()
-                } else {
-                    format!(
-                        "{name}<{}>",
-                        args.iter()
-                            .map(|ty| self.text_in(*ty, sigs, parameters))
-                            .collect::<Vec<_>>()
-                            .join(", ")
-                    )
-                }
-            }
-            TypeData::Shape(fields) => format!(
-                "{{ {} }}",
-                fields
-                    .iter()
-                    .map(|(name, ty)| format!("{name}: {}", self.text_in(*ty, sigs, parameters)))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ),
-            TypeData::Fixed(fixed) => fixed.name().into(),
-            TypeData::Fn {
-                params,
-                result,
-                is_async,
-            } => {
-                let params: Vec<_> = (params.iter())
-                    .map(|ty| self.text_in(*ty, sigs, parameters))
-                    .collect();
-                format!(
-                    "{}({}) => {}",
-                    if *is_async { "async " } else { "" },
-                    params.join(", "),
-                    self.text_in(*result, sigs, parameters)
-                )
-            }
-            TypeData::Map(key, value) => format!(
-                "Map<{}, {}>",
-                self.text_in(*key, sigs, parameters),
-                self.text_in(*value, sigs, parameters)
-            ),
-            TypeData::Set(element) => {
-                format!("Set<{}>", self.text_in(*element, sigs, parameters))
-            }
-            TypeData::Foreign => "TypeScript value".into(),
-        }
+        write_type(&self.values, id, sigs, parameters, "TypeScript value")
     }
     fn fits(&self, got: TypeId, want: TypeId) -> bool {
         got == want
@@ -851,8 +884,10 @@ impl<'a> Checker<'a> {
         check.run_narrow();
         // Narrowing resolves more methods, and with them the lambdas that they only call.
         check.find_lambda_values();
+        check.check_initializer_spawns();
         check.check_matches();
         check.check_lambda_names();
+        check.out.lent = check.find_lent();
         check.check_accesses();
         let found = check.out.exprs[body.root];
         let incomplete_body = item.is_some_and(|item| {
@@ -942,8 +977,7 @@ impl<'a> Checker<'a> {
                 })
                 && (constant_value(self.hir, body, body.root).is_some()
                     || matches!(check.out.res[body.root], Some(Res::Variant(..))));
-            let mut gates = IdVec::new();
-            let no = gates.push(Gate::False);
+            let (gates, fact_params) = stores::conditions(&check);
             let conservative = !check.diagnostics.is_empty()
                 && check
                     .diagnostics
@@ -964,27 +998,8 @@ impl<'a> Checker<'a> {
                         self.hir.index.items[item.expect("a declaration")].start <= span.start
                             && span.start < self.hir.index.items[item.expect("a declaration")].end
                     });
-            let yes = gates.push(Gate::True);
+            let (no, yes) = (crate::GateId(0), crate::GateId(1));
             let called = &check.out.called_values;
-            let mut fact_params: Vec<_> = body
-                .params
-                .iter()
-                .map(|param| {
-                    if let Pat::Bind(local) = body.pats[*param]
-                        && check.function_type(check.out.locals[local])
-                    {
-                        ParamLocal::Function {
-                            kept: yes,
-                            called: called.iter().any(|(_, value)| *value == Some(local)),
-                        }
-                    } else {
-                        ParamLocal::Data {
-                            every: no,
-                            some: no,
-                        }
-                    }
-                })
-                .collect();
             let unknown = called.iter().any(|(_, value)| {
                 !value.is_some_and(|callee| {
                     body.params.iter().any(
@@ -992,15 +1007,6 @@ impl<'a> Checker<'a> {
                     )
                 })
             });
-            if body.self_local.is_some() {
-                fact_params.insert(
-                    0,
-                    ParamLocal::Data {
-                        every: no,
-                        some: no,
-                    },
-                );
-            }
             self.facts.push(FnLocalFacts {
                 key,
                 gates,
@@ -1010,7 +1016,7 @@ impl<'a> Checker<'a> {
                 const_reads: check.const_reads.clone(),
                 calls: check.calls.clone(),
                 type_flows: check.type_flows(),
-                w1_pairs: Vec::new(),
+                w1_pairs: check.w1_pairs(),
                 // A closure runs on the main actor, and a value of a type parameter cannot be sent there.
                 unknown: if unknown
                     || native
@@ -1029,8 +1035,11 @@ impl<'a> Checker<'a> {
                 spawns: check.spawned,
                 codecs: (0..check.type_parameters().len())
                     .any(|index| check.parameter_bound(index as u32, 4)),
-                copies: Vec::new(),
-                public: false,
+                copies: vec![yes; check.type_parameters().len()],
+                public: item.is_some_and(|item| {
+                    matches!(self.hir.items[item].kind, ItemKind::Fn { .. })
+                        && self.hir.items[item].vis == crate::Vis::Public
+                }),
                 constant,
                 conservative,
             });
@@ -1124,6 +1133,7 @@ fn empty_body(body: &Body, error: TypeId) -> BodyTypes {
         lambda_values: canoa_base::FxHashSet::default(),
         shared: canoa_base::FxHashSet::default(),
         called_values: Vec::new(),
+        lent: Vec::new(),
         type_args: FxHashMap::default(),
         res,
         cfg: Cfg { blocks, entry },
@@ -1158,7 +1168,13 @@ fn written_type_in(
                 .iter()
                 .map(|arg| written_type_in(hir, *arg, table, sigs, params))
                 .collect();
-            match hir.names.name(path[0]) {
+            let written = hir.names.name(path[0]);
+            let prelude = if sigs.hides_type(hir.file, written) {
+                ""
+            } else {
+                written
+            };
+            match prelude {
                 "int" => TypeData::Int,
                 "float" => TypeData::Float,
                 "bool" => TypeData::Bool,
@@ -1184,10 +1200,10 @@ fn written_type_in(
                         TypeData::Error
                     }
                 }
-                name => sigs
+                _ => sigs
                     .scopes
                     .get(&hir.file)
-                    .and_then(|scope| scope.get(name))
+                    .and_then(|scope| scope.get(written))
                     .and_then(|bindings| {
                         // An alias is its target, already resolved in the signatures.
                         if let Some(DefKind::Alias { ty, type_params }) = bindings
@@ -1522,6 +1538,8 @@ struct BodyCheck<'a, 'b> {
     lambda: Option<ExprId>,
     /// The operands of `await` and `spawn`, and the receivers of `.then`, `.catch` and `.finally`.
     waited: FxHashMap<ExprId, ExprId>,
+    /// Each `spawn` of a top-level initializer, judged once the lambda values are known (VAL8).
+    initializer_spawns: canoa_base::FxHashSet<ExprId>,
     chained: canoa_base::FxHashSet<ExprId>,
     spawned: bool,
     lambda_returns: FxHashMap<ExprId, Vec<(ExprId, bool)>>,
@@ -1635,6 +1653,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             comparators: canoa_base::FxHashSet::default(),
             lambda_exits: FxHashMap::default(),
             waited: Default::default(),
+            initializer_spawns: Default::default(),
             chained: Default::default(),
             spawned: false,
             lambda: None,
@@ -3665,6 +3684,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         let static_type = if let Expr::Name(qual) = self.body.exprs[receiver]
             && !self.scopes.iter().any(|scope| scope.contains_key(&qual))
             && !matches!(self.out.res[receiver], Some(Res::Local(_)))
+            && !self.sigs.hides_type(self.file, self.name(qual))
         {
             match self.name(qual) {
                 "int" => Some("int"),
@@ -4215,10 +4235,11 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             ("int", "isNaN" | "isFinite" | "toFixed") => "float",
             _ => owner,
         };
-        if (matches!(
-            owner,
-            "int" | "float" | "string" | "char" | "Bytes" | "TextWriter" | "Range"
-        ) || Fixed::named(owner).is_some())
+        if !matches!(self.table.values[ty], TypeData::Named(def, _) if !def.file.is_declaration())
+            && (matches!(
+                owner,
+                "int" | "float" | "string" | "char" | "Bytes" | "TextWriter" | "Range"
+            ) || Fixed::named(owner).is_some())
             && let Some(def) = self.prelude_member(member_owner, &word)
             && let DefKind::Fn {
                 receiver: Some(_),
@@ -5091,9 +5112,14 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             self.callee = outer_callee;
             return result;
         }
+        // The value of a variant is the enum itself, also where an optional of it is expected.
         let context = matches!(self.body.exprs[callee], Expr::Variant(_))
             .then_some(expected)
-            .flatten();
+            .flatten()
+            .map(|ty| match self.table.values[ty] {
+                TypeData::Optional(inner) => inner,
+                _ => ty,
+            });
         let outer_called = std::mem::replace(&mut self.called_for, expected);
         let ty = self.value(callee, context);
         self.called_for = outer_called;
@@ -6751,7 +6777,10 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             match &self.hir.types[id] {
                 crate::TypeExpr::Named { path, args } => {
                     pending.extend(args.iter().copied());
-                    if !args.is_empty() && path.len() == 1 {
+                    let hidden = self
+                        .sigs
+                        .hides_type(self.file, self.hir.names.name(path[0]));
+                    if !args.is_empty() && path.len() == 1 && !hidden {
                         let name = self.hir.names.name(path[0]);
                         if matches!(
                             name,
@@ -6769,7 +6798,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                     }
                     if path.len() == 1 {
                         let name = self.hir.names.name(path[0]);
-                        if matches!(name, "Map" | "Set") {
+                        if matches!(name, "Map" | "Set") && !hidden {
                             let need = if name == "Map" { 2 } else { 1 };
                             if args.len() != need {
                                 self.error(
@@ -7832,7 +7861,7 @@ mod tests {
             export fn immutable(input: State) {
                 if (input is .Full) { input.count = 1 }
                 const value = State.Full(1, [2], [3])
-                value.count++
+                if (value is .Full) { value.count++ }
                 match (input) {
                     .Full(count, items, other) => { count++ },
                     .Empty => {},

@@ -1,0 +1,6 @@
+main.cn:7:11  copy  used-later  one string  key
+main.cn:14:16  copy  param-stored  one string  word
+main.cn:31:14  copy  used-later  one string  w
+main.cn:36:12  copy  used-later  one string  name
+main.cn:39:28  copy  used-later  a map of string to int  seen
+5 copies: used-later 4, param-stored 1

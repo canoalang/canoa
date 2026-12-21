@@ -1,0 +1,43 @@
+// POC program `examples/legacy/r06` (decisions 56 and 57): the TypeScript forms that Canoa rejects.
+// `number` is `unknown-type` (the SYN14 row `ts-number`), a union of types and `T | null` are
+// `union-type`, `interface` is `ts-interface`, and a single-quoted string is `ts-single-quote`.
+// The rest of the program is written in Canoa, so the marks name every error.
+type Size = number | string //~ union-type
+
+interface Css { //~ ts-interface
+  p?: number; //~ unknown-type
+  m?: number; //~ unknown-type
+  opacity?: number; //~ unknown-type
+  z?: int;
+  w?: Size;
+  label?: string | null; //~ union-type
+}
+
+enum Prop { Bold, Props(css: Css) }
+
+fn describe(props: Prop[]) {
+  for (const p of props) {
+    match (p) {
+      .Bold => { print("bold") }
+      .Props(c) => {
+        print(c)
+        const w = c.w
+        if (w != null) { print("sized") }
+      }
+    }
+  }
+}
+
+fn css(...props: Prop[]) { describe(props) }
+
+export fn main() {
+  css(.Props({ p: 16, m: 0, opacity: 0.5, z: 10, w: '50%' })) //~ ts-single-quote
+  css(.Bold, .Props({ w: 120, label: 'Hi' })) //~ ts-single-quote
+
+  const sizes: Size[] = [1, 'auto', 2.5] //~ ts-single-quote
+  print(sizes)
+  let maybe: string | null = null //~ union-type
+  print(maybe)
+  maybe = 'it\'s set' //~ ts-single-quote
+  print(maybe)
+}

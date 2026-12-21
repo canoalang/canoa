@@ -1,0 +1,20 @@
+// Wire row `json.Value`: the JSON that it holds; an object keeps its keys in insertion order.
+import * as json from "std:json"
+
+export fn main() {
+  const values: json.Value[] = [
+    .Null,
+    .Bool(true),
+    .Number(1),
+    .Number(0.5),
+    .Number(float.NaN),
+    .String("a\"b"),
+    .Array([.Number(1), .Null, .String("x")]),
+    .Object(Map([["b", .Bool(true)], ["10", .Null], ["a", .Number(-2.5)], ["2", .Array([])]])),
+  ]
+  for (const value of values) {
+    print(json.encode(value))
+  }
+  const holder: Map<string, json.Value> = Map([["inner", .Object(Map([["z", .Number(1)], ["y", .Null]]))]])
+  print(json.encode(holder))
+}

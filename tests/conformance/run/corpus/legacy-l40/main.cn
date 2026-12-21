@@ -1,0 +1,50 @@
+// Port of the POC program `examples/legacy/l40` (coin change: fewest coins and number of ways).
+// Edits: S1 (`1..amount` becomes `1..=amount`, `c..amount` becomes `c..=amount`). S14 does not apply:
+// no conversion of a `float` is written.
+fn fewest(coins: int[], amount: int): int[] {
+  let best: int[] = [0]
+  let last: int[] = [0]
+  for (const a of 1..=amount) {
+    let bestHere = -1
+    let coinHere = 0
+    for (const c of coins) {
+      if (c <= a && best[a - c] >= 0 && (bestHere < 0 || best[a - c] + 1 < bestHere)) {
+        bestHere = best[a - c] + 1
+        coinHere = c
+      }
+    }
+    best.push(bestHere)
+    last.push(coinHere)
+  }
+  let used: int[] = []
+  if (best[amount] < 0) { return used }
+  let left = amount
+  while (left > 0) {
+    used.push(last[left])
+    left -= last[left]
+  }
+  return used
+}
+
+fn ways(coins: int[], amount: int): int {
+  let table: int[] = [1]
+  for (const a of 1..=amount) { table.push(0) }
+  for (const c of coins) {
+    for (const a of c..=amount) { table[a] += table[a - c] }
+  }
+  return table[amount]
+}
+
+fn show(xs: int[]): string {
+  let line = ""
+  for (const x of xs) { line += `${x} ` }
+  return line
+}
+
+export fn main() {
+  const coins = [1, 3, 4]
+  const six = fewest(coins, 6)
+  print(`6: ${six.length} coins: ${show(six)}`)
+  print(`11: ${show(fewest(coins, 11))}`)
+  print(`${fewest([5, 10], 3).length} ${ways(coins, 6)} ${ways([1, 2, 5], 11)} ${ways([2], 3)}`)
+}

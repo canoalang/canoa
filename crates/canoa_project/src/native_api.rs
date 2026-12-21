@@ -2,7 +2,7 @@
 use crate::internal::catch;
 use crate::{BuildOptions, Files, Goal, Request, Snapshot, target_name};
 use canoa_base::{Severity, Target, par_map};
-use canoa_check::{DefId, Facts, FactsMode, Vis};
+use canoa_check::{DefId, DefKind, Facts, FactsMode, Vis};
 use canoa_lower::{ApiDecls, caps, legalize, lower_api};
 
 impl Snapshot {
@@ -65,7 +65,14 @@ impl Snapshot {
     }
     pub fn native_head(&self, def: DefId, target: Target) -> Option<String> {
         let signature = self.signatures.defs.get(&def)?;
-        if def.file.is_declaration() || signature.vis != Vis::Public {
+        let external = matches!(
+            signature.kind,
+            DefKind::Fn {
+                native: Some(_),
+                ..
+            } | DefKind::ExternType { .. }
+        );
+        if def.file.is_declaration() || signature.vis != Vis::Public && !external {
             return None;
         }
         let solved = self.native_facts()?;
@@ -78,7 +85,12 @@ impl Snapshot {
                 &solved.facts,
                 ApiDecls::One(def.decl),
             );
-            print_api(target, &legalize(&api, caps(target)))
+            // The hover asks for this declaration, so row 22 keeps it also when it is private (TypeScript).
+            let caps = canoa_lower::Caps {
+                unused_private_items: true,
+                ..*caps(target)
+            };
+            print_api(target, &legalize(&api, &caps))
         })
         .ok()?;
         text.lines().find_map(|line| {

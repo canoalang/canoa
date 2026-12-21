@@ -1,0 +1,16 @@
+// A hole of `print` calls a function that prints, and `print(f())` calls an `f` that prints: each inner line comes first.
+fn inner(): string {
+  print("inner")
+  return "x"
+}
+
+fn f(): string {
+  print("in f")
+  return "result"
+}
+
+export fn main() {
+  print(`outer ${inner()} end`)
+  print(f())
+  print(`${inner()} ${inner()}`)
+}

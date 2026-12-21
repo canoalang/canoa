@@ -1,0 +1,2 @@
+main.cn:8:14  copy  used-later  a list of string  args
+1 copy: used-later 1

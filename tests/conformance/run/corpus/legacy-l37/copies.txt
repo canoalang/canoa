@@ -1,0 +1,2 @@
+main.cn:6:14  copy  cannot-move  a list of int  current
+1 copy: cannot-move 1

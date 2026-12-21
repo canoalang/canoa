@@ -1,0 +1,48 @@
+// Port of the POC program `examples/legacy/l18` (records holding lists: a graph and a breadth-first search).
+// Edits: S3 (`g: &Node[]` becomes `&g: Node[]`).
+type Node = { name: string, next: int[] }
+
+fn link(&g: Node[], a: int, b: int) {
+  g[a].next.push(b)
+  g[b].next.push(a)
+}
+
+fn distances(g: Node[], start: int): int[] {
+  let dist: int[] = []
+  for (const n of g) { dist.push(-1) }
+  dist[start] = 0
+  let queue: int[] = [start]
+  let head = 0
+  while (head < queue.length) {
+    const cur = queue[head]
+    head++
+    for (const nb of g[cur].next) {
+      if (dist[nb] < 0) {
+        dist[nb] = dist[cur] + 1
+        queue.push(nb)
+      }
+    }
+  }
+  return dist
+}
+
+export fn main() {
+  let g: Node[] = [
+    { name: "a", next: [] },
+    { name: "b", next: [] },
+    { name: "c", next: [] },
+    { name: "d", next: [] },
+    { name: "e", next: [] },
+    { name: "f", next: [] },
+  ]
+  link(&g, 0, 1)
+  link(&g, 1, 2)
+  link(&g, 0, 3)
+  link(&g, 3, 2)
+  link(&g, 2, 4)
+  const d = distances(g, 0)
+  print(`${d[0]} ${d[1]} ${d[2]} ${d[3]} ${d[4]} ${d[5]}`)
+  const plain = g
+  link(&g, 4, 5)
+  print(`${distances(g, 0)[5]} ${distances(plain, 0)[5]} ${plain[4].next.length} ${g[4].next.length}`)
+}

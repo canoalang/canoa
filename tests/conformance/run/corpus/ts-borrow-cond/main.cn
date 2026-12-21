@@ -1,0 +1,22 @@
+// POC program `test/ts/borrow-cond.ns`, unchanged except for the extension.
+// A borrow of a top-level list in a condition (`!roots.includes(x)`): the release runs after the condition's value,
+// in the branch of an `&&` or `||` that borrowed, in an `else if`, and in a `while` (the list can change after it).
+let roots: string[] = ["a"]
+
+fn check(to: string): string {
+  if (to != "" && !roots.includes(to)) { return "new" } else if (roots.includes(to) || to == "z") { return "known" }
+  return "empty"
+}
+
+export fn main() {
+  print(`${check("b")} ${check("a")} ${check("")} ${check("z")}`)
+  let n = 0
+  while (!roots.includes("c")) {
+    roots.push(n == 0 ? "b" : "c")
+    n += 1
+  }
+  print(`${roots.length} ${n}`)
+  const all = roots
+  roots.push("d")
+  print(`${all.length} ${roots.length}`)
+}

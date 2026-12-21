@@ -129,6 +129,25 @@ pub(crate) fn entry_head(ir: &FileIr, func: &Func) -> String {
     )
 }
 
+/// The head of an `extern fn` that is not `public` (`language/interop.md`, section 10.2, rule 6): the head of its
+/// generated function, or in the host form the head of its host function, a native entry of the value of the native
+/// code (sections 3.2 and 3.7).
+pub(crate) fn extern_head(ir: &FileIr, func: &Func) -> String {
+    if func.is_hosted(Target::Kotlin) {
+        let mut host = func.clone();
+        host.result = ir.native_result(func).0;
+        return entry_head(ir, &host);
+    }
+    let options = EmitOptions::default();
+    let printer = Printer {
+        ir,
+        options: &options,
+        needs: &Cell::default(),
+        type_params: &func.type_params,
+    };
+    printer.function_head(func)
+}
+
 /// The head of a `public` type in the recorded API (`targets/kotlin.md`, section 5.10).
 pub(crate) fn type_head(ir: &FileIr, declaration: &canoa_ir::TypeDecl) -> String {
     let parameters: Vec<_> = declaration
@@ -194,7 +213,7 @@ pub(crate) fn type_head(ir: &FileIr, declaration: &canoa_ir::TypeDecl) -> String
         canoa_ir::DeclKind::Foreign { .. } => {
             let entry = declaration.kind.foreign(Target::Kotlin).next();
             let text = &entry.expect("an entry for Kotlin").text.text;
-            format!("typealias {name} = {text}")
+            format!("{}typealias {name} = {text}", visibility(declaration.vis))
         }
         canoa_ir::DeclKind::Opaque => unreachable!("a checked `public` type"),
     }
@@ -1332,6 +1351,27 @@ impl Printer<'_> {
         w.text(if holder { ")" } else { "" });
     }
 
+    /// The head of a function that is not a native entry, up to its body.
+    fn function_head(&self, func: &Func) -> String {
+        let vis = if func.owner.is_some() {
+            ""
+        } else {
+            visibility(func.vis)
+        };
+        format!(
+            "{vis}{}fun {}{}{}{}",
+            if func.is_async { "suspend " } else { "" },
+            own_type_parameters(self.ir, func),
+            self.fn_name(func),
+            params(self.ir, func, false),
+            if self.ty(func.result) == &Type::Void {
+                String::new()
+            } else {
+                format!(": {}", self.type_name(self.ty(func.result)))
+            }
+        )
+    }
+
     fn func_scoped(&self, w: &mut CodeWriter, func: &Func) {
         if func.vis == Vis::Public && !func.is_hosted(Target::Kotlin) {
             // The native entry (CD-interop-37): the entry conversions, the catch of `cnEntry`, then the body.
@@ -1464,30 +1504,10 @@ impl Printer<'_> {
                 w.newline();
             }
         }
-        let vis = if func.owner.is_some() {
-            ""
-        } else {
-            visibility(func.vis)
-        };
-        w.text(&format!(
-            "{vis}{}fun {}{}{}{} {{",
-            if func.is_async {
-                if matches!(func.name, Name::Made(canoa_ir::MadeName::Test(_))) {
-                    self.need(ASYNC);
-                }
-                "suspend "
-            } else {
-                ""
-            },
-            own_type_parameters(self.ir, func),
-            self.fn_name(func),
-            params(self.ir, func, false),
-            if self.ty(func.result) == &Type::Void {
-                String::new()
-            } else {
-                format!(": {}", self.type_name(self.ty(func.result)))
-            }
-        ));
+        if func.is_async && matches!(func.name, Name::Made(canoa_ir::MadeName::Test(_))) {
+            self.need(ASYNC);
+        }
+        w.text(&format!("{} {{", self.function_head(func)));
         let native_mut = func.native_mut();
         let fx = Fx {
             locals: &func.locals,
@@ -1675,18 +1695,12 @@ impl Printer<'_> {
                 range,
                 body,
             } => {
-                // A `Counter32` counter is an `Int`: the bounds take `.toInt()` (numbers-and-text, section 3.4).
                 let local = &fx.locals[*counter];
-                let small = local.counter == Some(CounterMark::Counter32);
-                let bound = |w: &mut CodeWriter, bound: &Expr| {
-                    self.operand(w, fx, Opd::Expr(bound), Ctx::Tight);
-                    w.text(if small { ".toInt()" } else { "" });
-                };
                 self.label(w, fx, *label);
                 w.text(&format!("for ({} in ", spell(&local.name)));
-                bound(w, &range.from);
+                self.bound(w, fx, local, &range.from);
                 w.text(if range.closed { ".." } else { " until " });
-                bound(w, &range.to);
+                self.bound(w, fx, local, &range.to);
                 w.text(") ");
                 self.block(w, fx, body);
             }
@@ -1754,6 +1768,28 @@ impl Printer<'_> {
                 w.text(" }");
             }
         });
+    }
+
+    /// A bound of a counted loop. A `Counter32` counter is an `Int`, so the bound takes `.toInt()`; a literal is an
+    /// `Int` literal and `xs.length` is `xs.size` (CD-kotlin-27).
+    fn bound(&self, w: &mut CodeWriter, fx: Fx<'_>, counter: &Local, bound: &Expr) {
+        if !small(counter) {
+            return self.operand(w, fx, Opd::Expr(bound), Ctx::Tight);
+        }
+        match &bound.kind {
+            ExprKind::Lit(lit) => w.text(&typed_literal(lit, &Type::Fixed(Fixed::I32))),
+            ExprKind::Call(call)
+                if matches!(call.callee, Callee::Intrinsic(Intrinsic::ArrayLength)) =>
+            {
+                w.text("(");
+                self.expr(w, fx, arg(call, 0));
+                w.text(").size");
+            }
+            _ => {
+                self.operand(w, fx, Opd::Expr(bound), Ctx::Tight);
+                w.text(".toInt()");
+            }
+        }
     }
 
     /// CD-kotlin-23: a value element is stored back on every exit of the body.
@@ -2065,7 +2101,16 @@ impl Printer<'_> {
                 }
                 canoa_ir::Step::Index { index, .. } => {
                     let mut w = CodeWriter::new(INDENT);
-                    self.expr(&mut w, fx, index);
+                    match &index.kind {
+                        // A whole index takes the `Int` overload of `cnIndex` (CD-kotlin-27).
+                        ExprKind::Use { place, .. }
+                            if place.steps.is_empty()
+                                && matches!(place.root, Root::Local(id) if small(&fx.locals[id])) =>
+                        {
+                            w.text(&self.access(fx, place, false));
+                        }
+                        _ => self.expr(&mut w, fx, index),
+                    }
                     let index_text = w.finish("".into()).text;
                     if (read || position + 1 < place.steps.len())
                         && matches!(self.ty(ty), Type::Array(_))
@@ -2909,6 +2954,8 @@ impl Printer<'_> {
             | Intrinsic::CellNew
             | Intrinsic::CoreTestFail
             | Intrinsic::CoreTestFailEqual
+            | Intrinsic::CoreProbe
+            | Intrinsic::CoreProbeOn
             | Intrinsic::CoreTestQuote
             | Intrinsic::CoreAssert
             | Intrinsic::CoreTrap
@@ -3251,7 +3298,11 @@ impl Printer<'_> {
                     self.operand(w, fx, Opd::Expr(arg(call, 0)), Ctx::Tight);
                     w.text(".joinToString(");
                 } else {
-                    w.text("cnJoin(");
+                    w.text(if self.ty(*element) == &Type::Char {
+                        "cnJoinChars("
+                    } else {
+                        "cnJoin("
+                    });
                     self.expr(w, fx, arg(call, 0));
                     w.text(", ");
                 }
@@ -3527,20 +3578,25 @@ impl Printer<'_> {
                 w.text(&self.access(fx, place, false));
                 w.text(".clear()");
             }
-            Intrinsic::MapKeys => {
-                w.text("(");
+            Intrinsic::MapKeys | Intrinsic::MapValues | Intrinsic::MapEntries => {
+                let copy = self.ir.listing_copy(call, result);
+                if copy {
+                    self.copy_start(w, result);
+                }
+                w.text(if key == Intrinsic::MapEntries {
+                    "cnMapEntries("
+                } else {
+                    "("
+                });
                 self.expr(w, fx, arg(call, 0));
-                w.text(").keys.toMutableList()");
-            }
-            Intrinsic::MapValues => {
-                w.text("(");
-                self.expr(w, fx, arg(call, 0));
-                w.text(").values.toMutableList()");
-            }
-            Intrinsic::MapEntries => {
-                w.text("cnMapEntries(");
-                self.expr(w, fx, arg(call, 0));
-                w.text(")");
+                w.text(match key {
+                    Intrinsic::MapKeys => ").keys.toMutableList()",
+                    Intrinsic::MapValues => ").values.toMutableList()",
+                    _ => ")",
+                });
+                if copy {
+                    self.copy_end(w, result);
+                }
             }
             Intrinsic::SetConstruct => {
                 w.text("LinkedHashSet()");
@@ -3577,9 +3633,16 @@ impl Printer<'_> {
                 w.text(")");
             }
             Intrinsic::SetValues => {
+                let copy = self.ir.listing_copy(call, result);
+                if copy {
+                    self.copy_start(w, result);
+                }
                 w.text("(");
                 self.expr(w, fx, arg(call, 0));
                 w.text(").toMutableList()");
+                if copy {
+                    self.copy_end(w, result);
+                }
             }
             Intrinsic::ArrayPush => {
                 let Arg::Mut(place, _) = &call.args[0] else {
@@ -3641,10 +3704,16 @@ impl Printer<'_> {
                 self.expr(w, fx, arg(call, 0));
                 w.text(")");
             }
-            Intrinsic::CoreTestFail | Intrinsic::CoreTestFailEqual | Intrinsic::CoreTestQuote => {
+            Intrinsic::CoreTestFail
+            | Intrinsic::CoreTestFailEqual
+            | Intrinsic::CoreTestQuote
+            | Intrinsic::CoreProbe
+            | Intrinsic::CoreProbeOn => {
                 w.text(match key {
                     Intrinsic::CoreTestFail => "cnFailTest(",
                     Intrinsic::CoreTestFailEqual => "cnFailTestEqual(",
+                    Intrinsic::CoreProbe => "cnProbe(",
+                    Intrinsic::CoreProbeOn => "cnProbeOn(",
                     _ => "cnTestQuote(",
                 });
                 for (index, argument) in call.args.iter().enumerate() {
@@ -4227,6 +4296,11 @@ fn appended(fixed: Fixed) -> &'static str {
         Fixed::U64 => ".toString()",
         _ => "",
     }
+}
+
+/// The counter of a loop that an `Int` holds (CD-numtext-14).
+fn small(local: &Local) -> bool {
+    local.counter == Some(CounterMark::Counter32)
 }
 
 /// A literal of the type `ty` (section 2.4).

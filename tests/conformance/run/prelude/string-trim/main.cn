@@ -1,0 +1,40 @@
+// The equivalence table of `string.trim`: the intrinsic against the portable reference, row by row.
+import { trimRef } from "./reference"
+
+fn show(t: string): string { return `[${t}]` }
+
+fn row(s: string) {
+  const actual = show(s.trim())
+  print(actual)
+  assertEqual(actual, show(trimRef(s)))
+}
+
+fn table(): string[] {
+  return [
+    "",
+    "abc",
+    "a😀b",
+    "e\u{301}x",
+    "a,b,c",
+    "aaa",
+    "ab",
+    "😀",
+    " \t\n a b \r\n",
+    "\u{FEFF}\u{3000}a\u{A0}",
+    "\u{85}a",
+    "\u{200B}a",
+    " 😀 ",
+    " \u{301}",
+    "a😀b😀",
+    "k=v=w",
+    "abab",
+    "   ",
+    "\u{A0}\u{2003}x\u{2003}\u{A0}",
+  ]
+}
+
+export fn main() {
+  for (const r of table()) {
+    row(r)
+  }
+}

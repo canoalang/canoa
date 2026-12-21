@@ -1,0 +1,11 @@
+fn truncF(x: float): float {
+  return x - x % 1.0
+}
+
+fn truncInt(x: float): int {
+  return int.parse(`${truncF(x)}`) ?? 0
+}
+
+export fn truncRef(x: float): int {
+  return truncInt(x)
+}

@@ -1,0 +1,7 @@
+main.canoa:17:16  copy  used-later  one string  word
+main.canoa:23:16  copy  used-later  one string?  word
+main.canoa:29:16  copy  used-later  a list of int  row
+main.canoa:38:16  copy  used-later  one int[]?  row
+main.canoa:57:16  copy  used-later  one Box  box
+main.canoa:62:16  copy  used-later  one Box?  box
+6 copies: used-later 6

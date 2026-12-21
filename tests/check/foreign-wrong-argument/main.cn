@@ -1,0 +1,8 @@
+// A wrong argument to a foreign function is reported by `tsc` at the Canoa position.
+import { twice } from "ts:./lib.ts"
+
+export fn main() {
+  const right: int = twice(4)
+  const wrong: int = twice("four") //~ target-text-error
+  print(right + wrong)
+}

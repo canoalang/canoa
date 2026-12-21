@@ -1,0 +1,15 @@
+// The root of the captured place is the variable of `for (&x of ...)`, so the capture copies and is not frozen.
+type Inner = { v: int }
+type Box = { inner: Inner }
+
+export fn main() {
+  let xs: Box[] = [{ inner: { v: 1 } }]
+  let fs: (() => int)[] = []
+  for (&x of xs) {
+    const t = x.inner
+    fs.push(() => t.v)
+  }
+  xs[0].inner.v = 9
+  print(fs[0]())
+  print(xs[0].inner.v)
+}

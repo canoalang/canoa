@@ -1,0 +1,47 @@
+// Port of the POC program `examples/legacy/l10` (rotate on a copy, partition with a spread).
+// Edits: S1 (`1..k` becomes `1..=k`), S10 (`removeAt(0)` becomes `splice(0, 1)[0]`, `insert(0, x)`
+// becomes `splice(0, 0, x)`).
+fn rotateLeft(xs: int[], k: int): int[] {
+  let r = xs
+  for (const step of 1..=k) {
+    r.push(r.splice(0, 1)[0])
+  }
+  return r
+}
+
+fn rotateRight(xs: int[], k: int): int[] {
+  let r = xs
+  for (const step of 1..=k) {
+    r.splice(0, 0, r.pop() ?? 0)
+  }
+  return r
+}
+
+fn partition(xs: int[], keep: (x: int) => bool): int[] {
+  let yes: int[] = []
+  let no: int[] = []
+  for (const x of xs) {
+    if (keep(x)) { yes.push(x) } else { no.push(x) }
+  }
+  return [...yes, ...no]
+}
+
+fn show(xs: int[]): string {
+  let s = ""
+  for (const x of xs) { s += `${x} ` }
+  return s
+}
+
+export fn main() {
+  const xs = [1, 2, 3, 4, 5, 6, 7]
+  print(show(rotateLeft(xs, 2)))
+  print(show(rotateRight(xs, 3)))
+  print(show(rotateRight(rotateLeft(xs, 4), 4)))
+  print(show(xs))
+  const limit = 4
+  print(show(partition(xs, (x: int) => x % 2 == 0)))
+  print(show(partition(xs, (x: int) => x > limit)))
+  let cleared = partition(xs, (x: int) => x < 3)
+  cleared.clear()
+  print(`${cleared.length} ${partition(xs, (x: int) => x < 0) == xs}`)
+}

@@ -1,0 +1,36 @@
+// POC program `test/ts/destructure-rest.ns`, ported with the same output. Edits: a pattern has no
+// default and no rest (SYN1; `check/corpus-destructure-rest.cn` holds the rejected forms). A default
+// is `?? v`, the rest of an array is `xs.slice(1)`, and an element is read by index or by `xs.at(i)`.
+// Destructuring with a default value and with the rest of a list.
+type Opts = { size: int?, label: string?, id: int }
+
+fn show(o: Opts): string {
+  return `${o.id}:${o.size ?? 10}:${o.label ?? "none"}`
+}
+
+export fn main() {
+  const o: Opts = { size: null, label: "big", id: 1 }
+  print(show(o))
+  print(show({ size: 3, label: null, id: 2 }))
+  const size = o.size ?? 7
+  const label = o.label ?? "x"
+  print(`${size} ${label}`)
+  const nums = [1, 2, 3, 4]
+  const first = nums[0]
+  print(first)
+  print(nums.slice(1))
+  const pair = [5, 6]
+  const a = pair.at(0) ?? 0
+  const b = pair.at(1) ?? 9
+  const c = pair.at(2) ?? 8
+  print(`${a} ${b} ${c}`)
+  const only = ["only"]
+  const head = only[0]
+  const tail = only.slice(1)
+  print(`${head} ${tail.length}`)
+  const words = ["x", "y", "z"]
+  for (const row of [words, ["q"]]) {
+    print(`${row[0]}${row.slice(1).join("")}`)
+  }
+  print([[1, 2, 3], [4]].map((row) => row[0] + row.slice(1).length))
+}

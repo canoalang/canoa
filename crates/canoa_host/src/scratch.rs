@@ -1,5 +1,5 @@
 //! Incremental native scratch hosts and inherited-stream launches (MOD4).
-use crate::{HostError, MANIFEST};
+use crate::{HostError, MANIFEST, signal_of, test_exit};
 use canoa_project::{
     Built, Manifest, ScratchPlan, Severity, Snapshot, Tool, ToolFile, ToolPlace, normalize_path,
     relative_path, target_name,
@@ -72,38 +72,16 @@ impl ScratchLaunch {
                 .and_then(|reader| reader.join().ok())
                 .unwrap_or_default()
         };
-        let exit = if let Some(code) = status.code() {
-            canoa_project::TestExit::Code(code)
-        } else {
-            #[cfg(unix)]
-            {
-                use std::os::unix::process::ExitStatusExt;
-                canoa_project::TestExit::Signal(status.signal().unwrap_or(0))
-            }
-            #[cfg(not(unix))]
-            {
-                canoa_project::TestExit::Code(1)
-            }
-        };
         Ok(canoa_project::TestCapture {
-            exit,
+            exit: test_exit(status.code(), signal_of(status)),
             stdout: bytes(stdout),
             stderr: bytes(stderr),
         })
     }
 }
 fn exit_code(status: ExitStatus) -> i32 {
-    if let Some(code) = status.code() {
-        return code;
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::ExitStatusExt;
-        if let Some(signal) = status.signal() {
-            return 128 + signal;
-        }
-    }
-    1
+    let signal = signal_of(status).map(|signal| 128 + signal);
+    status.code().or(signal).unwrap_or(1)
 }
 fn tool_failed(mut result: ScratchPrepared, tool: &str, output: &str) -> ScratchPrepared {
     let lines: Vec<_> = output.lines().collect();

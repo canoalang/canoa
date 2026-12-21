@@ -1,0 +1,12 @@
+main.cn:8:11  copy  param-stored  one A  a
+main.cn:8:14  copy  param-stored  one B  b
+main.cn:11:15  copy  param-stored  one A  [a, b]
+main.cn:11:15  copy  param-stored  one B  [a, b]
+main.cn:17:67  copy  param-stored  one A  xs[i]
+main.cn:17:74  copy  param-stored  one B  ys[i]
+main.cn:22:12  copy  param-stored  one T  value
+main.cn:26:10  copy  param-stored  each element: (string, V)  m
+main.cn:32:14  copy  used-later  one string  name
+main.cn:38:34  copy  cannot-move  one string  u.name
+main.cn:48:43  copy  cannot-move  one User  users[0]
+11 copies: used-later 1, cannot-move 2, param-stored 8

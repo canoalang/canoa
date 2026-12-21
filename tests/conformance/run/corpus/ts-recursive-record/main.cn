@@ -1,0 +1,67 @@
+// POC program `test/ts/recursive-record.ns`, ported with the same output. Edit: `fn push` writes a block body (S5).
+// Row 67: a record that holds itself through an optional field or through a list: a linked list and a tree.
+type Node = { value: int, next: Node? }
+type Tree = { key: int, left: Tree?, right: Tree? }
+type Folder = { name: string, children: Folder[] }
+
+fn push(list: Node?, value: int): Node {
+  return { value, next: list }
+}
+
+fn sum(list: Node?): int {
+  let total = 0
+  let at = list
+  while (at != null) {
+    total += at.value
+    at = at.next
+  }
+  return total
+}
+
+fn insert(t: Tree?, key: int): Tree {
+  if (t == null) { return { key, left: null, right: null } }
+  if (key < t.key) { return { key: t.key, left: insert(t.left, key), right: t.right } }
+  return { key: t.key, left: t.left, right: insert(t.right, key) }
+}
+
+fn inorder(t: Tree?): int[] {
+  if (t == null) { return [] }
+  return [...inorder(t.left), t.key, ...inorder(t.right)]
+}
+
+fn depth(t: Tree?): int {
+  if (t == null) { return 0 }
+  const l = depth(t.left)
+  const r = depth(t.right)
+  return 1 + (l > r ? l : r)
+}
+
+fn count(f: Folder): int {
+  let n = 1
+  for (const c of f.children) { n += count(c) }
+  return n
+}
+
+export fn main() {
+  const list = push(push(push(null, 3), 2), 1)
+  print(sum(list))
+  print(list)
+  let a = list
+  const b = a
+  a.value = 10
+  print(a.value)
+  print(b.value)
+  print(a == b)
+  print(b == list)
+  let t = insert(null, 5)
+  for (const k of [2, 8, 1, 9, 3]) { t = insert(t, k) }
+  print(inorder(t))
+  print(depth(t))
+  print(t)
+  let c = t
+  c.left = null
+  print(inorder(c))
+  print(inorder(t))
+  const root: Folder = { name: "root", children: [{ name: "a", children: [] }, { name: "b", children: [{ name: "c", children: [] }] }] }
+  print(count(root))
+}

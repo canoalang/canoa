@@ -1,0 +1,5 @@
+{
+  "name": "error-checks",
+  "src": ".",
+  "targets": { "ts": { "platform": "node" } }
+}

@@ -1,0 +1,17 @@
+// Each call of `f` ends before the next part of the call, so `f` stays only called.
+fn add(a: int, b: int): int {
+  return a + b
+}
+
+fn h(f: (x: int) => int): int {
+  return add(f(1), f(2))
+}
+
+export fn main() {
+  let n = 0
+  print(h((x) => {
+    n += x
+    return n
+  }))
+  print(n)
+}

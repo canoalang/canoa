@@ -1,0 +1,32 @@
+// The equivalence table of `string.lines`: the intrinsic against the portable reference, row by row.
+import { linesRef } from "./reference"
+
+fn show(parts: string[]): string { return `${parts.length} ${parts.join("|")}` }
+
+fn row(s: string) {
+  const actual = show(s.lines())
+  print(actual)
+  assertEqual(actual, show(linesRef(s)))
+}
+
+fn table(): string[] {
+  return [
+    "",
+    "a",
+    "a\n",
+    "a\n\n",
+    "\n",
+    "a\r\nb",
+    "a\rb",
+    "a\r",
+    "a\r\r\n",
+    "😀\n\u{301}",
+    "x\ny\nz",
+  ]
+}
+
+export fn main() {
+  for (const r of table()) {
+    row(r)
+  }
+}

@@ -1,0 +1,2 @@
+main.cn:13:12  copy  copy-in-out  one Counter  box
+1 copy: copy-in-out 1

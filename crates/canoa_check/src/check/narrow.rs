@@ -66,8 +66,7 @@ enum Rule {
     Join(Vec<Version>),
     LoopPhi(Vec<Version>),
     Restrict(Version, Cases),
-    Copy(Version),
-    Write(ExprId, Option<Version>),
+    Write(ExprId),
 }
 #[derive(Clone, Copy)]
 enum Cause {
@@ -164,13 +163,8 @@ impl Flow {
                     self.values[input].users.push(id);
                 }
             }
-            Rule::Restrict(input, _) | Rule::Copy(input) => self.values[*input].users.push(id),
-            Rule::Write(expr, source) => {
-                self.type_users[expr.index()].push(id);
-                if let Some(source) = source {
-                    self.values[*source].users.push(id);
-                }
-            }
+            Rule::Restrict(input, _) => self.values[*input].users.push(id),
+            Rule::Write(expr) => self.type_users[expr.index()].push(id),
             Rule::All => {}
         }
         self.values.push(Value {
@@ -222,41 +216,7 @@ impl Flow {
             self.enqueue(self.type_users[expression.index()][i]);
         }
     }
-    fn copied_cases(&self, path: PathId, source: Version) -> Cases {
-        let path = &self.paths[path];
-        let source = &self.values[source];
-        let domain = &self.paths[source.path];
-        let mut result = path.all.empty();
-        if source.cases.has_null() {
-            result.grow(&path.all.only(0));
-        }
-        if path.variants.is_empty() || domain.variants.is_empty() {
-            if source
-                .cases
-                .0
-                .iter()
-                .enumerate()
-                .any(|(index, word)| *word & if index == 0 { !1 } else { u64::MAX } != 0)
-            {
-                result.grow(&path.all.without(0));
-            }
-        } else {
-            for (index, name) in path.variants.iter().enumerate() {
-                if let Some(bit) = domain.variants.iter().position(|other| other == name)
-                    && source.cases.0[(bit + 1) / 64] & (1 << ((bit + 1) % 64)) != 0
-                {
-                    result.grow(&path.all.only(index + 1));
-                }
-            }
-        }
-        result
-    }
-    fn propagate(
-        &mut self,
-        typed: &BodyTypes,
-        types: &IdVec<TypeId, TypeData>,
-        sigs: &Signatures,
-    ) -> Vec<ExprId> {
+    fn propagate(&mut self, typed: &BodyTypes, types: &IdVec<TypeId, TypeData>) -> Vec<ExprId> {
         let mut reads = Vec::new();
         while let Some(id) = self.pending.pop_front() {
             self.queued[id] = false;
@@ -272,23 +232,10 @@ impl Flow {
                     result
                 }
                 Rule::Restrict(input, mask) => self.values[*input].cases.intersect(mask),
-                Rule::Copy(input) => self.copied_cases(value.path, *input),
                 Rule::Write(..) if !self.writes_started => continue,
-                Rule::Write(expr, source) => {
-                    let path = &self.paths[value.path];
-                    let mut result = if let Some(source) = source {
-                        self.copied_cases(value.path, *source)
-                    } else if let Some(Res::Variant(def, variant)) = typed.res[*expr]
-                        && let DefKind::Enum { variants, .. } = &sigs.defs[&def].kind
-                        && let Some(index) = path
-                            .variants
-                            .iter()
-                            .position(|name| *name == variants[variant as usize].name)
-                    {
-                        all.only(index + 1)
-                    } else {
-                        all.clone()
-                    };
+                // Section 8.3, rule 4: the type of the value says whether it can be `null`, and nothing else.
+                Rule::Write(expr) => {
+                    let mut result = all.clone();
                     if !matches!(
                         types[typed.uncoerced[*expr]],
                         TypeData::Optional(_) | TypeData::Error | TypeData::Foreign
@@ -337,9 +284,7 @@ impl Flow {
                             users[input].push(id);
                         }
                     }
-                    Rule::Restrict(input, _) | Rule::Copy(input) | Rule::Write(_, Some(input)) => {
-                        users[*input].push(id)
-                    }
+                    Rule::Restrict(input, _) => users[*input].push(id),
                     _ => {}
                 }
             }
@@ -366,8 +311,8 @@ impl Flow {
                             users[input].push(id);
                         }
                     }
-                    Rule::Restrict(input, _) | Rule::Copy(input) => users[*input].push(id),
-                    Rule::Write(expr, _)
+                    Rule::Restrict(input, _) => users[*input].push(id),
+                    Rule::Write(expr)
                         if matches!(
                             types[typed.uncoerced[*expr]],
                             TypeData::Optional(_) | TypeData::Error | TypeData::Foreign
@@ -1295,29 +1240,6 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
         self.write_at(path, value, None);
     }
     fn write_at(&mut self, path: PathId, value: Option<ExprId>, cause: Option<Cause>) {
-        // Capture the read version before invalidating the destination (including x = x).
-        let source = value.and_then(|value| self.flow.reads[value.index()]);
-        let mut snapshots = Vec::new();
-        if let Some(source) = source {
-            let source_path = self.flow.values[source].path;
-            for &child in &self.flow.paths[path].descendants {
-                if child == path {
-                    continue;
-                }
-                let mut fields = Vec::new();
-                let mut at = child;
-                while at != path {
-                    fields.push(self.flow.paths[at].field.expect("descendant field"));
-                    at = self.flow.paths[at].parent.expect("descendant parent");
-                }
-                let counterpart = fields.into_iter().rev().try_fold(source_path, |at, field| {
-                    self.fields.get(&(at, field)).copied()
-                });
-                if let Some(counterpart) = counterpart {
-                    snapshots.push((child, self.environment[counterpart]));
-                }
-            }
-        }
         if let Some(cause) = cause {
             self.kill_at(path, cause);
         } else {
@@ -1328,15 +1250,9 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
             && let Some(value) = value
         {
             let prior = self.environment[path];
-            let version = self.flow.value(path, Rule::Write(value, source));
+            let version = self.flow.value(path, Rule::Write(value));
             self.flow.values[version].prior = Some(prior);
             self.set(path, version);
-        }
-        if self.live {
-            for (child, source) in snapshots {
-                let version = self.flow.value(child, Rule::Copy(source));
-                self.set(child, version);
-            }
         }
     }
     fn call(&mut self, exempt: Option<Root>, expression: ExprId) {
@@ -2355,7 +2271,7 @@ impl BodyCheck<'_, '_> {
             .take()
             .expect("control graph precedes expression typing");
         let mut flow = Builder::with_control(self, Some(control)).build();
-        flow.propagate(&self.out, &self.table.values, self.sigs);
+        flow.propagate(&self.out, &self.table.values);
         self.unreachable = flow.unreachable.iter().flatten().copied().collect();
         self.unreachable.sort_by_key(|span| span.start);
         for slot in 0..self.typing.contexts.len() {
@@ -2383,11 +2299,11 @@ impl BodyCheck<'_, '_> {
         self.settle_types();
         self.flow.as_mut().expect("flow graph").start_writes();
         loop {
-            let reads = self.flow.as_mut().expect("flow graph").propagate(
-                &self.out,
-                &self.table.values,
-                self.sigs,
-            );
+            let reads = self
+                .flow
+                .as_mut()
+                .expect("flow graph")
+                .propagate(&self.out, &self.table.values);
             for expression in reads {
                 self.typing.enqueue(expression.index());
                 self.typing.changed(expression.index());
@@ -2675,9 +2591,9 @@ mod tests {
             );
             checker.out = original;
             let mut flow = Builder::new(&checker).build();
-            flow.propagate(&checker.out, &checker.table.values, checker.sigs);
+            flow.propagate(&checker.out, &checker.table.values);
             flow.start_writes();
-            flow.propagate(&checker.out, &checker.table.values, checker.sigs);
+            flow.propagate(&checker.out, &checker.table.values);
             assert_eq!(
                 flow.non_null(read.unwrap()),
                 !mutating,
@@ -2686,37 +2602,36 @@ mod tests {
         }
     }
 
+    /// Types 8.3, rule 4: a write says only whether the value can be `null`.
     #[test]
-    fn enum_constructor_and_copy_facts_survive_source_reassignment() {
+    fn a_write_starts_no_fact_about_the_variant() {
         let source = r#"
             enum Stage { Won(amount: int), Lost(reason: string), Empty }
             export fn run(input: Stage) {
                 let known: Stage = .Won(3)
                 print(known.amount)
-                known = known
-                print(known.amount)
-                let current = input
-                if (current is .Won) {
-                    const saved = current
-                    current = .Lost("changed")
+                let maybe: Stage? = input
+                if (maybe is .Won) {
+                    const saved = maybe
+                    maybe = .Lost("changed")
                     print(saved.amount)
-                    print(current.reason)
+                    print(maybe.reason)
+                    print(match (maybe) { .Won(_) => 1, .Lost(_) => 2, .Empty => 3 })
                 }
             }
         "#;
         let (_, _, typed) = super::super::tests::checked(source);
-        assert!(
-            typed
-                .diagnostics
-                .iter()
-                .all(|d| d.severity != canoa_base::Severity::Error),
-            "{:?}",
-            typed.diagnostics
-        );
+        let errors: Vec<_> = typed
+            .diagnostics
+            .iter()
+            .filter(|d| d.severity == canoa_base::Severity::Error)
+            .map(|d| &source[d.span.start as usize..d.span.end as usize])
+            .collect();
+        assert_eq!(errors, ["known.amount", "saved.amount", "maybe.reason"]);
     }
 
     #[test]
-    fn nested_payload_domains_and_copied_descendants_retain_their_tags() {
+    fn nested_payload_domains_retain_their_tags() {
         let source = r#"
             enum A { Yes(number: int), No }
             enum B { Other, Fine(number: int) }
@@ -2739,9 +2654,8 @@ mod tests {
                 }
                 let box = original
                 if (box.stage is .Yes) {
-                    const saved = box
+                    print(box.stage.number)
                     box = replacement
-                    print(saved.stage.number)
                     _ = box
                 }
             }

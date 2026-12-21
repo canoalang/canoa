@@ -1,0 +1,18 @@
+// The `&self` receiver of `sortBy` with a direct lambda that reads `xs` through `peek` copies in and out.
+let xs = [30, 10, 20]
+
+fn peek(): int {
+  return xs[0]
+}
+
+fn sortWith(f: (v: int) => int) {
+  xs.sortBy((v) => f(v))
+}
+
+export fn main() {
+  xs.sortBy((v) => (v - peek()) * (v - peek()))
+  print(xs.join(","))
+  xs = [30, 10, 20]
+  sortWith((v) => (v - peek()) * (v - peek()))
+  print(xs.join(","))
+}

@@ -1,0 +1,51 @@
+// POC program `test/ts/sugar-operators.ns`, ported with the same output. Causes: NUM, SYN. Each form
+// that Canoa rejects is written with its fix: `ok ||= true` is `ok = ok || true`, `p **= 3` is
+// `p = p ** 3`, `let a = 1, b = 2` is two bindings, the swap `[a, b] = [b, a]` keeps the old value in
+// a `const` (SYN15), `1 < t < 9` is `1 < t && t < 9`, `x in xs` is `xs.includes(x)`, `5 in 1..5`
+// (which included 5, S1) is a comparison pair, `"b" in "abc"` is `"abc".includes("b")`, `xs[^1]` is
+// `xs.at(-1)`, the cuts `xs[1..]`, `xs[..1]` (which included index 1, S1), `xs[1..<2]` and `"hello"[1..3]` are `slice` calls with
+// the end excluded (`slice(0, 2)` for `xs[..1]`), and `7 as float` is `float(7)` (S14); `long` is `int` (S12).
+// Operators and expressions (rows 1, 3, 4, 7, 8, 10, 11, 12, 13, 14, 15)
+export fn main() {
+  print(2 ** 10)
+  print(2.0 ** -2)
+  const big: int = 3
+  print(big ** 30)
+  let x: int? = null
+  x ??= 5
+  print(x)
+  let ok = false
+  ok = ok || true
+  print(ok)
+  let p = 2
+  p = p ** 3
+  print(p)
+  const xs = [10, 20, 30]
+  const none: int[]? = null
+  const maybe: int[]? = xs
+  print(maybe?.[1])
+  print(none?.[0])
+  let a = 1
+  let b = 2
+  print(a + b)
+  const old = a
+  a = b
+  b = old
+  print(`${a} ${b}`)
+  const t = 7
+  print(1 < t && t < 9)
+  print(1 < t && t < 5)
+  print([1, 2, 3].includes(3))
+  print([1, 2, 3].includes(4))
+  print(5 >= 1 && 5 <= 5)
+  print(5 >= 1 && 5 < 5)
+  print("abc".includes("b"))
+  print(xs.at(-1))
+  print(xs.slice(1))
+  print(xs.slice(0, 2))
+  print(xs.slice(1, 2))
+  print("hello".slice(1, 4))
+  print(float(7))
+  const y: int? = x
+  print(y!)
+}

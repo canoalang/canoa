@@ -1,0 +1,4 @@
+main.cn:25:16  copy  cannot-move  one User?  current
+main.cn:40:16  copy  cannot-move  one User?  session.user
+main.cn:56:24  copy  cannot-move  one User?  current
+3 copies: cannot-move 3

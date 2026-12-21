@@ -1,0 +1,32 @@
+// POC program `test/ts/sugar-attrs.ns`, ported with the same output. Rows S2, S5, S19: the text of an
+// attribute stands as the target writes it (`@swift(@discardableResult)`, `@rust(#[inline])`), `Red | Green`
+// is `enum Color { Red, Green }`, and the `match` uses `.Red`. The `@ts(deprecated)` of the POC is the
+// comment `@ts(/** @deprecated */)`.
+@swift(@discardableResult) @kotlin(@JvmName("twice")) @rust(#[inline])
+fn double(n: int): int {
+  return n * 2
+}
+
+@rust(#[derive(Debug)])
+type Point = { x: int, y: int }
+
+@swift(@available(macOS 10.15, *))
+enum Color { Red, Green }
+
+@ts(/** @deprecated */) @swift(@discardableResult)
+fn show(p: Point): string {
+  return `${p.x},${p.y}`
+}
+
+fn name(c: Color): string {
+  return match (c) {
+    .Red => "red",
+    .Green => "green",
+  }
+}
+
+export fn main() {
+  print(double(21))
+  print(show({ x: 1, y: 2 }))
+  print(name(.Green))
+}

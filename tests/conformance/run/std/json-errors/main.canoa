@@ -3,6 +3,8 @@ import * as json from "std:json"
 enum Color { Red, Green }
 enum Level: int { Low = 1 }
 enum Shape { Circle(radius: float), Empty }
+type Wide = { v: i64 }
+type Raw = { v: Bytes }
 type Item = { name: string, at: [int, int], tags: Map<string, int[]> }
 
 fn check<T>(result: Result<T, json.JsonError>) {
@@ -30,7 +32,7 @@ export fn main() {
   check(json.decode<i8>("-129"))
   check(json.decode<u32>("-1"))
   for (const text of ["true", "1.5", "\"1.5\"", "\"\"", "\"01\"", "\"+1\"", "\"9223372036854775808\"", "9223372036854775807", "\"99999999999999999999999999999999999999999999999999\""]) {
-    check(json.decode<i64>(text))
+    check(json.decode<Wide>(`{"v":${text}}`))
   }
   check(json.decode<u64>("-1"))
   check(json.decode<u64>("\"-1\""))
@@ -38,10 +40,10 @@ export fn main() {
   check(json.decode<char>("\"\""))
   check(json.decode<char>("\"ab\""))
   check(json.decode<char>("\"😀\""))
-  check(json.decode<Bytes>("\"AAA\""))
-  check(json.decode<Bytes>("\"AAB=\""))
-  check(json.decode<Bytes>("\"A===\""))
-  check(json.decode<Bytes>("\"AA=A\""))
+  check(json.decode<Raw>("{\"v\":\"AAA\"}"))
+  check(json.decode<Raw>("{\"v\":\"AAB=\"}"))
+  check(json.decode<Raw>("{\"v\":\"A===\"}"))
+  check(json.decode<Raw>("{\"v\":\"AA=A\"}"))
   check(json.decode<string>("\"a\\uD800\""))
   check(json.decode<string>("\"\\uDE00\\uD83D\""))
   check(json.decode<Color>("\"Blue\""))

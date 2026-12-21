@@ -1,0 +1,11 @@
+c 2
+r 1 2
+e
+c 1 e c 4 3
+["c 1", "e", "c 0.5"]
+none
+ex
+HELLO
+no shape, big, empty, r 1 1, c 0.5
+zero few 9 -1
+7 0 0

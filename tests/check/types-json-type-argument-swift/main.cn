@@ -1,0 +1,9 @@
+// Swift has one native type for `Bytes` and `u8[]`, but `i64` and `int` are two types there (TYP7).
+import * as json from "std:json"
+
+export fn main() {
+  const n: i64 = 1
+  print(json.encode(n))
+  print(json.encode([n]))
+  print(json.encode(["a".bytes()])) //~ json-type-argument
+}

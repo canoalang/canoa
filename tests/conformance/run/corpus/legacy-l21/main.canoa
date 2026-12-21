@@ -1,0 +1,43 @@
+// Port of the POC program `examples/legacy/l21` (word frequency with a Map and a stable ranking).
+// Edits: S9 (`{}` becomes `Map()`), S8 (the `bool` comparator becomes the key `sortBy`, stable,
+// descending by count), S6 (`w.length > 0` becomes `w.count() > 0`).
+fn countWords(text: string): Map<string, int> {
+  let counts: Map<string, int> = Map()
+  for (const w of text.split(" ")) {
+    if (w.count() > 0) {
+      counts.set(w, (counts.get(w) ?? 0) + 1)
+    }
+  }
+  return counts
+}
+
+fn rank(counts: Map<string, int>): string[] {
+  let words = counts.keys()
+  words.sortBy((w) => -(counts.get(w) ?? 0))
+  return words
+}
+
+fn first(words: string[], n: int): string[] {
+  let out: string[] = []
+  for (const w of words) {
+    if (out.length < n) { out.push(w) }
+  }
+  return out
+}
+
+fn total(counts: Map<string, int>): int {
+  let sum = 0
+  for (const w of counts.keys()) { sum += counts.get(w) ?? 0 }
+  return sum
+}
+
+export fn main() {
+  const counts = countWords("the cat and the dog and the  bird saw a cat")
+  const ranked = rank(counts)
+  for (const w of first(ranked, 3)) {
+    print(`${w} ${counts.get(w) ?? 0}`)
+  }
+  const once = ranked.filter((w) => (counts.get(w) ?? 0) == 1)
+  print(`${ranked.length} distinct, ${once.length} once, ${total(counts)} total`)
+  print(`${counts.get("dog") != null} ${counts.get("cow") != null} ${counts.get("cow") ?? -1}`)
+}

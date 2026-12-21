@@ -1,0 +1,9 @@
+6 8 10 20
+10 21 -1 6
+nobody bo ana
+0 7 hi! none
+cy
+10
+15
+2
+6

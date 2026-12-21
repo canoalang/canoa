@@ -1,0 +1,7 @@
+"plain"
+"quote\" slash\\ solidus/"
+"controls \b\t\n\f\r end"
+"low \u0000\u0001\u001b\u001f high"
+"é 😀 | | "
+""
+true

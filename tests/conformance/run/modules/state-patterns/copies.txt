@@ -1,0 +1,6 @@
+main.cn:11:19  copy  cannot-move  a list of string  labels
+main.cn:13:12  copy  cannot-move  a list of string  right
+main.cn:24:15  copy  cannot-move  a list of string  right
+sizes.cn:10:20  copy  cannot-move  one string  first
+sizes.cn:11:16  copy  cannot-move  a list of int  corner
+5 copies: cannot-move 5

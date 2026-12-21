@@ -1,0 +1,7 @@
+main.cn:33:9  copy  used-later  one P  p
+main.cn:41:12  copy  used-later  each kept element: P  xs
+main.cn:43:11  copy  cannot-move  one P?  xs.at(0)
+main.cn:50:11  copy  cannot-move  one P?  m.get("k")
+main.cn:57:23  copy  used-later  one P  p1
+main.cn:72:17  copy  used-later  one P  src
+6 copies: used-later 4, cannot-move 2

@@ -25,8 +25,15 @@ impl Checker<'_> {
                 continue;
             };
             group.sort_unstable();
-            // One access form serves every declaration of the name.
+            // One access form and one form of the parameters serve every declaration of the name.
             local.constant = false;
+            for param in &mut local.params {
+                match param {
+                    crate::ParamLocal::Data { every, .. } => *every = crate::GateId(0),
+                    crate::ParamLocal::Function { kept, .. } => *kept = crate::GateId(1),
+                    crate::ParamLocal::Mut => {}
+                }
+            }
             let item = self.hir.items.iter().find(|(_, item)| {
                 item.decl.is_some_and(|decl| {
                     def == DefId {

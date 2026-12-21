@@ -1,0 +1,23 @@
+export fn sliceRef(s: string, a: int, b: int?): string {
+  const cs = s.chars()
+  const n = cs.length
+  let from = a
+  if (from < 0) {
+    from = Math.max(n + from, 0)
+  }
+  if (from > n) {
+    from = n
+  }
+  let to = b ?? n
+  if (to < 0) {
+    to = Math.max(n + to, 0)
+  }
+  if (to > n) {
+    to = n
+  }
+  let out = ""
+  for (const i of from..<to) {
+    out += string(cs[i])
+  }
+  return out
+}

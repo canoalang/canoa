@@ -1,0 +1,10 @@
+// A method without a result at the end of an optional chain: the call runs, and nothing else.
+export fn main() {
+  let xs: int[]? = null
+  xs?.sort((a, b) => a - b)
+  print(xs == null)
+  xs = [3, 1, 2]
+  xs?.sort((a, b) => a - b)
+  xs?.reverse()
+  print(xs?.join(",") ?? "none")
+}

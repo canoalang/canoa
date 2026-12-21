@@ -1,0 +1,6 @@
+main.cn:16:19  copy  param-stored  a list of int  b
+main.cn:29:19  copy  param-stored  a list of int  b
+main.cn:42:29  copy  used-later  a list of int  a
+main.cn:42:32  copy  used-later  a list of int  b
+main.cn:47:13  copy  changes-while-viewed  a set of int  s
+5 copies: used-later 2, changes-while-viewed 1, param-stored 2

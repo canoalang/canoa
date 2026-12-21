@@ -1,0 +1,53 @@
+// Port of the POC program `examples/legacy/l30` (flood fill on a grid: a BFS queue of records and a visited set).
+// Edits by hand: a record is not a `Set` key (TYP5), so the visited set holds `string` keys made from
+// the two fields (`key(p)`); S1 (`0..n - 1` becomes `0..<n`), S3 (`seen: &Set<Pos>` becomes `&seen: Set<string>`).
+type Pos = { r: int, c: int }
+
+fn key(p: Pos): string {
+  return `${p.r},${p.c}`
+}
+
+fn flood(grid: int[][], start: Pos, &seen: Set<string>): int {
+  let queue = [start]
+  seen.add(key(start))
+  let head = 0
+  while (head < queue.length) {
+    const cur = queue[head]
+    head += 1
+    const next: Pos[] = [{ r: cur.r - 1, c: cur.c }, { r: cur.r + 1, c: cur.c }, { r: cur.r, c: cur.c - 1 }, { r: cur.r, c: cur.c + 1 }]
+    for (const n of next) {
+      if (n.r >= 0 && n.r < grid.length && n.c >= 0 && n.c < grid[0].length && grid[n.r][n.c] == 1 && !seen.has(key(n))) {
+        seen.add(key(n))
+        queue.push(n)
+      }
+    }
+  }
+  return queue.length
+}
+
+fn islands(grid: int[][]): int[] {
+  let seen: Set<string> = Set()
+  let sizes: int[] = []
+  for (const r of 0..<grid.length) {
+    for (const c of 0..<grid[r].length) {
+      const cell: Pos = { r, c }
+      if (grid[r][c] == 1 && !seen.has(key(cell))) { sizes.push(flood(grid, cell, &seen)) }
+    }
+  }
+  return sizes
+}
+
+fn show(xs: int[]): string {
+  let out = ""
+  for (const x of xs) { out += `${x} ` }
+  return out
+}
+
+export fn main() {
+  const grid = [[1, 1, 0, 0, 1], [0, 1, 0, 0, 1], [0, 0, 0, 1, 0], [1, 0, 1, 1, 0]]
+  print(`islands ${show(islands(grid))}`)
+  let sunk = grid
+  sunk[1][1] = 0
+  print(`after sinking ${show(islands(sunk))}`)
+  print(`original ${show(islands(grid))}`)
+}

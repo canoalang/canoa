@@ -1,0 +1,108 @@
+// POC program `test/ts/gaps.ns`, ported with the same output. Cause: NUM, SYN. Forms that a
+// generator could not write before. `long` is `int` (S12), `toInt(big)` is `big` (no conversion);
+// `enum Shape` has named payload fields (S2); `c: &Counter` is `&c: Counter` (S3); `Circle(r)` is
+// `.Circle(r)` (S2); the comparator of `sort` is `a - b` (S8); `Map` literals are `Map([...])` and
+// `hits["a"] += 4` is `hits.set("a", ...)` (S9); `xs?.get(0)` is `xs?.at(0)` (S11); `spawn(...).join()`
+// is not used in this program. A top-level `todos` stays a `let` of the module and is read by a
+// function; an optional record comes from a function, so that the test is not known (CN2324), and the
+// call on it is an `if` with `&c`.
+type Todo = { id: int, done: bool }
+enum Shape { Circle(radius: float), Empty }
+
+type Counter = { n: int }
+type Holder = { counter: Counter? }
+
+fn bump(&c: Counter, by: int): int {
+  c.n += by
+  return c.n
+}
+
+fn reset(&c: Counter) {
+  c.n = 0
+}
+
+fn some(): Counter? {
+  return { n: 1 }
+}
+
+fn nothing(): Counter? {
+  return null
+}
+
+fn optionalRefs() {
+  let c = some()
+  if (c != null) { reset(&c) }
+  const r = c != null ? bump(&c, 5) : null
+  print(`${r ?? -1} ${c?.n ?? -1}`)
+  let none = nothing()
+  if (none != null) { reset(&none) }
+  print(none != null ? bump(&none, 1) : -1)
+  let xs: int[]? = [3, 1, 2]
+  xs?.sort((a, b) => a - b)
+  let scores: Map<string, int>? = Map([["a", 1]])
+  scores?.set("b", 2)
+  print(`${xs?.at(0) ?? -1} ${scores?.get("b") ?? -1}`)
+  let hits: Map<string, int> = Map([["a", 1]])
+  hits.set("a", (hits.get("a") ?? 0) + 4)
+  hits.set("a", (hits.get("a") ?? 0) + 1)
+  let names: Map<int, string> = Map([[1, "x"]])
+  names.set(1, (names.get(1) ?? "") + "y")
+  print(`${hits.get("a") ?? -1} ${names.get(1) ?? ""}`)
+  let h: Holder = { counter: { n: 2 } }
+  if (h.counter != null) { bump(&h.counter, 3) }
+  print(h.counter?.n ?? -1)
+}
+
+let todos: Todo[] = [{ id: 1, done: false }, { id: 2, done: false }]
+
+async fn double(n: int): int {
+  return n * 2
+}
+
+async fn applyTo(f: async (n: int) => int, n: int): int {
+  return await f(n)
+}
+
+fn area(s: Shape): float {
+  const a = match (s) {
+    .Circle(r) => r * r,
+    .Empty => { return -1.0 },
+  }
+  return a * 3.0
+}
+
+fn markAll() {
+  for (&t of todos) { t.done = true }
+}
+
+fn countDone(): int {
+  let n = 0
+  for (const t of todos) {
+    if (t.done) { n += 1 }
+  }
+  return n
+}
+
+fn capturedLoop(): int {
+  let xs = [1, 2, 3]
+  const bumpAll = () => {
+    for (&x of xs) { x += 10 }
+  }
+  bumpAll()
+  return xs[0] + xs[2]
+}
+
+export async fn main() {
+  const big: int = 123456
+  print(big + 1)
+  print(`${area(.Circle(2.0))} ${area(.Empty)}`)
+  markAll()
+  print(countDone())
+  print(capturedLoop())
+  print(await applyTo(double, 21))
+  const fs = [async (n: int) => n + 1, async (n: int) => n * 3]
+  let total = 0
+  for (const f of fs) { total += await f(10) }
+  print(total)
+  optionalRefs()
+}

@@ -1,0 +1,5 @@
+main.canoa:28:17  copy  used-later  one Box  box
+main.canoa:29:17  copy  used-later  one Box  box
+model.canoa:3:15  copy  param-stored  one Box  box
+model.canoa:9:10  copy  param-stored  one string  text
+4 copies: used-later 2, param-stored 2

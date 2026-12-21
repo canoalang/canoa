@@ -1,0 +1,35 @@
+// The equivalence table of `string.slice`: the intrinsic against the portable reference, row by row.
+import { sliceRef } from "./reference"
+
+fn show(t: string): string { return `[${t}]` }
+
+fn row(s: string, a: int, b: int?) {
+  const actual = show(s.slice(a, b))
+  print(actual)
+  assertEqual(actual, show(sliceRef(s, a, b)))
+}
+
+fn table(): [string, int, int?][] {
+  return [
+    ["a😀b", 1, 2],
+    ["a😀b", -2, null],
+    ["a😀b", 2, 1],
+    ["a😀b", -99, 99],
+    ["", 0, null],
+    ["", -1, 5],
+    ["abc", 0, null],
+    ["abc", 1, null],
+    ["abc", 0, -1],
+    ["abc", 3, null],
+    ["abc", 4, 9],
+    ["e\u{301}x", 1, 2],
+    ["abcdef", -3, -1],
+    ["abcdef", -1, -3],
+  ]
+}
+
+export fn main() {
+  for (const r of table()) {
+    row(r[0], r[1], r[2])
+  }
+}

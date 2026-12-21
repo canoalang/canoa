@@ -1,0 +1,72 @@
+// POC program `test/ts/std-lib.ns`, ported with the same output. Causes: NUM, STR. Edits where the
+// Canoa function differs from the POC one, each keeping the printed text:
+// - `s.indexOf(t)` returns `int?`, so `?? -1` prints the POC text (STD1); `s.slice(-3, 2)` counts
+//   from the end in Canoa (STR2), so the clamp of a low start is `s.slice(0, 2)`;
+// - there is no `s.replace`: `replaceFirst` cuts at the first match with `splitOnce` (STR3);
+//   `"abc".replaceAll("", "!")` is `"!a!b!c!"` in Canoa (STR3, 10.7), so the line tests
+//   `"abc".replaceAll("x", "")`, which leaves the text;
+// - `"ab".repeat(-1)` traps in Canoa (STR3, 10.10), so the line tests `"".repeat(9)`;
+// - `s.split("")` is the error `ts-string-split-empty`: `chars()` gives the scalars (STR3);
+// - `min`, `max`, `abs`, `floor`, `ceil` and `round` are members of `Math` (NUM); `max("a", "b")` of
+//   two strings is `max()` of an array (`Math.max` takes numbers); `toInt(round(x))` is
+//   `Math.round(x)`, which returns an `int` (S14); `long` is `int` (S12);
+// - the map literal is `Map([...])` (S9); `reduce` takes the initial value last; block bodies (S5).
+// The standard library: string methods, number functions, Map.values, and list reverse, concat, flatMap.
+type Row = { name: string, score: int }
+
+fn clampTo(n: int, low: int, high: int): int {
+  return Math.min(Math.max(n, low), high)
+}
+
+fn replaceFirst(s: string, from: string, to: string): string {
+  const parts = s.splitOnce(from) ?? return s
+  return parts[0] + to + parts[1]
+}
+
+export fn main() {
+  const s = "héllo wörld 😀 hello"
+  print(`${s.indexOf("llo") ?? -1} ${s.indexOf("😀") ?? -1} ${s.indexOf("zz") ?? -1} ${s.indexOf("") ?? -1}`)
+  print(s.slice(6, 11))
+  print(s.slice(12))
+  print(`[${s.slice(0, 2)}] [${s.slice(40)}] [${s.slice(3, 1)}]`)
+  print(replaceFirst(s, "llo", "LLO"))
+  print(s.replaceAll("llo", "LLO"))
+  print(`${replaceFirst("a-b-c", "x", "y")} ${"a-b-c".replaceAll("-", "")} ${"abc".replaceAll("x", "")}`)
+  print(`[${"7".padStart(3, "0")}] [${"7".padEnd(3)}] [${"1234".padStart(2)}] [${"x".padStart(6, "ab")}] [${"x".padEnd(4, "ab")}]`)
+  print(`[${"ab".repeat(3)}] [${"ab".repeat(0)}] [${"".repeat(9)}]`)
+  print("a😀b".chars().map((c) => string(c)))
+  print("abc".chars().length)
+  const maybe: string? = s
+  print(maybe?.slice(0, 5) ?? "none")
+  print(maybe?.indexOf("w") ?? -1)
+
+  print(`${Math.min(3, 7)} ${Math.max(3, 7)} ${Math.min(2.5, -1.0)} ${["a", "b"].max() ?? ""} ${clampTo(15, 0, 10)} ${clampTo(-4, 0, 10)}`)
+  const big: int = 5000000000
+  print(`${Math.abs(-4)} ${Math.abs(4)} ${Math.abs(-2.5)} ${Math.abs(0 - big)} ${Math.abs(3 - 10)}`)
+  print(`${Math.floor(2.7)} ${Math.floor(-2.1)} ${Math.ceil(2.1)} ${Math.ceil(-2.7)} ${Math.round(2.5)} ${Math.round(-2.5)} ${Math.round(2.4)} ${Math.round(-2.6)}`)
+  print(Math.round(7.5) + Math.floor(1.9))
+
+  let scores: Map<string, int> = Map([["ana", 3], ["bo", 5]])
+  scores.set("cy", 1)
+  print(scores.values())
+  print(scores.values().reduce((a, b) => a + b, 0))
+  const rows: Map<int, Row> = Map([[1, { name: "a", score: 2 }]])
+  print(rows.values().map((r) => r.name))
+
+  let xs = [1, 2, 3, 4]
+  xs.reverse()
+  print(xs)
+  let one = [9]
+  one.reverse()
+  let none: int[] = []
+  none.reverse()
+  print(one)
+  print(none)
+  print(xs.concat([7, 8]))
+  print(none.concat(none).length)
+  print(xs.flatMap((n) => [n, n * 10]))
+  print(["a b", "c"].flatMap((t) => t.split(" ")))
+  let names = ["x", "y", "z"]
+  names.reverse()
+  print(names.concat(["w"]).join(""))
+}

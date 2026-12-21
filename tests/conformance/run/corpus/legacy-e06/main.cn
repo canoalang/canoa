@@ -1,0 +1,26 @@
+// Port of the POC program `examples/legacy/e06` (optionals, `?.`, `??`, narrowing).
+// Edit by hand: `p?.nick = "bia"` is an error in Canoa (assignment through `?.`, TYP4), so the write
+// stands inside `if (p != null) { ... }`, which narrows `p`. A `let p: Profile? = { ... }` would
+// start with `p` narrowed to a `Profile` (TYP9), so `p != null` would be `never-null`; `start()` gives
+// the optional with no narrowing.
+type Profile = { nick: string?, age: int? }
+
+fn label(p: Profile?): string {
+  const nick = p?.nick ?? "anonymous"
+  const age = p?.age ?? return nick
+  return `${nick} (${age})`
+}
+
+fn start(): Profile? {
+  return { nick: null, age: 30 }
+}
+
+export fn main() {
+  let p = start()
+  print(label(p))
+  if (p != null) { p.nick = "bia" }
+  print(label(p))
+  if (p != null) { print(`${p.age == null}`) }
+  p = null
+  print(label(p))
+}

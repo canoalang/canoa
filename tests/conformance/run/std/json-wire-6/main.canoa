@@ -1,0 +1,20 @@
+// Wire row `char`: a string of one scalar.
+import * as json from "std:json"
+
+type Mark = { sign: char }
+
+export fn main() {
+  print(json.encode('a'))
+  print(json.encode('é'))
+  print(json.encode('😀'))
+  print(json.encode('"'))
+  print(json.encode('\\'))
+  print(json.encode('\n'))
+  print(json.encode('\u{1b}'))
+  const mark: Mark = { sign: '+' }
+  const text = json.encode(mark)
+  print(text)
+  print(json.decode<Mark>(text) == .Ok(mark))
+  const letters: char[] = ['x', 'y']
+  print(json.encode(letters))
+}

@@ -1,0 +1,39 @@
+// POC program `test/ts/mod-names.ns`, ported with the same output. Edits: enums with `.Variant`
+// patterns (S2); block bodies (S5); `text.length` of a string is `text.count()` (S6); the call of an
+// imported function as a method (`a.label()`, `b.labelB()`) is a method `label` of each `Item`,
+// declared in its helper module (S7); the helper modules keep the names of the POC `-dep` files.
+// `canoa.json` leaves out the target `swift`: two exported top-level names with one Swift name in
+// two modules are the error `swift-name-collision` there (MOD5, CD-swift-4).
+// Decision 93: two modules export the same names. An alias separates them in this file, and the build gives each
+// one a name of its own in the targets.
+import { make, label, limit, kindOf, Item, Kind } from "./mod-names-a-dep"
+import { make as makeB, label as labelB, limit as limitB, kindOf as kindOfB, Item as ItemB, Kind as KindB } from "./mod-names-b-dep"
+
+fn helper(): int {
+  return 10
+}
+
+fn describe(k: Kind): string {
+  return match (k) {
+    .Small => "small",
+    .Large(n) => `large ${n}`,
+  }
+}
+
+fn describeB(k: KindB): string {
+  return match (k) {
+    .Short => "short",
+    .Long(text) => `long ${text.count()}`,
+  }
+}
+
+export fn main() {
+  const a: Item = make(4)
+  const b: ItemB = makeB("xyz")
+  print(`${label(a)} ${labelB(b)} ${a.label()} ${b.label()}`)
+  print(`${limit} ${limitB} ${helper()}`)
+  print(`${describe(kindOf(a))} ${describe(kindOf(make(1)))} ${describeB(kindOfB(b))} ${describeB(kindOfB(makeB("abcd")))}`)
+  const items: Item[] = [a, make(0)]
+  const others: ItemB[] = [b]
+  print(`${items.map(label).join(",")} ${others.map(labelB).join(",")}`)
+}

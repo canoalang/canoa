@@ -1,0 +1,6 @@
+main.cn:12:18  copy  used-later  a list of int  values
+main.cn:17:14  copy  cannot-move  one Note  notes.at(0)!
+main.cn:19:14  copy  used-later  one Note  note
+main.cn:23:17  copy  changes-while-viewed  a list of int[]  nested
+main.cn:36:22  copy  changes-while-viewed  one Box?  holder
+5 copies: used-later 2, cannot-move 1, changes-while-viewed 2

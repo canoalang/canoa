@@ -1,0 +1,3 @@
+// A re-export of names from `std` is refused like a named import of them (CN2204).
+export { decode } from "std:json" //~ std-named-import
+export fn main() {}

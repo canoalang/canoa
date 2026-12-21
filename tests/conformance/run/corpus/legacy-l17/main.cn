@@ -1,0 +1,42 @@
+// Port of the POC program `examples/legacy/l17` (lists passed and returned: a sieve, `&` parameters).
+// Edits: S1 (`0..n` becomes `0..=n`, `2..n` becomes `2..=n`), S3 (`out: &int[]` becomes `&out: int[]`).
+fn primes(n: int): int[] {
+  let composite: bool[] = []
+  for (const i of 0..=n) { composite.push(false) }
+  let out: int[] = []
+  for (const i of 2..=n) {
+    if (composite[i]) { continue }
+    out.push(i)
+    let j = i * i
+    while (j <= n) { composite[j] = true; j += i }
+  }
+  return out
+}
+
+fn appendSquares(&out: int[], xs: int[]) {
+  for (const x of xs) { out.push(x * x) }
+}
+
+fn withSentinel(xs: int[]): int[] {
+  let r = xs
+  r.push(-1)
+  return r
+}
+
+fn sum(xs: int[]): int {
+  let s = 0
+  for (const x of xs) { s += x }
+  return s
+}
+
+export fn main() {
+  const ps = primes(30)
+  print(`${ps.length} ${ps[ps.length - 1]} ${sum(ps)}`)
+  let acc: int[] = [0]
+  appendSquares(&acc, [2, 3, 5])
+  appendSquares(&acc, ps)
+  print(`${acc.length} ${acc[3]} ${acc[acc.length - 1]}`)
+  const marked = withSentinel(ps)
+  print(`${ps.length} ${marked.length} ${marked[marked.length - 1]}`)
+  print(`${sum(marked)} ${marked == ps}`)
+}

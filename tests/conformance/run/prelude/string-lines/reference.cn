@@ -1,0 +1,25 @@
+export fn linesRef(s: string): string[] {
+  let parts: string[] = []
+  if (s.isEmpty) {
+    return parts
+  }
+  let current = ""
+  let ended = false
+  for (const c of s) {
+    ended = false
+    if (c == '\n') {
+      if (current.endsWith("\r")) {
+        current = current.slice(0, -1)
+      }
+      parts.push(current)
+      current = ""
+      ended = true
+    } else {
+      current += string(c)
+    }
+  }
+  if (!ended) {
+    parts.push(current)
+  }
+  return parts
+}

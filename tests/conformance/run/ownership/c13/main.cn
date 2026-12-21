@@ -1,0 +1,16 @@
+// C13: a recursive function that passes its parameter to itself only reads it, so it needs no copy.
+type Big = { items: int[], name: string }
+
+fn depth(x: Big, n: int): int {
+  if (n == 0) {
+    return x.items.length
+  }
+  return depth(x, n - 1)
+}
+
+export fn main() {
+  let big: Big = { items: [1, 2, 3, 4], name: "big" }
+  print(depth(big, 5))
+  big.items.push(5)
+  print(depth(big, 2))
+}

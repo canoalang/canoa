@@ -1,0 +1,2 @@
+main.canoa:47:17  copy  changes-while-viewed  one Cache  c
+1 copy: changes-while-viewed 1

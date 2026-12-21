@@ -1,0 +1,4 @@
+main.cn:12:18  copy  changes-while-viewed  a list of int  values
+main.cn:35:16  copy  cannot-move  one Note  note
+main.cn:48:24  copy  cannot-move  one Note  note ?? { value: 0 }
+3 copies: cannot-move 2, changes-while-viewed 1

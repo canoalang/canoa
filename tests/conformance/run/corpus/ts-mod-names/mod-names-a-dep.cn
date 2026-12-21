@@ -1,0 +1,26 @@
+// A module of mod-names. Its exported names are also names of mod-names-b-dep.
+export type Item = { n: int }
+export enum Kind { Small, Large(size: int) }
+export const limit = 3
+
+fn helper(): int {
+  return 1
+}
+
+export fn make(n: int): Item {
+  return { n: n + helper() }
+}
+
+export fn label(i: Item): string {
+  return `a${i.n}`
+}
+
+export fn kindOf(i: Item): Kind {
+  return i.n > limit ? .Large(i.n) : .Small
+}
+
+impl Item {
+  fn label(self): string {
+    return label(self)
+  }
+}

@@ -1,0 +1,36 @@
+// POC program `test/ts/visibility.ns`, ported with the same output. Edits: `enum Shape` (S2); block
+// bodies (S5); `public const origin` and `public let counter` are `export` (a `public` binding is the
+// error `public-binding`, MOD2).
+// Decision 80: `public` is the API of a library, `export` is for the other modules of the program.
+public type Point = { x: int, y: int }
+public enum Shape { Dot(point: Point), Blank }
+export type Inner = { n: int }
+
+export const origin: Point = { x: 0, y: 0 }
+export let counter = 0
+export const limit = 3
+
+public fn move(p: Point, dx: int): Point {
+  return { x: p.x + dx, y: p.y }
+}
+
+public fn describe(s: Shape): string {
+  return match (s) {
+    .Dot(p) => `dot ${p.x},${p.y}`,
+    .Blank => "blank",
+  }
+}
+
+export fn inner(n: int): Inner {
+  return { n }
+}
+
+fn hidden(i: Inner): int {
+  return i.n * 2
+}
+
+export fn main() {
+  counter += 1
+  print(describe(.Dot(move(origin, 2))))
+  print(`${hidden(inner(limit))} ${counter} ${describe(.Blank)}`)
+}

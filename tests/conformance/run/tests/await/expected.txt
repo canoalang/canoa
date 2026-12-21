@@ -1,0 +1,3 @@
+ok await an async call
+ok await a spawned task
+FAILED await fails the test: expected 3, got 2 at later.cn:19

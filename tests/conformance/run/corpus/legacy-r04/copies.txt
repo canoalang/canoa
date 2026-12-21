@@ -1,0 +1,3 @@
+main.cn:16:58  copy  param-stored  one string?  a.placeholder
+main.cn:29:40  copy  cannot-move  one string  title
+2 copies: cannot-move 1, param-stored 1

@@ -1,0 +1,79 @@
+// POC program `test/rs/misc.ns`, ported with the same output. Cause: NUM. `long` is `int` (S12);
+// `1..4`, which included 4, is `1..=4` (S1); `toFloat(i)` is `float(i)` (S14); `toLong(3) * 4` is
+// `3 * 4`; `sqrt` is `Math.sqrt`; `a: &Account` is `&a: Account` (S3); `Add | Mul | Neg(int)` is an
+// enum (S2); `m["k"]` is `m.get("k")` and `m["k"] = 5` is `m.set("k", 5)`; a map literal is
+// `Map([...])` (S9); the comparator `x < y` is dropped, because `sort()` is ascending (S8); the helper
+// module `tokens` comes with the case, as in the POC folder.
+type Pair<A, B> = { first: A, second: B }
+enum Op { Add, Mul, Neg(offset: int) }
+type Account = { id: int, balance: int, log: string[], owner: string? }
+
+fn swap<A, B>(p: Pair<A, B>): Pair<B, A> {
+  return { first: p.second, second: p.first }
+}
+
+fn apply(op: Op, x: int): int {
+  return match (op) {
+    .Add => x + x,
+    .Mul => x * x,
+    .Neg(k) => k - x,
+  }
+}
+
+fn word(n: int): string {
+  return match (n) {
+    0 => "zero",
+    1 => "one",
+    _ => "many",
+  }
+}
+
+fn greet(s: string): string {
+  return match (s) {
+    "ana" => "hi ana",
+    other => `who is ${other}?`,
+  }
+}
+
+fn deposit(&a: Account, amount: int) {
+  a.balance += amount
+  a.log.push(`+${amount}`)
+}
+
+fn total(xs: int[]): int {
+  let sum = 0
+  let i = 0
+  while (i < xs.length) {
+    sum += xs[i]
+    i++
+  }
+  return sum
+}
+
+export fn main() {
+  const p = swap({ first: 1, second: "x" })
+  print(`${p.first} ${p.second}`)
+  print(`${apply(.Add, 4)} ${apply(.Mul, 4)} ${apply(.Neg(10), 4)}`)
+  print(`${word(0)} ${word(1)} ${word(7)}`)
+  print(`${greet("ana")} ${greet("bob")}`)
+  let acct: Account = { id: 1, balance: 10, log: [], owner: null }
+  deposit(&acct, 5)
+  acct.owner = "zed"
+  deposit(&acct, 7)
+  print(`${acct.balance} ${acct.log.length} ${acct.owner ?? "-"}`)
+  print(`${total([1, 2, 3, 4])}`)
+  const parts = "a,b,,c".split(",")
+  print(`${parts.length} ${parts[2] == ""}`)
+  let m: Map<string, int> = Map([["k", 1]])
+  m.set("k", 5)
+  m.set("j", 6)
+  print(`${m.get("k") ?? 0} ${m.get("j") ?? 0} ${m.get("k") ?? 0}`)
+  let names = ["b", "a"]
+  names.sort()
+  print(names.map((s) => s + "!").filter((s) => s != "a!")[0])
+  let t = 0.0
+  for (const i of 1..=4) { t += float(i) / 2.0 }
+  print(`${t} ${Math.sqrt(16.0)} ${3 * 4}`)
+  const big = (n: int) => n > 2 ? "big" : "small"
+  print(`${big(1)} ${big(3)}`)
+}

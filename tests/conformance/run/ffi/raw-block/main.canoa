@@ -1,0 +1,34 @@
+// A top-level raw block holds native declarations for one target; an inline `extern fn` reaches it.
+ts```
+function rawBlockShout(text: string): string {
+  return text.toUpperCase() + "!";
+}
+```
+rust```
+fn raw_block_shout(text: &str) -> String {
+    format!("{}!", text.to_uppercase())
+}
+```
+swift```
+func rawBlockShout(_ text: String) -> String {
+    return text.uppercased() + "!"
+}
+```
+kotlin```
+fun rawBlockShout(text: String): String {
+    return text.uppercase() + "!"
+}
+```
+
+extern fn loud(text: string): string {
+  ts`rawBlockShout(text)`
+  rust`raw_block_shout(text)`
+  swift`rawBlockShout(text)`
+  kotlin`rawBlockShout(text)`
+}
+
+export fn main() {
+  print(loud("hey"))
+  print(loud("é"))
+  print(["a", "b"].map(loud))
+}

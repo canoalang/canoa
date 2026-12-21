@@ -1,0 +1,9 @@
+export fn absRef(x: float): float {
+  if (x < 0.0) {
+    return -x
+  }
+  if (x == 0.0) {
+    return 0.0
+  }
+  return x
+}

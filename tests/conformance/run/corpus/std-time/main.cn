@@ -1,0 +1,35 @@
+// POC program `test/std/time.ns`, rewritten. Cause: STD; rows S12, S17. `std:time` of 0.1 has `now`,
+// `monotonic` and `sleep` (prelude-and-std 18.1). No value of a clock is printed (G10, point 11): the
+// case prints comparisons (`elapsed >= 20.0` after `sleep(20)`, the order of two tasks whose sleeps differ
+// by 100 ms or more). The zone functions of the POC (`localOffsetMinutes`, `localZone`) are [next] and
+// are not in the case; `spawn(f).join()` is `spawn f()` and `await task`, and a task cannot be
+// cancelled in 0.1, so the cancelled sleep is left out. The golden file is new: six lines, in the
+// order of the program.
+import * as time from "std:time"
+
+async fn slow(): string {
+  await time.sleep(150)
+  return "slow"
+}
+
+async fn fast(): string {
+  await time.sleep(5)
+  return "fast"
+}
+
+export async fn main() {
+  const wall = time.now()
+  print(wall > 1700000000000 && wall < 4102444800000) // 2023 to 2100
+  const t0 = time.monotonic()
+  await time.sleep(25)
+  const waited = time.monotonic() - t0
+  print(waited >= 20.0 && waited < 5000.0)
+  print(time.monotonic() >= t0)
+  // Tasks interleave: the short sleep ends first.
+  const slowTask = spawn slow()
+  const fastTask = spawn fast()
+  print(await fastTask)
+  print(await slowTask)
+  await time.sleep(0)
+  print("done")
+}

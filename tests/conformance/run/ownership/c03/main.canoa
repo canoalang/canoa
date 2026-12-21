@@ -1,0 +1,14 @@
+// C03: `a` is live at the back edge of the loop, so each push stores its own copy.
+type Point = { n: int, tags: string[] }
+
+export fn main() {
+  const a: Point = { n: 1, tags: [] }
+  let out: Point[] = []
+  for (const i of 0..<3) {
+    out.push(a)
+  }
+  out[0].n = 5
+  out[2].tags.push("t")
+  print(`${out[0].n} ${out[1].n} ${out[2].n} ${a.n}`)
+  print(`${out[0].tags.length} ${out[2].tags.length} ${a.tags.length}`)
+}

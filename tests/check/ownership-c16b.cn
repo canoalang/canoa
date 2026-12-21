@@ -1,0 +1,11 @@
+// C16b: `spawn bump(&count)` gives a running task an `&` place (X4).
+async fn bump(&n: int) {
+  n += 1
+}
+
+export async fn main() {
+  let count = 0
+  const task = spawn bump(&count) //~ X4
+  await task
+  print(count)
+}

@@ -1,0 +1,5 @@
+main.cn:30:9  copy  used-later  each element: string  m
+main.cn:47:13  copy  cannot-move  one Row  rows.get("ana")!
+main.cn:54:14  copy  used-later  each element: Row  rows
+main.cn:60:16  copy  used-later  each element: string  rows
+4 copies: used-later 3, cannot-move 1

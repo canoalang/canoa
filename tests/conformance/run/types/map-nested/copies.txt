@@ -1,0 +1,9 @@
+main.cn:4:57  copy  param-stored  one T  a
+main.cn:4:62  copy  param-stored  one T  b
+main.cn:16:37  copy  used-later  a map of string to int  a.words
+main.cn:16:50  copy  used-later  a map of string to int  b.words
+main.cn:16:68  copy  used-later  a set of char  a.seen
+main.cn:16:78  copy  used-later  a set of char  b.seen
+main.cn:19:28  copy  used-later  a map of string to int  a.words
+main.cn:25:10  copy  used-later  a map of Side to Map<bool, Set<int>>  sides
+8 copies: used-later 6, param-stored 2

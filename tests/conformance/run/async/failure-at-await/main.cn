@@ -1,0 +1,32 @@
+// A task that returns `.Err` gives it at the `await`, as often as the task is awaited.
+async fn check(n: int): Result<int, string> {
+  if (n < 0) { return .Err("negative") }
+  return .Ok(n * 2)
+}
+
+async fn total(first: int, second: int): Result<int, string> {
+  const a = try await spawn check(first)
+  const b = try await spawn check(second)
+  return .Ok(a + b)
+}
+
+export async fn main() {
+  const task = spawn check(-1)
+  print("spawned")
+  match (await task) {
+    .Ok(n) => print(n),
+    .Err(text) => print(`first: ${text}`),
+  }
+  match (await task) {
+    .Ok(n) => print(n),
+    .Err(text) => print(`again: ${text}`),
+  }
+  match (await total(1, 2)) {
+    .Ok(n) => print(n),
+    .Err(text) => print(text),
+  }
+  match (await total(1, -2)) {
+    .Ok(n) => print(n),
+    .Err(text) => print(`total: ${text}`),
+  }
+}

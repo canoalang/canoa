@@ -1,0 +1,77 @@
+fn occursAt(cs: char[], ts: char[], p: int): bool {
+  if (p < 0 || p + ts.length > cs.length) {
+    return false
+  }
+  for (const j of 0..<ts.length) {
+    if (cs[p + j] != ts[j]) {
+      return false
+    }
+  }
+  return true
+}
+
+fn expand(r: string, cs: char[], p: int, len: int): string {
+  const rs = r.chars()
+  let out = ""
+  let i = 0
+  while (i < rs.length) {
+    if (rs[i] == '$' && i + 1 < rs.length) {
+      const n = rs[i + 1]
+      if (n == '$') {
+        out += "$"
+        i += 2
+        continue
+      }
+      if (n == '&') {
+        out += part(cs, p, p + len)
+        i += 2
+        continue
+      }
+      if (n == '`') {
+        out += part(cs, 0, p)
+        i += 2
+        continue
+      }
+      if (n == '\'') {
+        out += part(cs, p + len, cs.length)
+        i += 2
+        continue
+      }
+    }
+    out += string(rs[i])
+    i += 1
+  }
+  return out
+}
+
+fn part(cs: char[], from: int, to: int): string {
+  let out = ""
+  for (const i of from..<to) {
+    out += string(cs[i])
+  }
+  return out
+}
+
+export fn replaceAllRef(s: string, t: string, r: string): string {
+  const cs = s.chars()
+  const ts = t.chars()
+  let out = ""
+  let at = 0
+  let p = 0
+  while (p <= cs.length) {
+    if (occursAt(cs, ts, p)) {
+      out += part(cs, at, p)
+      out += expand(r, cs, p, ts.length)
+      at = p + ts.length
+      if (ts.length == 0) {
+        p += 1
+      } else {
+        p += ts.length
+      }
+    } else {
+      p += 1
+    }
+  }
+  out += part(cs, at, cs.length)
+  return out
+}

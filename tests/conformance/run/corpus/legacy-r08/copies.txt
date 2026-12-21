@@ -1,0 +1,2 @@
+main.canoa:21:10  copy  cannot-move  one string  s.split(" ")[0]
+1 copy: cannot-move 1

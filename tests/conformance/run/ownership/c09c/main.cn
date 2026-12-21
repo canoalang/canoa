@@ -1,0 +1,12 @@
+// C09c: the callee writes the top-level `counter` by name, and the store back of `&n` replaces that write.
+let counter = 0
+
+fn bumpTwice(&n: int) {
+  n = n + 1
+  counter = counter + 10
+}
+
+export fn main() {
+  bumpTwice(&counter)
+  print(counter)
+}

@@ -1,0 +1,11 @@
+x 1
+8 16 6
+zero one many
+hi ana who is bob?
+22 2 zed
+10
+4 true
+5 6 5
+b!
+5 4 12
+small big

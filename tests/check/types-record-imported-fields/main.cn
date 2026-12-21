@@ -1,0 +1,13 @@
+import { Deal } from "./deal"
+
+export fn main() {
+  const missing: Deal = { title: "pipeline" } //~ missing-field
+  print(missing.title)
+  const unknown: Deal = { title: "pipeline", amount: 1, extra: 0 } //~ unknown-field
+  print(unknown.title)
+  const wrong: Deal = { title: "pipeline", amount: "one" } //~ type-mismatch
+  print(wrong.title)
+  const deal: Deal = { title: "pipeline", amount: 1 }
+  print(deal.owner) //~ unknown-member
+  deal.amount = 2 //~ assign-to-read-only
+}

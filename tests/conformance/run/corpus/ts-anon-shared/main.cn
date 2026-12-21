@@ -1,0 +1,16 @@
+// POC program `test/ts/anon-shared.ns`, ported with the same output. Edits: the helper modules
+// (the `-dep` files of the POC) are kept under their names; each `fn` writes a block body and its
+// result type (S5); `Set(points).has(...)` becomes `points.includes(...)`, because a record is no
+// `Set` element in 0.1 (TYP5: [next]).
+// Two modules write the same tuple and the same record with no name: one type in the program.
+import { pairA, pointA } from "./anon-shared-a-dep"
+import { pairB, pointB } from "./anon-shared-b-dep"
+
+export fn main() {
+  const pairs = [pairA(), pairB()]
+  print(pairs)
+  print(`${pairA() == pairB()} ${pairA() == [1, "a"]}`)
+  const points = [pointA(), pointB(), { x: 5, y: 6 }]
+  print(points.map((p) => p.x + p.y))
+  print(points.includes(pointB()))
+}

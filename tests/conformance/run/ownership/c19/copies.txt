@@ -1,0 +1,2 @@
+main.canoa:7:17  copy  changes-while-viewed  one Todo  todos[0]
+1 copy: changes-while-viewed 1

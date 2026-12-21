@@ -1,0 +1,3 @@
+main.cn:31:15  copy  cannot-move  one string  fastTask
+main.cn:32:15  copy  cannot-move  one string  slowTask
+2 copies: cannot-move 2

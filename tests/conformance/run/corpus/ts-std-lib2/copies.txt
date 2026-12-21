@@ -1,0 +1,5 @@
+main.cn:23:14  copy  param-stored  each element: string  a
+main.cn:23:32  copy  param-stored  each element: string  b
+main.cn:27:14  copy  param-stored  each element: string  a
+main.cn:47:25  copy  used-later  each element: string  seen
+4 copies: used-later 1, param-stored 3

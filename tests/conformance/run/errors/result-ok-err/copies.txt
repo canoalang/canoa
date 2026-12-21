@@ -1,0 +1,9 @@
+main.cn:4:10  copy  param-stored  one T  value
+main.cn:8:10  copy  param-stored  one E  value
+main.cn:15:9  copy  used-later  one string  okVal
+main.cn:17:9  copy  used-later  one string  errVal
+main.cn:36:11  copy  used-later  one string  okVal
+main.cn:40:11  copy  used-later  one string  errVal
+main.cn:56:19  copy  used-later  one Box  boxOk
+main.cn:62:22  copy  used-later  one Box  boxErr
+8 copies: used-later 6, param-stored 2

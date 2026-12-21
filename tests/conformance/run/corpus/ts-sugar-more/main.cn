@@ -1,0 +1,57 @@
+// POC program `test/ts/sugar-more.ns`, ported with the same output. Cause: NUM, SYN; rows S5, S9.
+// Computed Map keys are `Map([[key, 1], ["b", 2]])`; `where T extends ...` is the constraint in
+// the angle brackets; the default type parameter `B = int` is written out (`Pair<string, int>`);
+// `export let left = 1, right = 2` is two `export const`; `/` on `int` is `a.div(b)` (S13);
+// `[q, r] = divmod(...)` is a `const` destructure (the program statements go in `main`, S16);
+// `for await (const v of s)` is a loop with `await s.next()` (S17, S25); `await` at the top level is in
+// `export async fn main`.
+type Pair<A, B> = { first: A, second: B }
+
+type AsyncSeq = { next: async () => int? }
+
+fn same<T extends Equatable>(a: T, b: T): bool {
+  return a == b
+}
+
+fn divmod(a: int, b: int): [int, int] {
+  return [a.div(b), a % b]
+}
+
+async fn total(s: AsyncSeq): int {
+  let sum = 0
+  while (true) {
+    const v = await s.next()
+    if (v == null) { break }
+    sum += v
+  }
+  return sum
+}
+
+async fn double(n: int): int {
+  return n * 2
+}
+
+export const left = 1
+export const right = 2
+
+let n = 0
+
+export async fn main() {
+  const seq: AsyncSeq = { next: async () => {
+    n += 1
+    return n <= 4 ? n : null
+  } }
+  const key = "a"
+  const m: Map<string, int> = Map([[key, 1], ["b", 2]])
+  print(m.get("a"))
+  print(m.get("b"))
+  const p: Pair<string, int> = { first: "x", second: 7 }
+  print(`${p.first} ${p.second}`)
+  print(same(3, 3))
+  print(same("a", "b"))
+  const [q, r] = divmod(17, 5)
+  print(`${q} ${r}`)
+  print(left + right)
+  print(await total(seq))
+  print(await double(21))
+}

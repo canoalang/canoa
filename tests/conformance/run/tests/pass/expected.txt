@@ -1,0 +1,2 @@
+ok add counts up
+ok add keeps the order of text

@@ -204,6 +204,12 @@ pub fn print_api(api: &FileIr) -> String {
                     }
                 ),
             )),
+            // An `extern fn` that is not `public` (`language/interop.md`, section 10.2, rule 6).
+            ItemKind::Fn(func) if func.native.is_some() => Some((
+                names::raw(&func.name),
+                "fn",
+                printer::extern_head(api, func),
+            )),
             ItemKind::Type(id) if api.decls[*id].kind.exists_on(Target::Kotlin) => {
                 let declaration = &api.decls[*id];
                 Some((
@@ -260,12 +266,21 @@ fn test_entry(modules_of: &[ModuleMeta], options: &EmitOptions) -> OutputFile {
     } else {
         ""
     };
+    // Only the package of the runtime sees its names with no prefix.
+    let base = names::base(options);
+    let (folder, package, runtime) = match &options.namespace {
+        Some(space) => (
+            format!("{space}/"),
+            format!("{base}.{space}"),
+            format!("{base}."),
+        ),
+        None => (String::new(), base.to_string(), String::new()),
+    };
     let mut w = CodeWriter::new(printer::INDENT);
     w.text(&header_line("canoa.json"));
     w.newline();
     w.text(&format!(
-        "package {}\nfun cnTestMain(args: Array<String>): Int = cnTestRun{suffix}(args, arrayOf(\n",
-        names::base(options)
+        "package {package}\nfun cnTestMain(args: Array<String>): Int = {runtime}cnTestRun{suffix}(args, arrayOf(\n"
     ));
     for module in modules {
         for test in &module.tests {
@@ -275,7 +290,7 @@ fn test_entry(modules_of: &[ModuleMeta], options: &EmitOptions) -> OutputFile {
                 "cn"
             };
             w.text(&format!(
-                "CnTest{suffix}({}, {}, {}, {{ {}.cn_test_{}() }}),\n",
+                "{runtime}CnTest{suffix}({}, {}, {}, {{ {}.cn_test_{}() }}),\n",
                 names::string_literal(&test.name),
                 names::string_literal(&format!("{}.{}", module.module, extension)),
                 test.line,
@@ -285,5 +300,5 @@ fn test_entry(modules_of: &[ModuleMeta], options: &EmitOptions) -> OutputFile {
         }
     }
     w.text("))\n");
-    w.finish("cn_test.kt".into())
+    w.finish(format!("{folder}cn_test.kt").into())
 }

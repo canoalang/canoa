@@ -1,0 +1,50 @@
+// Port of the POC program `examples/legacy/l28` (an LRU-like cache: a Map of values and a recency list).
+// Edits: S1 (`1..n - 1` becomes `1..<n`), S3 (`c: &Cache` becomes `&c: Cache`), S9 (`vals: {}` becomes `Map()`).
+type Cache = { cap: int, order: int[], vals: Map<int, int> }
+
+fn touch(&c: Cache, key: int) {
+  let next: int[] = []
+  for (const k of c.order) {
+    if (k != key) { next.push(k) }
+  }
+  next.push(key)
+  c.order = next
+}
+
+fn put(&c: Cache, key: int, v: int) {
+  if (c.vals.get(key) == null && c.order.length >= c.cap) {
+    const oldest = c.order[0]
+    c.vals.delete(oldest)
+    let rest: int[] = []
+    for (const i of 1..<c.order.length) { rest.push(c.order[i]) }
+    c.order = rest
+  }
+  c.vals.set(key, v)
+  touch(&c, key)
+}
+
+fn lookup(&c: Cache, key: int): int {
+  const v = c.vals.get(key)
+  if (v == null) { return -1 }
+  touch(&c, key)
+  return v
+}
+
+fn show(xs: int[]): string {
+  let out = ""
+  for (const x of xs) { out += `${x} ` }
+  return out
+}
+
+export fn main() {
+  let c: Cache = { cap: 3, order: [], vals: Map() }
+  put(&c, 1, 10)
+  put(&c, 2, 20)
+  put(&c, 3, 30)
+  print(`${lookup(&c, 1)} ${show(c.order)}`)
+  put(&c, 4, 40)
+  print(`${lookup(&c, 2)} ${lookup(&c, 3)} ${show(c.order)}`)
+  const saved = c
+  put(&c, 5, 50)
+  print(`${show(c.order)}| ${show(saved.order)}`)
+}

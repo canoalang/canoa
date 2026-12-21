@@ -1,0 +1,13 @@
+// `cur?.meta` is a conditional whose branches are stores, so `m` is a copy and `m!.n = 5` leaves `cur` alone.
+type Meta = { n: int }
+type Doc = { meta: Meta }
+
+fn change(cur: Doc?): string {
+  let m = cur?.meta
+  m!.n = 5
+  return `${cur!.meta.n} ${m!.n}`
+}
+
+export fn main() {
+  print(change({ meta: { n: 1 } }))
+}

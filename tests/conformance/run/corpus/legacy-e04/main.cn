@@ -1,0 +1,31 @@
+// Port of the POC program `examples/legacy/e04` (the `&` parameter changes the caller's place).
+// Edits: S3 (`todo: &Todo` becomes `&todo: Todo`), S7 (the method call `todos[1].rename(...)` becomes
+// the plain call `rename(&todos[1], ...)`, because `rename` is a plain function).
+type Todo = { id: int, title: string, done: bool }
+
+fn toggle(&todo: Todo) {
+  todo.done = !todo.done
+}
+
+fn rename(&todo: Todo, title: string) {
+  todo = { ...todo, title }
+}
+
+export fn main() {
+  let todos: Todo[] = [
+    { id: 1, title: "Buy milk", done: false },
+    { id: 2, title: "Write spec", done: false },
+  ]
+  const before = todos
+  toggle(&todos[0])
+  rename(&todos[1], "Write the spec")
+  for (&t of todos) {
+    if (t.id == 2) { t.done = true }
+  }
+  let count = 0
+  for (const t of todos) {
+    if (t.done) { count++ }
+  }
+  print(`${count} ${todos[1].title}`)
+  print(`${before[0].done} ${before[1].title}`)
+}

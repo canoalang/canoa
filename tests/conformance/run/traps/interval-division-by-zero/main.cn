@@ -1,0 +1,11 @@
+// A `%` whose divisor the interval analysis cannot keep apart from 0 keeps its test: `division by zero` after the proved lines.
+fn rem(a: int, b: int): int {
+  if (b != 0) { print(a % b) }
+  return a % b
+}
+
+export fn main() {
+  print(rem(7, 2))
+  print(rem(7, 0))
+  print("not reached")
+}

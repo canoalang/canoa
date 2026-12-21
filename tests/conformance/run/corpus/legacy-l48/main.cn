@@ -1,0 +1,47 @@
+// Port of the POC program `examples/legacy/l48` (a list of closures; counters that share captured state).
+// Edits: S1 (`1..3` becomes `1..=3`), S5 (a function type names its parameter: `(x: int) => int`).
+fn scalers(factors: int[]): ((x: int) => int)[] {
+  let out: ((x: int) => int)[] = []
+  for (const f of factors) {
+    out.push((x) => x * f)
+  }
+  return out
+}
+
+fn makeCounter(start: int, by: int): () => int {
+  let n = start
+  return () => {
+    n += by
+    return n
+  }
+}
+
+fn runAll(steps: ((x: int) => int)[], x: int): int {
+  let v = x
+  for (const s of steps) { v = s(v) }
+  return v
+}
+
+fn show(xs: int[]): string {
+  let out = ""
+  for (const x of xs) { out += `${x} ` }
+  return out
+}
+
+export fn main() {
+  let steps = scalers([2, 3, 5])
+  steps.push((x) => x + 1)
+  const before = steps
+  steps.push((x) => x - 100)
+  print(`${runAll(before, 1)} ${runAll(steps, 1)} ${before.length} ${steps.length}`)
+  print(show(steps.map((s) => s(10))))
+  let counters: (() => int)[] = [makeCounter(0, 1), makeCounter(10, 10), makeCounter(100, -5)]
+  for (const round of 1..=3) {
+    let line = ""
+    for (const c of counters) { line += `${c()} ` }
+    print(line)
+  }
+  const alias = counters
+  const first = alias[0]
+  print(`${first()} ${counters[0]()}`)
+}

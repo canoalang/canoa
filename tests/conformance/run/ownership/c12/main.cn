@@ -1,0 +1,10 @@
+// C12: a use inside a lambda body is never a last use, so each push in the lambda stores a copy.
+type Point = { n: int, tags: string[] }
+
+export fn main() {
+  const a: Point = { n: 1, tags: [] }
+  let out: Point[] = []
+  [1, 2, 3].forEach((x) => { out.push(a) })
+  out[0].n = 5
+  print(`${out[0].n} ${out[1].n} ${out[2].n} ${a.n}`)
+}

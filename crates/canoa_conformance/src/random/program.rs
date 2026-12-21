@@ -62,6 +62,7 @@ struct Lambda {
     gives: bool,
     /// It reads or changes a variable that an `&` loop could hold.
     called: bool,
+    grows: bool,
 }
 
 struct Function {
@@ -70,6 +71,8 @@ struct Function {
     result: Option<Ty>,
     /// It reads or changes module state, itself or through a call.
     state: bool,
+    /// It makes an array longer, itself or through a call.
+    grows: bool,
     cost: usize,
 }
 
@@ -94,6 +97,7 @@ struct Writer {
     over_elements: bool,
     cost: usize,
     state: bool,
+    grows: bool,
     /// The body of an `async fn`: it has no module state, no call and no output.
     task: bool,
     /// A body of a lambda: a short one, with no call of a lambda.
@@ -130,6 +134,7 @@ impl Writer {
             over_elements: false,
             cost: 0,
             state: false,
+            grows: false,
             task: false,
             lambda: false,
         }
@@ -291,6 +296,7 @@ impl Writer {
         self.lambdas.clear();
         self.cost = 0;
         self.state = false;
+        self.grows = false;
     }
 
     fn params(&mut self, by_reference: bool) -> (Vec<(Ty, bool)>, Vec<Var>, String) {
@@ -342,6 +348,7 @@ impl Writer {
             params,
             result,
             state: self.state,
+            grows: self.grows,
             cost: self.cost,
         });
     }
@@ -365,6 +372,7 @@ impl Writer {
             params,
             result: None,
             state: false,
+            grows: false,
             cost: MOST + 1,
         });
     }
@@ -457,7 +465,9 @@ impl Writer {
             16 if self.loops == 0 && !self.lambda => self.new_lambda(),
             17 if !self.lambdas.is_empty() && self.unlocked() => {
                 let at = self.rng.range(0, self.lambdas.len() - 1);
-                self.call_lambda(at);
+                if !(self.over_elements && self.lambdas[at].grows) {
+                    self.call_lambda(at);
+                }
             }
             18 if !self.functions.is_empty() && !self.task => {
                 let at = self.rng.range(0, self.functions.len() - 1);
@@ -538,6 +548,7 @@ impl Writer {
         let grows = !self.over_elements;
         let text = match ty {
             Ty::Ints if grows && self.rng.chance(40) => {
+                self.grows = true;
                 format!("{place}.push({})", self.value(Ty::Int))
             }
             Ty::Ints if self.rng.chance(75) => {
@@ -554,6 +565,7 @@ impl Writer {
                 return self.change(&format!("{place}.{field}"), ty);
             }
             Ty::Records(n) if grows && self.rng.chance(35) => {
+                self.grows = true;
                 format!("{place}.push({})", self.value(Ty::Record(n)))
             }
             Ty::Records(n) if self.rng.chance(80) => {
@@ -721,6 +733,7 @@ impl Writer {
         let cost = function.cost.saturating_mul(self.turns);
         (!self.lambda && !self.task && self.cost + cost <= MOST)
             && (!function.state || self.unlocked())
+            && !(self.over_elements && function.grows)
     }
 
     /// The arguments of a call: each `&` one is a place of its own variable.
@@ -778,6 +791,7 @@ impl Writer {
         let args = self.arguments(at).expect("a place for each argument");
         let function = &self.functions[at];
         self.state |= function.state;
+        self.grows |= function.grows;
         self.cost += function.cost * self.turns;
         let call = format!("{}({args})", function.name);
         match function.result {
@@ -802,6 +816,8 @@ impl Writer {
             self.vars[at].locked += 1;
         }
         let gives = self.rng.chance(60);
+        // The calls of the lambda make an array longer, not its text.
+        let before = std::mem::replace(&mut self.grows, false);
         self.lambda_value(&format!("{word} {name} = "), gives);
         if kept {
             self.lambda_value(&format!("{name} = "), gives);
@@ -813,6 +829,7 @@ impl Writer {
             name,
             gives,
             called: false,
+            grows: std::mem::replace(&mut self.grows, before),
         });
     }
 
@@ -848,7 +865,10 @@ impl Writer {
         let value = self.value(Ty::Int);
         self.lambdas[at].called = true;
         self.cost += self.turns;
-        let Lambda { name, gives, .. } = self.lambdas[at].clone();
+        let Lambda {
+            name, gives, grows, ..
+        } = self.lambdas[at].clone();
+        self.grows |= grows;
         match gives {
             true => self.show(&format!("{name}({value})")),
             false => self.line(&format!("{name}({value})")),
@@ -1077,6 +1097,23 @@ mod tests {
         let mut rng = Rng(1234567);
         assert_eq!(rng.next(), 6457827717110365317);
         assert_eq!(rng.next(), 3203168211198807973);
+    }
+
+    #[test]
+    fn a_loop_over_elements_has_no_call_that_makes_an_array_longer() {
+        // Each turn would add turns to the loops around it: the work grows with a power of the length.
+        let mut writer = Writer::new(Rng(0));
+        writer.functions.push(Function {
+            name: "f0".into(),
+            params: Vec::new(),
+            result: None,
+            state: false,
+            grows: true,
+            cost: 1,
+        });
+        assert!(writer.allowed(0));
+        writer.over_elements = true;
+        assert!(!writer.allowed(0));
     }
 
     #[test]

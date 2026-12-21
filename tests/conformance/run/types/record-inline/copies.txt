@@ -1,0 +1,6 @@
+main.cn:9:19  copy  used-later  one { amount: int, title: string }  original
+main.cn:17:25  copy  used-later  one { amount: int, title: string }  original
+main.cn:18:18  copy  changes-while-viewed  one { inner: { amount: int, title: string }, first_name: string }  nested
+main.cn:32:17  copy  used-later  one { token: Token }  nominal
+main.cn:38:18  copy  used-later  one { __proto__: string, class: int, String: string, self: bool, inout: int }  special
+5 copies: used-later 4, changes-while-viewed 1

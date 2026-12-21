@@ -1,0 +1,14 @@
+// A Canoa lambda as a callback of a library: it shares the variable that it changes.
+import { on, emit, each, join } from "ts:./lib.ts"
+
+export fn main() {
+  let total = 0
+  on((n: int) => { total += n })
+  on((n: int) => { print(`heard ${n}`) })
+  emit(5)
+  emit(6)
+  print(total)
+  each([1, 2, 3], (x: int, i: int) => { print(`${i}:${x}`) })
+  const text: string = join([1, 2], (x: int) => `<${x}>`)
+  print(text)
+}

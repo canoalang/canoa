@@ -1,0 +1,60 @@
+// POC program `test/ts/tuples-generic.ns`, ported with the same output. Edits: a tuple is no `Set`
+// element in 0.1 (TYP5: [next]), so the key of the set is a `string` made from the two parts (S9
+// too: the map literal is `Map([...])`); block bodies and result types (S5); `min` is `Math.min`.
+// Decision 94: a tuple with no expected type, and a tuple or a record with no name in generic code.
+type User = { name: string, age: int }
+
+fn pair<A, B>(a: A, b: B): [A, B] {
+  return [a, b]
+}
+
+fn swap<A, B>([a, b]: [A, B]): [B, A] {
+  return [b, a]
+}
+
+fn zip<A, B>(xs: A[], ys: B[]): [A, B][] {
+  let out: [A, B][] = []
+  for (const i of 0..<Math.min(xs.length, ys.length)) { out.push([xs[i], ys[i]]) }
+  return out
+}
+
+fn boxed<T>(value: T): { value: T, count: int } {
+  return { value, count: 1 }
+}
+
+fn firstEntry<V>(m: Map<string, V>): [string, V]? {
+  return m.entries().first()
+}
+
+export fn main() {
+  const name = "ana"
+  const age = 30
+  const p = [name, age]
+  print(p)
+  print(`${p[0]} ${p[1] + 1}`)
+  const [n, a] = [name.toUpperCase(), age * 2]
+  print(`${n} ${a}`)
+  const users: User[] = [{ name: "bo", age: 4 }, { name: "cy", age: 9 }]
+  const rows = users.map((u) => [u.name, u.age])
+  print(rows)
+  for (const [who, years] of rows) { print(`${who}:${years}`) }
+  print(pair(1, "x"))
+  print(swap(pair(true, 2.5)))
+  print(swap(p) == [30, "ana"])
+  print(zip([1, 2, 3], ["a", "b"]))
+  const b = boxed("hi")
+  print(`${b.value} ${b.count} ${boxed(7).value + 1}`)
+  print(boxed([1, 2]))
+  const m: Map<string, User> = Map([["k", users[0]]])
+  const e = firstEntry(m)
+  if (e != null) { print(`${e[0]} ${e[1].name}`) }
+  let seen: Set<string> = Set()
+  for (const t of [pair(1, "a"), pair(1, "a"), pair(2, "a")]) {
+    seen.add(`${t[0]}/${t[1]}`)
+  }
+  print(seen.size)
+  const triple = [1, "two", 3.5]
+  print(triple)
+  const nested = [[1, "a"], [2, "b"]]
+  print(nested[1][1])
+}

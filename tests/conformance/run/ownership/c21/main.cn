@@ -1,0 +1,34 @@
+// C21: `load` copies at its `return`, and the payload of the result moves into `s`, so `cached` stays as it was.
+type State = { items: int[] }
+
+let cached: Result<State, string> = .Ok({ items: [1] })
+
+fn load(): Result<State, string> {
+  return cached
+}
+
+fn bump(): Result<int, string> {
+  let s = try load()
+  s.items.push(2)
+  return .Ok(s.items.length)
+}
+
+fn size(r: Result<int, string>): int {
+  return match (r) {
+    .Ok(n) => n,
+    .Err(_) => -1,
+  }
+}
+
+fn cachedSize(): int {
+  return match (cached) {
+    .Ok(s) => s.items.length,
+    .Err(_) => -1,
+  }
+}
+
+export fn main() {
+  const a = bump()
+  const b = bump()
+  print(`${size(a)} ${size(b)} ${cachedSize()}`)
+}

@@ -25,11 +25,11 @@ pub(super) fn messages(tool: Tool, output: &str) -> Vec<Message> {
             if let Some(message) = typescript(line) {
                 result.push(message);
             }
-        } else if matches!(tool, Tool::Kotlinc | Tool::Gradle) {
+        } else if tool == Tool::Gradle {
             if let Some(message) = kotlin(line) {
                 result.push(message);
             }
-        } else if let Some((file, line, column, level, text)) = swift(line) {
+        } else if let Some((file, line, column, level, text)) = placed(line) {
             if level == "note" {
                 if let Some(previous) = result.last_mut() {
                     previous.notes.push(text.to_string());
@@ -86,7 +86,8 @@ fn typescript(line: &str) -> Option<Message> {
         })
     })
 }
-fn swift(line: &str) -> Option<(&str, u32, u32, &str, &str)> {
+/// The form of swiftc and of kotlinc: `<path>:<line>:<column>: error: <message>`.
+fn placed(line: &str) -> Option<(&str, u32, u32, &str, &str)> {
     for level in ["error", "warning", "note"] {
         if let Some((location, text)) = line.split_once(&format!(": {level}: ")) {
             let (file_line, column) = location.rsplit_once(':')?;

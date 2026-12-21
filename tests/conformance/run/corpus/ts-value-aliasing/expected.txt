@@ -1,0 +1,6 @@
+filter 2 99, get 1 77
+map get 5 55
+cond 1 50
+set 1, map true, tags 2
+return 2 3, alias 10 11, kept 5 50
+lambda 101 102

@@ -137,9 +137,10 @@ pub fn validate(ir: &FileIr) {
     }
     let mut others = FxHashSet::default();
     for (_, other) in ir.others.iter() {
+        // A method and a function of one module may have one name.
         let n = match &other.kind {
-            OtherKind::Fn(f) | OtherKind::Derived(Derived { func: f, .. }) => &f.name,
-            OtherKind::State { name, .. } => name,
+            OtherKind::Fn(f) | OtherKind::Derived(Derived { func: f, .. }) => (&f.name, f.owner),
+            OtherKind::State { name, .. } => (name, None),
         };
         require(others.insert((&*other.module, n)), "V1", origin);
     }
@@ -171,6 +172,8 @@ pub fn validate(ir: &FileIr) {
             ),
             ItemKind::Fn(f) | ItemKind::Derived(Derived { func: f, .. }) => {
                 let fn_comparable = ir.comparable_types_for(&f.type_params);
+                // The copies of a derived item have no entries (section 8.6).
+                let mut derived_copies = Vec::new();
                 let mut v = Visitor::new(
                     ir,
                     &fn_comparable,
@@ -178,7 +181,11 @@ pub fn validate(ir: &FileIr) {
                     &f.labels,
                     Some(f.result),
                     &mut visited,
-                    &mut copies,
+                    if matches!(item.kind, ItemKind::Derived(_)) {
+                        &mut derived_copies
+                    } else {
+                        &mut copies
+                    },
                 );
                 v.type_params = &f.type_params;
                 v.ty(f.result, item.origin);
@@ -550,10 +557,54 @@ pub fn validate(ir: &FileIr) {
         .filter(|site| site.reason != CopyReason::SwiftPayload)
         .map(|c| (c.origin, c.ty, c.reason))
         .collect::<Vec<_>>();
-    for copy in copies {
-        let at = reports.iter().position(|r| *r == copy);
-        require(at.is_some(), "V8", copy.0);
+    let span = |origin: Origin| match origin {
+        Origin::Source(s) | Origin::Made(s) | Origin::Raw(s) | Origin::Host(s) => s,
+    };
+    // Exact entries first, so that a looser match below takes no entry that another copy names exactly.
+    let mut loose = Vec::new();
+    let mut resolved = Vec::new();
+    for (origin, ty, reason) in copies {
+        let Some(reason) = reason else {
+            resolved.push((origin, ty));
+            continue;
+        };
+        match reports.iter().position(|r| *r == (origin, ty, reason)) {
+            Some(at) => {
+                reports.swap_remove(at);
+            }
+            None => loose.push((origin, ty, reason)),
+        }
+    }
+    // Legalization may write a copy on a part of its source, such as `x!` for the source `x` of `x ?? e`.
+    let inside = |copy: (Origin, TypeId), r: &(Origin, TypeId, CopyReason)| {
+        (r.1 == copy.1 || ir.legal_for.is_some())
+            && span(copy.0).start <= span(r.0).start
+            && span(r.0).end <= span(copy.0).end
+    };
+    for (origin, ty, reason) in loose {
+        let at = (reports.iter()).position(|r| {
+            inside((origin, ty), r) && (r.2 == reason || reason == CopyReason::Unproved)
+        });
+        require(at.is_some(), "V8", origin);
         reports.swap_remove(at.expect("checked"));
+    }
+    // A resolved call takes the entry of its own source first, then the narrowest entry inside it.
+    resolved.retain(
+        |&copy| match reports.iter().position(|r| (r.0, r.1) == copy) {
+            Some(at) => {
+                reports.swap_remove(at);
+                false
+            }
+            None => true,
+        },
+    );
+    for copy in resolved {
+        let at = (0..reports.len())
+            .filter(|&at| inside(copy, &reports[at]))
+            .min_by_key(|&at| span(reports[at].0).end - span(reports[at].0).start);
+        if let Some(at) = at {
+            reports.swap_remove(at);
+        }
     }
     require(reports.is_empty(), "V8", origin);
     proofs::validate(ir);
@@ -589,7 +640,7 @@ struct Visitor<'a, 'b> {
     next_temp: u32,
     next_label: u32,
     others: &'b mut Vec<OtherId>,
-    copies: &'b mut Vec<(Origin, TypeId, CopyReason)>,
+    copies: &'b mut Vec<(Origin, TypeId, Option<CopyReason>)>,
 }
 impl<'a, 'b> Visitor<'a, 'b> {
     fn new(
@@ -599,7 +650,7 @@ impl<'a, 'b> Visitor<'a, 'b> {
         labels: &'a IdVec<LabelId, Name>,
         result: Option<TypeId>,
         others: &'b mut Vec<OtherId>,
-        copies: &'b mut Vec<(Origin, TypeId, CopyReason)>,
+        copies: &'b mut Vec<(Origin, TypeId, Option<CopyReason>)>,
     ) -> Self {
         Self {
             ir,
@@ -1038,7 +1089,7 @@ impl<'a, 'b> Visitor<'a, 'b> {
                     );
                 }
                 if *reason != CopyReason::Unproved {
-                    self.copies.push((local.origin, local.ty, *reason));
+                    self.copies.push((local.origin, local.ty, Some(*reason)));
                 }
             }
             Pattern::Tuple(parts)
@@ -1245,13 +1296,30 @@ impl<'a, 'b> Visitor<'a, 'b> {
                         if *r == CopyReason::Unproved {
                             require(!self.ir.options.ownership, "V8", e.origin);
                         } else {
-                            self.copies.push((e.origin, e.ty, *r));
+                            self.copies.push((e.origin, e.ty, Some(*r)));
                         }
                     }
                 }
             }
             ExprKind::Call(c) => {
                 self.scratch(c.scratch, e.origin);
+                // A copy that resolution made a call of a copy function, of a type parameter or of a generic
+                // type, keeps its entry. Lowering also calls these functions where no store copies, so such a
+                // call matches an entry that no copy node takes, and needs none (`None`).
+                let copy = match c.callee {
+                    Callee::Hidden { kind, .. } => kind == DerivedKind::Copy,
+                    Callee::Fn(ItemRef::Own(id)) => (self.ir.items.get(id.0 as usize)).is_some_and(|item| {
+                        matches!(&item.kind, ItemKind::Derived(d) if d.kind == DerivedKind::Copy)
+                    }),
+                    Callee::Fn(ItemRef::Other(id)) => {
+                        (id.0 as usize) < self.ir.others.len()
+                            && matches!(&self.ir.others[id].kind, OtherKind::Derived(d) if d.kind == DerivedKind::Copy)
+                    }
+                    _ => false,
+                };
+                if copy && self.ir.options.ownership {
+                    self.copies.push((e.origin, e.ty, None));
+                }
                 for t in &c.type_args {
                     self.ty(*t, e.origin);
                 }
@@ -1804,6 +1872,7 @@ impl<'a, 'b> Visitor<'a, 'b> {
         if let Some(target) = self.ir.legal_for {
             require(info(key).targets.contains(target), "V7", e.origin);
         }
+        self.prelude_copy(key, c.args.first().and_then(Arg::as_value), e);
         if matches!(
             key,
             Intrinsic::ErrorFrom
@@ -2594,6 +2663,18 @@ impl<'a, 'b> Visitor<'a, 'b> {
                 "V3",
                 e.origin,
             );
+            // The call stores the result that the task holds: one copy for the call, with its entry
+            // (values-and-ownership, section 4.5, point 11).
+            // Its source is the operand of `await`, inside the call, which legalization may name again.
+            if self.ir.options.ownership
+                && !matches!(
+                    self.ir.classes[result],
+                    TypeClass::Plain | TypeClass::Handle
+                )
+            {
+                self.copies
+                    .push((e.origin, result, Some(CopyReason::CannotMove)));
+            }
             return;
         }
         if matches!(key, Intrinsic::ResultOk | Intrinsic::ResultErr) {
@@ -2659,6 +2740,7 @@ impl<'a, 'b> Visitor<'a, 'b> {
             Intrinsic::IntDiv | Intrinsic::FixedDiv | Intrinsic::CoreTestFail => 2,
             Intrinsic::FixedConstruct | Intrinsic::FixedWrap => 1,
             Intrinsic::CoreTestFailEqual => 3,
+            Intrinsic::CoreProbe => 4,
             Intrinsic::CoreTrap => {
                 if args.is_empty() {
                     0
@@ -2673,14 +2755,15 @@ impl<'a, 'b> Visitor<'a, 'b> {
             Intrinsic::CorePrint
             | Intrinsic::CoreAssert
             | Intrinsic::CoreTestFail
-            | Intrinsic::CoreTestFailEqual => Type::Void,
+            | Intrinsic::CoreTestFailEqual
+            | Intrinsic::CoreProbe => Type::Void,
             Intrinsic::ErrorFrom
             | Intrinsic::ErrorName
             | Intrinsic::ErrorMessage
             | Intrinsic::ErrorEq
             | Intrinsic::ErrorShow => unreachable!("error intrinsic handled above"),
             Intrinsic::CellNew => unreachable!("a cell is handled above"),
-            Intrinsic::CoreTestCheck => Type::Bool,
+            Intrinsic::CoreTestCheck | Intrinsic::CoreProbeOn => Type::Bool,
             Intrinsic::CoreNativeIn => self.ir.types[e.ty].clone(),
             Intrinsic::CoreTrap => Type::Never,
             crate::text_intrinsics!() | crate::number_intrinsics!() => {
@@ -2814,6 +2897,13 @@ impl<'a, 'b> Visitor<'a, 'b> {
                         *t == Type::String
                     } else {
                         *t == Type::Int
+                    }
+                }
+                Intrinsic::CoreProbe => {
+                    if n == 1 {
+                        *t == Type::Int
+                    } else {
+                        *t == Type::String
                     }
                 }
                 Intrinsic::CoreTestFailEqual => {
@@ -3236,6 +3326,40 @@ impl<'a, 'b> Visitor<'a, 'b> {
         self.reachable = reachable;
         completes
     }
+    /// A prelude call that stores the parts of its receiver has one copy mark for the call when the receiver does
+    /// not move (values-and-ownership, section 7.7). The IR keeps no mark on a call, so its entry has the type of
+    /// the parts and a source inside the call; `Unproved` stands for the reason that the pass chose.
+    fn prelude_copy(&mut self, key: Intrinsic, receiver: Option<&Expr>, e: &Expr) {
+        if !self.ir.options.ownership || !info(key).consuming || made_listing(key, e.origin) {
+            return;
+        }
+        let Some(receiver) = receiver else {
+            return;
+        };
+        if !matches!(&receiver.kind, ExprKind::Use { how, .. } if *how != Use::Store(StoreMark::Move))
+        {
+            return;
+        }
+        let element = |ty: TypeId| match &self.ir.types[ty] {
+            Type::Array(element) | Type::Optional(element) => Some(*element),
+            _ => None,
+        };
+        let stored = match key {
+            Intrinsic::TextwriterToString => None,
+            Intrinsic::ArrayEntries => element(receiver.ty),
+            _ => element(e.ty),
+        };
+        if let Some(stored) = stored
+            && !matches!(
+                self.ir.classes[stored],
+                TypeClass::Plain | TypeClass::Handle
+            )
+        {
+            self.copies
+                .push((e.origin, stored, Some(CopyReason::Unproved)));
+        }
+    }
+
     fn finish(&self) {
         for (id, l) in self.locals.iter() {
             let n = id.0 as usize;

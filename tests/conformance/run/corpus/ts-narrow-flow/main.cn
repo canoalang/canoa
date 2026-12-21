@@ -1,0 +1,44 @@
+// POC program `test/ts/narrow-flow.ns`, unchanged except for the extension.
+// A null check of a `let` holds until the next change of it, on each path: in a loop, in an `else`, and after an assignment.
+fn count(start: int?, step: bool): string {
+  let v = start
+  let out = ""
+  while (v != null && v < 6) {
+    out += `${v} `
+    if (v == 4 && step) { v = null } else { v = v + 1 }
+  }
+  if (v == null) { return out + "null" }
+  return out + `end ${v}`
+}
+
+fn total(limit: int?, xs: int[]): int {
+  let sum = 0
+  let cap = limit
+  if (cap != null) {
+    for (const x of xs) { sum += x > cap ? cap : x }
+    cap = cap * 2
+    sum += cap
+  } else {
+    cap = 1
+    sum = cap
+  }
+  return sum
+}
+
+fn pick(a: int?, b: int?): int {
+  let x = a
+  if (x == null) {
+    x = b
+    if (x == null) { return -1 }
+    return x * 10
+  }
+  return x
+}
+
+export fn main() {
+  print(count(2, true))
+  print(count(2, false))
+  print(count(null, false))
+  print(`${total(5, [3, 9])} ${total(null, [3])}`)
+  print(`${pick(1, 2)} ${pick(null, 2)} ${pick(null, null)}`)
+}

@@ -1,0 +1,8 @@
+negative
+zero
+positive
+hello
+none
+0
+6.75
+4

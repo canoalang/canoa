@@ -1,0 +1,63 @@
+// Map and Set keys compare by scalars on every target (STR5): composed and decomposed text are two keys, and
+// order is the order of insertion, never of code units. A value read out of a map is a copy, and so is each
+// part of a listing of a map that lives on.
+type Row = { name: string, tags: string[] }
+
+fn show(m: Map<string, int>): string {
+  let parts: string[] = []
+  for (const [k, v] of m) {
+    parts.push(`${k}=${v}`)
+  }
+  return parts.join(",")
+}
+
+export fn main() {
+  let m: Map<string, int> = Map()
+  m.set("\u{E9}", 1)
+  m.set("e\u{301}", 2)
+  m.set("😀", 3)
+  m.set("終", 4)
+  m.set("", 5)
+  m.set("\u{FFFF}", 6)
+  print(m.size)
+  print(m.get("é"))
+  print(m.get("e\u{301}"))
+  print(m.get("\u{1F600}"))
+  print(m.get("e"))
+  print(show(m))
+  print(m.delete("😀"))
+  m.set("😀", 30)
+  print(m.keys().join("|"))
+  print(`${m}`)
+
+  const s: Set<string> = Set(["😀", "\u{E9}", "e\u{301}", "é", "a"])
+  print(s.size)
+  print(s.has("e\u{301}"))
+  print(`${s}`)
+
+  let c: Map<char, int> = Map()
+  c.set('é', 1)
+  c.set('\u{1F600}', 2)
+  c.set('e', 3)
+  print(c.get('😀'))
+  print(`${c}`)
+
+  let rows: Map<string, Row> = Map()
+  rows.set("ana", { name: "Ana", tags: ["a"] })
+  let row = rows.get("ana")!
+  row.tags.push("b")
+  row.name = "Bea"
+  print(
+    `${rows.get("ana")!.name} ${rows.get("ana")!.tags.join(",")} ${row.name} ${row.tags.join(",")}`,
+  )
+  // A listing keeps copies while the map lives on (values-and-ownership, section 7.7).
+  let list = rows.values()
+  list[0].name = "Cid"
+  list[0].tags.push("c")
+  print(
+    `${rows.get("ana")!.name} ${rows.get("ana")!.tags.join(",")} ${list[0].name} ${list[0].tags.join(",")}`,
+  )
+  const keys = rows.keys()
+  rows.delete("ana")
+  print(`${keys.join(",")} ${rows.size}`)
+}

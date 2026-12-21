@@ -1,0 +1,65 @@
+// Port of the POC program `examples/legacy/l02` (stack machine on an int[] used as a stack, errors as a Result).
+// Edits: S2 (`Tok` and `EvalError` become enums, variants with a leading dot), S4 (`.Ok`, `.Err`).
+enum Tok { Num(value: int), Add, Sub, Mul, Dup }
+enum EvalError { Underflow(step: int), Leftover(count: int) }
+
+fn arity(t: Tok): int {
+  return match (t) {
+    .Num(_) => 0,
+    .Dup => 1,
+    .Add => 2,
+    .Sub => 2,
+    .Mul => 2,
+  }
+}
+
+fn eval(prog: Tok[]): Result<int, EvalError> {
+  let stack: int[] = []
+  let step = 0
+  let failed = 0
+  for (const t of prog) {
+    step += 1
+    const k = arity(t)
+    if (stack.length < k) {
+      failed = step
+      break
+    }
+    let b = 0
+    let a = 0
+    if (k >= 1) {
+      const top = stack.pop()
+      if (top != null) { b = top }
+    }
+    if (k == 2) {
+      const top = stack.pop()
+      if (top != null) { a = top }
+    }
+    stack.push(match (t) {
+      .Num(n) => n,
+      .Dup => b,
+      .Add => a + b,
+      .Sub => a - b,
+      .Mul => a * b,
+    })
+    if (k == 1) { stack.push(b) }
+  }
+  if (failed > 0) { return .Err(.Underflow(failed)) }
+  if (stack.length != 1) { return .Err(.Leftover(stack.length)) }
+  return .Ok(stack[0])
+}
+
+fn describe(r: Result<int, EvalError>): string {
+  return match (r) {
+    .Ok(v) => `ok ${v}`,
+    .Err(.Underflow(s)) => `underflow at step ${s}`,
+    .Err(.Leftover(n)) => `${n} values left`,
+  }
+}
+
+export fn main() {
+  print(describe(eval([.Num(2), .Num(3), .Add, .Num(4), .Mul])))
+  print(describe(eval([.Num(7), .Num(2), .Sub, .Dup, .Mul])))
+  print(describe(eval([.Num(1), .Add])))
+  print(describe(eval([.Num(1), .Num(2), .Num(3), .Add])))
+  print(describe(eval([])))
+}

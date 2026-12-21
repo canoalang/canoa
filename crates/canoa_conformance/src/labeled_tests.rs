@@ -205,7 +205,8 @@ pub(super) fn print_ir(input: &i::FileIr, target: Target) -> crate::native::Prin
     files.extend(project(&[output.meta], &options));
     crate::native::Printed {
         id: "c0001".into(),
-        entry: crate::native::entry_name(target, "c0001"),
+        entry: crate::native::entry_name(target, Some("c0001"), crate::cases::Entry::Main),
+        tests: Vec::new(),
         files,
         host: Vec::new(),
         alone: false,
@@ -285,7 +286,7 @@ pub(super) fn run_profiles(
             eprintln!("native IR profile: {:?}", launch.variant);
             assert_eq!(run.stdout, expected, "{:?}", launch.variant);
             assert_eq!(
-                crate::native::end_of(&run),
+                crate::native::end_of(&run, false),
                 "exit: 0",
                 "{:?}: {}",
                 launch.variant,

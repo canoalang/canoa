@@ -1,0 +1,58 @@
+// POC program `test/ts/defaults-hex.ns`, ported with the same output. Causes: NUM, SYN. Edits: block
+// bodies and result types (S5); `long` is `int` (S12); `toFloat(x)` is `float(x)` (S14); a named
+// argument becomes the arguments in order with each skipped default written out, and the values of a
+// rest parameter follow them (S18); the prefix `0X` of the POC is `0x` (a prefix is lower case, NUM4); the call `b.box(4)` of a plain function as a method is
+// `box(b, 4)` (S7).
+// Decision 63: a parameter with a default value. Decision 64: hexadecimal and binary literals.
+type Box = { w: int, label: string }
+
+fn greet(name: string, greeting: string = "Hello", punct: string = "!"): string {
+  return `${greeting}, ${name}${punct}`
+}
+
+fn area(w: int, h: int = 0x10, scale: float = 1.5): float {
+  return float(w * h) * scale
+}
+
+fn pad(...parts: string[]): int {
+  return parts.length
+}
+
+fn tagged(prefix: string = "#", size: int = -2, ...parts: string[]): string {
+  let out = `${prefix}${size}`
+  for (const p of parts) { out += p }
+  return out
+}
+
+fn box(b: Box, grow: int = 1): Box {
+  return { w: b.w + grow, label: b.label }
+}
+
+fn find(xs: int[], start: int = 0xFFFFFFFF, missing: int? = null): string {
+  return missing == null ? `${start}` : "set"
+}
+
+fn on(flag: bool = true): string {
+  return flag ? "on" : "off"
+}
+
+export fn main() {
+  print(greet("Ana"))
+  print(greet("Bo", "Hey"))
+  print(greet("Cy", "Hello", "?"))
+  print(greet("Di", "Yo", "."))
+  print(area(2))
+  print(area(2, 3))
+  print(area(2, 0x10, 2.0))
+  print(tagged())
+  print(tagged("#", -2, "a", "b"))
+  print(tagged("+", 3, "a"))
+  print(box({ w: 0b101, label: "x" }).w)
+  const b: Box = { w: 1, label: "y" }
+  print(box(b, 4).w)
+  print(find([]))
+  print(find([], 0xFFFFFFFF, 1))
+  print(`${on()} ${on(false)} ${pad()}`)
+  const color = 0xFF8800
+  print(`${color} ${0b1111} ${0xaB} ${-0x10}`)
+}

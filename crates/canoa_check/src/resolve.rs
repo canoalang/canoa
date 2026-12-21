@@ -9,7 +9,8 @@ pub(crate) use display::displayable;
 mod visibility;
 pub use generic_records::substitute_ty;
 pub(crate) use generic_records::{
-    application_errors, argument_errors, invalid_void_type, parameters, parts,
+    application_errors, argument_errors, invalid_void_type, parameters, parts, shared_json,
+    shared_json_message,
 };
 
 use canoa_base::{CfgExpr, CfgSet, Configs, Diagnostic, FileId, FxHashMap, Span, Target};
@@ -108,14 +109,38 @@ pub struct Signatures {
     /// The errors of step 2, in input order (CD-types-1 of `language/types-and-checking.md`).
     pub errors: Vec<SigError>,
     pub entry: Option<FileId>,
+    /// The target whose native types cannot hold a separate JSON codec of every type (TYP7): `rust` when the build
+    /// unit has it, else `swift`.
+    pub shared_json: Option<Target>,
     // spec gap: lowering needs imported module paths and source extensions, absent from DefSig.
     /// File id to (module path, source path), filled by the project driver.
     pub modules: FxHashMap<FileId, (Box<str>, Box<str>)>,
+    /// The Swift modules that each file imports outside `#if`, filled by the project driver: Swift prints the
+    /// native text of an `extern type` of another module, which can name them (`targets/swift.md`, section 5.9).
+    pub swift_imports: FxHashMap<FileId, Vec<Box<str>>>,
 }
 impl Signatures {
     /// `http.Headers` is opaque to a program, and it has no order (prelude 19.2).
     pub(crate) fn is_headers(&self, def: DefId) -> bool {
         def.file == HTTP_FILE && &*self.defs[&def].name == "Headers"
+    }
+
+    /// A type that `file` declares or imports hides the prelude type of the same name (types 3.3).
+    pub(crate) fn hides_type(&self, file: FileId, name: &str) -> bool {
+        let bindings = self.scopes.get(&file).and_then(|scope| scope.get(name));
+        bindings.into_iter().flatten().any(|binding| {
+            matches!(binding, Binding::Def(def) if !def.file.is_declaration()
+            && matches!(
+                self.defs.get(def).map(|sig| &sig.kind),
+                Some(
+                    DefKind::Alias { .. }
+                        | DefKind::Opaque { .. }
+                        | DefKind::Record { .. }
+                        | DefKind::Enum { .. }
+                        | DefKind::ExternType { .. }
+                )
+            ))
+        })
     }
 }
 
@@ -584,6 +609,9 @@ pub fn resolve(files: &[ResolveInput<'_>], configs: &Configs) -> Signatures {
                     })
             })
             .map(|input| input.file),
+        shared_json: [Target::Rust, Target::Swift]
+            .into_iter()
+            .find(|&target| configs.list.iter().any(|config| config.target == target)),
         ..Signatures::default()
     };
     for input in files {
@@ -1044,13 +1072,15 @@ fn resolve_impls(files: &[ResolveInput<'_>], configs: &Configs, sigs: &mut Signa
                 decl: DeclIndex(index as u32),
             };
             if let DeclKind::Impl { type_params } = &decl.kind {
-                if crate::build::is_prelude_impl_name(&decl.name) {
-                    continue;
-                }
                 let binding = sigs.scopes[&input.file]
                     .get(decl.name.as_ref())
                     .and_then(|list| list.first())
                     .cloned();
+                if crate::build::is_prelude_impl_name(&decl.name)
+                    && !matches!(binding, Some(Binding::Def(def)) if def.file == input.file)
+                {
+                    continue;
+                }
                 match binding {
                     Some(Binding::Def(target_def)) => {
                         let target_sig = &sigs.defs[&target_def];
@@ -1250,7 +1280,7 @@ fn public_signatures(files: &[ResolveInput<'_>], sigs: &mut Signatures) {
             }
             let mut errors = Vec::new();
             for (part, ty) in generic_records::signature(&signature.kind) {
-                if let Some((code, message)) = public_type_error(ty, def.file, sigs) {
+                if let Some((code, message)) = public_type_error(ty, sigs) {
                     errors.push((part, diag(code, Span::default(), message)));
                 }
             }
@@ -1507,7 +1537,7 @@ fn public_names(files: &[ResolveInput<'_>], configs: &Configs, sigs: &mut Signat
     }
 }
 
-fn public_type_error(ty: &Ty, file: FileId, sigs: &Signatures) -> Option<(&'static str, String)> {
+fn public_type_error(ty: &Ty, sigs: &Signatures) -> Option<(&'static str, String)> {
     let mut pending = vec![ty];
     let mut visited = canoa_base::FxHashSet::default();
     while let Some(current) = pending.pop() {
@@ -1523,10 +1553,6 @@ fn public_type_error(ty: &Ty, file: FileId, sigs: &Signatures) -> Option<(&'stat
                     return Some(("boundary-type", format!("`{}` has no native boundary form.", target.name)));
                 }
                 let is_extern = matches!(target.kind, DefKind::ExternType { .. });
-                // Swift needs the native text there, and its names can come from an import of the other file.
-                if is_extern && target.vis != Vis::Public && def.file != file {
-                    return Some(("not-supported-yet", format!("`{}` of another module in a public signature is not supported yet. Declare it `public`.", target.name)));
-                }
                 if target.vis != Vis::Public && !def.file.is_declaration() && !is_extern {
                     return Some(("non-public-type-in-public", format!("`{}` is not public and cannot stand in a public signature.", target.name)));
                 }
@@ -2315,7 +2341,7 @@ impl Types<'_> {
                 }
             }
             DeclKind::Impl { type_params } => DefKind::Impl {
-                target: builtin(&decl.name, &[]).or_else(|| {
+                target: self.builtin(&decl.name, &[]).or_else(|| {
                     self.type_decl(&decl.name).map(|def| {
                         // `impl` on an alias is `impl-on-alias`: no member then belongs to it.
                         if self
@@ -2588,7 +2614,7 @@ impl Types<'_> {
                     }
                     return Ty::Param(i as u32);
                 }
-                if let Some(ty) = builtin(name, &args) {
+                if let Some(ty) = self.builtin(name, &args) {
                     let count = match name.as_ref() {
                         "Map" => 2,
                         "Set" => 1,
@@ -2754,6 +2780,14 @@ impl Types<'_> {
     }
 
     /// The declaration of a type that the file sees by `name`.
+    /// A type name of the prelude that no type of the module hides (types 3.3).
+    fn builtin(&self, name: &str, args: &[Ty]) -> Option<Ty> {
+        let hidden = self
+            .type_decl(name)
+            .is_some_and(|def| !def.file.is_declaration());
+        if hidden { None } else { builtin(name, args) }
+    }
+
     fn type_decl(&self, name: &str) -> Option<DefId> {
         let _ = self.file;
         self.scope

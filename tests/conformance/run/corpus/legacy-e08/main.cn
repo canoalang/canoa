@@ -1,0 +1,29 @@
+// Port of the POC program `examples/legacy/e08` (Map, Set and sort).
+// Edits by hand: a record is not a `Set` key (TYP5), so the key of a point is the `string` made from
+// its fields; S9 (`Map()`), S8 (the comparator returning a `bool` becomes `sortBy`, stable as before).
+type Point = { x: int, y: int }
+
+fn key(p: Point): string {
+  return `${p.x},${p.y}`
+}
+
+export fn main() {
+  let counts: Map<string, int> = Map()
+  for (const word of ["b", "a", "b", "c", "a", "b"]) {
+    counts.set(word, (counts.get(word) ?? 0) + 1)
+  }
+  let line = ""
+  for (const k of counts.keys()) {
+    line += `${k}=${counts.get(k) ?? 0} `
+  }
+  print(line)
+
+  let seen: Set<string> = Set([key({ x: 1, y: 2 })])
+  seen.add(key({ x: 1, y: 2 }))
+  seen.add(key({ x: 3, y: 4 }))
+  print(`${seen.has(key({ x: 3, y: 4 }))} ${seen.has(key({ x: 4, y: 3 }))}`)
+
+  let pts: Point[] = [{ x: 2, y: 1 }, { x: 1, y: 9 }, { x: 2, y: 0 }, { x: 1, y: 3 }]
+  pts.sortBy((p) => p.x)
+  print(`${pts[0].y} ${pts[1].y} ${pts[2].y} ${pts[3].y}`)
+}

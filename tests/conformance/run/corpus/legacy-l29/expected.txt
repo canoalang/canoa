@@ -1,0 +1,5 @@
+fish: 0 1 3 
+blue: 0 2 3 
+fish AND blue: 0 3 
+red AND hat: 2 
+6 words, 0 for zebra

@@ -1,0 +1,19 @@
+3 2
+["ana", 30]
+ana 31
+ana is 30
+bo is 4
+[2.5, 2, true]
+a=1
+b=2
+a1,b2
+true
+7
+true
+s 3..8
+ana: 3
+bo: 5
+cy: 1
+[["ana", 3], ["bo", 5], ["cy", 1]]
+bo
+true

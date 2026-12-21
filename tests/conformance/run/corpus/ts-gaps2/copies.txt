@@ -1,0 +1,6 @@
+main.canoa:17:14  copy  param-stored  one string  t
+main.canoa:23:46  copy  param-stored  one string  s
+main.canoa:34:18  copy  param-stored  one string  s
+main.canoa:35:18  copy  param-stored  one string  s
+main.canoa:37:16  copy  param-stored  one string  s
+5 copies: param-stored 5

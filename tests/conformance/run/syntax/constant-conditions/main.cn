@@ -1,0 +1,71 @@
+// A condition that a native compiler can compute gives no error on it: swiftc reports "will never be executed".
+enum Mode { fast, slow }
+enum Shape { circle(radius: int), square(side: int) }
+
+const limit = 7
+
+fn flag(): bool {
+  const on = true
+  if (on) {
+    return true
+  }
+  return false
+}
+
+export fn main() {
+  const t = 7
+  print(1 < t && t < 9)
+  const debug = false
+  if (debug) {
+    print("debug")
+  } else {
+    print("release")
+  }
+  let mode: Mode = .slow
+  mode = .fast
+  match (mode) {
+    .fast => print("fast"),
+    .slow => print("slow"),
+  }
+  const shape: Shape = .circle(2)
+  const size = match (shape) {
+    .circle(r) if (r > 5) => r,
+    .circle(r) => r * 2,
+    .square(side) => side,
+  }
+  print(size)
+  let n = 3
+  if (n == 3) {
+    n += 1
+  } else {
+    n = 0
+  }
+  print(n)
+  const f: float = t
+  print(f > 3.0 ? "big" : "small")
+  const u = -t
+  while (u > 3) {
+    print("never")
+  }
+  if (!flag() || t == 8) {
+    print("no")
+  }
+  const c = 'a'
+  match (c) {
+    'a' => print("a"),
+    _ => print("other"),
+  }
+  if (limit == 7) {
+    print("limit")
+  } else {
+    print("no limit")
+  }
+  const pair = [1, true]
+  if (pair[1]) {
+    print("pair")
+  }
+  if (t == 7) {
+    return
+  }
+  print("end")
+}

@@ -1,0 +1,14 @@
+// A function value at an only-called parameter is a read-only argument: a bound lambda and a temporary both work.
+fn apply(f: (x: int) => int, x: int): int {
+  return f(x)
+}
+
+fn make(): (x: int) => int {
+  return (x) => x + 10
+}
+
+export fn main() {
+  const inc = (x: int) => x + 1
+  print(apply(inc, 1))
+  print(apply(make(), 2))
+}

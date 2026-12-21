@@ -1,0 +1,46 @@
+// Port of the POC program `examples/legacy/l16` (nested lists and list equality).
+// Edits: S1 (`0..n - 1` becomes `0..<n`).
+fn transpose(m: int[][]): int[][] {
+  let out: int[][] = []
+  for (const c of 0..<m[0].length) {
+    let row: int[] = []
+    for (const r of 0..<m.length) { row.push(m[r][c]) }
+    out.push(row)
+  }
+  return out
+}
+
+fn mul(a: int[][], b: int[][]): int[][] {
+  let out: int[][] = []
+  for (const i of 0..<a.length) {
+    let row: int[] = []
+    for (const j of 0..<b[0].length) {
+      let sum = 0
+      for (const k of 0..<b.length) { sum += a[i][k] * b[k][j] }
+      row.push(sum)
+    }
+    out.push(row)
+  }
+  return out
+}
+
+fn show(m: int[][]): string {
+  let out = ""
+  for (const row of m) {
+    for (const x of row) { out += `${x} ` }
+    out += "| "
+  }
+  return out
+}
+
+export fn main() {
+  const m = [[1, 2, 3], [4, 5, 6]]
+  const t = transpose(m)
+  print(`${show(t)}${t.length}x${t[0].length}`)
+  print(`${transpose(t) == m} ${t == m}`)
+  const id = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
+  print(`${mul(m, id) == m} ${show(mul(m, t))}`)
+  let edited = m
+  edited[0][1] = 9
+  print(`${show(m)}${show(edited)}${edited == m}`)
+}

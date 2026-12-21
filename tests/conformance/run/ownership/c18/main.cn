@@ -1,0 +1,31 @@
+// C18: `&` arguments through different fields of one record do not overlap, so there is no error and no copy.
+type State = { total: int, items: int[] }
+type Pair = { x: int, y: int }
+
+fn bump(&total: int, n: int) {
+  total += n
+}
+
+fn swapParts(&a: int, &b: int) {
+  const t = a
+  a = b
+  b = t
+}
+
+fn recount(&s: State) {
+  s.total = 0
+  for (const item of s.items) {
+    s.total += item
+  }
+}
+
+export fn main() {
+  let state: State = { total: 10, items: [1, 2, 3] }
+  bump(&state.total, state.items.length)
+  print(state.total)
+  let p: Pair = { x: 1, y: 2 }
+  swapParts(&p.x, &p.y)
+  print(`${p.x} ${p.y}`)
+  recount(&state)
+  print(state.total)
+}

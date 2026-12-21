@@ -1,0 +1,15 @@
+big circle
+circle
+dot
+square 2
+rect 1x3
+empty
+zero; negative; small odd; small 2; small 7; large; 
+1 a true no note
+2 b false long hello
+3 c false hi
+5
+9
+b 2
+2
+12

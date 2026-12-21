@@ -29,6 +29,7 @@ cargo build -p canoa_cli                       # the binary `canoa`
 cargo test --workspace                         # unit tests with expect-test; UPDATE_EXPECT=1 writes the snapshots
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --check
+cargo build --release -p canoa_cli             # the client cases of tests/check/ run this binary
 cargo run --release -p canoa_conformance       # the runner of tests/conformance/ and tests/check/
 ```
 

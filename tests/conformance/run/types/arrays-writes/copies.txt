@@ -1,0 +1,5 @@
+main.cn:7:17  copy  changes-while-viewed  a list of int  values
+main.cn:13:20  copy  changes-while-viewed  a list of int[]  matrix
+main.cn:17:21  copy  used-later  a list of int  row
+main.cn:21:15  copy  changes-while-viewed  a list of Note?  notes
+4 copies: used-later 1, changes-while-viewed 3

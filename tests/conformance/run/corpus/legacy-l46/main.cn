@@ -1,0 +1,61 @@
+// Port of the POC program `examples/legacy/l46` (a tree flattened by preorder and breadth-first search).
+// Edits: S1 (`1..f.depth` becomes `1..=f.depth`).
+type Node = { value: int, kids: Node[] }
+type Flat = { value: int, depth: int }
+
+fn node(value: int, kids: Node[]): Node {
+  return { value, kids }
+}
+
+fn preorder(n: Node, depth: int): Flat[] {
+  let out: Flat[] = [{ value: n.value, depth }]
+  for (const k of n.kids) {
+    out = [...out, ...preorder(k, depth + 1)]
+  }
+  return out
+}
+
+fn breadthFirst(root: Node): int[] {
+  let queue: Node[] = [root]
+  let head = 0
+  let out: int[] = []
+  while (head < queue.length) {
+    const n = queue[head]
+    head += 1
+    out.push(n.value)
+    for (const k of n.kids) { queue.push(k) }
+  }
+  return out
+}
+
+fn height(n: Node): int {
+  let best = 0
+  for (const k of n.kids) {
+    const h = height(k)
+    if (h > best) { best = h }
+  }
+  return best + 1
+}
+
+fn values(flat: Flat[]): string {
+  let out = ""
+  for (const f of flat) {
+    for (const i of 1..=f.depth) { out += "." }
+    out += `${f.value} `
+  }
+  return out
+}
+
+export fn main() {
+  const tree = node(1, [node(2, [node(5, []), node(6, [])]), node(3, [node(9, [])]), node(4, [node(7, [node(8, [])])])])
+  const flat = preorder(tree, 0)
+  print(values(flat))
+  let order = ""
+  for (const v of breadthFirst(tree)) { order += `${v} ` }
+  print(order)
+  print(`${flat.length} nodes, height ${height(tree)}`)
+  let copy = tree
+  copy.kids[1].kids[0].value = 90
+  copy.kids[0].kids.push(node(10, []))
+  print(`${preorder(copy, 0).length} ${preorder(tree, 0).length} ${tree.kids[1].kids[0].value} ${copy.kids[1].kids[0].value}`)
+}

@@ -1,0 +1,12 @@
+main.cn:12:10  copy  param-stored  one string  t.lead?.name
+main.cn:27:13  copy  param-stored  one Tag  t
+main.cn:34:45  copy  used-later  one Person  bob
+main.cn:35:44  copy  used-later  one Person  bob
+main.cn:35:49  copy  used-later  one Team  team
+main.cn:37:9  copy  used-later  one string  cat.boss?.boss?.name
+main.cn:38:9  copy  used-later  one string  cat.team?.lead?.boss?.name
+main.cn:39:16  copy  used-later  one string  { ...cat }
+main.cn:39:16  copy  used-later  one Person?  { ...cat }
+main.cn:39:16  copy  used-later  one Team?  { ...cat }
+main.cn:59:18  copy  used-later  one Tag?  { ...tag, label: "z" }
+11 copies: used-later 9, param-stored 2

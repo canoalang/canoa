@@ -1,0 +1,2 @@
+main.cn:18:3  copy  used-later  one User  let [user, [number, text]] = original
+1 copy: used-later 1

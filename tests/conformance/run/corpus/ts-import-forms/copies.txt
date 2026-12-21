@@ -1,0 +1,4 @@
+main.cn:11:31  copy  param-stored  one string  file
+main.cn:12:33  copy  param-stored  one string  file
+main.cn:13:38  copy  param-stored  one string  file
+3 copies: param-stored 3

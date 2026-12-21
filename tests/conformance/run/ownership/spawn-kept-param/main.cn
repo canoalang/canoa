@@ -1,0 +1,15 @@
+// A task that stores its function parameter keeps it: `k` of `f` is kept, and `n` is a cell.
+async fn g(k: (x: int) => void) {
+  k(1)
+}
+
+fn f(k: (x: int) => void): Task<void> {
+  return spawn g(k)
+}
+
+export async fn main() {
+  let n = 0
+  const t = f((x) => { n += x })
+  await t
+  print(n)
+}

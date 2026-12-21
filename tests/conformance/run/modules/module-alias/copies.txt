@@ -1,0 +1,8 @@
+main.cn:30:16  copy  used-later  one Shape  shape
+main.cn:36:10  copy  used-later  one Shape  shape
+main.cn:37:10  copy  used-later  one Shape  shape
+main.cn:37:17  copy  used-later  one Shape  shape
+main.cn:44:35  copy  used-later  one Shape  shape
+more.cn:7:18  copy  param-stored  one T  pair.right
+more.cn:7:37  copy  param-stored  one T  pair.left
+7 copies: used-later 5, param-stored 2

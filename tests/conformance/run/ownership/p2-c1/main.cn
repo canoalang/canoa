@@ -1,0 +1,24 @@
+// P2-C1: a view through `grid[0]` and `&` arguments through `grid[1]`; two elements overlap, so the views copy.
+type Cell = { v: int }
+type Row = { cells: Cell[], count: int, total: int }
+
+fn addInto(&n: int, cells: Cell[]) {
+  for (const c of cells) {
+    n += c.v
+  }
+}
+
+export fn main() {
+  let grid: Row[] = [
+    { cells: [{ v: 1 }, { v: 2 }], count: 0, total: 0 },
+    { cells: [{ v: 5 }], count: 7, total: 9 },
+  ]
+  const cells = grid[0].cells
+  grid[1].count = 5
+  print(cells.length)
+  for (const c of grid[0].cells) {
+    grid[0].total = grid[0].total + c.v
+  }
+  addInto(&grid[1].count, grid[0].cells)
+  print(`${grid[0].count} ${grid[0].total} ${grid[1].count} ${grid[1].total}`)
+}

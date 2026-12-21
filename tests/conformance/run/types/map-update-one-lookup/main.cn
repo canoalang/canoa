@@ -1,0 +1,41 @@
+// A write of a key from its own read is one lookup on Rust and Swift (TGT3; rust.md row 193, swift.md section 7.6):
+// new and old keys, an int key, a value from other locals, a key read again and used after the write, a string
+// parameter as the key, and updates that keep the read and the write apart because the new value reads the map
+// or the keys differ.
+fn bump(scores: Map<string, int>, key: string): Map<string, int> {
+  let out = scores
+  out.set(key, (out.get(key) ?? 0) + 1)
+  return out
+}
+
+fn count(words: string[]): Map<string, int> {
+  let counts: Map<string, int> = Map()
+  for (const word of words) {
+    counts.set(word, (counts.get(word) ?? 0) + 1)
+  }
+  return counts
+}
+
+export fn main() {
+  const counts = count(["b", "a", "b", "c", "b", "a"])
+  print(`${counts.get("a") ?? 0} ${counts.get("b") ?? 0} ${counts.get("c") ?? 0} ${counts.size}`)
+  let sums: Map<int, int> = Map()
+  const step = 10
+  for (const i of 0..<5) {
+    const k = i % 2
+    sums.set(k, (sums.get(k) ?? 0) + step + i)
+    print(`${k} ${sums.get(k) ?? 0}`)
+  }
+  let lens: Map<string, int> = Map()
+  for (const w of ["ab", "c", "ab"]) {
+    lens.set(w, (lens.get(w) ?? 0) + w.count())
+    print(`${w} ${lens.get(w) ?? 0}`)
+  }
+  let seen: Map<string, int> = Map()
+  const name = "x"
+  seen.set(name, (seen.get(name) ?? 0) + seen.size + 1)
+  seen.set("y", (seen.get(name) ?? 0) * 2)
+  print(`${seen.get("x") ?? 0} ${seen.get("y") ?? 0}`)
+  const bumped = bump(bump(seen, "x"), "z")
+  print(`${bumped.get("x") ?? 0} ${bumped.get("z") ?? 0} ${seen.get("x") ?? 0}`)
+}

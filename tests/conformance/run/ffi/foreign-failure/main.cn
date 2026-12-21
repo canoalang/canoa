@@ -1,0 +1,24 @@
+// A foreign failure of an `extern fn` that returns `Result<T, Error>` arrives as `.Err`.
+extern fn readSetting(key: string): Result<string, Error>
+
+fn both(): Result<string, Error> {
+  const first = try readSetting("theme")
+  const second = try readSetting("font")
+  return .Ok(first + second)
+}
+
+export fn main() {
+  match (readSetting("theme")) {
+    .Ok(value) => print(value),
+    .Err(e) => print(`failed: ${e.message}`),
+  }
+  match (readSetting("font")) {
+    .Ok(value) => print(value),
+    .Err(e) => print(`failed: ${e.message}`),
+  }
+  match (both()) {
+    .Ok(text) => print(text),
+    .Err(e) => print(`both failed: ${e.message}`),
+  }
+  print("after")
+}

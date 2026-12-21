@@ -19,6 +19,7 @@ mod warnings;
 use canoa_base::{FileId, ids};
 
 pub use check::*;
+pub use diag::copy_in_loop;
 pub use facts::*;
 pub use hir::*;
 pub use local_facts::*;

@@ -1,0 +1,22 @@
+// A hand-written TypeScript entry imports this module by its output name `./todos.cn.ts`.
+export type Todo = { title: string, done: bool }
+
+export fn addTodo(title: string): Todo {
+  return { title: title, done: false }
+}
+
+export fn finish(todo: Todo): Todo {
+  return { title: todo.title, done: true }
+}
+
+export fn titles(todos: Todo[]): string {
+  return todos.map((todo) => todo.title).join(",")
+}
+
+export fn openCount(todos: Todo[]): int {
+  let count = 0
+  for (const todo of todos) {
+    if (!todo.done) { count += 1 }
+  }
+  return count
+}

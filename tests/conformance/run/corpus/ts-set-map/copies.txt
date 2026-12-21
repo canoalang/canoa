@@ -1,0 +1,6 @@
+main.cn:22:17  copy  changes-while-viewed  a map of string to Todo  todos
+main.cn:23:11  copy  cannot-move  one Todo?  todos
+main.cn:24:25  copy  cannot-move  one Todo?  todos
+main.cn:26:25  copy  cannot-move  one Todo?  todos
+main.cn:28:19  copy  used-later  each element: string  todos
+5 copies: used-later 1, cannot-move 3, changes-while-viewed 1

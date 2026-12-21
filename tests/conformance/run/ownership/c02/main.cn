@@ -1,0 +1,17 @@
+// C02: a store from the loop variable copies, so the array and the output share nothing.
+type Todo = { title: string, done: bool }
+
+fn collect(todos: Todo[]): Todo[] {
+  let out: Todo[] = []
+  for (const t of todos) {
+    out.push(t)
+  }
+  return out
+}
+
+export fn main() {
+  const todos: Todo[] = [{ title: "a", done: false }, { title: "b", done: false }]
+  let picked = collect(todos)
+  picked[0].done = true
+  print(`${todos[0].done} ${picked[0].done} ${todos[1].done}`)
+}

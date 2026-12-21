@@ -1,0 +1,57 @@
+// POC program `test/std/json-errors.ns`, rewritten. Cause: STD; rows S2, S4, S12, S15, S27. The errors of
+// `json.decode` name the path of the value (prelude-and-std 17.6): fields, list indexes, map keys, optionals,
+// variants, tuples, sets. `parseJson` and `fromJson` are one `json.decode<Outer>(text)`; `e.offset` is
+// `e.path`; `long` is `i64` and `byte` is `u8`; the variants have named payload fields (S2) and the JSON of
+// an enum with payload is an object with `"kind"` (17.3), so the shapes of the POC are written that way;
+// `with` is a reserved word, so it is `with_` (S27); `replace`
+// is `replaceAll` (the text is found once). The first and the last cases of the POC stay, the
+// messages are those of STD3, and four cases are added: a `kind` that is not a string, a missing
+// `kind`, a text that is not JSON, and a field that is a null. The golden file is new.
+import * as json from "std:json"
+
+type Inner = { n: int, tags: string[] }
+enum Shape { Circle(radius: float), Rect(width: float, height: float), Empty }
+type Outer = {
+  name: string, inner: Inner, list: Inner[], map: Map<string, Inner>, opt: Inner?, shapes: Shape[], pair: [int, string],
+  set: Set<int>, big: i64, b: u8,
+}
+
+const OK = "{\"name\": \"a\", \"inner\": {\"n\": 1, \"tags\": []}, \"list\": [], \"map\": {}, \"opt\": null, \"shapes\": [], \"pair\": [1, \"x\"], \"set\": [], \"big\": 5, \"b\": 1}"
+
+fn with_(field: string, value: string): string {
+  return OK.replaceAll(`"${field}": `, `"${field}": ${value}, "old_${field}": `)
+}
+
+export fn main() {
+  const texts = [
+    OK,
+    with_("name", "1"),
+    "{\"name\": \"a\"}",
+    with_("inner", "{\"n\": 1.5, \"tags\": []}"),
+    with_("inner", "{\"tags\": []}"),
+    with_("list", "[{\"n\": 1, \"tags\": []}, {\"n\": 2, \"tags\": [\"a\", 3]}]"),
+    with_("map", "{\"k\": {\"n\": 1, \"tags\": []}, \"j\": {\"n\": \"x\", \"tags\": []}}"),
+    with_("opt", "{\"n\": true, \"tags\": []}"),
+    with_("shapes", "[{\"kind\": \"Empty\"}, {\"kind\": \"Rect\", \"width\": 1}]"),
+    with_("shapes", "[\"Square\"]"),
+    with_("shapes", "[{\"kind\": \"Circle\", \"radius\": \"x\"}]"),
+    with_("shapes", "[{\"kind\": \"Rect\", \"width\": 1, \"height\": \"x\"}]"),
+    with_("shapes", "[{\"kind\": \"Hex\"}]"),
+    with_("shapes", "[{\"kind\": 5}]"),
+    with_("shapes", "[{\"radius\": 1}]"),
+    with_("pair", "[1, 2]"),
+    with_("pair", "[1]"),
+    with_("set", "[1, \"x\"]"),
+    with_("big", "1e300"),
+    with_("b", "256"),
+    with_("name", "null"),
+    "[]",
+    "{",
+  ]
+  for (const t of texts) {
+    match (json.decode<Outer>(t)) {
+      .Ok(o) => print(`ok ${o.name} ${o.inner.n} ${o.pair[1]} ${o.big}`),
+      .Err(e) => print(`${e.path}: ${e.message}`),
+    }
+  }
+}

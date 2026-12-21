@@ -1,0 +1,2 @@
+main.cn:12:16  copy  param-stored  one Todo  () => t.inner.n + 1
+1 copy: param-stored 1

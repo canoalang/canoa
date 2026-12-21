@@ -17,6 +17,7 @@ mod bench_config;
 mod bench_host;
 mod bench_measure;
 mod cases;
+mod client;
 mod compile;
 mod json;
 #[cfg(test)]

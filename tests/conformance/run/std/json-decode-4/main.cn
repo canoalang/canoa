@@ -1,0 +1,24 @@
+// Decode rule 4, key order of a map: whole-number keys in rising order, then the other keys by first occurrence; a repeated key keeps the last value.
+import * as json from "std:json"
+
+export fn main() {
+  match (json.decode<Map<string, int>>("{\"b\":1,\"10\":2,\"a\":3,\"2\":4,\"b\":5}")) {
+    .Ok(map) => {
+      print(map)
+      print(json.encode(map))
+    },
+    .Err(e) => print(e),
+  }
+  match (json.decode<Map<string, int>>("{\"01\":1,\"1\":2,\"-1\":3,\"4294967295\":4,\"4294967294\":5,\"0\":6}")) {
+    .Ok(map) => print(map.keys().join(" ")),
+    .Err(e) => print(e),
+  }
+  match (json.decode<json.Value>("{\"z\":1,\"3\":2,\"y\":3,\"1\":4}")) {
+    .Ok(value) => print(json.encode(value)),
+    .Err(e) => print(e),
+  }
+  match (json.decode<Map<string, Map<string, bool>>>("{\"x\":{\"b\":true,\"1\":false},\"0\":{}}")) {
+    .Ok(map) => print(json.encode(map)),
+    .Err(e) => print(e),
+  }
+}

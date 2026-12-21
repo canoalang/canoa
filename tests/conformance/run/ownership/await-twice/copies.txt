@@ -1,0 +1,3 @@
+main.canoa:10:17  copy  cannot-move  one Doc  t
+main.canoa:11:19  copy  cannot-move  one Doc  t
+2 copies: cannot-move 2

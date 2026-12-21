@@ -1,0 +1,22 @@
+// Wire row `i64`, `u64`: a string of decimal digits, so that no digit is lost (`i64` is a record field: Rust cannot tell it from `int` as a type argument).
+import * as json from "std:json"
+
+type One = { value: i64 }
+type Many = { ids: i64[], by: Map<string, i64> }
+type Ids = { first: i64, second: u64 }
+
+export fn main() {
+  print(json.encode<One>({ value: 9007199254740993 }))
+  print(json.encode<One>({ value: -9223372036854775808 }))
+  print(json.encode<One>({ value: 0 }))
+  const high: u64 = 18446744073709551615
+  print(json.encode(high))
+  print(json.encode([high, 7]))
+  const ids: Ids = { first: -5, second: 7 }
+  const text = json.encode(ids)
+  print(text)
+  print(json.decode<Ids>(text) == .Ok(ids))
+  print(json.decode<One>("{\"value\":\"9007199254740993\"}"))
+  const many: Many = { ids: [9007199254740993, -9223372036854775808], by: Map([["k", 1]]) }
+  print(json.encode(many))
+}

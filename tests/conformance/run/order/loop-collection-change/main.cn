@@ -1,0 +1,13 @@
+// A loop runs over the collection from before the loop, also when the body changes it.
+export fn main() {
+  let xs = [1, 2, 3]
+  let rounds = 0
+  for (const x of xs) {
+    rounds += 1
+    if (x < 3) {
+      xs.push(x * 10)
+    }
+  }
+  print(rounds)
+  print(xs.join(","))
+}

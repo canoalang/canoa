@@ -1,0 +1,13 @@
+main.cn:23:16  copy  param-stored  one T  value
+main.cn:35:21  copy  param-stored  one T  value
+main.cn:37:7  copy  param-stored  one T  value
+main.cn:37:15  copy  param-stored  one T  tree.value
+main.cn:38:12  copy  param-stored  one T  { ...tree, left: insert(tree.left, value...
+main.cn:38:12  copy  param-stored  one Tree<T>?  { ...tree, left: insert(tree.left, value...
+main.cn:38:47  copy  param-stored  one T  value
+main.cn:40:10  copy  param-stored  one T  { ...tree, right: insert(tree.right, val...
+main.cn:40:10  copy  param-stored  one Tree<T>?  { ...tree, right: insert(tree.right, val...
+main.cn:40:47  copy  param-stored  one T  value
+main.cn:48:12  copy  param-stored  one T  tree.value
+main.cn:78:18  copy  changes-while-viewed  one Node<string, int[]>  root
+12 copies: changes-while-viewed 1, param-stored 11

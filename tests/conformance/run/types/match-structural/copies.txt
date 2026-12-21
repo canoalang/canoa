@@ -1,0 +1,4 @@
+main.cn:21:59  copy  param-stored  a list of int  values
+main.cn:48:16  copy  used-later  one Deal  deal
+main.cn:48:45  copy  used-later  one Deal  deal
+3 copies: used-later 2, param-stored 1

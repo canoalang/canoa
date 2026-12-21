@@ -1,0 +1,8 @@
+{"id":7,"name":"Ana","active":true,"score":1.5,"big":"1234567890123","address":{"city":"Recife","zip":"50000"},"tags":["a","b"],"shapes":[{"kind":"Circle","radius":2},{"kind":"Rect","width":1,"height":3},{"kind":"Empty"}],"attrs":{},"pos":[3,4]}
+Ana Recife 1234567890123 3 4 none
+Rio 20000
+error: $.name: expected a string, found a number
+{"tag":7,"body":[111,107]}
+true
+error: $.tag: out of range for u8
+error: $.body[0]: not a whole number

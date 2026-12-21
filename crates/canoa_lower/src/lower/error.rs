@@ -1,7 +1,12 @@
 //! Closed primitive error conversion without function values or repeated evaluation.
 use super::*;
 impl Function<'_, '_> {
-    pub(super) fn convert_error(&mut self, value: i::Expr, origin: i::Origin) -> i::Expr {
+    pub(super) fn convert_error(
+        &mut self,
+        value: i::Expr,
+        out: &mut Vec<i::Stmt>,
+        origin: i::Origin,
+    ) -> i::Expr {
         let Some(result) = self.result else {
             return value;
         };
@@ -30,6 +35,7 @@ impl Function<'_, '_> {
                 args: vec![success, destination],
             },
         );
+        let value = self.temp(value, out);
         let arms = self.match_arms(&value, converted, 1, origin, |this, payload, _| {
             let payload = payload.expect("an error has a payload");
             let name = h::closed_error_type_name(&signature_type(this.ctx, error), this.ctx.sigs)

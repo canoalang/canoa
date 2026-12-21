@@ -1,0 +1,8 @@
+Ana:admin+owner
+core [Ana:admin Bia:dev ana=10 bia=7]
+core-2 [Ana:admin+lead Bia:dev ana=11 bia=7]
+Ana:admin+lead+guest
+Ana:admin
+Ana:admin+lead
+2 0 2 true
+2 3

@@ -91,7 +91,7 @@ pub fn project_files(modules: &[ModuleMeta], options: &EmitOptions) -> Vec<Outpu
         project_file(&rec, &record_types(modules)),
     ];
     if options.tests {
-        files.push(test_entry(modules));
+        files.push(test_entry(modules, options));
     }
     files
 }
@@ -208,6 +208,13 @@ pub fn print_api(api: &FileIr) -> String {
                     }
                 ),
             )),
+            // An `extern fn` that is not `public` (`language/interop.md`, section 10.2, rule 6).
+            ItemKind::Fn(func) if func.native.is_some() => match &func.name {
+                canoa_ir::Name::User(name) => {
+                    Some((name.to_string(), "fn", printer::extern_head(api, func)))
+                }
+                _ => None,
+            },
             ItemKind::State(cell) => Some(printer::constant_entry(api, cell)),
             _ => None,
         })
@@ -258,6 +265,10 @@ fn root_file(modules: &[ModuleMeta], case: bool, tests: bool) -> OutputFile {
     w.newline();
     if case {
         w.text("pub mod cn_rec { include!(\"cn_rec.rs\"); }");
+        if tests {
+            w.newline();
+            w.text("pub mod cn_test { include!(\"cn_test.rs\"); }");
+        }
         write_tree(&mut w, &tree);
     } else {
         w.text("#[allow(dead_code, unused_variables, unused_assignments, unreachable_code, non_snake_case, non_camel_case_types, non_upper_case_globals)]");
@@ -335,7 +346,7 @@ fn scratch_module_paths_share_reserved_name_escaping() {
     assert_eq!(module_path("self/crate"), "cn_self::cn_crate");
 }
 
-fn test_entry(modules: &[ModuleMeta]) -> OutputFile {
+fn test_entry(modules: &[ModuleMeta], options: &EmitOptions) -> OutputFile {
     let uses_async = canoa_ir::tests_use_async(modules);
     let mut modules: Vec<_> = modules.iter().collect();
     modules.sort_by(|a, b| a.module.cmp(&b.module));
@@ -345,7 +356,7 @@ fn test_entry(modules: &[ModuleMeta]) -> OutputFile {
         ("cn_test_run", "CnTest")
     };
     let mut text = format!(
-        "pub fn cn_test_main(args: impl IntoIterator<Item=std::ffi::OsString>) -> i32 {{ super::cn_rt::{run}(args, &[\n",
+        "pub fn cn_test_main(args: impl IntoIterator<Item=std::ffi::OsString>) -> i32 {{ crate::canoa::cn_rt::{run}(args, &[\n",
     );
     for module in modules {
         for test in &module.tests {
@@ -368,7 +379,7 @@ fn test_entry(modules: &[ModuleMeta]) -> OutputFile {
                 text.push_str(&format!("#[cfg({})] ", printer::condition(cond)));
             }
             text.push_str(&format!(
-                "super::cn_rt::{entry} {{ name: {:?}, file: {:?}, line: {}, run: {body} }},\n",
+                "crate::canoa::cn_rt::{entry} {{ name: {:?}, file: {:?}, line: {}, run: {body} }},\n",
                 test.name,
                 format!("{}.{extension}", module.module),
                 test.line
@@ -376,5 +387,6 @@ fn test_entry(modules: &[ModuleMeta]) -> OutputFile {
         }
     }
     text.push_str("]) }\n");
-    project_file("cn_test.rs", &text)
+    let folder = (options.namespace.as_deref()).map_or(String::new(), |space| format!("{space}/"));
+    project_file(&format!("{folder}cn_test.rs"), &text)
 }

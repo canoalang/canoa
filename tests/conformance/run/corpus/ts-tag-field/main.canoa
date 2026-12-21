@@ -1,0 +1,37 @@
+// POC program `test/ts/tag-field.ns`, ported with the same output. Edit: `enum Content` with
+// `.Variant` values and patterns (S2).
+enum Content { Fixed(text: string), Dynamic(produce: () => string) }
+type Node = { tag: string, content: Content?, kids: Node[] }
+type Tagged = { tag: string, v0: int }
+
+fn leaf(tag: string): Node {
+  return { tag, content: .Fixed(tag), kids: [] }
+}
+
+fn str(c: Content): string {
+  return match (c) {
+    .Fixed(s) => s,
+    .Dynamic(f) => f(),
+  }
+}
+
+export fn main() {
+  let n: Node = { tag: "root", content: null, kids: [leaf("a")] }
+  const copy = n
+  n.tag = "changed"
+  n.kids.push(leaf("b"))
+  print(`${n.tag} ${n.kids.length} ${copy.tag} ${copy.kids.length}`)
+  let t: Tagged = { tag: "x", v0: 1 }
+  const t2 = t
+  t.v0 = 2
+  t.tag = "y"
+  print(`${t.tag}${t.v0} ${t2.tag}${t2.v0}`)
+  let ts: Tagged[] = [t]
+  const ts2 = ts
+  ts[0].v0 = 3
+  print(`${ts[0].v0} ${ts2[0].v0} ${t.v0}`)
+  let c: Content = .Fixed("p")
+  const c2 = c
+  c = .Fixed("q")
+  print(`${str(c)} ${str(c2)}`)
+}

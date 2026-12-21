@@ -1,0 +1,17 @@
+// Wire row `int`, `i8` to `i32`, `u8` to `u32`: decimal digits, `-` for a negative value, no fraction and no exponent.
+import * as json from "std:json"
+
+type Whole = { a: i8, b: i16, c: i32, d: u8, e: u16, f: u32, g: int }
+
+export fn main() {
+  print(json.encode(0))
+  print(json.encode(-12))
+  print(json.encode(9007199254740991))
+  print(json.encode(-9007199254740991))
+  const whole: Whole = { a: -128, b: -32768, c: -2147483648, d: 255, e: 65535, f: 4294967295, g: 100 }
+  const text = json.encode(whole)
+  print(text)
+  print(json.decode<Whole>(text) == .Ok(whole))
+  const big: u32 = 4000000000
+  print(json.encode([big, 0]))
+}

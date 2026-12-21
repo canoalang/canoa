@@ -1,0 +1,13 @@
+// C06: a lambda value that captures a parameter stores it, so the caller's later change stays out of the lambda.
+type User = { name: string }
+
+fn greeter(user: User): () => string {
+  return () => `hi ${user.name}`
+}
+
+export fn main() {
+  let u: User = { name: "Ana" }
+  const greet = greeter(u)
+  u.name = "Bia"
+  print(`${greet()} / ${u.name}`)
+}

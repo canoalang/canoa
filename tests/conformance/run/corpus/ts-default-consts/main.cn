@@ -1,0 +1,45 @@
+// POC program `test/ts/default-consts.ns`, ported with the same output. Edits: enums with `.Variant`
+// patterns and defaults (S2); each `fn` writes a block body and its result type (S5); the named
+// argument `g: Px(1)` becomes the arguments in order with the default of `priority` written out (S18).
+// Decision 63, extended: a default value can be a variant, a list, or a record, and a record field can have one.
+enum Priority { Low, Medium, High }
+enum Gap { Px(size: int), Auto }
+type Style = { size: int = 14, bold: bool = false, color: string = "#000", gap: Gap = .Px(4), tags: string[] = [] }
+type Job = { title: string, priority: Priority = .Medium, style: Style = { bold: true } }
+
+fn name(p: Priority): string {
+  return match (p) {
+    .Low => "low",
+    .Medium => "medium",
+    .High => "high",
+  }
+}
+
+fn gap(g: Gap): string {
+  return match (g) {
+    .Px(n) => `${n}px`,
+    .Auto => "auto",
+  }
+}
+
+fn show(s: Style): string {
+  return `${s.size} ${s.bold} ${s.color} ${gap(s.gap)} ${s.tags.length}`
+}
+
+fn add(title: string, priority: Priority = .High, g: Gap = .Px(8), marks: int[] = [1, 2], style: Style = { size: 10 }): string {
+  return `${title} ${name(priority)} ${gap(g)} ${marks.length} [${show(style)}]`
+}
+
+export fn main() {
+  print(add("a"))
+  print(add("b", .Low, .Auto, [], { color: "red", tags: ["x"] }))
+  print(add("c", .High, .Px(1)))
+  const t: Job = { title: "write" }
+  print(`${t.title} ${name(t.priority)} [${show(t.style)}]`)
+  const u: Job = { title: "ship", priority: .High, style: { size: 20, gap: .Auto } }
+  print(`${u.title} ${name(u.priority)} [${show(u.style)}]`)
+  let s: Style = {}
+  s.tags.push("one")
+  const fresh: Style = {}
+  print(`${s.tags.length} ${fresh.tags.length}`)
+}

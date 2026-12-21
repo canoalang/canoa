@@ -1,0 +1,2 @@
+main.cn:5:69  copy  param-stored  a list of int  values
+1 copy: param-stored 1

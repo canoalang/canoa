@@ -1,0 +1,6 @@
+text Hi
+attrs value=Buy milk placeholder=none size=2
+attrs value=none placeholder=Search size=1
+got input!
+blurred
+true

@@ -1,0 +1,76 @@
+// POC program `test/std/http.ns`, rewritten. Cause: STD; rows S4, S17. The POC called a test server
+// with `fetchText` and `fetchBytes`; no case uses the network (G10, point 11), and `fetch` and `serve`
+// are covered by the contract test of TEST5. This case uses the types of `std:http` (prelude-and-std 19.1 to
+// 19.3), which exist on four targets: `Headers` (names without case, insertion order, `set` keeps the
+// place and the first spelling), `Response.text`, `Response.html`, `Response.json`, `request.text()`,
+// `request.json<T>()`, `response.text()`, `response.json<T>()`, the three kinds of `HttpError`, the
+// option records, and a handler that is tested with `Request` literals. The result of a failed UTF-8
+// read is `invalid UTF-8` with the path `$`. The golden file is new.
+import * as http from "std:http"
+
+type Todo = { id: int, title: string }
+
+fn handle(request: http.Request): http.Response {
+  if (request.path != "/todos") {
+    return http.Response.text(404, "nothing")
+  }
+  match (request.json<Todo>()) {
+    .Ok(todo) => { return http.Response.json(201, todo) },
+    .Err(e) => { return http.Response.text(400, `${e.path} ${e.message}`) },
+  }
+}
+
+fn request(path: string, body: Bytes): http.Request {
+  return { method: "POST", path, query: "", headers: http.Headers(), body }
+}
+
+fn describe(r: http.Response): string {
+  return `${r.status} ${r.headers.get("Content-Type") ?? "-"} ${r.text() ?? "?"}`
+}
+
+fn kindName(e: http.HttpError): string {
+  return match (e.kind) {
+    .Timeout => "Timeout",
+    .Network => "Network",
+    .InvalidUrl => "InvalidUrl",
+  }
+}
+
+export fn main() {
+  let h = http.Headers([["X-Test", "yes"], ["Accept", "a"]])
+  print(h.get("x-test") ?? "none")
+  print(h.get("missing") ?? "none")
+  h.set("x-TEST", "no")
+  h.set("Host", "h")
+  print(h.entries())
+  print(h)
+  print(http.Headers() == http.Headers([]))
+  print(http.Headers([["A", "1"], ["B", "2"]]) == http.Headers([["b", "2"], ["a", "1"]]))
+  print(http.Headers([["A", "1"]]) == http.Headers([["A", "2"]]))
+
+  print(describe(http.Response.text(200, "héllo 😀")))
+  print(describe(http.Response.html(200, "<p>hi</p>")))
+  print(describe(http.Response.json(200, [1, 2])))
+
+  print(describe(handle(request("/todos", "{\"id\": 3, \"title\": \"write\"}".bytes()))))
+  print(describe(handle(request("/todos", "{\"id\": \"x\"}".bytes()))))
+  print(describe(handle(request("/todos", Bytes.from([255, 0])))))
+  print(describe(handle(request("/other", "".bytes()))))
+  const created = handle(request("/todos", "{\"id\": 4, \"title\": \"read\"}".bytes()))
+  print(created.json<Todo>())
+  print(http.Response.text(200, "x").json<Todo>())
+  const binary: http.Response = { status: 200, headers: http.Headers(), body: Bytes.from([0, 255, 128, 10]) }
+  print(binary.text() == null)
+  print(binary.body.length)
+  const other: http.Response = { status: 200, headers: http.Headers(), body: Bytes.from([0, 255, 128, 10]) }
+  print(binary == other)
+
+  const timeout: http.HttpError = { kind: .Timeout, message: "slow" }
+  const same: http.HttpError = { kind: .Timeout, message: "slow" }
+  print(`${kindName(timeout)} ${timeout.message} ${timeout == same}`)
+  print(kindName({ kind: .Network, message: "down" }) + " " + kindName({ kind: .InvalidUrl, message: "not a url" }))
+  const options: http.FetchOptions = { url: "http://example.test/slow", timeoutMs: 300 }
+  print(`${options.url} ${options.method ?? "GET"} ${options.timeoutMs ?? 0} ${options.body == null}`)
+  const serve: http.ServeOptions = { port: 8080 }
+  print(`${serve.host ?? "any"}:${serve.port}`)
+}

@@ -1,0 +1,72 @@
+// Port of the POC program `examples/legacy/l50` (a list of Results: map, split, and `try` that stops at the first Err).
+// Edits: S2 (`AgeError` becomes an enum, variants with a leading dot), S4 (`.Ok`, `.Err`).
+enum AgeError { Negative(age: int), TooOld(age: int) }
+type Split = { good: int[], bad: string[] }
+
+fn check(age: int): Result<int, AgeError> {
+  if (age < 0) { return .Err(.Negative(age)) }
+  if (age > 120) { return .Err(.TooOld(age)) }
+  return .Ok(age)
+}
+
+fn explain(e: AgeError): string {
+  return match (e) {
+    .Negative(n) => `negative ${n}`,
+    .TooOld(n) => `too old ${n}`,
+  }
+}
+
+fn describe(r: Result<int, AgeError>): string {
+  return match (r) {
+    .Ok(v) => `ok ${v}`,
+    .Err(e) => explain(e),
+  }
+}
+
+fn summary(r: Result<int[], AgeError>): string {
+  return match (r) {
+    .Ok(xs) => `all ${xs.length} ok`,
+    .Err(e) => `first error: ${explain(e)}`,
+  }
+}
+
+fn split(rs: Result<int, AgeError>[]): Split {
+  let out: Split = { good: [], bad: [] }
+  for (const r of rs) {
+    match (r) {
+      .Ok(v) => { out.good.push(v) }
+      .Err(e) => { out.bad.push(explain(e)) }
+    }
+  }
+  return out
+}
+
+fn checkAll(ages: int[]): Result<int[], AgeError> {
+  let out: int[] = []
+  for (const a of ages) {
+    const v = try check(a)
+    out.push(v)
+  }
+  return .Ok(out)
+}
+
+fn show(xs: int[]): string {
+  let out = ""
+  for (const x of xs) { out += `${x} ` }
+  return out
+}
+
+export fn main() {
+  const ages = [31, -4, 200, 18, 0, -1]
+  const results = ages.map((a) => check(a))
+  const s = split(results)
+  print(`${show(s.good)}| ${s.bad.length}`)
+  let line = ""
+  for (const b of s.bad) { line += b + "; " }
+  print(line)
+  print(summary(checkAll([31, 18])))
+  print(summary(checkAll(ages)))
+  let copy = results
+  copy[0] = .Err(.Negative(7))
+  print(`${describe(results[0])} / ${describe(copy[0])} / ${results == copy}`)
+}

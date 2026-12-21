@@ -1,0 +1,26 @@
+// A top-level `let` of a plain type as an `&` argument, when the function does not name it (VAL6).
+let total = 0
+let ratio = 0.5
+let on = false
+
+fn add(&n: int, by: int) {
+  n += by
+}
+
+fn double(&x: float): float {
+  x *= 2.0
+  return x
+}
+
+fn flip(&b: bool) {
+  b = !b
+}
+
+export fn main() {
+  add(&total, 2)
+  add(&total, total)
+  print(total)
+  print(double(&ratio))
+  flip(&on)
+  print(`${ratio} ${on}`)
+}

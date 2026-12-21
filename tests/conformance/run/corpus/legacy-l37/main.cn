@@ -1,0 +1,47 @@
+// Port of the POC program `examples/legacy/l37` (permutations by backtracking with `&` lists).
+// Edits: S1 (`0..n - 1` becomes `0..<n`), S3 (`current: &int[]` becomes `&current: int[]`, the same for
+// `used` and `out`).
+fn permute(items: int[], &current: int[], &used: bool[], &out: int[][]) {
+  if (current.length == items.length) {
+    out.push(current)
+    return
+  }
+  for (const i of 0..<items.length) {
+    if (!used[i]) {
+      used[i] = true
+      current.push(items[i])
+      permute(items, &current, &used, &out)
+      current.pop()
+      used[i] = false
+    }
+  }
+}
+
+fn allPermutations(items: int[]): int[][] {
+  let out: int[][] = []
+  let used: bool[] = []
+  for (const x of items) { used.push(false) }
+  let current: int[] = []
+  permute(items, &current, &used, &out)
+  return out
+}
+
+fn show(xs: int[]): string {
+  let line = ""
+  for (const x of xs) { line += `${x}` }
+  return line
+}
+
+export fn main() {
+  const perms = allPermutations([1, 2, 3])
+  let line = ""
+  for (const p of perms) { line += show(p) + " " }
+  print(`${perms.length}: ${line}`)
+  const four = allPermutations([1, 2, 3, 4])
+  print(`${four.length} ${show(four[0])} ${show(four[11])} ${show(four[23])}`)
+  let evens = 0
+  for (const p of four) {
+    if (p[0] % 2 == 0) { evens++ }
+  }
+  print(`${evens} ${allPermutations([]).length} ${allPermutations([9]).length}`)
+}

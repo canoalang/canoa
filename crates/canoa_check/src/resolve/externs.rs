@@ -39,13 +39,6 @@ pub(super) fn signatures(files: &[ResolveInput<'_>], configs: &Configs, sigs: &m
             }
             if let Some(message) = no_native_form(result, sigs) {
                 refuse(DeclPart::Result, "boundary-type", message);
-            } else if matches!(result, Ty::Named(def, args) if def.file.is_declaration() && args.iter().any(is_function))
-            {
-                refuse(
-                    DeclPart::Result,
-                    "not-supported-yet",
-                    later("A function value in the `Result` of an `extern fn`"),
-                );
             }
             // A host function name is unique in a build unit (types, section 12.4).
             let same = hosts.entry(&declaration.name).or_default();

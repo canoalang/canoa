@@ -1,0 +1,24 @@
+fn occursAt(cs: char[], ts: char[], p: int): bool {
+  if (p < 0 || p + ts.length > cs.length) {
+    return false
+  }
+  for (const j of 0..<ts.length) {
+    if (cs[p + j] != ts[j]) {
+      return false
+    }
+  }
+  return true
+}
+
+export fn indexOfRef(s: string, t: string): int? {
+  const cs = s.chars()
+  const ts = t.chars()
+  let p = 0
+  while (p + ts.length <= cs.length) {
+    if (occursAt(cs, ts, p)) {
+      return p
+    }
+    p += 1
+  }
+  return null
+}

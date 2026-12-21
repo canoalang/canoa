@@ -1,0 +1,5 @@
+FAILED assert with a message: arithmetic broke at checks.cn:3
+FAILED assert without a message: assertion failed at checks.cn:8
+FAILED equal numbers: expected 3, got 2 at checks.cn:13
+FAILED equal strings: expected "say hi", got "say \"hi\"" at checks.cn:17
+ok a test that passes after the failures

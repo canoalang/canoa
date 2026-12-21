@@ -1,0 +1,25 @@
+// A narrowing fact of a top-level `let` ends at the read of a foreign member, which can run a getter.
+import { el } from "ts:./lib.ts"
+
+type User = { name: string }
+
+let current: User? = null
+
+fn plain() {
+  if (current != null) {
+    print(current.name)
+  }
+}
+
+fn foreignRead() {
+  if (current != null) {
+    const width: int = el.width
+    print(width)
+    print(current.name) //~ optional-member
+  }
+}
+
+export fn main() {
+  plain()
+  foreignRead()
+}

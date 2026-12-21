@@ -1,0 +1,40 @@
+// Port of the POC program `examples/legacy/l15` (spread builds new lists: merge sort with `[...a, x]`).
+// Edits: S13 (`xs.length / 2` becomes `xs.length.div(2)`), S1 (`0..n - 1` becomes `0..<n`).
+fn merge(a: int[], b: int[]): int[] {
+  let out: int[] = []
+  let i = 0
+  let j = 0
+  while (i < a.length && j < b.length) {
+    if (a[i] <= b[j]) { out = [...out, a[i]]; i++ } else { out = [...out, b[j]]; j++ }
+  }
+  while (i < a.length) { out = [...out, a[i]]; i++ }
+  while (j < b.length) { out = [...out, b[j]]; j++ }
+  return out
+}
+
+fn mergeSort(xs: int[]): int[] {
+  if (xs.length <= 1) { return xs }
+  const mid = xs.length.div(2)
+  let left: int[] = []
+  let right: int[] = []
+  for (const i of 0..<xs.length) {
+    if (i < mid) { left = [...left, xs[i]] } else { right = [...right, xs[i]] }
+  }
+  return merge(mergeSort(left), mergeSort(right))
+}
+
+fn show(xs: int[]): string {
+  let out = ""
+  for (const x of xs) { out += `${x} ` }
+  return out
+}
+
+export fn main() {
+  const data = [9, 4, 7, 1, 8, 2, 4]
+  const sorted = mergeSort(data)
+  print(show(sorted))
+  print(show(data))
+  const extended = [0, ...sorted, 100]
+  print(`${extended.length} ${extended[0]} ${extended[extended.length - 1]} ${sorted.length}`)
+  print(`${sorted == mergeSort(sorted)} ${data == sorted}`)
+}

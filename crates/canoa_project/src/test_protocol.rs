@@ -82,22 +82,6 @@ pub fn parse_test_run(
         restart: (next < tests.len()).then_some(next),
     }
 }
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TestComparison {
-    pub passed: bool,
-    pub differs: bool,
-}
-pub fn compare_test_results(results: &[&TestResult]) -> TestComparison {
-    let differs = results.first().is_some_and(|first| {
-        results
-            .iter()
-            .any(|r| r.line != first.line || r.output != first.output)
-    });
-    TestComparison {
-        passed: !results.is_empty() && !differs && results.iter().all(|r| r.ok),
-        differs,
-    }
-}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -159,15 +143,5 @@ mod tests {
         assert!(r.results[0].line.ends_with(b"signal 9"));
         assert_eq!(r.results[0].output, b"\xffno newline");
         assert!(r.results[0].stderr.starts_with(b"5\n"));
-    }
-    #[test]
-    fn failures_and_output_differences_fail() {
-        let r = parse_test_run(&cases()[..1], 0, TestExit::Code(0), b"ok one\n", b"");
-        let mut other = r.results[0].clone();
-        assert!(compare_test_results(&[&r.results[0], &other]).passed);
-        other.output.push(0xff);
-        assert!(compare_test_results(&[&r.results[0], &other]).differs);
-        other.ok = false;
-        assert!(!compare_test_results(&[&other, &other]).passed);
     }
 }

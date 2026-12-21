@@ -1,0 +1,32 @@
+// POC program `test/ts/runtime-names.ns`, ported with the same output. Edits: `a.length - b.length`
+// of strings is `a.count() - b.count()` (S6); block bodies (S5); the comparator `(a, b) => a < b`
+// is `(a, b) => a - b` (S8); the empty map is `Map()` with its type (S9).
+// Names of the user that the runtimes also use (`text`, `compare`, `eq`, `get`, `keys`, `sort`, `split`) are free.
+fn compare(a: string, b: string): int {
+  return a.count() - b.count()
+}
+
+fn eq(a: int, b: int): bool {
+  return a == b
+}
+
+fn show(text: string, keys: int[]): string {
+  const get = keys.length
+  const split = `${text}:${get}`
+  return `${split} ${1.5} ${text == "x"} ${text < "y"}`
+}
+
+export fn main() {
+  print(show("x", [1, 2]))
+  print(compare("abc", "a"))
+  print(eq(2, 2))
+  let sort = [3, 1, 2]
+  sort.sort((a, b) => a - b)
+  print(sort)
+  const split = "a,b".split(",")
+  print(split)
+  let m: Map<string, int> = Map()
+  m.set("k", 1)
+  const keys = m.keys()
+  print(keys)
+}

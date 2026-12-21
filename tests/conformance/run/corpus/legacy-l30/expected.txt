@@ -1,0 +1,3 @@
+islands 3 2 3 1 
+after sinking 2 2 3 1 
+original 3 2 3 1 

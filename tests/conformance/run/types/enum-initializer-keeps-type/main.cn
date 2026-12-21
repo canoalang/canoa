@@ -1,0 +1,10 @@
+// Only an optional narrows at its initializer: each variant of an enum stays possible.
+enum Phase { Idle, Running(step: int), Done }
+export fn main() {
+  let phase = Phase.Running(1)
+  match (phase) {
+    .Running(step) => { phase = .Done; print(step) }
+    _ => { print("no") }
+  }
+  print(phase)
+}

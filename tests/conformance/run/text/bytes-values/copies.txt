@@ -1,0 +1,16 @@
+main.cn:24:10  copy  param-stored  one T  a
+main.cn:24:15  copy  param-stored  one T  b
+main.cn:76:15  copy  used-later  one Bytes  b
+main.cn:76:20  copy  used-later  one Bytes  other
+main.cn:77:36  copy  used-later  one Bytes  b
+main.cn:78:36  copy  used-later  one Bytes  other
+main.cn:80:36  copy  used-later  one Bytes  taken
+main.cn:82:20  copy  used-later  one Bytes  b
+main.cn:82:37  copy  used-later  one Bytes  other
+main.cn:83:16  copy  used-later  one Bytes  b
+main.cn:83:19  copy  used-later  one Bytes  taken
+main.cn:89:20  copy  used-later  one Bytes  b
+main.cn:91:28  copy  used-later  one Bytes  b
+main.cn:94:10  copy  cannot-move  one Bytes  header
+main.cn:95:18  copy  changes-while-viewed  one Bytes  last
+15 copies: used-later 11, cannot-move 1, changes-while-viewed 1, param-stored 2

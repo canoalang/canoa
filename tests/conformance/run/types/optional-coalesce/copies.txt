@@ -1,0 +1,7 @@
+main.canoa:22:20  copy  used-later  one Note  original ?? { text: "fallback" }
+main.canoa:27:21  copy  used-later  one Note  missing ?? { text: "fresh" }
+main.canoa:32:9  copy  used-later  one string?  saved
+main.canoa:34:9  copy  used-later  one string  saved ?? `value: ${fallback()}`
+main.canoa:40:9  copy  used-later  one string  saved ?? `number: ${7}`
+main.canoa:42:9  copy  used-later  one string  saved ?? text(null)
+6 copies: used-later 6

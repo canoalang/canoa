@@ -1,0 +1,43 @@
+// POC program `test/ts/lazy-let.ns`, ported with the same output. Edit: the parameter `c: &Counter`
+// is `&c: Counter` (S3).
+type Counter = { n: int, log: string[] }
+
+let calls = 0
+let counter: Counter = makeCounter()
+let total = start() + 1
+const label = "x"
+
+fn makeCounter(): Counter {
+  print("makeCounter")
+  return { n: 0, log: [] }
+}
+
+fn start(): int {
+  print("start")
+  return 10
+}
+
+fn bump(&c: Counter) {
+  c.n++
+}
+
+fn note(s: string) {
+  counter.log.push(s)
+  calls++
+}
+
+export fn main() {
+  print("main")
+  const before = counter
+  note("a")
+  note("b")
+  counter.n = 5
+  counter.n += 2
+  bump(&counter)
+  total += 1
+  total = total * 2
+  print(`${counter.n} ${counter.log.length} ${calls} ${total}`)
+  print(`${before.n} ${before.log.length} ${label}`)
+  counter = { n: 100, log: [] }
+  print(`${counter.n} ${before.n}`)
+}

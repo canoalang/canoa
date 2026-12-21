@@ -19,8 +19,8 @@ usage: canoa_conformance [options] [filter...]
   --bench [workload...]            run release benchmarks (default: every workload)
   --random <file>                  run the random program of each seed (TEST7)
   --random-search <first> <count>  run the random programs of a seed range
-  --mode <mode>                   normal, ownership-off, facts-conservative (repeatable)
-                                   default: all three; probe/probe-off await instrumentation
+  --mode <mode>                   normal, ownership-off, facts-conservative, probe, probe-off (repeatable)
+                                   default: all five; probe and probe-off run on ts and kotlin only
   --jobs <n>                      maximum concurrent builds and runs
   --json <path>                   JSON report (default target/conformance/report.json)
   --bless                          write golden files where every target gives the same result
@@ -45,7 +45,15 @@ pub enum Mode {
 }
 
 impl Mode {
-    pub const AVAILABLE: [Self; 3] = [Self::Normal, Self::OwnershipOff, Self::FactsConservative];
+    /// The modes that the runner takes: lowering writes the probe lines of `BuildOptions::probe`, and the
+    /// comparison of section 6.6, item 5 is in `suite::probe_problems`.
+    pub const AVAILABLE: [Self; 5] = [
+        Self::Normal,
+        Self::OwnershipOff,
+        Self::FactsConservative,
+        Self::Probe,
+        Self::ProbeOff,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -66,12 +74,16 @@ impl Mode {
             "probe-off" => Self::ProbeOff,
             _ => return Err(format!("unknown mode {name}")),
         };
-        if matches!(mode, Self::Probe | Self::ProbeOff) {
-            return Err(format!(
-                "mode {name} requires lowerer probe instrumentation (M2-15); available only on ts and kotlin once wired"
-            ));
-        }
         Ok(mode)
+    }
+
+    /// The modes whose builds write probe lines. They exist on TypeScript and Kotlin only (testing, section 8.2).
+    pub fn probes(self) -> bool {
+        matches!(self, Self::Probe | Self::ProbeOff)
+    }
+
+    pub fn runs_on(self, target: Target) -> bool {
+        !self.probes() || matches!(target, Target::Ts | Target::Kotlin)
     }
 }
 
@@ -294,6 +306,18 @@ pub fn parse(args: Vec<OsString>) -> Result<Options, String> {
             "--self-test uses hand-made normal programs; compiler modes require suite cases".into(),
         );
     }
+    // An explicit probe mode with only targets that have no probe lines would pass with no run (section 8.2).
+    if explicit_mode
+        && let Some(mode) = options.modes.iter().find(|mode| mode.probes())
+        && !targets(&options)
+            .into_iter()
+            .any(|target| mode.runs_on(target))
+    {
+        return Err(format!(
+            "--mode {} runs on ts and kotlin only; select one of them with --target",
+            mode.name()
+        ));
+    }
     Ok(options)
 }
 
@@ -388,6 +412,19 @@ mod tests {
     }
 
     #[test]
+    fn a_probe_mode_needs_a_target_with_probe_lines() {
+        for args in [
+            ["--mode=probe", "--target=rust"],
+            ["--mode=probe-off", "--target=swift"],
+        ] {
+            let error = parse_all(&args).expect_err("a probe mode with no run must fail");
+            assert!(error.contains("ts and kotlin only"), "{error}");
+        }
+        assert!(parse_all(&["--mode=probe", "--target=rust", "--target=kotlin"]).is_ok());
+        assert!(parse_all(&["--target=rust"]).is_ok());
+    }
+
+    #[test]
     fn legacy_mode_flags_cannot_combine_two_compiler_changes() {
         let error = parse_all(&["--ownership=off", "--facts=conservative"])
             .expect_err("legacy flags must select one mode, not create an unreported hybrid");
@@ -414,16 +451,20 @@ mod tests {
             "--mode=normal",
         ])
         .unwrap();
-        assert_eq!(options.modes, Mode::AVAILABLE);
+        assert_eq!(
+            options.modes,
+            [Mode::Normal, Mode::OwnershipOff, Mode::FactsConservative]
+        );
         assert_eq!(parse_all(&["--mode=normal"]).unwrap().modes, [Mode::Normal]);
     }
 
     #[test]
-    fn unavailable_probes_fail_with_an_actionable_usage_error() {
-        for mode in ["probe", "probe-off"] {
-            let error = parse_all(&["--mode", mode]).unwrap_err();
-            assert!(error.contains("lowerer probe instrumentation"), "{error}");
-            assert!(error.contains("ts and kotlin"), "{error}");
+    fn the_probe_modes_run_on_typescript_and_kotlin_only() {
+        let options = parse_all(&["--mode", "probe-off", "--mode", "probe"]).unwrap();
+        assert_eq!(options.modes, [Mode::Probe, Mode::ProbeOff]);
+        for mode in options.modes {
+            assert!(mode.runs_on(Target::Ts) && mode.runs_on(Target::Kotlin));
+            assert!(!mode.runs_on(Target::Rust) && !mode.runs_on(Target::Swift));
         }
     }
 

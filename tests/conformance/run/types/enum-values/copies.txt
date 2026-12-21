@@ -1,0 +1,5 @@
+main.canoa:23:16  copy  used-later  a list of Stage  values
+main.canoa:40:18  copy  used-later  one Row  row
+main.canoa:44:22  copy  used-later  one Row  snapshot
+main.canoa:44:32  copy  used-later  one Row  row
+4 copies: used-later 4

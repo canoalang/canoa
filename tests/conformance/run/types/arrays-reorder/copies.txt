@@ -1,0 +1,5 @@
+main.cn:6:17  copy  changes-while-viewed  a list of int  values
+main.cn:24:15  copy  changes-while-viewed  a list of Note  notes
+main.cn:25:14  copy  cannot-move  one Note  notes.first()!
+main.cn:32:20  copy  changes-while-viewed  a list of int[]  nested
+4 copies: cannot-move 1, changes-while-viewed 3

@@ -1,0 +1,9 @@
+// A result of `main` outside 0 to 255 traps with `conversion out of range`, after the output is flushed.
+fn status(n: int): int {
+  return 250 + n
+}
+
+export fn main(): int {
+  print("done")
+  return status(6)
+}

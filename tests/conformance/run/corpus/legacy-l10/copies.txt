@@ -1,0 +1,4 @@
+main.cn:37:25  copy  used-later  a list of int  xs
+main.cn:38:26  copy  used-later  a list of int  xs
+main.cn:39:37  copy  used-later  a list of int  xs
+3 copies: used-later 3

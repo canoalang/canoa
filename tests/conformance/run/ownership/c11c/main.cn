@@ -1,0 +1,16 @@
+// C11c: nothing moves out of an `&` parameter, so `take` returns a copy and leaves an empty array behind.
+type State = { items: int[] }
+
+fn take(&s: State): int[] {
+  const items = s.items
+  s.items = []
+  return items
+}
+
+export fn main() {
+  let s: State = { items: [1, 2] }
+  let got = take(&s)
+  got.push(3)
+  print(got.join(","))
+  print(s.items.length)
+}

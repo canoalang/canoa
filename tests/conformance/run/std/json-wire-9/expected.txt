@@ -1,0 +1,6 @@
+"Green"
+7
+"dark\"mode"
+{"color":"Red","level":1,"mode":"light"}
+true
+["Green","Red"]

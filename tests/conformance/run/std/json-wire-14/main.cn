@@ -1,0 +1,21 @@
+// Wire row `Map<K, V>` with `K` not `string`: an array of `[key, value]` arrays in insertion order; the key is written by its own row.
+import * as json from "std:json"
+
+enum Color { Red, Green }
+type Wide = { table: Map<i64, string> }
+
+export fn main() {
+  const codes: Map<int, bool> = Map([[5, true], [4, false]])
+  print(json.encode(codes))
+  const flags: Map<bool, int> = Map([[true, 1], [false, 0]])
+  print(json.encode(flags))
+  const colors: Map<Color, string> = Map([[Color.Green, "g"], [Color.Red, "r"]])
+  print(json.encode(colors))
+  const letters: Map<char, int> = Map([['b', 2], ['a', 1]])
+  print(json.encode(letters))
+  const wide: Wide = { table: Map([[9007199254740993, "big"]]) }
+  print(json.encode(wide))
+  const empty: Map<int, int> = Map()
+  print(json.encode(empty))
+  print(json.decode<Map<int, bool>>(json.encode(codes)) == .Ok(codes))
+}

@@ -1,0 +1,5 @@
+extern fn half(n: int): int {
+  swift`{ let unused = 1; return n / 2 }()` //~ target-text-warning
+}
+
+export fn main() { print(half(4)) }

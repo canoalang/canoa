@@ -1,0 +1,4 @@
+{
+  "src": ".",
+  "targets": { "ts": { "platform": "node" } }
+}

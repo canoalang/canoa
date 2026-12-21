@@ -1,0 +1,56 @@
+// Port of the POC program `examples/legacy/l08` (merge of sorted lists of records, then merge sort).
+// Edits: S13 (`xs.length / 2` becomes `xs.length.div(2)`), S1 (`0..n - 1` becomes `0..<n`).
+type Item = { name: string, price: int }
+
+fn merge(a: Item[], b: Item[]): Item[] {
+  let out: Item[] = []
+  let i = 0
+  let j = 0
+  while (i < a.length && j < b.length) {
+    if (b[j].price < a[i].price) {
+      out.push(b[j])
+      j += 1
+    } else {
+      out.push(a[i])
+      i += 1
+    }
+  }
+  while (i < a.length) {
+    out.push(a[i])
+    i += 1
+  }
+  while (j < b.length) {
+    out.push(b[j])
+    j += 1
+  }
+  return out
+}
+
+fn mergeSort(xs: Item[]): Item[] {
+  if (xs.length <= 1) { return xs }
+  const mid = xs.length.div(2)
+  let left: Item[] = []
+  let right: Item[] = []
+  for (const i of 0..<xs.length) {
+    if (i < mid) { left.push(xs[i]) } else { right.push(xs[i]) }
+  }
+  return merge(mergeSort(left), mergeSort(right))
+}
+
+fn names(xs: Item[]): string {
+  let s = ""
+  for (const x of xs) { s += `${x.name}:${x.price} ` }
+  return s
+}
+
+export fn main() {
+  const shop: Item[] = [{ name: "pen", price: 2 }, { name: "book", price: 9 }, { name: "bag", price: 30 }]
+  const web: Item[] = [{ name: "ink", price: 2 }, { name: "mug", price: 9 }, { name: "map", price: 12 }, { name: "tent", price: 80 }]
+  print(names(merge(shop, web)))
+  print(names(merge(web, shop)))
+  const none: Item[] = []
+  print(`${merge(none, shop) == shop} ${merge(shop, none).length}`)
+  const mixed: Item[] = [{ name: "e", price: 5 }, { name: "a", price: 1 }, { name: "d", price: 5 }, { name: "c", price: 3 }, { name: "b", price: 1 }]
+  print(names(mergeSort(mixed)))
+  print(names(mixed))
+}

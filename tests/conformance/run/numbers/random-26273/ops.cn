@@ -1,0 +1,238 @@
+export fn addInt(a: int, b: int): int { return a + b }
+export fn subInt(a: int, b: int): int { return a - b }
+export fn mulInt(a: int, b: int): int { return a * b }
+export fn divInt(a: int, b: int): int { return a.div(b) }
+export fn remInt(a: int, b: int): int { return a % b }
+export fn fdivInt(a: int, b: int): float { return a / b }
+export fn powInt(a: int, b: int): int { return a ** b }
+export fn mathRound(a: float): int { return Math.round(a) }
+export fn mathFloor(a: float): int { return Math.floor(a) }
+export fn mathTrunc(a: float): int { return Math.trunc(a) }
+export fn mathCeil(a: float): int { return Math.ceil(a) }
+export fn c_div(a: i32, b: i32): i32 { return a.div(b) }
+export fn c_sub(a: i32, b: i32): i32 { return a - b }
+export fn c_mul(a: i32, b: i32): i32 { return a * b }
+export fn c_add(a: i32, b: i32): i32 { return a + b }
+export fn c_rem(a: i32, b: i32): i32 { return a % b }
+export fn w_div_i32(a: i32, b: i32): i32 { return a.div(b) }
+export fn w_sub_u32(a: u32, b: u32): u32 { return a - b }
+export fn w_rem_i64(a: i64, b: i64): i64 { return a % b }
+export fn w_add_u64(a: u64, b: u64): u64 { return a + b }
+export fn w_rem_i32(a: i32, b: i32): i32 { return a % b }
+export fn w_shr_i64(a: i64, n: int): i64 { return a >> n }
+export fn w_mul_u32(a: u32, b: u32): u32 { return a * b }
+export fn w_div_u8(a: u8, b: u8): u8 { return a.div(b) }
+export fn w_div_i16(a: i16, b: i16): i16 { return a.div(b) }
+export fn w_shl_u16(a: u16, n: int): u16 { return a << n }
+export fn w_xor_u32(a: u32, b: u32): u32 { return a ^ b }
+export fn w_div_u16(a: u16, b: u16): u16 { return a.div(b) }
+export fn w_shr_u8(a: u8, n: int): u8 { return a >> n }
+export fn w_xor_u64(a: u64, b: u64): u64 { return a ^ b }
+export fn w_and_u8(a: u8, b: u8): u8 { return a & b }
+export fn w_shl_u8(a: u8, n: int): u8 { return a << n }
+export fn w_xor_i32(a: i32, b: i32): i32 { return a ^ b }
+export fn w_xor_i16(a: i16, b: i16): i16 { return a ^ b }
+export fn w_add_i64(a: i64, b: i64): i64 { return a + b }
+export fn w_sub_u64(a: u64, b: u64): u64 { return a - b }
+export fn w_rem_u32(a: u32, b: u32): u32 { return a % b }
+export fn w_sub_u8(a: u8, b: u8): u8 { return a - b }
+export fn w_shl_i8(a: i8, n: int): i8 { return a << n }
+export fn w_or_i16(a: i16, b: i16): i16 { return a | b }
+export fn w_and_i8(a: i8, b: i8): i8 { return a & b }
+export fn w_or_u8(a: u8, b: u8): u8 { return a | b }
+export fn w_and_i64(a: i64, b: i64): i64 { return a & b }
+export fn w_rem_i16(a: i16, b: i16): i16 { return a % b }
+export fn w_xor_u8(a: u8, b: u8): u8 { return a ^ b }
+export fn w_shl_u64(a: u64, n: int): u64 { return a << n }
+export fn w_add_u8(a: u8, b: u8): u8 { return a + b }
+export fn w_div_u32(a: u32, b: u32): u32 { return a.div(b) }
+export fn w_or_u16(a: u16, b: u16): u16 { return a | b }
+export fn w_and_u16(a: u16, b: u16): u16 { return a & b }
+export fn w_mul_i8(a: i8, b: i8): i8 { return a * b }
+export fn w_mul_i32(a: i32, b: i32): i32 { return a * b }
+export fn w_mul_u64(a: u64, b: u64): u64 { return a * b }
+export fn w_add_i16(a: i16, b: i16): i16 { return a + b }
+export fn w_shr_u16(a: u16, n: int): u16 { return a >> n }
+export fn w_div_i64(a: i64, b: i64): i64 { return a.div(b) }
+export fn w_or_i8(a: i8, b: i8): i8 { return a | b }
+export fn w_sub_i64(a: i64, b: i64): i64 { return a - b }
+export fn w_rem_i8(a: i8, b: i8): i8 { return a % b }
+export fn w_or_i32(a: i32, b: i32): i32 { return a | b }
+export fn w_sub_i32(a: i32, b: i32): i32 { return a - b }
+export fn w_mul_u16(a: u16, b: u16): u16 { return a * b }
+export fn w_and_u32(a: u32, b: u32): u32 { return a & b }
+export fn w_shr_i32(a: i32, n: int): i32 { return a >> n }
+export fn w_div_i8(a: i8, b: i8): i8 { return a.div(b) }
+export fn w_shr_i8(a: i8, n: int): i8 { return a >> n }
+export fn w_add_i8(a: i8, b: i8): i8 { return a + b }
+export fn w_shr_u32(a: u32, n: int): u32 { return a >> n }
+export fn w_add_u16(a: u16, b: u16): u16 { return a + b }
+export fn w_add_i32(a: i32, b: i32): i32 { return a + b }
+export fn w_and_u64(a: u64, b: u64): u64 { return a & b }
+export fn w_rem_u8(a: u8, b: u8): u8 { return a % b }
+export fn w_shl_i32(a: i32, n: int): i32 { return a << n }
+export fn w_xor_u16(a: u16, b: u16): u16 { return a ^ b }
+export fn w_xor_i64(a: i64, b: i64): i64 { return a ^ b }
+export fn w_or_u32(a: u32, b: u32): u32 { return a | b }
+export fn w_shr_u64(a: u64, n: int): u64 { return a >> n }
+export fn w_rem_u64(a: u64, b: u64): u64 { return a % b }
+export fn w_sub_i16(a: i16, b: i16): i16 { return a - b }
+export fn w_div_u64(a: u64, b: u64): u64 { return a.div(b) }
+export fn w_or_u64(a: u64, b: u64): u64 { return a | b }
+export fn w_shr_i16(a: i16, n: int): i16 { return a >> n }
+export fn w_shl_i16(a: i16, n: int): i16 { return a << n }
+export fn w_or_i64(a: i64, b: i64): i64 { return a | b }
+export fn w_add_u32(a: u32, b: u32): u32 { return a + b }
+export fn w_mul_u8(a: u8, b: u8): u8 { return a * b }
+export fn w_and_i16(a: i16, b: i16): i16 { return a & b }
+export fn w_shl_u32(a: u32, n: int): u32 { return a << n }
+export fn w_and_i32(a: i32, b: i32): i32 { return a & b }
+export fn w_sub_i8(a: i8, b: i8): i8 { return a - b }
+export fn w_mul_i16(a: i16, b: i16): i16 { return a * b }
+export fn w_sub_u16(a: u16, b: u16): u16 { return a - b }
+export fn w_xor_i8(a: i8, b: i8): i8 { return a ^ b }
+export fn w_rem_u16(a: u16, b: u16): u16 { return a % b }
+export fn w_mul_i64(a: i64, b: i64): i64 { return a * b }
+export fn w_shl_i64(a: i64, n: int): i64 { return a << n }
+export fn wrap_i32_i8(a: i32): i8 { return i8.wrap(a) }
+export fn tofloat_i32(a: i32): float { return float(a) }
+export fn wrap_i32_u16(a: i32): u16 { return u16.wrap(a) }
+export fn wrap_u64_i64(a: u64): i64 { return i64.wrap(a) }
+export fn wrap_i64_u8(a: i64): u8 { return u8.wrap(a) }
+export fn wrap_u64_i8(a: u64): i8 { return i8.wrap(a) }
+export fn conv_u32_u64(a: u32): u64 { return u64(a) }
+export fn wrap_u32_u64(a: u32): u64 { return u64.wrap(a) }
+export fn tofloat_i64(a: i64): float { return float(a) }
+export fn conv_i16_u32(a: i16): u32 { return u32(a) }
+export fn wrap_i16_u32(a: i16): u32 { return u32.wrap(a) }
+export fn wrap_u32_i8(a: u32): i8 { return i8.wrap(a) }
+export fn wrap_i16_u8(a: i16): u8 { return u8.wrap(a) }
+export fn conv_u64_u32(a: u64): u32 { return u32(a) }
+export fn wrap_u64_u32(a: u64): u32 { return u32.wrap(a) }
+export fn tofloat_u64(a: u64): float { return float(a) }
+export fn conv_i16_i32(a: i16): i32 { return i32(a) }
+export fn wrap_i16_i32(a: i16): i32 { return i32.wrap(a) }
+export fn tofloat_u32(a: u32): float { return float(a) }
+export fn wrap_i16_i8(a: i16): i8 { return i8.wrap(a) }
+export fn conv_u32_u32(a: u32): u32 { return u32(a) }
+export fn wrap_u32_u32(a: u32): u32 { return u32.wrap(a) }
+export fn conv_i16_u64(a: i16): u64 { return u64(a) }
+export fn wrap_i16_u64(a: i16): u64 { return u64.wrap(a) }
+export fn wrap_i8_u8(a: i8): u8 { return u8.wrap(a) }
+export fn conv_i32_int(a: i32): int { return int(a) }
+export fn wrap_i32_u32(a: i32): u32 { return u32.wrap(a) }
+export fn wrap_u64_u16(a: u64): u16 { return u16.wrap(a) }
+export fn conv_u32_u8(a: u32): u8 { return u8(a) }
+export fn wrap_u32_u8(a: u32): u8 { return u8.wrap(a) }
+export fn conv_u64_u16(a: u64): u16 { return u16(a) }
+export fn conv_i8_i64(a: i8): i64 { return i64(a) }
+export fn wrap_i8_i64(a: i8): i64 { return i64.wrap(a) }
+export fn wrap_i64_i32(a: i64): i32 { return i32.wrap(a) }
+export fn conv_u16_i16(a: u16): i16 { return i16(a) }
+export fn wrap_u16_i16(a: u16): i16 { return i16.wrap(a) }
+export fn wrap_i32_u64(a: i32): u64 { return u64.wrap(a) }
+export fn conv_i16_int(a: i16): int { return int(a) }
+export fn tofloat_i16(a: i16): float { return float(a) }
+export fn wrap_u16_i8(a: u16): i8 { return i8.wrap(a) }
+export fn wrap_i8_u32(a: i8): u32 { return u32.wrap(a) }
+export fn wrap_u16_u8(a: u16): u8 { return u8.wrap(a) }
+export fn conv_u16_int(a: u16): int { return int(a) }
+export fn conv_int_i64(a: int): i64 { return i64(a) }
+export fn wrap_int_i64(a: int): i64 { return i64.wrap(a) }
+export fn conv_u8_u32(a: u8): u32 { return u32(a) }
+export fn wrap_u8_u32(a: u8): u32 { return u32.wrap(a) }
+export fn wrap_u32_u16(a: u32): u16 { return u16.wrap(a) }
+export fn wrap_i64_i16(a: i64): i16 { return i16.wrap(a) }
+export fn conv_i8_u64(a: i8): u64 { return u64(a) }
+export fn wrap_i8_u64(a: i8): u64 { return u64.wrap(a) }
+export fn tofloat_i8(a: i8): float { return float(a) }
+export fn conv_u32_u16(a: u32): u16 { return u16(a) }
+export fn conv_i32_i64(a: i32): i64 { return i64(a) }
+export fn wrap_i32_i64(a: i32): i64 { return i64.wrap(a) }
+export fn wrap_i64_u32(a: i64): u32 { return u32.wrap(a) }
+export fn wrap_int_i16(a: int): i16 { return i16.wrap(a) }
+export fn conv_u32_int(a: u32): int { return int(a) }
+export fn conv_u8_i16(a: u8): i16 { return i16(a) }
+export fn wrap_u8_i16(a: u8): i16 { return i16.wrap(a) }
+export fn wrap_u32_i32(a: u32): i32 { return i32.wrap(a) }
+export fn conv_u8_u8(a: u8): u8 { return u8(a) }
+export fn wrap_u8_u8(a: u8): u8 { return u8.wrap(a) }
+export fn conv_i64_u64(a: i64): u64 { return u64(a) }
+export fn wrap_i64_u64(a: i64): u64 { return u64.wrap(a) }
+export fn conv_u16_u16(a: u16): u16 { return u16(a) }
+export fn wrap_u16_u16(a: u16): u16 { return u16.wrap(a) }
+export fn conv_u8_u64(a: u8): u64 { return u64(a) }
+export fn wrap_u8_u64(a: u8): u64 { return u64.wrap(a) }
+export fn tofloat_u8(a: u8): float { return float(a) }
+export fn wrap_u8_i8(a: u8): i8 { return i8.wrap(a) }
+export fn wrap_int_u16(a: int): u16 { return u16.wrap(a) }
+export fn wrap_u64_i32(a: u64): i32 { return i32.wrap(a) }
+export fn conv_u8_i64(a: u8): i64 { return i64(a) }
+export fn wrap_u8_i64(a: u8): i64 { return i64.wrap(a) }
+export fn wrap_int_i32(a: int): i32 { return i32.wrap(a) }
+export fn tofloat_u16(a: u16): float { return float(a) }
+export fn tofloat_int(a: int): float { return float(a) }
+export fn conv_u16_u32(a: u16): u32 { return u32(a) }
+export fn wrap_u16_u32(a: u16): u32 { return u32.wrap(a) }
+export fn conv_u8_i8(a: u8): i8 { return i8(a) }
+export fn conv_u16_i32(a: u16): i32 { return i32(a) }
+export fn wrap_u16_i32(a: u16): i32 { return i32.wrap(a) }
+export fn conv_i8_u16(a: i8): u16 { return u16(a) }
+export fn wrap_i8_u16(a: i8): u16 { return u16.wrap(a) }
+export fn conv_u8_int(a: u8): int { return int(a) }
+export fn wrap_int_u32(a: int): u32 { return u32.wrap(a) }
+export fn wrap_u64_u8(a: u64): u8 { return u8.wrap(a) }
+export fn conv_i8_i16(a: i8): i16 { return i16(a) }
+export fn wrap_i8_i16(a: i8): i16 { return i16.wrap(a) }
+export fn conv_i8_i32(a: i8): i32 { return i32(a) }
+export fn wrap_i8_i32(a: i8): i32 { return i32.wrap(a) }
+export fn conv_u64_i64(a: u64): i64 { return i64(a) }
+export fn conv_i16_i64(a: i16): i64 { return i64(a) }
+export fn wrap_i16_i64(a: i16): i64 { return i64.wrap(a) }
+export fn conv_i8_u32(a: i8): u32 { return u32(a) }
+export fn conv_u8_i32(a: u8): i32 { return i32(a) }
+export fn wrap_u8_i32(a: u8): i32 { return i32.wrap(a) }
+export fn wrap_int_u8(a: int): u8 { return u8.wrap(a) }
+export fn conv_i32_i32(a: i32): i32 { return i32(a) }
+export fn wrap_i32_i32(a: i32): i32 { return i32.wrap(a) }
+export fn conv_i16_i16(a: i16): i16 { return i16(a) }
+export fn wrap_i16_i16(a: i16): i16 { return i16.wrap(a) }
+export fn conv_u16_i64(a: u16): i64 { return i64(a) }
+export fn wrap_u16_i64(a: u16): i64 { return i64.wrap(a) }
+export fn wrap_i32_i16(a: i32): i16 { return i16.wrap(a) }
+export fn wrap_int_i8(a: int): i8 { return i8.wrap(a) }
+export fn conv_u16_u64(a: u16): u64 { return u64(a) }
+export fn wrap_u16_u64(a: u16): u64 { return u64.wrap(a) }
+export fn conv_u64_i32(a: u64): i32 { return i32(a) }
+export fn conv_int_u64(a: int): u64 { return u64(a) }
+export fn wrap_int_u64(a: int): u64 { return u64.wrap(a) }
+export fn wrap_i64_i8(a: i64): i8 { return i8.wrap(a) }
+export fn conv_u8_u16(a: u8): u16 { return u16(a) }
+export fn wrap_u8_u16(a: u8): u16 { return u16.wrap(a) }
+export fn wrap_i64_u16(a: i64): u16 { return u16.wrap(a) }
+export fn conv_i32_u64(a: i32): u64 { return u64(a) }
+export fn conv_u64_int(a: u64): int { return int(a) }
+export fn conv_int_int(a: int): int { return int(a) }
+export fn conv_u32_i64(a: u32): i64 { return i64(a) }
+export fn wrap_u32_i64(a: u32): i64 { return i64.wrap(a) }
+export fn conv_u64_i16(a: u64): i16 { return i16(a) }
+export fn wrap_u64_i16(a: u64): i16 { return i16.wrap(a) }
+export fn wrap_i16_u16(a: i16): u16 { return u16.wrap(a) }
+export fn conv_i8_i8(a: i8): i8 { return i8(a) }
+export fn wrap_i8_i8(a: i8): i8 { return i8.wrap(a) }
+export fn conv_i64_i64(a: i64): i64 { return i64(a) }
+export fn wrap_i64_i64(a: i64): i64 { return i64.wrap(a) }
+export fn conv_i8_u8(a: i8): u8 { return u8(a) }
+export fn conv_u16_u8(a: u16): u8 { return u8(a) }
+export fn conv_u64_u64(a: u64): u64 { return u64(a) }
+export fn wrap_u64_u64(a: u64): u64 { return u64.wrap(a) }
+export fn conv_i32_u32(a: i32): u32 { return u32(a) }
+export fn wrap_i32_u8(a: i32): u8 { return u8.wrap(a) }
+export fn conv_u32_i32(a: u32): i32 { return i32(a) }
+export fn wrap_u32_i16(a: u32): i16 { return i16.wrap(a) }
+export fn conv_u32_i8(a: u32): i8 { return i8(a) }
+export fn conv_i8_int(a: i8): int { return int(a) }
+export fn conv_i16_u16(a: i16): u16 { return u16(a) }
+export fn conv_u64_u8(a: u64): u8 { return u8(a) }
+export fn conv_u32_i16(a: u32): i16 { return i16(a) }
+export fn conv_u64_i8(a: u64): i8 { return i8(a) }

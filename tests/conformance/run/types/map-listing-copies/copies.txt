@@ -1,0 +1,4 @@
+main.cn:18:10  copy  param-stored  each element: T  s
+main.cn:22:10  copy  param-stored  each element: Row  m
+main.cn:37:16  copy  used-later  each element: string  rows
+3 copies: used-later 1, param-stored 2

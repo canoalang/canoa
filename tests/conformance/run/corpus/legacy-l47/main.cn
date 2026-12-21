@@ -1,0 +1,58 @@
+// Port of the POC program `examples/legacy/l47` (an int?[]: fill forward, runs of gaps, a nullable average).
+// Edits: S13 (`total / count` on `int` becomes `total.div(count)`: `/` gives a float).
+fn show(xs: int[]): string {
+  let out = ""
+  for (const x of xs) { out += `${x} ` }
+  return out
+}
+
+fn fillForward(xs: int?[]): int[] {
+  let out: int[] = []
+  let last = 0
+  for (const x of xs) {
+    if (x != null) { last = x }
+    out.push(last)
+  }
+  return out
+}
+
+fn gaps(xs: int?[]): int[] {
+  let runs: int[] = []
+  let run = 0
+  for (const x of xs) {
+    if (x == null) {
+      run += 1
+    } else if (run > 0) {
+      runs.push(run)
+      run = 0
+    }
+  }
+  if (run > 0) { runs.push(run) }
+  return runs
+}
+
+fn average(xs: int?[]): int? {
+  let total = 0
+  let count = 0
+  for (const x of xs) {
+    if (x != null) {
+      total += x
+      count += 1
+    }
+  }
+  if (count == 0) { return null }
+  return total.div(count)
+}
+
+export fn main() {
+  let readings: int?[] = [4, null, null, 10, null, 7, null]
+  print(show(fillForward(readings)))
+  print(show(gaps(readings)))
+  const empty: int?[] = [null, null]
+  print(`${average(readings) ?? -1} ${average(empty) ?? -1}`)
+  const copy = readings
+  readings[1] = 6
+  readings[3] = null
+  print(`${readings[1] ?? -1} ${copy[1] ?? -1} ${readings[3] ?? -1} ${copy[3] ?? -1}`)
+  print(show(gaps(readings)))
+}

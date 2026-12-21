@@ -1,0 +1,4 @@
+main.cn:8:37  copy  param-stored  one string?  o.label
+main.cn:29:16  copy  used-later  each element: string  only
+main.cn:33:23  copy  used-later  each element: string  row
+3 copies: used-later 2, param-stored 1

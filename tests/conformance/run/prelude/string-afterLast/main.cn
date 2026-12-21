@@ -1,0 +1,31 @@
+// The equivalence table of `string.afterLast`: the intrinsic against the portable reference, row by row.
+import { afterLastRef } from "./reference"
+
+fn show(x: string?): string { return `${x}` }
+
+fn row(s: string, t: string) {
+  const actual = show(s.afterLast(t))
+  print(actual)
+  assertEqual(actual, show(afterLastRef(s, t)))
+}
+
+fn table(): [string, string][] {
+  return [
+    ["k=v=w", "="],
+    ["abc", "x"],
+    ["abc", ""],
+    ["", ""],
+    ["a😀b", "😀"],
+    ["😀😀", "😀"],
+    ["e\u{301}x", "e"],
+    ["abc", "ab"],
+    ["abc", "bc"],
+    ["abc", "b"],
+  ]
+}
+
+export fn main() {
+  for (const r of table()) {
+    row(r[0], r[1])
+  }
+}

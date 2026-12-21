@@ -1,0 +1,16 @@
+0 Infinity
+0 Infinity
+1 1
+1 1
+2.5 0.4
+2.5 0.4
+NaN NaN
+Infinity 0
+Infinity 0
+5e-324 Infinity
+5e-324 Infinity
+1e+300 1e-300
+1e+300 1e-300
+0.1 10
+0.1 10
+4503599627370498 2.220446049250312e-16

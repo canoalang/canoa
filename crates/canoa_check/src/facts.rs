@@ -1,11 +1,13 @@
 //! Step 4: the facts of the build unit (architecture, section 10).
 mod isolation;
+mod solver;
 pub use isolation::{FreeCause, FreeCauseKind, FreeWitness};
 
 use canoa_base::{Diagnostic, FileId, FxHashMap, FxHashSet, Span};
 
 use crate::{
-    Arg, BodyId, DefId, Expr, ExprId, FileHir, FileTypes, FnKey, ItemKind, LocalFacts, Res,
+    Arg, BodyId, DefId, DefKind, Expr, ExprId, FileHir, FileTypes, FnKey, ItemKind, Lent,
+    LocalFacts, LocalId, Res, Signatures,
 };
 
 /// The closed list of MOD7 for one function.
@@ -49,11 +51,11 @@ pub enum FactsMode {
     Conservative,
 }
 
-/// `witnesses` is no fact: W1 prints it (CD-ownership-14).
+/// `chains` is no fact: W1 prints it (CD-ownership-14).
 #[derive(Debug, Default)]
 pub struct Facts {
     pub fns: FxHashMap<FnKey, FnFacts>,
-    pub witnesses: FxHashMap<(FnKey, DefId), Witness>,
+    pub chains: FxHashMap<(FnKey, DefId), Vec<Witness>>,
     pub constants: FxHashSet<DefId>,
     pub reach_error: FxHashSet<FnKey>,
     pub free: FxHashSet<FnKey>,
@@ -122,6 +124,11 @@ impl Facts {
             .map(|f| f.key)
             .collect();
         reach_error.sort_unstable();
+        let mut chains: Vec<_> = (local.fns.iter().flat_map(|body| &body.w1_pairs))
+            .filter_map(|pair| Some((*pair, self.chains.get(pair)?.clone())))
+            .collect();
+        chains.sort_unstable_by_key(|(pair, _)| *pair);
+        chains.dedup_by_key(|(pair, _)| *pair);
         let free = keys
             .into_iter()
             .filter(|key| self.free.contains(key))
@@ -129,7 +136,7 @@ impl Facts {
         FactsView {
             fns,
             free,
-            chains: Vec::new(),
+            chains,
             constants,
             reach_error,
         }
@@ -156,8 +163,8 @@ fn conservative(params: usize) -> FnFacts {
     }
 }
 
-/// M1 uses the plain form: conservative facts, without a solver that enables speed forms (ROAD).
-pub fn solve_facts(files: &[(FileId, &LocalFacts)], _mode: FactsMode) -> Facts {
+/// The facts of the build unit. The conservative mode keeps the value that is right for every body.
+pub fn solve_facts(files: &[(FileId, &LocalFacts)], mode: FactsMode) -> Facts {
     let mut facts = Facts::default();
     let mut callers: FxHashMap<FnKey, Vec<FnKey>> = FxHashMap::default();
     let mut work = Vec::new();
@@ -198,12 +205,8 @@ pub fn solve_facts(files: &[(FileId, &LocalFacts)], _mode: FactsMode) -> Facts {
             }
         }
     }
-    for key in acyclic(files) {
-        if !facts.reach_error.contains(&key)
-            && let Some(found) = facts.fns.get_mut(&key)
-        {
-            found.recursive = false;
-        }
+    if mode == FactsMode::Inferred {
+        solver::solve(files, &mut facts);
     }
     isolation::infer(files, &mut facts);
     facts.growing = growing_calls(files);
@@ -245,77 +248,6 @@ fn growing_calls(files: &[(FileId, &LocalFacts)]) -> FxHashSet<(FileId, Span)> {
         })
         .map(|(.., call)| call)
         .collect()
-}
-
-/// The bodies on no cycle of the call graph (MOD7): Tarjan's components of one body that does not call itself.
-fn acyclic(files: &[(FileId, &LocalFacts)]) -> Vec<FnKey> {
-    let bodies: Vec<_> = files.iter().flat_map(|(_, local)| &local.fns).collect();
-    let index: FxHashMap<FnKey, usize> = bodies
-        .iter()
-        .enumerate()
-        .map(|(at, body)| (body.key, at))
-        .collect();
-    let calls: Vec<Vec<usize>> = bodies
-        .iter()
-        .map(|body| {
-            body.calls
-                .iter()
-                .filter_map(|(callee, _)| index.get(callee).copied())
-                .collect()
-        })
-        .collect();
-    let mut out = Vec::new();
-    let mut order = vec![0usize; bodies.len()];
-    let mut low = vec![0usize; bodies.len()];
-    let mut open = vec![false; bodies.len()];
-    let (mut next, mut stack) = (0, Vec::new());
-    for root in 0..bodies.len() {
-        if order[root] != 0 {
-            continue;
-        }
-        let mut path = vec![(root, 0)];
-        while let Some((at, edge)) = path.pop() {
-            if edge == 0 {
-                next += 1;
-                order[at] = next;
-                low[at] = next;
-                open[at] = true;
-                stack.push(at);
-            } else {
-                low[at] = low[at].min(low[calls[at][edge - 1]]);
-            }
-            let mut edge = edge;
-            let mut child = None;
-            while let Some(&callee) = calls[at].get(edge) {
-                edge += 1;
-                if order[callee] == 0 {
-                    child = Some(callee);
-                    break;
-                }
-                if open[callee] {
-                    low[at] = low[at].min(order[callee]);
-                }
-            }
-            if let Some(callee) = child {
-                path.push((at, edge));
-                path.push((callee, 0));
-                continue;
-            }
-            if low[at] == order[at] {
-                let start = stack
-                    .iter()
-                    .rposition(|&found| found == at)
-                    .expect("an open body");
-                if stack.len() == start + 1 && !calls[at].contains(&at) {
-                    out.push(bodies[at].key);
-                }
-                for closed in stack.drain(start..) {
-                    open[closed] = false;
-                }
-            }
-        }
-    }
-    out
 }
 
 /// The warning of VAL8 for an initializer with an effect (`language/execution.md`, section 4.5), and the
@@ -375,6 +307,149 @@ pub fn fact_warnings(
         })
         .chain(growing)
         .collect()
+}
+
+impl FactsView {
+    pub fn get(&self, key: FnKey) -> Option<&FnFacts> {
+        let at = self.fns.binary_search_by_key(&key, |(key, _)| *key).ok()?;
+        Some(&self.fns[at].1)
+    }
+
+    /// Whether the function may use the top-level `let` by its name, as far as the compiler knows it.
+    pub fn names(&self, key: FnKey, state: DefId) -> bool {
+        self.get(key).is_some_and(|facts| {
+            [&facts.reads, &facts.writes]
+                .iter()
+                .any(|set| matches!(set, StateSet::Some(defs) if defs.contains(&state)))
+        })
+    }
+
+    /// Whether other code may use the variable of the place while a call or a loop changes it
+    /// (`language/values-and-ownership.md`, section 9.12, point 2).
+    pub fn reached(&self, lent: &Lent) -> bool {
+        let unknown = |key: &FnKey| match self.get(*key) {
+            Some(facts) => {
+                facts.unknown || facts.reads == StateSet::All || facts.writes == StateSet::All
+            }
+            None => true,
+        };
+        lent.wild
+            || lent.called.iter().any(|key| {
+                unknown(key) || matches!(lent.root, Res::Def(state) if self.names(*key, state))
+            })
+    }
+}
+
+/// W1: a write by name is lost, or a read by name sees the old value
+/// (`language/values-and-ownership.md`, section 10.1).
+pub fn lost_writes(
+    hir: &FileHir,
+    types: &FileTypes,
+    sigs: &Signatures,
+    facts: &FactsView,
+) -> Vec<Diagnostic> {
+    let name = |key: FnKey| match key {
+        FnKey::Def(def) => sigs.defs.get(&def).map(|sig| match sig.kind {
+            DefKind::Fn { .. } => format!("`{}`", sig.name),
+            _ => format!("the initializer of `{}`", sig.name),
+        }),
+        FnKey::Default(def, _) => {
+            (sigs.defs.get(&def)).map(|sig| format!("a default of `{}`", sig.name))
+        }
+        FnKey::Test(..) => None,
+    };
+    // A body that reaches an error gets no warning that reads facts (MOD7).
+    let broken: FxHashSet<_> = (hir.items.iter())
+        .filter(|(_, item)| {
+            item.decl.is_some_and(|decl| {
+                let key = FnKey::Def(DefId {
+                    file: hir.file,
+                    decl,
+                });
+                facts.reach_error.contains(&key)
+            })
+        })
+        .filter_map(|(_, item)| match item.kind {
+            ItemKind::Fn { body, .. } => Some(body),
+            ItemKind::Const { init, .. } | ItemKind::Let { init, .. } => Some(init),
+            _ => None,
+        })
+        .collect();
+    let mut found = Vec::new();
+    for (body, typed) in types.bodies.iter() {
+        if broken.contains(&body) {
+            continue;
+        }
+        for lent in &typed.lent {
+            let span = hir.index.bodies[body].exprs[lent.place];
+            let local = |local: LocalId| hir.names.name(hir.bodies[body].locals[local].name);
+            let (variable, user, written, chain) = match (lent.root, lent.named) {
+                (root, Some((user, span))) => {
+                    let variable = match root {
+                        Res::Local(root) => local(root).to_string(),
+                        Res::Def(def) => sigs.defs[&def].name.to_string(),
+                        _ => continue,
+                    };
+                    let label = canoa_base::Label {
+                        file: hir.file,
+                        span,
+                        message: format!("`{}` uses `{variable}`", local(user)),
+                    };
+                    (variable, format!("`{}`", local(user)), true, vec![label])
+                }
+                (Res::Def(state), None) => {
+                    let Some(&key) = lent.called.iter().find(|key| facts.names(**key, state))
+                    else {
+                        continue;
+                    };
+                    let (Some(user), Some(variable)) = (name(key), sigs.defs.get(&state)) else {
+                        continue;
+                    };
+                    let variable = variable.name.to_string();
+                    let written = matches!(&facts.get(key).expect("a known function").writes,
+                        StateSet::Some(defs) if defs.contains(&state));
+                    let chain = (facts.chains.iter())
+                        .find(|(pair, _)| *pair == (key, state))
+                        .map_or(&[][..], |(_, chain)| chain);
+                    let mut at = user.clone();
+                    let mut labels = Vec::new();
+                    for witness in chain {
+                        let message = match witness.callee.and_then(&name) {
+                            Some(callee) => {
+                                let message = format!("{at} uses {callee}");
+                                at = callee;
+                                message
+                            }
+                            None if written => format!("{at} writes `{variable}`"),
+                            None => format!("{at} reads `{variable}`"),
+                        };
+                        labels.push(canoa_base::Label {
+                            file: witness.file,
+                            span: witness.span,
+                            message,
+                        });
+                    }
+                    (variable, user, written, labels)
+                }
+                _ => continue,
+            };
+            let effect = if written {
+                ", and its write is lost"
+            } else {
+                ""
+            };
+            let message = format!(
+                "`{variable}` is passed with `&`, and {user} also uses `{variable}` by name: it sees the old value{effect}"
+            );
+            let mut warning = crate::diag::diag("W1", span, message);
+            warning.labels = chain;
+            warning.notes.push(format!(
+                "Pass the value and return the new value, or remove the use of `{variable}` by name from {user}."
+            ));
+            found.push(warning);
+        }
+    }
+    found
 }
 
 /// The text of an initializer: without the bodies of lambda values, which run only when something calls them.

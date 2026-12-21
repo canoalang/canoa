@@ -1,0 +1,5 @@
+main.cn:8:23  copy  cannot-move  one Result<int, string>  spawn check(first)
+main.cn:9:23  copy  cannot-move  one Result<int, string>  spawn check(second)
+main.cn:16:16  copy  cannot-move  one Result<int, string>  task
+main.cn:20:16  copy  cannot-move  one Result<int, string>  task
+4 copies: cannot-move 4

@@ -1,0 +1,5 @@
+main.cn:18:24  copy  used-later  each element: int[]  rows
+main.cn:21:15  copy  cannot-move  a list of int  indexed_rows[0][1]
+main.cn:25:25  copy  used-later  each element: Note  notes
+main.cn:33:34  copy  used-later  each element: Note?  optional_notes
+4 copies: used-later 3, cannot-move 1

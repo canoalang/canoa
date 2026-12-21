@@ -1,0 +1,2 @@
+main.cn:45:17  copy  changes-while-viewed  a list of Node  g
+1 copy: changes-while-viewed 1

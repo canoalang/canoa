@@ -9,6 +9,15 @@ import kotlin.system.exitProcess
 @JvmName("cnJoinInt")
 fun cnJoin(values: List<Long>, separator: String): String = values.joinToString(separator)
 
+fun cnJoinChars(values: List<Int>, separator: String): String {
+    val out = StringBuilder()
+    for (i in values.indices) {
+        if (i != 0) out.append(separator)
+        out.appendCodePoint(values[i])
+    }
+    return out.toString()
+}
+
 @JvmName("cnJoinFixed")
 fun cnJoin(values: List<Comparable<*>>, separator: String): String = values.joinToString(separator)
 
@@ -63,6 +72,8 @@ fun cnIndex(index: Int, count: Int): Int {
 }
 
 fun <T> cnIdx(values: List<T>, index: Long): T = values[cnIndex(index, values.size)]
+
+fun <T> cnIdx(values: List<T>, index: Int): T = values[cnIndex(index, values.size)]
 
 fun <T> cnArrSwap(values: MutableList<T>, i: Long, j: Long) {
     val first = cnIndex(i, values.size)
@@ -1101,6 +1112,36 @@ fun cnTestRun(args: Array<String>, tests: Array<CnTest>): Int {
         0L
     }
 }
+private val cnProbes = StringBuilder()
+private var cnProbing = false
+@Volatile private var cnProbed = 0L
+
+/** Whether the probe still writes: its lines stop after 1 MiB of text. */
+fun cnProbeOn(): Boolean = cnProbed < 1L shl 20
+
+/** The alias probe (TEST7, point 3): one line on standard error (ir, CD-ir-37). The lines wait in a buffer of
+ *  64 KiB, which the end of the process writes out. */
+fun cnProbe(func: String, line: Long, name: String, text: String) {
+    synchronized(cnProbes) {
+        if (!cnProbing) {
+            cnProbing = true
+            Runtime.getRuntime().addShutdownHook(Thread { cnProbeFlush() })
+        }
+        val start = cnProbes.length
+        cnProbes.append("canoa: probe: ").append(func).append(':').append(line).append(' ')
+            .append(name).append(" = ").append(text).append('\n')
+        cnProbed += cnProbes.length - start
+        if (cnProbes.length > 65536) cnProbeFlush()
+    }
+}
+
+private fun cnProbeFlush() = synchronized(cnProbes) {
+    val bytes = cnProbes.toString().toByteArray(Charsets.UTF_8)
+    cnProbes.setLength(0)
+    System.err.write(bytes, 0, bytes.size)
+    System.err.flush()
+}
+
 fun cnTestQuote(text: String): String = buildString {
     append('"')
     for (c in text) when (c) {

@@ -1,0 +1,15 @@
+main.cn:4:20  copy  cannot-move  a list of int  squares
+store.cn:28:13  copy  cannot-move  one Todo  queue[index]
+store.cn:30:34  copy  cannot-move  a list of Todo  queue
+store.cn:31:34  copy  cannot-move  one Todo?  current
+store.cn:34:14  copy  used-later  one string  name
+store.cn:40:14  copy  cannot-move  one Todo  queue[0]
+store.cn:41:35  copy  cannot-move  one string  queue[0].title
+store.cn:42:3  copy  cannot-move  one string  queue[visits - visits].title
+store.cn:42:35  copy  cannot-move  a list of Todo  queue
+store.cn:42:35  copy  cannot-move  one string  queue[queue.length - 1].title
+store.cn:44:16  copy  changes-while-viewed  one Todo  queue[0]
+store.cn:45:11  copy  cannot-move  each element: Todo  queue
+store.cn:46:26  copy  cannot-move  a list of Todo  queue
+store.cn:47:22  copy  changes-while-viewed  a list of Todo  queue
+14 copies: used-later 1, cannot-move 11, changes-while-viewed 2

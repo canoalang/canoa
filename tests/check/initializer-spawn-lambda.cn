@@ -1,0 +1,13 @@
+// VAL8: the text of an initializer holds the body of each direct lambda in it, so a `spawn` there is an error;
+// the body of a lambda value is not part of that text.
+async fn load(n: int): int { return n }
+
+let direct = [1, 2].map((n) => spawn load(n)) //~ initializer-spawn
+let later = (n: int) => spawn load(n)
+
+export async fn main() {
+  for (const task of direct) {
+    print(await task)
+  }
+  print(await later(3))
+}

@@ -1,0 +1,2 @@
+main.canoa:81:17  copy  changes-while-viewed  one Holder?  box
+1 copy: changes-while-viewed 1

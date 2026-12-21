@@ -8,6 +8,7 @@ mod args;
 mod fix;
 mod format;
 mod init;
+mod manifests;
 mod new;
 mod render;
 mod run;
@@ -22,11 +23,11 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
-use canoa_base::{Code, Diagnostic, FileId, Platform, Severity, Target};
+use canoa_base::{Diagnostic, FileId, Platform, Severity, Target};
 use canoa_host::{HostError, MANIFEST, Stopwatch};
 use canoa_project::{
     BuildOptions, CliMessage, EmitOptions, Files, Goal, Manifest, OutputFile, Project, Request,
-    Snapshot, Workspace, diagnostics_json, plan_writes, target_key_span, target_name,
+    Snapshot, Workspace, diagnostics_json, plan_writes, target_name,
 };
 
 use crate::args::{Args, Command};
@@ -91,8 +92,10 @@ struct Report {
     next_steps: String,
     format_changes: usize,
     failures: Vec<Failure>,
-    tests: Vec<testing::CaseReport>,
+    tests: Vec<canoa_project::CaseReport>,
     skipped_targets: Vec<(Target, String)>,
+    /// `check --copies` after steps 1 to 3 gave no error.
+    copies: Option<Vec<canoa_project::CopyEntry>>,
 }
 
 struct Failure {
@@ -277,7 +280,7 @@ fn render_report(args: &Args, command: &str, mut report: Report) -> Out {
                 .map(|(_, d)| d)
                 .chain(report.native_diagnostics.iter().map(|(_, _, d)| d)),
             !report.failures.is_empty(),
-            report.tests.iter().any(testing::CaseReport::failed),
+            report.tests.iter().any(canoa_project::CaseReport::failed),
         )
         .max(u8::from(
             report.format_changes > 0
@@ -341,6 +344,42 @@ fn render_report(args: &Args, command: &str, mut report: Report) -> Out {
             } else {
                 render::human(snapshot, &report.diagnostics)
             });
+        }
+    }
+    if let Some(entries) = &report.copies {
+        if args.json {
+            for entry in entries {
+                out.stdout.push_str(
+                    &CliMessage::Copy {
+                        file: &entry.path,
+                        line: entry.line,
+                        column: entry.column_utf16,
+                        reason: entry.reason.code(),
+                        what: &entry.what,
+                        source: &entry.source,
+                        targets: entry.targets.iter().map(|target| target.word()).collect(),
+                        explanation: &entry.explanation,
+                        fix: entry.fix.as_ref().map(|fix| canoa_project::CopyFix {
+                            title: &fix.title,
+                            safe: false,
+                            edits: (fix.edits.iter())
+                                .map(|(span, text)| canoa_project::CopyEdit {
+                                    file: &entry.path,
+                                    span: canoa_project::CopySpan {
+                                        start: span.start,
+                                        end: span.end,
+                                    },
+                                    text,
+                                })
+                                .collect(),
+                        }),
+                        configs: &entry.configs,
+                    }
+                    .to_json(),
+                );
+            }
+        } else {
+            out.stdout.push_str(&canoa_project::copies_human(entries));
         }
     }
     if let Some(snapshot) = &report.snapshot {
@@ -485,6 +524,14 @@ fn render_report(args: &Args, command: &str, mut report: Report) -> Out {
                 hints,
                 written: report.written,
                 removed: report.removed,
+                summary: report.copies.as_deref().map(|entries| {
+                    canoa_project::CopyCounts(
+                        canoa_project::copy_counts(entries)
+                            .into_iter()
+                            .map(|(reason, count)| (reason.code(), count))
+                            .collect(),
+                    )
+                }),
             }
             .to_json(),
         );
@@ -539,6 +586,7 @@ fn failure_output(command: &str, json: bool, f: Failure) -> Out {
                     hints: 0,
                     written: 0,
                     removed: 0,
+                    summary: None,
                 }
                 .to_json(),
             stderr: String::new(),
@@ -634,6 +682,9 @@ fn build_snapshot(
             (targets, *debug)
         }
     };
+    if let (Command::Check, Some(operands)) = (&args.command, &args.copies) {
+        return copies(args, root, cwd, snapshot, operands, report);
+    }
     let options = BuildOptions {
         debug,
         ownership: args.ownership,
@@ -672,10 +723,13 @@ fn build_snapshot(
             },
             options,
         };
-        report
-            .diagnostics
-            .extend(snapshot.build(&request).diagnostics);
+        let built = snapshot.build(&request);
+        let failed = has_errors(&built.diagnostics);
+        report.diagnostics.extend(built.diagnostics);
         report.timings.push(("check".into(), clock.elapsed()));
+        if matches!(args.command, Command::Check) {
+            check_manifests(snapshot, root, options, failed, report);
+        }
     }
     for (target, out) in targets {
         let name = target_name(target);
@@ -702,14 +756,17 @@ fn build_snapshot(
         report
             .timings
             .push((format!("emit {name}"), clock.elapsed()));
-        let failed = built
-            .diagnostics
-            .iter()
-            .any(|(_, error)| error.severity == Severity::Error);
+        let failed = has_errors(&built.diagnostics);
         report.diagnostics.extend(built.diagnostics);
         // A client writes the outputs of a build only when no diagnostic of the build is an error (CD-architecture-32).
         if failed {
             continue;
+        }
+        if !matches!(args.command, Command::Sync { .. }) {
+            let needs = built.runtime_needs;
+            report.diagnostics.extend(manifests::missing_dependencies(
+                snapshot, root, target, needs,
+            ));
         }
         record_tool_result(
             root,
@@ -732,6 +789,15 @@ fn build_snapshot(
         let Some(out) = out else {
             continue;
         };
+        if let Some(error) =
+            manifests::second_root(snapshot, target, &out).map_err(|error| Failure {
+                kind: "host",
+                message: error.to_string(),
+            })?
+        {
+            report.diagnostics.push(error);
+            continue;
+        }
         match write_folder(&out, &owner, &built.outputs, false) {
             Ok(stats) => {
                 report.written += stats.written;
@@ -744,10 +810,13 @@ fn build_snapshot(
                     }));
             }
             Err(WriteFailure::Owner(owner)) => {
-                let file = snapshot.file("canoa.json").expect("root configuration");
-                let text = snapshot.text(file);
                 let path = out.display();
-                report.diagnostics.push((file,Diagnostic::new(Code(5111),target_key_span(&text,target),format!("The output folder `{path}` of the target `{name}` belongs to `{owner}`. One native module holds one Canoa output (TGT6). When `{owner}` no longer writes there, delete `{path}/.canoa-manifest.json`."))));
+                report.diagnostics.push(manifests::at_target(
+                    snapshot,
+                    target,
+                    5111,
+                    format!("The output folder `{path}` of the target `{name}` belongs to `{owner}`. One native module holds one Canoa output (TGT6). When `{owner}` no longer writes there, delete `{path}/.canoa-manifest.json`."),
+                ));
                 continue;
             }
             Err(WriteFailure::Host(message)) => return Err(message.into()),
@@ -827,6 +896,106 @@ fn build_snapshot(
         ));
     }
     Ok(())
+}
+
+/// `canoa check --copies` (cli-and-projects, section 4.2): the build with `Goal::Copies`, then the list when
+/// steps 1 to 3 gave no error. With operands, the list and the warnings hold only those files.
+fn copies(
+    args: &Args,
+    root: &Path,
+    cwd: &Path,
+    snapshot: &Snapshot,
+    operands: &[PathBuf],
+    report: &mut Report,
+) -> Result<(), Failure> {
+    let mut files = Vec::new();
+    for operand in operands {
+        let path = normalize(&cwd.join(operand));
+        let file = snapshot
+            .file(&workspace_path(root, &path))
+            .filter(|&file| snapshot.package_index(file) == Some(0));
+        let Some(file) = file else {
+            return Err(Failure {
+                kind: "usage",
+                message: format!(
+                    "`{}` must be a .cn or .canoa source file of the root package.",
+                    operand.display()
+                ),
+            });
+        };
+        files.push(file);
+    }
+    let clock = Stopwatch::start();
+    let built = snapshot.build(&Request {
+        files: Files::All,
+        goal: Goal::Copies,
+        options: BuildOptions {
+            debug: true,
+            ownership: args.ownership,
+            facts: args.facts,
+            probe: false,
+        },
+    });
+    report.timings.push(("check".into(), clock.elapsed()));
+    let failed = has_errors(&built.diagnostics);
+    let only = (!files.is_empty()).then_some(files.as_slice());
+    report.diagnostics.extend(
+        built
+            .diagnostics
+            .iter()
+            .filter(|(file, d)| {
+                failed
+                    || d.severity == Severity::Error
+                    || only.is_none_or(|only| only.contains(file))
+            })
+            .cloned(),
+    );
+    if !failed {
+        report.copies = Some(canoa_project::copy_entries(snapshot, &built, only, true));
+    }
+    Ok(())
+}
+
+fn has_errors(diagnostics: &[(FileId, Diagnostic)]) -> bool {
+    diagnostics
+        .iter()
+        .any(|(_, diagnostic)| diagnostic.severity == Severity::Error)
+}
+
+/// The native manifests in `canoa check`: the Cargo profiles whatever the check gave, and the dependencies of each
+/// target when it gave no error (cli-and-projects, section 4.1, step 5).
+fn check_manifests(
+    snapshot: &Snapshot,
+    root: &Path,
+    options: BuildOptions,
+    failed: bool,
+    report: &mut Report,
+) {
+    for config in &snapshot.project().targets {
+        let target = config.target;
+        if target == Target::Rust {
+            let found = manifests::panic_profiles(snapshot, root);
+            report.diagnostics.extend(found);
+        }
+        if failed || !manifests::has_manifest(root, target) {
+            continue;
+        }
+        let built = snapshot.build(&Request {
+            files: Files::All,
+            goal: Goal::Emit {
+                target,
+                platform: (config.platforms.first().copied()).filter(|_| target == Target::Kotlin),
+                emit: EmitOptions::default(),
+            },
+            options,
+        });
+        if !has_errors(&built.diagnostics) {
+            let needs = built.runtime_needs;
+            report.diagnostics.extend(manifests::missing_dependencies(
+                snapshot, root, target, needs,
+            ));
+        }
+    }
 }
 
 fn record_tool_result(

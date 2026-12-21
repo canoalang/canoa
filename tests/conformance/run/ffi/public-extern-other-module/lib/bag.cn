@@ -1,0 +1,30 @@
+// An `extern type` that is not public, whose native texts need the foreign imports of this module.
+import "swift:Foundation"
+import { Cell } from "rust:std::cell"
+import { ArrayDeque } from "kotlin:java.util"
+
+export extern type Bag {
+  ts`{ items: number[] }`
+  rust`std::rc::Rc<Cell<i64>>`
+  swift`NSMutableArray`
+  kotlin`ArrayDeque<Long>`
+}
+
+export extern fn bag(): Bag {
+  ts`{ items: [] }`
+  rust`std::rc::Rc::new(Cell::new(0))`
+  swift`NSMutableArray()`
+  kotlin`ArrayDeque<Long>()`
+}
+export extern fn put(b: Bag, value: int) {
+  ts`b.items.push(value)`
+  rust`b.set(b.get() + 1)`
+  swift`b.add(value)`
+  kotlin`b.addLast(value)`
+}
+export extern fn size(b: Bag): int {
+  ts`b.items.length`
+  rust`b.get()`
+  swift`b.count`
+  kotlin`b.size.toLong()`
+}

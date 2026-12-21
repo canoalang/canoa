@@ -281,21 +281,27 @@ impl Server {
             if let Some(version) = version {
                 self.open.insert(path, version);
             }
-            return self.diagnostic_refresh();
+            return self.diagnostic_refresh(false);
         }
         if method == "completionItem/resolve" {
             if id.is_none() {
                 return Vec::new();
             }
             let mut item = p.clone();
-            if let Some(uri) = p["data"]["uri"].as_str()
-                && let Some(path) = self.path(uri)
+            let data = &p["data"];
+            if let Some(path) = data["uri"].as_str().and_then(|uri| self.path(uri))
+                && data["version"].as_i64() == self.open.get(&path).copied()
+                && let (Some(offset), Some(index)) =
+                    (data["offset"].as_u64(), data["index"].as_u64())
             {
                 let snapshot = self.workspace.snapshot();
                 if let Some(file) = snapshot.file(&path)
-                    && p["data"]["version"].as_i64() == self.open.get(&path).copied()
-                    && let Some(name) = p["label"].as_str()
-                    && let Some(documentation) = canoa_ide::documentation(&snapshot, file, name)
+                    && let Some((built, items)) =
+                        self.completions(&snapshot, &path, file, offset as u32)
+                    && let Some(found) = items.get(index as usize)
+                    && p["label"] == found.label
+                    && let Some(documentation) =
+                        canoa_ide::resolve_completion(&snapshot, &built, found)
                 {
                     item["documentation"] = json!({"kind":"markdown","value":documentation});
                 }
@@ -386,31 +392,74 @@ impl Server {
                 Value::Null
             })];
         }
-        // A trailing dot is a normal editing state. Complete a temporary identifier so
-        // parser recovery retains the receiver; the document itself stays untouched.
-        let repaired = if method == "textDocument/completion"
-            && text[..offset as usize].trim_end().ends_with('.')
-        {
-            let mut source = text.to_string();
-            source.insert_str(offset as usize, "__completion");
-            let mut fork = self.workspace.fork();
-            fork.set_text(&path, Arc::from(source));
-            Some(fork.snapshot())
-        } else {
-            None
-        };
-        let built = build(repaired.as_deref().unwrap_or(&snapshot));
+        if method == "textDocument/completion" {
+            let items = self.completions(&snapshot, &path, file, offset).map(|(_, items)| {
+                let width = items.len().saturating_sub(1).to_string().len().max(4);
+                let item = |(index, item): (usize, canoa_ide::Completion)| {
+                    let mut value = json!({"label":item.label,"kind":completion_kind(item.kind),"sortText":format!("{index:0width$}"),"textEdit":{"range":range(&text,item.edit,self.encoding),"newText":item.label},"insertTextFormat":1,"data":{"uri":self.uri(&path),"version":self.open.get(&path),"offset":offset,"index":index}});
+                    if let Some(detail) = item.detail {
+                        value["detail"] = json!(detail);
+                    }
+                    if let Some(filter) = item.filter {
+                        value["filterText"] = json!(filter);
+                    }
+                    value
+                };
+                items.into_iter().enumerate().map(item).collect::<Vec<_>>()
+            });
+            return vec![response(
+                json!({"isIncomplete":false,"items":items.unwrap_or_default()}),
+            )];
+        }
+        let built = build(&snapshot);
         let Some(result) = built.files.iter().find(|result| result.file == file) else {
             return vec![response(Value::Null)];
         };
         let result = match method {
-            "textDocument/completion" => json!({"isIncomplete":false,"items":canoa_ide::completion(&snapshot,result, &built.signatures, offset).into_iter().map(|item|json!({"label":item.name,"kind":item.kind,"detail":item.detail,"data":{"uri":self.uri(&path),"version":self.open.get(&path)},"textEdit":{"range":range(&text,item.replace,self.encoding),"newText":item.name}})).collect::<Vec<_>>()}),
-            "textDocument/signatureHelp"=>canoa_ide::signature_help(result,&built.signatures,offset).map(|help|json!({"signatures":[{"label":help.label,"parameters":help.parameters.iter().map(|span|json!({"label":[position(&help.label,span.start,self.encoding)["character"],position(&help.label,span.end,self.encoding)["character"]]})).collect::<Vec<_>>()}],"activeSignature":0,"activeParameter":help.active_parameter})).unwrap_or(Value::Null),
-            "textDocument/hover" => canoa_ide::hover_markdown(&snapshot, result, &built, offset).map(|(markdown,span)|json!({"contents":{"kind":"markdown","value":markdown},"range":range(&text,span,self.encoding)})).unwrap_or(Value::Null),
-            "textDocument/definition" => canoa_ide::definition(result, &built, &snapshot, offset).map(|(file, span)| json!({"uri":self.uri(snapshot.path(file)),"range":range(&snapshot.text(file),span,self.encoding)})).unwrap_or(Value::Null),
+            "textDocument/signatureHelp"=>canoa_ide::signature_help(&snapshot,&built,result,offset).map(|help| {
+                let mut signature = json!({"label":help.label,"parameters":help.params.iter().map(|span|json!({"label":[position(&help.label,span.start,self.encoding)["character"],position(&help.label,span.end,self.encoding)["character"]]})).collect::<Vec<_>>()});
+                if let Some(documentation) = help.documentation {
+                    signature["documentation"] = json!({"kind":"markdown","value":documentation});
+                }
+                json!({"signatures":[signature],"activeSignature":0,"activeParameter":help.active})
+            }).unwrap_or(Value::Null),
+            "textDocument/hover" => canoa_ide::hover(&snapshot, &built, result, offset).map(|hover|json!({"contents":{"kind":"markdown","value":hover.markdown},"range":range(&text,hover.span,self.encoding)})).unwrap_or(Value::Null),
+            "textDocument/definition" => {
+                let locations: Vec<_> = canoa_ide::definition(&snapshot, &built, result, offset).into_iter().map(|(file, span)| json!({"uri":self.uri(snapshot.path(file)),"range":range(&snapshot.text(file),span,self.encoding)})).collect();
+                if locations.is_empty() { Value::Null } else { json!(locations) }
+            }
             _ => return vec![error(-32601,"Method not found")],
         };
         vec![response(result)]
+    }
+    /// The list of `canoa_ide::completion` at `offset` (section 3.3) and the build it reads. A
+    /// trailing dot is a normal editing state: a copy of the workspace completes a temporary
+    /// identifier so that parser recovery keeps the receiver; the document stays untouched.
+    fn completions(
+        &self,
+        snapshot: &Snapshot,
+        path: &str,
+        file: canoa_base::FileId,
+        offset: u32,
+    ) -> Option<(Built, Vec<canoa_ide::Completion>)> {
+        let text = snapshot.text(file);
+        if self.loose
+            || !snapshot.source_files().contains(&file)
+            || !text.is_char_boundary(offset as usize)
+        {
+            return None;
+        }
+        let repaired = text[..offset as usize].trim_end().ends_with('.').then(|| {
+            let mut source = text.to_string();
+            source.insert_str(offset as usize, "__completion");
+            let mut fork = self.workspace.fork();
+            fork.set_text(path, Arc::from(source));
+            fork.snapshot()
+        });
+        let built = build(repaired.as_deref().unwrap_or(snapshot));
+        let result = built.files.iter().find(|result| result.file == file)?;
+        let items = canoa_ide::completion(snapshot, &built, result, offset);
+        Some((built, items))
     }
     fn file_diagnostics(
         &self,
@@ -450,9 +499,11 @@ impl Server {
         }).collect::<Vec<_>>())
     }
 
-    fn diagnostic_refresh(&mut self) -> Vec<Value> {
+    /// The messages after a change of the diagnostics. Only the end of a job sends
+    /// `workspace/diagnostic/refresh` (section 2.6, rule 7); a sync event sends none.
+    fn diagnostic_refresh(&mut self, refresh: bool) -> Vec<Value> {
         let mut messages = if self.pull_diagnostics {
-            if self.refresh_support {
+            if self.refresh_support && refresh {
                 self.refresh_id += 1;
                 vec![
                     json!({"jsonrpc":"2.0","id":format!("canoa/refresh/{}/{:016x}",self.refresh_id,canoa_project::fnv1a64(self.root.as_bytes())),"method":"workspace/diagnostic/refresh"}),
@@ -503,6 +554,19 @@ fn empty_result(method: &str) -> Value {
         | "textDocument/codeAction" => json!([]),
         "textDocument/diagnostic" => json!({"kind":"full","items":[]}),
         _ => Value::Null,
+    }
+}
+/// The LSP `CompletionItemKind` of a completion (section 3.3, "The items").
+fn completion_kind(kind: canoa_ide::CompletionKind) -> u8 {
+    use canoa_ide::CompletionKind as C;
+    match kind {
+        C::Local => 6,
+        C::Function => 3,
+        C::Type => 22,
+        C::Field => 5,
+        C::Variant => 20,
+        C::Module => 9,
+        C::Keyword => 14,
     }
 }
 fn document_symbol(symbol: canoa_ide::DocumentSymbol, text: &str, encoding: Encoding) -> Value {
@@ -781,7 +845,7 @@ mod tests {
         assert!(
             items
                 .iter()
-                .any(|i| i["label"] == "answer" && i["detail"] == "answer: int"),
+                .any(|i| i["label"] == "answer" && i["detail"] == "const answer: int"),
             "{completion}"
         );
         assert!(
@@ -796,13 +860,13 @@ mod tests {
                 .as_array()
                 .unwrap()
                 .iter()
-                .any(|i| i["label"] == "name" && i["detail"] == "name: string"),
+                .any(|i| i["label"] == "name" && i["detail"] == "User.name: string"),
             "{fields}"
         );
         let hover = request(&mut server, "textDocument/hover", text, "user.nam");
         assert!(hover.to_string().contains("string"), "{hover}");
         let definition = request(&mut server, "textDocument/definition", text, "return us");
-        assert_eq!(definition["uri"], "file:///project/src/main.cn");
+        assert_eq!(definition[0]["uri"], "file:///project/src/main.cn");
     }
     #[test]
     fn incomplete_member_and_cross_file_function_completion() {
@@ -819,16 +883,20 @@ mod tests {
         assert!(names.to_string().contains("user: User"), "{names}");
     }
     #[test]
-    fn builtin_methods_substitute_collection_types() {
+    fn builtin_methods_show_their_prelude_heads() {
         let mut server = initialized();
         let text = "export fn main() { const names: string[] = [\"A\"]; const text = \"Hi\"; names.first(); text.count() }";
         open(&mut server, text);
         for (needle, detail) in [
-            ("names.", "fn first(): string?"),
-            ("text.", "fn count(): int"),
+            ("names.", "impl Array\nfn first(self): T?"),
+            ("text.", "impl string\nfn count(self): int"),
         ] {
             let value = request(&mut server, "textDocument/completion", text, needle);
-            assert!(value.to_string().contains(detail), "{needle}: {value}");
+            let items = value["items"].as_array().unwrap();
+            assert!(
+                items.iter().any(|item| item["detail"] == detail),
+                "{needle}: {value}"
+            );
         }
     }
     #[test]
@@ -954,7 +1022,7 @@ mod tests {
                 .as_array()
                 .unwrap()
                 .iter()
-                .any(|item| item["label"] == "./api.canoa"),
+                .any(|item| item["label"] == "./api"),
             "{paths}"
         );
         assert!(!names.to_string().contains("hidden"));
@@ -970,7 +1038,7 @@ mod tests {
                 .as_array()
                 .unwrap()
                 .iter()
-                .any(|item| item["label"] == "copy" && item["detail"] == "copy: T"),
+                .any(|item| item["label"] == "copy" && item["detail"] == "const copy: T"),
             "{completion}"
         );
         assert!(

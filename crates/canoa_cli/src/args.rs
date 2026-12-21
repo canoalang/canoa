@@ -30,6 +30,8 @@ Options:
 
 Options of check:
   --compile         Also invoke native target compilers (missing tools are errors)
+  --copies          List the copies of the ownership pass, of the files given or of all files
+  --ownership on|off, --facts normal|conservative   The options of the build of --copies
 
 Options of build:
   --target <t>       Build one target of canoa.json: ts, rust, swift or kotlin
@@ -115,6 +117,8 @@ pub(crate) struct Args {
     pub ownership: bool,
     pub facts: FactsMode,
     pub compile: bool,
+    /// `check --copies`, with the files given.
+    pub copies: Option<Vec<PathBuf>>,
 }
 
 /// `None` for `--help`.
@@ -174,6 +178,8 @@ pub(crate) fn parse(args: Vec<OsString>) -> Result<Option<Args>, lexopt::Error> 
     let mut json = false;
     let mut timings = false;
     let mut compile = false;
+    let mut copies = false;
+    let mut check_files: Vec<PathBuf> = Vec::new();
     let mut ownership = true;
     let mut facts = FactsMode::Inferred;
     let mut seen = std::collections::HashSet::new();
@@ -218,6 +224,7 @@ pub(crate) fn parse(args: Vec<OsString>) -> Result<Option<Args>, lexopt::Error> 
                     }
                     ("timings", _) => timings = true,
                     ("compile", Command::Check) => compile = true,
+                    ("copies", Command::Check) => copies = true,
                     ("template", Command::New { template, .. }) => {
                         let value = parser.value()?.string()?;
                         if !matches!(
@@ -243,7 +250,8 @@ pub(crate) fn parse(args: Vec<OsString>) -> Result<Option<Args>, lexopt::Error> 
                     ("check", Command::Format { check, .. }) => *check = true,
                     (
                         "ownership",
-                        Command::Build { .. }
+                        Command::Check
+                        | Command::Build { .. }
                         | Command::Watch { .. }
                         | Command::Run { .. }
                         | Command::Test { .. },
@@ -261,7 +269,8 @@ pub(crate) fn parse(args: Vec<OsString>) -> Result<Option<Args>, lexopt::Error> 
                     }
                     (
                         "facts",
-                        Command::Build { .. }
+                        Command::Check
+                        | Command::Build { .. }
                         | Command::Watch { .. }
                         | Command::Run { .. }
                         | Command::Test { .. },
@@ -316,6 +325,8 @@ pub(crate) fn parse(args: Vec<OsString>) -> Result<Option<Args>, lexopt::Error> 
             Value(value) => {
                 if let Command::Fix { files } | Command::Format { files, .. } = &mut command {
                     files.push(value.into());
+                } else if command == Command::Check {
+                    check_files.push(value.into());
                 } else if let Command::New { directory, .. } = &mut command {
                     if directory.is_some() {
                         operand.get_or_insert(value);
@@ -331,6 +342,17 @@ pub(crate) fn parse(args: Vec<OsString>) -> Result<Option<Args>, lexopt::Error> 
     }
     if let Some(value) = operand {
         return Err(Value(value).unexpected());
+    }
+    if let Some(file) = check_files.first().filter(|_| !copies) {
+        return Err(Value(file.clone().into()).unexpected());
+    }
+    // `check` without `--copies` reads no build option (CD-cli-3).
+    if let (Command::Check, false) = (&command, copies)
+        && let Some(name) = ["ownership", "facts"]
+            .into_iter()
+            .find(|name| seen.contains(*name))
+    {
+        return Err(format!("`--{name}` belongs to `check --copies`").into());
     }
     if let Command::New {
         directory,
@@ -379,6 +401,7 @@ pub(crate) fn parse(args: Vec<OsString>) -> Result<Option<Args>, lexopt::Error> 
         ownership,
         facts,
         compile,
+        copies: copies.then_some(check_files),
     }))
 }
 
@@ -528,10 +551,10 @@ mod tests {
             args("check --help"),
         ];
         expect![[r#"
-            Args { command: Check, json: false, timings: false, ownership: true, facts: Inferred, compile: false }
-            Args { command: Check, json: true, timings: true, ownership: true, facts: Inferred, compile: false }
-            Args { command: Build { target: Some(Rust), out_dir: Some("gen"), debug: false }, json: false, timings: false, ownership: true, facts: Inferred, compile: false }
-            Args { command: Build { target: Some(Kotlin), out_dir: None, debug: true }, json: false, timings: false, ownership: true, facts: Inferred, compile: false }
+            Args { command: Check, json: false, timings: false, ownership: true, facts: Inferred, compile: false, copies: None }
+            Args { command: Check, json: true, timings: true, ownership: true, facts: Inferred, compile: false, copies: None }
+            Args { command: Build { target: Some(Rust), out_dir: Some("gen"), debug: false }, json: false, timings: false, ownership: true, facts: Inferred, compile: false, copies: None }
+            Args { command: Build { target: Some(Kotlin), out_dir: None, debug: true }, json: false, timings: false, ownership: true, facts: Inferred, compile: false, copies: None }
             help"#]]
         .assert_eq(&out.join("\n"));
     }

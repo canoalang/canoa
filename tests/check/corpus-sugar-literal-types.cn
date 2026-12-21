@@ -1,0 +1,29 @@
+// POC program `test/ts/sugar-literal-types.ns`, as a check case. A number literal is not a type: a set
+// of numbers is the error `union-type` (`type Bit = 0 | 1`), and one literal in the place of a type is
+// `literal-type` (grammar 5.5, SYN15). The POC type `Sign = -1 | 0 | 1` is left out: its `-1` gives
+// the error `expected-type` and then a `type-mismatch` for each use, which says nothing more. Block
+// bodies (S5); `reduce` takes the initial value last (S9).
+type Bit = 0 | 1 //~ union-type
+
+fn flip(b: Bit): Bit {
+  return b == 0 ? 1 : 0
+}
+
+fn name(b: Bit): string {
+  return match (b) {
+    0 => "off",
+    1 => "on",
+    _ => "never",
+  }
+}
+
+export fn main() {
+  const b: Bit = 1
+  print(flip(b))
+  print(flip(0))
+  print(b + 5)
+  const on: 1 = 1 //~ literal-type
+  print(name(on))
+  const total = [flip(0), flip(1), flip(0)].reduce((a, x) => a + x, 0)
+  print(total)
+}

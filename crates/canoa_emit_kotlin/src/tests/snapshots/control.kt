@@ -33,7 +33,7 @@ fun main() {
         cnPrint { cn_o -> cn_o.append(i) }
     }
     cn_l1@ while (true) {
-        for (j in 0L.toInt() until 3L.toInt()) {
+        for (j in 0 until 3) {
             if (j.toLong() == 2L) {
                 break@cn_l1
             }

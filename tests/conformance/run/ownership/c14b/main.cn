@@ -1,0 +1,24 @@
+// C14b: a call of a function value is a wild point, so the loop over `queue` runs over a snapshot when `f` enqueues.
+type Job = { id: int, retries: int }
+
+let queue: Job[] = []
+
+fn enqueue(id: int) {
+  queue.push({ id: id, retries: 0 })
+}
+
+fn each(f: (j: Job) => void): int {
+  let calls = 0
+  for (const job of queue) {
+    f(job)
+    calls += 1
+  }
+  return calls
+}
+
+export fn main() {
+  enqueue(1)
+  enqueue(2)
+  const calls = each((j) => { enqueue(j.id + 10) })
+  print(`${calls} ${queue.length} ${queue[2].id} ${queue[3].id}`)
+}

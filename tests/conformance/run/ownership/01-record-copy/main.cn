@@ -1,0 +1,29 @@
+// 01: a record with a nested record and an array.
+// `const b = a`, then `a` changes, then a function takes a value, changes its own copy and returns it.
+
+type Address = { city: string, zip: string }
+type User = { name: string, age: int, address: Address, tags: string[] }
+
+fn show(u: User): string {
+  return `${u.name} ${u.age} ${u.address.city} [${u.tags.join(",")}]`
+}
+
+fn older(u: User): User {
+  let v = u
+  v.age = v.age + 1
+  v.address.city = "Porto"
+  v.tags.push("older")
+  return v
+}
+
+export fn main() {
+  let a: User = { name: "Ana", age: 30, address: { city: "Lisboa", zip: "1000" }, tags: ["admin"] }
+  const b = a
+  a.age = 31
+  a.address.city = "Faro"
+  a.tags.push("dev")
+  const c = older(a)
+  print(show(a))
+  print(show(b))
+  print(show(c))
+}

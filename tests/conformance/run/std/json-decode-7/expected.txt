@@ -1,0 +1,15 @@
+{ a: 1, b: 2 }
+$.a: expected a number, found a string
+$.a: missing field
+Circle(1.5)
+Rect(2, 3)
+Circle(2)
+Empty
+$.kind: unknown variant "Oval"
+$.radius: expected a number, found a string
+$.width: expected a number, found a string
+$.kind: missing field
+$.kind: expected a string, found a number
+$: expected 2 elements, found 1
+$[1]: expected 2 elements, found 1
+$[0][0]: expected a number, found a string

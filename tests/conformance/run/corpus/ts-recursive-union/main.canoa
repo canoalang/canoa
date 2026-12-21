@@ -1,0 +1,49 @@
+// POC program `test/ts/recursive-union.ns`, ported with the same output. Edits: enums with named
+// payload fields and `.Variant` values (S2); the statements at the top level move into
+// `export fn main()` (S16).
+// An enum that holds itself by value: in a payload, through an optional, and through a field of a record.
+// Swift needs `indirect` for each one (before, the output did not compile).
+enum Expr { Num(value: int), Add(left: Expr, right: Expr), Neg(inner: Expr) }
+enum Tree { Leaf, Node(forest: Forest) }
+type Forest = { kids: Tree[], label: Tree? }
+enum Chain { End, Link(value: int, next: Chain?) }
+
+fn eval(e: Expr): int {
+  return match (e) {
+    .Num(n) => n,
+    .Add(a, b) => eval(a) + eval(b),
+    .Neg(x) => -eval(x),
+  }
+}
+
+fn count(t: Tree): int {
+  return match (t) {
+    .Leaf => 1,
+    .Node(f) => 1 + f.kids.length,
+  }
+}
+
+fn len(c: Chain): int {
+  return match (c) {
+    .End => 0,
+    .Link(_, next) => 1 + (next == null ? 0 : len(next)),
+  }
+}
+
+fn wrap(e: Expr): Expr {
+  return .Neg(e)
+}
+
+fn unwrapped(e: Expr): int {
+  return match (wrap(e)) {
+    .Neg(x) => eval(x) * 10,
+    _ => 0,
+  }
+}
+
+export fn main() {
+  print(eval(.Add(.Num(2), .Neg(.Num(5)))))
+  print(unwrapped(.Num(4)))
+  print(count(.Node({ kids: [.Leaf, .Leaf], label: null })))
+  print(len(.Link(1, .Link(2, .End))))
+}

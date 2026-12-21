@@ -1,0 +1,4 @@
+main.canoa:28:10  copy  param-stored  one string?  value
+main.canoa:32:10  copy  param-stored  one string  value ?? return `effect: ${fallback()}`
+main.canoa:45:10  copy  param-stored  one Note  value ?? return { text: `fallback: ${7}`...
+3 copies: param-stored 3

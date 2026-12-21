@@ -1,0 +1,76 @@
+// POC program `test/ts/narrow-merge.ns`, ported with the same output. Edit: `s.label.length` of a
+// string is `s.label.count()` (S6).
+// Decision 92: what a null check gives after an `if` with two branches, after an assignment to a path, and for `x += 1`.
+type User = { name: string, age: int }
+type Session = { user: User?, count: int?, label: string? }
+
+fn orDefault(start: int?): int {
+  let x = start
+  if (x == null) { x = 5 }
+  return x + 1
+}
+
+fn both(start: int?, flag: bool): int {
+  let x = start
+  if (flag) { x = 1 } else { x = 2 }
+  return x * 10
+}
+
+fn chain(start: int?, n: int): int {
+  let x = start
+  if (n == 0) { x = 10 } else if (n == 1) { x = 20 } else if (x == null) { return -1 }
+  return x + n
+}
+
+fn keep(a: User?, b: User?): string {
+  let u = a
+  if (u == null) {
+    if (b == null) { return "nobody" }
+    u = b
+  }
+  return u.name
+}
+
+fn count(start: int?): int {
+  let n = start
+  if (n == null) { return 0 }
+  n += 1
+  n *= 2
+  n -= 3
+  n++
+  n--
+  return n
+}
+
+fn label(start: string?): string {
+  let s = start
+  if (s != null) {
+    s += "!"
+    return s
+  }
+  return "none"
+}
+
+export fn main() {
+  print(`${orDefault(null)} ${orDefault(7)} ${both(null, true)} ${both(3, false)}`)
+  print(`${chain(null, 0)} ${chain(null, 1)} ${chain(null, 2)} ${chain(4, 2)}`)
+  print(`${keep(null, null)} ${keep(null, { name: "bo", age: 4 })} ${keep({ name: "ana", age: 30 }, null)}`)
+  print(`${count(null)} ${count(4)} ${label("hi")} ${label(null)}`)
+  let s: Session = { user: null, count: null, label: null }
+  s.user = { name: "cy", age: 9 }
+  print(s.user.name)
+  s.user.age += 1
+  print(s.user.age)
+  if (s.count == null) { s.count = 10 }
+  s.count += 5
+  print(s.count)
+  s.label = "x"
+  s.label += "y"
+  print(s.label.count())
+  let total: int? = null
+  for (const n of [1, 2, 3]) {
+    if (total == null) { total = 0 }
+    total += n
+  }
+  print(total ?? -1)
+}

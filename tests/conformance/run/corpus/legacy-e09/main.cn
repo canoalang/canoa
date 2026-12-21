@@ -1,0 +1,37 @@
+// Port of the POC program `examples/legacy/e09` (module state starts at first use; `defer`).
+// Edit by hand: `defer` is not in 0.1 ([next]), so the work of the `defer` block moves before each
+// `return` of `addTodo`. Module state: `answer` is computed at its first use, after "start".
+type Todo = { id: int, title: string, done: bool }
+type State = { todos: Todo[], nextId: int }
+
+let state: State = { todos: [], nextId: 1 }
+let renders = 0
+const answer = load()
+
+fn load(): int {
+  print("load")
+  return 42
+}
+
+fn update() {
+  renders++
+}
+
+fn addTodo(title: string) {
+  if (title == "") {
+    update()
+    return
+  }
+  state.todos.push({ id: state.nextId, title, done: false })
+  state.nextId++
+  update()
+}
+
+export fn main() {
+  print("start")
+  addTodo("Buy milk")
+  addTodo("")
+  addTodo("Write spec")
+  print(`${state.todos.length} ${state.nextId} ${renders}`)
+  print(`${answer} ${answer}`)
+}

@@ -1,0 +1,46 @@
+// Port of the POC program `examples/legacy/e11` (a tree of nodes, a function in an enum payload, a
+// generic with `Comparable`).
+// Edits: S2 (`Content` becomes an enum with named payloads; the calls name the variant: `.Fixed("Hi")`,
+// `.Dynamic(() => ...)`, where the POC converted the argument by itself).
+enum Content { Fixed(text: string), Dynamic(make: () => string) }
+type Node = { tag: string, content: Content?, kids: Node[] }
+
+fn text(content: Content): Node {
+  return { tag: "text", content, kids: [] }
+}
+
+fn column(...kids: Node[]): Node {
+  return { tag: "column", content: null, kids }
+}
+
+fn render(node: Node): string {
+  let out = node.tag
+  const c = node.content
+  if (c != null) {
+    out += match (c) {
+      .Fixed(s) => `(${s})`,
+      .Dynamic(f) => `(${f()})`,
+    }
+  }
+  for (const kid of node.kids) {
+    out += " " + render(kid)
+  }
+  return out
+}
+
+fn largest<T extends Comparable>(xs: T[]): T? {
+  let best: T? = null
+  for (const x of xs) {
+    if (best == null || x > best) { best = x }
+  }
+  return best
+}
+
+export fn main() {
+  let n = 1
+  const ui = column(text(.Fixed("Hi")), text(.Dynamic(() => `count ${n}`)))
+  print(render(ui))
+  n = 2
+  print(render(ui))
+  print(`${largest([3, 9, 4]) ?? 0} ${largest(["b", "c", "a"]) ?? ""}`)
+}

@@ -1,0 +1,31 @@
+fn occursAt(cs: char[], ts: char[], p: int): bool {
+  if (p < 0 || p + ts.length > cs.length) {
+    return false
+  }
+  for (const j of 0..<ts.length) {
+    if (cs[p + j] != ts[j]) {
+      return false
+    }
+  }
+  return true
+}
+
+export fn splitRef(s: string, sep: string): string[] {
+  const cs = s.chars()
+  const ts = sep.chars()
+  let parts: string[] = []
+  let current = ""
+  let p = 0
+  while (p < cs.length) {
+    if (occursAt(cs, ts, p)) {
+      parts.push(current)
+      current = ""
+      p += ts.length
+    } else {
+      current += string(cs[p])
+      p += 1
+    }
+  }
+  parts.push(current)
+  return parts
+}

@@ -1,0 +1,69 @@
+// 02: a todo list. push, toggle one element through a `&` parameter, `for (&t of todos)`,
+// `filter` / `map` chains, a method with `&self`.
+
+type Todo = { id: int, title: string, done: bool }
+
+impl Todo {
+  fn label(self): string {
+    const mark = self.done ? "[x]" : "[ ]"
+    return `${mark} ${self.id}. ${self.title}`
+  }
+
+  fn toggle(&self) {
+    self.done = !self.done
+  }
+}
+
+fn add(&todos: Todo[], &nextId: int, title: string) {
+  todos.push({ id: nextId, title: title, done: false })
+  nextId = nextId + 1
+}
+
+fn complete(&t: Todo) {
+  t.done = true
+}
+
+fn rename(&t: Todo, title: string) {
+  t.title = title
+}
+
+export fn main() {
+  let todos: Todo[] = []
+  let nextId = 1
+  add(&todos, &nextId, "write spec")
+  add(&todos, &nextId, "build lab")
+  add(&todos, &nextId, "measure")
+  add(&todos, &nextId, "ship")
+
+  complete(&todos[0])
+  todos[1].toggle()
+  rename(&todos[3], "ship it")
+
+  for (&t of todos) {
+    t.title = t.title.toUpperCase()
+  }
+
+  const first = todos[0]
+  print(first.label())
+
+  const open = todos.filter((t) => !t.done)
+  const titles = open.map((t) => t.title)
+  print(titles.join(", "))
+
+  const doneCount = todos.filter((t) => t.done).length
+  print(`${doneCount} of ${todos.length} done`)
+
+  let copy = todos[2]
+  copy.toggle()
+  print(copy.label())
+
+  for (const t of todos) {
+    print(t.label())
+  }
+
+  let scores = [1, 2, 3]
+  for (&s of scores) {
+    s = s * 2
+  }
+  print(`${scores.join(",")} next ${nextId}`)
+}

@@ -1,0 +1,26 @@
+// POC program `examples/legacy/r07` (decision 58): an inline union written where a type goes is
+// `union-type` in Canoa (TYP10). The POC spelling `| Gap(float) | Pad(float, float) | Bold` has variants
+// as members, and the parser reads it as `expected-type` (grammar 9.2), so the members here are
+// declared types: the union form is the same, and each union is one error with the fix `enum`.
+type Gap = { amount: float }
+type Pad = { x: float, y: float }
+type Bold = { on: bool }
+type Circle = { radius: float }
+type Square = { side: float }
+type Empty = { none: bool }
+
+export type Prop = Gap | Pad | Bold //~ union-type
+
+fn count(...props: (Gap | Pad | Bold)[]): int { //~ union-type
+  return props.length
+}
+
+fn kind(s: Circle | Square | Empty): string { //~ union-type
+  return "shape"
+}
+
+type Box = { name: string, shape: Circle | Square | Empty } //~ union-type
+
+export fn main() {
+  print(count())
+}

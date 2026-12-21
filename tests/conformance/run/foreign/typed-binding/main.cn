@@ -1,0 +1,16 @@
+// A foreign value becomes a Canoa value, copied once, where a Canoa type is written.
+import { data, bump } from "ts:./lib.ts"
+
+type Inner = { ok: bool }
+type Data = { id: int, name: string, tags: string[], inner: Inner, extra: string? }
+
+export fn main() {
+  const d: Data = data
+  print(d)
+  bump()
+  print(`${d.id} ${d.tags.length}`)
+  const e: Data = data
+  print(`${e.id} ${e.tags.length}`)
+  const extra: string? = data.extra
+  print(extra)
+}

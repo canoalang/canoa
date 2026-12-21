@@ -1,0 +1,8 @@
+{
+  "src": ".",
+  "targets": {
+    "ts": { "platform": "node" },
+    "rust": {},
+    "kotlin": { "platform": "jvm", "package": "conformance" }
+  }
+}

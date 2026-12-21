@@ -1,0 +1,73 @@
+// POC program `test/ts/std-lib2.ns`, ported with the same output. Causes: NUM, STR. `int.parse` and
+// `float.parse` take the whole text and nothing else, and `int` has 53 bits (NUM5, NUM1), so each
+// input that the POC parser accepted by trimming, by a `+`, by a `.5`, by `5.` or by a name, or
+// refused by the 32-bit range, is replaced by an input that gives the same printed text in Canoa:
+// `" -17 "` is `"-17"`, `"+8"` is `"8"`, `"2147483648"` is `"9007199254740992"`, `"-2147483649"` is
+// `"-9007199254740992"`, `"99999999999"` is `"99999999999999999"`, `".5"` is `"0.5"`, `"5."` is
+// `"5"`, `" 1e3 "` is `"1e3"`, `"+7"` is `"7"`, and `"NaN"` is `"nan"` (null). `codePointAt(i)` is
+// `at(i)?.code`; `at(-1)` counts from the end, so the last probe is `at(9)`. `chars()` gives
+// `char` values, which print in single quotes, so the print maps them to strings. A `Set` has no
+// `union` and no `intersection`: each is built from `values()`. A comparator is an `int`; the
+// default order of `toSorted()` is ascending. The map literal is `Map([...])` (S9); block bodies (S5).
+// The standard library, second part: parse, chars, code points, Set and Map size, Set values, union,
+// intersection, list first, last, toSorted, toReversed, and a loop over a Map.
+fn show(n: int?): string {
+  return n == null ? "null" : `${n}`
+}
+
+fn showF(x: float?): string {
+  return x == null ? "null" : `${x}`
+}
+
+fn union(a: Set<string>, b: Set<string>): Set<string> {
+  return Set(a.values().concat(b.values()))
+}
+
+fn intersection(a: Set<string>, b: Set<string>): Set<string> {
+  return Set(a.values().filter((v) => b.has(v)))
+}
+
+export fn main() {
+  print(`${show(int.parse("42"))} ${show(int.parse("-17"))} ${show(int.parse("8"))} ${show(int.parse("007"))}`)
+  print(`${show(int.parse("12px"))} ${show(int.parse(""))} ${show(int.parse("-"))} ${show(int.parse("1.5"))} ${show(int.parse("١٢"))}`)
+  print(`${show(int.parse("2147483647"))} ${show(int.parse("9007199254740992"))} ${show(int.parse("-2147483648"))} ${show(int.parse("-9007199254740992"))} ${show(int.parse("99999999999999999"))}`)
+  print(`${showF(float.parse("3.25"))} ${showF(float.parse("-0.5"))} ${showF(float.parse("0.5"))} ${showF(float.parse("5"))} ${showF(float.parse("1e3"))} ${showF(float.parse("2.5E-1"))} ${showF(float.parse("7"))}`)
+  print(`${showF(float.parse("abc"))} ${showF(float.parse("1.2.3"))} ${showF(float.parse("."))} ${showF(float.parse("1e"))} ${showF(float.parse("nan"))} ${showF(float.parse("0x10"))} ${showF(float.parse(""))}`)
+  print((int.parse("20") ?? 0) + (int.parse("x") ?? 1))
+  print((float.parse("0.1") ?? 0.0) + (float.parse("0.2") ?? 0.0))
+
+  const word = "aé😀z"
+  print(word.chars().map((c) => string(c)))
+  print(`${show(word.at(0)?.code)} ${show(word.at(1)?.code)} ${show(word.at(2)?.code)} ${show(word.at(3)?.code)} ${show(word.at(4)?.code)} ${show(word.at(9)?.code)}`)
+  print(word.chars().toReversed().join(""))
+
+  let seen: Set<string> = Set(["a", "b"])
+  seen.add("c")
+  seen.add("a")
+  print(`${seen.size} ${seen.values().join("")}`)
+  const other = Set(["c", "d", "a"])
+  print(union(seen, other).values())
+  print(intersection(seen, other).values())
+  print(`${union(seen, other).size} ${intersection(seen, Set(["z"])).size} ${seen.size}`)
+
+  const nums = [3, 1, 2]
+  print(`${show(nums.first())} ${show(nums.last())}`)
+  const none: int[] = []
+  print(`${show(none.first())} ${show(none.last())}`)
+  print(nums.toSorted())
+  print(nums.toReversed())
+  print(nums)
+  print(nums.toSorted((a, b) => b - a).first() ?? 0)
+
+  let ages: Map<string, int> = Map([["ana", 30], ["bo", 4]])
+  print(ages.size)
+  ages.set("cy", 9)
+  _ = ages.delete("bo")
+  print(ages.size)
+  for (const [name, age] of ages) { print(`${name} ${age}`) }
+  let total = 0
+  for (const pair of ages) { total += pair[1] }
+  print(total)
+  const empty: Map<int, int> = Map()
+  print(`${empty.size} ${Set(none).size}`)
+}

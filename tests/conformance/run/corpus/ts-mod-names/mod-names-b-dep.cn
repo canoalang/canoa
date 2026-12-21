@@ -1,0 +1,26 @@
+// The other module of mod-names, with the same exported names for other things.
+export type Item = { text: string }
+export enum Kind { Short, Long(text: string) }
+export const limit = 7
+
+fn helper(): int {
+  return 2
+}
+
+export fn make(text: string): Item {
+  return { text: text.repeat(helper()) }
+}
+
+export fn label(i: Item): string {
+  return `b${i.text}`
+}
+
+export fn kindOf(i: Item): Kind {
+  return i.text.count() > limit ? .Long(i.text) : .Short
+}
+
+impl Item {
+  fn label(self): string {
+    return label(self)
+  }
+}

@@ -1,0 +1,19 @@
+// POC program `test/ts/sugar-ns.ns`, ported with the same output. Edits: patterns are `.Circle(r)`
+// where the type of the subject is known (S2); block bodies (S5); the helper module keeps its name.
+// Row 101: `import * as geo from "./sugar-ns-dep"` names the exports as `geo.name`, in a value and a type. A variant is written with its type: `geo.Shape.Circle`.
+import * as geo from "./sugar-ns-dep"
+
+fn kind(s: geo.Shape): string {
+  return match (s) {
+    .Circle(r) => `round ${r}`,
+    .Square(a) => `flat ${a}`,
+  }
+}
+
+export fn main() {
+  const b: geo.Box = { w: 3, h: 4 }
+  print(geo.area(b))
+  print(geo.area(geo.unit))
+  print(geo.describe(geo.Shape.Circle(2.5)))
+  print(kind(geo.Shape.Square(1.5)))
+}

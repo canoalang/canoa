@@ -1,0 +1,40 @@
+// POC program `test/ts/sugar-late-defaults.ns`, ported with the same output. Edits: block bodies
+// (S5); the named argument `make(id: 10)` becomes the arguments in order with the default of
+// `name` written out: `make(label(), 10)` (S18).
+// Row 37: a default value that is not a constant. Each call that leaves the argument out gets its own value.
+let counter = 0
+
+fn next(): int {
+  counter++
+  return counter
+}
+
+fn label(): string {
+  return "item"
+}
+
+const limit = 3 * 4
+
+fn make(name: string = label(), id: int = next(), tail: string = suffix()): string {
+  return `${name}#${id}${tail}`
+}
+
+fn suffix(): string {
+  return limit > 10 ? "!" : "?"
+}
+
+fn clamp(x: int, top: int = limit - 2): int {
+  return x > top ? top : x
+}
+
+export fn main() {
+  print(make())
+  print(make("x"))
+  print(make(label(), 10))
+  print(make("y", 7, "."))
+  print(make())
+  print(clamp(50))
+  print(clamp(3))
+  print(clamp(50, 20))
+  print(counter)
+}

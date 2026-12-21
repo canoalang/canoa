@@ -1,0 +1,19 @@
+// `matmul` of NUM1: each `+` and `*` of its indices has the mark `Index`, and the product is the same in both forms.
+fn matmul(a: float[], b: float[], &c: float[], n: int) {
+  for (const i of 0..<n) {
+    for (const k of 0..<n) {
+      const aik = a[i * n + k]
+      for (const j of 0..<n) {
+        c[i * n + j] += aik * b[k * n + j]
+      }
+    }
+  }
+}
+
+export fn main() {
+  const a = [1.0, 2.0, 3.0, 4.0]
+  const b = [5.0, 6.0, 7.0, 8.0]
+  let c = [0.0, 0.0, 0.0, 0.0]
+  matmul(a, b, &c, 2)
+  print(c)
+}

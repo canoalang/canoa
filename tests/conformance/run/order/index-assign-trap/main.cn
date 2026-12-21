@@ -1,0 +1,16 @@
+// `xs[i()] = v()` with an index out of range: the value runs first, then the store traps.
+fn i(): int {
+  print("i")
+  return 5
+}
+
+fn v(): int {
+  print("v")
+  return 7
+}
+
+export fn main() {
+  let xs = [0, 0]
+  xs[i()] = v()
+  print(xs[0])
+}

@@ -1,0 +1,76 @@
+# corpus
+conformance/run/corpus/ts-bit-ops
+conformance/run/corpus/ts-bytes-bits
+conformance/run/corpus/ts-bytes
+conformance/run/corpus/ts-defaults-hex
+conformance/run/corpus/ts-dot-conversions
+conformance/run/corpus/ts-narrow-merge
+conformance/run/corpus/ts-narrow-top
+conformance/run/corpus/ts-never-nameof
+conformance/run/corpus/ts-optional-chain
+conformance/run/corpus/ts-range-ops
+conformance/run/corpus/ts-set-map
+conformance/run/corpus/ts-std-lib
+conformance/run/corpus/ts-std-lib2
+conformance/run/corpus/ts-string-values
+conformance/run/corpus/ts-sugar-bytes
+conformance/run/corpus/ts-sugar-enums
+conformance/run/corpus/ts-sugar-is
+conformance/run/corpus/ts-sugar-lib
+conformance/run/corpus/ts-sugar-loops2
+conformance/run/corpus/ts-sugar-operators
+conformance/run/corpus/ts-sugar-patterns
+conformance/run/corpus/ts-sugar-type-args
+conformance/run/corpus/ts-tuples
+conformance/run/corpus/rs-misc
+conformance/run/corpus/rs-warnings
+# corpus-check
+check/corpus-r06.cn
+check/corpus-r07.cn
+check/corpus-intersections.cn
+check/corpus-literal-types.cn
+check/corpus-literal-unions.cn
+check/corpus-sugar-literal-types.cn
+check/corpus-sugar-opfns.cn
+check/corpus-sugar-overloads.cn
+check/corpus-sugar-shadow.cn
+check/corpus-sugar-utility-types.cn
+check/corpus-templates-import
+check/corpus-templates.cn
+check/corpus-type-pattern.cn
+# rejected
+check/rejected-chained-comparison.cn
+check/rejected-in.cn
+check/rejected-index-from-end.cn
+check/rejected-trailing-lambda.cn
+check/rejected-overloads.cn
+check/rejected-operator-function.cn
+check/rejected-second-declaration.cn
+check/rejected-type-templates.cn
+check/rejected-intersection.cn
+check/rejected-type-argument-default.cn
+check/rejected-call-without-await.cn
+check/rejected-second-spellings.cn
+check/rejected-optional-chain-assignment.cn
+check/rejected-fn-expression-body.cn
+check/rejected-truthiness.cn
+check/rejected-map-index.cn
+check/rejected-string-length.cn
+# ownership
+check/ownership-x1.cn
+check/ownership-x2.cn
+check/ownership-x3.cn
+check/ownership-x4.cn
+check/ownership-x5.cn
+check/ownership-x6.cn
+check/dead-changes.cn
+check/lambda-values.cn
+# fixed-width
+conformance/run/numbers/fixed-width-table
+# tests
+conformance/run/tests/pass
+conformance/run/tests/fail-message
+conformance/run/tests/trap-in-test
+conformance/run/tests/compare-targets
+conformance/run/tests/module-state
+conformance/run/tests/canoa-extension

@@ -1,0 +1,18 @@
+// P2-C3: `describe` reaches `counter` through the initializer of the top-level `const` `label` (W1).
+let counter = 0
+
+fn makeLabel(): string {
+  return `counter ${counter}`
+}
+
+const label = makeLabel() //~ CN3104
+
+fn describe(&n: int) {
+  n = n + 1
+  print(label)
+}
+
+export fn main() {
+  describe(&counter) //~ W1
+  print(counter)
+}

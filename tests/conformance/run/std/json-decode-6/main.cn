@@ -1,0 +1,33 @@
+// Decode rule 6, depth: an array or an object that the walk reads at depth 513 is an error; a member that it does not read has no limit.
+import * as json from "std:json"
+
+type Tree = { kids: Tree[] }
+type Name = { name: string }
+
+fn tree(levels: int): string {
+  return "{\"kids\":[".repeat(levels - 1) + "{\"kids\":[]}" + "]}".repeat(levels - 1)
+}
+
+fn nested(levels: int): string {
+  return "[".repeat(levels) + "]".repeat(levels)
+}
+
+fn show<T extends Json>(result: Result<T, json.JsonError>) {
+  match (result) {
+    .Ok(_) => print("ok"),
+    .Err(e) => print(`${e.path.count()}: ${e.message}`),
+  }
+}
+
+export fn main() {
+  show(json.decode<json.Value>(nested(512)))
+  show(json.decode<json.Value>(nested(513)))
+  show(json.decode<json.Value>(nested(600)))
+  show(json.decode<json.Value>("{\"a\":".repeat(512) + "1" + "}".repeat(512)))
+  show(json.decode<json.Value>("{\"a\":".repeat(513) + "1" + "}".repeat(513)))
+  show(json.decode<Tree>(tree(256)))
+  show(json.decode<Tree>(tree(257)))
+  show(json.decode<int[][]>(nested(2)))
+  show(json.decode<Name>("{\"skip\":" + nested(1000) + ",\"name\":\"Ana\"}"))
+  show(json.decode<Name>("{\"name\":\"Ana\",\"name\":\"Bo\",\"skip\":" + nested(1000) + "}"))
+}

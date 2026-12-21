@@ -1,0 +1,33 @@
+// Port of the POC program `examples/legacy/r03` (statements at the top level; `print` of any value).
+// Edits: S2 (`Priority` and `Shape` become enums), S16 (the top-level statements move into
+// `export fn main()`), S18 (named arguments become the arguments in order, skipped parameters as
+// `null`). The array of enum values gets its type from `const shapes: Shape[]`, because `.Circle(1.0)`
+// needs an expected type.
+enum Priority { Low, Medium, High }
+enum Shape { Circle(radius: float), Rect(width: float, height: float) }
+type Point = { x: int, y: int }
+
+fn somefunction(name?: string, priority?: Priority, lastName?: string, ...props: string[]) {
+  print(name)
+  print(priority)
+  print(lastName)
+  print(props)
+}
+
+export fn main() {
+  somefunction("Test", .Medium, null, "something1", "something2")
+
+  somefunction(null, .Medium, "Doe", "anothertest", "something2")
+
+  const origin: Point = { x: 5, y: 6 }
+
+  print(42)
+  print(1.5)
+  print(true)
+  print([1, 2, 3])
+  const shapes: Shape[] = [.Circle(1.0), .Rect(2.0, 3.5)]
+  print(shapes)
+  print({ x: 1, y: 2 })
+  print([{ x: 3, y: 4 }])
+  print({ name: "box", tags: ["a", "b"], at: origin })
+}

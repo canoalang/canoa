@@ -1,0 +1,10 @@
+main.cn:42:24  copy  param-stored  one string  text
+main.cn:51:36  copy  param-stored  one string  title
+main.cn:62:27  copy  param-stored  one string  line
+main.cn:69:26  copy  param-stored  one string  reason
+main.cn:80:27  copy  param-stored  one string  line
+main.cn:108:27  copy  param-stored  one string  draft.title
+main.cn:109:25  copy  param-stored  one string  draft.title
+main.cn:164:18  copy  changes-while-viewed  one Doc  doc
+main.cn:175:16  copy  changes-while-viewed  one Draft  current
+9 copies: changes-while-viewed 2, param-stored 7

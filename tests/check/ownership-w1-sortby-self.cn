@@ -1,0 +1,18 @@
+// `sortBy` with a lambda that calls `peek`, which reads `xs`, gives W1; the call through `f(v)` gives none.
+let xs = [30, 10, 20]
+
+fn peek(): int {
+  return xs[0]
+}
+
+fn sortWith(f: (v: int) => int) {
+  xs.sortBy((v) => f(v))
+}
+
+export fn main() {
+  xs.sortBy((v) => (v - peek()) * (v - peek())) //~ W1
+  print(xs.join(","))
+  xs = [30, 10, 20]
+  sortWith((v) => (v - peek()) * (v - peek()))
+  print(xs.join(","))
+}

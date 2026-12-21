@@ -1,0 +1,37 @@
+// POC program `test/ts/destructure-deep.ns`, ported with the same output. Edits: an array has no
+// pattern (SYN1), so `[first, second]: string[]`, `tags: [t0, t1]` and `[[a, b], [_, d]]` become
+// reads by index; each `fn` writes a block body (S5); the function type names its parameter (TYP6).
+// Decision 66, extended: a pattern in a pattern, and a parameter that is a destructuring.
+type Point = { x: int, y: int }
+type Line = { from: Point, to: Point, tags: string[] }
+type Todo = { id: int, title: string, done: bool }
+
+fn length({ from: { x: x1, y: y1 }, to: { x: x2, y: y2 } }: Line): int {
+  return (x2 - x1) + (y2 - y1)
+}
+
+fn label({ id, title }: Todo, pair: string[]): string {
+  return `${pair[0]}${id}${pair[1]} ${title}`
+}
+
+fn each(xs: Todo[], f: (todo: Todo) => void) {
+  for (const x of xs) { f(x) }
+}
+
+export fn main() {
+  const line: Line = { from: { x: 1, y: 2 }, to: { x: 4, y: 6 }, tags: ["a", "b"] }
+  print(length(line))
+  const { from: { x }, tags, to } = line
+  print(`${x} ${tags[0]}${tags[1]} ${to.y}`)
+  const grid = [[1, 2], [3, 4]]
+  print(grid[0][0] + grid[0][1] + grid[1][1])
+  const todos: Todo[] = [{ id: 1, title: "one", done: true }, { id: 2, title: "two", done: false }]
+  print(todos.map(({ title }) => title.toUpperCase()))
+  print(todos.filter(({ done, id }) => !done || id == 1).length)
+  print(label(todos[1], ["<", ">"]))
+  let seen = ""
+  each(todos, ({ id }) => { seen += `${id};` })
+  each(todos, ({ title }) => print(title))
+  print(seen)
+  for (const { from: { y }, to: { y: y2 } } of [line]) { print(y2 - y) }
+}

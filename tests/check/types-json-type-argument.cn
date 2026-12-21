@@ -1,0 +1,33 @@
+// TYP7: on Rust `i64` has the native type of `int`, and `Bytes` the one of `u8[]`, so neither can be a type
+// argument of a `Json` constraint, at any depth. A field of a named type has its own codec.
+import * as json from "std:json"
+
+type Id = { value: i64 }
+type Batch = { ids: i64[], data: Bytes }
+type Box<T> = { value: T }
+type Envelope<T extends Json> = { data: T }
+type Wrong = { e: Envelope<i64> } //~ json-type-argument
+type Right = { e: Envelope<Id>, b: Box<i64> }
+
+fn wire<T extends Json>(value: T): string {
+  return json.encode(value)
+}
+
+export fn main() {
+  const n: i64 = 1
+  const ids = [n]
+  const b: Box<i64> = { value: n }
+  const key: Map<string, Bytes> = Map()
+  print(json.encode(n)) //~ json-type-argument
+  print(json.encode(ids)) //~ json-type-argument
+  print(json.encode({ id: n })) //~ json-type-argument
+  print(json.encode(b)) //~ json-type-argument
+  print(json.encode(key)) //~ json-type-argument
+  print(wire(n)) //~ json-type-argument
+  const read: Result<i64, json.JsonError> = json.decode<i64>("1") //~ json-type-argument
+  print(read.ok() ?? n)
+  const batch: Batch = { ids: ids, data: "a".bytes() }
+  print(json.encode(batch))
+  const records: Id[] = [{ value: n }]
+  print(wire(records))
+}

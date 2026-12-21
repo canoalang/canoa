@@ -1,0 +1,2 @@
+main.cn:34:18  copy  changes-while-viewed  a list of (int) => int  steps
+1 copy: changes-while-viewed 1

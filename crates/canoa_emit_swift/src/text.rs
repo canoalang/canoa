@@ -97,6 +97,7 @@ pub(crate) fn plain_name(name: &Name) -> String {
                 TempPrefix::S => 's',
                 TempPrefix::I => 'i',
                 TempPrefix::W => 'w',
+                TempPrefix::E => 'e',
             };
             format!("cn_{prefix}{n}")
         }

@@ -8,7 +8,7 @@ use canoa_base::{CODES, Diagnostic, Fix, LineIndex, Span};
 /// The file that holds the form of a row case.
 pub const CASE: &str = "case.cn";
 
-const FILES: [&str; 4] = [
+pub const FILES: [&str; 4] = [
     "expected.message",
     "expected.fixed",
     "expected.fixed2",

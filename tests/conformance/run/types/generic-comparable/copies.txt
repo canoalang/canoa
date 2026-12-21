@@ -1,0 +1,24 @@
+library.canoa:13:10  copy  param-stored  one T  left
+library.canoa:13:17  copy  param-stored  one T  right
+library.canoa:18:5  copy  param-stored  one T  left
+library.canoa:18:12  copy  param-stored  one T  right
+library.canoa:19:5  copy  param-stored  one T  left
+library.canoa:19:13  copy  param-stored  one T  right
+library.canoa:20:5  copy  param-stored  one T  left
+library.canoa:20:12  copy  param-stored  one T  right
+library.canoa:21:5  copy  param-stored  one T  left
+library.canoa:21:13  copy  param-stored  one T  right
+library.canoa:22:5  copy  param-stored  one T  left
+library.canoa:22:13  copy  param-stored  one T  right
+library.canoa:23:5  copy  param-stored  one T  left
+library.canoa:23:13  copy  param-stored  one T  right
+library.canoa:28:7  copy  param-stored  one T  left
+library.canoa:28:15  copy  param-stored  one T  right
+library.canoa:29:12  copy  param-stored  one T  left
+library.canoa:31:10  copy  param-stored  one T  right
+library.canoa:35:10  copy  param-stored  each element: T  values
+library.canoa:61:10  copy  param-stored  one T  left
+library.canoa:61:18  copy  param-stored  one T  right
+library.canoa:65:10  copy  param-stored  one T  left
+library.canoa:65:18  copy  param-stored  one T  right
+23 copies: param-stored 23

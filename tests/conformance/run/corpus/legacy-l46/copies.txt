@@ -1,0 +1,4 @@
+main.cn:26:21  copy  changes-while-viewed  a list of Node  n.kids
+main.cn:54:32  copy  used-later  one Node  tree
+main.cn:57:14  copy  used-later  one Node  tree
+3 copies: used-later 2, changes-while-viewed 1

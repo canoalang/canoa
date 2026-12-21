@@ -1,0 +1,38 @@
+// The equivalence table of `string.replaceAll`: the intrinsic against the portable reference, row by row.
+import { replaceAllRef } from "./reference"
+
+fn show(x: string): string { return `[${x}]` }
+
+fn row(s: string, t: string, r: string) {
+  const actual = show(s.replaceAll(t, r))
+  print(actual)
+  assertEqual(actual, show(replaceAllRef(s, t, r)))
+}
+
+fn table(): [string, string, string][] {
+  return [
+    ["aaa", "aa", "b"],
+    ["abc", "x", "y"],
+    ["", "", "-"],
+    ["ab", "", "-"],
+    ["😀", "", "-"],
+    ["e\u{301}", "", "-"],
+    ["abc", "b", "$&"],
+    ["abc", "b", "$$"],
+    ["abc", "b", "$$&"],
+    ["abc", "b", "[$`|$']"],
+    ["abc", "b", "$1"],
+    ["ab", "", "[$`]"],
+    ["\u{E9}", "e", "x"],
+    ["e\u{301}", "e", "x"],
+    ["a😀b😀", "😀", "<$&>"],
+    ["abab", "ab", ""],
+    ["a-b-c", "-", "$'"],
+  ]
+}
+
+export fn main() {
+  for (const r of table()) {
+    row(r[0], r[1], r[2])
+  }
+}

@@ -1,0 +1,2 @@
+main.cn:46:16  copy  cannot-move  one Result<int, string>  spawn check(-1)
+1 copy: cannot-move 1

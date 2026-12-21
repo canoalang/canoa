@@ -1,0 +1,11 @@
+// POC program `test/std/process.ns`, rewritten. Cause: STD. Only `process.args()` and `process.exit`:
+// the two `env` lines of the POC read the environment, a value from outside (G10, point 11), so they
+// are not in the case, and the line after `exit(0)` is unreachable, so it is not either. The
+// arguments are in `args.txt`. The golden file is new: the line of `args()` and `before exit`.
+import * as process from "std:process"
+
+export fn main() {
+  print(process.args())
+  print("before exit")
+  process.exit(0)
+}

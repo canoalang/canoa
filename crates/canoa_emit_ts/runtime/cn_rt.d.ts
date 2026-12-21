@@ -68,6 +68,7 @@ export declare function cn_htmlEscape(s: string): string;
 export declare function cn_unreachable(): never;
 export declare function cn_strCount(s: string): number;
 export declare function cn_strChars(s: string): number[];
+export declare function cn_joinChars(xs: readonly number[], separator: string): string;
 export declare function cn_strAt(s: string, i: number): number | undefined;
 export declare function cn_strSlice(s: string, a: number, b?: number): string;
 export declare function cn_strIndexOf(s: string, t: string): number | undefined;
@@ -106,6 +107,11 @@ export type CnTest = {
 export declare function cn_failTest(message: string, line: number): void;
 export declare function cn_failTestEqual(actual: string, expected: string, line: number): void;
 export declare function cn_runTests(tests: readonly CnTest[]): Promise<void>;
+/** Whether the probe still writes: its lines stop after 1 MiB of text. */
+export declare function cn_probeOn(): boolean;
+/** The alias probe (TEST7, point 3): one line on standard error (ir, CD-ir-37). The lines wait in a buffer of
+ *  64 KiB, which the end of the process writes out. */
+export declare function cn_probe(func: string, line: number, name: string, text: string): void;
 export declare function cn_testQuote(text: string): string;
 export declare function cn_testCheck(condition: boolean): boolean;
 export type CnResult<T, E> = {

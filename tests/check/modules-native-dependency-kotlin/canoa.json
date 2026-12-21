@@ -1,0 +1,6 @@
+{
+  "src": "src/main/canoa",
+  "targets": {
+    "kotlin": { "package": "app", "platform": "jvm" } //~ native-dependency-missing
+  }
+}

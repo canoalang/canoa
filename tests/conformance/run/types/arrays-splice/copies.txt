@@ -1,0 +1,7 @@
+main.cn:6:20  copy  changes-while-viewed  a list of int  values
+main.cn:22:42  copy  used-later  a list of int  values
+main.cn:28:17  copy  changes-while-viewed  a list of int[]  nested
+main.cn:30:34  copy  used-later  a list of int  item
+main.cn:36:38  copy  used-later  one Note  note
+main.cn:39:25  copy  used-later  a list of Note  notes
+6 copies: used-later 4, changes-while-viewed 2

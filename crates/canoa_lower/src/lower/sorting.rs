@@ -35,33 +35,36 @@ impl Function<'_, '_> {
         let entries = self.changed_entries(receiver);
         let (target, array) = self.changed_array(receiver, out);
         self.load_entries(entries, out);
-        if key == "array.sortBy" {
-            self.sort_by_key(target, array, function, out, origin);
+        // The function of another kind can read the array that is sorted.
+        let alone = matches!(self.body.exprs[function], h::Expr::Lambda { .. })
+            && matches!(target.root, i::Root::Local(_))
+            && !target
+                .steps
+                .iter()
+                .any(|step| matches!(step, i::Step::Cell));
+        let work = if alone {
+            target.clone()
         } else {
-            // The comparator of another function can read the array that is sorted.
-            let alone = matches!(self.body.exprs[function], h::Expr::Lambda { .. })
-                && matches!(target.root, i::Root::Local(_))
-                && !target
-                    .steps
-                    .iter()
-                    .any(|step| matches!(step, i::Step::Cell));
-            if alone {
-                let order = self.comparator(function, out);
-                self.sort_by(target, order, out, origin);
-            } else {
-                let value = self.use_place(target.clone(), array, origin);
-                let value = self.convert_and_store(value, array, true);
-                let sorted = self.changed_local(value, out);
-                let order = self.comparator(function, out);
-                self.sort_by(sorted.clone(), order, out, origin);
-                self.replace(target, sorted, array, out, origin);
-            }
+            let value = self.use_place(target.clone(), array, origin);
+            let value = self.convert_and_store(value, array, true);
+            self.changed_local(value, out)
+        };
+        if key == "array.sortBy" {
+            self.sort_by_key(work.clone(), array, function, out, origin);
+        } else {
+            let order = self.comparator(function, out);
+            self.sort_by(work.clone(), order, out, origin);
+        }
+        if !alone {
+            self.replace(target, work, array, out, origin);
         }
         self.store_entries(entries, out);
         self.void_marker(want, origin)
     }
 
     /// Pairs of key and index, so the order of the pairs is stable and the keys are made one time.
+    /// The sorted pairs give the place of each element, and swaps put the elements there: no element
+    /// is copied (CD-prelude-45).
     fn sort_by_key(
         &mut self,
         target: i::Place,
@@ -73,8 +76,6 @@ impl Function<'_, '_> {
         let i::Type::Array(element) = self.ctx.out.types[array] else {
             unreachable!("checked array receiver")
         };
-        let value = self.use_place(target.clone(), array, origin);
-        let value = self.temp(value, out);
         let callback = self.callback(function, out);
         let result = self.ctx.types.types[self.typed.uncoerced[function]].clone();
         let h::TypeData::Fn { result, .. } = result else {
@@ -82,27 +83,33 @@ impl Function<'_, '_> {
         };
         let key = self.ctx.type_ids[result.index()];
         let int = self.primitive(i::Type::Int);
+        let boolean = self.primitive(i::Type::Bool);
         let pair = self.primitive(i::Type::Tuple(vec![key, int]));
         let pairs = self.primitive(i::Type::Array(pair));
         let keys = self.empty(pairs, out, origin);
-        let entry = self.primitive(i::Type::Tuple(vec![int, element]));
-        let entries = self.primitive(i::Type::Array(entry));
-        let over = self.array_intrinsic(i::Intrinsic::ArrayEntries, value.clone(), entries);
-        let (item, read) = self.loop_local(entry, origin);
+        let zero = || equality::expr(i::ExprKind::Lit(i::Lit::Int(0)), int, origin);
+        let counter =
+            |this: &mut Self, out: &mut Vec<i::Stmt>| match this.changed_local(zero(), out).root {
+                i::Root::Local(local) => local,
+                _ => unreachable!("a local"),
+            };
+        let count = counter(self, out);
+        // `keys.push([key(e), count])` for each element `e`, in index order.
+        let (item, read) = self.loop_local(element, origin);
         let mut body = Vec::new();
-        let given = equality::project(read.clone(), i::Step::Elem(1), element);
-        if let Some(found) = self.invoke(&callback, vec![given], key, &mut body, origin) {
+        if let Some(found) = self.invoke(&callback, vec![read], key, &mut body, origin) {
             let found = self.convert_and_store(found, key, true);
-            let index = equality::project(read, i::Step::Elem(0), int);
             let made = i::Expr {
-                kind: i::ExprKind::Tuple(vec![found, index]),
+                kind: i::ExprKind::Tuple(vec![found, self.read(count, origin)]),
                 ty: pair,
                 origin,
             };
             self.push_one(&keys, pairs, made, &mut body, origin);
         }
+        body.push(self.step(count, i::BinOp::Add, origin));
+        let over = self.use_place(target.clone(), array, origin);
+        let over = self.temp(over, out);
         out.push(for_each(item, over, body, origin));
-        let void = self.primitive(i::Type::Void);
         let mut sort = call(
             i::Callee::Intrinsic(i::Intrinsic::ArraySort),
             vec![i::Arg::Mut(keys.clone(), i::MutPass::InPlace)],
@@ -117,30 +124,122 @@ impl Function<'_, '_> {
             item: self.ctx.cmp_fns.get(&pair).copied(),
             hidden: Vec::new(),
         });
+        let void = self.primitive(i::Type::Void);
         let sort = i::Expr {
             kind: i::ExprKind::Call(sort),
             ty: void,
             origin,
         };
         out.push(stmt(i::StmtKind::Expr(sort), origin));
-        let sorted = self.empty(array, out, origin);
-        let over = self.use_place(keys, pairs, origin);
+        // `order[at]` is the old place of the element that goes to `at`.
+        let ints = self.primitive(i::Type::Array(int));
+        let order = self.empty(ints, out, origin);
         let (item, read) = self.loop_local(pair, origin);
         let mut body = Vec::new();
-        let index = equality::project(read, i::Step::Elem(1), int);
-        let elem_may_be_null = matches!(
-            self.ctx.out.types[element],
-            i::Type::Optional(_) | i::Type::Param(_)
-        );
-        let step = i::Step::Index {
-            index: Box::new(index),
-            check: i::IndexCheck { elem_may_be_null },
-        };
-        let value = equality::project(value, step, element);
-        let value = self.convert_and_store(value, element, true);
-        self.push_one(&sorted, array, value, &mut body, origin);
+        let old = equality::project(read, i::Step::Elem(1), int);
+        self.push_one(&order, ints, old, &mut body, origin);
+        let over = self.use_place(keys, pairs, origin);
         out.push(for_each(item, over, body, origin));
-        self.replace(target, sorted, array, out, origin);
+        // Each cycle of the order, from its first place `start`: the place `at` takes the element of
+        // `order[at]`, and `order[at] = at` marks it done.
+        //   start = 0
+        //   while (start < count) {
+        //     at = start
+        //     while (order[at] != start) { from = order[at]; swap(at, from); order[at] = at; at = from }
+        //     order[at] = at
+        //     start += 1
+        //   }
+        let start = counter(self, out);
+        let at = counter(self, out);
+        let index_of = |this: &Self, local: i::LocalId| i::Step::Index {
+            index: Box::new(this.read(local, origin)),
+            check: i::IndexCheck {
+                elem_may_be_null: false,
+            },
+        };
+        let slot = |this: &Self, local: i::LocalId| i::Place {
+            root: order.root,
+            steps: (order.steps.iter().cloned())
+                .chain([index_of(this, local)])
+                .collect(),
+        };
+        let binary = |op, lhs, rhs| {
+            equality::expr(
+                i::ExprKind::Binary {
+                    op,
+                    lhs: Box::new(lhs),
+                    rhs: Box::new(rhs),
+                    mark: mark(false, false),
+                    scratch: i::Scratch::default(),
+                },
+                boolean,
+                origin,
+            )
+        };
+        let assign = |place: i::Place, value: i::Expr| {
+            stmt(
+                i::StmtKind::Assign {
+                    place,
+                    op: None,
+                    value,
+                    mark: mark(false, false),
+                    scratch: i::Scratch::default(),
+                },
+                origin,
+            )
+        };
+        let local_place = |local| i::Place {
+            root: i::Root::Local(local),
+            steps: Vec::new(),
+        };
+        let mut cycle = Vec::new();
+        let from = self.temp(self.use_place(slot(self, at), int, origin), &mut cycle);
+        let swap = i::Expr {
+            kind: i::ExprKind::Call(call(
+                i::Callee::Intrinsic(i::Intrinsic::ArraySwap),
+                vec![
+                    i::Arg::Mut(target, i::MutPass::InPlace),
+                    i::Arg::Value(self.read(at, origin)),
+                    i::Arg::Value(from.clone()),
+                ],
+                false,
+                false,
+            )),
+            ty: void,
+            origin,
+        };
+        cycle.push(stmt(i::StmtKind::Expr(swap), origin));
+        cycle.push(assign(slot(self, at), self.read(at, origin)));
+        cycle.push(assign(local_place(at), from));
+        let outer = vec![
+            assign(local_place(at), self.read(start, origin)),
+            stmt(
+                i::StmtKind::While {
+                    label: None,
+                    cond: binary(
+                        i::BinOp::Ne,
+                        self.use_place(slot(self, at), int, origin),
+                        self.read(start, origin),
+                    ),
+                    body: i::Block { stmts: cycle },
+                },
+                origin,
+            ),
+            assign(slot(self, at), self.read(at, origin)),
+            self.step(start, i::BinOp::Add, origin),
+        ];
+        out.push(stmt(
+            i::StmtKind::While {
+                label: None,
+                cond: binary(
+                    i::BinOp::Lt,
+                    self.read(start, origin),
+                    self.read(count, origin),
+                ),
+                body: i::Block { stmts: outer },
+            },
+            origin,
+        ));
     }
 
     fn comparator(&mut self, function: h::ExprId, out: &mut Vec<i::Stmt>) -> i::Expr {
@@ -255,7 +354,12 @@ impl Function<'_, '_> {
         (local, self.read(local, origin))
     }
 
-    fn array_intrinsic(&self, operation: i::Intrinsic, array: i::Expr, ty: i::TypeId) -> i::Expr {
+    pub(super) fn array_intrinsic(
+        &self,
+        operation: i::Intrinsic,
+        array: i::Expr,
+        ty: i::TypeId,
+    ) -> i::Expr {
         let origin = array.origin;
         i::Expr {
             kind: i::ExprKind::Call(call(
@@ -299,7 +403,12 @@ impl Function<'_, '_> {
     }
 }
 
-fn for_each(item: i::LocalId, over: i::Expr, body: Vec<i::Stmt>, origin: i::Origin) -> i::Stmt {
+pub(super) fn for_each(
+    item: i::LocalId,
+    over: i::Expr,
+    body: Vec<i::Stmt>,
+    origin: i::Origin,
+) -> i::Stmt {
     stmt(
         i::StmtKind::ForEach {
             label: None,

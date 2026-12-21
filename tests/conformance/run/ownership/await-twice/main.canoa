@@ -1,0 +1,15 @@
+// A task can be awaited again, so each `await t` stores a copy of the result that the task holds.
+type Doc = { items: int[] }
+
+async fn load(): Doc {
+  return { items: [1, 2, 3] }
+}
+
+export async fn main() {
+  const t = spawn load()
+  let a = await t
+  const b = await t
+  a.items.push(4)
+  print(b.items.length)
+  print(a.items.length)
+}

@@ -1,0 +1,22 @@
+// Wire row `Bytes`: Base64 of RFC 4648, section 4, with padding (`Bytes` is a record field: Rust cannot tell it from `u8[]` as a type argument).
+import * as json from "std:json"
+
+type Blob = { data: Bytes }
+
+fn blob(values: u8[]): string {
+  const value: Blob = { data: Bytes.from(values) }
+  return json.encode(value)
+}
+
+export fn main() {
+  print(blob([]))
+  print(blob([102]))
+  print(blob([102, 111]))
+  print(blob([102, 111, 111]))
+  print(blob([102, 111, 111, 98]))
+  print(blob([102, 111, 111, 98, 97]))
+  print(blob([102, 111, 111, 98, 97, 114]))
+  print(blob([0, 250, 251, 252, 62]))
+  const same: Blob = { data: Bytes.from([0, 250, 251, 252, 62]) }
+  print(json.decode<Blob>(blob([0, 250, 251, 252, 62])) == .Ok(same))
+}

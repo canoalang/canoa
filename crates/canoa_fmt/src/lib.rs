@@ -231,12 +231,11 @@ impl Formatter<'_> {
             {
                 return None;
             }
-            let mut docs = vec![
+            suffixes.push(Doc::seq(vec![
                 Doc::softline(),
                 self.sequence(&member_parts[1..], K::MemberExpr),
-            ];
-            docs.push(self.part(args));
-            suffixes.push(Doc::seq(docs));
+                self.sequence(&parts[1..], K::CallExpr),
+            ]));
             head = *operand;
         }
         if suffixes.len() < 2 {
@@ -425,19 +424,25 @@ impl Formatter<'_> {
                 .count()
                 == 1
             && significant.last().is_some_and(|&part| self.huggable(part));
-        if huggable {
-            let mut hugged = Vec::new();
-            for (index, &part) in significant.iter().enumerate() {
-                if index > 0 {
-                    hugged.push(Doc::text(", "));
-                }
-                hugged.push(self.part(part));
-            }
-            let hugged =
-                Doc::seq(vec![self.part(open), Doc::seq(hugged), self.part(close)]).group();
-            return hugged.choice(normal);
+        let Some((&last, leading)) = significant.split_last().filter(|_| huggable) else {
+            return normal;
+        };
+        let leading: Vec<_> = leading.iter().map(|&part| self.part(part)).collect();
+        if !leading.iter().all(Doc::can_be_flat) {
+            return normal;
         }
-        normal
+        let leading = leading
+            .into_iter()
+            .flat_map(|part| [part.flat(), Doc::text(", ")])
+            .collect();
+        Doc::seq(vec![
+            self.part(open),
+            Doc::seq(leading),
+            self.part(last),
+            self.part(close),
+        ])
+        .group()
+        .choice(normal)
     }
     fn list_sequence(&self, parts: &[Part], parent: K, trailing: bool) -> Doc {
         let last = parts
@@ -960,6 +965,57 @@ fn weekly(user: User, project: Project, day: int, includeDone: bool): string {
             "fn f() {{\n  callback(\n    {name},\n    (x) => {{\n      print(x)\n    }},\n  )\n}}\n"
         );
         assert_eq!(formatted(&input), expected);
+    }
+
+    #[test]
+    fn a_long_last_record_or_array_stays_on_the_line_of_the_call() {
+        let name = "a".repeat(30);
+        let fields = format!("{{ id: {name}, title: {name}, notes: {name} }}");
+        let broken = |indent: &str| {
+            format!(
+                "{{\n{indent}  id: {name},\n{indent}  title: {name},\n{indent}  notes: {name},\n{indent}}}"
+            )
+        };
+        let two = format!("g({name}, {name})");
+        for (input, expected) in [
+            (format!("show({fields})"), format!("show({})", broken("  "))),
+            (
+                format!("show(1, {fields})"),
+                format!("show(1, {})", broken("  ")),
+            ),
+            (
+                format!("a.b({two}, {fields})"),
+                format!("a.b({two}, {})", broken("  ")),
+            ),
+            (
+                format!("return Ok({fields})"),
+                format!("return Ok({})", broken("  ")),
+            ),
+            (
+                format!("show([{fields}])"),
+                format!("show([\n    {},\n  ])", broken("    ")),
+            ),
+            (
+                format!("show({two}, {two}, {fields})"),
+                format!(
+                    "show(\n    {two},\n    {two},\n    {},\n  )",
+                    broken("    ")
+                ),
+            ),
+        ] {
+            assert_eq!(
+                formatted(&format!("fn f() {{ {input} }}")),
+                format!("fn f() {{\n  {expected}\n}}\n")
+            );
+        }
+    }
+
+    #[test]
+    fn a_chain_keeps_the_type_arguments_of_its_calls() {
+        assert_eq!(
+            formatted("fn f(){const b=json.decode<T>(text).mapErr<string>((e)=>e.path)}"),
+            "fn f() {\n  const b = json.decode<T>(text).mapErr<string>((e) => e.path)\n}\n"
+        );
     }
 
     #[test]

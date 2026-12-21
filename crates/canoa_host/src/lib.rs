@@ -28,12 +28,12 @@ use std::fmt;
 use std::fs::File;
 use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use canoa_project::{WritePlan, is_header_line};
+use canoa_project::{Platform, TestCapture, TestExit, WritePlan, is_header_line};
 
 /// The file of PRJ6 in each output folder.
 pub const MANIFEST: &str = ".canoa-manifest.json";
@@ -283,6 +283,15 @@ pub fn folder_entries(path: &Path) -> Result<Option<Vec<(PathBuf, bool)>>, HostE
     Ok(Some(found))
 }
 
+/// Makes a scratch folder empty. A link inside it is removed, never the files behind it.
+pub fn fresh_folder(path: &Path) -> Result<(), HostError> {
+    match std::fs::remove_dir_all(path) {
+        Err(error) if error.kind() != ErrorKind::NotFound => return Err(io(path, error)),
+        _ => {}
+    }
+    std::fs::create_dir_all(path).map_err(|error| io(path, error))
+}
+
 /// Creates a user-owned file exactly once; an existing path is never opened for writing.
 pub fn create_file(path: &Path, bytes: &[u8]) -> Result<bool, HostError> {
     create_file_mode(path, bytes, false)
@@ -492,9 +501,22 @@ fn starts_with_header(path: &Path) -> Result<bool, HostError> {
 
 pub struct ToolRun {
     pub status: Option<i32>,
+    /// The signal that ended the process, when it has no status.
+    pub signal: Option<i32>,
     pub stdout: String,
     pub stderr: String,
     pub timed_out: bool,
+}
+
+impl ToolRun {
+    /// The run of a test program.
+    pub fn into_capture(self) -> TestCapture {
+        TestCapture {
+            exit: test_exit(self.status, self.signal),
+            stdout: self.stdout.into_bytes(),
+            stderr: self.stderr.into_bytes(),
+        }
+    }
 }
 
 /// Runs a program to its end, with no input. `None` waits with no limit. Standard output and standard
@@ -526,7 +548,8 @@ pub fn run(
         String::from_utf8_lossy(&bytes).into_owned()
     };
     Ok(ToolRun {
-        status,
+        status: status.and_then(|status| status.code()),
+        signal: status.and_then(signal_of),
         stdout: text(stdout),
         stderr: text(stderr),
         timed_out,
@@ -541,15 +564,34 @@ fn read_all(mut pipe: impl Read + Send + 'static) -> JoinHandle<Vec<u8>> {
     })
 }
 
+#[cfg(unix)]
+fn signal_of(status: ExitStatus) -> Option<i32> {
+    std::os::unix::process::ExitStatusExt::signal(&status)
+}
+
+/// Windows has no signals.
+#[cfg(not(unix))]
+fn signal_of(_: ExitStatus) -> Option<i32> {
+    None
+}
+
+/// How a test program ended (execution, section 8.6).
+fn test_exit(status: Option<i32>, signal: Option<i32>) -> TestExit {
+    match (status, signal) {
+        (None, Some(signal)) => TestExit::Signal(signal),
+        (code, _) => TestExit::Code(code.unwrap_or(1)),
+    }
+}
+
 /// With a limit, a process that is still running when the time is over is stopped: `(None, true)`.
-fn wait(child: &mut Child, limit: Option<Duration>) -> std::io::Result<(Option<i32>, bool)> {
+fn wait(child: &mut Child, limit: Option<Duration>) -> std::io::Result<(Option<ExitStatus>, bool)> {
     let Some(limit) = limit else {
-        return Ok((child.wait()?.code(), false));
+        return Ok((Some(child.wait()?), false));
     };
     let start = Instant::now();
     loop {
         if let Some(status) = child.try_wait()? {
-            return Ok((status.code(), false));
+            return Ok((Some(status), false));
         }
         if start.elapsed() >= limit {
             let _ = child.kill();
@@ -557,6 +599,21 @@ fn wait(child: &mut Child, limit: Option<Duration>) -> std::io::Result<(Option<i
             return Ok((None, true));
         }
         std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// The system that a native test program of this machine runs on.
+pub fn system_platform() -> Platform {
+    if cfg!(target_os = "windows") {
+        Platform::Windows
+    } else if cfg!(target_os = "macos") {
+        Platform::Macos
+    } else if cfg!(target_os = "linux") {
+        Platform::Linux
+    } else if cfg!(target_os = "ios") {
+        Platform::Ios
+    } else {
+        Platform::OtherSystem
     }
 }
 
@@ -913,6 +970,9 @@ mod tests {
             ),
             (Some(3), "out", "err", false)
         );
+        let killed = run(sh, &["-c", "kill -KILL $$"], &dir, None).expect("a run");
+        assert_eq!((killed.status, killed.signal), (None, Some(9)));
+        assert_eq!(killed.into_capture().exit, TestExit::Signal(9));
         let slow = run(
             sh,
             &["-c", "exec sleep 5"],

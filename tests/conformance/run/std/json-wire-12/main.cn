@@ -1,0 +1,12 @@
+// Wire row tuple: an array of its elements, in order.
+import * as json from "std:json"
+
+export fn main() {
+  const pair: [int, string] = [3, "c"]
+  print(json.encode(pair))
+  const nested: [bool, [int, float]] = [true, [1, 2.5]]
+  print(json.encode(nested))
+  const list: [int, string][] = [[1, "a"], [2, "b"]]
+  print(json.encode(list))
+  print(json.decode<[int, string]>("[3,\"c\"]") == .Ok(pair))
+}

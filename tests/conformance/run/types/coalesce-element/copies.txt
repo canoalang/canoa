@@ -1,0 +1,10 @@
+main.cn:4:10  copy  param-stored  one string  maybe ?? list[0]
+main.cn:4:19  copy  param-stored  one string  list[0]
+main.cn:7:10  copy  param-stored  one Item  maybe ?? list[0]
+main.cn:7:19  copy  param-stored  one Item  list[0]
+main.cn:13:10  copy  param-stored  one Error  maybe ?? list[0]
+main.cn:13:19  copy  param-stored  one Error  list[0]
+main.cn:22:16  copy  used-later  one Item  other ?? list[0]
+main.cn:22:25  copy  cannot-move  one Item  list[0]
+main.cn:24:30  copy  cannot-move  one Item  list[0]
+9 copies: used-later 1, cannot-move 2, param-stored 6

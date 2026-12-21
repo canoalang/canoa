@@ -1,0 +1,13 @@
+// Wire row `Map<string, V>`: an object with the keys in insertion order, also for keys that look like numbers.
+import * as json from "std:json"
+
+export fn main() {
+  const names: Map<string, int> = Map([["b", 1], ["10", 2], ["a", 3], ["2", 4]])
+  print(json.encode(names))
+  const empty: Map<string, int> = Map()
+  print(json.encode(empty))
+  const quoted: Map<string, string?> = Map([["a\"b", "x"], ["n", null]])
+  print(json.encode(quoted))
+  const nested: Map<string, Map<string, int>> = Map([["outer", Map([["z", 1], ["y", 2]])]])
+  print(json.encode(nested))
+}

@@ -1,0 +1,5 @@
+{"name":"Error","message":"broken"}
+{"name":"Error","message":"two\nlines \"quoted\""}
+{"problem":{"name":"Error","message":"disk full"},"retry":true}
+disk full
+{"kind":"Err","error":{"name":"Error","message":"no"}}

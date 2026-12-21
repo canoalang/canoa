@@ -1,0 +1,30 @@
+// Decode rule 3, floats: every JSON number, as the nearest `float`; an `f32` converts it; `null` is never a float.
+import * as json from "std:json"
+
+fn show(result: Result<float, json.JsonError>) {
+  match (result) {
+    .Ok(value) => print(value),
+    .Err(e) => print(`${e.path}: ${e.message}`),
+  }
+}
+
+export fn main() {
+  for (const text of ["1e3", "1.0", "0.1", "1E2", "-12.5E-1", "1e400", "-1e400", "1e-400", "42"]) {
+    show(json.decode<float>(text))
+  }
+  match (json.decode<float>("-0")) {
+    .Ok(value) => print(1.0 / value),
+    .Err(e) => print(e),
+  }
+  show(json.decode<float>("null"))
+  show(json.decode<float>(json.encode(float.NaN)))
+  show(json.decode<float>("\"1\""))
+  match (json.decode<f32>("16777217")) {
+    .Ok(value) => print(value),
+    .Err(e) => print(e),
+  }
+  match (json.decode<f32>("0.5")) {
+    .Ok(value) => print(value),
+    .Err(e) => print(e),
+  }
+}

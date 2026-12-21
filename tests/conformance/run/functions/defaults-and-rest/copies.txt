@@ -1,0 +1,4 @@
+library.canoa:6:53  copy  param-stored  one string  name
+library.canoa:22:11  copy  param-stored  one T  first
+main.canoa:10:36  copy  used-later  a list of string  extra
+3 copies: used-later 1, param-stored 2

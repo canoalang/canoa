@@ -1,0 +1,35 @@
+// C08: the payload of an enum moves into `next`, and `before` keeps the old value.
+type Draft = { title: string, lines: string[] }
+
+enum Doc {
+  Empty,
+  Editing(draft: Draft),
+}
+
+fn addLine(doc: Doc, line: string): Doc {
+  match (doc) {
+    .Editing(draft) => {
+      let next = draft
+      next.lines.push(line)
+      return .Editing(next)
+    }
+    .Empty => {
+      return doc
+    }
+  }
+}
+
+fn lines(doc: Doc): string {
+  return match (doc) {
+    .Editing(draft) => draft.lines.join("|"),
+    .Empty => "",
+  }
+}
+
+export fn main() {
+  let doc: Doc = .Editing({ title: "a", lines: ["1"] })
+  const before = doc
+  doc = addLine(doc, "2")
+  print(lines(before))
+  print(lines(doc))
+}

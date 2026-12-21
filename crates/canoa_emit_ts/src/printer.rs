@@ -59,6 +59,8 @@ enum Rt {
     TestFail,
     TestFailEqual,
     TestQuote,
+    Probe,
+    ProbeOn,
     TestCheck,
     ErrorFrom,
     ErrorEq,
@@ -83,6 +85,7 @@ enum Rt {
     StrStripSuffix,
     StrSplitOnce,
     StrChars,
+    JoinChars,
     Utf8Encode,
     Utf8Decode,
     BytesEq,
@@ -180,7 +183,7 @@ const RUNTIME_TYPES: [(canoa_ir::MadeName, &str, u128); 13] = [
     ),
 ];
 
-const RT_NAMES: [&str; 103] = [
+const RT_NAMES: [&str; 106] = [
     "cn_args",
     "cn_assert",
     "cn_convTrap",
@@ -213,6 +216,8 @@ const RT_NAMES: [&str; 103] = [
     "cn_failTest",
     "cn_failTestEqual",
     "cn_testQuote",
+    "cn_probe",
+    "cn_probeOn",
     "cn_testCheck",
     "cn_errorFrom",
     "cn_errorEq",
@@ -237,6 +242,7 @@ const RT_NAMES: [&str; 103] = [
     "cn_strStripSuffix",
     "cn_strSplitOnce",
     "cn_strChars",
+    "cn_joinChars",
     "cn_utf8Encode",
     "cn_utf8Decode",
     "cn_bytesEq",
@@ -358,6 +364,7 @@ fn spell(name: &Name) -> String {
                 TempPrefix::S => 's',
                 TempPrefix::I => 'i',
                 TempPrefix::W => 'w',
+                TempPrefix::E => 'e',
             };
             format!("cn_{prefix}{n}")
         }
@@ -505,6 +512,36 @@ pub(crate) fn constant_entry(
 pub(crate) fn entry_head(ir: &FileIr, func: &Func) -> String {
     let mut writer = CodeWriter::new(INDENT);
     write_entry_head(&mut writer, ir, func);
+    writer.finish("head".into()).text
+}
+/// The head of an `extern fn` that is not `public` (`language/interop.md`, section 10.2, rule 6): the head of its
+/// generated function, or in the host form the head of its host function, a native entry of the value of the native
+/// code (sections 3.2 and 3.7).
+pub(crate) fn extern_head(ir: &FileIr, func: &Func) -> String {
+    let mut writer = CodeWriter::new(INDENT);
+    if func.is_hosted(Target::Ts) {
+        let mut host = func.clone();
+        host.result = ir.native_result(func).0;
+        write_entry_head(&mut writer, ir, &host);
+    } else {
+        let options = EmitOptions::default();
+        let printer = Printer {
+            ir,
+            options: &options,
+            used: &Cell::default(),
+            seen: &std::cell::RefCell::default(),
+            type_params: &func.type_params,
+        };
+        let fx = Fx {
+            locals: &func.locals,
+            labels: Some(&func.labels),
+            element_places: &[],
+            native_mut: &[],
+            state: None,
+        };
+        let name = member_name(ir, func.owner, &func.name, false);
+        printer.function_head(&mut writer, fx, func, &name);
+    }
     writer.finish("head".into()).text
 }
 /// The name, the kind and the head of a `public` type in the recorded API (interop, section 10.2).
@@ -1969,13 +2006,25 @@ impl<'a> Printer<'a> {
             native_mut: &native_mut,
             state: None,
         };
-        Self::export_keyword(w, func.vis, &eff_name);
+        self.function_head(w, fx, func, &eff_name);
+        w.text(" ");
+        if func.calls_native() {
+            self.native_body(w, fx, func);
+        } else {
+            self.block(w, fx, &func.body);
+        }
+        Self::export_mangled(w, func.vis, &eff_name);
+    }
+
+    /// The head of a function that is not a native entry, up to its body.
+    fn function_head(&self, w: &mut CodeWriter, fx: Fx, func: &Func, eff_name: &Name) {
+        Self::export_keyword(w, func.vis, eff_name);
         w.text(if func.is_async {
             "async function "
         } else {
             "function "
         });
-        w.text(&spell(&eff_name));
+        w.text(&spell(eff_name));
         if !func.type_params.is_empty() {
             w.type_text(|w| {
                 w.text(&format!(
@@ -2023,13 +2072,6 @@ impl<'a> Printer<'a> {
         } else {
             self.annotation(w, func.result);
         }
-        w.text(" ");
-        if func.calls_native() {
-            self.native_body(w, fx, func);
-        } else {
-            self.block(w, fx, &func.body);
-        }
-        Self::export_mangled(w, func.vis, &eff_name);
     }
 
     fn type_declaration(&self, w: &mut CodeWriter, declaration: &canoa_ir::TypeDecl) {
@@ -3057,24 +3099,30 @@ impl<'a> Printer<'a> {
                     ty = self.ir.projected_type(ty, std::slice::from_ref(step));
                 }
                 canoa_ir::Step::Unwrap { proved } => {
+                    let Type::Optional(inner) = self.ir.types[ty] else {
+                        unreachable!()
+                    };
                     if *proved {
                         w.type_text(|w| w.text("!"));
                     } else {
                         let text = w.finish("".into());
                         w = CodeWriter::new(INDENT);
-                        self.rt(&mut w, Rt::Unwrap);
+                        self.unwrap_call(&mut w, inner);
                         w.text("(");
                         w.append(&text);
                         w.text(")");
                     }
-                    let Type::Optional(inner) = self.ir.types[ty] else {
-                        unreachable!()
-                    };
                     ty = inner;
                 }
             }
         }
         w.finish("".into())
+    }
+
+    /// The type argument stands because an assignment of `null` narrows the operand to `undefined`.
+    fn unwrap_call(&self, w: &mut CodeWriter, ty: TypeId) {
+        self.rt(w, Rt::Unwrap);
+        w.type_text(|w| w.text(&format!("<{}>", self.type_name(self.ty(ty)))));
     }
 
     fn place_type(&self, fx: Fx, place: &Place) -> &'a Type {
@@ -3161,7 +3209,7 @@ impl<'a> Printer<'a> {
                     w.text(")");
                     w.type_text(|w| w.text("!"));
                 } else {
-                    self.rt(w, Rt::Unwrap);
+                    self.unwrap_call(w, expr.ty);
                     w.text("(");
                     self.expr(w, fx, operand);
                     w.text(")");
@@ -3449,6 +3497,8 @@ impl<'a> Printer<'a> {
                     | Intrinsic::CellNew
                     | Intrinsic::CoreTestFail
                     | Intrinsic::CoreTestFailEqual
+                    | Intrinsic::CoreProbe
+                    | Intrinsic::CoreProbeOn
                     | Intrinsic::CoreTestQuote
                     | Intrinsic::CoreAssert
                     | Intrinsic::CoreTrap
@@ -3865,6 +3915,15 @@ impl<'a> Printer<'a> {
             Callee::Intrinsic(key) => key,
         };
         match key {
+            Intrinsic::ArrayJoin if matches!(self.ty(arg(call, 0).ty), Type::Array(element) if self.ty(*element) == &Type::Char) =>
+            {
+                self.rt(w, Rt::JoinChars);
+                w.text("(");
+                self.expr(w, fx, arg(call, 0));
+                w.text(", ");
+                self.expr(w, fx, arg(call, 1));
+                w.text(")");
+            }
             Intrinsic::ArrayJoin => {
                 self.operand(w, fx, Opd::Expr(arg(call, 0)), true);
                 w.text(".join(");
@@ -4124,20 +4183,24 @@ impl<'a> Printer<'a> {
                 self.expr(w, fx, arg(call, 1));
                 w.text(")");
             }
-            Intrinsic::MapKeys => {
+            Intrinsic::MapKeys
+            | Intrinsic::MapValues
+            | Intrinsic::SetValues
+            | Intrinsic::MapEntries => {
+                let copy = self.ir.listing_copy(call, result);
+                if copy {
+                    self.copy_start(w, result);
+                }
                 w.text("Array.from(");
                 self.operand(w, fx, Opd::Expr(arg(call, 0)), true);
-                w.text(".keys())");
-            }
-            Intrinsic::MapValues | Intrinsic::SetValues => {
-                w.text("Array.from(");
-                self.operand(w, fx, Opd::Expr(arg(call, 0)), true);
-                w.text(".values())");
-            }
-            Intrinsic::MapEntries => {
-                w.text("Array.from(");
-                self.operand(w, fx, Opd::Expr(arg(call, 0)), true);
-                w.text(".entries())");
+                w.text(match key {
+                    Intrinsic::MapKeys => ".keys())",
+                    Intrinsic::MapEntries => ".entries())",
+                    _ => ".values())",
+                });
+                if copy {
+                    self.copy_end(w, result);
+                }
             }
             Intrinsic::SetConstruct => w.text("new Set()"),
             Intrinsic::SetConstructValues => {
@@ -4149,14 +4212,17 @@ impl<'a> Printer<'a> {
                 let Arg::Mut(place, _) = &call.args[0] else {
                     unreachable!()
                 };
+                // Section 7.12: the size is tested on the path that grows the map (CD-ts-26).
                 let name = self.read_place(fx, place);
-                w.text("(void ");
+                w.text("(");
                 w.append(&name);
                 w.text(".set(");
                 self.expr(w, fx, arg(call, 1));
                 w.text(", ");
                 self.expr(w, fx, arg(call, 2));
-                w.text("))");
+                w.text(").size > 2147483647 && ");
+                self.rt(w, Rt::SizeLimit);
+                w.text("())");
             }
             Intrinsic::MapDelete | Intrinsic::SetDelete => {
                 let Arg::Mut(place, _) = &call.args[0] else {
@@ -4220,11 +4286,13 @@ impl<'a> Printer<'a> {
                     unreachable!()
                 };
                 let name = self.read_place(fx, place);
-                w.text("(void ");
+                w.text("(");
                 w.append(&name);
                 w.text(".add(");
                 self.expr(w, fx, arg(call, 1));
-                w.text("))");
+                w.text(").size > 2147483647 && ");
+                self.rt(w, Rt::SizeLimit);
+                w.text("())");
             }
             Intrinsic::ArrayPush => {
                 let Arg::Mut(place, _) = &call.args[0] else {
@@ -4304,12 +4372,18 @@ impl<'a> Printer<'a> {
                 self.rt(w, Rt::TestCheck);
                 self.args(w, fx, call);
             }
-            Intrinsic::CoreTestFail | Intrinsic::CoreTestFailEqual | Intrinsic::CoreTestQuote => {
+            Intrinsic::CoreTestFail
+            | Intrinsic::CoreTestFailEqual
+            | Intrinsic::CoreTestQuote
+            | Intrinsic::CoreProbe
+            | Intrinsic::CoreProbeOn => {
                 self.rt(
                     w,
                     match key {
                         Intrinsic::CoreTestFail => Rt::TestFail,
                         Intrinsic::CoreTestFailEqual => Rt::TestFailEqual,
+                        Intrinsic::CoreProbe => Rt::Probe,
+                        Intrinsic::CoreProbeOn => Rt::ProbeOn,
                         _ => Rt::TestQuote,
                     },
                 );

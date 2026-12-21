@@ -1,0 +1,13 @@
+// A lambda value written as an argument of a `spawn` call is kept by the task, so `total` is a cell.
+async fn each(xs: int[], f: (x: int) => void) {
+  for (const x of xs) {
+    f(x)
+  }
+}
+
+export async fn main() {
+  let total = 0
+  const t = spawn each([1, 2, 3], (x) => { total += x })
+  await t
+  print(total)
+}

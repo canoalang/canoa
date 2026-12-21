@@ -1,0 +1,50 @@
+// POC program `test/ts/literal-types.ns`, as a check case. A union of literal values is the error
+// `union-type` (the row `ts-literal-union`, SYN15; its fix writes an enum with raw values), and
+// `keyof` and `typeof` in a type are the error `ts-type-template`. The `match` on the string and
+// number types follows the types, so the arms are kept as the POC wrote them. The functions `pick`
+// and `hexOf` of the POC, which match on `keyof` types, are left out: the error that they give is the
+// consequence of the error of the type.
+type Dir = "up" | "down" | "left" //~ union-type
+type Bit = 0 | 1 //~ union-type
+
+fn arrow(d: Dir): string {
+  return match (d) {
+    "up" => "^",
+    "down" => "v",
+    "left" => "<",
+  }
+}
+
+fn flip(b: Bit): Bit {
+  return match (b) { 0 => 1, 1 => 0 }
+}
+
+type Count = 0 | 1 | 2 //~ union-type
+
+fn many(n: Count): string {
+  return match (n) {
+    0 => "none",
+    1 | 2 => "some",
+  }
+}
+
+// The names come from the record type, and from the value: both are string types.
+type Palette = { bg: string, ink: string, muted: string }
+type Token = keyof Palette //~ ts-type-template
+const theme = { colors: { bg: "#f6f7f9", ink: "#1b1f24", muted: "#57606a" }, size: 14 }
+type Name = keyof typeof theme.colors //~ ts-type-template ts-type-template
+
+// Declared after their use: the order of the declarations does not matter.
+type Style = { color?: Shade, weight?: Weight }
+type Shade = keyof Shades //~ ts-type-template
+type Weight = keyof Weights //~ ts-type-template
+type Shades = { light: int, dark: int }
+type Weights = { normal: int, bold: int }
+
+export fn main() {
+  print(arrow("up"))
+  print(flip(0))
+  print(many(2))
+  const size: typeof theme.size = 3 //~ ts-type-template
+  print(size + theme.size)
+}

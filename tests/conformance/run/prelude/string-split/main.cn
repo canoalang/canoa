@@ -1,0 +1,33 @@
+// The equivalence table of `string.split`: the intrinsic against the portable reference, row by row.
+import { splitRef } from "./reference"
+
+fn show(parts: string[]): string { return `${parts.length} ${parts.join("|")}` }
+
+fn row(s: string, sep: string) {
+  const actual = show(s.split(sep))
+  print(actual)
+  assertEqual(actual, show(splitRef(s, sep)))
+}
+
+fn table(): [string, string][] {
+  return [
+    ["a,b,c", ","],
+    ["", ","],
+    [",", ","],
+    ["a,,b", ","],
+    ["abc", "x"],
+    ["a😀b😀", "😀"],
+    ["aXXbXXc", "XX"],
+    ["aaa", "aa"],
+    ["e\u{301}", "e"],
+    [",,", ","],
+    ["a😀b", "😀"],
+    ["abab", "ab"],
+  ]
+}
+
+export fn main() {
+  for (const r of table()) {
+    row(r[0], r[1])
+  }
+}

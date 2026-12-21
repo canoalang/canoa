@@ -1,0 +1,51 @@
+// Port of the POC program `examples/legacy/r08` (inferred result types).
+// Edits: S2 (`Shape` becomes an enum), S5 (each result type is written: `string`, `string?`, `Shape`,
+// `float`), S6 (`s.length` becomes `s.count()`), S16 (the top-level statements move into
+// `export fn main()`).
+enum Shape { Circle(radius: float), Square(side: float), Empty }
+
+fn label(n: int): string {
+  if (n < 0) {
+    return "negative"
+  }
+  if (n == 0) {
+    return "zero"
+  }
+  return "positive"
+}
+
+fn firstWord(s: string): string? {
+  if (s.count() == 0) {
+    return null
+  }
+  return s.split(" ")[0]
+}
+
+fn pick(n: int): Shape {
+  if (n == 0) {
+    return .Empty
+  }
+  if (n == 1) {
+    return .Circle(1.5)
+  }
+  return .Square(2.0)
+}
+
+fn area(s: Shape): float {
+  return match (s) {
+    .Circle(r) => r * r * 3,
+    .Square(w) => w * w,
+    .Empty => 0,
+  }
+}
+
+export fn main() {
+  print(label(-3))
+  print(label(0))
+  print(label(9))
+  print(firstWord("hello world") ?? "none")
+  print(firstWord("") ?? "none")
+  print(area(pick(0)))
+  print(area(pick(1)))
+  print(area(pick(2)))
+}

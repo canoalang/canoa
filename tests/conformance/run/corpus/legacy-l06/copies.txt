@@ -1,0 +1,8 @@
+main.cn:9:9  copy  param-stored  one T  xs[mid]
+main.cn:9:19  copy  param-stored  one T  x
+main.cn:19:9  copy  param-stored  one T  xs[mid]
+main.cn:19:20  copy  param-stored  one T  x
+main.cn:25:28  copy  param-stored  one T  x
+main.cn:26:24  copy  param-stored  one T  xs[i]
+main.cn:26:33  copy  param-stored  one T  x
+7 copies: param-stored 7

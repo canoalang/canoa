@@ -1,0 +1,15 @@
+fn truncF(x: float): float {
+  return x - x % 1.0
+}
+
+fn truncInt(x: float): int {
+  return int.parse(`${truncF(x)}`) ?? 0
+}
+
+export fn ceilRef(x: float): int {
+  const t = truncInt(x)
+  if (float(t) < x) {
+    return t + 1
+  }
+  return t
+}

@@ -1,0 +1,11 @@
+// `label` may name the literal or `user.nick`: reading it copies nothing, and the push stores a copy.
+type User = { nick: string? }
+
+export fn main() {
+  const user: User = { nick: null }
+  const label = user.nick ?? "anon"
+  print(label)
+  let names: string[] = []
+  names.push(label)
+  print(names[0])
+}

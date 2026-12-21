@@ -1,0 +1,54 @@
+// POC program `test/ts/sugar-is.ns`, ported with the same output. Cause: TYP. `is` takes a variant
+// without a payload pattern (`is-payload-pattern`): after `s is .Circle` the payload is read by its
+// field name (TYP9); a range test and a comparison pattern are the comparisons `n >= 1 && n <= 9` and
+// `n > 99` (S1: `1..9` included 9); `s is null` is `s == null`, in a function whose parameter is optional (a `const s: Shape? = ...` is
+// known to hold a value, and `s == null` there is the error `never-null`); enums (S2); block bodies (S5).
+// Row 16: `x is .Variant` as a value, and as the condition of an `if` that reads the payload.
+enum Shape { Circle(radius: float), Rect(width: float, height: float), Empty }
+
+enum Tree { Leaf, Node(left: Tree, value: int, right: Tree) }
+
+fn describe(s: Shape): string {
+  if (s is .Circle) {
+    return `circle ${s.radius}`
+  } else if (s is .Rect) {
+    return `rect ${s.width}x${s.height}`
+  }
+  return "empty"
+}
+
+fn isRound(s: Shape): bool {
+  return s is .Circle
+}
+
+fn depth(t: Tree): int {
+  if (t is .Node) {
+    const a = depth(t.left)
+    const b = depth(t.right)
+    return 1 + (a > b ? a : b)
+  }
+  return 0
+}
+
+fn band(n: int): string {
+  if (n >= 1 && n <= 9) { return "digit" }
+  if (n > 99) { return "big" }
+  return "other"
+}
+
+fn probe(s: Shape?): string {
+  if (s == null) { return "null" } else { return "some" }
+}
+
+export fn main() {
+  print(describe(.Circle(1.5)))
+  print(describe(.Rect(2.0, 3.0)))
+  print(describe(.Empty))
+  print(isRound(.Circle(1.0)))
+  print(isRound(.Empty))
+  print(depth(.Node(.Node(.Leaf, 1, .Leaf), 2, .Leaf)))
+  print(band(5))
+  print(band(500))
+  print(band(50))
+  print(probe(.Circle(2.0)))
+}

@@ -283,6 +283,9 @@ nonisolated public func cnWriteProtocolText(_ w: inout CnWriter, _ text: String)
     }
 }
 
+/// A value that the diagnostics of swiftc do not compute: a constant condition gives no warning. The optimizer does.
+@inline(__always) nonisolated public func cnKnown<T>(_ value: T) -> T { value }
+
 nonisolated public func cnUnreachable() -> Never {
     fatalError("canoa: internal error: unreachable code")
 }
@@ -403,12 +406,20 @@ nonisolated func cnIntMul(_ a: Int, _ b: Int) -> Int {
 
 /// Check UTF-8 units so only ASCII digits are accepted (NUM5).
 nonisolated func cnParseInt(_ text: String) -> Int? {
-    let bytes = text.utf8
-    let digits = bytes.dropFirst(bytes.first == 45 ? 1 : 0)
-    guard !digits.isEmpty, digits.allSatisfy({ (48...57).contains($0) }),
-          let n = Int(text), (-9_007_199_254_740_991...9_007_199_254_740_991).contains(n)
-    else { return nil }
-    return n
+    var text = text
+    return text.withUTF8 { bytes -> Int? in
+        // One pass over the bytes: an optional `-`, then digits, within the range of NUM1.
+        var at = bytes.first == 45 ? 1 : 0, value = 0
+        guard at < bytes.count else { return nil }
+        while at < bytes.count {
+            let digit = Int(bytes[at]) &- 48
+            guard digit >= 0, digit <= 9 else { return nil }
+            value = value &* 10 &+ digit
+            if value > 9_007_199_254_740_991 { return nil }
+            at += 1
+        }
+        return bytes.first == 45 ? -value : value
+    }
 }
 
 /// `a.div(b)`: toward zero. The range is symmetric, so only zero traps.
@@ -804,12 +815,41 @@ nonisolated func cnStrSplitOnce(_ s: String, _ t: String) -> CnTuple2<String, St
 
 nonisolated func cnStrSplit(_ s: String, _ t: String) -> [String] {
     if t.isEmpty { cnTrap("invalid argument") }
-    var parts: [String] = [], start = s.startIndex
-    while let found = cnStrFind(s, t, start) {
-        parts.append(String(s[start..<found.lowerBound]))
-        start = found.upperBound
+    var text = s, search = t, parts: [String] = []
+    // A match of valid UTF-8 starts and ends on scalar boundaries, so each part is valid UTF-8.
+    text.withUTF8 { bytes in
+        search.withUTF8 { needle in
+            let part = { (from: Int, to: Int) in
+                parts.append(String(decoding: UnsafeBufferPointer(rebasing: bytes[from..<to]), as: UTF8.self))
+            }
+            // The matches, left to right and without overlap; `found` gets the start of each one.
+            let scan = { (found: (Int) -> Void) in
+                var at = 0
+                while at + needle.count <= bytes.count {
+                    if bytes[at] == needle[0] {
+                        var matched = 1
+                        while matched < needle.count && bytes[at + matched] == needle[matched] { matched += 1 }
+                        if matched == needle.count {
+                            found(at)
+                            at += needle.count
+                            continue
+                        }
+                    }
+                    at += 1
+                }
+            }
+            // The first pass counts the parts, so the array is allocated once.
+            var count = 1
+            scan { _ in count += 1 }
+            parts.reserveCapacity(count)
+            var start = 0
+            scan { at in
+                part(start, at)
+                start = at + needle.count
+            }
+            part(start, bytes.count)
+        }
     }
-    parts.append(String(s[start...]))
     return parts
 }
 
@@ -926,8 +966,8 @@ nonisolated func cnStrRepeat(_ s: String, _ n: Int) -> String {
 
 /// The bytes of a `CnWriter`, in raw memory.
 nonisolated private final class CnWriterBytes {
-    var bytes: UnsafeMutablePointer<UInt8>
-    var count = 0
+    @exclusivity(unchecked) var bytes: UnsafeMutablePointer<UInt8>
+    @exclusivity(unchecked) var count = 0
     let capacity: Int
 
     init(capacity: Int) {
@@ -1405,6 +1445,18 @@ nonisolated public func cnFailTest(_ message: String, _ line: Int) {
     w.write(" at "); w.write(test.file); w.write(":"); w.write(line)
     cnTestFailure = w.finish()
 }
+/// The alias probe (TEST7, point 3): one line on standard error (ir, CD-ir-37).
+nonisolated(unsafe) private var cnProbed: Int = 0
+nonisolated public func cnProbe(_ function: String, _ line: Int, _ name: String, _ text: String) {
+    var w = CnWriter()
+    w.write("canoa: probe: "); w.write(function); w.write(":"); w.write(line)
+    w.write(" "); w.write(name); w.write(" = "); w.write(text)
+    w.writeByte(10)
+    cnProbed += w.count
+    cnWriteFd(2, w)
+}
+/// Whether the probe still writes: its lines stop after 1 MiB.
+nonisolated public func cnProbeOn() -> Bool { cnProbed < 1 << 20 }
 nonisolated public func cnFailTestEqual(_ actual: String, _ expected: String, _ line: Int) {
     cnFailTest("expected " + expected + ", got " + actual, line)
 }
@@ -1744,28 +1796,43 @@ nonisolated public struct CnMap<K: CnKey, V> {
     }
 
     public mutating func cnSet(_ key: K, _ value: V) {
-        if let i = index[key.cnHashKey] {
-            slots[i]?.value = value
+        cnSetWith(key) { _ in value }
+    }
+
+    /// One hash lookup for `m.set(k, E[m.get(k)])` (TGT3, CD-swift-29): `f` gets the value of `key`, or nil.
+    public mutating func cnSetWith(_ key: K, _ f: (V?) -> V) {
+        let fresh = free.last ?? slots.count
+        if let i = cnClaim(&index[key.cnHashKey, default: -1], fresh) {
+            slots[i]!.value = f(slots[i]!.value)
             return
         }
-        let prev = tail
-        let slot = Slot(key: key, value: value, prev: prev, next: nil)
-        let i: Int
-        if let freeIdx = free.popLast() {
-            slots[freeIdx] = slot
-            i = freeIdx
-        } else {
-            i = slots.count
+        // A new entry grows the map: its size stays at most 2^31 - 1 (TYP5).
+        if cnSize >= 2_147_483_647 {
+            cnLimit("a Map or a Set cannot hold more than 2147483647 entries")
+        }
+        let slot = Slot(key: key, value: f(nil), prev: tail, next: nil)
+        if fresh == slots.count {
             slots.append(slot)
-        }
-        if let prevIdx = prev {
-            slots[prevIdx]?.next = i
         } else {
-            head = i
+            free.removeLast()
+            slots[fresh] = slot
         }
-        tail = i
-        index[key.cnHashKey] = i
+        if let prevIdx = tail {
+            slots[prevIdx]?.next = fresh
+        } else {
+            head = fresh
+        }
+        tail = fresh
         cnSize += 1
+    }
+
+    /// The slot of a key, or nil after giving a new key the slot `fresh`.
+    @inline(__always) private func cnClaim(_ slot: inout Int, _ fresh: Int) -> Int? {
+        if slot < 0 {
+            slot = fresh
+            return nil
+        }
+        return slot
     }
 
     @discardableResult
@@ -2295,8 +2362,8 @@ nonisolated struct CnJsonParser {
 }
 /// The parsed text of `json.decode`; it keeps the first error.
 nonisolated public final class CnJsonReader {
-    var nodes: [CnJsonNode]
-    var error: CnJsonError?
+    @exclusivity(unchecked) var nodes: [CnJsonNode]
+    @exclusivity(unchecked) var error: CnJsonError?
     init(_ text: String) {
         var parser = CnJsonParser(text: Array(text.utf8))
         nodes = parser.nodes() ?? [CnJsonNode(kind: -1)]

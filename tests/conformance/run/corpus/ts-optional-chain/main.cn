@@ -1,0 +1,40 @@
+// POC program `test/ts/optional-chain.ns`, ported with the same output. Cause: SYN. A write through
+// `?.` is the error `assign-through-optional-chain` (SYN15), so each one is an `if (x != null)` with
+// the write inside; `scores["a"]?.n += 1` is a test of `has` and a write to `m.get(k)!` (a place,
+// TYP5); a `pop()` through the chain is a `let` set inside the `if`; the map literal is `Map([...])`
+// (S9).
+type Inner = { n: int, tags: string[] }
+type Mid = { inner: Inner?, name: string }
+type Top = { mid: Mid, other: Mid? }
+
+fn show(t: Top): string {
+  const i = t.mid.inner
+  if (i == null) { return "none" }
+  return `${i.n} ${i.tags.length}`
+}
+
+export fn main() {
+  let top: Top = { mid: { inner: { n: 1, tags: [] }, name: "m" }, other: null }
+  const copy = top
+  if (top.mid.inner != null) { top.mid.inner.n = 5 }
+  if (top.mid.inner != null) { top.mid.inner.n += 1 }
+  if (top.mid.inner != null) { top.mid.inner.tags.push("x") }
+  if (top.other != null) { top.other.name = "never" }
+  if (top.other != null && top.other.inner != null) { top.other.inner.n = 9 }
+  print(show(top))
+  print(show(copy))
+  let popped: string? = null
+  if (top.mid.inner != null) { popped = top.mid.inner.tags.pop() }
+  print(`${popped ?? "-"} ${show(top)}`)
+  top.mid.inner = null
+  if (top.mid.inner != null) { top.mid.inner.n = 1 }
+  if (top.mid.inner != null) { top.mid.inner.tags.push("y") }
+  print(show(top))
+  let scores: Map<string, Inner> = Map([["a", { n: 1, tags: [] }]])
+  const saved = scores
+  if (scores.has("a")) { scores.get("a")!.n += 1 }
+  if (scores.has("a")) { scores.get("a")!.tags.push("p") }
+  if (scores.has("zz")) { scores.get("zz")!.n += 1 }
+  print(`${scores.get("a")?.n ?? -1} ${scores.get("a")?.tags.length ?? -1} ${scores.get("zz")?.n ?? -1}`)
+  print(`${saved.get("a")?.n ?? -1} ${saved.get("a")?.tags.length ?? -1}`)
+}

@@ -1,0 +1,4 @@
+n=4: 2 solutions, first .Q../...Q/Q.../..Q./
+n=5: 10 solutions, first Q..../..Q../....Q/.Q.../...Q./
+n=6: 4 solutions, first .Q..../...Q../.....Q/Q...../..Q.../....Q./
+1 0 0

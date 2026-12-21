@@ -1,0 +1,22 @@
+// `f(&xs[i()], v())`: the index, the later arguments, then the checks of the place.
+fn i(at: int): int {
+  print("i")
+  return at
+}
+
+fn v(): int {
+  print("v")
+  return 7
+}
+
+fn put(&slot: int, value: int) {
+  slot = value
+}
+
+export fn main() {
+  let xs = [0, 0]
+  put(&xs[i(1)], v())
+  print(xs)
+  put(&xs[i(9)], v())
+  print("not reached")
+}

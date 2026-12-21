@@ -123,6 +123,14 @@ fn native_positions_use_tool_encodings_and_preserve_notes() {
         result[1].1.span,
         Span::new(text.len() as u32, text.len() as u32)
     );
+    let output = "C:/work tree/file.kt:2:3: error: native error\n  source context\n  ^\nwarning: no position\n";
+    let result = map_tool_errors(Tool::Kotlinc, output, &snapshot, &built, |path| {
+        assert_eq!(path, "C:/work tree/file.kt");
+        ToolFile::Native(path.into(), text.clone())
+    });
+    assert_eq!(result.len(), 1);
+    assert_eq!(result[0].1.span, Span::new(9, 9));
+    assert_eq!(result[0].1.message, "native error");
     let output =
         "a(weird).ts(2,3): error TS2345: callback(): error text\nerror TS9999: no position\n";
     let result = map_tool_errors(Tool::Tsc, output, &snapshot, &built, |path| {

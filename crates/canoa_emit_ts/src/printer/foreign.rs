@@ -63,7 +63,13 @@ impl Printer<'_> {
                 Some(self.callee_name(*item))
             }
             ExprKind::Use { place, .. } if place.steps.is_empty() => match place.root {
-                Root::Local(local) if !fx.locals[local].changed => Some(fx.local(local)),
+                // The parameters of the lambda have the names of temporaries.
+                Root::Local(local)
+                    if !fx.locals[local].changed
+                        && !matches!(fx.locals[local].name, Name::Temp { .. }) =>
+                {
+                    Some(fx.local(local))
+                }
                 _ => None,
             },
             _ => None,

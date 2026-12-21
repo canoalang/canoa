@@ -1,0 +1,3 @@
+main.cn:13:16  copy  used-later  one string  word
+main.cn:16:19  copy  used-later  each element: string  counts
+2 copies: used-later 2

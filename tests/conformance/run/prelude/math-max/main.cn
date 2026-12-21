@@ -1,0 +1,81 @@
+// The equivalence table of `math.max`: the intrinsic against the portable reference, row by row.
+import { maxRef } from "./reference"
+
+fn show(r: float): string { return `${r} ${1.0 / r}` }
+
+fn row(a: float, b: float) {
+  const actual = show(Math.max(a, b))
+  print(actual)
+  assertEqual(actual, show(maxRef(a, b)))
+}
+
+fn table(): [float, float][] {
+  return [
+    [0.0, 0.0],
+    [0.0, -0.0],
+    [0.0, 1.0],
+    [0.0, float.NaN],
+    [0.0, -float.Infinity],
+    [0.0, 2.5],
+    [-0.0, 0.0],
+    [-0.0, -0.0],
+    [-0.0, 1.0],
+    [-0.0, float.NaN],
+    [-0.0, -float.Infinity],
+    [-0.0, 2.5],
+    [1.0, 0.0],
+    [1.0, -0.0],
+    [1.0, 1.0],
+    [1.0, float.NaN],
+    [1.0, -float.Infinity],
+    [1.0, 2.5],
+    [-1.0, 0.0],
+    [-1.0, -0.0],
+    [-1.0, 1.0],
+    [-1.0, float.NaN],
+    [-1.0, -float.Infinity],
+    [-1.0, 2.5],
+    [float.NaN, 0.0],
+    [float.NaN, -0.0],
+    [float.NaN, 1.0],
+    [float.NaN, float.NaN],
+    [float.NaN, -float.Infinity],
+    [float.NaN, 2.5],
+    [float.Infinity, 0.0],
+    [float.Infinity, -0.0],
+    [float.Infinity, 1.0],
+    [float.Infinity, float.NaN],
+    [float.Infinity, -float.Infinity],
+    [float.Infinity, 2.5],
+    [-float.Infinity, 0.0],
+    [-float.Infinity, -0.0],
+    [-float.Infinity, 1.0],
+    [-float.Infinity, float.NaN],
+    [-float.Infinity, -float.Infinity],
+    [-float.Infinity, 2.5],
+    [2.5, 0.0],
+    [2.5, -0.0],
+    [2.5, 1.0],
+    [2.5, float.NaN],
+    [2.5, -float.Infinity],
+    [2.5, 2.5],
+    [-2.5, 0.0],
+    [-2.5, -0.0],
+    [-2.5, 1.0],
+    [-2.5, float.NaN],
+    [-2.5, -float.Infinity],
+    [-2.5, 2.5],
+    [5.0e-324, 0.0],
+    [5.0e-324, -0.0],
+    [5.0e-324, 1.0],
+    [5.0e-324, float.NaN],
+    [5.0e-324, -float.Infinity],
+    [5.0e-324, 2.5],
+  ]
+}
+
+export fn main() {
+  for (const r of table()) {
+    row(r[0], r[1])
+  }
+}

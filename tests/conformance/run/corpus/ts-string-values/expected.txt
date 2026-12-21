@@ -1,0 +1,8 @@
+vertical
+column bold
+true
+row
+column
+center
+column
+bold

@@ -1,0 +1,24 @@
+// A module `let` that changes across an `await`: a view of it never lives over the wait.
+type Doc = { n: int, tags: string[] }
+
+let doc: Doc = { n: 1, tags: ["a"] }
+let counter = 0
+
+async fn change() {
+  doc.n = 2
+  doc.tags.push("b")
+  counter += 1
+}
+
+export async fn main() {
+  const view = doc
+  const before = counter
+  const task = spawn change()
+  await task
+  print(view.n)
+  print(view.tags.length)
+  print(doc.n)
+  print(doc.tags.length)
+  print(before)
+  print(counter)
+}

@@ -1,0 +1,18 @@
+// `new Name(...)` on a foreign class, by a name and by a name-space member.
+import { Point } from "ts:./lib.ts"
+import * as lib from "ts:./lib.ts"
+import { URLSearchParams } from "ts:global"
+
+export fn main() {
+  const a = new Point(1, 2)
+  const b = new lib.Point(10)
+  const sum: int = a.sum()
+  print(sum)
+  const other: int = b.sum()
+  print(other)
+  const x: int = a.x
+  print(x)
+  const query = new URLSearchParams({ q: "x y" })
+  const found: string = query.toString()
+  print(found)
+}

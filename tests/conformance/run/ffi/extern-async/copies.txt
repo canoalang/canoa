@@ -1,0 +1,2 @@
+main.canoa:16:15  copy  cannot-move  one string?  task
+1 copy: cannot-move 1

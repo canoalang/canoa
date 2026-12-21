@@ -11,6 +11,10 @@ canoa_check.workspace = true
 canoa_ir.workspace = true
 
 [dev-dependencies]
+canoa_emit_kotlin.workspace = true
+canoa_emit_rust.workspace = true
+canoa_emit_swift.workspace = true
+canoa_emit_ts.workspace = true
 canoa_syntax.workspace = true
 expect-test.workspace = true
 

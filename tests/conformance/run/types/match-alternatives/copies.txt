@@ -1,0 +1,3 @@
+main.cn:16:90  copy  param-stored  one string  y
+main.cn:19:97  copy  param-stored  a list of int  x
+2 copies: param-stored 2

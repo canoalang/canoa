@@ -1,0 +1,8 @@
+// A foreign value of type `any` where a Canoa type is written is rejected at the Canoa position.
+import { JSON } from "ts:global"
+
+export fn main() {
+  const raw = "{\"a\":1}"
+  const data: string = JSON.parse(raw) //~ target-text-error
+  print(data)
+}

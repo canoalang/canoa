@@ -1,0 +1,3 @@
+main.cn:41:17  copy  used-later  a list of int  stack
+main.cn:73:22  copy  used-later  a list of int  before
+2 copies: used-later 2

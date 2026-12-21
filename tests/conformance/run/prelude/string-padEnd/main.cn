@@ -1,0 +1,32 @@
+// The equivalence table of `string.padEnd`: the intrinsic against the portable reference, row by row.
+import { padEndRef } from "./reference"
+
+fn show(x: string): string { return `[${x}]` }
+
+fn row(s: string, n: int, f: string) {
+  const actual = show(s.padEnd(n, f))
+  print(actual)
+  assertEqual(actual, show(padEndRef(s, n, f)))
+}
+
+fn table(): [string, int, string][] {
+  return [
+    ["abc", 6, "12"],
+    ["abc", 2, " "],
+    ["abc", -1, " "],
+    ["a", 3, ""],
+    ["", 2, " "],
+    ["😀", 3, "ab"],
+    ["a", 3, "😀"],
+    ["e\u{301}", 3, "x"],
+    ["abc", 3, "z"],
+    ["", 0, "ab"],
+    ["ab", 7, "xyz"],
+  ]
+}
+
+export fn main() {
+  for (const r of table()) {
+    row(r[0], r[1], r[2])
+  }
+}

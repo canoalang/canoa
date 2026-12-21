@@ -1,0 +1,12 @@
+// Wire row `float`, `f32`: the number text of NUM5; a NaN and the infinities are `null`.
+import * as json from "std:json"
+
+export fn main() {
+  for (const x of [1.0, 0.5, 100.0, 1e21, 1e-7, -0.0, 0.1 + 0.2, 123456789.125, -2.5, float.NaN, float.Infinity, -float.Infinity]) {
+    print(json.encode(x))
+  }
+  const small: f32 = 1.5
+  print(json.encode(small))
+  const tiny: f32 = 0.25
+  print(json.encode([tiny, tiny + tiny]))
+}

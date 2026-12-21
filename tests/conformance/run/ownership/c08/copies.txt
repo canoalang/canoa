@@ -1,0 +1,5 @@
+main.cn:12:18  copy  param-stored  one Draft  draft
+main.cn:13:23  copy  param-stored  one string  line
+main.cn:17:14  copy  param-stored  one Doc  doc
+main.cn:31:18  copy  changes-while-viewed  one Doc  doc
+4 copies: changes-while-viewed 1, param-stored 3

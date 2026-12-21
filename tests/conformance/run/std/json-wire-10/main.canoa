@@ -1,0 +1,21 @@
+// Wire row enum with payload: `"kind"` first, then the payload fields; a variant with no payload is `{"kind":...}`; `Result` too.
+import * as json from "std:json"
+
+enum Shape {
+  Circle(radius: float),
+  Rect(width: int, height: int?),
+  Empty,
+}
+
+export fn main() {
+  const shapes: Shape[] = [.Circle(1.5), .Rect(2, 3), .Rect(4, null), .Empty]
+  for (const shape of shapes) {
+    print(json.encode(shape))
+  }
+  const text = json.encode(shapes)
+  print(json.decode<Shape[]>(text) == .Ok(shapes))
+  const good: Result<int, string> = .Ok(1)
+  const bad: Result<int, string> = .Err("no")
+  print(json.encode(good))
+  print(json.encode(bad))
+}

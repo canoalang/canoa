@@ -1,0 +1,3 @@
+main.cn:67:39  copy  used-later  one Node  one
+main.cn:73:14  copy  used-later  one Tree  tree
+2 copies: used-later 2

@@ -588,7 +588,58 @@ pub enum CliMessage<'a> {
         hints: usize,
         written: usize,
         removed: usize,
+        /// `check --copies`: the count of each reason (`language/values-and-ownership.md`, section 11.1).
+        #[serde(skip_serializing_if = "Option::is_none")]
+        summary: Option<CopyCounts>,
     },
+    /// One entry of `check --copies`, in the field order of CD-ownership-27.
+    Copy {
+        file: &'a str,
+        line: u32,
+        column: u32,
+        reason: &'a str,
+        what: &'a str,
+        source: &'a str,
+        targets: Vec<&'a str>,
+        explanation: &'a str,
+        fix: Option<CopyFix<'a>>,
+        configs: &'a [Box<str>],
+    },
+}
+
+/// The take-over fix of a `copy` message, in the form of a fix of TOOL5; it is never safe (section 11.3).
+#[derive(Serialize)]
+pub struct CopyFix<'a> {
+    pub title: &'a str,
+    pub safe: bool,
+    pub edits: Vec<CopyEdit<'a>>,
+}
+
+#[derive(Serialize)]
+pub struct CopyEdit<'a> {
+    pub file: &'a str,
+    pub span: CopySpan,
+    pub text: &'a str,
+}
+
+#[derive(Serialize)]
+pub struct CopySpan {
+    pub start: u32,
+    pub end: u32,
+}
+
+/// The counts of the reasons of `check --copies`, as a map in the order of section 11.2.
+pub struct CopyCounts(pub Vec<(&'static str, usize)>);
+
+impl Serialize for CopyCounts {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        let mut map = serializer.serialize_map(Some(self.0.len()))?;
+        for (reason, count) in &self.0 {
+            map.serialize_entry(reason, count)?;
+        }
+        map.end()
+    }
 }
 
 /// One target entry of the test message, in canonical target order.

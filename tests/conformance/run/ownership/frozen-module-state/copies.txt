@@ -1,0 +1,2 @@
+main.cn:8:13  copy  cannot-move  one Theme  settings.theme
+1 copy: cannot-move 1

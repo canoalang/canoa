@@ -1,0 +1,15 @@
+export fn minRef(a: float, b: float): float {
+  if (a != a || b != b) {
+    return float.NaN
+  }
+  if (a == 0.0 && b == 0.0) {
+    if (1.0 / a < 0.0) {
+      return a
+    }
+    return b
+  }
+  if (a < b) {
+    return a
+  }
+  return b
+}

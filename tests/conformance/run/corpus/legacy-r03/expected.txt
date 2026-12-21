@@ -1,0 +1,16 @@
+Test
+Medium
+null
+["something1", "something2"]
+null
+Medium
+Doe
+["anothertest", "something2"]
+42
+1.5
+true
+[1, 2, 3]
+[Circle(1), Rect(2, 3.5)]
+{ x: 1, y: 2 }
+[{ x: 3, y: 4 }]
+{ name: "box", tags: ["a", "b"], at: { x: 5, y: 6 } }

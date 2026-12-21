@@ -9,6 +9,15 @@ pub struct Place {
     pub code: String,
 }
 
+impl Place {
+    /// `<file>:<line> <name>` of the report, with the name of the row in the code table.
+    fn named(&self) -> String {
+        let row = (canoa_base::CODES.iter()).find(|row| row.code.to_string() == self.code);
+        let name = row.map_or(self.code.as_str(), |row| row.name);
+        format!("{}:{} {name}", self.path, self.line)
+    }
+}
+
 // spec gap: TEST2 shows one code after `//~`; a line that must get two diagnostics names both
 // codes after one `//~`, separated by spaces.
 /// The marks of one file: `//~ CN2017` at the end of a line names the code that the line must get.
@@ -18,9 +27,17 @@ pub fn marks(path: &str, text: &str) -> Result<Vec<Place>, String> {
         let Some((_, rest)) = line.split_once("//~") else {
             continue;
         };
-        let codes: Vec<&str> = rest.split_whitespace().collect();
-        if codes.is_empty() {
-            return Err(format!("{path}:{}: a mark names no code", i + 1));
+        // A case of a lone CR ends its line with one.
+        let rest = rest.strip_suffix('\r').unwrap_or(rest);
+        let codes: Vec<&str> = match rest.strip_prefix(' ') {
+            Some(names) => names.split(' ').collect(),
+            None => Vec::new(),
+        };
+        if codes.is_empty() || codes.contains(&"") {
+            return Err(format!(
+                "{path}:{}: a mark is `//~` and names of codes, each after one space",
+                i + 1
+            ));
         }
         for code in codes {
             let resolved = canoa_base::CODES
@@ -51,15 +68,12 @@ pub fn compare(mut expected: Vec<Place>, reported: &[(Place, String)]) -> Option
             Some(i) => {
                 expected.remove(i);
             }
-            None => extra.push(format!(
-                "unexpected {} at {}:{}: {message}",
-                place.code, place.path, place.line
-            )),
+            None => extra.push(format!("unexpected {}: {message}", place.named())),
         }
     }
     let missing = expected
         .iter()
-        .map(|mark| format!("missing {} at {}:{}", mark.code, mark.path, mark.line));
+        .map(|mark| format!("missing {}", mark.named()));
     let lines: Vec<String> = missing.chain(extra).collect();
     (!lines.is_empty()).then_some(lines)
 }
@@ -106,10 +120,16 @@ mod tests {
 
     #[test]
     fn a_bad_mark_is_an_error() {
-        assert_eq!(
-            marks("a.cn", "x //~\n"),
-            Err("a.cn:1: a mark names no code".to_string())
-        );
+        let form = "a.cn:1: a mark is `//~` and names of codes, each after one space";
+        for line in [
+            "x //~",
+            "x //~ ",
+            "x //~CN2016",
+            "x //~ CN2016  CN2018",
+            "x //~ CN2016 ",
+        ] {
+            assert_eq!(marks("a.cn", line), Err(form.to_string()), "{line:?}");
+        }
         assert_eq!(
             marks("a.cn", "\nx //~ BAD\n"),
             Err("a.cn:2: `BAD` is not a code such as CN2001".to_string())
@@ -143,9 +163,9 @@ mod tests {
         expect![[r#"
             Some(
                 [
-                    "missing CN2017 at a.cn:2",
-                    "missing CN2018 at a.cn:7",
-                    "unexpected CN2016 at a.cn:2: Expected `int`, found `float`.",
+                    "missing a.cn:2 unknown-label",
+                    "missing a.cn:7 break-outside-loop",
+                    "unexpected a.cn:2 label-not-on-loop: Expected `int`, found `float`.",
                 ],
             )
         "#]]

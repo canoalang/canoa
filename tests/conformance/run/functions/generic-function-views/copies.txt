@@ -1,0 +1,18 @@
+main.cn:6:68  copy  param-stored  one T  self.value
+main.cn:9:60  copy  param-stored  one T  value
+main.cn:10:66  copy  param-stored  one A  value
+main.cn:13:13  copy  param-stored  one T  value
+main.cn:13:25  copy  param-stored  one T  value
+main.cn:13:32  copy  param-stored  one T  value
+main.cn:16:34  copy  param-stored  one T  value
+main.cn:18:72  copy  param-stored  one T  value
+main.cn:19:59  copy  param-stored  one T  value
+main.cn:20:69  copy  param-stored  one T  value
+main.cn:20:83  copy  param-stored  one T  value
+main.cn:26:35  copy  param-stored  one string  xs[1]
+main.cn:34:28  copy  param-stored  one string  s
+main.cn:37:31  copy  param-stored  one string?  s
+main.cn:42:30  copy  param-stored  one string  s
+main.cn:48:28  copy  param-stored  one string  b.value
+main.cn:51:32  copy  param-stored  a list of int  xs
+17 copies: param-stored 17

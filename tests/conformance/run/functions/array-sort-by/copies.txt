@@ -1,0 +1,16 @@
+main.cn:9:65  copy  param-stored  a list of T  xs
+main.cn:13:31  copy  param-stored  one T  a
+main.cn:13:34  copy  param-stored  one T  b
+main.cn:19:26  copy  cannot-move  one T  x
+main.cn:33:58  copy  param-stored  one string  d.name
+main.cn:41:14  copy  used-later  a list of int  xs
+main.cn:53:23  copy  cannot-move  one string  d.name
+main.cn:55:34  copy  cannot-move  one string  d.name
+main.cn:65:3  copy  copy-in-out  a list of string  names.sort(longest)
+main.cn:67:3  copy  copy-in-out  a list of string  names.sort(shortest)
+main.cn:69:3  copy  copy-in-out  a list of string  names.sortBy((n) => n)
+main.cn:69:23  copy  cannot-move  one string  n
+main.cn:79:32  copy  param-stored  one string?  a
+main.cn:79:41  copy  param-stored  one string?  b
+main.cn:97:3  copy  cannot-move  one int[]?  table
+15 copies: used-later 1, cannot-move 5, param-stored 6, copy-in-out 3

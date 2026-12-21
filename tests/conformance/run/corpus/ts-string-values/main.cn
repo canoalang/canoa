@@ -1,0 +1,42 @@
+// POC program `test/ts/string-values.ns`, ported with the same output. Cause: TYP. A union of string
+// values is an enum with raw values (SYN5; the error `union-type` names it): `Dir`, `Weight` and
+// `Align`, which adds `"center"`; `Dir | null` is `Dir?`. `print(x)` of an enum writes the variant, so
+// the lines that print a value write `.raw`. `type Style { ... }` is `type Style = { ... }` (S22);
+// the patterns are `.Row` and `.Column` (S2); the statements move into `export fn main()` (S16);
+// `css` and `pick` write block bodies (S5).
+// A union of string values, `"row" | "column"`, is a string in each target.
+enum Dir: string { Row = "row", Column = "column" }
+enum Align: string { Row = "row", Column = "column", Center = "center" }
+enum Weight: string { Normal = "normal", Bold = "bold" }
+type Style = { dir?: Dir, weight?: Weight, gap?: int }
+
+fn name(d: Dir): string {
+  return match (d) {
+    .Row => "horizontal",
+    .Column => "vertical",
+  }
+}
+
+fn css(s: Style): string {
+  return `${s.dir?.raw ?? "none"} ${s.weight?.raw ?? "none"}`
+}
+
+fn pick(wide: bool): Dir {
+  return wide ? .Row : .Column
+}
+
+export fn main() {
+  let d: Dir = .Row
+  d = pick(false)
+  const all: Dir[] = [.Row, .Column]
+  const a: Align? = .Center
+  const s: string = d.raw
+  print(name(d))
+  print(css({ dir: .Column, weight: .Bold }))
+  print(d == .Column)
+  for (const x of all) { print(x.raw) }
+  print(a?.raw ?? "null")
+  print(s)
+  const w: Weight = .Bold
+  print(w.raw)
+}

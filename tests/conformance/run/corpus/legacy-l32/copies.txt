@@ -1,0 +1,2 @@
+main.cn:34:17  copy  changes-while-viewed  a list of int  tri[6]
+1 copy: changes-while-viewed 1

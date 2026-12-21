@@ -1,0 +1,22 @@
+// `x op= f()`: the old value is read before `f` runs, also when `f` changes `x` (VAL12, point 2).
+type Box = { n: int }
+
+let x = 1
+let box: Box = { n: 1 }
+
+fn setTen(): int {
+  x = 10
+  return 1
+}
+
+fn setBox(): int {
+  box.n = 10
+  return 1
+}
+
+export fn main() {
+  x += setTen()
+  print(x)
+  box.n += setBox()
+  print(box.n)
+}

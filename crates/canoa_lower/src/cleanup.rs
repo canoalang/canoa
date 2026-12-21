@@ -2,9 +2,11 @@
 use canoa_base::{FxHashMap, FxHashSet, IdVec, Target};
 use canoa_ir::*;
 
-pub(crate) fn run(ir: &mut FileIr, target: Target) {
+pub(crate) fn run(ir: &mut FileIr, caps: &crate::Caps) {
+    let target = caps.target;
     let mut edges = vec![Vec::new(); ir.items.len()];
-    let mut kept = vec![target != Target::Ts; ir.items.len()];
+    // Row 22: a target that cannot print an unused private item keeps only what a root reaches.
+    let mut kept = vec![caps.unused_private_items; ir.items.len()];
     let mut work = Vec::new();
     let copy_targets: FxHashMap<_, _> = ir
         .copy_fns
@@ -21,6 +23,9 @@ pub(crate) fn run(ir: &mut FileIr, target: Target) {
         })
         .collect();
     let mut copy_uses = vec![Vec::new(); ir.items.len()];
+    // A listing of a map or a set prints the copy of its result where the pass recorded a copy of its parts at
+    // the receiver (values-and-ownership, section 7.7).
+    let sites = ir.listing_sites();
     for (index, item) in ir.items.iter_mut().enumerate() {
         refs(
             item,
@@ -31,6 +36,25 @@ pub(crate) fn run(ir: &mut FileIr, target: Target) {
             },
             &mut |ty| copy_uses[index].push(ty),
         );
+        let mut listing = |value: &mut Expr| {
+            if let ExprKind::Call(call) = &value.kind
+                && listing_copies(&sites, &ir.types, call, value.ty)
+            {
+                copy_uses[index].push(value.ty);
+            }
+        };
+        match &mut item.kind {
+            ItemKind::Fn(func) => crate::lower::generics::walk_block(&mut func.body, &mut listing),
+            ItemKind::State(StateCell {
+                init: StateInit::Lazy(body),
+                ..
+            }) => crate::lower::generics::walk_block(body, &mut listing),
+            ItemKind::State(StateCell {
+                init: StateInit::Constant(value),
+                ..
+            }) => crate::lower::generics::walk_expr(value, &mut listing),
+            _ => {}
+        }
         for ty in &copy_uses[index] {
             if let Some(references) = copy_targets.get(ty) {
                 edges[index].extend(references.iter().filter_map(|reference| match reference {
@@ -261,7 +285,9 @@ fn foreign_names(item: &Item, values: &mut FxHashSet<String>, types: &mut FxHash
         while let Some(value) = pending.pop() {
             match &value.kind {
                 ExprKind::Foreign(ForeignOp::Name(name)) => {
-                    values.insert(name.to_string());
+                    // `m.x` of `import * as m` is one name.
+                    let first = name.split('.').next().expect("a name");
+                    values.insert(first.to_owned());
                 }
                 ExprKind::Foreign(ForeignOp::As { name, .. }) => {
                     let first = name.split('.').next().expect("a name");

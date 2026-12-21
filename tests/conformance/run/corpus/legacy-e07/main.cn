@@ -1,0 +1,25 @@
+// Port of the POC program `examples/legacy/e07` (closures share the captured variable).
+// No edit by hand. The one respelling: the function type of `f` names its parameter, `(x: int) => int` (TYP6).
+fn makeCounter(step: int): () => int {
+  let count = 0
+  return () => {
+    count += step
+    return count
+  }
+}
+
+fn apply(xs: int[], f: (x: int) => int): int[] {
+  return xs.map(f)
+}
+
+export fn main() {
+  const next = makeCounter(5)
+  next()
+  print(`${next()}`)
+  const other = makeCounter(1)
+  print(`${other()} ${next()}`)
+  let factor = 2
+  const scale = (n: int) => n * factor
+  factor = 3
+  print(`${apply([1, 2, 3], scale)[2]}`)
+}

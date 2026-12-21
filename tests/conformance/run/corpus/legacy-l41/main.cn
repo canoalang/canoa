@@ -1,0 +1,75 @@
+// Port of the POC program `examples/legacy/l41` (RPN stack machine over union tokens; Err on underflow).
+// Edits: S2 (`Token` and `EvalError` become enums, variants with a leading dot), S4 (`.Ok`, `.Err`),
+// S5 (the function type of `f` names its parameters).
+enum Token { Num(value: int), Add, Sub, Mul, Dup, Swap }
+enum EvalError { Underflow(index: int), Leftover(count: int) }
+
+fn binary(stack: int[], f: (a: int, b: int) => int): int[] {
+  let s = stack
+  const b = s.pop()
+  const a = s.pop()
+  s.push(f(a ?? 0, b ?? 0))
+  return s
+}
+
+fn swap(stack: int[]): int[] {
+  let s = stack
+  const n = s.length
+  const low = s[n - 2]
+  s[n - 2] = s[n - 1]
+  s[n - 1] = low
+  return s
+}
+
+fn need(t: Token): int {
+  return match (t) {
+    .Num(_) => 0,
+    .Dup => 1,
+    .Add => 2,
+    .Sub => 2,
+    .Mul => 2,
+    .Swap => 2,
+  }
+}
+
+fn step(stack: int[], t: Token): int[] {
+  return match (t) {
+    .Num(n) => [...stack, n],
+    .Add => binary(stack, (a, b) => a + b),
+    .Sub => binary(stack, (a, b) => a - b),
+    .Mul => binary(stack, (a, b) => a * b),
+    .Dup => [...stack, stack[stack.length - 1]],
+    .Swap => swap(stack),
+  }
+}
+
+fn eval(tokens: Token[]): Result<int, EvalError> {
+  let stack: int[] = []
+  let i = 0
+  while (i < tokens.length) {
+    const t = tokens[i]
+    if (stack.length < need(t)) { return .Err(.Underflow(i)) }
+    stack = step(stack, t)
+    i += 1
+  }
+  if (stack.length != 1) { return .Err(.Leftover(stack.length)) }
+  return .Ok(stack[0])
+}
+
+fn describe(r: Result<int, EvalError>): string {
+  return match (r) {
+    .Ok(v) => `ok ${v}`,
+    .Err(.Underflow(i)) => `underflow at ${i}`,
+    .Err(.Leftover(n)) => `${n} values left`,
+  }
+}
+
+export fn main() {
+  print(describe(eval([.Num(3), .Num(4), .Add, .Num(2), .Mul])))
+  print(describe(eval([.Num(5), .Dup, .Mul, .Num(10), .Swap, .Sub])))
+  print(describe(eval([.Num(1), .Add])))
+  print(describe(eval([.Num(1), .Num(2)])))
+  const before = [1, 2, 3]
+  const after = step(before, .Add)
+  print(`${before.length} ${after.length} ${after[1]}`)
+}

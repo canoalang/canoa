@@ -1,0 +1,3 @@
+main.cn:14:11  copy  used-later  one string  { ...a, size: 4 }
+main.cn:14:11  copy  used-later  a list of string  { ...a, size: 4 }
+2 copies: used-later 2

@@ -1,0 +1,29 @@
+// POC program `test/ts/list-lib.ns`, ported with the same output. Edits: `enum Kind` (S2);
+// `indexOf` and `findIndex` return `int?`, so `?? -1` gives the POC text; `reduce` takes the initial
+// value last; a lambda has parentheses; `slice(-1, 99)` counts from the end in Canoa (STD1), so the
+// clamp of the end is tested with `slice(0, 99)`, which also gives 4 elements.
+// The list methods: find, findIndex, indexOf, includes, some, every, reduce, slice, join.
+type Todo = { id: int, title: string, done: bool }
+enum Kind { Low, High }
+
+export fn main() {
+  const todos: Todo[] = [{ id: 1, title: "a", done: true }, { id: 2, title: "b", done: false }, { id: 3, title: "c", done: false }]
+  const open = todos.find((t) => !t.done)
+  print(open?.title ?? "none")
+  print(todos.find(({ id }) => id > 9)?.title ?? "none")
+  print(todos.findIndex((t) => t.title == "c") ?? -1)
+  const nums = [3, 5, 7, 5]
+  print(`${nums.indexOf(5) ?? -1} ${nums.indexOf(4) ?? -1} ${nums.includes(7)} ${["a", "b"].includes("z")}`)
+  const kinds: Kind[] = [.Low, .High]
+  print(`${kinds.indexOf(.High) ?? -1} ${todos.indexOf(todos[1]) ?? -1}`)
+  print(`${todos.some((t) => t.done)} ${todos.every((t) => t.done)} ${nums.every((n) => n > 2)}`)
+  print(nums.reduce((a, b) => a + b, 0))
+  print(todos.reduce((acc, t) => acc + t.title, ""))
+  print(nums.slice(1, 3))
+  print(nums.slice(2))
+  print(nums.slice(0, 99).length)
+  print(todos.map((t) => t.title).join(", "))
+  print(todos.filter((t) => !t.done).map((t) => `#${t.id}`).join(""))
+  const empty: int[] = []
+  print(`${empty.find((n) => n > 0) ?? -1} ${empty.slice(0).length} ${empty.reduce((a, b) => a + b, 10)}`)
+}

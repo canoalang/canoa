@@ -1,0 +1,8 @@
+// `xs[xs.length]` on a three-element array traps with `index out of range` after two printed lines.
+export fn main() {
+  const xs = [10, 20, 30]
+  print(xs[0])
+  print(xs[2])
+  print(xs[xs.length])
+  print("not reached")
+}

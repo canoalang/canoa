@@ -1,0 +1,40 @@
+// A listing of a map or a set that does not consume its receiver copies each owned part that it keeps
+// (values-and-ownership, section 7.7): also in a generic function and for a parameter. A loop or a `forEach`
+// over a map is no listing: each round gets a view, and no copy is recorded.
+type Row = { name: string, n: int }
+
+fn total(m: Map<string, Row>): int {
+  let sum = 0
+  for (const [k, v] of m) {
+    sum += v.n + k.count()
+  }
+  m.forEach((v, k) => {
+    sum += v.n
+  })
+  return sum
+}
+
+fn names<T extends Hashable>(s: Set<T>): T[] {
+  return s.values()
+}
+
+fn first(m: Map<string, Row>): Row[] {
+  return m.values()
+}
+
+export fn main() {
+  let rows: Map<string, Row> = Map()
+  rows.set("ana", { name: "Ana", n: 1 })
+  const other: Map<string, Row> = Map([["ana", { name: "Ana", n: 1 }]])
+  print(total(rows))
+  print(`${rows}`)
+  print(rows == other)
+  const s: Set<string> = Set(["b", "a"])
+  print(names(s).join(","))
+  let got = first(rows)
+  got[0].n = 5
+  print(`${rows.get("ana")!.n} ${got[0].n}`)
+  const keys = rows.keys()
+  rows.delete("ana")
+  print(`${keys.length} ${rows.size}`)
+}

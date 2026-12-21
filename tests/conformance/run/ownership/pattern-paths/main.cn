@@ -1,0 +1,12 @@
+// The names of a pattern are candidates with the places `state.items` and `state.meta`; the push makes `items` a copy.
+type Meta = { n: int }
+type State = { items: int[], meta: Meta }
+
+export fn main() {
+  let state: State = { items: [1, 2, 3], meta: { n: 1 } }
+  const { items, meta } = state
+  state.items.push(4)
+  print(items.length)
+  print(meta.n)
+  print(state.items.length)
+}

@@ -361,6 +361,27 @@ pub(crate) fn argument_errors(
     errors
 }
 
+/// The target on which a `Json` type argument shares the codec of another type (TYP7): `i64` and `int` are one
+/// Rust type, and `Bytes` and `u8[]` are one Rust type and one Swift type. A field of a named type has its own codec.
+pub(crate) fn shared_json(ty: &Ty, sigs: &Signatures) -> Option<&'static str> {
+    let target = sigs.shared_json?;
+    let mut pending = vec![ty];
+    while let Some(ty) = pending.pop() {
+        match ty {
+            Ty::Bytes => return Some(target.word()),
+            Ty::Fixed(super::Fixed::I64) if target == super::Target::Rust => {
+                return Some(target.word());
+            }
+            _ => pending.extend(parts(ty)),
+        }
+    }
+    None
+}
+
+pub(crate) fn shared_json_message(text: &str, target: &str) -> String {
+    format!("`{text}` cannot be a `Json` type argument on target `{target}`; use a record field.")
+}
+
 /// The errors of the type arguments of one named type, without its parts.
 pub(crate) fn application_errors(
     ty: &Ty,
@@ -404,16 +425,19 @@ pub(crate) fn application_errors(
                         ),
                     ));
                 }
-                if parameter.bounds.0 & (1 << 4) != 0
-                    && !json(argument, owner, sigs, &mut FxHashSet::default())
-                {
-                    errors.push((
-                        "constraint-not-met",
-                        format!(
-                            "Type argument for `{}` of `{}` needs `Json`.",
-                            parameter.name, decl.name
-                        ),
-                    ));
+                if parameter.bounds.0 & (1 << 4) != 0 {
+                    if !json(argument, owner, sigs, &mut FxHashSet::default()) {
+                        errors.push((
+                            "constraint-not-met",
+                            format!(
+                                "Type argument for `{}` of `{}` needs `Json`.",
+                                parameter.name, decl.name
+                            ),
+                        ));
+                    } else if let Some(target) = shared_json(argument, sigs) {
+                        let text = crate::check::type_text(argument, owner, sigs);
+                        errors.push(("json-type-argument", shared_json_message(&text, target)));
+                    }
                 }
                 if parameter.bounds.0 & 1 != 0
                     && !equatable(argument, owner, sigs, &mut FxHashSet::default())

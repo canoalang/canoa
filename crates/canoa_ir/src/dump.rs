@@ -178,7 +178,7 @@ fn vis(v: Vis) -> &'static str {
         Vis::Public => "public ",
     }
 }
-fn name(n: &Name) -> String {
+pub(crate) fn name(n: &Name) -> String {
     match n {
         Name::User(s) => s.to_string(),
         Name::Label(n) => format!("cn_l{n}"),
@@ -191,6 +191,7 @@ fn name(n: &Name) -> String {
                 TempPrefix::S => "s",
                 TempPrefix::I => "i",
                 TempPrefix::W => "w",
+                TempPrefix::E => "e",
             }
         ),
     }
@@ -282,6 +283,7 @@ fn reason(r: CopyReason) -> &'static str {
     match r {
         CopyReason::Unproved => "unproved",
         CopyReason::UsedLater => "used-later",
+        CopyReason::CannotMove => "cannot-move",
         CopyReason::ChangesWhileViewed => "changes-while-viewed",
         CopyReason::ParamStored => "param-stored",
         CopyReason::SharedAcrossCall => "shared-across-call",

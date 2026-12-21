@@ -1,0 +1,13 @@
+// POC program `test/ts/templates-import.ns`, as a check case. A template of one module: `keyof`,
+// `typeof` and an index in a type are the error `ts-type-template` (SYN15), in the helper module
+// `dep.cn`. A parameter `theme?: T` in the record keeps `T` used, so that the only error is the
+// one of the POC. `typeof theme` is replaced by the type of the theme, written out.
+import { Css, Style, theme } from "./dep"
+
+fn pick(s: Style<string>): string { return s.color ?? "none" }
+
+export fn main() {
+  const ui: Css<string> = { css: (s) => pick(s) }
+  print(ui.css({ color: "ink", font: "body" }))
+  print(theme.colors.bg)
+}

@@ -124,6 +124,7 @@ pub(crate) fn error_types(hir: &FileHir, panic: Diagnostic) -> FileTypes {
             lambda_values: Default::default(),
             shared: Default::default(),
             called_values: Default::default(),
+            lent: Vec::new(),
             res: filled(body.exprs.len(), None),
             cfg: Cfg { blocks, entry },
         }

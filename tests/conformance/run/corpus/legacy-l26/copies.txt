@@ -1,0 +1,2 @@
+main.cn:36:12  copy  used-later  a list of int  xs
+1 copy: used-later 1

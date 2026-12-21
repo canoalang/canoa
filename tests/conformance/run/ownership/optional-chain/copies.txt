@@ -1,0 +1,2 @@
+main.cn:6:11  copy  param-stored  one Meta  cur?.meta
+1 copy: param-stored 1

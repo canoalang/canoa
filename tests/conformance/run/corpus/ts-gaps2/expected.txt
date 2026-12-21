@@ -1,0 +1,8 @@
+42
+["a", "xy"]
+7 seven
+Ok("hi")
+Ok(null)
+Err("too long")
+2
+b=3,a=1,c=1

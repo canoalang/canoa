@@ -26,9 +26,8 @@ fn constants(ir: &FileIr) -> (Vec<bool>, Vec<bool>) {
     (own, others)
 }
 
-/// A dropped branch, and the code after a kept one that leaves, take their locals with them (ir, section 3.2).
-pub(crate) fn drop_unreached(ir: &mut FileIr) {
-    trim(ir);
+/// A local is unused when a dropped branch held its reads (ir, section 3.2) or when a place took over its name.
+pub(crate) fn note_unused(ir: &mut FileIr) {
     for item in &mut ir.items {
         let (body, locals) = match &mut item.kind {
             ItemKind::Fn(func) | ItemKind::Derived(canoa_ir::Derived { func, .. }) => {
@@ -174,11 +173,12 @@ impl<'a> Quiet<'a> {
             } => {
                 !(self.types[value.ty] == Type::String
                     || self.types[lhs.ty] == Type::Int
-                        && mark.proof == Proof::Checked
-                        && matches!(
-                            op,
-                            BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Rem | BinOp::Pow
-                        ))
+                        && (matches!(mark.proof, Proof::Checked | Proof::Index)
+                            && matches!(
+                                op,
+                                BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Rem | BinOp::Pow
+                            )
+                            || mark.zero_test))
                     && self.expr(lhs)
                     && self.expr(rhs)
             }

@@ -1,0 +1,8 @@
+library.canoa:15:20  copy  param-stored  one string  self.name
+library.canoa:50:14  copy  param-stored  one T  value
+library.canoa:54:12  copy  param-stored  one T  self.value
+library.canoa:58:13  copy  param-stored  one T  self.value
+library.canoa:58:25  copy  param-stored  one U  other
+library.canoa:66:12  copy  param-stored  one T  other
+library.canoa:66:20  copy  param-stored  one T  self.best
+7 copies: param-stored 7

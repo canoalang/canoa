@@ -280,8 +280,10 @@ mod tests {
         for mode in [FactsMode::Inferred, FactsMode::Conservative] {
             let facts = solve_facts(&[(FileId(20), &local)], mode);
             assert!(facts.free.contains(&key(0)) && facts.free.contains(&key(1)));
-            assert_eq!(facts.get(key(0)).params[0].stored, Stored::SomePaths);
-            assert!(matches!(facts.get(key(0)).reads, StateSet::All));
+            let inferred = mode == FactsMode::Inferred;
+            let found = facts.get(key(0));
+            assert_eq!(found.params[0].stored == Stored::NoPath, inferred);
+            assert_eq!(!matches!(found.reads, StateSet::All), inferred);
         }
         let state = DefId {
             file: FileId(20),

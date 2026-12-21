@@ -1,0 +1,9 @@
+// An `&` argument that is a variable of the module with a plain type.
+let counter = 0
+fn bump(&n: int) {
+  n = n + 1
+}
+export fn main() {
+  bump(&counter)
+  print(counter)
+}

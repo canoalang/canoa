@@ -1,0 +1,10 @@
+// P2-C4: a change at a node that the lambda reaches makes `n` a cell, so every lambda sees the last value.
+export fn main() {
+  let n = 0
+  let fs: (() => int)[] = []
+  for (const k of 0..<3) {
+    n = n + 1
+    fs.push(() => n)
+  }
+  print(`${fs[0]()} ${fs[1]()} ${fs[2]()}`)
+}

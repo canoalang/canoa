@@ -1,0 +1,59 @@
+// Port of the POC program `examples/legacy/l36` (spiral order of an int[][] and the inverse fill).
+// Edits: S13 (`cell / n` on `int` becomes `cell.div(n)`), S1 (`left..right` becomes `left..=right`,
+// `0..right - left` becomes `0..=right - left`, `0..n - 1` becomes `0..<n`).
+fn spiral(grid: int[][]): int[] {
+  let out: int[] = []
+  let top = 0
+  let bottom = grid.length - 1
+  let left = 0
+  let right = grid[0].length - 1
+  while (top <= bottom && left <= right) {
+    for (const c of left..=right) { out.push(grid[top][c]) }
+    top++
+    for (const r of top..=bottom) { out.push(grid[r][right]) }
+    right--
+    if (top <= bottom) {
+      for (const k of 0..=right - left) { out.push(grid[bottom][right - k]) }
+      bottom--
+    }
+    if (left <= right) {
+      for (const k of 0..=bottom - top) { out.push(grid[bottom - k][left]) }
+      left++
+    }
+  }
+  return out
+}
+
+fn numbered(rows: int, cols: int): int[][] {
+  let grid: int[][] = []
+  for (const r of 0..<rows) {
+    let row: int[] = []
+    for (const c of 0..<cols) { row.push(r * cols + c + 1) }
+    grid.push(row)
+  }
+  return grid
+}
+
+fn spiralMatrix(n: int): int[][] {
+  let grid = numbered(n, n)
+  const order = spiral(grid)
+  for (const step of 0..<order.length) {
+    const cell = order[step] - 1
+    grid[cell.div(n)][cell % n] = step + 1
+  }
+  return grid
+}
+
+fn show(xs: int[]): string {
+  let line = ""
+  for (const x of xs) { line += `${x} ` }
+  return line
+}
+
+export fn main() {
+  print(show(spiral(numbered(3, 3))))
+  print(show(spiral(numbered(3, 5))))
+  print(show(spiral(numbered(4, 1))))
+  print(show(spiral(numbered(1, 4))))
+  for (const row of spiralMatrix(4)) { print(show(row)) }
+}

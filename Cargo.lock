@@ -184,6 +184,10 @@ version = "0.1.0"
 dependencies = [
  "canoa_base",
  "canoa_check",
+ "canoa_emit_kotlin",
+ "canoa_emit_rust",
+ "canoa_emit_swift",
+ "canoa_emit_ts",
  "canoa_ir",
  "canoa_syntax",
  "expect-test",
@@ -197,6 +201,7 @@ dependencies = [
  "canoa_host",
  "canoa_ide",
  "canoa_project",
+ "expect-test",
  "gen-lsp-types",
  "lsp-server",
  "serde_json",

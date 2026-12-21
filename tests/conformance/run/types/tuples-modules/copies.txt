@@ -1,0 +1,3 @@
+main.cn:9:21  copy  used-later  one (Note, int)  original
+main.cn:10:14  copy  used-later  one Note  kept[0]
+2 copies: used-later 2

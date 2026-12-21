@@ -1,0 +1,6 @@
+main
+makeCounter
+start
+8 2 2 24
+0 0 x
+100 0

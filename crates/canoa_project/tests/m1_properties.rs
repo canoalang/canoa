@@ -344,13 +344,13 @@ fn compare(expected: &BTreeMap<Target, Record>, actual: &BTreeMap<Target, Record
 fn every_run_case_is_deterministic_across_threads_and_installation_order() {
     let root = repository().join("tests/conformance/run");
     let files = sources(&root);
+    // A case is the folder `<area>/<name>`. A case of the area `tests` has no `main`.
     let cases: BTreeSet<_> = files
         .iter()
-        .filter(|path| {
-            path.file_name()
-                .is_some_and(|n| n == "main.cn" || n == "main.canoa")
+        .map(|path| {
+            let inside = path.strip_prefix(&root).expect("source below the root");
+            root.join(inside.iter().take(2).collect::<PathBuf>())
         })
-        .map(|path| path.parent().expect("source parent").to_path_buf())
         .collect();
     assert!(!cases.is_empty(), "run corpus is missing");
     let threads = std::thread::available_parallelism()

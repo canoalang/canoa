@@ -1,0 +1,25 @@
+// POC program `test/ts/sugar-opfns.ns`, as a check case. An operator function and an index function
+// are errors (SYN15): an operator is no name, so `fn +(...)` and `fn [](...)` are `expected-token`, and
+// a use of `+` on records is `operator-types` and of `g[4]` on a record `not-indexable`; `==` and the
+// order of a record come from the capabilities, not from a function. One function of each form and
+// one use of each stay: the other lines of the POC give the same errors again (and a
+// `duplicate-name` of the empty name for each later function).
+type Vec = { x: int, y: int }
+type Grid = { w: int, cells: int[] }
+
+fn +(a: Vec, b: Vec): Vec { return { x: a.x + b.x, y: a.y + b.y } } //~ expected-token
+fn [](g: Grid, i: int): int { return g.cells[i] } //~ expected-token duplicate-name
+
+fn show(v: Vec): string {
+  return `(${v.x}, ${v.y})`
+}
+
+export fn main() {
+  const a: Vec = { x: 1, y: 2 }
+  const b: Vec = { x: 10, y: 20 }
+  print(show(a + b)) //~ operator-types
+  print(1 + 2)
+  print("a" + "b")
+  const g: Grid = { w: 3, cells: [1, 2, 3, 4, 5, 6] }
+  print(g[4]) //~ not-indexable
+}

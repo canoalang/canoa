@@ -1,0 +1,16 @@
+// `xs[i()] = v()`: the index first, then the value, then the store.
+fn i(): int {
+  print("i")
+  return 0
+}
+
+fn v(): int {
+  print("v")
+  return 7
+}
+
+export fn main() {
+  let xs = [0, 0]
+  xs[i()] = v()
+  print(xs[0])
+}

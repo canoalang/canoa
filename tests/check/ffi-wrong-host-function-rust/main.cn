@@ -1,0 +1,4 @@
+// The host function gives another type than the declaration.
+extern fn half(n: int): int //~ target-text-error
+
+export fn main() { print(half(4)) }

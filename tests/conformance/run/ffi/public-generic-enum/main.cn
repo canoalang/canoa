@@ -1,0 +1,28 @@
+// A `public` generic enum and a `public` generic function that builds it (FFI9: a type parameter in a
+// public signature), matched by Canoa code on every target.
+public enum Maybe<T> { Some(value: T), Empty }
+
+public fn pick<T>(xs: T[]): Maybe<T> {
+  if (xs.length > 0) {
+    return .Some(xs[0])
+  }
+  return .Empty
+}
+
+public fn label(m: Maybe<string>): string {
+  return match (m) {
+    .Some(value) => value,
+    .Empty => "none",
+  }
+}
+
+export fn main() {
+  match (pick([4, 5])) {
+    .Some(v) => print(v),
+    .Empty => print("empty"),
+  }
+  const names: string[] = []
+  print(label(pick(names)))
+  print(label(pick(["a", "b"])))
+  print(pick([1.5]))
+}

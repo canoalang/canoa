@@ -1,0 +1,65 @@
+// POC program `test/ts/narrow-top.ns`, ported with the same output. Cause: TYP. A fact about a
+// top-level `let` does not hold after a call, because the call can change it (TYP9, 8.4), so `greet`
+// and `sessionName` take a local first (`current ?? return`, `const user = session.user`); block
+// bodies (S5).
+// Decision 86: a null check of a top-level `let` holds until a call that can change it.
+type User = { name: string, age: int }
+type Session = { user: User?, hits: int }
+
+let current: User? = null
+let session: Session = { user: null, hits: 0 }
+let counter: int? = null
+let shared: int? = null
+
+fn login(name: string) { current = { name, age: 30 } }
+fn logout() { current = null }
+
+fn describe(u: User): string {
+  return `${u.name} (${u.age})`
+}
+
+fn bumpHits() { session.hits += 1 }
+fn later(f: () => void) { f() }
+
+fn greet(): string {
+  const user = current ?? return "nobody"
+  print(describe(user))
+  bumpHits()
+  return user.name.toUpperCase()
+}
+
+fn total(xs: int[]): int {
+  if (counter == null) { return 0 }
+  let sum = 0
+  for (const x of xs) { sum += x + counter }
+  counter = sum
+  return counter
+}
+
+fn sessionName(): string {
+  const user = session.user
+  if (user != null) {
+    print(session.hits)
+    return user.name
+  }
+  session.user = { name: "guest", age: 0 }
+  return "new"
+}
+
+export fn main() {
+  print(greet())
+  login("ana")
+  print(greet())
+  if (current != null) {
+    const before = current.age
+    logout()
+    print(`${before} ${current?.name ?? "gone"}`)
+  }
+  print(total([1, 2, 3]))
+  counter = 10
+  print(total([1, 2, 3]))
+  print(sessionName())
+  print(sessionName())
+  later(() => { shared = 5 })
+  print(shared ?? 0)
+}

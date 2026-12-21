@@ -1,0 +1,22 @@
+// POC program `test/std/math.ns`, rewritten. Cause: STD. `std:math` is the name space `Math` of the
+// prelude (prelude-and-std 4.5), and the constants are `Math.PI`, `Math.E`, `float.NaN` and
+// `float.Infinity`. `pow` is `**` and `clamp` is `Math.min(Math.max(x, lo), hi)`; `isNaN` and
+// `isFinite` are methods of `float`; `Math.round` and `Math.trunc` give `int`, so `r` converts back
+// with `float(...)`; `sign` gives a `float`. Every inexact function (`**`, `exp`, `log`, `sin`, ...)
+// goes through `r`, which rounds to 12 places (G10, point 3), also `2 ** 0.5` against `sqrt(2)`.
+// Row S5: block bodies. The golden file is the POC golden file.
+fn r(x: float): string {
+  return `${float(Math.round(x * 1000000000000.0)) / 1000000000000.0}`
+}
+
+export fn main() {
+  print(`${Math.PI} ${Math.E}`)
+  print(`${r(2.0 ** 10.0)} ${r(2.0 ** 0.5) == r(Math.sqrt(2.0))} ${r(Math.exp(1.0))} ${Math.log(1.0)} ${r(Math.log(Math.E))}`)
+  print(`${r(Math.log10(1000.0))} ${r(Math.log2(8.0))} ${r(Math.sin(Math.PI / 6.0))} ${r(Math.cos(Math.PI / 3.0))} ${r(Math.tan(Math.PI / 4.0))} ${r(Math.atan2(1.0, 1.0) * 4.0)}`)
+  const zero = 0.0
+  const nan = zero / zero
+  const inf = 1.0 / zero
+  print(`${nan.isNaN()} ${(1.0).isNaN()} ${(1.5).isFinite()} ${inf.isFinite()} ${nan.isFinite()} ${Math.log(-1.0).isNaN()} ${Math.log(0.0) == -inf}`)
+  print(`${Math.trunc(2.7)} ${Math.trunc(-2.7)} ${Math.sign(-3.0)} ${Math.sign(0.0)} ${Math.sign(8.0)} ${Math.min(Math.max(5.0, 0.0), 1.0)} ${Math.min(Math.max(-5.0, 0.0), 1.0)} ${Math.min(Math.max(0.5, 0.0), 1.0)}`)
+  print(`${float.NaN.isNaN()} ${float.NaN == float.NaN} ${float.Infinity > 1.0e308} ${-float.Infinity < 0.0} ${float.Infinity.isFinite()} ${float.NaN} ${float.Infinity} ${-float.Infinity}`)
+}

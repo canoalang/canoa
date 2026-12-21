@@ -1,0 +1,49 @@
+// Port of the POC program `examples/legacy/l43` (generic functions over T[]: Comparable, Equatable, T?).
+// No edit by hand. The respellings: S5 (the function type of `test` names its parameter), S6
+// (`s.length > 4` becomes `s.count() > 4`).
+type Point = { x: int, y: int }
+
+fn largest<T extends Comparable>(xs: T[]): T? {
+  let best: T? = null
+  for (const x of xs) {
+    if (best == null || x > best) { best = x }
+  }
+  return best
+}
+
+fn contains<T extends Equatable>(xs: T[], target: T): bool {
+  for (const x of xs) {
+    if (x == target) { return true }
+  }
+  return false
+}
+
+fn findFirst<T>(xs: T[], test: (x: T) => bool): T? {
+  for (const x of xs) {
+    if (test(x)) { return x }
+  }
+  return null
+}
+
+fn dedupe<T extends Equatable>(xs: T[]): T[] {
+  let out: T[] = []
+  for (const x of xs) {
+    if (!contains(out, x)) { out.push(x) }
+  }
+  return out
+}
+
+export fn main() {
+  const nums = [4, 9, 2, 9, 4, 7]
+  const none: int[] = []
+  print(`${largest(nums) ?? -1} ${largest(["pear", "fig", "plum"]) ?? ""} ${largest(none) ?? -1}`)
+  print(`${contains(nums, 7)} ${contains(nums, 5)} ${contains(["a", "b"], "b")}`)
+  const unique = dedupe(nums)
+  print(`${nums.length} ${unique.length} ${unique[2]}`)
+  const pts: Point[] = [{ x: 1, y: 2 }, { x: 3, y: 4 }, { x: 1, y: 2 }]
+  print(`${contains(pts, { x: 3, y: 4 })} ${dedupe(pts).length}`)
+  const hit = findFirst(pts, (p) => p.x > 1)
+  const miss = findFirst(pts, (p) => p.x > 5)
+  print(`${hit?.y ?? 0} ${miss?.y ?? 0}`)
+  print(`${findFirst(["kiwi", "apple", "fig"], (s) => s.count() > 4) ?? "none"}`)
+}

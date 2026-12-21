@@ -406,7 +406,7 @@ pub(crate) fn header_jumps(body: &mut Block, jump: &mut impl FnMut(&mut Option<L
 pub(crate) fn value_test(pattern: &Pattern) -> bool {
     match pattern {
         Pattern::Variant { .. }
-        | Pattern::Lit(Lit::Str(_))
+        | Pattern::Lit(Lit::Str(_) | Lit::Char(_))
         | Pattern::Tuple(_)
         | Pattern::Record(_) => true,
         Pattern::Or(parts) => !pattern.is_scalar() || parts.iter().any(value_test),

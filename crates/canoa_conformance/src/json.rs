@@ -5,6 +5,8 @@ use canoa_base::Target;
 use canoa_project::target_by_name;
 use serde_json::{Map, Value};
 
+use crate::marks::Place;
+
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Skip {
     /// The folder of the case below `run/`.
@@ -124,6 +126,61 @@ fn text<'a>(fields: &'a Map<String, Value>, key: &str) -> Result<&'a str, String
     }
 }
 
+/// Each npm package of a case stands with the same version in the `package.json` of the suite, which the runner installs
+/// (testing, section 5.3).
+pub fn check_packages(case: &str, suite: &str) -> Result<(), String> {
+    let parse = |text: &str| {
+        serde_json::from_str::<Value>(text).map_err(|error| format!("package.json: {error}"))
+    };
+    let (case, suite) = (parse(case)?, parse(suite)?);
+    let wanted = (case["dependencies"].as_object()).ok_or("package.json: no dependencies")?;
+    for (name, version) in wanted {
+        if suite["devDependencies"].get(name) != Some(version) {
+            return Err(format!(
+                "package.json: tests/conformance/package.json does not hold {name} {}",
+                version.as_str().unwrap_or_default()
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The diagnostics of `canoa --message-format json` (cli-and-projects, section 3.8) and the exit code that TOOL5 gives
+/// them. A failure message is an error.
+pub fn client_diagnostics(out: &str) -> Result<(Vec<(Place, String)>, i32), String> {
+    let (mut found, mut exit) = (Vec::new(), 0);
+    for line in out.lines() {
+        let message: Value =
+            serde_json::from_str(line).map_err(|error| format!("not JSON: {error}: {line}"))?;
+        let text = |key: &str| message[key].as_str().unwrap_or_default().to_string();
+        match text("type").as_str() {
+            "failure" => return Err(format!("a failure: {line}")),
+            "diagnostic" => {}
+            _ => continue,
+        }
+        let code = text("code");
+        if text("severity") == "error" {
+            let of = match code.as_str() {
+                "CN0001" | "CN0003" => 3,
+                _ if code.starts_with("CN5") => 2,
+                "CN0002" => 0,
+                _ => 1,
+            };
+            exit = exit.max(of);
+        }
+        let place = Place {
+            path: text("file"),
+            line: message["start"]["line"].as_u64().unwrap_or_default() as u32,
+            code,
+        };
+        found.push((place, text("message")));
+    }
+    if exit == 0 && found.iter().any(|(place, _)| place.code == "CN0002") {
+        exit = 3;
+    }
+    Ok((found, exit))
+}
+
 /// One result in the TEST1 JSON report.
 pub struct CaseRecord {
     pub case: String,
@@ -148,7 +205,9 @@ pub fn report(records: &[CaseRecord]) -> String {
             if run.target == Target::Ts { row["engine"] = Value::String(run.engine.clone()); }
             row
         }).collect();
-        serde_json::json!({"path":r.case,"result":r.result,"reason":r.reason,"runs":runs})
+        let mut case = serde_json::json!({"path":r.case,"result":r.result,"runs":runs});
+        if !r.reason.is_empty() { case["reason"] = Value::String(r.reason.clone()); }
+        case
     }).collect();
     serde_json::to_string_pretty(&rows).unwrap_or_else(|_| "[]".into()) + "\n"
 }

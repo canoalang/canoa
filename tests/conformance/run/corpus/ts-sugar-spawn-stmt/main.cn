@@ -1,0 +1,22 @@
+// POC program `test/ts/sugar-spawn-stmt.ns`, ported with the same output. Cause: ASY; row S17.
+// `spawn f(x)` starts a task and forgets it. `spawn(f)` and `.join()` become `spawn f()` and
+// `await task`; the spawned lambda is called in the same expression, `spawn (async () => 1)()`.
+let log = ""
+
+async fn note(text: string) {
+  log += `${text} `
+}
+
+async fn double(n: int): int {
+  log += `double${n} `
+  return n * 2
+}
+
+export async fn main() {
+  spawn note("first")
+  spawn double(4)
+  spawn note("second")
+  const wait = spawn (async () => 1)()
+  await wait
+  print(log)
+}

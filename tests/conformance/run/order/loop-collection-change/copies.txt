@@ -1,0 +1,2 @@
+main.cn:5:19  copy  changes-while-viewed  a list of int  xs
+1 copy: changes-while-viewed 1

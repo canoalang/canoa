@@ -1,0 +1,44 @@
+// Port of the POC program `examples/legacy/l22` (group-by into a Map of lists; a copied bucket is independent).
+// Edits: S9 (`{}` becomes `Map()`); the function type of `key` names its parameter.
+fn bucket(n: int): string {
+  if (n % 3 == 0) { return "three" }
+  if (n % 2 == 0) { return "even" }
+  return "odd"
+}
+
+fn groupBy(xs: int[], key: (n: int) => string): Map<string, int[]> {
+  let groups: Map<string, int[]> = Map()
+  for (const x of xs) {
+    const k = key(x)
+    let g = groups.get(k) ?? []
+    g.push(x)
+    groups.set(k, g)
+  }
+  return groups
+}
+
+fn sum(xs: int[]): int {
+  let s = 0
+  for (const x of xs) { s += x }
+  return s
+}
+
+fn show(xs: int[]): string {
+  let out = ""
+  for (const x of xs) { out += `${x} ` }
+  return out
+}
+
+export fn main() {
+  const nums = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+  const groups = groupBy(nums, bucket)
+  for (const k of groups.keys()) {
+    const g = groups.get(k) ?? []
+    print(`${k}: ${show(g)}(sum ${sum(g)})`)
+  }
+  let copy = groups.get("odd") ?? []
+  copy.push(99)
+  print(`${copy.length} ${(groups.get("odd") ?? []).length}`)
+  const bySize = groupBy(nums, (n) => n < 10 ? "small" : "large")
+  print(`${(bySize.get("small") ?? []).length} ${(bySize.get("large") ?? []).length}`)
+}

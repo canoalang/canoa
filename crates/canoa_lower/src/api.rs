@@ -69,6 +69,7 @@ pub(crate) fn lower(
                 params,
                 result,
                 is_async,
+                native,
                 ..
             } => {
                 let isolation = if facts.free.contains(&canoa_check::FnKey::Def(*def)) {
@@ -79,6 +80,12 @@ pub(crate) fn lower(
                 let mut func =
                     api.function(signature, *receiver, params, result, *is_async, isolation);
                 func.type_params = crate::lower::generic_parameters(type_params);
+                // An `extern fn` that is not `public` keeps its visibility and its native side, so the printer
+                // gives the head of its generated or its host function (`language/interop.md`, section 10.2, rule 6).
+                if signature.vis != Vis::Public {
+                    func.vis = crate::lower::visibility(signature.vis);
+                    func.native = native.as_deref().map(crate::lower::native_head);
+                }
                 i::ItemKind::Fn(func)
             }
             // The head of a constant has no value, so `null` stands for it.

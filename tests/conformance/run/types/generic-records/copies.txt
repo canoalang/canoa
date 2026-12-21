@@ -1,0 +1,19 @@
+library.canoa:9:19  copy  param-stored  one T  value
+library.canoa:33:10  copy  param-stored  each element: Box<T>  values
+main.cn:10:34  copy  used-later  one Box<User>  wrapped
+main.cn:15:18  copy  used-later  one User  value
+main.cn:18:29  copy  used-later  one User  { ...wrapped }
+main.cn:20:33  copy  used-later  one Box<User>  wrapped
+main.cn:21:20  copy  used-later  a list of Box<User>  boxList
+main.cn:27:19  copy  used-later  one Box<User>  wrapped
+main.cn:34:27  copy  used-later  one User  initial
+main.cn:35:38  copy  used-later  a list of User  source
+main.cn:36:18  copy  used-later  one Batch<User>  grouped
+main.cn:44:12  copy  used-later  one Box<User>  other
+main.cn:48:17  copy  used-later  one Box<User>  other
+main.cn:52:32  copy  used-later  one User  initial
+main.cn:53:39  copy  used-later  a list of User  replacement
+main.cn:54:19  copy  used-later  a list of User  replacement
+main.cn:57:47  copy  used-later  a list of User  replacement
+main.cn:62:25  copy  changes-while-viewed  one Box<(int, string)>  tupleBox
+18 copies: used-later 15, changes-while-viewed 1, param-stored 2

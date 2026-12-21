@@ -1,0 +1,20 @@
+// C16a: a view of a shared variable never lives across `await`, so `s` keeps the value that it read.
+type Session = { user: string }
+
+let sessions: Map<string, Session> = Map()
+
+async fn rename(id: string) {
+  sessions.get(id)!.user = "changed"
+}
+
+async fn handle(id: string): string {
+  const s = sessions.get(id)!
+  await spawn rename(id)
+  return s.user
+}
+
+export async fn main() {
+  sessions.set("1", { user: "ana" })
+  print(await handle("1"))
+  print(sessions.get("1")!.user)
+}

@@ -1,0 +1,7 @@
+main.cn:12:18  copy  param-stored  one Version  a
+main.cn:12:22  copy  param-stored  one Version  b
+main.cn:32:28  copy  used-later  one Version  v1
+main.cn:32:36  copy  used-later  one Version  v2
+main.cn:33:28  copy  used-later  one Version  v1
+main.cn:34:28  copy  used-later  one Version  v1
+6 copies: used-later 4, param-stored 2

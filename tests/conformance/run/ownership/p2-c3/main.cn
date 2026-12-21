@@ -1,0 +1,18 @@
+// P2-C3: the first use of a top-level `const` runs its initializer, which reads `counter`, inside the call that changes it.
+let counter = 0
+
+fn makeLabel(): string {
+  return `counter ${counter}`
+}
+
+const label = makeLabel()
+
+fn describe(&n: int) {
+  n = n + 1
+  print(label)
+}
+
+export fn main() {
+  describe(&counter)
+  print(counter)
+}

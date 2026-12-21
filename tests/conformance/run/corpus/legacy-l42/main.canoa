@@ -1,0 +1,48 @@
+// Port of the POC program `examples/legacy/l42` (split plus a numeral table: Result<int[], ParseError>).
+// Edits: S1 (`0..99` becomes `0..=99`, `0..n - 1` becomes `0..<n`), S2 (`ParseError` becomes an enum),
+// S4 (`.Ok`, `.Err`), S9 (`{}` becomes `Map()`), S6 (`f.length == 0` becomes `f.count() == 0`).
+enum ParseError { Empty(index: int), BadField(index: int, text: string) }
+
+fn numerals(): Map<string, int> {
+  let table: Map<string, int> = Map()
+  for (const i of 0..=99) {
+    table.set(`${i}`, i)
+  }
+  return table
+}
+
+fn parseLine(line: string, table: Map<string, int>): Result<int[], ParseError> {
+  let out: int[] = []
+  const fields = line.split(",")
+  for (const i of 0..<fields.length) {
+    const f = fields[i]
+    if (f.count() == 0) { return .Err(.Empty(i)) }
+    const v = table.get(f)
+    if (v == null) { return .Err(.BadField(i, f)) }
+    out.push(v)
+  }
+  return .Ok(out)
+}
+
+fn sum(xs: int[]): int {
+  let total = 0
+  for (const x of xs) { total += x }
+  return total
+}
+
+fn describe(r: Result<int[], ParseError>): string {
+  return match (r) {
+    .Ok(xs) => `${xs.length} values, sum ${sum(xs)}`,
+    .Err(.Empty(i)) => `field ${i} is empty`,
+    .Err(.BadField(i, f)) => `field ${i} is "${f}"`,
+  }
+}
+
+export fn main() {
+  const table = numerals()
+  const lines = ["12,7,40", "5,,9", "3,x1,8,y", "99", ""]
+  for (const line of lines) {
+    print(describe(parseLine(line, table)))
+  }
+  print(`${"a;b;;c".split(";").length} ${"abc".split(",").length}`)
+}

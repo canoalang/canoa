@@ -1,0 +1,15 @@
+// Conversions whose operand already has the native type print the same text on four targets.
+fn shifted(x: u32, c: u32): u32 {
+  return x << c
+}
+
+export fn main() {
+  const n = 41
+  print(`${i64(n)} ${i64.wrap(n)} ${shifted(3, 4)}`)
+  for (const i of 0..<3) {
+    print(`${i64(i)} ${i64.wrap(i)}`)
+  }
+  const f = 1.5
+  const g: f32 = 2.5
+  print(`${f} ${g} ${float(f)} ${f32(g)}`)
+}

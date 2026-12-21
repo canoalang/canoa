@@ -1,0 +1,49 @@
+// Port of the POC program `examples/legacy/l33` (longest increasing subsequence by dynamic programming).
+// Edits: S1 (`0..n - 1` becomes `0..<n`, `0..i - 1` becomes `0..<i`, `1..best[end]` becomes `1..=best[end]`).
+type Lis = { length: int, items: int[] }
+
+fn longest(xs: int[]): Lis {
+  let best: int[] = []
+  let prev: int[] = []
+  for (const i of 0..<xs.length) {
+    best.push(1)
+    prev.push(-1)
+    for (const j of 0..<i) {
+      if (xs[j] < xs[i] && best[j] + 1 > best[i]) {
+        best[i] = best[j] + 1
+        prev[i] = j
+      }
+    }
+  }
+  let end = 0
+  for (const i of 0..<xs.length) {
+    if (best[i] > best[end]) { end = i }
+  }
+  let items: int[] = []
+  for (const q of 1..=best[end]) { items.push(0) }
+  let pos = end
+  let k = best[end] - 1
+  while (pos >= 0) {
+    items[k] = xs[pos]
+    k--
+    pos = prev[pos]
+  }
+  return { length: best[end], items }
+}
+
+fn show(xs: int[]): string {
+  let line = ""
+  for (const x of xs) { line += `${x} ` }
+  return line
+}
+
+export fn main() {
+  const a = [10, 9, 2, 5, 3, 7, 101, 18]
+  const r = longest(a)
+  print(`${r.length}: ${show(r.items)}`)
+  const b = [0, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15]
+  const s = longest(b)
+  print(`${s.length}: ${show(s.items)}`)
+  const c = [5, 4, 3, 2, 1]
+  print(`${longest(c).length} ${longest([7]).length} ${longest(c).items == [5]}`)
+}

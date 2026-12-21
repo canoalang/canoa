@@ -1,0 +1,54 @@
+// Port of the POC program `examples/legacy/l34` (0/1 knapsack: a 2D table and a walk back through it).
+// Edits: S1 (`0..items.length` becomes `0..=items.length`, `0..capacity` becomes `0..=capacity`).
+type Item = { name: string, weight: int, value: int }
+
+fn table(items: Item[], capacity: int): int[][] {
+  let best: int[][] = []
+  for (const i of 0..=items.length) {
+    let row: int[] = []
+    for (const w of 0..=capacity) {
+      if (i == 0) {
+        row.push(0)
+      } else {
+        const item = items[i - 1]
+        let v = best[i - 1][w]
+        if (item.weight <= w && best[i - 1][w - item.weight] + item.value > v) {
+          v = best[i - 1][w - item.weight] + item.value
+        }
+        row.push(v)
+      }
+    }
+    best.push(row)
+  }
+  return best
+}
+
+fn chosen(items: Item[], best: int[][], capacity: int): string[] {
+  let names: string[] = []
+  let w = capacity
+  let i = items.length
+  while (i > 0) {
+    if (best[i][w] != best[i - 1][w]) {
+      names.push(items[i - 1].name)
+      w -= items[i - 1].weight
+    }
+    i--
+  }
+  return names
+}
+
+export fn main() {
+  const items: Item[] = [
+    { name: "map", weight: 1, value: 15 },
+    { name: "tent", weight: 4, value: 40 },
+    { name: "stove", weight: 3, value: 25 },
+    { name: "rope", weight: 2, value: 20 },
+    { name: "food", weight: 5, value: 45 },
+  ]
+  for (const capacity of [0, 6, 10]) {
+    const best = table(items, capacity)
+    let line = `capacity ${capacity}: value ${best[items.length][capacity]} with`
+    for (const name of chosen(items, best, capacity)) { line += " " + name }
+    print(line)
+  }
+}

@@ -1,0 +1,3 @@
+ok first test
+FAILED second test traps: trap: index out of range at items.cn:9
+ok third test

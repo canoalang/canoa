@@ -1,0 +1,12 @@
+export fn atRef(s: string, i: int): char? {
+  const cs = s.chars()
+  const n = cs.length
+  let at = i
+  if (at < 0) {
+    at = n + at
+  }
+  if (at < 0 || at >= n) {
+    return null
+  }
+  return cs[at]
+}

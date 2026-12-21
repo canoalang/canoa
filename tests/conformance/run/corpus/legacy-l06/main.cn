@@ -1,0 +1,51 @@
+// Port of the POC program `examples/legacy/l06` (binary search: generic bounds, a search over a predicate).
+// Edits: S13 (`(hi - lo) / 2` on `int` becomes `.div(2)`: `/` gives a float), S5 (the function type
+// of `test` names its parameter).
+fn lowerBound<T extends Comparable>(xs: T[], x: T): int {
+  let lo = 0
+  let hi = xs.length
+  while (lo < hi) {
+    const mid = lo + (hi - lo).div(2)
+    if (xs[mid] < x) { lo = mid + 1 } else { hi = mid }
+  }
+  return lo
+}
+
+fn upperBound<T extends Comparable>(xs: T[], x: T): int {
+  let lo = 0
+  let hi = xs.length
+  while (lo < hi) {
+    const mid = lo + (hi - lo).div(2)
+    if (xs[mid] <= x) { lo = mid + 1 } else { hi = mid }
+  }
+  return lo
+}
+
+fn find<T extends Comparable>(xs: T[], x: T): int? {
+  const i = lowerBound(xs, x)
+  if (i < xs.length && xs[i] <= x) { return i }
+  return null
+}
+
+fn firstTrue(lo: int, hi: int, test: (m: int) => bool): int {
+  let a = lo
+  let b = hi
+  while (a < b) {
+    const mid = a + (b - a).div(2)
+    if (test(mid)) { b = mid } else { a = mid + 1 }
+  }
+  return a
+}
+
+export fn main() {
+  const nums = [1, 3, 5, 5, 5, 8, 13]
+  print(`${lowerBound(nums, 5)} ${upperBound(nums, 5)} ${upperBound(nums, 5) - lowerBound(nums, 5)}`)
+  print(`${find(nums, 8) ?? -1} ${find(nums, 6) ?? -1}`)
+  const words = ["apple", "fig", "kiwi", "pear"]
+  print(`${lowerBound(words, "grape")} ${find(words, "kiwi") ?? -1} ${lowerBound(words, "zebra")}`)
+  const n = 99
+  const root = firstTrue(0, 1000, (m: int) => m * m > n) - 1
+  print(`isqrt(${n}) = ${root}`)
+  const none: int[] = []
+  print(`${lowerBound(none, 4)}`)
+}

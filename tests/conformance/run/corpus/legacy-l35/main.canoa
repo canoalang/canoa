@@ -1,0 +1,60 @@
+// Port of the POC program `examples/legacy/l35` (matrix multiply, power by squaring, a copy that survives an edit).
+// Edits: S13 (`n / 2` on an `int` becomes `n.div(2)`), S1 (`0..n - 1` becomes `0..<n`).
+fn identity(n: int): int[][] {
+  let m: int[][] = []
+  for (const i of 0..<n) {
+    let row: int[] = []
+    for (const j of 0..<n) { row.push(i == j ? 1 : 0) }
+    m.push(row)
+  }
+  return m
+}
+
+fn multiply(a: int[][], b: int[][]): int[][] {
+  let out: int[][] = []
+  for (const i of 0..<a.length) {
+    let row: int[] = []
+    for (const j of 0..<b[0].length) {
+      let total = 0
+      for (const k of 0..<b.length) { total += a[i][k] * b[k][j] }
+      row.push(total)
+    }
+    out.push(row)
+  }
+  return out
+}
+
+fn power(m: int[][], e: int): int[][] {
+  let result = identity(m.length)
+  let base = m
+  let n = e
+  while (n > 0) {
+    if (n % 2 == 1) { result = multiply(result, base) }
+    base = multiply(base, base)
+    n = n.div(2)
+  }
+  return result
+}
+
+fn show(m: int[][]): string {
+  let line = ""
+  for (const row of m) {
+    for (const x of row) { line += `${x} ` }
+    line += "/ "
+  }
+  return line
+}
+
+export fn main() {
+  const a = [[1, 2], [3, 4], [5, 6]]
+  const b = [[1, 0, 2], [0, 1, 3]]
+  print(show(multiply(a, b)))
+  print(show(multiply(b, a)))
+  const fib = [[1, 1], [1, 0]]
+  print(`fib(10)=${power(fib, 10)[0][1]} fib(30)=${power(fib, 30)[0][1]}`)
+  let m = identity(3)
+  const saved = m
+  m[1][1] = 7
+  print(`${show(saved)}`)
+  print(`${show(multiply(m, m))} ${saved == identity(3)}`)
+}

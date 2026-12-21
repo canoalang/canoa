@@ -1,0 +1,50 @@
+// POC program `test/std/json.ns`, rewritten. Cause: STD; row S4. `std:json` of 0.1 has `encode` and
+// `decode` (prelude-and-std 17), not `parseJson`, `stringifyJson`, `JsonNull` and `jsonGet`: the tree
+// is `json.Value`, `parseJson` is `json.decode<json.Value>`, and `stringifyJson` is `json.encode`.
+// A `JsonError` has a `message` and a `path`, not an `offset`, so the lines of the POC with an offset
+// show the message and the path. The checks of the POC stay: the grammar errors, the surrogate half,
+// the duplicate key (the last value, at the place of the first), the depth (the grammar is checked
+// first, so the open text of the POC is `invalid JSON`; a closed text with 513 levels is the error of
+// the walk), and the text of numbers (`formatNumber` is `json.encode` of a `float`). The golden file is new.
+import * as json from "std:json"
+
+fn show(text: string): string {
+  return match (json.decode<json.Value>(text)) {
+    .Ok(v) => json.encode(v),
+    .Err(e) => `error at ${e.path}: ${e.message}`,
+  }
+}
+
+fn nested(levels: int): string {
+  return "[".repeat(levels) + "]".repeat(levels)
+}
+
+export fn main() {
+  print(show(" {\"a\": [1, 2.5, -0.0, 1e3, true, false, null], \"b\": {\"c\": \"x\\ny\\u00e9\\ud83d\\ude00\"}} "))
+  print(show(" {\"a\": [1], \"b\": {\"c\": \"x\"}, \"a\": 3} "))
+  print(show("[1E400]"))
+  print(show("[01]"))
+  print(show("{\"a\" 1}"))
+  print(show("[1,]"))
+  print(show("\"\\ud800\""))
+  print(show("\"tab\there\""))
+  print(show("[] x"))
+  print(show(""))
+  print(show("[\"\\u0001\\\\\\\"/\"]"))
+  print(match (json.decode<json.Value>("{\"k\": 1, \"k\": 2}")) {
+    .Ok(.Object(fields)) => json.encode(fields.get("k") ?? json.Value.Null),
+    .Ok(_) => "not an object",
+    .Err(_) => "error",
+  })
+  print(show("[".repeat(600)))
+  print(show(nested(512)).count())
+  const deep = json.decode<json.Value>(nested(513))
+  print(match (deep) {
+    .Ok(_) => "ok",
+    .Err(e) => `${e.message} ${e.path.count()}`,
+  })
+  const numbers: float[] = [0.1, 100.0, 1e21, 1e20, 123456789012.5, 0.000001, 1e-7, -1.5e-10, 5e-324, 1.7976931348623157e308, 2.0 / 3.0]
+  print(json.encode(numbers))
+  const doc: json.Value = .Object(Map([["name", .String("Ann \"A\"")], ["tags", .Array([.Number(1.0), .Null])]]))
+  print(json.encode(doc))
+}

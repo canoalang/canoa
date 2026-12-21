@@ -6,3 +6,5 @@ dist/
 # The tool files of the compiler (ID3); `.canoa/api/` is committed (PRJ, MOD2).
 **/.canoa/*
 !**/.canoa/api/
+# A check case holds the npm package that it needs (TEST2).
+!tests/check/*/node_modules/

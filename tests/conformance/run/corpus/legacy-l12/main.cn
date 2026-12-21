@@ -1,0 +1,41 @@
+// Port of the POC program `examples/legacy/l12` (discounting a copy of an order leaves the original alone).
+// Edits: S3 (`o: &Order` becomes `&o: Order`), S13 (`cents * (100 - pct) / 100` becomes `.div(100)`).
+type Line = { name: string, qty: int, cents: int }
+type Order = { id: int, lines: Line[], paid: bool }
+
+fn total(o: Order): int {
+  let sum = 0
+  for (const l of o.lines) { sum += l.qty * l.cents }
+  return sum
+}
+
+fn discount(&o: Order, pct: int) {
+  for (&l of o.lines) {
+    l.cents = (l.cents * (100 - pct)).div(100)
+  }
+}
+
+fn unpaid(orders: Order[]): int {
+  let sum = 0
+  for (const o of orders) {
+    if (!o.paid) { sum += total(o) }
+  }
+  return sum
+}
+
+export fn main() {
+  let orders: Order[] = [
+    { id: 1, lines: [{ name: "pen", qty: 10, cents: 150 }, { name: "pad", qty: 2, cents: 400 }], paid: false },
+    { id: 2, lines: [{ name: "ink", qty: 1, cents: 900 }], paid: true },
+    { id: 3, lines: [{ name: "pen", qty: 3, cents: 150 }], paid: false },
+  ]
+  let promo = orders[0]
+  discount(&promo, 20)
+  promo.lines.push({ name: "gift", qty: 1, cents: 0 })
+  print(`${total(orders[0])} ${total(promo)}`)
+  print(`${orders[0].lines.length} ${promo.lines.length}`)
+  print(`unpaid ${unpaid(orders)}`)
+  orders[0] = promo
+  orders[2].paid = true
+  print(`unpaid ${unpaid(orders)} ${orders[0].lines[0].cents}`)
+}

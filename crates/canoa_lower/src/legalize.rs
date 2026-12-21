@@ -173,7 +173,7 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
     }
     ir.legal_for = Some(caps.target);
     crate::locals::run(&mut ir, !caps.code_after_never || input.options.tests);
-    crate::cleanup::run(&mut ir, caps.target);
+    crate::cleanup::run(&mut ir, caps);
     crate::lower::generics::mark_hidden_usage(&mut ir);
     ir
 }
@@ -312,6 +312,15 @@ fn scalar_arms<'a>(
         .collect()
 }
 impl Pass<'_> {
+    /// The store of a payload of the temporary that holds the operand of `try`: each path reads it once, so after
+    /// the ownership pass the payload moves out (section 9.5).
+    fn taken(&self, ty: TypeId) -> StoreMark {
+        if self.ownership && self.classes[ty] != TypeClass::Plain {
+            StoreMark::Move
+        } else {
+            StoreMark::copy(self.classes[ty])
+        }
+    }
     fn copy_parameter(&self, value: &mut Expr) {
         if let Type::Param(param) = self.types[value.ty]
             && let ExprKind::Use { how, .. } = &mut value.kind
@@ -354,6 +363,20 @@ impl Pass<'_> {
         *label = self.loops.pop().expect("loop frame").0;
     }
 
+    /// The ownership pass proved that no part of the statement changes the place, and the read cannot trap.
+    fn stays(&self, value: &Expr) -> bool {
+        self.ownership
+            && self.classes[value.ty] != TypeClass::Plain
+            && crate::lower::stable_place(value)
+            && matches!(
+                value.kind,
+                ExprKind::Use {
+                    how: Use::Read | Use::Store(StoreMark::Alias),
+                    ..
+                }
+            )
+    }
+
     fn capture(&mut self, value: Expr, prefix: &mut Vec<Stmt>) -> Expr {
         if crate::lower::stable_read(&value) {
             return value;
@@ -361,19 +384,22 @@ impl Pass<'_> {
         self.capture_value(value, prefix)
     }
     fn capture_value(&mut self, mut value: Expr, prefix: &mut Vec<Stmt>) -> Expr {
+        if self.stays(&value) {
+            return value;
+        }
         if self.classes[value.ty] != TypeClass::Plain
             && let ExprKind::Use { how, .. } = &mut value.kind
             && matches!(how, Use::Read | Use::Store(StoreMark::Alias))
         {
-            assert!(
-                !self.ownership
-                    && matches!(
-                        self.classes[value.ty],
-                        TypeClass::SharedHeap | TypeClass::Owned
-                    ),
-                "V14: borrowed capture needs ownership preparation"
-            );
-            *how = Use::Store(StoreMark::Copy(CopyReason::Unproved));
+            *how = Use::Store(if self.ownership {
+                StoreMark::Alias
+            } else {
+                assert!(matches!(
+                    self.classes[value.ty],
+                    TypeClass::SharedHeap | TypeClass::Owned
+                ));
+                StoreMark::Copy(CopyReason::Unproved)
+            });
         }
         self.next += 1;
         let ty = value.ty;
@@ -1090,18 +1116,6 @@ impl Pass<'_> {
         {
             return;
         }
-        assert!(
-            !self.ownership
-                || self.classes[value.ty] == TypeClass::Plain
-                || !matches!(
-                    value.kind,
-                    ExprKind::Use {
-                        how: Use::Read | Use::Store(StoreMark::Alias),
-                        ..
-                    }
-                ),
-            "V14: freezing a borrowed value before match prefixes needs ownership preparation"
-        );
         *value = self.capture_value(value.clone(), prefix);
     }
     fn ordered(&mut self, mut values: Vec<&mut Expr>, prefix: &mut Vec<Stmt>) {
@@ -1138,7 +1152,7 @@ impl Pass<'_> {
             field: 0,
         });
         error.ty = error_ty;
-        *how = Use::Store(StoreMark::copy(self.classes[error_ty]));
+        *how = Use::Store(self.taken(error_ty));
         self.copy_parameter(&mut error);
         let condition = Expr {
             kind: ExprKind::Is {
@@ -1193,7 +1207,7 @@ impl Pass<'_> {
             });
             expr.kind = ExprKind::Use {
                 place,
-                how: Use::Store(StoreMark::copy(self.classes[expr.ty])),
+                how: Use::Store(self.taken(expr.ty)),
             };
             self.copy_parameter(expr);
             return;
@@ -1233,15 +1247,7 @@ impl Pass<'_> {
                 scratch: Scratch::default(),
             });
         }
-        if let ExprKind::Use { place, how } = &mut expr.kind {
-            assert!(
-                !matches!(how, Use::Store(StoreMark::Move))
-                    || !place
-                        .steps
-                        .iter()
-                        .any(|step| matches!(step, Step::Payload { .. })),
-                "V14: payload moves need target preparation"
-            );
+        if let ExprKind::Use { place, .. } = &mut expr.kind {
             self.indices(place, prefix);
         }
         if matches!(
@@ -1435,10 +1441,12 @@ impl Pass<'_> {
                     {
                         scratch.t = Some(self.scratch(lhs.ty, TempPrefix::T, expr.origin));
                     }
-                    if *op == BinOp::Mul {
+                    // A proved `*` reads each operand one time and needs no exact product.
+                    let checked = mark.proof == Proof::Checked;
+                    if *op == BinOp::Mul && checked {
                         scratch.p = Some(self.scratch(lhs.ty, TempPrefix::T, expr.origin));
                     }
-                    if matches!(op, BinOp::Mul | BinOp::Rem | BinOp::Pow) {
+                    if matches!(op, BinOp::Rem | BinOp::Pow) || *op == BinOp::Mul && checked {
                         scratch.x = Some(self.scratch(lhs.ty, TempPrefix::T, expr.origin));
                         scratch.y = Some(self.scratch(rhs.ty, TempPrefix::T, expr.origin));
                     }
@@ -1723,7 +1731,7 @@ pub(crate) fn plain() -> OpMark {
         in_index: false,
     }
 }
-fn span(origin: Origin) -> Span {
+pub(crate) fn span(origin: Origin) -> Span {
     match origin {
         Origin::Source(s) | Origin::Made(s) | Origin::Raw(s) | Origin::Host(s) => s,
     }

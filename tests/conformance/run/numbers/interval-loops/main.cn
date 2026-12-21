@@ -1,0 +1,74 @@
+// NUM1 interval proofs in loops: accumulators just inside and just outside their limit, loops up and down, nested loops and loops that widen.
+fn inside(xs: int[]): int {
+  let s = 0
+  for (const x of xs) { s += 4194303 }
+  return s
+}
+
+fn outside(xs: int[]): int {
+  let s = 0
+  for (const x of xs) { s += 4194304 }
+  return s
+}
+
+fn down(xs: int[]): int {
+  let s = 0
+  for (const x of xs) {
+    s -= 3
+    if (x > 1) { s-- }
+  }
+  return s
+}
+
+fn nested(n: int): int {
+  let s = 0
+  for (const i of 0..<100) {
+    for (const j of 0..<n) { s += i * j }
+  }
+  return s
+}
+
+fn reversed(): string {
+  let text = ""
+  let s = 0
+  for (const i of (0..<5).reversed()) {
+    s += i
+    text = `${text}${i}`
+  }
+  for (const i of (0..=10).step(3)) {
+    s -= i
+    text = `${text},${i}`
+  }
+  return `${text} ${s}`
+}
+
+fn doubling(): int {
+  let k = 1
+  let steps = 0
+  while (k < 1000000000000) {
+    k = k * 2
+    steps++
+  }
+  return k + steps
+}
+
+fn countDown(n: int): int {
+  let i = n
+  let s = 0
+  while (i > 0) {
+    i -= 1
+    s += i
+  }
+  return s
+}
+
+export fn main() {
+  const xs = [1, 2, 3]
+  print(inside(xs))
+  print(outside(xs))
+  print(down(xs))
+  print(nested(10))
+  print(reversed())
+  print(doubling())
+  print(countDown(5))
+}

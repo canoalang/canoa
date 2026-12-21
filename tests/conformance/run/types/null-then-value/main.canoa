@@ -1,0 +1,28 @@
+// A field and a variable that were set to `null` keep their type in a later test (TYP9).
+type Inner = { n: int, tags: string[] }
+type Mid = { inner: Inner? }
+
+fn make(): Inner? {
+  return { n: 4, tags: [] }
+}
+
+export fn main() {
+  let m: Mid = { inner: { n: 1, tags: [] } }
+  m.inner = null
+  if (m.inner != null) {
+    m.inner.tags.push("y")
+  }
+  print(m.inner == null)
+  let x: Inner? = null
+  for (const i of 0..<2) {
+    if (x != null) {
+      x.tags.push("a")
+      print(x.n + x.tags.length + i)
+    }
+    x = null
+    if (x == null) {
+      x = make()
+    }
+  }
+  print(x?.n ?? 0)
+}

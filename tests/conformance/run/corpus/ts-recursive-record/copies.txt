@@ -1,0 +1,7 @@
+main.cn:23:77  copy  param-stored  one Tree?  t.right
+main.cn:24:30  copy  param-stored  one Tree?  t.left
+main.cn:47:13  copy  used-later  one Node  list
+main.cn:49:11  copy  used-later  one Node  list
+main.cn:50:13  copy  changes-while-viewed  one Node  a
+main.cn:61:11  copy  used-later  one Tree  t
+6 copies: used-later 3, changes-while-viewed 1, param-stored 2

@@ -1,0 +1,33 @@
+// The equivalence table of `string.indexOf`: the intrinsic against the portable reference, row by row.
+import { indexOfRef } from "./reference"
+
+fn show(p: int?): string { return `${p}` }
+
+fn row(s: string, t: string) {
+  const actual = show(s.indexOf(t))
+  print(actual)
+  assertEqual(actual, show(indexOfRef(s, t)))
+}
+
+fn table(): [string, string][] {
+  return [
+    ["a😀b", "b"],
+    ["a😀b", ""],
+    ["a😀b", "x"],
+    ["", ""],
+    ["", "a"],
+    ["e\u{301}x", "\u{E9}"],
+    ["e\u{301}x", "\u{301}"],
+    ["abab", "ab"],
+    ["abab", "ba"],
+    ["aaa", "aa"],
+    ["a😀b😀", "😀"],
+    ["abc", "abcd"],
+  ]
+}
+
+export fn main() {
+  for (const r of table()) {
+    row(r[0], r[1])
+  }
+}

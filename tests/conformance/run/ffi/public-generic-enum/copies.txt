@@ -1,0 +1,3 @@
+main.cn:7:18  copy  param-stored  one T  xs[0]
+main.cn:14:21  copy  param-stored  one string  value
+2 copies: param-stored 2

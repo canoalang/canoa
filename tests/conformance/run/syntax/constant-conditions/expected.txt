@@ -1,0 +1,9 @@
+true
+release
+fast
+4
+4
+big
+a
+limit
+pair

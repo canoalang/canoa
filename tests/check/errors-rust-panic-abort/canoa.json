@@ -1,0 +1,6 @@
+{
+  "src": "src",
+  "targets": {
+    "rust": { "out": "generated" } //~ rust-panic-abort rust-panic-abort
+  }
+}

@@ -1,0 +1,3 @@
+main.cn:48:18  copy  shared-across-call  one Shape  shape
+main.cn:58:18  copy  shared-across-call  one Point  shape.at
+2 copies: shared-across-call 2

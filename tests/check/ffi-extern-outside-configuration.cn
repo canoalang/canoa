@@ -1,0 +1,11 @@
+// An `extern fn` declared for one target is an error where another configured target uses it.
+#if (rust) {
+  extern fn onlyRust(n: int): int {
+    rust`n + 1`
+  }
+}
+
+export fn main() {
+  print(onlyRust(1)) //~ missing-in-configuration
+  #if (rust) { print(onlyRust(2)) }
+}

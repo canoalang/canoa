@@ -1,0 +1,7 @@
+main.cn:41:35  copy  used-later  one (int, string)  pair
+main.cn:41:53  copy  used-later  one (int, string)  pair
+main.cn:43:50  copy  used-later  one (int, string)  pair
+main.cn:43:56  copy  used-later  one (int, string)  pair
+main.cn:52:26  copy  used-later  one Node  node
+main.cn:55:41  copy  used-later  one Node  node
+6 copies: used-later 6

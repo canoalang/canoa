@@ -14,6 +14,10 @@ pub enum Intrinsic {
     CoreAssert,
     CoreTestFail,
     CoreTestQuote,
+    /// The line of the alias probe on standard error (TEST7, point 3; CD-ir-37).
+    CoreProbe,
+    /// Whether the alias probe still writes: its lines stop after 1 MiB.
+    CoreProbeOn,
     CoreTestCheck,
     /// The check of a number or a `char` from native code; the result is the value (interop, section 9.4).
     CoreNativeIn,
@@ -389,7 +393,10 @@ static STRING_STARTS_WITH: IntrinsicInfo = text("string.startsWith", &[PLAIN], E
 static STRING_ENDS_WITH: IntrinsicInfo = text("string.endsWith", &[PLAIN], Effect::Pure);
 static STRING_SPLIT: IntrinsicInfo = text("string.split", &[PLAIN], Effect::MayTrap);
 static STRING_LINES: IntrinsicInfo = text("string.lines", &[], Effect::Pure);
-static STRING_TRIM: IntrinsicInfo = text("string.trim", &[], Effect::Pure);
+static STRING_TRIM: IntrinsicInfo = IntrinsicInfo {
+    view_result: true,
+    ..text("string.trim", &[], Effect::Pure)
+};
 static STRING_TRIM_START: IntrinsicInfo = text("string.trimStart", &[], Effect::Pure);
 static STRING_TRIM_END: IntrinsicInfo = text("string.trimEnd", &[], Effect::Pure);
 static STRING_REPLACE_ALL: IntrinsicInfo = text("string.replaceAll", &[PLAIN, PLAIN], Effect::Pure);
@@ -760,6 +767,9 @@ static CELL_NEW: IntrinsicInfo = global(
     Effect::Pure,
 );
 static CORE_TEST_QUOTE: IntrinsicInfo = global("core.testQuote", &[PLAIN], Effect::Pure);
+static CORE_PROBE: IntrinsicInfo =
+    global("core.probe", &[PLAIN, PLAIN, PLAIN, PLAIN], Effect::Effect);
+static CORE_PROBE_ON: IntrinsicInfo = global("core.probeOn", &[], Effect::Effect);
 static CORE_TEST_FAIL: IntrinsicInfo = global("core.testFail", &[PLAIN, PLAIN], Effect::Effect);
 static CORE_TEST_FAIL_EQUAL: IntrinsicInfo =
     global("core.testFailEqual", &[PLAIN, PLAIN, PLAIN], Effect::Effect);
@@ -825,14 +835,17 @@ static MAP_CLEAR: IntrinsicInfo = IntrinsicInfo {
 };
 static MAP_KEYS: IntrinsicInfo = IntrinsicInfo {
     receiver: true,
+    consuming: true,
     ..global("map.keys", &[], Effect::Pure)
 };
 static MAP_VALUES: IntrinsicInfo = IntrinsicInfo {
     receiver: true,
+    consuming: true,
     ..global("map.values", &[], Effect::Pure)
 };
 static MAP_ENTRIES: IntrinsicInfo = IntrinsicInfo {
     receiver: true,
+    consuming: true,
     ..global("map.entries", &[], Effect::Pure)
 };
 static SET_CONSTRUCT: IntrinsicInfo = global("set.construct", &[], Effect::Pure);
@@ -876,6 +889,7 @@ static SET_CLEAR: IntrinsicInfo = IntrinsicInfo {
 };
 static SET_VALUES: IntrinsicInfo = IntrinsicInfo {
     receiver: true,
+    consuming: true,
     ..global("set.values", &[], Effect::Pure)
 };
 /// With an argument, a copy of that writer.
@@ -918,6 +932,8 @@ pub fn info(key: Intrinsic) -> &'static IntrinsicInfo {
         Intrinsic::CoreNativeIn => &CORE_NATIVE_IN,
         Intrinsic::CellNew => &CELL_NEW,
         Intrinsic::CoreTestQuote => &CORE_TEST_QUOTE,
+        Intrinsic::CoreProbe => &CORE_PROBE,
+        Intrinsic::CoreProbeOn => &CORE_PROBE_ON,
         Intrinsic::CoreTestFail => &CORE_TEST_FAIL,
         Intrinsic::CoreTestFailEqual => &CORE_TEST_FAIL_EQUAL,
         Intrinsic::CoreTrap => &CORE_TRAP,
@@ -1117,11 +1133,13 @@ mod tests {
     use super::*;
     use Intrinsic as I;
 
-    const ALL: [Intrinsic; 169] = [
+    const ALL: [Intrinsic; 171] = [
         I::CorePrint,
         I::CoreAssert,
         I::CoreTestFail,
         I::CoreTestQuote,
+        I::CoreProbe,
+        I::CoreProbeOn,
         I::CoreTestCheck,
         I::CoreNativeIn,
         I::CellNew,

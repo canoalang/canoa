@@ -1,0 +1,5 @@
+operations.cn:4:18  copy  param-stored  one Result<T, E>  value
+operations.cn:8:22  copy  param-stored  one Result<int, string>  value
+operations.cn:14:18  copy  param-stored  one string  text
+operations.cn:28:20  copy  param-stored  one string  error
+4 copies: param-stored 4

@@ -1,0 +1,33 @@
+// POC program `test/ts/generic-record.ns`, ported with the same output. Edits: a record is no `Set`
+// element and no `Map` key in 0.1 (TYP5: [next]), so the set becomes an array that takes a value
+// once (`includes`) and the map of records becomes an array of keys; block bodies (S5).
+// A record with type parameters: a value of it kept without repeats, compared, printed, and built by generic code.
+type Pair<A, B> = { first: A, second: B }
+
+fn swap<A, B>(p: Pair<A, B>): Pair<B, A> {
+  return { first: p.second, second: p.first }
+}
+
+fn firsts<A, B>(ps: Pair<A, B>[]): A[] {
+  return ps.map((p) => p.first)
+}
+
+export fn main() {
+  const p: Pair<string, int> = { first: "a", second: 1 }
+  const q = swap(p)
+  print(p)
+  print(q)
+  const other: Pair<string, int> = { first: "a", second: 1 }
+  const both: Pair<string, int>[] = [p, { first: "b", second: 2 }]
+  print(`${q.first + 1} ${p == other} ${firsts(both).join("")}`)
+  let seen: Pair<int, int>[] = []
+  const candidates: Pair<int, int>[] = [{ first: 1, second: 2 }, { first: 1, second: 2 }, { first: 2, second: 1 }]
+  for (const x of candidates) {
+    if (!seen.includes(x)) {
+      seen.push(x)
+    }
+  }
+  print(seen.length)
+  const byPair: Pair<string, int>[] = []
+  print(byPair.includes(p))
+}

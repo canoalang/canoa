@@ -1,0 +1,12 @@
+// A hole of `print` that calls `process.exit` writes nothing of its line: only the first line stands, and the status is 3.
+import * as process from "std:process"
+
+fn leave(): string {
+  process.exit(3)
+}
+
+export fn main() {
+  print("first")
+  print(`second ${leave()} third`)
+  print("never")
+}

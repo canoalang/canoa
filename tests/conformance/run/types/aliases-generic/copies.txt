@@ -1,0 +1,5 @@
+main.cn:10:37  copy  param-stored  one T  box.value
+main.cn:14:14  copy  param-stored  one T  value
+shapes.cn:18:11  copy  param-stored  one B  pair[1]
+shapes.cn:18:20  copy  param-stored  one A  pair[0]
+4 copies: param-stored 4

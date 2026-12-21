@@ -1,0 +1,5 @@
+31 18 0 | 3
+negative -4; too old 200; negative -1; 
+all 2 ok
+first error: negative -4
+ok 31 / negative 7 / false

@@ -1,0 +1,32 @@
+// POC program `test/ts/templates.ns`, as a check case. A record with type parameters that read the
+// types they get (`keyof T["colors"]`) is the error `ts-type-template` (SYN15): there are no computed
+// types, so the POC `typeof theme` arguments are written as `string` here; `theme?: T` keeps `T` used.
+// `keyof T` and the index `T["k"]` are two errors on each type.
+type Style<T> = {
+  theme?: T,
+  color?: string | keyof T["colors"], //~ ts-type-template ts-type-template
+  font?: keyof T["fonts"], //~ ts-type-template ts-type-template
+  rounded?: keyof T["radii"] | float, //~ ts-type-template ts-type-template
+  text?: float,
+}
+type Css<T> = { name: string, css: (style: Style<T>) => string }
+
+const theme: { colors: { bg: string, ink: string }, fonts: { body: string }, radii: { sm: string, md: string } } = { colors: { bg: "#f6f7f9", ink: "#1b1f24" }, fonts: { body: "system-ui" }, radii: { sm: "4px", md: "6px" } }
+
+type AppStyle = Style<string>
+type AppCss = Css<string>
+
+fn color(s: AppStyle): string {
+  return s.color ?? "none"
+}
+
+fn makeCss(name: string): AppCss {
+  return { name, css: (s) => `${name}: ${s.color ?? "-"} ${s.font ?? "-"} ${s.text ?? 0}` }
+}
+
+export fn main() {
+  const ui = makeCss("ui")
+  print(theme.fonts.body)
+  print(ui.css({ color: "ink", font: "body", text: 14 }))
+  print(color({ color: "bg" }) + " " + color({}))
+}

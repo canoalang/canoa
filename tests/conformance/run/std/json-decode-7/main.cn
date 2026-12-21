@@ -1,0 +1,30 @@
+// Decode rule 7, order of members: any order is accepted, `kind` too; the walk reads in the order of the type, and the last `kind` counts.
+import * as json from "std:json"
+
+enum Shape { Circle(radius: float), Rect(width: int, height: int), Empty }
+type Pair = { a: int, b: int }
+
+fn show<T extends Json & Display>(result: Result<T, json.JsonError>) {
+  match (result) {
+    .Ok(value) => print(value),
+    .Err(e) => print(`${e.path}: ${e.message}`),
+  }
+}
+
+export fn main() {
+  show(json.decode<Pair>("{\"b\":2,\"a\":1}"))
+  show(json.decode<Pair>("{\"b\":\"x\",\"a\":\"y\"}"))
+  show(json.decode<Pair>("{\"b\":\"x\"}"))
+  show(json.decode<Shape>("{\"radius\":1.5,\"kind\":\"Circle\"}"))
+  show(json.decode<Shape>("{\"height\":3,\"kind\":\"Rect\",\"width\":2}"))
+  show(json.decode<Shape>("{\"kind\":\"Empty\",\"kind\":\"Circle\",\"radius\":2}"))
+  show(json.decode<Shape>("{\"kind\":\"Circle\",\"radius\":2,\"kind\":\"Empty\"}"))
+  show(json.decode<Shape>("{\"kind\":\"Circle\",\"kind\":\"Oval\"}"))
+  show(json.decode<Shape>("{\"radius\":\"x\",\"kind\":\"Circle\"}"))
+  show(json.decode<Shape>("{\"width\":\"w\",\"height\":\"h\",\"kind\":\"Rect\"}"))
+  show(json.decode<Shape>("{\"radius\":1}"))
+  show(json.decode<Shape>("{\"kind\":3,\"radius\":1}"))
+  show(json.decode<[int, string]>("[1]"))
+  show(json.decode<Map<int, string>>("[[1,\"a\"],[2],[3,4]]"))
+  show(json.decode<Map<int, string>>("[[\"k\",5]]"))
+}

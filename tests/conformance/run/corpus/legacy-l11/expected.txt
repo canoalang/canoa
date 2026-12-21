@@ -1,0 +1,4 @@
+low: bolt gear cog 
+added 23, worth 54 -> 272
+low: 
+snapshot 0 10 false

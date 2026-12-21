@@ -1,0 +1,27 @@
+// POC program `test/ts/sugar-shadow.ns`, as a check case. A second binding with the name of another
+// binding of the same block is the error `duplicate-name` (SYN3: a name has one declaration in one
+// block). A binding in an inner block may hide an outer name, as `const n = "inner"` does, and a
+// lambda reads the binding that it captures. The checker also reports `let-never-changes` for the
+// `let n` that the first `n` stands for after the error. `reduce` takes the initial value last (S9).
+export fn main() {
+  const x = 1
+  const x = x + 1 //~ duplicate-name
+  const x = `value ${x}` //~ duplicate-name
+  print(x)
+  let n = 5 //~ let-never-changes
+  let n = n * 2 //~ duplicate-name
+  n += 1
+  print(n)
+  const f = () => n
+  let n = 100 //~ duplicate-name let-never-changes
+  print(f())
+  print(n)
+  if (n > 0) {
+    const n = "inner"
+    print(n)
+  }
+  print(n)
+  const total = [1, 2, 3].reduce((a, b) => a + b, 0)
+  const total = total * 2 //~ duplicate-name
+  print(total)
+}

@@ -1,0 +1,21 @@
+// NUM1 marks of `%` and `.div`: the test for zero only where the divisor may be 0, negative operands, and `int.MIN` with -1.
+fn ops(a: int, b: int): string {
+  const r = a % 10
+  const q = a.div(7)
+  if (b > 0) { return `${r} ${q} ${a.div(b)} ${a % b}` }
+  if (b < 0) { return `${r} ${q} ${a.div(b)} ${a % b} negative` }
+  return `${r} ${q} zero`
+}
+
+fn edge(a: int, b: int): string {
+  return `${a.div(b)} ${a % b}`
+}
+
+export fn main() {
+  print(ops(-17, 5))
+  print(ops(17, -5))
+  print(ops(int.MAX, 0))
+  print(ops(-30, 3))
+  print(edge(int.MIN, -1))
+  print(int.MIN.div(-1))
+}

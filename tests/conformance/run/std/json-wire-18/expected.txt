@@ -1,0 +1,9 @@
+null
+true
+1
+0.5
+null
+"a\"b"
+[1,null,"x"]
+{"b":true,"10":null,"a":-2.5,"2":[]}
+{"inner":{"z":1,"y":null}}

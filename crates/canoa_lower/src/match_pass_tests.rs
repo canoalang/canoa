@@ -279,7 +279,7 @@ fn copied_pattern_bindings_retain_private_copy_helpers() {
         .expect("copy helper")
         .clone();
     crate::locals::run(&mut ir, true);
-    crate::cleanup::run(&mut ir, Target::Ts);
+    crate::cleanup::run(&mut ir, crate::caps(Target::Ts));
     validate(&ir);
     assert_eq!(ir.copy_fns.len(), 1);
     assert_eq!(ir.copy_fns[0].of, copy.of);
@@ -435,6 +435,9 @@ fn copied_bindings_keep_their_reported_copy_site_after_native_preparation() {
         reason: CopyReason::UsedLater,
         in_loop: false,
         targets: TargetSet::ALL,
+        what: "one value".into(),
+        note: CopyNote::default(),
+        fix: None,
     });
     validate(&ir);
     for target in Target::ALL {
@@ -462,6 +465,9 @@ fn alternative_binding_copies_keep_each_reported_site() {
                     reason: CopyReason::UsedLater,
                     in_loop: false,
                     targets: TargetSet::ALL,
+                    what: "one value".into(),
+                    note: CopyNote::default(),
+                    fix: None,
                 });
             }
             Pattern::Or(parts) | Pattern::Tuple(parts) => {

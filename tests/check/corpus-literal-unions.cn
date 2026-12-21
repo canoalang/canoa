@@ -1,0 +1,26 @@
+// POC program `test/ts/literal-unions.ns`, as a check case. A union of literal values, alone or with
+// `string`, `number` or a payload, is the error `union-type` (the row `ts-literal-union`, SYN15); a
+// variant with a union payload is written with a named payload field (S2).
+type Radius = "sm" | "md" | "lg" //~ union-type
+type Loose = "ink" | "muted" | string //~ union-type
+enum Edge { Token(side: "top" | "left"), Px(size: float) } //~ union-type
+type Style = { color?: Loose, rounded?: Radius | float, edge?: Edge, w?: float | string } //~ union-type union-type
+
+fn showEdge(e: Edge): string {
+  return match (e) {
+    .Token(t) => `edge ${t}`,
+    .Px(n) => `edge ${n}px`,
+  }
+}
+
+fn raw(text: string): Loose {
+  return text
+}
+
+export fn main() {
+  const r: Radius = "sm"
+  const s: Style = { rounded: r }
+  print(showEdge(.Px(2.5)))
+  print(raw("x"))
+  print(s.color)
+}

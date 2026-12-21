@@ -433,6 +433,9 @@ function cn_unit(s, p) {
 export function cn_strChars(s) {
     return Array.from(s, (c) => c.codePointAt(0));
 }
+export function cn_joinChars(xs, separator) {
+    return xs.map((c) => String.fromCodePoint(c)).join(separator);
+}
 export function cn_strAt(s, i) {
     if (i < 0) {
         if (cn_surrogate.test(s))
@@ -678,6 +681,33 @@ export async function cn_runTests(tests) {
     }
     cn_flush();
     cn_end(0);
+}
+let cn_probes = "";
+let cn_probing = false;
+let cn_probed = 0;
+/** Whether the probe still writes: its lines stop after 1 MiB of text. */
+export function cn_probeOn() {
+    return cn_probed < 1 << 20;
+}
+/** The alias probe (TEST7, point 3): one line on standard error (ir, CD-ir-37). The lines wait in a buffer of
+ *  64 KiB, which the end of the process writes out. */
+export function cn_probe(func, line, name, text) {
+    if (!cn_probing) {
+        cn_probing = true;
+        cn_process.on("exit", cn_probeFlush);
+    }
+    const probe = "canoa: probe: " + func + ":" + line + " " + name + " = " + text + "\n";
+    cn_probed += probe.length;
+    cn_probes += probe;
+    if (cn_probes.length > 65536)
+        cn_probeFlush();
+}
+function cn_probeFlush() {
+    if (cn_probes === "")
+        return;
+    const text = cn_probes;
+    cn_probes = "";
+    cn_write(2, cn_utf8Encode(text));
 }
 export function cn_testQuote(text) {
     let out = '"';

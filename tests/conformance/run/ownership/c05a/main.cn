@@ -1,0 +1,12 @@
+// C05a: two lambdas share one `let`, so the variable is a cell that both see.
+fn both(inc: () => void, get: () => int): int {
+  inc()
+  inc()
+  return get()
+}
+
+export fn main() {
+  let n = 0
+  print(both(() => { n = n + 1 }, () => n))
+  print(n)
+}

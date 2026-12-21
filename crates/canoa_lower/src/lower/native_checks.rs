@@ -393,6 +393,12 @@ impl Checks<'_> {
         params.iter().any(|ty| self.crosses(*ty, way.back())) || self.crosses(*result, way)
     }
 
+    /// Whether the value of a `Result<T, Error>` result is a function value that needs a wrapper (ERR5).
+    fn wraps_thrown(&self, func: &i::Func) -> bool {
+        let (value, thrown) = self.ir.native_result(func);
+        thrown && self.wraps(value, Way::In)
+    }
+
     /// The call that gives a function value its wrapper.
     fn wrapped(&mut self, value: i::Expr, way: Way, origin: i::Origin) -> i::Expr {
         let ty = value.ty;
@@ -493,6 +499,7 @@ impl Checks<'_> {
             if !func.calls_native()
                 || !params.into_iter().any(|ty| self.wraps(ty, Way::Out))
                     && !self.wraps(func.result, Way::In)
+                    && !self.wraps_thrown(func)
             {
                 continue;
             }
@@ -542,7 +549,32 @@ impl Checks<'_> {
         if func.is_async {
             called = expr(i::ExprKind::Await(Box::new(called)), func.result, origin);
         }
-        if self.wraps(func.result, Way::In) {
+        let (value, thrown) = self.ir.native_result(&func);
+        if thrown && self.wraps(value, Way::In) {
+            // The native function gives the function value itself, or fails: the `Ok` holds its wrapper.
+            let name = i::Name::Temp {
+                prefix: i::TempPrefix::T,
+                n: 1,
+            };
+            let held = func
+                .locals
+                .push(local(name, value, i::LocalKind::Temp, origin));
+            let tried = expr(i::ExprKind::Try(Box::new(called)), value, origin);
+            stmts.push(stmt(
+                i::StmtKind::Let {
+                    local: held,
+                    init: Some(tried),
+                },
+                origin,
+            ));
+            let given = self.cross(held, value, Way::In, &mut stmts, origin);
+            let ok = i::ExprKind::Variant {
+                ty: func.result,
+                variant: 0,
+                payload: vec![given],
+            };
+            stmts.push(returned(expr(ok, func.result, origin), origin));
+        } else if self.wraps(func.result, Way::In) {
             self.give(called, Way::In, &mut func.locals, &mut stmts, origin);
         } else if func.result == VOID {
             stmts.push(stmt(i::StmtKind::Expr(called), origin));

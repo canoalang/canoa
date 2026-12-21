@@ -1,0 +1,6 @@
+a high 8px 2 [10 false #000 4px 0]
+b low auto 0 [14 false red 4px 1]
+c high 1px 2 [10 false #000 4px 0]
+write medium [14 true #000 4px 0]
+ship high [20 false #000 auto 0]
+1 0

@@ -491,7 +491,7 @@ fn walk_place(place: &mut i::Place, visit: &mut impl FnMut(&mut i::Expr)) {
         }
     }
 }
-fn walk_expr(value: &mut i::Expr, visit: &mut impl FnMut(&mut i::Expr)) {
+pub(crate) fn walk_expr(value: &mut i::Expr, visit: &mut impl FnMut(&mut i::Expr)) {
     match &mut value.kind {
         i::ExprKind::Use { place, .. } => walk_place(place, visit),
         i::ExprKind::Call(call) => {
@@ -580,6 +580,8 @@ fn generic_value(value: &i::Expr, generic: &[bool]) -> bool {
 
 pub(crate) fn mark_hidden_usage(ir: &mut i::FileIr) {
     let generic = generic_functions(&ir.items);
+    // A listing of a map or a set copies what it keeps where the pass recorded that copy (section 7.7).
+    let listed = ir.listing_sites();
     for item in &mut ir.items {
         let func = match &mut item.kind {
             i::ItemKind::Fn(func) | i::ItemKind::Derived(i::Derived { func, .. }) => func,
@@ -614,6 +616,9 @@ pub(crate) fn mark_hidden_usage(ir: &mut i::FileIr) {
                         if invocation.hidden.is_empty() =>
                     {
                         invocation.type_args.first().copied()
+                    }
+                    _ if i::listing_copies(&listed, &ir.types, invocation, value.ty) => {
+                        Some(value.ty)
                     }
                     _ => None,
                 },

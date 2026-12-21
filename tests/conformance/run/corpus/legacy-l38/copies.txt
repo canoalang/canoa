@@ -1,0 +1,4 @@
+main.cn:8:15  copy  cannot-move  a list of int  s
+main.cn:35:18  copy  used-later  each kept element: int[]  all
+main.cn:39:17  copy  used-later  each kept element: int[]  all
+3 copies: used-later 2, cannot-move 1

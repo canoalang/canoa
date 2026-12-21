@@ -1,0 +1,5 @@
+main.cn:9:10  copy  param-stored  one T?  xs.first()
+main.cn:13:11  copy  param-stored  one A  a
+main.cn:13:14  copy  param-stored  one B  b
+main.cn:17:11  copy  param-stored  one T  x
+4 copies: param-stored 4

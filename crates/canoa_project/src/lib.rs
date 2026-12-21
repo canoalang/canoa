@@ -4,6 +4,7 @@
 
 mod api_check;
 mod build;
+mod copies;
 mod import_rows;
 mod internal;
 mod json;
@@ -16,9 +17,11 @@ pub use templates::{
     NewFile, NewOptions, NewPlan, NewTemplate, new_project_name, new_project_plan,
 };
 mod test_protocol;
+mod test_report;
 mod testing;
 pub use scratch::{ScratchError, ScratchPlan};
 pub use test_protocol::*;
+pub use test_report::*;
 pub use testing::*;
 mod packages;
 mod project;
@@ -28,12 +31,16 @@ mod workspace;
 mod write;
 
 pub use build::{BuildOptions, Built, FileResult, Files, Goal, Request};
+pub use copies::{
+    CopyEntry, config_name, copies_human, copies_summary, copies_text, copy_counts, copy_entries,
+};
 pub use json::{
-    CliMessage, CliTestTarget, InitTsConfig, diagnostics_json, init_config, init_has_package,
-    init_tsconfig, native_diagnostic_json, target_key_span,
+    CliMessage, CliTestTarget, CopyCounts, CopyEdit, CopyFix, CopySpan, InitTsConfig,
+    diagnostics_json, init_config, init_has_package, init_tsconfig, native_diagnostic_json,
+    target_key_span,
 };
 pub use json::{npm_package_version, typescript_check_config};
-pub use memo::{MEMO_SET_LEN, Memo, MemoSet};
+pub use memo::{Counts, MEMO_SET_LEN, Memo, MemoSet};
 pub use project::{
     normalize_path, relative_path, target_by_name, target_name, written_project_name,
 };

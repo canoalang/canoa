@@ -1,0 +1,53 @@
+// Port of the POC program `examples/legacy/l01` (matrix on int[][]: transpose, multiply, a copy).
+// Edits: S1 (`0..m[0].length - 1` becomes `0..<m[0].length`).
+fn transpose(m: int[][]): int[][] {
+  let out: int[][] = []
+  for (const c of 0..<m[0].length) {
+    let row: int[] = []
+    for (const r of 0..<m.length) {
+      row.push(m[r][c])
+    }
+    out.push(row)
+  }
+  return out
+}
+
+fn multiply(a: int[][], b: int[][]): int[][] {
+  const bt = transpose(b)
+  let out: int[][] = []
+  for (const row of a) {
+    let line: int[] = []
+    for (const col of bt) {
+      let sum = 0
+      for (const k of 0..<row.length) {
+        sum += row[k] * col[k]
+      }
+      line.push(sum)
+    }
+    out.push(line)
+  }
+  return out
+}
+
+fn show(m: int[][]): string {
+  let s = ""
+  for (const row of m) {
+    for (const v of row) {
+      s += `${v} `
+    }
+    s += "|"
+  }
+  return s
+}
+
+export fn main() {
+  const a: int[][] = [[1, 2, 3], [4, 5, 6]]
+  print(show(transpose(a)))
+  print(show(multiply(a, transpose(a))))
+  let c = a
+  c[1][2] = 60
+  c[0] = [9, 9, 9]
+  print(show(a))
+  print(show(c))
+  print(`${transpose(transpose(a)) == a} ${c == a} ${multiply(c, transpose(c))[1][1]}`)
+}

@@ -315,7 +315,7 @@ pub fn project_files(modules: &[ModuleMeta], options: &EmitOptions) -> Vec<Outpu
         records.finish(format!("{prefix}cn_rec.swift").into()),
     ];
     if options.tests {
-        files.push(test_entry(modules));
+        files.push(test_entry(modules, &prefix));
     }
     files
 }
@@ -360,8 +360,20 @@ pub fn print_api(api: &FileIr) -> String {
                 } else {
                     file.top(&public_name(&f.name))
                 };
-                let head = file.head(f, &entry_name, "public ");
+                let head = file.head(f, &entry_name, "public ", false);
                 entries.push((name.clone(), format!("fn {name}: {head}{free}")));
+            }
+            // An `extern fn` that is not `public`: the head of its generated function, or of its host function
+            // (`language/interop.md`, section 10.2, rule 6).
+            ItemKind::Fn(f) if f.native.is_some() => {
+                let name = plain_name(&f.name);
+                let head = if f.is_hosted(Target::Swift) {
+                    let host = swift_name(&public_name(&f.name));
+                    file.head(f, &host, "", true)
+                } else {
+                    file.head(f, &file.fn_name(f), access(f), false)
+                };
+                entries.push((name.clone(), format!("fn {name}: {head}")));
             }
             ItemKind::Type(id) if api.decls[*id].kind.exists_on(Target::Swift) => {
                 let declaration = &api.decls[*id];
@@ -408,6 +420,15 @@ pub fn print_api(api: &FileIr) -> String {
     text
 }
 
+/// The access word of a function that is not a native entry.
+fn access(f: &Func) -> &'static str {
+    match f.vis {
+        Vis::Private if f.owner.is_some() => "fileprivate ",
+        Vis::Private => "private ",
+        _ => "",
+    }
+}
+
 /// One module: the IR and the prefix of the name space.
 #[derive(Clone, Copy)]
 struct File<'a> {
@@ -425,6 +446,40 @@ struct File<'a> {
 impl<'a> File<'a> {
     fn ty(&self, ty: TypeId) -> &'a Type {
         &self.ir.types[ty]
+    }
+
+    /// Whether the parameter prints `consuming` (TGT4). swiftc 6.4.2 stops with an assertion in its move
+    /// checker for a `consuming` value that holds an `indirect` case, so such a parameter is borrowed.
+    fn consuming(&self, f: &Func, param: &canoa_ir::Param) -> bool {
+        param.mode == ParamMode::Owned
+            && f.vis != Vis::Public
+            && !self.holds_indirect(f.locals[param.local].ty, &mut Vec::new())
+    }
+
+    fn holds_indirect(&self, ty: TypeId, seen: &mut Vec<TypeId>) -> bool {
+        if seen.contains(&ty) {
+            return false;
+        }
+        seen.push(ty);
+        match self.ty(ty) {
+            Type::Optional(inner) => self.holds_indirect(*inner, seen),
+            Type::Tuple(parts) => parts.iter().any(|part| self.holds_indirect(*part, seen)),
+            Type::Named { decl, args } => {
+                let fields: Vec<_> = match &self.ir.decls[*decl].kind {
+                    canoa_ir::DeclKind::Record { fields } => fields.iter().collect(),
+                    canoa_ir::DeclKind::Enum { variants, .. } => variants
+                        .iter()
+                        .flat_map(|variant| &variant.fields)
+                        .collect(),
+                    _ => Vec::new(),
+                };
+                fields
+                    .iter()
+                    .any(|field| field.indirect || self.holds_indirect(field.ty, seen))
+                    || args.iter().any(|arg| self.holds_indirect(*arg, seen))
+            }
+            _ => false,
+        }
     }
 
     /// The type of a parameter: a function value can outlive the call (section 4.4).
@@ -586,6 +641,10 @@ impl<'a> File<'a> {
             canoa_ir::DeclKind::Foreign { .. } => {
                 let entry = declaration.kind.foreign(Target::Swift).next();
                 let text = &entry.expect("an entry for Swift").text.text;
+                // An `extern type` that is not `public` has no alias: its entry stands for it (section 5.9).
+                if declaration.vis != Vis::Public {
+                    return text.to_string();
+                }
                 return format!("public typealias {name} = {text}");
             }
             canoa_ir::DeclKind::Enum { variants, raw, .. } => {
@@ -842,6 +901,8 @@ impl<'a> File<'a> {
                     labels: Some(&cell.labels),
                     element_places: &[],
                     self_local: None,
+                    consuming: &[],
+                    constants: &Default::default(),
                 };
                 body.block(w, block);
                 w.text(")");
@@ -863,6 +924,8 @@ impl<'a> File<'a> {
                     labels: Some(&cell.labels),
                     element_places: &[],
                     self_local: None,
+                    consuming: &[],
+                    constants: &Default::default(),
                 };
                 body.expr(w, init);
             }
@@ -1268,7 +1331,7 @@ impl<'a> File<'a> {
     /// The name that Canoa code calls: the body `cn_b_<name>` of a `public` function (section 12.3).
     fn fn_name(&self, f: &Func) -> String {
         if let Name::Made(canoa_ir::MadeName::Test(index)) = f.name {
-            return test_function(&self.ir.module, index);
+            return test_function(self.prefix, &self.ir.module, index);
         }
         if f.owner.is_some() {
             return match f.vis {
@@ -1447,12 +1510,14 @@ impl<'a> File<'a> {
         w.text("}");
     }
 
-    fn head(&self, f: &'a Func, name: &str, access: &str) -> String {
+    /// `host`: the head of the host function of an `extern fn`, with no isolation word, the value of the native code
+    /// as its result, and `throws` for `Result<T, Error>` (`language/interop.md`, section 10.2, rule 6).
+    fn head(&self, f: &'a Func, name: &str, access: &str, host: bool) -> String {
         let scope = File {
             type_params: &f.type_params,
             ..*self
         };
-        scope.head_scoped(f, name, access)
+        scope.head_scoped(f, name, access, host)
     }
     fn declared_parameter(
         &self,
@@ -1492,11 +1557,12 @@ impl<'a> File<'a> {
         }
         bounds
     }
-    fn head_scoped(&self, f: &Func, name: &str, access: &str) -> String {
+    fn head_scoped(&self, f: &Func, name: &str, access: &str, host: bool) -> String {
         let isolation = match (f.isolation, f.is_async) {
-            (Isolation::MainActor, _) => "@MainActor",
-            (Isolation::Nonisolated, false) => "nonisolated",
-            (Isolation::Nonisolated, true) => "nonisolated(nonsending)",
+            _ if host => "",
+            (Isolation::MainActor, _) => "@MainActor ",
+            (Isolation::Nonisolated, false) => "nonisolated ",
+            (Isolation::Nonisolated, true) => "nonisolated(nonsending) ",
         };
         let owner_k = f
             .owner
@@ -1510,13 +1576,11 @@ impl<'a> File<'a> {
             .iter()
             .map(|p| {
                 let local = &f.locals[p.local];
-                // TGT4: `consuming` for an owned parameter.
+                // TGT4: `consuming` for an owned parameter. No body changes a `public` signature (MOD2).
                 let consuming = match p.mode {
-                    // No body changes a `public` signature (MOD2).
-                    ParamMode::Owned if access != "public " => "consuming ",
-                    ParamMode::Owned => "",
+                    ParamMode::Owned if access != "public " && self.consuming(f, p) => "consuming ",
                     ParamMode::Mut => "inout ",
-                    ParamMode::Read => "",
+                    _ => "",
                 };
                 format!(
                     "_ {}: {consuming}{}",
@@ -1525,10 +1589,16 @@ impl<'a> File<'a> {
                 )
             })
             .collect();
+        let (value, throws) = if host {
+            self.ir.native_result(f)
+        } else {
+            (f.result, false)
+        };
         let is_async = if f.is_async { " async" } else { "" };
-        let result = match self.ty(f.result) {
+        let throws = if throws { " throws" } else { "" };
+        let result = match self.ty(value) {
             Type::Void => String::new(),
-            _ => format!(" -> {}", self.type_name(f.result)),
+            _ => format!(" -> {}", self.type_name(value)),
         };
         let binders: Vec<_> = f
             .type_params
@@ -1566,10 +1636,7 @@ impl<'a> File<'a> {
         };
         let kind = if f.owner.is_some() && !f.method {
             "static "
-        } else if f.method
-            && access != "public "
-            && f.params.first().is_some_and(|p| p.mode == ParamMode::Owned)
-        {
+        } else if f.method && access != "public " && self.consuming(f, &f.params[0]) {
             "consuming "
         } else if f.method && f.params[0].mode == ParamMode::Mut {
             "mutating "
@@ -1577,7 +1644,7 @@ impl<'a> File<'a> {
             ""
         };
         format!(
-            "{isolation} {access}{kind}func {name}{}({}){is_async}{result}{where_text}",
+            "{isolation}{access}{kind}func {name}{}({}){is_async}{throws}{result}{where_text}",
             if binders.is_empty() {
                 String::new()
             } else {
@@ -1638,25 +1705,23 @@ impl<'a> File<'a> {
             w.newline();
             w.newline();
         }
-        let access = if f.vis == Vis::Private {
-            if f.owner.is_some() {
-                "fileprivate "
-            } else {
-                "private "
-            }
-        } else {
-            ""
-        };
+        let access = access(f);
         self.position(w, origin);
         w.mapped(origin, |w| {
-            w.text(&self.head(f, &self.fn_name(f), access));
+            w.text(&self.head(f, &self.fn_name(f), access, false));
             w.text(" {");
+            let consuming: Vec<_> = (f.params.iter())
+                .filter(|param| access != "public " && self.consuming(f, param))
+                .map(|param| param.local)
+                .collect();
             let body = Body {
                 file: *self,
                 locals: &f.locals,
                 labels: Some(&f.labels),
                 element_places: &[],
                 self_local: f.method.then(|| f.params[0].local),
+                consuming: &consuming,
+                constants: &Default::default(),
             };
             if f.calls_native() {
                 return self.native_body(w, f, &body);
@@ -1774,7 +1839,7 @@ impl<'a> File<'a> {
         } else {
             self.top(&public_name(&f.name))
         };
-        w.text(&self.head(f, &entry_name, "public "));
+        w.text(&self.head(f, &entry_name, "public ", false));
         w.text(" {");
         w.indented(|w| {
             let param_slice = if f.method {
@@ -1793,6 +1858,8 @@ impl<'a> File<'a> {
                 labels: Some(&f.labels),
                 element_places: &[],
                 self_local: f.method.then(|| f.params[0].local),
+                consuming: &[],
+                constants: &Default::default(),
             };
             let converted = |p: &canoa_ir::Param| {
                 let local = &f.locals[p.local];
@@ -1903,6 +1970,8 @@ impl<'a> File<'a> {
                     labels: Some(&cell.labels),
                     element_places: &[],
                     self_local: None,
+                    consuming: &[],
+                    constants: &Default::default(),
                 };
                 body.block(w, block);
                 w.text(")");
@@ -1949,6 +2018,8 @@ impl<'a> File<'a> {
                         labels: Some(&cell.labels),
                         element_places: &[],
                         self_local: None,
+                        consuming: &[],
+                        constants: &Default::default(),
                     };
                     body.expr(w, init);
                 }
@@ -2081,9 +2152,56 @@ struct Body<'a> {
     labels: Option<&'a IdVec<LabelId, Name>>,
     element_places: &'a [(LocalId, String)],
     self_local: Option<LocalId>,
+    /// The `consuming` parameters: swiftc copies one of them only where the text says `copy`.
+    consuming: &'a [LocalId],
+    /// The locals that may hold a value that swiftc knows.
+    constants: &'a std::cell::RefCell<canoa_base::FxHashSet<LocalId>>,
 }
 
 impl<'a> Body<'a> {
+    /// Whether swiftc may compute the value: it then reports a branch that "will never be executed",
+    /// and an unreachable branch is no error of a Canoa program (TEST3).
+    fn constant(&self, e: &Expr) -> bool {
+        match &e.kind {
+            ExprKind::Lit(lit) => !matches!(lit, Lit::Str(_) | Lit::Null),
+            ExprKind::Use { place, .. } => {
+                matches!(place.root, Root::Local(id) if self.constants.borrow().contains(&id))
+                    && place
+                        .steps
+                        .iter()
+                        .all(|step| matches!(step, canoa_ir::Step::Elem(_)))
+            }
+            ExprKind::Unary { operand, .. } => self.constant(operand),
+            ExprKind::Binary { lhs, rhs, .. } => self.constant(lhs) && self.constant(rhs),
+            ExprKind::And(lhs, rhs) | ExprKind::Or(lhs, rhs) => {
+                self.constant(lhs) || self.constant(rhs)
+            }
+            ExprKind::Tuple(parts) => parts.iter().any(|part| self.constant(part)),
+            ExprKind::Call(call) => {
+                matches!(call.callee, Callee::Intrinsic(Intrinsic::FloatConstruct))
+                    && self.constant(arg(call, 0))
+            }
+            _ => false,
+        }
+    }
+
+    fn known(&self, local: LocalId, value: &Expr) {
+        if self.constant(value) {
+            self.constants.borrow_mut().insert(local);
+        }
+    }
+
+    /// The condition of a branch, or the subject of a `switch`.
+    fn tested(&self, w: &mut CodeWriter, e: &Expr) {
+        if !matches!(e.kind, ExprKind::Lit(_)) && self.constant(e) {
+            w.text("cnKnown(");
+            self.expr(w, e);
+            w.text(")");
+        } else {
+            self.expr(w, e);
+        }
+    }
+
     fn ty(&self, ty: TypeId) -> &'a Type {
         self.file.ty(ty)
     }
@@ -2180,15 +2298,69 @@ impl<'a> Body<'a> {
     }
 
     fn stmts(&self, w: &mut CodeWriter, block: &Block) {
-        for (i, stmt) in block.stmts.iter().enumerate() {
+        let mut i = 0;
+        while let Some(stmt) = block.stmts.get(i) {
             w.newline();
+            if let Some(window) =
+                canoa_ir::map_update(&block.stmts[i..], self.locals, &self.file.ir.types)
+            {
+                w.mapped(block.stmts[i + window.end].origin, |w| {
+                    self.print_set_with(w, &block.stmts[i..], &window)
+                });
+                i += window.end + 1;
+                continue;
+            }
             w.mapped(stmt.origin, |w| self.stmt(w, stmt, block.stmts.get(i + 1)));
+            i += 1;
         }
+    }
+
+    /// `m.set(k, E[m.get(k)])` with one key is one hash lookup: `m'.cnSetWith(k') { (cn_v: V?) -> V in ... }`
+    /// (section 7.6, CD-swift-29; TGT3).
+    fn print_set_with(&self, w: &mut CodeWriter, stmts: &[Stmt], window: &canoa_ir::MapUpdate) {
+        let StmtKind::Expr(write) = &stmts[window.end].kind else {
+            unreachable!("checked write");
+        };
+        let ExprKind::Call(call) = &write.kind else {
+            unreachable!("checked write");
+        };
+        let Arg::Mut(target, _) = &call.args[0] else {
+            unreachable!("checked write");
+        };
+        let ty = self.file.type_name(window.value_ty);
+        w.text(&self.place(target).0);
+        w.text(".cnSetWith(");
+        let key = Place {
+            root: Root::Local(window.key),
+            steps: Vec::new(),
+        };
+        w.text(&self.place(&key).0);
+        w.text(&format!(") {{ (cn_v: {ty}?) -> {ty} in"));
+        w.indented(|w| {
+            w.newline();
+            w.text(&format!("let {}: {ty}? = cn_v", self.local(window.got)));
+            for stmt in &stmts[window.start + 1..window.end] {
+                w.newline();
+                self.stmt(w, stmt, None);
+            }
+            w.newline();
+            w.text(&format!("return {}", self.local(window.last)));
+        });
+        w.newline();
+        w.text("}");
     }
 
     /// `next` is the statement after `stmt`: the `Let` of a writer takes its capacity from the template of the
     /// `Assign` that follows it (section 12.4).
     fn stmt(&self, w: &mut CodeWriter, stmt: &Stmt, next: Option<&Stmt>) {
+        if matches!(
+            stmt.kind,
+            StmtKind::While { .. } | StmtKind::ForRange { .. } | StmtKind::ForEach { .. }
+        ) {
+            // swiftc computes no value of a variable around a loop.
+            let mut constants = self.constants.borrow_mut();
+            constants.retain(|local| !self.locals[*local].changed);
+        }
         match &stmt.kind {
             StmtKind::Let { local, init } => self.let_stmt(w, *local, init.as_ref(), next),
             StmtKind::Assign {
@@ -2239,7 +2411,7 @@ impl<'a> Body<'a> {
                     w.text(&format!("{}: ", self.label(*label)));
                 }
                 w.text("while ");
-                self.expr(w, cond);
+                self.tested(w, cond);
                 self.block(w, body);
             }
             StmtKind::ForRange {
@@ -2305,6 +2477,16 @@ impl<'a> Body<'a> {
                     self.local(*local)
                 };
                 w.text(&format!("for {name} in "));
+                // `for` consumes what it iterates, and swiftc copies a `consuming` parameter only where the
+                // text says `copy`: a loop that views the parameter iterates a copy of its buffer.
+                if *kind == canoa_ir::LoopKind::View
+                    && let ExprKind::Use { place, .. } = &over.kind
+                    && let Root::Local(id) = place.root
+                    && place.steps.is_empty()
+                    && self.consuming.contains(&id)
+                {
+                    w.text("copy ");
+                }
                 self.expr(w, over);
                 self.block(w, body);
             }
@@ -2363,6 +2545,9 @@ impl<'a> Body<'a> {
             w.text(&format!("var {name} = CnWriter(capacity: {capacity})"));
             return;
         }
+        if let Some(init) = init {
+            self.known(id, init);
+        }
         let binding = if local.changed { "var" } else { "let" };
         let ty = self.file.type_name(local.ty);
         match init {
@@ -2388,6 +2573,12 @@ impl<'a> Body<'a> {
         mark: OpMark,
     ) {
         let (name, ty) = self.place_mode(place, true);
+        // A path around an assignment of another value may keep the constant.
+        if let Root::Local(id) = place.root
+            && op.is_none()
+        {
+            self.known(id, value);
+        }
         let Some(op) = op else {
             w.text(&format!("{name} = "));
             self.expr(w, value);
@@ -2439,7 +2630,7 @@ impl<'a> Body<'a> {
 
     fn if_stmt(&self, w: &mut CodeWriter, cond: &Expr, then: &Block, els: &Block) {
         w.text("if ");
-        self.expr(w, cond);
+        self.tested(w, cond);
         self.block(w, then);
         match &els.stmts[..] {
             [] => {}
@@ -2656,6 +2847,34 @@ impl<'a> Body<'a> {
                         };
                         w.text(&format!("{name}.{read}()"));
                     }
+                    Root::Local(id)
+                        if place.steps.is_empty()
+                            && self.consuming.contains(&id)
+                            && matches!(
+                                how,
+                                Use::Store(
+                                    StoreMark::Copy(_) | StoreMark::Alias | StoreMark::Share
+                                )
+                            ) =>
+                    {
+                        w.text(&format!("copy {name}"));
+                    }
+                    // TGT4: a move of a whole `consuming` parameter, or out of the payload of a local, ends the
+                    // local (nothing reads it again), so the value or its part keeps one owner.
+                    Root::Local(id)
+                        if *how == Use::Store(StoreMark::Move)
+                            && match place.steps.first() {
+                                None => self.consuming.contains(&id),
+                                Some(step) => matches!(step, canoa_ir::Step::Payload { .. }),
+                            } =>
+                    {
+                        let root = self.local(id);
+                        match name.strip_prefix(&root) {
+                            Some("") => w.text(&format!("consume {root}")),
+                            Some(rest) => w.text(&format!("(consume {root}){rest}")),
+                            None => w.text(&name),
+                        }
+                    }
                     _ => w.text(&name),
                 }
             }
@@ -2758,7 +2977,7 @@ impl<'a> Body<'a> {
         >,
     ) {
         w.text("switch ");
-        self.expr(w, subject);
+        self.tested(w, subject);
         w.text(" {");
         w.indented(|w| {
             if let Some(pattern) = self.moved_pattern(subject.ty) {
@@ -3578,6 +3797,8 @@ impl<'a> Body<'a> {
             Intrinsic::CoreTestCheck => self.call_form(w, "cnTestCheck", args),
             Intrinsic::CoreTestFail => self.call_form(w, "cnFailTest", args),
             Intrinsic::CoreTestFailEqual => self.call_form(w, "cnFailTestEqual", args),
+            Intrinsic::CoreProbe => self.call_form(w, "cnProbe", args),
+            Intrinsic::CoreProbeOn => self.call_form(w, "cnProbeOn", args),
             Intrinsic::CoreTestQuote => self.call_form(w, "cnTestQuote", args),
             Intrinsic::CorePrint => self.print(w, arg(call, 0)),
             Intrinsic::CoreAssert => self.call_form(w, "cnAssert", args),
@@ -4002,22 +4223,22 @@ fn binary_class(op: BinOp, ty: &Type) -> Class {
     }
 }
 
-fn test_function(module: &str, index: u32) -> String {
+fn test_function(prefix: &str, module: &str, index: u32) -> String {
     format!(
-        "cn_test_{}_{index}",
+        "{prefix}cn_test_{}_{index}",
         module
             .replace('_', "_0")
             .replace('-', "_1")
             .replace('/', "_")
     )
 }
-fn test_entry(modules: &[ModuleMeta]) -> OutputFile {
+fn test_entry(modules: &[ModuleMeta], prefix: &str) -> OutputFile {
     let mut modules: Vec<_> = modules.iter().collect();
     modules.sort_by(|a, b| a.module.cmp(&b.module));
     let mut w = CodeWriter::new(INDENT);
     w.text(&header_line("canoa.json"));
     w.newline();
-    w.text("@MainActor public func cnTestMain(_ args: [String]) async -> Int32 {\nvar cnTests: [CnTestCase] = []\n");
+    w.text(&format!("@MainActor public func {prefix}cnTestMain(_ args: [String]) async -> Int32 {{\nvar cnTests: [CnTestCase] = []\n"));
     let count: usize = modules.iter().map(|module| module.tests.len()).sum();
     w.text(&format!("cnTests.reserveCapacity({count})\n"));
     for module in modules {
@@ -4036,7 +4257,7 @@ fn test_entry(modules: &[ModuleMeta]) -> OutputFile {
                 test.name,
                 test.line,
                 if test.is_async { "await " } else { "" },
-                test_function(&module.module, test.index)
+                test_function(prefix, &module.module, test.index)
             ));
             if test.cfg.is_some() {
                 w.text("#endif\n");
@@ -4044,7 +4265,7 @@ fn test_entry(modules: &[ModuleMeta]) -> OutputFile {
         }
     }
     w.text("return await cnTestRun(args, cnTests)\n}\n");
-    w.finish("cn_test.swift".into())
+    w.finish(format!("{prefix}cn_test.swift").into())
 }
 
 fn is_result(ir: &FileIr, ty: TypeId) -> bool {

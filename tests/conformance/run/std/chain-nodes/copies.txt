@@ -1,0 +1,3 @@
+main.cn:22:9  copy  used-later  each kept element: string  todos.map((t) => t.title)
+main.cn:26:17  copy  used-later  one Todo  todos.filter((t) => !t.done)
+2 copies: used-later 2

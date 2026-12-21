@@ -94,7 +94,8 @@ pub(super) fn captures(
         .collect()
 }
 
-/// Whether the lambda names a variable that can change, or a function value.
+/// Whether the body of the lambda stands at its calls: it has no name, so one operation calls it, or it names
+/// a variable that can change or a function value.
 fn inlined(
     body: &h::Body,
     types: &h::FileTypes,
@@ -102,17 +103,23 @@ fn inlined(
     spans: &h::BodySpans,
     lambda: h::ExprId,
 ) -> bool {
+    let named = || {
+        body.stmts
+            .iter()
+            .any(|(_, stmt)| matches!(stmt, h::Stmt::Bind { init, .. } if *init == lambda))
+    };
     !typed.lambda_values.contains(&lambda)
-        && captures(body, typed, spans, lambda)
-            .into_iter()
-            .any(|local| {
-                changes(body, local)
-                    || matches!(
-                        types.types[typed.locals[local]],
-                        h::TypeData::Fn { .. } | h::TypeData::Foreign
-                    )
-                    || bound_lambda(body, local).is_some()
-            })
+        && (!named()
+            || captures(body, typed, spans, lambda)
+                .into_iter()
+                .any(|local| {
+                    changes(body, local)
+                        || matches!(
+                            types.types[typed.locals[local]],
+                            h::TypeData::Fn { .. } | h::TypeData::Foreign
+                        )
+                        || bound_lambda(body, local).is_some()
+                }))
 }
 
 /// Whether a lambda that names the local sees, or makes, later changes of it.
@@ -251,6 +258,11 @@ impl Callback {
         matches!(self.target, Target::Inline(_))
     }
 
+    /// How many values the function takes.
+    pub(super) fn takes(&self) -> usize {
+        self.arity
+    }
+
     /// Passes as many of `values` as the function takes (TYP6), then its captures.
     pub(super) fn call(&self, values: Vec<i::Expr>, ty: i::TypeId, origin: i::Origin) -> i::Expr {
         let Target::Call(callee) = &self.target else {
@@ -373,7 +385,10 @@ impl Module<'_> {
                     }
                 })
                 .collect();
-            locals.extend(captured.into_iter().map(|local| function.local(local)));
+            let outer: Vec<i::LocalId> = (captured.into_iter())
+                .map(|local| function.local(local))
+                .collect();
+            locals.extend(outer.iter().copied());
             let mut params: Vec<_> = locals
                 .into_iter()
                 .map(|local| {
@@ -409,6 +424,7 @@ impl Module<'_> {
                 }
                 stmts.push(stmt(i::StmtKind::Return(Some(value)), origin));
             }
+            unprove(&mut stmts, &outer);
             let result = if function.callback {
                 function.primitive(i::Type::Foreign)
             } else {
@@ -499,7 +515,7 @@ impl Function<'_, '_> {
     }
 
     /// A capture without a snapshot: a variable that can change, or a function value.
-    fn names_variable(&self, source: h::LocalId) -> bool {
+    pub(super) fn names_variable(&self, source: h::LocalId) -> bool {
         changes(self.body, source)
             || matches!(
                 self.ctx.types.types[self.typed.locals[source]],
@@ -563,8 +579,17 @@ impl Function<'_, '_> {
         let mut values = Vec::new();
         for source in captures(self.body, self.typed, self.spans, lambda) {
             let value = self.read(self.local(source), origin);
-            let stays = matches!(&value.kind,
-                i::ExprKind::Use { place, .. } if callback && self.constant(place));
+            // The caller may change a parameter that the lambda outlives.
+            let given = matches!(&value.kind,
+                i::ExprKind::Use { place: i::Place { root: i::Root::Local(local), .. }, .. }
+                    if self.locals[*local].kind == i::LocalKind::Param)
+                && !matches!(
+                    self.ctx.out.classes[value.ty],
+                    i::TypeClass::Plain | i::TypeClass::Handle
+                );
+            let stays = !given
+                && matches!(&value.kind,
+                    i::ExprKind::Use { place, .. } if callback && self.constant(place));
             values.push(if stays || self.cells.contains(&source) {
                 value
             } else {
@@ -719,7 +744,7 @@ impl Function<'_, '_> {
         let void = matches!(self.ctx.out.types[ty], i::Type::Void | i::Type::Never);
         let result = (!void).then(|| {
             self.temps += 1;
-            let local = self.locals.push(i::Local {
+            self.locals.push(i::Local {
                 name: i::Name::Temp {
                     prefix: i::TempPrefix::T,
                     n: self.temps,
@@ -731,9 +756,7 @@ impl Function<'_, '_> {
                 unused: false,
                 counter: None,
                 origin,
-            });
-            out.push(stmt(i::StmtKind::Let { local, init: None }, origin));
-            local
+            })
         });
         let label = self.condition_label();
         let outer_exit = self.inline.replace(InlineExit {
@@ -746,9 +769,24 @@ impl Function<'_, '_> {
         let outer_copies = std::mem::take(&mut self.copied_loops);
         let mut stmts = Vec::new();
         for (&param, value) in params.iter().zip(values) {
+            // A value that nothing changes needs no second name.
+            if let (h::Pat::Bind(name), i::ExprKind::Use { place, .. }) =
+                (&self.body.pats[param], &value.kind)
+                && let i::Root::Local(local) = place.root
+                && place.steps.is_empty()
+                && !self.locals[local].changed
+                && self.locals[local].ty == self.ctx.type_ids[self.typed.locals[*name].index()]
+            {
+                // The local declared for the parameter stays in the table with no declaration.
+                if let Some(declared) = self.local_ids[name.index()].replace(local) {
+                    self.locals[declared].unused = true;
+                }
+                continue;
+            }
             self.bind_pattern(param, value, &mut stmts, origin);
         }
         let mut completes = true;
+        let mut direct = None;
         if let h::Expr::Block(statements) = &self.body.exprs[body] {
             self.block(statements, &mut stmts);
         } else if void {
@@ -758,6 +796,8 @@ impl Function<'_, '_> {
             if self.ctx.out.types[value.ty] == i::Type::Never {
                 stmts.push(stmt(i::StmtKind::Expr(value), origin));
                 completes = false;
+            } else if stmts.is_empty() {
+                direct = Some(value);
             } else {
                 stmts.push(self.assign_result(result.expect("a value result"), value, origin));
             }
@@ -767,6 +807,16 @@ impl Function<'_, '_> {
         self.copied_loops = outer_copies;
         self.local_ids = outer_ids;
         let exit = std::mem::replace(&mut self.inline, outer_exit).expect("the inline exit");
+        if direct.is_some() {
+            // The value needs no local of its own.
+            if let Some(local) = result {
+                self.locals[local].unused = true;
+            }
+            return direct;
+        }
+        if let Some(local) = result {
+            out.push(stmt(i::StmtKind::Let { local, init: None }, origin));
+        }
         let block = i::Block { stmts };
         out.push(if exit.used {
             let made = i::Origin::Made(origin_span(origin));
@@ -940,6 +990,58 @@ impl Function<'_, '_> {
         };
         self.convert_and_store(value, ty, store)
     }
+}
+
+/// A test outside a lambda proves no place of its body (V5): there a captured value is a parameter, so its
+/// unwraps are checked.
+fn unprove(stmts: &mut Vec<i::Stmt>, captured: &[i::LocalId]) {
+    let place = |place: &mut i::Place| {
+        if matches!(place.root, i::Root::Local(local) if captured.contains(&local)) {
+            for step in &mut place.steps {
+                if let i::Step::Unwrap { proved } = step {
+                    *proved = false;
+                }
+            }
+        }
+    };
+    let mut block = i::Block {
+        stmts: std::mem::take(stmts),
+    };
+    super::generics::walk_block(&mut block, &mut |value| match &mut value.kind {
+        i::ExprKind::Use { place: at, .. } => place(at),
+        i::ExprKind::Call(call) => {
+            for argument in &mut call.args {
+                if let i::Arg::Mut(at, _) = argument {
+                    place(at);
+                }
+            }
+        }
+        _ => {}
+    });
+    fn assigned(stmts: &mut [i::Stmt], place: &impl Fn(&mut i::Place)) {
+        for statement in stmts {
+            match &mut statement.kind {
+                i::StmtKind::Assign { place: at, .. } => place(at),
+                i::StmtKind::Scope(body)
+                | i::StmtKind::Labeled { body, .. }
+                | i::StmtKind::While { body, .. }
+                | i::StmtKind::ForRange { body, .. }
+                | i::StmtKind::ForEach { body, .. } => assigned(&mut body.stmts, place),
+                i::StmtKind::If { then, els, .. } | i::StmtKind::NativeIf { then, els, .. } => {
+                    assigned(&mut then.stmts, place);
+                    assigned(&mut els.stmts, place);
+                }
+                i::StmtKind::Match { arms, .. } => {
+                    for arm in arms {
+                        assigned(&mut arm.body.stmts, place);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    assigned(&mut block.stmts, &place);
+    *stmts = block.stmts;
 }
 
 #[cfg(test)]

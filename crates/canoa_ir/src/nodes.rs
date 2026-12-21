@@ -69,6 +69,8 @@ pub enum MadeName {
     NativeIn(u32),
     /// The wrapper of a function value that crosses the native boundary (interop, section 9.4).
     NativeCall(u32),
+    /// The read-only form of a function with an owned parameter (VAL5).
+    Adapter(u32),
     Lambda {
         body: u32,
         expr: u32,
@@ -185,6 +187,7 @@ impl MadeName {
             MadeName::DerivedValue => "cn_v".into(),
             MadeName::NativeIn(index) => format!("cn_in{index}"),
             MadeName::NativeCall(index) => format!("cn_call{index}"),
+            MadeName::Adapter(index) => format!("cn_adapt{index}"),
             MadeName::EnumFrom(index) => format!("cn_enum_from_{index}"),
             MadeName::Lambda { body, expr } => format!("cn_lambda_{body}_{expr}"),
             MadeName::DerivedArg(index) => format!("cn_a{index}"),
@@ -223,6 +226,9 @@ pub enum TempPrefix {
     I,
     /// `cn_w`: the writer of a Swift template value.
     W,
+    /// `cn_e`: the element of the loop of a prelude call; a store of it is a store of the call (`language/
+    /// values-and-ownership.md`, section 7.7).
+    E,
 }
 
 // ----- The file (section 4.2) -----
@@ -432,6 +438,18 @@ impl FileIr {
         self.substitute_type(field.ty, args)
     }
     /// A target representation needs a structural copy even when the source value is Plain.
+    /// The copies of the ownership pass that a listing of a map or a set prints: a part that needs a value copy,
+    /// recorded at the receiver (values-and-ownership, section 7.7). The list that the listing makes is new.
+    pub fn listing_sites(&self) -> Vec<(Origin, TypeId)> {
+        (self.copies.iter())
+            .filter(|site| self.needs_value_copy(site.ty))
+            .map(|site| (site.origin, site.ty))
+            .collect()
+    }
+    /// Whether this call is a listing of a map or a set that copies the parts it keeps.
+    pub fn listing_copy(&self, call: &Call, result: TypeId) -> bool {
+        listing_copies(&self.listing_sites(), &self.types, call, result)
+    }
     pub fn needs_value_copy(&self, ty: TypeId) -> bool {
         match &self.types[ty] {
             Type::Optional(inner) => self.needs_value_copy(*inner),
@@ -2439,6 +2457,7 @@ pub enum CopyReason {
     /// The copy that lowering writes; only `--ownership=off` keeps it (section 6.2).
     Unproved,
     UsedLater,
+    CannotMove,
     ChangesWhileViewed,
     ParamStored,
     SharedAcrossCall,
@@ -2457,6 +2476,93 @@ pub struct CopySite {
     pub in_loop: bool,
     /// The targets where the copy exists (all, or the one target of its reason).
     pub targets: TargetSet,
+    /// What is copied, in the words of `language/values-and-ownership.md`, section 11.1: `one User`.
+    pub what: Box<str>,
+    pub note: CopyNote,
+    /// The take-over fix (`language/values-and-ownership.md`, section 11.3).
+    pub fix: Option<Box<TakeOver>>,
+}
+
+/// The take-over fix of a copy of a whole parameter that the function stores on some paths (section 11.3).
+#[derive(Clone, Debug, PartialEq)]
+pub struct TakeOver {
+    /// The title of the fix: "add `const d = draft` as the first line of `orEmpty`, ...".
+    pub title: Box<str>,
+    /// The function that stores the parameter on some paths, for the explanation.
+    pub function: Box<str>,
+    /// Each edit: a span of the source file and its new text.
+    pub edits: Vec<(Span, Box<str>)>,
+}
+
+/// The explanation of a copy (`language/values-and-ownership.md`, section 11.2). A line number is known
+/// only after step 5, so the text keeps the byte offset of the source that it names.
+#[derive(Clone, Debug, Default)]
+pub struct CopyNote {
+    pub before: Box<str>,
+    /// The text `line <n>` for this offset stands between the two parts.
+    pub at: Option<u32>,
+    pub after: Box<str>,
+}
+
+impl CopyNote {
+    pub fn text(text: impl Into<Box<str>>) -> Self {
+        Self {
+            before: text.into(),
+            ..Self::default()
+        }
+    }
+
+    pub fn line(before: impl Into<Box<str>>, at: u32, after: impl Into<Box<str>>) -> Self {
+        Self {
+            before: before.into(),
+            at: Some(at),
+            after: after.into(),
+        }
+    }
+
+    /// The text, with `line <n>` (from 1) for the offset, given the starts of the lines of the source.
+    pub fn render(&self, line_starts: &[u32]) -> String {
+        let mut text = self.before.to_string();
+        if let Some(at) = self.at {
+            let line = line_starts.partition_point(|&start| start <= at).max(1);
+            text.push_str(&format!("line {line}"));
+        }
+        text.push_str(&self.after);
+        text
+    }
+}
+
+impl CopyReason {
+    /// The code of `language/values-and-ownership.md`, section 11.2.
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Unproved => "unproved",
+            Self::UsedLater => "used-later",
+            Self::CannotMove => "cannot-move",
+            Self::ChangesWhileViewed => "changes-while-viewed",
+            Self::ParamStored => "param-stored",
+            Self::SharedAcrossCall => "shared-across-call",
+            Self::CopyInOut => "copy-in-out",
+            Self::Capture => "capture",
+            Self::FrozenCapture => "frozen-capture",
+            Self::SwiftPayload => "swift-payload",
+            Self::Boundary => "boundary",
+        }
+    }
+
+    /// The order of the table of section 11.2.
+    pub const ORDER: [CopyReason; 10] = [
+        Self::UsedLater,
+        Self::CannotMove,
+        Self::ChangesWhileViewed,
+        Self::ParamStored,
+        Self::SharedAcrossCall,
+        Self::CopyInOut,
+        Self::Capture,
+        Self::FrozenCapture,
+        Self::SwiftPayload,
+        Self::Boundary,
+    ];
 }
 
 // ----- Types (section 4.10) -----
@@ -2502,6 +2608,34 @@ pub enum Type {
     },
     /// The type of a foreign value (FFI5a). Only in an IR for TypeScript.
     Foreign,
+}
+
+/// Whether `call` is a listing of a map or a set whose parts `sites` (from [`FileIr::listing_sites`]) copies.
+pub fn listing_copies(
+    sites: &[(Origin, TypeId)],
+    types: &IdVec<TypeId, Type>,
+    call: &Call,
+    result: TypeId,
+) -> bool {
+    if let Callee::Intrinsic(
+        Intrinsic::MapKeys | Intrinsic::MapValues | Intrinsic::MapEntries | Intrinsic::SetValues,
+    ) = call.callee
+        && let (Type::Array(element), Some(Arg::Value(receiver))) =
+            (&types[result], call.args.first())
+    {
+        sites.contains(&(receiver.origin, *element))
+    } else {
+        false
+    }
+}
+
+/// A listing of a map or a set that lowering makes for a loop, a `forEach`, display, equality or JSON: each round
+/// gets a view of the entry, so the call stores no part of its receiver (values-and-ownership, sections 4.1 and 7.7).
+pub fn made_listing(key: Intrinsic, origin: Origin) -> bool {
+    matches!(
+        key,
+        Intrinsic::MapKeys | Intrinsic::MapValues | Intrinsic::MapEntries | Intrinsic::SetValues
+    ) && matches!(origin, Origin::Made(_))
 }
 
 #[cfg(test)]

@@ -1,0 +1,15 @@
+// The program ends after `main` and every task: a task that nobody awaits still runs to its end.
+async fn child() {
+  print("child")
+}
+
+async fn runner() {
+  print("runner start")
+  spawn child()
+  print("runner end")
+}
+
+export async fn main() {
+  spawn runner()
+  print("main done")
+}

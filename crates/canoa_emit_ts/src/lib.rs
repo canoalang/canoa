@@ -64,7 +64,7 @@ pub fn project_files(modules: &[ModuleMeta], options: &EmitOptions) -> Vec<Outpu
         type_text: Vec::new(),
     }];
     if options.tests {
-        files.push(test_entry(modules));
+        files.push(test_entry(modules, options));
     }
     files
 }
@@ -106,6 +106,13 @@ pub fn print_api(api: &FileIr) -> String {
                     }
                 ),
             )),
+            // An `extern fn` that is not `public` (`language/interop.md`, section 10.2, rule 6).
+            ItemKind::Fn(func) if func.native.is_some() => match &func.name {
+                canoa_ir::Name::User(name) => {
+                    Some((name.to_string(), "fn", printer::extern_head(api, func)))
+                }
+                _ => None,
+            },
             ItemKind::State(cell) => Some(printer::constant_entry(api, cell)),
             _ => None,
         })
@@ -163,11 +170,16 @@ pub fn javascript(ts: &OutputFile) -> String {
     String::from_utf8(bytes).expect("a type range holds whole characters")
 }
 
-fn test_entry(modules: &[ModuleMeta]) -> OutputFile {
+/// `cn_test.ts`, in the folder of the case when the options name one (TEST1).
+fn test_entry(modules: &[ModuleMeta], options: &EmitOptions) -> OutputFile {
+    let (folder, root) = match &options.namespace {
+        Some(space) => (format!("cases/{space}/"), "../../"),
+        None => (String::new(), "./"),
+    };
     let mut modules: Vec<_> = modules.iter().collect();
     modules.sort_by(|a, b| a.module.cmp(&b.module));
     let mut text = format!(
-        "{}\nimport {{ cn_runTests }} from './cn_rt.ts';\n",
+        "{}\nimport {{ cn_runTests }} from '{root}cn_rt.ts';\n",
         header_line("canoa.json")
     );
     for (index, module) in modules
@@ -199,7 +211,7 @@ fn test_entry(modules: &[ModuleMeta]) -> OutputFile {
     }
     text.push_str("]); }\n");
     OutputFile {
-        path: "cn_test.ts".into(),
+        path: format!("{folder}cn_test.ts").into(),
         text,
         map: SpanMap::default(),
         type_text: Vec::new(),

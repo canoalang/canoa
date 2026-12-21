@@ -1,0 +1,43 @@
+// Port of the POC program `examples/legacy/r02` (named arguments and optional parameters).
+// Edits: S2 (`Priority` becomes an enum), S5 (result types written), S18 (named arguments become the
+// arguments in order, with each skipped parameter written as `null`; the rest values come last, in
+// the order of the positional arguments of the POC call).
+enum Priority { Low, Medium, High }
+
+fn prio(p: Priority?): string {
+  if (p == null) { return "null" }
+  return match (p) {
+    .Low => "Low",
+    .Medium => "Medium",
+    .High => "High",
+  }
+}
+
+fn show(s: string?): string { return s == null ? "null" : `"${s}"` }
+
+fn joined(xs: string[]): string {
+  let out = ""
+  for (const x of xs) { out = out == "" ? x : `${out}, ${x}` }
+  return out
+}
+
+fn somefunction(name?: string, priority?: Priority, lastName?: string, ...props: string[]) {
+  print(`name: ${show(name)} priority: ${prio(priority)} lastName: ${show(lastName)} props: [${joined(props)}]`)
+}
+
+fn greet(greeting: string, name?: string, punct?: string): string {
+  return `${greeting}, ${name ?? "you"}${punct ?? "."}`
+}
+
+fn area(width: int, height: int): int { return width * height }
+
+export fn main() {
+  somefunction("Test", .Medium, null, "something1", "something2")
+  somefunction(null, .Medium, "Doe", "anothertest", "something2")
+  somefunction()
+  print(greet("Hi"))
+  print(greet("Hi", "Ana"))
+  print(greet("Hi", null, "!"))
+  print(greet("Hey", "Bo", "?"))
+  print(`${area(4, 3)}`)
+}

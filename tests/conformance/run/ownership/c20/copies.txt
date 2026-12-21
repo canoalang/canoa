@@ -1,0 +1,2 @@
+main.cn:7:20  copy  shared-across-call  one User  user
+1 copy: shared-across-call 1

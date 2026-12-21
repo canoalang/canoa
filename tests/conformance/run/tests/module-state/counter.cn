@@ -1,0 +1,24 @@
+// Module state is kept between the tests of one run and is fresh after a trap (execution, section 8.5).
+let count = 0
+
+fn next(): int {
+  count += 1
+  return count
+}
+
+test "first" {
+  assertEqual(next(), 1)
+}
+
+test "second" {
+  assertEqual(next(), 3)
+}
+
+test "traps" {
+  const xs: int[] = []
+  print(xs[0])
+}
+
+test "fresh" {
+  assertEqual(next(), 1)
+}

@@ -1,0 +1,24 @@
+// Port of the POC program `examples/legacy/r05` (functions with an expression body).
+// Edits: S2 (`Shape` becomes an enum), S5 (`fn f(..) => expr` becomes a block body with `return`, the
+// result types are written), S16 (the top-level statements move into `export fn main()`).
+enum Shape { Circle(radius: float), Rect(width: float, height: float) }
+
+fn double(n: int): int { return n * 2 }
+fn greet(name: string): string { return `Hello, ${name}` }
+fn area(s: Shape): float {
+  return match (s) {
+    .Circle(r) => 3.0 * r * r,
+    .Rect(w, h) => w * h,
+  }
+}
+fn shout(text: string) { print(`${text}!`) }
+fn screen1(): int[] { return [double(2), double(3)] }
+fn screen2(): int[] { return [double(2), double(3)] }
+
+export fn main() {
+  print(double(21))
+  print(greet("Ana"))
+  print(area(.Rect(2.0, 3.5)))
+  shout("hey")
+  print(screen1() == screen2())
+}

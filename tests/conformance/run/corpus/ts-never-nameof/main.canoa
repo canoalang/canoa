@@ -1,0 +1,26 @@
+// POC program `test/ts/never-nameof.ns`, ported with the same output and the same trap. Cause: TYP.
+// `nameof` is gone: the text is written (S26); the POC line `//! trap code -1` is the file
+// `expected.end` (`trap: code -1`); `fatal` writes a block body (S5).
+// Rows 32 and 64: the text of a name, and a function whose type is `never`.
+type User = { email: string }
+
+fn fail(message: string): never {
+  trap(message)
+}
+
+fn fatal(code: int): never {
+  fail(`code ${code}`)
+}
+
+fn pick(n: int): string {
+  if (n > 0) { return "positive" }
+  fatal(n)
+}
+
+export fn main() {
+  const user: User = { email: "a@b.c" }
+  print("user")
+  print("email")
+  print(pick(3))
+  print(pick(-1))
+}

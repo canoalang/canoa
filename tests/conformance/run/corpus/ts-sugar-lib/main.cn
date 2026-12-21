@@ -1,0 +1,333 @@
+// POC program `test/ts/sugar-lib.ns`, ported with the same output. Causes: NUM, STR, SYN. The prelude
+// of Canoa 0.1 is smaller than the POC library, so each function that it does not have is a small
+// function of this file with the POC meaning, and each call of it keeps its place and its printed
+// text: `title`, `zfill`, `isBlank`, `zip`, `distinct` (`Set`), `groupBy`, `partition`, `sum`,
+// `take`/`drop` (`slice`), `takeWhile`, `dropWhile`, `chunks`, `windows`, `compactMap`, `retain`
+// (`filter`), `extend` (`concat`), `getOrPut`, `mapValues`, `merge`, `difference`, `isSubsetOf`,
+// `andThen`, `then`, `takeIf`, `takeUnless`, `also`, `memoize`, `toRadix`, `checked*`, `saturating*`,
+// `floorDiv`, `floorMod`, `divRem`. Other changes: `enumerate` and `mapIndexed` are `entries()` and
+// `map` with an index; `sortBy` sorts in place, so the call is `toSorted` with a comparator;
+// `lazy()` is dropped (the sequences are eager arrays; no lazy sequence is in 0.1); `wrapping*` on the
+// POC `int` of 32 bits is `i32` arithmetic and on `long` it is `i64` arithmetic, which wrap (NUM3);
+// `parseInt` is `int.parse`; `Ok(n)` and `Err(e)` are `.Ok(n)` and `.Err(e)` (S4); `r.isOk()` is
+// `r is .Ok`, `r.unwrapOr(d)` is `r.ok() ?? d`; the formats `${x:.2f}` are `toFixed` and `padStart`;
+// `x.toString()` is `string(x)`; `long` is `i64` (S12); `-9223372036854775807 - 1` is `i64.MIN`; map
+// literals are `Map(...)` (S9); a lambda has parentheses; block bodies (S5).
+// The library of rows 35, 40, 55, 75, 77, 78, 81, 84, 85: scope functions, sequences, memoize, integer functions,
+// formats, `toString`, more string, list, map, set, and Result functions.
+fn parse(text: string): Result<int, string> {
+  const n = int.parse(text)
+  if (n == null) { return .Err(`not a number: ${text}`) }
+  return .Ok(n)
+}
+
+fn slow(n: int): int {
+  return n * n
+}
+
+fn title(s: string): string {
+  return s.split(" ").map((w) => w.slice(0, 1).toUpperCase() + w.slice(1).toLowerCase()).join(" ")
+}
+
+fn zfill(s: string, width: int): string {
+  if (s.startsWith("-")) {
+    return "-" + s.slice(1).padStart(width - 1, "0")
+  }
+  return s.padStart(width, "0")
+}
+
+fn isBlank(s: string): bool {
+  return s.trim().isEmpty
+}
+
+fn zip(xs: int[], ys: string[]): [int, string][] {
+  let out: [int, string][] = []
+  for (const i of 0..<Math.min(xs.length, ys.length)) { out.push([xs[i], ys[i]]) }
+  return out
+}
+
+fn groupBy(xs: int[], key: (x: int) => int): Map<int, int[]> {
+  let groups: Map<int, int[]> = Map()
+  for (const x of xs) {
+    const k = key(x)
+    if (!groups.has(k)) { groups.set(k, []) }
+    groups.get(k)!.push(x)
+  }
+  return groups
+}
+
+fn takeWhile(xs: int[], f: (x: int) => bool): int[] {
+  let out: int[] = []
+  for (const x of xs) {
+    if (!f(x)) { break }
+    out.push(x)
+  }
+  return out
+}
+
+fn dropWhile(xs: int[], f: (x: int) => bool): int[] {
+  let i = 0
+  while (i < xs.length && f(xs[i])) { i += 1 }
+  return xs.slice(i)
+}
+
+fn chunks(xs: int[], size: int): int[][] {
+  let out: int[][] = []
+  let i = 0
+  while (i < xs.length) {
+    out.push(xs.slice(i, i + size))
+    i += size
+  }
+  return out
+}
+
+fn windows(xs: int[], size: int): int[][] {
+  let out: int[][] = []
+  for (const i of 0..=(xs.length - size)) { out.push(xs.slice(i, i + size)) }
+  return out
+}
+
+fn getOrPut(&m: Map<string, int>, key: string, make: () => int): int {
+  const found = m.get(key)
+  if (found != null) { return found }
+  const value = make()
+  m.set(key, value)
+  return value
+}
+
+fn mapValues(m: Map<string, int>, f: (v: int) => int): Map<string, int> {
+  let out: Map<string, int> = Map()
+  for (const [k, v] of m) { out.set(k, f(v)) }
+  return out
+}
+
+fn merge(m: Map<string, int>, other: Map<string, int>): Map<string, int> {
+  let out = Map(m.entries())
+  for (const [k, v] of other) { out.set(k, v) }
+  return out
+}
+
+fn difference(a: Set<int>, b: Set<int>): Set<int> {
+  return Set(a.values().filter((v) => !b.has(v)))
+}
+
+fn isSubsetOf(a: Set<int>, b: Set<int>): bool {
+  return a.values().every((v) => b.has(v))
+}
+
+fn andThen(r: Result<int, string>, f: (n: int) => Result<int, string>): Result<int, string> {
+  return match (r) {
+    .Ok(n) => f(n),
+    .Err(e) => .Err(e),
+  }
+}
+
+fn then<T, U>(x: T, f: (v: T) => U): U {
+  return f(x)
+}
+
+fn takeIf<T>(x: T, f: (v: T) => bool): T? {
+  return f(x) ? x : null
+}
+
+fn takeUnless<T>(x: T, f: (v: T) => bool): T? {
+  return f(x) ? null : x
+}
+
+fn also<T>(x: T, f: (v: T) => void) {
+  f(x)
+}
+
+fn memoize(f: (n: int) => int): (n: int) => int {
+  let cache: Map<int, int> = Map()
+  return (n) => {
+    const hit = cache.get(n)
+    if (hit != null) { return hit }
+    const value = f(n)
+    cache.set(n, value)
+    return value
+  }
+}
+
+fn checkedAdd32(a: i32, b: i32): i32? {
+  const r = int(a) + int(b)
+  return r > 2147483647 || r < -2147483648 ? null : i32(r)
+}
+
+fn checkedMul32(a: i32, b: i32): i32? {
+  const r = int(a) * int(b)
+  return r > 2147483647 || r < -2147483648 ? null : i32(r)
+}
+
+fn saturatingAdd32(a: i32, b: i32): i32 {
+  const r = int(a) + int(b)
+  return r > 2147483647 ? i32.MAX : r < -2147483648 ? i32.MIN : i32(r)
+}
+
+fn saturatingSub32(a: i32, b: i32): i32 {
+  const r = int(a) - int(b)
+  return r > 2147483647 ? i32.MAX : r < -2147483648 ? i32.MIN : i32(r)
+}
+
+fn checkedAdd64(a: i64, b: i64): i64? {
+  if (b > 0 && a > i64.MAX - b) { return null }
+  if (b < 0 && a < i64.MIN - b) { return null }
+  return a + b
+}
+
+fn saturatingAdd64(a: i64, b: i64): i64 {
+  if (b > 0 && a > i64.MAX - b) { return i64.MAX }
+  if (b < 0 && a < i64.MIN - b) { return i64.MIN }
+  return a + b
+}
+
+fn checkedMul64(a: i64, b: i64): i64? {
+  const r = a * b
+  if (a != 0 && (r.div(a) != b || (a == -1 && b == i64.MIN))) { return null }
+  return r
+}
+
+fn floorDiv(a: int, b: int): int {
+  return Math.floor(a / b)
+}
+
+fn floorMod(a: int, b: int): int {
+  return ((a % b) + b) % b
+}
+
+fn toRadix(n: int, base: int): string {
+  if (n == 0) { return "0" }
+  const digits = "0123456789abcdef"
+  let rest = n < 0 ? -n : n
+  let out = ""
+  while (rest > 0) {
+    out = string(digits.at(rest % base) ?? '0') + out
+    rest = rest.div(base)
+  }
+  return n < 0 ? "-" + out : out
+}
+
+export fn main() {
+  // strings
+  print("a\nb\u{D}\nc\n".lines())
+  print(title("hello wORLD of nuclo"))
+  print(zfill("-5", 4))
+  print(zfill("42", 5))
+  print(isBlank("  "))
+  print(isBlank(" x "))
+  // lists
+  const xs = [3, 1, 2, 3, 1]
+  print(zip(xs, ["a", "b", "c"]))
+  print(["x", "y"].entries())
+  print(xs.map((x, i) => i * x))
+  print(Set(xs).values())
+  print(groupBy(xs, (x) => x % 2).entries())
+  const parts: [int[], int[]] = [xs.filter((x) => x > 1), xs.filter((x) => !(x > 1))]
+  print(parts)
+  print(xs.reduce((a, b) => a + b, 0))
+  print([1.5, 2.5].reduce((a, b) => a + b, 0.0))
+  print(xs.min())
+  print(xs.max())
+  print(["b", "a"].min())
+  print(xs.toSorted((a, b) => b - a))
+  print(xs.count((x) => x == 1))
+  print(xs.slice(0, 2))
+  print(xs.slice(3))
+  print(takeWhile(xs, (x) => x != 2))
+  print(dropWhile(xs, (x) => x != 2))
+  print(chunks([1, 2, 3, 4, 5], 2))
+  print(windows([1, 2, 3, 4], 3))
+  let found: int[] = []
+  for (const s of ["1", "x", "3"]) {
+    const n = int.parse(s)
+    if (n != null) { found.push(n) }
+  }
+  print(found)
+  let ys = [1, 2, 3, 4, 5, 6]
+  ys = ys.filter((x) => x % 2 == 0)
+  ys = ys.concat([10, 12])
+  print(ys)
+  // maps and sets
+  let m: Map<string, int> = Map()
+  print(getOrPut(&m, "a", () => 5))
+  print(getOrPut(&m, "a", () => 6))
+  print(mapValues(m, (v) => v * 2).entries())
+  let other: Map<string, int> = Map()
+  other.set("a", 1)
+  other.set("b", 2)
+  print(merge(m, other).entries())
+  const s1 = Set([1, 2, 3])
+  const s2 = Set([2, 3, 4])
+  print(difference(s1, s2).values())
+  print(isSubsetOf(Set([2, 3]), s1))
+  // Result
+  print(parse("12").map((n) => n + 1))
+  print(parse("zz").map((n) => n + 1))
+  print(parse("zz").mapErr((e) => e.count()))
+  print(andThen(parse("4"), (n) => parse(`${n}0`)))
+  print(parse("zz").ok() ?? -1)
+  print(parse("7") is .Ok)
+  print(parse("7") is .Err)
+  // scope functions and memoize
+  print(then(5, (v) => v + 1))
+  print(takeIf(7, (v) => v > 10))
+  print(takeIf(7, (v) => v > 5))
+  print(takeUnless(7, (v) => v > 5))
+  also(7, (v) => print(`also ${v}`))
+  const fast = memoize(slow)
+  print(fast(9) + fast(9))
+  // sequences (eager)
+  const nums = [1, 2, 3, 4, 5, 6, 7, 8]
+  print(nums.filter((n) => n % 2 == 0).map((n) => n * 10).slice(0, 3))
+  print(takeWhile([5, 6, 7, 8].slice(1), (n) => n < 8).length)
+  for (const v of [1, 2, 3].map((n) => n + 100)) { print(v) }
+  // integers
+  const top32: i32 = 2147483647
+  print(top32 + 1)
+  const wide32: i32 = 65536
+  print(wide32 * wide32)
+  print(checkedAdd32(top32, 1))
+  print(checkedMul32(1000, 1000))
+  print(saturatingAdd32(top32, 5))
+  print(saturatingSub32(i32.MIN, 5))
+  const big: i64 = i64.MAX
+  print(checkedAdd64(big, 1))
+  print(saturatingAdd64(big, 1))
+  print(checkedMul64(big, 2))
+  const least: i64 = i64.MIN
+  print(big + 1)
+  print(least + -1)
+  const minusFive: i64 = -5
+  print(minusFive + 7)
+  print(least - 1)
+  const zero: i64 = 0
+  print(zero - least)
+  const ten: i64 = 10
+  print(ten - 3)
+  print(big * 2)
+  print(least * -1)
+  const m1: i64 = 6364136223846793005
+  const m2: i64 = 1442695040888963407
+  print(m1 * m2)
+  const four: i64 = 4000000000
+  const minusThree: i64 = -3
+  print(minusThree * four)
+  const p: i64 = -123456789012
+  const q: i64 = -987654321098
+  print(p * q)
+  print(floorDiv(-7, 2))
+  print(floorMod(-7, 2))
+  const dr: [int, int] = [(17).div(5), 17 % 5]
+  print(dr)
+  print(floorDiv(-7, 2))
+  // text of numbers
+  const pi = 3.14159265
+  print(`${pi.toFixed(2)} ${pi.toFixed(0)} ${pi.toFixed(3).padStart(8)} ${(-pi).toFixed(1)}`)
+  print(`${string(42).padStart(5, "0")} ${toRadix(255, 16)} ${toRadix(255, 16).toUpperCase()} ${toRadix(5, 2)} ${toRadix(-255, 16)} ${string(7).padStart(3)} ${"ab".padEnd(4)}|`)
+  print(`${(0.005).toFixed(2)} ${(2.5).toFixed(0)} ${(100.0).toFixed(1)}`)
+  print((1.0).toFixed(3))
+  print(toRadix(255, 16))
+  print(string(42) + "!")
+  print(string(true))
+  print(string([1, 2]))
+}

@@ -1,0 +1,5 @@
+main.cn:8:19  copy  param-stored  one B  p.second
+main.cn:8:37  copy  param-stored  one A  p.first
+main.cn:12:24  copy  param-stored  one A  p.first
+main.cn:21:38  copy  used-later  one Pair<string, int>  p
+4 copies: used-later 1, param-stored 3

@@ -1,0 +1,30 @@
+// C14a: the loop of `drain` reads `queue` while `enqueue` changes it, so the loop runs over a snapshot.
+type Job = { id: int, retries: int }
+
+let queue: Job[] = []
+let processed = 0
+
+fn enqueue(id: int) {
+  queue.push({ id: id, retries: 0 })
+}
+
+fn drain(): int {
+  let count = 0
+  for (const job of queue) {
+    count = count + 1
+    if (job.id < 3) {
+      enqueue(job.id + 10)
+    }
+  }
+  processed = processed + count
+  return count
+}
+
+export fn main() {
+  enqueue(1)
+  enqueue(2)
+  enqueue(5)
+  const n = drain()
+  print(`${n} ${queue.length} ${processed}`)
+  print(`${queue[3].id} ${queue[4].id}`)
+}

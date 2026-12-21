@@ -1,0 +1,3 @@
+main.cn:13:15  copy  used-later  a list of string  e.doc
+main.cn:43:17  copy  changes-while-viewed  one Editor  ed
+2 copies: used-later 1, changes-while-viewed 1

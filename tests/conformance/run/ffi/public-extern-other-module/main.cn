@@ -1,0 +1,20 @@
+// A `public` signature names an `extern type` of another module that is not public (FFI9, rule 6): Swift prints
+// its native text there, with the Swift imports of that module (swift.md, section 5.9).
+import { Bag, bag, put, size } from "./lib/bag"
+
+public fn fill(b: Bag, count: int): Bag {
+  for (const i of 0..<count) {
+    put(b, i)
+  }
+  return b
+}
+
+fn twice(b: Bag): int {
+  return size(b) * 2
+}
+
+export fn main() {
+  const b = fill(bag(), 3)
+  print(size(b))
+  print(twice(b))
+}

@@ -1,0 +1,72 @@
+// Port of the POC program `examples/legacy/l05` (two pointers on sorted lists).
+// Edits: S1 (`0..desc.length - 1` becomes `0..<desc.length`).
+type Pair = { i: int, j: int }
+
+fn pairSum(xs: int[], target: int): Pair? {
+  let i = 0
+  let j = xs.length - 1
+  while (i < j) {
+    const s = xs[i] + xs[j]
+    if (s == target) { return { i: i, j: j } }
+    if (s < target) { i += 1 } else { j -= 1 }
+  }
+  return null
+}
+
+fn sortedSquares(xs: int[]): int[] {
+  let desc: int[] = []
+  let i = 0
+  let j = xs.length - 1
+  while (i <= j) {
+    const a = xs[i] * xs[i]
+    const b = xs[j] * xs[j]
+    if (a >= b) {
+      desc.push(a)
+      i += 1
+    } else {
+      desc.push(b)
+      j -= 1
+    }
+  }
+  let out: int[] = []
+  for (const k of 0..<desc.length) { out.push(desc[desc.length - 1 - k]) }
+  return out
+}
+
+fn isPalindrome(xs: int[]): bool {
+  let i = 0
+  let j = xs.length - 1
+  while (i < j) {
+    if (xs[i] != xs[j]) { return false }
+    i += 1
+    j -= 1
+  }
+  return true
+}
+
+fn pairsBelow(xs: int[], limit: int): int {
+  let count = 0
+  let i = 0
+  let j = xs.length - 1
+  while (i < j) {
+    if (xs[i] + xs[j] < limit) {
+      count += j - i
+      i += 1
+    } else {
+      j -= 1
+    }
+  }
+  return count
+}
+
+export fn main() {
+  const xs = [1, 3, 4, 6, 8, 11]
+  const p = pairSum(xs, 14)
+  if (p != null) { print(`pair ${xs[p.i]} + ${xs[p.j]}`) }
+  print(`${pairSum(xs, 2) == null}`)
+  let line = ""
+  for (const v of sortedSquares([-7, -3, 0, 2, 5])) { line += `${v} ` }
+  print(line)
+  print(`${isPalindrome([1, 2, 3, 2, 1])} ${isPalindrome([1, 2, 3])}`)
+  print(`${pairsBelow(xs, 10)} ${pairsBelow(xs, 100)}`)
+}

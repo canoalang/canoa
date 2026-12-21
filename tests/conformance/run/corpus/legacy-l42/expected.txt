@@ -1,0 +1,6 @@
+3 values, sum 59
+field 1 is empty
+field 1 is "x1"
+1 values, sum 99
+field 0 is empty
+4 1

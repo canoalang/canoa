@@ -1,0 +1,3 @@
+main.cn:16:32  copy  param-stored  a list of int  xs
+main.cn:37:27  copy  used-later  a list of int  sorted
+2 copies: used-later 1, param-stored 1

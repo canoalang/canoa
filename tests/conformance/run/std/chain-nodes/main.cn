@@ -1,0 +1,42 @@
+// Chains of `filter`, `map` and `flatMap` with their ends (STD1). Where lowering fuses a chain, every
+// step runs for one element before the next element; the output stays the output of one loop per step.
+type Todo = { title: string, done: bool, tags: string[] }
+
+let calls = 0
+
+fn loud(n: int): bool {
+  calls = calls + 1
+  print(`test ${n}`)
+  return n % 2 == 0
+}
+
+export fn main() {
+  const todos: Todo[] = [
+    { title: "a", done: true, tags: ["x"] },
+    { title: "b", done: false, tags: ["y", "z"] },
+    { title: "c", done: true, tags: [] },
+  ]
+  // quiet steps with each end
+  print(todos.filter((t) => t.done).length)
+  print(todos.filter((t) => !t.done).map((t) => t.title).length)
+  print(todos.map((t) => t.title).filter((s) => s != "b").join(","))
+  print(todos.filter((t) => t.done).count((t) => t.title == "c"))
+  print(todos.filter((t) => t.done).some((t) => t.title == "a"))
+  print(todos.filter((t) => t.done).every((t) => t.done))
+  const found = todos.filter((t) => !t.done).find((t) => t.title == "b")
+  print(found?.title ?? "none")
+  print(todos.flatMap((t) => t.tags).length)
+  print(todos.filter((t) => t.done).flatMap((t) => t.tags).map((s) => `#${s}`).join(" "))
+  const kept = todos.filter((t) => t.done).map((t) => t)
+  print(kept.length)
+  // one loud lambda: the order of its calls stays
+  const xs = [1, 2, 3, 4, 5]
+  print(xs.filter((x) => loud(x)).map((x) => x > 2).length)
+  print(xs.map((x) => x * 10).filter((x) => loud(x)).length)
+  print(xs.filter((x) => x > 1).reduce((sum, x) => sum + x, 0))
+  // two loud lambdas: one loop for each step
+  print(xs.filter((x) => loud(x)).filter((x) => loud(x + 1)).length)
+  // a loud lambda with an end that stops: one loop for each step
+  print(xs.filter((x) => loud(x)).some((x) => x == 2))
+  print(calls)
+}

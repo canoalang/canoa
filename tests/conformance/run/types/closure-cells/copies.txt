@@ -1,0 +1,2 @@
+main.cn:78:20  copy  shared-across-call  one Visitor  user
+1 copy: shared-across-call 1

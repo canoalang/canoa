@@ -1,0 +1,3 @@
+0:click(3,2) 1:tick(1) 2:tick(2) 2:tick(0) 3:tick(1) 4:tick(0) 5:key(a) 8:key(b) 9:quit 
+handled 9, pending 1
+5 5 key(a)

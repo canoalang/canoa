@@ -996,11 +996,10 @@ impl<'a> Builder<'a> {
                 optional,
                 has_default: optional || default.is_some(),
                 rest,
-                marks: if self.marked(param, "called") {
-                    Marks(1)
-                } else {
-                    Marks::default()
-                },
+                marks: Marks(
+                    u8::from(self.marked(param, "called"))
+                        | u8::from(self.marked(param, "stored")) << 1,
+                ),
             });
             let default = default.map(|value| {
                 let mut body = BodyB::default();
@@ -1019,6 +1018,19 @@ impl<'a> Builder<'a> {
         (receiver, decls, texts, patterns)
     }
 
+    /// Whether the file has a type of this name, which then hides the prelude name (types 3.3).
+    fn declares_type(&self, name: &str) -> bool {
+        self.syn
+            .children(self.syn.parse.tree.root())
+            .into_iter()
+            .any(|item| {
+                matches!(self.kind(item), K::TypeDecl | K::EnumDecl)
+                    && self
+                        .token(item, K::Ident)
+                        .is_some_and(|token| self.syn.tok_text(token) == name)
+            })
+    }
+
     fn impl_decl(&mut self, node: NodeId) {
         let span = self.span(node);
         self.marks(node);
@@ -1034,6 +1046,7 @@ impl<'a> Builder<'a> {
             && let Some(t) = self.token(node, K::Ident)
             && (PRELUDE_TYPES.contains(&&*name_text)
                 || canoa_base::Fixed::named(&name_text).is_some())
+            && !self.declares_type(&name_text)
         {
             let message = format!(
                 "`impl` stands in the module that declares `{name_text}`. Write a plain function."
@@ -3033,6 +3046,30 @@ impl<'a> Builder<'a> {
         }
     }
 
+    /// The name of `...rest` in a pattern: the opaque `TsForm` declares it (grammar 9.4).
+    fn rest_name(&self, node: NodeId) -> Option<u32> {
+        (self.kind(node) == K::TsForm)
+            .then(|| self.token(node, K::Ident))
+            .flatten()
+    }
+
+    fn local_bind(
+        &mut self,
+        b: &mut BodyB,
+        token: u32,
+        kind: LocalKind,
+        keyword: Option<Span>,
+    ) -> PatId {
+        let span = self.syn.tok_span(token);
+        self.occ(span, Role::Decl);
+        let name = self.sym(token);
+        let pat = b.bind(name, kind, span);
+        if let Pat::Bind(local) = b.pats[pat] {
+            b.local_keywords[local] = keyword;
+        }
+        pat
+    }
+
     fn local_pattern(
         &mut self,
         b: &mut BodyB,
@@ -3046,20 +3083,16 @@ impl<'a> Builder<'a> {
                     b.pat_spans.push(self.span(node));
                     return b.pats.push(Pat::Missing);
                 };
-                let span = self.syn.tok_span(token);
-                self.occ(span, Role::Decl);
-                let name = self.sym(token);
-                let pat = b.bind(name, kind, span);
-                let Pat::Bind(local) = b.pats[pat] else {
-                    unreachable!()
-                };
-                b.local_keywords[local] = keyword;
-                return pat;
+                return self.local_bind(b, token, kind, keyword);
             }
             K::RecordPattern => {
                 let mut fields = Vec::new();
                 for field in self.syn.children(node) {
                     if self.kind(field) != K::FieldPattern {
+                        if let Some(token) = self.rest_name(field) {
+                            let pat = self.local_bind(b, token, kind, keyword);
+                            fields.push((self.sym(token), pat));
+                        }
                         continue;
                     }
                     let Some(token) =
@@ -3078,13 +3111,7 @@ impl<'a> Builder<'a> {
                     let value = if let Some(child) = self.child(field, is_pattern_kind) {
                         self.local_pattern(b, child, kind, keyword)
                     } else {
-                        let span = self.syn.tok_span(token);
-                        self.occ(span, Role::Decl);
-                        let pat = b.bind(name, kind, span);
-                        if let Pat::Bind(local) = b.pats[pat] {
-                            b.local_keywords[local] = keyword;
-                        }
-                        pat
+                        self.local_bind(b, token, kind, keyword)
                     };
                     fields.push((name, value));
                 }
@@ -3094,7 +3121,9 @@ impl<'a> Builder<'a> {
             K::TuplePattern => {
                 let mut parts = Vec::new();
                 for child in self.syn.children(node) {
-                    if is_pattern_kind(self.kind(child)) {
+                    if let Some(token) = self.rest_name(child) {
+                        parts.push(self.local_bind(b, token, kind, keyword));
+                    } else if is_pattern_kind(self.kind(child)) {
                         parts.push(self.local_pattern(b, child, kind, keyword));
                     }
                 }
@@ -3201,20 +3230,24 @@ impl<'a> Builder<'a> {
                     fields,
                 }
             }
-            K::TuplePattern => Pat::Tuple(
-                self.syn
-                    .children(node)
-                    .into_iter()
-                    .filter(|child| is_pattern_kind(self.kind(*child)))
-                    .collect::<Vec<_>>()
-                    .into_iter()
-                    .map(|child| self.match_pattern(b, child, reuse))
-                    .collect(),
-            ),
+            K::TuplePattern => {
+                let mut parts = Vec::new();
+                for child in self.syn.children(node) {
+                    if let Some(token) = self.rest_name(child) {
+                        parts.push(self.match_binding(b, token, reuse));
+                    } else if is_pattern_kind(self.kind(child)) {
+                        parts.push(self.match_pattern(b, child, reuse));
+                    }
+                }
+                Pat::Tuple(parts)
+            }
             K::RecordPattern => {
                 let mut fields = Vec::new();
                 for field in self.syn.children(node) {
                     if self.kind(field) != K::FieldPattern {
+                        if let Some(token) = self.rest_name(field) {
+                            fields.push((self.sym(token), self.match_binding(b, token, reuse)));
+                        }
                         continue;
                     }
                     let Some(token) =

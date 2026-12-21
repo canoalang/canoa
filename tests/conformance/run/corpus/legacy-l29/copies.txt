@@ -1,0 +1,9 @@
+main.cn:7:17  copy  cannot-move  one int[]?  index.get(w)
+main.cn:42:23  copy  cannot-move  one int[]?  index.get("fish")
+main.cn:43:23  copy  cannot-move  one int[]?  index.get("blue")
+main.cn:44:37  copy  cannot-move  one int[]?  index.get("fish")
+main.cn:44:62  copy  cannot-move  one int[]?  index.get("blue")
+main.cn:45:35  copy  cannot-move  one int[]?  index.get("red")
+main.cn:45:59  copy  cannot-move  one int[]?  index.get("hat")
+main.cn:46:12  copy  used-later  each element: string  index
+8 copies: used-later 1, cannot-move 7

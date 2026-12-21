@@ -1,0 +1,3 @@
+main.cn:56:14  copy  used-later  one Note  note
+main.cn:101:17  copy  used-later  one Note  note
+2 copies: used-later 2

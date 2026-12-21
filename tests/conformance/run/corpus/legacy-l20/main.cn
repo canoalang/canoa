@@ -1,0 +1,39 @@
+// Port of the POC program `examples/legacy/l20` (a priority queue as a sorted list).
+// Edits: S3 (`q: &Job[]` becomes `&q: Job[]`), S10 (`insert(i, job)` becomes `splice(i, 0, job)`,
+// `removeAt(0)` becomes `splice(0, 1)[0]`).
+type Job = { name: string, prio: int }
+
+fn enqueue(&q: Job[], job: Job) {
+  let i = 0
+  while (i < q.length && q[i].prio >= job.prio) { i++ }
+  q.splice(i, 0, job)
+}
+
+fn names(q: Job[]): string {
+  let out = ""
+  for (const j of q) { out += j.name + " " }
+  return out
+}
+
+export fn main() {
+  let q: Job[] = []
+  enqueue(&q, { name: "lint", prio: 2 })
+  enqueue(&q, { name: "build", prio: 5 })
+  enqueue(&q, { name: "test", prio: 3 })
+  enqueue(&q, { name: "docs", prio: 2 })
+  print(names(q))
+  const saved = q
+  let log = ""
+  while (q.length > 0) {
+    const job = q.splice(0, 1)[0]
+    log += job.name + " "
+    if (job.name == "build") {
+      enqueue(&q, { name: "deploy", prio: 4 })
+      enqueue(&q, { name: "tag", prio: 1 })
+    }
+  }
+  print(log)
+  print(`${q.length} ${saved.length} ${names(saved)}`)
+  q.clear()
+  print(`${q.length}`)
+}

@@ -1,0 +1,20 @@
+// A task starts at its `spawn`: its arguments are read there, and its body runs when the caller waits.
+let log: string[] = []
+let level = 1
+
+async fn show(label: string, value: int) {
+  log.push(`${label} ${value}`)
+}
+
+export async fn main() {
+  const first = spawn show("first", level)
+  level = 2
+  log.push("main")
+  await first
+  const second = spawn show("second", level)
+  level = 3
+  log.push("changed")
+  await second
+  print(log.join(", "))
+  print(level)
+}

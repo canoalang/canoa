@@ -1,0 +1,26 @@
+// Decode rule 1, fields: a missing field is `null`, its default, or the error `missing field`; unknown members are ignored; the last of a repeated key wins.
+import * as json from "std:json"
+
+type Config = { name: string, port: int = 80, note: string?, level: int? = 5 }
+type Box<T> = { value: T }
+type Stamp = { n: int = next() }
+
+let made = 0
+
+fn next(): int {
+  made += 1
+  return made
+}
+
+export fn main() {
+  print(json.decode<Config>("{\"name\":\"a\"}"))
+  print(json.decode<Config>("{\"name\":\"a\",\"port\":8080,\"level\":null,\"extra\":[1,{}]}"))
+  print(json.decode<Config>("{\"port\":1}"))
+  print(json.decode<Config>("{\"name\":\"a\",\"name\":\"b\",\"port\":1,\"port\":2}"))
+  print(json.decode<Box<int?>>("{}"))
+  print(json.decode<Box<int>>("{}"))
+  print(json.decode<Box<int>>("{\"value\":null}"))
+  print(json.decode<Stamp>("{}"))
+  print(json.decode<Stamp>("{\"n\":9}"))
+  print(json.decode<Stamp>("{}"))
+}

@@ -1,0 +1,16 @@
+// A trap in the second of three tests fails it; the third test runs in a new process.
+let started = 0
+
+test "first test" {
+  started += 1
+  assertEqual(started, 1)
+}
+
+test "second test traps" {
+  const xs: int[] = [1, 2]
+  print(xs[xs.length])
+}
+
+test "third test" {
+  assertEqual(started, 0)
+}

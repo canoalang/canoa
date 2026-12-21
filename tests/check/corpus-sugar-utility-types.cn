@@ -1,0 +1,34 @@
+// POC program `test/ts/sugar-utility-types.ns`, as a check case. `Partial`, `Pick`, `Omit` and `Record`
+// are TypeScript type functions, and Canoa has none (SYN15): each is the error `unknown-type`, whose
+// fix is a record type written by hand. The string literals that `Pick` and `Omit` take are a set of
+// strings (`union-type`) and a literal in the place of a type (`literal-type`). Block bodies (S5).
+type User = { id: int, name: string, email: string }
+
+type Draft = Partial<User> //~ unknown-type
+type Summary = Pick<User, "id" | "name"> //~ unknown-type union-type
+type NoId = Omit<User, "id"> //~ unknown-type literal-type
+
+fn label(s: Summary): string {
+  return `#${s.id} ${s.name}`
+}
+
+fn fill(d: Draft): string {
+  const name = d.name ?? "anonymous"
+  const id = d.id ?? 0
+  return `${id}:${name}`
+}
+
+export fn main() {
+  const u: User = { id: 7, name: "Ana", email: "a@x.io" }
+  const s: Summary = { id: u.id, name: u.name }
+  print(label(s))
+  print(label(u))
+  const d: Draft = { name: "Bo" }
+  print(fill(d))
+  print(fill({}))
+  const n: NoId = { name: "Cy", email: "c@x.io" }
+  print(n.email)
+  let counts: Record<string, int> = {} //~ unknown-type
+  counts.set("a", 2)
+  print(counts.get("a"))
+}

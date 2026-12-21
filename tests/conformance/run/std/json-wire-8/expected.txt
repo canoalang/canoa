@@ -1,0 +1,6 @@
+{"id":2,"name":"Bo","tags":[]}
+{"user":{"id":1,"name":"Ana","tags":["x"]},"type":"admin"}
+true
+{"name":"Ana","age":31}
+{"age":31,"name":"Ana"}
+[{"id":2,"name":"Bo","tags":[]}]

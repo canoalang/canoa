@@ -1,0 +1,16 @@
+// The root of the captured place is a top-level `let`, so the capture is a copy and not frozen.
+type Theme = { level: int }
+type Settings = { theme: Theme }
+
+let settings: Settings = { theme: { level: 1 } }
+
+fn mk(): () => int {
+  const t = settings.theme
+  return () => t.level
+}
+
+export fn main() {
+  const f = mk()
+  settings.theme.level = 2
+  print(f())
+}

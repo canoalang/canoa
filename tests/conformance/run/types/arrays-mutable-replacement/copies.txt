@@ -1,0 +1,9 @@
+main.canoa:6:23  copy  changes-while-viewed  a list of int[]  rows
+main.canoa:8:19  copy  changes-while-viewed  a list of int  row
+main.canoa:12:11  copy  cannot-move  a list of int  row
+main.canoa:18:19  copy  changes-while-viewed  one Entry  entry
+main.canoa:19:46  copy  cannot-move  a list of int  entry.parts
+main.canoa:22:13  copy  cannot-move  one Entry  entry
+main.canoa:27:19  copy  changes-while-viewed  one { count: int, parts: int[] }  shape
+main.canoa:28:46  copy  cannot-move  a list of int  shape.parts
+8 copies: cannot-move 4, changes-while-viewed 4

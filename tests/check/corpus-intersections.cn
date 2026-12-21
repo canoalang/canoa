@@ -1,0 +1,33 @@
+// POC program `test/ts/intersections.ns`, as a check case. An intersection `A & B` in a type is the
+// error `ts-intersection` (SYN15): `&` joins capabilities only in a constraint. The port writes the
+// record types in Canoa spelling (S22, S5, `float` for `number`) and keeps each use of an
+// intersection. The parts of the POC that are other errors (`match` on a union of records with type
+// patterns) belong to the case `corpus-type-pattern`. `greet(e.person)` passes a record with an
+// inline type where the named type `Named` is expected: the error `inline-to-named` (TYP2).
+type Named = { name: string, nick?: string }
+type Something = { anotherValue: string, parse: () => string }
+type Both = Something & Named //~ ts-intersection
+type Entity = { person: { name: string, phone: float } }
+
+fn something(value: Something): string {
+  return value.parse() + value.anotherValue
+}
+
+fn greet(n: Named): string {
+  return n.name
+}
+
+export fn main() {
+  let someString = "teste"
+  const s: Something & Named = { //~ ts-intersection
+    name: "Danilo",
+    anotherValue: "sd",
+    parse: () => someString,
+  }
+  const b: Both = s
+  print(something(s))
+  print(greet(b))
+  print(s.name)
+  const e: Entity = { person: { name: "Ana", phone: 5.0 } }
+  print(greet(e.person)) //~ inline-to-named
+}

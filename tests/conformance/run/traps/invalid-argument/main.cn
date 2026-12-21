@@ -1,0 +1,11 @@
+// `Array.filled(n, x)` with a negative `n` traps with `invalid argument`.
+fn make(n: int): int[] {
+  return Array.filled(n, 7)
+}
+
+export fn main() {
+  print(make(2))
+  print(make(0))
+  print(make(0 - 1))
+  print("not reached")
+}

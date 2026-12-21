@@ -283,8 +283,8 @@ impl Snapshot {
         let options = LowerOptions {
             ownership: request.options.ownership,
             conservative_facts: request.options.facts == FactsMode::Conservative,
-            interval_proof: false,
-            chain_nodes: false,
+            interval_proof: true,
+            chain_nodes: true,
             builders: false,
             append_forms: false,
             primitive_lists: false,

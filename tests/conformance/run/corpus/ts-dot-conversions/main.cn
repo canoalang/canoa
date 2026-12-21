@@ -1,0 +1,28 @@
+// POC program `test/ts/dot-conversions.ns`, ported with the same output. Cause: NUM. The conversions
+// are calls (NUM6): `n.toFloat()` is `float(n)` (S14), `x.toInt()` of a `float` is `Math.trunc(x)`
+// (S14), and `floor(...).toInt()` is `Math.floor(...)`, which returns an `int`; `long` is `int`
+// (S12), so `big.toInt()` is no call; the statements at the top level move into `export fn main()`
+// (S16); block bodies (S5).
+// A conversion of a number: `float(n)` of an `int`, `Math.trunc(x)` of a `float`.
+
+fn half(n: int): float {
+  return float(n) / 2.0
+}
+
+fn pick(r: float, n: int): int {
+  return Math.floor(r * float(n))
+}
+
+let big: int = 3000000000
+let small: int = 42
+const x = 7.9
+
+export fn main() {
+  print(half(5))
+  print(pick(0.5, 10))
+  print(float(big) / 1000.0)
+  print(small + 1)
+  print(Math.trunc(x))
+  print(Math.trunc(2.5 * 3.0))
+  print(float(3) + 0.5)
+}

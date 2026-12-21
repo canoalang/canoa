@@ -1,0 +1,15 @@
+1000
+1
+0.1
+100
+-1.25
+Infinity
+-Infinity
+0
+42
+-Infinity
+$: expected a number, found null
+$: expected a number, found null
+$: expected a number, found a string
+16777216
+0.5

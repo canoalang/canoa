@@ -1,0 +1,13 @@
+// A call of a member of a foreign value: Canoa values go in, and a typed binding converts the result.
+import { counter } from "ts:./lib.ts"
+
+export fn main() {
+  counter.add(2)
+  counter.add(3).add(4)
+  const total: int = counter.get()
+  print(total)
+  const text: string = counter.label("n=")
+  print(text)
+  const again: int = counter.add(1)["get"]()
+  print(again)
+}

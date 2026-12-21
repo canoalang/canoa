@@ -1,0 +1,6 @@
+main.cn:15:10  copy  param-stored  one string  value.name
+main.cn:59:38  copy  param-stored  one string  value.name
+main.cn:64:12  copy  param-stored  one string  value.child.name
+main.cn:71:17  copy  changes-while-viewed  one Root  copy
+main.cn:81:7  copy  param-stored  one User?  value
+5 copies: changes-while-viewed 1, param-stored 4

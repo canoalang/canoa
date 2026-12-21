@@ -1,0 +1,2 @@
+main.cn:10:13  copy  capture  one Inner  () => t.v
+1 copy: capture 1

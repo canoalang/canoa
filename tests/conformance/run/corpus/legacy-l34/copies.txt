@@ -1,0 +1,2 @@
+main.cn:32:18  copy  param-stored  one string  items[i - 1].name
+1 copy: param-stored 1

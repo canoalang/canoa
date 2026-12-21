@@ -164,11 +164,12 @@ pub(crate) fn intrinsic(key: Intrinsic, args: Vec<Expr>) -> Expr {
         Intrinsic::CorePrint
         | Intrinsic::CoreAssert
         | Intrinsic::CoreTestFail
+        | Intrinsic::CoreProbe
         | Intrinsic::CoreTestFailEqual
         | Intrinsic::ArrayPush => VOID,
         Intrinsic::CellNew => panic!("a cell has the type of its value"),
         Intrinsic::CoreTestQuote => STRING,
-        Intrinsic::CoreTestCheck => BOOL,
+        Intrinsic::CoreTestCheck | Intrinsic::CoreProbeOn => BOOL,
         Intrinsic::CoreNativeIn => panic!("the checked value gives the result type"),
         Intrinsic::CoreTrap => NEVER,
         Intrinsic::ArrayIncludes => BOOL,

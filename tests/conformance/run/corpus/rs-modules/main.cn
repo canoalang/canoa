@@ -1,0 +1,21 @@
+// POC program `test/rs/modules.ns`, ported with the same output. Edits: `number` is `float`; the
+// statements at the top level move into `export fn main()` (S16); `setter` writes its result type and
+// a block body (S5); the helper module `tokens` keeps its name.
+// A top-level `const` and `let` imported from another module (tokens), one of them unused.
+import { space, hits, hit as bump, unused, Spacing } from "./tokens"
+
+let speed = 0.0
+
+/** A lambda whose parameter is `v` sets a top-level `let`: the static's closure must not take the name. */
+fn setter(): (value: float) => void {
+  return (v) => { speed = v }
+}
+
+export fn main() {
+  bump()
+  bump()
+  setter()(2.5)
+  // A negative literal where a float is expected.
+  const s: Spacing = { sm: -2, lg: 4 }
+  print(`${space.sm + space.lg} ${hits} ${speed} ${s.sm + s.lg}`)
+}

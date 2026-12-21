@@ -1,0 +1,10 @@
+// C20: a call may change a captured `let`, so `snapshot` is a copy and not a view of `user`.
+type User = { visits: int }
+
+export fn main() {
+  let user: User = { visits: 0 }
+  const visit = () => { user.visits += 1 }
+  const snapshot = user
+  visit()
+  print(`${snapshot.visits} ${user.visits}`)
+}

@@ -1,0 +1,46 @@
+// Port of the POC program `examples/legacy/l24` (topological sort, Kahn's algorithm).
+// Edits: S1 (`0..n - 1` becomes `0..<n`); `cyclic` writes its type `Edge[]`, because an inline record
+// literal next to a spread of `Edge` has no join with `Edge` (CN2336, TYP2).
+type Edge = { src: int, dst: int }
+
+fn indegrees(n: int, edges: Edge[]): int[] {
+  let deg: int[] = []
+  for (const i of 0..<n) { deg.push(0) }
+  for (const e of edges) { deg[e.dst] += 1 }
+  return deg
+}
+
+fn topo(n: int, edges: Edge[]): int[] {
+  let deg = indegrees(n, edges)
+  let queue: int[] = []
+  for (const i of 0..<n) {
+    if (deg[i] == 0) { queue.push(i) }
+  }
+  let head = 0
+  while (head < queue.length) {
+    const v = queue[head]
+    head += 1
+    for (const e of edges) {
+      if (e.src == v) {
+        deg[e.dst] -= 1
+        if (deg[e.dst] == 0) { queue.push(e.dst) }
+      }
+    }
+  }
+  return queue
+}
+
+fn show(xs: int[]): string {
+  let out = ""
+  for (const x of xs) { out += `${x} ` }
+  return out
+}
+
+export fn main() {
+  const tasks: Edge[] = [{ src: 5, dst: 2 }, { src: 5, dst: 0 }, { src: 4, dst: 0 }, { src: 4, dst: 1 }, { src: 2, dst: 3 }, { src: 3, dst: 1 }]
+  print(show(topo(6, tasks)))
+  const cyclic: Edge[] = [...tasks, { src: 1, dst: 5 }]
+  const partial = topo(6, cyclic)
+  print(`${show(partial)}(${partial.length} of 6)`)
+  print(`${tasks.length} ${cyclic.length} ${show(indegrees(6, tasks))}`)
+}

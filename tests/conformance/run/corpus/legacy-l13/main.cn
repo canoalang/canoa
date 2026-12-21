@@ -1,0 +1,36 @@
+// Port of the POC program `examples/legacy/l13` (multi-key sort, and the same order from stable passes).
+// Edits: S8 (the comparators that return a `bool` become a comparator that returns an `int`, built from
+// `before`, and `sortBy` keys; the sort is stable, so the three passes give the same order).
+type Emp = { name: string, dept: string, salary: int }
+
+fn before(a: Emp, b: Emp): bool {
+  if (a.dept != b.dept) { return a.dept < b.dept }
+  if (a.salary != b.salary) { return a.salary > b.salary }
+  return a.name < b.name
+}
+
+fn names(xs: Emp[]): string {
+  let out = ""
+  for (const e of xs) { out += e.name + " " }
+  return out
+}
+
+export fn main() {
+  const staff: Emp[] = [
+    { name: "kim", dept: "ops", salary: 50 },
+    { name: "ana", dept: "dev", salary: 70 },
+    { name: "bob", dept: "ops", salary: 50 },
+    { name: "cy", dept: "dev", salary: 90 },
+    { name: "dee", dept: "dev", salary: 70 },
+    { name: "eli", dept: "art", salary: 60 },
+  ]
+  let one = staff
+  one.sort((a, b) => before(a, b) ? -1 : before(b, a) ? 1 : 0)
+  print(names(one))
+  let two = staff
+  two.sortBy((e) => e.name)
+  two.sortBy((e) => -e.salary)
+  two.sortBy((e) => e.dept)
+  print(names(two))
+  print(`${one == two} ${names(staff)}`)
+}

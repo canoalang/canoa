@@ -1,0 +1,19 @@
+// C11a: an element of a local array does not move out, so the result is a copy that the caller may change.
+type Item = { n: int }
+
+let store: Item[] = [{ n: 1 }, { n: 2 }]
+
+fn load(): Item[] {
+  return store
+}
+
+fn first(): Item {
+  const xs = load()
+  return xs[0]
+}
+
+export fn main() {
+  let a = first()
+  a.n = 7
+  print(`${a.n} ${store[0].n} ${first().n}`)
+}

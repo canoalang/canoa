@@ -1,0 +1,4 @@
+ok first
+FAILED second: expected 3, got 2 at counter.cn:14
+FAILED traps: trap: index out of range at counter.cn:17
+ok fresh

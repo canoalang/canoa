@@ -1,0 +1,38 @@
+// POC program `test/ts/set-map.ns`, ported with the same output. Cause: SYN. The parameter
+// `t: &Todo` is `&t: Todo` (S3); a `Map` literal is `Map([...])` (S9); `todos["a"]` is
+// `todos.get("a")!`, a place that traps when the key is absent, and `todos["c"] = v` is
+// `todos.set("c", v)`; a write through `?.` is an `if` (SYN15); a record is no `Set` element in 0.1
+// (TYP5: [next]), so `pts` is an array of the records.
+type Todo = { id: int, done: bool }
+
+fn finish(&t: Todo) {
+  t.done = true
+}
+
+export fn main() {
+  let seen = Set([3, 1, 3, 2])
+  let sum = 0
+  let order = ""
+  for (const s of seen) {
+    sum += s
+    order += `${s}`
+  }
+  print(`${sum} ${order}`)
+  let todos: Map<string, Todo> = Map([["a", { id: 1, done: false }], ["b", { id: 2, done: false }]])
+  const saved = todos
+  finish(&todos.get("a")!)
+  if (todos.has("b")) { todos.get("b")!.done = true }
+  todos.set("c", { id: 3, done: false })
+  if (todos.has("c")) { todos.get("c")!.id += 10 }
+  let line = ""
+  for (const k of todos.keys()) {
+    const t = todos.get(k)
+    if (t != null) { line += `${k}${t.id}${t.done} ` }
+  }
+  print(line)
+  print(`${saved.get("a")?.done ?? false} ${saved.get("c")?.id ?? -1}`)
+  let pts: Todo[] = [{ id: 1, done: false }, { id: 2, done: true }]
+  for (const p of pts) {
+    if (p.done) { print(`done ${p.id}`) }
+  }
+}

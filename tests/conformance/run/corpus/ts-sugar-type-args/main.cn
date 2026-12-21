@@ -1,0 +1,38 @@
+// POC program `test/ts/sugar-type-args.ns`, ported with the same output. Cause: NUM. `wrap<long>` is
+// `wrap<int>` (S12); block bodies (S5).
+// Row 61: explicit type arguments in a call: `f<int>(x)`.
+fn empty<T>(): T[] {
+  return []
+}
+
+fn first<T>(xs: T[]): T? {
+  return xs.first()
+}
+
+fn pair<A, B>(a: A, b: B): [A, B] {
+  return [a, b]
+}
+
+fn wrap<T>(x: T): T[] {
+  return [x]
+}
+
+export fn main() {
+  const xs = empty<int>()
+  print(xs.length)
+  const names = empty<string>()
+  let more = names
+  more.push("a")
+  print(more.length)
+  print(first<string>(["x", "y"]) ?? "none")
+  print(first<int>([]) ?? -1)
+  const p = pair<int, string>(1, "one")
+  print(`${p[0]} ${p[1]}`)
+  const big = wrap<int>(5)
+  print(big[0] * 3_000_000_000)
+  const fs = wrap<float>(2)
+  print(fs[0] / 4.0)
+  const a = 1
+  const b = 2
+  print(a < b)
+}

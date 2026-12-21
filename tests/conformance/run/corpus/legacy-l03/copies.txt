@@ -1,0 +1,4 @@
+main.cn:19:23  copy  used-later  one Pos  start
+main.cn:25:17  copy  changes-while-viewed  one Pos  queue[head]
+main.cn:48:16  copy  changes-while-viewed  a list of int[]  maze
+3 copies: used-later 1, changes-while-viewed 2

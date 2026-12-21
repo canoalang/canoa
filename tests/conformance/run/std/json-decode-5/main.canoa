@@ -1,0 +1,32 @@
+// Decode rule 5, surrogates: half of a pair in a string that the walk reads is an error; a member that the walk does not read gives none.
+import * as json from "std:json"
+
+type Id = { id: i64 }
+enum Shape { Circle(radius: float), Empty }
+type Person = { name: string }
+
+fn show<T extends Json & Display>(result: Result<T, json.JsonError>) {
+  match (result) {
+    .Ok(value) => print(value),
+    .Err(e) => print(`${e.path}: ${e.message}`),
+  }
+}
+
+export fn main() {
+  for (const text of ["\"\\ud83d\"", "\"\\ude00\"", "\"\\ud83dx\"", "\"\\ude00\\ud83d\"", "\"a\\ud83d\\ud83d\\ude00\"", "\"\\ud83d\\ude00\"", "\"\\uD83D\\uDE00!\""]) {
+    match (json.decode<string>(text)) {
+      .Ok(value) => print(`ok ${value}`),
+      .Err(e) => print(`${e.path}: ${e.message}`),
+    }
+  }
+  show(json.decode<Id>("{\"id\":\"\\ud83d\"}"))
+  show(json.decode<Shape>("{\"kind\":\"\\ud83d\"}"))
+  show(json.decode<Map<string, int>>("{\"a\":1,\"\\ud800\":2}"))
+  show(json.decode<Map<string, int>>("{\"\\ud800\":\"x\",\"a\":1}"))
+  show(json.decode<Person>("{\"skip\":\"\\ud83d\",\"name\":\"Ana\"}"))
+  show(json.decode<Person>("{\"name\":\"\\ud83d\",\"name\":\"Ana\"}"))
+  show(json.decode<Person>("{\"name\":\"Ana\",\"name\":\"\\ud83d\"}"))
+  show(json.decode<Person>("{\"\\ud800\":1,\"name\":\"Bo\"}"))
+  show(json.decode<json.Value>("{\"k\":[\"\\ud83d\"]}"))
+  show(json.decode<json.Value>("{\"\\udc00\":1}"))
+}

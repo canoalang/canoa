@@ -1,0 +1,48 @@
+// Port of the POC program `examples/legacy/l07` (insertion sort through an `&` parameter, generic and stable).
+// Edits: S1 (`1..xs.length - 1` becomes `1..<xs.length`), S3 (`xs: &T[]` becomes `&xs: T[]`),
+// S8 (the `bool` comparator of the built-in sort becomes one that returns an `int`); the function type
+// of `less` names its parameters.
+type Card = { rank: int, tag: string }
+
+fn insertionSort<T>(&xs: T[], less: (a: T, b: T) => bool): int {
+  let shifts = 0
+  for (const i of 1..<xs.length) {
+    const key = xs[i]
+    let j = i - 1
+    while (j >= 0 && less(key, xs[j])) {
+      xs[j + 1] = xs[j]
+      j -= 1
+      shifts += 1
+    }
+    xs[j + 1] = key
+  }
+  return shifts
+}
+
+fn show(xs: int[]): string {
+  let s = ""
+  for (const x of xs) { s += `${x} ` }
+  return s
+}
+
+fn tags(cards: Card[]): string {
+  let s = ""
+  for (const c of cards) { s += `${c.rank}${c.tag} ` }
+  return s
+}
+
+export fn main() {
+  const data = [5, 2, 4, 6, 1, 3]
+  let sorted = data
+  const shifts = insertionSort(&sorted, (a: int, b: int) => a < b)
+  print(`${show(sorted)}| ${shifts}`)
+  print(show(data))
+  let builtin = data
+  builtin.sort((a, b) => a - b)
+  print(`${builtin == sorted}`)
+  let hand: Card[] = [{ rank: 3, tag: "a" }, { rank: 1, tag: "b" }, { rank: 3, tag: "c" }, { rank: 2, tag: "d" }, { rank: 1, tag: "e" }]
+  insertionSort(&hand, (a: Card, b: Card) => a.rank < b.rank)
+  print(tags(hand))
+  let down = data
+  print(`${insertionSort(&down, (a: int, b: int) => a > b)}`)
+}

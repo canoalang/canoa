@@ -1,0 +1,6 @@
+true
+false
+[true,false,true]
+{"on":true,"off":false}
+Ok(true)
+true

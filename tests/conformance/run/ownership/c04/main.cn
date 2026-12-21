@@ -1,0 +1,15 @@
+// C04: the read-only argument is copied before the call that its lambda argument changes.
+fn sumAfter(xs: int[], later: () => void): int {
+  later()
+  let sum = 0
+  for (const x of xs) {
+    sum += x
+  }
+  return sum
+}
+
+export fn main() {
+  let list = [1, 2, 3]
+  const result = sumAfter(list, () => { list.push(100) })
+  print(`${result} ${list.length}`)
+}

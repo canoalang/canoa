@@ -1,0 +1,11 @@
+// The loop reads one element past the end: the totals before it are flushed, then the trap ends the program.
+export fn main() {
+  const xs = [10, 20, 30]
+  let total = 0
+  let i = 0
+  while (i <= xs.length) {
+    total += xs[i]
+    print(total)
+    i += 1
+  }
+}

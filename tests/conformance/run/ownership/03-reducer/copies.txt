@@ -1,0 +1,5 @@
+main.cn:48:30  copy  param-stored  one string  name
+main.cn:74:69  copy  param-stored  one string  name
+main.cn:128:18  copy  used-later  one State  c
+main.cn:143:14  copy  used-later  one State  d
+4 copies: used-later 2, param-stored 2

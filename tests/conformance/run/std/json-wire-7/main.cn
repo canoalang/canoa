@@ -1,0 +1,30 @@
+// Wire row `T?`: the value or `null`; a `null` field is left out, and a `null` element or map value is written.
+import * as json from "std:json"
+
+type Opt = { a: int, b: int? }
+type Kept = { x: int? = 5 }
+type Box<T> = { value: T }
+enum Shape { Rect(width: int, height: int?) }
+
+export fn main() {
+  const absent: int? = null
+  const present: int? = 5
+  print(json.encode(absent))
+  print(json.encode(present))
+  print(json.encode<Opt>({ a: 1, b: null }))
+  print(json.encode<Opt>({ a: 1, b: 2 }))
+  print(json.encode<Shape>(.Rect(2, null)))
+  print(json.encode<Shape>(.Rect(2, 3)))
+  const list: int?[] = [1, null]
+  print(json.encode(list))
+  const pair: [int?, string] = [null, "x"]
+  print(json.encode(pair))
+  const table: Map<string, int?> = Map([["a", null], ["b", 1]])
+  print(json.encode(table))
+  const empty: Box<int?> = { value: null }
+  print(json.encode(empty))
+  const outcome: Result<int?, string> = .Ok(null)
+  print(json.encode(outcome))
+  print(json.encode<Kept>({ x: null }))
+  print(json.encode<Kept>({}))
+}

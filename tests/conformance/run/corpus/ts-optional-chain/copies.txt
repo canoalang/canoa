@@ -1,0 +1,6 @@
+main.cn:18:16  copy  changes-while-viewed  one Top  top
+main.cn:34:17  copy  changes-while-viewed  a map of string to Inner  scores
+main.cn:35:26  copy  cannot-move  one Inner?  scores
+main.cn:36:26  copy  cannot-move  one Inner?  scores
+main.cn:37:27  copy  cannot-move  one Inner?  scores
+5 copies: cannot-move 3, changes-while-viewed 2

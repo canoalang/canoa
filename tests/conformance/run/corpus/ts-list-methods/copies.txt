@@ -1,0 +1,4 @@
+main.cn:10:18  copy  changes-while-viewed  a list of int  xs
+main.cn:19:16  copy  changes-while-viewed  one Box  b
+main.cn:24:16  copy  changes-while-viewed  a list of int  xs
+3 copies: changes-while-viewed 3

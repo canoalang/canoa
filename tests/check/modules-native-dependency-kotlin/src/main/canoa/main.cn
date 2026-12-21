@@ -1,0 +1,6 @@
+async fn half(n: int): int { return n + 1 }
+
+export async fn main() {
+  const left = spawn half(8)
+  print(await left)
+}

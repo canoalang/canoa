@@ -1,0 +1,4 @@
+main.cn:9:21  copy  cannot-move  a list of int  picks
+main.cn:9:58  copy  cannot-move  a list of int  picks
+main.cn:21:12  copy  cannot-move  one string  names[1]
+3 copies: cannot-move 3

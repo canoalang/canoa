@@ -1,0 +1,2 @@
+main.cn:27:5  copy  cannot-move  one string  OK
+1 copy: cannot-move 1

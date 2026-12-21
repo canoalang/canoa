@@ -1,0 +1,9 @@
+main.cn:21:29  copy  cannot-move  one string  item.name
+main.cn:23:33  copy  cannot-move  a list of string  item.tags
+main.cn:24:9  copy  used-later  one Item  items
+main.cn:30:29  copy  cannot-move  a list of string  item.tags
+main.cn:31:29  copy  cannot-move  one string?  item.tags.first()
+main.cn:37:9  copy  used-later  each kept element: Item  items
+main.cn:41:36  copy  cannot-move  one Item  item
+main.cn:45:46  copy  param-stored  a list of string  { ...item, name: item.name + "!" }
+8 copies: used-later 2, cannot-move 5, param-stored 1

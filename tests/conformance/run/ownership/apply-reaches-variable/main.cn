@@ -1,0 +1,17 @@
+// `apply` changes its `&` parameter around a call that reaches `total` by name, so the call copies in and out.
+let total = 0
+
+fn addToTotal(x: int) {
+  total += x
+}
+
+fn apply(&acc: int, f: (x: int) => void) {
+  acc += 1
+  [10].forEach(f)
+  acc += 1
+}
+
+export fn main() {
+  apply(&total, (x) => { addToTotal(x) })
+  print(total)
+}

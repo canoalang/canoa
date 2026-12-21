@@ -1,0 +1,7 @@
+main.cn:20:7  copy  param-stored  one Result<void, string>  value
+main.cn:32:20  copy  param-stored  one string  error
+main.cn:39:20  copy  param-stored  one string  error
+main.cn:75:43  copy  used-later  one Result<void, string>  success
+main.cn:75:52  copy  used-later  one Result<void, string>  failure
+main.cn:76:16  copy  used-later  each element: Result<void, string>  values
+6 copies: used-later 3, param-stored 3

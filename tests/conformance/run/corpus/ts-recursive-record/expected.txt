@@ -1,0 +1,12 @@
+6
+{ value: 1, next: { value: 2, next: { value: 3, next: null } } }
+10
+1
+false
+true
+[1, 2, 3, 5, 8, 9]
+3
+{ key: 5, left: { key: 2, left: { key: 1, left: null, right: null }, right: { key: 3, left: null, right: null } }, right: { key: 8, left: null, right: { key: 9, left: null, right: null } } }
+[5, 8, 9]
+[1, 2, 3, 5, 8, 9]
+4

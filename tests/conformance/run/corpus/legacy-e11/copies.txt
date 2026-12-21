@@ -1,0 +1,5 @@
+main.canoa:17:13  copy  param-stored  one string  node.tag
+main.canoa:34:25  copy  param-stored  one T  x
+main.canoa:34:29  copy  used-later  one T  best
+main.canoa:34:44  copy  param-stored  one T  x
+4 copies: used-later 1, param-stored 3

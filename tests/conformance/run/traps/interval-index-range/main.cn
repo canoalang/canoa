@@ -1,0 +1,12 @@
+// `i * n + k` in index position with a product above the range of `int` traps with `index out of range` in the plain and the fast form (NUM1).
+fn at(xs: int[], i: int, n: int, k: int): int {
+  if (i < 0 || n < 0 || k < 0) { return -1 }
+  return xs[i * n + k]
+}
+
+export fn main() {
+  const xs = [1, 2, 3]
+  print(at(xs, 1, 1, 1))
+  print(at(xs, 1073741824, 1073741824, 0))
+  print("not reached")
+}

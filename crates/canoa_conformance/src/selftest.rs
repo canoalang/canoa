@@ -9,9 +9,11 @@ use canoa_base::{Target, par_map};
 use canoa_host::Stopwatch;
 use canoa_project::{OutputFile, target_name};
 
+use crate::cases::{self, Entry, RunCase};
+use crate::compile;
 use crate::native::{self, Launch, Printed, Tools, entry_name};
-use crate::options::{self, Options};
-use crate::report::{judge, seconds};
+use crate::options::{self, Mode, Options};
+use crate::report::{judge, judge_probes, seconds};
 
 /// The cases of the time measurement: about the 175 programs of the corpus (TEST1).
 const COPIES: usize = 20;
@@ -100,7 +102,8 @@ pub fn printed(target: Target, count: usize) -> Vec<Printed> {
                 ));
             }
             Printed {
-                entry: entry_name(target, &id),
+                entry: entry_name(target, Some(&id), Entry::Main),
+                tests: Vec::new(),
                 id,
                 files,
                 host: Vec::new(),
@@ -143,7 +146,7 @@ const SCENARIOS: [Scenario; 6] = [
         out: "hello\nargs: 1\n",
         end: "exit: 0",
         limit: None,
-        verdict: Some(r#"output line 2: expected "args: 1\n", got "args: 0\n""#),
+        verdict: Some(r#"line 2: expected "args: 1\n", got "args: 0\n""#),
     },
     Scenario {
         case: "c0002",
@@ -159,7 +162,7 @@ const SCENARIOS: [Scenario; 6] = [
         out: "start\n",
         end: "trap: division by zero",
         limit: None,
-        verdict: Some("end: expected trap: division by zero, got trap: integer overflow"),
+        verdict: Some(r#"end "trap: integer overflow", expected "trap: division by zero""#),
     },
     Scenario {
         case: "c0002",
@@ -168,7 +171,7 @@ const SCENARIOS: [Scenario; 6] = [
         end: "trap: integer overflow",
         limit: Some(Duration::from_secs(2)),
         verdict: Some(
-            r#"end: expected trap: integer overflow, got timeout; output line 1: expected "start\n", got the end of the output"#,
+            "end \"timeout\", expected \"trap: integer overflow\"\nline 1: expected \"start\\n\", got none",
         ),
     },
 ];
@@ -207,6 +210,75 @@ fn differential_controls() -> Result<(), String> {
     }
 }
 
+/// The program of the alias self-test: `b` is a copy of `a`, so the change of `b` leaves `a` as it was.
+const ALIAS: &str = "export fn main() {\n  let a = [1]\n  let b = a\n  b.push(2)\n  print(a.length + b.length)\n}\n";
+
+/// The probe build of `ALIAS` on TypeScript, and the same build with the copy of `a` replaced by `a`: an
+/// alias that no build may make (TEST7, point 3; testing, section 8.2).
+fn alias_cases() -> Result<[Printed; 2], String> {
+    let build = |id: &str| {
+        let case = RunCase {
+            name: format!("self-test/{id}"),
+            id: id.into(),
+            entry: Entry::Main,
+            files: vec![
+                ("canoa.json".into(), cases::RUN_PROJECT.into()),
+                ("main.cn".into(), ALIAS.into()),
+            ],
+            expected_out: None,
+            expected_end: "exit: 0".into(),
+            copies: None,
+            args: Vec::new(),
+            host: Vec::new(),
+            bun: false,
+            node: true,
+        };
+        let options = compile::build_options(Mode::Probe);
+        (compile::print_case(&case, &[Target::Ts], options).pop())
+            .unwrap_or_else(|| Err("the compiler returned no output".into()))
+    };
+    let right = build("c0001")?;
+    let mut wrong = build("c0002")?;
+    let main = (wrong.files.iter_mut())
+        .find(|file| file.path.ends_with("main.cn.ts"))
+        .ok_or("the alias program has no main file")?;
+    let start = (main.text.find("= cn_copy_")).ok_or("the alias program has no copy of `a`")? + 2;
+    let end = start + main.text[start..].find(')').ok_or("an unclosed copy")? + 1;
+    let source = main.text[start..end]
+        .split_once('(')
+        .map(|(_, rest)| rest.trim_end_matches(')').to_string())
+        .ok_or("a copy without its source")?;
+    main.text.replace_range(start..end, &source);
+    Ok([right, wrong])
+}
+
+/// Runs the two alias programs: the illegal alias must change the probe lines (TEST7, point 3).
+fn alias_test(work: &std::path::Path, tools: &Tools, limit: Duration) -> Result<(), String> {
+    let printed = alias_cases()?;
+    let projects = [(Target::Ts, printed.iter().collect())];
+    let prepared = native::prepare_all(work, &projects, tools, false);
+    let launches = (prepared.first())
+        .ok_or("no TypeScript project")?
+        .launches
+        .as_ref()
+        .map_err(|error| format!("the alias project: {error}"))?;
+    for launch in launches {
+        let run = |id| {
+            native::run_case(launch, Some(id), &[], limit)
+                .map(|run| run.stderr)
+                .map_err(|error| error.to_string())
+        };
+        let (right, wrong) = (run("c0001")?, run("c0002")?);
+        if !right.contains("canoa: probe: main:4 a = [1]") {
+            return Err(format!("the alias program wrote no probe of `a`:\n{right}"));
+        }
+        if judge_probes(&right, &wrong).is_none() {
+            return Err("an illegal alias did not change the probe lines".into());
+        }
+    }
+    Ok(())
+}
+
 /// `Ok(false)` when the runner does not see what the scenarios expect.
 pub fn run(options: &Options) -> Result<bool, String> {
     differential_controls()?;
@@ -230,6 +302,15 @@ pub fn run(options: &Options) -> Result<bool, String> {
     println!("self-test: {COPIES} hand-made cases in {}", work.display());
     let prepared = native::prepare_all(&work, &projects, &tools, true);
     let mut ok = true;
+    if targets.contains(&Target::Ts) {
+        match alias_test(&work.join("alias"), &tools, options.timeout) {
+            Ok(()) => println!("ts: an illegal alias changes the probe lines"),
+            Err(error) => {
+                ok = false;
+                println!("FAIL ts alias: {error}");
+            }
+        }
+    }
     let mut jobs = Vec::new();
     for prepared in &prepared {
         let launches = match &prepared.launches {
@@ -278,7 +359,8 @@ pub fn run(options: &Options) -> Result<bool, String> {
     let ran = par_map(canoa_host::threads(), &jobs, |job| {
         let time = Stopwatch::start();
         let run = native::run_case(job.launch, Some(&job.id), &job.args, job.limit);
-        let said = run.map(|run| judge(job.out, job.end, &run.stdout, &native::end_of(&run)));
+        let said =
+            run.map(|run| judge(job.out, job.end, &run.stdout, &native::end_of(&run, false)));
         (said, time.elapsed())
     });
     let wall = watch.elapsed();
@@ -334,6 +416,56 @@ mod tests {
     #[test]
     fn differential_artifacts_reject_deliberate_discrepancies() {
         differential_controls().unwrap();
+    }
+
+    #[test]
+    fn the_alias_program_differs_only_by_the_copy_of_a() {
+        let [right, wrong] = alias_cases().unwrap();
+        let main = |printed: &Printed| {
+            let file = printed
+                .files
+                .iter()
+                .find(|f| f.path.ends_with("main.cn.ts"));
+            file.unwrap().text.replace("c0002", "c0001")
+        };
+        let (right, wrong) = (main(&right), main(&wrong));
+        assert!(right.contains("cn_probe"), "a probe build:\n{right}");
+        let changed: Vec<_> = (right.lines().zip(wrong.lines()))
+            .filter(|(a, b)| a != b)
+            .collect();
+        assert_eq!(changed.len(), 1, "{changed:?}");
+        assert!(changed[0].0.contains("cn_copy_") && changed[0].1.ends_with("= a;"));
+    }
+
+    #[test]
+    fn an_ordinary_build_has_no_probe() {
+        let case = RunCase {
+            name: "self-test/plain".into(),
+            id: "c0001".into(),
+            entry: Entry::Main,
+            files: vec![
+                ("canoa.json".into(), cases::RUN_PROJECT.into()),
+                ("main.cn".into(), ALIAS.into()),
+            ],
+            expected_out: None,
+            expected_end: "exit: 0".into(),
+            copies: None,
+            args: Vec::new(),
+            host: Vec::new(),
+            bun: false,
+            node: true,
+        };
+        for mode in [Mode::Normal, Mode::OwnershipOff, Mode::FactsConservative] {
+            for target in Target::ALL {
+                let printed = compile::print_case(&case, &[target], compile::build_options(mode));
+                let printed = printed.into_iter().next().unwrap().unwrap();
+                let main = printed.files.iter().find(|f| f.path.contains("main"));
+                assert!(
+                    !main.unwrap().text.to_lowercase().contains("probe"),
+                    "{target:?} {mode:?}"
+                );
+            }
+        }
     }
 
     #[test]

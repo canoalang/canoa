@@ -1,0 +1,37 @@
+fn occursAt(cs: char[], ts: char[], p: int): bool {
+  if (p < 0 || p + ts.length > cs.length) {
+    return false
+  }
+  for (const j of 0..<ts.length) {
+    if (cs[p + j] != ts[j]) {
+      return false
+    }
+  }
+  return true
+}
+
+fn part(cs: char[], from: int, to: int): string {
+  let out = ""
+  for (const i of from..<to) {
+    out += string(cs[i])
+  }
+  return out
+}
+
+export fn afterLastRef(s: string, t: string): string? {
+  const cs = s.chars()
+  const ts = t.chars()
+  let at: int? = null
+  let p = cs.length - ts.length
+  while (p >= 0) {
+    if (occursAt(cs, ts, p)) {
+      at = p
+      break
+    }
+    p -= 1
+  }
+  if (at == null) {
+    return null
+  }
+  return part(cs, at + ts.length, cs.length)
+}

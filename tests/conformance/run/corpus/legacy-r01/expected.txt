@@ -1,0 +1,4 @@
+box 3 5 2 moved (5, 0)
+true
+[Hello World] hello world HELLO WORLD
+true true false true true false

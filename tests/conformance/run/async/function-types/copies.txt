@@ -1,0 +1,6 @@
+main.cn:16:29  copy  cannot-move  one string  task
+main.cn:34:25  copy  used-later  one Item  item
+main.cn:35:26  copy  used-later  one Item  item
+main.cn:36:66  copy  used-later  one Item  item
+main.cn:51:48  copy  param-stored  one string  text
+5 copies: used-later 3, cannot-move 1, param-stored 1

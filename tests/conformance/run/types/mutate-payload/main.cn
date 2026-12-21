@@ -12,8 +12,9 @@ fn mark(value: int): int { print(value); return value }
 fn copiedScalar() {
   const saved = Counter.Current(4)
   let changed = saved
-  changed.value += 1
-  print(saved.value); print(changed.value)
+  if (changed is .Current) { changed.value += 1 }
+  if (saved is .Current) { print(saved.value) }
+  if (changed is .Current) { print(changed.value) }
 }
 fn imported() {
   let value = Imported.Value([1])
@@ -30,11 +31,13 @@ fn importedOptional(input: Imported?): int {
 }
 fn selfReadAndLoop() {
   let payload = Payload.Data(1, { score: 0 }, [2, 3], null)
-  payload.count = payload.count + 1
-  payload.values.push(payload.count)
-  for (&value of payload.values) { value += 1 }
-  print(payload.count)
-  print(payload.values[0]); print(payload.values[1]); print(payload.values[2])
+  if (payload is .Data) {
+    payload.count = payload.count + 1
+    payload.values.push(payload.count)
+    for (&value of payload.values) { value += 1 }
+    print(payload.count)
+    print(payload.values[0]); print(payload.values[1]); print(payload.values[2])
+  }
 }
 
 fn scalar(input: Counter): int {
@@ -70,45 +73,51 @@ fn nested() {
   optional = .Empty
   print(optional is .Empty)
   let exported = Exported.Value(9)
-  exported.value += 1
-  print(exported.value)
+  if (exported is .Value) {
+    exported.value += 1
+    print(exported.value)
+  }
 }
 export fn main() {
   print(scalar(.Current(1))); print(scalar(.Other(2)))
   let payload = Payload.Data(1, { score: 2 }, [3, 4], { score: 5 })
-  payload.count = 10
-  payload.count += 3
-  payload.count++
-  payload.count--
-  print(payload.count)
-  payload.detail.score += 7
-  print(payload.detail.score)
-  payload.maybe!.score = 11
-  print(payload.maybe!.score)
-  if (payload.maybe != null) {
-    payload.maybe.score += 1
-    print(payload.maybe.score)
+  if (payload is .Data) {
+    payload.count = 10
+    payload.count += 3
+    payload.count++
+    payload.count--
+    print(payload.count)
+    payload.detail.score += 7
+    print(payload.detail.score)
+    payload.maybe!.score = 11
+    print(payload.maybe!.score)
+    if (payload.maybe != null) {
+      payload.maybe.score += 1
+      print(payload.maybe.score)
+    }
+    payload.values[mark(0)] = mark(20)
+    payload.values[mark(1)] += mark(6)
+    payload.values.push(mark(8))
+    print(payload.values.length)
+    print(payload.values[0]); print(payload.values[1]); print(payload.values[2])
+    const saved = payload
+    payload.count = 99
+    payload.detail.score = 30
+    payload.values[0] = 40
+    payload.maybe!.score = 50
+    if (saved is .Data) {
+      print(saved.count); print(saved.detail.score)
+      print(saved.values[0]); print(saved.maybe!.score)
+    }
+    print(payload.count); print(payload.detail.score)
+    print(payload.values[0]); print(payload.maybe!.score)
+    payload.detail = { score: 60 }
+    payload.maybe = null
+    payload.values = [70]
+    print(payload.detail.score); print(payload.maybe == null); print(payload.values[0])
+    payload.maybe = { score: 80 }
+    print(payload.maybe!.score)
   }
-  payload.values[mark(0)] = mark(20)
-  payload.values[mark(1)] += mark(6)
-  payload.values.push(mark(8))
-  print(payload.values.length)
-  print(payload.values[0]); print(payload.values[1]); print(payload.values[2])
-  const saved = payload
-  payload.count = 99
-  payload.detail.score = 30
-  payload.values[0] = 40
-  payload.maybe!.score = 50
-  print(saved.count); print(saved.detail.score)
-  print(saved.values[0]); print(saved.maybe!.score)
-  print(payload.count); print(payload.detail.score)
-  print(payload.values[0]); print(payload.maybe!.score)
-  payload.detail = { score: 60 }
-  payload.maybe = null
-  payload.values = [70]
-  print(payload.detail.score); print(payload.maybe == null); print(payload.values[0])
-  payload.maybe = { score: 80 }
-  print(payload.maybe!.score)
   payload = .Empty
   print(payload is .Empty)
   nested()

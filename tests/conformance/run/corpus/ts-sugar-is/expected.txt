@@ -1,0 +1,10 @@
+circle 1.5
+rect 2x3
+empty
+true
+false
+2
+digit
+big
+other
+some

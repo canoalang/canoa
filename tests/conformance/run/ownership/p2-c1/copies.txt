@@ -1,0 +1,4 @@
+main.cn:16:17  copy  changes-while-viewed  a list of Cell  grid[0].cells
+main.cn:19:19  copy  changes-while-viewed  a list of Cell  grid[0].cells
+main.cn:22:27  copy  changes-while-viewed  a list of Cell  grid[0].cells
+3 copies: changes-while-viewed 3

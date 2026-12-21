@@ -1,0 +1,3 @@
+main.cn:40:16  copy  changes-while-viewed  a list of u8  bs
+main.cn:68:9  copy  cannot-move  one string?  names.get(65)
+2 copies: cannot-move 1, changes-while-viewed 1

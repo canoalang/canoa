@@ -1,0 +1,4 @@
+12 7 0
+ok 3
+odd 3
+negative

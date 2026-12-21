@@ -1,0 +1,9 @@
+// A module of anon-shared: it writes a tuple and a record with no name. The module
+// anon-shared-b-dep writes the same types.
+export fn pairA(): [int, string] {
+  return [1, "a"]
+}
+
+export fn pointA(): { x: int, y: int } {
+  return { x: 1, y: 2 }
+}

@@ -96,7 +96,7 @@ mod tests {
     use canoa_base::{Fix, Span};
 
     fn diagnostic(file: FileId, spans: &[(u32, u32, &str)], safe: bool) -> Diagnostic {
-        let mut diagnostic = Diagnostic::new(Code(1504), Span::new(0, 0), "test fix");
+        let mut diagnostic = Diagnostic::new(canoa_base::Code(1504), Span::new(0, 0), "test fix");
         diagnostic.fixes.push(Fix {
             title: "test fix".into(),
             safe,

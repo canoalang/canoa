@@ -1,0 +1,4 @@
+main.canoa:9:23  copy  used-later  one string?  { ...original }
+main.canoa:21:16  copy  changes-while-viewed  one { note: Note? }  holder
+main.canoa:27:17  copy  changes-while-viewed  one Node  head
+3 copies: used-later 1, changes-while-viewed 2

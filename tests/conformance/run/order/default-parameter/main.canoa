@@ -1,0 +1,14 @@
+// A default value is evaluated at each call that leaves the argument out, after the written arguments.
+fn mark(n: int): int {
+  print(n)
+  return n
+}
+
+fn f(a: int, b: int = mark(20), c: int = mark(30)): int {
+  return a + b + c
+}
+
+export fn main() {
+  print(f(mark(1)))
+  print(f(mark(2), mark(3)))
+}

@@ -1,0 +1,14 @@
+// A test block in a module with the extension `.canoa`.
+type Pair = { left: int, right: int }
+
+fn sum(pair: Pair): int {
+  return pair.left + pair.right
+}
+
+test "sum of a pair" {
+  assertEqual(sum({ left: 2, right: 5 }), 7)
+}
+
+test "sum fails" {
+  assertEqual(sum({ left: 1, right: 1 }), 3)
+}

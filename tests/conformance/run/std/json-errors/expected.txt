@@ -28,25 +28,25 @@ $: expected a string, found a number
 $: out of range for u8
 $: out of range for i8
 $: out of range for u32
-$: expected a number or a string, found a boolean
-$: not a whole number
-$: invalid digits
-$: invalid digits
-$: invalid digits
-$: invalid digits
-$: out of range for i64
-$: out of range for i64
-$: out of range for i64
+$.v: expected a number or a string, found a boolean
+$.v: not a whole number
+$.v: invalid digits
+$.v: invalid digits
+$.v: invalid digits
+$.v: invalid digits
+$.v: out of range for i64
+$.v: out of range for i64
+$.v: out of range for i64
 $: out of range for u64
 $: out of range for u64
 $: out of range for u64
 $: expected one character
 $: expected one character
 ok
-$: invalid Base64
-$: invalid Base64
-$: invalid Base64
-$: invalid Base64
+$.v: invalid Base64
+$.v: invalid Base64
+$.v: invalid Base64
+$.v: invalid Base64
 $: half of a surrogate pair
 $: half of a surrogate pair
 $: unknown variant "Blue"

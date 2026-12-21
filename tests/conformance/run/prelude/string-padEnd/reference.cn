@@ -1,0 +1,12 @@
+export fn padEndRef(s: string, n: int, f: string): string {
+  const count = s.count()
+  const fs = f.chars()
+  if (n <= count || fs.length == 0) {
+    return s
+  }
+  let pad = ""
+  for (const i of 0..<(n - count)) {
+    pad += string(fs[i % fs.length])
+  }
+  return s + pad
+}

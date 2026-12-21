@@ -1,0 +1,23 @@
+// POC program `test/ts/sugar-enums.ns`, ported with the same output. Cause: TYP. A union with raw
+// values is an enum with raw values (S2, SYN5): `enum Color: int { Red = 1, ... }`; `Red.raw()` is the
+// property `Color.Red.raw`; the variants are written with their type where no type is expected.
+// `Dir.all` exists only for an enum with raw values (types 3.8), so `Dir` has them too. The text of a raw-value
+// enum is its raw value (numbers-and-text 13), so the golden file is NEW: the POC wrote the variant names.
+// Row 51: raw values and all variants of an enum with no payload.
+enum Color: int { Red = 1, Green = 2, Blue = 4 }
+
+enum Dir: string { Up = "up", Down = "down", Left = "left", Right = "right" }
+
+enum Mode: string { Fast = "fast", Slow = "slow" }
+
+export fn main() {
+  print(Color.all)
+  print(Color.Red.raw)
+  print(Color.Blue.raw + 1)
+  print(Color.from(2))
+  print(Color.from(3))
+  print(Dir.all.length)
+  for (const d of Dir.all) { print(d) }
+  print(Mode.Slow.raw)
+  print(Mode.from("fast"))
+}

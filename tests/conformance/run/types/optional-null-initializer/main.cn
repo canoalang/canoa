@@ -1,0 +1,6 @@
+// A variable whose first value is `null` keeps its whole type in both branches of a conditional.
+type Draft = { title: string, lines: string[] }
+export fn main() {
+  let current: Draft? = null
+  print(current == null ? "no draft" : current.title)
+}

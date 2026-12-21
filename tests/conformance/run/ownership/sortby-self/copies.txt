@@ -1,0 +1,3 @@
+main.cn:9:3  copy  copy-in-out  a list of int  xs.sortBy((v) => f(v))
+main.cn:13:3  copy  copy-in-out  a list of int  xs.sortBy((v) => (v - peek()) * (v - pee...
+2 copies: copy-in-out 2

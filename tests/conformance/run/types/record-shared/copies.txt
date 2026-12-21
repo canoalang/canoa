@@ -1,0 +1,6 @@
+main.cn:5:14  copy  used-later  one Deal  original
+main.cn:16:42  copy  used-later  one Deal  original
+main.cn:17:18  copy  changes-while-viewed  one Snapshot  nested
+main.cn:19:19  copy  used-later  one Deal  nested.deal
+main.cn:25:10  copy  used-later  one Deal  original
+5 copies: used-later 4, changes-while-viewed 1

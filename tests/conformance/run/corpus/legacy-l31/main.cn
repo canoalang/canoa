@@ -1,0 +1,54 @@
+// Port of the POC program `examples/legacy/l31` (sieve of Eratosthenes on a bool[], then prefix counts).
+// Edits: S1 (`0..n` becomes `0..=n`, `2..n` becomes `2..=n`, `0..n - 1` becomes `0..<n`).
+fn sieve(n: int): bool[] {
+  let isPrime: bool[] = []
+  for (const i of 0..=n) { isPrime.push(i >= 2) }
+  for (const p of 2..=n) {
+    if (isPrime[p] && p * p <= n) {
+      let m = p * p
+      while (m <= n) {
+        isPrime[m] = false
+        m += p
+      }
+    }
+  }
+  return isPrime
+}
+
+fn primesOf(flags: bool[]): int[] {
+  let out: int[] = []
+  for (const i of 0..<flags.length) {
+    if (flags[i]) { out.push(i) }
+  }
+  return out
+}
+
+fn countUpTo(flags: bool[]): int[] {
+  let counts: int[] = []
+  let total = 0
+  for (const flag of flags) {
+    if (flag) { total++ }
+    counts.push(total)
+  }
+  return counts
+}
+
+fn show(xs: int[]): string {
+  let line = ""
+  for (const x of xs) { line += `${x} ` }
+  return line
+}
+
+export fn main() {
+  const flags = sieve(60)
+  const primes = primesOf(flags)
+  print(show(primes))
+  const counts = countUpTo(flags)
+  print(`${primes.length} ${counts[10]} ${counts[30]} ${counts[60]}`)
+  print(`between 30 and 60: ${counts[60] - counts[29]}`)
+  let twins = ""
+  for (const i of 1..<primes.length) {
+    if (primes[i] - primes[i - 1] == 2) { twins += `(${primes[i - 1]},${primes[i]}) ` }
+  }
+  print(twins)
+}

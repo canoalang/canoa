@@ -1,0 +1,16 @@
+bob
+ann
+ann
+true
+false
+kim
+bob
+cat
+4
+{ item: 3, rest: { item: 2, rest: { item: 1, rest: null } } }
+true
+false
+{ label: "a", score: 1.5, next: { label: "b", score: 9.5, next: null } }
+{ label: "a", score: 1.5, next: { label: "b", score: 2, next: null } }
+2
+true

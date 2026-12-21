@@ -1,0 +1,2 @@
+main.cn:19:15  copy  changes-while-viewed  a list of string  roots
+1 copy: changes-while-viewed 1

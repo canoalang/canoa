@@ -1,0 +1,62 @@
+// POC program `test/ts/recursive-record2.ns`, ported with the same output. Edits: a record is no
+// `Set` element in 0.1 (TYP5: [next]), so the set of tags is an array that takes a value once
+// (`addOnce` with `includes`); block bodies (S5).
+// Row 67, more: records that hold each other, a generic one, a spread, strings in them, a list of them without repeats, and a change through a path.
+type Person = { name: string, boss: Person?, team: Team? }
+type Team = { title: string, lead: Person?, size: int }
+type Cell<T> = { item: T, rest: Cell<T>? }
+type Chain = { label: string, score: float, next: Chain? }
+type Tag = { label: string, next: Tag? }
+
+fn leadName(t: Team): string {
+  return t.lead?.name ?? "nobody"
+}
+
+fn cells(n: int): Cell<int>? {
+  let list: Cell<int>? = null
+  for (const i of 1..<n + 1) { list = { item: i, rest: list } }
+  return list
+}
+
+fn length<T>(c: Cell<T>?): int {
+  return c == null ? 0 : 1 + length(c.rest)
+}
+
+fn addOnce(&xs: Tag[], t: Tag) {
+  if (!xs.includes(t)) {
+    xs.push(t)
+  }
+}
+
+export fn main() {
+  const ann: Person = { name: "ann", boss: null, team: null }
+  const bob: Person = { name: "bob", boss: ann, team: null }
+  const team: Team = { title: "core", lead: bob, size: 3 }
+  const cat: Person = { name: "cat", boss: bob, team }
+  print(leadName(team))
+  print(cat.boss?.boss?.name ?? "-")
+  print(cat.team?.lead?.boss?.name ?? "-")
+  print(cat == { ...cat })
+  print(cat == bob)
+  const moved: Person = { ...cat, name: "kim" }
+  print(moved.name)
+  print(moved.boss?.name ?? "-")
+  print(cat.name)
+  print(length(cells(4)))
+  const c = cells(3)
+  print(c)
+  let chain: Chain = { label: "a", score: 1.5, next: { label: "b", score: 2.0, next: null } }
+  const same: Chain = { label: "a", score: 1.5, next: { label: "b", score: 2.0, next: null } }
+  print(chain == same)
+  if (chain.next != null) { chain.next.score = 9.5 }
+  print(chain == same)
+  print(chain)
+  print(same)
+  const tag: Tag = { label: "x", next: { label: "y", next: null } }
+  let seen: Tag[] = []
+  addOnce(&seen, tag)
+  addOnce(&seen, { label: "x", next: { label: "y", next: null } })
+  addOnce(&seen, { ...tag, label: "z" })
+  print(seen.length)
+  print(seen.includes(tag))
+}

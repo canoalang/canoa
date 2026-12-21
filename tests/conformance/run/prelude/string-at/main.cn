@@ -1,0 +1,31 @@
+// The equivalence table of `string.at`: the intrinsic against the portable reference, row by row.
+import { atRef } from "./reference"
+
+fn show(c: char?): string { return `${c}` }
+
+fn row(s: string, i: int) {
+  const actual = show(s.at(i))
+  print(actual)
+  assertEqual(actual, show(atRef(s, i)))
+}
+
+fn table(): [string, int][] {
+  return [
+    ["a😀b", 1],
+    ["a😀b", -1],
+    ["a😀b", 3],
+    ["a😀b", -4],
+    ["", 0],
+    ["", -1],
+    ["e\u{301}x", 1],
+    ["abc", 0],
+    ["abc", 2],
+    ["abc", -3],
+  ]
+}
+
+export fn main() {
+  for (const r of table()) {
+    row(r[0], r[1])
+  }
+}

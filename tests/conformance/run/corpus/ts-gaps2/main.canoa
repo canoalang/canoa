@@ -1,0 +1,57 @@
+// POC program `test/ts/gaps2.ns`, ported with the same output. Rows S4, S5, S9, S12: `Ok(n)` and
+// `Err(_)` are `.Ok(n)` and `.Err(_)`, the function types name their parameters, a `Map` is made with
+// `Map()` and read with `get` and `set`, and a `[int, string]` alias stays a tuple.
+type Handler = async (n: int) => Result<int, string>
+type Keep = (s: string) => bool
+type Pair = [int, string]
+type Claims = { userId: string, name: string }
+
+async fn double(n: int): Result<int, string> {
+  return .Ok(n * 2)
+}
+
+fn trimmed(s: string, max: int): Result<string?, string> {
+  const t = s.trim()
+  if (t.count() > max) { return .Err("too long") }
+  if (t == "") { return .Ok(null) }
+  return .Ok(t)
+}
+
+fn countMine(senders: string[], user: Claims): int {
+  let n = 0
+  for (const s of senders) {
+    const sender: string? = s == "" ? null : s
+    if (sender == user.userId) { n += 1 }
+  }
+  return n
+}
+
+fn unreadBy(senders: string[]): string {
+  let order: string[] = []
+  let unread: Map<string, int> = Map()
+  for (const s of senders) {
+    if (!unread.has(s)) {
+      order.push(s)
+      unread.set(s, 0)
+    }
+    unread.set(s, (unread.get(s) ?? 0) + 1)
+  }
+  return order.map((s) => `${s}=${unread.get(s) ?? 0}`).join(",")
+}
+
+export async fn main() {
+  const h: Handler = double
+  const keep: Keep = (s) => s.count() < 3
+  const p: Pair = [7, "seven"]
+  print(match (await h(21)) {
+    .Ok(n) => n,
+    .Err(_) => -1,
+  })
+  print(["a", "abcd", "xy"].filter(keep))
+  print(`${p[0]} ${p[1]}`)
+  print(trimmed("  hi  ", 5))
+  print(trimmed("   ", 5))
+  print(trimmed("too long", 3))
+  print(countMine(["u1", "u2", "u1", ""], { userId: "u1", name: "ann" }))
+  print(unreadBy(["b", "a", "b", "c", "b"]))
+}

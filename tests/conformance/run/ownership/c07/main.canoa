@@ -1,0 +1,21 @@
+// C07: a named function that stores its parameter, passed as a value, stores a copy of each element.
+type Todo = { title: string, done: bool }
+
+let saved: Todo[] = []
+
+fn keep(t: Todo) {
+  saved.push(t)
+}
+
+fn each(xs: Todo[], f: (t: Todo) => void) {
+  for (const x of xs) {
+    f(x)
+  }
+}
+
+export fn main() {
+  let todos: Todo[] = [{ title: "a", done: false }]
+  each(todos, keep)
+  todos[0].done = true
+  print(`${saved[0].done} ${todos[0].done}`)
+}

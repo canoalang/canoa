@@ -1,0 +1,6 @@
+// Helper of `corpus-templates-import`: POC `test/ts/templates-import-dep.ns`. Types made from types
+// (`keyof T["colors"]`) are the error `ts-type-template` (SYN15).
+export type Style<T> = { theme?: T, color?: string | keyof T["colors"], font?: keyof T["fonts"] } //~ ts-type-template ts-type-template ts-type-template ts-type-template
+export type Css<T> = { css: (style: Style<T>) => string }
+
+export const theme: { colors: { bg: string, ink: string }, fonts: { body: string } } = { colors: { bg: "#fff", ink: "#000" }, fonts: { body: "serif" } }

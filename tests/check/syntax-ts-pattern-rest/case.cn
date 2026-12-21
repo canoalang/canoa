@@ -1,5 +1,5 @@
 export fn f(xs: int[]) {
   const [first, ...rest] = xs //~ ts-pattern-rest
   print(first)
-  print(rest.length) //~ unknown-name
+  print(rest.length)
 }

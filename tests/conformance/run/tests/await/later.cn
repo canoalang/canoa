@@ -1,0 +1,20 @@
+// A test that awaits an async fn and a spawned task; the test program awaits the body.
+async fn double(n: int): int {
+  return n * 2
+}
+
+async fn pause() {}
+
+test "await an async call" {
+  assertEqual(await double(4), 8)
+}
+
+test "await a spawned task" {
+  const task = spawn double(5)
+  await pause()
+  assertEqual(await task, 10)
+}
+
+test "await fails the test" {
+  assertEqual(await double(1), 3)
+}

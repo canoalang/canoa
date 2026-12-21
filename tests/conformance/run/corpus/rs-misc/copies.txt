@@ -1,0 +1,3 @@
+main.cn:12:19  copy  param-stored  one B  p.second
+main.cn:12:37  copy  param-stored  one A  p.first
+2 copies: param-stored 2

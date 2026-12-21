@@ -36,6 +36,8 @@ fn round<T>(name: string, same: bool, value: T) {
   print(`${name}: ${same}`)
 }
 
+type Wide = { v: i64 }
+
 export fn main() {
   // Scalars.
   print(json.encode(true))
@@ -134,8 +136,8 @@ export fn main() {
     }
   }
   for (const form of ["12", "\"-9223372036854775808\"", "\"-0\""]) {
-    match (json.decode<i64>(form)) {
-      .Ok(x) => print(x),
+    match (json.decode<Wide>(`{"v":${form}}`)) {
+      .Ok(x) => print(x.v),
       .Err(e) => print(e),
     }
   }

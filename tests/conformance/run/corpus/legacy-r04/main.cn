@@ -1,0 +1,34 @@
+// Port of the POC program `examples/legacy/r04` (optional record fields, lambdas with fewer parameters).
+// Edits: S2 (`Mod` becomes an enum; the arguments of `el` name the variant: `.Text("Hi")`,
+// `.Attr({ ... })`, where the POC converted them), S5 (result types written; the function type of `f`
+// names its parameter), S16 (the top-level statements move into `export fn main()`).
+type Attrs = { value?: () => string, placeholder?: string, size: int }
+enum Mod { Text(text: string), Attr(attrs: Attrs) }
+
+fn valueOf(a: Attrs): string {
+  const v = a.value
+  return v == null ? "none" : v()
+}
+
+fn describe(m: Mod): string {
+  return match (m) {
+    .Text(s) => `text ${s}`,
+    .Attr(a) => `attrs value=${valueOf(a)} placeholder=${a.placeholder ?? "none"} size=${a.size}`,
+  }
+}
+
+fn el(...mods: Mod[]) {
+  for (const m of mods) { print(describe(m)) }
+}
+
+fn on(event: string, f: (text: string) => void) { f(`${event}!`) }
+
+let title = "Buy milk"
+
+export fn main() {
+  el(.Text("Hi"), .Attr({ value: () => title, size: 2 }))
+  el(.Attr({ placeholder: "Search", size: 1 }))
+  on("input", (text) => { print(`got ${text}`) })
+  on("blur", () => print("blurred"))
+  print({ placeholder: "x", size: 3 } == { placeholder: "x", size: 3 })
+}

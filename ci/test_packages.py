@@ -50,17 +50,17 @@ def lsp(binary, app, shared):
         response = request(identifier, 'textDocument/completion', {'textDocument': {'uri': uri},
             'position': {'line': prefix.count('\n'), 'character': len(prefix.rsplit('\n', 1)[-1])}})
         assert 'error' not in response, response
-        return {item['label']: item['detail'] for item in response['result']['items']}
+        return {item['label']: item.get('detail') for item in response['result']['items']}
 
     try:
         request(1, 'initialize', {'rootUri': app.as_uri()})
         client.send({'method': 'initialized', 'params': {}})
         open_file(uri, MAIN)
-        assert completion(2).get('name') == 'name: string'
+        assert completion(2).get('name') == 'User.name: string'
         open_file(dependency, API.replace('name: string', 'name: int'))
-        assert completion(3).get('name') == 'name: int', 'Unsaved dependency type did not reach the importing package'
+        assert completion(3).get('name') == 'User.name: int', 'Unsaved dependency type did not reach the importing package'
         client.send({'method': 'textDocument/didClose', 'params': {'textDocument': {'uri': dependency}}})
-        assert completion(4).get('name') == 'name: string', 'Closing the dependency did not restore its saved type'
+        assert completion(4).get('name') == 'User.name: string', 'Closing the dependency did not restore its saved type'
         request(5, 'shutdown')
         client.send({'method': 'exit'})
         assert client.process.wait(timeout=5) == 0
@@ -175,6 +175,12 @@ def check(binary, targets, tools, kotlin_lib, skip_watch):
             run([binary, 'build', '--target', target, '--out-dir', output], app)
             files = [path for path in output.rglob('*') if path.is_file()]
             assert files and all(path.resolve().is_relative_to(output.resolve()) for path in files)
+            # A second build of the unchanged root and shared package writes and removes nothing.
+            built = {path: path.read_bytes() for path in files}
+            again = run([binary, 'build', '--target', target, '--out-dir', output, '--message-format', 'json'], app)
+            summary = json.loads(again.splitlines()[-1])
+            assert summary['written'] == 0 and summary['removed'] == 0, (target, summary)
+            assert {path: path.read_bytes() for path in output.rglob('*') if path.is_file()} == built, target
             manifest = json.loads((output / '.canoa-manifest.json').read_text(encoding='utf-8'))
             assert all('..' not in Path(item[0]).parts for item in manifest['files']), manifest
             if target == 'ts':

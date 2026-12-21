@@ -1,0 +1,12 @@
+// C09c: `bumpTwice` writes `counter` by name while `&counter` copies in and out, so the write is lost (W1).
+let counter = 0
+
+fn bumpTwice(&n: int) {
+  n = n + 1
+  counter = counter + 10
+}
+
+export fn main() {
+  bumpTwice(&counter) //~ W1
+  print(counter)
+}

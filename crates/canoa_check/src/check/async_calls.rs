@@ -127,13 +127,8 @@ impl BodyCheck<'_, '_> {
         operand: ExprId,
         expected: Option<TypeId>,
     ) -> TypeId {
-        let span = self.spans.exprs[id];
-        if self.in_initializer(span) {
-            self.error(
-                "initializer-spawn",
-                span,
-                "A top-level initializer cannot start a task. Start it in `main`.",
-            );
+        if self.in_initializer_item() {
+            self.initializer_spawns.insert(id);
         }
         self.waited.insert(operand, id);
         let expected = expected.and_then(|ty| match &self.table.values[ty] {
@@ -167,15 +162,42 @@ impl BodyCheck<'_, '_> {
     }
 
     /// The text of a top-level initializer, outside each lambda.
+    /// In a top-level initializer, outside every lambda (typescript-forms, `ts-floating-call`).
     fn in_initializer(&self, place: Span) -> bool {
-        self.lambda.is_none()
-            && self.lambda_around(place).is_none()
-            && self.item.is_some_and(|item| {
-                matches!(
-                    self.hir.items[item].kind,
-                    ItemKind::Const { .. } | ItemKind::Let { .. }
-                )
-            })
+        self.lambda.is_none() && self.lambda_around(place).is_none() && self.in_initializer_item()
+    }
+
+    fn in_initializer_item(&self) -> bool {
+        self.item.is_some_and(|item| {
+            matches!(
+                self.hir.items[item].kind,
+                ItemKind::Const { .. } | ItemKind::Let { .. }
+            )
+        })
+    }
+
+    /// `spawn` in the text of a top-level initializer: outside the body of every lambda value in it, so
+    /// also in the body of a direct lambda, which runs while the initializer runs (VAL8).
+    pub(super) fn check_initializer_spawns(&mut self) {
+        let mut spawns: Vec<_> = self.initializer_spawns.iter().copied().collect();
+        spawns.sort_unstable_by_key(|id| self.spans.exprs[*id].start);
+        for id in spawns {
+            let span = self.spans.exprs[id];
+            let in_value = self.body.exprs.iter().any(|(lambda, expr)| {
+                let around = self.spans.exprs[lambda];
+                matches!(expr, Expr::Lambda { .. })
+                    && around.start <= span.start
+                    && span.end <= around.end
+                    && self.out.lambda_values.contains(&lambda)
+            });
+            if !in_value {
+                self.error(
+                    "initializer-spawn",
+                    span,
+                    "A top-level initializer cannot start a task. Start it in `main`.",
+                );
+            }
+        }
     }
 
     fn is_async_call(&self, call: ExprId) -> bool {

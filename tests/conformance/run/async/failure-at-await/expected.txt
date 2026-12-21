@@ -1,0 +1,5 @@
+spawned
+first: negative
+again: negative
+6
+total: negative
