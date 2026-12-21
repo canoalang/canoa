@@ -1,5 +1,117 @@
 # Implementation status
 
+## Local M2 work (2026-12-20)
+
+Uncommitted local work on top of `6a82859`; nothing here is a sign-off, and `tests/gates/met.txt` stays empty.
+
+- **Ownership.** The ownership pass of values-and-ownership section 9 runs in every build. Every run case
+  outside the area `tests` has a blessed `copies.txt` (591 cases), and the runner requires it. Seven of the eight
+  lab programs of section 12 give the copies of their tables. Program 8 gives six, not five: an alias of module
+  state across a call has no Rust form (conflict C12 in
+  [tests/diagnostics/conflicts](tests/diagnostics/conflicts/README.md)), so it waits for the language lead.
+- **Probes and random programs.** The modes `probe` and `probe-off` pass on TypeScript and Kotlin for every run
+  case, an ordinary build holds no probe, and `--self-test` shows that an illegal alias changes the probe lines.
+  The 200 seeds of `tests/random/seeds.txt` pass in two modes.
+- **Lambdas and chains.** A lambda bound to a name is a lambda value (VAL7). Chain nodes (STD1) fuse `filter`,
+  `map` and `flatMap` into the loop of `length`, `count`, `some`, `every`, `find`, `reduce` or a collecting
+  step; the ends `join`, `includes` and a `for` over a chain keep one loop per step.
+- **Rust reference counts.** The generated Rust of every run case in three modes holds an `Rc` only in the forms
+  of TGT3 and no `Arc`.
+- **Payload moves.** A store from a pattern binding moves when the subject is a temporary or an owner local
+  that nothing reads afterwards (values-and-ownership 4.8 and 9.9). Program 7 with the take-over line
+  (`run/ownership/07-state-machine-take`) has the nine copies of section 12.7, and the benchmark `state-machine`
+  starts `step` with the take-over line that lab L6 chose.
+- **Smaller gaps closed.** A new `Map` or `Set` entry tests the size limit 2^31 - 1 on TypeScript, Rust and
+  Swift (TYP5; typescript.md 7.12). `spawn` in the body of a direct lambda of a top-level initializer is
+  CN3010, and in the body of a lambda value it is not (VAL8; `check/initializer-spawn-lambda.cn`).
+- **Rust state reads.** A part of a top-level `let` held in a cell is read through the borrow of the cell in a
+  statement that runs no user code, no function value and no wait (rust.md 7.5, rule 2): `store.items.length`
+  no longer copies the whole `store` (`canoa_project` test `state_borrow`). A statement that calls user code
+  keeps the copy of rule 1.
+- **Extern results.** The `Result<T, Error>` of an `extern fn` may hold a function value: the `Ok` gets the
+  wrapper of interop 9.4, so a result out of range in that function traps (`run/ffi/extern-function-result`).
+- **C-12 and C-13** are measured in [labs/decided-forms](labs/decided-forms/README.md); both forms stay.
+- **Conflict C15.** The Kotlin speed form of TGT5 has no form for a list from generic code one level down
+  (`int[][]` from `T[][]`, `Box<int[]>`) or for a function value with a list parameter: kotlinc rejects the
+  first without a cast, and with one the JVM throws `ClassCastException`. The speed form, and with it `matmul`
+  on Kotlin, waits for the language lead.
+- **Conflict C14.** derived-list misses its budget on every runtime because ir 10.2.10 refuses a chain node
+  when two lambdas may trap, and every `int` operation counts as one that may; the note proposes treating
+  lambdas that can only overflow as one. It waits for the language lead.
+- **Conflict C13.** A generic record or enum with an unused type parameter stays CN2699: rustc rejects it
+  (E0392) and rust.md 5.1 and 5.2 give no form, so it waits for the language lead.
+- **Checks.** The run area passes on four targets in five modes (604 passed, 2 skipped, 0 failed), the check
+  area (675 passed; 346 diagnostic codes verified by passing check cases, none missing), the workspace unit
+  tests (1,131 passed and one watch test that passes alone, 22 ignored), clippy with `-D warnings`, `cargo fmt --check`, `ci/test_lsp.py` and
+  `ci/test_packages.py` pass (2026-12-21). On this host the file-watch tests (`canoa_host` watch, the watch part of
+  `ci/test_packages.py`) pass only when the user's inotify watches are free: another program held about 1.03 million
+  of the 1,048,576 allowed, and `Watch::new` then fails with "OS file watch limit reached".
+- **Local benchmarks (not gate evidence).** On this 20-core `powersave` machine the ten M2 workloads ran once
+  through `canoa_conformance --bench`. With the payload moves, `state-machine` went from 3.9/25.4/536.6/135.3/8.9
+  times the hand-written time (Node/Bun/Rust/Swift/Kotlin) to 0.83/1.32/0.93/2.0/0.91. Still above budget here,
+  with the cause found so far:
+  - `matmul` on Kotlin (15.9 times, budget 4): `float[]` is a boxed `MutableList<Double>`; the speed form of
+    TGT5 (`primitive_lists`, `CnDoubleList`, kotlin.md 15.4) waits for conflict C15.
+  - `reducer-immutable` on Rust (2.7 times): `map` collected into a new `Vec` by `push`. Rust now prints the
+    consuming form of rust.md section 9 (`xs.into_iter().map(...).collect()`), which reuses the buffer; at
+    n = 5000 the generated program takes 0.09 s, the reference 0.11 s, the old form 0.31 s (not rerun
+    through `--bench`).
+  - `derived-list` (1.7 to 2.8 times): both lambdas may trap, so CD-ir-25 keeps one loop per step (conflict C14).
+  - Every user `xs.push(v)` used to build a one-element list in a temporary and append it, on all four
+    targets. Lowering now passes the values as a list literal, as `@array.push(&xs, v)` of ir.md 10.2, and
+    the printers write one push (`cn_rt::push`, `cnPush`, `.add`, `.push`). `tree-leaves` at n = 1,000,000
+    on Swift went from 0.32 s to 0.22 s against 0.15 s for the reference (scratch timing, not `--bench`).
+  - `state-machine` on Swift (2.0 times): each template allocates a `CnWriter`, and the payload is read through
+    accessors after `if` tests.
+  - smaller misses on `map-cache` (Swift, conflict C22), `numeric-loop-float` (Kotlin, conflict C21),
+    `reducer-in-place` (Swift, conflict C22; Node 1.15 against 1.1 not studied) and `tree-leaves` (Kotlin
+    1.57 against 1.5, not studied).
+- **Conflict C19.** text-scan misses its budget of 1.5 on Rust (3.42 times) and Swift (17.81, then 10.83 after
+  `cnStrSplit` and `cnParseInt` scan UTF-8 bytes once): rust.md row 131 and swift.md row 128 make each part of
+  `split` a new string, where the references iterate over views. The note proposes a view form for parts that
+  do not escape. It waits for the language lead. `render` (the builder): Bun 2.23 and Kotlin 1.25 times, over
+  budget here; Node, Rust and Swift inside.
+- **Incremental work is counted.** Each memo counts the values it makes and the kept values it gives
+  (`Snapshot::memo_counts`, `Snapshot::facts_counts`); the `recompute` test checks the rows of architecture 12.5,
+  a dependency edit included. A second build of a root and its shared package writes nothing
+  (`ci/test_packages.py`). `ci/test_packages.py` and `ci/test_lsp.py` now run in the Linux CI job.
+- **A map listing copies what it keeps.** `rows.values()`, `keys()`, `entries()` and set `values()` with the
+  receiver used later now copy each owned part on TypeScript and Kotlin as on Rust and Swift (rule **Stores**,
+  values-and-ownership 7.7); a loop or `forEach` over a map records no copy (M2-12).
+- **One lookup for a map update.** `m.set(k, E[m.get(k)])` with one key now finds the key once on Rust
+  (`m.entry(&k)`, rust.md row 193) and Swift (`m.cnSetWith(k) { ... }`, swift.md 7.6, CD-swift-29), as TGT3
+  asks; an update whose value reads the map again keeps the read and the write apart. map-cache on Swift went
+  from 2.21 to 1.99 times the reference here; the rest is mostly the writer of the key templates (M2-12).
+- **Conflict C22.** The Swift template writer (`template_value: false`, IR row 18) costs a large part of the
+  Swift misses of reducer-in-place (1.36 against 1.1; interpolation takes the net time from 0.049 to 0.043 s)
+  and map-cache (1.99 against 1.5). Variant tests through accessors cost about 0.001 s. It waits for the Swift
+  target lead. tree-leaves now passes on Node, Bun, Rust and Swift here, Kotlin 1.57 against 1.5.
+- **Conflict C21.** numeric-loop-float misses its Kotlin budget (2.17 times against 1.1 here) because its
+  `while` counter is a `Long`; only a range loop gets the `Int` counter of CD-numtext-14. On the JVM the same
+  loop takes 185 ms with a `Long` counter and 84 ms with an `Int`. It waits for the testing lead; recount on
+  Kotlin is now inside its budget here (1.45 against 1.5).
+- **Conflict C20.** Two restarts of Vite in the normative code of npm-and-vite 6.2 break section 5.7 rule 4
+  and CD-npm-44: inline plugins release the service on restart, and a failed restart sends no `shutdown`
+  on close. It waits for the tooling lead. The plugin and Bun rows of section 11 pass otherwise
+  (`npm/canoa/test/`), and no `canoa service` process outlives a run.
+- **Editor features follow editors-and-lsp 3.** Completion rows 1 to 9 with their groups, order, item fields and
+  resolve; hover of `impl` methods and type parameters; definition as a list of locations; signature help with no
+  `)`; symbol ranges from the doc comment; heads from the source text. 49 in-memory scenes and the stdio test pin
+  them. The hover of a non-public `extern fn` or `extern type` shows its native lines (inline head, host head
+  or alias, interop 10.2 rule 6). The `[if ...]` marks of recorded entries are not written yet (M4-04).
+- **M3 audit.** Eight of the nine M3 gate items hold here with 0 xfail; the budget item needs `canoa-bench`. No
+  syntax freeze is claimed while the open items of `survey/audit-m3-core.md` (in canoa-specs) remain.
+- **Still open for the M2 gate.** The L8 scoring decision (language lead), and the benchmarks and the facts step,
+  which count only on the fixed machine `canoa-bench`.
+- **Still refused at the boundary (CN2699).** A `Json` constraint of a `public` function or an `extern fn`: on
+  Rust and Swift a `Json` bound passes the writer and the reader as function values, where rust.md and
+  swift.md give the runtime trait `cn_rt::CnJson` and the runtime protocol, so a native caller has no bound to
+  name; lifting it means building those forms first, and on TypeScript and Kotlin the spec gives a native caller no
+  codec of a Canoa type to pass (conflict C17). An `&` parameter of function type: interop 9.2 has no
+  row for it (conflict C16). An `extern fn` in an `impl` waits for O16. A non-public `extern type` of another
+  module now crosses a `public` signature: Swift prints its native text there with the Swift imports of its
+  module (`run/ffi/public-extern-other-module`).
+
 ## Current local tooling audit (2026-12-17)
 
 The sections below preserve historical milestone evidence. The current local

@@ -264,6 +264,312 @@ and an aliased record fixture when resolving it. The M2-06 non-conflicting
 record-alias case proves type and field identity only; it does not establish
 general alias-shadowing correctness or waive this requirement.
 
+## C12 — An alias of module state has no Rust form across a call
+
+[Program 8 of values-and-ownership §12.8](../../../spec/language/values-and-ownership.md)
+marks `const head = queue[0]` an alias, because `note` writes only `log`
+(stability rule 5 of §9.7), and counts five copies. `queue` is a top-level
+`let`, so on Rust it is a `RefCell` ([rust §5.7](../../../spec/targets/rust.md)).
+[rust §7.5](../../../spec/targets/rust.md) prints a view of a cell as
+`c.borrow()` only when no call follows the borrow in its statement, "so no
+borrow is held across a call"; its rule 2 sends every other view to a copy.
+`head` lives across `note(...)`, and the `Store(Alias)` row of
+[rust §9](../../../spec/targets/rust.md) prints `&x`, which a `RefCell` element cannot give without a
+`Ref` that stays alive until the end of its block. A later `grow()` in the same
+block then panics "already borrowed".
+
+```canoa
+let queue: Job[] = []
+let log: string[] = []
+fn note(text: string) { log.push(text) }
+export fn main() {
+  queue.push({ id: 1, retries: 0 })
+  const head = queue[0]          // §12.8: alias; rust §7.5: no borrow across `note`
+  note(`head ${head.id}`)
+  print(`${head.id} ${log.length}`)
+  queue.push({ id: 2, retries: 0 })
+}
+```
+
+Current behavior: the pass aliases no place whose root is shared, so `head` is
+a copy with the reason `cannot-move` on four targets and
+`run/ownership/08-self-change/copies.txt` lists six copies, not five.
+Alternatives: (a) a Rust form that ends the `Ref` after the last use of the
+view (an inner block or `drop`), specified in rust §7.5 and §9; (b) a
+Rust-only copy, which makes the copy list depend on the target; (c) a §12.8
+table that keeps the copy. Recommendation: (a), because the other three targets
+already print the alias for free. Owner: the language lead (values-and-ownership
+§12.8 and rust §7.5); implementation follows in M2-16 with the lab case as its
+regression.
+
+## C13 — A generic declaration with an unused type parameter has no Rust form
+
+[types-and-checking §10.1](../../../spec/language/types-and-checking.md) puts
+no rule on a type parameter that no field and no payload names.
+[rust §5.1 and §5.2](../../../spec/targets/rust.md) print a generic record or
+enum with the same parameters, and rustc 1.100.1 rejects such a type:
+
+```text
+struct Tag<T> { name: String }   // error[E0392]: type parameter `T` is never used
+enum Id<T> { Some(i64), None }   // error[E0392]: type parameter `T` is never used
+```
+
+Swift 6.4.2 compiles `struct Tag<T> { let name: String }`; Kotlin and
+TypeScript erase the parameter. No chapter gives the Rust form.
+
+Current behavior: the checker refuses the declaration with CN2699 ("A generic
+record with an unused type parameter is not supported yet") on all four
+targets, so no target prints code that does not compile. Alternatives: (a) a
+hidden field `cn_marker: ::std::marker::PhantomData<fn() -> T>` in rust §5,
+which holds no data; (b) a language rule in §10.1 that makes an unused type
+parameter an error with a fix that removes it. Recommendation: (a), because the
+other three targets already accept the declaration. Owner: the language lead
+(rust §5.1 and §5.2); implementation follows in M2-10.
+
+## C14 — The derived-list workload cannot fuse under the chain rule
+
+[benchmarks/derived-list](../../benchmarks/derived-list/main.cn) runs
+`items.filter((it) => (it.qty + round) % 3 == 0).reduce((sum, it) => sum + it.id, 0)`
+with the time budget 1.5. Both lambdas add `int` values.
+[ir §10.2.10](../../../spec/toolchain/ir.md) makes a chain node with the end
+`reduce` only when at most one lambda is not quiet, and judges this "before
+the interval analysis, so every operation on `int` counts as one that may
+trap" (CD-ir-25). So the chain takes the plain form on every target: the
+filter builds a list (on TypeScript, Swift and Kotlin with a copy of each kept
+record), then the reduce walks it. The hand-written references run one fused
+loop.
+
+Local measurement (one run on a 20-core `powersave` machine, not gate
+evidence), time ratio to the reference: Node 1.72, Bun 2.09, Rust 2.57,
+Swift 1.91, Kotlin 2.82.
+
+The trap line holds only the kind ([execution §1](../../../spec/language/execution.md)),
+so when the only operations of the lambdas that may trap are `+`, `-` and `*` on
+`int` outside index position ([numbers-and-text §3](../../../spec/language/numbers-and-text.md))
+and no lambda assigns a capture or has another effect, both orders of the
+printers give the same output and the same trap line
+`canoa: trap: integer overflow`.
+
+Alternatives: (a) count such lambdas as one lambda that is not quiet for
+rule 1 of ir §10.2.10; (b) judge quietness after the interval
+analysis; (c) keep the rule and record derived-list as a known miss of the
+budget. Recommendation: (a), because it keeps G1 and needs no new analysis.
+Owner: the language lead (ir §10.2.10, CD-ir-25); the M2 benchmark gate waits
+for the answer and for the fixed bench host.
+
+## C15 — A nested list from generic code has no Kotlin speed form
+
+The Kotlin speed form ([kotlin §15.4](../../../spec/targets/kotlin.md), TGT5)
+gives a place of the type `int[]` the class `CnLongList`, also inside another
+type: `int[][]` is `MutableList<CnLongList>`, `Box<int[]>` is
+`Box<CnLongList>`. TGT5 converts a list that comes from generic code with
+`CnLongList.of` "where it is stored into such a place", and
+[ir §4.8, rule 5](../../../spec/toolchain/ir.md) gives `ListOf` one operand: the
+top-level list. Nothing converts a list one level down. So
+
+```
+fn chunks<T>(xs: T[], n: int): T[][]   // the parts are `xs.slice(..)`
+const parts: int[][] = chunks(xs, 2)
+```
+
+has no Kotlin form. Its generic body returns `MutableList<MutableList<Long>>`.
+A hand-written copy of that form (a `CnLongList` with the members of
+kotlin §12.5, `chunks` building each part with `ArrayList`, as the runtime
+functions of rule 8 of kotlin §13 do) fails with kotlinc 2.4.10:
+"initializer type mismatch: expected 'MutableList<CnLongList>', actual
+'MutableList<MutableList<Long>>'". With an unchecked cast it compiles, and the JVM
+(JDK 25) stops at the first read with `ClassCastException: class
+java.util.ArrayList cannot be cast to class CnLongList`. A function value meets
+the same gap where `T[]` stands in its parameters: `each<T>(xs: T[], f: (xs: T[]) => void)`
+called with `int[]` and a function of `(xs: int[]) => void` passes `(CnLongList) -> Unit`
+where `(MutableList<Long>) -> Unit` is wanted, and kotlinc reports "inapplicable
+candidate(s): fun show(xs: CnLongList): Unit".
+
+Alternatives: (a) `ListOf` converts at every depth where a list class stands
+inside a list, a map, an optional or a generic type, which copies each outer
+level at the boundary; (b) every runtime function that builds a `T[]` in
+generic code also takes the list factory, so each list made under a type
+parameter already is the class, and a nested boundary is an unchecked cast;
+native values still take (a) at the entry (FFI9, rule 3); (c) the list class
+stands only at the top of a place, and a list inside another type stays
+`MutableList<T'>`. Under each alternative a function value whose parameter has a list
+class needs a lambda that converts its argument with `of`. Recommendation: (c),
+because `matmul` uses flat `float[]` lists (the numeric loops and the map
+cache, which testing §3.2 names for this form, hold no list), and it needs no
+conversion deeper than today's `ListOf`. Owner: the language lead (TGT5,
+kotlin §15.4, ir §4.8); the Kotlin speed form, and with it the `matmul`
+budget on Kotlin, waits for the answer.
+
+## C16 — An `&` parameter of function type has no native form
+
+`fn retry(&next: () => int)` is legal Canoa (VAL6 lets a function change any
+`&` value). At the native boundary, the table of
+[interop §9.2](../../../spec/language/interop.md) gives an `&` row for a
+number, `bool`, `char`, `string`, an enum, an optional, a tuple and a value of a
+type parameter (the VAL6 form, `&mut T'`, `inout T'`), and other rows for an
+array, a map, a set and a record changed in place. No row names a function
+value. FFI9 rule 4 adds that "a parameter of function type is kept", so a
+changed one would also have to keep its wrapper of interop 9.4 in both
+directions. The checker therefore reports CN2699 for an `&` function value in a
+`public` function and in an `extern fn`.
+
+Alternatives: (a) put the function type into the VAL6 row: TypeScript and
+Kotlin return the new function value (or the holder), Rust takes
+`&mut Rc<dyn Fn(A') -> R'>`, Swift `inout @escaping @MainActor (A') -> R'`,
+and the new value gets the wrapper of a result; (b) make it an error rule of
+interop §10.1, with its own code, since no program of 0.1 needs it.
+Recommendation: (b), because (a) adds a wrapper that composes with VAL6 on four
+targets for a form that no case uses. Owner: the language lead (FFI9,
+interop §9.2); until then the refusal stays.
+
+## C17 — A native caller cannot reach the codec of a Canoa type
+
+A `public fn save<T extends Json>(value: T)` takes, on TypeScript and Kotlin,
+the hidden parameters `cn_p0_jsonw` and `cn_p0_jsonr` (FFI9;
+[interop §9.2, note 4](../../../spec/language/interop.md);
+typescript.md 5.5, kotlin.md 5.6). Note 4 says that a native caller passes "the
+generated derived functions of the type for the constraints", so for a
+`public type Todo` it passes `cn_jsonw_Todo` and `cn_jsonr_Todo`. But
+[ir §8.1, rule 7](../../../spec/toolchain/ir.md) and CD-ir-39 make every JSON
+item `Private`, and rule 3 there emits it only in the modules that encode or
+decode the type, on these two targets. So native code has no codec of a Canoa
+type to pass, and only the runtime codecs of the prelude types (`cn_jsonw_int`
+and the like, typescript.md 5.5, rule 4) can reach such a function. On Rust and
+Swift the trait and the protocol reach the codec, but the build does not emit
+them yet (M5-08 records it). The checker keeps CN2699 for a `Json` constraint
+of a `public` function or an `extern fn`.
+
+Alternatives: (a) on TypeScript and Kotlin the JSON items of a `public` named
+type are `Export` in its declaring module, like its other derived items, so a
+native caller can pass them; (b) a native caller of such a function may only
+use prelude types on TypeScript and Kotlin, which leaves the four targets
+unequal (G1); (c) a `Json` constraint stays out of `public` signatures and
+`extern fn` signatures in 0.1, as an error rule of interop §10.1, and (a) is
+[next]. Recommendation: (c), because (a) also needs the writer and reader of
+prelude §17.8 in the four runtimes, with the trait and the protocol on Rust and
+Swift, before any native caller can use it. Owner: the language lead (FFI9,
+CD-ir-39, interop §9.2); M4-02 waits for the answer.
+
+## C18 — `try` cannot name an error whose type is a type parameter
+
+```canoa
+fn lift<E extends Display>(r: Result<int, E>): Result<int, Error> {
+  const v = try r // CN2699 today
+  return .Ok(v + 1)
+}
+```
+
+[ERR1](../../../spec/decisions/ERR-errors.md) lets `try` convert any `Display`
+error to the prelude `Error`, and the `Error` that it makes has "the Canoa type
+name of the error value" as its `name`. In a generic function that name belongs
+to the type argument of the caller, so it is known only at run time. The hidden
+parameters that carry what a type argument needs (TYP13;
+[interop §9.2, note 4](../../../spec/language/interop.md); ir §12.5) have the
+kinds `copy`, `eq`, `cmp`, `show`, `inner`, `jsonw`, `jsonr` and `list`, and
+none of them gives a type name. The checker therefore reports CN2699 for such a
+`try`, and for an error type that is a structural type holding a type
+parameter.
+
+Alternatives: (a) a new hidden kind `name`, passed for a type parameter whose
+values reach a converting `try`; it changes the native signature of `public`
+generic functions (FFI9), so it also needs a row there; (b) the `name` of such
+an `Error` is fixed text, such as the name of the bound, which makes the same
+value give different names in generic and plain code; (c) an error rule of
+ERR1 with its own code: a converting `try` needs a known error type, and the
+fix inserts ``.mapErr((e) => Error(`${e}`))``. Recommendation: (c), because
+(a) widens every generic native signature for a rare form and (b) breaks the
+rule that a value has one name. Owner: the language lead (ERR1, TYP13).
+
+## C19 — The specified `split` misses the text-scan budget on Rust and Swift
+
+`benchmarks/text-scan` cuts 50 kB into lines and fields 2,000 times. Its budget
+is 1.5 on every target (`benchmarks/budgets.toml`). The Rust reference is
+idiomatic: `text.split('\n')` and `line.split(',')` iterate over `&str`
+views and allocate nothing. The Canoa program must use the forms of the target
+chapters: [rust.md](../../../spec/targets/rust.md) row 131 prints
+`s.split(t).map(String::from).collect::<Vec<String>>()`, and swift.md row 128
+prints `cnStrSplit(s', t')`, a `[String]`. Each line and each field is then a
+new string, and each line a new array.
+
+Measured on 2026-12-21 on the shared powersave desktop (not gate evidence; the
+harness marks fixed-host qualification unverified): Node 1.14, Bun 1.46,
+Kotlin 1.07, Rust 3.42 and Swift 17.81 times the reference. Scanning bytes in
+`cnStrSplit` and `cnParseInt` brought Swift to 10.83 with the same forms; the
+rest is the allocation of the parts. No form that the chapters allow comes
+near 1.5 on Rust or Swift.
+
+Alternatives: (a) a view form for `split` whose parts do not escape (a `for`
+over it, indexing, reads), as rust.md already gives for the `&str` results of
+`trim`, `before` and `splitOnce`: Rust iterates or collects `&str`, Swift
+uses `Substring`; (b) a budget for text-scan on Rust and Swift that the
+materialized form can meet, with a ruling; (c) a reference that materializes
+its fields as the Canoa program does, which TEST4 does not allow, because a
+reference is idiomatic for its ecosystem. Recommendation: (a), specified in
+rust.md row 131 and swift.md row 128 with the store rule of rust.md section
+4.4 for a `&str` result. Owner: the language lead (TGT, TEST4); the M5 budget item for
+text-scan stays open until then.
+
+## C20 — Two restarts of Vite do not keep or end the service as section 5.7 says
+
+The code of `canoa/vite` in [npm-and-vite.md](../../../spec/toolchain/npm-and-vite.md) section 6.2 is
+normative, and `npm/canoa/src/vite.ts` is that code line for line. Two cases of it break rule 4 of section
+5.7 and CD-npm-44, as the tests of `npm/canoa/test/vite.test.ts` found on 2026-12-21:
+
+1. With inline plugins (`createServer({ configFile: false, plugins: [canoa()] })`) Vite keeps the same plugin
+   object across `server.restart()`. The `closeBundle` of the old server releases the service that the new
+   server uses, so `shutdown` is sent and a second service starts. CD-npm-44 says that the restart reuses
+   the service. With a config file, as section 6.1 writes it, the restart keeps it (the test uses this form).
+2. A change of `canoa.json` that gives a CN5xxx error makes the new `config` acquire the service and throw;
+   Vite logs that the restart failed, and a later `server.close()` sends no `shutdown`. The service then
+   ends only when Node exits (standard input closes). Rule 4 says that a client sends `shutdown` when Vite
+   closes the server.
+
+No process is left after Node exits in either case (`npm/test_plugins.py` checks `/proc` after each run).
+Alternatives: (a) `acquire` in `configResolved` and `release` in the `close` hook of the server, keyed by the
+server, so a plugin object that Vite reuses holds one reference per server; (b) a `release` before the throw
+of `config`; (c) state the inline form as unsupported for restarts. Recommendation: (a) with (b). Owner: the
+tooling lead (TOOL10); the code of section 6.2 changes with it.
+
+## C21 — A `while` counter is a `Long` on Kotlin, which misses the numeric-loop-float budget
+
+`benchmarks/numeric-loop-float/main.cn` counts with `let i = 0 ... while (i < n) { ...; i += 1 }`. Only a range
+loop carries a counter mark ([numbers-and-text.md](../../../spec/language/numbers-and-text.md) section 3.4,
+CD-numtext-14; [kotlin.md](../../../spec/targets/kotlin.md) section 7.4, CD-kotlin-27), so this counter is an
+`int`, a `Long` on Kotlin (TGT5), while the reference counts with `repeat(n)` on an `Int`. On this host
+(OpenJDK 25.0.5.1, 2026-12-21) `canoa_conformance --bench numeric-loop-float --target kotlin` gave 2.17 times
+the reference against the budget 1.1 (net 0.190 s against 0.088 s at n = 100,000,000). A scratch program with
+the four forms of the loop isolates the cause: the generated loop and a plain `while (i < n)` on a `Long` take
+185 ms, the same loop on an `Int` and `repeat(n)` take 84 ms; the temporaries of the printed form cost nothing.
+So the cost is the `Long` counter itself (how the JIT compiles it was not examined). numeric-loop-int keeps its
+budget because its `%` per step hides the cost.
+
+Alternatives: (a) give the counter mark to a `while` counter that the interval analysis bounds inside int32 and
+that the loop changes only by steps of 1 (the loops that CD-numtext-23 already names); (b) write the workload
+with `for (const i of 0..<n)`, which takes `Counter32` today, as its reference takes `repeat(n)`; (c) a Kotlin
+budget above 1.1 for this workload. Recommendation: (b), because the workload measures the float additions,
+not the counter. Owner: the testing lead (TEST4) for the workload, the language lead for (a).
+
+## C22 — The Swift template writer costs a large part of two budget misses
+
+[ir.md](../../../spec/toolchain/ir.md) section 12 sets `template_value: false` for Swift, so every template in a
+value place is a builder ([swift.md](../../../spec/targets/swift.md) section 7.6, IR row 18):
+`var cn_w1 = CnWriter(capacity: c)`, its parts, then `finish()`. The references write string interpolation. Scratch
+copies of the generated programs, changed by hand, measured on this host on 2026-12-21:
+
+1. reducer-in-place (Swift 1.36 times the reference, budget 1.1): the one template of `action` as
+   `"renamed \(i)"` brings the net time at size 3,000,000 from 0.049 s to 0.043 s (median of 15 runs; the
+   reference takes 0.036 s). Printing the variant tests as a `switch` instead of `cnIs_V` and `cnGet_V_f`
+   (CD-swift-8) saves only 0.001 s.
+2. map-cache (Swift 1.99, budget 1.5, after the one-lookup update of TGT3): the two key templates as
+   interpolation bring 0.79 s to 0.65 s at n = 3,000,000 before `cnSetWith`, and 0.62 s to 0.49 s with it; a
+   `CnWriter` over a `ManagedBuffer` (one allocation) was slower than the current one.
+
+The rest of each gap is not attributed yet. Alternatives: (a) `template_value: true` on Swift for a template
+whose holes all have the same text in Swift interpolation as in Canoa (`string`, `int`; not `float`, whose
+`description` differs); (b) keep the builder and accept the budgets as measured on `canoa-bench`; (c) a runtime
+writer with one allocation, which this host found slower. Recommendation: (a), measured on `canoa-bench` first.
+Owner: the Swift target lead, with the testing lead (TEST4) for the budgets.
+
 ## Adopted decisions, implementation and regression
 
 | Explicit decision | Implemented by | Evidence / regression |

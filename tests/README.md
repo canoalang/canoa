@@ -13,7 +13,10 @@ expected texts, then adds 715 finite SplitMix64 outputs from seed 1.
 A run case lives in `conformance/run/<area>/<name>/`, with `main.cn` or `main.canoa`,
 its helper modules and `expected.txt`. `expected.end` names a nonzero exit or trap;
 its absence means `exit: 0`. `args.txt` has one argument per line. `engines.txt`
-selects `node` and/or `bun`; without it TypeScript runs on Node.
+selects `node` and/or `bun`; without it TypeScript runs on Node. A case of the area
+`tests` has modules with `test` blocks and no `main`; its `expected.txt` is the text of
+`canoa test` for every target. A case with `main.ts` starts at that TypeScript file, and
+its `canoa.json` configures `ts` only. A file with any other name is an error of the suite.
 
 Without its own `canoa.json`, a case uses the case folder as its source folder and
 all four targets, with Swift module `Conformance`, Kotlin package `conformance`,
@@ -50,7 +53,9 @@ ignored native unit test runs this check when explicitly requested. L5 separatel
 requires 20 corpus programs; the self-test does not establish that requirement.
 
 CI definitions are in `.github/workflows/ci.yml`; `ci/gate.sh m1` becomes blocking
-when the reviewed gate is added to `gates/met.txt`. Linux/macOS run all targets;
+when the reviewed gate is added to `gates/met.txt`. `ci/gate.sh m2` to `m6` print each
+item of their gate with its problems; `ci/gate.sh m2 corpus traps` runs only these items.
+An item that needs another machine fails and names it. Linux/macOS run all targets;
 Windows runs TypeScript and Rust. A local Linux run does not verify the other hosts.
 
 ## M1-01 baseline audit
