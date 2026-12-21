@@ -5,10 +5,9 @@
 Uncommitted local work on top of `6a82859`; nothing here is a sign-off, and `tests/gates/met.txt` stays empty.
 
 - **Ownership.** The ownership pass of values-and-ownership section 9 runs in every build. Every run case
-  outside the area `tests` has a blessed `copies.txt` (591 cases), and the runner requires it. Seven of the eight
-  lab programs of section 12 give the copies of their tables. Program 8 gives six, not five: an alias of module
-  state across a call has no Rust form (conflict C12 in
-  [tests/diagnostics/conflicts](tests/diagnostics/conflicts/README.md)), so it waits for the language lead.
+  outside the area `tests` has a blessed `copies.txt` (592 cases), and the runner requires it. The eight lab
+  programs of section 12 give the copies of their tables: program 8 gives five since conflict C12 adopted (a), a
+  Rust guard for an alias of a top-level `let` that ends after the statement of its last use (rust.md 7.5, rule 6).
 - **Probes and random programs.** The modes `probe` and `probe-off` pass on TypeScript and Kotlin for every run
   case, an ordinary build holds no probe, and `--self-test` shows that an illegal alias changes the probe lines.
   The 200 seeds of `tests/random/seeds.txt` pass in two modes.

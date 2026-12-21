@@ -1,5 +1,4 @@
 main.canoa:7:3  copy  cannot-move  one Session?  sessions
 main.canoa:7:16  copy  param-stored  one string  id
-main.canoa:11:13  copy  cannot-move  a map of string to Session  sessions
-main.canoa:19:9  copy  cannot-move  a map of string to Session  sessions
-4 copies: cannot-move 3, param-stored 1
+main.canoa:11:13  copy  shared-across-call  one Session  sessions.get(id)!
+3 copies: cannot-move 1, param-stored 1, shared-across-call 1

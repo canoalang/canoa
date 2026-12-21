@@ -6,6 +6,5 @@ main.cn:57:18  copy  changes-while-viewed  one Point  point
 main.cn:63:16  copy  changes-while-viewed  one Todo  todo
 main.cn:131:9  copy  copy-in-out  a list of Todo  board
 main.cn:132:9  copy  copy-in-out  a list of Todo  board
-main.cn:135:12  copy  cannot-move  one string  board[0].title
 shapes.cn:10:15  copy  changes-while-viewed  one string  todo.title
-10 copies: used-later 1, cannot-move 3, changes-while-viewed 4, copy-in-out 2
+9 copies: used-later 1, cannot-move 2, changes-while-viewed 4, copy-in-out 2

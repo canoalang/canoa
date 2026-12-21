@@ -47,6 +47,7 @@ pub(crate) fn run(
             take_overs: (params.iter())
                 .filter_map(|param| Some((param.local, take_overs.get(&(id, param.local))?)))
                 .collect(),
+            guarded: FxHashSet::default(),
             plan: Plan::default(),
         };
         pass.decide(body);
@@ -89,6 +90,8 @@ struct Pass<'a> {
     table: &'a Table,
     /// The take-over fix of each parameter that the function stores on some paths (section 11.3).
     take_overs: FxHashMap<LocalId, &'a TakeOver>,
+    /// The aliases of module state that Rust holds in a guard, and the views through them (section 9.8).
+    guarded: FxHashSet<LocalId>,
     plan: Plan,
 }
 
@@ -245,9 +248,25 @@ impl<'a> Pass<'a> {
         if only_read {
             let range = graph.range(local, declared);
             unstable = graph.unstable(&path, kind.shared(), &range);
+            let view = (unstable.is_none())
+                .then(|| self.view(graph, local, init, declared))
+                .flatten();
+            // Rust holds an alias of module state in a guard to the end of the statement of its last use, and a
+            // view through such an alias keeps the guard (section 9.8).
+            let through = matches!(Path::of(place(init)).root, Root::Local(root) if self.guarded.contains(&root));
+            let guarded = match (&view, kind) {
+                (Some(View::Alias), Kind::Shared(Shared::State(_))) => true,
+                (view, _) => view.is_some() && through,
+            };
+            if guarded {
+                unstable = graph.unstable(&path, kind.shared(), &[graph.held(local, declared)]);
+            }
             if unstable.is_none()
-                && let Some(view) = self.view(graph, local, init, declared)
+                && let Some(view) = view
             {
+                if guarded {
+                    self.guarded.insert(local);
+                }
                 match view {
                     View::Forward => {
                         self.plan.forwards.insert(local, None);
@@ -403,7 +422,9 @@ impl<'a> Pass<'a> {
             return Some(View::Forward);
         }
         let handle = self.ir.classes[init.ty] == TypeClass::Handle;
-        (!shared && !handle).then_some(View::Alias)
+        // Rust takes an alias of module state from a guard of its cell (section 9.8); a local cell has no guard.
+        let state = matches!(self.kind(path.root), Kind::Shared(Shared::State(_)));
+        ((!shared || state) && !handle).then_some(View::Alias)
     }
 
     /// The decision for a store (section 9.10), with the node that changes the source of a copy.

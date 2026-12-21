@@ -102,7 +102,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | [language/tour.md](language/tour.md#21-chapter-decisions) | `CD-tour-n` | 4 |
 | [language/grammar.md](language/grammar.md#13-chapter-decisions) | `CD-grammar-n` | 52 |
 | [language/types-and-checking.md](language/types-and-checking.md#18-chapter-decisions) | `CD-types-n` | 79 |
-| [language/values-and-ownership.md](language/values-and-ownership.md#16-chapter-decisions) | `CD-ownership-n` | 41 |
+| [language/values-and-ownership.md](language/values-and-ownership.md#16-chapter-decisions) | `CD-ownership-n` | 42 |
 | [language/numbers-and-text.md](language/numbers-and-text.md#15-chapter-decisions) | `CD-numtext-n` | 36 |
 | [language/execution.md](language/execution.md#11-chapter-decisions) | `CD-execution-n` | 63 |
 | [language/interop.md](language/interop.md#15-chapter-decisions) | `CD-interop-n` | 49 |
@@ -110,7 +110,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | [language/typescript-forms.md](language/typescript-forms.md#22-chapter-decisions) | `CD-tsforms-n` | 28 |
 | [language/diagnostics.md](language/diagnostics.md#12-chapter-decisions) | `CD-diagnostics-n` | 36 |
 | [targets/typescript.md](targets/typescript.md#20-index-of-the-chapter-decisions) | `CD-ts-n` | 59 |
-| [targets/rust.md](targets/rust.md#17-chapter-decisions) | `CD-rust-n` | 24 |
+| [targets/rust.md](targets/rust.md#17-chapter-decisions) | `CD-rust-n` | 25 |
 | [targets/swift.md](targets/swift.md#17-chapter-decisions) | `CD-swift-n` | 42 |
 | [targets/kotlin.md](targets/kotlin.md#17-index-of-the-chapter-decisions) | `CD-kotlin-n` | 34 |
 | [toolchain/architecture.md](toolchain/architecture.md#21-index-of-the-chapter-decisions) | `CD-architecture-n` | 69 |
@@ -119,7 +119,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | [toolchain/editors-and-lsp.md](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems) | `CD-editors-n` | 55 |
 | [toolchain/npm-and-vite.md](toolchain/npm-and-vite.md#14-chapter-decisions) | `CD-npm-n` | 48 |
 | [toolchain/testing.md](toolchain/testing.md#16-chapter-decisions) | `CD-testing-n` | 58 |
-| Total | | 924 |
+| Total | | 926 |
 
 ### language/tour.md
 
@@ -279,7 +279,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 ### language/values-and-ownership.md
 
-41 chapter decisions, `CD-ownership-n`. Full rules: [language/values-and-ownership.md, "16. Chapter decisions"](language/values-and-ownership.md#16-chapter-decisions).
+42 chapter decisions, `CD-ownership-n`. Full rules: [language/values-and-ownership.md, "16. Chapter decisions"](language/values-and-ownership.md#16-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -324,6 +324,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-ownership-39 | 9.13 | Now VAL9. A copied capture whose root is a read-only parameter has the reason `param-stored` ... |
 | CD-ownership-40 | 8.1 | The dead-change error and the no-cycle error have the names `dead-change` and `shared-variable-type` in the code table |
 | CD-ownership-41 | 4.8, 9.7, 9.10, 9.13 | A place set never moves |
+| CD-ownership-42 | 6.5, 9.8 | The range of a `const` alias of a top-level `let` runs to the end of the statement that holds its last use |
 
 ### language/numbers-and-text.md
 
@@ -695,7 +696,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 ### targets/rust.md
 
-24 chapter decisions, `CD-rust-n`. Full rules: [targets/rust.md, "17. Chapter decisions"](targets/rust.md#17-chapter-decisions).
+25 chapter decisions, `CD-rust-n`. Full rules: [targets/rust.md, "17. Chapter decisions"](targets/rust.md#17-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -723,6 +724,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-rust-22 | 13 | In an intrinsic row, a lambda argument is printed in parentheses and called inside the printed ... |
 | CD-rust-23 | 7.2, 8, 13 | The outer parentheses of a printed form stand only where it is an operand ... |
 | CD-rust-24 | 3.5, 7, 9 | A copy of a value whose type has `TypeDecl::clone_method` is printed `Clone::clone(r)`, not `<e>.clone()` |
+| CD-rust-25 | 3.7, 7.5, 9 | A `const` alias of a part of a top-level `let` borrows from a guard `cn_g<n>` that a `drop` ends after its last use |
 
 ### targets/swift.md
 

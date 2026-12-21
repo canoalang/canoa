@@ -1,3 +1,2 @@
 main.cn:49:17  copy  cannot-move  one string?  names.get(1)
-main.cn:80:19  copy  cannot-move  a list of Todo  todos
-2 copies: cannot-move 2
+1 copy: cannot-move 1

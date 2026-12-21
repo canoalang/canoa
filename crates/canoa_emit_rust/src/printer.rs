@@ -1581,6 +1581,8 @@ struct Body<'a> {
     aliases: FxHashSet<LocalId>,
     /// The statement printed now may hold a borrow of a state cell to its end (section 7.5, rule 2).
     borrows: Cell<bool>,
+    /// The module state and the alias whose guard the value printed now reads (section 7.5, rule 6).
+    guard: Cell<Option<(ItemRef, LocalId)>>,
 }
 
 impl<'a> Body<'a> {
@@ -1633,6 +1635,7 @@ impl<'a> Body<'a> {
             element_views,
             aliases,
             borrows: Cell::new(false),
+            guard: Cell::new(None),
         }
     }
     /// The local holds a reference in the form of a read-only parameter.
@@ -2089,7 +2092,7 @@ impl<'a> Body<'a> {
                 // A cell that the body only reads and writes needs no `Rc`; a cell that the body captures again
                 // takes the clone that the capture binds (TGT3, "Reference counts").
                 w.text(&match *self.ty(local.ty) {
-                    Type::Cell(_) if view && names_cell(&func.body, param.local) => {
+                    Type::Cell(_) if view && names_cell(&func.body.stmts, param.local) => {
                         self.type_text(local.ty, false)
                     }
                     Type::Cell(inner) if view => {
@@ -2136,21 +2139,31 @@ impl<'a> Body<'a> {
         w.text("{");
         w.indented(|w| {
             let mut index = 0;
+            // The guards of section 7.5, rule 6, with the statement after which each ends.
+            let mut guards = Vec::new();
             while let Some(stmt) = block.stmts.get(index) {
+                if let Some((local, _)) = self.guarded(stmt) {
+                    guards.push((held_to(&block.stmts, index, local), local));
+                }
                 w.newline();
                 if self.collect_map(w, &block.stmts[index..]) {
                     index += 2;
-                    continue;
-                }
-                if let Some(update) = self.map_update(&block.stmts[index..]) {
+                } else if let Some(update) = self.map_update(&block.stmts[index..]) {
                     w.mapped(block.stmts[index + update.end].origin, |w| {
                         self.print_map_update(w, &block.stmts[index..], &update)
                     });
                     index += update.end + 1;
-                    continue;
+                } else {
+                    w.mapped(stmt.origin, |w| self.stmt(w, stmt));
+                    index += 1;
                 }
-                w.mapped(stmt.origin, |w| self.stmt(w, stmt));
-                index += 1;
+                guards.retain(|&(last, local)| {
+                    if last < index {
+                        w.newline();
+                        w.text(&format!("::std::mem::drop({});", guard_name(local)));
+                    }
+                    last >= index
+                });
             }
         });
         w.newline();
@@ -2271,6 +2284,8 @@ impl<'a> Body<'a> {
             || !closure_safe(steps, *result, false, &mut Vec::new())
             || !closure_value(pushed, *result, false, &[])
             || assigns_outer(steps, &mut Vec::new())
+            // A guard ends in a block (section 7.5, rule 6).
+            || steps.iter().any(|step| self.guarded(step).is_some())
         {
             return false;
         }
@@ -2313,10 +2328,42 @@ impl<'a> Body<'a> {
         self.borrows.set(before);
     }
 
+    /// The `let` of an alias of a part of module state, and the state: the alias reads a guard (section 7.5, rule 6).
+    fn guarded(&self, stmt: &Stmt) -> Option<(LocalId, ItemRef)> {
+        match &stmt.kind {
+            StmtKind::Let {
+                local,
+                init:
+                    Some(Expr {
+                        kind:
+                            ExprKind::Use {
+                                place:
+                                    Place {
+                                        root: Root::State(item),
+                                        ..
+                                    },
+                                how: Use::Store(StoreMark::Alias),
+                            },
+                        ..
+                    }),
+            } if self.state_cell(*item) => Some((*local, *item)),
+            _ => None,
+        }
+    }
+
     fn stmt_text(&self, w: &mut CodeWriter, stmt: &Stmt) {
         match &stmt.kind {
             StmtKind::Let { local: id, init } => {
                 let local = self.local(*id);
+                let guard = self.guarded(stmt).map(|(_, item)| (item, *id));
+                if let Some((item, _)) = guard {
+                    w.text(&format!(
+                        "let {} = {}();",
+                        guard_name(*id),
+                        self.state_accessor(item, "view")
+                    ));
+                    w.newline();
+                }
                 w.text(if local.changed { "let mut " } else { "let " });
                 w.mapped(local.origin, |w| w.text(&spell(&local.name)));
                 match init {
@@ -2326,7 +2373,9 @@ impl<'a> Body<'a> {
                             w.text(": ");
                             w.text(&self.type_text(local.ty, true));
                             w.text(" = ");
+                            self.guard.set(guard);
                             self.expected(w, init, At::Any, Want::View, local.ty);
+                            self.guard.set(None);
                             w.text(";");
                             return;
                         }
@@ -2738,6 +2787,10 @@ impl<'a> Body<'a> {
             Root::State(item) if self.state_cell(item) => {
                 if mutable {
                     format!("(*{}())", self.state_accessor(item, "change"))
+                } else if let Some((guarded, local)) = self.guard.get()
+                    && guarded == item
+                {
+                    format!("(*{})", guard_name(local))
                 } else if self.views_state(place)
                     || self.borrows.get()
                         && !place.steps.is_empty()
@@ -3599,7 +3652,7 @@ impl<'a> Body<'a> {
                     let ty = func.locals[param.local].ty;
                     let view = match self.ty(ty) {
                         _ if self.m.ir.classes[ty] == canoa_ir::TypeClass::Plain => "",
-                        Type::Cell(_) if names_cell(&func.body, param.local) => {
+                        Type::Cell(_) if names_cell(&func.body.stmts, param.local) => {
                             args.push(format!("cn_c{index}.clone()"));
                             continue;
                         }
@@ -5679,8 +5732,8 @@ fn written(fixed: Fixed) -> (&'static str, &'static str) {
 
 /// A function value of the type `ty` that makes one call. The future of an `async` one owns what
 /// the closure holds, so each call takes its own `held` values.
-/// Whether `block` names the cell `local` itself, not only its content: a capture or an argument of the cell.
-fn names_cell(block: &Block, local: LocalId) -> bool {
+/// Whether `stmts` name the cell `local` itself, not only its content: a capture or an argument of the cell.
+fn names_cell(stmts: &[Stmt], local: LocalId) -> bool {
     fn bare(place: &Place, local: LocalId) -> bool {
         place.root == Root::Local(local)
             && !matches!(place.steps.first(), Some(canoa_ir::Step::Cell))
@@ -5696,18 +5749,57 @@ fn names_cell(block: &Block, local: LocalId) -> bool {
             .into_iter()
             .any(|child| expr(child, local))
             || matches!(&value.kind, ExprKind::Match { arms, .. } if arms.iter().any(|arm| {
-                matches!(&arm.value, ArmValue::Leave(body) if names_cell(body, local))
+                matches!(&arm.value, ArmValue::Leave(body) if names_cell(&body.stmts, local))
             }))
     }
-    block.stmts.iter().any(|stmt| {
+    stmts.iter().any(|stmt| {
         matches!(&stmt.kind, StmtKind::Assign { place, .. } if bare(place, local))
             || canoa_ir::walk::statement_values(stmt)
                 .into_iter()
                 .any(|value| expr(value, local))
             || canoa_ir::walk::child_blocks(stmt)
                 .into_iter()
-                .any(|block| names_cell(block, local))
+                .any(|block| names_cell(&block.stmts, local))
     })
+}
+
+/// The name of the guard of the alias `local` (section 7.5, rule 6).
+fn guard_name(local: LocalId) -> String {
+    format!("cn_g{}", local.index())
+}
+
+/// The statement of `stmts` after which the guard of the alias `local`, declared by `stmts[at]`, ends: the last
+/// that names the alias or an alias that takes its reference from it (section 7.5, rule 6).
+fn held_to(stmts: &[Stmt], at: usize, local: LocalId) -> usize {
+    let mut aliases = vec![local];
+    let mut last = at;
+    for (index, stmt) in stmts.iter().enumerate().skip(at + 1) {
+        // An alias is no cell, so each of its uses names it bare.
+        if !aliases
+            .iter()
+            .any(|&alias| names_cell(std::slice::from_ref(stmt), alias))
+        {
+            continue;
+        }
+        last = index;
+        if let StmtKind::Let {
+            local,
+            init: Some(init),
+        } = &stmt.kind
+            && let ExprKind::Use {
+                place:
+                    Place {
+                        root: Root::Local(from),
+                        ..
+                    },
+                how: Use::Store(StoreMark::Alias),
+            } = init.kind
+            && aliases.contains(&from)
+        {
+            aliases.push(*local);
+        }
+    }
+    last
 }
 
 /// Whether `stmts` can run inside a closure (`collect_map`): no jump leaves them, nothing waits, tries or

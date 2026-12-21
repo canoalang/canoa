@@ -290,6 +290,7 @@ The printer writes the made names of the IR (`../toolchain/ir.md`, section 12.5)
 | `Test { index }` | `cn_test_<index>` (CD-rust-9) |
 | hidden parameter | `cn_p<i>_<k>` |
 | lazy cell | `cn_cell_<x>`, `cn_get_<x>` |
+| guard of an alias of module state | `cn_g<n>`, with the number of the local of the alias (section 7.5, rule 6) |
 | body of a `public` function | `cn_b_<name>` |
 | check line, host wrapper | `cn_check_<name>`, `cn_x_<name>` |
 | start function | `cn_main` |
@@ -1603,13 +1604,23 @@ A **cell** holds a value that more than one place can write (TGT3):
 | a local with `LocalRepr::StackCell`: a cell for one call (VAL7; `../toolchain/ir.md`, section 6.3, rule 7) | `std::cell::Cell<T>` for a plain type, `std::cell::RefCell<T>` for another type, on the stack with no `Rc`: `let n: std::cell::Cell<i64> = std::cell::Cell::new(0i64);`; each closure borrows it, and reads and writes follow the rules below |
 | any other local that a called lambda (an `impl FnMut` argument) writes | a plain `let mut`; the closure borrows it |
 
-Reads and writes of a `Cell` are `c.get()` and `c.set(v')`. A `RefCell` follows these rules, so no borrow is held across a call (execution.md, section 5.10, point 4; TGT3):
+Reads and writes of a `Cell` are `c.get()` and `c.set(v')`. A `RefCell` follows these rules, so no borrow meets a write of its cell: rules 1 to 5 hold no borrow across a call, and rule 6 holds one only across code that does not write the cell (execution.md, section 5.10, point 4; TGT3):
 
 1. A copy of the value prints `cn_rt::read(c)`, which ends the borrow before it returns.
 2. A view prints `c.borrow()` only when the statement that holds it has no call of user code, no call of a function value and no `await` after the borrow. Else the IR has a copy mark there (VAL8), and the printer writes rule 1.
 3. A write prints `*c.borrow_mut() = v';`. Rust evaluates `v'` before the borrow.
 4. A change in place prints the form of the member (section 13) with `c.borrow_mut()` in place of the receiver: `c.borrow_mut().clear();` for a native method, and `cn_rt::push(&mut c.borrow_mut(), a');` for a runtime function that takes `&mut xs`. When an argument holds a call of user code, a function value, an `await` or a use of the same cell, the printer first binds it: `{ let cn_a1: T = a'; cn_rt::push(&mut c.borrow_mut(), cn_a1); }` (CD-rust-6).
 5. `legalize` splits a read of a cell out of a statement that writes the same cell (row 16 of the target table), so rules 1 to 4 never meet a read and a write of one cell in one statement.
+6. A `const` alias of a part of a top-level `let` (`Store(Alias)` from a place whose root is the binding, section 9) holds its borrow in a guard, so it lives across calls. Before the alias the printer writes `let cn_g<n> = <the view of the cell>;` (section 5.7), where `<n>` is the number of the local of the alias in the IR, and the alias takes its reference from the guard. After the statement of the alias's block that holds the last use of the alias, or of an alias that takes its reference from it, the printer writes `::std::mem::drop(cn_g<n>);`, which ends the borrow. A `return`, `break` or `continue` that leaves the block ends it with the block. The pass makes the alias only when no node from the alias to the end of that statement may change the binding (`../language/values-and-ownership.md`, section 9.8), so every other borrow of the cell while the guard lives is a read, which a `RefCell` allows next to the guard. A part of a local cell is never an alias. Program 8 of `../language/values-and-ownership.md`, section 12.8 (CD-rust-25):
+
+```rust
+let cn_g7 = cn_rt::state(&QUEUE).borrow();
+let head: &Job = &cn_g7[0];
+note(...);                 // `note` writes only `log`
+cn_rt::print(|cn_o| ...);  // the last use of `head`
+::std::mem::drop(cn_g7);
+// `sizeThen(queue, grow())` follows: `grow` writes `queue` after the borrow has ended
+```
 
 ## 8. Numbers
 
@@ -1653,7 +1664,7 @@ The ownership pass marks each use and each store (`Use`, `StoreMark`; VAL4 to VA
 | `Use::Read`, a view (read-only argument, receiver, operand) | `&x` for a `String`, a `Vec`, a record; `x` when `x` is already a reference; `x.as_deref()` for `Option<String>` to `Option<&str>`; `x.as_ref()` for `Option<T>` to `Option<&T>` |
 | `Store(Plain)` | `x` (a `Copy` value) |
 | `Store(Move)` | `x`: Rust moves the local. A field of a local that is dead after the move prints `x.f` |
-| `Store(Alias)` | a shared reference to the place: `&x`; `x.as_deref()` from an `Option<String>`, `x.as_ref()` from an `Option<T>`; the reference itself when the source is already one (`let first: &Item = match items.get(0) { ... }`, `let note: &str = item.note.as_deref().unwrap_or("no note");`, section 15.2). An `&` argument is not a store: it prints `&mut x` (next table) |
+| `Store(Alias)` | a shared reference to the place: `&x`; `x.as_deref()` from an `Option<String>`, `x.as_ref()` from an `Option<T>`; the reference itself when the source is already one (`let first: &Item = match items.get(0) { ... }`, `let note: &str = item.note.as_deref().unwrap_or("no note");`, section 15.2); from a part of a top-level `let`, a reference into the guard of section 7.5, rule 6, which ends after the last use: `let head: &Job = &cn_g7[0];` (CD-rust-25). An `&` argument is not a store: it prints `&mut x` (next table) |
 | `Store(Share)` | `std::rc::Rc::clone(&f)` for a function value; `t.clone()` for a `CnTask` and for an `extern type` (both are handles) |
 | `Store(Copy(reason))` | `x.clone()` (CD-rust-24); `x.to_string()` from a `&str`; `x.to_vec()` from a `&[T]`; `x.cloned()` from an `Option<&T>` |
 | `Store(Copy(reason))` in a read context (`copy-before`) | the view of the copy: `&x.clone()` (CD-rust-24); `&cn_rt::read(c)` for a cell (section 7.5, rule 1) |
@@ -4857,6 +4868,7 @@ All checks ran with rustc 1.100.1 on x86-64 Linux, with `-D warnings`. The build
 | CD-rust-22 | In an intrinsic row, a lambda argument is printed in parentheses and called inside the printed closure: `(\|x: &T\| ...)(cn_v)`; a function name `g(cn_v)`; a parameter or value `f(cn_v)`. | The rows of section 13 need one meaning for `f(cn_v)`; rustc inlines the inner closure and coerces `&&T` to `&T` (section 16). | 13 |
 | CD-rust-23 | The outer parentheses of a printed form stand only where it is an operand, a receiver or the operand of a cast; everywhere else they are dropped. | rustc rejects them under `-D warnings` as a `let` value, an argument, a `return` value, a closure body, a condition, a `match` subject and an index (`unused_parens`), and needs them before `<` after a cast (section 16). | 7.2, 8, 13 |
 | CD-rust-24 | A copy of a value whose type has `TypeDecl::clone_method` is printed `Clone::clone(r)`, not `<e>.clone()`. | An inherent method `clone` comes before the trait method and gave another value (section 16). | 3.5, 7, 9 |
+| CD-rust-25 | A `const` alias of a part of a top-level `let` takes its reference from a guard `cn_g<n>` of the view of the cell, and `::std::mem::drop(cn_g<n>);` follows the statement of its block that holds its last use or the last use of an alias that takes its reference from it. | The owner adopted alternative (a) of conflict C12 (2026-12-21): the alias of program 8 of values-and-ownership.md, section 12.8 is an alias on all four targets, and a `Ref` that lives to the end of its block made a later write in that block panic "already borrowed". The pass checks the same span (values-and-ownership.md, CD-ownership-42). | 3.7, 7.5, 9 |
 
 ## 18. Problems found in decisions and chapters
 

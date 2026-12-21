@@ -1,6 +1,5 @@
 main.cn:8:14  copy  cannot-move  one int[]?  rows
 main.cn:17:14  copy  cannot-move  one int[]?  rows
-main.cn:24:39  copy  cannot-move  a map of string to int[]  shared
 main.cn:29:14  copy  cannot-move  one int[]?  rows
 main.cn:34:14  copy  cannot-move  one int[]?  shared
 main.cn:39:17  copy  cannot-move  one Map<string, Row>?  deep
@@ -16,4 +15,4 @@ main.cn:47:9  copy  cannot-move  one Row?  deep.get(1)!
 main.cn:50:9  copy  cannot-move  one Box?  boxes
 main.cn:51:9  copy  cannot-move  one Box?  boxes
 main.cn:52:3  copy  cannot-move  one Box?  boxes
-18 copies: cannot-move 18
+17 copies: cannot-move 17

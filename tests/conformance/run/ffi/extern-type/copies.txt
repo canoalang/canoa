@@ -9,7 +9,7 @@ main.cn:76:44  copy  used-later  one Counter  a
 main.cn:87:18  copy  used-later  one Counter  a
 main.cn:92:16  copy  capture  one Counter  () => add(a, 100)
 main.cn:97:8  copy  used-later  one Counter  a
-main.cn:98:16  copy  cannot-move  one Counter?  last
+main.cn:98:16  copy  shared-across-call  one Counter?  last
 main.cn:102:57  copy  used-later  one Counter  a
 main.cn:103:15  copy  used-later  one Holder<string>  holder
-14 copies: used-later 11, cannot-move 1, param-stored 1, capture 1
+14 copies: used-later 11, param-stored 1, shared-across-call 1, capture 1

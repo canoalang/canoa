@@ -242,6 +242,10 @@ pub(super) struct Graph<'a> {
     pub reads: Vec<u32>,
     /// The locals that change after their first value.
     pub changed: Vec<bool>,
+    /// The node after each statement, by block.
+    ends: Vec<Vec<NodeId>>,
+    /// The block of each `let`.
+    homes: FxHashMap<LocalId, usize>,
 }
 
 struct Frame {
@@ -308,6 +312,8 @@ impl<'a> Graph<'a> {
                 called: vec![false; locals.len()],
                 reads: vec![0; locals.len()],
                 changed: vec![false; locals.len()],
+                ends: Vec::new(),
+                homes: FxHashMap::default(),
             },
             ir,
             locals,
@@ -542,6 +548,20 @@ impl<'a> Graph<'a> {
             .collect()
     }
 
+    /// The nodes from the declaration of a `let` to the end of the statement of its block that holds its last
+    /// use, where Rust ends the guard of an alias of module state (section 9.8).
+    pub fn held(&self, local: LocalId, declared: NodeId) -> Live {
+        let ends = &self.ends[self.homes[&local]];
+        let last = self
+            .mentions(Root::Local(local))
+            .last()
+            .map_or(declared, |&at| at.max(declared));
+        Live {
+            nodes: declared + 1..ends[ends.partition_point(|&end| end <= last)],
+            last: None,
+        }
+    }
+
     /// `true` when the node needs the value of `place`, `false` when it replaces the value.
     fn reads(&self, node: NodeId, place: &Path) -> Option<bool> {
         let node = &self.nodes[node];
@@ -683,8 +703,15 @@ impl<'a> Builder<'a, '_> {
     }
 
     fn block(&mut self, block: &'a Block) {
+        let home = self.graph.ends.len();
+        self.graph.ends.push(Vec::with_capacity(block.stmts.len()));
         for statement in &block.stmts {
+            if let StmtKind::Let { local, .. } = statement.kind {
+                self.graph.homes.insert(local, home);
+            }
             self.stmt(statement);
+            let end = self.graph.nodes.len();
+            self.graph.ends[home].push(end);
         }
     }
 

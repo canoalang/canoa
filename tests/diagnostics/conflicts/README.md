@@ -302,6 +302,16 @@ already print the alias for free. Owner: the language lead (values-and-ownership
 §12.8 and rust §7.5); implementation follows in M2-16 with the lab case as its
 regression.
 
+**Decision (2026-12-21).** The owner adopted (a). Rule 6 of rust.md 7.5 (CD-rust-25) holds the borrow of a `const`
+alias of a part of a top-level `let` in a guard `cn_g<n>` and drops it after the statement of the alias's block
+that holds its last use; values-and-ownership 9.8 (CD-ownership-42) makes the range of such an alias run to the
+end of that statement, so a write of the binding there makes it a copy on every target. `const head = queue[0]`
+of program 8 is an alias: `run/ownership/08-self-change` has the five copies of 12.8. Tests:
+`crates/canoa_project/tests/state_alias.rs` and `run/ownership/state-alias` (an alias across a call then a push,
+a chain of aliases, a last use in an `if` with a write after it, a loop, a `match` arm that writes); without the
+range check the Rust program traps "already borrowed". Ten other `copies.txt` lose a copy or change its reason;
+every run passes on four targets in five modes.
+
 ## C13 — A generic declaration with an unused type parameter has no Rust form
 
 [types-and-checking §10.1](../../../spec/language/types-and-checking.md) puts
@@ -652,6 +662,7 @@ run case passes; the swiftpm example is regenerated. Here, medians of three runs
 | L5 uses 20 distinct current conformance programs, not 20 legacy ports | M1-06, PR #15 | tests/gates/l5.txt; recorder checks selection, 20 distinct source hashes, each target and trap coverage |
 | macOS host changes from macos-15 to xcode-27 with Swift 6.4.2/SDK and budgets retained | M1-06, PR #15 | CD-testing-47 and index updated; failed old-host artifact retained; final Linux/macOS/Windows and core-Wasm jobs passed |
 | C16 (b), C17 (c), C18 (c): the errors CN4014 `boundary-amp-function`, CN4015 `boundary-json-constraint` and CN2625 `try-generic-error` | M4-02, M2-11, 2026-12-21 | interop 10.1 rules 12 and 13, ERR1; pages and `tests/check/` cases; 678 check cases pass; diagnostic coverage 349 of 349 |
+| C12 (a): a Rust guard for an alias of a top-level `let`, dropped after the statement of its last use | M2-16, 2026-12-21 | rust.md 7.5 rule 6 (CD-rust-25), values-and-ownership 9.8 (CD-ownership-42); `state_alias.rs`, `run/ownership/state-alias`, `08-self-change` with five copies |
 | C22 (a) and (d): Swift template values with `string` and `int` holes as interpolation; `cnStrEq` answers `true` for the same representation | M2-12, M2-18, 2026-12-21 | ir 11.4 row 18 (CD-ir-47), swift.md 7.7 (CD-swift-42), numbers-and-text **`cnStrEq`**; emitter, lowering and runtime tests; map-cache 1.22 here |
 | C14 (a): the lambdas of a chain that only overflow count as one lambda that is not quiet; a `%` by a literal other than 0 is quiet | M2-16, 2026-12-21 | ir 10.2.10 and CD-ir-25; `chain_node` in `canoa_lower`; `run/std/chain-nodes`, `run/traps/chain-overflow` |
 | C20 (a) with (b): a service reference per dev server from `configResolved` to `closeServer`; `config` releases before it throws | M4-07, 2026-12-21 | npm-and-vite 6.2 and `npm/canoa/src/vite.ts`; `npm/canoa/test/vite.test.ts` (12 tests); `npm/test_plugins.py` |

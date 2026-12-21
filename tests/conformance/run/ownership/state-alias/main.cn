@@ -1,0 +1,68 @@
+// C12: a `const` alias of a part of a top-level `let` lives across calls that do not write the binding. Rust
+// holds the borrow in a guard that ends after the statement of the last use (rust.md, section 7.5, rule 6), so a
+// later write of the binding in the same block does not panic "already borrowed".
+enum Kind {
+  Plain,
+  Named(label: string),
+}
+
+type Job = { id: int, kind: Kind, tags: string[] }
+
+let queue: Job[] = []
+let log: string[] = []
+
+fn note(text: string) {
+  log.push(text)
+}
+
+fn grow(): int {
+  queue.push({ id: queue.length + 1, kind: .Plain, tags: [] })
+  return queue.length
+}
+
+export fn main() {
+  queue.push({ id: 1, kind: .Named("x"), tags: ["a", "b"] })
+
+  // An alias across `note`, which writes only `log`; then `queue` changes in the same block.
+  const head = queue[0]
+  note(`head ${head.id}`)
+  print(`${head.id} ${log.length}`)
+  queue.push({ id: 2, kind: .Plain, tags: [] })
+  print(queue.length)
+
+  // An alias of an alias: the guard of `first` lives to the last use of `tags`.
+  const first = queue[0]
+  const tags = first.tags
+  note(`tag ${tags[0]}`)
+  print(`${tags.length} ${tags[1]}`)
+  print(grow())
+
+  // The last use stands in an `if` whose `grow()` writes `queue` after it: `second` is a copy.
+  const second = queue[1]
+  if (second.id > 0) {
+    print(second.id)
+    grow()
+  }
+  print(`${queue.length} ${log.length}`)
+
+  // A guard in a loop body ends in each round, before the write of the round.
+  for (const i of 0..<2) {
+    const job = queue[i]
+    note(`job ${job.id}`)
+    queue[i].id = job.id * 10
+  }
+  print(`${queue[0].id} ${queue[1].id} ${log.length}`)
+
+  // The subject of a `match` views `third`, and an arm writes `queue`: the subject is a copy.
+  const third = queue[0]
+  match (third.kind) {
+    .Named(label) => {
+      print(label)
+      grow()
+    }
+    _ => {
+      print("plain")
+    }
+  }
+  print(queue.length)
+}

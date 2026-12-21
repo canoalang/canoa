@@ -1,3 +1,3 @@
 main.cn:7:10  copy  cannot-move  one Result<State, string>  cached
-main.cn:24:17  copy  cannot-move  one Result<State, string>  cached
+main.cn:25:9  copy  cannot-move  one State  s
 2 copies: cannot-move 2

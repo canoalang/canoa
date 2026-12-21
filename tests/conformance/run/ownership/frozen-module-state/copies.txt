@@ -1,2 +1,2 @@
-main.cn:8:13  copy  cannot-move  one Theme  settings.theme
-1 copy: cannot-move 1
+main.cn:9:10  copy  capture  one Theme  () => t.level
+1 copy: capture 1
