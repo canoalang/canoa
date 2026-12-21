@@ -1,9 +1,8 @@
 main.canoa:27:16  copy  shared-across-call  one Item  items[0]
 main.canoa:29:16  copy  shared-across-call  one string  label
-main.canoa:32:12  copy  cannot-move  one string  items[0].name
 main.canoa:35:24  copy  shared-across-call  one Item  items[1]
 main.canoa:35:34  copy  shared-across-call  one string  label
 main.canoa:37:24  copy  shared-across-call  one Item  items[1]
 main.canoa:37:34  copy  shared-across-call  one string  label
 main.canoa:43:18  copy  shared-across-call  a list of int  count
-8 copies: cannot-move 1, shared-across-call 7
+7 copies: shared-across-call 7
