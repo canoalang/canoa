@@ -90,10 +90,9 @@ Uncommitted local work on top of `6a82859`; nothing here is a sign-off, and `tes
 - **Conflict C21 adopted (b).** numeric-loop-float bounds `n` with a branch that ends in `trap` and counts with
   a range loop, so Kotlin gets the `Int` counter of CD-numtext-14: 0.99 times the reference here, against 2.17
   with the `while` counter. Recount on Kotlin is inside its budget here (1.45 against 1.5).
-- **Conflict C20.** Two restarts of Vite in the normative code of npm-and-vite 6.2 break section 5.7 rule 4
-  and CD-npm-44: inline plugins release the service on restart, and a failed restart sends no `shutdown`
-  on close. It waits for the tooling lead. The plugin and Bun rows of section 11 pass otherwise
-  (`npm/canoa/test/`), and no `canoa service` process outlives a run.
+- **Conflict C20 adopted ((a) with (b)).** The Vite plugin holds the service for each dev server from
+  `configResolved` to `closeServer` (Vite 8.3 or later) and releases it before `config` throws, so inline plugins
+  keep one service across a restart and a failed restart still sends `shutdown` on close (npm-and-vite 5.7, 6.2).
 - **Editor features follow editors-and-lsp 3.** Completion rows 1 to 9 with their groups, order, item fields and
   resolve; hover of `impl` methods and type parameters; definition as a list of locations; signature help with no
   `)`; symbol ranges from the doc comment; heads from the source text. 49 in-memory scenes and the stdio test pin

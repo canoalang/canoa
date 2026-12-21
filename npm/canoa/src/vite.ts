@@ -47,12 +47,19 @@ export default function canoa(): Plugin {
       if (env.isPreview) return;
       const root = path.resolve(user.root ?? process.cwd());
       dir = findProject(root);
-      project = await use().request<Project>("project");
-      if (project.version !== VERSION && !process.env["CANOA_BINARY"]) {
-        throw new Error(`canoa: the executable is version ${project.version} and the package canoa is ${VERSION}. Run the install again.`);
+      try {
+        project = await use().request<Project>("project");
+        if (project.version !== VERSION && !process.env["CANOA_BINARY"]) {
+          throw new Error(`canoa: the executable is version ${project.version} and the package canoa is ${VERSION}. Run the install again.`);
+        }
+        const stops = project.diagnostics.filter((d) => d.severity === "error" && (env.command === "build" || d.code.startsWith("CN5")));
+        if (stops.length > 0) throw new Error(stops.map((d) => `${d.path}:${d.line}:${d.column + 1}: ${describe(d)}`).join("\n"));
+      } catch (error) {
+        // A config that throws gets no closeBundle, so it releases the service of `use` here (section 5.7, rule 4).
+        service = undefined;
+        release(dir);
+        throw error;
       }
-      const stops = project.diagnostics.filter((d) => d.severity === "error" && (env.command === "build" || d.code.startsWith("CN5")));
-      if (stops.length > 0) throw new Error(stops.map((d) => `${d.path}:${d.line}:${d.column + 1}: ${describe(d)}`).join("\n"));
       const sources = project.packages.slice(1).map((p) => p.src);
       return {
         optimizeDeps: { include: project.optimize },
@@ -65,6 +72,8 @@ export default function canoa(): Plugin {
 
     configResolved(config) {
       mode = config.mode === "production" ? "release" : "debug";
+      // Each dev server (not `vite preview`, which has no project) holds the service until its closeServer (CD-npm-44).
+      if (config.command === "serve" && project) acquire(dir);
     },
 
     configureServer(server) {
@@ -130,6 +139,10 @@ export default function canoa(): Plugin {
         this.environment.hot.send({ type: "full-reload" });
       }
       return [];
+    },
+
+    closeServer() {
+      release(dir);
     },
 
     closeBundle() {

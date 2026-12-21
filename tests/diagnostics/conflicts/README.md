@@ -530,6 +530,16 @@ server, so a plugin object that Vite reuses holds one reference per server; (b) 
 of `config`; (c) state the inline form as unsupported for restarts. Recommendation: (a) with (b). Owner: the
 tooling lead (TOOL10); the code of section 6.2 changes with it.
 
+**Decision (2026-12-21).** The owner adopted (a) with (b). `configResolved` acquires the service for each dev
+server and the Vite hook `closeServer` (Vite 8.3 and later, so the peer range of `canoa` is now `>=8.3.0`)
+releases it; `closeBundle` still releases the reference of `use()`; `config` releases before it throws. Section 6.2
+and `npm/canoa/src/vite.ts` stay line for line; sections 3.3, 5.7 (rule 4), 6.3, 11 and CD-npm-44 follow.
+`npm/canoa/test/vite.test.ts` runs the restart for a config file and for inline plugins (no `shutdown` between the
+two servers) and a restart that fails on a CN5xxx error, then `close` sends one `shutdown`; 4 of its tests failed
+before the change, 12 of 12 pass, and `npm/test_plugins.py` finds no service left. Still open, older than this
+change: with inline plugins a failed restart keeps the CN5xxx answer in `project`, so fixing `canoa.json` does not
+restart the server again (a config file does).
+
 ## C21 — A `while` counter is a `Long` on Kotlin, which misses the numeric-loop-float budget
 
 `benchmarks/numeric-loop-float/main.cn` counts with `let i = 0 ... while (i < n) { ...; i += 1 }`. Only a range
@@ -606,6 +616,7 @@ and the language lead for the paragraph **`cnStrEq`**.
 | --- | --- | --- |
 | L5 uses 20 distinct current conformance programs, not 20 legacy ports | M1-06, PR #15 | tests/gates/l5.txt; recorder checks selection, 20 distinct source hashes, each target and trap coverage |
 | macOS host changes from macos-15 to xcode-27 with Swift 6.4.2/SDK and budgets retained | M1-06, PR #15 | CD-testing-47 and index updated; failed old-host artifact retained; final Linux/macOS/Windows and core-Wasm jobs passed |
+| C20 (a) with (b): a service reference per dev server from `configResolved` to `closeServer`; `config` releases before it throws | M4-07, 2026-12-21 | npm-and-vite 6.2 and `npm/canoa/src/vite.ts`; `npm/canoa/test/vite.test.ts` (12 tests); `npm/test_plugins.py` |
 | C21 (b): numeric-loop-float bounds `n` with a `trap` branch and counts with a range loop | M2-18, 2026-12-21 | `benchmarks/numeric-loop-float/main.cn`; Kotlin 0.99 here; the digest test of the loop references |
 
 Both decisions were explicitly supplied by the owner during M1-06. The

@@ -148,7 +148,7 @@ Every `package.json` of `npm/` holds the version `0.0.0` in the repository. The 
   },
   "files": ["bin", "lib"],
   "engines": { "node": ">=24" },
-  "peerDependencies": { "typescript": ">=6.0.0", "vite": "^8.0.0" },
+  "peerDependencies": { "typescript": ">=6.0.0", "vite": "^8.3.0" },
   "peerDependenciesMeta": { "typescript": { "optional": true }, "vite": { "optional": true } },
   "optionalDependencies": {
     "@canoa/cli-darwin-arm64": "0.1.0",
@@ -167,7 +167,7 @@ Rules:
 2. **Exact pins.** Each platform package is pinned to the exact version of `canoa`, never a range (TOOL9). A package manager installs only the platform package whose `os` and `cpu` match the machine. The list holds exactly the platform packages that the same release publishes (section 4.4, step 4): two at M4, six from M6 (section 4.5). So no version is pinned that the registry does not have. (CD-npm-13)
 3. **`engines`.** The floor is Node 24, the floor of TGT2. Node 24 has `process.execve`, and Vite 8 runs on it. One floor serves the generated code and the tools. (CD-npm-3)
 4. **`license`** is the proposal of O2. When the owner answers O2 in another way, every `package.json` of `npm/` takes that answer.
-5. **`vite`** is an optional peer dependency with the range `^8.0.0`. The plugin needs Vite 8: the hook filters, `this.environment`, `hotUpdate` and `moduleType` (`canoa-specs/survey/research-npm-vite.md`, sections 11 and 12).
+5. **`vite`** is an optional peer dependency with the range `^8.3.0`. The plugin needs Vite 8: the hook filters, `this.environment`, `hotUpdate` and `moduleType` (`canoa-specs/survey/research-npm-vite.md`, sections 11 and 12). It also needs the hook `closeServer`, which Vite 8.3.0 added (section 6.3).
 6. **`typescript`** is an optional peer dependency (TOOL9). Section 3.7 gives the range and the table of supported versions.
 7. **No `scripts`.** The package has no `preinstall`, `install`, `postinstall` or `prepare` script (section 3.6).
 
@@ -920,7 +920,7 @@ A panic inside a step is not an error answer (TOOL12). A panic in a file step (1
    | no `canoa.json` in the current folder, a missing `--stdio`, or another argument (section 5.1) | 2 |
    | a frame that cannot be read; a write to standard output that fails; a panic outside the steps outside every request (at the start or between two requests) or while `update` changes the workspace (`architecture.md`, section 16, rule 4) | 3 |
 
-4. **The client side.** One Node process has at most one service for each project folder: the plugin of the main build, the plugin of the worker build and the Bun loader share it through `acquire`, and the last `release` sends `shutdown` (section 6.2). (CD-npm-44) A client sends `shutdown` when Vite closes the server or ends the build, and then closes standard input. When the service ends for another reason, the client rejects every waiting request with the cause and starts a new service at the next request (section 6.2). The pipes do not keep the Node process alive while no request waits, so `vite build` ends without waiting for the service (section 6.2, `hold`).
+4. **The client side.** One Node process has at most one service for each project folder: the plugin of the main build, the plugin of the worker build and the Bun loader share it through `acquire`, and the last `release` sends `shutdown` (section 6.2). A plugin object holds the service while it uses it, and once more for each dev server, from `configResolved` to `closeServer`. Vite keeps the plugin object of inline plugins (`createServer({ configFile: false, plugins: [canoa()] })`) across `server.restart()`, so the reference of the new server keeps the service while the old server closes. (CD-npm-44) A client sends `shutdown` when Vite closes the server or ends the build, and then closes standard input. A `config` hook that throws gets no later hook, so it releases the service before it throws: a start or a restart that fails on an error of `project` also ends with `shutdown` when it leaves no other user. When the service ends for another reason, the client rejects every waiting request with the cause and starts a new service at the next request (section 6.2). The pipes do not keep the Node process alive while no request waits, so `vite build` ends without waiting for the service (section 6.2, `hold`).
 5. **No watching.** The service does not watch files; the plugin sends `update` (`architecture.md`, section 13.3).
 
 ### 5.8 The source map
@@ -995,7 +995,7 @@ The header line and the position comment have no segment. `export` maps to line 
 
 ## 6. The Vite plugin
 
-`canoa/vite` is a thin plugin (TOOL10). It keeps the ids of `.cn` and `.canoa` files, sends their paths to one service, and returns JavaScript with a source map. It needs Vite 8 (section 3.3, rule 5). The plugin is content of step M5 (CD-npm-14).
+`canoa/vite` is a thin plugin (TOOL10). It keeps the ids of `.cn` and `.canoa` files, sends their paths to one service, and returns JavaScript with a source map. It needs Vite 8.3 or later (section 3.3, rule 5). The plugin is content of step M5 (CD-npm-14).
 
 ### 6.1 Use
 
@@ -1232,12 +1232,19 @@ export default function canoa(): Plugin {
       if (env.isPreview) return;
       const root = path.resolve(user.root ?? process.cwd());
       dir = findProject(root);
-      project = await use().request<Project>("project");
-      if (project.version !== VERSION && !process.env["CANOA_BINARY"]) {
-        throw new Error(`canoa: the executable is version ${project.version} and the package canoa is ${VERSION}. Run the install again.`);
+      try {
+        project = await use().request<Project>("project");
+        if (project.version !== VERSION && !process.env["CANOA_BINARY"]) {
+          throw new Error(`canoa: the executable is version ${project.version} and the package canoa is ${VERSION}. Run the install again.`);
+        }
+        const stops = project.diagnostics.filter((d) => d.severity === "error" && (env.command === "build" || d.code.startsWith("CN5")));
+        if (stops.length > 0) throw new Error(stops.map((d) => `${d.path}:${d.line}:${d.column + 1}: ${describe(d)}`).join("\n"));
+      } catch (error) {
+        // A config that throws gets no closeBundle, so it releases the service of `use` here (section 5.7, rule 4).
+        service = undefined;
+        release(dir);
+        throw error;
       }
-      const stops = project.diagnostics.filter((d) => d.severity === "error" && (env.command === "build" || d.code.startsWith("CN5")));
-      if (stops.length > 0) throw new Error(stops.map((d) => `${d.path}:${d.line}:${d.column + 1}: ${describe(d)}`).join("\n"));
       const sources = project.packages.slice(1).map((p) => p.src);
       return {
         optimizeDeps: { include: project.optimize },
@@ -1250,6 +1257,8 @@ export default function canoa(): Plugin {
 
     configResolved(config) {
       mode = config.mode === "production" ? "release" : "debug";
+      // Each dev server (not `vite preview`, which has no project) holds the service until its closeServer (CD-npm-44).
+      if (config.command === "serve" && project) acquire(dir);
     },
 
     configureServer(server) {
@@ -1317,6 +1326,10 @@ export default function canoa(): Plugin {
       return [];
     },
 
+    closeServer() {
+      release(dir);
+    },
+
     closeBundle() {
       if (!service) return;
       service = undefined;
@@ -1332,14 +1345,15 @@ Both files compile with `tsc` 6.0.3 and 7.0.2 under the settings of section 3.9,
 
 | Hook | Filter | What it does |
 | --- | --- | --- |
-| `config` | none | Finds the project folder from the Vite root (`findProject`). Starts the service and sends `project`. Stops Vite with the errors of `project`: all of them in `vite build`, those of the project model (CN5xxx) in the dev server (section 6.8). Compares the versions (section 4.1). Returns the settings of section 6.6. Does nothing for `vite preview`, which serves built files. |
-| `configResolved` | none | Takes the build mode from the Vite mode (section 6.5). |
+| `config` | none | Finds the project folder from the Vite root (`findProject`). Starts the service and sends `project`. Stops Vite with the errors of `project`: all of them in `vite build`, those of the project model (CN5xxx) in the dev server (section 6.8). Compares the versions (section 4.1). Before it throws, it releases the service (section 5.7, rule 4). Returns the settings of section 6.6. Does nothing for `vite preview`, which serves built files. |
+| `configResolved` | none | Takes the build mode from the Vite mode (section 6.5). In the dev server, acquires the service once more, for this server (section 5.7, rule 4). `vite preview` has no `project`, so it acquires nothing. |
 | `configureServer` | none | Adds the source folder and the `canoa.json` of each package to the watcher of Vite, so a change in a dependency package reaches `hotUpdate`. |
 | `resolveId` | `id: /^virtual:canoa\/(?:runtime\|host)$/` | Resolves `virtual:canoa/runtime` to `\0virtual:canoa/runtime`, and `virtual:canoa/host` to the `src` of the first entry of `project.packages`, followed by `/host.ts`. |
 | `load` | `id: /^\0virtual:canoa\/runtime$/` | Sends `runtime` with the platform and the mode, and returns its code. |
 | `transform` | `id: /\.(?:cn\|canoa)$/` | Sends `transform` and returns `{code, map, moduleType: "js"}`, or reports the diagnostics (section 6.8). |
 | `hotUpdate` | none | Sends `update` for a change of a source or a `canoa.json`, invalidates the modules of `changed`, and reloads the page (section 6.7). |
-| `closeBundle` | none | Releases the service; the last user sends `shutdown`. Vite calls it at the end of `vite build` and when the dev server closes. |
+| `closeServer` | none | Releases the service of `configResolved`; the last user sends `shutdown`. Vite calls it one time for each dev server, when the server closes or restarts (Vite 8.3). |
+| `closeBundle` | none | Releases the service of `use`; the last user sends `shutdown`. Vite calls it at the end of `vite build` and when the dev server closes. |
 
 Rules:
 
@@ -1936,8 +1950,8 @@ The two Canoa files show the split of a web project: `greet.cn` is plain Canoa a
 | the starter | `npm/create-canoa/test/create.test.ts` (`node --test`), on Linux x64, with a stand-in executable in `CANOA_BINARY` | on a pseudo-terminal: each question of section 3.8 for a missing value, an empty answer takes the default, a wrong template asks again, Ctrl-C gives 130; without a terminal: no question, and the arguments reach `canoa new` unchanged; the status of `canoa new` passes through |
 | the service | `crates/canoa_lsp/tests/service.rs`, frames in memory | each method of section 5.4 on a fixture project; `changed` after an edit of a body, of a signature, of a removed file and of a `canoa.json`, after an edit that makes an error and after the edit that fixes it (with `virtual:canoa/runtime`); a protocol path under a symbolic link to a dependency folder; each error code of section 5.6; the exit codes of section 5.7; a panic in a step gives CN0001 and the next request is answered; a panic in a project step gives CN0001 at the root `canoa.json` in `project` and in the `transform` of each module, and the next `update` without it puts every module into `changed`; a panic outside the steps in a request gives -32603 with the message of `architecture.md`, section 16, rule 4, and the next request is answered; a panic while `update` changes the workspace ends the loop with 3; the root test of section 1 runs on path strings on every CI host: `C:/app` and `c:/lib` have one root, `C:/app` and `D:/lib` have two, `//srv/share/a` and `//SRV/Share/b` have one, `//srv/a/x` and `//srv/b/x` have two, `/home/a` and `/mnt/b` have one |
 | the source map | `crates/canoa_emit_ts`, a snapshot test | the `mappings` of section 5.8 for the sample, and for a file with a character outside ASCII inside a type |
-| the plugin, dev | `npm/canoa/test/vite.test.ts` with the real executable and a fixture project | `createServer`: `transformRequest` of a `.cn` id in `client` (platform `browser`) and `ssr` (platform `node`); the runtime by `virtual:canoa/runtime`; an edit gives one `update` for two environments, invalidates the module and sends one `full-reload`; an edit of a comment sends none; an error gives `loc` and `frame`; a program error at the start lets the server start, and a CN5xxx error stops it; a change of `canoa.json` restarts the server; `close` sends `shutdown`; a dependency package outside the root folder calls and re-exports a host function, and `host.ts` runs once |
-| the plugin, build | the same file | `vite build` writes `dist/` with mode `release`, a worker chunk, and exits; the service ends with 0; a program error stops the build in `config` with every error; a dependency package outside the root folder calls and re-exports a host function, and `host.ts` runs once |
+| the plugin, dev | `npm/canoa/test/vite.test.ts` with the real executable and a fixture project | `createServer`: `transformRequest` of a `.cn` id in `client` (platform `browser`) and `ssr` (platform `node`); the runtime by `virtual:canoa/runtime`; an edit gives one `update` for two environments, invalidates the module and sends one `full-reload`; an edit of a comment sends none; an error gives `loc` and `frame`; a program error at the start lets the server start, and a CN5xxx error stops it and sends `shutdown`; a change of `canoa.json` restarts the server, with a config file and with inline plugins, with one service and no `shutdown` between the two servers; a restart that fails on a CN5xxx error keeps the old server, and its `close` sends `shutdown`; `close` sends `shutdown`; a dependency package outside the root folder calls and re-exports a host function, and `host.ts` runs once |
+| the plugin, build | the same file | `vite build` writes `dist/` with mode `release`, a worker chunk, and exits; the service ends with 0; a program error stops the build in `config` with every error and sends `shutdown`; a dependency package outside the root folder calls and re-exports a host function, and `host.ts` runs once |
 | the Bun loader | `npm/canoa/test/bun/`, with Bun 1.4 | `bun src/entry.ts` and `bun test` through the preload; an error stops the import with the text of section 7; Bun exits; a dependency package outside the root folder calls and re-exports a host function, and `host.ts` runs once |
 | the mirror | `tests/mirror/`, with every version of the table of section 3.7 | `canoa sync` writes the files of section 8.1 for a fixture with a dependency package, a re-export, a type-only re-export, a runtime type and a `host.ts` type; `tsc --noEmit` passes; a file with a wrong use gives the expected TS code at the expected line |
 | the template | `ci/examples.sh` | `canoa new t --template web --ext cn` and `--ext canoa`; `npm install` against the local registry of section 4.4; `npm test`, `npm run check`, `npm run build`; then a fresh clone of the result with `npm install` and `npm run check` |
@@ -2023,7 +2037,7 @@ Not run: a build of the executables, static musl and glibc builds, macOS, Window
 | CD-npm-41 | The template holds `.canoa/api/ts.txt` with the line `canoa-api 1 ts`. | No warning of a missing file at the first check. |
 | CD-npm-42 | The TypeScript stage of `canoa check` writes `.canoa/tsconfig.json` first when its bytes differ. | A fresh clone has no such file, and the check folder extends it. |
 | CD-npm-43 | The plugin ignores `.canoa/**` in the watcher and adds every package source folder and `canoa.json`. | The mirror writes must not start updates; dependencies live outside the root. |
-| CD-npm-44 | One process has one service for each project folder, shared by `acquire` and `release`. | The worker build and the restart reuse it. |
+| CD-npm-44 | One process has one service for each project folder, shared by `acquire` and `release`; each dev server holds it from `configResolved` to `closeServer`, and a `config` that throws releases it first. | The worker build and the restart reuse it, also a restart that keeps the plugin object; a failed start or restart still ends with `shutdown`. |
 | CD-npm-45 | The tests of section 11 are added to CI. | Each rule of this chapter has a test. |
 | CD-npm-46 | Before 0.1 the releases of M4 and M5 have the versions `0.0.<n>` and go to `latest`; the placeholder of the first publish is `0.0.0`. | `npm create canoa@latest` must work from M4, and a pre-release version goes to `next`. |
 | CD-npm-47 | Each `project` answers from the current workspace; with a CN5xxx error, `packages` and `optimize` are empty and `serverPlatform` is `node`. | A restart of Vite after a change of `canoa.json` needs the new packages. |

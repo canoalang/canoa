@@ -159,36 +159,64 @@ test("dev: a program error lets the server start, and the error gives loc and fr
   }
 });
 
-test("dev: an error of the project model (CN5xxx) stops the server", async () => {
+test("dev: an error of the project model (CN5xxx) stops the server, and the service gets shutdown", async () => {
   const root = project({ "canoa.json": canoaJson("gone", { dependencies: { gone: "../gone" } }), "src/main.cn": GREET });
+  const mark = calls.length;
   await assert.rejects(serve(config(root)), (error: Error) => {
     assert.match(error.message, new RegExp(`^${escape(root)}/canoa\\.json:\\d+:\\d+: CN5\\d{3}: `));
     return true;
   });
+  assert.deepEqual(calls.slice(mark).map((c) => c.method), ["project", "shutdown"], "config releases the service before it throws");
+  assert.equal(await exited(calls.at(-1)!.child), 0);
 });
 
-test("dev: a change of canoa.json restarts the server once, with one service", async () => {
-  const root = basic();
-  // A config file, as in section 6.1: a restart loads it again, so the new server has a new plugin.
+/** A config file, as in section 6.1: a restart loads it again, so the new server has a new plugin. */
+function configFile(root: string): InlineConfig {
   const file = path.join(root, "vite.config.mjs");
   edit(file, `import canoa from ${JSON.stringify(import.meta.resolve("canoa/vite"))};\nexport default { plugins: [canoa()] };\n`);
-  const mark = calls.length;
-  const server = await serve({ root, configFile: file, configLoader: "native", logLevel: "silent" });
-  try {
-    assert.equal(since(mark, "project").length, 1);
-    const before = server.config;
-    edit(path.join(root, "canoa.json"), canoaJson("basic", {}, { serverPlatform: "bun" }));
-    await until("the restart", () => server.config !== before);
-    await sleep(200);
-    assert.deepEqual(since(mark, "update").map((c) => path.basename(c.params.path)), ["canoa.json"]);
-    assert.equal(since(mark, "project").length, 2, "one restart");
-    await server.environments.ssr.transformRequest("/src/greet.cn");
-    assert.equal(since(mark, "transform").at(-1)!.params.platform, "bun", "the new server reads the new canoa.json");
-    assert.equal(new Set(calls.slice(mark).map((c) => c.child)).size, 1, "the old and the new plugin share one service");
-  } finally {
-    await close(server);
-  }
-});
+  return { root, configFile: file, configLoader: "native", logLevel: "silent" };
+}
+
+// With inline plugins a restart keeps the plugin object of the old server (C20).
+for (const [form, options] of Object.entries({ "a config file": configFile, "inline plugins": config })) {
+  test(`dev: with ${form}, a change of canoa.json restarts the server once, with one service`, async () => {
+    const root = basic();
+    const mark = calls.length;
+    const server = await serve(options(root));
+    try {
+      assert.equal(since(mark, "project").length, 1);
+      const before = server.config;
+      edit(path.join(root, "canoa.json"), canoaJson("basic", {}, { serverPlatform: "bun" }));
+      await until("the restart", () => server.config !== before);
+      await sleep(200);
+      assert.deepEqual(since(mark, "update").map((c) => path.basename(c.params.path)), ["canoa.json"]);
+      assert.equal(since(mark, "project").length, 2, "one restart");
+      await server.environments.ssr.transformRequest("/src/greet.cn");
+      assert.equal(since(mark, "transform").at(-1)!.params.platform, "bun", "the new server reads the new canoa.json");
+      assert.equal(new Set(calls.slice(mark).map((c) => c.child)).size, 1, "the old and the new server share one service");
+      assert.deepEqual(since(mark, "shutdown"), [], "the restart sends no shutdown");
+    } finally {
+      await close(server);
+    }
+  });
+
+  test(`dev: with ${form}, a restart that fails with a CN5xxx error keeps the old server, and close sends shutdown`, async () => {
+    const root = basic();
+    const server = await serve(options(root));
+    try {
+      const before = server.config;
+      const mark = calls.length;
+      edit(path.join(root, "canoa.json"), canoaJson("basic", { dependencies: { gone: "../gone" } }));
+      await until("the project of the restart", () => since(mark, "project").length > 0);
+      const answer = await since(mark, "project")[0]!.answer;
+      assert(answer.diagnostics.some((d: any) => /^CN5\d{3}$/.test(d.code)), "the new canoa.json has an error of the project model");
+      await sleep(200);
+      assert.equal(server.config, before, "the restart failed, so the old server goes on");
+    } finally {
+      await close(server);
+    }
+  });
+}
 
 test("dev: a dependency package outside the root folder calls and re-exports a host function, and host.ts runs once", async () => {
   const app = path.join(project(HOST), "app");
@@ -269,7 +297,7 @@ test("build: a program error stops the build in config with every error", async 
     assert.match(error.message, new RegExp(`^${escape(root)}/src/b\\.cn:2:\\d+: CN\\d{4}: `, "m"));
     return true;
   });
-  assert.deepEqual(calls.slice(mark).map((c) => c.method), ["project"], "the build stops in config, before any transform");
+  assert.deepEqual(calls.slice(mark).map((c) => c.method), ["project", "shutdown"], "the build stops in config, before any transform");
   assert(!existsSync(path.join(root, "dist")));
 });
 
