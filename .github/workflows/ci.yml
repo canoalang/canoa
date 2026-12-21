@@ -95,6 +95,7 @@ jobs:
           CANOA_TEST_BINARY: target/debug/canoa
         run: python3 ci/record.py npm-packages -- python3 -B npm/test_packages.py
       - run: python3 ci/record.py error-examples -- python3 -B ci/test_error_examples.py target/debug/canoa
+      - run: python3 ci/record.py guides -- python3 -B ci/test_guides.py target/debug/canoa
       - run: python3 ci/record.py gate --report target/ci-evidence/gate-result.json -- ./ci/gate.sh m1 --fail-on-test-error
       - run: python3 ci/record.py records --report target/ci-evidence/records.report.json -- target/release/canoa_conformance --list tests/gates/records.txt --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib" --work-dir target/conformance/records --json target/ci-evidence/records.report.json
       - run: python3 ci/record.py optionals --report target/ci-evidence/optionals.report.json -- target/release/canoa_conformance --list tests/gates/optionals.txt --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib" --work-dir target/conformance/optionals --json target/ci-evidence/optionals.report.json

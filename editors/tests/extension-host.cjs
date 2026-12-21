@@ -156,6 +156,14 @@ exports.run = async () => {
   items = await complete('print(changed');
   assert.ok(items.some(item => item.label === 'changed' && item.detail === 'const changed: int'),
     'Restart must synchronize unsaved buffers');
+  // Formatting of the unsaved buffer gives the text of `canoa fmt`.
+  const formatEdits = await vscode.commands.executeCommand(
+    'vscode.executeFormatDocumentProvider', uri, {tabSize: 2, insertSpaces: true},
+  );
+  const formatEdit = new vscode.WorkspaceEdit();
+  formatEdit.set(uri, formatEdits ?? []);
+  assert.ok(await vscode.workspace.applyEdit(formatEdit));
+  assert.equal(document.getText(), 'export fn main() {\n  const changed = 42\n  print(changed)\n}\n');
   const diagnostics = new Promise((resolve, reject) => {
     const timeout = setTimeout(() => {
       listener.dispose();
@@ -176,5 +184,5 @@ exports.run = async () => {
   assert.ok(await vscode.workspace.applyEdit(broken));
   await diagnostics;
   if (process.env.CANOA_TEST_RESULT) fs.writeFileSync(process.env.CANOA_TEST_RESULT, 'passed');
-  console.log('Canoa extension host: imported types, generic inference, native hover, unsaved completion and restart passed');
+  console.log('Canoa extension host: imported types, generic inference, native hover, unsaved completion, restart, formatting and diagnostics passed');
 };

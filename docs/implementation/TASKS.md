@@ -1312,8 +1312,10 @@ Verification · mobile
 
 **Acceptance**
 
-- [ ] Run existing editor tests and record live .cn and .canoa smoke sessions. Build every quick-start snippet.
-- [ ] No unsupported feature appears as shipped and no license is assumed.
+- [x] Run existing editor tests and record live .cn and .canoa smoke sessions. Build every quick-start snippet.
+- [x] No unsupported feature appears as shipped and no license is assumed.
+
+Progress · On 2026-12-21. Syntax assets: the audit found that both grammars read the text of a target attribute (`@rust(#[inline])`, `@ts(/** ... */)`) as code, so `tree-sitter parse` failed on two conformance sources and a backtick in `@ts(...)` opened a TextMate template; the tree-sitter grammar now has `target_attribute` and TextMate an `attribute` rule, opaque with nested parentheses (grammar 3.9), with tests in editors/tests/tree_sitter.py (649 run sources) and textmate.cjs (commit 1462313). Editors, run here: client.cjs, binary.cjs, textmate.cjs, tree_sitter.py, ci/test_lsp.py (diagnostics, completion, hover, definition and formatting in .cn and .canoa), the Zed adapter crate, build.py (VSIX and Zed extension with its Wasm grammar, offline), the VS Code extension host on VS Code under Xvfb (completion details follow editors-and-lsp 3.4 and 3.6, signature help, native hover, unsaved buffers, restart, formatting and pull diagnostics), and Zed under Xvfb with a recorded LSP session: Zed opens a .cn and a .canoa file as Canoa and receives CN2003 from the pull of diagnostics. Zed's completion popup is not automated; the shared protocol tests cover completion. Guides: website/guide (quick start, language, TypeScript differences from SYN14, the costs of O13, the native boundary) with ci/test_guides.py, which checks 49 Canoa blocks, runs 25 programs on the four targets and 10 shell sessions, and resolves every link of website/ (CI step `guides`); the guides say that the npm package and the extensions are not published and assume no license; website/errors/CN1510 had a broken link. Open: the page website/coming-from-typescript.md that typescript-forms 20 prints from canoa_base, which does not exist yet; Windows editor hosts.
 
 Verification · docs, editor
 

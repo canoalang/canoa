@@ -4,6 +4,9 @@ A statically typed language for TypeScript developers. It compiles to TypeScript
 source, with the same behaviour on every target. Source files end in `.cn` or `.canoa`. The compiler and
 every tool are one Rust program, `canoa`.
 
+To learn the language, start with [the guides](website/guide/README.md): a quick start, the language,
+the differences from TypeScript, the performance costs and the native boundary.
+
 The specification is in `spec/`: first `spec/decisions/` (`README.md` is the index), then the chapters of
 `spec/language/` and `spec/toolchain/`. `spec/toolchain/architecture.md` describes this repository.
 
@@ -18,7 +21,7 @@ The specification is in `spec/`: first `spec/decisions/` (`README.md` is the ind
 | `examples/` | the examples of TEST5 |
 | `editors/`, `grammars/` | the editor extensions and the tree-sitter grammar (TOOL8) |
 | `npm/` | the npm packages of the binary (TOOL9) |
-| `website/` | the documentation and the page of each code (TOOL5) |
+| `website/` | the user guides and the page of each code (TOOL5) |
 | `labs/` | the labs (ROAD, rule 3) |
 | `runtimes/`, `std/` | a pointer each: the runtimes live in `crates/canoa_emit_<target>/runtime/`, the `std` declarations in `crates/canoa_check/prelude/std/` |
 

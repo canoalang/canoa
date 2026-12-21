@@ -104,6 +104,10 @@ Uncommitted local work on top of `6a82859`; nothing here is a sign-off, and `tes
   of the JVM, byte for byte, through the runtime written for the platform `android`. The `Double.toString` of
   Android 14 does not give the shortest digits, so `CN_ANDROID` makes a build for Android take the exact routine
   (kotlin.md 12.6); the start test for the JVM can no longer be folded by kotlinc (`labs/android-text`).
+- **Editors and guides (M6-04).** Both grammars read a target attribute as opaque text; the VS Code extension host
+  and a recorded Zed session pass (.cn and .canoa, diagnostics, completion in VS Code, formatting). `website/guide`
+  holds the quick start, the language, the TypeScript differences, the costs and the native boundary, checked by
+  `ci/test_guides.py` on the four targets.
 - **Still open for the M2 gate.** The L8 scoring decision (language lead), and the benchmarks and the facts step,
   which count only on the fixed machine `canoa-bench`.
 - **Boundary errors (conflicts C16 and C17 adopted).** A `Json` constraint of a `public` function or an
