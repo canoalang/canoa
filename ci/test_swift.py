@@ -34,7 +34,7 @@ elif name == "javac":
     print("javac 25.0.5.1")
 elif name == "kotlinc":
     print("2.4.10")
-elif name in ("rustup", "npm"):
+elif name in ("rustup", "npm", "cargo"):
     pass
 elif name == "sudo":
     if args[:2] == ["-n", "sh"]:
@@ -73,7 +73,7 @@ class SwiftInstallerTests(unittest.TestCase):
         stub.write_text(f"#!{sys.executable}\n" + STUB)
         stub.chmod(0o755)
         for name in ("swiftc", "swiftly", "curl", "tar", "sudo", "xcode-select", "xcrun",
-                     "node", "bun", "java", "javac", "rustup", "npm"):
+                     "node", "bun", "java", "javac", "rustup", "npm", "cargo"):
             (self.bin / name).symlink_to(stub)
         home = self.root / "swiftly"
         (home / "bin").mkdir(parents=True)
@@ -148,6 +148,10 @@ class SwiftInstallerTests(unittest.TestCase):
         (kotlin / "lib/kotlin-compiler.jar").touch()
         (kotlin / "bin").mkdir()
         (kotlin / "bin/kotlinc").symlink_to(self.root / "stub")
+        # The installer fetches the Rust packages of the conformance runner from its tokio line.
+        native = self.root / "crates/canoa_conformance/src/native.rs"
+        native.parent.mkdir(parents=True)
+        native.write_text('tokio = { version = "1.54.1", features = ["rt"] }\n')
         self.env["RUNNER_ENVIRONMENT"] = "github-hosted"
         self.env["SWIFT_TEST_VERSIONS"] = json.dumps(self.versions)
         result = subprocess.run([str(install), "linux"], cwd=self.root, env=self.env,
@@ -157,6 +161,9 @@ class SwiftInstallerTests(unittest.TestCase):
         self.assertEqual(sudo, [["-n", "apt-get"], ["-n", "sh"]])
         self.assertEqual((self.root / "post-install").read_text(), "executed")
         self.assertIn(["npm", "ci", "--prefix", "tests/conformance", "--ignore-scripts"], self.calls())
+        manifest = "target/ci/rust-packages/Cargo.toml"
+        self.assertIn(["cargo", "fetch", "--manifest-path", manifest], self.calls())
+        self.assertIn('tokio = { version = "1.54.1", features = ["rt"] }', (self.root / manifest).read_text())
 
     def test_macos_prefers_selected_exact_xcode_and_uses_apple_sdk(self):
         self.compiler(self.developer, "6.4.2")
