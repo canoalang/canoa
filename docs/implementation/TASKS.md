@@ -1126,6 +1126,8 @@ Verification · rust, package
 - [ ] The TS client verifies exact responses. No wrong status or body enters timing. The reference/API median ratio is at most 1.2 per kind.
 - [ ] Report all budgets, Swift actor-hop inspection and unresolved coverage by code.
 
+Progress · Partial on 2026-12-21; acceptance not claimed. Step 1: the item `contract` of ci/examples.sh starts api/ on a free loopback port, waits until it answers, sends the requests of examples/shared from the TypeScript, Swift and Kotlin clients, compares each output with shared/contract.txt byte for byte and stops the server on every exit; it passed with web and api in the Linux job of the hosted run 50806299415 (e89d5d1). Step 2: `ci/gate_steps.py m5` here at c51c5ad holds corpus (16 cases), async, test-await, target-code, foreign, ts-import, json (25), wrong-host-function and render-loop (no actor hop in the Swift render loop). Step 3: ci/load-test.sh (new, with ci/test_load_test.py) is the load test of testing.md 13 on `lab compare` of L3, and the job `bench` of ci.yml runs it on canoa-bench once the repository variable CANOA_BENCH is true; one run on this shared desktop gave page 1.096, list 1.042 and summary 1.173 (not gate evidence). Open: the five M5 workloads and the load test on canoa-bench (the budgets), L3 on that machine, and L4: TypeScript 6.0.3 takes 1174 ms here against the gate of 1000 ms and there is no result of a stable TypeScript 7.1.
+
 Verification · web, differential, audit, rust
 
 ## CRM
