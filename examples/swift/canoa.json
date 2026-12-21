@@ -1,0 +1,8 @@
+{
+  "name": "swift",
+  "src": "Sources/AppCore/canoa",
+  "dependencies": { "shared": "../shared" },
+  "targets": {
+    "swift": { "module": "AppCore" }
+  }
+}

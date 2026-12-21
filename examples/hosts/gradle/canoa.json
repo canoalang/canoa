@@ -1,0 +1,8 @@
+{
+  "name": "gradle",
+  "src": "src/main/canoa",
+  "dependencies": { "shared": "../../shared" },
+  "targets": {
+    "kotlin": { "package": "dev.example.hosts", "platform": "jvm" }
+  }
+}

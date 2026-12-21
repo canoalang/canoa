@@ -1,0 +1,10 @@
+{
+  "name": "shared",
+  "src": "src",
+  "targets": {
+    "ts": { "platform": "node" },
+    "rust": {},
+    "swift": { "module": "Shared" },
+    "kotlin": { "package": "dev.example.shared", "platform": "jvm" }
+  }
+}

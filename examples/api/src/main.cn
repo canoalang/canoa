@@ -1,0 +1,93 @@
+import * as env from "std:env"
+import * as http from "std:http"
+import { readChange, readDraft } from "shared/json"
+import { Todo, summary } from "shared/todo"
+import { page } from "./page"
+import { Problem, add, all, apply, remove } from "./todos"
+
+fn unreadable(text: string): Problem {
+  return { status: 400, text }
+}
+
+fn answer(status: int, result: Result<Todo[], Problem>): http.Response {
+  return match (result) {
+    .Ok(todos) => http.Response.json(status, todos),
+    .Err(problem) => http.Response.text(problem.status, problem.text),
+  }
+}
+
+fn create(body: string): Result<Todo[], Problem> {
+  return add(try readDraft(body).mapErr(unreadable))
+}
+
+fn edit(id: int?, body: string): Result<Todo[], Problem> {
+  return apply(id, try readChange(body).mapErr(unreadable))
+}
+
+fn notAllowed(): http.Response {
+  return http.Response.text(405, "This method is not allowed.")
+}
+
+async fn handle(request: http.Request): http.Response {
+  const { method, path } = request
+  const body = request.text() ?? ""
+  const one = path.stripPrefix("/api/todos/")
+  if (one != null) {
+    return match (method) {
+      "POST" => answer(200, edit(int.parse(one), body)),
+      "DELETE" => answer(200, remove(int.parse(one))),
+      _ => notAllowed(),
+    }
+  }
+  if (path == "/api/todos" && method == "POST") {
+    return answer(201, create(body))
+  }
+  if (path != "/" && path != "/api/todos" && path != "/api/summary") {
+    return http.Response.text(404, "not found")
+  }
+  if (method != "GET") {
+    return notAllowed()
+  }
+  const todos = all()
+  return match (path) {
+    "/" => http.Response.html(200, page(todos, summary(todos))),
+    "/api/todos" => http.Response.json(200, todos),
+    _ => http.Response.json(200, summary(todos)),
+  }
+}
+
+export async fn main(): int {
+  const port = int.parse(env.get("PORT") ?? "8080") ?? -1
+  if (port < 1 || port > 65535) {
+    print("PORT is not a port number.")
+    return 1
+  }
+  print(`http://127.0.0.1:${port}`)
+  match (await http.serve({ port, host: "127.0.0.1" }, handle)) {
+    .Ok(_) => {
+      return 0
+    }
+    .Err(error) => {
+      print(`cannot listen: ${error.message}`)
+      return 1
+    }
+  }
+}
+
+// A request of this test, and the status and the text of its response.
+async fn ask(method: string, path: string, body: string = ""): [int, string] {
+  const headers = http.Headers()
+  const response = await handle({ method, path, query: "", headers, body: body.bytes() })
+  return [response.status, response.text() ?? "not UTF-8"]
+}
+
+test "each path and method has its status" {
+  assertEqual(await ask("GET", "/none"), [404, "not found"])
+  assertEqual(await ask("PUT", "/"), [405, "This method is not allowed."])
+  assertEqual(await ask("GET", "/api/todos/1"), [405, "This method is not allowed."])
+  const finish = "{\"kind\":\"Finish\"}"
+  assertEqual(await ask("POST", "/api/todos/x", finish), [404, "There is no such todo."])
+  assertEqual(await ask("POST", "/api/todos", "{"), [400, "invalid JSON at $"])
+  const summary = "{\"total\":2,\"done\":1,\"share\":0.5,\"next\":\"Write the shared package\"}"
+  assertEqual(await ask("GET", "/api/summary"), [200, summary])
+}

@@ -1,0 +1,11 @@
+import * as http from "std:http"
+import { Call, Reply } from "shared/client"
+
+// Sends a call to the server at `base`. An empty `base` is the server of the page.
+export async fn send(base: string, call: Call): Result<Reply, http.HttpError> {
+  const url = base + call.path
+  const body = call.body?.bytes()
+  const response = try await http.fetch({ url, method: call.method, body, timeoutMs: 10000 })
+  const kind = response.headers.get("content-type") ?? ""
+  return .Ok({ status: response.status, kind, text: response.text() ?? "not UTF-8" })
+}

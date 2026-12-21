@@ -1,0 +1,94 @@
+> GET / 
+< 200 text/html; charset=utf-8
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Todos</title><h1>1 of 2 done</h1><p>Next: Write the shared package</p><ul><li>Write the shared package</li><li class="done">Start the server</li></ul></html>
+
+> GET /api/todos 
+< 200 application/json
+[{"id":1,"title":"Write the shared package","done":false},{"id":2,"title":"Start the server","done":true}]
+= Ok([{ id: 1, title: "Write the shared package", done: false }, { id: 2, title: "Start the server", done: true }])
+> GET /api/summary 
+< 200 application/json
+{"total":2,"done":1,"share":0.5,"next":"Write the shared package"}
+= Ok({ total: 2, done: 1, share: 0.5, next: "Write the shared package" })
+> POST /api/todos {"title":"  Déjà vu: <b>\"tea\"</b> & 👩‍🚀\t"}
+< 201 application/json
+[{"id":1,"title":"Write the shared package","done":false},{"id":2,"title":"Start the server","done":true},{"id":3,"title":"Déjà vu: <b>\"tea\"</b> & 👩‍🚀","done":false}]
+= Ok([{ id: 1, title: "Write the shared package", done: false }, { id: 2, title: "Start the server", done: true }, { id: 3, title: "Déjà vu: <b>\"tea\"</b> & 👩‍🚀", done: false }])
+> POST /api/todos {"title":"\\ /  |"}
+< 201 application/json
+[{"id":1,"title":"Write the shared package","done":false},{"id":2,"title":"Start the server","done":true},{"id":3,"title":"Déjà vu: <b>\"tea\"</b> & 👩‍🚀","done":false},{"id":4,"title":"\\ /  |","done":false}]
+= Ok([{ id: 1, title: "Write the shared package", done: false }, { id: 2, title: "Start the server", done: true }, { id: 3, title: "Déjà vu: <b>\"tea\"</b> & 👩‍🚀", done: false }, { id: 4, title: "\\ /  |", done: false }])
+> POST /api/todos {"title":" "}
+< 422 text/plain; charset=utf-8
+The title is empty.
+> POST /api/todos {"title":"ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"}
+< 422 text/plain; charset=utf-8
+The title has 81 characters. The limit is 80.
+> POST /api/todos/1 {"kind":"Finish"}
+< 200 application/json
+[{"id":1,"title":"Write the shared package","done":true},{"id":2,"title":"Start the server","done":true},{"id":3,"title":"Déjà vu: <b>\"tea\"</b> & 👩‍🚀","done":false},{"id":4,"title":"\\ /  |","done":false}]
+= Ok([{ id: 1, title: "Write the shared package", done: true }, { id: 2, title: "Start the server", done: true }, { id: 3, title: "Déjà vu: <b>\"tea\"</b> & 👩‍🚀", done: false }, { id: 4, title: "\\ /  |", done: false }])
+> POST /api/todos/3 {"kind":"Rename","title":"Déjà vu"}
+< 200 application/json
+[{"id":1,"title":"Write the shared package","done":true},{"id":2,"title":"Start the server","done":true},{"id":3,"title":"Déjà vu","done":false},{"id":4,"title":"\\ /  |","done":false}]
+= Ok([{ id: 1, title: "Write the shared package", done: true }, { id: 2, title: "Start the server", done: true }, { id: 3, title: "Déjà vu", done: false }, { id: 4, title: "\\ /  |", done: false }])
+> POST /api/todos/3 {"kind":"Rename","title":""}
+< 422 text/plain; charset=utf-8
+The title is empty.
+> POST /api/todos/2 {"kind":"Reopen"}
+< 200 application/json
+[{"id":1,"title":"Write the shared package","done":true},{"id":2,"title":"Start the server","done":false},{"id":3,"title":"Déjà vu","done":false},{"id":4,"title":"\\ /  |","done":false}]
+= Ok([{ id: 1, title: "Write the shared package", done: true }, { id: 2, title: "Start the server", done: false }, { id: 3, title: "Déjà vu", done: false }, { id: 4, title: "\\ /  |", done: false }])
+> POST /api/todos/9007199254740991 {"kind":"Finish"}
+< 404 text/plain; charset=utf-8
+There is no such todo.
+> GET /api/summary 
+< 200 application/json
+{"total":4,"done":1,"share":0.25,"next":"Start the server"}
+= Ok({ total: 4, done: 1, share: 0.25, next: "Start the server" })
+> GET / 
+< 200 text/html; charset=utf-8
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Todos</title><h1>1 of 4 done</h1><p>Next: Start the server</p><ul><li class="done">Write the shared package</li><li>Start the server</li><li>Déjà vu</li><li>\ /  |</li></ul></html>
+
+> DELETE /api/todos/4 
+< 200 application/json
+[{"id":1,"title":"Write the shared package","done":true},{"id":2,"title":"Start the server","done":false},{"id":3,"title":"Déjà vu","done":false}]
+= Ok([{ id: 1, title: "Write the shared package", done: true }, { id: 2, title: "Start the server", done: false }, { id: 3, title: "Déjà vu", done: false }])
+> DELETE /api/todos/4 
+< 404 text/plain; charset=utf-8
+There is no such todo.
+> POST /api/todos {"title":1}
+< 400 text/plain; charset=utf-8
+expected a string, found a number at $.title
+> POST /api/todos {"title":"a"
+< 400 text/plain; charset=utf-8
+invalid JSON at $
+> POST /api/todos {"title":"\ud83d"}
+< 400 text/plain; charset=utf-8
+half of a surrogate pair at $.title
+> POST /api/todos 
+< 400 text/plain; charset=utf-8
+invalid JSON at $
+> POST /api/todos/1 {"kind":"Erase"}
+< 400 text/plain; charset=utf-8
+unknown variant "Erase" at $.kind
+> POST /api/todos/1 {"kind":"Rename"}
+< 400 text/plain; charset=utf-8
+missing field at $.title
+> POST /api/todos/first {"kind":"Finish"}
+< 404 text/plain; charset=utf-8
+There is no such todo.
+> DELETE /api/summary 
+< 405 text/plain; charset=utf-8
+This method is not allowed.
+> GET /api/none?of=these 
+< 404 text/plain; charset=utf-8
+not found
+> GET /api/todos 
+< 200 application/json
+[{"id":1,"title":"Write the shared package","done":true},{"id":2,"title":"Start the server","done":false},{"id":3,"title":"Déjà vu","done":false}]
+= Ok([{ id: 1, title: "Write the shared package", done: true }, { id: 2, title: "Start the server", done: false }, { id: 3, title: "Déjà vu", done: false }])
+> GET /api/summary 
+< 200 application/json
+{"total":3,"done":1,"share":0.3333333333333333,"next":"Start the server"}
+= Ok({ total: 3, done: 1, share: 0.3333333333333333, next: "Start the server" })

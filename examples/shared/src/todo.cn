@@ -1,0 +1,78 @@
+public type Todo = { id: int, title: string, done: bool }
+
+// A todo that does not exist yet.
+public type Draft = { title: string }
+
+// One change of a todo.
+public enum Change { Rename(title: string), Finish, Reopen }
+
+public type Summary = { total: int, done: int, share: float, next?: string }
+
+public fn open(todos: Todo[]): Todo[] {
+  return todos.filter((todo) => !todo.done)
+}
+
+// The text to show for a title that is not valid, or null.
+public fn titleProblem(title: string): string? {
+  const length = title.trim().count()
+  if (length == 0) {
+    return "The title is empty."
+  }
+  if (length > 80) {
+    return `The title has ${length} characters. The limit is 80.`
+  }
+  return null
+}
+
+public fn change(todo: Todo, change: Change): Result<Todo, string> {
+  match (change) {
+    .Rename(title) => {
+      const problem = titleProblem(title)
+      if (problem != null) {
+        return .Err(problem)
+      }
+      return .Ok({ ...todo, title: title.trim() })
+    }
+    .Finish => {
+      return .Ok({ ...todo, done: true })
+    }
+    .Reopen => {
+      return .Ok({ ...todo, done: false })
+    }
+  }
+}
+
+public fn summary(todos: Todo[]): Summary {
+  const total = todos.length
+  const done = total - open(todos).length
+  return { total, done, share: total == 0 ? 0.0 : done / total, next: open(todos).at(0)?.title }
+}
+
+test "open leaves out done todos" {
+  const todos: Todo[] = [{ id: 1, title: "a", done: false }, { id: 2, title: "b", done: true }]
+  assertEqual(open(todos), [{ id: 1, title: "a", done: false }])
+}
+
+test "a title has 1 to 80 characters without the white space around it" {
+  assertEqual(titleProblem(" \t"), "The title is empty.")
+  assertEqual(titleProblem("é".repeat(80)), null)
+  assertEqual(titleProblem("👍".repeat(81)), "The title has 81 characters. The limit is 80.")
+}
+
+test "a change gives a new todo" {
+  const todo: Todo = { id: 1, title: "a", done: false }
+  assertEqual(change(todo, .Finish), .Ok({ id: 1, title: "a", done: true }))
+  assertEqual(change(todo, .Rename(" b ")), .Ok({ id: 1, title: "b", done: false }))
+  assertEqual(change(todo, .Rename("")), .Err("The title is empty."))
+  assertEqual(todo.title, "a")
+}
+
+test "a summary names the next open todo" {
+  const todos: Todo[] = [
+    { id: 1, title: "a", done: true },
+    { id: 2, title: "b", done: false },
+    { id: 3, title: "c", done: false },
+  ]
+  assertEqual(summary(todos), { total: 3, done: 1, share: 1 / 3, next: "b" })
+  assertEqual(summary([]), { total: 0, done: 0, share: 0.0, next: null })
+}

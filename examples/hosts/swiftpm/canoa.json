@@ -1,0 +1,8 @@
+{
+  "name": "swiftpm",
+  "src": "Sources/Shared/canoa",
+  "dependencies": { "shared": "../../shared" },
+  "targets": {
+    "swift": { "module": "Shared" }
+  }
+}

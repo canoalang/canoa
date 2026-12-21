@@ -1,0 +1,15 @@
+import { report, requests } from "shared/contract"
+import { Call, Reply } from "shared/client"
+
+// The HTTP client is the host function of `Network.swift`: `std:http` has no `fetch` on Swift yet.
+extern async fn send(base: string, call: Call): Reply
+
+// The Swift client of the contract test: it sends the requests of `shared/` to the server at `base`
+// and returns the report of each reply. `Sources/swift/main.swift` prints it; it is `shared/contract.txt`.
+public async fn contract(base: string): string {
+  let text = ""
+  for (const call of requests()) {
+    text += report(call, await send(base, call))
+  }
+  return text
+}

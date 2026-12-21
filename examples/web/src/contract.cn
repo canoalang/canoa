@@ -1,0 +1,14 @@
+import { report, requests } from "shared/contract"
+import { send } from "./http"
+
+// The TypeScript client of the contract test. `ci/examples.sh` builds this module for Node.
+public async fn contract(base: string): string {
+  let text = ""
+  for (const call of requests()) {
+    text += match (await send(base, call)) {
+      .Ok(reply) => report(call, reply),
+      .Err(error) => `> ${call.method} ${call.path}\n! ${error.kind}\n`,
+    }
+  }
+  return text
+}

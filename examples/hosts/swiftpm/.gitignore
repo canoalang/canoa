@@ -1,0 +1,5 @@
+# Canoa: tool files, except the recorded API (MOD2)
+.canoa/*
+!.canoa/api/
+.build/
+.swiftpm/

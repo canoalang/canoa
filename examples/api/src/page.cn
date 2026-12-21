@@ -1,0 +1,21 @@
+import * as html from "std:html"
+import { Summary, Todo } from "shared/todo"
+
+fn item(todo: Todo): string {
+  const mark = todo.done ? " class=\"done\"" : ""
+  return `<li${mark}>${html.escape(todo.title)}</li>`
+}
+
+// The page of the server. It shows the list with no script.
+public fn page(todos: Todo[], summary: Summary): string {
+  const next = summary.next == null ? "" : `<p>Next: ${html.escape(summary.next)}</p>`
+  const items = todos.map(item).join("")
+  return `<!doctype html><html lang="en"><meta charset="utf-8"><title>Todos</title><h1>${summary.done} of ${summary.total} done</h1>${next}<ul>${items}</ul></html>\n`
+}
+
+test "a title is escaped in the page" {
+  const todos: Todo[] = [{ id: 1, title: "<b>\"a\" & 'b'", done: true }]
+  const text = page(todos, { total: 1, done: 1, share: 1.0 })
+  assert(text.includes("<li class=\"done\">&lt;b&gt;&quot;a&quot; &amp; &#39;b&#39;</li>"), text)
+  assert(!text.includes("Next:"), text)
+}

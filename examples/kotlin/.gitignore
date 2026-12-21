@@ -1,0 +1,9 @@
+# Canoa: tool files, except the recorded API (MOD2)
+.canoa/*
+!.canoa/api/
+node_modules/
+.gradle/
+.kotlin/
+build/
+android/build/
+local.properties

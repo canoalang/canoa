@@ -1,0 +1,36 @@
+canoa-api 1 rust
+
+module shared/client
+type Call: pub struct Call { pub method: String, pub path: String, pub body: ::std::option::Option<String> }
+type Reply: pub struct Reply { pub status: i64, pub kind: String, pub text: String }
+fn addTodo: pub fn add_todo(title: &str) -> Call [free]
+fn changeTodo: pub fn change_todo(id: i64, change: &Change) -> Call [free]
+fn getSummary: pub fn get_summary() -> Call [free]
+fn listTodos: pub fn list_todos() -> Call [free]
+fn removeTodo: pub fn remove_todo(id: i64) -> Call [free]
+fn summaryOf: pub fn summary_of(reply: &Reply) -> ::std::result::Result<Summary, String>
+fn todosOf: pub fn todos_of(reply: &Reply) -> ::std::result::Result<::std::vec::Vec<Todo>, String>
+
+module shared/contract
+fn report: pub fn report(call: &Call, reply: &Reply) -> String
+fn requests: pub fn requests() -> ::std::vec::Vec<Call> [free]
+
+module shared/json
+fn readChange: pub fn read_change(text: &str) -> ::std::result::Result<Change, String> [free]
+fn readDraft: pub fn read_draft(text: &str) -> ::std::result::Result<Draft, String> [free]
+fn readSummary: pub fn read_summary(text: &str) -> ::std::result::Result<Summary, String> [free]
+fn readTodos: pub fn read_todos(text: &str) -> ::std::result::Result<::std::vec::Vec<Todo>, String> [free]
+fn writeChange: pub fn write_change(change: &Change) -> String [free]
+fn writeDraft: pub fn write_draft(draft: &Draft) -> String [free]
+fn writeSummary: pub fn write_summary(summary: &Summary) -> String [free]
+fn writeTodos: pub fn write_todos(todos: &[Todo]) -> String [free]
+
+module shared/todo
+enum Change: pub enum Change { Rename { title: String }, Finish, Reopen }
+type Draft: pub struct Draft { pub title: String }
+type Summary: pub struct Summary { pub total: i64, pub done: i64, pub share: f64, pub next: ::std::option::Option<String> }
+type Todo: pub struct Todo { pub id: i64, pub title: String, pub done: bool }
+fn change: pub fn change(todo: &Todo, change: &Change) -> ::std::result::Result<Todo, String>
+fn open: pub fn open(todos: &[Todo]) -> ::std::vec::Vec<Todo> [free]
+fn summary: pub fn summary(todos: &[Todo]) -> Summary [free]
+fn titleProblem: pub fn title_problem(title: &str) -> ::std::option::Option<String> [free]

@@ -1,0 +1,39 @@
+canoa-api 1 kotlin
+
+module contract
+fn contract: suspend fun contract(base: String): String
+
+module shared/client
+type Call: class Call(var method: String, var path: String, var body: String?)
+type Reply: class Reply(var status: Long, var kind: String, var text: String)
+fn addTodo: fun addTodo(title: String): Call [free]
+fn changeTodo: fun changeTodo(id: Long, change: Change): Call [free]
+fn getSummary: fun getSummary(): Call [free]
+fn listTodos: fun listTodos(): Call [free]
+fn removeTodo: fun removeTodo(id: Long): Call [free]
+fn summaryOf: fun summaryOf(reply: Reply): Result<Summary, String>
+fn todosOf: fun todosOf(reply: Reply): Result<MutableList<Todo>, String>
+
+module shared/contract
+fn report: fun report(call: Call, reply: Reply): String
+fn requests: fun requests(): MutableList<Call> [free]
+
+module shared/json
+fn readChange: fun readChange(text: String): Result<Change, String> [free]
+fn readDraft: fun readDraft(text: String): Result<Draft, String> [free]
+fn readSummary: fun readSummary(text: String): Result<Summary, String> [free]
+fn readTodos: fun readTodos(text: String): Result<MutableList<Todo>, String> [free]
+fn writeChange: fun writeChange(change: Change): String [free]
+fn writeDraft: fun writeDraft(draft: Draft): String [free]
+fn writeSummary: fun writeSummary(summary: Summary): String [free]
+fn writeTodos: fun writeTodos(todos: List<Todo>): String [free]
+
+module shared/todo
+enum Change: sealed interface Change { class Rename(var title: String); object Finish; object Reopen }
+type Draft: class Draft(var title: String)
+type Summary: class Summary(var total: Long, var done: Long, var share: Double, var next: String?)
+type Todo: class Todo(var id: Long, var title: String, var done: Boolean)
+fn change: fun change(todo: Todo, change: Change): Result<Todo, String>
+fn open: fun open(todos: List<Todo>): MutableList<Todo> [free]
+fn summary: fun summary(todos: List<Todo>): Summary [free]
+fn titleProblem: fun titleProblem(title: String): String? [free]

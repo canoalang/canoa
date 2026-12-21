@@ -1,0 +1,57 @@
+import { readSummary, readTodos, writeChange, writeDraft } from "./json"
+import { Change, Summary, Todo } from "./todo"
+
+// One request of the API. The HTTP client of each target sends it.
+public type Call = { method: string, path: string, body?: string }
+
+// The answer to a call. `kind` is the header `content-type`.
+public type Reply = { status: int, kind: string, text: string }
+
+public fn listTodos(): Call {
+  return { method: "GET", path: "/api/todos" }
+}
+
+public fn addTodo(title: string): Call {
+  return { method: "POST", path: "/api/todos", body: writeDraft({ title }) }
+}
+
+public fn changeTodo(id: int, change: Change): Call {
+  return { method: "POST", path: `/api/todos/${id}`, body: writeChange(change) }
+}
+
+public fn removeTodo(id: int): Call {
+  return { method: "DELETE", path: `/api/todos/${id}` }
+}
+
+public fn getSummary(): Call {
+  return { method: "GET", path: "/api/summary" }
+}
+
+// Every call that lists or changes todos answers with the new list. The error is a text to show.
+public fn todosOf(reply: Reply): Result<Todo[], string> {
+  return reply.status < 300 ? readTodos(reply.text) : .Err(reply.text)
+}
+
+public fn summaryOf(reply: Reply): Result<Summary, string> {
+  return reply.status < 300 ? readSummary(reply.text) : .Err(reply.text)
+}
+
+test "a call holds the body of its change" {
+  const body = "{\"kind\":\"Rename\",\"title\":\"a \\\"b\\\"\"}"
+  const rename = changeTodo(7, .Rename("a \"b\""))
+  assertEqual(rename, { method: "POST", path: "/api/todos/7", body })
+  assertEqual(addTodo("é").body, "{\"title\":\"é\"}")
+  assertEqual(removeTodo(7).body, null)
+}
+
+test "a reply is a list or a text to show" {
+  assertEqual(todosOf({ status: 200, kind: "application/json", text: "[]" }), .Ok([]))
+  assertEqual(
+    todosOf({ status: 422, kind: "text/plain", text: "The title is empty." }),
+    .Err("The title is empty."),
+  )
+  assertEqual(
+    summaryOf({ status: 200, kind: "application/json", text: "[]" }),
+    .Err("expected an object, found an array at $"),
+  )
+}

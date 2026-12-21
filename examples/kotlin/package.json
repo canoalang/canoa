@@ -1,0 +1,13 @@
+{
+  "name": "kotlin",
+  "private": true,
+  "scripts": {
+    "dev": "./gradlew run",
+    "build": "./gradlew build -PcanoaRelease=true",
+    "test": "canoa test && ./gradlew test",
+    "check": "canoa check --compile"
+  },
+  "devDependencies": {
+    "canoa": "file:../../npm/canoa"
+  }
+}

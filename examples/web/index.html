@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Todos</title>
+    <style>
+      body { font: 1rem/1.5 system-ui; margin: 2rem auto; max-width: 32rem; padding: 0 1rem }
+      ul { list-style: none; padding: 0 }
+      li { align-items: center; display: flex; gap: 0.5rem }
+      li span { flex: 1 }
+      .done { opacity: 0.6; text-decoration: line-through }
+      .error { color: #b00020 }
+    </style>
+  </head>
+  <body>
+    <main id="app"></main>
+    <script type="module" src="/src/entry.ts"></script>
+  </body>
+</html>

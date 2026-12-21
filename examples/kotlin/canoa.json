@@ -1,0 +1,8 @@
+{
+  "name": "kotlin",
+  "src": "src/main/canoa",
+  "dependencies": { "shared": "../shared" },
+  "targets": {
+    "kotlin": { "package": "dev.example.kotlin", "platform": "jvm" }
+  }
+}

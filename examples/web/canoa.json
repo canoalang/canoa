@@ -1,0 +1,8 @@
+{
+  "name": "web",
+  "dependencies": { "shared": "../shared" },
+  "main": "main.cn",
+  "targets": {
+    "ts": { "platform": "browser", "serverPlatform": "node" }
+  }
+}

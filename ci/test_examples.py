@@ -97,7 +97,7 @@ def main():
     if "kotlin" in native and options.kotlin_lib is None:
         parser.error("--native kotlin requires --kotlin-lib")
     root = Path(__file__).resolve().parents[1]
-    examples = sorted(path.parent for path in (root / "examples").glob("*/canoa.json"))
+    examples = sorted(path.parent for path in (root / "examples").glob("*/expected.txt"))
     assert examples, "no example projects found"
     for example in examples:
         check_example(options.binary.resolve(), example, native, tools,

@@ -1,0 +1,36 @@
+canoa-api 1 ts
+
+module shared/client
+type Call: export type Call = { method: string; path: string; body?: string | undefined }
+type Reply: export type Reply = { status: number; kind: string; text: string }
+fn addTodo: export function addTodo(title: string): Call [free]
+fn changeTodo: export function changeTodo(id: number, change: Change): Call [free]
+fn getSummary: export function getSummary(): Call [free]
+fn listTodos: export function listTodos(): Call [free]
+fn removeTodo: export function removeTodo(id: number): Call [free]
+fn summaryOf: export function summaryOf(reply: Reply): CnResult<Summary, string>
+fn todosOf: export function todosOf(reply: Reply): CnResult<Todo[], string>
+
+module shared/contract
+fn report: export function report(call: Call, reply: Reply): string
+fn requests: export function requests(): Call[] [free]
+
+module shared/json
+fn readChange: export function readChange(text: string): CnResult<Change, string> [free]
+fn readDraft: export function readDraft(text: string): CnResult<Draft, string> [free]
+fn readSummary: export function readSummary(text: string): CnResult<Summary, string> [free]
+fn readTodos: export function readTodos(text: string): CnResult<Todo[], string> [free]
+fn writeChange: export function writeChange(change: Change): string [free]
+fn writeDraft: export function writeDraft(draft: Draft): string [free]
+fn writeSummary: export function writeSummary(summary: Summary): string [free]
+fn writeTodos: export function writeTodos(todos: readonly Todo[]): string [free]
+
+module shared/todo
+enum Change: export type Change = { readonly kind: "Rename"; title: string } | { readonly kind: "Finish" } | { readonly kind: "Reopen" }
+type Draft: export type Draft = { title: string }
+type Summary: export type Summary = { total: number; done: number; share: number; next?: string | undefined }
+type Todo: export type Todo = { id: number; title: string; done: boolean }
+fn change: export function change(todo: Todo, change: Change): CnResult<Todo, string>
+fn open: export function open(todos: readonly Todo[]): Todo[] [free]
+fn summary: export function summary(todos: readonly Todo[]): Summary [free]
+fn titleProblem: export function titleProblem(title: string): string | undefined [free]

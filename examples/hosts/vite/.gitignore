@@ -1,0 +1,10 @@
+# Canoa: tool files, except the recorded API (MOD2)
+.canoa/*
+!.canoa/api/
+node_modules/
+dist/
+# The files that `canoa build` writes into this folder ("out": ".")
+.canoa-manifest.json
+cn_deps/
+cn_rt.ts
+*.cn.ts

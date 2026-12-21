@@ -1,0 +1,7 @@
+{
+  "name": "vite",
+  "dependencies": { "shared": "../../shared" },
+  "targets": {
+    "ts": { "platform": "browser", "out": "." }
+  }
+}

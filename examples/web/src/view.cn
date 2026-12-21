@@ -1,0 +1,24 @@
+import { Todo, open, summary } from "shared/todo"
+
+export fn heading(todos: Todo[]): string {
+  const { total, done } = summary(todos)
+  return total == 0 ? "No todos" : `${done} of ${total} done`
+}
+
+export fn shown(todos: Todo[], onlyOpen: bool): Todo[] {
+  return onlyOpen ? open(todos) : todos
+}
+
+test "the heading counts the done todos" {
+  assertEqual(heading([]), "No todos")
+  assertEqual(
+    heading([{ id: 1, title: "a", done: true }, { id: 2, title: "b", done: false }]),
+    "1 of 2 done",
+  )
+}
+
+test "the filter leaves out done todos" {
+  const todos: Todo[] = [{ id: 1, title: "a", done: true }]
+  assertEqual(shown(todos, false), todos)
+  assertEqual(shown(todos, true), [])
+}

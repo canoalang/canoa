@@ -1,0 +1,6 @@
+{
+  "dependencies": { "kotlin": ".." },
+  "targets": {
+    "kotlin": { "package": "dev.example.kotlin.android", "platform": "android" }
+  }
+}

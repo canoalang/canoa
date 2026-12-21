@@ -1,0 +1,51 @@
+import { Change, Draft, Todo, change, titleProblem } from "shared/todo"
+
+// The status and the text of a request that fails.
+export type Problem = { status: int, text: string }
+
+let todos: Todo[] = [
+  { id: 1, title: "Write the shared package", done: false },
+  { id: 2, title: "Start the server", done: true },
+]
+let nextId = 3
+
+export fn all(): Todo[] {
+  return todos
+}
+
+export fn add(draft: Draft): Result<Todo[], Problem> {
+  const text = titleProblem(draft.title)
+  if (text != null) {
+    return .Err({ status: 422, text })
+  }
+  todos.push({ id: nextId, title: draft.title.trim(), done: false })
+  nextId += 1
+  return .Ok(todos)
+}
+
+fn position(id: int?): Result<int, Problem> {
+  const at = todos.findIndex((todo) => todo.id == id)
+  return at == null ? .Err({ status: 404, text: "There is no such todo." }) : .Ok(at)
+}
+
+export fn apply(id: int?, next: Change): Result<Todo[], Problem> {
+  const at = try position(id)
+  todos[at] = try change(todos[at], next).mapErr((text) => ({ status: 422, text }))
+  return .Ok(todos)
+}
+
+export fn remove(id: int?): Result<Todo[], Problem> {
+  todos.splice(try position(id), 1)
+  return .Ok(todos)
+}
+
+test "a change of one todo keeps the others" {
+  const before = all()
+  assertEqual(add({ title: "" }), .Err({ status: 422, text: "The title is empty." }))
+  assertEqual(add({ title: " a " }), .Ok([...before, { id: 3, title: "a", done: false }]))
+  assertEqual(apply(3, .Finish), .Ok([...before, { id: 3, title: "a", done: true }]))
+  assertEqual(apply(3, .Rename(" ")), .Err({ status: 422, text: "The title is empty." }))
+  assertEqual(remove(3), .Ok(before))
+  assertEqual(remove(3), .Err({ status: 404, text: "There is no such todo." }))
+  assertEqual(apply(null, .Finish), .Err({ status: 404, text: "There is no such todo." }))
+}

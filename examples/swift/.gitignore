@@ -1,0 +1,7 @@
+# Canoa: tool files, except the recorded API (MOD2)
+.canoa/*
+!.canoa/api/
+node_modules/
+.build/
+.swiftpm/
+Sources/AppCore/Generated/

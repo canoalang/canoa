@@ -1,0 +1,101 @@
+import { Call, addTodo, changeTodo, listTodos, removeTodo, todosOf } from "shared/client"
+import { Todo, titleProblem } from "shared/todo"
+import { button, div, document, form, h1, input, label, li, p, span, ul } from "ts:global"
+import { list, render, update } from "ts:nuclo"
+import { send } from "./http"
+import { readOnlyOpen, writeOnlyOpen } from "./storage"
+import { heading, shown } from "./view"
+
+let todos: Todo[] = []
+let onlyOpen = false
+let draft = ""
+let error = ""
+
+async fn run(call: Call) {
+  match (await send("", call)) {
+    .Ok(reply) => {
+      match (todosOf(reply)) {
+        .Ok(next) => {
+          todos = next
+          error = ""
+        }
+        .Err(text) => {
+          error = text
+        }
+      }
+    }
+    .Err(_) => {
+      error = "The server does not answer."
+    }
+  }
+  update()
+}
+
+fn add() {
+  error = titleProblem(draft) ?? ""
+  if (error == "") {
+    spawn run(addTodo(draft))
+    draft = ""
+  }
+  update()
+}
+
+export fn main() {
+  onlyOpen = readOnlyOpen()
+  render(
+    div(
+      h1(() => heading(todos)),
+      form(
+        {
+          onSubmit: (e) => {
+            e.preventDefault()
+            add()
+          },
+        },
+        input({
+          name: "title",
+          placeholder: "What is next?",
+          value: () => draft,
+          onInput: (e) => {
+            draft = e.currentTarget.value
+          },
+        }),
+        button("Add"),
+      ),
+      p({ className: "error" }, () => error),
+      label(
+        input({
+          type: "checkbox",
+          checked: () => onlyOpen,
+          onInput: (e) => {
+            onlyOpen = e.currentTarget.checked
+            writeOnlyOpen(onlyOpen)
+            update()
+          },
+        }),
+        " Only open todos",
+      ),
+      ul(
+        list(
+          () => shown(todos, onlyOpen),
+          (todo: Todo) =>
+            li(
+              button(todo.done ? "Reopen" : "Finish", {
+                onClick: () => {
+                  spawn run(changeTodo(todo.id, todo.done ? .Reopen : .Finish))
+                },
+              }),
+              span({ className: todo.done ? "done" : "" }, todo.title),
+              button("Remove", {
+                onClick: () => {
+                  spawn run(removeTodo(todo.id))
+                },
+              }),
+            ),
+        ),
+      ),
+    ),
+    document.getElementById("app")!,
+  )
+  spawn run(listTodos())
+}

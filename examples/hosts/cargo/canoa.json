@@ -1,0 +1,5 @@
+{
+  "name": "cargo",
+  "dependencies": { "shared": "../../shared" },
+  "targets": { "rust": {} }
+}

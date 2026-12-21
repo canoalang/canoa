@@ -12,3 +12,6 @@ tests/check/syntax-lone-cr.cn binary
 # Preserve the carriage returns that these programs print.
 tests/conformance/run/prelude/string-lines/expected.txt -text
 tests/conformance/run/prelude/string-trimStart/expected.txt -text
+
+# Windows scripts keep their CRLF line ends.
+*.bat text eol=crlf

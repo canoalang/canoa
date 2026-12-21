@@ -1,0 +1,73 @@
+import * as json from "std:json"
+import { Change, Draft, Summary, Todo } from "./todo"
+
+// The error of a text that does not hold the expected value.
+fn problem(error: json.JsonError): string {
+  return `${error.message} at ${error.path}`
+}
+
+public fn writeTodos(todos: Todo[]): string {
+  return json.encode(todos)
+}
+
+public fn readTodos(text: string): Result<Todo[], string> {
+  return json.decode<Todo[]>(text).mapErr(problem)
+}
+
+public fn writeDraft(draft: Draft): string {
+  return json.encode(draft)
+}
+
+public fn readDraft(text: string): Result<Draft, string> {
+  return json.decode<Draft>(text).mapErr(problem)
+}
+
+public fn writeChange(change: Change): string {
+  return json.encode(change)
+}
+
+public fn readChange(text: string): Result<Change, string> {
+  return json.decode<Change>(text).mapErr(problem)
+}
+
+public fn writeSummary(summary: Summary): string {
+  return json.encode(summary)
+}
+
+public fn readSummary(text: string): Result<Summary, string> {
+  return json.decode<Summary>(text).mapErr(problem)
+}
+
+test "todos keep their JSON form" {
+  const text = "[{\"id\":1,\"title\":\"a \\\"b\\\" <é>\",\"done\":false}]"
+  assertEqual(readTodos(text), .Ok([{ id: 1, title: "a \"b\" <é>", done: false }]))
+  assertEqual(writeTodos([{ id: 1, title: "a \"b\" <é>", done: false }]), text)
+}
+
+test "a change is an object with its kind" {
+  assertEqual(writeChange(.Rename("b")), "{\"kind\":\"Rename\",\"title\":\"b\"}")
+  assertEqual(writeChange(.Finish), "{\"kind\":\"Finish\"}")
+  assertEqual(readChange("{\"title\":\"b\",\"kind\":\"Rename\"}"), .Ok(.Rename("b")))
+  assertEqual(readChange("{\"kind\":\"Erase\"}"), .Err("unknown variant \"Erase\" at $.kind"))
+}
+
+test "a summary leaves out an absent title" {
+  assertEqual(
+    writeSummary({ total: 2, done: 2, share: 1.0 }),
+    "{\"total\":2,\"done\":2,\"share\":1}",
+  )
+  assertEqual(
+    readSummary("{\"total\":3,\"done\":1,\"share\":0.5,\"next\":\"b\"}"),
+    .Ok({ total: 3, done: 1, share: 0.5, next: "b" }),
+  )
+}
+
+test "a wrong text names the place of its first error" {
+  assertEqual(
+    readTodos("[{\"id\":1.5,\"title\":\"a\",\"done\":false}]"),
+    .Err("not a whole number at $[0].id"),
+  )
+  assertEqual(readTodos("[{\"id\":1,\"title\":\"a\"}]"), .Err("missing field at $[0].done"))
+  assertEqual(readDraft("{\"title\":null}"), .Err("expected a string, found null at $.title"))
+  assertEqual(readDraft("{,}"), .Err("invalid JSON at $"))
+}

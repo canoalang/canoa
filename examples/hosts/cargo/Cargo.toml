@@ -1,0 +1,9 @@
+[package]
+name = "cargo-host"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+publish = false
+
+# This crate is not a member of the Cargo workspace of the compiler.
+[workspace]

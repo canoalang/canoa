@@ -1,0 +1,10 @@
+extern fn readItem(key: string): string?
+extern fn writeItem(key: string, value: string)
+
+export fn readOnlyOpen(): bool {
+  return readItem("only-open") == "yes"
+}
+
+export fn writeOnlyOpen(value: bool) {
+  writeItem("only-open", value ? "yes" : "no")
+}

@@ -1,0 +1,66 @@
+import {
+  Call,
+  Reply,
+  addTodo,
+  changeTodo,
+  getSummary,
+  listTodos,
+  removeTodo,
+  summaryOf,
+  todosOf,
+} from "./client"
+
+// The requests of the contract test. The client of each target sends them in this order to a new
+// server and prints `report` for each reply. The output of each client must be `contract.txt` byte for byte.
+public fn requests(): Call[] {
+  return [
+    { method: "GET", path: "/" },
+    listTodos(),
+    getSummary(),
+    addTodo("  Déjà vu: <b>\"tea\"</b> & 👩‍🚀\t"),
+    addTodo("\\ / \u{7f}\u{2028}|"),
+    addTodo(" "),
+    addTodo("é".repeat(81)),
+    changeTodo(1, .Finish),
+    changeTodo(3, .Rename("Déjà vu")),
+    changeTodo(3, .Rename("")),
+    changeTodo(2, .Reopen),
+    changeTodo(9007199254740991, .Finish),
+    getSummary(),
+    { method: "GET", path: "/" },
+    removeTodo(4),
+    removeTodo(4),
+    { method: "POST", path: "/api/todos", body: "{\"title\":1}" },
+    { method: "POST", path: "/api/todos", body: "{\"title\":\"a\"" },
+    { method: "POST", path: "/api/todos", body: "{\"title\":\"\\ud83d\"}" },
+    { method: "POST", path: "/api/todos" },
+    { method: "POST", path: "/api/todos/1", body: "{\"kind\":\"Erase\"}" },
+    { method: "POST", path: "/api/todos/1", body: "{\"kind\":\"Rename\"}" },
+    { method: "POST", path: "/api/todos/first", body: "{\"kind\":\"Finish\"}" },
+    { method: "DELETE", path: "/api/summary" },
+    { method: "GET", path: "/api/none?of=these" },
+    listTodos(),
+    getSummary(),
+  ]
+}
+
+// The text of one reply: the call, the status, the body, and for JSON the value that this target reads.
+public fn report(call: Call, reply: Reply): string {
+  let text = `> ${call.method} ${call.path} ${call.body ?? ""}\n< ${reply.status} ${reply.kind}\n${reply.text}\n`
+  if (reply.kind == "application/json") {
+    text += call.path == "/api/summary" ? `= ${summaryOf(reply)}\n` : `= ${todosOf(reply)}\n`
+  }
+  return text
+}
+
+test "a report shows the body and its value" {
+  const text = "{\"total\":3,\"done\":1,\"share\":1e-7}"
+  assertEqual(
+    report(getSummary(), { status: 200, kind: "application/json", text }),
+    `> GET /api/summary \n< 200 application/json\n${text}\n= Ok({ total: 3, done: 1, share: 1e-7, next: null })\n`,
+  )
+  assertEqual(
+    report(listTodos(), { status: 500, kind: "text/plain", text: "no" }),
+    "> GET /api/todos \n< 500 text/plain\nno\n",
+  )
+}

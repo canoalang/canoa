@@ -1,0 +1,12 @@
+{
+  "name": "vite-host",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "canoa build && vite build"
+  },
+  "devDependencies": {
+    "canoa": "file:../../../npm/canoa",
+    "vite": "8.4.1"
+  }
+}
