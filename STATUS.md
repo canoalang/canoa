@@ -64,8 +64,8 @@ Uncommitted local work on top of `6a82859`; nothing here is a sign-off, and `tes
     targets. Lowering now passes the values as a list literal, as `@array.push(&xs, v)` of ir.md 10.2, and
     the printers write one push (`cn_rt::push`, `cnPush`, `.add`, `.push`). `tree-leaves` at n = 1,000,000
     on Swift went from 0.32 s to 0.22 s against 0.15 s for the reference (scratch timing, not `--bench`).
-  - `state-machine` on Swift (2.0 times): each template allocates a `CnWriter`, and the payload is read through
-    accessors after `if` tests.
+  - `state-machine` on Swift (1.52 times after C22, budget 1.1): the payload is read through accessors after
+    `if` tests.
   - smaller misses on `reducer-in-place` (Swift 1.23 after C22; Node 1.15 against 1.1, the specified range
     tests of `int`) and `tree-leaves` (Kotlin 1.57 against 1.5, not studied).
 - **Conflict C19.** text-scan misses its budget of 1.5 on Rust (3.42 times) and Swift (17.81, then 10.83 after
