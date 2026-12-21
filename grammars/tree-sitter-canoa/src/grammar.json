@@ -71,6 +71,10 @@
         },
         {
           "type": "SYMBOL",
+          "name": "target_attribute"
+        },
+        {
+          "type": "SYMBOL",
           "name": "attribute"
         }
       ]
@@ -512,6 +516,87 @@
         "type": "PATTERN",
         "value": "@[A-Za-z_][A-Za-z_0-9.]*"
       }
+    },
+    "target_attribute": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "SYMBOL",
+          "name": "attribute_tag"
+        },
+        {
+          "type": "REPEAT",
+          "content": {
+            "type": "CHOICE",
+            "members": [
+              {
+                "type": "SYMBOL",
+                "name": "attribute_text"
+              },
+              {
+                "type": "SYMBOL",
+                "name": "attribute_parens"
+              }
+            ]
+          }
+        },
+        {
+          "type": "IMMEDIATE_TOKEN",
+          "content": {
+            "type": "STRING",
+            "value": ")"
+          }
+        }
+      ]
+    },
+    "attribute_tag": {
+      "type": "TOKEN",
+      "content": {
+        "type": "PATTERN",
+        "value": "@(ts|rust|swift|kotlin)\\("
+      }
+    },
+    "attribute_text": {
+      "type": "IMMEDIATE_TOKEN",
+      "content": {
+        "type": "PATTERN",
+        "value": "[^()]+"
+      }
+    },
+    "attribute_parens": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "IMMEDIATE_TOKEN",
+          "content": {
+            "type": "STRING",
+            "value": "("
+          }
+        },
+        {
+          "type": "REPEAT",
+          "content": {
+            "type": "CHOICE",
+            "members": [
+              {
+                "type": "SYMBOL",
+                "name": "attribute_text"
+              },
+              {
+                "type": "SYMBOL",
+                "name": "attribute_parens"
+              }
+            ]
+          }
+        },
+        {
+          "type": "IMMEDIATE_TOKEN",
+          "content": {
+            "type": "STRING",
+            "value": ")"
+          }
+        }
+      ]
     },
     "comment": {
       "type": "TOKEN",

@@ -13,3 +13,6 @@ const value = `not ${canoa}`;
 ```
 rust`fn native() { /* raw */ }`
 fn afterRaw(): int { return 0 }
+@rust(#[inline]) @swift(@inline(__always))
+@ts(/** @deprecated Use `area2`. */)
+fn area(): int { return 0 }

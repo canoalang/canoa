@@ -36,9 +36,14 @@ def generate():
                 'begin': r'\$\{', 'end': r'\}', 'beginCaptures': {'0': {'name': 'punctuation.section.interpolation.begin.canoa'}},
                 'endCaptures': {'0': {'name': 'punctuation.section.interpolation.end.canoa'}},
                 'patterns': [{'include': '#braces'}, {'include': '$self'}]}]},
-        'braces': {'begin': r'\{', 'end': r'\}', 'patterns': [{'include': '#braces'}, {'include': '$self'}]}
+        'braces': {'begin': r'\{', 'end': r'\}', 'patterns': [{'include': '#braces'}, {'include': '$self'}]},
+        # A target attribute: its text is opaque and only its parentheses nest.
+        'attribute': {'contentName': 'string.unquoted.attribute.canoa', 'begin': r'(@(?:ts|rust|swift|kotlin))(\()', 'end': r'\)',
+            'beginCaptures': {'1': {'name': 'entity.name.tag.canoa'}, '2': {'name': 'punctuation.section.canoa'}},
+            'endCaptures': {'0': {'name': 'punctuation.section.canoa'}}, 'patterns': [{'include': '#attribute-parens'}]},
+        'attribute-parens': {'begin': r'\(', 'end': r'\)', 'patterns': [{'include': '#attribute-parens'}]}
     }
-    patterns = [{'include': '#' + name} for name in ('comments', 'raw', 'strings', 'template')]
+    patterns = [{'include': '#' + name} for name in ('comments', 'raw', 'attribute', 'strings', 'template')]
     patterns += [
         match('keyword.control.directive.canoa', r'#(?:if|else)\b'),
         match('entity.name.function.canoa', r'(?<=\bfn\s)[A-Za-z_][A-Za-z_0-9]*'),
@@ -72,6 +77,8 @@ def generate():
 (operator) @operator
 (delimiter) @punctuation.delimiter
 (attribute) @attribute
+(attribute_tag) @attribute
+(attribute_text) @string
 ["{" "}" "[" "]" "(" ")"] @punctuation.bracket
 ((identifier) @type.builtin (#any-of? @type.builtin "bool" "int" "float" "char" "string" "i8" "i16" "i32" "i64" "u8" "u16" "u32" "u64" "f32"))
 ((identifier) @type (#match? @type "^[A-Z]"))

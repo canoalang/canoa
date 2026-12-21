@@ -11,11 +11,12 @@ from pathlib import Path
 import shutil
 import signal
 import subprocess
+import re
 import tempfile
 import time
 
 
-def scenario(editor, binary, extension, npm):
+def scenario(editor, binary, extension, npm, session=False):
     root = Path(tempfile.mkdtemp(prefix='canoa zed café-'))
     data, project = root / 'data', root / 'project'
     (project / 'src').mkdir(parents=True)
@@ -34,11 +35,18 @@ def scenario(editor, binary, extension, npm):
         native = real.parent / f'@canoa/cli-{platform}-{arch}/canoa'
         native.parent.mkdir(parents=True)
         native.symlink_to(binary)
+    elif session:
+        # A live session: the compiler runs behind a script that records its LSP traffic.
+        wrapper = root / 'canoa-lsp'
+        wrapper.write_text(f'#!/bin/sh\ntee -a "{root}/in.log" | "{binary}" "$@" | tee -a "{root}/out.log"\n', encoding='utf-8')
+        wrapper.chmod(0o755)
+        settings['lsp'] = {'canoa': {'binary': {'path': str(wrapper), 'arguments': ['lsp']}}}
     else:
         settings['lsp'] = {'canoa': {'binary': {'path': str(binary), 'arguments': ['lsp']}}}
     (data / 'config/settings.json').write_text(json.dumps(settings), encoding='utf-8')
-    (project / 'src/main.cn').write_text('export fn main() { print(42) }\n', encoding='utf-8')
-    command = [editor, '--user-data-dir', str(data), str(project), str(project / 'src/main.cn')]
+    (project / 'src/main.cn').write_text('export fn main() { print(missing) }\n' if session else 'export fn main() { print(42) }\n', encoding='utf-8')
+    (project / 'src/api.canoa').write_text('export fn twice(value: int): int { return value * 2 }\n', encoding='utf-8')
+    command = [editor, '--user-data-dir', str(data), str(project), str(project / 'src/main.cn'), str(project / 'src/api.canoa')]
     if shutil.which('xvfb-run'):
         command = ['xvfb-run', '-a', *command]
     process = subprocess.Popen(command, env=dict(os.environ, RUST_LOG='info', CANOA_BINARY=''),
@@ -53,7 +61,15 @@ def scenario(editor, binary, extension, npm):
             text = log.read_text(encoding='utf-8', errors='replace') if log.exists() else ''
             if 'Failed to start language server "canoa"' in text or 'Failed to load extension: canoa' in text:
                 raise RuntimeError(f'Zed rejected the adapter; inspect {log}')
-            if 'starting language server process.' in text:
+            if session:
+                sent = (root / 'in.log').read_text(encoding='utf-8') if (root / 'in.log').exists() else ''
+                answers = (root / 'out.log').read_text(encoding='utf-8') if (root / 'out.log').exists() else ''
+                opened = re.findall(r'"method":"textDocument/didOpen","params":\{"textDocument":\{"uri":"[^"]*\.(cn|canoa)","languageId":"canoa"', sent)
+                # The server answers the pull of diagnostics (editors-and-lsp 2.6) with CN2003 for `missing` in main.cn.
+                if {'cn', 'canoa'} <= set(opened) and '"result":{"items":[{"code":"CN2003"' in answers:
+                    passed = True
+                    break
+            elif 'starting language server process.' in text:
                 time.sleep(.5)
                 text = log.read_text(encoding='utf-8', errors='replace')
                 if 'Failed to start language server "canoa"' in text:
@@ -85,4 +101,5 @@ if __name__ == '__main__':
     assert (extension / 'extension.wasm').read_bytes()[:8] == b'\0asm\r\0\1\0', 'Build the WASI component first'
     for npm in (False, True):
         scenario(args.zed, args.binary.resolve(), extension, npm)
-    print('Zed native host: WASI component, configured compiler and pnpm discovery passed')
+    scenario(args.zed, args.binary.resolve(), extension, False, session=True)
+    print('Zed native host: WASI component, configured compiler, pnpm discovery, .cn and .canoa sessions with diagnostics passed')

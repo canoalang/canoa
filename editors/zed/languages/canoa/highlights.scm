@@ -14,6 +14,8 @@
 (operator) @operator
 (delimiter) @punctuation.delimiter
 (attribute) @attribute
+(attribute_tag) @attribute
+(attribute_text) @string
 ["{" "}" "[" "]" "(" ")"] @punctuation.bracket
 ((identifier) @type.builtin (#any-of? @type.builtin "bool" "int" "float" "char" "string" "i8" "i16" "i32" "i64" "u8" "u16" "u32" "u64" "f32"))
 ((identifier) @type (#match? @type "^[A-Z]"))

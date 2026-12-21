@@ -22,9 +22,16 @@ assert tree.count('(interpolation ') == 3, tree
 assert '(raw_text [9, 0] - [12, 3])' in tree, tree
 assert '(raw_text [13, 0] - [13, 31])' in tree, tree
 assert '(identifier [14, 3] - [14, 11])' in tree, tree
+# A target attribute is one token whose text is opaque; only its parentheses nest.
+assert tree.count('(target_attribute ') == 3, tree
+assert '(attribute_text [15, 6] - [15, 15])' in tree, tree
+assert '(attribute_parens [15, 31] - [15, 41]' in tree, tree
+assert '(attribute_text [16, 4] - [16, 35])' in tree, tree
+assert '(identifier [17, 3] - [17, 7])' in tree, tree
+assert 'ERROR' not in tree and 'MISSING' not in tree, tree
 for query in (ROOT / 'editors/zed/languages/canoa').glob('*.scm'):
     run('query', '--quiet', query, fixture)
 files = sorted((ROOT / 'tests/conformance/run').rglob('*.cn'))
 if files:
     run('parse', '--quiet', *files)
-print(f'Tree-sitter: nested interpolation, raw fences, recovery, Zed queries and {len(files)} run sources passed')
+print(f'Tree-sitter: nested interpolation, raw fences, target attributes, recovery, Zed queries and {len(files)} run sources passed')

@@ -1,5 +1,24 @@
 [
   {
+    "type": "attribute_parens",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "attribute_parens",
+          "named": true
+        },
+        {
+          "type": "attribute_text",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "boolean",
     "named": true,
     "fields": {}
@@ -66,6 +85,10 @@
         },
         {
           "type": "string",
+          "named": true
+        },
+        {
+          "type": "target_attribute",
           "named": true
         },
         {
@@ -137,6 +160,10 @@
         },
         {
           "type": "string",
+          "named": true
+        },
+        {
+          "type": "target_attribute",
           "named": true
         },
         {
@@ -231,6 +258,10 @@
           "named": true
         },
         {
+          "type": "target_attribute",
+          "named": true
+        },
+        {
           "type": "template",
           "named": true
         }
@@ -312,6 +343,10 @@
           "named": true
         },
         {
+          "type": "target_attribute",
+          "named": true
+        },
+        {
           "type": "template",
           "named": true
         }
@@ -384,6 +419,10 @@
           "named": true
         },
         {
+          "type": "target_attribute",
+          "named": true
+        },
+        {
           "type": "template",
           "named": true
         }
@@ -400,6 +439,29 @@
       "types": [
         {
           "type": "escape",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "target_attribute",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "attribute_parens",
+          "named": true
+        },
+        {
+          "type": "attribute_tag",
+          "named": true
+        },
+        {
+          "type": "attribute_text",
           "named": true
         }
       ]
@@ -658,6 +720,14 @@
   },
   {
     "type": "attribute",
+    "named": true
+  },
+  {
+    "type": "attribute_tag",
+    "named": true
+  },
+  {
+    "type": "attribute_text",
     "named": true
   },
   {

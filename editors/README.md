@@ -8,8 +8,9 @@ structural token grammar in `../grammars/tree-sitter-canoa`.
 Both clients launch the installed compiler with `canoa lsp` over standard input
 and output. Semantic capabilities come from that server, including completion
 items with Canoa type details. Install the compiler separately and keep its version
-aligned with the extensions. Raw target blocks are opaque strings; embedded target
-language highlighting is not included.
+aligned with the extensions. Raw target blocks are opaque strings, and so is the text
+of a target attribute such as `@rust(#[inline])`, where only parentheses nest;
+embedded target language highlighting is not included.
 The grammar groups brackets and tokens for editing, rather than validating the
 full Canoa syntax.
 
@@ -76,7 +77,8 @@ Unimplemented language features remain compiler limitations.
 node editors/tests/client.cjs
 node editors/tests/binary.cjs
 python3 ci/test_lsp.py target/debug/canoa
-# Requires an installed VS Code; uses Xvfb when available.
+# Requires an installed VS Code; uses Xvfb when available. Pass the editor executable
+# itself (on Linux /usr/share/code/code), not the `code` launcher, which returns at once.
 python3 editors/tests/extension_host.py target/debug/canoa --code /path/to/editor-executable
 # Requires a built adapter and the native Zed executable; uses an isolated profile.
 python3 editors/tests/zed_host.py target/debug/canoa --zed /path/to/zed-editor
@@ -95,8 +97,10 @@ grammar folder, using the same SDK and cache environment as `build.py`.
 The VS Code host check requests real completion items for an imported record and
 nested generic `Box<User>` fields, edits an unsaved buffer and restarts the server. The Zed host smoke loads the
 WASI component and starts the server through a configured compiler and a pnpm
-symlink layout. It does not automate Zed's completion popup; shared protocol
-tests verify the completion responses. Windows host execution remains separate.
+symlink layout. A third session opens a `.cn` file with an error and a `.canoa`
+file through a script that records the LSP traffic, and checks that Zed opens both
+as Canoa and receives CN2003 from the pull of diagnostics. It does not automate
+Zed's completion popup; shared protocol tests verify the completion responses. Windows host execution remains separate.
 
 A supplemental latency probe creates 500 scalar modules totaling 100,000 lines,
 edits a body in the 2,000-line module and waits for published diagnostics:

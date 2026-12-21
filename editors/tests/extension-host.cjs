@@ -30,9 +30,9 @@ exports.run = async () => {
     return result.items;
   }
   let items = await complete('user.');
-  assert.ok(items.some(item => item.label === 'name' && item.detail === 'name: string'),
+  assert.ok(items.some(item => item.label === 'name' && item.detail === 'User.name: string'),
     JSON.stringify(items));
-  assert.ok(items.some(item => item.label === 'age' && item.detail === 'age: int'),
+  assert.ok(items.some(item => item.label === 'age' && item.detail === 'User.age: int'),
     JSON.stringify(items));
 
   items = await complete('print(greet');
@@ -42,38 +42,38 @@ exports.run = async () => {
   assert.ok(items.some(item => item.label === 'identity' && item.detail.includes('<T>') && item.detail.includes('value: T') && item.detail.includes(': T')),
     JSON.stringify(items));
   items = await complete('copied.');
-  assert.ok(items.some(item => item.label === 'name' && item.detail === 'name: string'),
+  assert.ok(items.some(item => item.label === 'name' && item.detail === 'User.name: string'),
     JSON.stringify(items));
-  assert.ok(items.some(item => item.label === 'age' && item.detail === 'age: int'),
+  assert.ok(items.some(item => item.label === 'age' && item.detail === 'User.age: int'),
     JSON.stringify(items));
   items = await complete('boxed.');
-  assert.ok(items.some(item => item.label === 'value' && item.detail === 'value: User'),
+  assert.ok(items.some(item => item.label === 'value' && item.detail === 'Box.value: T'),
     JSON.stringify(items));
   items = await complete('boxed.value.');
-  assert.ok(items.some(item => item.label === 'name' && item.detail === 'name: string'),
+  assert.ok(items.some(item => item.label === 'name' && item.detail === 'User.name: string'),
     JSON.stringify(items));
-  assert.ok(items.some(item => item.label === 'age' && item.detail === 'age: int'),
+  assert.ok(items.some(item => item.label === 'age' && item.detail === 'User.age: int'),
     JSON.stringify(items));
   items = await complete('event.');
-  assert.ok(items.some(item => item.label === 'value' && item.detail === 'value: User'),
+  assert.ok(items.some(item => item.label === 'value' && item.detail === 'Event.Value.value: T'),
     JSON.stringify(items));
   items = await complete('event.value.');
-  assert.ok(items.some(item => item.label === 'name' && item.detail === 'name: string'),
+  assert.ok(items.some(item => item.label === 'name' && item.detail === 'User.name: string'),
     JSON.stringify(items));
-  assert.ok(items.some(item => item.label === 'age' && item.detail === 'age: int'),
+  assert.ok(items.some(item => item.label === 'age' && item.detail === 'User.age: int'),
     JSON.stringify(items));
   items = await complete('result.');
-  assert.ok(items.some(item => item.label === 'value' && item.detail === 'value: User'),
+  assert.ok(items.some(item => item.label === 'value' && item.detail === 'Result.Ok.value: T'),
     JSON.stringify(items));
   items = await complete('result.value.');
-  assert.ok(items.some(item => item.label === 'name' && item.detail === 'name: string'),
+  assert.ok(items.some(item => item.label === 'name' && item.detail === 'User.name: string'),
     JSON.stringify(items));
-  assert.ok(items.some(item => item.label === 'age' && item.detail === 'age: int'),
+  assert.ok(items.some(item => item.label === 'age' && item.detail === 'User.age: int'),
     JSON.stringify(items));
   items = await complete('unwrapped.');
-  assert.ok(items.some(item => item.label === 'name' && item.detail === 'name: string'),
+  assert.ok(items.some(item => item.label === 'name' && item.detail === 'User.name: string'),
     JSON.stringify(items));
-  assert.ok(items.some(item => item.label === 'age' && item.detail === 'age: int'),
+  assert.ok(items.some(item => item.label === 'age' && item.detail === 'User.age: int'),
     JSON.stringify(items));
   const call = document.getText().indexOf('greet(user,') + 'greet('.length;
   const signature = await vscode.commands.executeCommand(
@@ -105,14 +105,15 @@ exports.run = async () => {
   displayEdit.replace(uri, new vscode.Range(document.positionAt(0), document.positionAt(document.getText().length)), displaySource);
   assert.ok(await vscode.workspace.applyEdit(displayEdit));
   items = await complete('rendered.');
-  assert.ok(items.some(item => item.label === 'count' && item.detail === 'fn count(): int'), JSON.stringify(items));
+  assert.ok(items.some(item => item.label === 'count' && item.detail === 'impl string\nfn count(self): int'), JSON.stringify(items));
   items = await complete('print(letter');
-  assert.ok(items.some(item => item.label === 'letter' && item.detail === 'letter: char'), JSON.stringify(items));
+  assert.ok(items.some(item => item.label === 'letter' && item.detail === 'const letter: char'), JSON.stringify(items));
   const displayCall = document.getText().indexOf('describe(optional)') + 'describe('.length;
   const displaySignature = await vscode.commands.executeCommand(
     'vscode.executeSignatureHelpProvider', uri, document.positionAt(displayCall),
   );
-  assert.ok(displaySignature?.signatures.some(item => item.label.includes('value: string?') && item.label.endsWith(': string')),
+  // The label is the head of the declaration (editors-and-lsp 3.6, step 3).
+  assert.ok(displaySignature?.signatures.some(item => item.label === 'fn describe<T extends Display>(value: T): string'),
     JSON.stringify(displaySignature));
 
   const errorEdit = new vscode.WorkspaceEdit();
@@ -120,7 +121,7 @@ exports.run = async () => {
   errorEdit.replace(uri, new vscode.Range(document.positionAt(0), document.positionAt(document.getText().length)), errorSource);
   assert.ok(await vscode.workspace.applyEdit(errorEdit));
   items = await complete('failure.');
-  for (const name of ['name', 'message']) assert.ok(items.some(item => item.label === name && item.detail === name + ': string'), JSON.stringify(items));
+  for (const name of ['name', 'message']) assert.ok(items.some(item => item.label === name && item.detail === 'impl Error\nfn ' + name + '(self): string'), JSON.stringify(items));
 
   const errorCall = document.getText().indexOf('Error("failed")') + 'Error('.length;
   const errorSignature = await vscode.commands.executeCommand('vscode.executeSignatureHelpProvider', uri, document.positionAt(errorCall));
@@ -131,17 +132,17 @@ exports.run = async () => {
   voidEdit.replace(uri, new vscode.Range(document.positionAt(0), document.positionAt(document.getText().length)), voidSource);
   assert.ok(await vscode.workspace.applyEdit(voidEdit));
   items = await complete('done.');
-  assert.ok(!items.some(item => item.label === 'value' && item.detail === 'value: void'),
+  assert.ok(!items.some(item => item.label === 'value'),
     JSON.stringify(items));
   items = await complete('print(done.');
-  assert.ok(items.some(item => item.label === 'error' && item.detail === 'error: string'),
+  assert.ok(items.some(item => item.label === 'error' && item.detail === 'Result.Err.error: E'),
     JSON.stringify(items));
   const unitCall = document.getText().indexOf('.Ok()') + '.Ok('.length;
   const unitSignature = await vscode.commands.executeCommand(
     'vscode.executeSignatureHelpProvider', uri, document.positionAt(unitCall),
   );
-  assert.ok(unitSignature?.signatures.length &&
-    unitSignature.signatures.every(item => !item.parameters?.length), JSON.stringify(unitSignature));
+  // A variant is not a declaration, so it may have no signature (3.6, step 2); it never offers a parameter.
+  assert.ok(!(unitSignature?.signatures ?? []).some(item => item.parameters?.length), JSON.stringify(unitSignature));
 
   const edit = new vscode.WorkspaceEdit();
   const text = 'export fn main() { const changed = 42; print(changed) }\n';
@@ -149,11 +150,11 @@ exports.run = async () => {
   assert.ok(await vscode.workspace.applyEdit(edit));
   assert.ok(document.isDirty, 'The changed buffer must remain unsaved');
   items = await complete('print(changed');
-  assert.ok(items.some(item => item.label === 'changed' && item.detail === 'changed: int'),
+  assert.ok(items.some(item => item.label === 'changed' && item.detail === 'const changed: int'),
     JSON.stringify(items));
   await vscode.commands.executeCommand('canoa.restartServer');
   items = await complete('print(changed');
-  assert.ok(items.some(item => item.label === 'changed' && item.detail === 'changed: int'),
+  assert.ok(items.some(item => item.label === 'changed' && item.detail === 'const changed: int'),
     'Restart must synchronize unsaved buffers');
   const diagnostics = new Promise((resolve, reject) => {
     const timeout = setTimeout(() => {
