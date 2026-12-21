@@ -577,8 +577,15 @@ copies of the generated programs, changed by hand, measured on this host on 2026
    forbids anyway, gives the same time), and the layout of TGT3 costs at most 0.1 s (`[String: Int]` in place
    of `CnMap` takes 1.75 s). With the templates as interpolation and the first test of representation, the
    program takes 1.45 s against 1.19 s for the reference (1.22 times, budget 1.5).
+4. The rest of the reducer-in-place gap (n = 10,000,000, medians of 9 interleaved runs net of the run at size 0,
+   2026-12-21): the generated program takes 167 ms and the reference 123 ms; the template as interpolation
+   147 ms; with also the native `+` and `*` in place of `cnIntAdd` and `cnIntMul` in `action` and `apply` (they
+   leave out the range test of `int`, which the reference does not make, so only a bound) 136 ms. One access
+   `state.items[cnPlace: id].qty += amount` in place of the read and the write, a plain subscript for the
+   rename, and a `switch` change nothing measurable. So the specified range tests cost about 14 ms, as on Node
+   (M2-18), and leaving them out needs the interval proof of L8 (M2-03); about 12 ms stay unattributed.
 
-The rest of the reducer-in-place gap is not attributed yet. Alternatives: (a) `template_value: true` on Swift
+Alternatives: (a) `template_value: true` on Swift
 for a template whose holes all have the same text in Swift interpolation as in Canoa (`string`, `int`; not
 `float`, whose `description` differs); (b) keep the builder and accept the budgets as measured on
 `canoa-bench`; (c) a runtime writer with one allocation, which this host found slower; (d) in addition to (a),
