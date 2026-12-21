@@ -3,7 +3,7 @@
 #   ci/examples.sh [name...]     no name: every example
 # CANOA_BINARY names the compiler (default: target/debug/canoa).
 set -euo pipefail
-all=(shared hosts/vite hosts/cargo hosts/swiftpm hosts/gradle web api swift kotlin contract)
+all=(shared hosts/vite hosts/cargo hosts/swiftpm hosts/gradle changes web api swift kotlin contract)
 root=$(cd "$(dirname "$0")/.." && pwd)
 CANOA_BINARY=$(realpath "${CANOA_BINARY:-$root/target/debug/canoa}")
 export CANOA_BINARY
@@ -84,9 +84,34 @@ contract() {
   done
 }
 
+# A public change in shared/ reaches the build of each host, and a deleted module leaves no generated
+# file (cli-and-projects.md, section 15). The last build has the files of the clone again.
+changes() {
+  local stamp out probe=shared/src/probe.cn
+  for stamp in 1 2 gone; do
+    if [ "$stamp" = gone ]; then rm "$probe"; else printf 'export fn probe(): string {\n  return "probe %s"\n}\n' "$stamp" > "$probe"; fi
+    (cd hosts/vite && { [ -d node_modules ] || run npm install; } && run npm run build)
+    (cd hosts/cargo && run cargo build)
+    (cd hosts/swiftpm && run canoa build && run swift build)
+    (cd hosts/gradle && run ./gradlew build)
+    # The folder of the build script: `build/cargo-host-<hash>/out`, or `build/cargo-host/<hash>/out` in a newer Cargo.
+    for out in hosts/vite/cn_deps "$(find hosts/cargo/target/debug/build -type d -path '*/out/canoa')" \
+      hosts/swiftpm/Sources/Shared/Generated hosts/gradle/build/generated/canoa/kotlin; do
+      [ -d "$out" ] || { echo "$out is missing" >&2; return 1; }
+      if [ "$stamp" = gone ]; then
+        if [ -n "$(find "$out" -name '*probe*')" ]; then echo "$out keeps the deleted module" >&2; return 1; fi
+      elif ! grep -rqF "\"probe $stamp\"" "$out"; then
+        echo "$out does not hold \"probe $stamp\"" >&2; return 1
+      fi
+    done
+    if [ "$stamp" = gone ]; then echo "changes: no host keeps the deleted module"; else echo "changes: \"probe $stamp\" reaches the four hosts"; fi
+  done
+}
+
 example() {
   echo "== $1"
   if [ "$1" = contract ]; then contract; return; fi
+  if [ "$1" = changes ]; then changes; return; fi
   cd "$1"
   run canoa fmt --check
   case $1 in
