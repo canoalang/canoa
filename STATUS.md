@@ -99,6 +99,10 @@ Uncommitted local work on top of `6a82859`; nothing here is a sign-off, and `tes
   or alias, interop 10.2 rule 6). The `[if ...]` marks of recorded entries are not written yet (M4-04).
 - **M3 audit.** Eight of the nine M3 gate items hold here with 0 xfail; the budget item needs `canoa-bench`. No
   syntax freeze is claimed while the open items of `survey/audit-m3-core.md` (in canoa-specs) remain.
+- **Lab L9 on the Android floor (M6-01).** On Android 14 (API 34) every table of NUM5, NUM6 and STR3 is the table
+  of the JVM, byte for byte, through the runtime written for the platform `android`. The `Double.toString` of
+  Android 14 does not give the shortest digits, so `CN_ANDROID` makes a build for Android take the exact routine
+  (kotlin.md 12.6); the start test for the JVM can no longer be folded by kotlinc (`labs/android-text`).
 - **Still open for the M2 gate.** The L8 scoring decision (language lead), and the benchmarks and the facts step,
   which count only on the fixed machine `canoa-bench`.
 - **Boundary errors (conflicts C16 and C17 adopted).** A `Json` constraint of a `public` function or an

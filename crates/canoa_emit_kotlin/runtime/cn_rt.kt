@@ -4,6 +4,9 @@
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.system.exitProcess
 
+// region platform
+const val CN_ANDROID: Boolean = false
+// endregion
 // region core
 
 @JvmName("cnJoinInt")
@@ -723,7 +726,7 @@ fun cnAppendFloat(sb: StringBuilder, x: Double) {
         sb.append(a.toLong())
         return
     }
-    val j = if (cnOldDoubleText) cnShortestDigits(a) else a.toString()
+    val j = if (cnExactDigits) cnShortestDigits(a) else a.toString()
     // The value is 0.d1..dk * 10^n.
     val d = CharArray(j.length)
     var k = 0
@@ -787,8 +790,11 @@ fun cnAppendFloat(sb: StringBuilder, x: Double) {
     }
 }
 
-/** True on a JDK older than 19, whose `Double.toString` does not give the shortest digits. Tests may set it. */
-var cnOldDoubleText: Boolean = (5.684341886080802E-14).toString().length > 21
+/**
+ * True for the platform `android`, whose `Double.toString` does not give the shortest digits (lab L9 on API 34), and on
+ * a JDK older than 19. `Math.scalb` keeps kotlinc from folding the test to a constant of the JDK that compiles.
+ */
+@JvmField val cnExactDigits: Boolean = CN_ANDROID || java.lang.Double.toString(Math.scalb(1.0, -44)).length > 21
 
 /** The shortest digits of `a` by exact arithmetic, in the form `0.<digits>E<n>`. */
 fun cnShortestDigits(a: Double): String {

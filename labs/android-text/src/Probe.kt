@@ -1,6 +1,6 @@
 // Lab L9: the runtime of Canoa (`crates/canoa_emit_kotlin/runtime/cn_rt.kt`, package `canoa`) on a JVM and on Android.
 //   info                               what runs this program
-//   floats <floats.txt> <out> [old]    the text of each float, one on each line; `old` forces the routine for a JDK older than 19
+//   floats <floats.txt> <out>          the text of each float, one on each line
 //   tables <tables.txt> <out>          the result of each case of the tables of NUM5, NUM6 and STR3
 // The text of an output is ASCII (see `cases.mjs`), so the bytes do not depend on the default charset of the system.
 package labprobe
@@ -91,12 +91,12 @@ private fun info() {
         println("android release=${v.getField("RELEASE").get(null)} sdk=${v.getField("SDK_INT").get(null)} sdk_full=${runCatching { v.getField("SDK_INT_FULL").get(null) }.getOrNull()} " +
             "model=${build.getField("MODEL").get(null)} cpu_abi=${build.getField("SUPPORTED_ABIS").get(null).let { (it as Array<*>).joinToString() }}")
     }
-    println("cnOldDoubleText=$cnOldDoubleText Double.toString(5.684341886080802E-14)=${(5.684341886080802E-14)}")
-    println("Double.toString(2.0E-3)=${2.0E-3} Double.toString(1.0E23)=${1.0E23} Double.toString(2.0E-323)=${2.0E-323}")
+    // The values are read at run time: kotlinc folds `Double.toString` of a constant on the JDK that compiles.
+    val texts = listOf("5.684341886080802E-14", "2.0E-3", "1.0E23", "2.0E-323").joinToString(" ") { "Double.toString($it)=${java.lang.Double.toString(it.toDouble())}" }
+    println("CN_ANDROID=$CN_ANDROID cnExactDigits=$cnExactDigits $texts")
 }
 
-private fun floats(input: File, output: File, old: Boolean) {
-    if (old) cnOldDoubleText = true
+private fun floats(input: File, output: File) {
     val lines = input.readLines()
     val start = System.nanoTime()
     val sb = StringBuilder(lines.size * 24)
@@ -106,7 +106,7 @@ private fun floats(input: File, output: File, old: Boolean) {
     }
     val ms = (System.nanoTime() - start) / 1_000_000
     output.writeText(sb.toString())
-    println("floats ${lines.size} old=$old cnOldDoubleText=$cnOldDoubleText ${ms} ms sha256=${sha256(output)}")
+    println("floats ${lines.size} CN_ANDROID=$CN_ANDROID cnExactDigits=$cnExactDigits ${ms} ms sha256=${sha256(output)}")
 }
 
 private fun tables(input: File, output: File) {
@@ -123,8 +123,8 @@ private fun tables(input: File, output: File) {
 fun main(args: Array<String>) {
     when (args[0]) {
         "info" -> info()
-        "floats" -> floats(File(args[1]), File(args[2]), args.getOrNull(3) == "old")
+        "floats" -> floats(File(args[1]), File(args[2]))
         "tables" -> tables(File(args[1]), File(args[2]))
-        else -> error("usage: info | floats <in> <out> [old] | tables <in> <out>")
+        else -> error("usage: info | floats <in> <out> | tables <in> <out>")
     }
 }

@@ -23,17 +23,24 @@ mkdir -p "$out/cases" "$out/jvm" "$out/android"
 echo "== cases"; node "$lab/cases.mjs" "$out/cases"
 
 echo "== build"
-{ echo "package canoa"; cat "$runtime"; } > "$out/cn_rt.kt"
-"$KOTLINC_LIB/../bin/kotlinc" -language-version 2.2 -api-version 2.2 -jvm-target 21 -nowarn -d "$out/probe.jar" "$lab/src/Probe.kt" "$out/cn_rt.kt"
-"$build_tools/d8" --release --min-api $min_api --lib "$android_jar" --output "$out/probe-dex.jar" "$out/probe.jar" "$stdlib"
+# The runtime for each value of `targets.kotlin.platform`: `project_files` writes `CN_ANDROID` true for `android` (kotlin.md 12.1, rule 4).
+for platform in jvm android; do
+  android=false; [ $platform = android ] && android=true
+  { echo "package canoa"; sed "s/^const val CN_ANDROID: Boolean = false\$/const val CN_ANDROID: Boolean = $android/" "$runtime"; } > "$out/cn_rt_$platform.kt"
+  grep -q "^const val CN_ANDROID: Boolean = $android\$" "$out/cn_rt_$platform.kt"
+  "$KOTLINC_LIB/../bin/kotlinc" -language-version 2.2 -api-version 2.2 -jvm-target 21 -nowarn -d "$out/probe-$platform.jar" "$lab/src/Probe.kt" "$out/cn_rt_$platform.kt"
+  "$build_tools/d8" --release --min-api $min_api --lib "$android_jar" --output "$out/probe-$platform-dex.jar" "$out/probe-$platform.jar" "$stdlib"
+done
 
-probe_jvm() { java -cp "$out/probe.jar:$stdlib" labprobe.ProbeKt "$@"; }
+# Each device runs the runtime of its own platform; `floats-other` runs the runtime of the other platform.
+probe_jvm() { local platform=$1; shift; java -cp "$out/probe-$platform.jar:$stdlib" labprobe.ProbeKt "$@"; }
 {
   echo "== jvm"
-  probe_jvm info
-  probe_jvm tables "$out/cases/tables.txt" "$out/jvm/tables.out"
-  probe_jvm floats "$out/cases/floats.txt" "$out/jvm/floats.out"
-  probe_jvm floats "$out/cases/floats.txt" "$out/jvm/floats-old.out" old
+  probe_jvm jvm info
+  probe_jvm android info
+  probe_jvm jvm tables "$out/cases/tables.txt" "$out/jvm/tables.out"
+  probe_jvm jvm floats "$out/cases/floats.txt" "$out/jvm/floats.out"
+  probe_jvm android floats "$out/cases/floats.txt" "$out/jvm/floats-other.out"
 } 2>&1 | tee "$out/jvm/log.txt"
 
 started=
@@ -54,17 +61,18 @@ for _ in $(seq 300); do [ "$(adb shell getprop sys.boot_completed | tr -d '\r')"
 [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ] || { echo "the device does not boot" >&2; exit 1; }
 
 dir=/data/local/tmp/l9
-probe_android() { adb shell "CLASSPATH=$dir/probe-dex.jar app_process /system/bin labprobe.ProbeKt $*" | tr -d '\r'; }
+probe_android() { local platform=$1; shift; adb shell "CLASSPATH=$dir/probe-$platform-dex.jar app_process /system/bin labprobe.ProbeKt $*" | tr -d '\r'; }
 {
   echo "== android"
   adb shell "getprop ro.build.version.release; getprop ro.build.version.sdk; getprop ro.build.version.sdk_full; getprop ro.product.cpu.abi; getprop ro.build.fingerprint" | tr -d '\r'
   adb shell "mkdir -p $dir"
-  adb push "$out/probe-dex.jar" "$out/cases/tables.txt" "$out/cases/floats.txt" "$dir/" > /dev/null
-  probe_android info
-  probe_android tables $dir/tables.txt $dir/tables.out
-  probe_android floats $dir/floats.txt $dir/floats.out
-  probe_android floats $dir/floats.txt $dir/floats-old.out old
-  for f in tables.out floats.out floats-old.out; do adb pull "$dir/$f" "$out/android/$f" > /dev/null; done
+  adb push "$out/probe-android-dex.jar" "$out/probe-jvm-dex.jar" "$out/cases/tables.txt" "$out/cases/floats.txt" "$dir/" > /dev/null
+  probe_android android info
+  probe_android jvm info
+  probe_android android tables $dir/tables.txt $dir/tables.out
+  probe_android android floats $dir/floats.txt $dir/floats.out
+  probe_android jvm floats $dir/floats.txt $dir/floats-other.out
+  for f in tables.out floats.out floats-other.out; do adb pull "$dir/$f" "$out/android/$f" > /dev/null; done
   adb shell "rm -r $dir"
 } 2>&1 | tee "$out/android/log.txt"
 

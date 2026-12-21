@@ -99,7 +99,16 @@ pub fn project_files(modules: &[ModuleMeta], options: &EmitOptions) -> Vec<Outpu
         w.text(text);
         w.finish(path.into())
     };
-    let mut files = vec![runtime_file("cn_rt.kt", "CnRt", &runtime(needs))];
+    let mut text = runtime(needs);
+    if options.platform == Some(canoa_base::Platform::Android) {
+        // `targets.kotlin.platform` chooses the text of the part `platform` (kotlin.md, section 12.1, rule 4).
+        text = text.replacen(
+            "const val CN_ANDROID: Boolean = false",
+            "const val CN_ANDROID: Boolean = true",
+            1,
+        );
+    }
+    let mut files = vec![runtime_file("cn_rt.kt", "CnRt", &text)];
     if needs & ASYNC != 0 {
         files.push(runtime_file("cn_rt_async.kt", "CnRtAsync", ASYNC_RUNTIME));
     }
@@ -151,14 +160,15 @@ pub fn project_files(modules: &[ModuleMeta], options: &EmitOptions) -> Vec<Outpu
     files
 }
 
-/// The text of the runtime with the parts of `needs`: the lines outside the regions, the region `core`, and the
+/// The text of the runtime with the parts of `needs`: the lines outside the regions, the regions `platform` and `core`, and the
 /// regions whose bit is set.
 fn runtime(needs: u64) -> String {
     let mut out = String::with_capacity(RUNTIME.len());
     let mut keep = true;
     for line in RUNTIME.split_inclusive('\n') {
         if let Some(part) = line.trim_end().strip_prefix("// region ") {
-            keep = part == "core"
+            keep = part == "platform"
+                || part == "core"
                 || PARTS
                     .iter()
                     .any(|&(name, bit)| name == part && needs & bit != 0);

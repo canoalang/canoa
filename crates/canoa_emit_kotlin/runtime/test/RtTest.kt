@@ -368,11 +368,7 @@ private fun check(floatPath: String, edgePath: String) {
     }
     expectEq("error name scalars", cnErrorEq(CnError("é", "same"), CnError("e\u0301", "same")), false)
     expectEq("error message scalars", cnErrorEq(CnError("same", "é"), CnError("same", "e\u0301")), false)
-    println("ok float text ${floatText(floatPath)}")
-    val old = cnOldDoubleText
-    cnOldDoubleText = true
-    println("ok float text for old JDKs ${floatText(floatPath)}")
-    cnOldDoubleText = old
+    println("ok float text ${floatText(floatPath)} with exact digits $cnExactDigits")
     println("ok edges ${edges(edgePath)}")
     println("ok indexes ${indexes()}")
     println("ok arrays ${arrays()}")

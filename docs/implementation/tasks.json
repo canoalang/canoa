@@ -2127,7 +2127,9 @@
       ],
       "accept": [
         "The same tables match the JVM byte for byte. Any fallback has written rationale, a regression and measurements on the emulator."
-      ]
+      ],
+      "progress": "On 2026-12-21 lab L9 ran on Android 14 (API 34), the floor of TGT5: image system-images;android-34;google_apis;x86_64 r14, emulator 37.1.11.0, AVD Canoa_API34, fingerprint google/sdk_gphone64_x86_64/emu64xa:14/UE1A.230829.050/12077443, JDK 25.0.5.1, Kotlin 2.4.10, D8 9.2.4-dev; the seeds, inputs and output hashes are in labs/android-text/results. The first run differed on 27 of 1,285 float.text cases and on 1,541 of 1,000,000 floats: the Double.toString of Android 14 does not give the shortest digits (2^-44 is 5.6843418860808015E-14), and the start test of the runtime said false because kotlinc had folded `(5.684341886080802E-14).toString()` on its own JDK. The runtime now follows kotlin.md 12.6, which already specified the fallback: the part `platform` with `CN_ANDROID` from targets.kotlin.platform, `cnExactDigits = CN_ANDROID || Double.toString(Math.scalb(1.0, -44)).length > 21`, and the exact routine cnShortestDigits for Android. Through the real runtime, written for each platform, every table matches the JVM byte for byte (tables 10,462, floats 1,000,000, floats with the other runtime 1,000,000) and the floats equal Node. Regressions: the unit test the_part_platform_says_whether_the_build_is_for_android and the target test of canoa_emit_kotlin, which runs the native runtime test with the runtime for jvm (exact digits false) and for android (exact digits true). Measured on the emulator: the exact routine takes 45.8 s for 1,000,000 floats, against 1.5 s for Double.toString (wrong on 1,541). `ci/gate_steps.py m6 labs` holds.",
+      "acceptance_met": true
     },
     {
       "id": "M6-02",

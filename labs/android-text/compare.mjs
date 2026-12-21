@@ -36,7 +36,7 @@ function table(name, inputs, a, b, oracle) {
 for (const [name, inputFile, outFile, oracleFile] of [
   ["tables", "tables.txt", "tables.out", "oracle.txt"],
   ["floats", "floats.txt", "floats.out", "floats.oracle.txt"],
-  ["floats-old", "floats.txt", "floats-old.out", "floats.oracle.txt"],
+  ["floats-other", "floats.txt", "floats-other.out", "floats.oracle.txt"],
 ]) {
   const inputs = read(`${cases}/${inputFile}`);
   table(name, inputs, read(`${jvm}/${outFile}`), read(`${android}/${outFile}`), read(`${cases}/${oracleFile}`));

@@ -20,6 +20,6 @@ tables: 10462 lines, jvm and android differ on 0
   join               20 cases, android != jvm:      0, jvm != oracle: no oracle
 floats: 1000000 lines, jvm and android differ on 0
   float.text    1000000 cases, android != jvm:      0, jvm != oracle: 0 of 1000000
-floats-old: 1000000 lines, jvm and android differ on 0
+floats-other: 1000000 lines, jvm and android differ on 0
   float.text    1000000 cases, android != jvm:      0, jvm != oracle: 0 of 1000000
 every table of Android is the table of the JVM

@@ -68,8 +68,9 @@ const TRAPS: [(&str, &str, i32); 18] = [
     ("big", "canoa: trap: late", 70),
 ];
 
-/// What `check` of the native runtime test prints: one line for each group of checks.
-const CHECKS: &str = "ok float text 1285\nok float text for old JDKs 1285\nok edges 432\nok indexes 15\nok arrays 15\nok array ranges 205\nok lists 16\nok filled arrays 14\nok strings 11\nok cells 9\nok printing 6\nok arguments 17\n";
+/// What `check` of the native runtime test prints after its line for the text of floats: one line for each group of
+/// checks.
+const CHECKS: &str = "ok edges 432\nok indexes 15\nok arrays 15\nok array ranges 205\nok lists 16\nok filled arrays 14\nok strings 11\nok cells 9\nok printing 6\nok arguments 17\n";
 
 /// One run of `java`, with what it must print and how it must end.
 struct Job {
@@ -79,6 +80,8 @@ struct Job {
     /// The first line of standard error; empty for none.
     line: &'static str,
     status: i32,
+    /// The run uses the runtime written for the platform `android` (TEST6).
+    android: bool,
 }
 
 fn write(path: &Path, text: &str) {
@@ -209,6 +212,32 @@ fn the_samples_compile_with_the_settings_of_test3_and_run_on_the_jvm() {
         String::from_utf8_lossy(&compile.stdout),
         String::from_utf8_lossy(&compile.stderr)
     );
+    // The forced run of TEST6: the runtime written for the platform `android`, with the native runtime test, so the
+    // exact digits of `cnShortestDigits` run on the JVM too.
+    let android = out.join("android");
+    let android_options = EmitOptions {
+        platform: Some(canoa_base::Platform::Android),
+        ..EmitOptions::default()
+    };
+    let mut android_files = vec![runtime_test.join("RtTest.kt")];
+    for file in project_files(&metas, &android_options) {
+        let path = android.join("src").join(&*file.path);
+        write(&path, &file.text);
+        android_files.push(path);
+    }
+    let compile = Command::new(&kotlinc)
+        .args(STRICT)
+        .arg("-d")
+        .arg(android.join("classes"))
+        .args(&android_files)
+        .output()
+        .expect("run kotlinc");
+    assert!(
+        compile.status.success(),
+        "kotlinc failed for android:\n{}{}",
+        String::from_utf8_lossy(&compile.stdout),
+        String::from_utf8_lossy(&compile.stderr)
+    );
 
     // The runs: each case, the checks of the native runtime test, and each of its traps.
     let mut jobs: Vec<Job> = cases
@@ -224,20 +253,22 @@ fn the_samples_compile_with_the_settings_of_test3_and_run_on_the_jvm() {
                 stdout: stdout.clone(),
                 line,
                 status,
+                android: false,
             }
         })
         .collect();
-    jobs.push(Job {
+    jobs.extend([false, true].map(|android| Job {
         main: "cnrttest.RtTestKt",
         args: vec![
             "check".into(),
             runtime_test.join("floattext.txt").into(),
             runtime_test.join("edges.txt").into(),
         ],
-        stdout: CHECKS.into(),
+        stdout: format!("ok float text 1285 with exact digits {android}\n{CHECKS}"),
         line: "",
         status: 0,
-    });
+        android,
+    }));
     jobs.extend(TRAPS.iter().map(|&(mode, line, status)| Job {
         main: "cnrttest.RtTestKt",
         args: vec!["trap".into(), mode.into()],
@@ -248,10 +279,14 @@ fn the_samples_compile_with_the_settings_of_test3_and_run_on_the_jvm() {
         },
         line,
         status,
+        android: false,
     }));
 
     let classpath =
         std::env::join_paths([classes.as_os_str(), stdlib.as_os_str()]).expect("a class path");
+    let android_classes = android.join("classes");
+    let android_classpath = std::env::join_paths([android_classes.as_os_str(), stdlib.as_os_str()])
+        .expect("a class path");
     let next = AtomicUsize::new(0);
     let failures = Mutex::new(Vec::new());
     std::thread::scope(|scope| {
@@ -260,7 +295,7 @@ fn the_samples_compile_with_the_settings_of_test3_and_run_on_the_jvm() {
                 while let Some(job) = jobs.get(next.fetch_add(1, Ordering::Relaxed)) {
                     let output = Command::new("java")
                         .arg("-cp")
-                        .arg(&classpath)
+                        .arg(if job.android { &android_classpath } else { &classpath })
                         .arg(job.main)
                         .args(&job.args)
                         .output()

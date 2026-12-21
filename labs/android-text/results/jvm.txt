@@ -1,7 +1,8 @@
 == jvm
 java.vm.name=OpenJDK 64-Bit Server VM java.vm.version=25.0.5.1+2-LTS java.version=25.0.5.1 os.arch=amd64
-cnOldDoubleText=false Double.toString(5.684341886080802E-14)=5.684341886080802E-14
-Double.toString(2.0E-3)=0.002 Double.toString(1.0E23)=1.0E23 Double.toString(2.0E-323)=2.0E-323
+CN_ANDROID=false cnExactDigits=false Double.toString(5.684341886080802E-14)=5.684341886080802E-14 Double.toString(2.0E-3)=0.002 Double.toString(1.0E23)=1.0E23 Double.toString(2.0E-323)=2.0E-323
+java.vm.name=OpenJDK 64-Bit Server VM java.vm.version=25.0.5.1+2-LTS java.version=25.0.5.1 os.arch=amd64
+CN_ANDROID=true cnExactDigits=true Double.toString(5.684341886080802E-14)=5.684341886080802E-14 Double.toString(2.0E-3)=0.002 Double.toString(1.0E23)=1.0E23 Double.toString(2.0E-323)=2.0E-323
 tables 10462 cases sha256=34835a856de7f11ab273d8fc722b48e112b7a32cff986e01328c8db74aa92451
-floats 1000000 old=false cnOldDoubleText=false 306 ms sha256=98fd629f8e5351e8a2c8100d2dce99f336a8c774673e161f33827dcaaf9d75fa
-floats 1000000 old=true cnOldDoubleText=true 11837 ms sha256=98fd629f8e5351e8a2c8100d2dce99f336a8c774673e161f33827dcaaf9d75fa
+floats 1000000 CN_ANDROID=false cnExactDigits=false 292 ms sha256=98fd629f8e5351e8a2c8100d2dce99f336a8c774673e161f33827dcaaf9d75fa
+floats 1000000 CN_ANDROID=true cnExactDigits=true 12270 ms sha256=98fd629f8e5351e8a2c8100d2dce99f336a8c774673e161f33827dcaaf9d75fa

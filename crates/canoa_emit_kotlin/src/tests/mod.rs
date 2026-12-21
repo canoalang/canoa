@@ -222,7 +222,7 @@ fn project_files_write_the_runtime_with_the_parts_that_the_modules_need() {
         .lines()
         .filter_map(|line| line.strip_prefix("// region "))
         .collect();
-    assert_eq!(regions, ["core", "int", "str"]);
+    assert_eq!(regions, ["platform", "core", "int", "str"]);
     for name in [
         "fun cnPrint(",
         "fun cnStart(",
@@ -252,6 +252,28 @@ fn with_every_part_the_runtime_is_the_whole_file() {
     assert_eq!(files[0].text, format!("{header}{RUNTIME}"));
     assert_eq!(files[0].text, project_files(&[], &options)[0].text);
     assert_eq!(&*files[0].path, "cn_rt.kt");
+}
+
+/// `targets.kotlin.platform` chooses the text of the part `platform` (kotlin.md, section 12.1, rule 4).
+#[test]
+fn the_part_platform_says_whether_the_build_is_for_android() {
+    for (platform, value) in [
+        (None, "false"),
+        (Some(canoa_base::Platform::Jvm), "false"),
+        (Some(canoa_base::Platform::Android), "true"),
+    ] {
+        let options = EmitOptions {
+            platform,
+            ..EmitOptions::default()
+        };
+        let text = &project_files(&[], &options)[0].text;
+        assert!(
+            text.contains(&format!(
+                "// region platform\nconst val CN_ANDROID: Boolean = {value}\n// endregion\n"
+            )),
+            "{platform:?}"
+        );
+    }
 }
 
 /// The test entry of a case stands in its name space (testing, section 6.3).
@@ -289,7 +311,7 @@ fn every_region_of_the_runtime_is_a_part() {
         .filter_map(|line| line.strip_prefix("// region "))
         .collect();
     let mut parts: Vec<&str> = PARTS.iter().map(|(name, _)| *name).collect();
-    parts.insert(0, "core");
+    parts.splice(0..0, ["platform", "core"]);
     assert_eq!(regions, parts);
     assert_eq!(
         RUNTIME
