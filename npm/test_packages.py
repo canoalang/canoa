@@ -51,6 +51,8 @@ def check():
             run(['npm', 'pack', '--dry-run', '--ignore-scripts', '--json'], folder)
             packed = json.loads(run(['npm', 'pack', '--ignore-scripts', '--json'], folder).stdout)
             item = packed[0] if isinstance(packed, list) else next(iter(packed.values()))
+            # The packed files and the version, as evidence of the host that ran the test.
+            print(f"packed {item['name']}@{item['version']} ({item['filename']}): {' '.join(f['path'] for f in item['files'])}")
             tarballs.append(str(folder / item['filename']))
         with tarfile.open(tarballs[0]) as archive:
             filename = 'canoa.exe' if platform.startswith('win32-') else 'canoa'
