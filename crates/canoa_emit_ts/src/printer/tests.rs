@@ -2569,6 +2569,26 @@ fn a_module_without_public_declarations_has_no_recorded_api() {
 }
 
 #[test]
+fn the_recorded_api_marks_a_declaration_under_if_after_free() {
+    use canoa_base::{CfgExpr, CfgName, Platform};
+    let mut f = Body::default();
+    let n = f.param("n", INT);
+    let twice = f.func("twice", Vis::Public, &[n], INT, Vec::new());
+    let mut marked = func_item(twice.clone(), 2);
+    marked.cfg = Some(CfgExpr::Name(CfgName::Platform(Platform::Browser)));
+    let api = file(
+        "api",
+        Vec::new(),
+        Vec::new(),
+        vec![func_item(twice, 1), marked],
+    );
+    assert_eq!(
+        crate::print_api(&api),
+        "\nmodule api\nfn twice: export function twice(n: number): number [free]\nfn twice: export function twice(n: number): number [free] [if browser]\n"
+    );
+}
+
+#[test]
 fn in_memory_code_omits_position_comments_but_disk_code_keeps_them() {
     let mut ir = hello().files.remove(0);
     let disk = EmitOptions::default();

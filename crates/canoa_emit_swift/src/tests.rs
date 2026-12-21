@@ -2190,6 +2190,18 @@ fn print_api_records_the_public_heads() {
         const max_size: nonisolated public let maxSize: Int
     "#]]
     .assert_eq(&print_api(&public_fn()));
+    // A declaration under `#if` ends with the mark of its condition, after `[free]` (interop 10.2, rule 4).
+    let mut ir = public_fn();
+    for item in &mut ir.items {
+        item.cfg = Some(ios_release());
+    }
+    expect![[r#"
+
+        module public_fn
+        fn area_of: nonisolated public func areaOf(_ w: Int, _ h: Int) -> Int [free] [if ios && !debug]
+        const max_size: nonisolated public let maxSize: Int [if ios && !debug]
+    "#]]
+    .assert_eq(&print_api(&ir));
     let mut ir = state();
     for item in &mut ir.items {
         if let ItemKind::Fn(f) = &mut item.kind
@@ -2205,6 +2217,15 @@ fn print_api_records_the_public_heads() {
     "#]]
     .assert_eq(&print_api(&ir));
     assert_eq!(print_api(&hello()), "");
+}
+
+/// The condition `ios && !debug`.
+fn ios_release() -> canoa_base::CfgExpr {
+    use canoa_base::{CfgExpr, CfgName, Platform};
+    CfgExpr::And(
+        Box::new(CfgExpr::Name(CfgName::Platform(Platform::Ios))),
+        Box::new(CfgExpr::Not(Box::new(CfgExpr::Name(CfgName::Debug)))),
+    )
 }
 
 pub(crate) fn deep_array_signature() -> FileIr {

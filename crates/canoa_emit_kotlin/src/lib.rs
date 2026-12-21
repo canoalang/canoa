@@ -195,48 +195,53 @@ pub fn print_api(api: &FileIr) -> String {
     let mut entries: Vec<(String, &str, String)> = api
         .items
         .iter()
-        .filter_map(|item| match &item.kind {
-            ItemKind::Fn(func) if func.vis == Vis::Public => Some((
-                if let Some(owner) = func.owner {
-                    format!(
-                        "{}.{}",
-                        names::raw(&api.decls[owner].name),
-                        names::raw(&func.name)
-                    )
-                } else {
-                    names::raw(&func.name)
-                },
-                "fn",
-                format!(
-                    "{}{}",
-                    printer::entry_head(api, func),
-                    if func.isolation == canoa_ir::Isolation::Nonisolated {
-                        " [free]"
+        .filter_map(|item| {
+            // The mark of a declaration under `#if` (`language/interop.md`, section 10.2, rule 4).
+            let mark = (item.cfg.as_ref()).map_or(String::new(), |cond| format!(" [if {cond}]"));
+            let (name, kind, head) = match &item.kind {
+                ItemKind::Fn(func) if func.vis == Vis::Public => Some((
+                    if let Some(owner) = func.owner {
+                        format!(
+                            "{}.{}",
+                            names::raw(&api.decls[owner].name),
+                            names::raw(&func.name)
+                        )
                     } else {
-                        ""
-                    }
-                ),
-            )),
-            // An `extern fn` that is not `public` (`language/interop.md`, section 10.2, rule 6).
-            ItemKind::Fn(func) if func.native.is_some() => Some((
-                names::raw(&func.name),
-                "fn",
-                printer::extern_head(api, func),
-            )),
-            ItemKind::Type(id) if api.decls[*id].kind.exists_on(Target::Kotlin) => {
-                let declaration = &api.decls[*id];
-                Some((
-                    names::raw(&declaration.name),
-                    declaration.kind.word(),
-                    printer::type_head(api, declaration),
-                ))
-            }
-            ItemKind::State(cell) => Some((
-                names::raw(&cell.name),
-                "const",
-                printer::constant_head(api, cell),
-            )),
-            _ => None,
+                        names::raw(&func.name)
+                    },
+                    "fn",
+                    format!(
+                        "{}{}",
+                        printer::entry_head(api, func),
+                        if func.isolation == canoa_ir::Isolation::Nonisolated {
+                            " [free]"
+                        } else {
+                            ""
+                        }
+                    ),
+                )),
+                // An `extern fn` that is not `public` (`language/interop.md`, section 10.2, rule 6).
+                ItemKind::Fn(func) if func.native.is_some() => Some((
+                    names::raw(&func.name),
+                    "fn",
+                    printer::extern_head(api, func),
+                )),
+                ItemKind::Type(id) if api.decls[*id].kind.exists_on(Target::Kotlin) => {
+                    let declaration = &api.decls[*id];
+                    Some((
+                        names::raw(&declaration.name),
+                        declaration.kind.word(),
+                        printer::type_head(api, declaration),
+                    ))
+                }
+                ItemKind::State(cell) => Some((
+                    names::raw(&cell.name),
+                    "const",
+                    printer::constant_head(api, cell),
+                )),
+                _ => None,
+            }?;
+            Some((name, kind, head + &mark))
         })
         .collect();
     if entries.is_empty() {

@@ -638,3 +638,155 @@ export extern type Timer { ts`Date` rust`std::time::Instant` swift`any Clock` ko
         );
     }
 }
+
+/// `language/interop.md`, section 10.2, rule 4: the mark `[if]` holds the condition of the enclosing branches,
+/// with each name that has one value in every configuration of the target replaced by it; `true` gives no mark
+/// and `false` no entry. Rule 6: the hover entry has the same mark.
+#[test]
+fn a_declaration_under_if_has_the_mark_of_its_condition_on_each_target() {
+    let mut workspace = Workspace::new(1);
+    workspace.set_text("canoa.json", Arc::from(r#"{"src":"src","targets":{"ts":{"platform":"browser"},"rust":{},"swift":{"module":"Marks"},"kotlin":{"platform":"jvm","package":"example"}}}"#));
+    let source = "public type Todo = { id: int }
+#if (ios) {
+  public fn tap(): int { return 1 }
+} #else {
+  public fn tap(): int { return 2 }
+}
+#if (swift && !debug) {
+  public const limit: int = 10
+}
+#if (browser || kotlin) {
+  public type Box = { size: int }
+}
+#if (ios || macos) {
+  public fn other(): int { return 3 }
+} #else {
+  public fn other(): int { return 4 }
+}
+#if (debug) {
+  impl Todo {
+    fn size(self): int { return self.id }
+  }
+}
+#if (swift && ios) {
+  extern fn haptic() { swift`print(1)` }
+}
+";
+    workspace.set_text("src/api.cn", Arc::from(source));
+    let snapshot = workspace.snapshot();
+    for (target, expected) in [
+        (
+            Target::Ts,
+            "canoa-api 1 ts
+
+module api
+type Box: export type Box = { size: number } [if browser]
+type Todo: export type Todo = { id: number }
+fn Todo.size: export function Todo_size(self: Todo): number [free] [if debug]
+fn other: export function other(): number [free]
+fn tap: export function tap(): number [free]
+",
+        ),
+        (
+            Target::Rust,
+            "canoa-api 1 rust
+
+module api
+type Todo: pub struct Todo { pub id: i64 }
+fn Todo.size: pub fn size(&self) -> i64 [free] [if debug]
+fn other: pub fn other() -> i64 [free] [if ios || macos]
+fn other: pub fn other() -> i64 [free] [if !(ios || macos)]
+fn tap: pub fn tap() -> i64 [free] [if ios]
+fn tap: pub fn tap() -> i64 [free] [if !ios]
+",
+        ),
+        (
+            Target::Swift,
+            "canoa-api 1 swift
+
+module api
+type Todo: nonisolated public struct Todo { public var id: Int }
+fn Todo.size: nonisolated public func size() -> Int [free] [if debug]
+const limit: nonisolated public let limit: Int [if !debug]
+fn other: nonisolated public func other() -> Int [free] [if ios || macos]
+fn other: nonisolated public func other() -> Int [free] [if !(ios || macos)]
+fn tap: nonisolated public func tap() -> Int [free] [if ios]
+fn tap: nonisolated public func tap() -> Int [free] [if !ios]
+",
+        ),
+        (
+            Target::Kotlin,
+            "canoa-api 1 kotlin
+
+module api
+type Box: class Box(var size: Long)
+type Todo: class Todo(var id: Long)
+fn Todo.size: fun size(): Long [free] [if debug]
+fn other: fun other(): Long [free]
+fn tap: fun tap(): Long [free]
+",
+        ),
+    ] {
+        assert_eq!(
+            snapshot.recorded_api(target).expect("a valid package"),
+            expected,
+            "{target:?}"
+        );
+    }
+    let defs = |name: &str| {
+        let mut defs: Vec<_> = (snapshot.signatures().defs.iter())
+            .filter(|(def, signature)| {
+                signature.name.as_ref() == name && !def.file.is_declaration()
+            })
+            .map(|(def, _)| *def)
+            .collect();
+        defs.sort_by_key(|def| def.decl);
+        defs
+    };
+    let [first, second] = defs("tap")[..] else {
+        panic!("two declarations of `tap`")
+    };
+    let [haptic] = defs("haptic")[..] else {
+        panic!("one declaration of `haptic`")
+    };
+    for (def, heads) in [
+        (
+            first,
+            [
+                None,
+                Some("pub fn tap() -> i64 [free] [if ios]"),
+                Some("nonisolated public func tap() -> Int [free] [if ios]"),
+                None,
+            ],
+        ),
+        (
+            second,
+            [
+                Some("export function tap(): number [free]"),
+                Some("pub fn tap() -> i64 [free] [if !ios]"),
+                Some("nonisolated public func tap() -> Int [free] [if !ios]"),
+                Some("fun tap(): Long [free]"),
+            ],
+        ),
+        (
+            haptic,
+            [
+                None,
+                None,
+                Some("@MainActor private func haptic() [if ios]"),
+                None,
+            ],
+        ),
+    ] {
+        for (target, head) in [Target::Ts, Target::Rust, Target::Swift, Target::Kotlin]
+            .into_iter()
+            .zip(heads)
+        {
+            assert_eq!(
+                snapshot.native_head(def, target).as_deref(),
+                head,
+                "{def:?} on {target:?}"
+            );
+        }
+    }
+}

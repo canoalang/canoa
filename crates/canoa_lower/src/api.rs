@@ -1,5 +1,5 @@
 //! Body-independent native function signatures, shared by API recording and hover.
-use canoa_base::{FileId, FxHashMap, IdVec, Span};
+use canoa_base::{CfgExpr, CfgName, Configs, FileId, FxHashMap, IdVec, Span, Target};
 use canoa_check::{DefId, DefKind, DefSig, Facts, FieldTy, ParamTy, Signatures, Ty, Vis, Written};
 use canoa_ir as i;
 
@@ -9,6 +9,8 @@ pub(crate) fn lower(
     signatures: &Signatures,
     facts: &Facts,
     decls: crate::ApiDecls,
+    target: Target,
+    configs: &Configs,
 ) -> i::FileIr {
     let ir = i::FileIr {
         module: module.into(),
@@ -57,7 +59,26 @@ pub(crate) fn lower(
         decls: FxHashMap::default(),
         order: Vec::new(),
     };
+    // A name with one value in every configuration of the target in the package is that value
+    // (`language/interop.md`, section 10.2, rule 4).
+    let value = |name: CfgName| {
+        let mut values = (configs.list.iter())
+            .filter(|config| config.target == target)
+            .map(|config| config.holds(name));
+        let first = values.next()?;
+        values.all(|value| value == first).then_some(first)
+    };
     for (def, signature) in definitions {
+        // The item's `cfg` is the condition of its mark `[if]`; a declaration whose condition is false has no entry.
+        let cfg = match signatures
+            .own_conditions
+            .get(def)
+            .map(|cond| cond.resolve(&value))
+        {
+            Some(CfgExpr::False) => continue,
+            None | Some(CfgExpr::True) => None,
+            cond => cond,
+        };
         let kind = match &signature.kind {
             DefKind::Record { .. }
             | DefKind::Enum { .. }
@@ -110,7 +131,7 @@ pub(crate) fn lower(
         };
         api.ir.items.push(i::Item {
             attrs: Vec::new(),
-            cfg: None,
+            cfg,
             origin: i::Origin::Made(Span::default()),
             kind,
         });

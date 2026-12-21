@@ -146,15 +146,21 @@ pub enum ApiDecls {
     One(DeclIndex),
 }
 
+// spec gap: the mark `[if]` (`language/interop.md`, section 10.2, rule 4) depends on the target and on the
+// configurations of the package, which the signature of `toolchain/architecture.md`, section 11.2, does not take.
 /// The declarations of the recorded API (MOD2): every `public` declaration with its native signature, no body.
+/// The `cfg` of an item is the condition of its mark `[if]` on `target`; a declaration whose condition is false
+/// there has no item.
 pub fn lower_api(
     file: FileId,
     module: &str,
     signatures: &Signatures,
     facts: &Facts,
     decls: ApiDecls,
+    target: Target,
+    configs: &canoa_base::Configs,
 ) -> FileIr {
-    api::lower(file, module, signatures, facts, decls)
+    api::lower(file, module, signatures, facts, decls, target, configs)
 }
 
 /// Step 6, the first part: rewrites exactly the forms that the row cannot print (`toolchain/ir.md`,
@@ -343,6 +349,93 @@ mod source_tests {
         i::validate(&ir);
         for target in [&TS, &RUST, &SWIFT, &KOTLIN] {
             i::validate(&legalize(&ir, target));
+        }
+    }
+
+    /// `language/interop.md`, section 10.2, rule 4: an item keeps the part of its condition that the configurations
+    /// of the target leave open; a condition that is `true` there gives no mark, and one that is `false` no item.
+    #[test]
+    fn api_items_keep_the_condition_that_the_target_leaves_open() {
+        use canoa_base::{Configuration, Platform};
+        let source = "#if (ios) {\n  public fn tap(): int { return 1 }\n} #else {\n  public fn tap(): int { return 2 }\n}\n#if (ts || debug) {\n  public type Box = { size: int }\n}\n#if (ts && debug) {\n  public fn trace(): int { return 3 }\n}\n";
+        let mut hirs: Vec<_> = declaration_files()
+            .iter()
+            .enumerate()
+            .map(|(n, (_, text))| lower_hir(FileId(n as u32), text, &canoa_syntax::parse(text)))
+            .collect();
+        hirs.push(lower_hir(FileId(10), source, &canoa_syntax::parse(source)));
+        let systems = [
+            Platform::Ios,
+            Platform::Macos,
+            Platform::Linux,
+            Platform::Windows,
+            Platform::OtherSystem,
+        ];
+        let mut list = Vec::new();
+        for (target, platforms) in [
+            (Target::Ts, &[Platform::Browser, Platform::Node][..]),
+            (Target::Swift, &systems[..]),
+        ] {
+            for &platform in platforms {
+                for debug in [false, true] {
+                    list.push(Configuration {
+                        target,
+                        platform,
+                        debug,
+                    });
+                }
+            }
+        }
+        let configs = Configs { list };
+        let inputs: Vec<_> = hirs
+            .iter()
+            .map(|hir| ResolveInput {
+                file: hir.file,
+                path: "main.cn",
+                summary: &hir.summary,
+                imports: &[] as &[ImportTarget],
+                entry: false,
+                twin: None,
+            })
+            .collect();
+        let signatures = resolve(&inputs, &configs);
+        assert!(signatures.errors.is_empty(), "{:?}", signatures.errors);
+        let facts = solve_facts(&[], FactsMode::Conservative);
+        for (target, expected) in [
+            (Target::Ts, ["Box", "tap", "trace [if debug]"].as_slice()),
+            (
+                Target::Swift,
+                &["Box [if debug]", "tap [if ios]", "tap [if !ios]"],
+            ),
+        ] {
+            let api = lower_api(
+                FileId(10),
+                "main",
+                &signatures,
+                &facts,
+                ApiDecls::Public,
+                target,
+                &configs,
+            );
+            let items: Vec<_> = api
+                .items
+                .iter()
+                .map(|item| {
+                    let name = match &item.kind {
+                        canoa_ir::ItemKind::Type(decl) => &api.decls[*decl].name,
+                        canoa_ir::ItemKind::Fn(func) => &func.name,
+                        kind => panic!("an API item {kind:?}"),
+                    };
+                    let canoa_ir::Name::User(name) = name else {
+                        panic!("a Canoa name")
+                    };
+                    match &item.cfg {
+                        Some(cond) => format!("{name} [if {cond}]"),
+                        None => name.to_string(),
+                    }
+                })
+                .collect();
+            assert_eq!(items, expected, "{target:?}");
         }
     }
 

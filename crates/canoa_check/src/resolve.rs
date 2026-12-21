@@ -104,6 +104,9 @@ pub struct Signatures {
     pub twins: FxHashMap<DefId, DefId>,
     /// Where a declaration under `#if` exists, its twins included. A name that is not here exists everywhere.
     pub conditions: FxHashMap<DefId, canoa_base::CfgExpr>,
+    /// The condition of each declaration under `#if` alone, without its twins: the mark `[if]` of its entry in the
+    /// recorded API (`language/interop.md`, section 10.2, rule 4).
+    pub own_conditions: FxHashMap<DefId, canoa_base::CfgExpr>,
     /// The top-level names that each file sees: its own declarations, its imports, the prelude.
     pub scopes: FxHashMap<FileId, FxHashMap<Box<str>, Vec<Binding>>>,
     /// The errors of step 2, in input order (CD-types-1 of `language/types-and-checking.md`).
@@ -757,6 +760,7 @@ pub fn resolve(files: &[ResolveInput<'_>], configs: &Configs) -> Signatures {
             let at = SigPlace::Decl(def, DeclPart::Name);
             if decl.cfg != CfgExpr::True {
                 sigs.conditions.insert(def, decl.cfg.clone());
+                sigs.own_conditions.insert(def, decl.cfg.clone());
             }
             if crate::diag::pattern_cell(&decl.name) {
                 continue;
@@ -1214,6 +1218,7 @@ fn resolve_impls(files: &[ResolveInput<'_>], configs: &Configs, sigs: &mut Signa
                     let target_name = sigs.defs[&target_def].name.clone();
                     if decl.cfg != CfgExpr::True {
                         sigs.conditions.insert(def, decl.cfg.clone());
+                        sigs.own_conditions.insert(def, decl.cfg.clone());
                     }
                     let is_fn = matches!(decl.kind, DeclKind::Fn(_));
                     let list = type_members

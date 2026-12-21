@@ -1,2 +1,11 @@
 public fn count(): float { return 2.0 } //~ api-changed
+#if (debug) {
+  public fn trace(): int { return 1 }
+}
+#if (macos) {
+  public fn tap(): int { return 1 } //~ api-changed
+}
+#if (swift) {
+  public fn haptic(): int { return 1 }
+}
 export fn main() {}

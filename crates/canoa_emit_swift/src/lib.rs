@@ -338,6 +338,8 @@ pub fn print_api(api: &FileIr) -> String {
     };
     let mut entries = Vec::new();
     for item in &api.items {
+        // The mark of a declaration under `#if` (`language/interop.md`, section 10.2, rule 4).
+        let mark = (item.cfg.as_ref()).map_or(String::new(), |cond| format!(" [if {cond}]"));
         match &item.kind {
             ItemKind::Fn(f) if f.vis == Vis::Public => {
                 let name = if let Some(owner) = f.owner {
@@ -361,7 +363,7 @@ pub fn print_api(api: &FileIr) -> String {
                     file.top(&public_name(&f.name))
                 };
                 let head = file.head(f, &entry_name, "public ", false);
-                entries.push((name.clone(), format!("fn {name}: {head}{free}")));
+                entries.push((name.clone(), format!("fn {name}: {head}{free}{mark}")));
             }
             // An `extern fn` that is not `public`: the head of its generated function, or of its host function
             // (`language/interop.md`, section 10.2, rule 6).
@@ -373,7 +375,7 @@ pub fn print_api(api: &FileIr) -> String {
                 } else {
                     file.head(f, &file.fn_name(f), access(f), false)
                 };
-                entries.push((name.clone(), format!("fn {name}: {head}")));
+                entries.push((name.clone(), format!("fn {name}: {head}{mark}")));
             }
             ItemKind::Type(id) if api.decls[*id].kind.exists_on(Target::Swift) => {
                 let declaration = &api.decls[*id];
@@ -385,7 +387,7 @@ pub fn print_api(api: &FileIr) -> String {
                 let word = declaration.kind.word();
                 entries.push((
                     name.clone(),
-                    format!("{word} {name}: {}", scope.type_head(*id)),
+                    format!("{word} {name}: {}{mark}", scope.type_head(*id)),
                 ));
             }
             ItemKind::State(cell) if cell.vis == Vis::Public => {
@@ -402,7 +404,7 @@ pub fn print_api(api: &FileIr) -> String {
                 let kind = if cell.is_let { "let" } else { "const" };
                 entries.push((
                     name.clone(),
-                    format!("{kind} {name}: {}", file.native_state_head(cell)),
+                    format!("{kind} {name}: {}{mark}", file.native_state_head(cell)),
                 ));
             }
             _ => {}

@@ -456,6 +456,41 @@ mod tests {
         no_output(&built);
     }
     #[test]
+    fn a_changed_condition_alone_changes_the_entry_and_not_from_a_body() {
+        let mut workspace = workspace(
+            r#"{"rust":{},"swift":{"module":"Api"}}"#,
+            "#if (ios) {\n  public fn count(): int { return 1 }\n}\n",
+        );
+        let recorded = baselines(&workspace.snapshot(), &[Target::Rust, Target::Swift]);
+        assert!(
+            recorded
+                .iter()
+                .all(|(_, text)| text.as_ref().unwrap().ends_with(" [free] [if ios]\n")),
+            "{recorded:?}"
+        );
+        workspace.set_text(
+            "src/api.cn",
+            Arc::from("#if (macos) {\n  public fn count(): int { return 1 }\n}\n"),
+        );
+        let built = workspace.snapshot().build(&facts(recorded));
+        let warnings: Vec<_> = built
+            .diagnostics
+            .iter()
+            .filter(|(_, d)| d.code.0 == 4501)
+            .map(|(_, d)| d.message.as_str())
+            .collect();
+        assert_eq!(
+            warnings,
+            [
+                "The native API of `count` changed on target `rust`: it was `pub fn count() -> i64 [free] [if ios]` and is now `pub fn count() -> i64 [free] [if macos]`.",
+                "The native API of `count` changed on target `swift`: it was `nonisolated public func count() -> Int [free] [if ios]` and is now `nonisolated public func count() -> Int [free] [if macos]`.",
+            ],
+            "{:?}",
+            built.diagnostics
+        );
+        no_output(&built);
+    }
+    #[test]
     fn actual_new_and_deleted_declarations_keep_the_normative_locations() {
         let mut workspace = workspace(
             r#"{"ts":{"platform":"browser"}}"#,

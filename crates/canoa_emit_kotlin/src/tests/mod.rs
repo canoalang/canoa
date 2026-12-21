@@ -344,6 +344,17 @@ fn the_recorded_api_lists_the_public_functions_by_name() {
         fn zeta: fun zeta(count: Long, ratio: Double): Double [free]
     "#]]
     .assert_eq(&print_api(&api));
+    // A declaration under `#if` ends with the mark of its condition, after `[free]` (interop 10.2, rule 4).
+    let mut marked = api.clone();
+    let debug = Box::new(canoa_base::CfgExpr::Name(canoa_base::CfgName::Debug));
+    marked.items[0].cfg = Some(canoa_base::CfgExpr::Not(debug));
+    expect![[r#"
+
+        module app/todo
+        fn add_todo: fun addTodo(title: String, `in`: Boolean) [free]
+        fn zeta: fun zeta(count: Long, ratio: Double): Double [free] [if !debug]
+    "#]]
+    .assert_eq(&print_api(&marked));
     assert_eq!(
         print_api(&module(
             "app/empty",

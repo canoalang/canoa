@@ -2305,6 +2305,26 @@ fn unused_parameters_have_a_marker_and_impls_without_their_bound() {
 }
 
 #[test]
+fn print_api_marks_a_declaration_under_if_after_free() {
+    use canoa_base::{CfgExpr, CfgName, Platform};
+    let mut m = Module::new("api");
+    m.func(twice(false));
+    let marked = m.func(twice(false));
+    let system = |platform| Box::new(CfgExpr::Name(CfgName::Platform(platform)));
+    m.ir.items[marked.0 as usize].cfg = Some(CfgExpr::Not(Box::new(CfgExpr::Or(
+        system(Platform::Ios),
+        system(Platform::Macos),
+    ))));
+    expect![[r#"
+
+        module api
+        fn twice: pub fn twice(n: i64) -> i64 [free]
+        fn twice: pub fn twice(n: i64) -> i64 [free] [if !(ios || macos)]
+    "#]]
+    .assert_eq(&crate::print_api(&m.ir));
+}
+
+#[test]
 fn main_returns_the_status() {
     check(
         "main_int",

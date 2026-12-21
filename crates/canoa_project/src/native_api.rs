@@ -57,7 +57,15 @@ impl Snapshot {
         catch(6, || {
             let mut text = format!("canoa-api 1 {}\n", target_name(target));
             for (module, file) in modules {
-                let api = lower_api(file, &module, &self.signatures, facts, ApiDecls::Public);
+                let api = lower_api(
+                    file,
+                    &module,
+                    &self.signatures,
+                    facts,
+                    ApiDecls::Public,
+                    target,
+                    &self.project.configs,
+                );
                 text.push_str(&print_api(target, &legalize(&api, caps(target))));
             }
             text
@@ -84,6 +92,8 @@ impl Snapshot {
                 &self.signatures,
                 &solved.facts,
                 ApiDecls::One(def.decl),
+                target,
+                &self.project.configs,
             );
             // The hover asks for this declaration, so row 22 keeps it also when it is private (TypeScript).
             let caps = canoa_lower::Caps {

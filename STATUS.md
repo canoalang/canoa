@@ -97,7 +97,7 @@ Uncommitted local work on top of `6a82859`; nothing here is a sign-off, and `tes
   resolve; hover of `impl` methods and type parameters; definition as a list of locations; signature help with no
   `)`; symbol ranges from the doc comment; heads from the source text. 49 in-memory scenes and the stdio test pin
   them. The hover of a non-public `extern fn` or `extern type` shows its native lines (inline head, host head
-  or alias, interop 10.2 rule 6). The `[if ...]` marks of recorded entries are not written yet (M4-04).
+  or alias, interop 10.2 rule 6). Recorded entries under `#if` carry the mark `[if <condition>]` on the four targets (M4-04).
 - **M3 audit.** Eight of the nine M3 gate items hold here with 0 xfail; the budget item needs `canoa-bench`. No
   syntax freeze is claimed while the open items of `survey/audit-m3-core.md` (in canoa-specs) remain.
 - **Lab L9 on the Android floor (M6-01).** On Android 14 (API 34) every table of NUM5, NUM6 and STR3 is the table

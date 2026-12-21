@@ -88,6 +88,21 @@ def check(binary):
         assert state() == before, 'A signature check silently updated its baseline'
         run('sync', '--release')
         clean_check()
+
+        # A declaration under `#if` ends with the mark of its condition; a change of the condition alone is a change.
+        source.write_text('#if (debug) {\n  ' + STRING + '}\n', encoding='utf-8')
+        run('sync')
+        for target in targets:
+            api = (root / f'.canoa/api/{target}.txt').read_text(encoding='utf-8')
+            assert api.endswith(' [free] [if debug]\n'), api
+        source.write_text('#if (!debug) {\n  ' + STRING + '}\n', encoding='utf-8')
+        marked = diagnostics(run('check'), 'CN4501')
+        assert len(marked) == 4 and all(
+            '[free] [if debug]` and is now `' in d['message'] and d['message'].endswith('[free] [if !debug]`.')
+            for d in marked), marked
+        source.write_text(STRING, encoding='utf-8')
+        run('sync')
+        clean_check()
         last_good = state()
         source.write_text('public fn count(): string { return 42 }\n', encoding='utf-8')
         run('sync', expected=1)

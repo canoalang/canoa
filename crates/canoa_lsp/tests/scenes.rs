@@ -1896,6 +1896,32 @@ fn hover_on_a_public_declaration_with_the_native_lines_of_two_targets() {
         ]"#]].assert_eq(&ask("textDocument/hover", &files, PAD, &["public fn pa"]));
 }
 
+/// The native lines end with the mark `[if]` of the condition (`../language/interop.md`, section 10.2, rule 4).
+#[test]
+fn hover_on_a_public_declaration_under_if_shows_its_mark() {
+    let files = [("canoa.json", TWO_TARGETS)];
+    let source = "#if (debug) {\n  public fn trace(): int { return 1 }\n}\n\nexport fn main() {}\n";
+    expect![[r#"
+        [
+          {
+            "contents": {
+              "kind": "markdown",
+              "value": "```canoa\npublic fn trace(): int\n```\n\n**ts**\n```ts\nexport function trace(): number [free] [if debug]\n```\n\n**swift**\n```swift\nnonisolated public func trace() -> Int [free] [if debug]\n```"
+            },
+            "range": {
+              "end": {
+                "character": 17,
+                "line": 1
+              },
+              "start": {
+                "character": 12,
+                "line": 1
+              }
+            }
+          }
+        ]"#]].assert_eq(&ask("textDocument/hover", &files, source, &["public fn tra"]));
+}
+
 #[test]
 fn hover_on_a_public_declaration_with_an_error_in_another_file() {
     let files = [

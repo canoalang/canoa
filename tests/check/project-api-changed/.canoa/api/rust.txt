@@ -2,3 +2,5 @@ canoa-api 1 rust
 
 module main
 fn count: pub fn count() -> i64 [free]
+fn tap: pub fn tap() -> i64 [free] [if ios]
+fn trace: pub fn trace() -> i64 [free] [if debug]

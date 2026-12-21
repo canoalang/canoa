@@ -74,47 +74,54 @@ pub fn print_api(api: &FileIr) -> String {
     let mut entries: Vec<_> = api
         .items
         .iter()
-        .filter_map(|item| match &item.kind {
-            ItemKind::Type(id) if api.decls[*id].kind.exists_on(Target::Ts) => {
-                Some(printer::type_entry(api, *id))
-            }
-            ItemKind::Fn(func) if func.vis == canoa_ir::Vis::Public => Some((
-                match &func.name {
-                    canoa_ir::Name::User(name) => {
-                        if let Some(owner) = func.owner {
-                            match &api.decls[owner].name {
-                                canoa_ir::Name::User(owner_name) => format!("{owner_name}.{name}"),
-                                canoa_ir::Name::Made(owner_name) => {
-                                    format!("{}.{name}", owner_name.canonical())
-                                }
-                                _ => return None,
-                            }
-                        } else {
-                            name.to_string()
-                        }
-                    }
-                    _ => return None,
-                },
-                "fn",
-                format!(
-                    "{}{}",
-                    printer::entry_head(api, func),
-                    if func.isolation == canoa_ir::Isolation::Nonisolated {
-                        " [free]"
-                    } else {
-                        ""
-                    }
-                ),
-            )),
-            // An `extern fn` that is not `public` (`language/interop.md`, section 10.2, rule 6).
-            ItemKind::Fn(func) if func.native.is_some() => match &func.name {
-                canoa_ir::Name::User(name) => {
-                    Some((name.to_string(), "fn", printer::extern_head(api, func)))
+        .filter_map(|item| {
+            // The mark of a declaration under `#if` (`language/interop.md`, section 10.2, rule 4).
+            let mark = (item.cfg.as_ref()).map_or(String::new(), |cond| format!(" [if {cond}]"));
+            let (name, kind, head) = match &item.kind {
+                ItemKind::Type(id) if api.decls[*id].kind.exists_on(Target::Ts) => {
+                    Some(printer::type_entry(api, *id))
                 }
+                ItemKind::Fn(func) if func.vis == canoa_ir::Vis::Public => Some((
+                    match &func.name {
+                        canoa_ir::Name::User(name) => {
+                            if let Some(owner) = func.owner {
+                                match &api.decls[owner].name {
+                                    canoa_ir::Name::User(owner_name) => {
+                                        format!("{owner_name}.{name}")
+                                    }
+                                    canoa_ir::Name::Made(owner_name) => {
+                                        format!("{}.{name}", owner_name.canonical())
+                                    }
+                                    _ => return None,
+                                }
+                            } else {
+                                name.to_string()
+                            }
+                        }
+                        _ => return None,
+                    },
+                    "fn",
+                    format!(
+                        "{}{}",
+                        printer::entry_head(api, func),
+                        if func.isolation == canoa_ir::Isolation::Nonisolated {
+                            " [free]"
+                        } else {
+                            ""
+                        }
+                    ),
+                )),
+                // An `extern fn` that is not `public` (`language/interop.md`, section 10.2, rule 6).
+                ItemKind::Fn(func) if func.native.is_some() => match &func.name {
+                    canoa_ir::Name::User(name) => {
+                        Some((name.to_string(), "fn", printer::extern_head(api, func)))
+                    }
+                    _ => None,
+                },
+                ItemKind::State(cell) => Some(printer::constant_entry(api, cell)),
                 _ => None,
-            },
-            ItemKind::State(cell) => Some(printer::constant_entry(api, cell)),
-            _ => None,
+            }?;
+            Some((name, kind, head + &mark))
         })
         .collect();
     entries.sort_by(|a, b| a.0.cmp(&b.0));
