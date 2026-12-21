@@ -6,10 +6,10 @@ Question: can `canoa check` use the project's own `tsc`, can a conversion reject
 
 ## Result
 
-| Gate of ROAD | TypeScript 6.0.3 | TypeScript 7.0.2 | TypeScript 7.1 (development build) |
+| Gate of ROAD | TypeScript 6.0.3 | TypeScript 7.0.2 | TypeScript 7.1.2 |
 | --- | --- | --- | --- |
 | A wrong `extern` is reported at the Canoa line and column | yes | yes | yes |
-| The check takes under 1 second | **no**: 1009 ms | yes: 251 ms | yes: 146 ms |
+| The check takes under 1 second | **no**: 1009 ms | yes: 251 ms | yes: 141 ms |
 | The conversion rejects `any`, for 15 of 15 types | yes | yes | yes |
 | Hover inside raw `ts` text | no API | yes | yes |
 
@@ -20,12 +20,10 @@ Question: can `canoa check` use the project's own `tsc`, can a conversion reject
   hover, completion, an edit and the stop is the 71 lines of `engine.py`. Section 4.7 needs the changes below.
 - No fallback is used. TypeScript 6.0 has no API, as the chapter says, so it has the check only.
 
-Two points stay open:
+One point stays open:
 
 - TypeScript 6.0.3 misses the budget of 1 second by the time that the compiler needs to start and to read the `dom`
   library: a project with one empty file takes 346 ms with no `dom` and 1158 ms with it. Question O19 asks the owner whether the budget holds for it.
-- TypeScript 7.1 has stable releases (`latest` was 7.1.2 on 2026-12-19). This host had no stable 7.1, so the column is a
-  development build of 2026-11-21. Run the lab on the stable version before the row enters the table of TOOL9.
 
 ## The wire form of 7.1
 
@@ -47,19 +45,21 @@ write of the check folder, and `tsc`. No web example exists in `examples/` yet, 
 
 | Project | 6.0.3 | 7.0.2 | 7.1 |
 | --- | --- | --- | --- |
-| 1 module, 28 lines | 1009 ms | 251 ms | 146 ms |
-| 20 modules, 484 lines | 1174 ms | 265 ms | 156 ms |
+| 1 module, 28 lines | 1009 ms | 251 ms | 141 ms |
+| 20 modules, 484 lines | 1174 ms | 265 ms | 152 ms |
 
 | Engine | 7.0.2 | 7.1 |
 | --- | --- | --- |
-| start and open the project | 39 ms | 30 ms |
-| first hover, in raw text | 28 ms | 31 ms |
-| next hover, on a library name | 0.5 ms | 0.8 ms |
-| completion after `document.` (271 names) | 2.1 ms | 1.7 ms |
-| an edit | 0.7 ms | 0.7 ms |
+| start and open the project | 39 ms | 33 ms |
+| first hover, in raw text | 28 ms | 40 ms |
+| next hover, on a library name | 0.5 ms | 1.0 ms |
+| completion after `document.` (271 names) | 2.1 ms | 2.0 ms |
+| an edit | 0.7 ms | 0.9 ms |
 
 Host: Intel Core i9-10850K, Linux 7.3, Node 26.15.1. The machine was not idle (load 8 to 10 on 20 threads), so the numbers
-are an upper bound, not a baseline. The raw results are in `results/linux-x64.json`.
+are an upper bound, not a baseline. The column 7.1.2 is a run of 2026-12-21 on the stable release (`latest` on npm since
+2026-12-19), with Node 26.14.0; it replaces a development build of 2026-11-21. The raw results are in
+`results/linux-x64.json`.
 
 ## Run it
 

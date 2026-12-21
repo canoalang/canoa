@@ -472,7 +472,7 @@
     "changed_ms": 0.7
    }
   },
-  "7.1.0-dev.jetbrains.20261121.1": {
+  "7.1.2": {
    "accepted": [],
    "rejections": {
     "any -> int": [
@@ -690,14 +690,14 @@
     {
      "modules": 1,
      "lines": 28,
-     "median_ms": 146,
-     "max_ms": 158
+     "median_ms": 141,
+     "max_ms": 153
     },
     {
      "modules": 20,
      "lines": 484,
-     "median_ms": 156,
-     "max_ms": 186
+     "median_ms": 152,
+     "max_ms": 160
     }
    ],
    "engine": {
@@ -705,11 +705,11 @@
     "raw hover": "title: string",
     "library hover": "render: (node: NucloNode) => void",
     "completions": 271,
-    "start_ms": 29.8,
-    "raw_hover_ms": 31.3,
-    "hover_ms": 0.8,
-    "completion_ms": 1.7,
-    "changed_ms": 0.7
+    "start_ms": 32.9,
+    "raw_hover_ms": 39.9,
+    "hover_ms": 1.0,
+    "completion_ms": 2.0,
+    "changed_ms": 0.9
    }
   }
  }
