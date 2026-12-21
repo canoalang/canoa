@@ -105,7 +105,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | [language/values-and-ownership.md](language/values-and-ownership.md#16-chapter-decisions) | `CD-ownership-n` | 41 |
 | [language/numbers-and-text.md](language/numbers-and-text.md#15-chapter-decisions) | `CD-numtext-n` | 36 |
 | [language/execution.md](language/execution.md#11-chapter-decisions) | `CD-execution-n` | 63 |
-| [language/interop.md](language/interop.md#15-chapter-decisions) | `CD-interop-n` | 47 |
+| [language/interop.md](language/interop.md#15-chapter-decisions) | `CD-interop-n` | 49 |
 | [language/prelude-and-std.md](language/prelude-and-std.md#21-index-of-the-chapter-decisions) | `CD-prelude-n` | 48 |
 | [language/typescript-forms.md](language/typescript-forms.md#22-chapter-decisions) | `CD-tsforms-n` | 28 |
 | [language/diagnostics.md](language/diagnostics.md#12-chapter-decisions) | `CD-diagnostics-n` | 36 |
@@ -119,7 +119,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | [toolchain/editors-and-lsp.md](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems) | `CD-editors-n` | 55 |
 | [toolchain/npm-and-vite.md](toolchain/npm-and-vite.md#14-chapter-decisions) | `CD-npm-n` | 48 |
 | [toolchain/testing.md](toolchain/testing.md#16-chapter-decisions) | `CD-testing-n` | 58 |
-| Total | | 920 |
+| Total | | 922 |
 
 ### language/tour.md
 
@@ -440,7 +440,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 ### language/interop.md
 
-47 chapter decisions, `CD-interop-n`. Full rules: [language/interop.md, "15. Chapter decisions"](language/interop.md#15-chapter-decisions).
+49 chapter decisions, `CD-interop-n`. Full rules: [language/interop.md, "15. Chapter decisions"](language/interop.md#15-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -491,6 +491,8 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-interop-45 | 10.1 | A TypeScript file that calls an `export` function that is not `public` calls the internal form ... |
 | CD-interop-46 | 12.3 | Ratified in FFI11 and TOOL11 (R1-020). Check lines, host function names in generated imports ... |
 | CD-interop-47 | 10.1 | A `public` native entry declares every parameter with no native default; a rest parameter is an array parameter; a pattern parameter is an error. The pattern part, `_` and the functions of the `impl` ... |
+| CD-interop-48 | 10.1 | An `&` parameter of function type in a `public` function or an `extern fn` is the error `boundary-amp-function` (owner, conflict C16) |
+| CD-interop-49 | 10.1 | A `Json` constraint of a `public` function or an `extern fn` is the error `boundary-json-constraint` in 0.1; the JSON items of a `public` type for native callers are [next] (owner, conflict C17) |
 
 ### language/prelude-and-std.md
 

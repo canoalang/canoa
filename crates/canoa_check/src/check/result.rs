@@ -153,16 +153,38 @@ impl BodyCheck<'_, '_> {
             && !matches!(self.table.values[error], TypeData::Error)
             && !matches!(self.table.values[expected_error], TypeData::Error)
         {
+            // The operand before `.mapErr` of a fix, with parentheses by rule 1 of typescript-forms 2.6.
+            let span = self.spans.exprs[operand];
+            let text = self.source(span);
+            let postfix = matches!(
+                self.body.exprs[operand],
+                Expr::Call { .. } | Expr::Name(_) | Expr::Member { .. } | Expr::Index { .. }
+            ) || self.body.parenthesized.contains(&operand);
+            let receiver = if postfix {
+                text.to_owned()
+            } else {
+                format!("({text})")
+            };
             if self.is_core_error(expected_error) && self.display_argument_problem(error).is_none()
             {
-                let supported =
-                    crate::closed_error_type_name(&self.table.signature(error), self.sigs)
-                        .is_some();
-                if !supported {
-                    self.diagnostics.push(unsupported(
+                // ERR1: a converting `try` needs a known error type (execution 6.1, check 6).
+                if crate::closed_error_type_name(&self.table.signature(error), self.sigs).is_none()
+                {
+                    let error = self.table.text_in(error, self.sigs, self.type_parameters());
+                    let mut diagnostic = diag(
+                        "try-generic-error",
                         self.spans.exprs[id],
-                        "Conversion of this Display type to Error",
+                        format!(
+                            "`try` cannot convert `{error}` to `Error`: the type name of `{error}` is known only at run time. Make the `Error` before `try`: `{receiver}.mapErr((e) => Error(...))`."
+                        ),
+                    );
+                    diagnostic.fixes.push(fix(
+                        self.file,
+                        "Make the `Error` before `try`",
+                        false,
+                        vec![(span, format!("{receiver}.mapErr((e) => Error(`${{e}}`))"))],
                     ));
+                    self.diagnostics.push(diagnostic);
                 }
                 return success;
             }
@@ -171,22 +193,11 @@ impl BodyCheck<'_, '_> {
                 self.spans.exprs[id],
                 self.try_error_message(operand, error, expected_error),
             );
-            let span = self.spans.exprs[operand];
-            let text = self.source(span);
-            let postfix = matches!(
-                self.body.exprs[operand],
-                Expr::Call { .. } | Expr::Name(_) | Expr::Member { .. } | Expr::Index { .. }
-            ) || self.body.parenthesized.contains(&operand);
-            let replacement = if postfix {
-                format!("{text}.mapErr((e) => e)")
-            } else {
-                format!("({text}).mapErr((e) => e)")
-            };
             diagnostic.fixes.push(fix(
                 self.file,
                 "Convert the error explicitly",
                 false,
-                vec![(span, replacement)],
+                vec![(span, format!("{receiver}.mapErr((e) => e)"))],
             ));
             self.diagnostics.push(diagnostic);
             return self.table.put(TypeData::Error);

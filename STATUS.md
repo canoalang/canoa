@@ -103,12 +103,11 @@ Uncommitted local work on top of `6a82859`; nothing here is a sign-off, and `tes
   syntax freeze is claimed while the open items of `survey/audit-m3-core.md` (in canoa-specs) remain.
 - **Still open for the M2 gate.** The L8 scoring decision (language lead), and the benchmarks and the facts step,
   which count only on the fixed machine `canoa-bench`.
-- **Still refused at the boundary (CN2699).** A `Json` constraint of a `public` function or an `extern fn`: on
-  Rust and Swift a `Json` bound passes the writer and the reader as function values, where rust.md and
-  swift.md give the runtime trait `cn_rt::CnJson` and the runtime protocol, so a native caller has no bound to
-  name; lifting it means building those forms first, and on TypeScript and Kotlin the spec gives a native caller no
-  codec of a Canoa type to pass (conflict C17). An `&` parameter of function type: interop 9.2 has no
-  row for it (conflict C16). An `extern fn` in an `impl` waits for O16. A non-public `extern type` of another
+- **Boundary errors (conflicts C16 and C17 adopted).** A `Json` constraint of a `public` function or an
+  `extern fn` is the error CN4015 `boundary-json-constraint` in 0.1 (the JSON items of a `public` type for native
+  callers are [next]), and an `&` parameter of function type there is CN4014 `boundary-amp-function` (interop
+  10.1, rules 12 and 13). A converting `try` whose error type is a type parameter is CN2625 `try-generic-error`,
+  with a fix that inserts `.mapErr` (ERR1; conflict C18). An `extern fn` in an `impl` waits for O16. A non-public `extern type` of another
   module now crosses a `public` signature: Swift prints its native text there with the Swift imports of its
   module (`run/ffi/public-extern-other-module`).
 

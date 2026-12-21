@@ -335,7 +335,7 @@ mod tests {
             built
                 .diagnostics
                 .iter()
-                .any(|(_, d)| d.code.0 == 2699 && d.message.contains("`Json` constraint")),
+                .any(|(_, d)| d.code.0 == 4015 && d.message.contains("`Json` constraint")),
             "{:?}",
             built.diagnostics
         );

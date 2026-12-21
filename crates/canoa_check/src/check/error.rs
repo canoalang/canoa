@@ -154,19 +154,45 @@ mod tests {
         assert!(primitive_error);
     }
     #[test]
-    fn generic_display_conversion_is_gated_but_other_error_pairs_stay_incompatible() {
-        let (_, _, typed) = checked(
-            "export fn generic<T extends Display>(value:Result<int,T>):Result<int,Error>{return .Ok(try value)}",
-        );
-        assert!(
-            typed.diagnostics.iter().any(|d| d.code.0 == 2699),
-            "{:?}",
-            typed.diagnostics
-        );
-        assert!(
-            !typed.diagnostics.iter().any(|d| d.code.0 == 2621),
-            "{:?}",
-            typed.diagnostics
+    fn generic_display_conversion_needs_a_known_error_type() {
+        let source = "export fn generic<T extends Display>(value:Result<int,T>,list:Result<int,T[]>):Result<int,Error>{_ = try list; return .Ok(try (value))}";
+        let (_, _, typed) = checked(source);
+        let found: Vec<_> = typed
+            .diagnostics
+            .iter()
+            .map(|d| {
+                let fix = &d.fixes[0];
+                let edit = &fix.edits[0];
+                (
+                    d.code.0,
+                    d.message.as_str(),
+                    &source[d.span.start as usize..d.span.end as usize],
+                    fix.safe,
+                    &source[edit.span.start as usize..edit.span.end as usize],
+                    edit.text.as_str(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            found,
+            [
+                (
+                    2625,
+                    "`try` cannot convert `T[]` to `Error`: the type name of `T[]` is known only at run time. Make the `Error` before `try`: `list.mapErr((e) => Error(...))`.",
+                    "try list",
+                    false,
+                    "list",
+                    "list.mapErr((e) => Error(`${e}`))",
+                ),
+                (
+                    2625,
+                    "`try` cannot convert `T` to `Error`: the type name of `T` is known only at run time. Make the `Error` before `try`: `value.mapErr((e) => Error(...))`.",
+                    "try (value)",
+                    false,
+                    "value",
+                    "value.mapErr((e) => Error(`${e}`))",
+                ),
+            ]
         );
         let (_, _, typed) = checked(
             "export fn wrong(value:Result<int,int>):Result<int,float>{return .Ok(try value)}",

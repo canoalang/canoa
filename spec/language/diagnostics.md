@@ -411,6 +411,8 @@ export fn main() {
 | `branch-signature-mismatch` | 7.3 | "The two declarations of `<name>` in `#if` branches have different signatures." A note names the first part that differs, in the order of CD-types-3: "They differ first in \<part>." | — |
 | `attribute-host-form` | 8 | "An attribute needs a generated declaration; `extern fn <name>` uses the host form on target `<target>`." | — |
 | `public-pattern-parameter` | 10.1 | "A parameter of a `public` function is a name, not a pattern. Take it by name and destructure it in the body." For `_`: "A parameter of a `public` function is a name, not `_`." | for a record or tuple pattern: take the parameter by name and add `const <pattern> = <name>` as the first statement; not safe. When the written type of the parameter is a name, with or without type arguments, `<name>` is that name with a lower-case first letter (`Size` gives `size`, `Box<int>` gives `box`). Otherwise it is `value`. When that name is a word that `grammar.md`, section 3.4 reserves, or the parameters or the body already use it, the fix adds the smallest number from 2 that is free (`size2`). For `_`: none |
+| `boundary-amp-function` | 10.1, rule 12 | "An `&` parameter of function type cannot cross the boundary: `<name>` is `public`. Take the function without `&`, and return the new one." For an `extern fn`, `public` or not, the first sentence ends "`<name>` is an `extern fn`." The primary span is the type of the parameter. | — |
+| `boundary-json-constraint` | 10.1, rule 13 | "A `Json` constraint cannot cross the boundary: `<name>` is `public`. Pass the JSON text as a `string`." For an `extern fn`, `public` or not, the first sentence ends "`<name>` is an `extern fn`." The primary span is the constraint `Json`. | — |
 | `api-changed` | 10.2 | section 7.11 | — |
 
 The templates of `foreign-import-form` name the forms of the table of `interop.md`, section 5.1 for the prefix of the import (rule 2 there). `<path>` is the text after the prefix, as written; `<names>` is the list of the names that the import binds, or the word `name` when it binds none:
@@ -434,6 +436,7 @@ An attribute before an item outside the places of SYN13 (an `import`, a re-expor
 | `try-outside-result` | 6.1 | "`try` returns the error from this function, so the function must return `Result`." (CD-execution-30) | — |
 | `try-on-optional` | 6.1, 6.3 | "`try` takes a `Result`, and `<expr>` is an optional. Write `<expr> ?? return .Err(...)`." The checks of `execution.md`, section 6.1 stop at the first that fails, so the function returns a `Result` here. | — |
 | `try-error-type` | 6.1 | "`try` returns the error from this function, and `<E2>` is not `<E>`. Convert it: `<expr>.mapErr((e) => ...)`." | insert `.mapErr((e) => e)` after the operand, with parentheses by rule 1 of `typescript-forms.md`, section 2.6; not safe (ERR1) |
+| `try-generic-error` | 6.1 | "`try` cannot convert `<E2>` to `Error`: the type name of `<E2>` is known only at run time. Make the `Error` before `try`: `<expr>.mapErr((e) => Error(...))`." | insert ``.mapErr((e) => Error(`${e}`))`` after the operand, with parentheses by rule 1 of `typescript-forms.md`, section 2.6; not safe (ERR1) |
 | `await-operand` | 7.1 | "`await` waits for an async call or a `Task`." (CD-execution-34) | — |
 | `spawn-operand` | 7.3 | "`spawn` starts an async call; `<name>` is not async." (CD-execution-35) | — |
 | `test-name` | 8.1 | "A test name is a plain, unique string literal." (CD-execution-44) | — |
@@ -441,7 +444,7 @@ An attribute before an item outside the places of SYN13 (an `import`, a re-expor
 | `initializer-effect` | 4.5 | "This runs at the first use of `<name>`, not at import; do it in `main`." (VAL8) | — |
 | `rust-panic-abort` | 5.10 | "Profile `<profile>` sets `panic = \"abort\"`: a trap in a task or a request handler will stop the process (ERR3)." (CD-execution-29) | — |
 
-`<expr>` in the template of `try-error-type` is the operand with the parentheses that the fix writes (`(await f())`); the `...` is a hole for the reader, not inserted text.
+`<expr>` in the templates of `try-error-type` and `try-generic-error` is the operand with the parentheses that the fix writes (`(await f())`); the `...` is a hole for the reader, not inserted text.
 
 `rust-panic-abort` is a warning of `canoa check` only, plain and with `--compile`, when the build unit has the target `rust`. After steps 1 to 3, whatever they gave, `canoa_host::read_text` reads the Cargo manifests, and `canoa_project` tests their lines (`execution.md`, section 5.10, rule 3; TOOL4). The Cargo manifest is not a file of the workspace and has no file id (`../toolchain/architecture.md`, section 5.1, rule 4), so the primary span is the key `rust` in `"targets"` of the root `canoa.json`, and a note names the manifest: "Set in `<manifest>`.", with its workspace path. Each profile that sets `panic = "abort"` gives one warning. Its step is `H` (section 8.1). (CD-diagnostics-23)
 
@@ -937,6 +940,7 @@ Functions, declarations, flow, dropped values, `try`, async and tests:
 | CN2622 | `await-operand` | error | 3 | execution 7.1 (CD-execution-34) |
 | CN2623 | `spawn-operand` | error | 3 | execution 7.3 (CD-execution-35) |
 | CN2624 | `test-name` | error | 2 | execution 8.1 (CD-execution-44) |
+| CN2625 | `try-generic-error` | error | 3 | execution 6.1 (ERR1); here 7.8 |
 
 The own checker rows of SYN14 (section 6.5). A checker row with a finder has the code of its finder and no row here:
 
@@ -999,6 +1003,8 @@ W1, a write by name is lost in a copy in, copy out; W2, a copy in every round of
 | CN4011 | `public-pattern-parameter` | error | 2 | interop 10.1 (CD-interop-47); here 7.7 |
 | CN4012 | `attribute-host-form` | error | 1 | interop 8; here 7.7 |
 | CN4013 | `public-binding` | error | 2 | types 3.6; interop 10.1 (MOD2) |
+| CN4014 | `boundary-amp-function` | error | 2 | interop 10.1 (CD-interop-48); here 7.7 |
+| CN4015 | `boundary-json-constraint` | error | 1 | interop 10.1 (CD-interop-49); here 7.7 |
 
 Raw text:
 
@@ -1145,6 +1151,8 @@ The lists of the defining chapters cite their diagnostics by name or by rule. Th
 | 10.1 | `public-name-collision` | CN4008 |
 | 10.1, rule 10 | `public-pattern-parameter` | CN4011 |
 | 10.1, rule 11 | `public-binding` | CN4013 |
+| 10.1, rule 12 | `boundary-amp-function` | CN4014 |
+| 10.1, rule 13 | `boundary-json-constraint` | CN4015 |
 | 10.2 | `api-changed`; a missing file: `api-file-missing` | CN4501; CN4502 |
 | 12 | `target-text-error`, `target-text-warning`; in code that the compiler made, `internal-target-error` | CN4601, CN4602; CN0002 |
 | 12, note | `typescript-not-checked`; under `--compile`, `target-not-checked` | CN5202; CN5201 |
@@ -1163,6 +1171,7 @@ The rows marked (`grammar.md`) are errors of the lexer or the parser and keep th
 | `try` in a function or lambda that does not return `Result` | `try-outside-result` | CN2619 |
 | `try` on an optional | `try-on-optional` | CN2620 |
 | `try` with two error types and no conversion | `try-error-type` | CN2621 |
+| a converting `try` whose error type is a type parameter or a type with no declared name that holds one | `try-generic-error` | CN2625 |
 | a dropped `Result` | `dropped-result` | CN2615 |
 | an `async` call with neither `await` nor `spawn`; `await` outside an `async fn`, an `async` lambda and a `test` block; `.then`, `.catch` or `.finally` on an async call | the own rows `ts-floating-call`, `ts-await-sync` and `ts-then` of SYN14 (`typescript-forms.md`, section 2.4, point 3) | CN2701; CN2702; CN2703 |
 | an `await` whose operand is not an async call, a `Task` or a foreign value | `await-operand` | CN2622 |
@@ -1178,7 +1187,7 @@ The rows marked (`grammar.md`) are errors of the lexer or the parser and keep th
 | Chapter | Diagnostics | Codes |
 | --- | --- | --- |
 | `values-and-ownership.md` | X1 to X6, the no-cycle rule, the dead-change error | CN3001 to CN3006, CN3008, CN3007 |
-| `execution.md` | the errors of `try`; the operands of `await` and `spawn`; `spawn` in a top-level initializer; the forms of `main` and the entry module; the names of tests | CN2619 to CN2621; CN2622, CN2623; CN3010; CN2212, CN5104; CN2624 |
+| `execution.md` | the errors of `try`; the operands of `await` and `spawn`; `spawn` in a top-level initializer; the forms of `main` and the entry module; the names of tests | CN2619 to CN2621, CN2625; CN2622, CN2623; CN3010; CN2212, CN5104; CN2624 |
 | `interop.md`, section 13 | section 9.1 | CN4xxx, and the codes of section 9.1 |
 | `typescript-forms.md` | each row of SYN14 | CN1501 to CN1548, CN2701 to CN2707, or the code of the finder (section 6.5) |
 | `numbers-and-text.md` | `int(x)` of a `float` or an `f32`, and `T(x)` or `T.wrap(x)` of a `float` or an `f32`: the constraint `AnyWhole` of the declaration, with the message that the declaration gives (`prelude-and-std.md`, section 2.2, point 8; NUM6) | CN2501 `constraint-not-met` |
@@ -1213,12 +1222,12 @@ A reader who starts from a decision finds its diagnostics here.
 | dropped values (SYN16) | CN2614, CN2615 |
 | ownership (VAL) | CN3001 to CN3010, CN3101 to CN3104, CN9002, CN9007 |
 | modules and visibility (MOD) | CN2200 to CN2212, CN4007 to CN4010, CN4013, CN4701 to CN4707 |
-| `try` and `Result` (ERR1) | CN2615, CN2619 to CN2621 |
+| `try` and `Result` (ERR1) | CN2615, CN2619 to CN2621, CN2625 |
 | async (ASY) | CN2117, CN2622, CN2623, CN3004, CN2701 to CN2703, and the other rows of SYN14 of ASY1 |
 | traps that the compiler can see (ERR2) | CN2126, CN2131, CN2707 |
 | `extern`, raw text, foreign imports and foreign values (FFI) | CN1019, CN1020, CN1105, CN1119, CN1125, CN4001 to CN4307 |
 | `#if` (SYN13, FFI4) | CN1022, CN1115 to CN1117, CN4401 to CN4403 |
-| the boundary and `public` (FFI9, MOD2) | CN4005 to CN4011, CN4013, CN4501, CN4502 |
+| the boundary and `public` (FFI9, MOD2) | CN4005 to CN4011, CN4013 to CN4015, CN4501, CN4502 |
 | target text (FFI11) | CN0002, CN4601, CN4602, CN5201 to CN5203 |
 | project and configuration (PRJ, ID2) | CN2200, CN5001 to CN5203 |
 | the runtime copy and native dependencies (TGT6) | CN5111, CN5112 |
@@ -1285,18 +1294,18 @@ A code that leaves the table is listed here, with its last name, and is never gi
 
 ### 11.2 The count of rows
 
-The table of section 8 has 349 rows with a code. A row of the form "CN... to CN..." is not counted.
+The table of section 8 has 352 rows with a code. A row of the form "CN... to CN..." is not counted.
 
 | Range | Rows | Errors | Warnings | Hints | Blocks |
 | --- | --- | --- | --- | --- | --- |
 | CN0xxx | 3 | 3 | 0 | 0 | internal 3 |
 | CN1xxx | 113 | 113 | 0 | 0 | lexer 22, parser 41, HIR 2, SYN14 lexer and parser rows 48 |
-| CN2xxx | 149 | 148 | 1 | 0 | names 18, types 31, modules 13, inference and operators 43, narrowing and `match` 9, generics 4, functions and flow 24, SYN14 own checker rows 7 |
+| CN2xxx | 150 | 149 | 1 | 0 | names 18, types 31, modules 13, inference and operators 43, narrowing and `match` 9, generics 4, functions and flow 25, SYN14 own checker rows 7 |
 | CN3xxx | 14 | 10 | 3 | 1 | errors 10, warnings and hints 4 |
-| CN4xxx | 41 | 37 | 4 | 0 | `extern` and boundary 13, raw text 1, foreign imports 5, foreign values 7, `#if` 3, recorded API 2, target text 3, target names 7 |
+| CN4xxx | 43 | 39 | 4 | 0 | `extern` and boundary 15, raw text 1, foreign imports 5, foreign values 7, `#if` 3, recorded API 2, target text 3, target names 7 |
 | CN5xxx | 21 | 18 | 3 | 0 | `canoa.json` 6, packages and output folders 12, targets 3 |
 | CN9xxx | 8 | 0 | 8 | 0 | lints and layout 8 |
-| **All** | **349** | **329** | **19** | **1** | |
+| **All** | **352** | **332** | **19** | **1** | |
 
 The 19 warnings are CN2131, CN3101, CN3102, CN3104, CN4501, CN4502, CN4602, CN4603, CN5112, CN5202, CN5203 and CN9001 to CN9008. The hint is CN3103 (W3).
 

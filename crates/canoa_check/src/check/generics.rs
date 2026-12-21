@@ -1376,7 +1376,7 @@ mod tests {
         assert!(
             hir.diagnostics
                 .iter()
-                .any(|diagnostic| diagnostic.code == canoa_base::Code(2699)),
+                .any(|diagnostic| diagnostic.code == canoa_base::Code(4015)),
             "{:?}",
             hir.diagnostics
         );

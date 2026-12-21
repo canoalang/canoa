@@ -432,6 +432,10 @@ Recommendation: (b), because (a) adds a wrapper that composes with VAL6 on four
 targets for a form that no case uses. Owner: the language lead (FFI9,
 interop §9.2); until then the refusal stays.
 
+**Decision (2026-12-21).** The owner adopted (b): rule 12 of interop 10.1 (CD-interop-48) makes an `&` parameter
+of function type in a `public` function, an `impl` of a `public` type or an `extern fn` the error CN4014
+`boundary-amp-function`, with its page and `tests/check/boundary-amp-function.cn`.
+
 ## C17 — A native caller cannot reach the codec of a Canoa type
 
 A `public fn save<T extends Json>(value: T)` takes, on TypeScript and Kotlin,
@@ -459,6 +463,12 @@ unequal (G1); (c) a `Json` constraint stays out of `public` signatures and
 prelude §17.8 in the four runtimes, with the trait and the protocol on Rust and
 Swift, before any native caller can use it. Owner: the language lead (FFI9,
 CD-ir-39, interop §9.2); M4-02 waits for the answer.
+
+**Decision (2026-12-21).** The owner adopted (c): rule 13 of interop 10.1 (CD-interop-49) makes a `Json`
+constraint of a `public` function or an `extern fn` the error CN4015 `boundary-json-constraint` in 0.1, and section
+14 marks (a) [next]. Page and `tests/check/boundary-json-constraint.cn`. Still accepted, as before: a function
+with `<T extends Json>` in the `impl` of a `public` type; rule 13 names only functions and `extern fn`, and closing
+it needs a rule for the `Json` parameters that such a function inherits from its type.
 
 ## C18 — `try` cannot name an error whose type is a type parameter
 
@@ -489,6 +499,11 @@ ERR1 with its own code: a converting `try` needs a known error type, and the
 fix inserts ``.mapErr((e) => Error(`${e}`))``. Recommendation: (c), because
 (a) widens every generic native signature for a rare form and (b) breaks the
 rule that a value has one name. Owner: the language lead (ERR1, TYP13).
+
+**Decision (2026-12-21).** The owner adopted (c): ERR1 and execution 6.1, check 6 make a converting `try` whose
+error type is a type parameter, or a type without a declared name that holds one (`E[]`, `[E, string]?`), the
+error CN2625 `try-generic-error`; its fix (not safe) inserts ``.mapErr((e) => Error(`${e}`))``. A named type such
+as `Box<E>` still converts, because the name of ERR1 drops type arguments. Page and `tests/check/try-generic-error.cn`.
 
 ## C19 — The specified `split` misses the text-scan budget on Rust and Swift
 
@@ -626,6 +641,7 @@ and the language lead for the paragraph **`cnStrEq`**.
 | --- | --- | --- |
 | L5 uses 20 distinct current conformance programs, not 20 legacy ports | M1-06, PR #15 | tests/gates/l5.txt; recorder checks selection, 20 distinct source hashes, each target and trap coverage |
 | macOS host changes from macos-15 to xcode-27 with Swift 6.4.2/SDK and budgets retained | M1-06, PR #15 | CD-testing-47 and index updated; failed old-host artifact retained; final Linux/macOS/Windows and core-Wasm jobs passed |
+| C16 (b), C17 (c), C18 (c): the errors CN4014 `boundary-amp-function`, CN4015 `boundary-json-constraint` and CN2625 `try-generic-error` | M4-02, M2-11, 2026-12-21 | interop 10.1 rules 12 and 13, ERR1; pages and `tests/check/` cases; 678 check cases pass; diagnostic coverage 349 of 349 |
 | C14 (a): the lambdas of a chain that only overflow count as one lambda that is not quiet; a `%` by a literal other than 0 is quiet | M2-16, 2026-12-21 | ir 10.2.10 and CD-ir-25; `chain_node` in `canoa_lower`; `run/std/chain-nodes`, `run/traps/chain-overflow` |
 | C20 (a) with (b): a service reference per dev server from `configResolved` to `closeServer`; `config` releases before it throws | M4-07, 2026-12-21 | npm-and-vite 6.2 and `npm/canoa/src/vite.ts`; `npm/canoa/test/vite.test.ts` (12 tests); `npm/test_plugins.py` |
 | C21 (b): numeric-loop-float bounds `n` with a `trap` branch and counts with a range loop | M2-18, 2026-12-21 | `benchmarks/numeric-loop-float/main.cn`; Kotlin 0.99 here; the digest test of the loop references |

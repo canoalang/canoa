@@ -1,0 +1,27 @@
+import * as json from "std:json"
+
+public fn save<T extends Json>(value: T): string { //~ boundary-json-constraint
+  return json.encode(value)
+}
+
+extern fn send<T extends Json>(value: T): int { //~ boundary-json-constraint
+  ts`0`
+  rust`0`
+  swift`0`
+  kotlin`0`
+}
+
+public extern fn post<T extends Equatable & Json>(value: T): int { //~ boundary-json-constraint
+  ts`0`
+  rust`0`
+  swift`0`
+  kotlin`0`
+}
+
+public fn saveText(text: string): string {
+  return text
+}
+
+export fn store<T extends Json>(value: T): string {
+  return json.encode(value)
+}

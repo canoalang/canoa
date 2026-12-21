@@ -1284,7 +1284,7 @@ fn public_signatures(files: &[ResolveInput<'_>], sigs: &mut Signatures) {
                     errors.push((part, diag(code, Span::default(), message)));
                 }
             }
-            if let DefKind::Fn { params, .. } = &signature.kind {
+            if let DefKind::Fn { params, native, .. } = &signature.kind {
                 for (index, param) in params.iter().enumerate() {
                     // `build` reports the pattern of a top-level function at its place.
                     if signature.owner.is_some() && param.name.is_empty() {
@@ -1297,16 +1297,17 @@ fn public_signatures(files: &[ResolveInput<'_>], sigs: &mut Signatures) {
                             ),
                         ));
                     }
-                    let changed = match &param.ty {
-                        Ty::Optional(inner) => inner,
-                        ty => ty,
-                    };
-                    if param.written == Written::Mut && matches!(changed, Ty::Fn { .. }) {
+                    // `externs` reports an `extern fn`, `public` or not.
+                    if native.is_none()
+                        && param.written == Written::Mut
+                        && externs::is_function(&param.ty)
+                    {
                         errors.push((
                             DeclPart::ParamType(index as u32),
-                            crate::diag::unsupported(
+                            crate::diag::amp_function_at_boundary(
                                 Span::default(),
-                                "An `&` parameter of this type in a public function",
+                                &signature.name,
+                                false,
                             ),
                         ));
                     }
@@ -3251,8 +3252,13 @@ mod tests {
             ),
             (
                 "public fn pending(&act: () => int) {}",
-                Some(2699),
+                Some(4014),
                 "() => int",
+            ),
+            (
+                "public extern fn both(&act: (() => int)?): int",
+                Some(4014),
+                "(() => int)?",
             ),
         ] {
             let hirs = sources(&[source]);
@@ -3293,11 +3299,49 @@ mod tests {
     }
 
     #[test]
+    fn an_amp_function_parameter_cannot_cross_the_boundary() {
+        for (source, message) in [
+            (
+                "public fn retry(&next: () => int): int { return next() }",
+                "An `&` parameter of function type cannot cross the boundary: `retry` is `public`. Take the function without `&`, and return the new one.",
+            ),
+            (
+                "extern fn hosted(&next: () => int): int",
+                "An `&` parameter of function type cannot cross the boundary: `hosted` is an `extern fn`. Take the function without `&`, and return the new one.",
+            ),
+            (
+                "public extern fn both(&next: () => int): int",
+                "An `&` parameter of function type cannot cross the boundary: `both` is an `extern fn`. Take the function without `&`, and return the new one.",
+            ),
+        ] {
+            let hirs = sources(&[source]);
+            let inputs: Vec<_> = hirs
+                .iter()
+                .map(|hir| ResolveInput {
+                    file: hir.file,
+                    path: "api.cn",
+                    summary: &hir.summary,
+                    imports: &[],
+                    entry: false,
+                    twin: None,
+                })
+                .collect();
+            let sigs = resolve(&inputs, &Configs::default());
+            let found: Vec<_> = sigs
+                .errors
+                .iter()
+                .map(|error| (error.diagnostic.code.0, error.diagnostic.message.as_str()))
+                .collect();
+            assert_eq!(found, [(4014, message)], "{source}");
+        }
+    }
+
+    #[test]
     fn public_entries_reject_patterns_and_impl_visibility() {
         for (source, code) in [
             (
                 "public fn identity<T extends Json>(value: T): T { return value }",
-                2699,
+                4015,
             ),
             (
                 "type User = { name: string }; impl User { public fn label(self): string { return self.name } }",

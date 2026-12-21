@@ -1,0 +1,43 @@
+type Next = () => int
+
+public fn retry(&next: () => int): int { //~ boundary-amp-function
+  next = () => 2
+  return next()
+}
+
+public fn retryNamed(&next: Next?): int { //~ boundary-amp-function
+  next = null
+  return 0
+}
+
+public type Counter = { count: int }
+
+impl Counter {
+  fn step(self, &next: () => int): int { //~ boundary-amp-function
+    next = () => self.count
+    return next()
+  }
+}
+
+public extern fn hosted(&next: () => int): int { //~ boundary-amp-function
+  ts`0`
+  rust`0`
+  swift`0`
+  kotlin`0`
+}
+
+extern fn hostedNamed(&next: Next): int { //~ boundary-amp-function
+  ts`0`
+  rust`0`
+  swift`0`
+  kotlin`0`
+}
+
+public fn kept(next: () => int): int {
+  return next()
+}
+
+export fn local(&next: () => int): int {
+  next = () => 2
+  return next()
+}

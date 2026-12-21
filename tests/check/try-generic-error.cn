@@ -1,0 +1,30 @@
+export type Box<T> = { value: T }
+
+export fn lift<E extends Display>(r: Result<int, E>): Result<int, Error> {
+  const v = try r //~ try-generic-error
+  return .Ok(v + 1)
+}
+
+export fn liftAll<E extends Display>(r: Result<int, E[]>): Result<int, Error> {
+  return .Ok(try r) //~ try-generic-error
+}
+
+export fn liftPair<E extends Display>(r: Result<int, [E, string]?>): Result<int, Error> {
+  return .Ok(try r) //~ try-generic-error
+}
+
+export fn liftBox<E extends Display>(r: Result<int, Box<E>>): Result<int, Error> {
+  return .Ok(try r)
+}
+
+export fn mapped<E extends Display>(r: Result<int, E>): Result<int, Error> {
+  return .Ok(try r.mapErr((e) => Error(`${e}`)))
+}
+
+export fn same<E extends Display>(r: Result<int, E>): Result<int, E> {
+  return .Ok(try r)
+}
+
+export fn closed(r: Result<int, Box<int>[]>): Result<int, Error> {
+  return .Ok(try r)
+}

@@ -563,14 +563,12 @@ impl<'a> Builder<'a> {
             for bound in type_params.iter().flat_map(|param| &param.bounds) {
                 if matches!(self.text(*bound), TypeText::Named { path, .. } if path.len() == 1 && &*path[0] == "Json")
                 {
-                    self.diagnostics.push(unsupported(
-                        self.type_spans[*bound],
-                        if is_extern {
-                            "A `Json` constraint of an `extern fn`"
-                        } else {
-                            "A `Json` constraint of a `public` function"
-                        },
-                    ));
+                    self.diagnostics
+                        .push(crate::diag::json_constraint_at_boundary(
+                            self.type_spans[*bound],
+                            &name_text,
+                            is_extern,
+                        ));
                 }
             }
         }
@@ -5036,7 +5034,7 @@ mod tests {
         check(
             "extern fn e<T extends Json>(value: T): int\ntype P = { x: int }\nexport fn f(xs: int[], c: char) {\n  const g = (x: int) => x\n  print(null)\n}\n",
             expect![[r#"
-                CN2699 not-supported-yet `Json`: A `Json` constraint of an `extern fn` is not supported yet in this version.
+                CN4015 boundary-json-constraint `Json`: A `Json` constraint cannot cross the boundary: `e` is an `extern fn`. Pass the JSON text as a `string`.
             "#]],
         );
     }

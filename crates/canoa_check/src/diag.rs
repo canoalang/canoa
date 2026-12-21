@@ -53,6 +53,44 @@ pub(crate) fn public_binding(span: Span) -> Diagnostic {
     diagnostic
 }
 
+/// `<name>` and what it is, in the templates of `boundary-amp-function` and `boundary-json-constraint`.
+fn boundary_function(function: &str, is_extern: bool) -> String {
+    let kind = if is_extern {
+        "an `extern fn`"
+    } else {
+        "`public`"
+    };
+    format!("`{function}` is {kind}")
+}
+
+/// `language/interop.md`, section 10.1, rule 12. `span` is the type of the parameter.
+pub(crate) fn amp_function_at_boundary(span: Span, function: &str, is_extern: bool) -> Diagnostic {
+    diag(
+        "boundary-amp-function",
+        span,
+        format!(
+            "An `&` parameter of function type cannot cross the boundary: {}. Take the function without `&`, and return the new one.",
+            boundary_function(function, is_extern)
+        ),
+    )
+}
+
+/// `language/interop.md`, section 10.1, rule 13. `span` is the constraint `Json`.
+pub(crate) fn json_constraint_at_boundary(
+    span: Span,
+    function: &str,
+    is_extern: bool,
+) -> Diagnostic {
+    diag(
+        "boundary-json-constraint",
+        span,
+        format!(
+            "A `Json` constraint cannot cross the boundary: {}. Pass the JSON text as a `string`.",
+            boundary_function(function, is_extern)
+        ),
+    )
+}
+
 /// A diagnostic by its name. It does not call `Diagnostic::new`, which panics for a code that the
 /// table of `canoa_base` lacks.
 pub(crate) fn diag(name: &str, span: Span, message: impl Into<String>) -> Diagnostic {

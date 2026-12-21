@@ -83,7 +83,7 @@ mod tests {
         assert!(typed.diagnostics.is_empty(), "{:?}", typed.diagnostics);
     }
     #[test]
-    fn closed_aggregate_error_conversion_keeps_generic_error_conversion_gated() {
+    fn closed_aggregate_error_conversion_converts_and_a_generic_error_needs_a_known_type() {
         let (hir, sigs, typed) = checked(
             r#"
             export type Box<T>={value:T}
@@ -100,7 +100,7 @@ mod tests {
             "export fn generic<T extends Display>(value:Result<int,T>):Result<int,Error>{return .Ok(try value)}",
         );
         assert!(
-            typed.diagnostics.iter().any(|d| d.code.0 == 2699),
+            typed.diagnostics.iter().any(|d| d.code.0 == 2625),
             "{:?}",
             typed.diagnostics
         );

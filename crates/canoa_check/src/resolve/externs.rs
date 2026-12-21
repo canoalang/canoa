@@ -14,9 +14,9 @@ pub(super) fn signatures(files: &[ResolveInput<'_>], configs: &Configs, sigs: &m
                 file: input.file,
                 decl: DeclIndex(index as u32),
             };
-            let mut refuse = |part, code, message| {
+            let mut refuse = |part, diagnostic| {
                 errors.push(SigError {
-                    diagnostic: diag(code, Span::default(), message),
+                    diagnostic,
                     at: SigPlace::Decl(def, part),
                     label_at: Vec::new(),
                     edit_at: Vec::new(),
@@ -28,17 +28,23 @@ pub(super) fn signatures(files: &[ResolveInput<'_>], configs: &Configs, sigs: &m
             for (i, param) in params.iter().enumerate() {
                 let at = DeclPart::ParamType(i as u32);
                 if let Some(message) = no_native_form(&param.ty, sigs) {
-                    refuse(at, "boundary-type", message);
+                    refuse(at, diag("boundary-type", Span::default(), message));
                 } else if param.written == Written::Mut && is_function(&param.ty) {
                     refuse(
                         at,
-                        "not-supported-yet",
-                        later("An `&` function value at the native boundary"),
+                        crate::diag::amp_function_at_boundary(
+                            Span::default(),
+                            &declaration.name,
+                            true,
+                        ),
                     );
                 }
             }
             if let Some(message) = no_native_form(result, sigs) {
-                refuse(DeclPart::Result, "boundary-type", message);
+                refuse(
+                    DeclPart::Result,
+                    diag("boundary-type", Span::default(), message),
+                );
             }
             // A host function name is unique in a build unit (types, section 12.4).
             let same = hosts.entry(&declaration.name).or_default();
@@ -91,11 +97,7 @@ pub(super) fn signatures(files: &[ResolveInput<'_>], configs: &Configs, sigs: &m
     sigs.errors.extend(errors);
 }
 
-fn later(what: &str) -> String {
-    format!("{what} is not supported yet in this version.")
-}
-
-fn is_function(ty: &Ty) -> bool {
+pub(super) fn is_function(ty: &Ty) -> bool {
     match ty {
         Ty::Optional(inner) => is_function(inner),
         _ => matches!(ty, Ty::Fn { .. }),

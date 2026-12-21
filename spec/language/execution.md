@@ -903,7 +903,8 @@ export fn main() {
 3. `expr` gets the expected type `Result<_, E>` (ERR1; TYP8), so `.Ok(...)` and `.Err(...)` written there are inferred.
 4. When the type of `expr` is an optional `T?`, it is an error that names the form `?? return` (ERR1; section 6.3). This is the error `try-on-optional` (CN2620); `language/diagnostics.md`, section 7.8, gives its message.
 5. The type of `expr` must be `Result<T, E2>`. When `E2` is `E`, the step ends. When `E` is the prelude `Error` and `E2` is `Display` (TYP7), `try` converts (below). Every other pair is the error `try-error-type` (CN2621). Its fix inserts `.mapErr((e) => e)` after the operand, with parentheses by rule 1 of `language/typescript-forms.md`, section 2.6: `try (await f()).mapErr((e) => e)`, but `try f().mapErr((e) => e)`. The fix is not safe. When `E2` converts to `E` by an implicit conversion (`language/types-and-checking.md`, section 5.1), for example `int` to `float`, the fixed text has no error. Otherwise, by check 3 the lambda must return `E`, so the checker reports `type-mismatch` at the body `e`, and the author writes the conversion there (ERR1).
-6. The type of `try expr` is `T`.
+6. A converting `try` needs a known error type (ERR1). When `E2` is a type parameter, or a type with no declared name that holds a type parameter at any depth (`T[]`, `[T, string]`, `Box<T>?`), the type name of the conversion below belongs to the type argument of the caller and is known only at run time. This is the error `try-generic-error` (CN2625); `language/diagnostics.md`, section 7.8, gives its message. A named type keeps its name with any type arguments, so `Box<T>` converts. Its fix inserts ``.mapErr((e) => Error(`${e}`))`` after the operand, with parentheses as in check 5. The fix is not safe: the `Error` that it makes has the name `Error`.
+7. The type of `try expr` is `T`.
 
 **Run.** At run time:
 
@@ -1504,6 +1505,7 @@ The codes of these diagnostics are in `language/diagnostics.md`. The messages ar
 | `try` in a function or lambda that does not return `Result` (`try-outside-result`). | error | 6.1 | ERR1, CD-execution-30 |
 | `try` on an optional (`try-on-optional`); the message names `?? return`. | error | 6.1, 6.3 | ERR1 |
 | `try` with two error types and no conversion (`try-error-type`); the fix inserts `.mapErr((e) => e)`. | error | 6.1 | ERR1 |
+| A converting `try` whose error type is a type parameter or a type with no declared name that holds one (`try-generic-error`); the fix inserts ``.mapErr((e) => Error(`${e}`))``. | error | 6.1 | ERR1 |
 | A call, `await` or `try` statement whose value is a `Result`, and a `spawn` statement whose task gives a `Result` (`dropped-result`). | error | 6.4, 7.3 | ERR1, SYN16 |
 | A call of an `async` function with neither `await` nor `spawn` (`ts-floating-call`); `.then`, `.catch` or `.finally` on such a call (`ts-then`); `await` outside an `async fn`, an `async` lambda and a `test` block (`ts-await-sync`). | error (own rows of SYN14, `language/typescript-forms.md`, section 10) | 7.1 | ASY1 |
 | An `await` whose operand is not an async call, a `Task` or a foreign value. | error | 7.1 | CD-execution-34 |
