@@ -14,7 +14,7 @@ use canoa_ir::{
 
 use crate::float_text::float_literal;
 use crate::names::{base, camel, file_path, package, raw, spell, string_literal};
-use crate::{ASYNC, CELL, ENTRY, FLOAT, HTTP, INT, JSON, STR};
+use crate::{ASYNC, CELL, ENTRY, FLOAT, HTTP, INT, JSON, LIST, STR};
 
 /// One level of indentation.
 pub(crate) const INDENT: &str = "    ";
@@ -287,6 +287,8 @@ fn params(ir: &FileIr, func: &Func, native: bool) -> String {
                     "StringBuilder".into()
                 } else if native && !back && param.mode != canoa_ir::ParamMode::Mut {
                     read_only(ir, &ir.types[local.ty], &func.type_params)
+                } else if let Some(class) = param_class(ir, func, param.local).filter(|_| !native) {
+                    class.into()
                 } else {
                     kotlin_type_in(ir, &ir.types[local.ty], &func.type_params)
                 }
@@ -356,6 +358,39 @@ fn own_type_parameters(ir: &FileIr, func: &Func) -> String {
     } else {
         format!("<{}> ", names.join(", "))
     }
+}
+
+/// The list class of the speed form of TGT5 for a list type at the top of a place (`targets/kotlin.md`, sections 12.5
+/// and 15.4): `int[]` and `i64[]` are `CnLongList`, `float[]` is `CnDoubleList`. A list inside another type stays
+/// `MutableList<T'>` (conflict C15, answer (c)).
+fn list_class(ir: &FileIr, ty: TypeId) -> Option<&'static str> {
+    let Type::Array(element) = ir.types[ty] else {
+        return None;
+    };
+    match ir.types[element] {
+        Type::Int | Type::Fixed(Fixed::I64) => Some("CnLongList"),
+        Type::Float => Some("CnDoubleList"),
+        _ => None,
+    }
+}
+
+/// Whether the parameters and the locals of `func` take the list classes: the speed form is on, and `func` is a
+/// function, a lambda or a test of the source that is not an `extern fn`. A made function keeps `MutableList<T'>`.
+fn takes_lists(ir: &FileIr, func: &Func) -> bool {
+    ir.options.primitive_lists
+        && func.native.is_none()
+        && matches!(
+            func.name,
+            Name::User(_)
+                | Name::Made(canoa_ir::MadeName::Lambda { .. } | canoa_ir::MadeName::Test(_))
+        )
+}
+
+/// The list class of a parameter of `func`.
+fn param_class(ir: &FileIr, func: &Func, local: LocalId) -> Option<&'static str> {
+    takes_lists(ir, func)
+        .then(|| list_class(ir, func.locals[local].ty))
+        .flatten()
 }
 
 fn kotlin_type_in(ir: &FileIr, ty: &Type, parameters: &[canoa_ir::TypeParam]) -> String {
@@ -665,6 +700,8 @@ struct Fx<'a> {
     /// Object element bindings whose whole assignments update their existing content.
     native_mut: &'a [LocalId],
     block_labels: &'a [LabelId],
+    /// The parameters and the locals of a list type take the list classes (`takes_lists`).
+    lists: bool,
 }
 
 struct Printer<'a> {
@@ -1353,6 +1390,9 @@ impl Printer<'_> {
 
     /// The head of a function that is not a native entry, up to its body.
     fn function_head(&self, func: &Func) -> String {
+        if (func.params.iter()).any(|param| param_class(self.ir, func, param.local).is_some()) {
+            self.need(LIST);
+        }
         let vis = if func.owner.is_some() {
             ""
         } else {
@@ -1424,6 +1464,7 @@ impl Printer<'_> {
                 self_local: func.method.then(|| func.params[0].local),
                 native_mut: &[],
                 block_labels: &[],
+                lists: false,
             };
             for stmt in &func.entry.checks.stmts {
                 self.stmt(w, entry, stmt);
@@ -1431,6 +1472,18 @@ impl Printer<'_> {
             }
             let gives = func.entry.result.as_ref();
             let returned = func.entry_values(&self.ir.types);
+            // A native list at an `&` parameter of a list class: converted before the call, its elements back after
+            // it (section 15.4).
+            let backs: Vec<_> = (param_slice.iter().enumerate())
+                .filter(|(_, param)| param.mode == canoa_ir::ParamMode::Mut)
+                .filter_map(|(index, param)| {
+                    let class = param_class(self.ir, func, param.local)?;
+                    Some((index, class, spell(&locals[param.local].name)))
+                })
+                .collect();
+            for (index, class, name) in &backs {
+                w.text(&format!("val cn_m{index} = {class}.of({name}); "));
+            }
             if func.entry.back.is_some() {
                 w.text("val cn_r = ");
             } else if let Some((value, _)) = gives {
@@ -1445,9 +1498,16 @@ impl Printer<'_> {
                 let local = &locals[param.local];
                 let name = spell(&local.name);
                 w.text(if i == 0 { "" } else { ", " });
+                if backs.iter().any(|back| back.0 == i) {
+                    w.text(&format!("cn_m{i}"));
+                    continue;
+                }
+                let class = param_class(self.ir, func, param.local);
                 let mut wrapped = func.entry.params.iter();
                 if let Some((_, value)) = wrapped.find(|(id, _)| *id == param.local) {
+                    w.text(&class.map_or(String::new(), |class| format!("{class}.of(")));
                     self.expr(w, entry, value);
+                    w.text(if class.is_some() { ")" } else { "" });
                     continue;
                 }
                 w.text(&if self.is(local.ty, &Type::Int) {
@@ -1466,6 +1526,8 @@ impl Printer<'_> {
                 } else if self.is(local.ty, &Type::Char) {
                     self.need(INT);
                     format!("cnCharFrom({name}.toLong())")
+                } else if let Some(class) = class {
+                    format!("{class}.of({name})")
                 } else {
                     name
                 });
@@ -1479,6 +1541,15 @@ impl Printer<'_> {
                 w.text(&name);
             }
             w.text(")");
+            if !backs.is_empty() {
+                w.text(".also { ");
+                for (index, _, name) in &backs {
+                    w.text(&format!(
+                        "if (cn_m{index} !== {name}) {{ {name}.clear(); {name}.addAll(cn_m{index}) }}; "
+                    ));
+                }
+                w.text("}");
+            }
             if func.entry.back.is_some() {
                 self.give_back(w, entry, func, &returned);
             } else if let Some((_, value)) = gives {
@@ -1517,6 +1588,7 @@ impl Printer<'_> {
             self_local: func.method.then(|| func.params[0].local),
             native_mut: &native_mut,
             block_labels: &[],
+            lists: takes_lists(self.ir, func),
         };
         if func.calls_native() {
             return self.native_body(w, fx, func);
@@ -1556,6 +1628,7 @@ impl Printer<'_> {
             self_local: None,
             native_mut: &[],
             block_labels: &[],
+            lists: self.ir.options.primitive_lists,
         };
         let ty = self.type_name(self.ty(cell.ty));
         let vis = if cell.owner.is_some() {
@@ -1648,17 +1721,18 @@ impl Printer<'_> {
 
     fn stmt(&self, w: &mut CodeWriter, fx: Fx<'_>, stmt: &Stmt) {
         w.mapped(stmt.origin, |w| match &stmt.kind {
-            StmtKind::Let { local, init } => {
-                let local = &fx.locals[*local];
+            StmtKind::Let { local: id, init } => {
+                let local = &fx.locals[*id];
+                let class = self.local_class(fx, *id);
                 w.text(&format!(
                     "{} {}: {}",
                     if local.changed { "var" } else { "val" },
                     spell(&local.name),
-                    self.type_name(self.ty(local.ty))
+                    class.map_or_else(|| self.type_name(self.ty(local.ty)), String::from)
                 ));
                 if let Some(init) = init {
                     w.text(" = ");
-                    self.value(w, fx, init, self.ty(local.ty));
+                    self.stored(w, fx, init, self.ty(local.ty), class);
                 }
             }
             StmtKind::Assign {
@@ -1714,6 +1788,29 @@ impl Printer<'_> {
             } => {
                 if matches!(kind, canoa_ir::LoopKind::Mut(canoa_ir::MutPass::InPlace)) {
                     return self.mutable_loop(w, fx, *label, *local, over, body);
+                }
+                // A loop over a list class reads each element with `getAt`, so none is boxed (section 15.4).
+                if let ExprKind::Use { place, how } = &over.kind
+                    && !self.copy_store(*how, over.ty)
+                    && self.place_class(fx, place).is_some()
+                {
+                    let receiver = self.access(fx, place, true);
+                    let element = &fx.locals[*local];
+                    self.label(w, fx, *label);
+                    w.text(&format!("for (cn_a in 0 until {receiver}.size) {{"));
+                    w.indented(|w| {
+                        if !element.unused {
+                            w.newline();
+                            w.text(&format!(
+                                "val {}: {} = {receiver}.getAt(cn_a)",
+                                spell(&element.name),
+                                self.type_name(self.ty(element.ty))
+                            ));
+                        }
+                        self.stmts(w, fx, body);
+                    });
+                    w.newline();
+                    return w.text("}");
                 }
                 self.label(w, fx, *label);
                 w.text(&format!("for ({} in ", spell(&fx.locals[*local].name)));
@@ -1825,11 +1922,23 @@ impl Printer<'_> {
             unreachable!("mutable array place")
         };
         let receiver = self.access(fx, place, true);
+        // A list class reads and writes the element with `getAt` and `setAt` (section 15.4).
+        let (get, set) = if self.place_class(fx, place).is_some() {
+            (
+                format!("{receiver}.getAt(cn_a)"),
+                format!("{receiver}.setAt(cn_a, {name})"),
+            )
+        } else {
+            (
+                format!("{receiver}[cn_a]"),
+                format!("{receiver}[cn_a] = {name}"),
+            )
+        };
         w.text(&format!("for (cn_a in 0 until {receiver}.size) {{"));
         w.indented(|w| {
             w.newline();
             w.text(&format!(
-                "var {name}: {} = {receiver}[cn_a]",
+                "var {name}: {} = {get}",
                 self.type_name(self.ty(element.ty))
             ));
             w.newline();
@@ -1838,7 +1947,7 @@ impl Printer<'_> {
             w.text(" finally {");
             w.indented(|w| {
                 w.newline();
-                w.text(&format!("{receiver}[cn_a] = {name}"));
+                w.text(&set);
             });
             w.newline();
             w.text("}");
@@ -1918,17 +2027,32 @@ impl Printer<'_> {
         {
             return self.assign_native(w, fx, place, value, ty);
         }
-        w.text(&self.access(fx, place, false));
-        let Some(op) = op else {
-            w.text(" = ");
-            return self.value(w, fx, value, self.ty(ty));
-        };
-        let op = match op {
+        let op = op.map(|op| match op {
             AssignOp::Add => BinOp::Add,
             AssignOp::Sub => BinOp::Sub,
             AssignOp::Mul => BinOp::Mul,
             AssignOp::Rem => BinOp::Rem,
             AssignOp::Div => BinOp::Div,
+        });
+        // A write of an element of a list class: `xs.setAt(cnIndex(i, xs.size), v)` (section 15.4).
+        if let [canoa_ir::Step::Index { index, .. }] = place.steps.as_slice()
+            && let Root::Local(id) = place.root
+            && self.local_class(fx, id).is_some()
+        {
+            let name = spell(&fx.locals[id].name);
+            let index = self.index_text(fx, index);
+            w.text(&format!("{name}.setAt(cnIndex({index}, {name}.size), "));
+            match op {
+                Some(op) => self.binary(w, fx, op, Opd::Place(place, ty), Opd::Expr(value), mark),
+                None => self.value(w, fx, value, self.ty(ty)),
+            }
+            return w.text(")");
+        }
+        w.text(&self.access(fx, place, false));
+        let Some(op) = op else {
+            w.text(" = ");
+            let class = self.place_class(fx, place);
+            return self.stored(w, fx, value, self.ty(ty), class);
         };
         if matches!(op, BinOp::Add | BinOp::Sub)
             && mark.proof == Proof::In53
@@ -2100,19 +2224,14 @@ impl Printer<'_> {
                     ty = self.ir.projected_type(ty, std::slice::from_ref(step));
                 }
                 canoa_ir::Step::Index { index, .. } => {
-                    let mut w = CodeWriter::new(INDENT);
-                    match &index.kind {
-                        // A whole index takes the `Int` overload of `cnIndex` (CD-kotlin-27).
-                        ExprKind::Use { place, .. }
-                            if place.steps.is_empty()
-                                && matches!(place.root, Root::Local(id) if small(&fx.locals[id])) =>
-                        {
-                            w.text(&self.access(fx, place, false));
-                        }
-                        _ => self.expr(&mut w, fx, index),
-                    }
-                    let index_text = w.finish("".into()).text;
-                    if (read || position + 1 < place.steps.len())
+                    let index_text = self.index_text(fx, index);
+                    if read
+                        && position == 0
+                        && matches!(place.root, Root::Local(id) if self.local_class(fx, id).is_some())
+                    {
+                        // A read of an element of a list class (section 15.4).
+                        text = format!("{text}.getAt(cnIndex({index_text}, {text}.size))");
+                    } else if (read || position + 1 < place.steps.len())
                         && matches!(self.ty(ty), Type::Array(_))
                     {
                         text = format!("cnIdx({text}, {index_text})");
@@ -2138,6 +2257,21 @@ impl Printer<'_> {
             }
         }
         text
+    }
+
+    /// The text of an index; a whole index takes the `Int` overload of `cnIndex` (CD-kotlin-27).
+    fn index_text(&self, fx: Fx<'_>, index: &Expr) -> String {
+        let mut w = CodeWriter::new(INDENT);
+        match &index.kind {
+            ExprKind::Use { place, .. }
+                if place.steps.is_empty()
+                    && matches!(place.root, Root::Local(id) if small(&fx.locals[id])) =>
+            {
+                w.text(&self.access(fx, place, false));
+            }
+            _ => self.expr(&mut w, fx, index),
+        }
+        w.finish("".into()).text
     }
 
     fn place_shape(&self, fx: Fx<'_>, place: &Place) -> Shape {
@@ -2186,7 +2320,14 @@ impl Printer<'_> {
                     unreachable!("a function value")
                 };
                 let taken = func.params.len() - captures.len();
-                if captures.is_empty() && taken == params.len() && func.type_params.is_empty() {
+                // A parameter of a list class takes the `MutableList<T'>` of the function type with `L.of`
+                // (section 15.4; conflict C15).
+                let class = |index: usize| param_class(self.ir, func, func.params[index].local);
+                if captures.is_empty()
+                    && taken == params.len()
+                    && func.type_params.is_empty()
+                    && (0..taken).all(|index| class(index).is_none())
+                {
                     w.text(&format!("::{name}"));
                     return;
                 }
@@ -2205,16 +2346,20 @@ impl Printer<'_> {
                 let arrow = if list.is_empty() { "" } else { " ->" };
                 w.text(&format!("{{ {}{arrow} {name}(", list.join(", ")));
                 for index in 0..taken {
-                    w.text(&format!(
-                        "{}cn_a{index}",
-                        if index == 0 { "" } else { ", " }
-                    ));
+                    w.text(if index == 0 { "" } else { ", " });
+                    w.text(&match class(index) {
+                        Some(class) => format!("{class}.of(cn_a{index})"),
+                        None => format!("cn_a{index}"),
+                    });
                 }
                 for (index, value) in captures.iter().enumerate() {
                     if taken + index != 0 {
                         w.text(", ");
                     }
-                    self.expr(w, fx, value);
+                    match class(taken + index) {
+                        Some(class) => self.stored(w, fx, value, self.ty(value.ty), Some(class)),
+                        None => self.expr(w, fx, value),
+                    }
                 }
                 for (index, hidden) in func.own_dictionaries().enumerate() {
                     w.text(if taken + captures.len() + index == 0 {
@@ -2251,6 +2396,36 @@ impl Printer<'_> {
                 let spread = parts
                     .iter()
                     .any(|part| matches!(part, canoa_ir::ArrayPart::Spread(_)));
+                // The literals of a list class (section 15.4).
+                if let Some(class) = self.literal_class(expr.ty) {
+                    if parts.is_empty() {
+                        return w.text(&format!("{class}()"));
+                    }
+                    if !spread {
+                        w.text(&format!("{class}.lit("));
+                        for (index, part) in parts.iter().enumerate() {
+                            if index > 0 {
+                                w.text(", ");
+                            }
+                            self.value(w, fx, part.value(), self.ty(*element));
+                        }
+                        return w.text(")");
+                    }
+                    w.text(&format!("{class}().also {{ cn_items -> "));
+                    for (index, part) in parts.iter().enumerate() {
+                        let one = matches!(part, canoa_ir::ArrayPart::Elem(_));
+                        w.text(if index > 0 { "; " } else { "" });
+                        w.text(if one {
+                            "cn_items.push("
+                        } else {
+                            "cn_items.addAll("
+                        });
+                        let want = if one { *element } else { expr.ty };
+                        self.value(w, fx, part.value(), self.ty(want));
+                        w.text(")");
+                    }
+                    return w.text(" }");
+                }
                 if spread {
                     w.text(&format!(
                         "mutableListOf<{}>().also {{ cn_items -> ",
@@ -2378,6 +2553,10 @@ impl Printer<'_> {
             }
             ExprKind::Use { place, how } => {
                 let copy = self.copy_store(*how, expr.ty);
+                // The copy of a list class is its copy constructor (section 15.4).
+                if copy && let Some(class) = self.place_class(fx, place) {
+                    return w.text(&format!("{class}({})", self.access(fx, place, true)));
+                }
                 if copy {
                     self.copy_start(w, expr.ty);
                 }
@@ -2604,6 +2783,71 @@ impl Printer<'_> {
     /// A value where a value of type `want` is expected.
     fn value(&self, w: &mut CodeWriter, fx: Fx<'_>, value: &Expr, want: &Type) {
         self.number(w, fx, Opd::Expr(value), want == &Type::Float, Ctx::Free);
+    }
+
+    // ----- The list classes of the speed form (TGT5; `targets/kotlin.md`, section 15.4) -----
+
+    /// The list class of a local: a parameter, a `const` or a `let` of a list type in a function that takes the list
+    /// classes. A loop variable, a pattern binding and a temporary stay `MutableList<T'>`: a temporary can stand for
+    /// a list inside another value, where `L.of` would copy it.
+    fn local_class(&self, fx: Fx<'_>, id: LocalId) -> Option<&'static str> {
+        use canoa_ir::LocalKind::{Const, Let, Param};
+        let local = &fx.locals[id];
+        let class = (fx.lists && matches!(local.kind, Param | Const | Let))
+            .then(|| list_class(self.ir, local.ty))
+            .flatten();
+        if class.is_some() {
+            self.need(LIST);
+        }
+        class
+    }
+
+    /// The list class of a place: a local of a list class with no step.
+    fn place_class(&self, fx: Fx<'_>, place: &Place) -> Option<&'static str> {
+        match place.root {
+            Root::Local(id) if place.steps.is_empty() => self.local_class(fx, id),
+            _ => None,
+        }
+    }
+
+    /// The list class of an array literal of the type `ty`.
+    fn literal_class(&self, ty: TypeId) -> Option<&'static str> {
+        let class = (self.ir.options.primitive_lists)
+            .then(|| list_class(self.ir, ty))
+            .flatten();
+        if class.is_some() {
+            self.need(LIST);
+        }
+        class
+    }
+
+    /// Whether the printed form of `value` has a list class as its Kotlin type.
+    fn is_class(&self, fx: Fx<'_>, value: &Expr) -> bool {
+        match &value.kind {
+            ExprKind::Array(_) => self.literal_class(value.ty).is_some(),
+            ExprKind::Use { place, .. } => self.place_class(fx, place).is_some(),
+            _ => false,
+        }
+    }
+
+    /// A value stored into a place of the list class `class`: a `MutableList<T'>` is converted with `L.of(x)`, the
+    /// `ListOf` of `toolchain/ir.md`, section 4.8, rule 5.
+    fn stored(
+        &self,
+        w: &mut CodeWriter,
+        fx: Fx<'_>,
+        value: &Expr,
+        want: &Type,
+        class: Option<&str>,
+    ) {
+        match class {
+            Some(class) if !self.is_class(fx, value) => {
+                w.text(&format!("{class}.of("));
+                self.expr(w, fx, value);
+                w.text(")");
+            }
+            _ => self.value(w, fx, value, want),
+        }
     }
 
     /// The form of a binary operation, and whether its operands are `float`.
@@ -3025,13 +3269,40 @@ impl Printer<'_> {
             Callee::Intrinsic(key) => return self.intrinsic(w, fx, key, call, result),
         };
         let func = self.func_of(item);
+        let arg_start = usize::from(func.owner.is_some() && func.method);
+        // An `&` local that holds a `MutableList<T'>`, at a parameter of a list class: `L.of` converts it before the
+        // call, and the elements of the class go back into it after the call (section 15.4).
+        let backs: Vec<_> = (call
+            .args
+            .iter()
+            .zip(&func.params)
+            .enumerate()
+            .skip(arg_start))
+        .filter_map(|(index, (argument, param))| match argument {
+            Arg::Mut(place, _)
+                if place.steps.is_empty()
+                    && matches!(place.root, Root::Local(_))
+                    && self.place_class(fx, place).is_none() =>
+            {
+                let class = param_class(self.ir, func, param.local)?;
+                Some((index, class, self.access(fx, place, false)))
+            }
+            _ => None,
+        })
+        .collect();
+        if !backs.is_empty() {
+            w.text("run { ");
+            for (index, class, name) in &backs {
+                w.text(&format!("val cn_m{index} = {class}.of({name}); "));
+            }
+        }
         let type_param_start = if func.method {
             func.owner
                 .map_or(0, |decl| self.ir.decls[decl].type_params.len())
         } else {
             0
         };
-        let arg_start = if let Some(decl) = func.owner {
+        if let Some(decl) = func.owner {
             if func.method {
                 match &call.args[0] {
                     Arg::Value(receiver) => {
@@ -3041,18 +3312,15 @@ impl Printer<'_> {
                 }
                 w.text(".");
                 w.text(&self.callee_name(item));
-                1
             } else {
                 let declaration = &self.ir.decls[decl];
                 let owner_text =
                     spell(declaration.local_name.as_ref().unwrap_or(&declaration.name));
                 w.text(&format!("{owner_text}.{}", self.callee_name(item)));
-                0
             }
         } else {
             w.text(&self.callee_name(item));
-            0
-        };
+        }
         if call.type_args.len() > type_param_start {
             w.text(&format!(
                 "<{}>",
@@ -3065,20 +3333,38 @@ impl Printer<'_> {
         }
         w.text("(");
         let mut has_arg = false;
-        for (argument, param) in call.args[arg_start..].iter().zip(&func.params[arg_start..]) {
+        for (index, (argument, param)) in
+            (call.args.iter().zip(&func.params).enumerate()).skip(arg_start)
+        {
             if has_arg {
                 w.text(", ");
             }
             has_arg = true;
-            let value = match argument {
-                Arg::Value(value) => value,
-                Arg::Mut(place, _) => {
-                    w.text(&self.access(fx, place, false));
-                    continue;
+            let class = param_class(self.ir, func, param.local);
+            match argument {
+                Arg::Value(value) => {
+                    let want = func.locals[param.local].ty;
+                    self.stored(w, fx, value, self.ty(want), class);
                 }
-            };
-            let want = func.locals[param.local].ty;
-            self.value(w, fx, value, self.ty(want));
+                Arg::Mut(..) if backs.iter().any(|back| back.0 == index) => {
+                    w.text(&format!("cn_m{index}"));
+                }
+                Arg::Mut(place, _) => match class {
+                    // Another place that holds a `MutableList<T'>` gets the converted list before the call.
+                    Some(class) if self.place_class(fx, place).is_none() => {
+                        let mut target = place.clone();
+                        if matches!(target.steps.last(), Some(canoa_ir::Step::Unwrap { .. })) {
+                            target.steps.pop();
+                        }
+                        w.text(&format!(
+                            "{class}.of({}).also {{ cn_v -> {} = cn_v }}",
+                            self.access(fx, place, false),
+                            self.access(fx, &target, false)
+                        ));
+                    }
+                    _ => w.text(&self.access(fx, place, false)),
+                },
+            }
         }
         for argument in &call.hidden {
             if has_arg {
@@ -3088,6 +3374,15 @@ impl Printer<'_> {
             self.hidden_argument(w, argument);
         }
         w.text(")");
+        if !backs.is_empty() {
+            w.text(".also { ");
+            for (index, _, name) in &backs {
+                w.text(&format!(
+                    "if (cn_m{index} !== {name}) {{ {name}.clear(); {name}.addAll(cn_m{index}) }}; "
+                ));
+            }
+            w.text("} }");
+        }
     }
     fn copy_store(&self, how: canoa_ir::Use, ty: TypeId) -> bool {
         self.ir.needs_value_copy(ty)
@@ -3653,7 +3948,12 @@ impl Printer<'_> {
                 if let ExprKind::Array(parts) = &values.kind
                     && let [canoa_ir::ArrayPart::Elem(value)] = parts.as_slice()
                 {
-                    w.text(".add(");
+                    // `push` of a list class appends with no box (section 15.4).
+                    w.text(if self.place_class(fx, place).is_some() {
+                        ".push("
+                    } else {
+                        ".add("
+                    });
                     let Type::Array(element) = self.ty(self.place_type(fx, place)) else {
                         unreachable!()
                     };

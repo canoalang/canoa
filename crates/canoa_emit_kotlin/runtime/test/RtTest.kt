@@ -207,6 +207,39 @@ private fun arrays(): Int {
     return cases.size
 }
 
+/** The list classes of the speed form (targets/kotlin.md, section 12.5). */
+private fun lists(): Int {
+    val longs = CnLongList.lit(1L, 2L)
+    for (k in 3L..20L) longs.push(k)
+    longs.setAt(0, 7L)
+    longs.add(1, 9L)
+    val boxed = mutableListOf(1.5, 2.5)
+    val doubles = CnDoubleList.of(boxed)
+    boxed[0] = 4.0
+    val copied = CnDoubleList(doubles)
+    copied.setAt(1, 0.5)
+    val cases = listOf(
+        longs.size.toString() to "21",
+        longs.getAt(0).toString() to "7",
+        longs[1].toString() to "9",
+        longs.removeAt(1).toString() to "9",
+        longs.joinToString(",") to (listOf(7L) + (2L..20L)).joinToString(","),
+        (CnLongList.of(longs) === longs).toString() to "true",
+        (longs == (listOf(7L) + (2L..20L))).toString() to "true",
+        doubles.joinToString(",") to "1.5,2.5",
+        copied.joinToString(",") to "1.5,0.5",
+        doubles.getAt(1).toString() to "2.5",
+        CnDoubleList().size.toString() to "0",
+        result { longs[21].toString() } to "trap: index out of range",
+        result { longs[-1].toString() } to "trap: index out of range",
+        result { longs.set(20, 1L).toString() } to "trap: index out of range",
+        result { longs.add(22, 1L).toString() } to "trap: index out of range",
+        result { CnDoubleList().removeAt(0).toString() } to "trap: index out of range",
+    )
+    for ((got, want) in cases) expectEq("list class", got, want)
+    return cases.size
+}
+
 private fun arrayRanges(): Int {
     val bounds = listOf(-9007199254740991L, -5L, -4L, -1L, 0L, 2L, 4L, 9007199254740991L)
     val source = mutableListOf(1, 2, 3, 4)
@@ -344,6 +377,7 @@ private fun check(floatPath: String, edgePath: String) {
     println("ok indexes ${indexes()}")
     println("ok arrays ${arrays()}")
     println("ok array ranges ${arrayRanges()}")
+    println("ok lists ${lists()}")
     println("ok filled arrays ${filledArrays()}")
     println("ok strings ${strings()}")
     println("ok cells ${cells()}")

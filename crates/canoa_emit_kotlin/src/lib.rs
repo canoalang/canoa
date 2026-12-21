@@ -27,11 +27,13 @@ pub(crate) const STR: u64 = 1 << 3;
 pub(crate) const CELL: u64 = 1 << 4;
 pub(crate) const JSON: u64 = 1 << 6;
 pub(crate) const HTTP: u64 = 1 << 7;
+/// The list classes of the speed form of TGT5 (`targets/kotlin.md`, section 12.5).
+pub(crate) const LIST: u64 = 1 << 8;
 /// The second runtime file `cn_rt_async.kt`, which needs `kotlinx-coroutines-core`.
 pub const ASYNC: u64 = 1 << 5;
 
 /// Each part of the runtime that a module may need: its region and its bit in `RuntimeNeeds`.
-const PARTS: [(&str, u64); 7] = [
+const PARTS: [(&str, u64); 8] = [
     ("entry", ENTRY),
     ("int", INT),
     ("float", FLOAT),
@@ -39,6 +41,7 @@ const PARTS: [(&str, u64); 7] = [
     ("cell", CELL),
     ("json", JSON),
     ("http", HTTP),
+    ("list", LIST),
 ];
 
 /// Step 6, the second part: prints one legalized module. Cannot fail.
@@ -52,7 +55,7 @@ pub fn emit(ir: &FileIr, options: &EmitOptions) -> Output {
     let meta = ModuleMeta {
         json_shapes: Vec::new(),
         spawns: ir.spawns,
-        primitive_lists: false,
+        primitive_lists: ir.options.primitive_lists,
         module: ir.module.clone(),
         source: ir.source.file.clone(),
         needs: RuntimeNeeds(needs),

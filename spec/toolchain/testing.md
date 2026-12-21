@@ -82,7 +82,7 @@ ROAD, rule 4 asks this chapter to list every speed form with its unit test and i
 | chain nodes (`chain_nodes`) | one call for each method (STD1) | `canoa_lower::chain_node`: `todos.filter(..).map(..).length` on four targets | none | derived list |
 | builders (`builders`) | a plain string (STR4) | `canoa_lower::builder`: a `let s = ""` with `+=` in a loop | none | rendering |
 | append forms (`append_forms`) | a call, and its result is appended (STR4) | `canoa_lower::append_form`: `string(x)`, `x.toFixed(d)`, `xs.join(sep)`, `html.escape(t)` in a template hole | none | rendering |
-| Kotlin primitive lists (`primitive_lists`) | `MutableList<T>` (TGT5) | `canoa_emit_kotlin::primitive_list`: an `int[]` and a `float[]` local | none | numeric loop and map cache on Kotlin |
+| Kotlin primitive lists (`primitive_lists`) | `MutableList<T>` (TGT5) | the `canoa_project` test `primitive_lists`: an `int[]` and a `float[]` local, both forms | none | numeric loop and map cache on Kotlin |
 | Kotlin `inline fun` (`kotlin_inline`) | a plain function (TGT5) | `canoa_emit_kotlin::inline_fun`: a private function with an inline parameter (TGT5), and the functions that stay plain: an `export` function, a method with `self` of an enum with a payload, two functions that call each other, a function whose only-called parameter has a default, and a function that writes `_ = k` for its only-called parameter `k` | none | derived list on Kotlin |
 | a `frozen` capture (part of `ownership`) | a copied capture (`../language/values-and-ownership.md`, section 13.4) | `canoa_lower::frozen_capture` | `ownership-off` | none |
 | a `toString` that moves (part of `ownership`) | a copy (STR4) | `canoa_lower::to_string_move` | `ownership-off` | rendering |

@@ -125,8 +125,8 @@ The Kotlin 2.2 language subset (what a new Android project compiles), JVM and An
 
 **Lists.** A `T[]` is a `MutableList<T>` (`ArrayList`) when `T` is an object type. For `int`, `float`, `bool`, `char` and the fixed-width numbers it is a final list class of the runtime over a primitive array (`CnLongList` over `LongArray`, `CnDoubleList`, `CnByteList`, and so on); each implements `MutableList<T>`, for foreign and generic code (a boxed list costs 24 to 28 bytes for each element, and a sum is 2.6 to 6.7 times slower). A `char[]` takes the list class of its Kotlin type `Int` (`CnIntList` over `IntArray`, as `i32[]` does), with `CnIntList.of` at the conversions.
 
-- The primitive list class is the type of a place whose Canoa type has no type parameter in it.
-- A list that comes from generic code, from a field of a generic type or from native code has the type `MutableList<T>`. It is converted with the `of` function of the list class, for example `CnLongList.of(list)` (no copy when it already is one), where it is stored into such a place (FFI9, rule 3).
+- The primitive list class is the type of a place whose whole Canoa type is the array, with no type parameter in it. A list inside another type (an element of a list, a value of a map, an optional, a type argument as in `Box<int[]>`) stays `MutableList<T>`, so `int[][]` is `MutableList<MutableList<Long>>` (conflict C15, answer (c)).
+- A list that comes from generic code, from a field of a generic type, from inside another type or from native code has the type `MutableList<T>`. It is converted with the `of` function of the list class, for example `CnLongList.of(list)` (no copy when it already is one), where it is stored into such a place (FFI9, rule 3). A function value whose parameter has a list class is a lambda that converts its argument with `of`.
 - Generic code builds its lists with a hidden list factory of the type argument (TYP13).
 - The primitive list is a speed form: the plain form `MutableList<T>` (`MutableList<Int>` for a `char[]`) lands first (ROAD, rule 4).
 

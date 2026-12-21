@@ -1,0 +1,89 @@
+// The Kotlin speed form of TGT5 (kotlin.md 15.4; conflict C15, answer (c)): a list class stands only at the top of
+// a place, and a list inside another type (`int[][]`, `Box<int[]>`, `int[]?`) stays a `MutableList`.
+type Box<T> = { value: T }
+
+fn chunks<T>(xs: T[], n: int): T[][] {
+  let out: T[][] = []
+  let i = 0
+  while (i < xs.length) {
+    out.push(xs.slice(i, i + n))
+    i += n
+  }
+  return out
+}
+
+fn one<T>(x: T): T[] {
+  return [x]
+}
+
+fn each<T>(xs: T[], f: (x: T) => void) {
+  for (const x of xs) {
+    f(x)
+  }
+}
+
+fn total(xs: int[]): int {
+  let sum = 0
+  for (const x of xs) {
+    sum += x
+  }
+  return sum
+}
+
+fn pick(full: bool): int[]? {
+  if (full) {
+    return [6, 7]
+  }
+  return null
+}
+
+fn show(xs: int[]) {
+  print(`${xs.length}: ${total(xs)}`)
+}
+
+fn scale(&xs: float[], k: float) {
+  for (const i of 0..<xs.length) {
+    xs[i] *= k
+  }
+}
+
+export fn main() {
+  const xs: int[] = [1, 2, 3, 4, 5]
+  const parts: int[][] = chunks(xs, 2)
+  for (const part of parts) {
+    show(part)
+  }
+  each(parts, show)
+  const first: int[] = parts[0]
+  print(total(first))
+  let ys: int[] = one(7)
+  ys.push(8)
+  ys[0] += 1
+  print(`${ys[0]} ${ys[1]} ${ys.length}`)
+  const box: Box<int[]> = { value: [4, 5] }
+  print(total(box.value))
+  let grid: float[][] = [[1.0, 2.0], [3.0]]
+  scale(&grid[0], 2.0)
+  print(`${grid[0][0]} ${grid[0][1]} ${grid[1][0]}`)
+  grid[1][0] = 5.0
+  grid[1][0] += 1.0
+  grid[1].push(4.0)
+  for (&row of grid) {
+    scale(&row, 0.5)
+  }
+  print(`${grid[0][0]} ${grid[0][1]} ${grid[1][0]} ${grid[1][1]}`)
+  let fs: float[] = Array.filled(3, 0.5)
+  scale(&fs, 4.0)
+  for (&f of fs) {
+    f += 1.0
+  }
+  let sum = 0.0
+  for (const f of fs) {
+    sum += f
+  }
+  print(sum)
+  const maybe = pick(true)
+  if (maybe != null) {
+    print(total(maybe))
+  }
+}

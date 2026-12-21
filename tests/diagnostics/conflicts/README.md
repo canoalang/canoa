@@ -420,6 +420,17 @@ conversion deeper than today's `ListOf`. Owner: the language lead (TGT5,
 kotlin §15.4, ir §4.8); the Kotlin speed form, and with it the `matmul`
 budget on Kotlin, waits for the answer.
 
+**Decision (2026-12-21).** The owner adopted (c). kotlin.md 15.4, TGT5 and ir 4.8 rule 5 put a list class only
+at the top of a place: a list inside another type (`int[][]`, `Box<int[]>`, `int[]?`) stays `MutableList<T'>`,
+and `ListOf` converts only at the top (`L.of(x)`); a function value with a list parameter is a lambda that
+converts with `of`, and an `&` argument from inside another type is stored back. The build turns
+`primitive_lists` on, and the Kotlin printer writes `CnLongList` and `CnDoubleList` (part `list`) for locals and
+parameters of `int[]`, `i64[]` and `float[]`. Tests: `crates/canoa_project/tests/primitive_lists.rs`, the
+runtime group `lists` and `run/types/arrays-primitive-lists` (the chunks example); every Kotlin case passes in
+five modes. matmul on Kotlin went from 16.46 to 4.52 here (budget 4.0; the rest is checked `int` arithmetic).
+Not yet built: `ListOf` as an IR node of `legalize` (the printer writes the same text), the factory of generic
+code (`HiddenKind::ListFactory`), list classes for fields, top-level names and results, and the other nine classes.
+
 ## C16 — An `&` parameter of function type has no native form
 
 `fn retry(&next: () => int)` is legal Canoa (VAL6 lets a function change any
@@ -662,6 +673,7 @@ run case passes; the swiftpm example is regenerated. Here, medians of three runs
 | L5 uses 20 distinct current conformance programs, not 20 legacy ports | M1-06, PR #15 | tests/gates/l5.txt; recorder checks selection, 20 distinct source hashes, each target and trap coverage |
 | macOS host changes from macos-15 to xcode-27 with Swift 6.4.2/SDK and budgets retained | M1-06, PR #15 | CD-testing-47 and index updated; failed old-host artifact retained; final Linux/macOS/Windows and core-Wasm jobs passed |
 | C16 (b), C17 (c), C18 (c): the errors CN4014 `boundary-amp-function`, CN4015 `boundary-json-constraint` and CN2625 `try-generic-error` | M4-02, M2-11, 2026-12-21 | interop 10.1 rules 12 and 13, ERR1; pages and `tests/check/` cases; 678 check cases pass; diagnostic coverage 349 of 349 |
+| C15 (c): the Kotlin list class only at the top of a place; `primitive_lists` on for `int[]`, `i64[]` and `float[]` locals and parameters | M2-16, M3-01, 2026-12-21 | kotlin.md 15.4 (CD-kotlin-32), TGT5, ir 4.8; `primitive_lists.rs`, `run/types/arrays-primitive-lists`; matmul on Kotlin 4.52 here |
 | C12 (a): a Rust guard for an alias of a top-level `let`, dropped after the statement of its last use | M2-16, 2026-12-21 | rust.md 7.5 rule 6 (CD-rust-25), values-and-ownership 9.8 (CD-ownership-42); `state_alias.rs`, `run/ownership/state-alias`, `08-self-change` with five copies |
 | C22 (a) and (d): Swift template values with `string` and `int` holes as interpolation; `cnStrEq` answers `true` for the same representation | M2-12, M2-18, 2026-12-21 | ir 11.4 row 18 (CD-ir-47), swift.md 7.7 (CD-swift-42), numbers-and-text **`cnStrEq`**; emitter, lowering and runtime tests; map-cache 1.22 here |
 | C14 (a): the lambdas of a chain that only overflow count as one lambda that is not quiet; a `%` by a literal other than 0 is quiet | M2-16, 2026-12-21 | ir 10.2.10 and CD-ir-25; `chain_node` in `canoa_lower`; `run/std/chain-nodes`, `run/traps/chain-overflow` |

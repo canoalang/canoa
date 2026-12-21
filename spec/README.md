@@ -812,7 +812,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-kotlin-29 | 6.7, 12.3, 12.4 | The record and enum types of `std` are runtime classes `Cn<Name>`, with all their derived functions in the runtime, the JSON writer and reader included |
 | CD-kotlin-30 | 12.4, 13 | The native append forms are `cnHtmlEscapeInto`, `cnAppendFixed` ... |
 | CD-kotlin-31 | 12.4, 13 | `cnArrSlice` takes both ends as `Long` ... |
-| CD-kotlin-32 | 15.4 | The speed forms of the list classes are those of the table of section 15.4 ... |
+| CD-kotlin-32 | 15.4 | The speed forms of the list classes are those of the table of section 15.4, a list class only at the top of a place ... |
 | CD-kotlin-33 | 5.5, 15.6 | In an `inline fun`, each inline parameter of `ir.md` 4.5, rule 6, is `crossinline`, and every other function-typed parameter is `noinline` ... |
 | CD-kotlin-34 | 5.7 | A plain `const` is a `const val` only when its type is `int`, `float`, `bool` or `string` and its initializer is one `Lit`, or `-` before a number `Lit`; every other plain `const` is ... |
 

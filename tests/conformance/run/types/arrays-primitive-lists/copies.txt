@@ -1,0 +1,4 @@
+main.cn:9:14  copy  param-stored  each element: T  xs
+main.cn:16:11  copy  param-stored  one T  x
+main.cn:21:7  copy  param-stored  one T  x
+3 copies: param-stored 3

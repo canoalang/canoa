@@ -47,8 +47,9 @@ fn kotlin_mutable_loops_preserve_objects_and_store_values_on_every_exit() {
     assert!(code.contains("entry.text = cn_v.text; entry.parts = cn_v.parts;"));
     assert!(code.contains("shape.count = cn_v.count; shape.parts = cn_v.parts;"));
     assert!(code.contains("for (cn_a in 0 until left.size)"));
-    assert!(code.contains("var a: Long = left[cn_a]"));
-    assert!(code.contains("left[cn_a] = a"));
+    // `left` is an `int[]` parameter, so the speed form of TGT5 gives it `CnLongList` (kotlin.md, section 15.4).
+    assert!(code.contains("var a: Long = left.getAt(cn_a)"));
+    assert!(code.contains("left.setAt(cn_a, a)"));
     assert!(code.contains("var b: Long? = right[cn_a]"));
     assert!(code.contains("right[cn_a] = b"));
     assert_eq!(code.matches("finally {").count(), 3);

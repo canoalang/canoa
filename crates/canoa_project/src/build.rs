@@ -287,7 +287,7 @@ impl Snapshot {
             chain_nodes: true,
             builders: false,
             append_forms: false,
-            primitive_lists: false,
+            primitive_lists: true,
             kotlin_inline: false,
             tests,
             probe: request.options.probe,

@@ -30,10 +30,9 @@ Uncommitted local work on top of `6a82859`; nothing here is a sign-off, and `tes
 - **Extern results.** The `Result<T, Error>` of an `extern fn` may hold a function value: the `Ok` gets the
   wrapper of interop 9.4, so a result out of range in that function traps (`run/ffi/extern-function-result`).
 - **C-12 and C-13** are measured in [labs/decided-forms](labs/decided-forms/README.md); both forms stay.
-- **Conflict C15.** The Kotlin speed form of TGT5 has no form for a list from generic code one level down
-  (`int[][]` from `T[][]`, `Box<int[]>`) or for a function value with a list parameter: kotlinc rejects the
-  first without a cast, and with one the JVM throws `ClassCastException`. The speed form, and with it `matmul`
-  on Kotlin, waits for the language lead.
+- **Conflict C15 adopted ((c)).** A Kotlin list class stands only at the top of a place (kotlin.md 15.4, TGT5);
+  `primitive_lists` is on, with `CnLongList` and `CnDoubleList` for `int[]`, `i64[]` and `float[]` locals and
+  parameters. Fields, top-level names, results, the generic factory and the other nine classes are not built yet.
 - **Conflict C14.** derived-list misses its budget on every runtime because ir 10.2.10 refuses a chain node
   when two lambdas may trap, and every `int` operation counts as one that may; the note proposes treating
   lambdas that can only overflow as one. It waits for the language lead.
@@ -51,8 +50,8 @@ Uncommitted local work on top of `6a82859`; nothing here is a sign-off, and `tes
   through `canoa_conformance --bench`. With the payload moves, `state-machine` went from 3.9/25.4/536.6/135.3/8.9
   times the hand-written time (Node/Bun/Rust/Swift/Kotlin) to 0.83/1.32/0.93/2.0/0.91. Still above budget here,
   with the cause found so far:
-  - `matmul` on Kotlin (15.9 times, budget 4): `float[]` is a boxed `MutableList<Double>`; the speed form of
-    TGT5 (`primitive_lists`, `CnDoubleList`, kotlin.md 15.4) waits for conflict C15.
+  - `matmul` on Kotlin (4.52 times after C15, budget 4): the loop reads `CnDoubleList` without boxing; the rest is
+    the checked `int` arithmetic of the indices (`cnIntAdd`, `cnIdxAdd`) that the interval proof keeps.
   - `reducer-immutable` on Rust (2.7 times): `map` collected into a new `Vec` by `push`. Rust now prints the
     consuming form of rust.md section 9 (`xs.into_iter().map(...).collect()`), which reuses the buffer; at
     n = 5000 the generated program takes 0.09 s, the reference 0.11 s, the old form 0.31 s (not rerun

@@ -1626,3 +1626,131 @@ class CnFetchOptions(
 class CnServeOptions(@JvmField var port: Long, @JvmField var host: String?)
 
 // endregion
+
+// region list
+
+// The list classes of the speed form of TGT5 (targets/kotlin.md, section 12.5) over primitive arrays. `getAt` and
+// `setAt` test nothing: the printer writes them only after `cnIndex` or in a loop over `size`.
+class CnLongList private constructor(@JvmField var a: LongArray, @JvmField var n: Int) : AbstractMutableList<Long>(), RandomAccess {
+    constructor() : this(LongArray(8), 0)
+
+    constructor(xs: CnLongList) : this(xs.a.copyOf(maxOf(xs.n, 8)), xs.n)
+
+    override val size: Int
+        get() = n
+
+    fun getAt(i: Int): Long = a[i]
+
+    fun setAt(i: Int, v: Long) {
+        a[i] = v
+    }
+
+    fun push(v: Long) {
+        if (n == a.size) a = a.copyOf(cnGrow(n))
+        a[n] = v
+        n += 1
+    }
+
+    override fun get(index: Int): Long = a[cnIndex(index, n)]
+
+    override fun set(index: Int, element: Long): Long {
+        val old = a[cnIndex(index, n)]
+        a[index] = element
+        return old
+    }
+
+    override fun add(index: Int, element: Long) {
+        if (index < 0 || index > n) cnTrap("index out of range")
+        if (n == a.size) a = a.copyOf(cnGrow(n))
+        System.arraycopy(a, index, a, index + 1, n - index)
+        a[index] = element
+        n += 1
+    }
+
+    override fun removeAt(index: Int): Long {
+        val old = a[cnIndex(index, n)]
+        System.arraycopy(a, index + 1, a, index, n - index - 1)
+        n -= 1
+        return old
+    }
+
+    companion object {
+        @JvmStatic
+        fun of(xs: MutableList<Long>): CnLongList {
+            if (xs is CnLongList) return xs
+            val r = CnLongList(LongArray(maxOf(xs.size, 8)), 0)
+            for (x in xs) r.push(x)
+            return r
+        }
+
+        @JvmStatic
+        fun lit(vararg xs: Long): CnLongList {
+            val r = CnLongList(LongArray(maxOf(xs.size, 8)), 0)
+            for (x in xs) r.push(x)
+            return r
+        }
+    }
+}
+
+class CnDoubleList private constructor(@JvmField var a: DoubleArray, @JvmField var n: Int) : AbstractMutableList<Double>(), RandomAccess {
+    constructor() : this(DoubleArray(8), 0)
+
+    constructor(xs: CnDoubleList) : this(xs.a.copyOf(maxOf(xs.n, 8)), xs.n)
+
+    override val size: Int
+        get() = n
+
+    fun getAt(i: Int): Double = a[i]
+
+    fun setAt(i: Int, v: Double) {
+        a[i] = v
+    }
+
+    fun push(v: Double) {
+        if (n == a.size) a = a.copyOf(cnGrow(n))
+        a[n] = v
+        n += 1
+    }
+
+    override fun get(index: Int): Double = a[cnIndex(index, n)]
+
+    override fun set(index: Int, element: Double): Double {
+        val old = a[cnIndex(index, n)]
+        a[index] = element
+        return old
+    }
+
+    override fun add(index: Int, element: Double) {
+        if (index < 0 || index > n) cnTrap("index out of range")
+        if (n == a.size) a = a.copyOf(cnGrow(n))
+        System.arraycopy(a, index, a, index + 1, n - index)
+        a[index] = element
+        n += 1
+    }
+
+    override fun removeAt(index: Int): Double {
+        val old = a[cnIndex(index, n)]
+        System.arraycopy(a, index + 1, a, index, n - index - 1)
+        n -= 1
+        return old
+    }
+
+    companion object {
+        @JvmStatic
+        fun of(xs: MutableList<Double>): CnDoubleList {
+            if (xs is CnDoubleList) return xs
+            val r = CnDoubleList(DoubleArray(maxOf(xs.size, 8)), 0)
+            for (x in xs) r.push(x)
+            return r
+        }
+
+        @JvmStatic
+        fun lit(vararg xs: Double): CnDoubleList {
+            val r = CnDoubleList(DoubleArray(maxOf(xs.size, 8)), 0)
+            for (x in xs) r.push(x)
+            return r
+        }
+    }
+}
+
+// endregion
