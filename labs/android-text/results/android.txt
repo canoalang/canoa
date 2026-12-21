@@ -1,0 +1,20 @@
+== android
+17
+37
+37.1
+x86_64
+google/sdk_gphone16k_x86_64/emu64xa16k:17/CP31.260623.012/16064790:user/dev-keys
+probe-dex.jar: 1 file pushed, 0 skipped. 341.8 MB/s (689910 bytes in 0.002s)
+cases/tables.txt: 1 file pushed, 0 skipped. 314.0 MB/s (292974 bytes in 0.001s)
+cases/floats.txt: 1 file pushed, 0 skipped. 80.5 MB/s (17000000 bytes in 0.201s)
+3 files pushed, 0 skipped. 50.3 MB/s (17982884 bytes in 0.341s)
+java.vm.name=Dalvik java.vm.version=2.1.0 java.version=0 os.arch=x86_64
+android release=17 sdk=37 sdk_full=3700001 model=sdk_gphone16k_x86_64 cpu_abi=x86_64, arm64-v8a
+cnOldDoubleText=false Double.toString(5.684341886080802E-14)=5.684341886080802E-14
+Double.toString(2.0E-3)=0.002 Double.toString(1.0E23)=1.0E23 Double.toString(2.0E-323)=2.0E-323
+tables 10462 cases sha256=34835a856de7f11ab273d8fc722b48e112b7a32cff986e01328c8db74aa92451
+floats 1000000 old=false cnOldDoubleText=false 1088 ms sha256=98fd629f8e5351e8a2c8100d2dce99f336a8c774673e161f33827dcaaf9d75fa
+floats 1000000 old=true cnOldDoubleText=true 76025 ms sha256=98fd629f8e5351e8a2c8100d2dce99f336a8c774673e161f33827dcaaf9d75fa
+/data/local/tmp/l9/tables.out: 1 file pulled, 0 skipped. 46.7 MB/s (159390 bytes in 0.003s)
+/data/local/tmp/l9/floats.out: 1 file pulled, 0 skipped. 60.9 MB/s (18085901 bytes in 0.283s)
+/data/local/tmp/l9/floats-old.out: 1 file pulled, 0 skipped. 74.5 MB/s (18085901 bytes in 0.231s)

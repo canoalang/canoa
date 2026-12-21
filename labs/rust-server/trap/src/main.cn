@@ -1,0 +1,26 @@
+import * as env from "std:env"
+import * as http from "std:http"
+
+// The handler of lab L3 for the trap check: `GET /trap` reads past the end of an array, which traps (ERR3).
+// Every other path answers 200, so the request after the trap shows that the server goes on.
+async fn handle(request: http.Request): http.Response {
+  if (request.path == "/trap") {
+    const xs = [1, 2, 3]
+    return http.Response.text(200, `${xs[request.path.count()]}`)
+  }
+  return http.Response.text(200, "ok")
+}
+
+export async fn main(): int {
+  const port = int.parse(env.get("PORT") ?? "8080") ?? -1
+  print(`http://127.0.0.1:${port}`)
+  match (await http.serve({ port, host: "127.0.0.1" }, handle)) {
+    .Ok(_) => {
+      return 0
+    }
+    .Err(error) => {
+      print(`cannot listen: ${error.message}`)
+      return 1
+    }
+  }
+}

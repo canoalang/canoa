@@ -1,0 +1,23 @@
+[package]
+name = "rust-server-lab"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.98"
+publish = false
+default-run = "lab"
+
+# The versions of the runtime part `http` (the same ranges as `examples/api`), plus the features that the load client needs.
+[dependencies]
+tokio = { version = "1.54", features = ["rt", "rt-multi-thread", "sync", "time", "net", "io-util", "macros"] }
+hyper = { version = "1.13", features = ["server", "http1"] }
+hyper-util = { version = "0.1.21", features = ["tokio"] }
+http-body-util = "0.1.5"
+
+# The release flags of the benchmarks (TGT6).
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+
+# The nested workspace keeps this experiment outside production builds.
+[workspace]

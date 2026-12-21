@@ -1,0 +1,35 @@
+// C-12: a fallible call in a loop. `sum` adds the digits of 100,000 codes through `try digit(c)`.
+import * as time from "std:time"
+
+fn digit(c: int): Result<int, string> {
+  if (c >= 48 && c <= 57) {
+    return .Ok(c - 48)
+  }
+  return .Err("not a digit")
+}
+
+fn sum(codes: int[]): Result<int, string> {
+  let s = 0
+  for (const c of codes) {
+    s = (s + try digit(c)) % 1000000
+  }
+  return .Ok(s)
+}
+
+export fn main() {
+  let codes: int[] = []
+  for (const i of 0..<100000) {
+    codes.push(48 + i % 10)
+  }
+  let best = 1000000000.0
+  let check = 0
+  for (const _ of 0..<300) {
+    const start = time.monotonic()
+    check += sum(codes).ok() ?? 0
+    const took = time.monotonic() - start
+    if (took < best) {
+      best = took
+    }
+  }
+  print(`${check} ${best}`)
+}

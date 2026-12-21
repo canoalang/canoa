@@ -1,0 +1,59 @@
+# 2026-12-20T18:48:18Z Linux 7.3.0-15-generic x86_64, 20 cores
+cargo 1.100.1 (3acc79c0c 2026-11-05)
+rustc 1.100.1 (20ddd0171 2026-11-25)
+"http-body-util"	"0.1.5"
+"hyper"	"1.13.1"
+"hyper-util"	"0.1.22"
+"tokio"	"1.54.2"
+CPUS_SERVER= CPUS_CLIENT=
+
+## trap
+GET /      200 "ok"
+GET /trap  500 "internal error"
+GET /      200 "ok"
+ok
+
+## compare
+handler 127.0.0.1:38385, api 127.0.0.1:45609
+check page     / equal, 218 bytes
+check list     /api/todos equal, 106 bytes
+check summary  /api/summary equal, 66 bytes
+11 pairs of runs of 5 s, 32 connections, the first pair dropped
+
+kind      handler med      api med handler min-max  api min-max    ratio
+  page pair 0: handler 58710 req/s, api 26481 req/s
+  page pair 1: handler 48291 req/s, api 71753 req/s
+  page pair 2: handler 79964 req/s, api 60638 req/s
+  page pair 3: handler 72751 req/s, api 78187 req/s
+  page pair 4: handler 82860 req/s, api 128457 req/s
+  page pair 5: handler 62373 req/s, api 77910 req/s
+  page pair 6: handler 120312 req/s, api 110059 req/s
+  page pair 7: handler 124836 req/s, api 103755 req/s
+  page pair 8: handler 123156 req/s, api 123429 req/s
+  page pair 9: handler 175550 req/s, api 140495 req/s
+  page pair 10: handler 176371 req/s, api 138308 req/s
+page           101586       106907 48291-176371 60638-140495    0.950
+  list pair 0: handler 161584 req/s, api 144348 req/s
+  list pair 1: handler 153071 req/s, api 147833 req/s
+  list pair 2: handler 155362 req/s, api 144900 req/s
+  list pair 3: handler 163631 req/s, api 144488 req/s
+  list pair 4: handler 162499 req/s, api 148444 req/s
+  list pair 5: handler 158799 req/s, api 149450 req/s
+  list pair 6: handler 171579 req/s, api 150199 req/s
+  list pair 7: handler 160515 req/s, api 116794 req/s
+  list pair 8: handler 81633 req/s, api 98707 req/s
+  list pair 9: handler 93792 req/s, api 104119 req/s
+  list pair 10: handler 98188 req/s, api 105786 req/s
+list           157080       144694 81633-171579 98707-150199    1.086
+  summary pair 0: handler 94464 req/s, api 89776 req/s
+  summary pair 1: handler 96245 req/s, api 40911 req/s
+  summary pair 2: handler 90512 req/s, api 98327 req/s
+  summary pair 3: handler 108542 req/s, api 144523 req/s
+  summary pair 4: handler 117080 req/s, api 14936 req/s
+  summary pair 5: handler 69592 req/s, api 77029 req/s
+  summary pair 6: handler 112309 req/s, api 82874 req/s
+  summary pair 7: handler 25941 req/s, api 39433 req/s
+  summary pair 8: handler 47529 req/s, api 27042 req/s
+  summary pair 9: handler 52381 req/s, api 81660 req/s
+  summary pair 10: handler 146495 req/s, api 124531 req/s
+summary         93379        79344 25941-146495 14936-144523    1.177

@@ -1,0 +1,134 @@
+{
+  "versions": {
+    "host": "Linux x86_64, 20 cores",
+    "node": "v26.14.0",
+    "bun": "1.4.5",
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "swiftc": "Swift version 6.4.2 (swift-6.4.2-RELEASE)",
+    "java": "openjdk version \"25.0.5.1\" 2026-11-17 LTS",
+    "kotlinc": "info: kotlinc-jvm 2.4.10 (JRE 25.0.5.1+2-LTS)"
+  },
+  "repeat": 3,
+  "rows": [
+    {
+      "target": "ts",
+      "step": "tsc",
+      "decided": 0.36620457100798376,
+      "usedOnly": 0.19387076400744263,
+      "ratio": 1.8889107539387697
+    },
+    {
+      "target": "ts",
+      "step": "bytes of main",
+      "decided": 877637,
+      "usedOnly": 169207,
+      "ratio": 5.1867653229476325
+    },
+    {
+      "target": "rust",
+      "step": "rustc -C opt-level=0",
+      "decided": 2.1043411390128313,
+      "usedOnly": 0.4892293540033279,
+      "ratio": 4.301338670284524
+    },
+    {
+      "target": "rust",
+      "step": "rustc -C opt-level=3",
+      "decided": 7.440737835000618,
+      "usedOnly": 1.2996791710029356,
+      "ratio": 5.725057384168705
+    },
+    {
+      "target": "rust",
+      "step": "bytes of main",
+      "decided": 1130494,
+      "usedOnly": 161732,
+      "ratio": 6.989921598694136
+    },
+    {
+      "target": "swift",
+      "step": "swiftc -Onone",
+      "decided": 8.13972557100351,
+      "usedOnly": 2.430906532012159,
+      "ratio": 3.3484321440635285
+    },
+    {
+      "target": "swift",
+      "step": "swiftc -O",
+      "decided": 20.026223691995256,
+      "usedOnly": 4.4972805449942825,
+      "ratio": 4.452962960979948
+    },
+    {
+      "target": "swift",
+      "step": "bytes of main",
+      "decided": 1168928,
+      "usedOnly": 137426,
+      "ratio": 8.505872251247945
+    },
+    {
+      "target": "kotlin",
+      "step": "kotlinc",
+      "decided": 13.195306170993717,
+      "usedOnly": 8.008408246998442,
+      "ratio": 1.6476815072382616
+    },
+    {
+      "target": "kotlin",
+      "step": "bytes of main",
+      "decided": 802158,
+      "usedOnly": 116073,
+      "ratio": 6.910806130624693
+    }
+  ],
+  "apps": [
+    {
+      "app": "canoa-crm",
+      "target": "ts",
+      "step": "bytes of the modules",
+      "decided": 85081,
+      "usedOnly": 81916,
+      "ratio": 1.0386371404853754
+    },
+    {
+      "app": "canoa-crm",
+      "target": "rust",
+      "step": "bytes of the modules",
+      "decided": 102050,
+      "usedOnly": 97449,
+      "ratio": 1.0472144403739392
+    },
+    {
+      "app": "shared",
+      "target": "ts",
+      "step": "bytes of the modules",
+      "decided": 40254,
+      "usedOnly": 33979,
+      "ratio": 1.1846728861944142
+    },
+    {
+      "app": "shared",
+      "target": "rust",
+      "step": "bytes of the modules",
+      "decided": 54409,
+      "usedOnly": 52242,
+      "ratio": 1.0414800352207036
+    },
+    {
+      "app": "shared",
+      "target": "swift",
+      "step": "bytes of the modules",
+      "decided": 45954,
+      "usedOnly": 45185,
+      "ratio": 1.0170189222086976
+    },
+    {
+      "app": "shared",
+      "target": "kotlin",
+      "step": "bytes of the modules",
+      "decided": 49447,
+      "usedOnly": 44463,
+      "ratio": 1.1120932010885456
+    }
+  ]
+}

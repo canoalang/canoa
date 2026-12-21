@@ -1,0 +1,25 @@
+tables: 10462 lines, jvm and android differ on 0
+  float.text       1285 cases, android != jvm:      0, jvm != oracle: 0 of 1285
+  int.parse          50 cases, android != jvm:      0, jvm != oracle: 0 of 37
+  float.parse        86 cases, android != jvm:      0, jvm != oracle: 0 of 72
+  toFixed           327 cases, android != jvm:      0, jvm != oracle: 0 of 327
+  trim               54 cases, android != jvm:      0, jvm != oracle: no oracle
+  trimStart          54 cases, android != jvm:      0, jvm != oracle: no oracle
+  trimEnd            54 cases, android != jvm:      0, jvm != oracle: no oracle
+  upper              54 cases, android != jvm:      0, jvm != oracle: no oracle
+  lower              54 cases, android != jvm:      0, jvm != oracle: no oracle
+  count              54 cases, android != jvm:      0, jvm != oracle: no oracle
+  includes          594 cases, android != jvm:      0, jvm != oracle: no oracle
+  startsWith        594 cases, android != jvm:      0, jvm != oracle: no oracle
+  endsWith          594 cases, android != jvm:      0, jvm != oracle: no oracle
+  split             648 cases, android != jvm:      0, jvm != oracle: no oracle
+  replaceAll       3564 cases, android != jvm:      0, jvm != oracle: no oracle
+  padStart         1080 cases, android != jvm:      0, jvm != oracle: no oracle
+  padEnd           1080 cases, android != jvm:      0, jvm != oracle: no oracle
+  repeat            216 cases, android != jvm:      0, jvm != oracle: no oracle
+  join               20 cases, android != jvm:      0, jvm != oracle: no oracle
+floats: 1000000 lines, jvm and android differ on 0
+  float.text    1000000 cases, android != jvm:      0, jvm != oracle: 0 of 1000000
+floats-old: 1000000 lines, jvm and android differ on 0
+  float.text    1000000 cases, android != jvm:      0, jvm != oracle: 0 of 1000000
+every table of Android is the table of the JVM

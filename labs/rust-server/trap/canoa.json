@@ -1,0 +1,6 @@
+{
+  "name": "trap",
+  "targets": {
+    "rust": {}
+  }
+}

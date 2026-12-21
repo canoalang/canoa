@@ -1,0 +1,49 @@
+{
+  "versions": {
+    "host": "Linux x86_64, 20 cores",
+    "node": "v26.14.0",
+    "bun": "1.4.5",
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "swiftc": "Swift version 6.4.2 (swift-6.4.2-RELEASE)",
+    "java": "openjdk version \"25.0.5.1\" 2026-11-17 LTS",
+    "kotlinc": "info: kotlinc-jvm 2.4.10 (JRE 25.0.5.1+2-LTS)"
+  },
+  "repeat": 3,
+  "rows": [
+    {
+      "target": "ts",
+      "runner": "node",
+      "decided": 2.88692999999995,
+      "bare": 2.2560300000000666,
+      "ratio": 1.2796505365619537
+    },
+    {
+      "target": "ts",
+      "runner": "node, callee not inlined",
+      "decided": 5.699079999999982,
+      "bare": 4.41633999999965,
+      "ratio": 1.2904531806881792
+    },
+    {
+      "target": "ts",
+      "runner": "bun",
+      "decided": 2.5558299999999434,
+      "bare": 2.589930000000038,
+      "ratio": 0.986833620985859
+    },
+    {
+      "target": "kotlin",
+      "runner": "jvm",
+      "decided": 2.8421799999999564,
+      "bare": 2.711460000000017,
+      "ratio": 1.0482101893444633
+    },
+    {
+      "target": "kotlin",
+      "runner": "jvm, callee not inlined",
+      "decided": 5.330160000000035,
+      "bare": 4.179949999999906,
+      "ratio": 1.2751731480042
+    }
+  ]
+}
