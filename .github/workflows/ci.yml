@@ -27,6 +27,7 @@ jobs:
       - run: python3 ci/test_fetch_verified.py
       - run: python3 -B -m unittest discover -s tests/diagnostics -p test_backlog.py
       - run: python3 -B -m unittest discover -s ci -p test_record.py
+      - run: python3 -B ci/test_load_test.py
       - name: Cache the verified Kotlin compiler and coroutines
         uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
         with:
@@ -293,3 +294,34 @@ jobs:
           path: target/ci-evidence/
           if-no-files-found: error
           retention-days: 14
+  # The fixed machines of testing.md, sections 12.4 and 14.1, are self-hosted runners. A job for a runner that is not
+  # registered waits until GitHub cancels the run, so each job runs only when its repository variable says that its
+  # runner exists (CANOA_BENCH, CANOA_BENCH_MAC set to true).
+  bench:
+    if: vars.CANOA_BENCH == 'true'
+    runs-on: [self-hosted, linux, x64, canoa-bench]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26.14.0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - run: ./ci/install.sh linux
+      - run: cargo build --release -p canoa_cli -p canoa_conformance
+      - run: cargo bench -p canoa_project --bench compiler
+      - run: cargo bench -p canoa_project --bench compiler -- --linear
+      - run: target/release/canoa_conformance --bench --kotlin-lib "${{ github.workspace }}/target/ci/kotlin/kotlinc/lib"
+      - run: ./ci/load-test.sh                 # testing.md, section 13
+  bench-mac:
+    if: vars.CANOA_BENCH_MAC == 'true'
+    runs-on: [self-hosted, macos, arm64, canoa-bench-mac]
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./ci/install.sh macos
+      - run: cargo run --release -p canoa_conformance -- --bench --target swift
