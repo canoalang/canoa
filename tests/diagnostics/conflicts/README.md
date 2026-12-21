@@ -564,11 +564,28 @@ copies of the generated programs, changed by hand, measured on this host on 2026
    interpolation bring 0.79 s to 0.65 s at n = 3,000,000 before `cnSetWith`, and 0.62 s to 0.49 s with it; a
    `CnWriter` over a `ManagedBuffer` (one allocation) was slower than the current one.
 
-The rest of each gap is not attributed yet. Alternatives: (a) `template_value: true` on Swift for a template
-whose holes all have the same text in Swift interpolation as in Canoa (`string`, `int`; not `float`, whose
-`description` differs); (b) keep the builder and accept the budgets as measured on `canoa-bench`; (c) a runtime
-writer with one allocation, which this host found slower. Recommendation: (a), measured on `canoa-bench` first.
-Owner: the Swift target lead, with the testing lead (TEST4) for the budgets.
+3. The rest of the map-cache gap (same scratch copy, n = 10,000,000, medians of 3 or 4 runs, 2026-12-21; the
+   generated program takes 2.37 s and the reference 1.15 to 1.21 s): the two templates as interpolation take
+   1.68 s. Of the rest, the string equality of the map key costs about 0.4 s: `CnStr.==` as the native `==`
+   (not exact, so only a bound) takes 1.96 s. The exact `cnStrEq` of
+   [numbers-and-text.md](../../../spec/language/numbers-and-text.md), the paragraph **`cnStrEq`** after the
+   table of section 8.5, spends it on `withUTF8` over two copies after a native `==` that is already `true`:
+   `memcmp` alone, without the native `==`, takes 2.4 s; `utf8.withContiguousStorageIfAvailable` in place of
+   the copies 2.25 s; a first test that the two `String` values have the same 16 bytes of representation
+   (then they hold the same bytes, so the answer is `true`) 2.1 s. The hash of `CnStr` over the bytes costs
+   nothing measurable (the native hash, which [swift.md](../../../spec/targets/swift.md) section 2, item 2
+   forbids anyway, gives the same time), and the layout of TGT3 costs at most 0.1 s (`[String: Int]` in place
+   of `CnMap` takes 1.75 s). With the templates as interpolation and the first test of representation, the
+   program takes 1.45 s against 1.19 s for the reference (1.22 times, budget 1.5).
+
+The rest of the reducer-in-place gap is not attributed yet. Alternatives: (a) `template_value: true` on Swift
+for a template whose holes all have the same text in Swift interpolation as in Canoa (`string`, `int`; not
+`float`, whose `description` differs); (b) keep the builder and accept the budgets as measured on
+`canoa-bench`; (c) a runtime writer with one allocation, which this host found slower; (d) in addition to (a),
+let `cnStrEq` answer `true` first when the two values have the same representation, before the steps of the
+paragraph **`cnStrEq`**: the result is the same, the paragraph lists no such step. Recommendation: (a) and (d),
+measured on `canoa-bench` first. Owner: the Swift target lead, with the testing lead (TEST4) for the budgets
+and the language lead for the paragraph **`cnStrEq`**.
 
 ## Adopted decisions, implementation and regression
 
