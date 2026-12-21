@@ -10,6 +10,7 @@ mod map_update;
 mod nodes;
 mod output;
 mod record_dependencies;
+mod split_view;
 mod substitution;
 mod validate;
 pub mod walk;
@@ -24,6 +25,7 @@ pub use intrinsic::*;
 pub use map_update::*;
 pub use nodes::*;
 pub use output::*;
+pub use split_view::*;
 pub use writer::*;
 
 // ItemId, TypeId, OtherId: indexes into tables of the file.

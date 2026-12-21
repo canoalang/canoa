@@ -1,0 +1,123 @@
+// The view form of `split` (rust.md row 131, swift.md row 128): the parts of a `split` that a `for`, an index or
+// `length` reads stay views of the text; a part that is stored, returned, captured or used as a key becomes a
+// string of its own, and a list that escapes as a whole keeps the plain form.
+type Entry = { name: string, score: int }
+
+fn shape(text: string, sep: string): string {
+  let out = ""
+  for (const part of text.split(sep)) {
+    out += `<${part}>`
+  }
+  return out
+}
+
+fn count(text: string, sep: string): int {
+  const parts = text.split(sep)
+  return parts.length
+}
+
+fn first(text: string): string {
+  const parts = text.split(",")
+  return parts[0]
+}
+
+fn whole(text: string): string[] {
+  const parts = text.split(",")
+  return parts
+}
+
+fn entry(line: string): Entry {
+  const f = line.split(";")
+  return { name: f[0], score: int.parse(f[1]) ?? -1 }
+}
+
+fn rounds(text: string): string {
+  const parts = text.split(";")
+  let out = ""
+  for (const round of 0..<2) {
+    for (const part of parts) {
+      out += `${round}${part} `
+    }
+  }
+  return out
+}
+
+fn same<T>(x: T): T {
+  return x
+}
+
+fn shout(s: string): string {
+  return `${s}!`
+}
+
+export fn main() {
+  for (const sep of [",", ",,", "😀", "e"]) {
+    print(shape("a,b,,c,", sep))
+    print(shape(",a😀b😀,", sep))
+    print(shape("", sep))
+    print(shape("e\u{301}e", sep))
+    print(count("x,,y,", sep))
+  }
+  print(shape("aaa", "aa"))
+  print(shape("abab", "ab"))
+
+  const text = "alpha,1\nbeta,22\n\ngamma,333,x\n"
+  let kept: string[] = []
+  let entries: Entry[] = []
+  let counts: Map<string, int> = Map()
+  let readers: (() => string)[] = []
+  let total = 0
+  for (const line of text.split("\n")) {
+    const parts = line.split(",")
+    total += parts.length
+    print(`[${line}] ${parts.length} ${parts[0]} ${shout(parts[0])}`)
+    if (parts.length > 1) {
+      kept.push(parts[1])
+      total += int.parse(parts[1]) ?? 0
+      entries.push({ name: parts[0], score: parts[1].count() })
+    }
+    if (line.startsWith("b") && parts[0] == "beta") {
+      print("beta line")
+    }
+    if (parts[0] < "b") {
+      print(`${parts[0]} before b`)
+    }
+    counts.set(line, (counts.get(line) ?? 0) + 1)
+    readers.push(() => `${line}?`)
+    const held = line
+    kept.push(same(held))
+    print(`${[line].includes(parts[0])}`)
+  }
+  print(kept.join("|"))
+  print(total)
+  for (const e of entries) {
+    print(`${e.name}=${e.score}`)
+  }
+  for (const k of counts.keys()) {
+    print(`${k}:${counts.get(k) ?? 0}`)
+  }
+  for (const read of readers) {
+    print(read())
+  }
+
+  const words = "to be or not to be".split(" ")
+  let longest = ""
+  for (const w of words) {
+    if (w.count() > longest.count()) {
+      longest = w
+    }
+  }
+  print(`${words.length} ${words[3]} ${longest}`)
+
+  let changing = "a-b"
+  for (const p of changing.split("-")) {
+    changing += p
+  }
+  print(changing)
+
+  print(first("q,r"))
+  print(whole("1,2,3").join("+"))
+  print(entry("ann;7").name)
+  print(entry("bob;x").score)
+  print(rounds("u;;v"))
+}

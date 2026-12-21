@@ -1579,6 +1579,8 @@ struct Body<'a> {
     element_views: FxHashSet<LocalId>,
     /// The locals that are another name of a place: each holds a reference, as a read-only parameter does.
     aliases: FxHashSet<LocalId>,
+    /// The lists of `split` with `&str` parts (row 131); their loop variables are in `aliases`.
+    splits: canoa_ir::SplitViews,
     /// The statement printed now may hold a borrow of a state cell to its end (section 7.5, rule 2).
     borrows: Cell<bool>,
     /// The module state and the alias whose guard the value printed now reads (section 7.5, rule 6).
@@ -1629,11 +1631,16 @@ impl<'a> Body<'a> {
                 }
             }
         }
+        // A part of a `split` is a `&str`, as a read-only `string` parameter is.
+        let splits = canoa_ir::split_views(&func.body, &func.locals);
+        element_views.retain(|local| !splits.parts.contains(local));
+        aliases.extend(&splits.parts);
         Self {
             m,
             func,
             element_views,
             aliases,
+            splits,
             borrows: Cell::new(false),
             guard: Cell::new(None),
         }
@@ -1647,6 +1654,11 @@ impl<'a> Body<'a> {
     fn element_view(&self, expr: &Expr) -> bool {
         matches!(&expr.kind, ExprKind::Use { place: Place { root: Root::Local(local), steps }, .. }
             if steps.is_empty() && self.element_views.contains(local))
+    }
+    /// The whole list of a `split` with `&str` parts (row 131).
+    fn split_list(&self, expr: &Expr) -> bool {
+        matches!(&expr.kind, ExprKind::Use { place: Place { root: Root::Local(local), steps }, .. }
+            if steps.is_empty() && self.splits.lists.contains_key(local))
     }
 
     fn ty(&self, id: TypeId) -> &Type {
@@ -2379,6 +2391,12 @@ impl<'a> Body<'a> {
                             w.text(";");
                             return;
                         }
+                        if let Some(&iterator) = self.splits.lists.get(id) {
+                            w.text(" = ");
+                            self.split_view(w, init, !iterator);
+                            w.text(";");
+                            return;
+                        }
                         if matches!(
                             &init.kind,
                             ExprKind::Lit(Lit::Null)
@@ -2507,7 +2525,11 @@ impl<'a> Body<'a> {
                     w.text(".iter_mut()");
                 } else if *kind == canoa_ir::LoopKind::View {
                     self.expr(w, over, At::Operand, Want::Natural);
-                    w.text(".iter()");
+                    // A `Vec<&str>` of `split` gives its parts, not references to them (row 131).
+                    w.text(match self.split_list(over) {
+                        true => ".iter().copied()",
+                        false => ".iter()",
+                    });
                 } else {
                     self.expr(w, over, At::Any, Want::Owned);
                 }
@@ -3141,7 +3163,7 @@ impl<'a> Body<'a> {
         }
     }
 
-    /// A `string` value that is a `&str` as it stands: a literal or a read-only parameter.
+    /// A `string` value that is a `&str` as it stands: a literal, a read-only parameter or a part of a `split`.
     fn is_view(&self, e: &Expr) -> bool {
         if matches!(
             &e.kind,
@@ -3149,7 +3171,8 @@ impl<'a> Body<'a> {
                 callee: Callee::Intrinsic(Intrinsic::ErrorName | Intrinsic::ErrorMessage),
                 ..
             })
-        ) {
+        ) || self.splits.part(e)
+        {
             return true;
         }
         if self.m.ir.classes[e.ty] == canoa_ir::TypeClass::Plain && !is_result(self.m.ir, e.ty)
@@ -4743,6 +4766,37 @@ impl<'a> Body<'a> {
             Some(function) => self.call_form(w, &self.rt(function), &arguments),
             None => self.method_form(w, arguments[0], method, &arguments[1..]),
         }
+    }
+
+    /// `s.split(t)` with `&str` parts (row 131): the iterator, or with `collect` a `Vec<&str>`. `s` is a literal
+    /// or a local, and a separator of one scalar is a `char`.
+    fn split_view(&self, w: &mut CodeWriter, split: &Expr, collect: bool) {
+        let ExprKind::Call(call) = &split.kind else {
+            unreachable!("a list of `split`")
+        };
+        let (s, t) = (arg(call, 0), arg(call, 1));
+        w.mapped(split.origin, |w| {
+            match &t.kind {
+                ExprKind::Lit(Lit::Str(sep)) if !sep.is_empty() => {
+                    self.expr(w, s, At::Operand, Want::Natural);
+                    let mut scalars = sep.chars();
+                    w.text(&match (scalars.next(), scalars.next()) {
+                        (Some(c), None) => format!(".split({c:?})"),
+                        _ => format!(".split({})", string_literal(sep)),
+                    });
+                }
+                _ => {
+                    w.text(&self.rt("str_split_view("));
+                    self.expr(w, s, At::Any, Want::View);
+                    w.text(", ");
+                    self.expr(w, t, At::Any, Want::View);
+                    w.text(")");
+                }
+            }
+            if collect {
+                w.text(".collect::<::std::vec::Vec<&str>>()");
+            }
+        });
     }
 
     /// A method of `string` (numbers-and-text, sections 9.2 and 10.13). Its result is owned.

@@ -1,0 +1,57 @@
+<a><b><><c><>
+<><a😀b😀><>
+<>
+<ée>
+4
+<a,b><c,>
+<,a😀b😀,>
+<>
+<ée>
+2
+<a,b,,c,>
+<,a><b><,>
+<>
+<ée>
+1
+<a,b,,c,>
+<,a😀b😀,>
+<>
+<><́><>
+1
+<><a>
+<><><>
+[alpha,1] 2 alpha alpha!
+alpha before b
+false
+[beta,22] 2 beta beta!
+beta line
+false
+[] 1  !
+ before b
+true
+[gamma,333,x] 3 gamma gamma!
+false
+[] 1  !
+ before b
+true
+1|alpha,1|22|beta,22||333|gamma,333,x|
+365
+alpha=1
+beta=2
+gamma=3
+alpha,1:1
+beta,22:1
+:2
+gamma,333,x:1
+alpha,1?
+beta,22?
+?
+gamma,333,x?
+?
+6 not not
+a-bab
+q
+1+2+3
+ann
+-1
+0u 0 0v 1u 1 1v 

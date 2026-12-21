@@ -780,10 +780,15 @@ pub fn str_last_index_of(s: &str, t: &str) -> Option<i64> {
 }
 
 pub fn str_split(s: &str, t: &str) -> Vec<String> {
+    str_split_view(s, t).map(String::from).collect()
+}
+
+/// The parts of `str_split` as views of `s` (`targets/rust.md`, row 131).
+pub fn str_split_view<'a, 'b>(s: &'a str, t: &'b str) -> std::str::Split<'a, &'b str> {
     if t.is_empty() {
         trap("invalid argument");
     }
-    s.split(t).map(String::from).collect()
+    s.split(t)
 }
 
 /// The white space of ECMAScript (STR3), which is not that of `char::is_whitespace`.

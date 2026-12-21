@@ -1,0 +1,14 @@
+// The view form of `split` traps with `invalid argument` for an empty separator before its loop runs.
+fn parts(text: string, separator: string): int {
+  let n = 0
+  for (const part of text.split(separator)) {
+    n += part.count()
+  }
+  return n
+}
+
+export fn main() {
+  print(parts("a b", " "))
+  print(parts("a b", ""))
+  print("not reached")
+}

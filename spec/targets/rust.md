@@ -418,7 +418,7 @@ A read-only string is `&str` and an owned string is `String` (note 15). The prin
 | --- | --- | --- |
 | a string literal | read-only | `"text"` |
 | a string literal | owned | `"text".to_string()`; `String::new()` for `""` |
-| a `&str` result of `str_slice`, `str_slice_from`, `trim`, `trimStart` or `trimEnd`; the `Option<&str>` result of `before`, `after`, `beforeLast`, `afterLast`, `stripPrefix` or `stripSuffix`; the result of `splitOnce` | a store marked move or copy, a `return`, a capture or an owned argument; a store marked alias (a `const` of a `trim` view, VAL4) keeps the `&str` (section 9) | `<expr>.to_string()` for a `&str`; `<expr>.map(str::to_owned)` for an `Option<&str>`; the store form of row 148 for `splitOnce` |
+| a `&str` result of `str_slice`, `str_slice_from`, `trim`, `trimStart` or `trimEnd`; the `Option<&str>` result of `before`, `after`, `beforeLast`, `afterLast`, `stripPrefix` or `stripSuffix`; the result of `splitOnce`; a part of the view form of `split` (row 131, CD-rust-26): an element of its `Vec<&str>` and the variable of a `for` over it | a store marked move or copy, a `return`, a capture or an owned argument; a store marked alias (a `const` of a `trim` view, VAL4) keeps the `&str` (section 9) | `<expr>.to_string()` for a `&str`; `<expr>.map(str::to_owned)` for an `Option<&str>`; the store form of row 148 for `splitOnce` |
 | the same `&str` result | an append (template, `TextWriter.write`, `print`) | pushed as it is: `cn_o.push_str(<expr>)` |
 | an owned `String` | read-only | `&s` |
 | an `Option<String>` | read-only | `s.as_deref()` |
@@ -2127,7 +2127,7 @@ Each name is `cn_rt::<name>`. Functions marked (i) carry `#[inline(always)]`.
 | quoting | `write_quoted(out: &mut String, s: &str)`, `write_quoted_char(out: &mut String, c: char)` |
 | order | `str_compare(a: &str, b: &str) -> i64` |
 | positions | `str_count(s: &str) -> i64`, `str_at(s: &str, i: i64) -> Option<char>`, `str_slice(s: &str, a: i64, b: i64) -> &str`, `str_slice_from(s: &str, a: i64) -> &str`, `str_index_of(s: &str, t: &str) -> Option<i64>`, `str_last_index_of` |
-| functions | `str_split(s: &str, t: &str) -> Vec<String>`, `str_trim(s: &str) -> &str`, `str_trim_start`, `str_trim_end`, `str_replace_all(s: &str, t: &str, r: &str) -> String`, `str_pad_start(s: &str, n: i64, f: &str) -> String`, `str_pad_end`, `str_repeat(s: &str, n: i64) -> String` |
+| functions | `str_split(s: &str, t: &str) -> Vec<String>`, `str_split_view<'a, 'b>(s: &'a str, t: &'b str) -> std::str::Split<'a, &'b str>` (both trap `invalid argument` when `t` is empty), `str_trim(s: &str) -> &str`, `str_trim_start`, `str_trim_end`, `str_replace_all(s: &str, t: &str, r: &str) -> String`, `str_pad_start(s: &str, n: i64, f: &str) -> String`, `str_pad_end`, `str_repeat(s: &str, n: i64) -> String` |
 | `join` | `pub trait CnText { fn write_text(&self, out: &mut String); }` for the `Joinable` types; `join<T: CnText>(xs: &[T], sep: &str) -> String` |
 | `Bytes` | `bytes_slice(b: &[u8], a: i64, e: i64) -> Vec<u8>` |
 
@@ -2362,7 +2362,7 @@ The names of a printed closure are made names with the reserved prefix (`cn_v`, 
 | 128 | `string.includes` | `s.contains(t)` |
 | 129 | `string.startsWith` | `s.starts_with(t)` |
 | 130 | `string.endsWith` | `s.ends_with(t)` |
-| 131 | `string.split` | native `s.split(t).map(String::from).collect::<Vec<String>>()` when `t` is a non-empty literal; else `cn_rt::str_split(s, t)` |
+| 131 | `string.split` | the view form (CD-rust-26) when a local that is never assigned holds the list, each use of that local is a `for` over it, an index of it or the receiver of `length`, and `s` and `t` are each a literal, a part of another view form, or a local that is never assigned, moved or an alias: `s.split(t)` when one `for` is the only use, else `s.split(t).collect::<Vec<&str>>()`; `t` is a `char` literal when it is one scalar, and `cn_rt::str_split_view(s, t)` stands for `s.split(t)` when `t` is not a non-empty literal; a `for` that does not consume the `Vec<&str>` reads `.iter().copied()`. Each part is a `&str` of the text, converted to `String` by section 4.4 where it is stored, returned, captured or passed owned. Every other `split` has the materialized form: native `s.split(t).map(String::from).collect::<Vec<String>>()` when `t` is a non-empty literal; else `cn_rt::str_split(s, t)` |
 | 132 | `string.lines` | `s.lines().map(String::from).collect::<Vec<String>>()` |
 | 133 | `string.trim` | `cn_rt::str_trim(s)` (a `&str`) |
 | 134 | `string.trimStart` | `cn_rt::str_trim_start(s)` (a `&str`) |
@@ -2486,6 +2486,7 @@ The numbers come from the labs that the decisions cite. "Budget" is the start va
 | a `RefCell` read of a top-level `let` (`borrow()`) | one flag test and one flag write; `Cell` for a plain type has none | TGT3 |
 | a debug thread test (`check_thread`) | one thread-local read per use of module state, in a debug build only | execution.md, section 4.8 |
 | an `await` of a call of a recursive `async` function | one heap allocation for the boxed future | TGT3 |
+| `split` in the view form (row 131, CD-rust-26) | `text-scan` at n = 2,000: 1.39 times the hand-written Rust (budget 1.5), against 3.46 with one `String` for each part; median of three runs on a host that is not qualified | C19, 2026-12-21 |
 
 ## 15. The shared sample
 
@@ -4869,6 +4870,7 @@ All checks ran with rustc 1.100.1 on x86-64 Linux, with `-D warnings`. The build
 | CD-rust-23 | The outer parentheses of a printed form stand only where it is an operand, a receiver or the operand of a cast; everywhere else they are dropped. | rustc rejects them under `-D warnings` as a `let` value, an argument, a `return` value, a closure body, a condition, a `match` subject and an index (`unused_parens`), and needs them before `<` after a cast (section 16). | 7.2, 8, 13 |
 | CD-rust-24 | A copy of a value whose type has `TypeDecl::clone_method` is printed `Clone::clone(r)`, not `<e>.clone()`. | An inherent method `clone` comes before the trait method and gave another value (section 16). | 3.5, 7, 9 |
 | CD-rust-25 | A `const` alias of a part of a top-level `let` takes its reference from a guard `cn_g<n>` of the view of the cell, and `::std::mem::drop(cn_g<n>);` follows the statement of its block that holds its last use or the last use of an alias that takes its reference from it. | The owner adopted alternative (a) of conflict C12 (2026-12-21): the alias of program 8 of values-and-ownership.md, section 12.8 is an alias on all four targets, and a `Ref` that lives to the end of its block made a later write in that block panic "already borrowed". The pass checks the same span (values-and-ownership.md, CD-ownership-42). | 3.7, 7.5, 9 |
+| CD-rust-26 | A `split` whose list is held by a local that is never assigned and is only iterated, indexed and measured, and whose text and separator are literals, parts of another view form, or locals that are never assigned, moved or an alias, prints the view form of row 131: its parts are `&str` views of the text, and section 4.4 converts a part to `String` where it is stored, returned, captured or passed owned. The iterator `s.split(t)` stands for the list when one `for` that consumes it is its only use. | The owner adopted alternative (a) of conflict C19 (2026-12-21): the materialized form allocated one `String` for each part, and `text-scan` ran at 3.46 times the hand-written Rust against the budget 1.5 (section 14). A text that is never assigned, moved or an alias outlives the list, so rustc accepts the borrow, and the parts are the values of `../language/numbers-and-text.md`, section 10.4. | 4.4, 13 |
 
 ## 18. Problems found in decisions and chapters
 

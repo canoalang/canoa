@@ -817,41 +817,44 @@ nonisolated func cnStrSplitOnce(_ s: String, _ t: String) -> CnTuple2<String, St
 }
 
 nonisolated func cnStrSplit(_ s: String, _ t: String) -> [String] {
-    if t.isEmpty { cnTrap("invalid argument") }
-    var text = s, search = t, parts: [String] = []
+    var text = s
     // A match of valid UTF-8 starts and ends on scalar boundaries, so each part is valid UTF-8.
-    text.withUTF8 { bytes in
-        search.withUTF8 { needle in
-            let part = { (from: Int, to: Int) in
-                parts.append(String(decoding: UnsafeBufferPointer(rebasing: bytes[from..<to]), as: UTF8.self))
-            }
-            // The matches, left to right and without overlap; `found` gets the start of each one.
-            let scan = { (found: (Int) -> Void) in
-                var at = 0
-                while at + needle.count <= bytes.count {
-                    if bytes[at] == needle[0] {
-                        var matched = 1
-                        while matched < needle.count && bytes[at + matched] == needle[matched] { matched += 1 }
-                        if matched == needle.count {
-                            found(at)
-                            at += needle.count
-                            continue
-                        }
+    return text.withUTF8 { bytes in
+        cnSplitParts(bytes, t) { String(decoding: UnsafeBufferPointer(rebasing: bytes[$0..<$1]), as: UTF8.self) }
+    }
+}
+
+/// The parts of `bytes` around the matches of `t`, each made by `part` from its byte range.
+nonisolated func cnSplitParts<Part>(_ bytes: UnsafeBufferPointer<UInt8>, _ t: String, _ part: (Int, Int) -> Part) -> [Part] {
+    if t.isEmpty { cnTrap("invalid argument") }
+    var search = t, parts: [Part] = []
+    search.withUTF8 { needle in
+        // The matches, left to right and without overlap; `found` gets the start of each one.
+        let scan = { (found: (Int) -> Void) in
+            var at = 0
+            while at + needle.count <= bytes.count {
+                if bytes[at] == needle[0] {
+                    var matched = 1
+                    while matched < needle.count && bytes[at + matched] == needle[matched] { matched += 1 }
+                    if matched == needle.count {
+                        found(at)
+                        at += needle.count
+                        continue
                     }
-                    at += 1
                 }
+                at += 1
             }
-            // The first pass counts the parts, so the array is allocated once.
-            var count = 1
-            scan { _ in count += 1 }
-            parts.reserveCapacity(count)
-            var start = 0
-            scan { at in
-                part(start, at)
-                start = at + needle.count
-            }
-            part(start, bytes.count)
         }
+        // The first pass counts the parts, so the array is allocated once.
+        var count = 1
+        scan { _ in count += 1 }
+        parts.reserveCapacity(count)
+        var start = 0
+        scan { at in
+            parts.append(part(start, at))
+            start = at + needle.count
+        }
+        parts.append(part(start, bytes.count))
     }
     return parts
 }

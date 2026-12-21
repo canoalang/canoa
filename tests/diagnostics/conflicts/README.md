@@ -555,6 +555,17 @@ rust.md row 131 and swift.md row 128 with the store rule of rust.md section
 4.4 for a `&str` result. Owner: the language lead (TGT, TEST4); the M5 budget item for
 text-scan stays open until then.
 
+**Decision (2026-12-21).** The owner adopted (a). On Rust it holds: row 131 (CD-rust-26) gives a `split` whose list
+is held by a local that is never assigned, and is only iterated, indexed and measured, `&str` parts (the iterator
+`s.split(t)` for one consuming `for`, else `Vec<&str>`), converted to `String` where a part is stored, returned,
+captured or passed owned (section 4.4). text-scan on Rust went from 3.46 to 1.39 here. On Swift the `Substring`
+form of (a) was built and measured slower: 13.0 against 11.0 at n = 2,000 (1.05 s against 0.89 s at n = 1,000),
+because a `Substring` part checks its scalar boundaries and holds a counted reference, while a part of up to 15
+bytes is a small `String` with neither. So swift.md row 128 keeps `[String]`, now built by one byte scan
+(`cnSplitParts`): 8.54 here. **Open for the owner:** the Swift form or budget of text-scan. Tests:
+`split_parts_stay_views_until_they_escape` (Rust), `run/text/split-views`, `run/traps/text-split-view-empty` and
+`run/traps/text-split-view-index`; every `text`, `std` and `traps` case passes on four targets in five modes.
+
 ## C20 — Two restarts of Vite do not keep or end the service as section 5.7 says
 
 The code of `canoa/vite` in [npm-and-vite.md](../../../spec/toolchain/npm-and-vite.md) section 6.2 is
@@ -673,6 +684,7 @@ run case passes; the swiftpm example is regenerated. Here, medians of three runs
 | L5 uses 20 distinct current conformance programs, not 20 legacy ports | M1-06, PR #15 | tests/gates/l5.txt; recorder checks selection, 20 distinct source hashes, each target and trap coverage |
 | macOS host changes from macos-15 to xcode-27 with Swift 6.4.2/SDK and budgets retained | M1-06, PR #15 | CD-testing-47 and index updated; failed old-host artifact retained; final Linux/macOS/Windows and core-Wasm jobs passed |
 | C16 (b), C17 (c), C18 (c): the errors CN4014 `boundary-amp-function`, CN4015 `boundary-json-constraint` and CN2625 `try-generic-error` | M4-02, M2-11, 2026-12-21 | interop 10.1 rules 12 and 13, ERR1; pages and `tests/check/` cases; 678 check cases pass; diagnostic coverage 349 of 349 |
+| C19 (a) on Rust: `&str` parts of a `split` that does not escape; Swift keeps `[String]` (the `Substring` form measured slower) | M3-02, 2026-12-21 | rust.md row 131 and 4.4 (CD-rust-26); `split-views` and two trap cases; text-scan Rust 1.39, Swift 8.54 here |
 | C15 (c): the Kotlin list class only at the top of a place; `primitive_lists` on for `int[]`, `i64[]` and `float[]` locals and parameters | M2-16, M3-01, 2026-12-21 | kotlin.md 15.4 (CD-kotlin-32), TGT5, ir 4.8; `primitive_lists.rs`, `run/types/arrays-primitive-lists`; matmul on Kotlin 4.52 here |
 | C12 (a): a Rust guard for an alias of a top-level `let`, dropped after the statement of its last use | M2-16, 2026-12-21 | rust.md 7.5 rule 6 (CD-rust-25), values-and-ownership 9.8 (CD-ownership-42); `state_alias.rs`, `run/ownership/state-alias`, `08-self-change` with five copies |
 | C22 (a) and (d): Swift template values with `string` and `int` holes as interpolation; `cnStrEq` answers `true` for the same representation | M2-12, M2-18, 2026-12-21 | ir 11.4 row 18 (CD-ir-47), swift.md 7.7 (CD-swift-42), numbers-and-text **`cnStrEq`**; emitter, lowering and runtime tests; map-cache 1.22 here |

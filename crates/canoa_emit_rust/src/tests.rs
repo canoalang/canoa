@@ -1625,6 +1625,115 @@ fn strings_escape_borrow_and_copy() {
     );
 }
 
+/// Row 131 and section 4.4 (CD-rust-26): the parts of a `split` that is only iterated, indexed and measured are
+/// `&str` views; a part converts where it is stored or returned, and a list that is returned stays `Vec<String>`.
+#[test]
+fn split_parts_stay_views_until_they_escape() {
+    let mut m = Module::new("split_views");
+    let list = m.ir.types.push(Type::Array(STRING));
+    m.ir.classes.push(TypeClass::Owned);
+    let split = |s, t| key(Intrinsic::StringSplit, vec![s, t], list);
+    let at = |local, i, how| {
+        let index = canoa_ir::Step::Index {
+            index: Box::new(int(i)),
+            check: canoa_ir::IndexCheck {
+                elem_may_be_null: false,
+            },
+        };
+        let place = Place {
+            root: Root::Local(local),
+            steps: vec![index],
+        };
+        ex(ExprKind::Use { place, how }, STRING)
+    };
+    let copy = Use::Store(StoreMark::Copy(CopyReason::Unproved));
+
+    let mut f = FnB::new();
+    let s = f.param("s", STRING, ParamMode::Read);
+    let sep = f.param("sep", STRING, ParamMode::Read);
+    let parts = f.var("parts", list);
+    let body = vec![
+        let_(parts, split(f.get(s), f.get(sep))),
+        ret(at(parts, 0, copy)),
+    ];
+    m.func(f.build("first", Vis::Private, STRING, body));
+
+    let mut f = FnB::new();
+    let s = f.param("s", STRING, ParamMode::Read);
+    let parts = f.var("parts", list);
+    let body = vec![let_(parts, split(f.get(s), text(","))), ret(f.moved(parts))];
+    m.func(f.build("whole", Vis::Private, list, body));
+
+    // A `for` that does not consume the list (it runs again in an outer loop) keeps the `Vec<&str>`.
+    let mut f = FnB::new();
+    let s = f.param("s", STRING, ParamMode::Read);
+    let parts = f.var("parts", list);
+    let part = f.local(user("part"), STRING, LocalKind::LoopVar, false);
+    let body = vec![
+        let_(parts, split(f.get(s), text(";;"))),
+        st(StmtKind::ForEach {
+            label: None,
+            binding: canoa_ir::LoopBinding::One(part),
+            over: f.get(parts),
+            kind: canoa_ir::LoopKind::View,
+            body: Block {
+                stmts: vec![print(f.get(part))],
+            },
+            scratch: Scratch::default(),
+        }),
+    ];
+    m.func(f.build("again", Vis::Private, VOID, body));
+
+    let mut f = FnB::new();
+    let source = f.var("text", STRING);
+    let lines = f.temp(TempPrefix::T, 1, list);
+    let line = f.local(user("line"), STRING, LocalKind::LoopVar, false);
+    let fields = f.var("fields", list);
+    let kept = f.var("kept", STRING);
+    let held = f.var("held", STRING);
+    let each = vec![
+        let_(fields, split(f.get(line), text(","))),
+        print(at(fields, 0, Use::Read)),
+        print(key(Intrinsic::ArrayLength, vec![f.get(fields)], INT)),
+        let_(kept, at(fields, 1, copy)),
+        print(f.moved(kept)),
+        let_(held, f.moved(line)),
+        print(f.moved(held)),
+    ];
+    let body = vec![
+        let_(source, text("a,b\nc,d")),
+        let_(lines, split(f.get(source), text("\n"))),
+        st(StmtKind::ForEach {
+            label: None,
+            binding: canoa_ir::LoopBinding::One(line),
+            over: f.moved(lines),
+            kind: canoa_ir::LoopKind::Consume,
+            body: Block { stmts: each },
+            scratch: Scratch::default(),
+        }),
+    ];
+    let ir = m.main(f.main(body));
+    canoa_ir::validate(&ir);
+    let text = emit(&ir, &EmitOptions::default()).files.remove(0).text;
+    for line in [
+        "let parts = cn_rt::str_split_view(s, sep).collect::<::std::vec::Vec<&str>>();",
+        "return parts[(0i64) as usize].to_string();",
+        "let parts = cn_rt::str_split(s, \",\");",
+        "let parts = s.split(\";;\").collect::<::std::vec::Vec<&str>>();",
+        "for part in parts.iter().copied() {",
+        "cn_o.push_str(part)",
+        "let cn_t1 = text.split('\\n');",
+        "for line in cn_t1 {",
+        "let fields = line.split(',').collect::<::std::vec::Vec<&str>>();",
+        "cn_o.push_str(fields[(0i64) as usize])",
+        "(&fields).len() as i64",
+        "let kept = fields[(1i64) as usize].to_string();",
+        "let held = line.to_string();",
+    ] {
+        assert!(text.contains(line), "{line}\n{text}");
+    }
+}
+
 #[test]
 fn templates_write_into_one_buffer() {
     check(

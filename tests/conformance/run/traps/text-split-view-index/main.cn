@@ -1,0 +1,11 @@
+// An index past the parts of a `split` in its view form traps with `index out of range`.
+fn third(text: string): string {
+  const parts = text.split(",")
+  return parts[2]
+}
+
+export fn main() {
+  print(third("a,b,c"))
+  print(third("a,b"))
+  print("not reached")
+}

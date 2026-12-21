@@ -66,11 +66,11 @@ Uncommitted local work on top of `6a82859`; nothing here is a sign-off, and `tes
     `if` tests.
   - smaller misses on `reducer-in-place` (Swift 1.23 after C22; Node 1.15 against 1.1, the specified range
     tests of `int`) and `tree-leaves` (Kotlin 1.57 against 1.5, not studied).
-- **Conflict C19.** text-scan misses its budget of 1.5 on Rust (3.42 times) and Swift (17.81, then 10.83 after
-  `cnStrSplit` and `cnParseInt` scan UTF-8 bytes once): rust.md row 131 and swift.md row 128 make each part of
-  `split` a new string, where the references iterate over views. The note proposes a view form for parts that
-  do not escape. It waits for the language lead. `render` (the builder): Bun 2.23 and Kotlin 1.25 times, over
-  budget here; Node, Rust and Swift inside.
+- **Conflict C19 adopted ((a)) on Rust.** A `split` whose list is only iterated, indexed and measured gives
+  `&str` parts (rust.md row 131, CD-rust-26): text-scan on Rust 1.39 here (budget 1.5). On Swift the `Substring`
+  parts of (a) measured slower (13.0 against 11.0), so Swift keeps the `[String]`, now built by one scan
+  (`cnSplitParts`): 8.54 here, still over the budget; the Swift form is a question to the owner. `render` (the
+  builder): Bun 2.23 and Kotlin 1.25 times, over budget here; Node, Rust and Swift inside.
 - **Incremental work is counted.** Each memo counts the values it makes and the kept values it gives
   (`Snapshot::memo_counts`, `Snapshot::facts_counts`); the `recompute` test checks the rows of architecture 12.5,
   a dependency edit included. A second build of a root and its shared package writes nothing
