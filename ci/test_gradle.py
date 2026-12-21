@@ -73,12 +73,13 @@ def owned(folder, base, android, expected, version):
     runtime in the package `base` and each module in the package of its path (kotlin.md, section 3.1)."""
     manifest = json.loads((folder / MANIFEST).read_text(encoding='utf-8'))
     assert manifest['owner'] == '../../../../canoa.json' and manifest['version'] == version, (folder, manifest)
-    files = sorted(manifest['files'])
+    digests = {item['path']: item['hash'] for item in manifest['files']}
+    files = sorted(digests)
     assert files == sorted(expected), (folder, files)
     on_disk = sorted(path.relative_to(folder).as_posix() for path in folder.rglob('*')
                      if path.is_file() and path.name != MANIFEST)
     assert on_disk == files, (folder, on_disk)
-    for path, digest in manifest['files'].items():
+    for path, digest in digests.items():
         data = (folder / path).read_bytes()
         assert data.startswith(HEADER) and f'{fnv1a64(data):016x}' == digest, (folder, path)
         package = re.search(rb'(?m)^package (\S+)$', data).group(1).decode()

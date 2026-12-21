@@ -385,7 +385,7 @@ fn another_output_owner_is_a_project_diagnostic() {
             ("src/main.cn", "export fn main() {}\n"),
             (
                 "gen/.canoa-manifest.json",
-                r#"{"owner":"../../other/canoa.json","version":"1","files":{}}"#,
+                r#"{"owner":"../../other/canoa.json","version":"1","files":[]}"#,
             ),
         ],
     );

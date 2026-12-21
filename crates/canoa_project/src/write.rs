@@ -122,10 +122,10 @@ mod tests {
             {
               "owner": "../canoa.json",
               "version": "0.1.0",
-              "files": {
-                "api/user.cn.ts": "3065dc43a73e3a7b",
-                "main.cn.ts": "3065dd43a73e3c2e"
-              }
+              "files": [
+                { "path": "api/user.cn.ts", "hash": "3065dc43a73e3a7b" },
+                { "path": "main.cn.ts", "hash": "3065dd43a73e3c2e" }
+              ]
             }
         "#]]
         .assert_eq(&plan.manifest.to_json().replace(VERSION, "0.1.0"));

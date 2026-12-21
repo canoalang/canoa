@@ -2,8 +2,6 @@
 //! the manifest of PRJ6, the span map files of section 14.4, and the diagnostics of
 //! `--message-format json` (TOOL5). The one module of the crate that imports `serde` and `serde_json` (TOOL4).
 
-use std::collections::BTreeMap;
-
 use canoa_base::{
     Code, Diagnostic, Encoding, FileId, FxHashMap, LineCol, LineIndex, Severity, Span,
 };
@@ -238,29 +236,48 @@ impl Scanner<'_> {
     }
 }
 
-// PRJ6 stores each hash as 16 lowercase hexadecimal digits, in path order.
-#[derive(Serialize, Deserialize)]
+// PRJ6 stores each hash as 16 lowercase hexadecimal digits, in path order (cli-and-projects 8.4).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct ManifestJson {
     owner: String,
     version: String,
-    files: BTreeMap<String, String>,
+    files: Vec<ManifestFile>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ManifestFile {
+    path: String,
+    hash: String,
 }
 
 impl Manifest {
     /// The text of `.canoa-manifest.json`, which `canoa_host::apply` writes last.
+    /// The layout of section 8.4, rule 1: one file on each line, sorted by path, by bytes.
     pub fn to_json(&self) -> String {
-        let manifest = ManifestJson {
-            owner: self.owner.to_string(),
-            version: self.version.to_string(),
-            files: self
-                .files
-                .iter()
-                .map(|(path, hash)| (path.to_string(), format!("{hash:016x}")))
-                .collect(),
+        let string = |text: &str| serde_json::to_string(text).expect("a string serializes");
+        let mut files: Vec<_> = self.files.iter().collect();
+        files.sort_by(|a, b| a.0.cmp(&b.0));
+        let files: Vec<_> = files
+            .iter()
+            .map(|(path, hash)| {
+                format!(
+                    "    {{ \"path\": {}, \"hash\": \"{hash:016x}\" }}",
+                    string(path)
+                )
+            })
+            .collect();
+        let files = if files.is_empty() {
+            "[]".to_string()
+        } else {
+            format!("[\n{}\n  ]", files.join(",\n"))
         };
-        let mut text = serde_json::to_string_pretty(&manifest).expect("plain data serializes");
-        text.push('\n');
-        text
+        format!(
+            "{{\n  \"owner\": {},\n  \"version\": {},\n  \"files\": {files}\n}}\n",
+            string(&self.owner),
+            string(&self.version)
+        )
     }
 
     /// A text that is not a manifest gives `Manifest::default()`, which lists no file, so a build removes nothing.
@@ -271,7 +288,7 @@ impl Manifest {
         let files: Option<Vec<_>> = manifest
             .files
             .into_iter()
-            .map(|(path, hash)| {
+            .map(|ManifestFile { path, hash }| {
                 if path.is_empty()
                     || path == ".canoa-manifest.json"
                     || path.contains(['\\', ':', '\0'])
@@ -1063,10 +1080,10 @@ mod tests {
             {
               "owner": "../canoa.json",
               "version": "0.1.0",
-              "files": {
-                "a.cn.ts": "af63dc4c8601ec8c",
-                "b/c.cn.ts": "0000000000000007"
-              }
+              "files": [
+                { "path": "a.cn.ts", "hash": "af63dc4c8601ec8c" },
+                { "path": "b/c.cn.ts", "hash": "0000000000000007" }
+              ]
             }
         "#]]
         .assert_eq(&text);
@@ -1074,6 +1091,22 @@ mod tests {
         assert_eq!(Manifest::from_json("{\"owner\": 1}"), Manifest::default());
         let bad_hash = text.replace("0000000000000007", "7");
         assert_eq!(Manifest::from_json(&bad_hash), Manifest::default());
+        // Section 8.4, rule 1: `files` sorted by path, by bytes, and `[]` with no file.
+        let unsorted = Manifest {
+            files: vec![("b.cn.ts".into(), 1), ("B.cn.ts".into(), 2)],
+            ..manifest.clone()
+        };
+        assert!(unsorted.to_json().find("\"B.cn.ts\"") < unsorted.to_json().find("\"b.cn.ts\""));
+        let empty = Manifest {
+            files: vec![],
+            ..manifest
+        };
+        assert!(
+            empty.to_json().ends_with("\"files\": []\n}\n"),
+            "{}",
+            empty.to_json()
+        );
+        assert_eq!(Manifest::from_json(&empty.to_json()), empty);
     }
 
     #[test]
@@ -1146,11 +1179,10 @@ mod tests {
             "",
             ".canoa-manifest.json",
         ] {
-            let text=serde_json::json!({"owner":"canoa.json","version":"1","files":{path:"0000000000000000"}}).to_string();
+            let text=serde_json::json!({"owner":"canoa.json","version":"1","files":[{"path":path,"hash":"0000000000000000"}]}).to_string();
             assert_eq!(Manifest::from_json(&text), Manifest::default(), "{path}");
         }
-        let text =
-            r#"{"owner":"canoa.json","version":"1","files":{"src/main.cn.ts":"0000000000000000"}}"#;
+        let text = r#"{"owner":"canoa.json","version":"1","files":[{"path":"src/main.cn.ts","hash":"0000000000000000"}]}"#;
         assert_eq!(
             Manifest::from_json(text).files,
             vec![(Box::from("src/main.cn.ts"), 0)]

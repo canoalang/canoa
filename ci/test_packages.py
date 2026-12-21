@@ -182,7 +182,7 @@ def check(binary, targets, tools, kotlin_lib, skip_watch):
             assert summary['written'] == 0 and summary['removed'] == 0, (target, summary)
             assert {path: path.read_bytes() for path in output.rglob('*') if path.is_file()} == built, target
             manifest = json.loads((output / '.canoa-manifest.json').read_text(encoding='utf-8'))
-            assert all('..' not in Path(item[0]).parts for item in manifest['files']), manifest
+            assert all('..' not in Path(item['path']).parts for item in manifest['files']), manifest
             if target == 'ts':
                 assert list((output / 'cn_deps/shared').rglob('api.cn.ts')), files
             if target in targets:
