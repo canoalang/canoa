@@ -1128,7 +1128,15 @@ fn build_kotlin(
     run(dir, "java", &args)?;
     let mut first = Vec::new();
     if fast_startup {
-        first.extend(["-XX:+UseSerialGC".into(), "-XX:TieredStopAtLevel=1".into()]);
+        // Without `-UsePerfData` the JVM can print a warning about its file in the shared `/tmp` before the output.
+        first.extend(
+            [
+                "-XX:+UseSerialGC",
+                "-XX:TieredStopAtLevel=1",
+                "-XX:-UsePerfData",
+            ]
+            .map(String::from),
+        );
     }
     first.extend([
         "-cp".into(),
