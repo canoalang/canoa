@@ -6,12 +6,11 @@ Every command and file after the install step is run by `ci/test_guides.py`.
 ## Install
 
 Canoa 0.1 is not released. The npm package `canoa` is not published, so the compiler
-does not come from npm yet. Build it from a checkout of this repository, with Rust 1.98
-or the current stable:
+does not come from npm yet. Install it from a checkout of this repository, with Rust 1.98
+or later:
 
 ```sh
-cargo build --release -p canoa_cli
-export PATH="$PWD/target/release:$PATH"
+cargo install --path crates/canoa_cli --locked
 canoa --version
 ```
 

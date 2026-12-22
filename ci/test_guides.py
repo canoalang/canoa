@@ -6,6 +6,7 @@ A mark on the line before a fence says what the block is:
 - no mark on a `canoa` block: a complete module `src/main.cn` that checks with no diagnostic and is formatted;
 - `<!-- test: run -->` or `<!-- test: run 70 -->`: the same, and a program whose standard output is the next
   `text` block and whose exit status is the number (default 0); `test` in place of `run` runs `canoa test`;
+  target names after the number, as in `run 70 ts rust kotlin`, are the only targets that run it;
 - `<!-- test: error CN2001 ... -->`, and `warning` or `hint` in place of `error`: a module whose diagnostics
   have exactly these codes, each with that severity;
 - `<!-- test: file todo.cn -->`: the module `src/todo.cn`, kept for the later blocks of the page;
@@ -16,8 +17,12 @@ A mark on the line before a fence says what the block is:
 
 A `text` block with no mark is the output of the `run` or `test` block before it, and nothing else.
 The shell sessions need bash and Node.js on PATH, and each `--target` needs the tools of `canoa run`.
+
+`--bless` formats the Canoa blocks of the named pages and writes the output of each program on the first target
+into its `text` block. Review these changes as code, then run the test on every target.
 """
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -27,9 +32,7 @@ import tempfile
 from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parents[1]
-GUIDE = ROOT / 'website/guide'
-PAGES = ['README.md', 'quick-start.md', 'language.md', 'typescript-differences.md', 'performance.md',
-         'native-boundary.md']
+FOLDERS = [ROOT / 'website/guide', ROOT / 'website/learn']
 CONFIG = {'name': 'guide', 'src': 'src', 'targets': {
     'ts': {'platform': 'node'}, 'rust': {}, 'swift': {'module': 'Guide'},
     'kotlin': {'package': 'guide', 'platform': 'jvm'}}}
@@ -61,7 +64,8 @@ def source_diagnostics(binary, project):
                            if r.get('type') == 'diagnostic' and r['file'] != 'canoa.json'})
 
 
-def check_block(binary, project, where, mark, body, expected, targets):
+def check_block(binary, project, where, mark, body, expected, targets, bless=False):
+    """Check and run one block. Gives its text and its output, which only `bless` changes."""
     verb, args = (mark[0], mark[1:]) if mark else ('check', [])
     config = dict(CONFIG, **({'main': 'main.cn'} if verb == 'run' else {}))
     (project / 'canoa.json').write_text(json.dumps(config))
@@ -73,21 +77,28 @@ def check_block(binary, project, where, mark, body, expected, targets):
     else:
         assert verb in ('check', 'run', 'test', 'file'), (where, mark)
         assert result.returncode == 0 and not found, (where, found, result.stderr)
-        formatted = invoke([binary, 'fmt', '--check', f'src/{name}'], project)
+        formatted = invoke([binary, 'fmt', *([] if bless else ['--check']), f'src/{name}'], project)
         assert formatted.returncode == 0, (where, 'not formatted', formatted.stdout, formatted.stderr)
+        body = (project / 'src' / name).read_text(encoding='utf-8')
     if verb in ('run', 'test'):
         status = int(args[0]) if args else 0
+        targets = [target for target in targets if target in args[1:] or not args[1:]]
+        assert set(args[1:]) <= set(CONFIG['targets']), (where, mark)
         assert expected is not None, (where, f'a {verb} block needs a text block with its output')
         for target in targets:
             ran = invoke([binary, verb, '--target', target], project)
+            if bless:
+                expected, bless = ran.stdout, False
             assert (ran.returncode, ran.stdout) == (status, expected), (where, target, ran.returncode, ran.stdout,
                                                                         ran.stderr)
     if verb != 'file':
         (project / 'src' / name).unlink()
+    return body, expected
 
 
-def check_page(binary, page, targets, tools):
-    found = blocks(page.read_text(encoding='utf-8'))
+def check_page(binary, page, targets, tools, bless=False):
+    source = page.read_text(encoding='utf-8')
+    found = blocks(source)
     counts = {'checked': 0, 'run': 0, 'shell': 0}
     with tempfile.TemporaryDirectory(prefix='canoa guide ') as tmp:
         project, session = Path(tmp) / 'project', Path(tmp) / 'session'
@@ -119,7 +130,12 @@ def check_page(binary, page, targets, tools):
                 assert index and found[index - 1][0] == ['shell'], where
             elif tag == 'canoa':
                 expected = following[2] if following and following[1] == 'text' and not following[0] else None
-                check_block(binary, project, where, mark, body, expected, targets)
+                text, output = check_block(binary, project, where, mark, body, expected, targets, bless)
+                if (text, output) != (body, expected):
+                    old = f'```canoa\n{body}```\n' + (f'\n```text\n{expected}```' if output is not None else '')
+                    new = f'```canoa\n{text}```\n' + (f'\n```text\n{output}```' if output is not None else '')
+                    assert source.count(old) == 1, (where, '--bless needs one unindented block with this text')
+                    source = source.replace(old, new)
                 counts['checked'] += 1
                 counts['run'] += verb in ('run', 'test')
             else:
@@ -127,6 +143,8 @@ def check_page(binary, page, targets, tools):
                 # Shown output is tested output: a `text` block follows a block that produced it.
                 assert tag != 'text' or (index and found[index - 1][1] == 'canoa'
                                          and found[index - 1][0][:1] in (['run'], ['test'])), where
+    if bless:
+        page.write_text(source, encoding='utf-8')
     return counts
 
 
@@ -169,26 +187,43 @@ def main():
     parser.add_argument('binary', type=Path)
     parser.add_argument('--target', action='append', choices=('ts', 'rust', 'swift', 'kotlin'),
                         help='target that runs the programs (repeatable; default ts)')
+    parser.add_argument('--page', action='append', type=Path, help='a page to test (repeatable; default every page)')
+    parser.add_argument('--jobs', type=int, default=1, help='pages tested at the same time')
+    parser.add_argument('--bless', action='store_true', help='write the format and the output of the named pages')
     args = parser.parse_args()
+    if args.bless and not args.page:
+        parser.error('--bless needs --page')
     binary = args.binary.resolve(strict=True)
     targets = list(dict.fromkeys(args.target or ['ts']))
-    missing = [name for name in PAGES if not (GUIDE / name).is_file()]
-    assert not missing, f'missing guide pages: {missing}'
-    index = (GUIDE / 'README.md').read_text(encoding='utf-8')
-    assert all(f']({name})' in index for name in PAGES[1:]), 'the guide index must link every page'
-    assert '](website/guide/README.md)' in (ROOT / 'README.md').read_text(encoding='utf-8'), \
-        'README.md must link the guide'
-    problems = broken_links(sorted((ROOT / 'website').rglob('*.md')) + [ROOT / 'README.md'])
-    assert not problems, '\n'.join(problems)
+    readme = (ROOT / 'README.md').read_text(encoding='utf-8')
+    pages = []
+    for folder in FOLDERS:
+        index = (folder / 'README.md').read_text(encoding='utf-8')
+        found = sorted(folder.glob('*.md'))
+        unlinked = [page.name for page in found if page.name != 'README.md' and f']({page.name})' not in index]
+        assert not unlinked, f'{folder.name}/README.md must link every page: {unlinked}'
+        assert f']({(folder / "README.md").relative_to(ROOT)})' in readme, f'README.md must link {folder.name}'
+        pages += found
+    if args.page:
+        pages = [page.resolve(strict=True) for page in args.page]
+    else:
+        problems = broken_links(sorted((ROOT / 'website').rglob('*.md')) + [ROOT / 'README.md'])
+        assert not problems, '\n'.join(problems)
     totals = {'checked': 0, 'run': 0, 'shell': 0}
     with tempfile.TemporaryDirectory(prefix='canoa guide tools ') as tools:
         (Path(tools) / 'canoa').symlink_to(binary)
-        for name in PAGES:
-            for key, value in check_page(binary, GUIDE / name, targets, tools).items():
+        with ThreadPoolExecutor(args.jobs) as pool:
+            runs = [(page, pool.submit(check_page, binary, page, targets, tools, args.bless)) for page in pages]
+        # Every page runs to its own first failure, so one run shows all the pages to correct.
+        failed = [f'{page.name}: {run.exception()!r}' for page, run in runs if run.exception()]
+        assert not failed, '\n'.join(failed)
+        for _, run in runs:
+            for key, value in run.result().items():
                 totals[key] += value
-    assert totals['checked'] and totals['run'] and totals['shell'], totals
+    assert args.page or totals['checked'] and totals['run'] and totals['shell'], totals
     print(f"PASS: {totals['checked']} Canoa blocks checked, {totals['run']} programs run on "
-          f"{', '.join(targets)}, {totals['shell']} shell blocks; links of website/ resolve")
+          f"{', '.join(targets)}, {totals['shell']} shell blocks"
+          + ('' if args.page else '; links of website/ resolve'))
 
 
 if __name__ == '__main__':

@@ -20,5 +20,7 @@ instead, with its tools on PATH ([quick start](quick-start.md#install)).
 | [Performance costs](performance.md) | the costs that stay in 0.1, each with its way out |
 | [The native boundary](native-boundary.md) | what `public` declarations and `extern fn` can pass between Canoa and native code |
 
+For a complete course with many more examples, read [Learn Canoa](../learn/README.md).
+
 The [error pages](../errors/) explain each diagnostic code. The specification in
 [`spec/`](../../spec/README.md) holds the rules.
