@@ -307,7 +307,7 @@ M0 holds only L1 and L2, and both are done. Every other lab is the first task of
   - The conversion of a foreign value where a Canoa type is written, in a form that `tsc` rejects for `any`, on the supported `tsc` versions (FFI5a).
 - **Gate.**
   - A wrong `extern` is reported at the Canoa line and column.
-  - The check takes under 1 second on the web example.
+  - The check takes under 1 second on the web example, with TypeScript 7.0 and later (O19).
   - The interface of the engine client is fixed, and the size of the client is known for both versions. The owner reviews the answer to O5 with this number.
   - The form of the conversion (FFI5a, point 4) rejects `any` on every supported `tsc` version, or the rule is dropped.
 - **If not.**
@@ -342,7 +342,7 @@ M0 holds only L1 and L2, and both are done. Every other lab is the first task of
 - **Runs.** First task of M2.
 - **Decisions.** NUM1; TYP5 for the size limit.
 - **Work.** A real interval analysis on the eight kernels of L2, as the compiler would run it. The proof uses the interval of a length, 0 to 2^31 - 1, and of an index that passed its bounds check, 0 to 2^31 - 2. These intervals are true because the process stops when a collection reaches 2^31 elements (TYP5; G10, point 8; issue 9).
-- **Gate.** The numeric loop with `int` is inside its start value on four targets; the list of proof classes in NUM1 is final.
+- **Gate.** The numeric loop with `int`, which is the workload `numeric-loop-int` (O21), is inside its start value on four targets; the list of proof classes in NUM1 is final.
 
 #### L9 — Text on Android
 

@@ -20,10 +20,10 @@ Question: can `canoa check` use the project's own `tsc`, can a conversion reject
   hover, completion, an edit and the stop is the 71 lines of `engine.py`. Section 4.7 needs the changes below.
 - No fallback is used. TypeScript 6.0 has no API, as the chapter says, so it has the check only.
 
-One point stays open:
+One point was open:
 
 - TypeScript 6.0.3 misses the budget of 1 second by the time that the compiler needs to start and to read the `dom`
-  library: a project with one empty file takes 346 ms with no `dom` and 1158 ms with it. Question O19 asks the owner whether the budget holds for it.
+  library: a project with one empty file takes 346 ms with no `dom` and 1158 ms with it. The owner answered in O19 that the budget holds from 7.0, so 6.0.3 has no budget.
 
 ## The wire form of 7.1
 

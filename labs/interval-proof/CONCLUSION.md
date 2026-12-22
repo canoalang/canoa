@@ -39,7 +39,10 @@ comparisons, including the checked/native controls and absolute net times and
 RSS medians. The adjacent eight packed JSON files preserve every trial,
 including the first pairs excluded from calculations. No adverse row was rerolled.
 
-## Unresolved scoring decision
+## The scoring decision
+
+On 2026-12-22 the owner answered [O21](../../spec/decisions/O-open-questions.md): the workload `numeric-loop-int`,
+against plain 64-bit code, judges the gate. The text below is the state before that answer.
 
 [TEST4](../../spec/decisions/TEST-tests.md) requires idiomatic handwritten
 references and cites numeric start values measured against wrapping 32-bit

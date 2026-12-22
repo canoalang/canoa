@@ -51,7 +51,7 @@ also be measured on macOS. Limits are time and memory ratios, not milliseconds.
 | reducer-immutable | M2 | 1.2 / 1.2 / 1.2 / 1.2 | M2-06, M2-08, M2-16 |
 | recount | M2 | 1.5 / 1.5 / 1.5 / 1.5 | M2-06, M2-08, M2-16 |
 | state-machine | M2 | 1.1 / 1.1 / 1.1 / 1.1 | M2-09, M2-16 |
-| numeric-loop-int | M2 | 2.0 / 2.0 / 2.0 / 2.2 | M2-17; unresolved L8 scoring decision |
+| numeric-loop-int | M2 | 2.0 / 2.0 / 2.0 / 2.2 | M2-17; it judges L8 (O21) |
 | numeric-loop-float | M2 | 1.1 / 1.1 / 1.1 / 1.1 | M2-07, M2-08, M2-17 for the canonical argument reader |
 | numeric-loop-i32 | M3 | 1.1 / 1.1 / 1.1 / 1.1 | M3-01 |
 | numeric-loop-i64 | M3 | 1.1 / 1.1 / 1.1 / 1.1 | M3-01 |

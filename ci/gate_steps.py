@@ -139,7 +139,7 @@ def labs_m2(_):
     proof, missing = assessment('interval-proof')
     problems += missing
     if proof.get('labGate') != 'met':
-        problems.append(f'L8: the gate is `{proof.get("labGate")}`: {proof.get("scoringDecision")}')
+        problems.append(f'L8: `numeric-loop-int` (O21) needs a run on {FIXED_HOST}')
     return problems
 
 
@@ -271,7 +271,7 @@ def labs_m5(_):
             problems.append(f'L4: no result of a stable TypeScript {wanted}')
         for name, data in found:
             slowest = max(page['median_ms'] for page in data['pages'])
-            if slowest >= 1000:
+            if slowest >= 1000 and wanted != '6.0':  # O19: the budget holds from 7.0
                 problems.append(f'L4: the check takes {slowest} ms with TypeScript {name}; the gate is under 1000 ms')
             if data['accepted']:
                 problems.append(f'L4: TypeScript {name} accepts {", ".join(data["accepted"])}')

@@ -1590,7 +1590,7 @@ The workloads (TEST4):
 | `reducer-immutable` | the same reducer in the immutable style, against hand-written code in the same style | M2 |
 | `recount` | a loop over one field, a change of another | M2 |
 | `state-machine` | a state machine with a large payload | M2 |
-| `numeric-loop-int`, `numeric-loop-float` | the numeric loop with `int` and with `float` | M2 |
+| `numeric-loop-int`, `numeric-loop-float` | the numeric loop with `int` and with `float`: one fold, against plain 64-bit code with no checks (O21) | M2 |
 | `numeric-loop-i32`, `numeric-loop-i64` | the numeric loop with `i32` and with `i64` | M3 |
 | `matmul` | the matrix product of `../language/numbers-and-text.md`, section 3.3.7, 160 × 160, `float[]` with `int` indices: the benchmark of the index rule (R1-044) | M2 |
 | `map-cache` | get, set, word count on a `Map<string, int>` | M2 |

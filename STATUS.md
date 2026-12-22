@@ -27,13 +27,11 @@ the path of a release build of `canoa`.
 
 | Open item | Cards | Needs |
 | --- | --- | --- |
-| Every budget in time or memory, the solver time, the load test and L3 | M2-12, M2-16, M2-18, M3-01, M3-02, M4-05, M5-01, M5-11 | the machine `canoa-bench`; a run on another machine is no evidence |
-| The interval proofs of `int` and their kernels | M2-17, M2-18 | the scoring of L8 by the language lead (M2-03) |
+| Every budget in time or memory, L8 (`numeric-loop-int`, O21), the solver time, the load test and L3 | M2-12, M2-16, M2-17, M2-18, M3-01, M3-02, M4-05, M5-01, M5-11 | the machine `canoa-bench`; a run on another machine is no evidence |
 | The Swift form of `text-scan` | M3-02 | the owner (C19) |
-| TypeScript 6.0.3 above 1 second | M5-11 | the owner (O19) |
 | The Swift example on macOS and in Xcode | M6-02 | the first run of `.github/workflows/xcode.yml`, which needs a push |
 | Packages for the other five platforms, the static Linux binary, signing | M6-05 | the first run of `.github/workflows/packages.yml`, which needs a push; the owner for signing |
-| The npm names and the license | M6-05, M6-07 | the owner (O1, O2) |
+| The npm names | M6-05, M6-07 | the owner (O1) |
 | The gates and the release | M6-06, M6-07 | every row above, then the owner. The tests of a public install need a publication |
 
 **Rollback.** Nothing is published, so a rollback is a checkout of an earlier commit and `cargo install` again. The
@@ -160,8 +158,8 @@ Uncommitted local work on top of `6a82859`; nothing here is a sign-off, and `tes
   and a recorded Zed session pass (.cn and .canoa, diagnostics, completion in VS Code, formatting). `website/guide`
   holds the quick start, the language, the TypeScript differences, the costs and the native boundary, checked by
   `ci/test_guides.py` on the four targets.
-- **Still open for the M2 gate.** The L8 scoring decision (language lead), and the benchmarks and the facts step,
-  which count only on the fixed machine `canoa-bench`.
+- **Still open for the M2 gate.** The benchmarks, with `numeric-loop-int` for L8 (O21), and the facts step, which
+  count only on the fixed machine `canoa-bench`.
 - **Boundary errors (conflicts C16 and C17 adopted).** A `Json` constraint of a `public` function or an
   `extern fn` is the error CN4015 `boundary-json-constraint` in 0.1 (the JSON items of a `public` type for native
   callers are [next]), and an `&` parameter of function type there is CN4014 `boundary-amp-function` (interop

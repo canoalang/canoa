@@ -258,7 +258,7 @@ Chapters (paths from `canoa/spec/`):
 ### O. Open, for the owner
 
 - [O1](O-open-questions.md#o1--free-npm-names) — Free npm names — proposal
-- [O2](O-open-questions.md#o2--license-of-the-repository) — License of the repository — proposal
+- [O2](O-open-questions.md#o2--license-of-the-repository) — License of the repository — answered by the owner
 - [O3](O-open-questions.md#o3--the-53-bit-int-against-the-poc-rule) — The 53-bit `int` against the POC rule — proposal
 - [O4](O-open-questions.md#o4--the-leading-dot-and-impl-with-self) — The leading dot and `impl` with `self` — proposal
 - [O5](O-open-questions.md#o5--typescript-libraries-with-types-in-01) — TypeScript libraries with types in 0.1 — answered by the design lead
@@ -271,6 +271,14 @@ Chapters (paths from `canoa/spec/`):
 - [O12](O-open-questions.md#o12--where-the-http-server-lives-in-01) — Where the HTTP server lives in 0.1 — answered by the design lead
 - [O13](O-open-questions.md#o13--costs-that-stay-in-01) — Costs that stay in 0.1 — proposal
 - [O14](O-open-questions.md#o14--runtime-floors) — Runtime floors — proposal
+- [O15](O-open-questions.md#o15--a-generic-type-that-grows-inside-itself) — A generic type that grows inside itself — proposal
+- [O16](O-open-questions.md#o16--an-extern-fn-inside-an-impl) — An `extern fn` inside an `impl` — proposal
+- [O17](O-open-questions.md#o17--the-main-thread-of-swift-on-linux) — The main thread of Swift on Linux — proposal
+- [O18](O-open-questions.md#o18--the-rust-form-of-an-async-function-value-with-captures) — The Rust form of an `async` function value with captures — proposal
+- [O19](O-open-questions.md#o19--the-budget-of-the-typescript-stage-on-typescript-60) — The budget of the TypeScript stage on TypeScript 6.0 — answered by the owner
+- [O20](O-open-questions.md#o20--a-spread-argument-of-a-typescript-call) — A spread argument of a TypeScript call — proposal
+- [O21](O-open-questions.md#o21--the-measure-of-the-int-loop) — The measure of the `int` loop — answered by the owner
+- [O22](O-open-questions.md#o22--the-runtime-files-in-the-project-of-a-user) — The runtime files in the project of a user — proposal
 
 ## Decided in the critique round
 
