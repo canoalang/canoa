@@ -1,0 +1,84 @@
+[ab=c=d] [ab=c=d ] [ ab=c=d] [ab=c=d ] [=d]
+ ab c=d   ab=c d 
+ab=c=d   ab=c=d
+6 3 true
+false
+AB=C=D 
+ab
+ab=c=d|6|ab
+ab
+ ab~c=d ~c=d 
+["ab=c=d", " ab=c=d", " a", " ab", "0", "ab=c=d", "1", "ab=c=d"]
+[] [] [] [] []
+null null null null
+null null
+0 4 false
+true
+
+no key
+empty
+no pair
+["", "", "", "", "0", "", "1", ""]
+[] [] [] [  ] [  ]
+null null null null
+     
+0 4 false
+true
+ 
+no key
+empty
+no pair
+["", "", "  ", "   ", "0", "", "1", ""]
+[=] [=] [=] [] []
+   
+null null
+1 0 false
+false
+==
+
+=|1|
+
+~~
+["=", "=", "=", "", "0", "=", "1", "="]
+[😀=🇧🇷] [😀=🇧🇷 ] [😀=🇧🇷] [=🇧🇷 ] [🇧🇷]
+😀 🇧🇷  😀 🇧🇷 
+null 😀=🇧🇷
+4 1 false
+false
+😀=🇧🇷😀
+😀
+😀=🇧🇷|4|😀
+😀
+😀~🇧🇷 ~🇧🇷 
+["😀=🇧🇷", "😀=🇧🇷", "😀=", "😀", "0", "😀=🇧🇷", "1", "😀=🇧🇷"]
+[é=] [é= ] [ é=] [é= ] [́=]
+ é    é  
+null null
+3 3 false
+false
+É= 
+é
+é=|3|é
+é
+ é~ ~ 
+["é=", " é=", " e", " é", "0", "é=", "1", "é="]
+k /v
+Word("w")
+End
+kept one two
+oneone
+twotwo
+a10 b10 a
+<a1><bcd3><0><😀1>again
+old| o|new
+new
+o4o !5 o !!
+w3
+abcbcchanged
+["changed", "d"]
+[" m .", "m .", "m "]
+statenext headhead: x
+x1|b|1 |1
+x|null|x|x
+128707
+wait later ait later wait ait
