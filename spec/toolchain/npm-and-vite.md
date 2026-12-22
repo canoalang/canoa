@@ -238,6 +238,14 @@ export function binaryPath(): string {
   } catch {
     throw new Error(missing(pkg));
   }
+  const { version } = require("../package.json") as { version: string };
+  const { version: found } = require(`${pkg}/package.json`) as { version: string };
+  if (found !== version) {
+    throw new Error([
+      `canoa: the package ${pkg} has the version ${found}, and canoa has the version ${version}.`,
+      "Remove node_modules and install again, or set CANOA_BINARY to the path of a canoa executable.",
+    ].join("\n"));
+  }
   const exe = path.join(dir, process.platform === "win32" ? "canoa.exe" : "canoa");
   return process.platform === "win32" && exe.length >= 248 ? `\\\\?\\${exe}` : exe;
 }
@@ -300,6 +308,7 @@ The rules of the lookup, in this order:
 4. **Long paths on Windows.** A path of 248 characters or more gets the prefix `\\?\`.
 5. **No `PATH`.** The launcher never looks at `PATH`. The `canoa` on `PATH` can be this launcher, and then the launcher would start itself. Rule 3 of PRJ5 is for build hooks and editors only.
 6. **The message** of a missing platform package names the systems of the `optionalDependencies` of the installed main package, so it fits the release that the user has (section 3.3, rule 2).
+7. **The version.** The platform package must have the version of the main package. The exact pins give that; after a broken install the lookup fails with a message that names both versions, and the launcher ends with status 2. (CD-npm-8)
 
 The rules of the start:
 
@@ -497,7 +506,7 @@ One version for everything that one tag releases (TOOL9):
 6. A version with a pre-release part (`0.2.0-rc.1`) goes to the npm dist-tag `next`; every other version goes to `latest`.
 7. **Before 0.1.** The releases of M4 and M5 (section 4.5) have the versions `0.0.<n>`, with `n` from 1 and no pre-release part, so they go to `latest`, and `npm install canoa` and `npm create canoa@latest` give them. The version `0.1.0` is the release of M6. (CD-npm-46)
 
-The Vite plugin compares the version of the executable (the `version` of `project`) with the version of the main package, and stops when they differ and `CANOA_BINARY` is not set (section 6.2). It compares before it looks at the errors of `project` (section 6.8, rule 1), because an executable of another version can report wrong errors. With the exact pins they differ only after a broken install, for example a platform package left from another version. `CANOA_BINARY` may name an executable of any version, so the check is off then. The Bun loader does not compare. (CD-npm-8)
+The Vite plugin compares the version of the executable (the `version` of `project`) with the version of the main package, and stops when they differ and `CANOA_BINARY` is not set (section 6.2). It compares before it looks at the errors of `project` (section 6.8, rule 1), because an executable of another version can report wrong errors. With the exact pins they differ only after a broken install, for example a platform package left from another version. `CANOA_BINARY` may name an executable of any version, so the check is off then. The Bun loader does not ask the executable; the lookup of section 3.5, rule 7 compares the versions of the two packages for every user. (CD-npm-8)
 
 ### 4.2 The six executables
 
@@ -2001,7 +2010,7 @@ Not run: a build of the executables, static musl and glibc builds, macOS, Window
 | CD-npm-5 | The table of supported `tsc` versions is `canoa_host::SUPPORTED_TSC`. | `canoa_host` finds and runs `tsc`. |
 | CD-npm-6 | On a terminal, `create-canoa` asks for the missing folder, template and extension, then runs `canoa new` with the answers and its own arguments, and returns its status; without a terminal it asks nothing. | PRJ3: `npm create` asks, and `create-canoa` starts `canoa new <dir> --template <name>`; `canoa new` requires `--template` (`cli-and-projects.md`, section 4.13). |
 | CD-npm-7 | `npm/canoa` is TypeScript in `src/`, compiled by `tsc` to `lib/`; the launcher is JavaScript. | Node does not strip types inside `node_modules`. |
-| CD-npm-8 | The Vite plugin stops when the executable version differs from the package version, unless `CANOA_BINARY` is set; the Bun loader does not compare. | The exact pins make a difference a broken install. |
+| CD-npm-8 | The Vite plugin stops when the executable version differs from the package version, unless `CANOA_BINARY` is set; the lookup of the executable compares the two packages (section 3.5, rule 7). | The exact pins make a difference a broken install. |
 | CD-npm-9 | The release builds with Rust 1.98, the `rust-version` of the workspace. | The same tag gives the same executable later. |
 | CD-npm-10 | Windows builds link the C runtime statically (`+crt-static`). | No Visual C++ runtime on the machine is needed. |
 | CD-npm-11 | The glibc fallback targets glibc 2.28 with `cargo zigbuild`. | A wide range of Linux systems. |

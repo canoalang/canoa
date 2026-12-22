@@ -25,6 +25,14 @@ export function binaryPath() {
             "Or set CANOA_BINARY to the path of a canoa executable.",
         ].join("\n"));
     }
+    const { version } = require("../package.json");
+    const found = require(`${pkg}/package.json`).version;
+    if (found !== version) {
+        throw new Error([
+            `canoa: the package ${pkg} has the version ${found}, and canoa has the version ${version}.`,
+            "Remove node_modules and install again, or set CANOA_BINARY to the path of a canoa executable.",
+        ].join("\n"));
+    }
     const exe = path.join(dir, process.platform === "win32" ? "canoa.exe" : "canoa");
     return process.platform === "win32" && exe.length >= 248 ? `\\\\?\\${exe}` : exe;
 }

@@ -68,6 +68,11 @@ def check():
         assert json.loads(run(['node', str(installed), *args], status=7).stdout) == args
         meta = json.loads((installed.parent.parent / 'package.json').read_text())
         assert meta['optionalDependencies'] == {f'@canoa/cli-{platform}': '0.1.0'}
+        platform_meta = consumer / f'node_modules/@canoa/cli-{platform}/package.json'
+        text = platform_meta.read_text()
+        platform_meta.write_text(text.replace('"0.1.0"', '"0.0.9"'))
+        assert 'has the version 0.0.9' in run(['node', str(installed)], status=2).stderr
+        platform_meta.write_text(text)
         real = os.environ.get('CANOA_TEST_BINARY')
         if real:
             env['CANOA_BINARY'] = str(Path(real).resolve())
