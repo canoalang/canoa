@@ -1,0 +1,45 @@
+// A module variable changes in each way: a write, a compound write, a reference parameter, a closure, a method.
+import { shared, ratio, names, addHidden } from "./counts"
+
+let counter = 0
+let flag = false
+let letter: char = 'x'
+let small: u8 = 7
+let label = "start"
+let point = { x: 1, y: 2 }
+let best: int? = null
+let grid = [[1, 2], [3]]
+let later = compute()
+
+fn compute(): int {
+  counter += 5
+  return counter * 2
+}
+
+fn inc(&x: int) {
+  x += 1
+}
+
+fn swap(&a: int, &b: int) {
+  const t = a
+  a = b
+  b = t
+}
+
+export fn main() {
+  inc(&counter)
+  inc(&shared)
+  swap(&counter, &shared)
+  inc(&point.x)
+  inc(&grid[0][1])
+  const add = (n: int) => { counter += n }
+  add(4)
+  flag = !flag
+  small = 9
+  label += "!"
+  best = counter
+  names.push(label)
+  ratio *= 3.0
+  print(`${counter} ${shared} ${flag} ${letter} ${small} ${label} ${point.x} ${best ?? -1}`)
+  print(`${grid[0][1]} ${names.length} ${ratio} ${addHidden(2)} ${later}`)
+}

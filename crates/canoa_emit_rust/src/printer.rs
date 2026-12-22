@@ -607,7 +607,10 @@ impl Module<'_> {
                     self.lazy_state(w, cell);
                     return;
                 };
-                assert!(!cell.is_let, "a mutable state binding uses a cell");
+                if cell.is_let {
+                    self.plain_state(w, cell, init);
+                    return;
+                }
                 let func = Func {
                     type_params: Vec::new(),
                     name: cell.name.clone(),
@@ -648,6 +651,87 @@ impl Module<'_> {
             self.type_text(cell.ty, true)
         };
         format!("{vis}const {}: {ty}", rust_state_ident(self.ir, cell))
+    }
+
+    /// A `let` with a literal initializer has no state of a lazy cell (`targets/rust.md`, section 5.7). A number,
+    /// a `bool` or a `char` stands in the thread-local itself; any other value stays in a cell that is never
+    /// dropped, so that a borrow of it outlives the access.
+    fn plain_state(&self, w: &mut CodeWriter, cell: &canoa_ir::StateCell, init: &Expr) {
+        let function = Func {
+            type_params: Vec::new(),
+            name: cell.name.clone(),
+            vis: cell.vis,
+            params: Vec::new(),
+            result: cell.ty,
+            is_async: false,
+            isolation: canoa_ir::Isolation::Nonisolated,
+            kotlin_inline: false,
+            recursive: false,
+            entry: Default::default(),
+            native: None,
+            owner: None,
+            method: false,
+            locals: cell.locals.clone(),
+            labels: cell.labels.clone(),
+            body: Block::default(),
+        };
+        let body = Body::new(self, &function);
+        let ty = body.type_text(cell.ty, false);
+        let raw = rust_state_raw(self.ir, cell);
+        let scalar = matches!(
+            self.ir.types[cell.ty],
+            Type::Int | Type::Float | Type::Fixed(_) | Type::Bool | Type::Char
+        );
+        self.guard(w);
+        w.text(&format!("::std::thread_local! {{ static cn_cell_{raw}: "));
+        w.text(&if scalar {
+            format!("::std::cell::Cell<{ty}> = const {{ ::std::cell::Cell::new(")
+        } else {
+            format!("&'static ::std::cell::RefCell<{ty}> = ::std::boxed::Box::leak(::std::boxed::Box::new(::std::cell::RefCell::new(")
+        });
+        body.expected(w, init, At::Any, Want::Owned, cell.ty);
+        w.text(if scalar { ") }; }" } else { "))); }" });
+        let visibility = match cell.vis {
+            Vis::Private => "",
+            Vis::Export => "pub(crate) ",
+            Vis::Public => "pub ",
+        };
+        let check = self.rt("check_thread");
+        let mut access = |head: String, body: &str| {
+            w.newline();
+            self.guard(w);
+            w.text(&format!("{visibility}fn {head} {{ {check}(); {body} }}"));
+        };
+        let set = format!("cn_set_{raw}(cn_v: {ty})");
+        if scalar {
+            let change = self.rt("CnChange");
+            access(
+                format!("cn_get_{raw}() -> {ty}"),
+                &format!("cn_cell_{raw}.get()"),
+            );
+            access(
+                format!("cn_change_{raw}() -> {change}<{ty}>"),
+                &format!("{change}::new(&cn_cell_{raw})"),
+            );
+            access(set, &format!("cn_cell_{raw}.set(cn_v);"));
+            return;
+        }
+        let with = |body: &str| format!("cn_cell_{raw}.with(|cn_c| {body})");
+        access(
+            format!("cn_get_{raw}() -> {ty}"),
+            &with("cn_c.borrow().clone()"),
+        );
+        if self.ir.classes[cell.ty] != canoa_ir::TypeClass::Plain {
+            access(
+                format!("cn_view_{raw}() -> ::std::cell::Ref<'static, {ty}>"),
+                &with("cn_c.borrow()"),
+            );
+        }
+        access(
+            format!("cn_change_{raw}() -> ::std::cell::RefMut<'static, {ty}>"),
+            &with("cn_c.borrow_mut()"),
+        );
+        access(set, &format!("{};", with("*cn_c.borrow_mut() = cn_v")));
     }
 
     fn lazy_state(&self, w: &mut CodeWriter, cell: &canoa_ir::StateCell) {
@@ -2992,7 +3076,7 @@ impl<'a> Body<'a> {
     fn state_cell(&self, item: ItemRef) -> bool {
         match item {
             ItemRef::Own(id) => {
-                matches!(&self.m.ir.items[id.index()].kind, ItemKind::State(state) if matches!(state.init, canoa_ir::StateInit::Lazy(_)))
+                matches!(&self.m.ir.items[id.index()].kind, ItemKind::State(state) if state.is_let || matches!(state.init, canoa_ir::StateInit::Lazy(_)))
             }
             ItemRef::Other(id) => matches!(
                 self.m.ir.others[id].kind,

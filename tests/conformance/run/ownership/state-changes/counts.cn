@@ -1,0 +1,8 @@
+export let shared = 1
+export let ratio: float = 0.5
+export let names: string[] = ["a"]
+let hidden = 3
+export fn addHidden(n: int): int {
+  hidden += n
+  return hidden
+}

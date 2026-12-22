@@ -1108,6 +1108,36 @@ impl<T: Clone> CnCell<T> {
     }
 }
 
+/// One change in place of a number, a `bool` or a `char` of a module: the value goes back at the end.
+pub struct CnChange<T: Copy + 'static> {
+    cell: &'static std::thread::LocalKey<Cell<T>>,
+    value: T,
+}
+impl<T: Copy> CnChange<T> {
+    pub fn new(cell: &'static std::thread::LocalKey<Cell<T>>) -> Self {
+        Self {
+            cell,
+            value: cell.get(),
+        }
+    }
+}
+impl<T: Copy> std::ops::Deref for CnChange<T> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        &self.value
+    }
+}
+impl<T: Copy> std::ops::DerefMut for CnChange<T> {
+    fn deref_mut(&mut self) -> &mut T {
+        &mut self.value
+    }
+}
+impl<T: Copy> Drop for CnChange<T> {
+    fn drop(&mut self) {
+        self.cell.set(self.value);
+    }
+}
+
 #[derive(Clone, Copy)]
 struct CnTestContext {
     name: &'static str,
