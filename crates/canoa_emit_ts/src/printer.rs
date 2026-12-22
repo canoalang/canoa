@@ -133,6 +133,9 @@ enum Rt {
     Range,
     RangeReversed,
     RangeStep,
+    Writer,
+    Append,
+    Written,
 }
 
 const WRITER_TYPE: u128 = 1 << 121;
@@ -183,7 +186,7 @@ const RUNTIME_TYPES: [(canoa_ir::MadeName, &str, u128); 13] = [
     ),
 ];
 
-const RT_NAMES: [&str; 106] = [
+const RT_NAMES: [&str; 109] = [
     "cn_args",
     "cn_assert",
     "cn_convTrap",
@@ -290,6 +293,9 @@ const RT_NAMES: [&str; 106] = [
     "cn_range",
     "cn_rangeReversed",
     "cn_rangeStep",
+    "cn_writer",
+    "cn_append",
+    "cn_written",
 ];
 
 /// The runtime functions whose bits are set in `used`, in the order of the import.
@@ -4306,14 +4312,10 @@ impl<'a> Printer<'a> {
                 self.expr(w, fx, arg(call, 1));
                 w.text(")");
             }
-            Intrinsic::TextwriterConstruct => match call.args.first() {
-                Some(Arg::Value(source)) => {
-                    w.text("{ s: ");
-                    self.operand(w, fx, Opd::Expr(source), !self.atomic(source));
-                    w.text(".s }");
-                }
-                _ => w.text("{ s: \"\" }"),
-            },
+            Intrinsic::TextwriterConstruct => {
+                self.rt(w, Rt::Writer);
+                self.args(w, fx, call);
+            }
             Intrinsic::RangeNew | Intrinsic::RangeReversed | Intrinsic::RangeStep => {
                 self.rt(
                     w,
@@ -4333,17 +4335,20 @@ impl<'a> Printer<'a> {
                 w.text(")");
             }
             Intrinsic::TextwriterToString => {
-                self.operand(w, fx, Opd::Expr(arg(call, 0)), !self.atomic(arg(call, 0)));
-                w.text(".s");
+                self.rt(w, Rt::Written);
+                self.args(w, fx, call);
             }
             Intrinsic::TextwriterWrite => {
                 let Arg::Mut(place, _) = &call.args[0] else {
                     unreachable!()
                 };
                 let name = self.read_place(fx, place);
+                self.rt(w, Rt::Append);
+                w.text("(");
                 w.append(&name);
-                w.text(".s += ");
+                w.text(", ");
                 self.expr(w, fx, arg(call, 1));
+                w.text(")");
             }
             Intrinsic::MapClear | Intrinsic::SetClear => {
                 let Arg::Mut(place, _) = &call.args[0] else {
@@ -4511,7 +4516,7 @@ impl<'a> Printer<'a> {
                 self.args(w, fx, call);
             }
             Intrinsic::ResultOk | Intrinsic::ResultErr => {
-                let copied = self.ir.needs_value_copy(result);
+                let copied = self.ir.needs_value_copy(result) && !call.takes_payload();
                 if copied {
                     self.copy_start(w, result);
                 }
@@ -4604,6 +4609,18 @@ impl<'a> Printer<'a> {
                     },
                 );
                 self.args(w, fx, call);
+            }
+            Intrinsic::JsonStringify => {
+                let value = arg(call, 0);
+                // `JSON.stringify(undefined)` is `undefined`.
+                let optional = matches!(self.ty(value.ty), Type::Optional(_));
+                w.text(if optional {
+                    "(JSON.stringify("
+                } else {
+                    "JSON.stringify("
+                });
+                self.expr(w, fx, value);
+                w.text(if optional { ") ?? \"null\")" } else { ")" });
             }
             canoa_ir::json_intrinsics!() => {
                 self.rt(

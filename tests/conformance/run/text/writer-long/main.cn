@@ -1,0 +1,29 @@
+// A long text in many writes: the writer moves full pieces, also a piece that starts with U+0000.
+fn fill(&w: TextWriter, piece: string, n: int) {
+  for (const i of 0..<n) {
+    w.write(piece)
+    w.write(`${i};`)
+  }
+}
+
+fn digest(text: string): int {
+  let sum = 0
+  for (const c of text) {
+    sum = (sum * 31 + c.code) % 1000000007
+  }
+  return sum
+}
+
+export fn main() {
+  for (const piece of ["\0", "plain ", "é→😀 "]) {
+    let w = TextWriter()
+    fill(&w, piece, 5000)
+    const half = w.toString()
+    let other = w
+    fill(&w, piece, 5000)
+    other.write("end")
+    const whole = w.toString()
+    print(`${half.count()} ${digest(half)} ${whole.count()} ${digest(whole)}`)
+    print(`${other.toString() == `${half}end`} ${whole.startsWith(half)} ${w.toString() == whole}`)
+  }
+}

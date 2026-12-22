@@ -90,3 +90,34 @@ fn words(text: &str) -> impl Iterator<Item = &str> {
     text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '$'))
         .filter(|word| !word.is_empty())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{RUNTIME, printer};
+
+    /// `noUnusedLocals` of a strict project rejects a variable that the kept text only writes, unless it is exported.
+    /// The text of several functions is the union of their texts, so the texts of the single functions are enough.
+    #[test]
+    fn a_part_of_the_runtime_reads_each_private_variable_that_it_holds() {
+        for name in printer::runtime_names(u128::MAX) {
+            let text = used(RUNTIME, std::iter::once(name));
+            let code: String = items(&text).iter().map(|item| item.code).collect();
+            for variable in items(&text)
+                .iter()
+                .filter(|item| item.code.starts_with("let "))
+            {
+                let read = code.split(variable.name).skip(2).any(|after| {
+                    ![" = ", " += ", " -= "]
+                        .iter()
+                        .any(|write| after.starts_with(write))
+                });
+                assert!(
+                    read,
+                    "`{name}` keeps `{}` and does not read it",
+                    variable.name
+                );
+            }
+        }
+    }
+}

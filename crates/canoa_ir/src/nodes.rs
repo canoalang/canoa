@@ -2267,6 +2267,28 @@ pub struct Call {
     pub scratch: Scratch,
 }
 
+impl Call {
+    /// Whether this call of `Result.ok` or `Result.err` is consuming: its receiver is a new value or moves, so the
+    /// payload moves into the result (values-and-ownership, section 7.7).
+    pub fn takes_payload(&self) -> bool {
+        matches!(
+            self.callee,
+            Callee::Intrinsic(Intrinsic::ResultOk | Intrinsic::ResultErr)
+        ) && self.args[0].as_value().is_some_and(|receiver| {
+            matches!(
+                receiver.kind,
+                ExprKind::Use {
+                    how: Use::Store(StoreMark::Move),
+                    ..
+                } | ExprKind::Call(Call {
+                    callee: Callee::Fn(_) | Callee::Local(_),
+                    ..
+                })
+            )
+        })
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum HiddenKind {
     Derived(DerivedKind),

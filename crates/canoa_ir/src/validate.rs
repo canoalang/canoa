@@ -2568,6 +2568,12 @@ impl<'a, 'b> Visitor<'a, 'b> {
             self.is(e.ty, Type::Bytes, e.origin);
             return;
         }
+        if key == Intrinsic::JsonStringify {
+            let text = self.ir.types[e.ty] == Type::String;
+            let legal = self.ir.legal_for == Some(canoa_base::Target::Ts);
+            require(text && legal && args.len() == 1, "V3", e.origin);
+            return;
+        }
         if matches!(key, crate::json_intrinsics!()) {
             let runtime = |ty: TypeId, name: MadeName| matches!(self.ir.types[ty], Type::Named { decl, .. } if self.ir.decls[decl].name == Name::Made(name));
             let mut args = args.as_slice();

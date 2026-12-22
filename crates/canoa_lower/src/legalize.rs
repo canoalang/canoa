@@ -52,6 +52,9 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
     let mut ir = input.clone();
     crate::builders::run(&mut ir, caps.target);
     crate::lower::native_checks::run(&mut ir, caps.target);
+    if caps.target == Target::Ts {
+        crate::lower::stringify::run(&mut ir);
+    }
     let returned = if matches!(caps.target, Target::Ts | Target::Kotlin) {
         crate::store_back::run(&mut ir)
     } else {

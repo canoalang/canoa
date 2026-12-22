@@ -1,0 +1,43 @@
+// The types whose TypeScript memory shape is their JSON shape.
+import * as json from "std:json"
+
+type P = { id: int, name: string, note: string?, tag: string = "t" }
+type Pair<T> = { left: T, right: T }
+enum Raw: string { A = "a-raw", B = "b-raw" }
+enum Shape {
+  Circle(radius: float, label: string?),
+  Rect(width: float, height: float),
+  Empty,
+}
+
+type Tree = { name: string, below: Tree[] }
+
+fn deep(n: int): Tree {
+  return { below: n == 0 ? [] : [deep(n - 1)], name: `t"${n}` }
+}
+
+fn side(n: int): int {
+  print(`side ${n}`)
+  return n
+}
+
+export fn main() {
+  const a: P = { name: "x", id: side(1) }
+  const b: P = { tag: "z", note: "n", name: `y${side(2)}`, id: side(3) }
+  let c = a
+  c.note = "later"
+  const d = { ...b, note: null, id: 9 }
+  // The keys stand in the order of the declaration, however the source writes them.
+  print(json.encode([a, b, c, d]))
+  const p: Pair<int?> = { right: 1, left: null }
+  print(json.encode(p))
+  print(json.encode({ z: 1, a: [1.5, -0.0] }))
+  const s: Shape[] = [.Rect(1.0, 2.0), .Circle(1.0, null), .Empty]
+  print(json.encode(s))
+  print(json.encode([Raw.A, Raw.B]))
+  print(json.encode(deep(3)))
+  print(json.encode([1.0 / 0.0, 0.0 / 0.0, -1.5]))
+  const none: P? = null
+  print(json.encode<P?>(a))
+  print(json.encode(none))
+}

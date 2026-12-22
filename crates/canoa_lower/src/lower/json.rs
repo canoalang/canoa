@@ -1590,7 +1590,7 @@ struct Variant {
     fields: Vec<(Box<str>, i::TypeId)>,
 }
 
-fn is_null(default: &i::FieldDefault) -> bool {
+pub(super) fn is_null(default: &i::FieldDefault) -> bool {
     matches!(
         default,
         i::FieldDefault::Constant(i::Expr {

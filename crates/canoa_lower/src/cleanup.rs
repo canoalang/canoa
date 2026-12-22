@@ -747,7 +747,8 @@ fn expr(
                         | Intrinsic::TaskWait
                         | Intrinsic::TaskAll
                 )
-            ) {
+            ) && !call.takes_payload()
+            {
                 copy(value.ty);
             }
             if matches!(call.callee, Callee::Intrinsic(Intrinsic::ArrayFilled)) {

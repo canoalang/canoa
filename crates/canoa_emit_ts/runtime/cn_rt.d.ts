@@ -44,6 +44,8 @@ export declare function cn_toFixed(x: number, d: number): string;
 export declare function cn_charFrom(n: number): number;
 /** `a ** b` on two `int`: exact; traps for a negative exponent and when the result leaves the range. */
 export declare function cn_intPow(a: number, b: number): number;
+export declare let cn_mainDone: boolean;
+export declare let cn_unobserved: boolean;
 export declare function cn_start(keepAlive: boolean): void;
 export declare function cn_args(): string[];
 export declare function cn_end(status: number): void;
@@ -104,9 +106,11 @@ export type CnTest = {
     readonly line: number;
     readonly run: () => void | Promise<void>;
 };
+export declare let cn_testing: boolean;
 export declare function cn_failTest(message: string, line: number): void;
 export declare function cn_failTestEqual(actual: string, expected: string, line: number): void;
 export declare function cn_runTests(tests: readonly CnTest[]): Promise<void>;
+export declare let cn_probed: number;
 /** Whether the probe still writes: its lines stop after 1 MiB of text. */
 export declare function cn_probeOn(): boolean;
 /** The alias probe (TEST7, point 3): one line on standard error (ir, CD-ir-37). The lines wait in a buffer of
@@ -123,11 +127,21 @@ export type CnResult<T, E> = {
 };
 export declare function cn_resultOk<T, E>(value: CnResult<T, E>): T | undefined;
 export declare function cn_resultErr<T, E>(value: CnResult<T, E>): E | undefined;
-/** The opaque immutable failure value (ERR5). */
-/** The buffer of a `TextWriter` (STR4). */
+/**
+ * The buffer of a `TextWriter` (STR4): the text is `s + t`. One string that grows by `+=` is a chain of all the
+ * pieces, and the garbage collector walks the chain again and again. So the pieces go into the short tail `t`, and a
+ * full tail goes into `s` as one flat string: reading a unit makes it flat, and `u` keeps the unit, because an engine
+ * leaves out a read that nothing uses.
+ */
 export type CnTextWriter = {
     s: string;
+    t: string;
+    u: number;
 };
+export declare function cn_writer(from?: CnTextWriter): CnTextWriter;
+export declare function cn_append(w: CnTextWriter, text: string): void;
+export declare function cn_written(w: CnTextWriter): string;
+/** The opaque immutable failure value (ERR5). */
 export declare class CnError {
     private readonly cn_errorBrand;
     readonly name: string;
@@ -167,37 +181,33 @@ export type CnJsonValue = {
 export declare function cn_jsonQuote(text: string): string;
 /** `Bytes` as JSON text: Base64 with padding. */
 export declare function cn_jsonBase64(bytes: Uint8Array): string;
-/** One value of a text. The number of a value is its place in the list of the reader. */
-type CnJsonNode = {
-    /** 0 `null`, 1 a boolean, 2 a number, 3 a string, 4 an array, 5 an object, -1 an invalid text. */
-    kind: number;
-    depth: number;
-    /** The array or the object that holds the value, and its place there. */
-    parent: number;
-    place: number;
-    key: string;
-    /** The value of a leaf. */
-    value: unknown;
-    parts: number[];
-    /** Whether the value is read as a map. */
-    map: boolean;
-};
-/** The parsed text of `json.decode`; it keeps the first error. */
+/**
+ * The parsed text of `json.decode`; it keeps the first error. The generated code finishes one value before it asks
+ * for the next one, so the number of a value is its place on the way from the whole text: the parent of `n` is
+ * `n - 1`, and an item or a member of `n` takes the place `n + 1`.
+ */
 export type CnJsonReader = {
-    nodes: CnJsonNode[];
+    values: unknown[];
+    /** The index or the key of each value in its parent. */
+    places: (number | string)[];
+    /** The keys of each value that is read as a map. */
+    keys: (string[] | undefined)[];
+    /** Whether a string can hold half of a surrogate pair: the text has such an escape. */
+    halves: boolean;
+    valid: boolean;
     error: CnJsonError | undefined;
 };
 export declare function cn_jsonParse(text: string): CnJsonReader;
 /**
- * Opens an array (`expected` is -1, or the number of elements), a map (-2) or a record (-3), and gives its count;
- * -1 after an error.
+ * Opens an array (`expected` is -1, or the number of elements), a map (-2) or a record (-3), and gives its count (0
+ * for a record); -1 after an error.
  */
 export declare function cn_jsonOpen(r: CnJsonReader, at: number, expected: number): number;
 export declare function cn_jsonItem(r: CnJsonReader, at: number, index: number): number;
 export declare function cn_jsonKey(r: CnJsonReader, _at: number, part: number): string;
 /** The member with this name, or -1. */
 export declare function cn_jsonField(r: CnJsonReader, at: number, name: string): number;
-/** The kind of a value; a missing one is `null`. */
+/** The kind of a value; a missing one is `null`, and an invalid text has the kind -1. */
 export declare function cn_jsonKind(r: CnJsonReader, at: number): number;
 export declare function cn_jsonError(r: CnJsonReader): CnJsonError;
 export declare function cn_jsonMissing(r: CnJsonReader, at: number, name: string): CnJsonError;
@@ -260,4 +270,3 @@ export type CnRange = {
 export declare function cn_range(a: number, b: number, closed: boolean): CnRange;
 export declare function cn_rangeReversed(r: CnRange): CnRange;
 export declare function cn_rangeStep(r: CnRange, n: number): CnRange;
-export {};

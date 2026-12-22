@@ -16,6 +16,7 @@ mod owned;
 mod probe;
 mod result;
 mod sorting;
+pub(crate) mod stringify;
 mod testing;
 
 use canoa_base::{FileId, FxHashMap, IdVec, Idx, Span, Symbol};

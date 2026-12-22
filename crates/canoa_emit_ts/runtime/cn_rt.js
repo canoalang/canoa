@@ -269,8 +269,8 @@ function cn_fail(e) {
     cn_write(2, cn_utf8Encode(cn_line(e) + "\n"));
     return cn_process.exit(70);
 }
-let cn_mainDone = false;
-let cn_unobserved = false;
+export let cn_mainDone = false;
+export let cn_unobserved = false;
 let cn_live = 0;
 let cn_timer;
 function cn_noop() { }
@@ -429,9 +429,12 @@ export function cn_unreachable() {
     throw new Error("canoa: unreachable");
 }
 export function cn_strCount(s) {
-    let n = 0;
-    for (const _scalar of s)
-        n++;
+    if (!cn_surrogate.test(s))
+        return s.length;
+    let n = s.length;
+    for (let i = 0; i < s.length; i++)
+        if ((s.charCodeAt(i) & 0xfc00) === 0xdc00)
+            n--;
     return n;
 }
 // The methods of `string` by scalars (STR2, STR3; numbers-and-text, sections 9 and 10). A text with no
@@ -651,7 +654,7 @@ export function cn_arrExtreme(values, cmp, maximum) {
     return best;
 }
 let cn_currentTest;
-let cn_testing = false;
+export let cn_testing = false;
 let cn_testFailure;
 export function cn_failTest(message, line) {
     if (cn_currentTest !== undefined && cn_testFailure === undefined)
@@ -698,7 +701,7 @@ export async function cn_runTests(tests) {
 }
 let cn_probes = "";
 let cn_probing = false;
-let cn_probed = 0;
+export let cn_probed = 0;
 /** Whether the probe still writes: its lines stop after 1 MiB of text. */
 export function cn_probeOn() {
     return cn_probed < 1 << 20;
@@ -754,6 +757,21 @@ export function cn_testCheck(condition) {
 }
 export function cn_resultOk(value) { return value.kind === "Ok" ? value.value : undefined; }
 export function cn_resultErr(value) { return value.kind === "Err" ? value.error : undefined; }
+export function cn_writer(from) { return { s: from === undefined ? "" : cn_written(from), t: "", u: 0 }; }
+export function cn_append(w, text) {
+    w.t += text;
+    if (w.t.length > 16384) {
+        w.u = w.t.charCodeAt(0);
+        w.s += w.t;
+        w.t = "";
+    }
+}
+export function cn_written(w) {
+    w.s += w.t;
+    w.t = "";
+    return w.s;
+}
+/** The opaque immutable failure value (ERR5). */
 export class CnError {
     name;
     message;
@@ -805,6 +823,7 @@ function cn_jsonBytes(text) {
     }
     return bits === 0 ? out : undefined;
 }
+/** 0 `null`, 1 a boolean, 2 a number, 3 a string, 4 an array, 5 an object. */
 function cn_jsonKindOf(value) {
     if (value === null)
         return 0;
@@ -818,115 +837,99 @@ function cn_jsonKindOf(value) {
 }
 export function cn_jsonParse(text) {
     let root;
+    let valid = true;
     try {
         root = JSON.parse(text);
     }
     catch (e) {
         if (!(e instanceof SyntaxError))
             throw e;
-        const invalid = { kind: -1, depth: 1, parent: 0, place: 0, key: "", value: undefined, parts: [], map: false };
-        return { nodes: [invalid], error: undefined };
+        valid = false;
     }
-    const nodes = [];
-    const add = (value, depth, parent, place, key) => {
-        nodes.push({ kind: cn_jsonKindOf(value), depth, parent, place, key, value, parts: [], map: false });
-    };
-    add(root, 1, 0, 0, "");
-    // The list grows while the loop reads it, so no depth is a problem. `JSON.parse` already kept the last of two
-    // members with one name, in the order of a map.
-    for (let at = 0; at < nodes.length; at += 1) {
-        const node = nodes[at];
-        if (node.kind === 4) {
-            for (const [place, value] of node.value.entries()) {
-                node.parts.push(nodes.length);
-                add(value, node.depth + 1, at, place, "");
-            }
-        }
-        else if (node.kind === 5) {
-            const members = node.value;
-            for (const key of Object.keys(members)) {
-                node.parts.push(nodes.length);
-                add(members[key], node.depth + 1, at, node.parts.length - 1, key);
-            }
-        }
-    }
-    return { nodes, error: undefined };
+    return { values: [root], places: [0], keys: [undefined], halves: /\\u[dD]/.test(text), valid, error: undefined };
 }
-function cn_jsonNode(r, at) { return r.nodes[at]; }
 function cn_jsonPath(r, at) {
-    let path = "";
-    for (let index = at; index !== 0;) {
-        const node = cn_jsonNode(r, index);
-        const parent = cn_jsonNode(r, node.parent);
-        path = (parent.kind === 4 ? `[${node.place}]` : parent.map ? `[${JSON.stringify(node.key)}]` : `.${node.key}`) + path;
-        index = node.parent;
+    let path = "$";
+    for (let index = 1; index <= at; index += 1) {
+        const place = r.places[index];
+        path += typeof place === "number" ? `[${place}]` : r.keys[index - 1] === undefined ? `.${place}` : `[${JSON.stringify(place)}]`;
     }
-    return "$" + path;
+    return path;
 }
 function cn_jsonFail(r, at, message) {
     r.error ??= { message, path: cn_jsonPath(r, at) };
     return undefined;
 }
 function cn_jsonExpected(r, at, expected) {
-    const found = ["null", "a boolean", "a number", "a string", "an array", "an object"][cn_jsonNode(r, at).kind];
-    return cn_jsonFail(r, at, found === undefined ? "invalid JSON" : `expected ${expected}, found ${found}`);
-}
-function cn_jsonBroken(text) {
-    return /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(text);
+    if (!r.valid)
+        return cn_jsonFail(r, at, "invalid JSON");
+    const found = ["null", "a boolean", "a number", "a string", "an array", "an object"][cn_jsonKindOf(r.values[at])];
+    return cn_jsonFail(r, at, `expected ${expected}, found ${found}`);
 }
 /**
- * Opens an array (`expected` is -1, or the number of elements), a map (-2) or a record (-3), and gives its count;
- * -1 after an error.
+ * Opens an array (`expected` is -1, or the number of elements), a map (-2) or a record (-3), and gives its count (0
+ * for a record); -1 after an error.
  */
 export function cn_jsonOpen(r, at, expected) {
-    const node = cn_jsonNode(r, at);
-    const kind = expected < -1 ? 5 : 4;
-    const count = node.parts.length;
-    if (node.kind !== kind) {
-        cn_jsonExpected(r, at, kind === 5 ? "an object" : "an array");
+    const value = r.values[at];
+    const list = Array.isArray(value);
+    if (typeof value !== "object" || value === null || list !== expected >= -1) {
+        cn_jsonExpected(r, at, expected < -1 ? "an object" : "an array");
+        return -1;
     }
-    else if (expected === -2 && node.parts.some((part) => cn_jsonBroken(cn_jsonNode(r, part).key))) {
+    const keys = expected === -2 ? Object.keys(value) : undefined;
+    const count = list ? value.length : keys === undefined ? 0 : keys.length;
+    if (r.halves && keys !== undefined && !keys.every((key) => key.isWellFormed())) {
         cn_jsonFail(r, at, "half of a surrogate pair");
     }
-    else if (node.depth > 512) {
+    else if (at >= 512) {
         cn_jsonFail(r, at, "nesting deeper than 512");
     }
     else if (expected >= 0 && count !== expected) {
         cn_jsonFail(r, at, `expected ${expected} elements, found ${count}`);
     }
     else {
-        node.map = expected === -2;
+        r.keys[at] = keys;
         return count;
     }
     return -1;
 }
 export function cn_jsonItem(r, at, index) {
-    return cn_jsonNode(r, at).parts[index];
+    const value = r.values[at];
+    const key = r.keys[at]?.[index];
+    r.values[at + 1] = key === undefined ? value[index] : value[key];
+    r.places[at + 1] = key ?? index;
+    return at + 1;
 }
-export function cn_jsonKey(r, _at, part) { return cn_jsonNode(r, part).key; }
+export function cn_jsonKey(r, _at, part) { return r.places[part]; }
 /** The member with this name, or -1. */
 export function cn_jsonField(r, at, name) {
-    return cn_jsonNode(r, at).parts.find((part) => cn_jsonNode(r, part).key === name) ?? -1;
+    const members = r.values[at];
+    if (!Object.hasOwn(members, name))
+        return -1;
+    r.values[at + 1] = members[name];
+    r.places[at + 1] = name;
+    return at + 1;
 }
-/** The kind of a value; a missing one is `null`. */
-export function cn_jsonKind(r, at) { return at < 0 ? 0 : cn_jsonNode(r, at).kind; }
+/** The kind of a value; a missing one is `null`, and an invalid text has the kind -1. */
+export function cn_jsonKind(r, at) { return at < 0 ? 0 : r.valid ? cn_jsonKindOf(r.values[at]) : -1; }
 export function cn_jsonError(r) { return r.error ?? { message: "invalid JSON", path: "$" }; }
 export function cn_jsonMissing(r, at, name) {
     return { message: "missing field", path: `${cn_jsonPath(r, at)}.${name}` };
 }
 export function cn_jsonUnknown(r, at) {
-    const value = cn_jsonNode(r, at).value;
+    const value = r.values[at];
     const found = typeof value === "string" ? JSON.stringify(value) : String(value);
     return { message: `unknown variant ${found}`, path: cn_jsonPath(r, at) };
 }
 export function cn_jsonString(r, at) {
-    const value = cn_jsonNode(r, at).value;
+    const value = r.values[at];
     if (typeof value !== "string")
         return cn_jsonExpected(r, at, "a string");
-    return cn_jsonBroken(value) ? cn_jsonFail(r, at, "half of a surrogate pair") : value;
+    return r.halves && !value.isWellFormed() ? cn_jsonFail(r, at, "half of a surrogate pair") : value;
 }
 export function cn_jsonFloat(r, at) {
-    const value = cn_jsonNode(r, at).value;
+    const value = r.values[at];
     return typeof value === "number" ? value : cn_jsonExpected(r, at, "a number");
 }
 export function cn_jsonF32(r, at) {
@@ -945,7 +948,7 @@ export function cn_jsonWhole(r, at, low, high, name) {
 /** An `i64` or a `u64`. */
 export function cn_jsonWide(r, at, name) {
     let value;
-    if (cn_jsonNode(r, at).kind === 3) {
+    if (typeof r.values[at] === "string") {
         const text = cn_jsonString(r, at);
         if (text === undefined)
             return undefined;
@@ -955,7 +958,7 @@ export function cn_jsonWide(r, at, name) {
         value = BigInt(text.slice(0, 22));
     }
     else {
-        const number = cn_jsonNode(r, at).value;
+        const number = r.values[at];
         if (typeof number !== "number")
             return cn_jsonExpected(r, at, "a number or a string");
         if (!Number.isInteger(number))
@@ -966,7 +969,7 @@ export function cn_jsonWide(r, at, name) {
     return fits ? value : cn_jsonFail(r, at, `out of range for ${name}`);
 }
 export function cn_jsonBool(r, at) {
-    const value = cn_jsonNode(r, at).value;
+    const value = r.values[at];
     return typeof value === "boolean" ? value : cn_jsonExpected(r, at, "a boolean");
 }
 export function cn_jsonChar(r, at) {

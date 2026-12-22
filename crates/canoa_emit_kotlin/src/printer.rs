@@ -4197,7 +4197,7 @@ impl Printer<'_> {
                 w.text(")");
             }
             Intrinsic::ResultOk | Intrinsic::ResultErr => {
-                let copied = self.ir.needs_value_copy(result);
+                let copied = self.ir.needs_value_copy(result) && !call.takes_payload();
                 if copied {
                     self.copy_start(w, result);
                 }

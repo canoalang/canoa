@@ -180,6 +180,8 @@ pub enum Intrinsic {
     JsonMissing,
     JsonUnknown,
     JsonQuote,
+    /// `JSON.stringify` of a value whose memory shape is its wire shape: TypeScript only.
+    JsonStringify,
     JsonBase64,
     HttpHeadersConstruct,
     HttpHeadersGet,
@@ -279,6 +281,7 @@ static JSON_ERROR: IntrinsicInfo = global("json.error", &[PLAIN], Effect::Effect
 static JSON_MISSING: IntrinsicInfo = global("json.missing", &[PLAIN, PLAIN, PLAIN], Effect::Effect);
 static JSON_UNKNOWN: IntrinsicInfo = global("json.unknown", &[PLAIN, PLAIN], Effect::Effect);
 static JSON_QUOTE: IntrinsicInfo = global("json.quote", &[PLAIN], Effect::Pure);
+static JSON_STRINGIFY: IntrinsicInfo = global("json.stringify", &[PLAIN], Effect::Pure);
 static JSON_BASE64: IntrinsicInfo = global("json.base64", &[PLAIN], Effect::Pure);
 static HTTP_HEADERS_CONSTRUCT: IntrinsicInfo =
     global("http.headers.construct", &[PLAIN], Effect::Pure);
@@ -1081,6 +1084,7 @@ pub fn info(key: Intrinsic) -> &'static IntrinsicInfo {
         Intrinsic::JsonMissing => &JSON_MISSING,
         Intrinsic::JsonUnknown => &JSON_UNKNOWN,
         Intrinsic::JsonQuote => &JSON_QUOTE,
+        Intrinsic::JsonStringify => &JSON_STRINGIFY,
         Intrinsic::JsonBase64 => &JSON_BASE64,
         Intrinsic::HttpHeadersConstruct => &HTTP_HEADERS_CONSTRUCT,
         Intrinsic::HttpHeadersGet => &HTTP_HEADERS_GET,
@@ -1110,6 +1114,7 @@ macro_rules! json_intrinsics {
             | $crate::Intrinsic::JsonMissing
             | $crate::Intrinsic::JsonUnknown
             | $crate::Intrinsic::JsonQuote
+            | $crate::Intrinsic::JsonStringify
             | $crate::Intrinsic::JsonBase64
     };
 }
@@ -1133,7 +1138,7 @@ mod tests {
     use super::*;
     use Intrinsic as I;
 
-    const ALL: [Intrinsic; 171] = [
+    const ALL: [Intrinsic; 172] = [
         I::CorePrint,
         I::CoreAssert,
         I::CoreTestFail,
@@ -1297,6 +1302,7 @@ mod tests {
         I::JsonMissing,
         I::JsonUnknown,
         I::JsonQuote,
+        I::JsonStringify,
         I::JsonBase64,
         I::HttpHeadersConstruct,
         I::HttpHeadersGet,

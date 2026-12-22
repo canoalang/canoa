@@ -4008,6 +4008,7 @@ impl<'a> Body<'a> {
             Intrinsic::JsonUnknown => self.call_form(w, "cnJsonUnknown", args),
             Intrinsic::JsonQuote => self.call_form(w, "cnJsonQuote", args),
             Intrinsic::JsonBase64 => self.call_form(w, "cnJsonBase64", args),
+            Intrinsic::JsonStringify => unreachable!("V3: `JSON.stringify` is only on TypeScript"),
             Intrinsic::HttpHeadersConstruct => self.call_form(w, "cnHttpHeaders", args),
             Intrinsic::HttpHeadersGet => self.call_form(w, "cnHttpGet", args),
             Intrinsic::HttpHeadersSet => {

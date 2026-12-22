@@ -389,6 +389,7 @@ impl Module<'_> {
                         used_dictionary(argument, &mut used, &types);
                     }
                     let implicit_copy = match invocation.callee {
+                        _ if invocation.takes_payload() => None,
                         i::Callee::Intrinsic(
                             i::Intrinsic::ArraySlice
                             | i::Intrinsic::ArrayConcat
@@ -607,6 +608,7 @@ pub(crate) fn mark_hidden_usage(ir: &mut i::FileIr) {
                     ..
                 } => Some(value.ty),
                 i::ExprKind::Call(invocation) => match invocation.callee {
+                    _ if invocation.takes_payload() => None,
                     i::Callee::Intrinsic(
                         i::Intrinsic::ArraySlice
                         | i::Intrinsic::ArrayConcat
