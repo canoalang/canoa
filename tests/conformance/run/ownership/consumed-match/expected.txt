@@ -1,0 +1,13 @@
+Editing({ title: "one", lines: ["a", "b"] }, false)
+Editing({ title: "one", lines: ["a", "b", "c false"] }, true)
+true
+keep one 3
+true
+Saved({ title: "one", lines: ["a", "b", "c false"] }, 3, "one")
+Editing({ title: "one", lines: ["z", "b", "c false"] }, true)
+Saved({ title: "one", lines: ["a", "b", "c false"] }, 3, "one")
+Empty
+Empty
+["one!", "next", "two n", "next", "one!", "next"]
+Pair(Pair(Leaf(3), Leaf(2)), Leaf(1))
+Pair(Leaf(1), Pair(Leaf(2), Leaf(3)))

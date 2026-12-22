@@ -1066,6 +1066,7 @@ impl<'a> File<'a> {
                     self_local: None,
                     consuming: &[],
                     constants: &Default::default(),
+                    taken: &Default::default(),
                 };
                 body.block(w, block);
                 w.text(")");
@@ -1089,6 +1090,7 @@ impl<'a> File<'a> {
                     self_local: None,
                     consuming: &[],
                     constants: &Default::default(),
+                    taken: &Default::default(),
                 };
                 body.expr(w, init);
             }
@@ -1913,6 +1915,7 @@ impl<'a> File<'a> {
                 self_local: f.method.then(|| f.params[0].local),
                 consuming: &consuming,
                 constants: &Default::default(),
+                taken: &Default::default(),
             };
             if f.calls_native() {
                 return self.native_body(w, f, &body);
@@ -2051,6 +2054,7 @@ impl<'a> File<'a> {
                 self_local: f.method.then(|| f.params[0].local),
                 consuming: &[],
                 constants: &Default::default(),
+                taken: &Default::default(),
             };
             let converted = |p: &canoa_ir::Param| {
                 let local = &f.locals[p.local];
@@ -2163,6 +2167,7 @@ impl<'a> File<'a> {
                     self_local: None,
                     consuming: &[],
                     constants: &Default::default(),
+                    taken: &Default::default(),
                 };
                 body.block(w, block);
                 w.text(")");
@@ -2213,6 +2218,7 @@ impl<'a> File<'a> {
                         self_local: None,
                         consuming: &[],
                         constants: &Default::default(),
+                        taken: &Default::default(),
                     };
                     body.expr(w, init);
                 }
@@ -2355,6 +2361,8 @@ struct Body<'a> {
     consuming: &'a [LocalId],
     /// The locals that may hold a value that swiftc knows.
     constants: &'a std::cell::RefCell<canoa_base::FxHashSet<LocalId>>,
+    /// The parts that the arms of a consumed `match` took over.
+    taken: &'a std::cell::RefCell<canoa_base::FxHashSet<LocalId>>,
 }
 
 impl<'a> Body<'a> {
@@ -3090,7 +3098,10 @@ impl<'a> Body<'a> {
                     Root::Local(id)
                         if *how == Use::Store(StoreMark::Move)
                             && match place.steps.first() {
-                                None => self.consuming.contains(&id),
+                                None => {
+                                    self.consuming.contains(&id)
+                                        || self.taken.borrow().contains(&id)
+                                }
                                 Some(step) => matches!(step, canoa_ir::Step::Payload { .. }),
                             } =>
                     {
@@ -3188,6 +3199,33 @@ impl<'a> Body<'a> {
                 .map(|part| self.scalar_pattern(part, ty))
                 .collect::<Vec<_>>()
                 .join(", "),
+            // The arms of a consumed `match` (section 9).
+            Pattern::Variant { variant, payload } => {
+                let variant =
+                    &self.file.ir.enum_variants(ty).expect("enum pattern")[*variant as usize];
+                let case = swift_name(&canoa_base::swift_variant_name(&plain_name(&variant.name)));
+                let binds = |part: &Pattern| matches!(part, Pattern::Bind { .. });
+                match payload {
+                    Some(parts) if parts.iter().any(binds) => {
+                        let parts: Vec<_> = (parts.iter().zip(&variant.fields))
+                            .map(|(part, field)| {
+                                let label = argument_label(&plain_name(&field.name));
+                                match part {
+                                    Pattern::Bind { local, mark } => {
+                                        if *mark == canoa_ir::BindMark::Moved {
+                                            self.taken.borrow_mut().insert(*local);
+                                        }
+                                        format!("{label}: let {}", self.local(*local))
+                                    }
+                                    _ => format!("{label}: _"),
+                                }
+                            })
+                            .collect();
+                        format!(".{case}({})", parts.join(", "))
+                    }
+                    _ => format!(".{case}"),
+                }
+            }
             _ => unreachable!("V14: non-scalar native pattern"),
         }
     }
@@ -3204,7 +3242,18 @@ impl<'a> Body<'a> {
             ),
         >,
     ) {
+        let arms: Vec<_> = arms.into_iter().collect();
         w.text("switch ");
+        // Only the arms of a consumed `match` name a variant; it ends its subject.
+        if arms
+            .iter()
+            .any(|(pattern, ..)| matches!(pattern, Pattern::Variant { .. }))
+            && let Some(local) = subject.whole_local()
+            && (self.locals[local].kind != canoa_ir::LocalKind::Param
+                || self.consuming.contains(&local))
+        {
+            w.text("consume ");
+        }
         self.tested(w, subject);
         w.text(" {");
         w.indented(|w| {

@@ -1,0 +1,106 @@
+// A `match` that takes its subject over: the arms move, copy, drop and rebuild the parts of the payload.
+type Draft = { title: string, lines: string[] }
+
+enum Doc { Empty, Editing(draft: Draft, dirty: bool), Saved(draft: Draft, revision: int, note: string) }
+
+enum Tree { Leaf(value: int), Pair(left: Tree, right: Tree) }
+
+fn draft(title: string): Draft {
+  return { title: title, lines: ["a", "b"] }
+}
+
+fn type(input: Doc, line: string): Doc {
+  const doc = input
+  match (doc) {
+    .Empty => {
+      return doc
+    }
+    .Editing(draft, dirty) => {
+      if (line == "") {
+        return doc
+      }
+      let next = draft
+      next.lines.push(`${line} ${dirty}`)
+      return .Editing(next, true)
+    }
+    .Saved(draft, _, _) => {
+      let next = draft
+      next.lines[0] = line
+      return .Editing(next, true)
+    }
+  }
+}
+
+fn save(doc: Doc, keep: bool): Doc {
+  match (doc) {
+    .Editing(draft, _) => {
+      const title = draft.title
+      if (keep) {
+        const same = doc
+        print(`keep ${title} ${draft.lines.length}`)
+        return same
+      }
+      return .Saved(draft, title.count(), title)
+    }
+    _ => {
+      return .Empty
+    }
+  }
+}
+
+fn titles(docs: Doc[]): string[] {
+  let out: string[] = []
+  for (const doc of docs) {
+    const one = doc
+    match (one) {
+      .Empty => {
+        continue
+      }
+      .Editing(draft, _) => {
+        let taken = draft
+        taken.title += "!"
+        out.push(taken.title)
+      }
+      .Saved(draft, revision, note) => {
+        if (revision > 4) {
+          break
+        }
+        out.push(`${draft.title} ${note}`)
+      }
+    }
+    out.push("next")
+  }
+  return out
+}
+
+fn mirror(tree: Tree): Tree {
+  match (tree) {
+    .Leaf(_) => {
+      return tree
+    }
+    .Pair(left, right) => {
+      return .Pair(mirror(right), mirror(left))
+    }
+  }
+}
+
+export fn main() {
+  const first = Doc.Editing(draft("one"), false)
+  const second = type(first, "c")
+  const third = type(second, "")
+  print(first)
+  print(second)
+  print(third == second)
+  const kept = save(second, true)
+  print(kept == second)
+  const saved = save(second, false)
+  print(saved)
+  print(type(saved, "z"))
+  print(saved)
+  print(save(saved, false))
+  print(type(.Empty, "x"))
+  print(titles([first, .Empty, .Saved(draft("two"), 1, "n"), second, .Saved(draft("three"), 9, "n"), first]))
+  const tree = Tree.Pair(.Leaf(1), .Pair(.Leaf(2), .Leaf(3)))
+  print(mirror(tree))
+  print(tree)
+}

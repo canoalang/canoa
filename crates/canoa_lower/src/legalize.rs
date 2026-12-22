@@ -1,3 +1,4 @@
+mod consumed;
 mod matching;
 
 use crate::Caps;
@@ -120,6 +121,13 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
                         &types,
                         &crate::locals::Quiet::conservative(&types),
                     );
+                }
+                if caps.target == Target::Swift {
+                    let schema = crate::matching::PatternTypes {
+                        types: &types,
+                        decls: &ir.decls,
+                    };
+                    consumed::run(func, schema, &classes);
                 }
                 let mut pass = Pass {
                     target: caps.target,
@@ -605,6 +613,18 @@ impl Pass<'_> {
                             );
                         }
                     }
+                }
+                // The arms bind the payload themselves (`consumed`).
+                StmtKind::Match {
+                    arms,
+                    consumed: true,
+                    ..
+                } if self.target == Target::Swift => {
+                    self.block_depth += 1;
+                    for arm in arms {
+                        self.block(&mut arm.body);
+                    }
+                    self.block_depth -= 1;
                 }
                 StmtKind::Match { subject, arms, .. } => {
                     let mut keep = scalar_arms(

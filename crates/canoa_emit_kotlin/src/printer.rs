@@ -2377,10 +2377,7 @@ impl Printer<'_> {
                 }
                 canoa_ir::Step::Index { index, .. } => {
                     let index_text = self.index_text(fx, index);
-                    if read
-                        && position == 0
-                        && self.root_class(fx, place.root).is_some()
-                    {
+                    if read && position == 0 && self.root_class(fx, place.root).is_some() {
                         // A read of an element of a list class (section 15.4).
                         text = format!("{text}.getAt(cnIndex({index_text}, {text}.size))");
                     } else if (read || position + 1 < place.steps.len())

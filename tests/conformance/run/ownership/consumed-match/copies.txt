@@ -1,0 +1,11 @@
+main.cn:28:23  copy  param-stored  one string  line
+main.cn:41:16  copy  param-stored  one Doc  same
+main.cn:43:21  copy  param-stored  one Draft  draft
+main.cn:43:43  copy  param-stored  one string  title
+main.cn:60:21  copy  param-stored  one Draft  draft
+main.cn:79:14  copy  param-stored  one Tree  tree
+main.cn:89:23  copy  used-later  one Doc  first
+main.cn:90:22  copy  used-later  one Doc  second
+main.cn:98:14  copy  used-later  one Doc  saved
+main.cn:102:17  copy  used-later  one Doc  first
+10 copies: used-later 4, param-stored 6
