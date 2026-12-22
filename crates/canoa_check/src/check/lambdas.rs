@@ -190,7 +190,7 @@ impl BodyCheck<'_, '_> {
         self.out.called_values = used
             .filter(|&id| self.function_type(self.out.exprs[id]))
             .filter_map(|id| match (&exprs[id], self.out.res[id]) {
-                (Expr::Lambda { .. }, _) => None,
+                (Expr::Lambda { .. }, _) | (_, Some(Res::Variant(..))) => None,
                 (Expr::Name(_), Some(Res::Local(local))) => match self.local_lambdas.get(&local) {
                     Some(lambda) if !self.out.lambda_values.contains(lambda) => None,
                     _ => Some((id, Some(local))),

@@ -471,7 +471,7 @@ fn a_lambda_at_a_called_argument_keeps_public_signatures_free() {
     let mut workspace = Workspace::new(1);
     workspace.set_text("canoa.json", Arc::from(r#"{"src":"src","targets":{"ts":{"platform":"node"},"rust":{},"swift":{"module":"LambdaApi"},"kotlin":{"platform":"jvm","package":"example"}}}"#));
     // A lambda bound to a name is a function value (VAL7), and its call is a cause of ASY3 ("Known cost").
-    workspace.set_text("src/api.cn", Arc::from("public fn transformed(value: int): int { const step = (x: int) => x + 1; return step(value) }\npublic fn mapped(xs: int[]): int[] { return xs.map((x) => x + 1) }"));
+    workspace.set_text("src/api.cn", Arc::from("public fn transformed(value: int): int { const step = (x: int) => x + 1; return step(value) }\npublic fn mapped(xs: int[]): int[] { return xs.map((x) => x + 1) }\npublic fn half(n: int): Result<int, string> { if (n % 2 == 0) { return .Ok(n.div(2)) }; return .Err(\"odd\") }"));
     let snapshot = workspace.snapshot();
     for target in [Target::Ts, Target::Rust, Target::Swift, Target::Kotlin] {
         let text = snapshot
@@ -484,6 +484,8 @@ fn a_lambda_at_a_called_argument_keeps_public_signatures_free() {
         };
         assert!(!entry("transformed").contains("[free]"), "{text}");
         assert!(entry("mapped").contains("[free]"), "{text}");
+        // `.Ok` and `.Err` build a value: they are no calls of a function value.
+        assert!(entry("half").contains("[free]"), "{text}");
         assert!(
             !text.contains("lambda"),
             "private lifted functions are not API entries: {text}"
