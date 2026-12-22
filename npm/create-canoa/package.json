@@ -1,0 +1,19 @@
+{
+  "name": "create-canoa",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Creates a Canoa project: npm create canoa@latest.",
+  "type": "module",
+  "bin": {
+    "create-canoa": "bin/create-canoa.js"
+  },
+  "files": [
+    "bin"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "canoa": "0.0.0"
+  }
+}

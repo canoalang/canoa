@@ -14,6 +14,15 @@ PLATFORMS = {f"{system}-{arch}" for system in ("linux", "darwin", "win32")
              for arch in ("x64", "arm64")}
 
 
+def stage(source, folder, version, **fields):
+    """Copy a package of this folder without its tools, with the version and the pins of the release."""
+    shutil.copytree(source, folder, ignore=shutil.ignore_patterns("node_modules", "lib", "test"))
+    metadata = json.loads((folder / "package.json").read_text())
+    metadata.pop("devDependencies", None)
+    metadata.update(fields, version=version)
+    (folder / "package.json").write_text(json.dumps(metadata, indent=2) + "\n")
+
+
 def prepare(destination, version, binaries):
     if not re.fullmatch(r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?", version):
         raise ValueError("version must be an exact semantic version")
@@ -37,14 +46,13 @@ def prepare(destination, version, binaries):
             raise ValueError(f"native executable version does not match package version {version}")
     destination.mkdir(parents=True, exist_ok=False)
     main = destination / "canoa"
-    shutil.copytree(ROOT / "canoa", main, ignore=shutil.ignore_patterns("node_modules", "lib"))
-    metadata = json.loads((main / "package.json").read_text())
-    metadata.pop("devDependencies", None)
-    metadata["version"] = version
-    metadata["optionalDependencies"] = {f"@canoa/cli-{platform}": version for platform in sorted(selected)}
-    (main / "package.json").write_text(json.dumps(metadata, indent=2) + "\n")
+    stage(ROOT / "canoa", main, version,
+          optionalDependencies={f"@canoa/cli-{platform}": version for platform in sorted(selected)})
     # Checked-in assets are verified by build.py; preparation never installs tools.
     shutil.copytree(ROOT / "canoa/lib", main / "lib")
+    starter = destination / "create-canoa"
+    stage(ROOT / "create-canoa", starter, version, dependencies={"canoa": version})
+    (starter / "bin/create-canoa.js").chmod(0o755)
     (main / "bin/canoa.js").chmod(0o755)
     for platform, binary in selected.items():
         system, arch = platform.split("-")

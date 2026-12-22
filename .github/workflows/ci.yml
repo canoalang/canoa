@@ -95,6 +95,7 @@ jobs:
         env:
           CANOA_TEST_BINARY: target/debug/canoa
         run: python3 ci/record.py npm-packages -- python3 -B npm/test_packages.py
+      - run: python3 ci/record.py npm-create -- python3 -B npm/create-canoa/test/test_create.py
       - run: python3 ci/record.py error-examples -- python3 -B ci/test_error_examples.py target/debug/canoa
       - run: python3 ci/record.py guides -- python3 -B ci/test_guides.py target/debug/canoa
       - run: python3 ci/record.py gate --report target/ci-evidence/gate-result.json -- ./ci/gate.sh m1 --fail-on-test-error

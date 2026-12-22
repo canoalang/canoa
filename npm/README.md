@@ -61,6 +61,20 @@ in `npm/canoa`, then run `python3 npm/build.py` to verify checked-in JavaScript
 and declarations (`--write` regenerates them). The same assets compile with the
 oldest and newest supported TypeScript endpoints. No install script is shipped.
 
-`create-canoa`, registry publication, six-platform binaries, and cross-host
-release execution remain pending. The foreign TypeScript editor engine belongs
-to M7; no TypeScript bridge package is needed.
+`create-canoa` is the package behind `npm create canoa`. On a terminal it asks for the folder, the template and the
+extension that the arguments leave out, then it starts `canoa new`. `python3 -B npm/create-canoa/test/test_create.py`
+checks it on a pseudo-terminal.
+
+## The rehearsal of a release
+
+`rehearse.py pack` makes every tarball and the file `SHA256SUMS`, and checks the content, the versions and the mode of
+each executable. `rehearse.py install` serves these tarballs from a registry on 127.0.0.1. Then `npm install canoa`
+must choose the package of this machine, and `npm create canoa` and `canoa check` must work:
+
+```sh
+python3 -B npm/rehearse.py pack dist/tarballs --version 0.1.0 --binary linux-x64=target/release/canoa
+python3 -B npm/rehearse.py install dist/tarballs
+```
+
+The workflow `packages.yml` does this for the six platforms, each on a machine of its own. It publishes nothing.
+The registry names, the license and the publication need a decision of the owner (O1, O2).
