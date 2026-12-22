@@ -1268,29 +1268,13 @@ private fun cnJsonBase64Bytes(text: String): ByteArray? {
     return if (bits == 0) out else null
 }
 
-/** One value of a text. The number of a value is its place in the list of the reader. */
-private class CnJsonNode(
-    /** 0 `null`, 1 a boolean, 2 a number, 3 a string, 4 an array, 5 an object, -1 an invalid text. */
-    @JvmField val kind: Int,
-    @JvmField val depth: Int,
-    /** The array or the object that holds the value, and its place there. */
-    @JvmField val parent: Int,
-    @JvmField val place: Int,
-    @JvmField val key: String,
-    /** The text of a string, or the text of any other leaf. */
-    @JvmField val text: String,
-) {
-    @JvmField val parts: ArrayList<Int> = ArrayList(0)
-    /** The members in the order of a map, once the value is read as one. */
-    @JvmField var entries: List<Int>? = null
-}
-
 private class CnJsonSyntax : Exception() {
     override fun fillInStackTrace(): Throwable = this
 }
 
-private class CnJsonParser(private val text: String) {
-    private var at = 0
+private const val CN_JSON_MARK = Int.MIN_VALUE
+
+private class CnJsonParser(private val text: String, private var at: Int = 0) {
     private fun fail(): Nothing = throw CnJsonSyntax()
     private fun peek(): Char = if (at < text.length) text[at] else '\u0000'
     private fun space() {
@@ -1319,120 +1303,230 @@ private class CnJsonParser(private val text: String) {
         if (!text.startsWith(word, at)) fail()
         at += word.length
     }
-    private fun string(): String {
+    private fun plain() {
+        while (at < text.length && text[at] >= ' ' && text[at] != '"' && text[at] != '\\') at += 1
+    }
+    private fun unit(): Int {
+        if (at + 4 > text.length) fail()
+        var unit = 0
+        repeat(4) {
+            val c = text[at++]
+            unit = unit * 16 + when (c) {
+                in '0'..'9' -> c - '0'
+                in 'a'..'f' -> c - 'a' + 10
+                in 'A'..'F' -> c - 'A' + 10
+                else -> fail()
+            }
+        }
+        return unit
+    }
+    /** Passes a string after its first quote, and tells whether it holds an escape. */
+    private fun skip(): Boolean {
+        var escaped = false
+        while (true) {
+            plain()
+            if (eat('"')) return escaped
+            if (!eat('\\') || at >= text.length) fail()
+            escaped = true
+            when (text[at++]) {
+                '"', '\\', '/', 'b', 'f', 'n', 'r', 't' -> {}
+                'u' -> unit()
+                else -> fail()
+            }
+        }
+    }
+    /** Passes the space and the colon after a key, and gives the place of the value. */
+    fun colon(): Int {
+        space()
+        if (!eat(':')) fail()
+        space()
+        return at
+    }
+    /** Passes the key of a member, and gives the place of the value. */
+    fun member(): Int {
+        at += 1
+        skip()
+        return colon()
+    }
+    /** The text of a valid string after its first quote. */
+    fun string(): String {
         val out = StringBuilder()
         while (true) {
             val from = at
-            while (at < text.length && text[at] >= ' ' && text[at] != '"' && text[at] != '\\') at += 1
+            plain()
             out.append(text, from, at)
             if (eat('"')) return out.toString()
-            if (!eat('\\') || at >= text.length) fail()
+            at += 1
             when (val escape = text[at++]) {
-                '"', '\\', '/' -> out.append(escape)
                 'b' -> out.append('\b')
                 'f' -> out.append('\u000c')
                 'n' -> out.append('\n')
                 'r' -> out.append('\r')
                 't' -> out.append('\t')
-                'u' -> {
-                    if (at + 4 > text.length) fail()
-                    var unit = 0
-                    repeat(4) {
-                        val c = text[at++]
-                        unit = unit * 16 + when (c) {
-                            in '0'..'9' -> c - '0'
-                            in 'a'..'f' -> c - 'a' + 10
-                            in 'A'..'F' -> c - 'A' + 10
-                            else -> fail()
-                        }
-                    }
-                    out.append(unit.toChar())
-                }
-                else -> fail()
+                'u' -> out.append(unit().toChar())
+                else -> out.append(escape)
             }
         }
     }
+
+    /**
+     * The values in the order of the text. `from` holds the first place of a value, or of the key before it, with
+     * the mark for an array or an object. `next` holds the value after the parts of an array or an object; for
+     * another value, the place after its last one, with the mark for a string with an escape.
+     */
+    @JvmField var from: IntArray = IntArray(16)
+    @JvmField var next: IntArray = IntArray(16)
+    @JvmField var size: Int = 0
+    /** Whether a key holds an escape. */
+    @JvmField var escaped: Boolean = false
+
+    private fun add(first: Int, end: Int) {
+        if (size == from.size) {
+            from = from.copyOf(cnGrow(size))
+            next = next.copyOf(cnGrow(size))
+        }
+        from[size] = first
+        next[size++] = end
+    }
     /** Reads the whole text without recursion, so no depth is a problem. */
-    fun nodes(): List<CnJsonNode> {
-        val nodes = ArrayList<CnJsonNode>()
-        val open = ArrayList<Int>()
+    fun nodes() {
+        // The arrays and the objects that hold the next value; an object has the mark.
+        var open = IntArray(16)
+        var depth = 0
+        space()
         while (true) {
-            space()
-            val parent = if (open.isEmpty()) -1 else open[open.size - 1]
-            var key = ""
-            if (parent >= 0 && nodes[parent].kind == 5) {
+            val first = at
+            if (depth > 0 && open[depth - 1] < 0) {
                 if (!eat('"')) fail()
-                key = string()
-                space()
-                if (!eat(':')) fail()
-                space()
+                if (skip()) escaped = true
+                colon()
             }
-            val from = at
-            var held = ""
-            val kind = when (peek()) {
-                'n' -> { word("null"); 0 }
-                't' -> { word("true"); 1 }
-                'f' -> { word("false"); 1 }
-                '"' -> { at += 1; held = string(); 3 }
-                '[' -> { at += 1; 4 }
-                '{' -> { at += 1; 5 }
-                else -> { number(); 2 }
-            }
-            if (kind == 1 || kind == 2) held = text.substring(from, at)
-            val index = nodes.size
-            nodes.add(CnJsonNode(kind, open.size + 1, maxOf(parent, 0), if (parent < 0) 0 else nodes[parent].parts.size, key, held))
-            if (parent >= 0) nodes[parent].parts.add(index)
-            if (kind >= 4) {
+            val c = peek()
+            if (c == '{' || c == '[') {
+                at += 1
                 space()
-                if (!eat(if (kind == 4) ']' else '}')) {
-                    open.add(index)
+                add(first or CN_JSON_MARK, size + 1)
+                if (!eat(if (c == '{') '}' else ']')) {
+                    if (depth == open.size) open = open.copyOf(cnGrow(depth))
+                    open[depth++] = if (c == '{') (size - 1) or CN_JSON_MARK else size - 1
                     continue
                 }
+            } else {
+                var mark = 0
+                when (c) {
+                    '"' -> { at += 1; if (skip()) mark = CN_JSON_MARK }
+                    'n' -> word("null")
+                    't' -> word("true")
+                    'f' -> word("false")
+                    else -> number()
+                }
+                add(first, at or mark)
             }
             // Closes each array and object that ends here.
             while (true) {
                 space()
-                if (open.isEmpty()) {
+                if (depth == 0) {
                     if (at != text.length) fail()
-                    return nodes
+                    return
                 }
-                if (eat(',')) break
-                if (!eat(if (nodes[open[open.size - 1]].kind == 4) ']' else '}')) fail()
-                open.removeAt(open.size - 1)
+                if (eat(',')) {
+                    space()
+                    break
+                }
+                val last = open[depth - 1]
+                if (!eat(if (last < 0) '}' else ']')) fail()
+                next[last and CN_JSON_MARK.inv()] = size
+                depth -= 1
             }
         }
     }
 }
 
-/** The parsed text of `json.decode`; it keeps the first error. */
-class CnJsonReader(text: String) {
-    private val nodes: List<CnJsonNode> = try {
-        CnJsonParser(text).nodes()
-    } catch (_: CnJsonSyntax) {
-        listOf(CnJsonNode(-1, 1, 0, 0, "", ""))
-    }
+/** A value that the program reads now. */
+private class CnJsonPlace {
+    @JvmField var node: Int = 0
+    /** The first place of the value in the text. */
+    @JvmField var from: Int = 0
+    /** The place in the array or in the map that holds the value. */
+    @JvmField var index: Int = 0
+    /** The place and the node of the next part to read. */
+    @JvmField var next: Int = 0
+    @JvmField var part: Int = 1
+    /** The members in the order of a map, once the value is read as one. */
+    @JvmField var entries: IntArray? = null
+}
+
+/**
+ * The parsed text of `json.decode`; it keeps the first error. The number of a value is its depth, so its parent has
+ * the number before it.
+ */
+class CnJsonReader(private val text: String) {
+    private val from: IntArray
+    private val next: IntArray
+    private val valid: Boolean
+    private val escaped: Boolean
+    private val places: ArrayList<CnJsonPlace> = arrayListOf(CnJsonPlace())
     private var failure: CnJsonError? = null
 
-    private fun path(at: Int): String {
-        val steps = ArrayList<String>()
-        var index = at
-        while (index != 0) {
-            val node = nodes[index]
-            val parent = nodes[node.parent]
-            steps.add(
-                if (parent.kind == 4) "[${node.place}]"
-                else if (parent.entries != null) "[${cnJsonQuote(node.key)}]"
-                else ".${node.key}",
-            )
-            index = node.parent
+    init {
+        val parser = CnJsonParser(text)
+        valid = try {
+            parser.nodes()
+            true
+        } catch (_: CnJsonSyntax) {
+            false
         }
-        return steps.asReversed().joinToString("", "$")
+        from = parser.from
+        next = parser.next
+        escaped = parser.escaped
+        if (valid) places[0].from = start(0)
+    }
+
+    private fun start(node: Int): Int = from[node] and CN_JSON_MARK.inv()
+    /** The node after this one and its parts. */
+    private fun after(node: Int): Int = if (from[node] < 0) next[node] else node + 1
+    private fun key(node: Int): String = CnJsonParser(text, start(node) + 1).string()
+    /** Makes a part of `parent` the value with the next number. */
+    private fun enter(parent: Int, node: Int, from: Int, index: Int): Long {
+        if (parent + 1 == places.size) places.add(CnJsonPlace())
+        val place = places[parent + 1]
+        place.node = node
+        place.from = from
+        place.index = index
+        place.next = 0
+        place.part = node + 1
+        place.entries = null
+        return parent + 1L
+    }
+    private fun kindOf(at: Int): Int {
+        if (!valid) return -1
+        return when (text[places[at].from]) {
+            'n' -> 0
+            't', 'f' -> 1
+            '"' -> 3
+            '[' -> 4
+            '{' -> 5
+            else -> 2
+        }
+    }
+    /** The text of a value that is not a string, an array or an object. */
+    private fun leaf(at: Int): String = text.substring(places[at].from, next[places[at].node])
+    private fun path(at: Int): String {
+        val path = StringBuilder("$")
+        for (step in 0 until at) {
+            val parent = places[step]
+            val place = places[step + 1]
+            if (text[parent.from] == '[') path.append('[').append(place.index).append(']')
+            else if (parent.entries != null) path.append('[').append(cnJsonQuote(key(place.node))).append(']')
+            else path.append('.').append(key(place.node))
+        }
+        return path.toString()
     }
     private fun fail(at: Long, message: String): Nothing? {
         if (failure == null) failure = CnJsonError(message, path(at.toInt()))
         return null
     }
-    private fun expected(at: Long, expected: String): Nothing? = when (nodes[at.toInt()].kind) {
+    private fun expected(at: Long, expected: String): Nothing? = when (kindOf(at.toInt())) {
         0 -> "null"
         1 -> "a boolean"
         2 -> "a number"
@@ -1455,23 +1549,35 @@ class CnJsonReader(text: String) {
     }
 
     fun string(at: Long): String? {
-        val node = nodes[at.toInt()]
-        if (node.kind != 3) return expected(at, "a string")
-        if (broken(node.text)) return fail(at, "half of a surrogate pair")
-        return node.text
+        if (kindOf(at.toInt()) != 3) return expected(at, "a string")
+        val place = places[at.toInt()]
+        val end = next[place.node]
+        if (end >= 0) return text.substring(place.from + 1, end - 1)
+        val held = CnJsonParser(text, place.from + 1).string()
+        return if (broken(held)) fail(at, "half of a surrogate pair") else held
     }
-    fun float(at: Long, expected: String = "a number"): Double? {
-        val node = nodes[at.toInt()]
-        return if (node.kind == 2) node.text.toDouble() else expected(at, expected)
-    }
+    fun float(at: Long, expected: String = "a number"): Double? =
+        if (kindOf(at.toInt()) == 2) leaf(at.toInt()).toDouble() else expected(at, expected)
     fun whole(at: Long, low: Long, high: Long, name: String): Long? {
-        val value = float(at) ?: return null
-        if (value.isInfinite() || value % 1.0 != 0.0) return fail(at, "not a whole number")
-        if (value < low.toDouble() || value > high.toDouble()) return fail(at, "out of range for $name")
-        return value.toLong()
+        if (kindOf(at.toInt()) != 2) return expected(at, "a number")
+        val place = places[at.toInt()]
+        val end = next[place.node]
+        val first = if (text[place.from] == '-') place.from + 1 else place.from
+        var value = 0L
+        var index = first
+        while (index < end && text[index] in '0'..'9' && index - first < 16) value = value * 10 + (text[index++] - '0')
+        if (index == end && index - first < 16) {
+            // At most 15 digits and no other part, the usual form of a whole number.
+            if (first != place.from) value = -value
+            return if (value < low || value > high) fail(at, "out of range for $name") else value
+        }
+        val wide = leaf(at.toInt()).toDouble()
+        if (wide.isInfinite() || wide % 1.0 != 0.0) return fail(at, "not a whole number")
+        if (wide < low.toDouble() || wide > high.toDouble()) return fail(at, "out of range for $name")
+        return wide.toLong()
     }
     fun wide(at: Long, name: String): java.math.BigInteger? {
-        val value = if (nodes[at.toInt()].kind == 3) {
+        val value = if (kindOf(at.toInt()) == 3) {
             val text = string(at) ?: return null
             val digits = text.removePrefix("-")
             if (digits.isEmpty() || digits.any { it !in '0'..'9' } || digits.length > 1 && digits[0] == '0') {
@@ -1487,10 +1593,8 @@ class CnJsonReader(text: String) {
         val fits = if (name == "i64") value.bitLength() < 64 else value.signum() >= 0 && value.bitLength() <= 64
         return if (fits) value else fail(at, "out of range for $name")
     }
-    fun bool(at: Long): Boolean? {
-        val node = nodes[at.toInt()]
-        return if (node.kind == 1) node.text == "true" else expected(at, "a boolean")
-    }
+    fun bool(at: Long): Boolean? =
+        if (kindOf(at.toInt()) == 1) text[places[at.toInt()].from] == 't' else expected(at, "a boolean")
     fun char(at: Long): Int? {
         val text = string(at) ?: return null
         if (text.isEmpty() || text.codePointCount(0, text.length) != 1) return fail(at, "expected one character")
@@ -1502,52 +1606,102 @@ class CnJsonReader(text: String) {
     }
 
     /** The members in the order of a decoded map (prelude 17.5, rule 4). */
-    private fun entries(node: CnJsonNode): List<Int> {
-        val members = LinkedHashMap<String, Int>()
-        for (part in node.parts) members[nodes[part].key] = part
+    private fun entries(members: Map<String, Int>): IntArray {
         fun index(key: String): Long? = key.toLongOrNull()?.takeIf { it in 0 until 4294967295L && it.toString() == key }
         val (indexed, named) = members.entries.partition { index(it.key) != null }
-        val entries = indexed.sortedBy { index(it.key) }.map { it.value } + named.map { it.value }
-        node.entries = entries
-        return entries
+        return (indexed.sortedBy { index(it.key) } + named).map { it.value }.toIntArray()
+    }
+    private fun members(node: Int): Map<String, Int> {
+        val members = LinkedHashMap<String, Int>()
+        var part = node + 1
+        while (part < next[node]) {
+            members[key(part)] = part
+            part = after(part)
+        }
+        return members
+    }
+    private fun count(node: Int): Int {
+        var count = 0
+        var part = node + 1
+        while (part < next[node]) {
+            count += 1
+            part = after(part)
+        }
+        return count
     }
     fun open(at: Long, expected: Long): Long {
-        val node = nodes[at.toInt()]
         val kind = if (expected < -1) 5 else 4
-        val count = node.parts.size
-        if (node.kind != kind) {
+        if (kindOf(at.toInt()) != kind) {
             expected(at, if (kind == 5) "an object" else "an array")
-        } else if (expected == -2L && node.parts.any { broken(nodes[it].key) }) {
+            return -1
+        }
+        val place = places[at.toInt()]
+        val members = if (expected == -2L) members(place.node) else null
+        val count = if (members != null) members.size else if (kind == 5) 0 else count(place.node)
+        if (escaped && members != null && members.keys.any { broken(it) }) {
             fail(at, "half of a surrogate pair")
-        } else if (node.depth > 512) {
+        } else if (at >= 512) {
             fail(at, "nesting deeper than 512")
         } else if (expected >= 0 && count.toLong() != expected) {
             fail(at, "expected $expected elements, found $count")
         } else {
-            return (if (expected == -2L) entries(node).size else count).toLong()
+            if (members != null) place.entries = entries(members)
+            return count.toLong()
         }
         return -1
     }
     fun item(at: Long, index: Long): Long {
-        val node = nodes[at.toInt()]
-        return (node.entries ?: node.parts)[index.toInt()].toLong()
+        val place = places[at.toInt()]
+        val wanted = index.toInt()
+        val entries = place.entries
+        if (entries != null) {
+            val node = entries[wanted]
+            return enter(at.toInt(), node, CnJsonParser(text, start(node)).member(), wanted)
+        }
+        if (wanted < place.next) {
+            place.next = 0
+            place.part = place.node + 1
+        }
+        while (place.next < wanted) {
+            place.next += 1
+            place.part = after(place.part)
+        }
+        val node = place.part
+        place.next = wanted + 1
+        place.part = after(node)
+        return enter(at.toInt(), node, start(node), wanted)
     }
-    fun key(part: Long): String = nodes[part.toInt()].key
-    fun field(at: Long, name: String): Long = nodes[at.toInt()].parts.lastOrNull { nodes[it].key == name }?.toLong() ?: -1
-    fun kind(at: Long): Long = if (at < 0) 0 else nodes[at.toInt()].kind.toLong()
+    fun key(part: Long): String = key(places[part.toInt()].node)
+    fun field(at: Long, name: String): Long {
+        val node = places[at.toInt()].node
+        var found = -1
+        var part = node + 1
+        while (part < next[node]) {
+            val key = start(part) + 1
+            val same = if (escaped) key(part) == name else text.startsWith(name, key) && text[key + name.length] == '"'
+            if (same) found = part
+            part = after(part)
+        }
+        if (found < 0) return -1
+        val key = start(found)
+        val value = if (escaped) CnJsonParser(text, key).member() else CnJsonParser(text, key + name.length + 2).colon()
+        return enter(at.toInt(), found, value, 0)
+    }
+    fun kind(at: Long): Long = if (at < 0) 0 else kindOf(at.toInt()).toLong()
     fun error(): CnJsonError = failure ?: CnJsonError("invalid JSON", "$")
     fun missing(at: Long, name: String): CnJsonError = CnJsonError("missing field", path(at.toInt()) + "." + name)
     fun unknown(at: Long): CnJsonError {
-        val node = nodes[at.toInt()]
-        val found = if (node.kind == 3) cnJsonQuote(node.text) else buildString { cnAppendFloat(this, node.text.toDouble()) }
+        val place = places[at.toInt()]
+        val found = if (kindOf(at.toInt()) == 3) cnJsonQuote(CnJsonParser(text, place.from + 1).string())
+        else buildString { cnAppendFloat(this, leaf(at.toInt()).toDouble()) }
         return CnJsonError("unknown variant $found", path(at.toInt()))
     }
 }
 
 fun cnJsonParse(text: String): CnJsonReader = CnJsonReader(text)
 /**
- * Opens an array (`expected` is -1, or the number of elements), a map (-2) or a record (-3), and gives its count;
- * -1 after an error.
+ * Opens an array (`expected` is -1, or the number of elements), a map (-2) or a record (-3), and gives its count (0
+ * for a record); -1 after an error.
  */
 fun cnJsonOpen(r: CnJsonReader, at: Long, expected: Long): Long = r.open(at, expected)
 fun cnJsonItem(r: CnJsonReader, at: Long, index: Long): Long = r.item(at, index)
