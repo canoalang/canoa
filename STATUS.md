@@ -1,5 +1,56 @@
 # Implementation status
 
+## Candidate for 0.1 (2026-12-22)
+
+Canoa is ready to use from this repository: `cargo install --path crates/canoa_cli --locked` installs the compiler,
+and [the course](website/learn/README.md) teaches the language in 34 chapters. This section is no sign-off and no
+release. `tests/gates/met.txt` stays empty, because every gate of M2 to M6 has an item that this machine cannot
+check. The sections below this one are older, and this one replaces what they say about the same item.
+
+**What was checked.** Host: Linux x64, Rust stable, Node 26.14, Swift 6.4.2, Java 25, Kotlin 2.4.10. Each script takes
+the path of a release build of `canoa`.
+
+| Item | Command | Result |
+| --- | --- | --- |
+| Unit and property tests | `cargo test --workspace --no-fail-fast` | 1,204 passed, 0 failed, 22 ignored |
+| Lints and format | `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --check` | clean |
+| Check cases | `canoa_conformance --case check` | 681 passed |
+| Run cases on four targets | `canoa_conformance --case conformance/run --mode <mode>`, for `normal`, `ownership-off`, `facts-conservative`, `probe` and `probe-off` | 628 passed in each mode, 0 failed, 2 skipped (names that Swift cannot hold, MOD5) |
+| Diagnostic codes | `ci/diagnostic-coverage.py --results <json>`, `ci/test_error_examples.py` | no code of 0.1 lacks a case or a page; 390 examples in 195 pages |
+| The course and the guides | `ci/test_guides.py --target ts --target rust --target swift --target kotlin` | 680 blocks checked, 490 programs run on four targets, 142 shell sessions |
+| Command line, services, editor | the 26 scripts of the Linux CI job | all pass |
+| Example projects | `ci/examples.sh` | 11 of 11; the TypeScript, Swift and Kotlin clients each give 27 replies equal to `examples/shared/contract.txt` |
+| npm packages, linux-x64 | `npm/test_packages.py`, and `npm/prepare.py` with an offline install | install, `canoa new` and `canoa test` pass; a missing package and a wrong version stop with status 2 |
+
+**What is not done, and who can do it.** The numbers are the task cards of
+[TASKS.md](docs/implementation/TASKS.md); 53 of 66 are closed.
+
+| Open item | Cards | Needs |
+| --- | --- | --- |
+| Every budget in time or memory, the solver time, the load test and L3 | M2-12, M2-16, M2-18, M3-01, M3-02, M4-05, M5-01, M5-11 | the machine `canoa-bench`; a run on another machine is no evidence |
+| The interval proofs of `int` and their kernels | M2-17, M2-18 | the scoring of L8 by the language lead (M2-03) |
+| The Swift form of `text-scan` | M3-02 | the owner (C19) |
+| TypeScript 6.0.3 above 1 second | M5-11 | the owner (O19) |
+| The Swift example on macOS and in Xcode | M6-02 | a Mac with Xcode |
+| Packages for the other five platforms, the static Linux binary, signing | M6-05 | hosts for macOS, Windows and arm64; the owner for signing |
+| The npm names and the license | M6-05, M6-07 | the owner (O1, O2) |
+| The gates and the release | M6-06, M6-07 | every row above, then the owner. The tests of a public install need a publication |
+
+**Rollback.** Nothing is published, so a rollback is a checkout of an earlier commit and `cargo install` again. The
+output of an older compiler is replaced by its next `canoa build`. After a publication, the repair of a
+version is a new version with the exact pins of `spec/toolchain/npm-and-vite.md`, section 3.3.
+
+**Known limits.** The compiler is stricter or slower than the text in these places, and none gives a wrong result:
+
+- One name imported in two branches of `#if` that exclude each other is CN2001 (interop 7.3, rule 2 allows it for
+  declarations). Give the two imports different names, or put the `#if` in the imported module.
+- `.Ok(value)` with a foreign value is CN4301. Bind the value to a name with a written type first.
+- An append to a string in module state builds the text again on Rust and Swift, so a loop of `n` appends takes time in
+  `n * n`. Append to a local text, then assign it.
+- `canoa check --copies` does not list the copy that a value makes at the border to native code (interop 6.4).
+- A type with a wrong number of type arguments can give a second error where a value of it is used.
+- The language server has no rename, no find references and no inlay hints in 0.1 (editors-and-lsp 3.10).
+
 ## Local M2 work (2026-12-20)
 
 Uncommitted local work on top of `6a82859`; nothing here is a sign-off, and `tests/gates/met.txt` stays empty.
