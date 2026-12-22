@@ -451,7 +451,7 @@ fn import_names(ctx: &Ctx, import: NodeId, word: Span, list: &mut List) {
 }
 
 /// The expressions of the file whose span is `span`, those with a `res` first.
-fn exprs_at(file: &FileResult, span: Span) -> Vec<(BodyId, ExprId)> {
+pub(super) fn exprs_at(file: &FileResult, span: Span) -> Vec<(BodyId, ExprId)> {
     let mut found = Vec::new();
     for (body, spans) in file.hir.index.bodies.iter() {
         for (expr, at) in spans.exprs.iter() {
