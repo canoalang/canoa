@@ -12,7 +12,19 @@ fn a_message_names_what_the_source_names() {
         (
             r#"{"src":"src","targets":{"ts":{"platform":"node"}}}"#,
             "export fn both(names: string[], open: bool): bool { return names.length && open }\n",
-            &["`names.length` is a `int`, not a `bool`. Write `names.length != 0`."],
+            &["`names.length` is an `int`, not a `bool`. Write `names.length != 0`."],
+        ),
+        // A value without a name.
+        (
+            r#"{"src":"src","targets":{"ts":{"platform":"node"}}}"#,
+            "export fn next(numbers: int[]): int { return numbers.at(0) + 1 }\n",
+            &["This expression can be `null`. Test for `null` first."],
+        ),
+        // One mistake, one message: the record has a field with an error, so its type has none of its own.
+        (
+            r#"{"src":"src","targets":{"ts":{"platform":"node"}}}"#,
+            "export type User = { name: string, email: string? }\nexport fn known(user: User?): string { const one = user ?? { name: \"guest\", email: null }; return one.name }\n",
+            &["Cannot tell the type of `null`. Write the type: `let name: string? = null`."],
         ),
         // The command reads no source file after an error in `canoa.json`, so `main` names no missing file.
         (

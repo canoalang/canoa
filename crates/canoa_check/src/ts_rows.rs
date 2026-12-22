@@ -5,7 +5,7 @@
 //! a file that has one, so a file with no error pays nothing.
 
 use canoa_base::{
-    CODES, Code, Diagnostic, FileId, Fix, Fixed, FxHashMap, Span, ts_forms::TS_LINES,
+    CODES, Code, Diagnostic, FileId, Fix, Fixed, FxHashMap, Severity, Span, ts_forms::TS_LINES,
 };
 use std::cell::OnceCell;
 
@@ -161,6 +161,30 @@ pub fn refine_ts_rows(
             }
         }
     }
+    // A type with `{error}` in it has a part with a diagnostic of its own (section 2.2), and only that one stays.
+    // Without one the part is not known yet.
+    let mut found = diagnostics.split_off(first);
+    let parts: Vec<Span> = (found.iter())
+        .filter(|(_, one)| one.severity == Severity::Error && error_type(&one.message).is_none())
+        .map(|(_, one)| one.span)
+        .collect();
+    found.retain_mut(|(_, one)| {
+        let inside = |part: &Span| one.span.start <= part.start && part.end <= one.span.end;
+        if error_type(&one.message).is_some() && parts.iter().any(inside) {
+            return false;
+        }
+        while let Some(at) = error_type(&one.message) {
+            one.message.replace_range(at..at + "{error}".len(), "...");
+        }
+        true
+    });
+    diagnostics.append(&mut found);
+}
+
+/// The place of `{error}` in a message, where it is a type and not the hole of a template.
+fn error_type(message: &str) -> Option<usize> {
+    let mut places = message.match_indices("{error}").map(|(at, _)| at);
+    places.find(|&at| !message[..at].ends_with('$'))
 }
 
 impl<'a> Rows<'a> {

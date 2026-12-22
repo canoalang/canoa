@@ -99,12 +99,29 @@ pub(crate) fn diag(name: &str, span: Span, message: impl Into<String>) -> Diagno
         code,
         severity,
         span,
-        message: message.into(),
+        message: wording(message.into()),
         labels: Vec::new(),
         notes: Vec::new(),
         fixes: Vec::new(),
         unnecessary: false,
     }
+}
+
+/// A message whose parts come from the program: the article agrees with the type name, and a value without a
+/// name has no code marks.
+fn wording(message: String) -> String {
+    let mut text = message.replace("`this expression`", "this expression");
+    if text.starts_with("this expression") {
+        text.replace_range(..1, "T");
+    }
+    let mut from = 0;
+    while let Some(at) = text[from..].find(" a `") {
+        from += at + 4;
+        if text[from..].starts_with(['a', 'e', 'i', 'o', 'A', 'E', 'I', 'O']) {
+            text.insert(from - 2, 'n');
+        }
+    }
+    text
 }
 
 /// W2: a copy in every round of a loop (`language/values-and-ownership.md`, section 10.2). The note gives the

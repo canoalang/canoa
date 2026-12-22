@@ -1,1 +1,1 @@
-`xs.first()` is a `int?`, not a `bool`. Write `xs.first() != null`.
+`xs.first()` is an `int?`, not a `bool`. Write `xs.first() != null`.

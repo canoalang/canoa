@@ -1,1 +1,1 @@
-`xs` is a `int[]`, not a `bool`. Write `xs.length > 0`.
+`xs` is an `int[]`, not a `bool`. Write `xs.length > 0`.

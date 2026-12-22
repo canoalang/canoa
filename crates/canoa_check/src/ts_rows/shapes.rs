@@ -333,9 +333,9 @@ impl<'a> Rows<'a> {
             _ => return None,
         };
         let hole = self.hole(at.span(id), "x");
-        let (_, ty) = found.rsplit_once("` is a `")?;
+        let (_, ty) = found.rsplit_once(" is ")?;
         let mut row = Row::new("ts-truthy", form, &[("x", &hole)]);
-        row.message = format!("`{hole}` is a `{ty} {}", row.message);
+        row.message = format!("`{hole}` is {ty} {}", row.message);
         let not = |id: ExprId| {
             at.body.exprs.iter().find_map(|(outer, expr)| {
                 matches!(expr, Expr::Unary(UnOp::Not, value) if *value == id).then_some(outer)

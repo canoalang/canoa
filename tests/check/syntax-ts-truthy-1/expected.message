@@ -1,1 +1,1 @@
-`count` is a `int`, not a `bool`. Write `count != 0`.
+`count` is an `int`, not a `bool`. Write `count != 0`.
