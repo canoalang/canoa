@@ -1,0 +1,19 @@
+{ items: ["x", "p", "y"], total: 10 }
+["a!", "x", "q"]
+1
+xa!
+435
+31
+top
+gtop
+3
+{ size: 6, limit: 4, count: 1 }
+1020
+top
+{ size: 6, limit: 6, count: 6 }
+11
+1004
+7
+3
+{ width: 2, height: 7 }
+719

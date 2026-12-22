@@ -4,7 +4,7 @@
 
 use std::cell::Cell;
 
-use canoa_base::{Fixed, IdVec, Idx, Span, Target};
+use canoa_base::{Fixed, FxHashSet, IdVec, Idx, Span, Target};
 use canoa_ir::{
     Arg, ArmValue, AssignOp, BinOp, Block, Call, Callee, CodeWriter, CounterMark, EmitOptions,
     Expr, ExprKind, FileIr, Func, ImportName, Intrinsic, ItemKind, ItemRef, LabelId, Lit, Local,
@@ -24,11 +24,13 @@ pub(crate) const SUPPRESS: &str = "@file:Suppress(\"UNCHECKED_CAST\", \"USELESS_
 /// Prints one module; gives its file and the parts of the runtime that it uses.
 pub(crate) fn print_module(ir: &FileIr, options: &EmitOptions) -> (OutputFile, u64) {
     let needs = Cell::new(0);
+    let members = member_names(ir);
     let printer = Printer {
         ir,
         options,
         needs: &needs,
         type_params: &[],
+        members: &members,
     };
     let mut w = CodeWriter::new(INDENT);
     w.text(&header_line(&ir.source.file));
@@ -144,6 +146,7 @@ pub(crate) fn extern_head(ir: &FileIr, func: &Func) -> String {
         options: &options,
         needs: &Cell::default(),
         type_params: &func.type_params,
+        members: &FxHashSet::default(),
     };
     printer.function_head(func)
 }
@@ -709,9 +712,69 @@ struct Printer<'a> {
     options: &'a EmitOptions,
     needs: &'a Cell<u64>,
     type_params: &'a [canoa_ir::TypeParam],
+    /// The names of [`member_names`].
+    members: &'a FxHashSet<String>,
+}
+
+fn unhidden(name: &str) -> String {
+    format!("cn_u_{}", name.trim_matches('`'))
+}
+
+/// The names that a type of the module with an `impl` has inside its body: its own members, and those of the
+/// Kotlin class.
+fn member_names(ir: &FileIr) -> FxHashSet<String> {
+    let owners: FxHashSet<_> = (ir.items.iter())
+        .filter_map(|item| match &item.kind {
+            ItemKind::Fn(func) => func.owner,
+            ItemKind::State(cell) => cell.owner,
+            _ => None,
+        })
+        .collect();
+    let mut names = FxHashSet::default();
+    if owners.is_empty() {
+        return names;
+    }
+    names.extend(
+        "all clone compareTo entries equals finalize from hashCode name ordinal toString valueOf values"
+            .split(' ')
+            .map(str::to_owned),
+    );
+    for item in &ir.items {
+        match &item.kind {
+            ItemKind::Fn(func) if func.owner.is_some() => {
+                names.insert(member_spell(&func.name));
+            }
+            ItemKind::State(cell) if cell.owner.is_some() => {
+                names.insert(member_spell(&cell.name));
+            }
+            _ => {}
+        }
+    }
+    for owner in owners {
+        match &ir.decls[owner].kind {
+            canoa_ir::DeclKind::Record { fields } => {
+                names.extend(fields.iter().map(|field| spell(&field.name)))
+            }
+            canoa_ir::DeclKind::Enum { variants, .. } => {
+                names.extend(variants.iter().map(|variant| spell(&variant.name)))
+            }
+            _ => {}
+        }
+    }
+    names
 }
 
 impl Printer<'_> {
+    /// The name of a top-level item: a member with the same name hides it inside the type, so the module uses the
+    /// name of an import, `cn_u_<name>`. An import with another name also takes the first name away from the file.
+    fn unhidden(&self, name: String) -> String {
+        if self.members.contains(&name) {
+            unhidden(&name)
+        } else {
+            name
+        }
+    }
+
     fn type_name(&self, ty: &Type) -> String {
         kotlin_type_in(self.ir, ty, self.type_params)
     }
@@ -774,6 +837,25 @@ impl Printer<'_> {
                 ));
             }
         }
+        for item in &self.ir.items {
+            let name = match &item.kind {
+                ItemKind::Fn(func) if func.owner.is_none() => self.fn_name(func),
+                ItemKind::State(cell)
+                    if cell.owner.is_none() && matches!(cell.init, StateInit::Constant(_)) =>
+                {
+                    spell(&cell.name)
+                }
+                _ => continue,
+            };
+            if self.members.contains(&name) {
+                w.newline();
+                w.text(&format!(
+                    "import {}.{name} as {}",
+                    package(&self.ir.module, self.options),
+                    unhidden(&name)
+                ));
+            }
+        }
         for import in &self.ir.imports {
             for name in &import.names {
                 if let ImportName::Type(id) = name {
@@ -810,7 +892,7 @@ impl Printer<'_> {
                     package(&other.module, self.options)
                 ));
                 if let Some(local) = &other.local_name {
-                    w.text(&format!(" as {}", spell(local)));
+                    w.text(&format!(" as {}", self.unhidden(spell(local))));
                 }
             }
         }
@@ -825,6 +907,7 @@ impl Printer<'_> {
             options: self.options,
             needs: self.needs,
             type_params: &declaration.type_params,
+            members: self.members,
         };
         scope.type_declaration_scoped(w, id);
     }
@@ -1137,9 +1220,15 @@ impl Printer<'_> {
             && let Some(local) = &self.ir.others[id].local_name
             && !matches!(&self.ir.others[id].kind, OtherKind::Fn(func) if func.owner.is_some())
         {
-            return spell(local);
+            return self.unhidden(spell(local));
         }
-        self.fn_name(self.func_of(item))
+        let func = self.func_of(item);
+        let name = self.fn_name(func);
+        if func.owner.is_some() {
+            name
+        } else {
+            self.unhidden(name)
+        }
     }
 
     fn func_of(&self, item: ItemRef) -> &Func {
@@ -1165,6 +1254,7 @@ impl Printer<'_> {
             options: self.options,
             needs: self.needs,
             type_params: &func.type_params,
+            members: self.members,
         };
         scope.func_scoped(w, func);
     }
@@ -2219,7 +2309,7 @@ impl Printer<'_> {
                     if let Root::State(ItemRef::Other(id)) = place.root
                         && let Some(local) = &self.ir.others[id].local_name
                     {
-                        let local = spell(local);
+                        let local = self.unhidden(spell(local));
                         if lazy {
                             self.need(CELL);
                             format!("{local}().value")
@@ -2230,7 +2320,7 @@ impl Printer<'_> {
                         self.need(CELL);
                         format!("cn_get_{}().value", raw(name))
                     } else {
-                        spell(name)
+                        self.unhidden(spell(name))
                     }
                 }
             },

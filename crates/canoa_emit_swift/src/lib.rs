@@ -66,9 +66,12 @@ pub fn emit(ir: &FileIr, options: &EmitOptions) -> Output {
         .collect();
     let keys = ir.key_parameters();
     let attrs = std::cell::Cell::default();
+    let members = member_names(ir);
     let file = File {
         attrs: &attrs,
         keys: &keys,
+        members: &members,
+        in_member: false,
         ir,
         type_params: &[],
         prefix: &prefix,
@@ -140,6 +143,7 @@ pub fn emit(ir: &FileIr, options: &EmitOptions) -> Output {
             w.text("#endif");
         }
     }
+    file.unhidden_items(&mut w);
     w.newline();
     // MOD5: one file `<path with dots>.cn.swift` in the one Swift module.
     let path = format!("{prefix}{}.cn.swift", ir.module.replace('/', "."));
@@ -329,6 +333,8 @@ pub fn print_api(api: &FileIr) -> String {
     let file = File {
         attrs: &attrs,
         keys: &keys,
+        members: &FxHashSet::default(),
+        in_member: false,
         ir: api,
         type_params: &[],
         prefix: "",
@@ -431,6 +437,10 @@ fn access(f: &Func) -> &'static str {
     }
 }
 
+fn unhidden(name: &str) -> String {
+    format!("cn_u_{}", name.trim_matches('`'))
+}
+
 /// One module: the IR and the prefix of the name space.
 #[derive(Clone, Copy)]
 struct File<'a> {
@@ -443,9 +453,155 @@ struct File<'a> {
     prefix: &'a str,
     uses_async: bool,
     type_params: &'a [canoa_ir::TypeParam],
+    /// The names of [`member_names`], and whether the printer is inside a type, where they hide top-level names.
+    members: &'a FxHashSet<String>,
+    in_member: bool,
+}
+
+/// The names that a type of the module with an `impl` has inside its body: its own members, and those of the
+/// protocols that Swift writes.
+fn member_names(ir: &FileIr) -> FxHashSet<String> {
+    let owners: FxHashSet<_> = (ir.items.iter())
+        .filter_map(|item| match &item.kind {
+            ItemKind::Fn(f) => f.owner,
+            ItemKind::State(cell) => cell.owner,
+            _ => None,
+        })
+        .collect();
+    let mut names = FxHashSet::default();
+    if owners.is_empty() {
+        return names;
+    }
+    names.extend(["allCases", "hash", "hashValue", "rawValue"].map(str::to_owned));
+    let spell = |name| swift_name(&plain_name(name));
+    for item in &ir.items {
+        match &item.kind {
+            ItemKind::Fn(f) if f.owner.is_some() => {
+                names.insert(spell(&f.name));
+            }
+            ItemKind::State(cell) if cell.owner.is_some() => {
+                names.insert(spell(&cell.name));
+            }
+            _ => {}
+        }
+    }
+    for owner in owners {
+        match &ir.decls[owner].kind {
+            canoa_ir::DeclKind::Record { fields } => {
+                names.extend(fields.iter().map(|field| spell(&field.name)))
+            }
+            canoa_ir::DeclKind::Enum { variants, .. } => names.extend(
+                (variants.iter())
+                    .map(|variant| canoa_base::swift_variant_name(&plain_name(&variant.name)))
+                    .map(|name| swift_name(&name)),
+            ),
+            _ => {}
+        }
+    }
+    names
 }
 
 impl<'a> File<'a> {
+    /// The name of a top-level item inside a type: a member with the same name hides it, so it is the name of the
+    /// private item that [`File::unhidden_items`] writes.
+    fn unhidden(&self, name: String) -> String {
+        if self.in_member && self.members.contains(&name) {
+            unhidden(&name)
+        } else {
+            name
+        }
+    }
+
+    /// One private item `cn_u_<name>` for each top-level name of the module that a member can hide.
+    fn unhidden_items(&self, w: &mut CodeWriter) {
+        let start = |w: &mut CodeWriter, cfg: Option<&canoa_ir::NativeCond>| {
+            w.newline();
+            w.newline();
+            if let Some(cond) = cfg {
+                w.text(&format!("#if {}", cond.spell(&condition_name)));
+                w.newline();
+            }
+        };
+        let function = |w: &mut CodeWriter, f: &'a Func, name: &str| {
+            w.text(&self.head(f, &unhidden(name), "private ", false));
+            w.text(" { ");
+            if f.is_async {
+                w.text("await ");
+            }
+            let args: Vec<_> = (f.params.iter())
+                .map(|p| {
+                    let name = swift_name(&plain_name(&f.locals[p.local].name));
+                    match p.mode {
+                        ParamMode::Mut => format!("&{name}"),
+                        _ => name,
+                    }
+                })
+                .chain(self.metatypes(f).map(|(index, _)| format!("cn_m{index}")))
+                .collect();
+            w.text(&format!("{name}({}) }}", args.join(", ")));
+        };
+        let state = |w: &mut CodeWriter, name: &str, is_let: bool, ty: TypeId| {
+            let isolation = if is_let { "@MainActor" } else { "nonisolated" };
+            let body = if is_let {
+                format!("_read {{ yield {name} }} _modify {{ yield &{name} }}")
+            } else {
+                name.to_owned()
+            };
+            w.text(&format!(
+                "{isolation} private var {}: {} {{ {body} }}",
+                unhidden(name),
+                self.type_name(ty)
+            ));
+        };
+        for item in &self.ir.items {
+            let name = match &item.kind {
+                ItemKind::Fn(f) if f.owner.is_none() => self.fn_name(f),
+                ItemKind::State(cell) if cell.owner.is_none() => {
+                    self.state_name(&cell.name, cell.vis)
+                }
+                _ => continue,
+            };
+            if !self.members.contains(&name) {
+                continue;
+            }
+            start(w, item.cfg.as_ref());
+            match &item.kind {
+                ItemKind::Fn(f) => function(w, f, &name),
+                ItemKind::State(cell) => state(w, &name, cell.is_let, cell.ty),
+                _ => unreachable!("a named item"),
+            }
+            if item.cfg.is_some() {
+                w.newline();
+                w.text("#endif");
+            }
+        }
+        for (_, other) in self.ir.others.iter() {
+            let name = match &other.kind {
+                OtherKind::Fn(f) if f.owner.is_none() => self.fn_name(f),
+                OtherKind::State {
+                    owner: None,
+                    name,
+                    vis,
+                    ..
+                } => self.state_name(name, *vis),
+                _ => continue,
+            };
+            if !self.members.contains(&name) {
+                continue;
+            }
+            start(w, other.cfg.as_ref());
+            match &other.kind {
+                OtherKind::Fn(f) => function(w, f, &name),
+                OtherKind::State { is_let, ty, .. } => state(w, &name, *is_let, *ty),
+                OtherKind::Derived(_) => unreachable!("a named item"),
+            }
+            if other.cfg.is_some() {
+                w.newline();
+                w.text("#endif");
+            }
+        }
+    }
+
     fn ty(&self, ty: TypeId) -> &'a Type {
         &self.ir.types[ty]
     }
@@ -701,6 +857,7 @@ impl<'a> File<'a> {
     fn type_declaration(&self, w: &mut CodeWriter, id: canoa_ir::DeclId, origin: Origin) {
         let scope = File {
             type_params: &self.ir.decls[id].type_params,
+            in_member: true,
             ..*self
         };
         scope.type_declaration_and_conformances(w, id, origin);
@@ -1352,8 +1509,8 @@ impl<'a> File<'a> {
             Vis::Public => self.top(&format!("cn_b_{}", public_name(&f.name))),
             // The host function has the plain name in the same Swift module.
             _ if f.is_hosted(Target::Swift) => self.top(&format!("cn_x_{}", plain_name(&f.name))),
-            Vis::Private => self.top(&plain_name(&f.name)),
-            Vis::Export => self.top(&crate::text::export_name(&plain_name(&f.name))),
+            Vis::Private => self.unhidden(self.top(&plain_name(&f.name))),
+            Vis::Export => self.unhidden(self.top(&crate::text::export_name(&plain_name(&f.name)))),
         }
     }
 
@@ -1423,8 +1580,8 @@ impl<'a> File<'a> {
             Vis::Public if public_name(name) != plain_name(name) => {
                 self.top(&format!("cn_b_{}", public_name(name)))
             }
-            Vis::Public | Vis::Private => self.top(&plain_name(name)),
-            Vis::Export => self.top(&crate::text::export_name(&plain_name(name))),
+            Vis::Public | Vis::Private => self.unhidden(self.top(&plain_name(name))),
+            Vis::Export => self.unhidden(self.top(&crate::text::export_name(&plain_name(name)))),
         }
     }
 
@@ -1597,6 +1754,10 @@ impl<'a> File<'a> {
                     self.parameter_type(local.ty)
                 )
             })
+            .chain(
+                self.metatypes(f)
+                    .map(|(index, p)| format!("_ cn_m{index}: {}.Type", parameter_name(p))),
+            )
             .collect();
         let (value, throws) = if host {
             self.ir.native_result(f)
@@ -1615,10 +1776,7 @@ impl<'a> File<'a> {
             .enumerate()
             .skip(owner_k)
             .filter(|(index, _)| {
-                f.params
-                    .iter()
-                    .any(|p| self.contains_parameter(f.locals[p.local].ty, *index as u32))
-                    || self.contains_parameter(f.result, *index as u32)
+                self.in_signature(f, *index) || self.metatypes(f).any(|(found, _)| found == *index)
             })
             .collect();
         let mut keys = FxHashSet::default();
@@ -1678,10 +1836,33 @@ impl<'a> File<'a> {
         )
     }
 
+    /// Whether a parameter or the result of `f` has its type parameter `index`: then a call of Swift finds it.
+    fn in_signature(&self, f: &Func, index: usize) -> bool {
+        (f.params.iter().map(|p| f.locals[p.local].ty))
+            .chain([f.result])
+            .any(|ty| self.contains_parameter(ty, index as u32))
+    }
+
+    /// The type parameters of `f` that only its body names. Swift finds a type argument from the arguments, so
+    /// the function takes each of them as one more argument, `T.self`.
+    fn metatypes<'f>(
+        &'f self,
+        f: &'f Func,
+    ) -> impl Iterator<Item = (usize, &'f canoa_ir::TypeParam)> + 'f {
+        let owner_k = f
+            .owner
+            .map_or(0, |decl| self.ir.decls[decl].type_params.len());
+        (f.type_params.iter().enumerate())
+            .skip(owner_k)
+            .filter(|(index, _)| {
+                f.vis != Vis::Public && !f.is_hosted(Target::Swift) && !self.in_signature(f, *index)
+            })
+    }
+
     fn contains_parameter(&self, ty: TypeId, index: u32) -> bool {
         match self.ty(ty) {
             Type::Param(found) => *found == index,
-            Type::Optional(inner) | Type::Array(inner) | Type::Set(inner) => {
+            Type::Optional(inner) | Type::Array(inner) | Type::Set(inner) | Type::Cell(inner) => {
                 self.contains_parameter(*inner, index)
             }
             Type::Map(key, value) => {
@@ -1703,6 +1884,7 @@ impl<'a> File<'a> {
     fn func(&self, w: &mut CodeWriter, f: &'a Func, origin: Origin) {
         let scope = File {
             type_params: &f.type_params,
+            in_member: f.owner.is_some(),
             ..*self
         };
         scope.func_scoped(w, f, origin);
@@ -2683,7 +2865,11 @@ impl<'a> Body<'a> {
                     unreachable!("a function value")
                 };
                 let taken = func.params.len() - captures.len();
-                if captures.is_empty() && taken == params.len() {
+                // A function value has the type parameters of the function around it.
+                let metatypes: Vec<_> = (self.file.metatypes(func))
+                    .map(|(_, p)| format!("{}.self", parameter_name(p)))
+                    .collect();
+                if captures.is_empty() && taken == params.len() && metatypes.is_empty() {
                     return w.text(&name);
                 }
                 let list: Vec<_> = params
@@ -2711,6 +2897,12 @@ impl<'a> Body<'a> {
                         w.text(", ");
                     }
                     self.expr(w, value);
+                }
+                for (index, metatype) in metatypes.iter().enumerate() {
+                    if func.params.len() + index != 0 {
+                        w.text(", ");
+                    }
+                    w.text(metatype);
                 }
                 w.text(") }");
             }
@@ -3120,6 +3312,10 @@ impl<'a> Body<'a> {
 
     /// `name(a, b)`: an argument needs no parentheses.
     fn call_form(&self, w: &mut CodeWriter, name: &str, args: &[Operand]) {
+        self.call_with(w, name, args, &[]);
+    }
+
+    fn call_with(&self, w: &mut CodeWriter, name: &str, args: &[Operand], metatypes: &[String]) {
         w.text(name);
         w.text("(");
         for (i, a) in args.iter().enumerate() {
@@ -3127,6 +3323,12 @@ impl<'a> Body<'a> {
                 w.text(", ");
             }
             self.operand(w, *a, Class::Other);
+        }
+        for (i, metatype) in metatypes.iter().enumerate() {
+            if args.len() + i > 0 {
+                w.text(", ");
+            }
+            w.text(metatype);
         }
         w.text(")");
     }
@@ -3311,6 +3513,11 @@ impl<'a> Body<'a> {
                     return self.expr(w, arg(call, 0));
                 }
                 let f = self.file.func_of(item);
+                let metatypes: Vec<_> = (self.file.metatypes(f))
+                    .map(|(index, _)| {
+                        format!("{}.self", self.file.type_name(call.type_args[index]))
+                    })
+                    .collect();
                 if let Some(decl) = f.owner {
                     if f.method {
                         match args[0] {
@@ -3318,7 +3525,7 @@ impl<'a> Body<'a> {
                             receiver => self.operand(w, receiver, Class::Atom),
                         }
                         w.text(".");
-                        self.call_form(w, &self.file.fn_name(f), &args[1..]);
+                        self.call_with(w, &self.file.fn_name(f), &args[1..], &metatypes);
                     } else {
                         let owner_k = self.file.ir.decls[decl].type_params.len();
                         let type_name = self.file.top(&plain_name(&self.file.ir.decls[decl].name));
@@ -3334,14 +3541,15 @@ impl<'a> Body<'a> {
                         } else {
                             String::new()
                         };
-                        self.call_form(
+                        self.call_with(
                             w,
                             &format!("{type_name}{owner_args}.{}", self.file.fn_name(f)),
                             &args,
+                            &metatypes,
                         );
                     }
                 } else {
-                    self.call_form(w, &self.file.fn_name(f), &args);
+                    self.call_with(w, &self.file.fn_name(f), &args, &metatypes);
                 }
             }
             Callee::Local(local) => self.call_form(w, &self.local(local), &args),

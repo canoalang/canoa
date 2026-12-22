@@ -1,0 +1,78 @@
+// A type parameter that only the body of a function names, and lambdas that share a variable of its type.
+type Maker<T> = { count: () => int, make: () => T[], both: (x: T) => T[] }
+
+fn maker<T>(n: int): Maker<T> {
+  return {
+    count: () => {
+      const xs: T[] = []
+      return xs.length + n
+    },
+    make: () => [],
+    both: (x) => [x, x],
+  }
+}
+
+fn counter<T extends Equatable>(xs: T[]): () => int {
+  let seen: T[] = []
+  let calls = 0
+  return () => {
+    calls += 1
+    for (const x of xs) {
+      if (!seen.includes(x)) {
+        seen.push(x)
+      }
+    }
+    return seen.length * 100 + calls
+  }
+}
+
+fn length<T>(n: int): int {
+  let xs: T[] = []
+  for (const _ of 0..<n) {
+    xs = [...xs, ...xs]
+  }
+  return xs.length + n
+}
+
+type Tag = { n: int }
+
+impl Tag {
+  fn length(self): int {
+    return length<string>(self.n)
+  }
+}
+
+type History<T> = { undo: () => bool, current: () => T }
+
+fn history<T extends Equatable>(initial: T): History<T> {
+  let past: T[] = [initial]
+  let now = initial
+  return {
+    undo: () => {
+      now = past[past.length - 1]
+      past.pop()
+      return true
+    },
+    current: () => now,
+  }
+}
+
+fn pages() {
+  const pages = history(1)
+  print(pages.undo())
+  print(pages.current())
+}
+
+export fn main() {
+  pages()
+  print(length<int>(2))
+  const tag: Tag = { n: 4 }
+  print(tag.length())
+  const m = maker<string>(3)
+  print(m.count())
+  print(m.make().length)
+  print(m.both("a"))
+  const next = counter([1, 2, 2, 3])
+  print(next())
+  print(next())
+}

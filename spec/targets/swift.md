@@ -203,12 +203,25 @@ The error names both declarations. Members, locals and parameters are scoped by 
 | check line and wrapper of a host function | `cn_check_readSetting`, `cn_x_readSetting` |
 | the check function of a type that holds itself | `cn_in1`, `cn_in<n>` (`ItemKind::EntryCheck`; section 11.4) |
 | lazy cell | `cn_cell_limits`, `cn_get_limits` |
+| a top-level name that a member hides (rule 1 below) | `cn_u_size` |
+| the argument for a type parameter that only the body names (rule 2 below) | `cn_m0`, `cn_m<i>` |
 | the cell of a pattern binding | `cn_state_lo` |
 | the start function | `cnMain` (MOD5 camel-case form of `cn_main`) |
 | the function of a test | `cn_test_<module>_<index>`: `<module>` is the module path (`FileIr::module`) with each `_` written `_0`, each `-` written `_1` and each `/` written `_` (`cn_test_todo_0`; `cn_test_api_user_0` for `api/user`; `cn_test_api_0user_0` for `api_user`; section 5.11, rule 1) |
 | the hidden case | `cnMoved` |
 | names that a printed form adds in its own scope | `cn_v`, `cn_o`, `cn_e`, `cn_k`, `cn_a`, `cn_a<i>`, `cn_f<i>`, `cn_0`, `cn_1`, ...; `cn_n`, the name parameter of the access function of a pattern over a lazy cell (section 5.7) |
 | variant test and payload read (section 5.2) | `cnIs_Circle`, `cnGet_Circle_radius` |
+
+Two rules of Swift need a made name:
+
+1. **A member hides a top-level name.** Inside a type, Swift reads `size(1, 2)` as the member `size` when the type has one, also when only the top-level function takes these arguments. So for each top-level function, `const` and `let` whose name is also the name of a field or a method of a type of the file, the file has a private item `cn_u_<name>` that forwards to it, and the text inside a type uses that name. Outside a type the name stays.
+
+   ```swift
+   nonisolated private func cn_u_size(_ width: Int, _ height: Int) -> Int { size(width, height) }
+   nonisolated private var cn_u_limit: Int { limit }
+   @MainActor private var cn_u_items: [String] { _read { yield items } _modify { yield &items } }
+   ```
+2. **A type parameter that only the body names.** Swift finds a type argument from the arguments of a call and rejects a type parameter that no parameter and no result names. So the function takes one more argument for each of them, `_ cn_m0: T.Type`, and a call passes `Int.self`.
 
 ### 3.7 Where the printer writes a declaration name
 

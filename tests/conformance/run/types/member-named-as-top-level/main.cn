@@ -1,0 +1,180 @@
+// Inside an `impl` a member never hides a top-level name: `size(...)` is the function and `self.size` the field.
+import { area, height, raise, width } from "./shapes"
+
+let items: string[] = ["a"]
+
+let total = 0
+
+const name = "top"
+
+type Store = { items: string[], total: int }
+
+enum Color { Red, Green }
+
+fn hash(n: int): int {
+  return n * 31
+}
+
+fn values(xs: int[]): int {
+  return xs.length
+}
+
+fn first<T>(xs: T[], other: T): T {
+  return xs.length > 0 ? xs[0] : other
+}
+
+fn push(&xs: string[], x: string) {
+  xs.push(x)
+}
+
+fn apply(f: (n: int) => int): int {
+  return f(2)
+}
+
+impl Store {
+  fn add(&self, item: string) {
+    items.push(item)
+    items[0] = items[0] + "!"
+    total += 1
+    self.items.push(item)
+    push(&self.items, "p")
+    push(&items, "q")
+    self.total = total * 10
+  }
+
+  fn push(&self, item: string) {
+    push(&self.items, item)
+  }
+
+  fn first(self): string {
+    return first(self.items, "none") + first(items, "none")
+  }
+
+  fn hashed(self): int {
+    return hash(self.total) + apply(hash) + apply((n) => hash(n) + total)
+  }
+
+  fn hash(self): int {
+    return hash(1)
+  }
+}
+
+impl Color {
+  fn label(self): string {
+    return self is .Red ? name : "g" + name
+  }
+
+  fn count(self): int {
+    return values([1, 2, 3])
+  }
+}
+
+const limit = 3
+
+let count = 10
+
+type Box = { size: int, limit: int, count: int = 1 }
+
+fn size(width: int, height: int): int {
+  return width * height
+}
+
+fn grown(by: int): int {
+  return by + 1000
+}
+
+fn plain(): string {
+  return "top"
+}
+
+impl Box {
+  const max = 9
+
+  fn create(width: int, height: int): Box {
+    return { size: size(width, height), limit: limit + 1 }
+  }
+
+  fn grown(self, by: int): int {
+    return grown(by) + self.size + limit + count
+  }
+
+  fn plain(self): string {
+    return plain()
+  }
+
+  fn bump(&self) {
+    count += 1
+    self.count += 5
+    self.limit = limit * 2
+  }
+
+  fn grow(by: int): int {
+    return grown(by) + limit
+  }
+}
+
+enum Kind { Plain, Sized(width: int) }
+
+fn wide(kind: Kind): int {
+  return kind is .Sized ? kind.width : 0
+}
+
+impl Kind {
+  fn of(n: int): Kind {
+    return n == 0 ? .Plain : .Sized(n)
+  }
+
+  fn wide(self): int {
+    return wide(self) + limit
+  }
+
+  fn limit(self): int {
+    return limit
+  }
+}
+
+fn boxes() {
+  let box = Box.create(2, 3)
+  print(box)
+  print(box.grown(1))
+  print(box.plain())
+  box.bump()
+  print(box)
+  print(count)
+  print(Box.grow(1))
+  print(Kind.of(4).wide())
+  print(Kind.of(0).limit())
+}
+
+type Rect = { width: int, height: int }
+
+impl Rect {
+  fn area(self): int {
+    return area(self.width, self.height) + width * 100 + height
+  }
+
+  fn raise(&self, by: int) {
+    raise(by)
+    self.height += by
+  }
+}
+
+export fn main() {
+  let store: Store = { items: [], total: 0 }
+  store.add("x")
+  store.push("y")
+  print(store)
+  print(items)
+  print(total)
+  print(store.first())
+  print(store.hashed())
+  print(store.hash())
+  print(Color.Red.label())
+  print(Color.Green.label())
+  print(Color.Green.count())
+  boxes()
+  let rect: Rect = { width: 2, height: 3 }
+  rect.raise(4)
+  print(rect)
+  print(rect.area())
+}

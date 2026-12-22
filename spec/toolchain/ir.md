@@ -3443,6 +3443,8 @@ Lowering and `legalize` decide which made names exist and their numbers (section
 | on TypeScript, the function through which another module writes an exported top-level `let` `x` | `cn_set_<x>` (`../language/execution.md`, section 4.7; CD-execution-21) | the `State` item: `name`, `is_let`, `vis` |
 | a check line, a wrapper of a host function | `cn_check`, `cn_check_<name>`, `cn_x_<name>` (`../language/interop.md`, section 12.3; CD-interop-6) | the `extern fn` |
 | the check function of a type that holds itself (TypeScript, Swift, Rust) | `cn_in<n>` (`../language/interop.md`, section 9.4, rule 6) | `ItemKind::EntryCheck`: the number |
+| on Swift and Kotlin, a top-level name that a member of a type of the module hides | `cn_u_<name>` (`../targets/swift.md` and `../targets/kotlin.md`, section 3.6) | the names of the members of `decls` |
+| on Swift, the argument for a type parameter that only the body of a function names | `cn_m<i>` (`../targets/swift.md`, section 3.6) | the position in `Func::type_params` |
 | the hidden case of TGT4 | `cnMoved` | `swift_moved_case` |
 | a name that a printed form adds in its own scope | `cn_v`, `cn_o`, `cn_e`, `cn_k`, `cn_a`, `cn_a<i>`, `cn_f<i>`, `CnV`, and `cn_0`, `cn_1`, ... of the Swift check function | the chapter of the form |
 

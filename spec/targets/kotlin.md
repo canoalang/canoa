@@ -204,11 +204,14 @@ The printer writes no name of its own (`../toolchain/ir.md`, section 12.5; CD-ir
 | the function of a `test` block, `Test { index }` of `../toolchain/ir.md`, section 12.5 | `cn_test_<index>` (CD-kotlin-7) |
 | the body of a `public` function | `cn_b_<name>` |
 | a lazy cell and its access | `cn_cell_<x>`, `cn_get_<x>` |
+| a top-level name that a member hides | `cn_u_<name>` |
 | a check line, a wrapper of a host function | `cn_check_<name>`, `cn_x_<name>` |
 | an inline record type | `CnRec_<f1>_<f2>...` of PRJ7 |
 | names that a printed form adds in its own scope | `cn_v`, `cn_o`, `cn_e`, `cn_k`, `cn_a`, `cn_a<i>`, `cn_f<i>` |
 
 So the derived copy of `Member` is `cn_copy_Member`, and its function reference is `::cn_copy_Member`. A hidden parameter is `cn_p0_copy`, never a camel-case form (L9). A `data class` `copy()` is shallow, so it is never the derived copy (TGT5).
+
+**A member hides a top-level name.** Inside a class, Kotlin reads `size` as the member when the class has one. So for each top-level function, `const` and `let` whose name is also the name of a field or a method of a type of the file, the file imports the item with another name, `import app.shapes.size as cn_u_size`, and writes `cn_u_size` in every place: an import with another name takes the first name away from the whole file, also for an item of the same package.
 
 The runtime names are camel case: `cnIntAdd`, `CnTrap`, `cnIntIn`, `cnCharIn`, `CnError`, `CnTuple2`. Section 12 lists them all.
 
