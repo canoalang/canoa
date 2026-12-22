@@ -60,10 +60,39 @@ fn help_and_wrong_arguments() {
     let wrong = canoa(dir, &["frobnicate"]);
     assert_eq!(wrong.status, Some(2));
     assert!(
-        wrong.stderr.contains("unknown command `frobnicate`"),
+        (wrong.stderr).contains("unknown command `frobnicate`. See canoa --help."),
         "{}",
         wrong.stderr
     );
+}
+
+/// Section 4.15: the form of the command and one line for each of its flags, and no flag of another command.
+#[test]
+fn the_help_of_a_command_holds_its_flags() {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"));
+    let commands = [
+        ("check", "--copies"),
+        ("build", "--out-dir"),
+        ("watch", "--out-dir"),
+        ("sync", "--release"),
+        ("run", "-- <args>..."),
+        ("test", "--target"),
+        ("new", "--template"),
+        ("init", "--ext"),
+        ("fmt", "--check"),
+        ("fix", "--timings"),
+    ];
+    for (command, flag) in commands {
+        let help = canoa(dir, &[command, "--help"]);
+        assert_eq!(help.status, Some(0));
+        let head = format!("Usage: canoa {command} ");
+        assert!(help.stdout.starts_with(&head), "{}", help.stdout);
+        assert!(help.stdout.contains(flag), "{}", help.stdout);
+        assert!(help.stdout.contains("  --message-format human|json "));
+        assert!(!help.stdout.contains("Options of"), "{}", help.stdout);
+    }
+    let build = canoa(dir, &["build", "--help"]);
+    assert!(!build.stdout.contains("--template"), "{}", build.stdout);
 }
 
 #[test]

@@ -210,17 +210,12 @@ fn run(raw: Vec<OsString>, cwd: &Path) -> Out {
         Ok(None) => {
             return Out {
                 code: if command.is_empty() { 2 } else { 0 },
-                stdout: if command == "new" {
-                    args::NEW_USAGE
-                } else {
-                    args::USAGE
-                }
-                .into(),
+                stdout: args::help(&command),
                 stderr: String::new(),
             };
         }
         Err(reason) => {
-            let help = if command.starts_with("--") || command.is_empty() {
+            let help = if args::help(&command) == args::USAGE {
                 "canoa --help".to_string()
             } else {
                 format!("canoa {command} --help")

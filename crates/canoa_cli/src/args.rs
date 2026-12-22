@@ -24,46 +24,86 @@ Commands:
   fix      Apply safe fixes to source files (default: the root package)
 
 Options:
-  --message-format human|json   The form of the diagnostics (default: human)
-  --timings                     Print the time of each phase
-  --help                        Print this text
+  --message-format human|json     The form of the diagnostics (default: human)
+  --timings                       Print the time of each phase
+  --help                          Print this text
 
 Options of check:
-  --compile         Also invoke native target compilers (missing tools are errors)
-  --copies          List the copies of the ownership pass, of the files given or of all files
-  --ownership on|off, --facts normal|conservative   The options of the build of --copies
+  --compile                       Also run the native target compilers (a missing tool is an error)
+  --copies                        List the copies of the ownership pass, of the files given or of all files
+  --ownership on|off              With --copies: ownership optimizations (default: on)
+  --facts normal|conservative     With --copies: inferred or conservative facts (default: normal)
 
 Options of build:
-  --target <t>       Build one target of canoa.json: ts, rust, swift or kotlin
-  --out-dir <dir>    Write the files of that target into this folder
-  --debug            Build in debug mode (the default)
-  --release          Build in release mode
+  --target ts|rust|swift|kotlin   Build one target of canoa.json (default: all)
+  --out-dir <dir>                 Write the files of that target into this folder
+  --debug | --release             Build in debug mode (the default) or release mode
+  --ownership on|off              Ownership optimizations (default: on)
+  --facts normal|conservative     Inferred or conservative facts (default: normal)
+
+Options of watch:
+  --target ts|rust|swift|kotlin   Build one target of canoa.json (default: all)
+  --out-dir <dir>                 Write the files of that target into this folder
+  --debug | --release             Build in debug mode (the default) or release mode
+  --ownership on|off              Ownership optimizations (default: on)
+  --facts normal|conservative     Inferred or conservative facts (default: normal)
+
+Options of sync:
+  --debug | --release             Record the APIs of debug mode (the default) or release mode
 
 Options of run:
-  --target <t>       Run one target (default: first configured target)
-  --debug | --release  Build in debug mode (the default) or release mode
-  --ownership on|off  Enable ownership optimizations (default: on)
-  --facts normal|conservative  Select inferred or conservative facts
-  -- <args>...       Pass the remaining arguments to the program
+  --target ts|rust|swift|kotlin   Run one target (default: the first of canoa.json)
+  --debug | --release             Build in debug mode (the default) or release mode
+  --ownership on|off              Ownership optimizations (default: on)
+  --facts normal|conservative     Inferred or conservative facts (default: normal)
+  -- <args>...                    Pass the remaining arguments to the program
 
 Options of test:
-  --target <t>       Test one target (default: configured ts, rust, swift, kotlin)
-  --debug | --release  Build in debug mode (the default) or release mode
-  --ownership on|off  Enable ownership optimizations (default: on)
-  --facts normal|conservative  Select inferred or conservative facts
+  --target ts|rust|swift|kotlin   Test one target (default: all)
+  --debug | --release             Build in debug mode (the default) or release mode
+  --ownership on|off              Ownership optimizations (default: on)
+  --facts normal|conservative     Inferred or conservative facts (default: normal)
 
 Options of new:
-  <dir>             Create a new or empty folder
-  --template <name>  Required: web, api, swift, kotlin, library or workspace
-  --ext cn|canoa     Source extension (default: cn)
-  --ios             Add the SwiftUI app (swift or workspace)
-  --android         Add the Android app (kotlin or workspace)
+  <dir>                           Create a new or empty folder
+  --template <name>               Required: web, api, swift, kotlin, library or workspace
+  --ext cn|canoa                  Source extension (default: cn)
+  --ios                           Add the SwiftUI app (swift or workspace)
+  --android                       Add the Android app (kotlin or workspace)
 
 Options of init:
-  --ext cn|canoa     Extension of starter source files (default: cn)
+  --ext cn|canoa                  Extension of starter source files (default: cn)
+
+Options of fmt:
+  --check                         List the files that are not formatted, and write nothing
 ";
 
-pub(crate) const NEW_USAGE: &str = "Usage: canoa new <dir> --template web|api|swift|kotlin|library|workspace [options]\n\n  --template <name>             Required project template\n  --ext cn|canoa                Source extension (default: cn)\n  --ios                        Add a SwiftUI app (swift or workspace)\n  --android                    Add an Android app (kotlin or workspace)\n  --message-format human|json   Output format (default: human)\n  --timings                    Print write timing\n  --help                       Print this text\n";
+/// The text of `canoa <command> --help`: its form, its line and its options of [`USAGE`], and the options of every
+/// command.
+pub(crate) fn help(command: &str) -> String {
+    let mut commands = USAGE.lines().take_while(|line| *line != "Options:");
+    let what = commands.find_map(|line| {
+        let (name, what) = line.strip_prefix("  ")?.split_once(' ')?;
+        (name == command).then(|| what.trim_start())
+    });
+    let Some(what) = what else {
+        return USAGE.into();
+    };
+    let operands = match command {
+        "new" => "<dir> --template <name> [options]",
+        "run" => "[options] [-- <args>...]",
+        "check" | "fmt" | "fix" => "[options] [<file>...]",
+        _ => "[options]",
+    };
+    let section = |title: &str| {
+        let (_, rest) = USAGE.split_once(title)?;
+        rest.split("\n\n").next().map(str::trim_end)
+    };
+    let own = section(&format!("Options of {command}:\n"))
+        .map_or(String::new(), |own| format!("{own}\n"));
+    let common = section("\nOptions:\n").unwrap_or_default();
+    format!("Usage: canoa {command} {operands}\n\n{what}\n\nOptions:\n{own}{common}\n")
+}
 
 #[derive(Clone, PartialEq, Debug)]
 pub(crate) enum Command {

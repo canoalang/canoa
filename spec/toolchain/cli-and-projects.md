@@ -127,7 +127,7 @@ common: [--message-format human|json] [--timings]
 5. An operand of `canoa fmt`, `canoa fix` and `canoa check --copies` is a path of a source file, relative to the current folder. An operand that is not a `.cn` or `.canoa` file inside a source folder of the root package is a usage error. A command that takes no operand gives a usage error for one.
 6. Flags that exclude each other: `--debug` and `--release`; `--compile` and `--copies`. Two of them together are a usage error.
 7. `--out-dir` needs `--target`. It is a path relative to the current folder, or absolute.
-8. A usage error prints one failure, `canoa <command>: <reason>. See canoa <command> --help.`, and exits with 2. No step runs. (CD-cli-1)
+8. A usage error prints one failure, `canoa <command>: <reason>. See canoa <command> --help.`, and exits with 2. For a command that does not exist, the last sentence is `See canoa --help.` No step runs. (CD-cli-1)
 
 ### 3.3 Finding the project
 
