@@ -385,8 +385,11 @@ fun cnIntIn(x: Long): Long {
     return x
 }
 
-/** A native collection as Canoa code holds it: a read-only Kotlin class such as that of `emptyList()` is copied. */
-fun <T> cnListIn(x: List<T>): MutableList<T> = if (x is MutableList<T>) x else ArrayList(x)
+/**
+ * A native collection as Canoa code holds it: a read-only Kotlin class such as that of `emptyList()` is copied. A list
+ * without random access is copied too, because a loop of Canoa reads each element by its index.
+ */
+fun <T> cnListIn(x: List<T>): MutableList<T> = if (x is MutableList<T> && x is RandomAccess) x else ArrayList(x)
 
 fun <K, V> cnMapIn(x: Map<K, V>): MutableMap<K, V> = if (x is MutableMap<K, V>) x else LinkedHashMap(x)
 
@@ -431,7 +434,8 @@ fun cnIntSub(a: Long, b: Long): Long {
 /** Checked `*` of `int`: the 64-bit overflow first, then the range (numbers-and-text, section 6.1). */
 fun cnIntMul(a: Long, b: Long): Long {
     val r = a * b
-    if (Math.multiplyHigh(a, b) != (r shr 63) || r > CN_MAX_INT || r < -CN_MAX_INT) cnTrap("integer overflow")
+    // An `int` times 1,024 fits a `Long`, so with a small constant factor the JIT drops the test of the high word.
+    if ((b > 1024L || b < -1024L) && Math.multiplyHigh(a, b) != (r shr 63) || r > CN_MAX_INT || r < -CN_MAX_INT) cnTrap("integer overflow")
     return r
 }
 

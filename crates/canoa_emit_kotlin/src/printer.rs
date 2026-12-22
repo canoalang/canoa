@@ -1930,11 +1930,19 @@ impl Printer<'_> {
                     w.newline();
                     return w.text("}");
                 }
-                // A loop over a list class reads each element with `getAt`, so none is boxed (section 15.4).
+                // A loop over a list class reads each element with `getAt`, so none is boxed (section 15.4). Any other
+                // list is read by its index too: the body cannot change it, so the tests of an iterator say nothing.
                 if let ExprKind::Use { place, how } = &over.kind
                     && !self.copy_store(*how, over.ty)
-                    && self.place_class(fx, place).is_some()
+                    && (self.place_class(fx, place).is_some()
+                        || over.whole_local().is_some()
+                            && matches!(self.ty(over.ty), Type::Array(_)))
                 {
+                    let get = if self.place_class(fx, place).is_some() {
+                        ".getAt(cn_a)"
+                    } else {
+                        "[cn_a]"
+                    };
                     let receiver = self.access(fx, place, true);
                     let element = &fx.locals[*local];
                     self.label(w, fx, *label);
@@ -1943,7 +1951,7 @@ impl Printer<'_> {
                         if !element.unused {
                             w.newline();
                             w.text(&format!(
-                                "val {}: {} = {receiver}.getAt(cn_a)",
+                                "val {}: {} = {receiver}{get}",
                                 spell(&element.name),
                                 self.type_name(self.ty(element.ty))
                             ));
