@@ -68,7 +68,7 @@ impl BodyCheck<'_, '_> {
         let text = if matches!(self.body.exprs[canoa], Expr::Lit(Lit::Null)) {
             "null".into()
         } else {
-            self.table.text(self.out.uncoerced[canoa], self.sigs)
+            self.shown(self.out.uncoerced[canoa])
         };
         self.foreign_beside(id, &text)
     }

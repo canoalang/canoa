@@ -106,8 +106,8 @@ impl BodyCheck<'_, '_> {
                     self.spans.exprs[id],
                     format!(
                         "The lambda returns `{}` and `{}`.",
-                        self.table.text(before, self.sigs),
-                        self.table.text(ty, self.sigs)
+                        self.shown(before),
+                        self.shown(ty)
                     ),
                 );
                 return self.table.put(TypeData::Error);
@@ -393,7 +393,7 @@ impl BodyCheck<'_, '_> {
                 && !malformed
                 && !matches!(self.table.values[found], TypeData::Void | TypeData::Error)
             {
-                let ty = self.table.text(found, self.sigs);
+                let ty = self.shown(found);
                 self.error(
                     "missing-return",
                     self.spans.exprs[body],
@@ -568,8 +568,8 @@ impl BodyCheck<'_, '_> {
         if !fits {
             let message = format!(
                 "Expected `{}`, found `{}`.",
-                self.table.text(target, self.sigs),
-                self.table.text(own, self.sigs)
+                self.shown(target),
+                self.shown(own)
             );
             self.error("type-mismatch", self.spans.exprs[id], message);
         }
@@ -729,7 +729,7 @@ impl BodyCheck<'_, '_> {
         } else if let Some(part) = self.part(ty, |this, ty| {
             matches!(this.table.values[ty], TypeData::Fn { .. })
         }) {
-            let part = self.table.text(part, self.sigs);
+            let part = self.shown(part);
             format!("so its type cannot hold a function type: `{part}`")
         } else {
             return;

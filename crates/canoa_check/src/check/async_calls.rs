@@ -402,7 +402,7 @@ impl BodyCheck<'_, '_> {
             return false;
         }
         let span = self.spans.exprs[id];
-        let text = |ty: TypeId| self.table.text(ty, self.sigs);
+        let text = |ty: TypeId| self.shown(ty);
         let params: Vec<_> = params.iter().map(|&param| text(param)).collect();
         let mut text = format!(
             "`{}({}) => {}`",

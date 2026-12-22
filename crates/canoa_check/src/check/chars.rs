@@ -19,8 +19,8 @@ impl BodyCheck<'_, '_> {
             format!(
                 "`{}` is a `{}`, and a `{}` is expected.",
                 self.text(id),
-                self.table.text(got, self.sigs),
-                self.table.text(want, self.sigs)
+                self.shown(got),
+                self.shown(want)
             ),
         );
         let replacement = match &self.body.exprs[id] {

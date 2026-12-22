@@ -306,10 +306,10 @@ impl BodyCheck<'_, '_> {
             return self.table.put(TypeData::Array(element));
         }
         if spread {
-            let first = self.table.text(types[0], self.sigs);
+            let first = self.shown(types[0]);
             let other = types[1..]
                 .iter()
-                .map(|ty| self.table.text(*ty, self.sigs))
+                .map(|ty| self.shown(*ty))
                 .find(|other| *other != first)
                 .unwrap_or_else(|| first.clone());
             let message = crate::ts_rows::templates("ts-mixed-array")[0]

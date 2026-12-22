@@ -2047,12 +2047,12 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                             if op == UnOp::BitNot {
                                 format!(
                                     "`~` takes one whole-number type, `i8` to `u64`, and found `{}`.",
-                                    self.table.text(t, self.sigs)
+                                    self.shown(t)
                                 )
                             } else {
                                 format!(
                                     "`-` takes a number, and found `{}`.",
-                                    self.table.text(t, self.sigs)
+                                    self.shown(t)
                                 )
                             },
                         );
@@ -2120,7 +2120,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             Expr::Return(value) => {
                 let outer = self.enter_exit(id);
                 let name = self.function_name().to_owned();
-                let target = self.table.text(self.result, self.sigs);
+                let target = self.shown(self.result);
                 match value {
                     Some(e) => {
                         let t = self.value(
@@ -2141,7 +2141,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                             && !matches!(self.table.values[t], TypeData::Error | TypeData::Never)
                         {
                             if !self.written_result {
-                                let inferred = self.table.text(t, self.sigs);
+                                let inferred = self.shown(t);
                                 self.error("missing-result-type",span,format!("`{name}` returns a value. Write its result type: `fn {name}(...): {inferred}`."));
                             } else {
                                 self.error(
@@ -2402,8 +2402,8 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                     self.spans.exprs[id],
                     format!(
                         "The functions give `{}` and `{}`.",
-                        self.table.text(first, self.sigs),
-                        self.table.text(result, self.sigs)
+                        self.shown(first),
+                        self.shown(result)
                     ),
                 );
                 return self.table.put(TypeData::Error);
@@ -2496,17 +2496,14 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 return self.table.put(TypeData::Error);
             }
             if let Some(params) = open {
-                let params: Vec<_> = params
-                    .iter()
-                    .map(|&ty| self.table.text(ty, self.sigs))
-                    .collect();
+                let params: Vec<_> = params.iter().map(|&ty| self.shown(ty)).collect();
                 self.error(
                     "type-mismatch",
                     span,
                     format!(
                         "Expected a function that takes `({})`, found `{}`.",
                         params.join(", "),
-                        self.table.text(ty, self.sigs)
+                        self.shown(ty)
                     ),
                 );
                 return self.table.put(TypeData::Error);
@@ -2528,8 +2525,8 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                     span,
                     format!(
                         "Expected `{}`, found `{}`.",
-                        self.table.text(want, self.sigs),
-                        self.table.text(ty, self.sigs)
+                        self.shown(want),
+                        self.shown(ty)
                     ),
                 );
             }
@@ -2566,10 +2563,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                     self.error(
                         "type-mismatch",
                         span,
-                        format!(
-                            "Expected `{}`, found `null`.",
-                            self.table.text(ty, self.sigs)
-                        ),
+                        format!("Expected `{}`, found `null`.", self.shown(ty)),
                     );
                     self.table.put(TypeData::Error)
                 }
@@ -2908,8 +2902,8 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 }
                 _ => format!(
                     "Expected `{}`, found `{}`. Write a variant or use `{}.from(...)`.",
-                    self.table.text(want, self.sigs),
-                    self.table.text(got, self.sigs),
+                    self.shown(want),
+                    self.shown(got),
                     self.sigs.defs[&def].name
                 ),
             },
@@ -2943,7 +2937,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         {
             return false;
         }
-        let tuple = self.table.text(got, self.sigs);
+        let tuple = self.shown(got);
         let mut diagnostic = diag(
             "array-is-tuple",
             self.spans.exprs[place],
@@ -3213,10 +3207,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 let mut diagnostic = diag(
                     "field-order",
                     self.spans.exprs[id],
-                    format!(
-                        "Write the fields in this order: `{}`.",
-                        self.table.text(want, self.sigs)
-                    ),
+                    format!("Write the fields in this order: `{}`.", self.shown(want)),
                 );
                 if let Some((_, literal)) = origin
                     && let Expr::Record(parts) = &self.body.exprs[literal]
@@ -4356,7 +4347,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             TypeData::Named(def, _) => &self.sigs.defs[&def].name,
             TypeData::Fixed(fixed) => fixed.name(),
             _ => {
-                owner_text = self.table.text(ty, self.sigs);
+                owner_text = self.shown(ty);
                 &owner_text
             }
         };
@@ -4491,7 +4482,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         } else {
             source
         };
-        let found_text = self.table.text(found, self.sigs);
+        let found_text = self.shown(found);
         let message = match &self.table.values[found] {
             TypeData::Error | TypeData::Never => return result,
             TypeData::Float | TypeData::Fixed(Fixed::F32) if target == "int" => format!(
@@ -4628,7 +4619,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 _ => {
                     let message = format!(
                         "`Math.{word}` takes numbers, and this value is a `{}`.",
-                        self.table.text(*ty, self.sigs)
+                        self.shown(*ty)
                     );
                     self.error(
                         "constraint-not-met",
@@ -5188,7 +5179,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         } else {
             "an array"
         };
-        let found = self.table.text(got, self.sigs);
+        let found = self.shown(got);
         self.error(
             "type-mismatch",
             self.spans.exprs[value],
@@ -5437,7 +5428,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                     format!(
                         "`{}` is a `{}` and cannot be called.",
                         self.text(callee),
-                        self.table.text(ty, self.sigs)
+                        self.shown(ty)
                     ),
                 );
             }
@@ -6119,8 +6110,8 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             self.spans.exprs[id],
             format!(
                 "The branches give `{}` and `{}`.",
-                self.table.text(a, self.sigs),
-                self.table.text(b, self.sigs)
+                self.shown(a),
+                self.shown(b)
             ),
         );
         self.table.put(TypeData::Error)
@@ -6212,8 +6203,8 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             self.spans.exprs[id],
             format!(
                 "The branches give `{}` and `{}`.",
-                self.table.text(base, self.sigs),
-                self.table.text(right_ty, self.sigs)
+                self.shown(base),
+                self.shown(right_ty)
             ),
         );
         self.table.put(TypeData::Error)
@@ -6253,7 +6244,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                     format!(
                         "`{}` is a `{}` and is never `null`.",
                         self.text(value),
-                        self.table.text(ty, self.sigs)
+                        self.shown(ty)
                     ),
                 );
             }
@@ -6485,10 +6476,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 let mut diagnostic = diag(
                     "not-comparable",
                     self.spans.exprs[id],
-                    format!(
-                        "`{}` has no order: {reason}.",
-                        self.table.text(left_ty, self.sigs)
-                    ),
+                    format!("`{}` has no order: {reason}.", self.shown(left_ty)),
                 );
                 if let Some(fix) = self.constraint_fix(left_ty, 2, "Comparable") {
                     diagnostic.fixes.push(fix);
@@ -6511,10 +6499,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 let mut diagnostic = diag(
                     "not-equatable",
                     self.spans.exprs[id],
-                    format!(
-                        "`{}` has no `==`: {reason}.",
-                        self.table.text(common, self.sigs)
-                    ),
+                    format!("`{}` has no `==`: {reason}.", self.shown(common)),
                 );
                 if let Some(fix) = self.constraint_fix(common, 0, "Equatable") {
                     diagnostic.fixes.push(fix);
@@ -6540,8 +6525,8 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             format!(
                 "`{}` does not take `{}` and `{}`.",
                 op_text(op),
-                self.table.text(left_ty, self.sigs),
-                self.table.text(right_ty, self.sigs)
+                self.shown(left_ty),
+                self.shown(right_ty)
             )
         };
         let message = if self.raw_enum_def(left_ty).is_some() {
@@ -6579,7 +6564,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             }
     }
     fn bit_operand_text(&self, op: BinOp, left: TypeId, right: TypeId) -> String {
-        let text = |ty| format!("`{}`", self.table.text(ty, self.sigs));
+        let text = |ty| format!("`{}`", self.shown(ty));
         if !self.is_fixed_whole(left) {
             text(left)
         } else if matches!(op, BinOp::Shl | BinOp::Shr) || !self.is_fixed_whole(right) {
@@ -6625,7 +6610,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                     span,
                     format!(
                         "`/` is not defined on `{}`. Write `{write}`.",
-                        self.table.text(left_ty, self.sigs)
+                        self.shown(left_ty)
                     ),
                 );
                 let title = format!("Write `{write}`");
@@ -6638,7 +6623,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             BinOp::Pow => {
                 let message = format!(
                     "`**` is not defined on `{}`. Convert first: `float({}) ** {}`.",
-                    self.table.text(left_ty, self.sigs),
+                    self.shown(left_ty),
                     self.source(self.spans.exprs[left]),
                     self.source(self.spans.exprs[right]),
                 );
@@ -6652,10 +6637,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         }
     }
     fn fixed_width_message(&self, left: TypeId, right: TypeId) -> String {
-        let (left, right) = (
-            self.table.text(left, self.sigs),
-            self.table.text(right, self.sigs),
-        );
+        let (left, right) = (self.shown(left), self.shown(right));
         format!("`{left}` and `{right}` are different number types. Convert one: `{left}(x)`.")
     }
     /// A number where a number of another fixed-width type is expected (types 5.1).
@@ -6671,7 +6653,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             return false;
         }
         let span = self.spans.exprs[id];
-        let target = self.table.text(want, self.sigs);
+        let target = self.shown(want);
         let source = self.source(span);
         // A conversion to a whole number takes no fraction (NUM6).
         let write = match (&self.table.values[got], &self.table.values[want]) {
@@ -6685,7 +6667,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             span,
             format!(
                 "`{}` and `{target}` are different number types. Convert one: `{write}`.",
-                self.table.text(got, self.sigs)
+                self.shown(got)
             ),
         );
         let title = format!("Write `{write}`");
@@ -6703,7 +6685,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         );
         if bad {
             let text = self.text(id);
-            let name = self.table.text(ty, self.sigs);
+            let name = self.shown(ty);
             let mut d = diag(
                 "not-bool",
                 self.spans.exprs[id],
@@ -7194,7 +7176,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                         let write = format!("{a} = {a}.div({b})");
                         let message = format!(
                             "`/` is not defined on `{}`. Write `{write}`.",
-                            self.table.text(ty, self.sigs)
+                            self.shown(ty)
                         );
                         let span = self.spans.stmts[id];
                         let mut diagnostic = diag("whole-division", span, message);
@@ -7217,8 +7199,8 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                                 format!(
                                     "`{}` does not take `{}` and `{}`.",
                                     op_text(op),
-                                    self.table.text(ty, self.sigs),
-                                    self.table.text(got, self.sigs)
+                                    self.shown(ty),
+                                    self.shown(got)
                                 ),
                             );
                         }

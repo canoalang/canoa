@@ -843,10 +843,7 @@ impl BodyCheck<'_, '_> {
                 self.pattern_error(
                     pat,
                     "pattern-type",
-                    format!(
-                        "This literal cannot match `{}`.",
-                        self.table.text(ty, self.sigs)
-                    ),
+                    format!("This literal cannot match `{}`.", self.shown(ty)),
                 );
                 return Pattern::Bad;
             }

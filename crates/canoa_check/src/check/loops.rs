@@ -267,10 +267,7 @@ impl BodyCheck<'_, '_> {
             && !matches!(self.table.values[got], TypeData::Error)
             && !matches!(self.table.values[want], TypeData::Error)
         {
-            let (got, want) = (
-                self.table.text(got, self.sigs),
-                self.table.text(want, self.sigs),
-            );
+            let (got, want) = (self.shown(got), self.shown(want));
             self.error(
                 "type-mismatch",
                 span,

@@ -377,6 +377,9 @@ impl<'a> Rows<'a> {
                 _ => found,
             });
         }
+        if !optional {
+            return None;
+        }
         // The member that the right operand reads from the path `a`.
         let path = self.source(at.span(id));
         let member = at.body.exprs.iter().find_map(|(_, expr)| match expr {
@@ -397,7 +400,7 @@ impl<'a> Rows<'a> {
             &[("a", &a), ("b", member.map_or("b", |(_, name)| name))],
         );
         Some(match member {
-            Some((receiver, _)) if optional => {
+            Some((receiver, _)) => {
                 let rest = Span::new(at.span(receiver).end, at.span(right).end);
                 let rest = self.source(rest).trim_start().strip_prefix('.')?;
                 let text = format!("{path}?.{rest}");
@@ -407,7 +410,7 @@ impl<'a> Rows<'a> {
                     self.replace(at, whole, text, false)
                 })
             }
-            _ => found,
+            None => found,
         })
     }
 

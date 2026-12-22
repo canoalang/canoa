@@ -50,6 +50,11 @@ impl BodyCheck<'_, '_> {
         flows.sort_by_key(|flow| (flow.span.start, flow.span.end, flow.to, flow.from));
         flows
     }
+    /// The text of a type in a message, with the names of the type parameters of the declaration.
+    pub(super) fn shown(&self, ty: TypeId) -> String {
+        self.table.text_in(ty, self.sigs, self.type_parameters())
+    }
+
     pub(super) fn type_parameters(&self) -> &[crate::TypeParamTy] {
         self.item
             .and_then(|item| self.hir.items[item].decl)
@@ -427,8 +432,8 @@ impl BodyCheck<'_, '_> {
                                 candidate.span,
                                 format!(
                                     "The same type parameter is inferred as both `{}` and `{}`.",
-                                    self.table.text(previous, self.sigs),
-                                    self.table.text(candidate.ty, self.sigs)
+                                    self.shown(previous),
+                                    self.shown(candidate.ty)
                                 ),
                             );
                             if let Some(first) = selected.first() {

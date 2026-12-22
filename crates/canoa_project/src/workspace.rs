@@ -514,8 +514,14 @@ impl Workspace {
             }
         }
         // The entry module of `main` (MOD3; `language/execution.md`, section 10).
+        // After an error in `canoa.json` the command reads no source file, so there is none to look for.
+        let unread = files.is_empty()
+            && diagnostics
+                .iter()
+                .any(|(_, d)| d.severity == canoa_base::Severity::Error);
         if let Some((main, span)) = &self.project_file.main
             && !missing_source
+            && !unread
         {
             let found = candidates(main)
                 .into_iter()

@@ -12,10 +12,9 @@ impl BodyCheck<'_, '_> {
         match self.json_part(ty, &mut seen) {
             None => Ok(seen),
             Some(Problem::Whole(text)) => Err(text),
-            Some(Problem::Part(what)) => Err(format!(
-                "`{}` is not `Json`: it is {what}.",
-                self.table.text(ty, self.sigs)
-            )),
+            Some(Problem::Part(what)) => {
+                Err(format!("`{}` is not `Json`: it is {what}.", self.shown(ty)))
+            }
         }
     }
 
@@ -122,7 +121,7 @@ impl BodyCheck<'_, '_> {
                 Some(Problem::Part(what)) => {
                     return Some(Problem::Whole(format!(
                         "`{}` is not `Json`: {place} is {what}.",
-                        self.table.text(ty, self.sigs)
+                        self.shown(ty)
                     )));
                 }
                 None => {}
@@ -132,7 +131,7 @@ impl BodyCheck<'_, '_> {
         (!self.inhabited(ty)).then(|| {
             Problem::Whole(format!(
                 "`{}` has no finite value, so it is not `Json`.",
-                self.table.text(ty, self.sigs)
+                self.shown(ty)
             ))
         })
     }

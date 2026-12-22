@@ -222,8 +222,8 @@ impl BodyCheck<'_, '_> {
         };
         crate::ts_rows::templates("ts-try-error")[0]
             .replace("<f>", &short(function, "f"))
-            .replace("<E2>", &self.table.text(error, self.sigs))
-            .replace("<E>", &self.table.text(expected, self.sigs))
+            .replace("<E2>", &self.shown(error))
+            .replace("<E>", &self.shown(expected))
             .replace("<call>", &short(whole, "call"))
     }
     pub(super) fn dropped_result(&mut self, id: ExprId) {
