@@ -2909,6 +2909,10 @@ impl<'a> Body<'a> {
             .m
             .ir
             .projected_type(self.root_type(place.root), &place.steps);
+        let declared = place.steps.split_last().and_then(|(last, holder)| {
+            let holder = self.m.ir.projected_type(self.root_type(place.root), holder);
+            self.declared_part(holder, last)
+        });
         // The new value is ready before the borrow of the cell starts (TGT3).
         if matches!(place.steps.first(), Some(canoa_ir::Step::Cell))
             || matches!(place.root, Root::State(item) if self.state_cell(item))
@@ -2925,7 +2929,7 @@ impl<'a> Body<'a> {
                 };
                 self.binary(w, binary_op(op), &read, value, mark);
             } else {
-                self.expected(w, value, At::Any, Want::Owned, ty);
+                self.declared_write(w, value, declared, ty, Want::Owned);
             }
             w.text(&format!("; {} = cn_v; }}", self.place_mode(place, true)));
             return;
@@ -2939,7 +2943,7 @@ impl<'a> Body<'a> {
                 } else {
                     Want::Owned
                 };
-                self.expected(w, value, At::Any, want, ty);
+                self.declared_write(w, value, declared, ty, want);
                 w.text(";");
                 return;
             }
@@ -3642,8 +3646,122 @@ impl<'a> Body<'a> {
         }
     }
 
+    /// The declared type of a field or a payload of a generic type.
+    fn declared_part(&self, holder: TypeId, step: &canoa_ir::Step) -> Option<TypeId> {
+        let Type::Named { decl, args } = self.ty(holder) else {
+            return None;
+        };
+        if args.is_empty() {
+            return None;
+        }
+        match (step, &self.m.ir.decls[*decl].kind) {
+            (canoa_ir::Step::Field(index), canoa_ir::DeclKind::Record { fields }) => {
+                Some(fields[*index as usize].ty)
+            }
+            (
+                canoa_ir::Step::Payload { variant, field },
+                canoa_ir::DeclKind::Enum { variants, .. },
+            ) => Some(variants[*variant as usize].fields[*field as usize].ty),
+            _ => None,
+        }
+    }
+
+    /// The declared type of a function that `place` holds in a generic type, when a function of the
+    /// type `actual` takes other views: the declared one takes a `&T` where a part is a `T`.
+    fn declared_function(&self, place: &Place, actual: TypeId) -> Option<TypeId> {
+        let (last, holder, inner) = match &place.steps[..] {
+            [holder @ .., last, canoa_ir::Step::Unwrap { .. }] => (last, holder, true),
+            [holder @ .., last] => (last, holder, false),
+            [] => return None,
+        };
+        if !matches!(
+            last,
+            canoa_ir::Step::Field(_) | canoa_ir::Step::Payload { .. }
+        ) {
+            return None;
+        }
+        let holder = self.m.ir.projected_type(self.root_type(place.root), holder);
+        let declared = self.declared_part(holder, last)?;
+        let declared = match self.ty(declared) {
+            Type::Optional(declared) if inner => *declared,
+            _ => declared,
+        };
+        self.other_function(declared, actual).then_some(declared)
+    }
+
+    /// Whether both types are functions, or both optional ones, that take other views.
+    fn other_function(&self, declared: TypeId, actual: TypeId) -> bool {
+        match (self.ty(declared), self.ty(actual)) {
+            (Type::Optional(declared), Type::Optional(actual)) => {
+                self.other_function(*declared, *actual)
+            }
+            (Type::Fn { params, .. }, Type::Fn { params: actual, .. }) => {
+                self.other_views(params, actual)
+            }
+            _ => false,
+        }
+    }
+
+    /// Reads a function out of a generic type, as a function with the views of the type of `e`.
+    fn declared_read(&self, w: &mut CodeWriter, e: &Expr, want: Want, declared: TypeId) {
+        let mut value = e.clone();
+        if let ExprKind::Use { how, .. } = &mut value.kind
+            && !matches!(how, Use::Store(StoreMark::Move))
+        {
+            *how = Use::Store(StoreMark::Copy(canoa_ir::CopyReason::Unproved));
+        }
+        let (function, optional) = self
+            .concrete_function(declared, e.ty)
+            .expect("a function with other views");
+        if optional {
+            self.plain_expr(w, &value, At::Operand, Want::Owned);
+            w.text(&format!(".map(|cn_f| {function})"));
+            if want == Want::View {
+                w.text(".as_ref()");
+            }
+            return;
+        }
+        if want == Want::View {
+            w.text("&");
+        }
+        w.text("{ let cn_f = ");
+        self.plain_expr(w, &value, At::Any, Want::Owned);
+        w.text(&format!("; {function} }}"));
+    }
+
+    /// Writes a value to a place of a generic type: a function there has its declared type.
+    fn declared_write(
+        &self,
+        w: &mut CodeWriter,
+        value: &Expr,
+        declared: Option<TypeId>,
+        ty: TypeId,
+        want: Want,
+    ) {
+        let inner = |ty: TypeId| match self.ty(ty) {
+            Type::Optional(inner) => *inner,
+            _ => ty,
+        };
+        if let Some(declared) = declared
+            && !matches!(value.kind, ExprKind::Lit(Lit::Null))
+            && self.other_function(inner(declared), inner(value.ty))
+        {
+            return self.generic_argument(w, value, declared, &[], Want::Owned);
+        }
+        self.expected(w, value, At::Any, want, ty);
+    }
+
     /// Prints `e` inside one mapped range; as an operand, in parentheses unless its form is atomic.
     fn expr(&self, w: &mut CodeWriter, e: &Expr, at: At, want: Want) {
+        if let ExprKind::Use { place, .. } = &e.kind
+            && let Some(declared) = self.declared_function(place, e.ty)
+        {
+            return self.declared_read(w, e, want, declared);
+        }
+        self.plain_expr(w, e, at, want);
+    }
+
+    fn plain_expr(&self, w: &mut CodeWriter, e: &Expr, at: At, want: Want) {
         let (before, after) = self.around(e, want);
         // Only names, literals, calls and blocks get text around them: `&s` is a prefix form and
         // `s.clone()` a method call. `Clone::clone(...)` is itself a call.
@@ -4125,18 +4243,16 @@ impl<'a> Body<'a> {
                         if field.indirect {
                             w.text("::std::boxed::Box::new(");
                         }
-                        self.expected(
+                        let step = canoa_ir::Step::Payload {
+                            variant: *variant,
+                            field: index as u32,
+                        };
+                        self.declared_write(
                             w,
                             value,
-                            At::Any,
+                            self.declared_part(*ty, &step),
+                            self.m.ir.projected_type(*ty, &[step]),
                             Want::Owned,
-                            self.m.ir.projected_type(
-                                *ty,
-                                &[canoa_ir::Step::Payload {
-                                    variant: *variant,
-                                    field: index as u32,
-                                }],
-                            ),
                         );
                         if field.indirect {
                             w.text(")");
@@ -4180,7 +4296,13 @@ impl<'a> Body<'a> {
                     if declaration.indirect {
                         w.text("::std::boxed::Box::new(");
                     }
-                    self.expected(w, &field.value, At::Any, Want::Owned, declaration.ty);
+                    self.declared_write(
+                        w,
+                        &field.value,
+                        self.declared_part(*ty, &canoa_ir::Step::Field(field.field)),
+                        declaration.ty,
+                        Want::Owned,
+                    );
                     if declaration.indirect {
                         w.text(")");
                     }
@@ -4600,10 +4722,18 @@ impl<'a> Body<'a> {
     /// A function that a generic function gives back takes a `&T`; its caller passes the view of
     /// the concrete type. The converted `cn_f`, and whether the result is optional.
     fn generic_result(&self, call: &Call, ty: TypeId) -> Option<(String, bool)> {
-        let Callee::Fn(item) = call.callee else {
-            return None;
-        };
-        let (formal, optional) = match self.ty(self.head(item).result) {
+        match call.callee {
+            Callee::Fn(item) if !call.type_args.is_empty() => {
+                self.concrete_function(self.head(item).result, ty)
+            }
+            _ => None,
+        }
+    }
+
+    /// The function `cn_f` of the declared type as a function of the type `ty`, and whether it is
+    /// optional.
+    fn concrete_function(&self, declared: TypeId, ty: TypeId) -> Option<(String, bool)> {
+        let (formal, optional) = match self.ty(declared) {
             Type::Optional(inner) => (self.ty(*inner), true),
             formal => (formal, false),
         };
@@ -4622,7 +4752,7 @@ impl<'a> Body<'a> {
         else {
             return None;
         };
-        if call.type_args.is_empty() || !self.other_views(formal, actual) {
+        if !self.other_views(formal, actual) {
             return None;
         }
         let plain = |ty: TypeId| self.m.ir.classes[ty] == canoa_ir::TypeClass::Plain;

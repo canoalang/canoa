@@ -1,0 +1,8 @@
+main.cn:8:18  copy  param-stored  one T  x
+main.cn:11:16  copy  param-stored  one T  x
+main.cn:17:19  copy  capture  one G<T>  (xs) => xs.map((x) => g.write(x)).join("...
+main.cn:17:49  copy  param-stored  one T  x
+main.cn:24:16  copy  param-stored  one T  x
+main.cn:51:52  copy  param-stored  one string  s
+main.cn:55:35  copy  param-stored  one string?  s
+7 copies: param-stored 6, capture 1

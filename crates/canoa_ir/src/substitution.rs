@@ -24,6 +24,18 @@ pub fn substitute_type(
             shape: *shape,
             args: parts.iter().map(|part| map(*part)).collect::<Option<_>>()?,
         },
+        Type::Fn {
+            params,
+            result,
+            is_async,
+        } => Type::Fn {
+            params: params
+                .iter()
+                .map(|part| map(*part))
+                .collect::<Option<_>>()?,
+            result: map(*result)?,
+            is_async: *is_async,
+        },
         _ => return Some(ty),
     };
     types
@@ -66,6 +78,18 @@ impl FileIr {
                     .into_iter()
                     .map(|part| self.intern_substitution(part, args))
                     .collect(),
+            },
+            Type::Fn {
+                params,
+                result,
+                is_async,
+            } => Type::Fn {
+                params: params
+                    .into_iter()
+                    .map(|part| self.intern_substitution(part, args))
+                    .collect(),
+                result: self.intern_substitution(result, args),
+                is_async,
             },
             _ => return ty,
         };

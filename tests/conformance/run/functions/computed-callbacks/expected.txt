@@ -1,0 +1,38 @@
+["1", "2"]
+[3, null]
+times 10
+[10, 20, 30]
+times 4
+[4, 8]
+[2, 4]
+times 3
+times 5
+[60, 120]
+times 3
+[36, 72]
+1;2;3
+[4, 5]
+null
+[3, 2, 1]
+9
+null
+null
+null
+null
+null
+times 3
+times 2
+argument 4
+12
+argument 5
+10
+null
+null
+null
+null
+argument 5
+10
+argument 6
+12
+7
+4

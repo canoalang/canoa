@@ -1,0 +1,5 @@
+main.cn:26:12  copy  capture  one Codec<T>  (values) => values.map(codec.write).join...
+main.cn:67:24  copy  cannot-move  one Codec<int>  ints
+main.cn:83:59  copy  cannot-move  one Codec<int>  ints
+main.cn:84:65  copy  cannot-move  one Codec<int>  ints
+4 copies: cannot-move 3, capture 1

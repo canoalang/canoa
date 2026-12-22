@@ -1,0 +1,61 @@
+// A function in a field or a payload of a generic type, read and written with a concrete type.
+type G<T> = { write: (value: T) => string, o?: (value: T) => string, n: int }
+enum E<T> {
+  F(f: (value: T) => string),
+  N,
+}
+fn use<T>(g: G<T>, x: T): string {
+  return g.write(x)
+}
+fn opt<T>(g: G<T>, x: T): string? {
+  return g.o?.(x)
+}
+fn make<T>(f: (value: T) => string): G<T> {
+  return { write: f, o: f, n: 1 }
+}
+fn asList<T>(g: G<T>): G<T[]> {
+  return { write: (xs) => xs.map((x) => g.write(x)).join(","), o: null, n: g.n }
+}
+fn text(n: int): string {
+  return `<${n}>`
+}
+fn en<T>(e: E<T>, x: T): string {
+  return match (e) {
+    .F(f) => f(x),
+    .N => "none",
+  }
+}
+export fn main() {
+  let g: G<int> = { write: (n) => string(n), n: 2 }
+  print(use(g, 1))
+  print(g.write(2))
+  g.write = text
+  print(g.write(3))
+  const w = g.write
+  print(w(4))
+  print(g.o?.(5))
+  print([1, 2].map(g.write))
+  const m: G<string> = make((s) => s + "!")
+  print(m.write("a"))
+  print(use(m, "b"))
+  print(opt(m, "c"))
+  const e: E<int> = .F(text)
+  print(en(e, 6))
+  if (e is .F) {
+    print(e.f(7))
+  }
+  const { write } = g
+  print(write(8))
+  const lists = asList(asList(g))
+  print(lists.write([[1, 2], [3]]))
+  const holders: G<string>[] = [m, { write: (s) => s, n: 0 }]
+  for (const holder of holders) {
+    print(holder.write("x"))
+  }
+  const f: E<string?> = .F((s) => s ?? "nothing")
+  print(en(f, null))
+  print(match (f) {
+    .F(show) => show("one"),
+    .N => "",
+  })
+}

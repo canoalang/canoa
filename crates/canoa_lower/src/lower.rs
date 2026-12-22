@@ -3394,7 +3394,12 @@ impl<'a, 'b> Function<'a, 'b> {
             }
             let input = match self.body.exprs[id] {
                 h::Expr::Call { callee, .. } => match self.body.exprs[callee] {
-                    h::Expr::Member { receiver, .. } => receiver,
+                    // The call of a method takes the receiver; a field gives the function itself.
+                    h::Expr::Member { receiver, .. }
+                        if matches!(self.typed.res[callee], Some(h::Res::Def(_))) =>
+                    {
+                        receiver
+                    }
                     _ => input,
                 },
                 _ => input,
@@ -3893,10 +3898,11 @@ impl<'a, 'b> Function<'a, 'b> {
             _ => false,
         };
         if !declared
-            && matches!(
-                self.ctx.types.types[self.typed.exprs[callee]],
-                h::TypeData::Fn { .. }
-            )
+            && (self.chain_inputs.contains_key(&callee)
+                || matches!(
+                    self.ctx.types.types[self.typed.exprs[callee]],
+                    h::TypeData::Fn { .. }
+                ))
         {
             return self.function_value_call(id, callee, args, target, out);
         }

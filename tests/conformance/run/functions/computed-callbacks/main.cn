@@ -1,0 +1,85 @@
+// A function may come from any expression: a field, an element, a call, a choice or an optional.
+type Codec<T> = { write: (value: T) => string, read: (text: string) => T? }
+
+type Steps = { first: (n: int) => int, second?: (n: int) => int, inner?: Codec<int> }
+
+const ints: Codec<int> = { write: (n) => string(n), read: (text) => int.parse(text) }
+
+const doubled: (n: int) => int = double
+
+fn double(n: int): int {
+  return n * 2
+}
+
+fn times(k: int): (n: int) => int {
+  print(`times ${k}`)
+  return (n) => n * k
+}
+
+fn argument(n: int): int {
+  print(`argument ${n}`)
+  return n
+}
+
+fn listOf<T>(codec: Codec<T>): Codec<T[]> {
+  return {
+    write: (values) => values.map(codec.write).join(";"),
+    read: (text) => {
+      let values: T[] = []
+      for (const part of text.split(";")) {
+        values.push(codec.read(part) ?? return null)
+      }
+      return values
+    },
+  }
+}
+
+fn choose(flag: bool, xs: int[], other?: (n: int) => int): int[] {
+  const steps = [times(3), double]
+  return xs
+    .map(flag ? double : steps[0])
+    .map(steps[1])
+    .map(other ?? times(5))
+    .map(match (xs.length) {
+      0 => double,
+      1 => doubled,
+      _ => steps[0],
+    })
+    .filter((n) => n > 0)
+}
+
+fn optionalCalls(steps: Steps, found?: Steps) {
+  print(steps.second?.(argument(4)))
+  print(found?.first(argument(5)))
+  print(found?.second?.(argument(6)))
+  print(found?.inner?.write(7))
+  print(found?.inner?.read("8")?.div(2))
+}
+
+export fn main() {
+  print([1, 2].map(ints.write))
+  print(["3", "x"].map(ints.read))
+  print([1, 2, 3].map(times(10)))
+  print([1, 2].map((times(4))))
+  print([1, 2].map(doubled))
+  print(choose(true, [1, 2]))
+  print(choose(false, [1, 2], double))
+  const lists = listOf(ints)
+  print(lists.write([1, 2, 3]))
+  print(lists.read("4;5"))
+  print(lists.read("4;x"))
+  const order: { by: (a: int, b: int) => int } = { by: (a, b) => b - a }
+  print([2, 3, 1].toSorted(order.by))
+  let sum = 0
+  const add: { one: (n: int) => void } = {
+    one: (n) => {
+      sum += n
+    },
+  }
+  Set([4, 5]).forEach(add.one)
+  print(sum)
+  const steps: Steps = { first: double }
+  optionalCalls(steps)
+  optionalCalls({ first: double, second: times(3), inner: ints }, { first: times(2) })
+  optionalCalls(steps, { first: double, second: doubled, inner: ints })
+}

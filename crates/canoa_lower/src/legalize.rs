@@ -397,11 +397,7 @@ impl Pass<'_> {
             *how = Use::Store(if self.ownership {
                 StoreMark::Alias
             } else {
-                assert!(matches!(
-                    self.classes[value.ty],
-                    TypeClass::SharedHeap | TypeClass::Owned
-                ));
-                StoreMark::Copy(CopyReason::Unproved)
+                StoreMark::copy(self.classes[value.ty])
             });
         }
         self.next += 1;

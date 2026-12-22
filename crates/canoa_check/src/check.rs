@@ -1914,6 +1914,8 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         self.out.chains[id] = None;
         let expr = self.body.exprs[id].clone();
         let wanted = expected;
+        // A choice of functions has its own type; the call drops the arguments that it does not take.
+        let expected = expected.filter(|_| !self.chosen_callback(id));
         // A foreign place gives its type only to the literals that TypeScript types.
         let expected = expected.filter(|ty| {
             !self.is_foreign(*ty)
@@ -2336,6 +2338,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             ty
         };
         let ty = self.narrowed_type(id, ty);
+        let ty = self.chosen_result(id, ty);
         self.observe_partial_result(id, ty);
         self.out.uncoerced[id] = ty;
         let result = if matches!(self.table.values[ty], TypeData::Void) {
@@ -2348,8 +2351,84 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         self.out.exprs[id] = result;
         result
     }
-    /// A named function or local lambda that takes only the leading parameters of the
-    /// expected function type (types 6.5, point 3.6); the call passes just those.
+    /// The values that a choice gives.
+    fn choices(&self, id: ExprId) -> Vec<ExprId> {
+        match &self.body.exprs[id] {
+            Expr::Cond {
+                then, otherwise, ..
+            } => vec![*then, *otherwise],
+            Expr::Match { arms, .. } => arms.iter().map(|arm| arm.body).collect(),
+            Expr::Binary(BinOp::Coalesce, left, right) => vec![*left, *right],
+            _ => Vec::new(),
+        }
+    }
+    /// A `@called` argument that chooses between functions, none of them a lambda that needs a context.
+    fn chosen_callback(&self, id: ExprId) -> bool {
+        let choices = self.choices(id);
+        self.called.contains(&id)
+            && !choices.is_empty()
+            && !choices.iter().any(|&id| self.variant_or_lambda(id))
+    }
+    /// The lambdas of a choice give the result that the function type of the call leaves open.
+    fn chosen_result(&mut self, id: ExprId, ty: TypeId) -> TypeId {
+        let TypeData::Fn {
+            params,
+            result,
+            is_async,
+        } = self.table.values[ty].clone()
+        else {
+            return ty;
+        };
+        let choices = self.choices(id);
+        let failed = |this: &Self, ty: TypeId| matches!(this.table.values[ty], TypeData::Error);
+        if choices.is_empty()
+            || !failed(self, result)
+            || params.iter().any(|&param| failed(self, param))
+        {
+            return ty;
+        }
+        let mut found = None;
+        for &choice in &choices {
+            let TypeData::Fn { result, .. } = self.table.values[self.out.uncoerced[choice]] else {
+                continue;
+            };
+            if failed(self, result) || failed(self, self.out.uncoerced[choice]) {
+                return self.table.put(TypeData::Error);
+            }
+            let first = *found.get_or_insert(result);
+            if first != result {
+                self.error(
+                    "branch-types",
+                    self.spans.exprs[id],
+                    format!(
+                        "The functions give `{}` and `{}`.",
+                        self.table.text(first, self.sigs),
+                        self.table.text(result, self.sigs)
+                    ),
+                );
+                return self.table.put(TypeData::Error);
+            }
+        }
+        let Some(result) = found else {
+            return self.table.put(TypeData::Error);
+        };
+        let ty = self.table.put(TypeData::Fn {
+            params,
+            result,
+            is_async,
+        });
+        for choice in choices {
+            if matches!(
+                self.table.values[self.out.uncoerced[choice]],
+                TypeData::Fn { .. }
+            ) {
+                self.out.exprs[choice] = ty;
+            }
+        }
+        ty
+    }
+    /// A function value that takes only the leading parameters of the expected function type
+    /// (types 5.1, rule 3); the call passes just those.
     fn shorter_function_value(&self, id: ExprId, ty: TypeId, want: TypeId) -> bool {
         let (
             TypeData::Fn {
@@ -2366,10 +2445,9 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         else {
             return false;
         };
-        self.function_value_name(id)
-            && matches!(self.body.exprs[id], Expr::Name(_))
-            && (self.called.contains(&id)
-                || !matches!(self.out.res[id], Some(Res::Local(local)) if !self.local_lambdas.contains_key(&local)))
+        (self.called.contains(&id)
+            || self.function_value_name(id)
+                && !matches!(self.out.res[id], Some(Res::Local(local)) if !self.local_lambdas.contains_key(&local)))
             && is_async == wanted_async
             && params.len() < wanted.len()
             && params
@@ -2385,17 +2463,52 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         }
         let span = self.spans.exprs[id];
         if !self.table.fits(ty, want) && !self.shorter_function_value(id, ty, want) {
-            // A failed inference has its own error.
-            if matches!(self.table.values[ty], TypeData::Fn { .. })
-                && matches!(&self.table.values[want], TypeData::Fn { params, result, .. }
-                if params.iter().chain([result]).any(|ty| matches!(self.table.values[*ty], TypeData::Error)))
+            // The result of a callback can be open until the callback itself gives it.
+            let mut open = None;
+            if let (
+                TypeData::Fn {
+                    params: own,
+                    is_async,
+                    ..
+                },
+                TypeData::Fn {
+                    params,
+                    result,
+                    is_async: wanted_async,
+                },
+            ) = (&self.table.values[ty], &self.table.values[want])
             {
-                return self.table.put(TypeData::Error);
+                let failed = |ty: &TypeId| matches!(self.table.values[*ty], TypeData::Error);
+                // A failed inference has its own error.
+                if params.iter().any(failed)
+                    || failed(result) && is_async == wanted_async && params == own
+                {
+                    return self.table.put(TypeData::Error);
+                }
+                if failed(result) {
+                    open = Some(params.clone());
+                }
             }
             if self.char_string_mismatch(id, ty, want)
                 || self.array_is_tuple(id, ty, want)
                 || self.async_mismatch(id, ty, want)
             {
+                return self.table.put(TypeData::Error);
+            }
+            if let Some(params) = open {
+                let params: Vec<_> = params
+                    .iter()
+                    .map(|&ty| self.table.text(ty, self.sigs))
+                    .collect();
+                self.error(
+                    "type-mismatch",
+                    span,
+                    format!(
+                        "Expected a function that takes `({})`, found `{}`.",
+                        params.join(", "),
+                        self.table.text(ty, self.sigs)
+                    ),
+                );
                 return self.table.put(TypeData::Error);
             }
             if matches!(self.table.values[want], TypeData::Int)

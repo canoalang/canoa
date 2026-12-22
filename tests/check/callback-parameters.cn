@@ -1,0 +1,22 @@
+// A callback whose result is still open must take what the call gives; a choice of functions has one result.
+type Codec = { write: (n: int) => string }
+
+fn text(n: int): string {
+  return `<${n}>`
+}
+
+export fn main() {
+  const codec: Codec = { write: text }
+  const words = ["a"]
+  print(words.map(text)) //~ type-mismatch
+  print(words.map(codec.write)) //~ type-mismatch
+  const local = text
+  print(words.map(local)) //~ type-mismatch
+  print(words.toSorted().map((n: int) => n)) //~ type-mismatch
+  const result: Result<string, int> = .Ok("a")
+  print(result.map(text)) //~ type-mismatch
+  print([1].map(words.length == 1 ? (n) => "y" : (n) => 1)) //~ branch-types
+  print([1].map(words.length == 1 ? codec.write : (n) => "y")) //~ type-mismatch
+  print(words.filter(words.length == 1 ? codec.write : text)) //~ type-mismatch
+  print([1].map(words.length == 1 ? codec.write : text))
+}

@@ -630,7 +630,8 @@ impl Function<'_, '_> {
     pub(super) fn callback(&mut self, expr: h::ExprId, out: &mut Vec<i::Stmt>) -> Callback {
         let mut own = &self.ctx.types.types[self.typed.uncoerced[expr]];
         let foreign = *own == h::TypeData::Foreign;
-        if foreign {
+        // The branches of a choice take the type of the place.
+        if !matches!(own, h::TypeData::Fn { .. }) {
             own = &self.ctx.types.types[self.typed.exprs[expr]];
         }
         let h::TypeData::Fn { params, .. } = own else {
@@ -638,13 +639,7 @@ impl Function<'_, '_> {
         };
         let arity = params.len();
         if foreign || self.typed.lambda_values.contains(&expr) {
-            let value = self.expr(expr, out, true);
-            let value = self.temp(value, out);
-            return Callback {
-                target: Target::Call(i::Callee::Local(temp_local(&value))),
-                arity,
-                captured: Vec::new(),
-            };
+            return self.callback_value(expr, arity, out);
         }
         if let Some(lambda) = self.lambda_callee(expr) {
             if lambda == expr {
@@ -660,13 +655,34 @@ impl Function<'_, '_> {
                 captured: self.lambda_captures[&lambda].clone(),
             };
         }
-        let callee = match self.typed.res[expr] {
-            Some(h::Res::Def(def)) => i::Callee::Fn(self.ctx.item(def)),
-            Some(h::Res::Local(local)) => i::Callee::Local(self.local(local)),
-            _ => unreachable!("checked callback target"),
+        let callee = match (&self.body.exprs[expr], self.typed.res[expr]) {
+            (h::Expr::Name(_), Some(h::Res::Local(local))) => i::Callee::Local(self.local(local)),
+            (_, Some(h::Res::Def(def)))
+                if matches!(self.ctx.sigs.defs[&def].kind, h::DefKind::Fn { .. }) =>
+            {
+                i::Callee::Fn(self.ctx.item(def))
+            }
+            // A field, an element, a call or a choice gives the function.
+            _ => return self.callback_value(expr, arity, out),
         };
         Callback {
             target: Target::Call(callee),
+            arity,
+            captured: Vec::new(),
+        }
+    }
+
+    /// The target of a `@called` argument that is computed: a name for its value.
+    fn callback_value(
+        &mut self,
+        expr: h::ExprId,
+        arity: usize,
+        out: &mut Vec<i::Stmt>,
+    ) -> Callback {
+        let value = self.expr(expr, out, true);
+        let value = self.temp(value, out);
+        Callback {
+            target: Target::Call(i::Callee::Local(temp_local(&value))),
             arity,
             captured: Vec::new(),
         }
