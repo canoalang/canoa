@@ -20,18 +20,17 @@ the path of a release build of `canoa`.
 | The course and the guides | `ci/test_guides.py --target ts --target rust --target swift --target kotlin` | 680 blocks checked, 490 programs run on four targets, 142 shell sessions |
 | Command line, services, editor | the 26 scripts of the Linux CI job | all pass |
 | Example projects | `ci/examples.sh` | 11 of 11; the TypeScript, Swift and Kotlin clients each give 27 replies equal to `examples/shared/contract.txt` |
-| npm packages, linux-x64 | `npm/test_packages.py`, `npm/create-canoa/test/test_create.py`, `npm/rehearse.py` | npm chooses the package of the machine from a local registry; `npm create canoa` and `canoa check` pass; a missing package and a wrong version stop with status 2 |
+| npm packages, six platforms | `.github/workflows/packages.yml` ([run 51044588271](https://github.com/canoalang/canoa/actions/runs/51044588271)) | on Linux, macOS and Windows, x64 and arm64, npm chooses the package of the machine from a local registry; `npm create canoa` and `canoa check` pass; a missing package and a wrong version stop with status 2 |
 
 **What is not done, and who can do it.** The numbers are the task cards of
-[TASKS.md](docs/implementation/TASKS.md); 53 of 66 are closed.
+[TASKS.md](docs/implementation/TASKS.md); 55 of 66 are closed.
 
 | Open item | Cards | Needs |
 | --- | --- | --- |
-| Every budget in time or memory, L8 (`numeric-loop-int`, O21), the solver time, the load test and L3 | M2-12, M2-16, M2-17, M2-18, M3-01, M3-02, M4-05, M5-01, M5-11 | the machine `canoa-bench`; a run on another machine is no evidence |
+| Every budget in time or memory, L8 (`numeric-loop-int`, O21), the solver time, the load test and L3 | M2-12, M2-16, M2-17, M3-01, M3-02, M4-05, M5-01, M5-11 | the machine `canoa-bench`; a run on another machine is no evidence |
 | The Swift form of `text-scan` | M3-02 | the owner (C19) |
 | The Swift example on macOS and in Xcode | M6-02 | the first run of `.github/workflows/xcode.yml`, which needs a push |
-| Packages for the other five platforms, the static Linux binary, signing | M6-05 | the first run of `.github/workflows/packages.yml`, which needs a push; the owner for signing |
-| The npm names | M6-05, M6-07 | the owner (O1) |
+| The npm names, signing and the publication | M6-07 | the owner (O1) |
 | The gates and the release | M6-06, M6-07 | every row above, then the owner. The tests of a public install need a publication |
 
 **Rollback.** Nothing is published, so a rollback is a checkout of an earlier commit and `cargo install` again. The
