@@ -1,9 +1,12 @@
 //! Native package ownership and independent incremental workspaces.
+use crate::foreign::Foreign;
+use crate::transport::Event;
 use crate::{Server, decode_uri, encode_path, load_workspace};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, mpsc::Sender};
+use std::time::Duration;
 
 struct Root {
     server: Server,
@@ -11,9 +14,11 @@ struct Root {
     job: Option<crate::jobs::Job>,
     edited: canoa_host::Stopwatch,
     dirty: bool,
+    foreign: Foreign,
 }
-#[derive(Default)]
 pub(crate) struct Session {
+    /// The channel of the loop, for the engines.
+    events: Sender<Event>,
     control: Server,
     roots: BTreeMap<String, Root>,
     order: Vec<String>,
@@ -26,11 +31,58 @@ pub(crate) struct Session {
     stage_job: Option<(String, crate::jobs::StageJob)>,
 }
 impl Session {
-    pub fn handle(&mut self, input: Value) -> Result<(Vec<Value>, Option<u8>), String> {
-        if input.is_null() {
-            return self.idle(false);
+    pub fn new(events: Sender<Event>) -> Self {
+        Self {
+            events,
+            control: Server::default(),
+            roots: BTreeMap::new(),
+            order: Vec::new(),
+            loose_announced: BTreeSet::new(),
+            documents: BTreeMap::new(),
+            initialization: None,
+            ready: false,
+            manual_idle: false,
+            stage_queue: VecDeque::new(),
+            stage_job: None,
         }
+    }
+    /// One event of the loop (section 2.3).
+    pub fn event(&mut self, event: Event) -> Result<(Vec<Value>, Option<u8>), String> {
+        let (mut output, exit) = match event {
+            Event::Client(input) => self.handle(input)?,
+            Event::Engine(key, frame) => {
+                let root = self.roots.get_mut(&key).expect("an engine has a root");
+                (root.foreign.event(frame), None)
+            }
+            Event::Idle => self.idle(false)?,
+            Event::Closed => (Vec::new(), None),
+        };
+        // A scene drives the waits itself (section 5.1, point 3).
+        if !self.manual_idle {
+            output.extend(
+                self.roots
+                    .values_mut()
+                    .flat_map(|root| root.foreign.expired()),
+            );
+        }
+        Ok((output, exit))
+    }
+    /// The loop has ended: all engines share one wait of 1 second (section 4.2, rule 7).
+    pub fn stop_engines(&mut self) {
+        let clock = canoa_host::Stopwatch::start();
+        for root in self.roots.values_mut() {
+            root.foreign
+                .stop(Duration::from_secs(1).saturating_sub(clock.elapsed()));
+        }
+    }
+    fn handle(&mut self, input: Value) -> Result<(Vec<Value>, Option<u8>), String> {
         let method = input["method"].as_str().unwrap_or("");
+        if method == "$/cancelRequest" {
+            let id = &input["params"]["id"];
+            let waited = self.roots.values_mut().any(|root| root.foreign.cancel(id));
+            let answer = json!({"jsonrpc":"2.0","id":id,"error":{"code":-32800,"message":"Request cancelled"}});
+            return Ok((waited.then_some(answer).into_iter().collect(), None));
+        }
         if self.manual_idle && method == "canoa/idle" {
             return self.idle(true);
         }
@@ -170,7 +222,23 @@ impl Session {
             {
                 refresh(root)?;
             }
+            root.server.place = None;
             let mut messages = root.server.handle(input.clone());
+            if let Some(place) = root.server.place.take()
+                && let Some(folder) = file_path(&root.server.root)
+                && has_typescript(&place.snapshot)
+                && let Some(fallback) = messages.pop()
+            {
+                let settled = !self.stage_job.as_ref().is_some_and(|(job, _)| *job == key);
+                messages = root.foreign.request(
+                    &folder,
+                    &root.server.workspace,
+                    place,
+                    fallback,
+                    root.server.encoding,
+                    settled,
+                );
+            }
             if uri.ends_with("/canoa.json")
                 && matches!(
                     method,
@@ -252,9 +320,22 @@ impl Session {
             return Ok((Vec::new(), None));
         }
         let mut output = Vec::new();
-        if let Some(result) = self.stage_job.as_ref().and_then(|(_, job)| job.poll()) {
+        if let Some((result, folder)) = self.stage_job.as_ref().and_then(|(_, job)| job.poll()) {
             let (key, job) = self.stage_job.take().expect("stage B job was polled");
             if let Some(root) = self.roots.get_mut(&key) {
+                if let Some(folder) = folder
+                    && let Some(path) = file_path(&root.server.root)
+                {
+                    let events = self.events.clone();
+                    output.extend(root.foreign.checked(
+                        &path,
+                        &job.snapshot,
+                        folder,
+                        move |frame| {
+                            let _ = events.send(Event::Engine(key.clone(), frame));
+                        },
+                    ));
+                }
                 let current = root.server.workspace.snapshot();
                 if Arc::ptr_eq(&current, &job.snapshot) {
                     let previous = root.server.diagnostics();
@@ -272,11 +353,7 @@ impl Session {
                 let root = self.roots.get_mut(&key).expect("queued root exists");
                 let snapshot = root.server.workspace.snapshot();
                 if root.server.loose
-                    || !snapshot
-                        .project()
-                        .targets
-                        .iter()
-                        .any(|target| canoa_project::target_name(target.target) == "ts")
+                    || !has_typescript(&snapshot)
                     || crate::build(&snapshot)
                         .diagnostics
                         .iter()
@@ -365,6 +442,7 @@ impl Session {
             job: None,
             edited: canoa_host::Stopwatch::start(),
             dirty: true,
+            foreign: Foreign::default(),
         };
         if loose {
             root.server
@@ -377,6 +455,10 @@ impl Session {
         self.roots.insert(uri, root);
         Ok(())
     }
+}
+fn has_typescript(snapshot: &canoa_project::Snapshot) -> bool {
+    let mut targets = snapshot.project().targets.iter();
+    targets.any(|target| canoa_project::target_name(target.target) == "ts")
 }
 fn refresh(root: &mut Root) -> Result<(), String> {
     let (deep, flat) = load_workspace(&mut root.server)?;
@@ -460,10 +542,9 @@ mod tests {
         std::fs::write(folder.join("src/main.cn"), text).unwrap();
         let root_uri = file_uri(&folder);
         let uri = file_uri(&folder.join("src/main.cn"));
-        let mut session = Session {
-            manual_idle: true,
-            ..Session::default()
-        };
+        let (events, _inbox) = std::sync::mpsc::channel();
+        let mut session = Session::new(events);
+        session.manual_idle = true;
         session.handle(json!({"id":1,"method":"initialize","params":{"rootUri":root_uri,"capabilities":{"textDocument":{"diagnostic":{}}}}})).unwrap();
         session
             .handle(json!({"method":"initialized","params":{}}))

@@ -89,6 +89,7 @@ jobs:
       - run: python3 ci/record.py watch -- python3 ci/test_watch.py target/debug/canoa
       - run: python3 ci/record.py packages -- python3 -B ci/test_packages.py target/debug/canoa
       - run: python3 ci/record.py lsp-stdio -- python3 -B ci/test_lsp.py target/debug/canoa
+      - run: python3 ci/record.py lsp-engine -- python3 -B ci/test_lsp_engine.py target/debug/canoa
       - run: python3 ci/record.py init -- python3 ci/test_init.py target/debug/canoa
       - name: Test offline npm packages
         env:

@@ -84,6 +84,27 @@ impl Scene {
         std::fs::write(file, text).unwrap();
         self.texts.insert(path.into(), text.into());
     }
+    /// A link at `path` to a file.
+    #[cfg(unix)]
+    #[allow(clippy::disallowed_methods)] // A scene writes its project to the disk (point 2).
+    pub fn link(&self, target: &str, path: &str) {
+        let path = self.folder.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(target, path).unwrap();
+    }
+    #[cfg(unix)]
+    #[allow(clippy::disallowed_methods)] // A scene writes its project to the disk (point 2).
+    pub fn executable(&self, path: &str) {
+        let mode = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+        std::fs::set_permissions(self.folder.join(path), mode).unwrap();
+    }
+    pub fn exists(&self, path: &str) -> bool {
+        self.folder.join(path).exists()
+    }
+    #[allow(clippy::disallowed_methods)] // A scene writes its project to the disk (point 2).
+    pub fn remove(&self, path: &str) {
+        std::fs::remove_file(self.folder.join(path)).unwrap();
+    }
     pub fn uri(&self, path: &str) -> String {
         format!("{}/{path}", self.root)
     }

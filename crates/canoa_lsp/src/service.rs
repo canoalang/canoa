@@ -1,5 +1,5 @@
 //! Long-lived compiler service for Vite and Bun. It runs no target tools.
-use crate::{Server, load_workspace, session, transport};
+use crate::{Server, load_workspace, session};
 use canoa_base::{
     Configuration, Diagnostic, Encoding, FileId, LineIndex, Platform, Severity, Target,
 };
@@ -592,7 +592,7 @@ fn serve(
     writer: &mut dyn std::io::Write,
 ) -> u8 {
     loop {
-        let input = match transport::read_frame(reader) {
+        let input = match canoa_host::read_frame(reader) {
             Ok(Some(input)) => input,
             Ok(None) => return 1,
             Err(error) => {
@@ -649,7 +649,7 @@ fn serve(
                 }
             }
         };
-        if let Err(error) = transport::write_frame(writer, &response) {
+        if let Err(error) = canoa_host::write_frame(writer, response.to_string().as_bytes()) {
             canoa_host::tool_log(&error.to_string());
             return 3;
         }
@@ -771,19 +771,20 @@ mod tests {
             json!({"jsonrpc":"2.0","id":2,"method":"project","params":{}}),
             json!({"jsonrpc":"2.0","id":3,"method":"shutdown"}),
         ] {
-            transport::write_frame(&mut wire, &message).unwrap();
+            canoa_host::write_frame(&mut wire, message.to_string().as_bytes()).unwrap();
         }
         let mut output = Vec::new();
         assert_eq!(serve(&mut service, &mut wire.as_slice(), &mut output), 0);
         let mut input = output.as_slice();
         let first: Value =
-            serde_json::from_str(&transport::read_frame(&mut input).unwrap().unwrap()).unwrap();
+            serde_json::from_str(&canoa_host::read_frame(&mut input).unwrap().unwrap()).unwrap();
         assert_eq!(first["error"]["code"], -32700);
         for id in [2, 3] {
             let result: Value =
-                serde_json::from_str(&transport::read_frame(&mut input).unwrap().unwrap()).unwrap();
+                serde_json::from_str(&canoa_host::read_frame(&mut input).unwrap().unwrap())
+                    .unwrap();
             assert_eq!(result["id"], id);
         }
-        assert!(transport::read_frame(&mut input).unwrap().is_none());
+        assert!(canoa_host::read_frame(&mut input).unwrap().is_none());
     }
 }
