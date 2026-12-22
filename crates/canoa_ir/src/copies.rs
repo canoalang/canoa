@@ -57,6 +57,21 @@ impl FileIr {
         }
     }
 
+    /// `<what>` of the copy that a conversion from a foreign value to `ty` makes, when it copies what a change
+    /// could reach (`language/interop.md`, section 6.4, point 4).
+    pub fn converted_what(&self, ty: TypeId) -> Option<String> {
+        let owned = |ty: TypeId| self.classes[ty] == TypeClass::Owned;
+        let whole = match self.types[ty] {
+            Type::Optional(inner) => inner,
+            _ => ty,
+        };
+        match &self.types[whole] {
+            Type::Fn { params, .. } => (params.iter().any(|&ty| owned(ty)))
+                .then(|| format!("the arguments of {}", self.source_type(whole, &[]))),
+            _ => owned(ty).then(|| self.copied_what(ty, &[])),
+        }
+    }
+
     /// `<what>` of a copy of one value of the type.
     pub fn copied_what(&self, ty: TypeId, params: &[TypeParam]) -> String {
         let text = |ty: TypeId| self.source_type(ty, params);

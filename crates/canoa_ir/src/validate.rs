@@ -1795,6 +1795,10 @@ impl<'a, 'b> Visitor<'a, 'b> {
                 self.expr(value);
                 self.is(value.ty, Type::Foreign, value.origin);
                 require(self.ir.types[e.ty] != Type::Foreign, "V3", e.origin);
+                if self.ir.converted_what(e.ty).is_some() {
+                    let copy = (value.origin, e.ty, Some(CopyReason::Boundary));
+                    self.copies.push(copy);
+                }
             }
             ExprKind::Foreign(op) => {
                 self.foreign_code(e.origin);

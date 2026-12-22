@@ -48,18 +48,8 @@ impl Function<'_, '_> {
     ) -> i::Expr {
         let ir = &mut self.ctx.out;
         ir.materialize_conversion(ty);
-        let owned = |ty: i::TypeId| ir.classes[ty] == i::TypeClass::Owned;
-        let whole = match ir.types[ty] {
-            i::Type::Optional(inner) => inner,
-            _ => ty,
-        };
-        let name = ir.source_type(ty, &[]);
-        let what = match &ir.types[whole] {
-            i::Type::Fn { params, .. } => (params.iter().any(|&ty| owned(ty)))
-                .then(|| format!("the arguments of {}", ir.source_type(whole, &[]))),
-            _ => owned(ty).then(|| ir.copied_what(ty, &[])),
-        };
-        if let Some(what) = what {
+        if let Some(what) = ir.converted_what(ty) {
+            let name = ir.source_type(ty, &[]);
             ir.copies.push(i::CopySite {
                 origin: value.origin,
                 ty,
