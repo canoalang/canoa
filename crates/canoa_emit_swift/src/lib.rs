@@ -3875,9 +3875,14 @@ impl<'a> Body<'a> {
                 w.text(")");
             }
             Intrinsic::TextwriterToString => {
+                let writer = arg(call, 0);
                 w.text("(");
-                self.expr(w, arg(call, 0));
-                w.text(").toString()");
+                self.expr(w, writer);
+                w.text(if writer.is_moved() {
+                    ").finish()"
+                } else {
+                    ").toString()"
+                });
             }
             Intrinsic::TextwriterWrite => {
                 let Arg::Mut(place, _) = &call.args[0] else {
@@ -4309,6 +4314,16 @@ impl<'a> Body<'a> {
     fn part(&self, w: &mut CodeWriter, out: &str, part: &Part) {
         match part {
             Part::Text(text) => w.text(&format!("{out}.write({})", string_literal(text))),
+            Part::Hole(Expr {
+                kind: ExprKind::Call(call),
+                ..
+            }) if matches!(call.callee, Callee::Intrinsic(Intrinsic::JsonQuote)) => {
+                self.call_form(
+                    w,
+                    &format!("{out}.writeJson"),
+                    &[Operand::Expr(arg(call, 0))],
+                );
+            }
             Part::Hole(e) => match self.ty(e.ty) {
                 Type::Foreign => unreachable!("V9: a foreign value is only on TypeScript"),
                 Type::String | Type::Int | Type::Char => {

@@ -497,7 +497,7 @@ impl Codec<'_, '_> {
                 self.write_all(writer, value_read, &mut stmts);
                 let text = made_call(
                     i::Intrinsic::TextwriterToString,
-                    vec![self.read(writer)],
+                    vec![self.moved(self.read(writer))],
                     STRING,
                 );
                 stmts.push(returned(text, origin()));

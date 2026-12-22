@@ -2275,16 +2275,14 @@ impl Call {
             self.callee,
             Callee::Intrinsic(Intrinsic::ResultOk | Intrinsic::ResultErr)
         ) && self.args[0].as_value().is_some_and(|receiver| {
-            matches!(
-                receiver.kind,
-                ExprKind::Use {
-                    how: Use::Store(StoreMark::Move),
-                    ..
-                } | ExprKind::Call(Call {
-                    callee: Callee::Fn(_) | Callee::Local(_),
-                    ..
-                })
-            )
+            receiver.is_moved()
+                || matches!(
+                    receiver.kind,
+                    ExprKind::Call(Call {
+                        callee: Callee::Fn(_) | Callee::Local(_),
+                        ..
+                    })
+                )
         })
     }
 }
@@ -2390,6 +2388,17 @@ pub struct RangeHead<'a> {
 }
 
 impl Expr {
+    /// Whether the expression moves the value of a place.
+    pub fn is_moved(&self) -> bool {
+        matches!(
+            self.kind,
+            ExprKind::Use {
+                how: Use::Store(StoreMark::Move),
+                ..
+            }
+        )
+    }
+
     /// The local that the expression names as a whole.
     pub fn whole_local(&self) -> Option<LocalId> {
         match &self.kind {

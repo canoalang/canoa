@@ -1382,6 +1382,16 @@ impl Pass<'_> {
                         }) if writes && !payload_mut => {
                             for part in &mut template.parts {
                                 if let TemplatePart::Hole(hole) = part {
+                                    // The text of `string(x)` is the text of `x` as a part.
+                                    if let ExprKind::Call(Call {
+                                        callee: Callee::Intrinsic(Intrinsic::StringConstruct),
+                                        args,
+                                        ..
+                                    }) = &hole.kind
+                                        && let [Arg::Value(value)] = args.as_slice()
+                                    {
+                                        *hole = value.clone();
+                                    }
                                     self.expr(hole, &mut added);
                                 }
                             }

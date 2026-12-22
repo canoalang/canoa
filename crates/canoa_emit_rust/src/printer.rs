@@ -5852,9 +5852,14 @@ impl<'a> Body<'a> {
                 w.text(")");
             }
             Intrinsic::TextwriterToString => {
-                w.text("(");
-                self.expr(w, arg(call, 0), At::Any, Want::View);
-                w.text(").clone()");
+                let writer = arg(call, 0);
+                if writer.is_moved() {
+                    self.expr(w, writer, At::Any, Want::Owned);
+                } else {
+                    w.text("(");
+                    self.expr(w, writer, At::Any, Want::View);
+                    w.text(").clone()");
+                }
             }
             Intrinsic::TextwriterWrite => {
                 let Arg::Mut(place, _) = &call.args[0] else {
