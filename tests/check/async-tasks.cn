@@ -63,3 +63,11 @@ export async fn main() {
   await shared()
   sync()
 }
+
+fn untyped(): Task { //~ missing-type-arguments
+  return spawn load(1) //~ type-mismatch
+}
+
+export async fn wait() {
+  await untyped()
+}

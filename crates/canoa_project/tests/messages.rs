@@ -20,6 +20,12 @@ fn a_message_names_what_the_source_names() {
             "export fn next(numbers: int[]): int { return numbers.at(0) + 1 }\n",
             &["This expression can be `null`. Test for `null` first."],
         ),
+        // A noun agrees with its count.
+        (
+            r#"{"src":"src","targets":{"ts":{"platform":"node"}}}"#,
+            "export type Job = { task: Task }\n",
+            &["`Task` takes 1 type argument; 0 are given."],
+        ),
         // One mistake, one message: the record has a field with an error, so its type has none of its own.
         (
             r#"{"src":"src","targets":{"ts":{"platform":"node"}}}"#,

@@ -106,7 +106,9 @@ impl BodyCheck<'_, '_> {
             TypeData::Named(def, arguments)
                 if self.sigs.prelude_task == Some(*def) && !self.is_async_call(operand) =>
             {
-                return arguments[0];
+                // A `Task` with no argument has its error where the type is written.
+                let result = arguments.first().copied();
+                return result.unwrap_or_else(|| self.table.put(TypeData::Error));
             }
             TypeData::Error | TypeData::Foreign => return ty,
             _ if self.is_async_call(operand) => return ty,
@@ -133,7 +135,7 @@ impl BodyCheck<'_, '_> {
         self.waited.insert(operand, id);
         let expected = expected.and_then(|ty| match &self.table.values[ty] {
             TypeData::Named(def, arguments) if self.sigs.prelude_task == Some(*def) => {
-                Some(arguments[0])
+                arguments.first().copied()
             }
             _ => None,
         });

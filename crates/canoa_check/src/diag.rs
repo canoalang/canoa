@@ -107,12 +107,20 @@ pub(crate) fn diag(name: &str, span: Span, message: impl Into<String>) -> Diagno
     }
 }
 
-/// A message whose parts come from the program: the article agrees with the type name, and a value without a
-/// name has no code marks.
+/// A message whose parts come from the program: the article agrees with the type name, a noun with its count,
+/// and a value without a name has no code marks.
 fn wording(message: String) -> String {
     let mut text = message.replace("`this expression`", "this expression");
     if text.starts_with("this expression") {
         text.replace_range(..1, "T");
+    }
+    for (many, one) in [
+        (" 1 type arguments", " 1 type argument"),
+        (" 1 arguments", " 1 argument"),
+        (" 1 payload fields", " 1 payload field"),
+        (" 1 are given", " 1 is given"),
+    ] {
+        text = text.replace(many, one);
     }
     let mut from = 0;
     while let Some(at) = text[from..].find(" a `") {
