@@ -8,11 +8,11 @@ fn changeTodo: export function changeTodo(id: number, change: Change): Call [fre
 fn getSummary: export function getSummary(): Call [free]
 fn listTodos: export function listTodos(): Call [free]
 fn removeTodo: export function removeTodo(id: number): Call [free]
-fn summaryOf: export function summaryOf(reply: Reply): CnResult<Summary, string>
-fn todosOf: export function todosOf(reply: Reply): CnResult<Todo[], string>
+fn summaryOf: export function summaryOf(reply: Reply): CnResult<Summary, string> [free]
+fn todosOf: export function todosOf(reply: Reply): CnResult<Todo[], string> [free]
 
 module shared/contract
-fn report: export function report(call: Call, reply: Reply): string
+fn report: export function report(call: Call, reply: Reply): string [free]
 fn requests: export function requests(): Call[] [free]
 
 module shared/json
@@ -30,7 +30,7 @@ enum Change: export type Change = { readonly kind: "Rename"; title: string } | {
 type Draft: export type Draft = { title: string }
 type Summary: export type Summary = { total: number; done: number; share: number; next?: string | undefined }
 type Todo: export type Todo = { id: number; title: string; done: boolean }
-fn change: export function change(todo: Todo, change: Change): CnResult<Todo, string>
+fn change: export function change(todo: Todo, change: Change): CnResult<Todo, string> [free]
 fn open: export function open(todos: readonly Todo[]): Todo[] [free]
 fn summary: export function summary(todos: readonly Todo[]): Summary [free]
 fn titleProblem: export function titleProblem(title: string): string | undefined [free]

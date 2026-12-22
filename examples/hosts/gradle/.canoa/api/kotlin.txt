@@ -8,11 +8,11 @@ fn changeTodo: fun changeTodo(id: Long, change: Change): Call [free]
 fn getSummary: fun getSummary(): Call [free]
 fn listTodos: fun listTodos(): Call [free]
 fn removeTodo: fun removeTodo(id: Long): Call [free]
-fn summaryOf: fun summaryOf(reply: Reply): Result<Summary, String>
-fn todosOf: fun todosOf(reply: Reply): Result<MutableList<Todo>, String>
+fn summaryOf: fun summaryOf(reply: Reply): Result<Summary, String> [free]
+fn todosOf: fun todosOf(reply: Reply): Result<MutableList<Todo>, String> [free]
 
 module shared/contract
-fn report: fun report(call: Call, reply: Reply): String
+fn report: fun report(call: Call, reply: Reply): String [free]
 fn requests: fun requests(): MutableList<Call> [free]
 
 module shared/json
@@ -30,7 +30,7 @@ enum Change: sealed interface Change { class Rename(var title: String); object F
 type Draft: class Draft(var title: String)
 type Summary: class Summary(var total: Long, var done: Long, var share: Double, var next: String?)
 type Todo: class Todo(var id: Long, var title: String, var done: Boolean)
-fn change: fun change(todo: Todo, change: Change): Result<Todo, String>
+fn change: fun change(todo: Todo, change: Change): Result<Todo, String> [free]
 fn open: fun open(todos: List<Todo>): MutableList<Todo> [free]
 fn summary: fun summary(todos: List<Todo>): Summary [free]
 fn titleProblem: fun titleProblem(title: String): String? [free]

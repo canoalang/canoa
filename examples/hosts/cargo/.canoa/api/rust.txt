@@ -8,11 +8,11 @@ fn changeTodo: pub fn change_todo(id: i64, change: &Change) -> Call [free]
 fn getSummary: pub fn get_summary() -> Call [free]
 fn listTodos: pub fn list_todos() -> Call [free]
 fn removeTodo: pub fn remove_todo(id: i64) -> Call [free]
-fn summaryOf: pub fn summary_of(reply: &Reply) -> ::std::result::Result<Summary, String>
-fn todosOf: pub fn todos_of(reply: &Reply) -> ::std::result::Result<::std::vec::Vec<Todo>, String>
+fn summaryOf: pub fn summary_of(reply: &Reply) -> ::std::result::Result<Summary, String> [free]
+fn todosOf: pub fn todos_of(reply: &Reply) -> ::std::result::Result<::std::vec::Vec<Todo>, String> [free]
 
 module shared/contract
-fn report: pub fn report(call: &Call, reply: &Reply) -> String
+fn report: pub fn report(call: &Call, reply: &Reply) -> String [free]
 fn requests: pub fn requests() -> ::std::vec::Vec<Call> [free]
 
 module shared/json
@@ -30,7 +30,7 @@ enum Change: pub enum Change { Rename { title: String }, Finish, Reopen }
 type Draft: pub struct Draft { pub title: String }
 type Summary: pub struct Summary { pub total: i64, pub done: i64, pub share: f64, pub next: ::std::option::Option<String> }
 type Todo: pub struct Todo { pub id: i64, pub title: String, pub done: bool }
-fn change: pub fn change(todo: &Todo, change: &Change) -> ::std::result::Result<Todo, String>
+fn change: pub fn change(todo: &Todo, change: &Change) -> ::std::result::Result<Todo, String> [free]
 fn open: pub fn open(todos: &[Todo]) -> ::std::vec::Vec<Todo> [free]
 fn summary: pub fn summary(todos: &[Todo]) -> Summary [free]
 fn titleProblem: pub fn title_problem(title: &str) -> ::std::option::Option<String> [free]

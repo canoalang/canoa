@@ -8,11 +8,11 @@ fn changeTodo: nonisolated public func changeTodo(_ id: Int, _ change: Change) -
 fn getSummary: nonisolated public func getSummary() -> Call [free]
 fn listTodos: nonisolated public func listTodos() -> Call [free]
 fn removeTodo: nonisolated public func removeTodo(_ id: Int) -> Call [free]
-fn summaryOf: @MainActor public func summaryOf(_ reply: Reply) -> CnResult<Summary, String>
-fn todosOf: @MainActor public func todosOf(_ reply: Reply) -> CnResult<[Todo], String>
+fn summaryOf: nonisolated public func summaryOf(_ reply: Reply) -> CnResult<Summary, String> [free]
+fn todosOf: nonisolated public func todosOf(_ reply: Reply) -> CnResult<[Todo], String> [free]
 
 module contract
-fn report: @MainActor public func report(_ call: Call, _ reply: Reply) -> String
+fn report: nonisolated public func report(_ call: Call, _ reply: Reply) -> String [free]
 fn requests: nonisolated public func requests() -> [Call] [free]
 
 module json
@@ -30,7 +30,7 @@ enum Change: nonisolated public enum Change { case rename(title: String); case f
 type Draft: nonisolated public struct Draft { public var title: String }
 type Summary: nonisolated public struct Summary { public var total: Int; public var done: Int; public var share: Double; public var next: String? }
 type Todo: nonisolated public struct Todo { public var id: Int; public var title: String; public var done: Bool }
-fn change: @MainActor public func change(_ todo: Todo, _ change: Change) -> CnResult<Todo, String>
+fn change: nonisolated public func change(_ todo: Todo, _ change: Change) -> CnResult<Todo, String> [free]
 fn open: nonisolated public func `open`(_ todos: [Todo]) -> [Todo] [free]
 fn summary: nonisolated public func summary(_ todos: [Todo]) -> Summary [free]
 fn titleProblem: nonisolated public func titleProblem(_ title: String) -> String? [free]
