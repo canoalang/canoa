@@ -1,0 +1,37 @@
+name: Swift example and app on macOS
+# Step M6: the example `swift/` with its contract, and the app of `canoa new --ios` in Xcode (PRJ2).
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'examples/**'
+      - 'crates/canoa_project/templates/swift/**'
+      - 'ci/examples.sh'
+      - 'ci/test_xcode.py'
+      - '.github/workflows/xcode.yml'
+permissions:
+  contents: read
+jobs:
+  swift:
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26.14.0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - run: ./ci/swift.sh macos
+      - run: rustup toolchain install stable --profile minimal
+      - run: cargo build -p canoa_cli
+      - run: python3 ci/record.py swift-example -- ./ci/examples.sh swift contract
+      - run: python3 ci/record.py xcode -- python3 -B ci/test_xcode.py target/debug/canoa
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: swift-macos-${{ github.run_id }}-${{ github.run_attempt }}
+          path: target/ci-evidence/
+          if-no-files-found: error
+          retention-days: 14
