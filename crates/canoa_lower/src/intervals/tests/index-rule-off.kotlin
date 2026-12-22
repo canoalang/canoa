@@ -14,99 +14,34 @@ private fun f(): Long {
 
 // main.cn:6
 fun sum(xs: MutableList<Long>, p: Long, q: Long): Long {
-    run cn_l1@ {
-        run cn_l2@ {
-            run cn_l3@ {
-                run cn_l4@ {
-                    val cn_t1: Long = p
-                    if (cn_t1 < 0L) {
-                        return@cn_l3
-                    } else {
-                        return@cn_l4
-                    }
-                }
-                val cn_t2: Long = q
-                if (cn_t2 < 0L) {
-                    return@cn_l3
-                } else {
-                    return@cn_l2
-                }
-            }
-            return -1L
-            return@cn_l1
-        }
+    if (p < 0L || q < 0L) {
+        return -1L
     }
-    val cn_t3: Long = p
-    val cn_t4: Long = cnIdxCheckedAdd(cn_t3, q)
-    return cnIdx(xs, cn_t4)
+    val cn_t1: Long = p
+    val cn_t2: Long = cnIdxCheckedAdd(cn_t1, q)
+    return cnIdx(xs, cn_t2)
 }
 
 // main.cn:11
 fun scaled(xs: MutableList<Long>, a: Long, b: Long, c: Long): Long {
-    run cn_l1@ {
-        run cn_l2@ {
-            run cn_l3@ {
-                run cn_l4@ {
-                    run cn_l5@ {
-                        val cn_t1: Long = a
-                        if (cn_t1 < 0L) {
-                            return@cn_l3
-                        } else {
-                            return@cn_l5
-                        }
-                    }
-                    val cn_t2: Long = b
-                    if (cn_t2 < 0L) {
-                        return@cn_l3
-                    } else {
-                        return@cn_l4
-                    }
-                }
-                val cn_t3: Long = c
-                if (cn_t3 < 0L) {
-                    return@cn_l3
-                } else {
-                    return@cn_l2
-                }
-            }
-            return -1L
-            return@cn_l1
-        }
+    if (a < 0L || b < 0L || c < 0L) {
+        return -1L
     }
-    val cn_t4: Long = a
-    val cn_t5: Long = cnIdxCheckedAdd(cn_t4, b)
-    val cn_t6: Long = cnIdxCheckedMul(cn_t5, c)
-    return cnIdx(xs, cn_t6)
+    val cn_t1: Long = a
+    val cn_t2: Long = cnIdxCheckedAdd(cn_t1, b)
+    val cn_t3: Long = cnIdxCheckedMul(cn_t2, c)
+    return cnIdx(xs, cn_t3)
 }
 
 // main.cn:16
 fun put(ys: MutableList<Long>, p: Long, q: Long) {
-    run cn_l1@ {
-        run cn_l2@ {
-            run cn_l3@ {
-                run cn_l4@ {
-                    val cn_t1: Long = p
-                    if (cn_t1 < 0L) {
-                        return@cn_l3
-                    } else {
-                        return@cn_l4
-                    }
-                }
-                val cn_t2: Long = q
-                if (cn_t2 < 0L) {
-                    return@cn_l3
-                } else {
-                    return@cn_l2
-                }
-            }
-            return
-            return@cn_l1
-        }
+    if (p < 0L || q < 0L) {
+        return
     }
-    val cn_t3: Long = p
-    val cn_t4: Long = cnIdxCheckedMul(cn_t3, q)
-    val cn_t5: Long = f()
-    ys[cnIndex(cn_t4, ys.size)] = cn_t5
+    val cn_t1: Long = p
+    val cn_t2: Long = cnIdxCheckedMul(cn_t1, q)
+    val cn_t3: Long = f()
+    ys[cnIndex(cn_t2, ys.size)] = cn_t3
 }
 
 // main.cn:21

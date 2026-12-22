@@ -10,101 +10,36 @@ function f(): number {
 // main.cn:6
 export function sum(xs: number[], p: number, q: number): number {
   let cn_t1 = 0;
-  cn_l1: {
-    cn_l2: {
-      cn_l3: {
-        cn_l4: {
-          const cn_t2: number = p;
-          if (cn_t2 < 0) {
-            break cn_l3;
-          } else {
-            break cn_l4;
-          }
-        }
-        const cn_t3: number = q;
-        if (cn_t3 < 0) {
-          break cn_l3;
-        } else {
-          break cn_l2;
-        }
-      }
-      return -1;
-      break cn_l1;
-    }
+  if ((p < 0) || (q < 0)) {
+    return -1;
   }
-  const cn_t4: number = p;
-  const cn_t5: number = (cn_t1 = cn_t4 + q, cn_t1 !== (cn_t1 | 0) && (cn_t1 > 9007199254740991 || cn_t1 < -9007199254740991) && cn_indexTrap(), cn_t1);
-  return (xs[cn_t5] ?? cn_indexTrap());
+  const cn_t2: number = p;
+  const cn_t3: number = (cn_t1 = cn_t2 + q, cn_t1 !== (cn_t1 | 0) && (cn_t1 > 9007199254740991 || cn_t1 < -9007199254740991) && cn_indexTrap(), cn_t1);
+  return (xs[cn_t3] ?? cn_indexTrap());
 }
 
 // main.cn:11
 export function scaled(xs: number[], a: number, b: number, c: number): number {
   let cn_t1 = 0, cn_t2 = 0, cn_t3 = 0, cn_t4 = 0, cn_t5 = 0;
-  cn_l1: {
-    cn_l2: {
-      cn_l3: {
-        cn_l4: {
-          cn_l5: {
-            const cn_t6: number = a;
-            if (cn_t6 < 0) {
-              break cn_l3;
-            } else {
-              break cn_l5;
-            }
-          }
-          const cn_t7: number = b;
-          if (cn_t7 < 0) {
-            break cn_l3;
-          } else {
-            break cn_l4;
-          }
-        }
-        const cn_t8: number = c;
-        if (cn_t8 < 0) {
-          break cn_l3;
-        } else {
-          break cn_l2;
-        }
-      }
-      return -1;
-      break cn_l1;
-    }
+  if (((a < 0) || (b < 0)) || (c < 0)) {
+    return -1;
   }
-  const cn_t9: number = a;
-  const cn_t10: number = (cn_t1 = cn_t9 + b, cn_t1 !== (cn_t1 | 0) && (cn_t1 > 9007199254740991 || cn_t1 < -9007199254740991) && cn_indexTrap(), cn_t1);
-  const cn_t11: number = (cn_t4 = cn_t10, cn_t5 = c, (cn_t2 = Math.imul(cn_t4, cn_t5), cn_t2 !== (cn_t3 = cn_t4 * cn_t5) && ((cn_t3 > 9007199254740991 || cn_t3 < -9007199254740991) && cn_indexTrap(), cn_t2 = cn_t3), cn_t2));
-  return (xs[cn_t11] ?? cn_indexTrap());
+  const cn_t6: number = a;
+  const cn_t7: number = (cn_t1 = cn_t6 + b, cn_t1 !== (cn_t1 | 0) && (cn_t1 > 9007199254740991 || cn_t1 < -9007199254740991) && cn_indexTrap(), cn_t1);
+  const cn_t8: number = (cn_t4 = cn_t7, cn_t5 = c, (cn_t2 = Math.imul(cn_t4, cn_t5), cn_t2 !== (cn_t3 = cn_t4 * cn_t5) && ((cn_t3 > 9007199254740991 || cn_t3 < -9007199254740991) && cn_indexTrap(), cn_t2 = cn_t3), cn_t2));
+  return (xs[cn_t8] ?? cn_indexTrap());
 }
 
 // main.cn:16
 export function put(ys: number[], p: number, q: number): void {
   let cn_t1 = 0, cn_t2 = 0, cn_t3 = 0, cn_t4 = 0;
-  cn_l1: {
-    cn_l2: {
-      cn_l3: {
-        cn_l4: {
-          const cn_t5: number = p;
-          if (cn_t5 < 0) {
-            break cn_l3;
-          } else {
-            break cn_l4;
-          }
-        }
-        const cn_t6: number = q;
-        if (cn_t6 < 0) {
-          break cn_l3;
-        } else {
-          break cn_l2;
-        }
-      }
-      return;
-      break cn_l1;
-    }
+  if ((p < 0) || (q < 0)) {
+    return;
   }
-  const cn_t7: number = p;
-  const cn_t8: number = (cn_t3 = cn_t7, cn_t4 = q, (cn_t1 = Math.imul(cn_t3, cn_t4), cn_t1 !== (cn_t2 = cn_t3 * cn_t4) && ((cn_t2 > 9007199254740991 || cn_t2 < -9007199254740991) && cn_indexTrap(), cn_t1 = cn_t2), cn_t1));
-  const cn_t9: number = f();
-  ys[((cn_t8) >= 0 && (cn_t8) < ys.length ? (cn_t8) : cn_indexTrap())] = cn_t9;
+  const cn_t5: number = p;
+  const cn_t6: number = (cn_t3 = cn_t5, cn_t4 = q, (cn_t1 = Math.imul(cn_t3, cn_t4), cn_t1 !== (cn_t2 = cn_t3 * cn_t4) && ((cn_t2 > 9007199254740991 || cn_t2 < -9007199254740991) && cn_indexTrap(), cn_t1 = cn_t2), cn_t1));
+  const cn_t7: number = f();
+  ys[((cn_t6) >= 0 && (cn_t6) < ys.length ? (cn_t6) : cn_indexTrap())] = cn_t7;
 }
 
 // main.cn:21

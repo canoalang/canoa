@@ -8,90 +8,34 @@ nonisolated private func f() -> Int {
 
 // main.cn:6
 nonisolated func sum(_ xs: [Int], _ p: Int, _ q: Int) -> Int {
-    cn_l1: do {
-        cn_l2: do {
-            cn_l3: do {
-                let cn_t1: Int = p
-                if cn_t1 < 0 {
-                    break cn_l2
-                } else {
-                    break cn_l3
-                }
-            }
-            let cn_t2: Int = q
-            if cn_t2 < 0 {
-                break cn_l2
-            } else {
-                break cn_l1
-            }
-        }
+    if ((p < 0) || (q < 0)) {
         return -1
     }
-    let cn_t3: Int = p
-    let cn_t4: Int = cnIdxAdd(cn_t3, q)
-    return xs[cnIndex(cn_t4, xs.count)]
+    let cn_t1: Int = p
+    let cn_t2: Int = cnIdxAdd(cn_t1, q)
+    return xs[cnIndex(cn_t2, xs.count)]
 }
 
 // main.cn:11
 nonisolated func scaled(_ xs: [Int], _ a: Int, _ b: Int, _ c: Int) -> Int {
-    cn_l1: do {
-        cn_l2: do {
-            cn_l3: do {
-                cn_l4: do {
-                    let cn_t1: Int = a
-                    if cn_t1 < 0 {
-                        break cn_l2
-                    } else {
-                        break cn_l4
-                    }
-                }
-                let cn_t2: Int = b
-                if cn_t2 < 0 {
-                    break cn_l2
-                } else {
-                    break cn_l3
-                }
-            }
-            let cn_t3: Int = c
-            if cn_t3 < 0 {
-                break cn_l2
-            } else {
-                break cn_l1
-            }
-        }
+    if (((a < 0) || (b < 0)) || (c < 0)) {
         return -1
     }
-    let cn_t4: Int = a
-    let cn_t5: Int = cnIdxCheckedAdd(cn_t4, b)
-    let cn_t6: Int = cnIdxMul(cn_t5, c)
-    return xs[cnIndex(cn_t6, xs.count)]
+    let cn_t1: Int = a
+    let cn_t2: Int = cnIdxCheckedAdd(cn_t1, b)
+    let cn_t3: Int = cnIdxMul(cn_t2, c)
+    return xs[cnIndex(cn_t3, xs.count)]
 }
 
 // main.cn:16
 nonisolated func put(_ ys: inout [Int], _ p: Int, _ q: Int) {
-    cn_l1: do {
-        cn_l2: do {
-            cn_l3: do {
-                let cn_t1: Int = p
-                if cn_t1 < 0 {
-                    break cn_l2
-                } else {
-                    break cn_l3
-                }
-            }
-            let cn_t2: Int = q
-            if cn_t2 < 0 {
-                break cn_l2
-            } else {
-                break cn_l1
-            }
-        }
+    if ((p < 0) || (q < 0)) {
         return
     }
-    let cn_t3: Int = p
-    let cn_t4: Int = cnIdxCheckedMul(cn_t3, q)
-    let cn_t5: Int = f()
-    ys[cnPlace: cn_t4] = cn_t5
+    let cn_t1: Int = p
+    let cn_t2: Int = cnIdxCheckedMul(cn_t1, q)
+    let cn_t3: Int = f()
+    ys[cnPlace: cn_t2] = cn_t3
 }
 
 // main.cn:21

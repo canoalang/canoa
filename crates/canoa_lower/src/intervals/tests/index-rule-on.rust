@@ -10,90 +10,34 @@ fn f() -> i64 {
 
 // main.cn:6
 pub(crate) fn sum(xs: &[i64], p: i64, q: i64) -> i64 {
-    'cn_l1: {
-        'cn_l2: {
-            'cn_l3: {
-                let cn_t1 = p;
-                if cn_t1 < 0i64 {
-                    break 'cn_l2;
-                } else {
-                    break 'cn_l3;
-                }
-            }
-            let cn_t2 = q;
-            if cn_t2 < 0i64 {
-                break 'cn_l2;
-            } else {
-                break 'cn_l1;
-            }
-        }
+    if (p < 0i64) || (q < 0i64) {
         return -1i64;
     }
-    let cn_t3 = p;
-    let cn_t4 = cn_rt::idx_add(cn_t3, q);
-    return xs[(cn_t4) as usize];
+    let cn_t1 = p;
+    let cn_t2 = cn_rt::idx_add(cn_t1, q);
+    return xs[(cn_t2) as usize];
 }
 
 // main.cn:11
 pub(crate) fn scaled(xs: &[i64], a: i64, b: i64, c: i64) -> i64 {
-    'cn_l1: {
-        'cn_l2: {
-            'cn_l3: {
-                'cn_l4: {
-                    let cn_t1 = a;
-                    if cn_t1 < 0i64 {
-                        break 'cn_l2;
-                    } else {
-                        break 'cn_l4;
-                    }
-                }
-                let cn_t2 = b;
-                if cn_t2 < 0i64 {
-                    break 'cn_l2;
-                } else {
-                    break 'cn_l3;
-                }
-            }
-            let cn_t3 = c;
-            if cn_t3 < 0i64 {
-                break 'cn_l2;
-            } else {
-                break 'cn_l1;
-            }
-        }
+    if ((a < 0i64) || (b < 0i64)) || (c < 0i64) {
         return -1i64;
     }
-    let cn_t4 = a;
-    let cn_t5 = cn_rt::idx_checked_add(cn_t4, b);
-    let cn_t6 = cn_rt::idx_mul(cn_t5, c);
-    return xs[(cn_t6) as usize];
+    let cn_t1 = a;
+    let cn_t2 = cn_rt::idx_checked_add(cn_t1, b);
+    let cn_t3 = cn_rt::idx_mul(cn_t2, c);
+    return xs[(cn_t3) as usize];
 }
 
 // main.cn:16
 pub(crate) fn put(ys: &mut ::std::vec::Vec<i64>, p: i64, q: i64) {
-    'cn_l1: {
-        'cn_l2: {
-            'cn_l3: {
-                let cn_t1 = p;
-                if cn_t1 < 0i64 {
-                    break 'cn_l2;
-                } else {
-                    break 'cn_l3;
-                }
-            }
-            let cn_t2 = q;
-            if cn_t2 < 0i64 {
-                break 'cn_l2;
-            } else {
-                break 'cn_l1;
-            }
-        }
+    if (p < 0i64) || (q < 0i64) {
         return;
     }
-    let cn_t3 = p;
-    let cn_t4 = cn_rt::idx_checked_mul(cn_t3, q);
-    let cn_t5 = f();
-    ys[(cn_t4) as usize] = cn_t5;
+    let cn_t1 = p;
+    let cn_t2 = cn_rt::idx_checked_mul(cn_t1, q);
+    let cn_t3 = f();
+    ys[(cn_t2) as usize] = cn_t3;
 }
 
 // main.cn:21

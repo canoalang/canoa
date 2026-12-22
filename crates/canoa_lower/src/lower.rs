@@ -3243,6 +3243,15 @@ impl<'a, 'b> Function<'a, 'b> {
             origin,
         }
     }
+    /// A read of a whole local that holds a number or a `bool`: simple in the sense of ir.md, section 9.1.
+    fn scalar_local(&self, expr: &i::Expr) -> bool {
+        matches!(&expr.kind, i::ExprKind::Use { place, how: i::Use::Read }
+            if matches!(place.root, i::Root::Local(_)) && place.steps.is_empty())
+            && matches!(
+                self.ctx.out.types[expr.ty],
+                i::Type::Int | i::Type::Float | i::Type::Bool | i::Type::Fixed(_)
+            )
+    }
     fn store(&mut self, mut expr: i::Expr) -> i::Expr {
         if let i::Type::Param(param) = self.ctx.out.types[expr.ty]
             && matches!(expr.kind, i::ExprKind::Use { .. })
@@ -4503,7 +4512,9 @@ impl<'a, 'b> Function<'a, 'b> {
         // A stable test must keep the identity of its source place (V5).
         // Lazy operands are evaluated once by their branch form itself.
         let keep = logical || (tested.is_some() || op == h::BinOp::Coalesce) && stable_read(&lhs);
-        let lhs = if simple(&lhs) || keep {
+        // A read of a local waits until the right side shows whether it can write the local (ir.md, section 9.2).
+        let wait = !logical && op != h::BinOp::Coalesce && self.scalar_local(&lhs);
+        let mut lhs = if simple(&lhs) || keep || wait {
             lhs
         } else {
             self.temp(lhs, out)
@@ -4611,15 +4622,20 @@ impl<'a, 'b> Function<'a, 'b> {
                 i::ExprKind::Or(Box::new(lhs), Box::new(rhs))
             }
         } else {
+            if wait && !(right_prefix.is_empty() && (simple(&rhs) || self.scalar_local(&rhs))) {
+                lhs = self.temp(lhs, out);
+            }
             out.extend(right_prefix);
             if self.ctx.out.types[rhs.ty] == i::Type::Never {
                 return rhs;
             }
-            let rhs = if simple(&rhs) || tested.is_some() && stable_read(&rhs) {
-                rhs
-            } else {
-                self.temp(rhs, out)
-            };
+            let rhs =
+                if simple(&rhs) || self.scalar_local(&rhs) || tested.is_some() && stable_read(&rhs)
+                {
+                    rhs
+                } else {
+                    self.temp(rhs, out)
+                };
             let lhs_type = self.ctx.out.types[lhs.ty].clone();
             let common = self.ctx.type_ids[self.typed.exprs[left].index()];
             if matches!(op, h::BinOp::Eq | h::BinOp::Ne)
