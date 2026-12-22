@@ -901,7 +901,7 @@
       "id": "M2-17",
       "phase": "M2",
       "title": "Implement integer parsing and interval optimizations",
-      "progress": "`int.parse` and its edge table run on the four targets. L8, the proofs and the benchmarks remain. On 2026-12-22 nothing changed: the proof classes wait for the scoring of L8 (M2-03, the language lead), and the budgets for canoa-bench.",
+      "progress": "`int.parse` and its edge table run on the four targets (run/numbers/int-parse). The interval analysis of numbers-and-text 3.3 is in the compiler (`canoa_lower` intervals.rs), and an operation without a proof keeps its check. The snapshot `interval_proof_marks` holds the marks with the proof on and off. The index-rule cases (`sum`, `scaled`, `put`, `matmul`) and the trap cases of a changed variable, an index range and a word overflow pass on the four targets in five modes; `scaled` and `put` keep their checks. An earlier note that the proofs remain was out of date. Open: the time budgets of `numeric-loop-int` and `matmul` on canoa-bench, and the scoring of L8 (the language lead).",
       "repo": "canoa",
       "depends_on": [
         "M2-16"
@@ -2166,7 +2166,7 @@
       "accept": [
         "Swift responses match the TypeScript contract byte for byte. Supply both build logs, Xcode first-build evidence and a successful incremental change."
       ],
-      "progress": "On 2026-12-22, on Linux with Swift 6.4.2: `ci/examples.sh` builds and tests `examples/swift` from a fresh copy with `swift build` and `swift test`, and its answers equal the contract byte for byte. `canoa` finds `Sources/<module>/canoa` by the Package.swift. Open: every macOS item, that is the build log of macOS, the first build and the incremental change in Xcode, and the check of the script order. This machine has no macOS."
+      "progress": "On 2026-12-22, on Linux with Swift 6.4.2: `ci/examples.sh` builds and tests `examples/swift` from a fresh copy with `swift build` and `swift test`, and its answers equal the contract byte for byte. `canoa` finds `Sources/<module>/canoa` by the Package.swift. The check for macOS is written: `.github/workflows/xcode.yml` runs `ci/examples.sh swift contract` on the runner `xcode-27`, and `ci/test_xcode.py` builds the app of `canoa new --ios` with the six steps that the command prints. It covers the first build of a fresh clone, the order of the script and of the package, a change of a body, and two incompatible changes. Open: its first run, which needs a push."
     },
     {
       "id": "M6-03",
@@ -2281,7 +2281,7 @@
         "Matrix covers Darwin, Linux and Windows on x64 and arm64. Missing binary or wrong version fails clearly.",
         "Supply artifacts and rehearsal evidence only. A rehearsal cannot substitute for required published-package checks."
       ],
-      "progress": "On 2026-12-22, rehearsal on linux-x64 only: `npm/prepare.py` packs the main package and the platform package, an offline install from the two tarballs gives `canoa --version`, `canoa new` and a passing `canoa test`. A missing platform package ends with status 2 and the repair steps. A platform package of another version was run without a word; now the lookup names both versions and the launcher ends with status 2 (`npm/test_packages.py`; npm-and-vite 3.5, rule 7). Open: the other five platforms, the static musl binary, and the decisions of the owner on the npm names (O1), the license (O2) and signing."
+      "progress": "On 2026-12-22, rehearsal on linux-x64 only: `npm/prepare.py` packs the main package and the platform package, an offline install from the two tarballs gives `canoa --version`, `canoa new` and a passing `canoa test`. A missing platform package ends with status 2 and the repair steps. A platform package of another version was run without a word; now the lookup names both versions and the launcher ends with status 2 (`npm/test_packages.py`; npm-and-vite 3.5, rule 7). `create-canoa` exists (npm-and-vite 3.8; `npm/create-canoa/test/test_create.py` on a pseudo-terminal). `npm/rehearse.py pack` makes the eight tarballs and `SHA256SUMS` and checks content, versions and modes. `npm/rehearse.py install` serves them from a registry on 127.0.0.1: npm chooses the package of the machine, and `npm create canoa` and `canoa check` work; it passes on linux-x64. `.github/workflows/packages.yml` builds the six executables, static on Linux, and runs the install on a machine of each platform. Open: its first run, which needs a push, and the decisions of the owner on the npm names (O1), the license (O2) and signing."
     },
     {
       "id": "M6-06",
