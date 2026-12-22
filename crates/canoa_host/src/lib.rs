@@ -1,14 +1,16 @@
 //! The host layer (architecture, section 13; TOOL3): the only crate that touches files, folders,
 //! processes and the clock. It decides nothing about a program: it moves bytes between the disk, the
-//! processes and `canoa_project`. `watch` is available ahead of the M4 gate; `Child` (M7) remains pending.
+//! processes and `canoa_project`.
 
 // The one crate that touches the machine (architecture, section 19, rule 2).
 #![allow(clippy::disallowed_methods, clippy::disallowed_types)]
 
 mod api;
+mod child;
 mod scaffold;
 mod scratch;
 pub use api::apply_recorded_apis;
+pub use child::Child;
 pub use scaffold::write_new_project;
 pub use scratch::{
     ScratchFailure, ScratchLaunch, ScratchPrepared, check_scratch_tools, prepare_scratch,
@@ -18,8 +20,11 @@ mod mirror;
 pub use mirror::{apply_typescript_mirror, apply_typescript_mirror_result};
 mod typescript;
 mod watch;
-pub use lsp::{lsp_log, tool_log, with_stdio};
-pub use typescript::{SUPPORTED_TSC, check_typescript};
+pub use lsp::{lsp_log, read_frame, tool_log, with_stdio, write_frame};
+pub use typescript::{
+    CheckFolder, EditorTsc, SUPPORTED_TSC, check_file, check_typescript, check_typescript_folder,
+    editor_tsc, write_check_file,
+};
 
 pub use watch::{Watch, interrupted, local_time, watch, watch_interrupts};
 
@@ -28,7 +33,7 @@ use std::fmt;
 use std::fs::File;
 use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, ExitStatus, Stdio};
+use std::process::{Command, ExitStatus, Stdio};
 use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -331,17 +336,22 @@ fn create_file_mode(path: &Path, bytes: &[u8], executable: bool) -> Result<bool,
 
 /// Serializes tools that share a reserved scratch directory across processes.
 pub(crate) fn lock_tool_folder(folder: &Path) -> Result<File, HostError> {
+    let file = lock_file(folder)?;
+    file.lock()
+        .map_err(|error| io(&folder.join(".lock"), error))?;
+    Ok(file)
+}
+
+fn lock_file(folder: &Path) -> Result<File, HostError> {
     std::fs::create_dir_all(folder).map_err(|error| io(folder, error))?;
     let path = folder.join(".lock");
-    let file = std::fs::OpenOptions::new()
+    std::fs::OpenOptions::new()
         .read(true)
         .write(true)
         .create(true)
         .truncate(false)
         .open(&path)
-        .map_err(|error| io(&path, error))?;
-    file.lock().map_err(|error| io(&path, error))?;
-    Ok(file)
+        .map_err(|error| io(&path, error))
 }
 
 /// Completed paths and failures from one output plan.
@@ -584,7 +594,10 @@ fn test_exit(status: Option<i32>, signal: Option<i32>) -> TestExit {
 }
 
 /// With a limit, a process that is still running when the time is over is stopped: `(None, true)`.
-fn wait(child: &mut Child, limit: Option<Duration>) -> std::io::Result<(Option<ExitStatus>, bool)> {
+fn wait(
+    child: &mut std::process::Child,
+    limit: Option<Duration>,
+) -> std::io::Result<(Option<ExitStatus>, bool)> {
     let Some(limit) = limit else {
         return Ok((Some(child.wait()?), false));
     };

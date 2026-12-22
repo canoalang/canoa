@@ -3,17 +3,87 @@ mod compiler;
 mod inputs;
 use crate::{HostError, MANIFEST};
 use canoa_project::{
-    InitTsConfig, Manifest, OutputFile, Snapshot, Tool, ToolFile, TypeScriptCheck, normalize_path,
-    relative_path,
+    InitTsConfig, Manifest, OutputFile, Snapshot, Tool, ToolFile, TypeScriptCheck, WritePlan,
+    fnv1a64, normalize_path, relative_path,
 };
-use std::path::Path;
+pub use compiler::{EditorTsc, editor_tsc};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+/// The folder of the check, below the folder of the root package.
+const CHECK_FOLDER: &str = ".canoa/check/ts";
 
 pub const SUPPORTED_TSC: &[(u16, u16)] = &[(6, 0), (7, 0), (7, 1)];
+
+/// What a check wrote in the check folder, for the engine of the editor (`toolchain/editors-and-lsp.md`, section 4.4).
+pub struct CheckFolder {
+    /// Each generated file, after the workspace path of its source.
+    pub outputs: Vec<(Box<str>, OutputFile)>,
+    /// Each file that the check changed, with its new text.
+    pub changed: Vec<(PathBuf, Arc<str>)>,
+}
 
 pub fn check_typescript(
     snapshot: &Snapshot,
     root: &Path,
     strict: bool,
+) -> Result<TypeScriptCheck, HostError> {
+    check(snapshot, root, strict, None)
+}
+
+/// `check_typescript` for the editor. The second value is `None` when the check wrote no folder.
+pub fn check_typescript_folder(
+    snapshot: &Snapshot,
+    root: &Path,
+) -> (Result<TypeScriptCheck, HostError>, Option<CheckFolder>) {
+    let mut folder = None;
+    let result = check(snapshot, root, false, Some(&mut folder));
+    (result, folder)
+}
+
+/// The path of a generated file in the check folder.
+pub fn check_file(root: &Path, file: &OutputFile) -> PathBuf {
+    root.join(CHECK_FOLDER).join(&*file.path)
+}
+
+/// Writes one generated file into the check folder, which a check wrote before. `false` while another process checks the
+/// project: its files must stay as it wrote them.
+pub fn write_check_file(root: &Path, file: &OutputFile) -> Result<bool, HostError> {
+    let folder = root.join(CHECK_FOLDER);
+    let lock = crate::lock_file(&folder)?;
+    match lock.try_lock() {
+        Ok(()) => {}
+        Err(std::fs::TryLockError::WouldBlock) => return Ok(false),
+        Err(std::fs::TryLockError::Error(error)) => return Err(crate::io(&folder, error)),
+    }
+    let mut manifest =
+        Manifest::from_json(&crate::read_text(&folder.join(MANIFEST))?.unwrap_or_default());
+    let hash = fnv1a64(file.text.as_bytes());
+    match manifest
+        .files
+        .binary_search_by(|(path, _)| path.cmp(&file.path))
+    {
+        Ok(at) => manifest.files[at].1 = hash,
+        Err(at) => manifest.files.insert(at, (file.path.clone(), hash)),
+    }
+    let plan = WritePlan {
+        write: vec![file],
+        remove: Vec::new(),
+        fresh: Vec::new(),
+        tool_folder: true,
+        manifest,
+    };
+    match crate::apply(&folder, &plan).errors.into_iter().next() {
+        Some(error) => Err(error),
+        None => Ok(true),
+    }
+}
+
+fn check(
+    snapshot: &Snapshot,
+    root: &Path,
+    strict: bool,
+    written: Option<&mut Option<CheckFolder>>,
 ) -> Result<TypeScriptCheck, HostError> {
     if !snapshot
         .project()
@@ -63,7 +133,7 @@ pub fn check_typescript(
     if let Some(errors) = canoa_project::typescript_emit_errors(&built) {
         return Ok(errors);
     }
-    let folder = root.join(".canoa/check/ts");
+    let folder = root.join(CHECK_FOLDER);
     let generated: Vec<_> = built
         .outputs
         .iter()
@@ -115,6 +185,24 @@ pub fn check_typescript(
     let applied = crate::apply(&folder, &plan);
     if let Some(error) = applied.errors.into_iter().next() {
         return Err(error);
+    }
+    if let Some(written) = written {
+        *written = Some(CheckFolder {
+            outputs: built
+                .outputs
+                .iter()
+                .filter_map(|file| {
+                    let source = built.output_sources.get(&file.path)?;
+                    Some((snapshot.path(*source).into(), file.clone()))
+                })
+                .collect(),
+            changed: files
+                .iter()
+                .map(|file| (folder.join(&*file.path), &file.text))
+                .filter(|(path, _)| applied.paths.binary_search(path).is_ok())
+                .map(|(path, text)| (path, text.as_str().into()))
+                .collect(),
+        });
     }
     let root_config = canoa_project::typescript_root_config();
     crate::write_tool_text(&root.join(".canoa/tsconfig.json"), &root_config.text)?;
