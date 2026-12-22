@@ -4,8 +4,8 @@ Question (ROAD, lab L3; STD4, TGT3, ERR3, C-6): is `http.serve` of the runtime p
 hand-written hyper handler that does the same work, on one current-thread runtime? Does a trap answer 500 with
 the next request working?
 
-Status: the lab runs with one command. Two runs on a **shared desktop** are in `results/`. They are not the
-measure of the gate (see "What this does not show").
+Status: the lab runs with one command. Three runs on a **shared desktop** are in `results/`; in the last one each kind
+is within 1.2. They are not the measure of the gate (see "What this does not show").
 
 ## What is in this folder
 
@@ -15,7 +15,7 @@ measure of the gate (see "What this does not show").
 | `src/load.rs`, `src/bin/lab.rs` | The load tool and the driver: the check, the timed runs, the trap check. |
 | `trap/` | A small Canoa project (`http.serve`, Rust target) whose handler traps on `GET /trap`. `examples/api` has no request that traps, so the trap check runs here. |
 | `run.sh` | Builds everything in release mode and runs the trap check and the comparison. |
-| `results/run-1.txt`, `results/run-2.txt` | The complete output of the two runs, with every pair of runs. |
+| `results/run-1.txt` to `results/run-3.txt` | The complete output of the three runs, with every pair of runs. |
 
 The Canoa side is `examples/api`, as the compiler prints it (the frozen compiler of this session, `canoa build --release` from its `build.rs`). The lab does not copy the handler of `api`:
 it builds and starts that program. The load test of M5 uses this handler in the same way.
@@ -65,7 +65,7 @@ It has no version other than the commit of this folder. Its limits:
 
 ## Result
 
-Both runs on 2026-12-20, the machine busy with other work: the load average was 14 to 26 on 20 cores, and the two runs used no pinning
+Runs 1 and 2 on 2026-12-20, the machine busy with other work: the load average was 14 to 26 on 20 cores, and the two runs used no pinning
 (the cores that `CPUS_SERVER` would pin were busy). The throughput is in requests per second.
 
 Run 1 (`results/run-1.txt`):
@@ -83,6 +83,15 @@ Run 2 (`results/run-2.txt`):
 | page | 101,586 | 106,907 | 48,291-176,371 | 60,638-140,495 | 0.950 |
 | list | 157,080 | 144,694 | 81,633-171,579 | 98,707-150,199 | 1.086 |
 | summary | 93,379 | 79,344 | 25,941-146,495 | 14,936-144,523 | 1.177 |
+
+Run 3 (`results/run-3.txt`), 2026-12-22, commit `3d12120`: the power profile `performance` with the governor at
+`powersave` (`intel_pstate`), a load average of 8 at the start, and the pins `CPUS_SERVER=2 CPUS_CLIENT=4-9`:
+
+| kind | handler median | `api` median | handler min-max | `api` min-max | ratio |
+| --- | ---: | ---: | --- | --- | ---: |
+| page | 175,946 | 147,094 | 140,113-183,651 | 134,780-161,489 | 1.196 |
+| list | 158,676 | 149,540 | 42,633-176,854 | 65,645-163,189 | 1.061 |
+| summary | 180,846 | 157,862 | 144,856-186,141 | 144,547-159,082 | 1.146 |
 
 **The trap.** `trap/` answers `GET /` with 200, `GET /trap` (an index past the end of an array) with 500 and the body `internal error`, and the next `GET /` with 200 again.
 The line of the trap goes to the standard error of the server (not printed by the lab). This matches the contract of `http.serve`, step 5.

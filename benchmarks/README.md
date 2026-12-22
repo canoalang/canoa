@@ -80,9 +80,11 @@ workload compiles or meets its budget.
 The formal machine and baseline rules remain those of testing §12.4: exclusive
 fixed machines, at least eight cores, performance governor, recorded CPU/kernel/
 tool versions/flags, and comparison only with the same CPU model. The fixed
-runner baseline remains unverified. No aggregate or reference view has been
-adopted for the L8 integer loop; its per-kernel lab evidence remains in
-`labs/interval-proof/results/`.
+runner baseline remains unverified. The workload `numeric-loop-int` judges the L8
+integer loop with its budgets unchanged (open question O21, answered by the
+owner on 2026-12-22); the per-kernel lab evidence remains in
+`labs/interval-proof/results/`. [RESULTS.md](RESULTS.md) holds the last complete
+run and what misses its budget.
 
 The [corpus map](corpus-map.json) and [reproduction guide](../tests/conformance/README.md)
 account for the original conformance programs independently of benchmark status.

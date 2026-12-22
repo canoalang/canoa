@@ -4,10 +4,10 @@
 
 Canoa is ready to use from this repository: `cargo install --path crates/canoa_cli --locked` installs the compiler,
 and [the course](website/learn/README.md) teaches the language in 34 chapters. This section is no sign-off and no
-release. `tests/gates/met.txt` stays empty, because every gate of M2 to M6 has an item that this machine cannot
-check. The sections below this one are older, and this one replaces what they say about the same item.
+release. `tests/gates/met.txt` stays empty, because every gate of M2 to M6 has an open item. The sections below this
+one are older, and this one replaces what they say about the same item.
 
-**What was checked.** Host: Linux x64, Rust stable, Node 26.14, Swift 6.4.2, Java 25, Kotlin 2.4.10. Each script takes
+**What was checked.** Host: Linux x64, Rust stable, Node 26.14, Swift 6.4.2, Java 25, Kotlin 2.4.21 (Gradle 9.9.1). Each script takes
 the path of a release build of `canoa`.
 
 | Item | Command | Result |
@@ -21,15 +21,18 @@ the path of a release build of `canoa`.
 | Command line, services, editor | the 26 scripts of the Linux CI job | all pass |
 | Example projects | `ci/examples.sh` | 11 of 11; the TypeScript, Swift and Kotlin clients each give 27 replies equal to `examples/shared/contract.txt` |
 | npm packages, six platforms | `.github/workflows/packages.yml` ([run 51044588271](https://github.com/canoalang/canoa/actions/runs/51044588271)) | on Linux, macOS and Windows, x64 and arm64, npm chooses the package of the machine from a local registry; `npm create canoa` and `canoa check` pass; a missing package and a wrong version stop with status 2 |
+| The four targets on Linux, macOS and Windows, and WebAssembly | `.github/workflows/ci.yml` ([run 51059230496](https://github.com/canoalang/canoa/actions/runs/51059230496), commit `6d07b35`) | all jobs pass |
+| The Swift example and an app on macOS | `.github/workflows/xcode.yml` ([run 51059230494](https://github.com/canoalang/canoa/actions/runs/51059230494), commit `6d07b35`) | Xcode 27.2 builds the app of `canoa new --ios`, also after a change of a body, of a signature and of the package |
+| Speed and memory | the five commands of [RESULTS.md](benchmarks/RESULTS.md) | 47 of 85 ratios inside their limits, every limit of the compiler, L3 and the load test inside 1.2; no gate evidence |
 
 **What is not done, and who can do it.** The numbers are the task cards of
-[TASKS.md](docs/implementation/TASKS.md); 55 of 66 are closed.
+[TASKS.md](docs/implementation/TASKS.md); 59 of 66 are closed.
 
 | Open item | Cards | Needs |
 | --- | --- | --- |
-| Every budget in time or memory, L8 (`numeric-loop-int`, O21), the solver time, the load test and L3 | M2-12, M2-16, M2-17, M3-01, M3-02, M4-05, M5-01, M5-11 | the machine `canoa-bench`; a run on another machine is no evidence |
-| The Swift form of `text-scan` | M3-02 | the owner (C19) |
-| The Swift example on macOS and in Xcode | M6-02 | the first run of `.github/workflows/xcode.yml`, which needs a push |
+| 38 of the 85 limits in time or memory are missed, and the linear-time contract has steps up to 1.33 against 1.10 ([RESULTS.md](benchmarks/RESULTS.md)) | M2-16, M3-01, M5-11, and M6-06 for the gate of M2 | work on the runtimes and the compiler |
+| `numeric-loop-int`, `matmul` and L3 are inside their limits here, on a host that the gate does not accept | M2-17, M5-01 | a quiet run with the governor `performance` (testing 12.4) |
+| The Swift form of `text-scan` | M5-11 | the owner (C19) |
 | The npm names, signing and the publication | M6-07 | the owner (O1) |
 | The gates and the release | M6-06, M6-07 | every row above, then the owner. The tests of a public install need a publication |
 
@@ -96,12 +99,10 @@ Uncommitted local work on top of `6a82859`; nothing here is a sign-off, and `tes
   at `e89d5d1`, and the nightly random programs pass in all five shards. On this host the file-watch tests (`canoa_host` watch, the watch part of
   `ci/test_packages.py`) pass only when the user's inotify watches are free: another program held about 1.03 million
   of the 1,048,576 allowed, and `Watch::new` then fails with "OS file watch limit reached".
-- **Local benchmarks (not gate evidence).** On this 20-core `powersave` machine the ten M2 workloads ran once
+- **Local benchmarks (not gate evidence; [RESULTS.md](benchmarks/RESULTS.md) holds the last run).** On this 20-core `powersave` machine the ten M2 workloads ran once
   through `canoa_conformance --bench`. With the payload moves, `state-machine` went from 3.9/25.4/536.6/135.3/8.9
   times the hand-written time (Node/Bun/Rust/Swift/Kotlin) to 0.83/1.32/0.93/2.0/0.91. Still above budget here,
   with the cause found so far:
-  - `matmul` on Kotlin (4.52 times after C15, budget 4): the loop reads `CnDoubleList` without boxing; the rest is
-    the checked `int` arithmetic of the indices (`cnIntAdd`, `cnIdxAdd`) that the interval proof keeps.
   - `reducer-immutable` on Rust (2.7 times): `map` collected into a new `Vec` by `push`. Rust now prints the
     consuming form of rust.md section 9 (`xs.into_iter().map(...).collect()`), which reuses the buffer; at
     n = 5000 the generated program takes 0.09 s, the reference 0.11 s, the old form 0.31 s (not rerun
