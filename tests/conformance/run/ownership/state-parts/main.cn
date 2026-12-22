@@ -1,0 +1,100 @@
+// Each use of a part of a top-level `let`: a read borrows it, a change is made in place (TGT3).
+type Doc = { text: string, tags: string[], sizes: Map<string, int[]>, next: Doc? }
+
+enum Shape { Dot, Text(value: string), Many(items: string[]) }
+
+let doc: Doc = {
+  text: "a,b,c",
+  tags: ["x", "y"],
+  sizes: Map(),
+  next: { text: "n", tags: ["q"], sizes: Map(), next: null },
+}
+let grid: string[][] = [["a"], ["b", "c"]]
+let all = "one,two"
+let cache: Map<string, int> = Map()
+let seen: Set<int> = Set()
+let maybe: string? = "m"
+let names: string[] = ["n1", "n2"]
+let shape: Shape = .Many(["s", "t"])
+let pair: [string, int[]] = ["p", [1, 2]]
+let count = 0
+
+fn size(xs: string[]): int {
+  names.push("grown")
+  return xs.length
+}
+
+fn look(key: string): int {
+  if (cache.has(key)) {
+    return cache.get(key) ?? 0
+  }
+  const made = key.count()
+  cache.set(key, made)
+  return made
+}
+
+export fn main() {
+  const parts = all.split(",")
+  const more = doc.text.split(",")
+  print(parts)
+  print(more)
+  const cut = all.slice(0, 3)
+  print(cut)
+  all = all + "," + cut
+  all += "!"
+  print(all)
+  print(grid[1].length)
+  print(grid[1][0])
+  const row = grid[1]
+  grid[1].push("d")
+  print(row)
+  print(grid)
+  print(look("abc") + look("abc") + look("z"))
+  print(cache.size)
+  seen.add(3)
+  print(seen.has(3))
+  print(seen.has(4))
+  if (maybe != null) {
+    print(maybe.count())
+  }
+  print(maybe ?? "none")
+  print(maybe?.isEmpty ?? true)
+  print(size(names))
+  print(names)
+  print(names.includes("n1"))
+  print(names.map((n) => `${n}${names.length}`))
+  const label = match (shape) {
+    .Dot => "dot",
+    .Text(value) => value,
+    .Many(items) => items.join("+"),
+  }
+  print(label)
+  if (shape is .Many) {
+    print(shape.items.length)
+  }
+  print(pair[1].length)
+  print(pair[0])
+  let i = 0
+  while (i < names.length) {
+    names[i] = names[i] + `${names.length}`
+    i += 1
+  }
+  print(names)
+  doc.text = doc.text + doc.tags.join("") + `${doc.tags.length}`
+  doc.tags[0] = doc.tags[1] + doc.text
+  doc.sizes.set("k", [doc.tags.length])
+  print(doc.sizes.get("k")?.length ?? 0)
+  print(doc.next?.tags.length ?? 0)
+  print(doc.next?.text ?? "-")
+  print(doc)
+  count += names.length
+  print(count)
+  for (const name of names) {
+    names.push(name)
+  }
+  print(names.length)
+  print(grid.length + grid[0].length)
+  print(names == ["n14"])
+  print(names[0] == names[1])
+  print(all.count() > 2)
+}

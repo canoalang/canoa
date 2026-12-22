@@ -2697,7 +2697,7 @@ impl<'a> Body<'a> {
                 if !matches!(self.ty(e.ty), Type::Void | Type::Never) {
                     w.text("let _ = ");
                 }
-                self.expr(w, e, At::Any, Want::Natural);
+                self.unowned(w, e, At::Any);
                 if !writes_parts(e) {
                     w.text(";");
                 }
@@ -2817,7 +2817,7 @@ impl<'a> Body<'a> {
             StmtKind::Unreachable => w.text("unreachable!();"),
             StmtKind::Drop(e) => {
                 w.text("let _ = ");
-                self.expr(w, e, At::Any, Want::Natural);
+                self.unowned(w, e, At::Any);
                 w.text(";");
             }
             StmtKind::Labeled { label, body } => {
@@ -2933,6 +2933,7 @@ impl<'a> Body<'a> {
             || matches!(place.root, Root::State(item) if self.state_cell(item))
         {
             w.text("{ let cn_v = ");
+            let before = self.borrows.replace(runs_no_code(value, &mut None));
             if let Some(op) = op {
                 let read = Expr {
                     kind: ExprKind::Use {
@@ -2946,6 +2947,7 @@ impl<'a> Body<'a> {
             } else {
                 self.declared_write(w, value, declared, ty, Want::Owned);
             }
+            self.borrows.set(before);
             w.text(&format!("; {} = cn_v; }}", self.place_mode(place, true)));
             return;
         }
@@ -3062,6 +3064,40 @@ impl<'a> Body<'a> {
         }
     }
 
+    /// The binding, when `e` reads its whole value where a view is enough: `size` of a map, or a lookup in it
+    /// (rule 2 of section 7.5).
+    fn viewed_state(&self, e: &Expr, want: Want) -> Option<ItemRef> {
+        match &e.kind {
+            ExprKind::Use {
+                place:
+                    Place {
+                        root: Root::State(item),
+                        steps,
+                    },
+                how: Use::Read,
+            } if steps.is_empty()
+                && matches!(want, Want::View | Want::AsStr)
+                && self.borrows.get()
+                && self.state_cell(*item)
+                && self.m.ir.classes[e.ty] != canoa_ir::TypeClass::Plain =>
+            {
+                Some(*item)
+            }
+            _ => None,
+        }
+    }
+
+    /// A value that its context does not take: a binding gives the borrow of its cell, not a copy.
+    fn unowned(&self, w: &mut CodeWriter, e: &Expr, at: At) {
+        match self.viewed_state(e, Want::View) {
+            Some(item) => {
+                let view = self.state_accessor(item, "view");
+                w.mapped(e.origin, |w| w.text(&format!("{view}()")));
+            }
+            None => self.expr(w, e, at, Want::Natural),
+        }
+    }
+
     /// A plain part of a state value is read under a short borrow, without a copy of the value.
     fn views_state(&self, place: &Place) -> bool {
         (matches!(place.steps[..], [canoa_ir::Step::Cell, _, ..])
@@ -3088,10 +3124,6 @@ impl<'a> Body<'a> {
                 } else if self.views_state(place)
                     || self.borrows.get()
                         && !place.steps.is_empty()
-                        && place
-                            .steps
-                            .iter()
-                            .all(|step| matches!(step, canoa_ir::Step::Field(_)))
                         && self.m.ir.classes[self.root_type(place.root)]
                             != canoa_ir::TypeClass::Plain
                 {
@@ -3154,7 +3186,7 @@ impl<'a> Body<'a> {
             }
         };
         // After a cell the place is a temporary of the statement, and a view into it ends with the statement.
-        let mut temporary = false;
+        let mut temporary = matches!(place.root, Root::State(item) if self.state_cell(item));
         for (position, step) in place.steps.iter().enumerate() {
             match step {
                 canoa_ir::Step::Cell => {
@@ -3849,7 +3881,12 @@ impl<'a> Body<'a> {
                     w.text(&format!("({text})"));
                 }
                 Some((text, _)) => w.text(&text),
-                None => self.form(w, e),
+                None => match self.viewed_state(e, want) {
+                    Some(item) => {
+                        w.text(&format!("(*{}())", self.state_accessor(item, "view")));
+                    }
+                    None => self.form(w, e),
+                },
             }
             if never_match {
                 w.text(" {}");
@@ -4576,7 +4613,7 @@ impl<'a> Body<'a> {
             } else {
                 lhs
             };
-            self.expr(w, value, At::Operand, Want::Natural);
+            self.unowned(w, value, At::Operand);
             w.text(if op.trim() == "==" {
                 ".is_none()"
             } else {
@@ -6459,32 +6496,6 @@ fn leave_blocks(value: &Expr) -> impl Iterator<Item = &Block> {
 /// temporary scope in Rust, it runs no user code, no function value and no wait, it changes nothing in place,
 /// and it reads at most one top-level binding, so no initializer runs and no write meets the borrow.
 fn may_borrow(stmt: &Stmt) -> bool {
-    fn quiet(value: &Expr, state: &mut Option<ItemRef>) -> bool {
-        let here = match &value.kind {
-            ExprKind::Await(_)
-            | ExprKind::Spawn(_)
-            | ExprKind::Try(_)
-            | ExprKind::Exit(_)
-            | ExprKind::Foreign(_)
-            | ExprKind::ToCanoa(_)
-            | ExprKind::FnRef(..) => false,
-            ExprKind::Match { arms, .. } => arms
-                .iter()
-                .all(|arm| !matches!(arm.value, ArmValue::Leave(_))),
-            ExprKind::Call(call) => {
-                matches!(call.callee, Callee::Intrinsic(_) | Callee::Hidden { .. })
-                    && call.args.iter().all(|arg| matches!(arg, Arg::Value(_)))
-            }
-            ExprKind::Use { place, .. } => match place.root {
-                Root::State(item) => *state.get_or_insert(item) == item,
-                Root::Local(_) => true,
-            },
-            _ => true,
-        };
-        here && canoa_ir::walk::children(value, true)
-            .into_iter()
-            .all(|child| quiet(child, state))
-    }
     let scope = match &stmt.kind {
         StmtKind::Let { init, .. } => !init.as_ref().is_some_and(is_alias),
         StmtKind::Assign { place, .. } => matches!(place.root, Root::Local(_)),
@@ -6499,7 +6510,35 @@ fn may_borrow(stmt: &Stmt) -> bool {
     scope
         && canoa_ir::walk::statement_values(stmt)
             .into_iter()
-            .all(|value| quiet(value, &mut state))
+            .all(|value| runs_no_code(value, &mut state))
+}
+
+/// Whether `value` runs no user code and reads no top-level binding other than `state`.
+fn runs_no_code(value: &Expr, state: &mut Option<ItemRef>) -> bool {
+    let here = match &value.kind {
+        ExprKind::Await(_)
+        | ExprKind::Spawn(_)
+        | ExprKind::Try(_)
+        | ExprKind::Exit(_)
+        | ExprKind::Foreign(_)
+        | ExprKind::ToCanoa(_)
+        | ExprKind::FnRef(..) => false,
+        ExprKind::Match { arms, .. } => arms
+            .iter()
+            .all(|arm| !matches!(arm.value, ArmValue::Leave(_))),
+        ExprKind::Call(call) => {
+            matches!(call.callee, Callee::Intrinsic(_) | Callee::Hidden { .. })
+                && call.args.iter().all(|arg| matches!(arg, Arg::Value(_)))
+        }
+        ExprKind::Use { place, .. } => match place.root {
+            Root::State(item) => *state.get_or_insert(item) == item,
+            Root::Local(_) => true,
+        },
+        _ => true,
+    };
+    here && canoa_ir::walk::children(value, true)
+        .into_iter()
+        .all(|child| runs_no_code(child, state))
 }
 
 /// Whether `stmts` assign a local that they do not declare. A loop may move such a local when it assigns it

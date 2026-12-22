@@ -2182,6 +2182,8 @@ impl<'a> File<'a> {
                     if cell.is_let {
                         w.newline();
                         w.text(&format!("set {{ {storage}.use().value = newValue }}"));
+                        w.newline();
+                        w.text(&format!("_modify {{ yield &{storage}.use().value }}"));
                     }
                 });
                 w.newline();

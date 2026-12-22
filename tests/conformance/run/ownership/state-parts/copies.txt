@@ -1,0 +1,9 @@
+main.cn:32:13  copy  param-stored  one string  key
+main.cn:48:15  copy  changes-while-viewed  a list of string  grid[1]
+main.cn:60:9  copy  cannot-move  one string?  maybe
+main.cn:62:14  copy  shared-across-call  a list of string  names
+main.cn:68:11  copy  cannot-move  one string  value
+main.cn:69:11  copy  cannot-move  a list of string  items
+main.cn:88:9  copy  cannot-move  one string  doc.next?.text
+main.cn:92:22  copy  changes-while-viewed  a list of string  names
+8 copies: cannot-move 4, changes-while-viewed 2, param-stored 1, shared-across-call 1

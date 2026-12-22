@@ -135,8 +135,8 @@ fn rust_and_swift_iterate_the_scalars() {
             "'outer: for c in s.chars() {",
             "in doc.title.chars() {",
             "for c in cn_s4.chars() {",
-            "let cn_s3 = s.as_str().to_string();
-    for c in cn_s3.chars() {
+            "let cn_s2 = s.as_str().to_string();
+    for c in cn_s2.chars() {
 ",
         ],
     );

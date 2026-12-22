@@ -42,3 +42,48 @@ fn a_part_of_state_is_borrowed_only_where_no_user_code_runs() {
     );
     assert!(text.contains("count(&cn_get_store().items)"), "{text}");
 }
+
+/// A read of a binding in a loop is a lookup, not a copy of the whole value, and a store starts the binding with a
+/// borrow: else 20,000 rounds take minutes.
+#[test]
+fn a_loop_over_state_copies_no_list_and_no_map() {
+    let source = "type Doc = { text: string }\nlet cache: Map<string, int> = Map()\nlet names: string[] = []\n\
+        let grid: int[][] = [[]]\nlet user: Doc? = null\nlet doc: Doc = { text: \"\" }\n\
+        export fn main() {\n  let i = 0\n  while (i < names.length) {\n    if (cache.has(\"a\") && user != null) { i += 1 }\n\
+        \u{20}   names[i] = \"b\"\n    i += grid[0].length + (cache.get(\"b\") ?? 1)\n    doc.text = doc.text + \"c\"\n  }\n}\n";
+    let mut workspace = Workspace::new(1);
+    let config = r#"{"src":"src","targets":{"rust":{},"swift":{"module":"App"}}}"#;
+    workspace.set_text("canoa.json", config.into());
+    workspace.set_text("src/main.cn", source.into());
+    let mut text = |target| {
+        let built = workspace.snapshot().build(&Request {
+            files: Files::All,
+            goal: Goal::Emit {
+                target,
+                platform: None,
+                emit: EmitOptions::default(),
+            },
+            options: BuildOptions {
+                debug: true,
+                ownership: true,
+                facts: FactsMode::Inferred,
+                probe: false,
+            },
+        });
+        (built.outputs.iter())
+            .find(|file| file.path.contains("main.cn."))
+            .expect("the module of main")
+            .text
+            .to_string()
+    };
+    let rust = text(Target::Rust);
+    let main = &rust[rust.find("fn main()").expect("main")..];
+    let main = &main[..main.find("\n}\n").expect("the end of main")];
+    assert!(main.contains("(&(*cn_view_cache())).has("), "{main}");
+    assert!(!main.contains("cn_get_"), "{main}");
+    let swift = text(Target::Swift);
+    assert!(
+        swift.contains("_modify { yield &cn_cell_names.use().value }"),
+        "{swift}"
+    );
+}
