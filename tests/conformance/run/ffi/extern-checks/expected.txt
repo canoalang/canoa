@@ -5,7 +5,7 @@ Circle({ x: 4, label: "c", tag: null }, 1.5)
 null
 { value: 5 }
 ["p", 6]
-Map {"k": [8]}
+Map { "k": [8] }
 Set [9]
 ["a", "é"]
 Ok([7])

@@ -1940,12 +1940,12 @@ extension CnMap: CnShow where K: CnShow, V: CnShow {
     nonisolated public func cnShow(_ out: inout CnWriter) {
         out.write("Map {")
         for (index, entry) in cnEntries().enumerated() {
-            if index != 0 { out.write(", ") }
+            out.write(index == 0 ? " " : ", ")
             entry.p0.cnShowInner(&out)
             out.write(": ")
             entry.p1.cnShowInner(&out)
         }
-        out.write("}")
+        out.write(cnSize == 0 ? "}" : " }")
     }
 }
 extension CnSet: CnEq {

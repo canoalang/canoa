@@ -1,11 +1,11 @@
-Map {"a": [2, 3, 4], "b": [4]}
-20 Map {"a": [10, 20, 3], "b": [4]}
-Ok(213) Map {"a": [70, 80, 63], "b": [4]}
-Map {"k": [4, 5]}
-Map {1: Map {"r": { tags: null, cells: [0, 1], size: 3 }}}
-Map {1: Map {"r": { tags: null, cells: [0, 1], size: 3 }}}
+Map { "a": [2, 3, 4], "b": [4] }
+20 Map { "a": [10, 20, 3], "b": [4] }
+Ok(213) Map { "a": [70, 80, 63], "b": [4] }
+Map { "k": [4, 5] }
+Map { 1: Map { "r": { tags: null, cells: [0, 1], size: 3 } } }
+Map { 1: Map { "r": { tags: null, cells: [0, 1], size: 3 } } }
 yes
-Map {1: Map {"r": { tags: ["x"], cells: [0, 1], size: 3 }}}
+Map { 1: Map { "r": { tags: ["x"], cells: [0, 1], size: 3 } } }
 1
 null
-Map {"full": { row: { tags: ["t"], cells: [7], size: null } }, "none": { row: null }}
+Map { "full": { row: { tags: ["t"], cells: [7], size: null } }, "none": { row: null } }

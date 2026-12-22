@@ -669,6 +669,32 @@ impl Module<'_> {
             },
             o,
         ));
+        let entries_expr = read(entries_local, entries_ty, o);
+        let length = expr(
+            i::ExprKind::Call(call(
+                i::Callee::Intrinsic(i::Intrinsic::ArrayLength),
+                vec![i::Arg::Value(entries_expr.clone())],
+                false,
+                false,
+            )),
+            i::TypeId(3),
+            o,
+        );
+        stmts.push(stmt(
+            i::StmtKind::If {
+                cond: equality::binary(
+                    i::BinOp::Eq,
+                    length.clone(),
+                    expr(i::ExprKind::Lit(i::Lit::Int(0)), i::TypeId(3), o),
+                    o,
+                ),
+                then: i::Block {
+                    stmts: vec![returned(text("Map {}", o), o)],
+                },
+                els: i::Block::default(),
+            },
+            o,
+        ));
         let string = locals.push(i::Local {
             name: i::Name::Temp {
                 prefix: i::TempPrefix::T,
@@ -698,7 +724,7 @@ impl Module<'_> {
         stmts.push(stmt(
             i::StmtKind::Let {
                 local: string,
-                init: Some(text("Map {", o)),
+                init: Some(text("Map { ", o)),
             },
             o,
         ));
@@ -733,9 +759,8 @@ impl Module<'_> {
             },
             o,
         )];
-        let entries_expr = read(entries_local, entries_ty, o);
         let part = project(
-            entries_expr.clone(),
+            entries_expr,
             i::Step::Index {
                 index: Box::new(read(counter, i::TypeId(3), o)),
                 check: i::IndexCheck {
@@ -749,16 +774,6 @@ impl Module<'_> {
         body.push(append(self.inner_text(key_part, o)));
         body.push(append(text(": ", o)));
         body.push(append(self.inner_text(val_part, o)));
-        let length = expr(
-            i::ExprKind::Call(call(
-                i::Callee::Intrinsic(i::Intrinsic::ArrayLength),
-                vec![i::Arg::Value(entries_expr)],
-                false,
-                false,
-            )),
-            i::TypeId(3),
-            o,
-        );
         stmts.push(stmt(
             i::StmtKind::ForRange {
                 label: None,
@@ -776,7 +791,7 @@ impl Module<'_> {
             template(
                 vec![
                     i::TemplatePart::Hole(read(string, STRING, o)),
-                    i::TemplatePart::Text("}".into()),
+                    i::TemplatePart::Text(" }".into()),
                 ],
                 o,
             ),

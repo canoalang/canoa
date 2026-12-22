@@ -7,7 +7,7 @@ y null true -
 vowel face other
 ["b", "a", "😀", "c"]
 ["a", "b", "c", "😀"] true 2 4
-Map {"b": 1, "a": 3, "n": 2}
+Map { "b": 1, "a": 3, "n": 2 }
 Set ["q", "r"]
 { letter: "k", rank: 1 } true
 98 b -97 96

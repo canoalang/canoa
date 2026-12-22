@@ -1,0 +1,12 @@
+// An empty `Map` or `Set` written in the argument place of generic code keeps its type arguments.
+fn show<K extends Display & Hashable, V extends Display>(m: Map<K, V>): string {
+  return string(m)
+}
+
+export fn main() {
+  print(Map<string, int>())
+  print(Set<int>())
+  print(show(Map<string, float>()))
+  print(`${Map<int, bool>()} ${Set<string>()}`)
+  print([Map<string, int>(), Map([["a", 1], ["b", 2]])])
+}

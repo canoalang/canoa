@@ -4,11 +4,11 @@ false
 true
 false
 true
-At(Map {1: "one"}, { seen: Set [1], total: 3 })
+At(Map { 1: "one" }, { seen: Set [1], total: 3 })
 false
 true
 { own: Set [1], other: [{ own: Set ["x"], other: [] }] }
 true
-{ parts: [Map {"k": [1.5]}, 1] }
+{ parts: [Map { "k": [1.5] }, 1] }
 true
 false

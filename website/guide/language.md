@@ -503,7 +503,7 @@ export fn main() {
 false
 Ana is 31
 Bob is 27
-Map {"Ana": 31, "Bob": 27}
+Map { "Ana": 31, "Bob": 27 }
 ["write"]
 1
 ```

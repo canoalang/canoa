@@ -12,7 +12,7 @@ Ok([{ number: 1, title: "a" }, { number: 9, title: "b" }, { number: 2, title: "l
 Err({ message: "missing field", path: "$[1].title" })
 [1,null]
 {"a":{"x":1,"y":null}}
-Ok(Map {"a": Map {"y": null}})
+Ok(Map { "a": Map { "y": null } })
 {"number":4,"title":"last"}
 true
 Err({ message: "expected a number, found a boolean", path: "$.at" })

@@ -1,13 +1,13 @@
-Map {"odd": [10, 8, 5], "even": [2, 4]}
-Map {"odd": [1, 3, 5], "even": [2, 4]}
+Map { "odd": [10, 8, 5], "even": [2, 4] }
+Map { "odd": [1, 3, 5], "even": [2, 4] }
 4
-Map {"odd": [10, 8, 5], "even": [2]}
-Map {"a": 7, "b": 13} 2
-Map {"a": 100, "b": 1}
+Map { "odd": [10, 8, 5], "even": [2] }
+Map { "a": 7, "b": 13 } 2
+Map { "a": 100, "b": 1 }
 1
-{ items: Map {"x": { name: "y!", tags: ["new", "more"] }}, total: 1 }
-{ items: Map {"x": { name: "x", tags: [] }}, total: 0 }
-Map {"k": Map {1: ["a", "b"], 2: ["c"]}}
-Map {"s": 6}
-Map {"n": 7}
-[Map {"r": 9}]
+{ items: Map { "x": { name: "y!", tags: ["new", "more"] } }, total: 1 }
+{ items: Map { "x": { name: "x", tags: [] } }, total: 0 }
+Map { "k": Map { 1: ["a", "b"], 2: ["c"] } }
+Map { "s": 6 }
+Map { "n": 7 }
+[Map { "r": 9 }]

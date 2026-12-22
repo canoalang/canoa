@@ -1431,6 +1431,8 @@ nonisolated public final class CnVar<T>: @unchecked Sendable {
     public var value: T {
         get { _ = use(); return stored! }
         set { _ = use(); stored = newValue }
+        // A change in place: `get` and `set` would copy a list for each push.
+        _modify { _ = use(); yield &stored! }
     }
 }
 
@@ -1809,7 +1811,7 @@ nonisolated public struct CnMap<K: CnKey, V> {
     /// One hash lookup for `m.set(k, E[m.get(k)])` (TGT3, CD-swift-29): `f` gets the value of `key`, or nil.
     public mutating func cnSetWith(_ key: K, _ f: (V?) -> V) {
         let fresh = free.last ?? slots.count
-        if let i = cnClaim(&index[key.cnHashKey, default: -1], fresh) {
+        if let i = Self.cnClaim(&index[key.cnHashKey, default: -1], fresh) {
             slots[i]!.value = f(slots[i]!.value)
             return
         }
@@ -1833,8 +1835,9 @@ nonisolated public struct CnMap<K: CnKey, V> {
         cnSize += 1
     }
 
-    /// The slot of a key, or nil after giving a new key the slot `fresh`.
-    @inline(__always) private func cnClaim(_ slot: inout Int, _ fresh: Int) -> Int? {
+    /// The slot of a key, or nil after giving a new key the slot `fresh`. It is static: a method would hold a copy of
+    /// the map during the change, and a debug build would then copy the index for each new key.
+    @inline(__always) private static func cnClaim(_ slot: inout Int, _ fresh: Int) -> Int? {
         if slot < 0 {
             slot = fresh
             return nil
@@ -1938,12 +1941,12 @@ extension CnMap: CnShow where K: CnShow, V: CnShow {
     nonisolated public func cnShow(_ out: inout CnWriter) {
         out.write("Map {")
         for (index, entry) in cnEntries().enumerated() {
-            if index != 0 { out.write(", ") }
+            out.write(index == 0 ? " " : ", ")
             entry.p0.cnShowInner(&out)
             out.write(": ")
             entry.p1.cnShowInner(&out)
         }
-        out.write("}")
+        out.write(cnSize == 0 ? "}" : " }")
     }
 }
 extension CnSet: CnEq {

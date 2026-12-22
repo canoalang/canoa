@@ -2056,15 +2056,13 @@ impl<K: CnShow, V: CnShow> CnShow for CnMap<K, V> {
         out.push_str("Map {");
         let mut next = self.head;
         while let Some(slot) = next.and_then(|index| self.slots[index].as_ref()) {
-            if slot.prev.is_some() {
-                out.push_str(", ");
-            }
+            out.push_str(if slot.prev.is_some() { ", " } else { " " });
             slot.key.cn_inner(out);
             out.push_str(": ");
             slot.value.cn_inner(out);
             next = slot.next;
         }
-        out.push('}');
+        out.push_str(if self.head.is_some() { " }" } else { "}" });
     }
 }
 impl<T: CnHashKey> PartialEq for CnSet<T> {

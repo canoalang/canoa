@@ -1,6 +1,6 @@
-Map {"k1": 1, "k2": 2} Set [1, 2]
-Map {"new": 1, "more": 2} Set [7, 8]
+Map { "k1": 1, "k2": 2 } Set [1, 2]
+Map { "new": 1, "more": 2 } Set [7, 8]
 2
 0
-[Map {"i": 0}, Map {"i": 1}]
-[Map {"again": 3}, Map {"again": 3}]
+[Map { "i": 0 }, Map { "i": 1 }]
+[Map { "again": 3 }, Map { "again": 3 }]

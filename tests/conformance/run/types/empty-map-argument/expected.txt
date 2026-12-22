@@ -1,0 +1,5 @@
+Map {}
+Set []
+Map {}
+Map {} Set []
+[Map {}, Map { "a": 1, "b": 2 }]

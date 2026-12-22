@@ -2295,6 +2295,12 @@ enum Class {
     Other,
 }
 
+/// `Map<K, V>()` and `Set<T>()`.
+fn is_empty_collection(e: &Expr) -> bool {
+    matches!(&e.kind, ExprKind::Call(call)
+        if matches!(call.callee, Callee::Intrinsic(Intrinsic::MapConstruct | Intrinsic::SetConstruct)))
+}
+
 /// An operand of a printed form: an expression, or the place of a compound assignment.
 #[derive(Clone, Copy)]
 enum Operand<'e> {
@@ -3324,7 +3330,14 @@ impl<'a> Body<'a> {
             if i > 0 {
                 w.text(", ");
             }
-            self.operand(w, *a, Class::Other);
+            match a {
+                // A generic parameter gives an empty `Map` or `Set` no type arguments.
+                Operand::Expr(e) if is_empty_collection(e) => {
+                    w.text(&self.file.type_name(e.ty));
+                    w.text("()");
+                }
+                a => self.operand(w, *a, Class::Other),
+            }
         }
         for (i, metatype) in metatypes.iter().enumerate() {
             if args.len() + i > 0 {

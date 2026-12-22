@@ -1,5 +1,5 @@
 5
-Map {"ana": { name: "Ana", n: 1 }}
+Map { "ana": { name: "Ana", n: 1 } }
 true
 b,a
 1 5

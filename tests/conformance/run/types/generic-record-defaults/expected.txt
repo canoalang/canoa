@@ -1,5 +1,5 @@
 { items: [], next: null, size: 20, last: null, seen: Map {}, label: "page" }
-{ items: ["a"], next: "b", size: 2, last: null, seen: Map {"a": "A"}, label: "page" }
+{ items: ["a"], next: "b", size: 2, last: null, seen: Map { "a": "A" }, label: "page" }
 0
 { first: "x", rest: [], tries: 3, back: null, made: 1 }
 2

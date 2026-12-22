@@ -11,7 +11,7 @@ Unknown
 true
 [Known(1), Known(7), Unknown]
 2
-Map {Left: 3, Right: 2}
+Map { Left: 3, Right: 2 }
 true
 false
 { tag: { name: "order", count: 0 }, id: Known(3) }

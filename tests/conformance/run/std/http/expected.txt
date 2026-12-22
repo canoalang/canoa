@@ -39,7 +39,7 @@ false
 { kind: Timeout, message: "timeout" }
 {"kind":"Timeout","message":"timeout"}
 true
-Map {Network: "n"}
+Map { Network: "n" }
 {"url":"/a","timeoutMs":5}
 true
 { port: 80, host: null }
