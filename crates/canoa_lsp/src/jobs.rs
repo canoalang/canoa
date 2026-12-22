@@ -1,5 +1,6 @@
 //! Tier-2 work owns an immutable snapshot and never blocks the protocol loop.
 use canoa_base::{Diagnostic, FileId};
+use canoa_host::CheckFolder;
 use canoa_project::{BuildOptions, FactsMode, Files, Goal, Request, Snapshot};
 use std::sync::{Arc, mpsc};
 pub(crate) struct Job {
@@ -53,10 +54,13 @@ impl Job {
     }
 }
 
+/// The diagnostics of a stage-B job, and what it wrote in the check folder.
+type StageResult = (Vec<(FileId, Diagnostic)>, Option<CheckFolder>);
+
 /// Save-triggered native checking is serialized separately from facts work.
 pub(crate) struct StageJob {
     pub snapshot: Arc<Snapshot>,
-    receiver: mpsc::Receiver<Vec<(FileId, Diagnostic)>>,
+    receiver: mpsc::Receiver<StageResult>,
 }
 impl StageJob {
     pub fn start(snapshot: Arc<Snapshot>, root: std::path::PathBuf) -> Self {
@@ -64,46 +68,39 @@ impl StageJob {
         let work = snapshot.clone();
         std::thread::spawn(move || {
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                match canoa_host::check_typescript(&work, &root, false) {
-                    Ok(result) => result
-                        .diagnostics
-                        .into_iter()
-                        .filter_map(|(place, diagnostic)| match place {
-                            canoa_project::ToolPlace::File(file) => Some((file, diagnostic)),
-                            canoa_project::ToolPlace::Native(..) => None,
-                        })
-                        .collect(),
-                    Err(error) => {
-                        canoa_host::lsp_log(&error.to_string());
-                        canoa_project::typescript_unchecked(
-                            &work,
-                            &error.to_string(),
-                            false,
-                            Vec::new(),
-                        )
-                        .diagnostics
-                        .into_iter()
-                        .filter_map(|(place, diagnostic)| match place {
-                            canoa_project::ToolPlace::File(file) => Some((file, diagnostic)),
-                            canoa_project::ToolPlace::Native(..) => None,
-                        })
-                        .collect()
-                    }
-                }
+                let (result, folder) = canoa_host::check_typescript_folder(&work, &root);
+                let result = result.unwrap_or_else(|error| {
+                    canoa_host::lsp_log(&error.to_string());
+                    canoa_project::typescript_unchecked(
+                        &work,
+                        &error.to_string(),
+                        false,
+                        Vec::new(),
+                    )
+                });
+                let diagnostics = result
+                    .diagnostics
+                    .into_iter()
+                    .filter_map(|(place, diagnostic)| match place {
+                        canoa_project::ToolPlace::File(file) => Some((file, diagnostic)),
+                        canoa_project::ToolPlace::Native(..) => None,
+                    })
+                    .collect();
+                (diagnostics, folder)
             }));
-            let diagnostics = result.unwrap_or_else(|panic| {
+            let result = result.unwrap_or_else(|panic| {
                 canoa_host::lsp_log(&crate::panic_message(panic.as_ref()));
-                Vec::new()
+                Default::default()
             });
-            let _ = sender.send(diagnostics);
+            let _ = sender.send(result);
         });
         Self { snapshot, receiver }
     }
-    pub fn poll(&self) -> Option<Vec<(FileId, Diagnostic)>> {
+    pub fn poll(&self) -> Option<StageResult> {
         match self.receiver.try_recv() {
             Ok(result) => Some(result),
             Err(mpsc::TryRecvError::Empty) => None,
-            Err(mpsc::TryRecvError::Disconnected) => Some(Vec::new()),
+            Err(mpsc::TryRecvError::Disconnected) => Some(Default::default()),
         }
     }
 }

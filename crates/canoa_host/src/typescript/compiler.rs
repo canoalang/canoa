@@ -37,37 +37,71 @@ fn on_path(name: &str) -> Option<PathBuf> {
     None
 }
 
+/// The `typescript` package of the project: its folder and its version. `None` when there is none.
+fn typescript(root: &Path) -> Option<Result<(PathBuf, String), String>> {
+    let folder = package(root, "typescript")?;
+    let version = (|| {
+        let metadata = crate::read_text(&folder.join("package.json"))
+            .map_err(|e| e.to_string())?
+            .ok_or("the TypeScript package manifest disappeared")?;
+        canoa_project::npm_package_version(&metadata)
+    })();
+    Some(version.map(|version| (folder, version)))
+}
+
+/// The native `tsc` of a `typescript` package from version 7.0: the name of the platform package, and its program when
+/// the package is installed.
+fn native(typescript: &Path) -> (String, Option<PathBuf>) {
+    let system = match std::env::consts::OS {
+        "macos" => "darwin",
+        "windows" => "win32",
+        other => other,
+    };
+    let arch = match std::env::consts::ARCH {
+        "x86_64" => "x64",
+        "aarch64" => "arm64",
+        other => other,
+    };
+    let name = format!("@typescript/typescript-{system}-{arch}");
+    let program = package(typescript, &name).map(|folder| {
+        folder.join(if cfg!(windows) {
+            "lib/tsc.exe"
+        } else {
+            "lib/tsc"
+        })
+    });
+    (name, program)
+}
+
+/// The `typescript` package of a project, for the engine of the editor (`toolchain/editors-and-lsp.md`, section 4.2).
+pub struct EditorTsc {
+    pub version: String,
+    /// From version 7.0: the native `tsc`, or the name of the platform package that is missing.
+    pub program: Result<PathBuf, String>,
+}
+
+/// `None` when the project has no `typescript` package with a version.
+pub fn editor_tsc(root: &Path) -> Option<EditorTsc> {
+    let (folder, version) = typescript(root)?.ok()?;
+    let (name, program) = native(&folder);
+    Some(EditorTsc {
+        version,
+        program: program.filter(|path| executable(path)).ok_or(name),
+    })
+}
+
 pub(super) fn find(root: &Path) -> Result<Compiler, String> {
-    let package_dir =
-        package(root, "typescript").ok_or("the project has no `typescript` package")?;
-    let metadata = crate::read_text(&package_dir.join("package.json"))
-        .map_err(|e| e.to_string())?
-        .ok_or("the TypeScript package manifest disappeared")?;
-    let version = canoa_project::npm_package_version(&metadata)?;
+    let (package_dir, version) =
+        typescript(root).ok_or("the project has no `typescript` package")??;
     let major = version
         .split('.')
         .next()
         .and_then(|v| v.parse::<u16>().ok())
         .ok_or("the TypeScript package has an invalid version")?;
     if major >= 7 {
-        let system = match std::env::consts::OS {
-            "macos" => "darwin",
-            "windows" => "win32",
-            other => other,
-        };
-        let arch = match std::env::consts::ARCH {
-            "x86_64" => "x64",
-            "aarch64" => "arm64",
-            other => other,
-        };
-        let name = format!("@typescript/typescript-{system}-{arch}");
-        let native = package(&package_dir, &name)
+        let (name, program) = native(&package_dir);
+        let program = program
             .ok_or_else(|| format!("`typescript` `{version}` needs the package `{name}`"))?;
-        let program = native.join(if cfg!(windows) {
-            "lib/tsc.exe"
-        } else {
-            "lib/tsc"
-        });
         if !executable(&program) {
             return Err(format!(
                 "`typescript` `{version}` has no executable in `{name}`"

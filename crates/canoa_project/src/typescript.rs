@@ -3,7 +3,7 @@ use crate::{
     BuildOptions, Built, EmitOptions, FactsMode, Files, Goal, Request, Snapshot, ToolPlace,
     target_key_span,
 };
-use canoa_base::{Code, Diagnostic, Target};
+use canoa_base::{Code, Diagnostic, FileId, Target};
 use canoa_ir::OutputFile;
 
 #[derive(Default)]
@@ -70,6 +70,19 @@ pub fn typescript_version_warning(
 
 /// This is called only after executable discovery succeeds, so missing tools write nothing.
 pub fn typescript_emit(snapshot: &Snapshot) -> Built {
+    emit(snapshot, Files::All)
+}
+
+/// The file of `typescript_emit` for one module. `None` when the module has an error.
+pub fn typescript_emit_file(snapshot: &Snapshot, file: FileId) -> Option<OutputFile> {
+    let built = emit(snapshot, Files::One(file));
+    built
+        .outputs
+        .into_iter()
+        .find(|output| built.output_sources.get(&output.path) == Some(&file))
+}
+
+fn emit(snapshot: &Snapshot, files: Files) -> Built {
     let platform = snapshot
         .project()
         .targets
@@ -78,7 +91,7 @@ pub fn typescript_emit(snapshot: &Snapshot) -> Built {
         .and_then(|t| t.platforms.first())
         .copied();
     snapshot.build(&Request {
-        files: Files::All,
+        files,
         goal: Goal::Emit {
             target: Target::Ts,
             platform,

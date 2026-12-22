@@ -11,7 +11,9 @@ use std::ops::Range;
 use std::sync::Arc;
 
 mod completion;
+mod foreign;
 pub use completion::{Completion, CompletionKind, completion, resolve_completion};
+pub use foreign::{ForeignCall, foreign_call, foreign_hover, foreign_member, raw_word};
 
 /// The primitive type names of TYP1.
 const PRIMITIVES: [&str; 16] = [
@@ -110,7 +112,7 @@ fn left_token(parse: &Parse, offset: u32) -> Option<u32> {
         .find(|token| !is_trivia(tokens.kind(*token)))
 }
 /// The word range at `offset`: the `IDENT` or keyword token that holds it or ends at it.
-fn word_range(parse: &Parse, offset: u32) -> Span {
+pub fn word_range(parse: &Parse, offset: u32) -> Span {
     let tokens = &parse.tokens;
     let after = tokens.starts[..tokens.len() as usize].partition_point(|start| *start <= offset);
     (after.saturating_sub(2)..after)
@@ -960,21 +962,10 @@ fn construct(sigs: &Signatures, def: DefId) -> Option<DefId> {
         .map(|(def, _)| *def)
 }
 
-pub fn signature_help(
-    snapshot: &Snapshot,
-    built: &Built,
-    file: &FileResult,
-    at: u32,
-) -> Option<SignatureHelp> {
-    let ctx = Ctx {
-        snapshot,
-        built,
-        file,
-    };
-    let parse = &file.parse;
+/// The argument list of the innermost `CallExpr` that holds `at`: the one with the last `(`.
+fn argument_list(parse: &Parse, at: u32) -> Option<NodeId> {
     let tokens = &parse.tokens;
-    // The innermost `CallExpr` whose argument list holds `at`: the one with the last `(`.
-    let list = (parse.tree.nodes.iter().enumerate())
+    (parse.tree.nodes.iter().enumerate())
         .map(|(id, _)| NodeId(id as u32))
         .filter(|id| {
             let range = tokens_of(parse, *id);
@@ -994,7 +985,37 @@ pub fn signature_help(
             (!closed || at <= tokens.span(last).start)
                 && parent(parse, *id).is_some_and(|call| parse.tree.node(call).kind == K::CallExpr)
         })
-        .max_by_key(|id| tokens_of(parse, *id).start)?;
+        .max_by_key(|id| tokens_of(parse, *id).start)
+}
+
+/// The index of the argument at `at`: the commas of the list before it.
+fn argument_index(parse: &Parse, list: NodeId, at: u32) -> u32 {
+    let tokens = &parse.tokens;
+    let children = children(parse, list);
+    tokens_of(parse, list)
+        .filter(|token| {
+            tokens.kind(*token) == K::Comma
+                && tokens.span(*token).start < at
+                && !children
+                    .iter()
+                    .any(|child| tokens_of(parse, *child).contains(token))
+        })
+        .count() as u32
+}
+
+pub fn signature_help(
+    snapshot: &Snapshot,
+    built: &Built,
+    file: &FileResult,
+    at: u32,
+) -> Option<SignatureHelp> {
+    let ctx = Ctx {
+        snapshot,
+        built,
+        file,
+    };
+    let parse = &file.parse;
+    let list = argument_list(parse, at)?;
     let call = parent(parse, list)?;
     let callee = node_span(parse, *children(parse, call).first()?);
     let (body, res) = file.hir.index.bodies.iter().find_map(|(body, spans)| {
@@ -1045,16 +1066,7 @@ pub fn signature_help(
         }
         _ => return None,
     };
-    let owned = |token: &u32| {
-        !children(parse, list)
-            .iter()
-            .any(|child| tokens_of(parse, *child).contains(token))
-    };
-    let mut active = tokens_of(parse, list)
-        .filter(|token| {
-            tokens.kind(*token) == K::Comma && tokens.span(*token).start < at && owned(token)
-        })
-        .count() as u32;
+    let mut active = argument_index(parse, list, at);
     if rest {
         active = active.min(params.len().saturating_sub(1) as u32);
     }
@@ -1565,7 +1577,7 @@ mod source_tests {
     use canoa_project::{BuildOptions, Files, Goal, Request, Workspace};
 
     /// The snapshot and the build of a package whose module `src/main.cn` holds `source`.
-    fn build(source: &str) -> (Arc<Snapshot>, Built) {
+    pub(super) fn build(source: &str) -> (Arc<Snapshot>, Built) {
         let mut workspace = Workspace::new(1);
         workspace.set_text(
             "canoa.json",
@@ -1585,7 +1597,7 @@ mod source_tests {
         });
         (snapshot, built)
     }
-    fn main<'a>(snapshot: &Snapshot, built: &'a Built) -> &'a FileResult {
+    pub(super) fn main<'a>(snapshot: &Snapshot, built: &'a Built) -> &'a FileResult {
         let mut files = built.files.iter();
         files
             .find(|file| snapshot.path(file.file) == "src/main.cn")

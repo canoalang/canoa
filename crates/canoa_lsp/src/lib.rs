@@ -1,5 +1,7 @@
 //! Protocol conversion and the language-server lifecycle.
 mod actions;
+mod engine;
+mod foreign;
 mod jobs;
 mod service;
 mod session;
@@ -12,6 +14,7 @@ use canoa_base::{Encoding, LineCol, LineIndex, Severity, Span};
 use serde_json::{Value, json};
 
 use canoa_project::{BuildOptions, Built, FactsMode, Files, Goal, Request, Snapshot, Workspace};
+use engine::Ask;
 
 type TierDiagnostics = (
     Arc<Snapshot>,
@@ -35,6 +38,8 @@ pub struct Server {
     stage_b: Option<TierDiagnostics>,
     diagnostic_results: BTreeMap<String, (u64, Value)>,
     project_message: Option<String>,
+    /// The foreign place of the last request, until the session takes it (section 4.6).
+    place: Option<foreign::Place>,
     pub exit: Option<u8>,
 }
 impl Default for Server {
@@ -56,6 +61,7 @@ impl Default for Server {
             stage_b: None,
             diagnostic_results: BTreeMap::new(),
             project_message: None,
+            place: None,
             exit: None,
         }
     }
@@ -394,8 +400,28 @@ impl Server {
                 Value::Null
             })];
         }
+        let place = |ask, word: Span, at, argument| foreign::Place {
+            snapshot: snapshot.clone(),
+            file,
+            ask,
+            at,
+            word,
+            argument,
+        };
         if method == "textDocument/completion" {
-            let items = self.completions(&snapshot, &path, file, offset).map(|(_, items)| {
+            let found = self.completions(&snapshot, &path, file, offset);
+            self.place = snapshot.parse(file).and_then(|parse| {
+                if let Some(word) = canoa_ide::raw_word(&parse, &text, offset) {
+                    return Some(place(Ask::Completion { member: false }, word, offset, 0));
+                }
+                let (built, _) = found.as_ref()?;
+                let result = built.files.iter().find(|result| result.file == file)?;
+                canoa_ide::foreign_member(result, offset).then(|| {
+                    let word = canoa_ide::word_range(&parse, offset);
+                    place(Ask::Completion { member: true }, word, offset, 0)
+                })
+            });
+            let items = found.map(|(_, items)| {
                 let width = items.len().saturating_sub(1).to_string().len().max(4);
                 let item = |(index, item): (usize, canoa_ide::Completion)| {
                     let mut value = json!({"label":item.label,"kind":completion_kind(item.kind),"sortText":format!("{index:0width$}"),"textEdit":{"range":range(&text,item.edit,self.encoding),"newText":item.label},"insertTextFormat":1,"data":{"uri":self.uri(&path),"version":self.open.get(&path),"offset":offset,"index":index}});
@@ -416,6 +442,16 @@ impl Server {
         let built = build(&snapshot);
         let Some(result) = built.files.iter().find(|result| result.file == file) else {
             return vec![response(Value::Null)];
+        };
+        self.place = match method {
+            "textDocument/signatureHelp" => canoa_ide::foreign_call(result, offset).map(|call| {
+                let last = text[..call.callee.end as usize].chars().next_back();
+                let at = call.callee.end - last.map_or(0, char::len_utf8) as u32;
+                place(Ask::Signature, call.callee, at, call.argument)
+            }),
+            "textDocument/hover" => canoa_ide::foreign_hover(&snapshot, &built, result, offset)
+                .map(|word| place(Ask::Hover, word, offset, 0)),
+            _ => None,
         };
         let result = match method {
             "textDocument/signatureHelp"=>canoa_ide::signature_help(&snapshot,&built,result,offset).map(|help| {
@@ -690,15 +726,20 @@ pub enum Idle {
 }
 /// The same native loop can be driven by in-memory protocol scenes.
 pub fn serve(connection: lsp_server::Connection, options: ServeOptions) -> i32 {
-    let mut session = session::Session::default();
+    let (sender, events) = std::sync::mpsc::channel();
+    transport::forward(&connection, sender.clone());
+    let mut session = session::Session::new(sender);
     session.manual_idle = options.idle == Idle::Manual;
-    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    let end = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         transport::serve(
             &connection,
-            &mut |input| session.handle(input),
+            &events,
+            &mut |event| session.event(event),
             options.idle,
         )
-    })) {
+    }));
+    session.stop_engines();
+    match end {
         Ok(Ok(code)) => i32::from(code),
         Ok(Err(error)) => {
             canoa_host::lsp_log(&error);

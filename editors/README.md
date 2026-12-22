@@ -70,6 +70,27 @@ The extensions do not download a compiler. Use a trusted compiler installation.
 Both clients synchronize unsaved file contents to the server; suggestions use the compiler's implemented Canoa type system.
 Unimplemented language features remain compiler limitations.
 
+## Suggestions on TypeScript values
+
+In a project with the target `ts`, the server also starts the TypeScript compiler
+of the project (`tsc --api`), the **TypeScript engine**. It answers hover,
+completion and signature help on TypeScript values (a `ts:` import, `ts:global`
+such as `document`, and what comes from them) and inside raw `ts` text, with
+TypeScript's own types and documentation. Canoa answers every other request.
+
+The engine is on when the project has the package `typescript` 7.0 or 7.1 with its
+platform package (`@typescript/typescript-<platform>-<arch>`, which `npm install`
+adds). It starts at the first save of a file while the project has no Canoa error,
+because it reads the generated files in `.canoa/check/ts`, and it stops with the
+server. When it cannot run, the server says so one time and Canoa answers alone: a
+TypeScript value then shows the type `{foreign}` and has no completion. The same
+answer comes for a file with a Canoa error, during the TypeScript check that follows
+a save, and when the engine needs more than 2 seconds. An engine that fails stays
+off until the server restarts. No setting turns it on or off.
+
+With TypeScript 7.0, completion in raw `ts` text works after a `.` and not yet for a
+global name.
+
 ## Verification
 
 ```sh
@@ -77,6 +98,8 @@ Unimplemented language features remain compiler limitations.
 node editors/tests/client.cjs
 node editors/tests/binary.cjs
 python3 ci/test_lsp.py target/debug/canoa
+# The TypeScript engine; requires `npm ci` in tests/conformance. `--typescript` takes other `typescript` packages.
+python3 ci/test_lsp_engine.py target/debug/canoa
 # Requires an installed VS Code; uses Xvfb when available. Pass the editor executable
 # itself (on Linux /usr/share/code/code), not the `code` launcher, which returns at once.
 python3 editors/tests/extension_host.py target/debug/canoa --code /path/to/editor-executable

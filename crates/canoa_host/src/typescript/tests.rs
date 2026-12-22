@@ -301,3 +301,62 @@ fn referenced_config_patterns_keep_their_original_directory() {
         );
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn the_editor_writes_one_generated_file_between_two_checks() {
+    let project = Project::new();
+    // A `tsc` that finds no error.
+    project.write(
+        "node_modules/typescript/package.json",
+        r#"{"version":"7.0.2"}"#,
+    );
+    let missing = editor_tsc(&project.0).unwrap();
+    let package = missing.program.unwrap_err();
+    project.write(&format!("node_modules/{package}/package.json"), "{}");
+    let program = format!("node_modules/{package}/lib/tsc");
+    project.write(&program, "#!/bin/sh\n");
+    let mode = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+    std::fs::set_permissions(project.0.join(program), mode).unwrap();
+    let found = editor_tsc(&project.0).unwrap();
+    assert_eq!(found.version, "7.0.2");
+    assert!(found.program.unwrap().ends_with("lib/tsc"));
+
+    let check = || {
+        let (result, folder) = check_typescript_folder(&project.snapshot(), &project.0);
+        clean(&result.unwrap());
+        folder.unwrap()
+    };
+    let first = check();
+    let of_module = |(source, _): &&(Box<str>, _)| &**source == "src/api.cn";
+    let (_, output) = first.outputs.iter().find(of_module).unwrap();
+    let path = check_file(&project.0, output);
+    let text = |path: &Path| std::fs::read_to_string(path).unwrap();
+    assert_eq!(text(&path), output.text);
+    assert!(
+        first
+            .changed
+            .contains(&(path.clone(), output.text.as_str().into()))
+    );
+    assert!(check().changed.is_empty());
+
+    // One module is generated as the check generates it.
+    let snapshot = project.snapshot();
+    let file = snapshot.file("src/api.cn").unwrap();
+    let alone = canoa_project::typescript_emit_file(&snapshot, file).unwrap();
+    assert_eq!(alone, *output);
+
+    let mut probe = output.clone();
+    probe.text.push_str("// probe\n");
+    assert!(write_check_file(&project.0, &probe).unwrap());
+    assert_eq!(text(&path), probe.text);
+    // The next check sees the change and writes its own text again.
+    let changed = check().changed;
+    assert_eq!(changed, [(path.clone(), output.text.as_str().into())]);
+
+    // Another process checks the project: its files stay.
+    let lock = crate::lock_file(&project.0.join(CHECK_FOLDER)).unwrap();
+    lock.lock().unwrap();
+    assert!(!write_check_file(&project.0, &probe).unwrap());
+    assert_eq!(text(&path), output.text);
+}
