@@ -1742,7 +1742,8 @@ impl Printer<'_> {
             block_labels: &[],
             lists: self.ir.options.primitive_lists,
         };
-        let ty = self.type_name(self.ty(cell.ty));
+        let class = self.cell_class(cell);
+        let ty = class.map_or_else(|| self.type_name(self.ty(cell.ty)), String::from);
         let vis = if cell.owner.is_some() {
             ""
         } else {
@@ -1763,7 +1764,7 @@ impl Printer<'_> {
                     spell(&cell.name)
                 };
                 w.text(&format!("{vis}{keyword} {state_name}: {ty} = "));
-                self.value(w, fx, value, self.ty(cell.ty));
+                self.stored(w, fx, value, self.ty(cell.ty), class);
                 // Canoa code uses its own name, which no local of it hides; native code uses the name of MOD5.
                 let native = camel(&raw(&cell.name));
                 if cell.vis == Vis::Public && cell.owner.is_none() && native != state_name {
@@ -2176,10 +2177,13 @@ impl Printer<'_> {
         });
         // A write of an element of a list class: `xs.setAt(cnIndex(i, xs.size), v)` (section 15.4).
         if let [canoa_ir::Step::Index { index, .. }] = place.steps.as_slice()
-            && let Root::Local(id) = place.root
-            && self.local_class(fx, id).is_some()
+            && self.root_class(fx, place.root).is_some()
         {
-            let name = spell(&fx.locals[id].name);
+            let root = Place {
+                root: place.root,
+                steps: Vec::new(),
+            };
+            let name = self.access(fx, &root, false);
             let index = self.index_text(fx, index);
             w.text(&format!("{name}.setAt(cnIndex({index}, {name}.size), "));
             match op {
@@ -2367,7 +2371,7 @@ impl Printer<'_> {
                     let index_text = self.index_text(fx, index);
                     if read
                         && position == 0
-                        && matches!(place.root, Root::Local(id) if self.local_class(fx, id).is_some())
+                        && self.root_class(fx, place.root).is_some()
                     {
                         // A read of an element of a list class (section 15.4).
                         text = format!("{text}.getAt(cnIndex({index_text}, {text}.size))");
@@ -2939,12 +2943,35 @@ impl Printer<'_> {
         class
     }
 
-    /// The list class of a place: a local of a list class with no step.
+    /// The list class of a place: a local or a binding of module state of a list class, with no step.
     fn place_class(&self, fx: Fx<'_>, place: &Place) -> Option<&'static str> {
-        match place.root {
-            Root::Local(id) if place.steps.is_empty() => self.local_class(fx, id),
-            _ => None,
+        place
+            .steps
+            .is_empty()
+            .then(|| self.root_class(fx, place.root))
+            .flatten()
+    }
+
+    fn root_class(&self, fx: Fx<'_>, root: Root) -> Option<&'static str> {
+        match root {
+            Root::Local(id) => self.local_class(fx, id),
+            Root::State(ItemRef::Own(id)) => match &self.ir.items[id.index()].kind {
+                ItemKind::State(cell) => self.cell_class(cell),
+                _ => None,
+            },
+            Root::State(ItemRef::Other(_)) => None,
         }
+    }
+
+    /// The list class of a `let` of the module with a constant first value. Native code sees a `public` one, so it
+    /// stays `MutableList<T'>`.
+    fn cell_class(&self, cell: &StateCell) -> Option<&'static str> {
+        (cell.is_let
+            && cell.owner.is_none()
+            && cell.vis != Vis::Public
+            && matches!(cell.init, StateInit::Constant(_)))
+        .then(|| self.literal_class(cell.ty))
+        .flatten()
     }
 
     /// The list class of an array literal of the type `ty`.
