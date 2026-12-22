@@ -76,16 +76,17 @@ nonisolated func cn_b_requests() -> [Call] {
 }
 
 // ../../shared/src/contract.cn:48
-@MainActor public func report(_ call: Call, _ reply: Reply) -> String {
+nonisolated public func report(_ call: Call, _ reply: Reply) -> String {
     cn_in1(reply)
     return cn_b_report(call, reply)
 }
 
 // ../../shared/src/contract.cn:48
-@MainActor func cn_b_report(_ call: Call, _ reply: Reply) -> String {
+nonisolated func cn_b_report(_ call: Call, _ reply: Reply) -> String {
     let cn_t1: String = (call.body ?? "")
     let cn_t2: Int = reply.status
-    var text: String = "> \(call.method) \(call.path) \(cn_t1)\n< \(cn_t2) \(reply.kind)\n\(reply.text)\n"
+    var text: CnWriter = CnWriter()
+    text.write("> "); text.write(call.method); text.write(" "); text.write(call.path); text.write(" "); text.write(cn_t1); text.write("\n< "); text.write(cn_t2); text.write(" "); text.write(reply.kind); text.write("\n"); text.write(reply.text); text.write("\n")
     if cnStrEq(reply.kind, "application/json") {
         let cn_t3: String
         if cnStrEq(call.path, "/api/summary") {
@@ -95,9 +96,9 @@ nonisolated func cn_b_requests() -> [Call] {
             let cn_t5: String = cn_show_cn_Result(cn_b_todosOf(reply))
             cn_t3 = "= \(cn_t5)\n"
         }
-        text = (text + cn_t3)
+        text.write(cn_t3)
     }
-    return text
+    return (text).toString()
 }
 
 // ../../shared/src/contract.cn:1
@@ -160,14 +161,15 @@ nonisolated private func cn_show_2<CnT0: CnShow>(_ cn_v: [CnT0]) -> String {
 
 // ../../shared/src/contract.cn:1
 nonisolated private func cn_inner_3<CnT0: CnShow>(_ cn_v: [CnT0]) -> String {
-    var cn_s1: String = "["
+    var cn_s1: CnWriter = CnWriter()
+    cn_s1.write("[")
     for cn_i2 in Swift.stride(from: 0, to: (cn_v).count, by: 1) {
         if (cn_i2 != 0) {
-            cn_s1 += ", "
+            cn_s1.write(", ")
         }
-        cn_s1 += cnInnerText(cn_v[cnIndex(cn_i2, cn_v.count)])
+        cn_s1.write(cnInnerText(cn_v[cnIndex(cn_i2, cn_v.count)]))
     }
-    return "\(cn_s1)]"
+    return "\((cn_s1).toString())]"
 }
 
 // ../../shared/src/contract.cn:1

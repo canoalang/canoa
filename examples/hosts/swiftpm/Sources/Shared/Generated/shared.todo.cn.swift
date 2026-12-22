@@ -231,13 +231,13 @@ nonisolated func cn_b_titleProblem(_ title: String) -> String? {
 }
 
 // ../../shared/src/todo.cn:27
-@MainActor public func change(_ todo: Todo, _ change: Change) -> CnResult<Todo, String> {
+nonisolated public func change(_ todo: Todo, _ change: Change) -> CnResult<Todo, String> {
     cn_in2(todo)
     return cn_b_change(todo, change)
 }
 
 // ../../shared/src/todo.cn:27
-@MainActor func cn_b_change(_ todo: Todo, _ change: Change) -> CnResult<Todo, String> {
+nonisolated func cn_b_change(_ todo: Todo, _ change: Change) -> CnResult<Todo, String> {
     if (change).cnIs_Rename {
         let title: String = change.cnGet_Rename_title
         do {

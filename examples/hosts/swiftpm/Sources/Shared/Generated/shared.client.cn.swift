@@ -143,13 +143,13 @@ nonisolated func cn_b_getSummary() -> Call {
 }
 
 // ../../shared/src/client.cn:31
-@MainActor public func todosOf(_ reply: Reply) -> CnResult<[Todo], String> {
+nonisolated public func todosOf(_ reply: Reply) -> CnResult<[Todo], String> {
     cn_in1(reply)
     return cn_b_todosOf(reply)
 }
 
 // ../../shared/src/client.cn:31
-@MainActor func cn_b_todosOf(_ reply: Reply) -> CnResult<[Todo], String> {
+nonisolated func cn_b_todosOf(_ reply: Reply) -> CnResult<[Todo], String> {
     let cn_t1: CnResult<[Todo], String>
     let cn_t2: Int = reply.status
     if cn_t2 < 300 {
@@ -162,13 +162,13 @@ nonisolated func cn_b_getSummary() -> Call {
 }
 
 // ../../shared/src/client.cn:35
-@MainActor public func summaryOf(_ reply: Reply) -> CnResult<Summary, String> {
+nonisolated public func summaryOf(_ reply: Reply) -> CnResult<Summary, String> {
     cn_in1(reply)
     return cn_b_summaryOf(reply)
 }
 
 // ../../shared/src/client.cn:35
-@MainActor func cn_b_summaryOf(_ reply: Reply) -> CnResult<Summary, String> {
+nonisolated func cn_b_summaryOf(_ reply: Reply) -> CnResult<Summary, String> {
     let cn_t1: CnResult<Summary, String>
     let cn_t2: Int = reply.status
     if cn_t2 < 300 {
