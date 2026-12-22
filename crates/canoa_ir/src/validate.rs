@@ -3105,9 +3105,14 @@ impl<'a, 'b> Visitor<'a, 'b> {
                     arms,
                     consumed,
                 } => {
+                    // Swift prints a consumed `match` as `switch consume s`, and its arms bind the payload.
+                    let taken = *consumed && self.ir.legal_for == Some(canoa_base::Target::Swift);
                     require(
                         self.ir.legal_for.is_none()
-                            || arms.iter().all(|arm| arm.pattern.is_scalar()),
+                            || arms.iter().all(|arm| {
+                                arm.pattern.is_scalar()
+                                    || taken && arm.guard.is_none() && arm.pattern.is_flat()
+                            }),
                         "V14 match legalization pending",
                         st.origin,
                     );

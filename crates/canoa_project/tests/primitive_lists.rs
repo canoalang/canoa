@@ -74,7 +74,8 @@ fn a_top_level_place_takes_the_list_class_and_the_plain_form_keeps_mutable_list(
     has(&speed, "fill(ys, ");
     let plain = kotlin(&ir, false);
     has(&plain, "fun total(xs: MutableList<Double>): Double {");
-    has(&plain, "for (x in xs) {");
+    has(&plain, "for (cn_a in 0 until xs.size) {");
+    has(&plain, "val x: Double = xs[cn_a]");
     has(&plain, "fun fill(ys: MutableList<Long>, n: Long) {");
     has(
         &plain,

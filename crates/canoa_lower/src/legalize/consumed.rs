@@ -259,7 +259,7 @@ impl Pass<'_> {
                     n: n + 1,
                 },
                 ty: *ty,
-                kind: LocalKind::Temp,
+                kind: LocalKind::PatternBind,
                 repr: LocalRepr::Plain,
                 changed: false,
                 unused: false,
