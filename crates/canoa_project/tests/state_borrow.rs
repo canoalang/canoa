@@ -83,7 +83,12 @@ fn a_loop_over_state_copies_no_list_and_no_map() {
     assert!(!main.contains("cn_get_"), "{main}");
     let swift = text(Target::Swift);
     assert!(
-        swift.contains("_modify { yield &cn_cell_names.use().value }"),
+        swift.contains("_modify { yield &cn_cell_cache.use().value }"),
+        "{swift}"
+    );
+    // A constant initializer needs no cell (`language/execution.md`, section 4.1).
+    assert!(
+        swift.contains("@MainActor private var names: [String] = []"),
         "{swift}"
     );
 }

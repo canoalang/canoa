@@ -591,8 +591,7 @@ pub(crate) fn lower(
             h::ItemKind::Const { .. } | h::ItemKind::Let { .. } => {
                 let mut prefix = Vec::new();
                 let root = body_ctx.body.root;
-                let constant = matches!(item.kind, h::ItemKind::Const { .. })
-                    && def.is_some_and(|def| facts.constants.contains(&def));
+                let constant = plain_binding(hir, facts, item, def);
                 let expr = if let Some(value) = h::constant_value(hir, body_ctx.body, root) {
                     let ty = match body_ctx.ctx.out.types[result] {
                         i::Type::Optional(inner) if !matches!(value, h::Lit::Null) => inner,
@@ -2805,6 +2804,30 @@ cfg: None,
         self.add_import(module, source, i::ImportName::Item(id));
         i::ItemRef::Other(id)
     }
+}
+
+/// Whether a top-level binding has no state and no guard, because its initializer is constant
+/// (`language/execution.md`, section 4.1). An exported `let` keeps its cell: another module writes it through the
+/// access functions.
+fn plain_binding(
+    hir: &h::FileHir,
+    facts: &h::FactsView,
+    item: &h::Item,
+    def: Option<h::DefId>,
+) -> bool {
+    let h::ItemKind::Let { init, .. } = &item.kind else {
+        return def.is_some_and(|def| facts.constants.contains(&def));
+    };
+    let body = &hir.bodies[*init];
+    let literal = |id: h::ExprId| h::constant_value(hir, body, id).is_some();
+    let pattern = hir.names.name(item.name).starts_with('[');
+    item.vis == h::Vis::Private
+        && !pattern
+        && match &body.exprs[body.root] {
+            h::Expr::Array(parts) => (parts.iter())
+                .all(|part| matches!(part, h::ArrayPart::Item(element) if literal(*element))),
+            _ => literal(body.root),
+        }
 }
 
 fn default_name(ty: &str, field: &str) -> i::Name {
@@ -7574,8 +7597,12 @@ impl<'a, 'b> Function<'a, 'b> {
                     .expect("state HIR item");
                 (
                     self.ctx.type_ids[self.ctx.types.items[item].index()],
-                    matches!(self.ctx.hir.items[item].kind, h::ItemKind::Let { .. })
-                        || !self.ctx.facts.constants.contains(&def),
+                    !plain_binding(
+                        self.ctx.hir,
+                        self.ctx.facts,
+                        &self.ctx.hir.items[item],
+                        Some(def),
+                    ),
                 )
             }
             i::ItemRef::Other(id) => {

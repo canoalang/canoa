@@ -109,6 +109,17 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
             derived.native = derived.kind == DerivedKind::Copy
                 && matches!(caps.target, Target::Rust | Target::Swift);
         }
+        // Rust holds each top-level `let` in the cell of the runtime.
+        if let ItemKind::State(state) = &mut item.kind
+            && let StateInit::Constant(value) = &state.init
+            && state.is_let
+            && caps.target == Target::Rust
+        {
+            let value = StmtKind::Return(Some(value.clone()));
+            state.init = StateInit::Lazy(Block {
+                stmts: vec![statement(value, item.origin)],
+            });
+        }
         match &mut item.kind {
             ItemKind::Fn(func) | ItemKind::Derived(canoa_ir::Derived { func, .. }) => {
                 if crate::never::has_exit_match(&func.body, &types) {
