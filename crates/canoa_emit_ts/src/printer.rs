@@ -2631,6 +2631,8 @@ impl<'a> Printer<'a> {
                 if self.ty(over.ty) == &Type::Range {
                     self.range_loop(w, fx, &fx.local(*local), over);
                     self.block(w, fx, body);
+                } else if self.ty(over.ty) == &Type::String {
+                    self.string_loop(w, fx, *local, over, scratch.i.expect("string loop index"), body);
                 } else if let Some(index) = scratch.i {
                     let ExprKind::Use { place, .. } = &over.kind else {
                         unreachable!("mutable array place")
@@ -2716,6 +2718,46 @@ impl<'a> Printer<'a> {
             StmtKind::NativeIf { .. } => unreachable!("Canoa resolves every condition"),
             StmtKind::Scope(block) => self.block(w, fx, block),
         });
+    }
+
+    /// A loop over the code points of a string. The index moves before the body, so a `continue` reads the next one
+    /// (`language/numbers-and-text.md`, section 8.6).
+    fn string_loop(
+        &self,
+        w: &mut CodeWriter,
+        fx: Fx,
+        local: LocalId,
+        over: &Expr,
+        index: LocalId,
+        body: &Block,
+    ) {
+        let mut text = CodeWriter::new(INDENT);
+        self.expr(&mut text, fx, over);
+        let text = text.finish("".into());
+        let (scalar, index) = (fx.local(local), fx.local(index));
+        w.text(&format!("for (let {index}"));
+        w.type_text(|w| w.text(": number"));
+        w.text(&format!(" = 0; {index} < "));
+        w.append(&text);
+        w.text(".length; ) {");
+        w.indented(|w| {
+            w.newline();
+            w.text(&format!("const {scalar}"));
+            self.annotation(w, fx.locals[local].ty);
+            w.text(" = ");
+            w.append(&text);
+            w.text(&format!(".codePointAt({index})"));
+            w.type_text(|w| w.text("!"));
+            w.text(";");
+            w.newline();
+            w.text(&format!("{index} += {scalar} > 0xffff ? 2 : 1;"));
+            for stmt in &body.stmts {
+                w.newline();
+                self.stmt(w, fx, stmt);
+            }
+        });
+        w.newline();
+        w.text("}");
     }
 
     fn if_stmt(&self, w: &mut CodeWriter, fx: Fx, cond: &Expr, then: &Block, els: &Block) {

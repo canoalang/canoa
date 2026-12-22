@@ -1,0 +1,247 @@
+// The loop over the code points of a string (numbers-and-text 8.6): it decodes in place, reads the string one
+// time, steps before the body, and sees the text from before the loop.
+type Doc = { title: string, tags: string[] }
+enum Line { Text(value: string), Empty }
+
+let shared = "m1😀"
+const FIXED = "fx"
+
+fn once(s: string): string {
+  print(`once ${s}`)
+  return s
+}
+
+fn grow() {
+  shared += "+"
+}
+
+fn show(c: char): string {
+  return `<${c}>`
+}
+
+fn codes(s: string): string {
+  let out = ""
+  for (const c of s) {
+    out += `${c.code},`
+  }
+  return out
+}
+
+// The body changes the parameter that the loop reads.
+fn double(&s: string): int {
+  let rounds = 0
+  for (const c of s) {
+    s += `${c}`
+    rounds += 1
+  }
+  return rounds
+}
+
+fn find(s: string, wanted: char): int {
+  let at = 0
+  for (const c of s) {
+    if (c == wanted) {
+      return at
+    }
+    at += 1
+  }
+  return -1
+}
+
+fn skipping(s: string): string {
+  let out = ""
+  for (const c of s) {
+    if (c == '😀') {
+      continue
+    }
+    if (c == '!') {
+      break
+    }
+    out += show(c)
+  }
+  return out
+}
+
+fn pairs(s: string): string {
+  let out = ""
+  outer: for (const a of s) {
+    for (const b of s) {
+      if (b == 'x') {
+        continue outer
+      }
+      if (a == 'z') {
+        break outer
+      }
+      out += `${a}${b} `
+    }
+    out += "| "
+  }
+  return out
+}
+
+fn maybe(s: string?): int {
+  let n = 0
+  if (s != null) {
+    for (const _ of s) {
+      n += 1
+    }
+  }
+  for (const _ of s ?? "none") {
+    n += 10
+  }
+  return n
+}
+
+fn lines(items: Line[]): string {
+  let out = ""
+  for (const item of items) {
+    match (item) {
+      .Text(value) => {
+        for (const c of value) {
+          if (c == ' ') {
+            continue
+          }
+          out += `${c}.`
+        }
+      },
+      .Empty => {
+        out += "-"
+      },
+    }
+  }
+  return out
+}
+
+async fn later(c: char): string {
+  return `${c}~`
+}
+
+async fn slow(s: string): string {
+  let text = s
+  let out = ""
+  for (const c of text) {
+    if (c == 'k') {
+      continue
+    }
+    text = "gone"
+    out += await later(c)
+  }
+  return out + text
+}
+
+export async fn main() {
+  print(codes(""))
+  print(codes("a😀e\u{301}\u{FFFF}\u{10000}\u{10FFFF}\u{0}"))
+  print(find("ab😀cd", 'c'))
+  print(find("ab", 'z'))
+  print(skipping("a😀b😀😀c!d"))
+  print(skipping("😀"))
+  print(pairs("a😀xb"))
+  print(pairs("azb"))
+  print(maybe(null))
+  print(maybe("a😀"))
+  print(lines([.Text("a 😀"), .Empty, .Text("")]))
+
+  // The receiver runs one time, before the first round, also when it has no round.
+  for (const c of once("p😀")) {
+    print(show(c))
+  }
+  for (const c of once("")) {
+    print(show(c))
+  }
+  for (const c of `${once("t")}${1 + 1}`) {
+    print(show(c))
+  }
+
+  // The string changes while the loop runs.
+  let text = "ab😀"
+  for (const c of text) {
+    text += show(c)
+  }
+  print(text)
+  for (const c of text) {
+    text = ""
+    if (c == '<') {
+      break
+    }
+    print(`${c}${text.count()}`)
+  }
+  print(text.isEmpty)
+  let own = "r😀"
+  print(double(&own))
+  print(own)
+  for (const c of shared) {
+    grow()
+    if (c == '1') {
+      shared = "new"
+    }
+  }
+  print(shared)
+  let seen = "😀q"
+  const change = () => {
+    seen += "."
+  }
+  for (const c of seen) {
+    change()
+    print(show(c))
+  }
+  print(seen)
+
+  // Places of every kind.
+  let doc: Doc = { title: "t😀", tags: ["g1", "😀"] }
+  for (const c of doc.title) {
+    doc.title += "'"
+    print(show(c))
+  }
+  print(doc.title)
+  for (const c of doc.title) {
+    print(show(c))
+  }
+  for (const tag of doc.tags) {
+    for (const c of tag) {
+      print(show(c))
+    }
+  }
+  for (&tag of doc.tags) {
+    for (const c of tag) {
+      tag += show(c)
+    }
+  }
+  print(doc.tags.join(" "))
+  for (const c of doc.tags[1]) {
+    print(c.code)
+  }
+  for (const c of FIXED) {
+    print(show(c))
+  }
+  const left = once("l😀")
+  const right = "r"
+  for (const c of left == "l" ? left : right) {
+    print(show(c))
+  }
+
+  // A closure keeps the value of its own round.
+  let readers: (() => string)[] = []
+  for (const c of "h😀") {
+    let hits = 0
+    readers.push(() => {
+      hits += 1
+      return `${c}${hits}`
+    })
+  }
+  for (const read of readers) {
+    print(`${read()} ${read()}`)
+  }
+  const inner = (s: string) => {
+    let out = ""
+    for (const c of s) {
+      if (c == 'o') {
+        continue
+      }
+      out += `${c}`
+    }
+    return out
+  }
+  print(inner("f😀o"))
+  print(await slow("jk😀"))
+}

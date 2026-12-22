@@ -233,9 +233,10 @@ impl<'a> Pass<'a> {
             .map(|over| (over.stmt, over.variable));
         let only_read = !graph.taken[at] && !graph.changed[at];
         let temporary = self.locals[local].kind == LocalKind::Temp;
-        // A name that outlives its source, and a loop, take the value over.
+        // A name that outlives its source, and a loop, take the value over. A loop over a string takes no part of
+        // it, so it reads the place itself.
         if only_read
-            && (!temporary || over.is_some())
+            && (!temporary || over.is_some() && self.ir.types[init.ty] != Type::String)
             && movable(kind, &path)
             && self.dies(graph, node, &path)
         {

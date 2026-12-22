@@ -1871,9 +1871,13 @@ impl<'a> Body<'a> {
                     }
                     StmtKind::ForEach {
                         binding: canoa_ir::LoopBinding::One(local),
+                        over,
                         kind,
                         ..
-                    } if *kind != canoa_ir::LoopKind::Consume => {
+                    } if *kind != canoa_ir::LoopKind::Consume
+                        // `chars()` gives values, not references.
+                        && m.ir.types[over.ty] != Type::String =>
+                    {
                         element_views.insert(*local);
                     }
                     _ => {}
@@ -2770,6 +2774,9 @@ impl<'a> Body<'a> {
                 w.text(" in ");
                 if self.ty(over.ty) == &Type::Range {
                     self.range_values(w, over);
+                } else if self.ty(over.ty) == &Type::String {
+                    self.expr(w, over, At::Operand, Want::Natural);
+                    w.text(".chars()");
                 } else if let canoa_ir::LoopKind::Mut(_) = kind {
                     let ExprKind::Use { place, .. } = &over.kind else {
                         unreachable!("mutable array place")

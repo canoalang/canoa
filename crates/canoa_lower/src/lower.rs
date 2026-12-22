@@ -3160,11 +3160,20 @@ impl<'a, 'b> Function<'a, 'b> {
     }
     /// A temporary for a value that is stored already.
     fn hold(&mut self, init: i::Expr, ty: i::TypeId, out: &mut Vec<i::Stmt>) -> i::Expr {
+        self.hold_as(init, ty, i::TempPrefix::T, out)
+    }
+    fn hold_as(
+        &mut self,
+        init: i::Expr,
+        ty: i::TypeId,
+        prefix: i::TempPrefix,
+        out: &mut Vec<i::Stmt>,
+    ) -> i::Expr {
         self.temps += 1;
         let origin = i::Origin::Made(origin_span(init.origin));
         let local = self.locals.push(i::Local {
             name: i::Name::Temp {
-                prefix: i::TempPrefix::T,
+                prefix,
                 n: self.temps,
             },
             ty,
@@ -7700,6 +7709,16 @@ impl<'a, 'b> Function<'a, 'b> {
         // can later retain a view when the loop cannot change its source.
         let (source, element) = match self.ctx.out.types[source.ty] {
             i::Type::Array(element) => (self.temp(source, out), element),
+            i::Type::String => {
+                let source = if simple(&source) {
+                    source
+                } else {
+                    let ty = source.ty;
+                    let init = self.store(source);
+                    self.hold_as(init, ty, i::TempPrefix::S, out)
+                };
+                (source, self.primitive(i::Type::Char))
+            }
             // No part of a range can change, so the loop reads it in place.
             i::Type::Range => (source, self.primitive(i::Type::Int)),
             _ => unreachable!("checked array iteration"),
@@ -8450,20 +8469,6 @@ impl<'a, 'b> Function<'a, 'b> {
                                     )),
                                     ty: values_ty,
                                     origin: i::Origin::Made(origin_span(origin)),
-                                }
-                            }
-                            i::Type::String => {
-                                let scalar = self.primitive(i::Type::Char);
-                                let chars_ty = self.primitive(i::Type::Array(scalar));
-                                i::Expr {
-                                    kind: i::ExprKind::Call(call(
-                                        i::Callee::Intrinsic(i::Intrinsic::StringChars),
-                                        vec![i::Arg::Value(source)],
-                                        false,
-                                        false,
-                                    )),
-                                    ty: chars_ty,
-                                    origin,
                                 }
                             }
                             _ => source,
