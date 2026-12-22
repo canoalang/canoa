@@ -1,0 +1,13 @@
+main.cn:22:12  copy  param-stored  one string  x
+main.cn:30:10  copy  param-stored  one string  x
+main.cn:40:12  copy  param-stored  one string  x
+main.cn:49:16  copy  param-stored  one string?  x
+main.cn:58:22  copy  param-stored  one string  text
+main.cn:89:12  copy  param-stored  one string  x
+main.cn:108:8  copy  used-later  one string  s
+main.cn:119:13  copy  changes-while-viewed  one string  s.trim()
+main.cn:130:19  copy  cannot-move  one string  out
+main.cn:136:17  copy  changes-while-viewed  one string  s
+main.cn:138:18  copy  changes-while-viewed  one string  s
+main.cn:169:10  copy  param-stored  one string  text
+12 copies: used-later 1, cannot-move 1, changes-while-viewed 3, param-stored 7

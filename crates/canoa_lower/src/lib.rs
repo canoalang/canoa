@@ -2,6 +2,7 @@
 //! `toolchain/ir.md`, sections 10 and 11).
 
 mod api;
+mod builders;
 mod caps;
 mod cleanup;
 mod hidden;

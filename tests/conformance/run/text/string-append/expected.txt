@@ -1,0 +1,21 @@
+aa,1.5|abb,1.5|b
+{ text: "one\ntwo\nend", n: 2 }
+st!t
+<ab
+<ab>
+[(a)(c)]
+<x><y>
+Ok("n+1+20")
+Err("no number: x")
+a, b, c
+["0:", "1:0", "2:01", "3:012"]
+-abababab4
+xy
+xyz
+4
+1;2;
+["a", "ab", "abc"]
+aabbéé
+none
+w[p1][p2][p3]
+one;two;

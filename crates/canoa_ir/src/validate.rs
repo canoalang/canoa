@@ -2348,7 +2348,13 @@ impl<'a, 'b> Visitor<'a, 'b> {
                 }
             });
             if let Some(receiver) = receiver {
-                self.is(receiver, Type::TextWriter, e.origin);
+                // Rust writes into a string that grows in place as into a writer (numbers-and-text, 11.2).
+                let grows = writes
+                    && self.ir.legal_for == Some(canoa_base::Target::Rust)
+                    && *self.ty(receiver, e.origin) == Type::String;
+                if !grows {
+                    self.is(receiver, Type::TextWriter, e.origin);
+                }
             }
             if writes {
                 let text = c.args[1].as_value();

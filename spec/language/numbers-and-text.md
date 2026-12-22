@@ -1546,6 +1546,8 @@ Each read of a builder is printed by the last row. No `+=` can run after a read 
 
 The right side of `s += e` is an append position (11.3): a template is pushed part by part, and a call of a Canoa `fn` uses its append form; a part that leaves moves out first (11.3).
 
+A `String` of Rust and of Swift can grow where it is. So an append to a string that is no builder does not build the text again on these two targets: for a local or a field of a local that `e` does not name, `p += e` and `p = p + e` print the parts of `e` into `p` on Rust, and `p += e` on Swift. A string that is read between two appends, an `&` parameter and a field of a record are such places. On Kotlin, where a string never changes, each append of these builds a new string (CD-numtext-37).
+
 The builder exists only for speed; its plain form is a plain string, and the plain form lands first (STR4, ROAD rule 4).
 
 ### 11.3 Append forms
@@ -1883,3 +1885,4 @@ Each row is a point that the decisions do not fix; this chapter fixes it. A row 
 | CD-numtext-34 | Swift prints `String(e)`, or `e.map(String.init)` for an optional, around a runtime call that returns a `Substring`, except in append position; a runtime function whose result is a tuple or an array builds `String` values. | 9.2 |
 | CD-numtext-35 | Swift `string.fromUtf8` uses `String(validating:as:)` where the system has it, and a strict `Unicode.UTF8` decode loop otherwise. | 12 |
 | CD-numtext-36 | A template in append position holds no part that leaves, and the argument of `print` holds no part that leaves or waits. Lowering first moves out of it each `?? return`, `?? break`, `?? continue`, `try` and `match` value with a block arm, and in `print` also each `await`, on every target. The text of `print` is built in a buffer of the call and passed on whole; this part is ratified as STR7 (ruling R5-019). | 11.2, 11.3, 13.2 |
+| CD-numtext-37 | On Rust and Swift an append to a string that is no builder grows it in place. | A loop that reads its text, or that appends to a field or an `&` parameter, takes linear time on the two targets that allow it; the condition reads only the statement. | 11.2 |

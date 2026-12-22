@@ -44,7 +44,6 @@ pub(crate) fn lower(
         .unwrap_or_else(|| format!("{module}.cn").into());
     // Each fast form lands behind its gate (ROAD rule 4).
     let options = i::LowerOptions {
-        builders: false,
         append_forms: false,
         kotlin_inline: false,
         ..*options

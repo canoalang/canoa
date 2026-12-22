@@ -24,6 +24,7 @@ fn native_fields(kind: &mut DeclKind, target: Target) {
 
 pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
     let mut ir = input.clone();
+    crate::builders::run(&mut ir, caps.target);
     crate::lower::native_checks::run(&mut ir, caps.target);
     let returned = if matches!(caps.target, Target::Ts | Target::Kotlin) {
         crate::store_back::run(&mut ir)

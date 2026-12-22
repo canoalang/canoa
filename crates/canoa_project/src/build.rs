@@ -291,7 +291,7 @@ impl Snapshot {
             conservative_facts: request.options.facts == FactsMode::Conservative,
             interval_proof: true,
             chain_nodes: true,
-            builders: false,
+            builders: request.options.ownership,
             append_forms: false,
             primitive_lists: true,
             kotlin_inline: false,
