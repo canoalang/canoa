@@ -31,14 +31,14 @@ export function scaled(xs: number[], a: number, b: number, c: number): number {
 
 // main.cn:16
 export function put(ys: number[], p: number, q: number): void {
-  let cn_t1 = 0, cn_t2 = 0, cn_t3 = 0, cn_t4 = 0;
+  let cn_t1 = 0, cn_t2 = 0;
   if ((p < 0) || (q < 0)) {
     return;
   }
-  const cn_t5: number = p;
-  const cn_t6: number = (cn_t3 = cn_t5, cn_t4 = q, (cn_t1 = Math.imul(cn_t3, cn_t4), cn_t1 !== (cn_t2 = cn_t3 * cn_t4) && ((cn_t2 > 9007199254740991 || cn_t2 < -9007199254740991) && cn_indexTrap(), cn_t1 = cn_t2), cn_t1));
-  const cn_t7: number = f();
-  ys[((cn_t6) >= 0 && (cn_t6) < ys.length ? (cn_t6) : cn_indexTrap())] = cn_t7;
+  const cn_t3: number = p;
+  const cn_t4: number = (cn_t1 = Math.imul(cn_t3, q), cn_t1 !== (cn_t2 = cn_t3 * q) && ((cn_t2 > 9007199254740991 || cn_t2 < -9007199254740991) && cn_indexTrap(), cn_t1 = cn_t2), cn_t1);
+  const cn_t5: number = f();
+  ys[((cn_t4) >= 0 && (cn_t4) < ys.length ? (cn_t4) : cn_indexTrap())] = cn_t5;
 }
 
 // main.cn:21

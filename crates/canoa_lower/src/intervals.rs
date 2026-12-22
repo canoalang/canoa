@@ -1409,7 +1409,7 @@ impl<'a> Flow<'a> {
                     continue;
                 }
                 stable = false;
-                if gained.is_some() && *count < 2 {
+                if *count < 2 {
                     *held = held.hull(next);
                     *count += 1;
                 } else {

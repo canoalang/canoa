@@ -484,6 +484,15 @@ impl Pass<'_> {
     fn is_wide(&self, ty: TypeId) -> bool {
         matches!(self.types[ty], Type::Fixed(fixed) if fixed.width() == 64)
     }
+    /// The locals of the operands of a form that reads one of them two times (row 20): none when both are simple.
+    fn operands(&mut self, scratch: &mut Scratch, a: &Expr, b: &Expr, origin: Origin) {
+        let simple = |e: &Expr| matches!(e.kind, ExprKind::Lit(_)) || e.whole_local().is_some();
+        if !(simple(a) && simple(b)) {
+            scratch.x = Some(self.scratch(a.ty, TempPrefix::T, origin));
+            scratch.y = Some(self.scratch(b.ty, TempPrefix::T, origin));
+        }
+    }
+
     fn scratch(&mut self, ty: TypeId, prefix: TempPrefix, origin: Origin) -> LocalId {
         self.next += 1;
         self.locals.push(Local {
@@ -1442,13 +1451,8 @@ impl Pass<'_> {
                         || matches!(key, Intrinsic::MathMin | Intrinsic::MathMax)
                             && self.is_wide(expr.ty))
                 {
-                    let a = call.args.first().and_then(Arg::as_value).map(|e| e.ty);
-                    let b = call.args.get(1).and_then(Arg::as_value).map(|e| e.ty);
-                    if let Some(ty) = a {
-                        call.scratch.x = Some(self.scratch(ty, TempPrefix::T, expr.origin));
-                    }
-                    if let Some(ty) = b {
-                        call.scratch.y = Some(self.scratch(ty, TempPrefix::T, expr.origin));
+                    if let [Arg::Value(a), Arg::Value(b)] = call.args.as_slice() {
+                        self.operands(&mut call.scratch, a, b, expr.origin);
                     }
                 }
                 if self.target == Target::Ts
@@ -1505,8 +1509,7 @@ impl Pass<'_> {
                     && matches!(self.types[lhs.ty], Type::Fixed(_))
                     && mark.zero_test
                 {
-                    scratch.x = Some(self.scratch(lhs.ty, TempPrefix::T, expr.origin));
-                    scratch.y = Some(self.scratch(rhs.ty, TempPrefix::T, expr.origin));
+                    self.operands(scratch, lhs, rhs, expr.origin);
                 }
                 if self.target == Target::Ts && self.types[lhs.ty] == Type::Int {
                     if mark.proof == Proof::Checked
@@ -1514,14 +1517,19 @@ impl Pass<'_> {
                     {
                         scratch.t = Some(self.scratch(lhs.ty, TempPrefix::T, expr.origin));
                     }
-                    // A proved `*` reads each operand one time and needs no exact product.
-                    let checked = mark.proof == Proof::Checked;
-                    if *op == BinOp::Mul && checked {
+                    // A proved `*` reads each operand one time. So does a `*` by a positive literal: its product is
+                    // never `-0`.
+                    let positive =
+                        |factor: &Expr| matches!(factor.kind, ExprKind::Lit(Lit::Int(n)) if n > 0);
+                    let twice = *op == BinOp::Mul
+                        && mark.proof == Proof::Checked
+                        && !positive(lhs)
+                        && !positive(rhs);
+                    if twice {
                         scratch.p = Some(self.scratch(lhs.ty, TempPrefix::T, expr.origin));
                     }
-                    if matches!(op, BinOp::Rem | BinOp::Pow) || *op == BinOp::Mul && checked {
-                        scratch.x = Some(self.scratch(lhs.ty, TempPrefix::T, expr.origin));
-                        scratch.y = Some(self.scratch(rhs.ty, TempPrefix::T, expr.origin));
+                    if twice || *op == BinOp::Rem && mark.zero_test {
+                        self.operands(scratch, lhs, rhs, expr.origin);
                     }
                 }
             }

@@ -3739,7 +3739,11 @@ impl<'a> Printer<'a> {
                 Rt::OverflowTrap
             });
             match (ty, op, mark.proof) {
-                (Type::Int, BinOp::Add | BinOp::Sub, Proof::Checked) => {
+                // A `*` without the scratch local `p` cannot give `-0` (section 6.1).
+                (Type::Int, _, Proof::Checked)
+                    if matches!(op, BinOp::Add | BinOp::Sub)
+                        || op == BinOp::Mul && scratch.p.is_none() =>
+                {
                     let t = Self::scratch(fx, scratch.t);
                     let (head, test, tail) = (
                         format!("({t} = "),
@@ -3809,7 +3813,13 @@ impl<'a> Printer<'a> {
                     | BinOp::BitXor,
                     _,
                 ) => {
-                    let (head, tail) = kept(*fixed);
+                    // Two whole numbers of 64 bits give bits in the range.
+                    let bits = matches!(op, BinOp::BitAnd | BinOp::BitOr | BinOp::BitXor);
+                    let (head, tail) = if bits && is_wide(*fixed) {
+                        ("(", ")")
+                    } else {
+                        kept(*fixed)
+                    };
                     if op == BinOp::Mul && !is_wide(*fixed) {
                         seq(
                             w,

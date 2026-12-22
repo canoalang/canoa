@@ -7,7 +7,10 @@ use canoa_project::{BuildOptions, FactsMode, Files, Goal, Request, Workspace};
 /// The Swift text of the module `main` of `source`.
 fn swift(source: &str) -> String {
     let mut workspace = Workspace::new(1);
-    workspace.set_text("canoa.json", r#"{"src":".","targets":{"swift":{"module":"Canoa"}}}"#.into());
+    workspace.set_text(
+        "canoa.json",
+        r#"{"src":".","targets":{"swift":{"module":"Canoa"}}}"#.into(),
+    );
     workspace.set_text("main.cn", source.into());
     let built = workspace.snapshot().build(&Request {
         files: Files::All,
