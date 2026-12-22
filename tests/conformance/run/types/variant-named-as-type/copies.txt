@@ -1,0 +1,3 @@
+main.cn:26:20  copy  param-stored  one Num  num
+main.cn:68:18  copy  changes-while-viewed  one Token  changed
+2 copies: changes-while-viewed 1, param-stored 1

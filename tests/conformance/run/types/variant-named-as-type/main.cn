@@ -1,0 +1,75 @@
+// A variant with the name of a type: of its payload, of another type of the module, of an imported type.
+import { Circle, Unit } from "./shapes.cn"
+
+enum Op { Add, Sub }
+
+type Num = { value: int }
+
+enum Token {
+  Op(op: Op),
+  Num(num: Num),
+  Circle(circle: Circle, unit: Unit),
+  Unit,
+  End,
+}
+
+impl Token {
+  fn opOr(self): Op? {
+    return match (self) {
+      .Op(op) => op,
+      _ => null,
+    }
+  }
+
+  fn numOr(self): Num {
+    return match (self) {
+      .Num(num) => num,
+      _ => Num.of(0),
+    }
+  }
+
+  fn unitOr(self): Unit {
+    return self is .Circle ? self.unit : Unit.Inch
+  }
+
+  fn plus(): Token {
+    return .Op(Op.Add)
+  }
+}
+
+impl Num {
+  fn of(value: int): Num {
+    return { value }
+  }
+}
+
+enum Level { Num, Low }
+
+impl Level {
+  fn value(self): Num {
+    return Num.of(self == .Num ? 1 : 2)
+  }
+}
+
+enum Box<T> { Num(num: Num, other: T), Op(ops: Op[]) }
+
+export fn main() {
+  const tokens: Token[] = [.Op(.Sub), .Num({ value: 3 }), .Circle({ r: 2 }, .Cm), .Unit, .End, Token.plus()]
+  for (const token of tokens) {
+    print(`${token} ${token.opOr()} ${token.numOr()} ${token.unitOr()}`)
+  }
+  print(Level.Num.value())
+  print(Level.Low.value())
+  const box: Box<Op> = .Num(Num.of(4), .Add)
+  const ops: Box<int> = .Op([.Add, .Sub])
+  print(box)
+  print(ops)
+  let changed: Token = .Num({ value: 1 })
+  const before = changed
+  if (changed is .Num) {
+    changed.num.value += 1
+  }
+  print(before)
+  print(changed)
+  print(before == changed)
+}

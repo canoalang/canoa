@@ -761,6 +761,19 @@ impl Printer<'_> {
                 });
             }
         }
+        for item in &self.ir.items {
+            if let ItemKind::Type(id) = item.kind
+                && let Some(local) = &self.ir.decls[id].local_name
+            {
+                w.newline();
+                w.text(&format!(
+                    "import {}.{} as {}",
+                    package(&self.ir.module, self.options),
+                    spell(&self.ir.decls[id].name),
+                    spell(local)
+                ));
+            }
+        }
         for import in &self.ir.imports {
             for name in &import.names {
                 if let ImportName::Type(id) = name {

@@ -1,0 +1,13 @@
+Op(Sub) Sub { value: 0 } Inch
+Num({ value: 3 }) null { value: 3 } Inch
+Circle({ r: 2 }, Cm) null { value: 0 } Cm
+Unit null { value: 0 } Inch
+End null { value: 0 } Inch
+Op(Add) Add { value: 0 } Inch
+{ value: 1 }
+{ value: 2 }
+Num({ value: 4 }, Add)
+Op([Add, Sub])
+Num({ value: 1 })
+Num({ value: 2 })
+false
