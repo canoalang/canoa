@@ -1,0 +1,234 @@
+// The results of the cut functions stay views of their text on Rust (rust.md, section 4.4): in an append, a
+// read-only argument, a receiver and the `const` of a `trim`. A cut that is stored, returned, captured or pushed
+// is a string of its own, and so is one whose text changes or moves while the cut is still read.
+type Entry = { key: string, value: string }
+enum Token { Word(text: string), End }
+
+const HEADER = " head: x "
+let current = " state "
+
+fn size(s: string): int {
+  return s.count()
+}
+
+fn shown(s: string?): string {
+  return s ?? "null"
+}
+
+fn kept(s: string): string {
+  return s
+}
+
+fn same<T>(x: T): T {
+  return x
+}
+
+fn reads(s: string) {
+  print(`[${s.trim()}] [${s.trimStart()}] [${s.trimEnd()}] [${s.slice(1)}] [${s.slice(-3, -1)}]`)
+  print(`${shown(s.before("="))} ${shown(s.after("="))} ${shown(s.beforeLast("="))} ${shown(s.afterLast("="))}`)
+  print(`${shown(s.stripPrefix(" "))} ${shown(s.stripSuffix(" "))}`)
+  print(`${size(s.trim())} ${size(s.before("=") ?? "none")} ${s.trim().slice(1).startsWith("b")}`)
+  print(s.trim() == "ab" || s.before("=") == null)
+  print(s.trim().toUpperCase() + s.slice(0, 1))
+  print(s.before("=")?.trim() ?? "no key")
+  const t = s.trim()
+  if (t.isEmpty) {
+    print("empty")
+    return
+  }
+  print(`${t}|${size(t)}|${t.before("=") ?? t}`)
+}
+
+fn pair(line: string): string {
+  if (line.splitOnce("=") == null) {
+    return "no pair"
+  }
+  print(line.splitOnce("=")![0].trim())
+  const both = line.splitOnce("=")
+  const [k, v] = line.splitOnce("=") ?? return "never"
+  return `${k}~${v}~${both != null ? both[1] : ""}`
+}
+
+fn entry(line: string): Entry {
+  const t = line.trim()
+  return { key: t.before("=") ?? t, value: line.after("=")!.trim() }
+}
+
+fn token(line: string): Token {
+  const t = line.trim()
+  return t.isEmpty ? .End : .Word(t)
+}
+
+fn pushed(line: string): string[] {
+  const t = line.trim()
+  let out: string[] = []
+  out.push(t)
+  out.push(t)
+  out.push(line.slice(0, 2))
+  out.push(line.before("=") ?? line)
+  out[1] = line.trimEnd()
+  for (const i of 0..<2) {
+    out.push(`${i}`)
+    out.push(t)
+  }
+  return out
+}
+
+fn held(line: string): (() => string)[] {
+  const t = line.trim()
+  let out: (() => string)[] = []
+  out.push(() => `kept ${t}`)
+  for (const word of t.split(" ")) {
+    const w = word.trim()
+    out.push(() => w + w)
+  }
+  return out
+}
+
+fn keys(words: string[]): string {
+  let counts: Map<string, int> = Map()
+  for (const word of words) {
+    const w = word.trim()
+    counts.set(w, (counts.get(w) ?? 0) + 1)
+    if (counts.has(word.slice(0, 1))) {
+      counts.set(word.slice(0, 1), 10)
+    }
+  }
+  let out = ""
+  for (const [word, n] of counts) {
+    out += `${word}${n} `
+  }
+  return out + same(words[0].trim())
+}
+
+// The text is replaced by a cut of itself.
+fn scan(text: string): string {
+  let rest = text
+  let out = ""
+  while (!rest.isEmpty) {
+    const word = rest.before(" ") ?? rest
+    out += `<${word}${size(rest.before(" ") ?? rest)}>`
+    rest = rest.after(" ") ?? ""
+  }
+  rest = " again "
+  rest = rest.trim()
+  return out + rest
+}
+
+// The text changes while a cut of it is still read.
+fn changes(&s: string): string {
+  const t = s.trim()
+  const u = s.slice(0, 2)
+  s = "new"
+  return `${t}|${u}|${s.trim()}`
+}
+
+fn next(&s: string): int {
+  s += "!"
+  return s.count()
+}
+
+fn order(text: string): string {
+  let s = text
+  return `${s.trim()}${next(&s)}${s.slice(1)}${next(&s)}${s}`
+}
+
+fn first(words: string[]): string {
+  let all = words
+  let out = ""
+  for (const word of all) {
+    const w = word.trim()
+    all.push("more")
+    out = `${w}${all.length}`
+    break
+  }
+  return out
+}
+
+fn alias(&words: string[]): string {
+  const word = words[0]
+  const w = word.trim()
+  const rest = w.slice(1)
+  words[0] = "changed"
+  return w + rest + words[0]
+}
+
+// The text moves on while a cut of it is still read.
+fn moves(line: string): string[] {
+  const own = `${line}.`
+  const t = own.trim()
+  let out = [own]
+  out.push(t)
+  out.push(kept(line.slice(1)))
+  return out
+}
+
+fn state(): string {
+  const t = current.trim()
+  current = " next "
+  return `${t}${current.trim()}${HEADER.before(":") ?? ""}${HEADER.trim()}`
+}
+
+fn chosen(a: string, b: string?, first: bool): string {
+  const c = first ? a.trim() : a
+  const d = b?.trim()
+  const e = match (a.trim()) {
+    "x" => a.slice(0, 1),
+    _ => a.after("x") ?? "none",
+  }
+  let last = a.trim()
+  if (first) {
+    last = last.slice(1)
+  }
+  return `${c}|${d ?? "null"}|${e}|${last}`
+}
+
+fn chars(line: string): int {
+  let sum = 0
+  for (const c of line.trim()) {
+    sum += c.code
+  }
+  return sum
+}
+
+async fn later(s: string): string {
+  return `later ${s.trim()}`
+}
+
+async fn waits(line: string): string {
+  const t = line.trim()
+  const task = spawn later(line.slice(1))
+  const now = await later(line.slice(2))
+  return `${t} ${now} ${await task} ${t.slice(1)}`
+}
+
+export async fn main() {
+  for (const s of [" ab=c=d ", "", "   ", "=", "😀=🇧🇷 ", "\u{a0}e\u{301}=\u{2003}"]) {
+    reads(s)
+    print(pair(s))
+    print(pushed(s))
+  }
+  const e = entry(" k = v ")
+  print(`${e.key}/${e.value}`)
+  print(token(" w "))
+  print(token("  "))
+  for (const f of held(" one two ")) {
+    print(f())
+  }
+  print(keys([" a", "a ", "b", "a"]))
+  print(scan("a bcd  😀"))
+  let s = " old "
+  print(changes(&s))
+  print(s)
+  print(order(" o "))
+  print(first([" w ", "x"]))
+  let words = [" abc ", "d"]
+  print(alias(&words))
+  print(words)
+  print(moves(" m "))
+  print(state())
+  print(chosen(" x1 ", " b ", true))
+  print(chosen("x", null, false))
+  print(chars(" ab😀 "))
+  print(await waits(" wait "))
+}

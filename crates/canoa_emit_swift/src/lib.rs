@@ -2486,6 +2486,11 @@ impl<'a> Body<'a> {
                     self.local(*local)
                 };
                 w.text(&format!("for {name} in "));
+                if self.ty(over.ty) == &Type::String {
+                    self.operand(w, Operand::Expr(over), Class::Atom);
+                    w.text(".unicodeScalars");
+                    return self.block(w, body);
+                }
                 // `for` consumes what it iterates, and swiftc copies a `consuming` parameter only where the
                 // text says `copy`: a loop that views the parameter iterates a copy of its buffer.
                 if *kind == canoa_ir::LoopKind::View

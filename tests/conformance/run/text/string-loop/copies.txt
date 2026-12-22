@@ -1,1 +1,2 @@
-0 copies
+main.cn:19:26  copy  changes-while-viewed  one string  text
+1 copy: changes-while-viewed 1

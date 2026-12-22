@@ -1,0 +1,28 @@
+main.cn:15:10  copy  param-stored  one string?  s
+main.cn:23:10  copy  param-stored  one T  x
+main.cn:33:9  copy  cannot-move  one string  s.before("=")?.trim()
+main.cn:39:45  copy  param-stored  one string  t
+main.cn:54:34  copy  param-stored  one string  t
+main.cn:59:35  copy  param-stored  one string  t
+main.cn:65:12  copy  param-stored  one string  t
+main.cn:66:12  copy  param-stored  one string  t
+main.cn:68:32  copy  param-stored  one string  line
+main.cn:72:14  copy  param-stored  one string  t
+main.cn:80:12  copy  param-stored  one string  () => `kept ${t}`
+main.cn:92:16  copy  param-stored  one string  w
+main.cn:109:38  copy  used-later  one string  rest
+main.cn:110:48  copy  used-later  one string  rest
+main.cn:114:10  copy  cannot-move  one string  rest.trim()
+main.cn:120:13  copy  changes-while-viewed  one string  s.trim()
+main.cn:133:13  copy  changes-while-viewed  one string  s.trim()
+main.cn:140:15  copy  changes-while-viewed  one string  word.trim()
+main.cn:150:13  copy  changes-while-viewed  one string  word.trim()
+main.cn:160:14  copy  used-later  one string  own
+main.cn:161:12  copy  cannot-move  one string  t
+main.cn:167:13  copy  changes-while-viewed  one string  current.trim()
+main.cn:173:21  copy  param-stored  one string  a.trim()
+main.cn:173:32  copy  param-stored  one string  a
+main.cn:174:13  copy  param-stored  one string  b?.trim()
+main.cn:179:14  copy  param-stored  one string  a.trim()
+main.cn:202:31  copy  cannot-move  one string  task
+27 copies: used-later 3, cannot-move 4, changes-while-viewed 5, param-stored 15

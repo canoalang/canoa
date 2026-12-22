@@ -1,0 +1,10 @@
+main.cn:33:19  copy  changes-while-viewed  one string  s
+main.cn:89:19  copy  param-stored  one string?  s
+main.cn:122:19  copy  changes-while-viewed  one string  text
+main.cn:158:19  copy  changes-while-viewed  one string  text
+main.cn:162:19  copy  changes-while-viewed  one string  text
+main.cn:173:19  copy  changes-while-viewed  one string  shared
+main.cn:184:19  copy  shared-across-call  one string  seen
+main.cn:192:19  copy  changes-while-viewed  one string  doc.title
+main.cn:206:21  copy  changes-while-viewed  one string  tag
+9 copies: changes-while-viewed 7, param-stored 1, shared-across-call 1

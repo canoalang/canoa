@@ -3163,15 +3163,23 @@ impl<'a, 'b> Visitor<'a, 'b> {
                         }
                         _ => false,
                     };
-                    let index_loop = matches!(kind, LoopKind::Mut(MutPass::InPlace))
-                        && (self.ir.legal_for == Some(canoa_base::Target::Swift)
-                            || self.ir.legal_for == Some(canoa_base::Target::Ts)
-                                && !mutable_object
-                            || self.ir.legal_for == Some(canoa_base::Target::Ts)
-                                && self.ir.classes[self.local(*local, st.origin).ty]
-                                    == TypeClass::Plain);
+                    // These loops read the string in each step (row 20).
+                    let decodes = self.ty(over.ty, over.origin) == &Type::String
+                        && matches!(
+                            self.ir.legal_for,
+                            Some(canoa_base::Target::Ts | canoa_base::Target::Kotlin)
+                        );
+                    require(!decodes || over.whole_local().is_some(), "V15", st.origin);
+                    let index_loop = decodes
+                        || matches!(kind, LoopKind::Mut(MutPass::InPlace))
+                            && (self.ir.legal_for == Some(canoa_base::Target::Swift)
+                                || self.ir.legal_for == Some(canoa_base::Target::Ts)
+                                    && !mutable_object
+                                || self.ir.legal_for == Some(canoa_base::Target::Ts)
+                                    && self.ir.classes[self.local(*local, st.origin).ty]
+                                        == TypeClass::Plain);
                     if index_loop {
-                        let index = scratch.i.expect("V15: mutable loop index");
+                        let index = scratch.i.expect("V15: loop index");
                         require(
                             *scratch
                                 == Scratch {
@@ -3201,6 +3209,7 @@ impl<'a, 'b> Visitor<'a, 'b> {
                     let fits = match *self.ty(over.ty, over.origin) {
                         Type::Array(element) => variable == element,
                         Type::Range => self.ir.types[variable] == Type::Int,
+                        Type::String => self.ir.types[variable] == Type::Char,
                         _ => false,
                     };
                     require(fits, "V3", st.origin);

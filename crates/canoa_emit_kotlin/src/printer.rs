@@ -1793,10 +1793,32 @@ impl Printer<'_> {
                 over,
                 kind,
                 body,
-                ..
+                scratch,
             } => {
                 if matches!(kind, canoa_ir::LoopKind::Mut(canoa_ir::MutPass::InPlace)) {
                     return self.mutable_loop(w, fx, *label, *local, over, body);
+                }
+                // A loop over code points: the index moves before the body, so a `continue` reads the next one.
+                if let Some(index) = scratch.i {
+                    let index = spell(&fx.locals[index].name);
+                    let scalar = spell(&fx.locals[*local].name);
+                    w.text(&format!("var {index} = 0"));
+                    w.newline();
+                    self.label(w, fx, *label);
+                    w.text(&format!("while ({index} < "));
+                    self.operand(w, fx, Opd::Expr(over), Ctx::Tight);
+                    w.text(".length) {");
+                    w.indented(|w| {
+                        w.newline();
+                        w.text(&format!("val {scalar}: Int = "));
+                        self.operand(w, fx, Opd::Expr(over), Ctx::Tight);
+                        w.text(&format!(".codePointAt({index})"));
+                        w.newline();
+                        w.text(&format!("{index} += Character.charCount({scalar})"));
+                        self.stmts(w, fx, body);
+                    });
+                    w.newline();
+                    return w.text("}");
                 }
                 // A loop over a list class reads each element with `getAt`, so none is boxed (section 15.4).
                 if let ExprKind::Use { place, how } = &over.kind

@@ -1832,7 +1832,7 @@ struct Body<'a> {
     element_views: FxHashSet<LocalId>,
     /// The locals that are another name of a place: each holds a reference, as a read-only parameter does.
     aliases: FxHashSet<LocalId>,
-    /// The lists of `split` with `&str` parts (row 131); their loop variables are in `aliases`.
+    /// The lists of `split` with `&str` parts (row 131); the locals that hold a part or a pair are in `aliases`.
     splits: canoa_ir::SplitViews,
     /// The statement printed now may hold a borrow of a state cell to its end (section 7.5, rule 2).
     borrows: Cell<bool>,
@@ -1871,9 +1871,13 @@ impl<'a> Body<'a> {
                     }
                     StmtKind::ForEach {
                         binding: canoa_ir::LoopBinding::One(local),
+                        over,
                         kind,
                         ..
-                    } if *kind != canoa_ir::LoopKind::Consume => {
+                    } if *kind != canoa_ir::LoopKind::Consume
+                        // `chars()` gives values, not references.
+                        && m.ir.types[over.ty] != Type::String =>
+                    {
                         element_views.insert(*local);
                     }
                     _ => {}
@@ -1887,7 +1891,7 @@ impl<'a> Body<'a> {
         // A part of a `split` is a `&str`, as a read-only `string` parameter is.
         let splits = canoa_ir::split_views(&func.body, &func.locals);
         element_views.retain(|local| !splits.parts.contains(local));
-        aliases.extend(&splits.parts);
+        aliases.extend(splits.parts.iter().chain(&splits.pairs));
         Self {
             m,
             func,
@@ -2664,7 +2668,16 @@ impl<'a> Body<'a> {
                             w.text(&self.type_text(local.ty, false));
                         }
                         w.text(" = ");
-                        self.expected(w, init, At::Any, Want::Owned, local.ty);
+                        if self.splits.pairs.contains(id) {
+                            self.pair(w, init);
+                            w.text(";");
+                            return;
+                        }
+                        let want = match self.splits.parts.contains(id) {
+                            true => Want::View,
+                            false => Want::Owned,
+                        };
+                        self.expected(w, init, At::Any, want, local.ty);
                     }
                     None => {
                         w.text(": ");
@@ -2770,6 +2783,9 @@ impl<'a> Body<'a> {
                 w.text(" in ");
                 if self.ty(over.ty) == &Type::Range {
                     self.range_values(w, over);
+                } else if self.ty(over.ty) == &Type::String {
+                    self.expr(w, over, At::Operand, Want::Natural);
+                    w.text(".chars()");
                 } else if let canoa_ir::LoopKind::Mut(_) = kind {
                     let ExprKind::Use { place, .. } = &over.kind else {
                         unreachable!("mutable array place")
@@ -3420,7 +3436,7 @@ impl<'a> Body<'a> {
         }
     }
 
-    /// A `string` value that is a `&str` as it stands: a literal, a read-only parameter or a part of a `split`.
+    /// A `string` value that is a `&str` as it stands: a literal, a read-only parameter, a cut or a part of a `split`.
     fn is_view(&self, e: &Expr) -> bool {
         if matches!(
             &e.kind,
@@ -3428,7 +3444,7 @@ impl<'a> Body<'a> {
                 callee: Callee::Intrinsic(Intrinsic::ErrorName | Intrinsic::ErrorMessage),
                 ..
             })
-        ) || self.splits.part(e)
+        ) || self.splits.cut(e)
         {
             return true;
         }
@@ -3506,6 +3522,23 @@ impl<'a> Body<'a> {
                 return ("::std::clone::Clone::clone(", ")");
             }
         }
+        if matches!(
+            &e.kind,
+            ExprKind::Call(Call {
+                callee: Callee::Intrinsic(Intrinsic::StringSplitOnce),
+                ..
+            })
+        ) {
+            // The store form of row 148.
+            return if want == Want::View {
+                (
+                    "",
+                    ".map(|cn_v| (cn_v.0.to_string(), cn_v.1.to_string())).as_ref()",
+                )
+            } else {
+                ("", ".map(|cn_v| (cn_v.0.to_string(), cn_v.1.to_string()))")
+            };
+        }
         if let Type::Optional(inner) = self.ty(e.ty)
             && self.m.ir.classes[*inner] != canoa_ir::TypeClass::Plain
         {
@@ -3519,7 +3552,8 @@ impl<'a> Body<'a> {
             let borrowed_slice =
                 matches!(self.ty(*inner), Type::String | Type::Bytes | Type::Array(_));
             if self.is_view(e) {
-                return if want == Want::Owned || copy {
+                // As for a `&str`, only an owned boundary materializes a cut: `??` and `!` read it as it is.
+                return if want == Want::Owned || copy && !self.splits.cut(e) {
                     (
                         "",
                         if borrowed_slice {
@@ -4073,12 +4107,16 @@ impl<'a> Body<'a> {
                 w.text(" }");
             }
             ExprKind::Coalesce(left, right) => {
+                let want = match self.splits.cut(e) {
+                    true => Want::View,
+                    false => Want::Owned,
+                };
                 w.text("match ");
-                self.expr(w, left, At::Any, Want::Owned);
+                self.expr(w, left, At::Any, want);
                 w.text(
                     " { ::std::option::Option::Some(cn_v) => cn_v, ::std::option::Option::None => ",
                 );
-                self.expr(w, right, At::Any, Want::Owned);
+                self.expr(w, right, At::Any, want);
                 w.text(" }");
             }
             ExprKind::Unwrap { operand, proved } => {
@@ -5197,7 +5235,20 @@ impl<'a> Body<'a> {
         });
     }
 
-    /// A method of `string` (numbers-and-text, sections 9.2 and 10.13). Its result is owned.
+    /// `s.splitOnce(t)` or `s.splitOnce(t)!` with `&str` parts (row 148).
+    fn pair(&self, w: &mut CodeWriter, e: &Expr) {
+        w.mapped(e.origin, |w| match &e.kind {
+            ExprKind::Unwrap { operand, .. } => {
+                w.text(&self.rt("unwrap("));
+                self.pair(w, operand);
+                w.text(")");
+            }
+            _ => self.form(w, e),
+        });
+    }
+
+    /// A method of `string` (numbers-and-text, sections 9.2 and 10.13). Its result is owned, but for a cut
+    /// (`is_cut`), which is a `&str` that `around` converts (section 4.4).
     fn text_method(&self, w: &mut CodeWriter, key: Intrinsic, call: &Call) {
         let (head, tail) = match key {
             Intrinsic::BytesFrom if !matches!(arg(call, 0).kind, ExprKind::Use { .. }) => {
@@ -5223,28 +5274,21 @@ impl<'a> Body<'a> {
             Intrinsic::StringLines => (".lines(", ").map(String::from).collect::<Vec<String>>()"),
             Intrinsic::StringToUpperCase => (".to_uppercase(", ")"),
             Intrinsic::StringToLowerCase => (".to_lowercase(", ")"),
-            Intrinsic::StringBefore => (".split_once(", ").map(|(cn_v, _)| String::from(cn_v))"),
-            Intrinsic::StringAfter => (".split_once(", ").map(|(_, cn_v)| String::from(cn_v))"),
-            Intrinsic::StringBeforeLast => {
-                (".rsplit_once(", ").map(|(cn_v, _)| String::from(cn_v))")
-            }
-            Intrinsic::StringAfterLast => {
-                (".rsplit_once(", ").map(|(_, cn_v)| String::from(cn_v))")
-            }
-            Intrinsic::StringStripPrefix => (".strip_prefix(", ").map(String::from)"),
-            Intrinsic::StringStripSuffix => (".strip_suffix(", ").map(String::from)"),
-            Intrinsic::StringSplitOnce => (
-                ".split_once(",
-                ").map(|(cn_a, cn_b)| (String::from(cn_a), String::from(cn_b)))",
-            ),
+            Intrinsic::StringBefore => (".split_once(", ").map(|(cn_v, _)| cn_v)"),
+            Intrinsic::StringAfter => (".split_once(", ").map(|(_, cn_v)| cn_v)"),
+            Intrinsic::StringBeforeLast => (".rsplit_once(", ").map(|(cn_v, _)| cn_v)"),
+            Intrinsic::StringAfterLast => (".rsplit_once(", ").map(|(_, cn_v)| cn_v)"),
+            Intrinsic::StringStripPrefix => (".strip_prefix(", ")"),
+            Intrinsic::StringStripSuffix => (".strip_suffix(", ")"),
+            Intrinsic::StringSplitOnce => (".split_once(", ")"),
             Intrinsic::StringAt => ("str_at(", ")"),
-            Intrinsic::StringSlice => ("str_slice(", ").to_string()"),
+            Intrinsic::StringSlice => ("str_slice(", ")"),
             Intrinsic::StringIndexOf => ("str_index_of(", ")"),
             Intrinsic::StringLastIndexOf => ("str_last_index_of(", ")"),
             Intrinsic::StringSplit => ("str_split(", ")"),
-            Intrinsic::StringTrim => ("str_trim(", ").to_string()"),
-            Intrinsic::StringTrimStart => ("str_trim_start(", ").to_string()"),
-            Intrinsic::StringTrimEnd => ("str_trim_end(", ").to_string()"),
+            Intrinsic::StringTrim => ("str_trim(", ")"),
+            Intrinsic::StringTrimStart => ("str_trim_start(", ")"),
+            Intrinsic::StringTrimEnd => ("str_trim_end(", ")"),
             Intrinsic::StringReplaceAll => ("str_replace_all(", ")"),
             Intrinsic::StringPadStart => ("str_pad_start(", ")"),
             Intrinsic::StringPadEnd => ("str_pad_end(", ")"),

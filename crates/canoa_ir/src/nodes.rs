@@ -2368,6 +2368,20 @@ pub struct RangeHead<'a> {
 }
 
 impl Expr {
+    /// The local that the expression names as a whole.
+    pub fn whole_local(&self) -> Option<LocalId> {
+        match &self.kind {
+            ExprKind::Use {
+                place:
+                    Place {
+                        root: Root::Local(local),
+                        steps,
+                    },
+                ..
+            } if steps.is_empty() => Some(*local),
+            _ => None,
+        }
+    }
     /// `(a..<b).reversed()`, and `(a..<b).step(n)` with a literal `n` of 1 or more.
     pub fn range_head(&self) -> Option<RangeHead<'_>> {
         let ExprKind::Call(op) = &self.kind else {

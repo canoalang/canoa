@@ -386,10 +386,14 @@ impl Pass<'_> {
         }
         self.capture_value(value, prefix)
     }
-    fn capture_value(&mut self, mut value: Expr, prefix: &mut Vec<Stmt>) -> Expr {
+    fn capture_value(&mut self, value: Expr, prefix: &mut Vec<Stmt>) -> Expr {
         if self.stays(&value) {
             return value;
         }
+        self.held(value, TempPrefix::T, prefix)
+    }
+    /// Gives the value a name of its own.
+    fn held(&mut self, mut value: Expr, name: TempPrefix, prefix: &mut Vec<Stmt>) -> Expr {
         if self.classes[value.ty] != TypeClass::Plain
             && let ExprKind::Use { how, .. } = &mut value.kind
             && matches!(how, Use::Read | Use::Store(StoreMark::Alias))
@@ -405,7 +409,7 @@ impl Pass<'_> {
         let origin = Origin::Made(span(value.origin));
         let local = self.locals.push(Local {
             name: Name::Temp {
-                prefix: TempPrefix::T,
+                prefix: name,
                 n: self.next,
             },
             ty,
@@ -695,11 +699,18 @@ impl Pass<'_> {
                         }
                         _ => false,
                     };
-                    if matches!(kind, LoopKind::Mut(MutPass::InPlace))
-                        && (self.target == Target::Swift
-                            || self.target == Target::Ts && !mutable_object
-                            || self.target == Target::Ts
-                                && self.classes[self.locals[*local].ty] == TypeClass::Plain)
+                    // TypeScript and Kotlin read the string of a loop over code points in each step.
+                    let decodes = self.types[over.ty] == Type::String
+                        && matches!(self.target, Target::Ts | Target::Kotlin);
+                    if decodes && over.whole_local().is_none() {
+                        *over = self.held(over.clone(), TempPrefix::S, &mut prefix);
+                    }
+                    if decodes
+                        || matches!(kind, LoopKind::Mut(MutPass::InPlace))
+                            && (self.target == Target::Swift
+                                || self.target == Target::Ts && !mutable_object
+                                || self.target == Target::Ts
+                                    && self.classes[self.locals[*local].ty] == TypeClass::Plain)
                     {
                         let int = self
                             .types
