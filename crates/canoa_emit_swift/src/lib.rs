@@ -3876,13 +3876,17 @@ impl<'a> Body<'a> {
             }
             Intrinsic::TextwriterToString => {
                 let writer = arg(call, 0);
-                w.text("(");
-                self.expr(w, writer);
-                w.text(if writer.is_moved() {
-                    ").finish()"
-                } else {
-                    ").toString()"
-                });
+                match writer.whole_local() {
+                    // Without `consume` the local still holds the bytes while the text takes them.
+                    Some(id) if writer.is_moved() => {
+                        w.text(&format!("(consume {}).finish()", self.local(id)));
+                    }
+                    _ => {
+                        w.text("(");
+                        self.expr(w, writer);
+                        w.text(").toString()");
+                    }
+                }
             }
             Intrinsic::TextwriterWrite => {
                 let Arg::Mut(place, _) = &call.args[0] else {

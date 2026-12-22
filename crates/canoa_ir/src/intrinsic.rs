@@ -904,6 +904,7 @@ static TEXT_WRITER_WRITE: IntrinsicInfo = IntrinsicInfo {
 };
 static TEXT_WRITER_TO_STRING: IntrinsicInfo = IntrinsicInfo {
     receiver: true,
+    consuming: true,
     ..global("textwriter.toString", &[], Effect::Pure)
 };
 static RANGE_NEW: IntrinsicInfo = global("range.new", &[PLAIN, PLAIN, PLAIN], Effect::Pure);
