@@ -1,0 +1,4 @@
+main.cn:12:15  copy  param-stored  one string  key
+main.cn:14:22  copy  param-stored  one string  key
+main.cn:82:16  copy  used-later  one string  key
+3 copies: used-later 1, param-stored 2

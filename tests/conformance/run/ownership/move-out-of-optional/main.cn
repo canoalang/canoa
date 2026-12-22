@@ -1,0 +1,87 @@
+// A pattern looks through an optional: a payload that leaves the value of a call leaves it from inside.
+enum V {
+  A(text: string),
+  B,
+  Many(items: string[], next: V?),
+}
+
+type Holder = { value: V?, name: string }
+
+fn find(key: string): V? {
+  return match (key) {
+    "a" => .A(key),
+    "b" => .B,
+    "many" => .Many([key, "x"], .Many(["y"], null)),
+    _ => null,
+  }
+}
+
+fn text(key: string): string? {
+  return match (find(key)) {
+    .A(text) => text,
+    _ => null,
+  }
+}
+
+fn items(key: string): string[] {
+  return match (find(key)) {
+    .Many(items, _) => items,
+    .A(text) => [text],
+    _ => [],
+  }
+}
+
+fn second(key: string): string[]? {
+  return match (find(key)) {
+    .Many(_, .Many(items, _)) => items,
+    _ => null,
+  }
+}
+
+fn held(key: string): string[]? {
+  const holder: Holder = { value: find(key), name: key }
+  return match (holder.value) {
+    .Many(items, _) => items,
+    _ => null,
+  }
+}
+
+fn listed(key: string): string? {
+  const values = Map([["a", V.A("listed")]])
+  return match (values.get(key)) {
+    .A(text) => text,
+    _ => null,
+  }
+}
+
+fn result(key: string): Result<V?, string> {
+  return key == "" ? .Err("no key") : .Ok(find(key))
+}
+
+fn inside(key: string): string[]? {
+  return match (result(key)) {
+    .Ok(.Many(items, _)) => items,
+    _ => null,
+  }
+}
+
+fn changed(key: string): string[] {
+  let found = match (find(key)) {
+    .Many(items, _) => items,
+    _ => ["none"],
+  }
+  found.push("more")
+  return found
+}
+
+export fn main() {
+  for (const key of ["a", "b", "many", "none"]) {
+    print(text(key))
+    print(items(key))
+    print(second(key))
+    print(held(key))
+    print(listed(key))
+    print(inside(key))
+    print(changed(key))
+  }
+}

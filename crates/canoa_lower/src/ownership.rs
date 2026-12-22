@@ -537,29 +537,38 @@ impl<'a> Pass<'a> {
             .insert(std::ptr::from_ref(value), (mark, from));
     }
 
-    /// The path without the unwraps that only the type of a name asked for.
+    /// The path without the unwraps that only the type of a name asked for, and with those of a pattern, which
+    /// looks through an optional without a step.
     fn present(&self, path: Path) -> Path {
         let Root::Local(local) = path.root else {
             return path;
         };
         let mut ty = self.locals[local].ty;
-        let segs = (path.segs.iter().copied())
-            .filter(|seg| {
-                if matches!(seg, Seg::Unwrap(_)) && !matches!(self.ir.types[ty], Type::Optional(_))
-                {
-                    return false;
+        let mut segs = Vec::with_capacity(path.segs.len());
+        for seg in path.segs {
+            let inner = match self.ir.types[ty] {
+                Type::Optional(inner) => Some(inner),
+                _ => None,
+            };
+            if let Seg::Unwrap(_) = seg {
+                let Some(inner) = inner else { continue };
+                ty = inner;
+            } else {
+                if let Some(inner) = inner {
+                    segs.push(Seg::Unwrap(true));
+                    ty = inner;
                 }
                 let step = Path {
                     root: path.root,
-                    segs: vec![*seg],
+                    segs: vec![seg],
                 }
                 .steps();
                 ty = self
                     .ir
                     .projected_type(ty, &step.expect("a move has no index"));
-                true
-            })
-            .collect();
+            }
+            segs.push(seg);
+        }
         Path { segs, ..path }
     }
 
