@@ -18,6 +18,73 @@ pub enum TsGroup {
     ToolingHabits,
 }
 
+/// The groups in the order of the sections 3 to 16, with the titles of these sections.
+const GROUPS: [(TsGroup, &str); 14] = [
+    (TsGroup::Declarations, "Declarations"),
+    (TsGroup::Types, "Types"),
+    (TsGroup::Statements, "Statements"),
+    (TsGroup::Expressions, "Expressions"),
+    (TsGroup::Operators, "Operators"),
+    (TsGroup::ClassesAndObjects, "Classes and objects"),
+    (TsGroup::Modules, "Modules"),
+    (TsGroup::Async, "Async"),
+    (TsGroup::Errors, "Errors"),
+    (TsGroup::Numbers, "Numbers"),
+    (TsGroup::Strings, "Strings"),
+    (TsGroup::ArraysAndCollections, "Arrays and collections"),
+    (TsGroup::JsonAndConsole, "JSON and console"),
+    (TsGroup::ToolingHabits, "Tooling habits"),
+];
+
+/// One line of a table, whose cells hold no bare `|`.
+fn table_line(cells: &[&str]) -> String {
+    format!(
+        "| {} |\n",
+        cells.join("\0").replace('|', "\\|").replace('\0', " | ")
+    )
+}
+
+/// The page `website/coming-from-typescript.md` (section 20).
+pub fn coming_from_typescript() -> String {
+    let mut page = String::from(PAGE_HEAD);
+    page += "\n## The same in Canoa\n\n| TypeScript | Canoa |\n| --- | --- |\n";
+    for [typescript, canoa, _] in SAME_FORMS {
+        page += &table_line(&[typescript, canoa]);
+    }
+    page += "\n## The same text, another meaning\n\n| Form | TypeScript | Canoa |\n| --- | --- | --- |\n";
+    for [form, typescript, canoa, _] in OTHER_MEANING {
+        page += &table_line(&[form, typescript, canoa]);
+    }
+    for (group, title) in GROUPS {
+        page += &format!("\n## {title}\n");
+        // The lines of one key follow each other.
+        let lines: Vec<_> = TS_LINES.iter().filter(|line| line.group == group).collect();
+        for entry in lines.chunk_by(|a, b| a.key == b.key) {
+            page += &format!("\n### `{}`\n\n", entry[0].key);
+            for line in entry {
+                page += &format!("- {}: {}", line.form, line.message);
+                if line.fix != "none" {
+                    page += &format!(" Fix: {}. Safe: {}.", line.fix, line.safe);
+                }
+                page.push('\n');
+            }
+            for sample in TS_SAMPLES.iter().filter(|one| one.key == entry[0].key) {
+                page += &sample.on_page();
+            }
+        }
+    }
+    page
+}
+
+const PAGE_HEAD: &str = r##"# Coming from TypeScript
+
+Canoa reads like TypeScript. This page lists what is the same, what reads the same and means something else, and each TypeScript form that Canoa does not have, with the Canoa form. `canoa fix` applies the fixes marked safe.
+
+## Names
+
+A Canoa name holds the ASCII letters, the digits and `_`, and does not start with a digit. `$` and letters outside ASCII are not part of a name. A foreign name that holds `$`, such as `$` of a TypeScript library, is used only in raw text, for example in the body of an `extern fn`: ``extern fn appText(): string { ts`$("#app").text()` }``.
+"##;
+
 pub struct TsLine {
     pub key: &'static str,
     pub group: TsGroup,
@@ -34,6 +101,26 @@ pub struct TsSample {
     pub typescript: &'static str,
     pub canoa: &'static str,
     pub block: bool,
+}
+
+impl TsSample {
+    fn on_page(&self) -> String {
+        let TsSample {
+            label,
+            typescript,
+            canoa,
+            ..
+        } = self;
+        if self.block {
+            return format!("\n```typescript\n{typescript}```\n\n```canoa\n{canoa}```\n");
+        }
+        let label = if label.is_empty() {
+            String::new()
+        } else {
+            format!(" ({label})")
+        };
+        format!("\nTypeScript{label}: {typescript}\n\nCanoa: {canoa}\n")
+    }
 }
 
 pub static TS_LINES: &[TsLine] = &[
@@ -3741,6 +3828,13 @@ pub static OTHER_MEANING: &[[&str; 4]] = &[
 mod tests {
     use super::*;
     use crate::{FxHashMap, FxHashSet};
+    use expect_test::expect_file;
+
+    #[test]
+    fn the_page_for_typescript_developers_is_current() {
+        expect_file!["../../../website/coming-from-typescript.md"]
+            .assert_eq(&coming_from_typescript());
+    }
 
     #[test]
     fn keys_are_well_formed_grouped_and_have_samples() {
