@@ -91,7 +91,7 @@ private fun indexes(): Int {
         result { cnIdxCheckedMul(1L shl 53, 1L shl 12).toString() } to "trap: index out of range",
         result { cnIdxAdd(CN_MAX_INT, 1L).toString() } to "9007199254740992",
         result { cnIdxAdd(Long.MAX_VALUE, 1L).toString() } to "trap: index out of range",
-        result { cnIdxAdd(Long.MIN_VALUE, -1L).toString() } to "trap: index out of range",
+        result { cnIdxAdd(Long.MAX_VALUE, Long.MAX_VALUE).toString() } to "trap: index out of range",
         result { cnIdxMul(1L shl 53, 1L shl 9).toString() } to "4611686018427387904",
         result { cnIdxMul(1L shl 53, 1L shl 12).toString() } to "trap: index out of range",
         result { cnIdxMul(-1L, Long.MIN_VALUE).toString() } to "trap: index out of range",

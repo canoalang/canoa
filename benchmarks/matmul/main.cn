@@ -1,15 +1,10 @@
 // Measures the 160 x 160 matrix product on `float[]` with `int` indices, n times.
-// Each index of a read-only array is first stored in a `const` (see README: the inline form copies the array).
 fn matmul(a: float[], b: float[], &c: float[], n: int) {
   for (const i of 0..<n) {
-    const row = i * n
     for (const k of 0..<n) {
-      const ia = row + k
-      const aik = a[ia]
-      const kn = k * n
+      const aik = a[i * n + k]
       for (const j of 0..<n) {
-        const kj = kn + j
-        c[row + j] += aik * b[kj]
+        c[i * n + j] += aik * b[k * n + j]
       }
     }
   }

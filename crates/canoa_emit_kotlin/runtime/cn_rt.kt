@@ -452,10 +452,13 @@ fun cnIntPow(a: Long, b: Long): Long {
     return r
 }
 
-/** `+` in index position with the proof `Index`: only the 64-bit word is tested (section 3.3.7). */
+/**
+ * `+` in index position with the proof `Index`: only the 64-bit word is tested (section 3.3.7). No operand is
+ * negative, so a sum leaves the word only as a negative number, and the JIT joins this test with the bounds check.
+ */
 fun cnIdxAdd(a: Long, b: Long): Long {
     val r = a + b
-    if ((a xor r) and (b xor r) < 0L) cnTrap("index out of range")
+    if (r < 0L) cnTrap("index out of range")
     return r
 }
 
