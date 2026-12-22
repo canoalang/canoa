@@ -173,6 +173,10 @@ impl State {
         let name = workspace_path(&self.root, path);
         match canoa_host::read_text(path) {
             Ok(Some(text)) => {
+                if path.file_name().is_some_and(|file| file == "canoa.json") {
+                    self.workspace
+                        .set_build_files(&name, canoa_host::build_files(path));
+                }
                 self.workspace.set_text(&name, text);
                 self.known.insert(name);
             }
@@ -248,7 +252,12 @@ impl State {
             }
             if path == self.root
                 || pending.iter().any(|manifest| manifest.starts_with(&path))
-                || path.file_name().is_some_and(|name| name == "canoa.json")
+                || path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| {
+                        name == "canoa.json" || canoa_project::BUILD_FILES.contains(&name)
+                    })
                 || sources.iter().any(|dir| dir.starts_with(&path))
             {
                 reload = true;

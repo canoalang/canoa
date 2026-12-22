@@ -91,6 +91,8 @@ pub struct Workspace {
     project_errors: Vec<(FileId, Diagnostic)>,
     project_gen: u64,
     missing_folders: Vec<Box<str>>,
+    /// The build files next to each `canoa.json`, by the path of the `canoa.json`.
+    build_files: FxHashMap<Box<str>, Vec<&'static str>>,
     next_gen: u64,
     signatures: Arc<Signatures>,
     keys: Arc<[Option<CheckKey>]>,
@@ -154,10 +156,11 @@ impl Workspace {
                 threads: threads.max(1),
             }),
             root_folder: "".into(),
-            project_file: read_project(""),
+            project_file: read_project("", &[]),
             project_errors: Vec::new(),
             project_gen: 0,
             missing_folders: Vec::new(),
+            build_files: FxHashMap::default(),
             next_gen: 0,
             signatures: Arc::default(),
             keys: Arc::from([]),
@@ -237,6 +240,20 @@ impl Workspace {
         }
     }
 
+    /// The files of `BUILD_FILES` in the folder of a `canoa.json`, as the host finds them.
+    pub fn set_build_files(&mut self, manifest: &str, files: Vec<&'static str>) {
+        if self
+            .build_files
+            .get(manifest)
+            .map_or(&[][..], |files| files)
+            != files
+        {
+            self.build_files.insert(manifest.into(), files);
+            self.project_changed = true;
+            self.changed = true;
+        }
+    }
+
     /// The id stays reserved for the path; the slot becomes empty.
     pub fn remove(&mut self, path: &str) {
         let Some(&file) = self.ids.get(path) else {
@@ -269,13 +286,19 @@ impl Workspace {
                 .get(&ROOT)
                 .cloned()
                 .unwrap_or_else(|| Arc::from(""));
-            self.project_file = read_project(&text);
+            let build_files = self.build_files.get(ROOT_PATH);
+            self.project_file = read_project(&text, build_files.map_or(&[], |files| files));
             let manifests = self
                 .projects
                 .iter()
                 .map(|(&id, text)| (self.paths[id.0 as usize].clone(), (id, text.clone())))
                 .collect();
-            let graph = crate::packages::build(&self.project_file, &manifests, &self.root_folder);
+            let graph = crate::packages::build(
+                &self.project_file,
+                &manifests,
+                &self.build_files,
+                &self.root_folder,
+            );
             self.project_errors = graph.diagnostics;
             self.project = Arc::new(Project {
                 packages: graph.packages,
@@ -412,7 +435,7 @@ impl Workspace {
             let Some(text) = self.projects.get(&manifest_file) else {
                 continue;
             };
-            let parsed = read_project(text);
+            let parsed = read_project(text, &[]);
             let mut names = FxHashSet::default();
             for (key, first) in &package.deps {
                 let mut pending = vec![*first];
@@ -501,7 +524,7 @@ impl Workspace {
                 if let Some(&file) = self.ids.get(path.as_str())
                     && let Some(text) = self.projects.get(&file)
                 {
-                    let parsed = read_project(text);
+                    let parsed = read_project(text, &[]);
                     diagnostics.push((
                         file,
                         Diagnostic::new(

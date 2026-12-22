@@ -142,7 +142,7 @@ impl Snapshot {
                         crate::project::join(&self.project().packages[package].dir, "canoa.json")?;
                     let config = self
                         .file(&manifest)
-                        .map(|id| crate::project::read_project(&self.text(id)))?;
+                        .map(|id| crate::project::read_project(&self.text(id), &[]))?;
                     let node = config
                         .targets
                         .iter()

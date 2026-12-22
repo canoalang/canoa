@@ -239,6 +239,14 @@ pub fn path_exists(path: &Path) -> Result<bool, HostError> {
     }
 }
 
+/// The build files next to a `canoa.json`, for the default of `src` (cli-and-projects, section 5.4, rule 3).
+pub fn build_files(manifest: &Path) -> Vec<&'static str> {
+    canoa_project::BUILD_FILES
+        .into_iter()
+        .filter(|name| manifest.with_file_name(name).is_file())
+        .collect()
+}
+
 /// Resolves an existing path through symbolic links; a missing path is not an I/O failure.
 pub fn canonical_path(path: &Path) -> Result<Option<PathBuf>, HostError> {
     match std::fs::canonicalize(path) {

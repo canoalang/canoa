@@ -42,7 +42,7 @@ pub use json::{
 pub use json::{npm_package_version, typescript_check_config};
 pub use memo::{Counts, MEMO_SET_LEN, Memo, MemoSet};
 pub use project::{
-    normalize_path, relative_path, target_by_name, target_name, written_project_name,
+    BUILD_FILES, normalize_path, relative_path, target_by_name, target_name, written_project_name,
 };
 pub use tool::{Tool, ToolFile, ToolPlace, map_tool_errors};
 pub use typescript::*;

@@ -29,9 +29,24 @@ pub(crate) struct ProjectFile {
     pub diagnostics: Vec<Diagnostic>,
 }
 
-// spec gap: the default of `src` "depends on the ecosystem" (PRJ1, PRJ2), and M1 knows no ecosystem.
-// The default is `src`, the folder of the Vite, Node and Cargo rows of PRJ2.
-const DEFAULT_SOURCE: &str = "src";
+/// The files of a package folder that choose the default of `src` (cli-and-projects, section 5.4, rule 3).
+pub const BUILD_FILES: [&str; 3] = ["Package.swift", "build.gradle.kts", "build.gradle"];
+
+fn default_source(targets: &[TargetConfig], build_files: &[&str]) -> Box<str> {
+    let swift = targets.iter().find(|config| config.target == Target::Swift);
+    match swift.and_then(|config| config.native.as_ref()) {
+        Some(module) if build_files.contains(&"Package.swift") => {
+            format!("Sources/{module}/canoa").into()
+        }
+        _ if build_files
+            .iter()
+            .any(|file| file.starts_with("build.gradle")) =>
+        {
+            "src/main/canoa".into()
+        }
+        _ => "src".into(),
+    }
+}
 
 /// The systems of Swift and Rust (`language/interop.md`, section 7.2): the platforms of their configurations.
 const SYSTEMS: [Platform; 5] = [
@@ -55,11 +70,11 @@ pub fn target_by_name(name: &str) -> Option<Target> {
     Target::ALL.into_iter().find(|&t| target_name(t) == name)
 }
 
-/// Reads the root `canoa.json`. Never fails: a key with an error keeps its default.
-pub(crate) fn read_project(text: &str) -> ProjectFile {
+/// Reads a `canoa.json` with the build files next to it. Never fails: a key with an error keeps its default.
+pub(crate) fn read_project(text: &str, build_files: &[&str]) -> ProjectFile {
     let mut file = ProjectFile {
         name: "".into(),
-        source: DEFAULT_SOURCE.into(),
+        source: "src".into(),
         source_span: Span::default(),
         main: None,
         dependencies: Vec::new(),
@@ -80,6 +95,7 @@ pub(crate) fn read_project(text: &str) -> ProjectFile {
     };
     duplicate_keys(&root, "canoa.json", errors);
     let mut has_targets = false;
+    let mut source = None;
     let mut main = None;
     for entry in entries {
         match entry.key.as_str() {
@@ -97,7 +113,7 @@ pub(crate) fn read_project(text: &str) -> ProjectFile {
                 if let Some(path) = string(entry, errors)
                     && let Some(path) = checked_path(entry, path, true, errors)
                 {
-                    file.source = path.into();
+                    source = Some(path.into());
                 }
             }
             "main" => {
@@ -155,6 +171,7 @@ pub(crate) fn read_project(text: &str) -> ProjectFile {
             "an object",
         ));
     }
+    file.source = source.unwrap_or_else(|| default_source(&file.targets, build_files));
     if let Some((path, span)) = main {
         if join("", path).is_none() {
             errors.push(Diagnostic::new(
@@ -632,7 +649,7 @@ mod tests {
     use super::*;
 
     fn check(text: &str, expect: Expect) {
-        let file = read_project(text);
+        let file = read_project(text, &[]);
         let mut out = format!(
             "name {:?}, source {:?}, main {:?}\n",
             file.name, file.source, file.main
@@ -753,6 +770,7 @@ mod tests {
     fn configurations_follow_target_platform_and_mode() {
         let file = read_project(
             r#"{"targets": {"kotlin": {"platform": "jvm"}, "ts": {"platform": "browser"}, "swift": {}}}"#,
+            &[],
         );
         let list: Vec<String> = configs(&file.targets)
             .list
@@ -840,13 +858,40 @@ mod tests {
                 5006,
             ),
         ] {
-            let file = read_project(text);
+            let file = read_project(text, &[]);
             assert_eq!(file.diagnostics.len(), 1, "{text}: {:?}", file.diagnostics);
             assert_eq!(file.diagnostics[0].code, Code(code), "{text}");
         }
-        let valid = read_project("\u{feff}{\"targets\":{\"swift\":{\"module\":\"AppCore\"}}}");
+        let valid = read_project(
+            "\u{feff}{\"targets\":{\"swift\":{\"module\":\"AppCore\"}}}",
+            &[],
+        );
         assert!(valid.diagnostics.is_empty(), "{:?}", valid.diagnostics);
         assert_eq!(valid.targets[0].native.as_deref(), Some("AppCore"));
+    }
+
+    #[test]
+    fn the_build_files_choose_the_default_of_src() {
+        let both = r#"{"targets":{"swift":{"module":"AppCore"},"kotlin":{"platform":"jvm"}}}"#;
+        let kotlin = r#"{"targets":{"kotlin":{"platform":"jvm"}}}"#;
+        let written = r#"{"src":"code","targets":{"swift":{"module":"AppCore"}}}"#;
+        for (text, files, source) in [
+            (
+                both,
+                &["Package.swift", "build.gradle"][..],
+                "Sources/AppCore/canoa",
+            ),
+            (both, &["build.gradle.kts"], "src/main/canoa"),
+            (both, &[], "src"),
+            (kotlin, &["Package.swift"], "src"),
+            (written, &["Package.swift"], "code"),
+        ] {
+            assert_eq!(
+                &*read_project(text, files).source,
+                source,
+                "{text} {files:?}"
+            );
+        }
     }
 }
 
@@ -928,6 +973,6 @@ mod native_paths_tests {
 
 /// Explicit root name before the host-folder default is applied.
 pub fn written_project_name(text: &str) -> Option<Box<str>> {
-    let name = read_project(text).name;
+    let name = read_project(text, &[]).name;
     (!name.is_empty()).then_some(name)
 }

@@ -1056,6 +1056,10 @@ fn load(
     let mut workspace = Workspace::new(canoa_host::threads());
     workspace.set_root_folder(&root.to_string_lossy().replace('\\', "/"));
     workspace.set_text("canoa.json", text);
+    workspace.set_build_files(
+        "canoa.json",
+        canoa_host::build_files(&root.join("canoa.json")),
+    );
     let mut project = workspace.snapshot();
     let mut loaded = vec!["canoa.json".to_string()];
     loop {
@@ -1076,6 +1080,7 @@ fn load(
                 canoa_host::read_text(&root.join(&path)).map_err(|e| e.to_string())?
             {
                 workspace.set_text(&path, text);
+                workspace.set_build_files(&path, canoa_host::build_files(&root.join(&path)));
                 changed = true;
             }
         }

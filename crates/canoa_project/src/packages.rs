@@ -14,6 +14,7 @@ pub(crate) struct Graph {
 pub(crate) fn build(
     root: &ProjectFile,
     manifests: &FxHashMap<Box<str>, (FileId, Arc<str>)>,
+    build_files: &FxHashMap<Box<str>, Vec<&'static str>>,
     root_folder: &str,
 ) -> Graph {
     let mut graph = Graph {
@@ -63,7 +64,8 @@ pub(crate) fn build(
                 if let Some(index) = graph.packages.iter().position(|p| p.dir.as_ref() == dir) {
                     index
                 } else {
-                    let config = read_project(text);
+                    let files = build_files.get(path.as_str());
+                    let config = read_project(text, files.map_or(&[], |files| files));
                     graph
                         .diagnostics
                         .extend(config.diagnostics.iter().cloned().map(|d| (*id, d)));

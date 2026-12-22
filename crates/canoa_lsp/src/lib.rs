@@ -783,6 +783,10 @@ fn load_workspace(server: &mut Server) -> Result<(Vec<PathBuf>, Vec<PathBuf>), S
     {
         server.workspace.set_text("canoa.json", text.clone());
     }
+    server.workspace.set_build_files(
+        "canoa.json",
+        canoa_host::build_files(&root.join("canoa.json")),
+    );
     let mut loaded = BTreeSet::from(["canoa.json".to_string()]);
     loop {
         let snapshot = server.workspace.snapshot();
@@ -806,6 +810,9 @@ fn load_workspace(server: &mut Server) -> Result<(Vec<PathBuf>, Vec<PathBuf>), S
                 continue;
             }
             read_file(&mut files, &mut invalid, &root, Path::new(&manifest))?;
+            server
+                .workspace
+                .set_build_files(&manifest, canoa_host::build_files(&root.join(&manifest)));
             if !server.is_open(&manifest)
                 && let Some(text) = files.get(&manifest)
             {
