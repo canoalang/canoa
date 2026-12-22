@@ -20,20 +20,20 @@ use canoa_ir::{
 const RUNTIME: &str = include_str!("../runtime/cn_rt.kt");
 const ASYNC_RUNTIME: &str = include_str!("../runtime/cn_rt_async.kt");
 
-pub(crate) const ENTRY: u64 = 1;
-pub(crate) const INT: u64 = 1 << 1;
-pub(crate) const FLOAT: u64 = 1 << 2;
-pub(crate) const STR: u64 = 1 << 3;
-pub(crate) const CELL: u64 = 1 << 4;
-pub(crate) const JSON: u64 = 1 << 6;
-pub(crate) const HTTP: u64 = 1 << 7;
+pub(crate) const ENTRY: u128 = 1;
+pub(crate) const INT: u128 = 1 << 1;
+pub(crate) const FLOAT: u128 = 1 << 2;
+pub(crate) const STR: u128 = 1 << 3;
+pub(crate) const CELL: u128 = 1 << 4;
+pub(crate) const JSON: u128 = 1 << 6;
+pub(crate) const HTTP: u128 = 1 << 7;
 /// The list classes of the speed form of TGT5 (`targets/kotlin.md`, section 12.5).
-pub(crate) const LIST: u64 = 1 << 8;
+pub(crate) const LIST: u128 = 1 << 8;
 /// The second runtime file `cn_rt_async.kt`, which needs `kotlinx-coroutines-core`.
-pub const ASYNC: u64 = 1 << 5;
+pub const ASYNC: u128 = 1 << 5;
 
 /// Each part of the runtime that a module may need: its region and its bit in `RuntimeNeeds`.
-const PARTS: [(&str, u64); 8] = [
+const PARTS: [(&str, u128); 8] = [
     ("entry", ENTRY),
     ("int", INT),
     ("float", FLOAT),
@@ -80,7 +80,7 @@ pub fn emit(ir: &FileIr, options: &EmitOptions) -> Output {
 /// modules need. Canoa writes no entry file (MOD3), and `cn_rec.kt` waits for the inline record types.
 pub fn project_files(modules: &[ModuleMeta], options: &EmitOptions) -> Vec<OutputFile> {
     let needs = if options.namespace.is_some() {
-        u64::MAX
+        u128::MAX
     } else {
         modules.iter().fold(0, |all, module| all | module.needs.0)
     };
@@ -162,7 +162,7 @@ pub fn project_files(modules: &[ModuleMeta], options: &EmitOptions) -> Vec<Outpu
 
 /// The text of the runtime with the parts of `needs`: the lines outside the regions, the regions `platform` and `core`, and the
 /// regions whose bit is set.
-fn runtime(needs: u64) -> String {
+fn runtime(needs: u128) -> String {
     let mut out = String::with_capacity(RUNTIME.len());
     let mut keep = true;
     for line in RUNTIME.split_inclusive('\n') {

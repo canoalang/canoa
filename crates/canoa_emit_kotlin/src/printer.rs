@@ -22,7 +22,7 @@ pub(crate) const INDENT: &str = "    ";
 pub(crate) const SUPPRESS: &str = "@file:Suppress(\"UNCHECKED_CAST\", \"USELESS_CAST\", \"NAME_SHADOWING\", \"REDUNDANT_ELSE_IN_WHEN\", \"DUPLICATE_BRANCH_CONDITION_IN_WHEN\", \"DIVISION_BY_ZERO\", \"USELESS_IS_CHECK\", \"UNNECESSARY_NOT_NULL_ASSERTION\")";
 
 /// Prints one module; gives its file and the parts of the runtime that it uses.
-pub(crate) fn print_module(ir: &FileIr, options: &EmitOptions) -> (OutputFile, u64) {
+pub(crate) fn print_module(ir: &FileIr, options: &EmitOptions) -> (OutputFile, u128) {
     let needs = Cell::new(0);
     let members = member_names(ir);
     let printer = Printer {
@@ -601,7 +601,7 @@ enum Part<'e> {
 /// The form of a binary operation: a row of numbers-and-text, section 6.1, 6.2 or 8.5.
 enum Form {
     /// `f(a, b)`, with the part of the runtime that holds `f`.
-    Fn(&'static str, u64),
+    Fn(&'static str, u128),
     /// `(a op b)`.
     Paren(&'static str, u8),
     /// `a op b`.
@@ -710,7 +710,7 @@ struct Fx<'a> {
 struct Printer<'a> {
     ir: &'a FileIr,
     options: &'a EmitOptions,
-    needs: &'a Cell<u64>,
+    needs: &'a Cell<u128>,
     type_params: &'a [canoa_ir::TypeParam],
     /// The names of [`member_names`].
     members: &'a FxHashSet<String>,
@@ -778,7 +778,7 @@ impl Printer<'_> {
     fn type_name(&self, ty: &Type) -> String {
         kotlin_type_in(self.ir, ty, self.type_params)
     }
-    fn need(&self, part: u64) {
+    fn need(&self, part: u128) {
         self.needs.set(self.needs.get() | part);
     }
 

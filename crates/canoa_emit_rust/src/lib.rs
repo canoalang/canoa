@@ -24,9 +24,9 @@ const TASK_RUNTIME: &str = include_str!("../runtime/cn_rt_task.rs");
 const HTTP_RUNTIME: &str = include_str!("../runtime/cn_rt_http.rs");
 
 /// The bits of `RuntimeNeeds`: a use of the runtime, of its part `task`, and of its part `http`, which needs `task`.
-pub(crate) const USED: u64 = 1;
-pub const TASK: u64 = 1 << 1;
-pub const HTTP: u64 = 1 << 2;
+pub(crate) const USED: u128 = 1;
+pub const TASK: u128 = 1 << 1;
+pub const HTTP: u128 = 1 << 2;
 
 #[cfg(test)]
 // The runtime of a program reads the clock and the environment; the compiler does not.

@@ -195,7 +195,7 @@ fn span(origin: Origin) -> canoa_base::Span {
 }
 
 /// The record of a module that needs the given parts.
-fn meta(needs: u64) -> ModuleMeta {
+fn meta(needs: u128) -> ModuleMeta {
     let mut meta = emit(&module("main", Vec::new()), &EmitOptions::default()).meta;
     meta.needs.0 = needs;
     meta

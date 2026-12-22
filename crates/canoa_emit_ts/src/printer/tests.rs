@@ -2147,10 +2147,10 @@ fn emit_prints_the_module_and_records_what_step_7_needs() {
     assert_eq!(
         meta.needs,
         RuntimeNeeds(
-            1 << Rt::Print as u64
-                | 1 << Rt::Start as u64
-                | 1 << Rt::End as u64
-                | 1 << Rt::MainTrap as u64
+            1 << Rt::Print as u128
+                | 1 << Rt::Start as u128
+                | 1 << Rt::End as u128
+                | 1 << Rt::MainTrap as u128
         )
     );
     assert!(
@@ -2199,7 +2199,11 @@ fn the_test_entry_is_inside_the_name_space() {
 
 #[test]
 fn project_files_write_the_one_runtime_copy() {
-    let files = crate::project_files(&[], &EmitOptions::default());
+    let options = EmitOptions {
+        namespace: Some("c0001".into()),
+        ..EmitOptions::default()
+    };
+    let files = crate::project_files(&[], &options);
     let [runtime] = files.as_slice() else {
         panic!("one project file");
     };
@@ -2220,6 +2224,66 @@ fn project_files_write_the_one_runtime_copy() {
             "the runtime exports {name}"
         );
     }
+}
+
+/// The names of the functions, constants and variables of a runtime text.
+fn code_items(text: &str) -> Vec<&str> {
+    text.lines()
+        .filter(|line| {
+            !line.starts_with([' ', '/', '}', ']', ')', '\n']) && !line.starts_with("declare")
+        })
+        .filter_map(|line| {
+            let line = line
+                .trim_start_matches("export ")
+                .trim_start_matches("async ");
+            let (word, rest) = line.split_once(' ')?;
+            matches!(word, "function" | "const" | "let")
+                .then(|| rest.split(['(', '<', ':', ' ', ';']).next().unwrap())
+        })
+        .collect()
+}
+
+#[test]
+fn a_build_on_disk_writes_the_runtime_items_that_it_uses() {
+    let options = EmitOptions::default();
+    let mut meta = crate::emit(&file("main", Vec::new(), Vec::new(), Vec::new()), &options).meta;
+    let text = |meta: &canoa_ir::ModuleMeta, tests: bool| {
+        let options = EmitOptions {
+            tests,
+            ..EmitOptions::default()
+        };
+        crate::project_files(std::slice::from_ref(meta), &options)[0]
+            .text
+            .clone()
+    };
+    // A host imports `cn_isTrap` and the types of a library that uses no item.
+    let library = text(&meta, false);
+    expect![[r#"
+        [
+            "CN_MARK",
+            "cn_isTrap",
+        ]
+    "#]]
+    .assert_debug_eq(&code_items(&library));
+    assert!(library.contains("export type CnResult<"), "{library}");
+    meta.needs = RuntimeNeeds(1 << Rt::StrCompare as u128);
+    assert!(code_items(&text(&meta, false)).contains(&"cn_strCompare"));
+    assert!(code_items(&text(&meta, true)).contains(&"cn_runTests"));
+    // Every item is reached from an item that a module, a test entry or a host imports.
+    meta.needs = RuntimeNeeds(u128::MAX);
+    let full = crate::project_files(
+        &[],
+        &EmitOptions {
+            namespace: Some("c".into()),
+            ..EmitOptions::default()
+        },
+    );
+    let every = text(&meta, true);
+    let unused: Vec<_> = (code_items(&full[0].text).into_iter())
+        .filter(|item| !code_items(&every).contains(item))
+        .collect();
+    assert_eq!(unused, [""; 0]);
+    assert_eq!(every, full[0].text);
 }
 
 #[test]
@@ -2510,7 +2574,11 @@ fn every_case_compiles_under_test3_and_runs_on_node_and_bun() {
             }
         }
     }
-    for file in crate::project_files(&[], &EmitOptions::default()) {
+    let everything = EmitOptions {
+        namespace: Some("all".into()),
+        ..EmitOptions::default()
+    };
+    for file in crate::project_files(&[], &everything) {
         write(&file.path, &file.text);
     }
     for (name, text) in RUNTIME_TESTS {

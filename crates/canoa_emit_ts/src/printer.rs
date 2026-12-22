@@ -292,6 +292,13 @@ const RT_NAMES: [&str; 106] = [
     "cn_rangeStep",
 ];
 
+/// The runtime functions whose bits are set in `used`, in the order of the import.
+pub(crate) fn runtime_names(used: u128) -> impl Iterator<Item = &'static str> {
+    (0..RT_NAMES.len())
+        .filter(move |bit| used & 1 << bit != 0)
+        .map(|bit| RT_NAMES[bit])
+}
+
 /// The reserved words of TypeScript and the globals that the printed forms name. A user name among them is
 /// declared with the reserved prefix and exported as written (MOD5).
 const RESERVED: &[&str] = &[
@@ -1398,10 +1405,7 @@ impl<'a> Printer<'a> {
 
     fn imports(&self, w: &mut CodeWriter, used: u128) {
         if used != 0 {
-            let names: Vec<&str> = (0..RT_NAMES.len())
-                .filter(|bit| used & 1 << bit != 0)
-                .map(|bit| RT_NAMES[bit])
-                .collect();
+            let names: Vec<&str> = runtime_names(used).collect();
             let from = if self.options.vite {
                 "virtual:canoa/runtime".to_string()
             } else {

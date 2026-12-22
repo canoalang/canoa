@@ -6,7 +6,10 @@
 
 // ----- The host -----
 
-type CnFs = { writeSync(fd: number, buffer: Uint8Array, offset: number): number };
+type CnFs = {
+  writeSync(fd: number, buffer: Uint8Array, offset: number): number;
+  fstatSync(fd: number): { isCharacterDevice(): boolean };
+};
 type CnProcess = {
   argv: string[];
   env: Record<string, string | undefined>;
@@ -46,12 +49,24 @@ type CnFetchHost = {
 
 const cn_process: CnProcess | undefined = (globalThis as unknown as { process?: CnProcess }).process;
 let cn_fsModule: CnFs | undefined;
+function cn_fs(): CnFs {
+  return (cn_fsModule ??= (cn_process as CnProcess).getBuiltinModule("node:fs"));
+}
+/** Standard output is a terminal. Only a character device can be one, so most programs never load `node:tty`. */
+function cn_isTerminal(p: CnProcess): boolean {
+  try {
+    if (!cn_fs().fstatSync(1).isCharacterDevice()) return false;
+  } catch {
+    // The host gives no state of this descriptor; `isatty` decides.
+  }
+  return p.getBuiltinModule("node:tty").isatty(1);
+}
 /** The server retry buffer; a non-isolated browser does not expose `SharedArrayBuffer`. */
 let cn_sleeper: Int32Array<SharedArrayBuffer> | undefined;
 
 /** Writes every byte to the file descriptor; waits 1 ms after `EAGAIN`; ignores any other error (STR7). */
 function cn_write(fd: number, bytes: Uint8Array): void {
-  const fs = (cn_fsModule ??= (cn_process as CnProcess).getBuiltinModule("node:fs"));
+  const fs = cn_fs();
   for (let at = 0; at < bytes.length; ) {
     try {
       at += fs.writeSync(fd, bytes, at);
@@ -323,7 +338,7 @@ export function cn_start(keepAlive: boolean): void {
   cn_underMain = true;
   const p = cn_process;
   if (p !== undefined) {
-    cn_tty = p.getBuiltinModule("node:tty").isatty(1);
+    cn_tty = cn_isTerminal(p);
     p.on("exit", cn_flush);
     p.on("uncaughtException", cn_mainTrap);
     p.on("unhandledRejection", cn_mainTrap);

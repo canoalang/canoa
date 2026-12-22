@@ -12,6 +12,7 @@ use canoa_ir::{
 
 mod float_text;
 mod printer;
+mod runtime;
 mod source_map;
 
 pub use source_map::source_map;
@@ -36,9 +37,9 @@ pub fn emit(ir: &FileIr, options: &EmitOptions) -> Output {
         primitive_lists: false,
         module: ir.module.clone(),
         source: ir.source.file.clone(),
-        // spec gap: TGT6 does not number the parts of the runtime; bit `n` is the `n`-th runtime function in the
-        // order of the import, and the one runtime file holds them all.
-        needs: RuntimeNeeds(used as u64),
+        // Bit `n` is the `n`-th runtime function in the order of the import. The types have bits too, but the
+        // runtime always holds them.
+        needs: RuntimeNeeds(used),
         shapes: ir.shape_names(),
         has_main: ir
             .items
@@ -55,8 +56,19 @@ pub fn emit(ir: &FileIr, options: &EmitOptions) -> Output {
 }
 
 /// Step 7: the project files of PRJ7 from the records of all modules. The runtime text is embedded with `include_str!`.
+///
+/// The files on disk get the runtime items that the build unit uses (CD-ts-40). In memory the loader asks for the
+/// runtime before it compiles a module, and every case of the conformance build has the same runtime (TEST1).
 pub fn project_files(modules: &[ModuleMeta], options: &EmitOptions) -> Vec<OutputFile> {
-    let runtime = if options.vite { RUNTIME_JS } else { RUNTIME };
+    let runtime = if options.vite {
+        RUNTIME_JS.into()
+    } else if options.namespace.is_some() {
+        RUNTIME.into()
+    } else {
+        let needs = modules.iter().fold(0, |all, module| all | module.needs.0);
+        let tests = options.tests.then_some("cn_runTests");
+        runtime::used(RUNTIME, printer::runtime_names(needs).chain(tests))
+    };
     let mut files = vec![OutputFile {
         path: "cn_rt.ts".into(),
         text: format!("{}\n{runtime}", header_line("canoa.json")),

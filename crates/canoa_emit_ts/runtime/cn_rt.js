@@ -5,11 +5,25 @@
 // `print` and the trap line use the console (`language/execution.md`, section 3.7).
 const cn_process = globalThis.process;
 let cn_fsModule;
+function cn_fs() {
+    return (cn_fsModule ??= cn_process.getBuiltinModule("node:fs"));
+}
+/** Standard output is a terminal. Only a character device can be one, so most programs never load `node:tty`. */
+function cn_isTerminal(p) {
+    try {
+        if (!cn_fs().fstatSync(1).isCharacterDevice())
+            return false;
+    }
+    catch {
+        // The host gives no state of this descriptor; `isatty` decides.
+    }
+    return p.getBuiltinModule("node:tty").isatty(1);
+}
 /** The server retry buffer; a non-isolated browser does not expose `SharedArrayBuffer`. */
 let cn_sleeper;
 /** Writes every byte to the file descriptor; waits 1 ms after `EAGAIN`; ignores any other error (STR7). */
 function cn_write(fd, bytes) {
-    const fs = (cn_fsModule ??= cn_process.getBuiltinModule("node:fs"));
+    const fs = cn_fs();
     for (let at = 0; at < bytes.length;) {
         try {
             at += fs.writeSync(fd, bytes, at);
@@ -275,7 +289,7 @@ export function cn_start(keepAlive) {
     cn_underMain = true;
     const p = cn_process;
     if (p !== undefined) {
-        cn_tty = p.getBuiltinModule("node:tty").isatty(1);
+        cn_tty = cn_isTerminal(p);
         p.on("exit", cn_flush);
         p.on("uncaughtException", cn_mainTrap);
         p.on("unhandledRejection", cn_mainTrap);

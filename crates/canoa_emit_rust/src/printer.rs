@@ -26,7 +26,7 @@ pub(crate) fn print_module(
     ir: &FileIr,
     options: &EmitOptions,
     path: String,
-) -> (OutputFile, u64, bool) {
+) -> (OutputFile, u128, bool) {
     let uses_runtime = Cell::new(false);
     let uses_tasks = Cell::new(false);
     let uses_http = Cell::new(false);
