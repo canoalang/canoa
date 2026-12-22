@@ -3043,9 +3043,9 @@ fn foreign_imports_follow_the_place_of_the_generated_file() {
         ),
     ];
     let lines = |file| {
-        super::foreign_imports(&imports, "src/app/main.cn", file)
+        super::foreign_imports(&imports, "src/app/main.cn", |to| super::relative(file, to))
             .into_iter()
-            .map(|(_, line)| line)
+            .map(|(_, line, _)| line)
             .collect::<Vec<_>>()
     };
     assert_eq!(

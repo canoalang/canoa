@@ -42,6 +42,9 @@ pub struct EmitOptions {
     pub namespace: Option<Box<str>>,
     /// The source folder of the root package, which holds the TypeScript host file (FFI2).
     pub source: Box<str>,
+    /// The path from the output folder of TypeScript to the folder of `canoa.json`; empty when they are one folder.
+    /// An import of a hand-written file goes through it (FFI2).
+    pub root: Box<str>,
     /// Workspace directories and names of dependency packages, for disk TypeScript paths.
     pub dependencies: Vec<(Box<str>, Box<str>)>,
     pub tests: bool,

@@ -748,7 +748,16 @@ fn host_specifier(from: &str, options: &EmitOptions) -> String {
         vite: false,
         ..options.clone()
     };
+    if !options.root.is_empty() {
+        return format!("{}host.ts", from_output(from, &folder, &disk));
+    }
     module_specifier(from, &format!("{folder}host"), &disk)
+}
+
+/// The relative path from the generated file of `from` to the hand-written file `to` outside the output folder.
+fn from_output(from: &str, to: &str, options: &EmitOptions) -> String {
+    let up = output_source(from, options).matches('/').count();
+    format!("{}{}/{to}", "../".repeat(up), options.root)
 }
 
 fn below(path: &str, dir: &str) -> bool {
@@ -756,13 +765,14 @@ fn below(path: &str, dir: &str) -> bool {
         .is_some_and(|rest| rest.starts_with('/'))
 }
 
-/// The lines of the foreign imports, each with whether it imports only types (typescript, section 3.5).
-/// `file` is the path of the file that holds them.
+/// The lines of the foreign imports, each with whether it imports only types (typescript, section 3.5), and the
+/// import that it comes from.
+/// `specifier` gives the relative path to a file of the project.
 fn foreign_imports(
     imports: &[canoa_ir::ForeignImport],
     source: &str,
-    file: &str,
-) -> Vec<(bool, String)> {
+    specifier: impl Fn(&str) -> String,
+) -> Vec<(bool, String, Origin)> {
     let mut lines = Vec::new();
     for import in imports {
         let specifier = if import.spec.starts_with("./") || import.spec.starts_with("../") {
@@ -777,7 +787,7 @@ fn foreign_imports(
                     part => path.push(part),
                 }
             }
-            relative(file, &path.join("/"))
+            specifier(&path.join("/"))
         } else {
             import.spec.to_string()
         };
@@ -795,11 +805,13 @@ fn foreign_imports(
                         lines.push((
                             type_only,
                             format!("import {word}{local} from \"{specifier}\";"),
+                            import.origin,
                         ));
                     }
                     canoa_ir::ForeignForm::Star => lines.push((
                         type_only,
                         format!("import {word}* as {local} from \"{specifier}\";"),
+                        import.origin,
                     )),
                 }
             }
@@ -823,6 +835,7 @@ fn foreign_imports(
                     "import {word}{{ {} }} from \"{specifier}\";",
                     names.join(", ")
                 ),
+                import.origin,
             ));
         }
     }
@@ -898,17 +911,22 @@ pub(crate) fn print_module(ir: &FileIr, options: &EmitOptions) -> (OutputFile, u
     let mut w = CodeWriter::new(INDENT);
     w.text(&header_line(&ir.source.file));
     printer.imports(&mut w, first.used.get());
-    for (type_only, text) in foreign_imports(
-        &ir.foreign_imports,
-        &ir.source.file,
-        &output_source(&ir.source.file, options),
-    ) {
-        w.newline();
-        if type_only {
-            w.type_text(|w| w.text(&text));
+    let foreign = foreign_imports(&ir.foreign_imports, &ir.source.file, |to| {
+        if options.root.is_empty() {
+            relative(&output_source(&ir.source.file, options), to)
         } else {
-            w.text(&text);
+            from_output(&ir.source.file, to, options)
         }
+    });
+    for (type_only, text, origin) in foreign {
+        w.newline();
+        w.mapped(origin, |w| {
+            if type_only {
+                w.type_text(|w| w.text(&text));
+            } else {
+                w.text(&text);
+            }
+        });
     }
     for (type_only, text) in printer.reexports(options) {
         w.newline();
@@ -983,6 +1001,8 @@ pub(crate) fn print_mirror(ir: &FileIr, options: &EmitOptions) -> String {
                     && !matches!(func.name, Name::Made(canoa_ir::MadeName::Test(_))) =>
             {
                 if func.vis == Vis::Public {
+                    types.extend(func.params.iter().map(|param| func.locals[param.local].ty));
+                    types.push(func.result);
                     body.newline();
                     body.text(&entry_head(ir, func).replacen(
                         "export function",
@@ -1137,7 +1157,7 @@ pub(crate) fn print_mirror(ir: &FileIr, options: &EmitOptions) -> String {
         });
     }
     let file = format!(".canoa/types/{}", output_source(&ir.source.file, options));
-    for (_, line) in foreign_imports(&foreign, &ir.source.file, &file) {
+    for (_, line, _) in foreign_imports(&foreign, &ir.source.file, |to| relative(&file, to)) {
         imports.push_str(&line);
         imports.push('\n');
     }
@@ -2694,10 +2714,10 @@ impl<'a> Printer<'a> {
                     let value = arg(call, 0);
                     let mut text = CodeWriter::new(INDENT);
                     self.expr(&mut text, fx, value);
-                    let text = text.finish("".into()).text;
+                    let text = text.finish("".into());
                     let (refused, trap) =
-                        refused(self.ty(value.ty), &text).expect("a type with a check");
-                    w.text(&format!("if ({refused}) "));
+                        refused(self.ty(value.ty), HOLE).expect("a type with a check");
+                    fill(w, &format!("if ({refused}) "), &text);
                     self.rt(w, trap);
                     return w.text("();");
                 }
@@ -4401,20 +4421,20 @@ impl<'a> Printer<'a> {
                 let value = arg(call, 0);
                 let mut text = CodeWriter::new(INDENT);
                 self.expr(&mut text, fx, value);
-                let from = text.finish("".into()).text;
+                let from = text.finish("".into());
                 let (absent, ty) = match self.ty(value.ty) {
                     Type::Optional(inner) => {
-                        (format!("{from} == null ? undefined : "), self.ty(*inner))
+                        (format!("{HOLE} == null ? undefined : "), self.ty(*inner))
                     }
                     ty => (String::new(), ty),
                 };
-                w.text(&format!("({absent}"));
-                if let Some((refused, trap)) = refused(ty, &from) {
-                    w.text(&format!("{refused} ? "));
+                fill(w, &format!("({absent}"), &from);
+                if let Some((refused, trap)) = refused(ty, HOLE) {
+                    fill(w, &format!("{refused} ? "), &from);
                     self.rt(w, trap);
                     w.text("() : ");
                 }
-                w.text(&format!("{})", accepted(ty, &from)));
+                fill(w, &format!("{})", accepted(ty, HOLE)), &from);
             }
             Intrinsic::CoreTestCheck => {
                 self.rt(w, Rt::TestCheck);
@@ -5289,6 +5309,19 @@ fn is_scratch_let(fx: Fx, stmt: &Stmt) -> bool {
 /// The local name of a host function: the generated function has the name of the declaration.
 fn host_name(func: &Func) -> String {
     format!("cn_h_{}", func.host_name())
+}
+
+/// The place of a value in a text of [`refused`] and [`accepted`].
+const HOLE: &str = "\0";
+
+/// Writes `text` with `value` in each [`HOLE`]; the value keeps its positions and its marks of type text.
+fn fill(w: &mut CodeWriter, text: &str, value: &OutputFile) {
+    for (index, part) in text.split(HOLE).enumerate() {
+        if index > 0 {
+            w.append(value);
+        }
+        w.text(part);
+    }
 }
 
 /// The test that refuses a value from native code, and its trap (interop, section 9.4).

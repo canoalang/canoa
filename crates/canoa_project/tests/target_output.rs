@@ -1,5 +1,5 @@
-//! Forms of the generated text that a run of the programs of `tests/conformance` does not reach: the plain names
-//! of a Swift module.
+//! Forms of the generated text that a run of the programs of `tests/conformance` does not reach: the output
+//! folder, the declaration mirror, the JavaScript flavour and the plain names of a Swift module.
 use canoa_base::{Severity, Target};
 use canoa_project::{BuildOptions, Built, EmitOptions, FactsMode, Files, Goal, Request, Workspace};
 
@@ -45,6 +45,100 @@ fn text<'a>(built: &'a Built, path: &str) -> &'a str {
 #[track_caller]
 fn has(text: &str, part: &str) {
     assert!(text.contains(part), "`{part}` is not in:\n{text}");
+}
+
+/// CD-interop-2: the path goes from the generated module to the hand-written file, also out of `out`.
+#[test]
+fn a_module_in_an_output_folder_imports_the_files_of_the_project() {
+    let files = [(
+        "src/app/main.cn",
+        "import { twice } from \"ts:../lib.ts\"\nextern fn device(): string\n\
+         export fn show(): string {\n  const n: int = twice(2)\n  return device() + `${n}`\n}\n",
+    )];
+    for (root, up) in [
+        ("", "../"),
+        ("..", "../../../src/"),
+        ("../../app", "../../../../app/src/"),
+    ] {
+        let emit = EmitOptions {
+            root: root.into(),
+            ..EmitOptions::default()
+        };
+        let built = build(Target::Ts, emit, &files);
+        let module = text(&built, "src/app/main.cn.ts");
+        has(module, &format!("from \"{up}lib.ts\";"));
+        has(module, &format!("from \"{up}host.ts\";"));
+    }
+}
+
+/// FFI11: an error of `tsc` in the line of a foreign import is an error of that import.
+#[test]
+fn a_foreign_import_has_its_source() {
+    let source = "import { a } from \"ts:no-such\"\nexport fn f(): string {\n  const x: string = a()\n  return x\n}\n";
+    let built = build(
+        Target::Ts,
+        EmitOptions::default(),
+        &[("src/main.cn", source)],
+    );
+    let file = (built.outputs.iter())
+        .find(|file| &*file.path == "src/main.cn.ts")
+        .expect("the module of main");
+    let at = file.text.find("\"no-such\"").expect("the import") as u32;
+    let entry = file.map.find(at).expect("an entry of the span map");
+    assert_eq!(entry.kind, canoa_ir::MapKind::Source);
+    assert_eq!(entry.source.start, 0);
+}
+
+/// The declaration of a `public` function names types too, of the runtime and of other modules.
+#[test]
+fn a_public_function_of_the_mirror_has_its_imports() {
+    let files = [
+        ("src/shapes.cn", "public type Point = { x: int }\n"),
+        (
+            "src/main.cn",
+            "import { Point } from \"./shapes\"\n\
+             public fn parse(n: int): Result<Point, string> {\n\
+             \u{20} return n > 0 ? .Ok({ x: n }) : .Err(\"no\")\n}\n",
+        ),
+    ];
+    let built = build(Target::Ts, EmitOptions::default(), &files);
+    let mirror = text(&built, "types/src/main.d.cn.ts");
+    has(mirror, "import type { Point } from \"./shapes.cn\";");
+    has(mirror, "import type { CnResult } from \"../cn_rt.js\";");
+}
+
+/// TGT2: the entry check of a payload keeps the marks of its type text, so the JavaScript has none of it.
+#[test]
+fn the_javascript_of_an_entry_check_has_no_types() {
+    let source = "public enum Discount { None, Percent(value: int), Part(value: int?) }\n\
+                  public fn off(discount: Discount): bool {\n  return discount is .Percent\n}\n";
+    let built = build(
+        Target::Ts,
+        EmitOptions::default(),
+        &[("src/main.cn", source)],
+    );
+    let file = (built.outputs.iter())
+        .find(|file| &*file.path == "src/main.cn.ts")
+        .expect("the module of main");
+    has(&file.text, "as unknown as Extract<");
+    let script = canoa_emit_ts::javascript(file);
+    has(&script, "Number.isSafeInteger(");
+    assert!(!script.contains(" as "), "{script}");
+}
+
+/// The loose type of a list of tuples: `readonly` stands before a list type, not before `readonly`.
+#[test]
+fn a_foreign_list_of_tuples_has_parentheses() {
+    let source = "import { Object } from \"ts:global\"\n\
+                  export fn f(): int {\n  const all: [string, int][] = Object.entries({ a: 1 })\n\
+                  \u{20} return all.length\n}\n";
+    let built = build(
+        Target::Ts,
+        EmitOptions::default(),
+        &[("src/main.cn", source)],
+    );
+    let module = text(&built, "src/main.cn.ts");
+    has(module, "readonly (readonly [string, number])[]");
 }
 
 /// The Swift cases of `tests/conformance` have a prefix, so there no member hides a top-level name.

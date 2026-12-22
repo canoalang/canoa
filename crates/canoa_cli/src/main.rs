@@ -748,7 +748,12 @@ fn build_snapshot(
                     .find(|c| c.target == target)
                     .and_then(|c| c.platforms.first().copied())
                     .filter(|_| matches!(target, Target::Ts | Target::Kotlin)),
-                emit: EmitOptions::default(),
+                emit: EmitOptions {
+                    root: (out.as_deref())
+                        .filter(|out| target == Target::Ts && *out != root)
+                        .map_or_else(Box::default, |out| relative(out, root).into()),
+                    ..EmitOptions::default()
+                },
             },
             options,
         };

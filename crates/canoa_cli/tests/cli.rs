@@ -1111,3 +1111,33 @@ fn new_usage_errors_do_not_create_the_destination() {
         assert!(!canoa_host::path_exists(&destination).unwrap());
     }
 }
+
+/// The hand-written files stay in the project, so the modules of an `out` folder reach back to them.
+#[test]
+fn an_output_folder_imports_the_hand_written_files() {
+    let source = "import { twice } from \"ts:./lib.ts\"\nextern fn device(): string\n\
+                  export fn main() {\n  const n: int = twice(2)\n  print(device() + `${n}`)\n}\n";
+    let dir = project(
+        "host-out",
+        &[
+            (
+                "canoa.json",
+                "{ \"src\": \"src\", \"targets\": { \"ts\": { \"platform\": \"node\", \"out\": \"dist\" } } }",
+            ),
+            ("src/main.cn", source),
+        ],
+    );
+    let host = |folder: &str| {
+        text(&dir.join(folder).join("src/main.cn.ts"))
+            .lines()
+            .filter(|line| line.contains("lib.ts") || line.contains("host.ts"))
+            .map(|line| line.split('"').nth(1).unwrap_or_default().to_string())
+            .collect::<Vec<_>>()
+    };
+    let built = canoa(&dir, &["build"]);
+    assert_eq!(built.status, Some(0), "{}", built.stdout);
+    assert_eq!(host("dist"), ["../../src/lib.ts", "../../src/host.ts"]);
+    let built = canoa(&dir, &["build", "--target", "ts", "--out-dir", "."]);
+    assert_eq!(built.status, Some(0), "{}", built.stdout);
+    assert_eq!(host("."), ["./lib.ts", "./host.ts"]);
+}

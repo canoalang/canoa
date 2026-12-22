@@ -349,7 +349,10 @@ impl Printer<'_> {
     fn loose(&self, ty: TypeId, open: &mut Vec<TypeId>) -> String {
         let list = |element, open: &mut _| {
             let element = self.loose(element, open);
-            if element.contains(" | ") || element.contains(" => ") {
+            if element.contains(" | ")
+                || element.contains(" => ")
+                || element.starts_with("readonly ")
+            {
                 format!("({element})")
             } else {
                 element
