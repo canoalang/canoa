@@ -60,8 +60,6 @@ fn is_foreign(file: &FileResult, body: BodyId, expr: canoa_check::ExprId) -> boo
 }
 
 /// The word of a hover that the TypeScript engine answers.
-// spec gap: section 4.6 also names places without a word (a space or a parenthesis of a foreign call). The range of a
-// hover is its word, so Canoa answers there.
 pub fn foreign_hover(
     snapshot: &Snapshot,
     built: &Built,

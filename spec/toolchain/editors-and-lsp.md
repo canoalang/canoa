@@ -473,9 +473,8 @@ pub enum Ask {
 }
 
 /// One entry of `getCompletionsAtPosition`. `kind` is a number of the LSP `CompletionItemKind` (measured on 7.0.2).
-/// `replace` is its `replacementSpan` as a start and an end in UTF-16 units, when it has one.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub struct EngineItem { pub name: String, pub kind: u32, pub sort: String, pub replace: Option<(u32, u32)> }
+pub struct EngineItem { pub name: String, pub kind: u32, pub sort: String }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Answer {
@@ -541,7 +540,7 @@ Before a question about a file `F` of the root package `R`, the server makes the
 4. Build `F` with `Files::One(F)` and the goal and options of stage B (section 2.6, rule 6: `Goal::Emit` for the target `ts`, `--debug`, the `platform` of `canoa.json`, `EmitOptions::check_layout`). Write the `OutputFile` of `F` to its path in the check folder with `canoa_host::apply` (`architecture.md`, section 13.1, rule 4) and a `WritePlan` that the server makes itself: `write` holds that one file, `remove` is empty, `fresh` is empty, `tool_folder` is true, and `manifest` is the manifest of the last plan applied to the folder with the new hash of that file. `plan_writes` is not used here: with one output it would remove every other generated file of the folder. Then call `Engine::changed` with the file.
 5. Map the position (section 4.5) and call `Engine::ask`.
 
-**The probe.** A completion right after `.` or `?.` has no member name yet, so the text has a syntax error, and step 3 would stop it. For such a completion the server uses the text of `F` with the **probe word** `x` inserted at `o`: it makes a copy with `Workspace::fork`, as in section 3.9, rule 2, calls `set_text` on the copy with that text, and does steps 3 to 5 on the copy. A Canoa member access on a foreign value is not checked by Canoa (`../language/interop.md`, section 6.7), so the probe gives no error of its own. The position sent to the engine is the start of the probe word in the generated file. The generated file then holds the probe; it is written again before the next question about `F` (step 2 sees that it was not made from the current text) and by the next stage-B job. (CD-editors-28)
+**The probe.** A completion right after `.` or `?.` has no member name yet, so the text has a syntax error, and step 3 would stop it. For such a completion the server uses the text of `F` with the **probe word** `x` inserted at `o`: it makes a copy with `Workspace::fork`, as in section 3.9, rule 2, calls `set_text` on the copy with that text, and does steps 3 to 5 on the copy. A Canoa member access on a foreign value is not checked by Canoa (`../language/interop.md`, section 6.7), so the probe gives no error of its own in the place of a value. As a statement of its own, `document.x` drops a value (CN2614); when the probe `x` gives an error, the server uses the probe `x()`. The position sent to the engine is the start of the probe word in the generated file. The generated file then holds the probe; it is written again before the next question about `F` (step 2 sees that it was not made from the current text) and by the next stage-B job. (CD-editors-28)
 
 Measured with `tsc` 7.0.2: after `document.x` was written into a generated file and `updateSnapshot` took the change, `getCompletionsAtPosition` at the start of `x` gave 271 entries, among them `createElement`, `body` and `title` (measured for this chapter).
 
@@ -550,10 +549,10 @@ Measured with `tsc` 7.0.2: after `document.x` was written into a generated file 
 **From Canoa to the engine.** For an offset `o` in the Canoa file `F`:
 
 1. Take the `OutputFile` `G` of `F` of section 4.4.
-2. Find the output offset `b` of `o` by the reverse lookup of `architecture.md`, section 14.3: the shortest `Source` or `Raw` entry whose source range holds `o` or ends at `o` (`source.start <= o <= source.end`), so the end of a word, where a completion asks, still finds the entry of the word; on a tie, the one that holds `o`, then the last in the order of the map. For a `Raw` entry, and for an entry whose two ranges have the same length, `b = out.start + (o − source.start)`; else `b = out.start`. With no such entry, the position has no engine position, and the request gets the answer of Canoa. (CD-editors-53)
+2. Find the output offset `b` of `o` by the reverse lookup of `architecture.md`, section 14.3: the shortest `Source` or `Raw` entry whose source range holds `o` or ends at `o` (`source.start <= o <= source.end`), so the end of a word, where a completion asks, still finds the entry of the word; on a tie, the one that holds `o`, then the last in the order of the map. For a `Raw` entry, and for an entry whose two ranges have the same length, `b = out.start + (o − source.start)`; else `b` counts from the end of the entry or is its start, as `architecture.md`, section 14.3 says. With no such entry, the position has no engine position, and the request gets the answer of Canoa. (CD-editors-53)
 3. The engine position is the path of `G` and `to_utf16(G.text, b)` (section 4.3). Positions of the API are UTF-16 code units (`../language/interop.md`, section 6.12, rule 2).
 
-**From the engine to Canoa.** For a UTF-16 span `[u1, u2)` in the file `G`, the `replacementSpan` of a completion entry (section 4.7):
+**From the engine to Canoa.** For a UTF-16 span `[u1, u2)` in the file `G`. No answer of 7.0.2 or 7.1.2 holds such a span: their completion entries have no `replacementSpan`, so every item of 0.1 uses the word range of section 3.1.
 
 1. `b1 = from_utf16(G.text, u1)` and `b2 = from_utf16(G.text, u2)`.
 2. `E = SpanMap::find(b1)` (`architecture.md`, section 14.3). When `E` is a `Raw` entry, or a `Source` entry whose two ranges have the same length, and `b2 <= E.out.end`, the Canoa range is `[E.source.start + (b1 − E.out.start), E.source.start + (b2 − E.out.start))`. Otherwise the span has no Canoa range, and the item uses the word range of section 3.1 instead. (CD-editors-53)
@@ -564,7 +563,7 @@ An offset `o` of a file `F` is a **foreign place** for a request when one row of
 
 | Request | `o` is a foreign place when | Question |
 | --- | --- | --- |
-| `textDocument/hover` | `o` is in the content of a raw text with the tag `ts`; or the target of `resolve(F, o)` is a foreign value; or the innermost expression whose span holds `o` has the type `{foreign}` | `Ask::Hover` at `o` |
+| `textDocument/hover` | `o` is in the content of a raw text with the tag `ts`; or the target of `resolve(F, o)` is a foreign value; or the innermost expression whose span holds `o` has the type `{foreign}`; and a word stands at `o` (section 3.1) | `Ask::Hover` at `o` |
 | `textDocument/completion` | `o` is in the content of a raw text with the tag `ts`; or the context is a member (section 3.3, row 4) and the receiver has the type `{foreign}` | `Ask::Completion` at `o`, with the probe of section 4.4 when the member name is empty |
 | `textDocument/signatureHelp` | `o` is in the content of a raw text with the tag `ts`; or the callee of the call of section 3.6, step 1 has the type `{foreign}` | `Ask::Signature` at the last character of the callee |
 
@@ -578,16 +577,16 @@ Every other request, and every request at a foreign place that is not a foreign 
 
 The frames are JSON-RPC 2.0 with the `Content-Length` header of LSP, on the standard input and output of the child. Each call names the snapshot `S` and the project `P` that the last `updateSnapshot` or `createSnapshot` gave.
 
-| Step | Wire 7.0 (run on `tsc` 7.0.2) | Wire 7.1 (read from the source of 7.1.1-rc) |
+| Step | Wire 7.0 (run on `tsc` 7.0.2) | Wire 7.1 (run on `tsc` 7.1.2) |
 | --- | --- | --- |
 | start | `initialize {}` gives `{ useCaseSensitiveFileNames, currentDirectory }` | `initialize {}` gives `{ caseSensitivity, currentDirectory }` |
-| open | `updateSnapshot { openProjects: [<tsconfig path>] }` gives `{ snapshot, projects }`; `P` is `projects[0].id`, the path of the `tsconfig.json` | `createSnapshot { openProjects: [<tsconfig path>] }` gives `{ snapshot, projects }`; `P` is `projects[0].id`, a number |
-| a file was written | `updateSnapshot { fileChanges: { changed: [<paths>] } }`, then `release { snapshot: <old S> }` | `updateSnapshot { snapshot: S, changes: { fileSystem: { kind: "layer", files: { <path>: <text> } } } }`, then `release { snapshot: <old S> }` |
+| open | `updateSnapshot { openProjects: [<tsconfig path>] }` gives `{ snapshot, projects }`; `P` is `projects[0].id`, the path of the `tsconfig.json` | `createSnapshot { openProjects: [<tsconfig path>] }` gives `{ snapshot, projects }`; `P` is `projects[0].handle`, a number |
+| a file was written | `updateSnapshot { fileChanges: { changed: [<paths>] } }`, then `release { snapshot: <old S> }` | `updateSnapshot { snapshot: S, changes: { openProjects: [<tsconfig path>], fileSystem: { kind: "layer", files: { <path>: <text> } } } }`, then `release { snapshot: <old S> }` |
 
 The questions use the same methods and fields on both wires; only the type of `P` differs:
 
-1. **Hover.** `getSymbolAtPosition { snapshot, project, file, position }`. When the symbol has the flag `Alias`, `getAliasedSymbol { snapshot, project, symbol }`, because the documentation of an alias is empty. Then `getTypeAtPosition { snapshot, project, file, position }` and `typeToString { snapshot, project, type, flags: 1 }` (1 is `NoTruncation`), and `getDocumentationComment { snapshot, project, symbol }`. The hover of the editor is a fence tagged `ts` that holds `<name>: <type text>` (the type text alone when there is no symbol), then the documentation. Its range is the word range at `o` (section 3.1).
-2. **Completion.** `getCompletionsAtPosition { snapshot, project, file, position, triggerCharacter: "." }` (no `triggerCharacter` inside raw text). Each entry gives one completion item: `label` is its `name`, `kind` is its `kind` (a number of the LSP `CompletionItemKind`, measured on 7.0.2), `sortText` is its `sortText`, and the `textEdit` replaces the word range, or the range that its `replacementSpan` maps to (section 4.5), with the name. These items have no `data` and are not resolved: `completionItem/resolve` returns them unchanged.
+1. **Hover.** `getSymbolAtPosition { snapshot, project, file, position }`. When the symbol has the flag `Alias`, `getAliasedSymbol { snapshot, project, symbol }`, because the documentation of an alias is empty. Then `getTypeAtPosition { snapshot, project, file, position }` and `typeToString { snapshot, project, type, flags: 1 }` (1 is `NoTruncation`), and `getDocumentationComment { snapshot, project, symbol }`. The hover of the editor is a fence tagged `ts` that holds `<name>: <type text>` (the type text alone when there is no symbol), then the documentation. Its range is the word range at `o` (section 3.1). The answer is `Answer::Nothing` when the symbol is the module of the file (its name starts with `"`), as in a comment, and when the type is the error type (`intrinsicName` is `error`, printed as `any`), as on a keyword or on a name that TypeScript does not know.
+2. **Completion.** `getCompletionsAtPosition { snapshot, project, file, position, triggerCharacter: "." }` (no `triggerCharacter` inside raw text). Each entry gives one completion item: `label` is its `name`, `kind` is its `kind` (a number of the LSP `CompletionItemKind`, measured on 7.0.2), `sortText` is its `sortText`, and the `textEdit` replaces the word range with the name. These items have no `data` and are not resolved: `completionItem/resolve` returns them unchanged.
 3. **Signature help.** `getTypeAtPosition` at the last character of the callee, then `typeToString { ..., flags: 1 }`. The text is one signature `(a: A, b?: B) => R`, or several in the form `{ <sig>; <sig>; }`. The labels are the text, or the parts between the outer braces cut at each `;` at bracket depth 0, trimmed; a part that does not start with `(` or `<` is a property, not a signature, and is dropped. When no label is left, the answer is `Answer::Nothing`. The parameters of a label are the parts of its first list in parentheses at depth 0 (after an optional `<...>`), cut at each `,` at depth 0, trimmed; the depth counts `(`, `[`, `{` and `<` against `)`, `]`, `}` and a `>` that does not follow `=`. The active signature is the first one whose parameter count is at least the argument count of section 3.6, step 4 (in raw text, of section 4.6), or the last one when none is; the active parameter is the argument index of the same rule. The parameters become `[start, end]` offsets in the label, as in section 3.6, step 3. The documentation comes from `getSymbolAtPosition` and `getDocumentationComment` at the same position. Wire 7.0 has no `signatureToString` (measured: "unknown API method"), so both wires use `typeToString`. (CD-editors-29)
 
 A call that the engine answers with an error ends the question with `Answer::Nothing`; the request gets the answer of Canoa, and the server writes a log line. The engine stays on.
@@ -1458,7 +1457,7 @@ The same job runs `tree-sitter test` (section 8.4) and the grammar tests of VS C
 | CD-editors-25 | The messages when the engine is off, and an engine that is off never stops other features. | 4.2, 4.8 |
 | CD-editors-26 | The engine starts after the first stage-B job of its root package, and is not started again in a session after it ends. | 4.2 |
 | CD-editors-27 | A question to the engine has a time limit of 2 seconds. | 4.3 |
-| CD-editors-28 | Before a question, the server writes the generated file of the current text into the check folder with a `WritePlan` of that one file that it makes itself, never with `plan_writes`; a completion after `.` uses the probe word `x`. | 4.4 |
+| CD-editors-28 | Before a question, the server writes the generated file of the current text into the check folder with a `WritePlan` of that one file that it makes itself, never with `plan_writes`; a completion after `.` uses the probe word `x`, or `x()` where `x` gives an error. | 4.4 |
 | CD-editors-29 | Signature help on both wires comes from `typeToString` of the callee type; parts that are properties are dropped; in raw text the call is found from the characters. | 4.6, 4.7 |
 | CD-editors-30 | Scenes call `serve(connection, ServeOptions { idle: Idle::Manual })` with a connection in memory; `canoa/idle` and `canoa/batch` make them deterministic. | 5.1 |
 | CD-editors-31 | The VS Code extension has no setting for the path of the binary. | 6.2 |

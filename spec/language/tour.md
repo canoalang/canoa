@@ -42,7 +42,7 @@ This chapter is **informative**. It states no rule of its own. Each section link
 - `...` inside a sample or a table cell stands for code that is left out. It is not Canoa syntax, except in a spread (`{ ...todo }`) and a rest parameter (`...values: int[]`). (CD-tour-3)
 - A comment `// error: ...` marks a line that `canoa check` rejects. The comment gives the diagnostic code or a short form of the message. The full message and its fix are in the normative chapter that the section names. (CD-tour-2)
 - A box "Coming from TypeScript" at the end of a section lists what differs from TypeScript. The full table of TypeScript forms is `typescript-forms.md` (SYN14).
-- There is no Canoa compiler yet. The outputs in this chapter come from the rules of the normative chapters and from TypeScript programs that do the same work (section 21 says which).
+- The outputs in this chapter come from the rules of the normative chapters. The compiler `canoa` 0.1.0 prints the same (section 21 says how this was checked).
 
 ## 1. Canoa in five minutes
 
@@ -1573,15 +1573,15 @@ This chapter is informative. Its decisions fix how the chapter presents samples 
 
 ### 21.2 How the samples were checked
 
-There is no Canoa compiler, so no Canoa sample was compiled or run. Each sample was checked by hand against `grammar.md` (the forms, the end of a statement, the comma rules of `match`) and against `prelude-and-std.md` (every prelude and `std` name and its signature).
+The compiler `canoa` 0.1.0 checked every complete sample of this chapter on 2026-12-22, with these results:
 
-The printed outputs were checked with TypeScript programs that do the same work, run with Bun 1.4.5 and checked with `tsc` 7.0.2 in strict mode:
+- A sample with no `// error: ...` comment has no error of the compiler. The two parts of `todo.cn` were checked as one file (CD-tour-3).
+- Each sample with a function `main` ran on TypeScript, and it printed the output of its comments or of its `text` block.
+- The program of section 19.1 printed the same output on TypeScript, Rust, Swift and Kotlin, and its two tests passed on each.
+- The server of section 19.3 gave the four answers of the `curl` session on Rust, and its test passed.
 
-- the program of section 19.1, translated by hand: the output and both tests match;
-- the handler logic of section 19.3, translated by hand without a server: the five answers of the `curl` session and the test match;
-- the values behind the outputs of sections 1 to 13 (number division and rounding, `toFixed`, string and array functions, JSON text);
-- the order of the output of section 13, with `spawn` modelled as a start in a microtask (ASY5), and the counts and loop lines of sections 7 and 8.
+Before the compiler existed, TypeScript programs that do the same work, run with Bun 1.4.5 and checked with `tsc` 7.0.2 in strict mode, gave the same outputs.
 
 A script checked the form of this chapter: balanced fences with a language tag, the number of cells in each table row, the anchors of the contents, the width of each Canoa line (at most 100 columns, the width of `canoa fmt`), that the `canoa.json` sample parses as JSON, that the output block of section 19.1 equals the output of its translation, and that line 19 of `todo.cn` (CD-tour-3) holds the failed `assertEqual` of section 15.
 
-The behaviour on Rust, Swift and Kotlin, the program of section 19.2 in a browser, and the server of section 19.3 were not verified here.
+The program of section 19.2 was checked, and it was not run in a browser here.

@@ -16,7 +16,7 @@ pub struct Child {
 
 impl Child {
     /// Each frame that the child writes goes to `on_event`, on the reader thread; `None` when the child has ended.
-    // spec gap: section 13 has no event for bytes that are not a frame. They come as one empty frame, which no
+    // Bytes that are not a frame (architecture, section 13.2) come as one empty frame, which no
     // protocol accepts, and the reader ends: no later frame can be found.
     pub fn start(
         program: &Path,

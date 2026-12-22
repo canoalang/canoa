@@ -81,8 +81,6 @@ pub(crate) enum Ask {
 }
 
 /// One entry of `getCompletionsAtPosition`. `kind` is a number of the LSP `CompletionItemKind`.
-// spec gap: section 4.3 has a `replacementSpan` too. The entries of 7.0.2 and of 7.1.2 have no such field (`dist/api` of
-// both packages), so an item always replaces the word range, as section 4.5 says for a span that does not map.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) struct EngineItem {
     pub name: String,
@@ -357,8 +355,7 @@ impl Engine {
             }
             Call::Symbol(mut question) => {
                 let name = result["name"].as_str().unwrap_or("");
-                // spec gap: section 4.7 has no rule for a place without a token of the program. In a comment the symbol
-                // is the module of the file, whose name is its path in quotes.
+                // In a comment the symbol is the module of the file, whose name is its path in quotes (section 4.7).
                 if name.starts_with('"') {
                     return Some((question.id, Answer::Nothing));
                 }
@@ -380,8 +377,7 @@ impl Engine {
                 self.ask_type(question);
             }
             Call::Type(question) => {
-                // spec gap: section 4.7 has no rule for the error type, printed as `any`: the type of a keyword and of a
-                // name that TypeScript does not know. It says nothing.
+                // The type of a keyword, and of a name that TypeScript does not know (section 4.7).
                 if result["id"].is_null() || result["intrinsicName"] == "error" {
                     return Some((question.id, Answer::Nothing));
                 }

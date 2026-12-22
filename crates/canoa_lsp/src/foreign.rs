@@ -198,8 +198,7 @@ fn position_of(
     let path = place.snapshot.path(place.file);
     let text = place.snapshot.text(place.file);
     // A `.` with no name after it is a syntax error, so a probe word stands there.
-    // spec gap: section 4.4 has only the probe `x` and says that it gives no error. As a statement of its own,
-    // `document.x` drops a value (CN2614), so the probe is a call there.
+    // As a statement of its own, `document.x` drops a value (CN2614), so the probe is a call there (section 4.4).
     let probe = place.ask == (Ask::Completion { member: true }) && place.word.is_empty();
     let probes: &[&str] = if probe { &["x", "x()"] } else { &[""] };
     let made = probes.iter().find_map(|probe| {

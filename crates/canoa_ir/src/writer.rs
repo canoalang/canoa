@@ -137,9 +137,7 @@ impl OutputFile {
         if entry.kind == MapKind::Raw || entry.source.len() == entry.out.len() {
             return Some(entry.out.start + (offset - entry.source.start));
         }
-        // spec gap: section 14.3 gives the start of the output range here. For `.append` of `page.append`, which is
-        // printed as `cn_get_page().append`, that is another name. So the offset counts from the end when the word and
-        // the text after it are printed as written, and a word inside the range with no such text has no position.
+        // `.append` of `page.append`, which is printed as `cn_get_page().append`.
         let text = &self.text[entry.out.start as usize..entry.out.end as usize];
         if text.ends_with(source.get(word as usize..entry.source.end as usize)?) {
             Some(entry.out.end - (entry.source.end - offset))
