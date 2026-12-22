@@ -413,8 +413,8 @@ impl Module<'_> {
                 if function.callback {
                     origin = i::Origin::Source(function.spans.pats[pat]);
                     let ty = function.ctx.type_ids[typed.pats[pat].index()];
-                    function.ctx.out.materialize_conversion(ty);
-                    value = equality::expr(i::ExprKind::ToCanoa(Box::new(value)), ty, origin);
+                    value.origin = origin;
+                    value = function.converted(value, ty, origin);
                 }
                 function.bind_pattern(pat, value, &mut stmts, origin);
             }

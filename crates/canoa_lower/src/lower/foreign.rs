@@ -38,6 +38,46 @@ impl Function<'_, '_> {
         self.foreign(i::ForeignOp::Function(Box::new(value)), origin)
     }
 
+    /// A foreign value that becomes a Canoa value (interop, section 6.4). The conversion copies what a change
+    /// could reach, and `canoa check --copies` lists it (values-and-ownership, section 9.14).
+    pub(super) fn converted(
+        &mut self,
+        value: i::Expr,
+        ty: i::TypeId,
+        origin: i::Origin,
+    ) -> i::Expr {
+        let ir = &mut self.ctx.out;
+        ir.materialize_conversion(ty);
+        let owned = |ty: i::TypeId| ir.classes[ty] == i::TypeClass::Owned;
+        let whole = match ir.types[ty] {
+            i::Type::Optional(inner) => inner,
+            _ => ty,
+        };
+        let name = ir.source_type(ty, &[]);
+        let what = match &ir.types[whole] {
+            i::Type::Fn { params, .. } => (params.iter().any(|&ty| owned(ty)))
+                .then(|| format!("the arguments of {}", ir.source_type(whole, &[]))),
+            _ => owned(ty).then(|| ir.copied_what(ty, &[])),
+        };
+        if let Some(what) = what {
+            ir.copies.push(i::CopySite {
+                origin: value.origin,
+                ty,
+                reason: i::CopyReason::Boundary,
+                in_loop: self.in_loop,
+                targets: i::TargetSet(1 << canoa_base::Target::Ts.index()),
+                what: what.into(),
+                note: i::CopyNote::text(format!("a foreign value becomes a `{name}`")),
+                fix: None,
+            });
+        }
+        i::Expr {
+            kind: i::ExprKind::ToCanoa(Box::new(value)),
+            ty,
+            origin,
+        }
+    }
+
     /// A condition: a foreign value is tested against `true`.
     pub(super) fn truth(&mut self, value: i::Expr, negated: bool) -> i::Expr {
         let origin = value.origin;

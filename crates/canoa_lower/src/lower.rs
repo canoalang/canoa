@@ -4707,12 +4707,7 @@ impl<'a, 'b> Function<'a, 'b> {
                 if converted {
                     return value;
                 }
-                self.ctx.out.materialize_conversion(ty);
-                i::Expr {
-                    kind: i::ExprKind::ToCanoa(Box::new(value)),
-                    ty,
-                    origin,
-                }
+                self.converted(value, ty, origin)
             }
         }
     }

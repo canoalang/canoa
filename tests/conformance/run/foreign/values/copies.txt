@@ -1,1 +1,4 @@
-0 copies
+main.cn:53:25  copy  boundary  a list of string  seen  [ts]
+main.cn:70:19  copy  boundary  one Data  data  [ts]
+main.cn:75:23  copy  boundary  a list of int  lib.numbers  [ts]
+3 copies: boundary 3
