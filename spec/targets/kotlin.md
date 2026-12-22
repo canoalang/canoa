@@ -637,7 +637,8 @@ fn dedupe<T extends Equatable>(xs: T[]): T[] {
 // dedupe.cn:1
 private fun <T> dedupe(xs: MutableList<T>, cn_p0_copy: (T) -> T, cn_p0_eq: (T, T) -> Boolean): MutableList<T> {
     var out: MutableList<T> = ArrayList<T>()
-    for (x in xs) {
+    for (cn_a in 0 until xs.size) {
+        val x: T = xs[cn_a]
         if (!cnArrIncludes(out, x, cn_p0_eq)) {
             out.add(cn_p0_copy(x))
         }
@@ -929,7 +930,7 @@ fun cn_b_summary(list: MutableList<Todo>): String {
 
 1. Its head is the head of the body with the native types of `../language/interop.md`, section 9.2: a read-only array, map and set is `List<T'>`, `Map<K', V'>` and `Set<T'>`; an `&` one is `MutableList<T'>`, `MutableMap<K', V'>` and `MutableSet<T'>`. It has the hidden parameters of all three groups (copy, constraints, list factories; FFI9 note 4) and no default value (CD-interop-47).
 2. Its body is one `try`. In it, for each parameter in order:
-   - a read-only collection is converted to the type of the body: `val cn_a<i> = cnListIn(x)`, `cnMapIn(x)`, `cnSetIn(x)`. These functions return the argument itself when it is a mutable JVM collection, and copy it when it is a read-only Kotlin collection (`emptyList()`), which no cast to `MutableList` accepts. When the element type holds a collection, a cast to the full type of the body follows: `cnListIn(rows) as MutableList<MutableList<Long>>`. A read-only parameter is never changed (VAL5), so the cast is safe;
+   - a read-only collection is converted to the type of the body: `val cn_a<i> = cnListIn(x)`, `cnMapIn(x)`, `cnSetIn(x)`. These functions return the argument itself when it is a mutable JVM collection, and copy it when it is a read-only Kotlin collection (`emptyList()`), which no cast to `MutableList` accepts. `cnListIn` also copies a list that is not `RandomAccess` (a `LinkedList`), because a loop reads each element by its index (section 9). When the element type holds a collection, a cast to the full type of the body follows: `cnListIn(rows) as MutableList<MutableList<Long>>`. A read-only parameter is never changed (VAL5), so the cast is safe;
    - the entry conversion of section 9.4 of that chapter runs on the parameter: the **check** below;
    - then `return cn_b_<name>(<the arguments>)`.
 3. The `catch (cn_e: Exception)` throws `cnEntryTrap(cn_e)`: the exception itself when it is a `CnTrap` or a `CancellationException`, and else a new `CnTrap` with the line `canoa: trap: foreign exception` (ERR3, point 7; `../language/execution.md`, section 5.8). A `VirtualMachineError` is not an `Exception`, so a limit passes unchanged.
@@ -1864,7 +1865,8 @@ private fun moveTo(p: Point, x: Long) {
 | `ForRange`, `a..=b` | `for (i in a..b) { }` |
 | `ForRange` with `ops` | each op in order: `.reversed()` is `(<r>).reversed()`, `.step(s)` is `cnRangeStep(<r>, s)`: `for (i in cnRangeStep(0L until n, 2L).reversed())` |
 | `ForRange`, `Counter32` | the counter is an `Int`: `for (i in 0 until n.toInt())` |
-| `ForEach` over an array or a set, `View` or `Consume` | `for (x in xs) { }` |
+| `ForEach` over an array that a local or a list class of section 15.4 holds, `View` or `Consume` | `for (cn_a in 0 until xs.size) { val x: T = xs[cn_a] ... }`, with `xs.getAt(cn_a)` for a list class: the body cannot change the length (VAL13), so the tests of an iterator say nothing |
+| `ForEach` over another array or a set, `View` or `Consume` | `for (x in xs) { }` |
 | `ForEach` over a value of type `Range` | `for (x in r) { }` |
 | `ForEach` with `KeyValue(k, v)` over a map | `for ((k, v) in m) { }` |
 | `ForEach` with `IndexElem(i, x)` | `for ((i, x) in xs.withIndex()) { }`; `i` is an `Int` |
@@ -2248,7 +2250,7 @@ The printer reads the marks of `../toolchain/ir.md`, sections 6.1 to 6.3, and sp
 | a `for` over a `Use` with `Store(Copy(_))` (a snapshot) | `for (x in cn_copy_1(xs))` |
 | `BindMark::View`, `BindMark::Moved` | `val x: T' = <part>` |
 | `BindMark::Copied(reason)` | `val x: T' = <the copy call of the part>` |
-| `LoopKind::View`, `LoopKind::Consume` | `for (x in xs)` |
+| `LoopKind::View`, `LoopKind::Consume` | `for (x in xs)`, or the loop over the index for an array that a local holds |
 | `LoopKind::Mut(InPlace)` | section 7.4 |
 | `LoopKind::Mut(CopyInOut)` | the temporary of row 17 (below) |
 | `Match::consumed` | nothing |
@@ -2407,9 +2409,9 @@ fun main(args: Array<String>) {
 
 ### 11.2 Standard output
 
-1. **The buffer.** `cnPrint(f)` builds the line with `f` and a line feed, encodes it as UTF-8 and puts the bytes into `CnState.buf`, 65536 bytes. When the bytes do not fit, it flushes first; when they are more than 65536 bytes, it writes them at once (`../language/execution.md`, section 3.7). The line is built in a new local `StringBuilder`, so a trap in `f` leaves no part of the line, and a `print` inside `f` writes its own line first (STR7).
+1. **The buffer.** `cnPrint(f)` is `inline`, so no class stands for `f`: it builds the line with `f` and gives it to `cnPrintLine`, which adds a line feed, encodes it as UTF-8 and puts the bytes into `CnState.buf`, 65536 bytes. When the bytes do not fit, it flushes first; when they are more than 65536 bytes, it writes them at once (`../language/execution.md`, section 3.7). The line is built in a new local `StringBuilder`, so a trap in `f` leaves no part of the line, and a `print` inside `f` writes its own line first (STR7).
 2. **Without the start function**, and on a thread that is not the isolate, `cnPrint` writes through: `System.out.write`, then `System.out.flush()`.
-3. **The terminal test** (L2; note 6). `cnMark` runs `cnIsTerminal()` one time: `System.console()` is `null` when no terminal is attached; else the method `isTerminal` of `java.io.Console`, which JDK 22 added, gives the answer, and on JDK 21 its absence means a terminal, because the JDK 21 `System.console()` returns a console only for a terminal. The method is called by reflection, so the runtime compiles against the JDK 21 floor. When standard output is a terminal, `cnPrint` flushes after each line (flush point 5 of `../language/execution.md`, section 3.7).
+3. **The terminal test** (L2; note 6). `cnMark` runs the test one time. `System.console()` loads more than 100 classes, so the test first reads the link `/proc/self/fd/1`: a target outside `/dev/`, or `/dev/null`, is not a terminal, and the test ends there. A system without `/proc` goes on. `System.console()` is `null` when no terminal is attached; else the method `isTerminal` of `java.io.Console`, which JDK 22 added, gives the answer, and on JDK 21 its absence means a terminal, because the JDK 21 `System.console()` returns a console only for a terminal. The method is called by reflection, so the runtime compiles against the JDK 21 floor. When standard output is a terminal, `cnPrint` flushes after each line (flush point 5 of `../language/execution.md`, section 3.7).
 4. **The flush before an `extern fn`** (note 23). `RtOp::Flush` is `cnFlush()`, a statement right before the statement of each call of an `extern fn` (CD-ir-43). `cnFlush` is one length test when the buffer is empty: `if (s.len == 0 || Thread.currentThread() !== s.isolate.get()) return`, and else one write of the bytes and a flush of `System.out`.
 5. **The flush hook** of section 10, point 7.
 6. **The native writes.** `cnWrite(out, bytes, n)` calls `out.write(bytes, 0, n)` and `out.flush()`. A trap line is one write to `System.err` (`cnErrLine`). The runtime never calls `println` (`../language/execution.md`, section 3.7).
@@ -2738,7 +2740,7 @@ fun cnCharIn(c: Int): Int {
     return c
 }
 
-fun <T> cnListIn(x: List<T>): MutableList<T> = if (x is MutableList<*>) x as MutableList<T> else ArrayList<T>(x)
+fun <T> cnListIn(x: List<T>): MutableList<T> = if (x is MutableList<*> && x is RandomAccess) x as MutableList<T> else ArrayList<T>(x)
 
 fun <K, V> cnMapIn(x: Map<K, V>): MutableMap<K, V> = if (x is MutableMap<*, *>) x as MutableMap<K, V> else LinkedHashMap<K, V>(x)
 
@@ -3027,7 +3029,7 @@ The JSON codec of the runtime (STD3; `../language/prelude-and-std.md`, section 1
 | its functions | `cnCopyJsonValue(x: CnJsonValue): CnJsonValue`, `cnJsonValueEq(a: CnJsonValue, b: CnJsonValue): Boolean`, `cnShowJsonValue(x: CnJsonValue): String`, `cnShowJsonValueInto(out: StringBuilder, x: CnJsonValue)`, `cnJsonwValue(w: CnJsonWriter, x: CnJsonValue)`, `cnJsonrValue(r: CnJsonReader): CnJsonValue` | section 6.7; the codec of `json.Value` (CD-prelude-31) |
 | `CnJsonWriter` | `class CnJsonWriter` with `writeNull()`, `writeBool(x: Boolean)`, `writeWhole(x: Long)` and its overloads for `Int`, `Short`, `Byte`, `UInt`, `UShort`, `UByte`, `writeWholeText(x: Long)`, `writeWholeText(x: ULong)`, `writeFloat(x: Double)`, `writeFloat(x: Float)`, `writeChar(x: Int)`, `writeString(x: String)`, `beginObject()`, `key(name: String)`, `endObject()`, `beginArray()`, `endArray()`, `finish(): String` | the writer operations of `../toolchain/ir.md`, section 7.4; the writer writes each `,`; `writeFloat` writes `null` for a NaN and the infinities and the text of section 8 otherwise (`-0.0` is `0`) |
 | `cnJsonQuote` | `fun cnJsonQuote(out: StringBuilder, s: String)` | a string with the escapes of `../language/prelude-and-std.md`, section 17.3 (CD-prelude-24) |
-| `CnJsonReader` | `class CnJsonReader(val text: String)` with `readNull(): Boolean`, `readBool(): Boolean`, `readWhole(lo: Long, hi: Long): Long`, `readI64(): Long`, `readU64(): ULong`, `readFloat(): Double`, `readChar(): Int`, `readString(): String`, `readObject(): Boolean`, `nextKey(): String?`, `nextMapKey(): String?`, `readArray(): Boolean`, `nextElem(): Boolean`, `skip()`, `findKind(): String?`, `fail(message: String)`, `failMember(name: String, message: String)`, `takeError(): CnJsonError?`, `putError(e: CnJsonError)`, `absent(name: String): CnJsonReader`, `finish(): CnJsonError?` | the reader operations of `../toolchain/ir.md`, section 7.4, with `failMember` for `FailMember` (section 6.5, rule 3; CD-kotlin-18); `findKind()`, `nextMapKey()` and `putError` have the meaning of `FindKind`, `NextMapKey` and `PutError` in that section; `readI64` and `readU64` are `ReadWholeText` with `unsigned` false and true; `finish` checks that only white space follows the value and gives the kept error. No operation traps or leaves the function |
+| `CnJsonReader` | `class CnJsonReader(private val text: String)`, which keeps two `IntArray`s with one entry for each value of the text (its first unit, and the value after its parts or the unit after its end), with `readNull(): Boolean`, `readBool(): Boolean`, `readWhole(lo: Long, hi: Long): Long`, `readI64(): Long`, `readU64(): ULong`, `readFloat(): Double`, `readChar(): Int`, `readString(): String`, `readObject(): Boolean`, `nextKey(): String?`, `nextMapKey(): String?`, `readArray(): Boolean`, `nextElem(): Boolean`, `skip()`, `findKind(): String?`, `fail(message: String)`, `failMember(name: String, message: String)`, `takeError(): CnJsonError?`, `putError(e: CnJsonError)`, `absent(name: String): CnJsonReader`, `finish(): CnJsonError?` | the reader operations of `../toolchain/ir.md`, section 7.4, with `failMember` for `FailMember` (section 6.5, rule 3; CD-kotlin-18); `findKind()`, `nextMapKey()` and `putError` have the meaning of `FindKind`, `NextMapKey` and `PutError` in that section; `readI64` and `readU64` are `ReadWholeText` with `unsigned` false and true; `finish` checks that only white space follows the value and gives the kept error. No operation traps or leaves the function |
 | `cnJsonUnknown` | `fun cnJsonUnknown(kind: String): String`, and the overload `fun cnJsonUnknown(t: Long): String` | `unknown variant ` and the kind as `encode` writes a string; for the overload, `unknown variant ` and the digits |
 | `cnJsonEncode` | `fun <T> cnJsonEncode(x: T, write: (CnJsonWriter, T) -> Unit): String` | `json.encode` |
 | `cnJsonDecode` | `fun <T> cnJsonDecode(text: String, read: (CnJsonReader) -> T): Result<T, CnJsonError>` | `json.decode`: `read`, then `finish`; `Result.Err` with the kept error, or `Result.Ok` with the value |
@@ -3046,7 +3048,7 @@ The part `json` also holds `cn_jsonw_Result` and `cn_jsonr_Result`; these functi
 | Item | Signature | Meaning |
 | --- | --- | --- |
 | `CN_INT_MAX` | `const val CN_INT_MAX: Long = 9007199254740991L` | 2^53 - 1 (NUM1) |
-| checked `int` operations | `cnIntAdd(a: Long, b: Long): Long`, `cnIntSub`, `cnIntMul`, `cnIntDiv`, `cnIntRem`, `cnIntPow` (the same signature) | section 8; `cnIntMul` tests `Math.multiplyHigh` and the range |
+| checked `int` operations | `cnIntAdd(a: Long, b: Long): Long`, `cnIntSub`, `cnIntMul`, `cnIntDiv`, `cnIntRem`, `cnIntPow` (the same signature) | section 8; `cnIntMul` tests `Math.multiplyHigh` and the range; for a second factor from -1024 to 1024 the range test alone is exact, so with a small constant factor the JIT leaves the other test out |
 | index operations | `cnIdxAdd(a: Long, b: Long): Long`, `cnIdxMul`, `cnIdxCheckedAdd`, `cnIdxCheckedMul` | `../language/numbers-and-text.md`, section 3.3.7 |
 | `cnIndex` | `cnIndex(i: Long, n: Int): Int`, `cnIndex(i: Int, n: Int): Int` | the index test: traps with `index out of range` unless `0 <= i < n` |
 | float to `int` | `cnIntFromFloat(x: Double): Long`, `cnRoundHalfUp(x: Double): Double` | traps with `conversion out of range` for a NaN, an infinity and a value outside the range of `int` |
@@ -3648,7 +3650,8 @@ fun main() {
     var xs: MutableList<Long> = one(1L, ::cnSame)
     xs.add(2L)
     var total: Long = 0L
-    for (x in xs) {
+    for (cn_a in 0 until xs.size) {
+        val x: Long = xs[cn_a]
         total = cnIntAdd(total, x)
     }
     cnPrint { cn_o -> cn_o.append(xs.size.toLong()).append(" ").append(total).append(" ").append(xs[cnIndex(1L, xs.size)]) }
@@ -3704,7 +3707,7 @@ Both programs print `2 3 2` and end with the status 0. kotlinc 2.4.10 compiled e
 | `return [x]` (line 2) | `return mutableListOf<T>(cn_p0_copy(x))` | `return cn_p0_list().also { cn_v -> cn_v.add(cn_p0_copy(x)) }` |
 | `let xs = one(1)` (line 6) | `var xs: MutableList<Long> = one(1L, ::cnSame)` | `var xs: CnLongList = CnLongList.of(one(1L, ::cnSame, ::CnLongList))` |
 | `xs.push(2)` (line 7) | `xs.add(2L)` | `xs.push(2L)` |
-| `for (const x of xs)` (line 9) | `for (x in xs) {` | `for (cn_a in 0 until xs.size) {`, then `val x: Long = xs.getAt(cn_a)` |
+| `for (const x of xs)` (line 9) | `for (cn_a in 0 until xs.size) {`, then `val x: Long = xs[cn_a]` | `for (cn_a in 0 until xs.size) {`, then `val x: Long = xs.getAt(cn_a)` |
 | `xs[1]` (line 12) | `xs[cnIndex(1L, xs.size)]` | `xs.getAt(cnIndex(1L, xs.size))` |
 
 `one` is private, so in the plain form it has no list factory (`../toolchain/ir.md`, section 8.5, rule 3). A `public` generic function takes the list factory in both forms, so its native signature does not depend on the switch. The result of `one` is a `MutableList<Long>` by its static type, so `ListOf` converts it at the store into `xs`; the factory made a `CnLongList`, so `of` returns it with no copy.
@@ -3734,7 +3737,7 @@ Both programs print `2 3 2` and end with the status 0. kotlinc 2.4.10 compiled e
 | `array.push` of one value | `xs.push(v)` |
 | a hidden list factory of a primitive element type | `::L` (section 5.6) |
 
-`getAt` and `setAt` test nothing. The printer writes them only after `cnIndex`, or in a loop whose bound is `xs.size`, where the body cannot change the length of `xs` (VAL13). The loops read the element with `getAt`, so no element is boxed: the iterator of a `MutableList` would box each one. Every other operation is the `MutableList` form of section 13; the class implements it with the checks of Canoa (section 12.5, note 1).
+A private `let` of the module whose initializer is an array of literals has the list class too (section 11.6). `getAt` and `setAt` test nothing. The printer writes them only after `cnIndex`, or in a loop whose bound is `xs.size`, where the body cannot change the length of `xs` (VAL13). The loops read the element with `getAt`, so no element is boxed: the iterator of a `MutableList` would box each one. Every other operation is the `MutableList` form of section 13; the class implements it with the checks of Canoa (section 12.5, note 1).
 
 ### 15.5 `&` parameters
 

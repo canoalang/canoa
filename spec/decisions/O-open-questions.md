@@ -165,3 +165,16 @@ Lab L3, the first task of M5 (A3), confirms it or moves the server to the templa
 **Question.** `canoa build` writes the runtime of a target (`cn_rt.ts`, `cn_rt.rs`, `cn_rt.swift`, `cn_rt.kt`) into the project of the user. Under O2 a program that ships them must carry a license notice of Canoa. Is that wanted?
 
 **Proposal.** No. Give the generated output and the runtime files that `canoa build` writes an exception that asks for no notice, as compilers usually do. Until the answer, O2 holds for them.
+
+## O23 — The exclusivity check of module state on Swift
+
+**Question.** C-18 keeps the run-time exclusivity check of Swift on, also for a top-level `let`. With it, the workload module-state misses its budget of 1.5. Does the check stay?
+
+The same generated program at n = 30,000,000, the median of seven runs on a host that is not qualified, against the hand-written reference (0.184 s):
+
+| Build | Time | Ratio |
+| --- | --- | --- |
+| the generated code as it is | 0.772 s | 4.2 |
+| the same code with `-enforce-exclusivity=unchecked` | 0.220 s | 1.2 |
+
+**Proposal.** None is adopted. (a) Keep C-18 and give Swift its own budget for this workload. (b) Mark the storage of module state `@exclusivity(unchecked)`, as the runtime classes are: this needs a proof that no generated code holds a write access to a cell while another access to it starts. Until the answer, C-18 holds and the row stays a miss.

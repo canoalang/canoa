@@ -1912,7 +1912,7 @@ use canoa_base::Platform;
 
 /// One bit for each part of the runtime that a module uses (TGT6). The printer sets the bits.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub struct RuntimeNeeds(pub u64);
+pub struct RuntimeNeeds(pub u128);
 
 /// The result of printing one module for one target. No diagnostics: a printer cannot fail.
 pub struct Output { pub files: Vec<OutputFile>, pub meta: ModuleMeta }

@@ -301,11 +301,11 @@ Each loop `L` has a head node, a body and an exit. Its **trip bound** `T(L)` is 
 2. Analyse the body from `H`, with the true edge of the loop condition for a `while`. Nested loops are analysed to their own fixpoint inside this step. Let `B` be the join of the states at the end of the body and at each `continue` of `L`.
 3. For each tracked variable `v`:
    - If `v` is an accumulator of `L` and `T(L)` is bounded: let `A(v) = [E(v).lo + T(L) * D(v).lo, E(v).hi + T(L) * D(v).hi] ∩ FULL`. If `A(v)` lies inside `H(v)`, `v` is stable. Otherwise, if `count(v) < 2`, set `H(v) := hull(H(v), A(v))` and add 1 to `count(v)`; else **widen** `v`.
-   - Otherwise: let `N(v) = hull(E(v), B(v))`. If `N(v)` lies inside `H(v)`, `v` is stable. Otherwise widen `v`.
+   - Otherwise: let `N(v) = hull(E(v), B(v))`. If `N(v)` lies inside `H(v)`, `v` is stable. Otherwise, if `count(v) < 2`, set `H(v) := hull(H(v), N(v))` and add 1 to `count(v)`; else **widen** `v`. So a variable that each pass brings back into a range keeps that range: the `h` of `h = (h * 31 + x) % 1000000007` is `[-1000000006, 1000000006]`, and `h * 31` is proved in 53 bits.
    - **Widen** `v`: when `N(v).lo < H(v).lo` (or `A(v).lo < H(v).lo`), set `H(v).lo := -MAX`; when the upper bound grew, set `H(v).hi := MAX`.
 4. If every variable is stable, stop. Otherwise go to step 2.
 
-Each variable takes at most two accumulator steps and then moves each bound at most one time to `-MAX` or `MAX`, so the loop ends. The interval of an `int` variable never leaves `FULL`, because every operation that writes it is checked or proved; so the clamp of `A(v)` to `FULL` is correct.
+Each variable takes at most two such steps and then moves each bound at most one time to `-MAX` or `MAX`, so the loop ends. The interval of an `int` variable never leaves `FULL`, because every operation that writes it is checked or proved; so the clamp of `A(v)` to `FULL` is correct.
 
 **The exit.** The state after `L` is the join of `H` refined by the false edge of the condition (for a `while`; for a `for`, `H` itself) and the states at each `break` of `L`.
 
@@ -641,6 +641,7 @@ These tables are normative for the emitters (NUM, the NUM table). The checked fo
 | `a - b` | `In32` | `((a - b) \| 0)` | `a.wrapping_sub(b)` | `(a &- b)` | `(a - b)` |
 | `a - b` | `In53` | `(a - b)` | `a.wrapping_sub(b)` | `(a &- b)` | `(a - b)` |
 | `a * b` | `Checked` | `(cn_t = Math.imul(a, b), cn_t !== (cn_p = a * b) && ((cn_p > MAX \|\| cn_p < -MAX) && cn_overflowTrap(), cn_t = cn_p), cn_t)` | `cn_rt::int_mul(a, b)` | `cnIntMul(a, b)` | `cnIntMul(a, b)` |
+| `a * n`, `n * a` with a literal `n > 0` | `Checked` | `(cn_t = a * n, cn_t !== (cn_t \| 0) && (cn_t > MAX \|\| cn_t < -MAX) && cn_overflowTrap(), cn_t)`; in index position with `cn_indexTrap()` | the row of `a * b` | the row of `a * b` | the row of `a * b` |
 | `a * b` | `Checked`, in index position | `(cn_t = Math.imul(a, b), cn_t !== (cn_p = a * b) && ((cn_p > MAX \|\| cn_p < -MAX) && cn_indexTrap(), cn_t = cn_p), cn_t)` | `cn_rt::idx_checked_mul(a, b)` | `cnIdxCheckedMul(a, b)` | `cnIdxCheckedMul(a, b)` |
 | `a * b` | `In32` | `Math.imul(a, b)` | `a.wrapping_mul(b)` | `(a &* b)` | `(a * b)` |
 | `a * b` | `In53` | `(a * b + 0)`; `(a * b)` when `nonNegative` | `a.wrapping_mul(b)` | `(a &* b)` | `(a * b)` |
@@ -671,7 +672,7 @@ Notes on the rows:
 - **Why `+` needs one test on Rust, Swift and Kotlin.** Two values in the range add to less than 2^54, so the 64-bit `+` never wraps and one range test is exact. A product can wrap 64 bits and land in the range (`2^53 * 2^12` is 0 after wrapping), so `int_mul` tests the 64-bit overflow first (`checked_mul`, `multipliedReportingOverflow`, `Math.multiplyHigh`) and then the range.
 - **The index functions** (section 3.3.7; NUM1). `idx_checked_add` and `idx_checked_mul` (Swift and Kotlin `cnIdxCheckedAdd`, `cnIdxCheckedMul`) are `int_add` and `int_mul` with the trap `index out of range` in place of `integer overflow`. `idx_add` and `idx_mul` (`cnIdxAdd`, `cnIdxMul`) test only the 64-bit word, and trap with `index out of range` when it overflows. None of them relies on a native overflow trap.
 - **Why the TypeScript test is exact.** An exact result outside the range rounds to a `number` outside the range, because rounding is monotone and 2^53 is a `number`. The test `cn_t !== (cn_t | 0)` is true for every value outside the int32 range, so the two comparisons run only for large values.
-- **`-0` in TypeScript.** `0 - a` is never `-0`. `Math.imul` never gives `-0`. In the `Checked` product, `cn_p` is used only when it is not an int32, so it is not zero. `a * b + 0`, `a % b + 0`, `Math.trunc(..) + 0` and `cn_t + 0` turn `-0` into `0`. A form marked `nonNegative` cannot give `-0`.
+- **`-0` in TypeScript.** `0 - a` is never `-0`. `Math.imul` never gives `-0`. In the `Checked` product, `cn_p` is used only when it is not an int32, so it is not zero. A product with a positive literal is `-0` only when the other factor is `-0`, and no `int` is. `a * b + 0`, `a % b + 0`, `Math.trunc(..) + 0` and `cn_t + 0` turn `-0` into `0`. A form marked `nonNegative` cannot give `-0`.
 - **`int_div`, `int_rem`** test `b == 0` and trap with `division by zero`, then divide natively. `MIN.div(-1)` cannot occur for `int`.
 - **`Math.trunc(a / b)` and `(a / b) | 0` are exact** for two `int` operands: when the quotient is not whole, its distance to the next whole number is at least `1 / abs(b)`, and the rounding error of `a / b` is below that, because `abs(a) < 2^53`.
 - **`int_from_float`, `cnIntFromFloat`** trap with `conversion out of range` unless `-MAX <= x <= MAX` (false for NaN), then convert (`x as i64`, `Int(x)`, `x.toLong()`). The argument is already whole, except in the Kotlin row of `Math.trunc`, where the conversion truncates. There the test on the value before the truncation gives the same answer, because a `float` with a fraction is below 2^52 in magnitude.
@@ -733,7 +734,7 @@ Notes on the rows:
 | `a * b` | `K_T(Math.imul(a, b))` | `K_T(a * b)` | `a.wrapping_mul(b)` | `(a &* b)` | wide: `(a * b)`; narrow: `(a * b).toT()` |
 | `-a` | `K_T(-a)` | `K_T(-a)` | `a.wrapping_neg()` | `(0 &- a)` | `Int`, `Long`: `(-a)`; `UInt`: `(0u - a)`; `ULong`: `(0uL - a)`; `Byte`, `Short`: `(-a).toT()`; `UByte`, `UShort`: `(0u - a).toT()` |
 | `~a` | `K_T(~a)` | `K_T(~a)` | `(!a)` | `(~a)` | `Byte`, `Short`: `a.toInt().inv().toT()`; the others: `a.inv()` |
-| `a & b`, `a \| b`, `a ^ b` | `K_T(a & b)`, `K_T(a \| b)`, `K_T(a ^ b)` | the same | `(a & b)`, `(a \| b)`, `(a ^ b)` | `(a & b)`, `(a \| b)`, `(a ^ b)` | `Byte`, `Short`: `(a.toInt() and b.toInt()).toT()` (and `or`, `xor`); the others: `(a and b)`, `(a or b)`, `(a xor b)` |
+| `a & b`, `a \| b`, `a ^ b` | `K_T(a & b)`, `K_T(a \| b)`, `K_T(a ^ b)` | `(a & b)`, `(a \| b)`, `(a ^ b)`: two values in the range of `i64` or `u64` give a value in the range | `(a & b)`, `(a \| b)`, `(a ^ b)` | `(a & b)`, `(a \| b)`, `(a ^ b)` | `Byte`, `Short`: `(a.toInt() and b.toInt()).toT()` (and `or`, `xor`); the others: `(a and b)`, `(a or b)`, `(a xor b)` |
 | `a << n` | `K_T(a << C)` | `K_T(a << C)` | `a.wrapping_shl(C)` | `(a &<< C)` | wide: `(a shl C)`; narrow: `(a.toInt() shl (C and (w - 1))).toT()` |
 | `a >> n` | signed: `(a >> C)`; unsigned: `(a >>> C)` | `(a >> C)` | `a.wrapping_shr(C)` | `(a &>> C)` | wide: `(a shr C)`; `Byte`, `Short`: `(a.toInt() shr (C and (w - 1))).toT()`; `UByte`, `UShort`: `(a.toInt() ushr (C and (w - 1))).toT()` |
 | `a.div(b)` | `(b === 0 && cn_divTrap(), Q)` | `(b === 0n && cn_divTrap(), Q)` | `cn_rt::wrap_div(a, b)` | `cnWrapDiv(a, b)` | `cnDiv(a, b)` |
@@ -1004,7 +1005,7 @@ The native parser after the scan:
 
 | | TypeScript | Rust | Swift | Kotlin |
 | --- | --- | --- | --- | --- |
-| `int.parse` | `cn_parseInt(text)`: the scan, then `Number(text) + 0` (so `-0` gives `0`) and the range test | `cn_rt::parse_int(text)`: the scan, then `text.parse::<i64>()` and the range test; an overflow of `i64` is `null` | `cnParseInt(text)`: the scan, then `Int(text)` and the range test | `cnParseInt(text)`: the scan, then `text.toLongOrNull()` and the range test |
+| `int.parse` | `cn_parseInt(text)`: the scan adds up the digits, which is exact up to 15 of them; for a longer text, `Number(text)`; then `+ 0` (so `-0` gives `0`) and the range test | `cn_rt::parse_int(text)`: the scan, then `text.parse::<i64>()` and the range test; an overflow of `i64` is `null` | `cnParseInt(text)`: the scan, then `Int(text)` and the range test | `cnParseInt(text)`: the scan, then `text.toLongOrNull()` and the range test |
 | `float.parse` | `cn_parseFloat(text)`: the three names, the scan, then `Number(text)` | `cn_rt::parse_float(text)`: the three names, the scan, then `text.parse::<f64>()` | `cnParseFloat(text)`: the three names, the scan, then `Double(text)` | `cnParseFloat(text)`: the three names, the scan, then `java.lang.Double.parseDouble(text)` |
 
 In TypeScript the range test of `int.parse` on `Number(text)` is exact: a text whose value is above MAX rounds to a `number` of at least 2^53, because rounding is monotone and 2^53 is a `number`; so it fails the test. The scan also excludes every text for which `Number` would give a value that is not whole.
@@ -1613,11 +1614,11 @@ Here `html` is a builder; `html += row(name, count)` calls `cn_row_into(&mut htm
 
 | Canoa | TypeScript | Rust | Swift | Kotlin |
 | --- | --- | --- | --- | --- |
-| the type | `{ s: string }` | `String` | `CnWriter` | `StringBuilder` |
-| `TextWriter()` | `{ s: "" }` | `String::new()` | `CnWriter()` | `StringBuilder()` |
-| `w.write(e)` | `w.s += e;` | the parts of `e` into `w` | the parts of `e` into `w` | the parts of `e` into `w` |
-| `w.toString()` | `w.s` | `w.clone()`; at the last use of `w`: `w` (a move) | `w.toString()` (a copy); with the mark `consuming` (the last use of `w`): `w.finish()`, which copies the bytes too (STR4) | `w.toString()` (a copy) |
-| a copy `const w2 = w` | `{ s: w.s }` | `w.clone()` | `w` (a value type; the buffer is copied on write) | `StringBuilder(w)` |
+| the type | `CnTextWriter` | `String` | `CnWriter` | `StringBuilder` |
+| `TextWriter()` | `cn_writer()` | `String::new()` | `CnWriter()` | `StringBuilder()` |
+| `w.write(e)` | `cn_append(w, e);` | the parts of `e` into `w` | the parts of `e` into `w` | the parts of `e` into `w` |
+| `w.toString()` | `cn_written(w)` | `w.clone()`; at the last use of `w`: `w` (a move) | `w.toString()` (a copy); with the mark `consuming` (the last use of `w`): `(consume w).finish()`, which releases the parts of the buffer while it writes the `String` (STR4) | `w.toString()` (a copy) |
+| a copy `const w2 = w` | `cn_writer(w)` | `w.clone()` | `w` (a value type; the buffer is copied on write) | `StringBuilder(w)` |
 | an `&w` parameter | the object itself | `&mut String` | `inout CnWriter` | the object itself |
 
 The argument of `w.write` is an append position (11.3). A template there is pushed part by part, with no temporary string (STR4).
@@ -1630,7 +1631,7 @@ The argument of `w.write` is an append position (11.3). A template there is push
 - `write(_ s: String)` and `write(_ s: Substring)` copy the UTF-8 bytes of `s` (through `withUTF8` on the contiguous storage).
 - `write(_ c: Unicode.Scalar)` writes the UTF-8 encoding of `c`.
 - `write(_ n: Int)`, `write(_ n: Int64)`, `write(_ n: UInt64)` write the decimal digits (7.1) without an intermediate `String`.
-- `consuming func finish() -> String` builds one `String` from the bytes with `String(unsafeUninitializedCapacity:initializingUTF8With:)` and ends the writer; a template as a value (11.1) calls it one time, at its end. `toString() -> String` builds the same `String` and leaves the writer as it was; a read of a builder (11.2) and `w.toString()` of a `TextWriter` (11.4) call it. A read that ends the writer calls `finish()` in place of `toString()`: a read of a builder with the store mark `move`, and `w.toString()` with the mark `consuming`. These marks stand only on the last use of the writer (`values-and-ownership.md`, section 9.2; `../toolchain/ir.md`, section 11.4, row 18). The bytes are valid UTF-8, because every write writes whole scalars.
+- `consuming func finish() -> String` builds one `String` from the bytes with `String(unsafeUninitializedCapacity:initializingUTF8With:)` and ends the writer; a template as a value (11.1) calls it one time, at its end. A buffer above 1 MiB that no other writer shares goes into the `String` part by part, from its end, and each part is released at once, so a long text does not stand in memory two times. `toString() -> String` builds the same `String` and leaves the writer as it was; a read of a builder (11.2) and `w.toString()` of a `TextWriter` (11.4) call it. A read that ends the writer calls `finish()` in place of `toString()`: a read of a builder with the store mark `move`, and `w.toString()` with the mark `consuming`. These marks stand only on the last use of the writer (`values-and-ownership.md`, section 9.2; `../toolchain/ir.md`, section 11.4, row 18). The bytes are valid UTF-8, because every write writes whole scalars.
 
 ### 11.6 The flattening read of TypeScript
 

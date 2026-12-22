@@ -673,7 +673,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-ts-37 | 11.6 | `cn_error(e)` gives `{ name: e.name, message: e.message }` for an `Error` ... |
 | CD-ts-38 | 11.7 | The test entry `cn_test.ts` imports the modules as `cn_m1`, `cn_m2`, ... and lists each test with its name, file and line |
 | CD-ts-39 | 12.1, 17.1 | The runtime text depends only on the platform, through the line `const cn_server: boolean = true;` |
-| CD-ts-40 | 12.1, 19.3 | The runtime holds every item of section 12, used or not |
+| CD-ts-40 | 12.1, 19.3 | A build on disk writes the runtime items that the build unit uses; a loader and the conformance build write every item |
 | CD-ts-41 | 12.10 | The strict Base64 decoder, with no `atob` |
 | CD-ts-42 | 7.12, 12.13, 13 | `cn_pushAll`, `cn_spliceAll` and `cn_concatAll` for spread parts of `push`, `unshift`, `splice` and `concat` |
 | CD-ts-43 | 14.2 | A record conversion reads each field that it reads two times into a typed local `cn_f<n>` ... |

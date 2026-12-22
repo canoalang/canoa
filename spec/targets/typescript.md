@@ -249,7 +249,7 @@ Indentation is two spaces. Each statement ends with `;`. Strings use double quot
 
 ### 3.7 The name space of a conformance case
 
-With `EmitOptions::namespace` set (TEST1; `../toolchain/testing.md`, section 6.3), every file of the case stands under `cases/<id>/`, including its host files and the modules of its `ts:./` imports. Every import of the runtime names `cn_rt.ts` at the root of the native project by a relative path. The runtime already holds every item (CD-ts-40); its text depends only on the platform (CD-ts-39), which the runner fixes to `node`.
+With `EmitOptions::namespace` set (TEST1; `../toolchain/testing.md`, section 6.3), every file of the case stands under `cases/<id>/`, including its host files and the modules of its `ts:./` imports. Every import of the runtime names `cn_rt.ts` at the root of the native project by a relative path. The conformance build writes a runtime with every item (CD-ts-40), so all the cases share one text; it depends only on the platform (CD-ts-39), which the runner fixes to `node`.
 
 ## 4. Type mapping
 
@@ -287,7 +287,7 @@ Every Canoa type has one TypeScript type (FFI9; TGT2). The printer writes the ty
 | `Task<T>` | `CnTask<T>` | section 10 |
 | `Result<T, E>` | `CnResult<T, E>` | `{ kind: "Ok", value }` or `{ kind: "Err", error }` |
 | `Error` | `CnError` | `{ name, message }`, never changed (ERR5) |
-| `TextWriter` | `CnTextWriter` | `{ s: string }` (STR4) |
+| `TextWriter` | `CnTextWriter` | `{ s: string; t: string; u: number }` (STR4; section 12.8) |
 | `Range` | `CnRange` | `{ first, last, stride }` (section 12.9) |
 | `json.Value` | `CnJsonValue` | section 12.10 |
 | `json.JsonError` | `CnJsonError` | section 12.10 |
@@ -1541,9 +1541,9 @@ The `break cn_l1;` is left out when the arm does not complete. A labeled block t
 | `` `text ${e} text` `` | a template literal with the holes of `../language/numbers-and-text.md`, section 11.1: `${e}` for a number, a `bool` and a `string`; `${String.fromCodePoint(e)}` for a `char`; `${e ?? "null"}` for the optional of a number, a `bool` or a `string`; `${e === undefined ? "null" : String.fromCodePoint(e)}` for the optional of a `char`, with a simple `e` (row 20 of `legalize`); `${f(args)}`, `${x.toFixed(d)}` and `${xs.join(sep)}` for these calls that return `string`; `${cn_show_T(e)}` for every other type |
 | `string(x)` | the template `` `${x}` `` (`../language/numbers-and-text.md`, section 11.1), printed by rule 1 |
 | `s += e` on a builder | `s += e;` (on TypeScript `legalize` sets `Plain` on every builder: row 19) |
-| `TextWriter()` | `{ s: "" }` |
-| `w.write(e)` | `w.s += <the text of e>;` |
-| `w.toString()` | `w.s` |
+| `TextWriter()` | `cn_writer()` |
+| `w.write(e)` | `cn_append(w, <the text of e>);` |
+| `w.toString()` | `cn_written(w)` |
 | `print(e)` | `cn_print(<the text of e>)` (section 12.3), where the text of `e` is the template `` `${e}` `` (`../language/numbers-and-text.md`, section 13.2) printed by rule 1: `cn_print(s)`, ``cn_print(`${n}`)``, `cn_print(cn_show_8(byTag))` |
 
 1. **One hole and no text.** A template whose only part is one hole prints as the expression of that hole, with no template literal, when that expression has the TypeScript type `string`: `e` for a `string`, `String.fromCodePoint(e)` for a `char`, `e ?? "null"` for the optional of a `string`, `e === undefined ? "null" : String.fromCodePoint(e)` for the optional of a `char`, and the call itself for a call that returns `string` (a Canoa function, `x.toFixed(d)`, `xs.join(sep)`, `cn_show_T(e)`, `cn_inner_T(e)`, the hidden text functions `cn_p<i>_show(e)` and `cn_p<i>_inner(e)`, and the inner texts `cn_quote(e)` and `cn_quoteChar(e)` of a derived item). A hole of a number or a `bool`, or of the optional of a number or a `bool`, keeps the template literal (`` `${n}` ``, `` `${o ?? "null"}` ``), because the expression itself is not a `string` and `tsc` rejects it where a `string` is needed (TS2322). So `string(x)` (row 115 of section 13), the text of `print` and the templates that row 19 of `legalize` leaves with one hole (`out += item(name)`) print alike (`../toolchain/ir.md`, section 11.4, row 19; ruling R5-016). (CD-ts-18)
@@ -1606,6 +1606,7 @@ The number forms are those of `../language/numbers-and-text.md`: the operator ta
 | --- | --- | --- |
 | checked add | `(byTag.get(tag) ?? 0) + 1` | `(cn_t1 = (byTag.get(tag) ?? 0) + 1, cn_t1 !== (cn_t1 \| 0) && (cn_t1 > 9007199254740991 \|\| cn_t1 < -9007199254740991) && cn_overflowTrap(), cn_t1)` |
 | checked add in index position | `xs[i + k]` | `xs[cn_t1 = i + k, cn_t1 !== (cn_t1 \| 0) && (cn_t1 > 9007199254740991 \|\| cn_t1 < -9007199254740991) && cn_indexTrap(), cn_t1] ?? cn_indexTrap()`: the index is the form of the checked add with `cn_indexTrap()` in place of `cn_overflowTrap()` (NUM1; `../language/numbers-and-text.md`, sections 3.3.7 and 6.1), with no pair of parentheses inside `[ ]` (section 3.6); the checked `*` in index position changes its trap in the same way |
+| checked multiply by a positive literal | `a * 7` | `(cn_t1 = a * 7, cn_t1 !== (cn_t1 \| 0) && (cn_t1 > 9007199254740991 \|\| cn_t1 < -9007199254740991) && cn_overflowTrap(), cn_t1)`: the product is never `-0`, so the form of `+` serves (`../language/numbers-and-text.md`, section 6.1) |
 | checked multiply | `a * b` | `(cn_t1 = Math.imul(a, b), cn_t1 !== (cn_t2 = a * b) && ((cn_t2 > 9007199254740991 \|\| cn_t2 < -9007199254740991) && cn_overflowTrap(), cn_t1 = cn_t2), cn_t1)` in a function with no other temporary: `cn_t1` is the scratch local `t` and `cn_t2` the scratch local `p` of the table, both with the prefix `T` (`../toolchain/ir.md`, sections 9.4 and 11.4, row 20) |
 | an add that the interval analysis proves (`In53`, `In32`) | `n + 1`, `i + 1` | `(n + 1)`, `((i + 1) \| 0)` |
 | index read | `items[0]` | `(items[0] ?? cn_indexTrap())` |
@@ -1631,7 +1632,7 @@ The ownership pass writes its marks into the IR (`../language/values-and-ownersh
 | `move` | the value |
 | `alias(place)` | the value: the new name refers to the same object |
 | `share` | the value |
-| `copy(reason, targets)` on an owned type | the copy entry of `FileIr::copy_fns`: `cn_copy_T(e)`, `cn_copy_<n>(e)`, the hidden `cn_p<i>_copy(e)` for a type parameter, `cn_copy_CnTextWriter(e)` for a `TextWriter` |
+| `copy(reason, targets)` on an owned type | the copy entry of `FileIr::copy_fns`: `cn_copy_T(e)`, `cn_copy_<n>(e)`, the hidden `cn_p<i>_copy(e)` for a type parameter, `cn_writer(e)` for a `TextWriter` |
 | `copy(...)` on a shared or plain type | the value (`../toolchain/ir.md`, section 12.4) |
 | `view` | the value |
 | `copy-before(reason)` | the copy entry, at the argument |
@@ -1732,7 +1733,7 @@ The printer writes the function on several lines, as every function (section 19.
 
 | Step | Where |
 | --- | --- |
-| 1, the mark and the terminal test | `cn_start`: `cn_underMain = true`; on a server platform `cn_tty = isatty(1)` of `node:tty`, one time |
+| 1, the mark and the terminal test | `cn_start`: `cn_underMain = true`; on a server platform the terminal test of point 2, one time |
 | 2, the handlers | `cn_start`: on a server platform `exit` runs `cn_flush`, and `uncaughtException` and `unhandledRejection` run `cn_mainTrap`; in a browser the `error` and `unhandledrejection` events of `globalThis` run `cn_mainTrap` |
 | 3, the isolate | the realm of the module: nothing to print |
 | 4, the arguments | `cn_args()`: `process.argv.slice(2)`, each element with `toWellFormed()`, on a server platform, `[]` in a browser, a library and a test program |
@@ -1743,7 +1744,7 @@ The printer writes the function on several lines, as every function (section 19.
 | 9 to 12, the end | `cn_end` sets `process.exitCode` to the status, or 70 after an unobserved trap; the timer is cleared when `main` has returned and `live` is 0 |
 
 1. `cn_start(true)` arms the keep-alive timer `setInterval(cn_noop, 2147483647)` at once; `cn_start(false)` arms it only when a task is spawned. `cn_spawn` arms it whenever `live` goes from 0 to 1 and it is not armed. This is the rule of ASY6 and of `../language/execution.md`, section 3.6, step 5. Before the first `spawn` under a `main` that is not `async`, only synchronous code of `main` runs, so the timer cannot keep anything alive, and `cn_end` clears it at the end of `main` when `live` is 0. So TypeScript does not read whether the program uses async, and `EmitOptions::uses_async` is false on TypeScript. (CD-ts-31)
-2. The terminal test uses `isatty(1)` of `node:tty`, not `process.stdout.isTTY`: reading `process.stdout` makes Node create the stream object, which can switch a pipe to non-blocking mode. The test is the one of STR7: made one time, when `cn_main` starts. (CD-ts-32)
+2. The terminal test uses `isatty(1)` of `node:tty`, not `process.stdout.isTTY`: reading `process.stdout` makes Node create the stream object, which can switch a pipe to non-blocking mode. The test is the one of STR7: made one time, when `cn_main` starts. It first asks `fstatSync(1)` of `node:fs`, which `print` needs in any case: only a character device can be a terminal, so a program whose output is a file or a pipe never loads `node:tty`. When `fstatSync` throws, `isatty(1)` decides. (CD-ts-32)
 3. The runtime installs no handler for `SIGINT` or `SIGTERM` (`../language/execution.md`, section 3.8).
 4. `process.exit(code)` prints `cn_exit(code)`: a code outside `0..=255` is the conversion trap; otherwise the runtime flushes standard output and calls `process.exit(code)`.
 
@@ -1877,7 +1878,7 @@ export function cn_test_main(): void {
 The runtime is one module, `cn_rt.ts`, for each build unit (TGT6). Its place and its specifier in each layout are section 3.2. It starts with the header line `// Generated by canoa from canoa.json. Do not edit.`
 
 1. Its text depends only on the platform: the only line that differs is `const cn_server: boolean = true;`, which is `false` for the platform `browser` (CD-ts-39).
-2. The runtime holds every item of this section, used or not: the Bun loader asks for the runtime before it compiles the first module (`../toolchain/npm-and-vite.md`, section 7), so the text cannot depend on which items the modules use. A bundler drops the exports that no module imports. So no part is written only when used. (CD-ts-40)
+2. A build that writes files gives the runtime only the items that the build unit uses: `RuntimeNeeds` has one bit for each item that a module imports, `canoa test` adds `cn_runTests`, and the text keeps each item that a kept item names. Every exported type and `cn_isTrap` stay, because a host may import them. Two builds write every item, used or not. In memory (the Vite plugin and the Bun loader), the loader asks for the runtime before it compiles the first module (`../toolchain/npm-and-vite.md`, section 7), so the text cannot depend on the modules; there a bundler drops the exports that no module imports. The conformance build shares one runtime between its cases. (CD-ts-40)
 3. The runtime has no class, no `#private` field and no `instanceof` on a type of its own (TGT2). It needs no npm package and no type package (section 2.3).
 4. TypeScript needs no map and no set of its own: the keys of `Map` and `Set` are hashable simple types, whose native equality is Canoa equality (TYP5). The runtime declares no `CnMap`, `CnSet` and `CnTuple2` to `CnTuple6`; these names of `../language/interop.md`, section 9.5 belong to other targets.
 
@@ -2290,9 +2291,23 @@ export function cn_intPow(a: number, b: number): number {
   }
   return r + 0;
 }
-export type CnTextWriter = { s: string };
-export function cn_copy_CnTextWriter(w: CnTextWriter): CnTextWriter {
-  return { s: w.s };
+/** The text is `s + t`. */
+export type CnTextWriter = { s: string; t: string; u: number };
+export function cn_writer(from?: CnTextWriter): CnTextWriter {
+  return { s: from === undefined ? "" : cn_written(from), t: "", u: 0 };
+}
+export function cn_append(w: CnTextWriter, text: string): void {
+  w.t += text;
+  if (w.t.length > 16384) {
+    w.u = w.t.charCodeAt(0);
+    w.s += w.t;
+    w.t = "";
+  }
+}
+export function cn_written(w: CnTextWriter): string {
+  w.s += w.t;
+  w.t = "";
+  return w.s;
 }
 export type CnRange = { readonly first: number; readonly last: number; readonly stride: number };
 export function cn_range(a: number, b: number, closed: boolean): CnRange {
@@ -2448,10 +2463,10 @@ Rules for every row:
 | 13 | `result.err` | `cn_resultErr(r)` | `cn_resultErr` |
 | 14 | `type.Task` | the type `CnTask<T>` | `CnTask` |
 | 15 | `task.all` | `cn_all(ts)`, with the `await` of the source (section 10) | `cn_all` |
-| 16 | `type.TextWriter` | the type `CnTextWriter` | `CnTextWriter`, `cn_copy_CnTextWriter` |
-| 17 | `textwriter.construct` | `{ s: "" }` | none |
-| 18 | `textwriter.write` | `w.s += <text of x>;` (section 7.9) | none |
-| 19 | `textwriter.toString` | `w.s` | none |
+| 16 | `type.TextWriter` | the type `CnTextWriter` | `CnTextWriter`, `cn_writer` |
+| 17 | `textwriter.construct` | `cn_writer()` | `cn_writer` |
+| 18 | `textwriter.write` | `cn_append(w, <text of x>);` (section 7.9) | `cn_append` |
+| 19 | `textwriter.toString` | `cn_written(w)` | `cn_written` |
 | 20 | `type.Bytes` | the type `Uint8Array` | `cn_bytesEq`, `cn_jsonw_CnBytes`, `cn_jsonr_CnBytes` |
 | 21 | `bytes.from` | `Uint8Array.from(xs)` | none |
 | 22 | `bytes.toArray` | `Array.from(b)` | none |
@@ -3445,7 +3460,7 @@ CnHost, CnProcess, CnFs, CnTty, CnTest (types)
 
 This list is the closure of the imported items over the text of section 12: an item is in it when the text of an item already in the list names it.
 
-The runtime holds every item of section 12 (CD-ts-40); a bundler drops the exports that no module imports.
+The runtime of a build on disk holds only this closure, the exported types and the items of a host (CD-ts-40); the runtime of a loader holds every item of section 12, and a bundler drops the exports that no module imports.
 
 ### 19.4 Commands and results
 
@@ -3541,7 +3556,7 @@ Each row is a point that the decisions and the foundation chapters leave open, w
 | CD-ts-29 | Lowering hoists the stored parts of a `Spawn` into temporaries `cn_t<n>` (ir.md 9.5). | execution.md 7.3 stores the arguments at the `spawn`, and 7.9 prints a numbered temporary; an arrow reads a variable only when it runs, and a numbered temporary cannot clash with a second `spawn` (ruling R5-027). | 10 |
 | CD-ts-30 | The texts of `cn_main` for the eight forms of `main`. | MOD3 fixes the signature, not the body. | 11.1 |
 | CD-ts-31 | `cn_start(true)` arms the timer at once; `cn_start(false)` lets `cn_spawn` arm it, as ASY6 says. | Before the first `spawn` under a `main` that is not `async` only synchronous code runs, so the process lifetime is the same, and the printer of the entry module reads no fact of another module (ruling R5-028). | 11.1 |
-| CD-ts-32 | The terminal test is `isatty(1)` of `node:tty`. | Reading `process.stdout` can switch a pipe to non-blocking mode. | 11.1 |
+| CD-ts-32 | The terminal test is `isatty(1)` of `node:tty`, asked only when `fstatSync(1)` says that the output is a character device. | Reading `process.stdout` can switch a pipe to non-blocking mode. Loading `node:tty` costs start time and memory, and a file or a pipe is never a terminal. | 11.1 |
 | CD-ts-33 | `RtOp::Flush` is `if (cn_outSize !== 0) cn_flush();`, with `cn_outSize` an exported live binding. | One length test when the buffer is empty (L9). | 11.3 |
 | CD-ts-34 | A lazy cell keeps its value in a private `let` with the user name and its state in `cn_cell_x`; a pattern cell uses `cn_state_<first>` and `cn_cell_cn_state_<first>`. | execution.md 4.7 asks for a state field apart from the value; the names come from `../toolchain/ir.md`, section 12.5. | 11.4 |
 | CD-ts-35 | Reads and writes of module state across modules go through `cn_get_<x>` and `cn_set_<x>`. | An ES module cannot assign an imported binding (execution.md 4.7, CD-execution-21). | 11.4 |
@@ -3549,7 +3564,7 @@ Each row is a point that the decisions and the foundation chapters leave open, w
 | CD-ts-37 | `cn_error(e)` gives `{ name: e.name, message: e.message }` for an `Error`, else `{ name: "Error", message: String(e) }`. | interop.md 3.7, rule 5 leaves the exact rule to the target runtime. | 11.6 |
 | CD-ts-38 | The test entry `cn_test.ts` imports the modules as `cn_m1`, `cn_m2`, ... and lists each test with its name, file and line. | The test program needs one table of tests (execution.md 8.3). | 11.7 |
 | CD-ts-39 | The runtime text depends only on the platform, through the line `const cn_server: boolean = true;`. | One text for each platform keeps the runtime byte-stable. | 12.1, 17.1 |
-| CD-ts-40 | The runtime holds every item of section 12, used or not. | The Bun loader asks for the runtime before it compiles a module; a bundler drops unused exports. | 12.1, 19.3 |
+| CD-ts-40 | A build on disk writes the runtime items that the build unit uses; a loader and the conformance build write every item. | Node and Bun load and compile the whole file at each start: with the test of CD-ts-32, the used items brought the memory of numeric-loop-i32 on Node from 1.17 to 1.03 times that of its reference (a host that is not qualified). The Bun loader asks for the runtime before it compiles a module, and there a bundler drops unused exports. | 12.1, 19.3 |
 | CD-ts-41 | The strict Base64 decoder, with no `atob`. | CD-prelude-28 asks for strict input; `atob` accepts white space and missing padding. | 12.10 |
 | CD-ts-42 | `cn_pushAll`, `cn_spliceAll` and `cn_concatAll` for spread parts of `push`, `unshift`, `splice` and `concat`. | The native spread has an engine limit, and the size test must run first. | 7.12, 12.13, 13 |
 | CD-ts-43 | A record conversion reads each field that it reads two times into a typed local `cn_f<n>` first, in field order. | Getters of a foreign value run once and in declaration order. | 14.2 |

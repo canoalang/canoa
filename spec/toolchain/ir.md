@@ -1852,6 +1852,8 @@ The order of the checks and the text of each error are those of `../language/pre
 | `Text` | the type holds a type parameter of the enclosing declaration, a `Map`, `Headers` or `json.Value` | the derived writer with the text writer of the runtime |
 | `Value` | every other type | the derived writer with a value writer of the runtime, which builds a plain value; then `JSON.stringify` of that value |
 
+The compiler of 0.1 implements the path `Stringify` in `legalize` for TypeScript, and not in the field `ts_json`: the body of an encoder without a type parameter becomes the intrinsic `JsonStringify` when the type of its value passes the test of the table, and so does each call of such an encoder. V3 rejects this intrinsic on every other target.
+
 On the path `Stringify` the printed text names no writer. So on TypeScript `legalize` removes the hidden argument of the call (section 11.3, step 12), and row 22 then removes each writer that nothing else names. A module prints a writer only for a type that it encodes on the path `Text` or `Value`, and for each type that such a writer needs (`../targets/typescript.md`, section 6.1).
 
 `json.decode` on TypeScript is `JSON.parse` and then the derived reader, with a reader of the runtime that walks the parsed value (STD3; `../language/prelude-and-std.md`, section 17.8). So one reader body serves the four targets.
@@ -3240,7 +3242,7 @@ Targets: all.
 
 Rule: for each node whose printed form (the tables of `../language/numbers-and-text.md`) reads an operand two times, when the operand is not simple:
 
-1. On TypeScript, a number or `bigint` operand gets the scratch local `x` (the first operand) or `y` (the second): the form stores it there first, left to right.
+1. On TypeScript, a number or `bigint` operand gets the scratch local `x` (the first operand) or `y` (the second): the form stores it there first, left to right. When only one operand of the form is not simple, the other one gets its scratch local too, so that both are read in order.
 2. Every other such operand is hoisted (section 9.2). An operand that is the place prefix of an index form is not hoisted: its index and key expressions that are not simple are hoisted, and the prefix is then read again with the same value.
 3. On TypeScript and Kotlin a loop over the code points of a string reads the string in each step. When the string is not simple, it is hoisted first into a temporary with the prefix `S` (`../language/numbers-and-text.md`, section 8.6; CD-numtext-33).
 
@@ -3253,10 +3255,11 @@ total = a * price(i)
 let cn_t1: int = 0
 let cn_t2: int = 0
 let cn_t3: int = 0
-total = a * price(i) #scratch(t: cn_t1, p: cn_t2, y: cn_t3)
+let cn_t4: int = 0
+total = a * price(i) #scratch(t: cn_t1, p: cn_t2, x: cn_t3, y: cn_t4)
 ```
 
-The three `Let` statements stand at the start of the body.
+The four `Let` statements stand at the start of the body.
 
 #### Row 21: code after `never`
 
@@ -3304,7 +3307,7 @@ The validator checks these conditions after `legalize` (section 13, V14). A unit
 | --- | --- |
 | 1 | no `ExprKind::Match`; on Swift, only as the whole value of `return`, of a `Let` or of an `Assign` with no `op`, with only `ArmValue::Expr` arms |
 | 2 | no `ExprKind::Exit` |
-| 3 | every pattern is flat |
+| 3 | every pattern is flat; on Swift a `consumed` `match` also has flat patterns, with no guard and no or-pattern, and each of its new locals is a pattern binding |
 | 4 | no index or key expression of the place of an `Assign` conflicts with its value |
 | 5 | no two fields of a `Record` whose vector order differs from the order of the declaration have values that conflict |
 | 6 | no `ExprKind::Try` |
@@ -3318,7 +3321,7 @@ The validator checks these conditions after `legalize` (section 13, V14). A unit
 | 17 | no `MutPass::CopyInOut` |
 | 18 | no `Template` with no `append`, outside an append position, with a hole that is not a `string` or an `int`, a hole that is a call with `Call::append` or a call of an `RtOp`, or a hole that holds a `Lambda` |
 | 19 | no `AppendForm` item, no `append` mark, no `Builder` |
-| 20 | every operand that a printed form reads two times is simple or has its scratch local |
+| 20 | every operand that a printed form reads two times is simple or has its scratch local; when one operand of a form is not simple, both have one, so that the operands keep their order |
 | 21 | no statement after a statement that does not complete; no `Return(Some(e))` with `e` of type `never`; no statement after a `NativeIf` one of whose branches does not complete |
 | 22 | no `Private` item that no kept item names |
 | 23 | no argument after an `Arg::Mut` holds an `&` access of a place that overlaps its place; no argument after an `&` argument, a `&self` receiver of an intrinsic or a `&self` receiver with an `Index`, `Entry` or `Unwrap` step reads a place that overlaps its place |
