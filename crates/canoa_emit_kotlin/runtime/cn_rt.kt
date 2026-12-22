@@ -78,6 +78,9 @@ fun <T> cnIdx(values: List<T>, index: Long): T = values[cnIndex(index, values.si
 
 fun <T> cnIdx(values: List<T>, index: Int): T = values[cnIndex(index, values.size)]
 
+/** An empty list with the room for one value for each element of `source`. */
+fun <T> cnListFor(source: List<*>): MutableList<T> = ArrayList(source.size)
+
 fun <T> cnArrSwap(values: MutableList<T>, i: Long, j: Long) {
     val first = cnIndex(i, values.size)
     val second = cnIndex(j, values.size)
@@ -178,9 +181,13 @@ var cnUnobserved = false
 fun cnUnderMain(): Boolean = cnOut != null
 
 /** `print`: the text that `f` writes, one line feed, in UTF-8 (STR7). */
-fun cnPrint(f: (StringBuilder) -> Unit) {
+inline fun cnPrint(f: (StringBuilder) -> Unit) {
     val text = StringBuilder()
     f(text)
+    cnPrintLine(text)
+}
+
+fun cnPrintLine(text: StringBuilder) {
     text.append('\n')
     val bytes = text.toString().toByteArray(Charsets.UTF_8)
     val out = cnOut
@@ -217,6 +224,13 @@ fun cnWriteErr(line: String) {
 // spec gap: no target chapter gives the Kotlin test of a terminal. From JDK 22 `System.console()` exists also
 // when the streams are not a terminal and `Console.isTerminal()` tells; JDK 21 has no `isTerminal` and no console then.
 private fun cnStdoutIsTerminal(): Boolean {
+    // `System.console()` loads more than 100 classes. On Linux the link of the stream tells first that a pipe or a
+    // file is not a terminal; a system without `/proc` asks the console.
+    try {
+        val stream = java.nio.file.Files.readSymbolicLink(java.nio.file.Path.of("/proc/self/fd/1")).toString()
+        if (!stream.startsWith("/dev/") || stream == "/dev/null") return false
+    } catch (e: java.io.IOException) {
+    }
     val console = System.console() ?: return false
     return try {
         java.io.Console::class.java.getMethod("isTerminal").invoke(console) == true
@@ -247,7 +261,11 @@ fun cnWellFormed(v: String): String {
 }
 
 /** A fresh owned list of the normalized program arguments. */
-fun cnArgs(): MutableList<String> = cnProgramArgs.toMutableList()
+fun cnArgs(): MutableList<String> {
+    val args = ArrayList<String>(cnProgramArgs.size)
+    for (arg in cnProgramArgs) args.add(arg)
+    return args
+}
 
 /** Steps 1 to 4 of the start function. */
 fun cnMark(args: Array<String>) {
@@ -267,7 +285,7 @@ fun cnStatus(result: Long): Int {
  * The start function of MOD3 (execution, sections 3.6 and 5.5). It runs `main` inside the boundary of the main
  * task and gives the exit status; after a trap it flushes, writes the trap line and exits with 70.
  */
-fun cnStart(args: Array<String>, main: () -> Long): Int {
+inline fun cnStart(args: Array<String>, main: () -> Long): Int {
     cnMark(args)
     val status = try {
         cnStatus(main())
@@ -316,23 +334,27 @@ fun cnEnvGet(name: String): String? {
 }
 
 /** `html.escape(text)`; the input itself when nothing changes (CD-prelude-35). */
-fun cnHtmlEscape(s: String): String {
-    var out: StringBuilder? = null
+fun cnHtmlEscape(s: String): String =
+    if (s.any { cnHtmlEntity(it) != null }) StringBuilder(s.length + 16).cnAppendEscaped(s).toString() else s
+
+private fun cnHtmlEntity(c: Char): String? = when (c) {
+    '&' -> "&amp;"
+    '<' -> "&lt;"
+    '>' -> "&gt;"
+    '"' -> "&quot;"
+    '\'' -> "&#39;"
+    else -> null
+}
+
+/** `html.escape(s)` as a part of a text: the pieces between the entities go straight into the buffer. */
+fun StringBuilder.cnAppendEscaped(s: String): StringBuilder {
     var from = 0
     for (at in s.indices) {
-        val entity = when (s[at]) {
-            '&' -> "&amp;"
-            '<' -> "&lt;"
-            '>' -> "&gt;"
-            '"' -> "&quot;"
-            '\'' -> "&#39;"
-            else -> continue
-        }
-        val to = out ?: StringBuilder(s.length + 16).also { out = it }
-        to.append(s, from, at).append(entity)
+        val entity = cnHtmlEntity(s[at]) ?: continue
+        append(s, from, at).append(entity)
         from = at + 1
     }
-    return out?.append(s, from, s.length)?.toString() ?: s
+    return append(s, from, s.length)
 }
 
 /** A local variable that function values share (VAL7). */

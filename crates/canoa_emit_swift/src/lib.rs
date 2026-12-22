@@ -2510,6 +2510,18 @@ impl<'a> Body<'a> {
                 continue;
             }
             w.mapped(stmt.origin, |w| self.stmt(w, stmt, block.stmts.get(i + 1)));
+            if let StmtKind::Let { local, .. } = stmt.kind
+                && let Some(size) =
+                    canoa_ir::walk::filled_from(&block.stmts[i..], &self.file.ir.types)
+                && let Some(size) = size.whole_local()
+            {
+                w.newline();
+                w.text(&format!(
+                    "{}.reserveCapacity({}.count)",
+                    self.local(local),
+                    self.local(size)
+                ));
+            }
             i += 1;
         }
     }

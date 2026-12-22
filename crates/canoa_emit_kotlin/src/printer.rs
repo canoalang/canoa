@@ -1579,7 +1579,7 @@ impl Printer<'_> {
                 lists: false,
             };
             for stmt in &func.entry.checks.stmts {
-                self.stmt(w, entry, stmt);
+                self.stmt(w, entry, stmt, None);
                 w.text("; ");
             }
             let gives = func.entry.result.as_ref();
@@ -1815,9 +1815,10 @@ impl Printer<'_> {
     // ----- Statements -----
 
     fn stmts(&self, w: &mut CodeWriter, fx: Fx<'_>, block: &Block) {
-        for stmt in &block.stmts {
+        for (at, stmt) in block.stmts.iter().enumerate() {
             w.newline();
-            self.stmt(w, fx, stmt);
+            let size = canoa_ir::walk::filled_from(&block.stmts[at..], &self.ir.types);
+            self.stmt(w, fx, stmt, size);
         }
     }
 
@@ -1831,7 +1832,8 @@ impl Printer<'_> {
         w.text("}");
     }
 
-    fn stmt(&self, w: &mut CodeWriter, fx: Fx<'_>, stmt: &Stmt) {
+    /// `size` is the list whose length the array of a `let` can reserve.
+    fn stmt(&self, w: &mut CodeWriter, fx: Fx<'_>, stmt: &Stmt, size: Option<&Expr>) {
         w.mapped(stmt.origin, |w| match &stmt.kind {
             StmtKind::Let { local: id, init } => {
                 let local = &fx.locals[*id];
@@ -1842,7 +1844,11 @@ impl Printer<'_> {
                     spell(&local.name),
                     class.map_or_else(|| self.type_name(self.ty(local.ty)), String::from)
                 ));
-                if let Some(init) = init {
+                if let Some(size) = size.filter(|_| class.is_none()) {
+                    w.text(" = cnListFor(");
+                    self.expr(w, fx, size);
+                    w.text(")");
+                } else if let Some(init) = init {
                     w.text(" = ");
                     self.stored(w, fx, init, self.ty(local.ty), class);
                 }
@@ -4592,6 +4598,16 @@ impl Printer<'_> {
             }
             w.text(" }");
             return;
+        }
+        if let Part::Value(Opd::Expr(Expr {
+            kind: ExprKind::Call(call),
+            ..
+        })) = part
+            && matches!(call.callee, Callee::Intrinsic(Intrinsic::HtmlEscape))
+        {
+            w.text(".cnAppendEscaped(");
+            self.expr(w, fx, arg(call, 0));
+            return w.text(")");
         }
         if matches!(part, Part::Value(value) if self.ty(value.ty()) == &Type::Char) {
             w.text(".appendCodePoint(");

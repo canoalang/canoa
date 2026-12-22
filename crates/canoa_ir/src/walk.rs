@@ -1,4 +1,6 @@
 //! The expressions and the blocks inside a statement or an expression, in evaluation order.
+use canoa_base::IdVec;
+
 use crate::*;
 
 pub fn statement_values(statement: &Stmt) -> Vec<&Expr> {
@@ -31,6 +33,54 @@ pub fn child_blocks(statement: &Stmt) -> Vec<&Block> {
         StmtKind::Match { arms, .. } => arms.iter().map(|arm| &arm.body).collect(),
         _ => Vec::new(),
     }
+}
+
+/// The list whose length is the final length of the array that `stmts` starts with: `let out = []`, then a loop over
+/// a whole local that ends with one push on `out` for each element and has no jump. The array can reserve it.
+pub fn filled_from<'a>(stmts: &'a [Stmt], types: &IdVec<TypeId, Type>) -> Option<&'a Expr> {
+    fn jumps(block: &Block) -> bool {
+        block.stmts.iter().any(|stmt| {
+            matches!(
+                stmt.kind,
+                StmtKind::Return(_) | StmtKind::Break(_) | StmtKind::Continue(_)
+            ) || child_blocks(stmt).into_iter().any(jumps)
+        })
+    }
+    let [first, second, ..] = stmts else {
+        return None;
+    };
+    let StmtKind::Let {
+        local: out,
+        init: Some(init),
+    } = &first.kind
+    else {
+        return None;
+    };
+    let StmtKind::ForEach { over, body, .. } = &second.kind else {
+        return None;
+    };
+    let StmtKind::Expr(Expr {
+        kind: ExprKind::Call(push),
+        ..
+    }) = &body.stmts.last()?.kind
+    else {
+        return None;
+    };
+    let (Callee::Intrinsic(Intrinsic::ArrayPush), [Arg::Mut(place, _), Arg::Value(values)]) =
+        (&push.callee, push.args.as_slice())
+    else {
+        return None;
+    };
+    let empty = matches!(&init.kind, ExprKind::Array(parts) if parts.is_empty());
+    let one = matches!(&values.kind, ExprKind::Array(parts) if matches!(parts.as_slice(), [ArrayPart::Elem(_)]));
+    (empty
+        && one
+        && place.root == Root::Local(*out)
+        && place.steps.is_empty()
+        && matches!(types[over.ty], Type::Array(_))
+        && over.whole_local().is_some()
+        && !jumps(body))
+    .then_some(over)
 }
 
 pub fn children(value: &Expr, conditional: bool) -> Vec<&Expr> {

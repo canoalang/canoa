@@ -5000,14 +5000,21 @@ impl<'a, 'b> Function<'a, 'b> {
                 return self.expr_binary(op, left, right, target, out);
             }
             h::Expr::Template(parts) => {
-                let parts = parts
+                // An escaped text stays in the template, so that a printer can write it with no text in between.
+                // It gets its temporary when a later hole has a statement of its own.
+                let mut escaped = Vec::new();
+                let mut parts: Vec<_> = parts
                     .into_iter()
-                    .map(|part| match part {
+                    .enumerate()
+                    .map(|(index, part)| match part {
                         h::TemplatePart::Text(s) => i::TemplatePart::Text(s),
                         h::TemplatePart::Value(id) => {
                             let expr = self.expr(id, out, false);
                             let expr = self.display_value(expr, out);
                             i::TemplatePart::Hole(if simple(&expr) {
+                                expr
+                            } else if stable_escape(&expr) {
+                                escaped.push((index, out.len()));
                                 expr
                             } else {
                                 self.temp(expr, out)
@@ -5015,6 +5022,15 @@ impl<'a, 'b> Function<'a, 'b> {
                         }
                     })
                     .collect();
+                let end = out.len();
+                for (index, at) in escaped.into_iter().rev().filter(|&(_, at)| at < end) {
+                    let i::TemplatePart::Hole(hole) = &mut parts[index] else {
+                        unreachable!()
+                    };
+                    let mut bound = Vec::new();
+                    *hole = self.temp(hole.clone(), &mut bound);
+                    out.splice(at..at, bound);
+                }
                 i::ExprKind::Template(i::Template {
                     parts,
                     scratch: i::Scratch::default(),
@@ -8644,6 +8660,12 @@ pub(super) fn stable_read(expr: &i::Expr) -> bool {
             ..
         }
     ) && stable_place(expr)
+}
+/// `html.escape(x)` of a read that can wait for the statement that follows it.
+fn stable_escape(expr: &i::Expr) -> bool {
+    matches!(&expr.kind, i::ExprKind::Call(call)
+        if matches!(call.callee, i::Callee::Intrinsic(i::Intrinsic::HtmlEscape))
+            && matches!(call.args.as_slice(), [i::Arg::Value(text)] if stable_read(text)))
 }
 pub(super) fn stable_place(expr: &i::Expr) -> bool {
     matches!(&expr.kind, i::ExprKind::Use { place, .. } if place.steps.iter().all(|step| !matches!(step, i::Step::Unwrap { proved: false } | i::Step::Index { .. })))
