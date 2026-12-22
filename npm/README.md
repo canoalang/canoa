@@ -77,4 +77,5 @@ python3 -B npm/rehearse.py install dist/tarballs
 ```
 
 The workflow `packages.yml` does this for the six platforms, each on a machine of its own. It publishes nothing.
-The registry names, the license and the publication need a decision of the owner (O1, O2).
+The registry names and the publication need a decision of the owner (O1). Each package holds the two license files of
+the repository (O2).

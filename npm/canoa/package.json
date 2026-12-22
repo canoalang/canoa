@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "The Canoa compiler launcher and Vite/Bun integrations.",
+  "license": "MIT OR Apache-2.0",
   "type": "module",
   "bin": {
     "canoa": "bin/canoa.js"

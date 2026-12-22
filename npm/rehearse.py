@@ -54,7 +54,8 @@ def pack(folder, version, binaries):
         if meta['name'].startswith('@canoa/cli-'):
             assert set(modes) == {'package.json', *meta['files']} and modes[meta['files'][0]] == 0o755, (path.name, modes)
         else:
-            assert all(name == 'package.json' or name.startswith(('bin/', 'lib/')) for name in modes), (path.name, modes)
+            assert all(name.startswith(('bin/', 'lib/', 'package.json', 'LICENSE-')) for name in modes), (path.name, modes)
+        assert {'LICENSE-APACHE', 'LICENSE-MIT'} <= set(modes) and meta['license'] == 'MIT OR Apache-2.0', path.name
     (folder / SUMS).write_text(''.join(f'{checksum(path)}  {path.name}\n' for path in tarballs), newline='\n')
     print(f'PASS: {len(tarballs)} tarballs of {version}')
 

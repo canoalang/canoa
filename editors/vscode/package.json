@@ -5,7 +5,7 @@
   "version": "0.1.0",
   "publisher": "canoalang",
   "private": true,
-  "license": "UNLICENSED",
+  "license": "MIT OR Apache-2.0",
   "engines": {
     "vscode": "^1.91.0"
   },

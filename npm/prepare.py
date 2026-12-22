@@ -10,6 +10,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parent
+LICENSES = ("LICENSE-APACHE", "LICENSE-MIT")
 PLATFORMS = {f"{system}-{arch}" for system in ("linux", "darwin", "win32")
              for arch in ("x64", "arm64")}
 
@@ -19,7 +20,7 @@ def stage(source, folder, version, **fields):
     shutil.copytree(source, folder, ignore=shutil.ignore_patterns("node_modules", "lib", "test"))
     metadata = json.loads((folder / "package.json").read_text())
     metadata.pop("devDependencies", None)
-    metadata.update(fields, version=version)
+    metadata.update(fields, version=version, files=[*metadata["files"], *LICENSES])
     (folder / "package.json").write_text(json.dumps(metadata, indent=2) + "\n")
 
 
@@ -64,8 +65,12 @@ def prepare(destination, version, binaries):
         (package / "package.json").write_text(json.dumps({
             "name": f"@canoa/cli-{platform}", "version": version, "private": True,
             "description": f"The Canoa executable for {platform}.",
-            "os": [system], "cpu": [arch], "files": [filename], "preferUnplugged": True,
+            "license": "MIT OR Apache-2.0", "os": [system], "cpu": [arch], "files": [filename, *LICENSES],
+            "preferUnplugged": True,
         }, indent=2) + "\n")
+    for package in destination.iterdir():
+        for name in LICENSES:
+            shutil.copyfile(ROOT.parent / name, package / name)
     return main
 
 

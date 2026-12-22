@@ -708,7 +708,7 @@ The extension is a thin client: the TextMate grammar `source.canoa`, snippets, t
   "description": "Canoa: diagnostics, completion, hover, formatting and colors for .cn and .canoa files.",
   "publisher": "canoalang",
   "version": "0.1.0",
-  "license": "SEE LICENSE IN LICENSE",
+  "license": "MIT OR Apache-2.0",
   "private": true,
   "repository": { "type": "git", "url": "https://github.com/canoalang/canoa", "directory": "editors/vscode" },
   "engines": { "vscode": "^1.91.0" },
@@ -1019,7 +1019,7 @@ name = "zed_canoa"
 version = "0.1.0"
 edition = "2024"
 publish = false
-license = "MIT"
+license = "MIT OR Apache-2.0"
 
 [lib]
 crate-type = ["cdylib"]
@@ -1028,7 +1028,7 @@ crate-type = ["cdylib"]
 zed_extension_api = "=0.7.0"
 ```
 
-`license` is the license of the repository; `MIT` stands here as in the evidence and follows the repository when it changes.
+`license` is the license of the repository (O2). The one file `LICENSE` that an editor store asks for holds the MIT text; the repository holds both.
 
 ### 7.3 The Rust code and the binary
 

@@ -94,3 +94,7 @@ cargo run --release -p canoa_conformance       # the runner of tests/conformance
 
 There is no `rust-toolchain.toml`: Rust 1.98 (the `rust-version` of the workspace) and the current stable both
 build it.
+
+## License
+
+MIT ([LICENSE-MIT](LICENSE-MIT)) or Apache License 2.0 ([LICENSE-APACHE](LICENSE-APACHE)), at your option.
