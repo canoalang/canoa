@@ -192,7 +192,7 @@ Each copy has one reason. A copied capture (VAL7) whose captured place has a rea
 
 **A dead change is an error:** a change of a local `let` that no later code reads and that no lambda captures (an assignment, a change of a field or an element, `x++`, a compound assignment, a prelude method that changes the value). When the local was made from a place, the message says so: "This changes a copy of `todos[0]`, and the copy is not used afterwards. To change the element write `todos[0].done = true`"; for a result of `find` it names `for (&t of todos)` and `findIndex`. The error is decided in step 3, with the errors of VAL13 (TOOL2).
 
-**W3, a hint** (the second tier of diagnostics, TOOL7; never an error): a `let` that is made from a place of another variable (an element, a field, a result of `find` or `get`) and is then changed, while the source is still used. The message: "This changes a copy; `users[0]` keeps its value. To change the element write `users[0].active = true` or `for (&u of users)`." A spread (`let user = { ...users[0] }`) says that the copy is wanted and gives no hint.
+**W3, a hint** (the second tier of diagnostics, TOOL7; never an error): a `let` that is made from a place of another variable (an element, a field, a result of `find` or `get`) and is then changed, while the source is still used. The message: "This changes a copy; `users[0]` keeps its value. To change the element write `users[0].active = true` or `for (&u of users)`." A spread (`let user = { ...users[0] }`) says that the copy is wanted and gives no hint. An assignment to the whole variable (`x = e`, `x += 1`, `x++`) gives no hint, because it means the same in TypeScript.
 
 Inlay hints for copies in the editor: **[next]** (TOOL7).
 

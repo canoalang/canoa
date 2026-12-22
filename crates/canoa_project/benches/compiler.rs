@@ -2,8 +2,12 @@
 // Benchmark instrumentation owns clocks, VmHWM and fixture files; runtime APIs stay pure.
 #[path = "support/fixture.rs"]
 mod fixture;
+#[path = "support/linear.rs"]
+mod linear;
 
-use canoa_project::{BuildOptions, Built, EmitOptions, Files, Goal, Request, Target, Workspace};
+use canoa_project::{
+    BuildOptions, Built, EmitOptions, Files, Goal, Request, Severity, Target, Workspace,
+};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, hint::black_box, io::Write, sync::Arc, time::Instant};
 
@@ -46,11 +50,86 @@ fn elapsed(started: Instant) -> f64 {
     started.elapsed().as_secs_f64() * 1000.0
 }
 
+/// The linear-time contract (`spec/toolchain/testing.md`, section 12.7): for each input, series and goal,
+/// `T(s2) / T(s1) <= (s2 / s1) * 1.10` for each pair of next sizes, with `T` the best of five runs of
+/// `Snapshot::build` from a new workspace and `s` the significant tokens of the input.
+#[allow(clippy::disallowed_types)]
+fn linear_contract() -> Result<bool, Box<dyn std::error::Error>> {
+    linear::check_samples()?;
+    let goals: Vec<(&str, Goal)> = std::iter::once(("check", Goal::Check))
+        .chain(Target::ALL.into_iter().map(|target| {
+            let goal = Goal::Emit {
+                target,
+                platform: None,
+                emit: EmitOptions::default(),
+            };
+            (canoa_project::target_name(target), goal)
+        }))
+        .collect();
+    let mut pass = true;
+    let mut results = Vec::new();
+    for series in linear::series() {
+        let tokens: Vec<_> = (series.sizes.iter())
+            .map(|(_, text)| linear::tokens(text))
+            .collect();
+        for (goal_name, goal) in &goals {
+            let mut times = Vec::new();
+            for (parameter, text) in &series.sizes {
+                let mut best = f64::INFINITY;
+                for _ in 0..5 {
+                    let mut workspace = Workspace::new(8);
+                    workspace.set_text("canoa.json", Arc::from(MANIFEST));
+                    workspace.set_text("src/main.cn", Arc::from(text.as_str()));
+                    let snapshot = workspace.snapshot();
+                    let started = Instant::now();
+                    let built = snapshot.build(&request(Files::All, goal.clone()));
+                    best = best.min(elapsed(started));
+                    if built
+                        .diagnostics
+                        .iter()
+                        .any(|(_, d)| d.severity == Severity::Error)
+                    {
+                        return Err(format!(
+                            "input {} ({}, {parameter}) has errors: {}",
+                            series.input,
+                            series.series,
+                            diagnostics(&built)
+                        )
+                        .into());
+                    }
+                }
+                times.push(best);
+            }
+            let pairs: Vec<_> = (1..times.len())
+                .map(|i| {
+                    let ratio = times[i] / times[i - 1];
+                    let bound = tokens[i] as f64 / tokens[i - 1] as f64 * 1.10;
+                    json!({"ratio": ratio, "bound": bound, "pass": ratio <= bound})
+                })
+                .collect();
+            let held = pairs.iter().all(|pair| pair["pass"] == true);
+            pass &= held;
+            results.push(json!({
+                "input": series.input, "series": series.series, "goal": goal_name, "pass": held,
+                "sizes": (series.sizes.iter().zip(&tokens).zip(&times))
+                    .map(|(((parameter, _), tokens), ms)| json!({"parameter": parameter, "tokens": tokens, "ms": ms}))
+                    .collect::<Vec<_>>(),
+                "pairs": pairs,
+            }));
+        }
+    }
+    let report = json!({"contract": "testing.md 12.7", "pass": pass, "results": results});
+    std::io::stdout().write_all(serde_json::to_string_pretty(&report)?.as_bytes())?;
+    std::io::stdout().write_all(b"\n")?;
+    Ok(pass)
+}
+
 #[allow(clippy::disallowed_methods, clippy::disallowed_types)]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut subset = false;
     let mut rounds = 10;
     let mut output = None;
+    let mut linear = false;
     let mut args = std::env::args().skip(1);
     while let Some(argument) = args.next() {
         match argument.as_str() {
@@ -66,12 +145,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     args.next().ok_or("--write-fixture requires a directory")?,
                 ))
             }
+            "--linear" => linear = true,
             "--bench" => {}
             _ => return Err(format!("unknown argument {argument}").into()),
         }
     }
     if rounds == 0 {
         return Err("rounds must be positive".into());
+    }
+    if linear {
+        if !linear_contract()? {
+            std::process::exit(1);
+        }
+        return Ok(());
     }
     let fixture = fixture::generate(subset);
     if let Some(folder) = output {

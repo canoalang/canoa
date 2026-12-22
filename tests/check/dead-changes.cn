@@ -83,6 +83,19 @@ fn copies(source: Todo[], &order: Order) {
   let view = board.find((t) => t.done)!
   view.done = false //~ W3
   print(view.done)
+  let titles = view.tags
+  titles.push("x") //~ W3
+  print(`${titles.length} ${view.tags.length}`)
+  let other = wanted
+  other = { title: "z", done: false, tags: [] }
+  print(`${other.title} ${wanted.title}`)
+  for (const i of 0..<2) {
+    let j = i
+    while (j < 2) {
+      j += 1
+    }
+    print(j + i)
+  }
 }
 fn readOnly(source: Todo): string {
   let local = source

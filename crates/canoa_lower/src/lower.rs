@@ -2908,6 +2908,8 @@ struct Function<'a, 'b> {
     /// The body holds an `await`.
     waits: bool,
     cells: canoa_base::FxHashSet<h::LocalId>,
+    /// The lambda that each `const` names.
+    bound_lambdas: FxHashMap<h::LocalId, h::ExprId>,
     ctx: &'b mut Module<'a>,
     body: &'a h::Body,
     spans: &'a h::BodySpans,
@@ -3002,6 +3004,7 @@ impl<'a, 'b> Function<'a, 'b> {
             spawned: canoa_base::FxHashSet::default(),
             waits: false,
             cells: lambda::cells(hir, typed, spans),
+            bound_lambdas: lambda::bound_lambdas(hir),
             ctx,
             body: hir,
             spans,
@@ -3024,19 +3027,14 @@ impl<'a, 'b> Function<'a, 'b> {
     /// Gives each source local in `included` a new local of this function.
     fn declare_locals(&mut self, included: &canoa_base::FxHashSet<h::LocalId>) {
         let (hir, typed, spans) = (self.body, self.typed, self.spans);
-        for (id, local) in hir.locals.iter() {
-            if !included.contains(&id) {
-                continue;
-            }
-            self.local_ids[id.index()] = Some(i::LocalId(self.locals.len() as u32));
-            let cell = self.cells.contains(&id);
-            let mut ty = self.ctx.type_ids[typed.locals[id].index()];
-            if cell {
-                ty = self.primitive(i::Type::Cell(ty));
-            }
-            let ctx = &*self.ctx;
-            let unused = !typed.res.iter().any(|(_, r)| *r == Some(h::Res::Local(id)));
-            let changed = hir.stmts.iter().any(|(_, stmt)| match stmt {
+        let named: canoa_base::FxHashSet<_> = (typed.res.iter())
+            .filter_map(|(_, res)| match res {
+                Some(h::Res::Local(id)) => Some(*id),
+                _ => None,
+            })
+            .collect();
+        let changed: canoa_base::FxHashSet<_> = (hir.stmts.iter())
+            .filter_map(|(_, stmt)| match stmt {
                 h::Stmt::Assign { place, .. } | h::Stmt::Step { place, .. } => {
                     let mut root = *place;
                     loop {
@@ -3058,10 +3056,27 @@ impl<'a, 'b> Function<'a, 'b> {
                             _ => break,
                         }
                     }
-                    typed.res[root] == Some(h::Res::Local(id))
+                    match typed.res[root] {
+                        Some(h::Res::Local(id)) => Some(id),
+                        _ => None,
+                    }
                 }
-                _ => false,
-            });
+                _ => None,
+            })
+            .collect();
+        for (id, local) in hir.locals.iter() {
+            if !included.contains(&id) {
+                continue;
+            }
+            self.local_ids[id.index()] = Some(i::LocalId(self.locals.len() as u32));
+            let cell = self.cells.contains(&id);
+            let mut ty = self.ctx.type_ids[typed.locals[id].index()];
+            if cell {
+                ty = self.primitive(i::Type::Cell(ty));
+            }
+            let ctx = &*self.ctx;
+            let unused = !named.contains(&id);
+            let changed = changed.contains(&id);
             self.locals.push(i::Local {
                 name: i::Name::User(ctx.hir.names.name(local.name).into()),
                 ty,

@@ -1,6 +1,6 @@
 //! Changes that nothing reads, and changes of a copy (VAL9; values-and-ownership 8.8 and 10.3).
 use super::*;
-use canoa_base::FxHashSet;
+use canoa_base::{FxHashMap, FxHashSet};
 
 /// One access of the flow graph, in evaluation order.
 #[derive(Clone, Copy)]
@@ -163,10 +163,21 @@ impl BodyCheck<'_, '_> {
             }
         }
         changes.sort_by_key(|change| self.spans.exprs[change.place].start);
+        // The first statement of each changed place, found in one pass (architecture 17, rule 2).
+        let mut statements = FxHashMap::default();
+        for (id, statement) in self.body.stmts.iter() {
+            if let Stmt::Assign { place, .. } | Stmt::Step { place, .. } = statement {
+                statements.entry(*place).or_insert(id);
+            }
+        }
         let mut seen = FxHashSet::default();
         for change in changes {
             // A change that is already an error gets no second diagnostic.
-            let span = self.change_span(&change);
+            let span = match (change.call, statements.get(&change.place)) {
+                (Some(call), _) => self.spans.exprs[call],
+                (None, Some(&id)) => self.spans.stmts[id],
+                (None, None) => self.spans.exprs[change.place],
+            };
             if self.diagnostics.iter().any(|found| {
                 found.severity == canoa_base::Severity::Error
                     && span.start <= found.span.start
@@ -180,17 +191,6 @@ impl BodyCheck<'_, '_> {
             } else if first {
                 self.changed_copy(&change);
             }
-        }
-    }
-
-    fn change_span(&self, change: &Change) -> Span {
-        let statement = self.body.stmts.iter().find(|(_, statement)| {
-            matches!(statement, Stmt::Assign { place, .. } | Stmt::Step { place, .. } if *place == change.place)
-        });
-        match (change.call, statement) {
-            (Some(call), _) => self.spans.exprs[call],
-            (None, Some((id, _))) => self.spans.stmts[id],
-            (None, None) => self.spans.exprs[change.place],
         }
     }
 
@@ -384,6 +384,10 @@ impl BodyCheck<'_, '_> {
 
     /// W3: the change of a copy while its source is still in use.
     fn changed_copy(&mut self, change: &Change) {
+        // `x = e`, `x += 1` and `x++` change the variable only, also in TypeScript.
+        if change.call.is_none() && matches!(self.body.exprs[change.place], Expr::Name(_)) {
+            return;
+        }
         let Some(init) = self.initializer(change.local) else {
             return;
         };

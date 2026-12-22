@@ -1401,12 +1401,14 @@ export fn main() {
 
 ### 10.3 W3: a changed copy of a place
 
-**Rule.** A local `let x = e`, where `e` is a place expression whose root is another binding (a name, a field, an element, a payload, a result of `find`, `first`, `last`, `at` or `get`, with or without `!`). A later node changes `x` or a place under `x` (section 4.7). W3 fires at the first such node when both hold (VAL9):
+**Rule.** A local `let x = e`, where `e` is a place expression whose root is another binding (a name, a field, an element, a payload, a result of `find`, `first`, `last`, `at` or `get`, with or without `!`). A later node changes `x` or a place under `x` (section 4.7). W3 fires at the first such node, except an assignment to the whole of `x`, when both hold (VAL9):
 
 1. `x` is read after the node; otherwise the node is the error `dead-change` of section 8.8;
 2. the root of `e` is used after the node, or it is a top-level `let`.
 
 (CD-ownership-26) A spread says that the copy is wanted: `let user = { ...users[0] }` is a record literal, not a place expression, so it gives no W3.
+
+(CD-ownership-43) An assignment to the whole variable gives no W3: `x = e`, `x += 1`, `x++`. It means the same in TypeScript, so there is nothing to explain, and a counter such as `let j = i` in a nested loop needs no way to say that the copy is wanted. A change of a part of `x`, a method that changes it and an argument `&x` still give the hint.
 
 **Message.** "This changes a copy; `users[0]` keeps its value. To change the element write `users[0].active = true` or `for (&u of users)`." For a field the message names the place: "To change it write `order.address.city = ...`". For a result of `find` it names `findIndex`.
 
@@ -2946,3 +2948,4 @@ The marks of four stores of program 3 show the order. The output stays the same 
 | CD-ownership-40 | The dead-change error and the no-cycle error have the names `dead-change` and `shared-variable-type` in the code table. | 8.1 |
 | CD-ownership-41 | A place set never moves. A copy of it, a copied capture included, has `param-stored`, with no take-over fix, when some place of the set has a read-only parameter as its root; the copy of a view of it that is not stable has the reason of section 9.7 for its first place that is not stable; every other copy of it, except a capture, has `cannot-move`. A capture of it is frozen only when the test holds for each place. | 4.8, 9.7, 9.10, 9.13 |
 | CD-ownership-42 | The range of a `const` alias of a place whose root is a top-level `let`, and of a view of a place that starts at such an alias, runs to the end of the statement of its block that holds its last use; Rust ends the guard of the alias there (rust.md, CD-rust-25). The owner adopted alternative (a) of conflict C12 on 2026-12-21. | 6.5, 9.8 |
+| CD-ownership-43 | An assignment to the whole variable (`x = e`, `x += 1`, `x++`) gives no W3, because it means the same in TypeScript. | 10.3 |

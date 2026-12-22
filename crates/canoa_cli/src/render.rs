@@ -5,7 +5,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use annotate_snippets::{AnnotationKind, Level, Renderer, Snippet};
-use canoa_base::{Diagnostic, FileId, Severity, Span};
+use canoa_base::{Diagnostic, FileId, FxHashMap, Severity, Span};
 use canoa_project::Snapshot;
 
 /// The diagnostics in the human form. The snapshot gives each file its path and text.
@@ -23,9 +23,22 @@ pub(crate) fn human_colored(
     } else {
         Renderer::plain()
     };
+    let mut lines = FxHashMap::default();
     let mut out = String::new();
     for (file, diagnostic) in diagnostics {
-        out.push_str(&one(&renderer, snapshot, *file, diagnostic));
+        let text = snapshot.text(*file);
+        let starts = lines.entry(*file).or_insert_with(|| line_starts(&text));
+        let path = snapshot.path(*file);
+        let one = render_one(
+            &renderer,
+            snapshot,
+            Some(*file),
+            path,
+            &text,
+            starts,
+            diagnostic,
+        );
+        out.push_str(&one);
         out.push_str("\n\n");
     }
     out
@@ -33,12 +46,14 @@ pub(crate) fn human_colored(
 
 fn one(renderer: &Renderer, snapshot: &Snapshot, file: FileId, diagnostic: &Diagnostic) -> String {
     let text = snapshot.text(file);
+    let starts = line_starts(&text);
     render_one(
         renderer,
         snapshot,
         Some(file),
         snapshot.path(file),
         &text,
+        &starts,
         diagnostic,
     )
 }
@@ -55,7 +70,7 @@ pub(crate) fn native(
     } else {
         Renderer::plain()
     };
-    render_one(&renderer, snapshot, None, path, text, d) + "\n"
+    render_one(&renderer, snapshot, None, path, text, &line_starts(text), d) + "\n"
 }
 
 fn render_one(
@@ -64,6 +79,7 @@ fn render_one(
     file: Option<FileId>,
     path: &str,
     text: &str,
+    starts: &[usize],
     diagnostic: &Diagnostic,
 ) -> String {
     let mut files = Vec::new();
@@ -73,31 +89,34 @@ fn render_one(
         }
     }
     let texts: Vec<Arc<str>> = files.iter().map(|&file| snapshot.text(file)).collect();
-    let primary = Snippet::source(text)
+    let own = diagnostic
+        .labels
+        .iter()
+        .filter(|label| Some(label.file) == file);
+    let spans: Vec<_> = std::iter::once(diagnostic.span)
+        .chain(own.clone().map(|label| label.span))
+        .collect();
+    let (shown, line) = window(text, starts, &spans);
+    let primary = Snippet::source(&text[shown.clone()])
+        .line_start(line)
         .path(path)
-        .annotation(AnnotationKind::Primary.span(range(text, diagnostic.span)))
-        .annotations(
-            diagnostic
-                .labels
-                .iter()
-                .filter(|label| Some(label.file) == file)
-                .map(|label| {
-                    AnnotationKind::Context
-                        .span(range(text, label.span))
-                        .label(&*label.message)
-                }),
-        );
+        .annotation(AnnotationKind::Primary.span(inside(text, &shown, diagnostic.span)))
+        .annotations(own.map(|label| {
+            AnnotationKind::Context
+                .span(inside(text, &shown, label.span))
+                .label(&*label.message)
+        }));
     let snippets = std::iter::once(primary).chain(files.iter().zip(&texts).map(|(&at, text)| {
-        let labels = diagnostic
-            .labels
-            .iter()
-            .filter(|label| label.file == at)
-            .map(|label| {
-                AnnotationKind::Context
-                    .span(range(text, label.span))
-                    .label(&*label.message)
-            });
-        Snippet::source(&**text)
+        let labels = diagnostic.labels.iter().filter(|label| label.file == at);
+        let spans: Vec<_> = labels.clone().map(|label| label.span).collect();
+        let (shown, line) = window(text, &line_starts(text), &spans);
+        let labels = labels.map(|label| {
+            AnnotationKind::Context
+                .span(inside(text, &shown, label.span))
+                .label(&*label.message)
+        });
+        Snippet::source(&text[shown.clone()])
+            .line_start(line)
             .path(snapshot.path(at))
             .annotations(labels)
     }));
@@ -136,6 +155,31 @@ fn render_one(
 
 pub(crate) fn diagnostic(snapshot: &Snapshot, file: FileId, d: &Diagnostic) -> String {
     one(&Renderer::plain(), snapshot, file, d) + "\n"
+}
+
+/// The first byte of each line of a text.
+fn line_starts(text: &str) -> Vec<usize> {
+    std::iter::once(0)
+        .chain(text.match_indices('\n').map(|(at, _)| at + 1))
+        .collect()
+}
+
+/// The whole lines of the text that hold the spans, and the number of the first one. The renderer reads
+/// these lines and not the whole file, so many diagnostics of one file stay linear in its size.
+fn window(text: &str, starts: &[usize], spans: &[Span]) -> (Range<usize>, usize) {
+    let ranges = spans.iter().map(|&span| range(text, span));
+    let low = ranges.clone().map(|r| r.start).min().unwrap_or(0);
+    let high = ranges.map(|r| r.end).max().unwrap_or(0);
+    let first = starts.partition_point(|&start| start <= low) - 1;
+    let next = starts.partition_point(|&start| start <= high);
+    let end = starts.get(next).copied().unwrap_or(text.len());
+    (starts[first]..end, first + 1)
+}
+
+/// The range of a span in the lines that `window` shows.
+fn inside(text: &str, shown: &Range<usize>, span: Span) -> Range<usize> {
+    let at = range(text, span);
+    at.start - shown.start..at.end - shown.start
 }
 
 /// The span inside the text and on `char` boundaries, so no span makes the renderer panic.
@@ -227,6 +271,31 @@ mod tests {
             3 | |   é
             4 | | }
               | |__^
+
+        "#]]
+        .assert_eq(&out);
+    }
+
+    #[test]
+    fn a_span_at_the_end_of_the_file_shows_its_line() {
+        let mut workspace = Workspace::new(1);
+        let main = workspace.set_text("src/main.cn", Arc::from("fn main() {\n  let a = 1\n"));
+        let open = workspace.set_text("src/open.cn", Arc::from("fn main() {\n  let a = 1"));
+        let snapshot = workspace.snapshot();
+        let end = |at| Diagnostic::new(Code(1002), Span::new(at, at), "Expected `}`.");
+        let out = human(&snapshot, &[(main, end(24)), (open, end(23))]);
+        expect![[r#"
+            error[CN1002]: Expected `}`.
+             --> src/main.cn:3:1
+              |
+            3 |
+              | ^
+
+            error[CN1002]: Expected `}`.
+             --> src/open.cn:2:12
+              |
+            2 |   let a = 1
+              |            ^
 
         "#]]
         .assert_eq(&out);

@@ -4,7 +4,10 @@
 //! message, the note and the fixes of the row, and keeps the code of the finder. It runs only on the diagnostics of
 //! a file that has one, so a file with no error pays nothing.
 
-use canoa_base::{CODES, Code, Diagnostic, FileId, Fix, Fixed, Span, ts_forms::TS_LINES};
+use canoa_base::{
+    CODES, Code, Diagnostic, FileId, Fix, Fixed, FxHashMap, Span, ts_forms::TS_LINES,
+};
+use std::cell::OnceCell;
 
 use crate::diag::fix;
 use crate::{
@@ -107,6 +110,9 @@ struct Rows<'a> {
     hir: &'a FileHir,
     types: &'a FileTypes,
     sigs: &'a Signatures,
+    /// The expressions of the file by the end of their place, in the order of the bodies and of their
+    /// expressions: one pass over the file, not one for each diagnostic (architecture 17, rule 2).
+    ends: OnceCell<FxHashMap<u32, Vec<(BodyId, ExprId)>>>,
 }
 
 /// One body with the types of its nodes.
@@ -134,6 +140,7 @@ pub fn refine_ts_rows(
         hir,
         types,
         sigs,
+        ends: OnceCell::new(),
     };
     rows.overloads(diagnostics, first);
     for (_, diagnostic) in &mut diagnostics[first..] {
@@ -240,28 +247,39 @@ impl<'a> Rows<'a> {
             "unknown-type" => self.type_name(diagnostic),
             "module-not-found" | "duplicate-name" | "duplicate-member" => None,
             _ => {
+                let ends = self.ends.get_or_init(|| {
+                    let mut ends = FxHashMap::<u32, Vec<_>>::default();
+                    for (id, spans) in self.hir.index.bodies.iter() {
+                        for (expr, span) in spans.exprs.iter() {
+                            ends.entry(span.end).or_default().push((id, expr));
+                        }
+                    }
+                    ends
+                });
                 let mut found = None;
-                for (id, spans) in self.hir.index.bodies.iter() {
+                for &(id, expr) in ends.get(&diagnostic.span.end).into_iter().flatten() {
+                    let spans = &self.hir.index.bodies[id];
                     let at = At {
                         body: &self.hir.bodies[id],
                         spans,
                         types: &self.types.bodies[id],
                     };
-                    for (expr, span) in spans.exprs.iter() {
-                        // The place of `unknown-member` on a record is the name of the member alone.
-                        let member = name == "unknown-member"
-                            && span.end == diagnostic.span.end
-                            && span.start < diagnostic.span.start
-                            && matches!(at.body.exprs[expr], Expr::Member { .. });
-                        if (*span == diagnostic.span || member) && found.is_none() {
-                            found = match name {
-                                "unknown-name" => self.name_row(at, expr),
-                                "unknown-member" => self
-                                    .member_row(at, expr)
-                                    .or_else(|| self.array_row(at, expr)),
-                                "type-as-value" | "new-on-canoa-value" => self.array_row(at, expr),
-                                _ => self.shape_row(name, id, at, expr, diagnostic),
-                            };
+                    let span = spans.exprs[expr];
+                    // The place of `unknown-member` on a record is the name of the member alone.
+                    let member = name == "unknown-member"
+                        && span.start < diagnostic.span.start
+                        && matches!(at.body.exprs[expr], Expr::Member { .. });
+                    if span == diagnostic.span || member {
+                        found = match name {
+                            "unknown-name" => self.name_row(at, expr),
+                            "unknown-member" => self
+                                .member_row(at, expr)
+                                .or_else(|| self.array_row(at, expr)),
+                            "type-as-value" | "new-on-canoa-value" => self.array_row(at, expr),
+                            _ => self.shape_row(name, id, at, expr, diagnostic),
+                        };
+                        if found.is_some() {
+                            break;
                         }
                     }
                 }

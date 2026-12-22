@@ -16,8 +16,8 @@ use range::*;
 use scan::Scan;
 
 /// How many times the statements of a body, on average, may be visited before each loop starts with the widest
-/// state. Only a deep nest of loops needs more.
-const VISITS: usize = 64;
+/// state. Only a deep nest of loops needs more, and its cost for each level is then at most this one.
+const VISITS: usize = 16;
 
 pub(crate) fn run(ir: &mut FileIr) {
     let plan = Plan::new(ir);
@@ -216,6 +216,8 @@ struct Flow<'a> {
     groups: Vec<Group>,
     frames: Vec<Frame>,
     visits: usize,
+    /// A loop of this pass ended before its fixpoint, so the loop around it runs again.
+    unsettled: bool,
     /// The arrays of `entries()`, and the pairs that a loop over one gives.
     entries: FxHashSet<LocalId>,
     pairs: FxHashSet<LocalId>,
@@ -251,6 +253,7 @@ impl<'a> Flow<'a> {
             groups: Vec::new(),
             frames: Vec::new(),
             visits: scan.statements * VISITS,
+            unsettled: false,
             entries: FxHashSet::default(),
             pairs: FxHashSet::default(),
             constants: FxHashMap::default(),
@@ -1346,10 +1349,12 @@ impl<'a> Flow<'a> {
             .map(|local| self.values[self.current[local.index()]])
             .collect();
         let mut head: Vec<_> = entry.iter().map(|range| (*range, 0)).collect();
+        let outer = std::mem::take(&mut self.unsettled);
         loop {
             if self.visits == 0 {
                 head.fill((FULL, 0));
             }
+            self.unsettled = false;
             self.enter(&from, vec![Edge::default()]);
             for (local, (range, _)) in assigned.iter().zip(&head) {
                 let id = self.fresh((*range).into());
@@ -1389,7 +1394,7 @@ impl<'a> Flow<'a> {
                 unreachable!("the frame above")
             };
             pass.continues.extend(end);
-            let mut stable = true;
+            let mut stable = !self.unsettled;
             for ((local, entry), (held, count)) in assigned.iter().zip(&entry).zip(&mut head) {
                 let gained = pass.steps.get(local).copied().flatten().zip(parts.trips);
                 let next = match gained {
@@ -1415,7 +1420,16 @@ impl<'a> Flow<'a> {
                 self.leave(&from, breaks);
                 break;
             }
+            // With no visits left, only the outermost loop runs again, with the widest state at every
+            // level, and the loops inside it stop here: one more pass at each level of a nest would be
+            // quadratic in its depth (architecture 17, rule 3).
+            if self.visits == 0 && self.frames.iter().any(|frame| frame.pass.is_some()) {
+                self.unsettled = true;
+                self.leave(&from, breaks);
+                break;
+            }
         }
+        self.unsettled |= outer;
         self.block_index(0);
     }
 }

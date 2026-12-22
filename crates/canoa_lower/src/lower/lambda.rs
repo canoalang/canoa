@@ -25,12 +25,13 @@ pub(super) fn slots(
             continue;
         }
         let spans = &hir.index.bodies[body_id];
+        let bound = bound_lambdas(body);
         for (expr, value) in body.exprs.iter() {
             // In a generic function only a lambda value is lifted, with the type parameters.
             if matches!(value, h::Expr::Lambda { .. })
                 && (!generic.contains(&body_id)
                     || types.bodies[body_id].lambda_values.contains(&expr))
-                && !inlined(body, types, &types.bodies[body_id], spans, expr)
+                && !inlined(body, types, &types.bodies[body_id], spans, &bound, expr)
                 && branches.at(hir, spans.exprs[expr]) != Branch::Second
             {
                 slots.insert((body_id, expr), i::ItemId(*next));
@@ -101,6 +102,7 @@ fn inlined(
     types: &h::FileTypes,
     typed: &h::BodyTypes,
     spans: &h::BodySpans,
+    bound: &FxHashMap<h::LocalId, h::ExprId>,
     lambda: h::ExprId,
 ) -> bool {
     let named = || {
@@ -118,7 +120,7 @@ fn inlined(
                             types.types[typed.locals[local]],
                             h::TypeData::Fn { .. } | h::TypeData::Foreign
                         )
-                        || bound_lambda(body, local).is_some()
+                        || bound.contains_key(&local)
                 }))
 }
 
@@ -132,19 +134,22 @@ fn changes(body: &h::Body, local: h::LocalId) -> bool {
     )
 }
 
-/// The lambda that a `const` names.
-fn bound_lambda(body: &h::Body, local: h::LocalId) -> Option<h::ExprId> {
+/// The lambda that each `const` names.
+pub(super) fn bound_lambdas(body: &h::Body) -> FxHashMap<h::LocalId, h::ExprId> {
     body.stmts
         .iter()
-        .find_map(|(_, statement)| match statement {
+        .filter_map(|(_, statement)| match statement {
             h::Stmt::Bind { pat, init, .. }
-                if matches!(body.exprs[*init], h::Expr::Lambda { .. })
-                    && matches!(body.pats[*pat], h::Pat::Bind(binding) if binding == local) =>
+                if matches!(body.exprs[*init], h::Expr::Lambda { .. }) =>
             {
-                Some(*init)
+                match body.pats[*pat] {
+                    h::Pat::Bind(local) => Some((local, *init)),
+                    _ => None,
+                }
             }
             _ => None,
         })
+        .collect()
 }
 
 /// The shared variables that a lambda value captures: each lives in a cell (VAL7).
@@ -500,7 +505,7 @@ impl Function<'_, '_> {
     ) {
         let mut values = Vec::new();
         for source in captures(self.body, self.typed, self.spans, lambda) {
-            if bound_lambda(self.body, source).is_some() {
+            if self.bound_lambdas.contains_key(&source) {
                 continue;
             }
             let local = self.local(source);
@@ -548,7 +553,10 @@ impl Function<'_, '_> {
         let Some(h::Res::Local(local)) = self.typed.res[callee] else {
             return None;
         };
-        bound_lambda(self.body, local).filter(|lambda| !self.typed.lambda_values.contains(lambda))
+        self.bound_lambdas
+            .get(&local)
+            .copied()
+            .filter(|lambda| !self.typed.lambda_values.contains(lambda))
     }
 
     /// A lambda as a value: its function with the captures (VAL7). A shared variable gives its cell.
@@ -728,9 +736,7 @@ impl Function<'_, '_> {
             .unwrap_or_default();
         let constants: Vec<_> = captured
             .into_iter()
-            .filter(|local| {
-                !self.names_variable(*local) && bound_lambda(self.body, *local).is_none()
-            })
+            .filter(|local| !self.names_variable(*local) && !self.bound_lambdas.contains_key(local))
             .collect();
         for (source, value) in constants.into_iter().zip(snapshots) {
             let i::ExprKind::Use { place, .. } = value.kind else {
