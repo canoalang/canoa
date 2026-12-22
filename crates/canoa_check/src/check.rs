@@ -5885,7 +5885,9 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
     }
     /// The type that such a form takes from the join of the others, if it accepts that type.
     fn joined_context(&self, id: ExprId, ty: TypeId) -> Option<TypeId> {
-        (self.variant_or_lambda(id) && self.match_context_accepts(id, ty)).then_some(ty)
+        // Below a `try` the variants of `Result` find its two types together.
+        let scoped = self.typing.contexts[id.index()].partial_result.is_some();
+        (!scoped && self.variant_or_lambda(id) && self.match_context_accepts(id, ty)).then_some(ty)
     }
     fn array_context(&self, ty: TypeId) -> bool {
         let ty = match self.table.values[ty] {
