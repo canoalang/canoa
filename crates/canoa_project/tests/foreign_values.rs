@@ -98,3 +98,54 @@ fn a_known_row_has_no_conversion_function() {
         "const a: number = cn_from1(f);"
     );
 }
+
+#[test]
+fn a_module_that_names_a_binding_with_no_type_gives_no_code_alone() {
+    let mut workspace = Workspace::new(1);
+    for (path, text) in [
+        (
+            "canoa.json",
+            r#"{"src":"src","targets":{"ts":{"platform":"node"}}}"#,
+        ),
+        (
+            "src/page.cn",
+            "import { g } from \"ts:lib\"\nexport let page = g\nexport const title: string = \"x\"\n",
+        ),
+        (
+            "src/user.cn",
+            "import { page } from \"./page\"\nexport fn f() {\n  const p = page\n  p.append(\"a\")\n}\n",
+        ),
+        (
+            "src/other.cn",
+            "import { title } from \"./page\"\nexport fn h(): string {\n  return title\n}\n",
+        ),
+    ] {
+        workspace.set_text(path, text.into());
+    }
+    let snapshot = workspace.snapshot();
+    let code = |path: &str| {
+        let file = snapshot.file(path).expect("a file of the project");
+        let built = snapshot.build(&Request {
+            files: Files::One(file),
+            goal: Goal::Emit {
+                target: Target::Ts,
+                platform: None,
+                emit: EmitOptions::default(),
+            },
+            options: BuildOptions {
+                debug: true,
+                ownership: true,
+                facts: FactsMode::Inferred,
+                probe: false,
+            },
+        });
+        let codes: Vec<_> = (built.diagnostics.iter())
+            .filter(|(_, diagnostic)| diagnostic.severity == Severity::Error)
+            .map(|(_, diagnostic)| diagnostic.code.0)
+            .collect();
+        (codes, built.outputs.len())
+    };
+    assert_eq!(code("src/page.cn"), (vec![2209], 0));
+    assert_eq!(code("src/user.cn"), (vec![], 0));
+    assert_eq!(code("src/other.cn"), (vec![], 1));
+}

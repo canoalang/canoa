@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use canoa_base::{Diagnostic, FileId, FxHashMap, FxHashSet, Platform, Severity, Target, par_map};
 use canoa_check::{
-    Facts, FactsMode, FileHir, FileTypes, LocalFacts, SigError, SigPlace, Signatures, check,
-    fact_warnings, refine_ts_rows, sig_diagnostic, solve_facts,
+    DefKind, Facts, FactsMode, FileHir, FileTypes, LocalFacts, Res, SigError, SigPlace, Signatures,
+    Vis, check, fact_warnings, refine_ts_rows, sig_diagnostic, solve_facts,
 };
 use canoa_ir::{
     EmitOptions, FileIr, LowerOptions, ModuleMeta, Output, OutputFile, SourceInfo, SpanMap,
@@ -300,10 +300,12 @@ impl Snapshot {
         };
         let lowerable: Vec<_> = checked
             .into_iter()
-            .filter(|(file, ..)| {
+            .filter(|(file, _, types)| {
                 !broken.contains(file)
                     && match &request.files {
                         Files::Some(files) => files.contains(file),
+                        // `broken` knows only this file, and a module that it imports may have an error.
+                        Files::One(_) => !self.names_untyped(types),
                         _ => true,
                     }
             })
@@ -621,6 +623,18 @@ impl Snapshot {
                     panic: Some(panic),
                 },
             }
+        })
+    }
+
+    /// Whether a body names an exported binding that has the error `export-needs-type`: no lowering has its type.
+    fn names_untyped(&self, types: &FileTypes) -> bool {
+        types.bodies.iter().any(|(_, body)| {
+            body.res.iter().any(|(_, res)| {
+                matches!(res, Some(Res::Def(def)) if self.signatures.defs.get(def).is_some_and(|sig| {
+                    sig.vis != Vis::Private
+                        && matches!(sig.kind, DefKind::Const(None) | DefKind::Let(None))
+                }))
+            })
         })
     }
 
