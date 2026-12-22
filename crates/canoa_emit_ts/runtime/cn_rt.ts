@@ -262,13 +262,18 @@ function cn_mul(a: number, b: number): number {
 
 /** NUM5 requires the entire decimal text. Normalize negative zero to the one integer zero. */
 export function cn_parseInt(text: string): number | undefined {
+  const length = text.length;
   const start = text.charCodeAt(0) === 45 ? 1 : 0;
-  if (start === text.length) return undefined;
-  for (let i = start; i < text.length; i++) {
+  if (start === length) return undefined;
+  let n = 0;
+  for (let i = start; i < length; i++) {
     const digit = text.charCodeAt(i);
     if (digit < 48 || digit > 57) return undefined;
+    n = n * 10 + (digit - 48);
   }
-  const n = Number(text);
+  // Each step is exact up to 15 digits.
+  if (length - start > 15) n = Number(text);
+  else if (start === 1) n = 0 - n;
   return Number.isSafeInteger(n) ? n + 0 : undefined;
 }
 
@@ -502,7 +507,8 @@ export function cn_strAt(s: string, i: number): number | undefined {
 }
 
 export function cn_strSlice(s: string, a: number, b: number = CN_MAX): string {
-  if (!cn_surrogate.test(s)) return s.slice(a, b);
+  // Only the text before the end of the slice decides, so a short slice of a long text is quick.
+  if (!cn_surrogate.test(a < 0 || b < 0 ? s : s.slice(0, b))) return s.slice(a, b);
   const n = a < 0 || b < 0 ? cn_strCount(s) : 0;
   const from = a < 0 ? Math.max(n + a, 0) : a;
   const to = b < 0 ? Math.max(n + b, 0) : b;
