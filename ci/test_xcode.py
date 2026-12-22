@@ -61,6 +61,7 @@ def main(binary):
     with tempfile.TemporaryDirectory(prefix='canoa-xcode-') as folder:
         root = Path(folder).resolve()
         package = root / 'hello'
+        problems = []  # A machine with Xcode is rare in CI, so one run reports every step.
 
         def canoa(*arguments, cwd=package):
             print('+ canoa', *arguments, flush=True)
@@ -83,7 +84,7 @@ def main(binary):
             seen = []
             for line in result.stdout.splitlines():
                 part = ('script' if line.startswith('PhaseScriptExecution Canoa') else
-                        f'compile {line.split("(in target ")[1].split()[0]}'
+                        f'compile {line.split("(in target ")[1].split()[0].strip(chr(39))}'
                         if line.startswith('SwiftDriver ') and '(in target ' in line and 'Compilation' not in line else None)
                 if part and part not in seen:
                     seen.append(part)
@@ -91,7 +92,7 @@ def main(binary):
             good = (result.returncode == 0) == passes and (says is None or says in result.stdout)
             if not good:
                 print(result.stdout[-20000:], flush=True)
-            assert good, step
+                problems.append(step)
             return seen
 
         subprocess.run(['xcodebuild', '-version'], check=True)
@@ -107,13 +108,15 @@ def main(binary):
         if not generated.exists():
             canoa('build', '--target', 'swift', '--debug')
         order = xcode('the first build after canoa build', passes=True)
-        assert 'script' in order and 'compile AppCore' in order, order
+        if 'script' not in order or 'compile AppCore' not in order:
+            problems.append(f'the phase or the package did not run: {order}')
         xcode('a build without a change', passes=True)
 
         change(greet, '`Hello, ${name}!`', '`Good day, ${name}!`')
         xcode('a change of a body', passes=False, says=AGAIN)
         xcode('the build again', passes=True)
-        assert 'Good day, ' in (generated / 'greet.cn.swift').read_text()
+        if 'Good day, ' not in (generated / 'greet.cn.swift').read_text():
+            problems.append('the phase did not write the changed body')
 
         change(greet, 'public fn greet(name: string)', 'public fn greet(name: string, mark: string = "!")')
         change(greet, '${name}!`', '${name}${mark}`')
@@ -125,12 +128,13 @@ def main(binary):
         host.write_text('@MainActor public func parting() -> String { farewell() }\n')
         with (package / greet).open('a') as file:
             file.write('\npublic fn farewell(): string {\n  return "Goodbye"\n}\n')
-        order = xcode('a change that a file of the package needs', passes=False)
+        xcode('a change that a file of the package needs', passes=False)
         # When the phase ran first, it wrote the files; the text of PRJ2 expects that it did not run.
         if 'farewell' not in (generated / 'greet.cn.swift').read_text():
             canoa('build', '--target', 'swift', '--debug')
         xcode('the build after canoa build', passes=True)
-        assert xcode('a clean build', passes=True, data='clean')
+        xcode('a clean build', passes=True, data='clean')
+        assert not problems, problems
     print('PASS: the app of canoa new builds in Xcode')
 
 
