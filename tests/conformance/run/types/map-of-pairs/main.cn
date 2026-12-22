@@ -1,0 +1,21 @@
+// The entries of `Map(...)` are pairs, also when the key and the value have one type.
+type Point = { x: int, y: int }
+
+export fn main() {
+  const a = Map([[1, 2], [3, 4]])
+  print(a)
+  const b = Map([1, 2].map((n) => [n, n * 2]))
+  print(b.get(2))
+  const swapped = Map(Map([["a", "x"], ["b", "y"]]).entries().map(([k, v]) => [v, k]))
+  print(swapped)
+  const c = Map([1, 2].map((n) => {
+    const twice = n * 2
+    return [`${n}`, `${twice}`]
+  }))
+  print(c)
+  const points: Point[] = [{ x: 1, y: 2 }]
+  const d = Map(points.map(({ x, y }) => [x, y]))
+  print(d)
+  const e = Map(["a", "b"].flatMap((s) => [[s, s.toUpperCase()], [s + s, s]]))
+  print(e)
+}

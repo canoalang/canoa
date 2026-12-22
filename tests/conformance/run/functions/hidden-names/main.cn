@@ -1,0 +1,83 @@
+// An inner name is legal where the source reads the outer one before the inner scope starts. In TypeScript a
+// `const` holds its name in its whole block, so the generated name of the inner local must differ.
+type Node = { name: string, items: Node[] = [] }
+
+enum Value { One(value: int), Many(value: int[]), None }
+
+fn names(node: Node): string[] {
+  return node.items.map((node) => node.name)
+}
+
+fn count(node: Node): int {
+  let total = 1
+  node.items.forEach((node) => {
+    total += count(node)
+  })
+  return total
+}
+
+fn sum(xs: int[][]): int {
+  let total = 0
+  for (const xs of xs) {
+    for (const xs of xs) {
+      total += xs
+    }
+  }
+  for (const total of 0..<total) {
+    if (total > 4) {
+      return total
+    }
+  }
+  return total
+}
+
+fn total(value: Value): int {
+  return match (value) {
+    .One(value) => value,
+    .Many(value) => value.reduce((value, x) => value + x, 0),
+    value => match (value) {
+      .None => -1,
+      _ => 0,
+    },
+  }
+}
+
+fn greet(name: string?): string {
+  return match (name) {
+    null => "Hello, stranger",
+    "Ana" => "Welcome back, Ana",
+    name => `Hello, ${name}`,
+  }
+}
+
+fn guarded(value: Value): string {
+  match (value) {
+    .One(value) if (value > 9) => {
+      return `big ${value}`
+    }
+    .One(value) => {
+      return `small ${value}`
+    }
+    value => {
+      return `other ${value}`
+    }
+  }
+}
+
+export fn main() {
+  const node: Node = { name: "a", items: [{ name: "b" }, { name: "c", items: [{ name: "d" }] }] }
+  print(names(node))
+  print(count(node))
+  print(sum([[1, 2], [3]]))
+  print(sum([[1]]))
+  print([total(.One(3)), total(.Many([3, 4])), total(.None)])
+  print([greet("Ana"), greet("Bia"), greet(null)])
+  print([guarded(.One(10)), guarded(.One(1)), guarded(.Many([1]))])
+  const found = node.items.find((node) => node.items.some((node) => node.name == "d"))
+  print(found?.name)
+  const [first, second] = ["x", 1]
+  match ([second, first]) {
+    [first, second] => print(`${first}${second}`),
+  }
+  print(`${first}${second}`)
+}

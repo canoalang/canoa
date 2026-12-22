@@ -1,5 +1,33 @@
+fn size(): int {
+  return 1
+}
+
+fn hidden(name: string, xs: int[]) {
+  if (xs.length > 0) {
+    print(name) //~ use-before-declaration
+    const read = () => name //~ use-before-declaration
+    const name = `${name}!` //~ use-before-declaration
+    print(`${name} ${read()}`)
+  }
+  while (xs.length > 1) {
+    const size = size() //~ use-before-declaration
+    print(size)
+  }
+  for (const xs of [xs]) {
+    if (xs.length > 0) {
+      print(xs)
+    }
+    if (xs.length > 1) {
+      const name = "inner"
+      print(name)
+    }
+  }
+  print(name)
+}
+
 export fn main() {
   print(x) //~ use-before-declaration
   const x = 1
   print(x)
+  hidden("a", [size()])
 }

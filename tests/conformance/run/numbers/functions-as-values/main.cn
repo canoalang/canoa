@@ -1,0 +1,31 @@
+// A numeric function of the prelude is a value where a function type is expected (M3-01).
+type Op = { name: string, run: (x: float) => int }
+
+fn apply(f: (x: float) => int, xs: float[]): int[] {
+  return xs.map(f)
+}
+
+fn pick(up: bool): (x: float) => int {
+  return up ? Math.ceil : Math.floor
+}
+
+fn sum(values: int?[]): int {
+  return values.reduce((total, value) => total + (value ?? 0), 0)
+}
+
+export fn main() {
+  const xs = [1.5, -1.5, 2.0]
+  print(apply(Math.floor, xs))
+  print(apply(Math.round, xs))
+  print(apply(pick(true), xs))
+  const ops: Op[] = [{ name: "trunc", run: Math.trunc }, { name: "floor", run: Math.floor }]
+  for (const op of ops) {
+    print(`${op.name} ${op.run(-2.5)}`)
+  }
+  const roots: float[] = [4.0, 9.0].map(Math.sqrt)
+  print(roots)
+  const parse: (text: string) => int? = int.parse
+  print(["7", "x", "35"].map(parse))
+  print(sum(["7", "x", "35"].map(int.parse)))
+  print(["1.5", "?"].map(float.parse))
+}

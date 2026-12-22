@@ -373,8 +373,12 @@ impl BodyCheck<'_, '_> {
         self.written_result = true;
         self.result = result.unwrap_or_else(|| self.table.put(TypeData::Error));
         let found = if block {
-            if result.is_none() && !malformed && self.typing.replay.is_none() {
-                self.lambda_returns.insert(expression, Vec::new());
+            if self.typing.replay.is_none() {
+                // `Map(...)` types its argument again when it knows the pairs.
+                self.lambda_returns.remove(&expression);
+                if result.is_none() && !malformed {
+                    self.lambda_returns.insert(expression, Vec::new());
+                }
             }
             let end = self.expr(body, None);
             let leaves = matches!(self.table.values[end], TypeData::Never);

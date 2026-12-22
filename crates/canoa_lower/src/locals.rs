@@ -692,7 +692,7 @@ pub(crate) fn renumber(body: &Block, locals: &mut IdVec<LocalId, Local>) {
     }
     numbers(body, locals, &mut next);
 }
-fn pattern_locals(pattern: &Pattern, visit: &mut impl FnMut(LocalId)) {
+pub(crate) fn pattern_locals(pattern: &Pattern, visit: &mut impl FnMut(LocalId)) {
     match pattern {
         Pattern::Bind { local, .. } => visit(*local),
         Pattern::Tuple(parts) => {

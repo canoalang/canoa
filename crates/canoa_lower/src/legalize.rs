@@ -175,6 +175,9 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
     crate::locals::run(&mut ir, !caps.code_after_never || input.options.tests);
     crate::cleanup::run(&mut ir, caps);
     crate::lower::generics::mark_hidden_usage(&mut ir);
+    if caps.target == Target::Ts {
+        crate::hidden::run(&mut ir);
+    }
     ir
 }
 struct Pass<'a> {

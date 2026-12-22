@@ -1,0 +1,2 @@
+main.cn:19:45  copy  used-later  one string  s
+1 copy: used-later 1

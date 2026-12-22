@@ -1,0 +1,10 @@
+export fn main() {
+  const pairs = [1, 2].map((n) => [n, n])
+  print(Map(pairs)) //~ type-mismatch
+  print(Set("abc")) //~ type-mismatch
+  print(Map(Set([1]))) //~ type-mismatch
+  print(Map([1, 2])) //~ type-mismatch
+  print(Map([])) //~ empty-array-no-type
+  print(Map([[1, 2, 3]])) //~ type-mismatch
+  print(Map([[1, 2], [3, 4]]))
+}

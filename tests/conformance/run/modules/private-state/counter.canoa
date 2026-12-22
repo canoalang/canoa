@@ -26,7 +26,10 @@ export fn verify() {
   assert(enabled)
   assert(amount == 2.0)
   assert(label == "ready")
-  let count = 8
-  count++
-  assert(count == 9)
+  if (enabled) {
+    let count = 8
+    count++
+    assert(count == 9)
+  }
+  assert(count == 4)
 }

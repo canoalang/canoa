@@ -492,13 +492,10 @@ impl BodyCheck<'_, '_> {
     fn match_context(&self, id: ExprId) -> bool {
         collections::numeric_literal(self.body, id).is_some()
             || self.empty_array(id)
-            || matches!(
-                self.body.exprs[id],
-                Expr::Lit(Lit::Null) | Expr::Variant(_) | Expr::Lambda { .. }
-            )
-            || matches!(self.body.exprs[id], Expr::Call { callee, .. } if matches!(self.body.exprs[callee], Expr::Variant(_)))
+            || matches!(self.body.exprs[id], Expr::Lit(Lit::Null))
+            || self.variant_or_lambda(id)
     }
-    fn match_context_accepts(&self, id: ExprId, ty: TypeId) -> bool {
+    pub(super) fn match_context_accepts(&self, id: ExprId, ty: TypeId) -> bool {
         let base = match self.table.values[ty] {
             TypeData::Optional(inner) => inner,
             _ => ty,

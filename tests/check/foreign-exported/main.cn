@@ -1,0 +1,11 @@
+// No type expression names a foreign value, so an exported binding cannot hold one (interop, section 6.1, rule 4).
+import { document } from "ts:dom"
+
+export const page = document.body //~ export-needs-type initializer-effect
+const inside = document.body //~ initializer-effect
+export const title: string = "x"
+
+export fn main() {
+  print(title)
+  print(inside == null)
+}

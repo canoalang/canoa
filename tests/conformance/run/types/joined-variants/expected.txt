@@ -1,0 +1,9 @@
+["light", "light", "system"]
+["light", "system"]
+["system", null, "light"]
+system
+2
+Circle(3)
+[Dot, Circle(2)]
+[6, 10]
+Circle(4)

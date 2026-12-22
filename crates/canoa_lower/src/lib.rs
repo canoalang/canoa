@@ -4,6 +4,7 @@
 mod api;
 mod caps;
 mod cleanup;
+mod hidden;
 mod intervals;
 mod legalize;
 mod locals;

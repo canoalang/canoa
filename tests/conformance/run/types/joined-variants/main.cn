@@ -1,0 +1,35 @@
+// A leading-dot form or a lambda takes the type of what stands beside it (types-and-checking 5.3).
+enum Theme: string { Light = "light", System = "system" }
+
+enum Shape { Dot, Circle(radius: int) }
+
+fn next(n: int): Theme? {
+  return n > 0 ? .Light : null
+}
+
+fn maybe(n: int): Shape? {
+  return n > 0 ? .Dot : null
+}
+
+export fn main() {
+  const t = Theme.Light
+  const a = true ? t : .System
+  const b = false ? .System : t
+  const c = [t, .System]
+  const c2 = [.System, null, t]
+  const d = match (3) { 1 => t, _ => .System }
+  print([a, b, d])
+  print(c)
+  print(c2)
+  const e = next(0) ?? .System
+  print(e)
+  const g: ((n: int) => int)? = null
+  const h = g ?? ((n) => n + 1)
+  print(h(1))
+  print(maybe(0) ?? .Circle(3))
+  print([maybe(0) ?? .Dot, .Circle(2)])
+  const fs = [(n: int) => n + 1, (n) => n * 2]
+  print(fs.map((f) => f(5)))
+  const s = true ? .Circle(4) : (maybe(0) ?? .Dot)
+  print(s)
+}

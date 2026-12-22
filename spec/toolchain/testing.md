@@ -1031,7 +1031,7 @@ The runner builds each run case on TypeScript and Kotlin in two more modes (TEST
 | `probe` | as `normal`, with `probe: true` |
 | `probe-off` | as `normal`, with `ownership: false` and `probe: true` |
 
-Lowering writes the probe lines `canoa: probe: <func>:<line> <name> = <text>` to standard error (`ir.md`, CD-ir-37). Only the runner sets `BuildOptions::probe`. The case passes when, on each of the two targets:
+Lowering writes the probe lines `canoa: probe: <func>:<line> <name> = <text>` to standard error (`ir.md`, CD-ir-37). A point names no binding that an inner binding hides there, because Kotlin has no name for it. Only the runner sets `BuildOptions::probe`. The case passes when, on each of the two targets:
 
 - the probe lines of the two modes are equal, line for line (section 6.6, item 5);
 - the standard output and the end of each mode are the golden files.

@@ -1491,7 +1491,7 @@ export fn main() {
 
 ### 12.6 Top-level `const` and `let`
 
-1. An `export` or `public` top-level `const` or `let` writes its type, or has as its initializer a number literal (with a `-` in front or not), a string literal, a template with no hole, `true`, `false` or a `char` literal. Its type is then the type of the literal with no expected type (section 5.2). An exported `const` whose initializer is a lambda is `exported-lambda`, also with a written type (SYN4; section 11.2). Any other initializer without a written type is the error `export-needs-type`, and the fix writes the type found (TYP8). A `public` binding that has the error `exported-lambda` or `public-binding` gets no `export-needs-type` (section 3.6). (CD-types-69)
+1. An `export` or `public` top-level `const` or `let` writes its type, or has as its initializer a number literal (with a `-` in front or not), a string literal, a template with no hole, `true`, `false` or a `char` literal. Its type is then the type of the literal with no expected type (section 5.2). An exported `const` whose initializer is a lambda is `exported-lambda`, also with a written type (SYN4; section 11.2). Any other initializer without a written type is the error `export-needs-type`, and the fix writes the type found (TYP8). No type expression names a foreign value (`interop.md`, section 6.1, rule 4), so a binding that holds one gets this error with its own message and no fix. A `public` binding that has the error `exported-lambda` or `public-binding` gets no `export-needs-type` (section 3.6). (CD-types-69)
 2. A private top-level `const` or `let` without a written type gets the type of its initializer, typed with no expected type (TYP8). Step 3 types these bindings in the order of their dependencies inside the file: when the initializer of `a` names `b`, also inside a lambda, and `b` has no written type, `b` is typed first. A cycle among them is the error `inference-cycle`, which names the cycle; the fix writes the type of one binding. A binding with a written type ends a chain. A cycle of initializers that all write their types is legal and is found at run time (MOD8, VAL8).
 3. A top-level binding is a module-state cell (VAL8). The rules of initializers (no `spawn`, the warning for an effect) are in `execution.md`, section 4.5. A top-level `let` is a shared variable (VAL1).
 
@@ -1805,7 +1805,7 @@ The codes of these diagnostics are in `diagnostics.md`. The column "Step" names 
 | `self-in-static` | 3 | "`<name>` has no `self` parameter. Write `self` first to make it a method." | — | 12.3 |
 | `boundary-type` | 2 | "A `<type>` cannot cross the boundary: `<name>` is `public`.", or "...: `<name>` is an `extern fn`." | for a type of a `std` module, declare a `public type` with the fields that native code needs | 3.6, 12.4 |
 | `extern-name-collision` | 2 | "The host-form `extern fn` `<name>` is declared in `<file>` and in `<file>`; a host function name is unique in a build unit." | — | 12.4 |
-| `export-needs-type` | 2 | "`<name>` is exported. Write its type: `export const <name>: <T> = ...`." | write the type found | 12.6 |
+| `export-needs-type` | 2 | "`<name>` is exported. Write its type: `export const <name>: <T> = ...`."; for a foreign value "`<name>` is exported and holds a TypeScript value, which no type names. Keep it private, or give the value a Canoa type." | write the type found; none for a foreign value | 12.6 |
 
 ### 17.2 Warnings
 

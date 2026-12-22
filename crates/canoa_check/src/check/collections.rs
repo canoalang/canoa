@@ -128,7 +128,8 @@ impl BodyCheck<'_, '_> {
             if !is_spread
                 && (matches!(self.body.exprs[value], Expr::Lit(Lit::Null))
                     || numeric_literal(self.body, value).is_some()
-                    || self.empty_array(value))
+                    || self.empty_array(value)
+                    || self.variant_or_lambda(value))
             {
                 continue;
             }
@@ -223,7 +224,12 @@ impl BodyCheck<'_, '_> {
             {
                 continue;
             }
-            let ty = self.value(value, numeric_context);
+            let context = if self.variant_or_lambda(value) {
+                common.and_then(|ty| self.joined_context(value, ty))
+            } else {
+                numeric_context
+            };
+            let ty = self.value(value, context);
             types[index] = Some(ty);
             if let Some(previous) = common {
                 common = self.table.join(previous, ty);

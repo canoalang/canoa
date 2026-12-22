@@ -109,6 +109,8 @@ impl Module<'_> {
                 temporary: &temporary,
                 sources: &sources,
                 held: Vec::new(),
+                locals: &func.locals,
+                scope: Vec::new(),
             };
             let live = Live::default();
             walk.block(&mut func.body, live, true, END);
@@ -415,6 +417,9 @@ struct Walk<'a> {
     sources: &'a [Vec<i::LocalId>],
     /// The bindings that the loops around change in place.
     held: Vec<i::LocalId>,
+    locals: &'a IdVec<i::LocalId, i::Local>,
+    /// The bindings declared around this point, without the parameters.
+    scope: Vec<i::LocalId>,
 }
 
 impl Walk<'_> {
@@ -429,6 +434,14 @@ impl Walk<'_> {
                 self.hold(from);
             }
         }
+    }
+
+    /// Whether an inner binding takes the name of the local here, so that no code can read the local.
+    fn hidden(&self, local: i::LocalId) -> bool {
+        let name = &self.locals[local].name;
+        (self.scope.iter().rev())
+            .find(|&&other| self.locals[other].name == *name)
+            .is_some_and(|&other| other != local)
     }
 
     /// The innermost statement of the source around a statement of the IR.
@@ -460,11 +473,17 @@ impl Walk<'_> {
                 Some(now)
             })
             .collect();
+        self.scope
+            .extend(stmts.iter().filter_map(|s| match &s.kind {
+                i::StmtKind::Let { local, .. } => Some(*local),
+                _ => None,
+            }));
         for (index, mut statement) in stmts.into_iter().enumerate().rev() {
             let following = keys.get(index + 1).copied().unwrap_or(next);
             if mark && reached[index] && completes[index] && !dead && keys[index] != following {
                 let mut ids: Vec<i::LocalId> = (live.iter().copied())
                     .filter(|local| self.probed[local.index()] && !self.held.contains(local))
+                    .filter(|&local| !self.hidden(local))
                     .collect();
                 ids.sort_unstable();
                 if !ids.is_empty() {
@@ -487,6 +506,9 @@ impl Walk<'_> {
                 }
             }
             dead = false;
+            if matches!(statement.kind, i::StmtKind::Let { .. }) {
+                self.scope.pop();
+            }
             live = self.stmt(&mut statement, live, mark, following, keys[index]);
             out.push(statement);
         }
@@ -554,7 +576,10 @@ impl Walk<'_> {
             i::StmtKind::Match { subject, arms, .. } => {
                 let mut live = Live::default();
                 for arm in arms {
+                    let around = self.scope.len();
+                    self.scope.extend(binds(&arm.pattern));
                     let mut arm_live = self.block(&mut arm.body, after.clone(), mark, next);
+                    self.scope.truncate(around);
                     if let Some(guard) = &mut arm.guard {
                         uses(guard, &mut arm_live);
                     }
@@ -638,6 +663,8 @@ impl Walk<'_> {
         mark: bool,
         own: Key,
     ) -> Live {
+        let around = self.scope.len();
+        self.scope.extend(binding);
         let mut head = after.clone();
         loop {
             let mut more = self.round(label, after, &head, body, false, own);
@@ -651,6 +678,7 @@ impl Walk<'_> {
             head = more;
         }
         self.round(label, after, &head, body, mark, own);
+        self.scope.truncate(around);
         head
     }
 

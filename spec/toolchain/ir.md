@@ -1945,6 +1945,7 @@ A `continue` in `body` reaches the test of `c` again, so the last row keeps the 
 3. A temporary is `Name::Temp { prefix, n }`. A temporary of section 9 has the prefix `T`, except the writer of a Swift template value (`W`, section 11.4, row 18) and the string of a loop over code points (`S`, row 20, point 3). A scratch local has the prefix of its role (below). All prefixes share the counter of the item, so each number is unique in the function (CD-numtext-33). A made label is `Name::Label(n)`.
 4. The text form writes `cn_<prefix><n>` and `cn_l<n>`. The target tables spell them and keep the number (section 12.5).
 5. IR order is the source order of TOOL12: the IR keeps the written order of evaluation (VAL12, point 1), and made code stands at the place of the code that caused it (CD-ir-14).
+6. TypeScript only: a `const` holds its name in its whole block, and also in its own initializer. So `legalize` for TypeScript renames an inner local to a temporary with the prefix `T` when the block that declares it, its initializer, the collection of its loop or the subject of its `match` names another local with the same user name. Examples are `for (const xs of xs)` and the arm `name => ...` of `match (name)`. The other targets keep the name. (CD-ir-48)
 
 **Scratch locals.** A scratch local is a local of kind `Scratch` that the printed form of one node uses (`../language/numbers-and-text.md`, sections 1.1, 6, 8.6 and 11). Only `legalize` makes them, for the forms of its own target, and it names them in the `Scratch` of the node (CD-ir-15):
 
@@ -3677,6 +3678,7 @@ export fn sell(&items: Item[], read at: int?, read k: int): string {
 | CD-ir-45 | The reader of a record keeps the flag `ki` "the key was read" also for an optional field with a default other than `null`, so a `null` in the text is not taken for a missing key. | 8.3.4 |
 | CD-ir-46 | On Rust and Swift a shape needs a JSON codec when the legalized IR of a module holds a JSON item of it; the printer lists such shapes in `ModuleMeta::json_shapes`, and step 7 writes one generic codec for each list of field names. | 8.1, 12.3 |
 | CD-ir-47 | On Swift, row 18 hoists only a template value with a hole that is not a `string` or an `int`, a hole that is a call with `Call::append` or a call of an `RtOp`, or a hole that holds a `Lambda`; every other template value stays, and the printer writes it as a string literal with interpolation. The owner chose the interpolation of `string` and `int` holes on 2026-12-21 (conflict C22 of `../../tests/diagnostics/conflicts/README.md`). | 11.1, 11.4 |
+| CD-ir-48 | `legalize` for TypeScript gives a made name to an inner local whose scope still names an outer local with the same user name; the other targets keep the name. | 9.4 |
 
 ### 15.2 Problems in the decisions
 

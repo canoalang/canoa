@@ -707,9 +707,13 @@ impl<'a> Checker<'a> {
             };
             let name = &self.hir.text[span.start as usize..span.end as usize];
             // The missing annotation is known from the summary; its useful fix needs the checked initializer.
-            let mut diagnostic = diag("export-needs-type", span, format!("`{name}` is exported. Write its type: `export const {name}: {ty} = ...`."));
-            diagnostic.fixes.push(fix(self.file, format!("Write `{ty}`"), true, vec![(Span::new(span.end, span.end), format!(": {ty}"))]));
-            self.diagnostics.push(diagnostic);
+            self.diagnostics.push(if matches!(self.table.values[result], TypeData::Foreign) {
+                diag("export-needs-type", span, format!("`{name}` is exported and holds a TypeScript value, which no type names. Keep it private, or give the value a Canoa type."))
+            } else {
+                let mut diagnostic = diag("export-needs-type", span, format!("`{name}` is exported. Write its type: `export const {name}: {ty} = ...`."));
+                diagnostic.fixes.push(fix(self.file, format!("Write `{ty}`"), true, vec![(Span::new(span.end, span.end), format!(": {ty}"))]));
+                diagnostic
+            });
         }
         if let Some(decl) = item.decl {
             self.globals.insert(
@@ -1521,6 +1525,10 @@ struct BodyCheck<'a, 'b> {
     control: Option<narrow::Control>,
     unreachable: Vec<Span>,
     scopes: Vec<FxHashMap<Symbol, LocalId>>,
+    /// The uses of a local above the end of its declaration, each with the local.
+    early_names: FxHashMap<ExprId, LocalId>,
+    /// The type of the entries of a `Map(...)` whose pairs have two parts of one type.
+    map_pairs: FxHashMap<ExprId, TypeId>,
     declared: Vec<bool>,
     used: Vec<bool>,
     changed: Vec<bool>,
@@ -1643,6 +1651,8 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             control: None,
             unreachable: Vec::new(),
             scopes: vec![FxHashMap::default()],
+            early_names: FxHashMap::default(),
+            map_pairs: FxHashMap::default(),
             declared: vec![false; n],
             used: vec![false; n],
             changed: vec![false; n],
@@ -2533,7 +2543,19 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         }
         self.table.put(ty)
     }
+    fn used_early(&mut self, name: Symbol, id: ExprId, local: LocalId) -> TypeId {
+        let line = self.hir.lines.line(self.spans.locals[local].start) + 1;
+        let message = format!(
+            "`{}` is used before its declaration on line `{line}`.",
+            self.name(name)
+        );
+        self.error("use-before-declaration", self.spans.exprs[id], message);
+        self.table.put(TypeData::Error)
+    }
     fn lookup(&mut self, name: Symbol, id: ExprId, expected: Option<TypeId>) -> TypeId {
+        if let Some(&local) = self.early_names.get(&id) {
+            return self.used_early(name, id, local);
+        }
         let local = if self.typing.replay.is_some() {
             match self.out.res[id] {
                 Some(Res::Local(local)) => Some(local),
@@ -2639,12 +2661,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                     .iter()
                     .find(|(_, local)| local.name == name)
                 {
-                    let line = self.hir.lines.line(self.spans.locals[local].start) + 1;
-                    self.error(
-                        "use-before-declaration",
-                        self.spans.exprs[id],
-                        format!("`{spelling}` is used before its declaration on line `{line}`."),
-                    );
+                    return self.used_early(name, id, local);
                 } else if self.item.is_some_and(|item| {
                     matches!(
                         &self.hir.items[item].kind,
@@ -4949,15 +4966,30 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                     let pair = self.table.put(TypeData::Tuple(vec![k, v].into()));
                     self.table.put(TypeData::Array(pair))
                 });
-                let got = self.value(expr_id, want);
-                if k == error
-                    && v == error
+                let want = want.or(self.map_pairs.get(&id).copied());
+                let mut got = self.value(expr_id, want);
+                if want.is_none()
                     && let TypeData::Array(elem) = self.table.values[got]
-                    && let TypeData::Tuple(parts) = &self.table.values[elem]
-                    && parts.len() == 2
+                    && let TypeData::Array(part) = self.table.values[elem]
                 {
-                    k = parts[0];
-                    v = parts[1];
+                    // `[1, 2]` alone is an `int[]`; as an entry it is the pair `[int, int]`.
+                    let pair = self.table.put(TypeData::Tuple(Box::new([part, part])));
+                    let pairs = self.table.put(TypeData::Array(pair));
+                    self.map_pairs.insert(id, pairs);
+                    got = self.value(expr_id, Some(pairs));
+                }
+                if k == error && v == error {
+                    match self.table.values[got] {
+                        TypeData::Array(elem)
+                            if let TypeData::Tuple(parts) = &self.table.values[elem]
+                                && parts.len() == 2 =>
+                        {
+                            k = parts[0];
+                            v = parts[1];
+                        }
+                        TypeData::Error => {}
+                        _ => self.not_a_collection_source(kind, expr_id, got),
+                    }
                 }
             } else if resolved_targs.is_empty() && expected_kv.is_none() {
                 self.error(
@@ -5008,10 +5040,12 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             }
             let want = (elem != error).then(|| self.table.put(TypeData::Array(elem)));
             let got = self.value(expr_id, want);
-            if elem == error
-                && let TypeData::Array(inner) = self.table.values[got]
-            {
-                elem = inner;
+            if elem == error {
+                match self.table.values[got] {
+                    TypeData::Array(inner) => elem = inner,
+                    TypeData::Error => {}
+                    _ => self.not_a_collection_source(kind, expr_id, got),
+                }
             }
         } else if resolved_targs.is_empty() && expected_t.is_none() {
             self.error(
@@ -5033,6 +5067,20 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         let result = self.table.put(TypeData::Set(elem));
         let values_ty = self.table.put(TypeData::Array(elem));
         self.constructed(kind, callee, Box::new([values_ty]), result, id)
+    }
+    /// `Map(...)` and `Set(...)` with a value that is no array of entries or elements.
+    fn not_a_collection_source(&mut self, kind: &str, value: ExprId, got: TypeId) {
+        let source = if kind == "Map" {
+            "an array of pairs `[key, value]`"
+        } else {
+            "an array"
+        };
+        let found = self.table.text(got, self.sigs);
+        self.error(
+            "type-mismatch",
+            self.spans.exprs[value],
+            format!("`{kind}(...)` takes {source}, found `{found}`."),
+        );
     }
     /// The call of the constructor of a prelude type, which gives `result`.
     fn constructed(
@@ -5827,6 +5875,18 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
     fn empty_array(&self, id: ExprId) -> bool {
         matches!(&self.body.exprs[id], Expr::Array(parts) if parts.is_empty())
     }
+    /// A leading-dot form or a lambda, whose type comes from what stands beside it (types 5.3).
+    fn variant_or_lambda(&self, id: ExprId) -> bool {
+        match self.body.exprs[id] {
+            Expr::Variant(_) | Expr::Lambda { .. } => true,
+            Expr::Call { callee, .. } => matches!(self.body.exprs[callee], Expr::Variant(_)),
+            _ => false,
+        }
+    }
+    /// The type that such a form takes from the join of the others, if it accepts that type.
+    fn joined_context(&self, id: ExprId, ty: TypeId) -> Option<TypeId> {
+        (self.variant_or_lambda(id) && self.match_context_accepts(id, ty)).then_some(ty)
+    }
     fn array_context(&self, ty: TypeId) -> bool {
         let ty = match self.table.values[ty] {
             TypeData::Optional(inner) => inner,
@@ -5914,8 +5974,14 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             let a = self.value(left, None);
             let context = self.number_context(a, right);
             (a, self.value(right, context))
+        } else if self.variant_or_lambda(left) && !self.variant_or_lambda(right) {
+            let b = self.value(right, None);
+            let context = self.joined_context(left, b);
+            (self.value(left, context), b)
         } else {
-            (self.value(left, None), self.value(right, None))
+            let a = self.value(left, None);
+            let context = self.joined_context(right, a);
+            (a, self.value(right, context))
         };
         if let Some(common) = self.table.join(a, b)
             && self.table.fits(a, common)
@@ -6002,7 +6068,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 Expr::Lit(Lit::Null) => Some(self.table.optional(base)),
                 Expr::Array(ref parts) if parts.is_empty() => Some(base),
                 Expr::Lit(Lit::Int(_) | Lit::Float(_)) => self.number_context(base, right),
-                _ => None,
+                _ => self.joined_context(right, base),
             })
         };
         let right_ty = self.value(right, right_expected);

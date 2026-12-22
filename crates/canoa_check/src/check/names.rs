@@ -4,24 +4,35 @@ use super::*;
 type Scopes = Vec<FxHashMap<Symbol, LocalId>>;
 
 /// Each name of a body with the local that it names, if any. `scopes` holds the locals around the body.
-pub(crate) fn lexical_names(
-    body: &Body,
-    mut scopes: Scopes,
-) -> Vec<(ExprId, Symbol, Option<LocalId>)> {
+pub(crate) fn lexical_names(body: &Body, scopes: Scopes) -> Vec<(ExprId, Symbol, Option<LocalId>)> {
+    resolve(body, scopes).0
+}
+
+/// The names of a body, and the uses of a local above the end of its declaration (types-and-checking 3.4).
+type Resolved = (
+    Vec<(ExprId, Symbol, Option<LocalId>)>,
+    FxHashMap<ExprId, LocalId>,
+);
+
+fn resolve(body: &Body, mut scopes: Scopes) -> Resolved {
     let mut names = Names {
         body,
         found: Vec::new(),
+        later: Vec::new(),
+        early: FxHashMap::default(),
     };
     for &param in &body.params {
         names.bind(param, &mut scopes);
     }
     names.expr(body.root, &mut scopes);
-    names.found
+    (names.found, names.early)
 }
 
 impl BodyCheck<'_, '_> {
     pub(super) fn resolve_body_names(&mut self) {
-        for (id, name, local) in lexical_names(self.body, self.scopes.clone()) {
+        let (names, early) = resolve(self.body, self.scopes.clone());
+        self.early_names = early;
+        for (id, name, local) in names {
             self.out.res[id] = local.map(Res::Local).or_else(|| self.module_name(name));
         }
         // The alias `m` of a name `m.x` is in no expression; the editor reads its module.
@@ -51,6 +62,9 @@ impl BodyCheck<'_, '_> {
 struct Names<'a> {
     body: &'a Body,
     found: Vec<(ExprId, Symbol, Option<LocalId>)>,
+    /// The names that the blocks around this point declare below it, each with the index of its scope.
+    later: Vec<(usize, FxHashMap<Symbol, LocalId>)>,
+    early: FxHashMap<ExprId, LocalId>,
 }
 
 impl Names<'_> {
@@ -87,8 +101,16 @@ impl Names<'_> {
     fn expr(&mut self, id: ExprId, scopes: &mut Scopes) {
         match self.body.exprs[id].clone() {
             Expr::Name(name) => {
-                let local = scopes.iter().rev().find_map(|scope| scope.get(&name));
-                self.found.push((id, name, local.copied()));
+                let found = scopes.iter().rposition(|scope| scope.contains_key(&name));
+                let later = (self.later.iter().rev())
+                    .find_map(|(depth, names)| names.get(&name).map(|local| (*depth, *local)))
+                    .filter(|(depth, _)| found.is_none_or(|found| *depth > found));
+                if let Some((_, local)) = later {
+                    self.early.insert(id, local);
+                }
+                let local = found.map(|found| scopes[found][&name]);
+                self.found
+                    .push((id, name, later.map(|(_, local)| local).or(local)));
             }
             Expr::Block(statements) => self.block(&statements, scopes, false),
             Expr::Match { on, arms } => {
@@ -123,11 +145,25 @@ impl Names<'_> {
         if nested {
             scopes.push(FxHashMap::default());
         }
+        let mut declared = [FxHashMap::default()];
+        for &statement in statements {
+            if let Stmt::Bind { pat, .. } = self.body.stmts[statement] {
+                self.bind(pat, &mut declared);
+            }
+        }
+        let [declared] = declared;
+        self.later.push((scopes.len() - 1, declared));
         for &statement in statements {
             match self.body.stmts[statement].clone() {
                 Stmt::Bind { pat, init, .. } => {
                     self.expr(init, scopes);
                     self.bind(pat, scopes);
+                    let mut declared = [FxHashMap::default()];
+                    self.bind(pat, &mut declared);
+                    let (_, later) = self.later.last_mut().expect("the block above");
+                    for name in declared[0].keys() {
+                        later.remove(name);
+                    }
                 }
                 Stmt::Assign { place, value, .. } => {
                     self.expr(place, scopes);
@@ -167,6 +203,7 @@ impl Names<'_> {
                 }
             }
         }
+        self.later.pop();
         if nested {
             scopes.pop();
         }

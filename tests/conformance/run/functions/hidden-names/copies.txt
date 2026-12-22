@@ -1,0 +1,3 @@
+main.cn:8:35  copy  param-stored  one string  node.name
+main.cn:79:19  copy  used-later  one string  first
+2 copies: used-later 1, param-stored 1
