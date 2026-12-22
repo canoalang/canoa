@@ -2222,27 +2222,36 @@ fn json_bytes(text: &str) -> Option<Vec<u8>> {
     }
     (bits == 0).then_some(out)
 }
-/// One value of a text. The number of a value is its place in the list of the reader.
+/// One value of a text in 8 bytes. The values stand in the order of the text.
+#[derive(Clone, Copy)]
 struct JsonNode {
-    /// 0 `null`, 1 a boolean, 2 a number, 3 a string, 4 an array, 5 an object, -1 an invalid text.
-    kind: i64,
-    depth: usize,
-    /// The array or the object that holds the value, and its place there.
-    parent: usize,
-    place: usize,
-    /// The key of a member; whether it holds half of a surrogate pair.
-    key: String,
-    half_key: bool,
-    /// The scalars of a string, or the text of any other leaf.
-    text: String,
-    half: bool,
-    parts: Vec<usize>,
+    /// The first byte of the value, or of the key before it; `JSON_MARK` for an array or an object.
+    from: u32,
+    /// The value after the parts of an array or an object. For another value, the byte after its last one, with
+    /// `JSON_MARK` for a string with an escape.
+    next: u32,
+}
+const JSON_MARK: u32 = 1 << 31;
+/// A value that the program reads now. The number of a value is its depth, so its parent has the number before it.
+struct JsonPlace {
+    node: usize,
+    /// The first byte of the value.
+    from: usize,
+    /// The place in the array or in the map that holds the value.
+    index: usize,
+    /// The place and the node of the next part to read.
+    next: (usize, usize),
     /// The members in the order of a map, once the value is read as one.
-    entries: std::cell::OnceCell<Vec<usize>>,
+    entries: Option<Vec<usize>>,
 }
 /// The parsed text of `json.decode`; it keeps the first error.
-pub struct CnJsonReader {
+pub struct CnJsonReader<'a> {
+    text: &'a str,
+    /// Empty for an invalid text.
     nodes: Vec<JsonNode>,
+    /// Whether a key holds an escape.
+    escaped: bool,
+    places: std::cell::RefCell<Vec<JsonPlace>>,
     error: std::cell::RefCell<Option<CnJsonError>>,
 }
 struct JsonParser<'a> {
@@ -2291,35 +2300,69 @@ impl JsonParser<'_> {
         self.at += 4;
         u32::from_str_radix(std::str::from_utf8(hex).ok()?, 16).ok()
     }
-    /// The text of a string after its first quote, and whether it holds half of a surrogate pair.
-    fn string(&mut self) -> Option<(String, bool)> {
-        let (mut out, mut half) = (String::new(), false);
+    /// The part of a string without an escape from here on.
+    fn plain(&mut self) -> &str {
+        let from = self.at;
+        while self
+            .peek()
+            .is_some_and(|b| b >= b' ' && b != b'"' && b != b'\\')
+        {
+            self.at += 1;
+        }
+        &self.text[from..self.at]
+    }
+    /// Passes a string after its first quote, and tells whether it holds an escape.
+    fn skip(&mut self) -> Option<bool> {
+        let mut escaped = false;
         loop {
-            let from = self.at;
-            while self
-                .peek()
-                .is_some_and(|b| b >= b' ' && b != b'"' && b != b'\\')
-            {
-                self.at += 1;
-            }
-            out.push_str(&self.text[from..self.at]);
+            self.plain();
             if self.eat(b'"') {
-                return Some((out, half));
+                return Some(escaped);
             }
             if !self.eat(b'\\') {
                 return None;
             }
+            escaped = true;
             let escape = self.peek()?;
             self.at += 1;
+            match escape {
+                b'"' | b'\\' | b'/' | b'b' | b'f' | b'n' | b'r' | b't' => {}
+                b'u' => _ = self.unit()?,
+                _ => return None,
+            }
+        }
+    }
+    /// Passes the key of a member and the colon after it.
+    fn key(&mut self) -> Option<bool> {
+        if !self.eat(b'"') {
+            return None;
+        }
+        let escaped = self.skip()?;
+        self.space();
+        if !self.eat(b':') {
+            return None;
+        }
+        self.space();
+        Some(escaped)
+    }
+    /// The text of a valid string after its first quote, and whether it holds half of a surrogate pair.
+    fn string(&mut self) -> (String, bool) {
+        let (mut out, mut half) = (String::new(), false);
+        loop {
+            out.push_str(self.plain());
+            if !self.eat(b'\\') {
+                return (out, half);
+            }
+            let escape = self.peek().unwrap_or(b'"');
+            self.at += 1;
             out.push(match escape {
-                b'"' | b'\\' | b'/' => escape as char,
                 b'b' => '\u{8}',
                 b'f' => '\u{c}',
                 b'n' => '\n',
                 b'r' => '\r',
                 b't' => '\t',
                 b'u' => {
-                    let mut unit = self.unit()?;
+                    let mut unit = self.unit().unwrap_or(0);
                     if (0xD800..0xDC00).contains(&unit) {
                         let after = self.at;
                         let low = if self.eat(b'\\') && self.eat(b'u') {
@@ -2339,146 +2382,193 @@ impl JsonParser<'_> {
                         '\u{FFFD}'
                     })
                 }
-                _ => return None,
+                _ => escape as char,
             });
         }
     }
-    /// Reads the whole text without recursion, so no depth is a problem.
-    fn nodes(&mut self) -> Option<Vec<JsonNode>> {
+    /// Reads the whole text without recursion, so no depth is a problem; tells also whether a key holds an escape.
+    fn nodes(&mut self) -> Option<(Vec<JsonNode>, bool)> {
         let mut nodes: Vec<JsonNode> = Vec::new();
-        let mut open: Vec<usize> = Vec::new();
+        // The arrays and the objects that hold the next value; whether each one is an object.
+        let mut open: Vec<(usize, bool)> = Vec::new();
+        let mut escaped = false;
+        self.space();
         loop {
-            self.space();
-            let parent = open.last().copied();
-            let (mut key, mut half_key) = (String::new(), false);
-            if parent.is_some_and(|parent| nodes[parent].kind == 5) {
-                if !self.eat(b'"') {
-                    return None;
-                }
-                (key, half_key) = self.string()?;
-                self.space();
-                if !self.eat(b':') {
-                    return None;
-                }
-                self.space();
+            let from = self.at as u32;
+            if let Some((_, true)) = open.last() {
+                escaped |= self.key()?;
             }
-            let from = self.at;
-            let (mut text, mut half) = (String::new(), false);
             let first = self.peek()?;
-            let kind = match first {
-                b'n' | b't' | b'f' => {
-                    let (word, kind) = match first {
-                        b'n' => ("null", 0),
-                        b't' => ("true", 1),
-                        _ => ("false", 1),
-                    };
-                    if !self.text[from..].starts_with(word) {
-                        return None;
-                    }
-                    self.at += word.len();
-                    kind
-                }
-                b'"' => {
-                    self.at += 1;
-                    (text, half) = self.string()?;
-                    3
-                }
-                b'[' | b'{' => {
-                    self.at += 1;
-                    if first == b'[' { 4 } else { 5 }
-                }
-                _ => {
-                    if !self.number() {
-                        return None;
-                    }
-                    2
-                }
-            };
-            if kind == 1 || kind == 2 {
-                text.push_str(&self.text[from..self.at]);
-            }
-            let index = nodes.len();
-            let place = parent.map_or(0, |parent| nodes[parent].parts.len());
-            if let Some(parent) = parent {
-                nodes[parent].parts.push(index);
-            }
-            nodes.push(JsonNode {
-                kind,
-                depth: open.len() + 1,
-                parent: parent.unwrap_or(0),
-                place,
-                key,
-                half_key,
-                text,
-                half,
-                parts: Vec::new(),
-                entries: std::cell::OnceCell::new(),
-            });
-            if kind >= 4 {
+            let object = first == b'{';
+            if object || first == b'[' {
+                self.at += 1;
                 self.space();
-                if !self.eat(if kind == 4 { b']' } else { b'}' }) {
-                    open.push(index);
+                let index = nodes.len();
+                nodes.push(JsonNode {
+                    from: from | JSON_MARK,
+                    next: index as u32 + 1,
+                });
+                if !self.eat(if object { b'}' } else { b']' }) {
+                    open.push((index, object));
                     continue;
                 }
+            } else {
+                let mut mark = 0;
+                match first {
+                    b'"' => {
+                        self.at += 1;
+                        mark = if self.skip()? { JSON_MARK } else { 0 };
+                    }
+                    b'n' | b't' | b'f' => {
+                        let word = match first {
+                            b'n' => "null",
+                            b't' => "true",
+                            _ => "false",
+                        };
+                        if !self.text.as_bytes()[self.at..].starts_with(word.as_bytes()) {
+                            return None;
+                        }
+                        self.at += word.len();
+                    }
+                    _ => {
+                        if !self.number() {
+                            return None;
+                        }
+                    }
+                }
+                nodes.push(JsonNode {
+                    from,
+                    next: self.at as u32 | mark,
+                });
             }
             // Closes each array and object that ends here.
             loop {
                 self.space();
-                let Some(&last) = open.last() else {
-                    return (self.at == self.text.len()).then_some(nodes);
+                let Some(&(last, object)) = open.last() else {
+                    return (self.at == self.text.len()).then_some((nodes, escaped));
                 };
                 if self.eat(b',') {
+                    self.space();
                     break;
                 }
-                if !self.eat(if nodes[last].kind == 4 { b']' } else { b'}' }) {
+                if !self.eat(if object { b'}' } else { b']' }) {
                     return None;
                 }
+                nodes[last].next = nodes.len() as u32;
                 open.pop();
             }
         }
     }
 }
-pub fn json_parse(text: &str) -> CnJsonReader {
-    let nodes = JsonParser { text, at: 0 }.nodes().unwrap_or_else(|| {
-        vec![JsonNode {
-            kind: -1,
-            depth: 1,
-            parent: 0,
-            place: 0,
-            key: String::new(),
-            half_key: false,
-            text: String::new(),
-            half: false,
-            parts: Vec::new(),
-            entries: std::cell::OnceCell::new(),
-        }]
-    });
+pub fn json_parse(text: &str) -> CnJsonReader<'_> {
+    grow(text.len());
+    let (nodes, escaped) = JsonParser { text, at: 0 }.nodes().unwrap_or_default();
+    let root = JsonPlace {
+        node: 0,
+        from: nodes
+            .first()
+            .map_or(0, |node| (node.from & !JSON_MARK) as usize),
+        index: 0,
+        next: (0, 1),
+        entries: None,
+    };
     CnJsonReader {
+        text,
         nodes,
+        escaped,
+        places: std::cell::RefCell::new(vec![root]),
         error: std::cell::RefCell::new(None),
     }
 }
-impl CnJsonReader {
-    fn node(&self, at: i64) -> &JsonNode {
-        &self.nodes[at as usize]
+impl<'a> CnJsonReader<'a> {
+    fn parser(&self, at: usize) -> JsonParser<'a> {
+        JsonParser {
+            text: self.text,
+            at,
+        }
+    }
+    /// The node after this one and its parts.
+    fn after(&self, node: usize) -> usize {
+        if self.nodes[node].from & JSON_MARK == 0 {
+            node + 1
+        } else {
+            self.nodes[node].next as usize
+        }
+    }
+    fn parts(&self, node: usize) -> impl Iterator<Item = usize> {
+        let (mut part, end) = (node + 1, self.nodes[node].next as usize);
+        std::iter::from_fn(move || {
+            let found = part;
+            (found < end).then(|| {
+                part = self.after(found);
+                found
+            })
+        })
+    }
+    fn from(&self, node: usize) -> usize {
+        (self.nodes[node].from & !JSON_MARK) as usize
+    }
+    /// The key of a member, and whether it holds half of a surrogate pair.
+    fn key(&self, node: usize) -> (String, bool) {
+        self.parser(self.from(node) + 1).string()
+    }
+    /// Makes the part of `parent` the value with the next number.
+    fn enter(&self, parent: usize, node: usize, from: usize, index: usize) -> i64 {
+        let place = JsonPlace {
+            node,
+            from,
+            index,
+            next: (0, node + 1),
+            entries: None,
+        };
+        let mut places = self.places.borrow_mut();
+        match places.get_mut(parent + 1) {
+            Some(old) => *old = place,
+            None => places.push(place),
+        }
+        parent as i64 + 1
+    }
+    fn member(&self, parent: usize, node: usize, index: usize) -> i64 {
+        let mut parser = self.parser(self.from(node));
+        parser.key();
+        self.enter(parent, node, parser.at, index)
+    }
+    /// 0 `null`, 1 a boolean, 2 a number, 3 a string, 4 an array, 5 an object, -1 an invalid text.
+    fn kind(&self, at: i64) -> i64 {
+        if self.nodes.is_empty() {
+            return -1;
+        }
+        match self.text.as_bytes()[self.places.borrow()[at as usize].from] {
+            b'n' => 0,
+            b't' | b'f' => 1,
+            b'"' => 3,
+            b'[' => 4,
+            b'{' => 5,
+            _ => 2,
+        }
+    }
+    /// The text of a value that is not an array or an object, and whether it holds an escape.
+    fn leaf(&self, at: i64) -> (&'a str, bool) {
+        let place = &self.places.borrow()[at as usize];
+        let next = self.nodes[place.node].next;
+        (
+            &self.text[place.from..(next & !JSON_MARK) as usize],
+            next & JSON_MARK != 0,
+        )
     }
     fn path(&self, at: i64) -> String {
-        let (mut steps, mut at) = (Vec::new(), at as usize);
-        while at != 0 {
-            let node = &self.nodes[at];
-            let parent = &self.nodes[node.parent];
-            steps.push(if parent.kind == 4 {
-                format!("[{}]", node.place)
-            } else if parent.entries.get().is_some() {
-                format!("[{}]", json_quote(&node.key))
+        let mut path = "$".to_string();
+        let places = self.places.borrow();
+        for step in places[..=at as usize].windows(2) {
+            if self.text.as_bytes()[step[0].from] == b'[' {
+                path.push_str(&format!("[{}]", step[1].index));
+            } else if step[0].entries.is_some() {
+                path.push_str(&format!("[{}]", json_quote(&self.key(step[1].node).0)));
             } else {
-                format!(".{}", node.key)
-            });
-            at = node.parent;
+                path.push_str(&format!(".{}", self.key(step[1].node).0));
+            }
         }
-        steps.push("$".to_string());
-        steps.reverse();
-        steps.concat()
+        path
     }
     fn fail<T>(&self, at: i64, message: impl Into<String>) -> Option<T> {
         let error = CnJsonError {
@@ -2489,7 +2579,7 @@ impl CnJsonReader {
         None
     }
     fn expected<T>(&self, at: i64, expected: &str) -> Option<T> {
-        let found = match self.node(at).kind {
+        let found = match self.kind(at) {
             0 => "null",
             1 => "a boolean",
             2 => "a number",
@@ -2500,28 +2590,52 @@ impl CnJsonReader {
         };
         self.fail(at, format!("expected {expected}, found {found}"))
     }
-    fn string(&self, at: i64) -> Option<&str> {
-        let node = self.node(at);
-        if node.kind != 3 {
+    fn string(&self, at: i64) -> Option<std::borrow::Cow<'a, str>> {
+        if self.kind(at) != 3 {
             return self.expected(at, "a string");
         }
-        if node.half {
+        let (text, escaped) = self.leaf(at);
+        if !escaped {
+            return Some(text[1..text.len() - 1].into());
+        }
+        let (text, half) = JsonParser { text, at: 1 }.string();
+        if half {
             return self.fail(at, "half of a surrogate pair");
         }
-        Some(&node.text)
+        Some(text.into())
     }
     fn number(&self, at: i64, expected: &str) -> Option<f64> {
-        let node = self.node(at);
-        if node.kind != 2 {
+        if self.kind(at) != 2 {
             return self.expected(at, expected);
         }
-        Some(node.text.parse().unwrap_or(0.0))
+        Some(self.leaf(at).0.parse().unwrap_or(0.0))
+    }
+    /// A number of at most 15 digits and no other part, the usual form of a whole number.
+    fn short(&self, at: i64) -> Option<i128> {
+        if self.kind(at) != 2 {
+            return None;
+        }
+        let text = self.leaf(at).0;
+        let digits = text.strip_prefix('-').unwrap_or(text).as_bytes();
+        if digits.len() > 15 || !digits.iter().all(u8::is_ascii_digit) {
+            return None;
+        }
+        let value = digits
+            .iter()
+            .fold(0, |value, digit| value * 10 + i64::from(digit - b'0'));
+        Some(i128::from(if digits.len() < text.len() {
+            -value
+        } else {
+            value
+        }))
     }
     fn whole(&self, at: i64, low: i128, high: i128, name: &str) -> Option<i128> {
         let wide = matches!(name, "i64" | "u64");
-        let value = if wide && self.node(at).kind == 3 {
+        let value = if let Some(value) = self.short(at) {
+            value
+        } else if wide && self.kind(at) == 3 {
             let text = self.string(at)?;
-            let digits = text.strip_prefix('-').unwrap_or(text);
+            let digits = text.strip_prefix('-').unwrap_or(&text);
             if digits.is_empty()
                 || !digits.bytes().all(|b| b.is_ascii_digit())
                 || digits.len() > 1 && digits.starts_with('0')
@@ -2549,84 +2663,125 @@ impl CnJsonReader {
         Some(value)
     }
     /// The members in the order of a decoded map (prelude 17.5, rule 4).
-    fn entries(&self, at: i64) -> &[usize] {
-        self.node(at).entries.get_or_init(|| {
-            let mut places = std::collections::HashMap::new();
-            let mut members: Vec<usize> = Vec::new();
-            for &part in &self.node(at).parts {
-                let place = *places
-                    .entry(self.nodes[part].key.as_str())
-                    .or_insert(members.len());
-                if place == members.len() {
-                    members.push(part);
-                } else {
-                    members[place] = part;
+    fn entries(&self, node: usize) -> Vec<usize> {
+        let mut places = std::collections::HashMap::new();
+        let mut members: Vec<(String, usize)> = Vec::new();
+        for part in self.parts(node) {
+            let key = self.key(part).0;
+            match places.entry(key.clone()) {
+                std::collections::hash_map::Entry::Occupied(place) => {
+                    let place: &usize = place.get();
+                    members[*place].1 = part;
+                }
+                std::collections::hash_map::Entry::Vacant(place) => {
+                    place.insert(members.len());
+                    members.push((key, part));
                 }
             }
-            let index = |part: &usize| {
-                let key = &self.nodes[*part].key;
-                let number = key
-                    .parse::<u32>()
-                    .ok()
-                    .filter(|n| *n != u32::MAX && n.to_string() == *key);
-                (number.is_none(), number)
-            };
-            members.sort_by_key(index);
-            members
-        })
+        }
+        members.sort_by_key(|(key, _)| {
+            let number = key
+                .parse::<u32>()
+                .ok()
+                .filter(|n| *n != u32::MAX && n.to_string() == *key);
+            (number.is_none(), number)
+        });
+        members.into_iter().map(|(_, part)| part).collect()
     }
 }
-/// Opens an array (`expected` is -1, or the number of elements), a map (-2) or a record (-3), and gives its count;
-/// -1 after an error.
+/// Opens an array (`expected` is -1, or the number of elements), a map (-2) or a record (-3), and gives its count (0
+/// for a record); -1 after an error.
 pub fn json_open(r: &CnJsonReader, at: i64, expected: i64) -> i64 {
     let open = || {
-        let node = r.node(at);
         let (kind, name) = if expected < -1 {
             (5, "an object")
         } else {
             (4, "an array")
         };
-        if node.kind != kind {
+        if r.kind(at) != kind {
             return r.expected(at, name);
         }
-        if expected == -2 && node.parts.iter().any(|&part| r.nodes[part].half_key) {
+        let node = r.places.borrow()[at as usize].node;
+        if expected == -2 && r.escaped && r.parts(node).any(|part| r.key(part).1) {
             return r.fail(at, "half of a surrogate pair");
         }
-        if node.depth > 512 {
+        if at >= 512 {
             return r.fail(at, "nesting deeper than 512");
         }
-        if expected >= 0 && node.parts.len() as i64 != expected {
-            let message = format!("expected {expected} elements, found {}", node.parts.len());
-            return r.fail(at, message);
+        if expected == -3 {
+            return Some(0);
         }
-        Some(if expected == -2 {
-            r.entries(at).len()
-        } else {
-            node.parts.len()
-        } as i64)
+        if expected == -2 {
+            let entries = r.entries(node);
+            let count = entries.len();
+            r.places.borrow_mut()[at as usize].entries = Some(entries);
+            return Some(count as i64);
+        }
+        let count = r.parts(node).count() as i64;
+        if expected >= 0 && count != expected {
+            return r.fail(at, format!("expected {expected} elements, found {count}"));
+        }
+        Some(count)
     };
     open().unwrap_or(-1)
 }
 pub fn json_item(r: &CnJsonReader, at: i64, index: i64) -> i64 {
-    let node = r.node(at);
-    node.entries.get().unwrap_or(&node.parts)[index as usize] as i64
+    let (at, index) = (at as usize, index as usize);
+    let mut places = r.places.borrow_mut();
+    let place = &mut places[at];
+    if let Some(entries) = &place.entries {
+        let node = entries[index];
+        drop(places);
+        return r.member(at, node, index);
+    }
+    if index < place.next.0 {
+        place.next = (0, place.node + 1);
+    }
+    while place.next.0 < index {
+        place.next = (place.next.0 + 1, r.after(place.next.1));
+    }
+    let node = place.next.1;
+    place.next = (index + 1, r.after(node));
+    drop(places);
+    r.enter(at, node, r.from(node), index)
 }
 pub fn json_key(r: &CnJsonReader, _at: i64, part: i64) -> String {
-    r.node(part).key.clone()
+    r.key(r.places.borrow()[part as usize].node).0
 }
 /// The member with this name, or -1; the last one wins.
 pub fn json_field(r: &CnJsonReader, at: i64, name: &str) -> i64 {
-    let named = |part: &&usize| r.nodes[**part].key == name && !r.nodes[**part].half_key;
-    r.node(at)
-        .parts
-        .iter()
-        .rev()
-        .find(named)
-        .map_or(-1, |part| *part as i64)
+    let at = at as usize;
+    let node = r.places.borrow()[at].node;
+    if r.escaped {
+        let named = |part: &usize| r.key(*part) == (name.to_string(), false);
+        return match r.parts(node).filter(named).last() {
+            Some(part) => r.member(at, part, 0),
+            None => -1,
+        };
+    }
+    let text = r.text.as_bytes();
+    let mut found = None;
+    for part in r.parts(node) {
+        let from = r.from(part) + 1;
+        // The quote after the name first: most other keys have another length.
+        if text.get(from + name.len()) == Some(&b'"')
+            && &text[from..from + name.len()] == name.as_bytes()
+        {
+            found = Some((part, from + name.len() + 1));
+        }
+    }
+    let Some((part, after)) = found else {
+        return -1;
+    };
+    let mut parser = r.parser(after);
+    parser.space();
+    parser.eat(b':');
+    parser.space();
+    r.enter(at, part, parser.at, 0)
 }
 /// The kind of a value; a missing one is `null`.
 pub fn json_kind(r: &CnJsonReader, at: i64) -> i64 {
-    if at < 0 { 0 } else { r.node(at).kind }
+    if at < 0 { 0 } else { r.kind(at) }
 }
 pub fn json_error(r: &CnJsonReader) -> CnJsonError {
     r.error.borrow().clone().unwrap_or_else(|| CnJsonError {
@@ -2641,12 +2796,12 @@ pub fn json_missing(r: &CnJsonReader, at: i64, name: &str) -> CnJsonError {
     }
 }
 pub fn json_unknown(r: &CnJsonReader, at: i64) -> CnJsonError {
-    let node = r.node(at);
     let mut message = "unknown variant ".to_string();
-    if node.kind == 3 {
-        message.push_str(&json_quote(&node.text));
+    let text = r.leaf(at).0;
+    if r.kind(at) == 3 {
+        message.push_str(&json_quote(&JsonParser { text, at: 1 }.string().0));
     } else {
-        write_float(&mut message, node.text.parse().unwrap_or(0.0));
+        write_float(&mut message, text.parse().unwrap_or(0.0));
     }
     CnJsonError {
         message,
@@ -2693,9 +2848,8 @@ impl CnJsonLeaf for f32 {
 }
 impl CnJsonLeaf for bool {
     fn cn_json(r: &CnJsonReader, at: i64) -> Option<Self> {
-        let node = r.node(at);
-        if node.kind == 1 {
-            Some(node.text == "true")
+        if r.kind(at) == 1 {
+            Some(r.leaf(at).0 == "true")
         } else {
             r.expected(at, "a boolean")
         }
@@ -2703,12 +2857,13 @@ impl CnJsonLeaf for bool {
 }
 impl CnJsonLeaf for String {
     fn cn_json(r: &CnJsonReader, at: i64) -> Option<Self> {
-        r.string(at).map(str::to_string)
+        r.string(at).map(std::borrow::Cow::into_owned)
     }
 }
 impl CnJsonLeaf for char {
     fn cn_json(r: &CnJsonReader, at: i64) -> Option<Self> {
-        let mut scalars = r.string(at)?.chars();
+        let text = r.string(at)?;
+        let mut scalars = text.chars();
         match (scalars.next(), scalars.next()) {
             (Some(only), None) => Some(only),
             _ => r.fail(at, "expected one character"),
@@ -2717,7 +2872,7 @@ impl CnJsonLeaf for char {
 }
 impl CnJsonLeaf for Vec<u8> {
     fn cn_json(r: &CnJsonReader, at: i64) -> Option<Self> {
-        json_bytes(r.string(at)?).or_else(|| r.fail(at, "invalid Base64"))
+        json_bytes(&r.string(at)?).or_else(|| r.fail(at, "invalid Base64"))
     }
 }
 
