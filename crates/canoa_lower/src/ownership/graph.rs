@@ -99,7 +99,7 @@ impl Path {
             .collect()
     }
     /// An assignment of this place gives the whole of `other` a new value.
-    fn covers(&self, other: &Path) -> bool {
+    pub fn covers(&self, other: &Path) -> bool {
         self.root == other.root
             && !self.segs.iter().any(|seg| seg.is_index())
             && self.cut().count() <= other.cut().count()

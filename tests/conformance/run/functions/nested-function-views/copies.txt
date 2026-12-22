@@ -1,0 +1,14 @@
+main.cn:10:15  copy  param-stored  one T  initial
+main.cn:13:22  copy  cannot-move  one T  value
+main.cn:14:14  copy  cannot-move  one T  value
+main.cn:18:24  copy  cannot-move  one T  value
+main.cn:20:14  copy  cannot-move  one T  value
+main.cn:24:17  copy  param-stored  one T  next
+main.cn:26:20  copy  cannot-move  one T  value
+main.cn:31:33  copy  param-stored  one T  old
+main.cn:36:17  copy  param-stored  one T  start
+main.cn:40:28  copy  param-stored  one T  a
+main.cn:44:21  copy  param-stored  one T  x
+main.cn:85:35  copy  param-stored  a list of string  old
+main.cn:90:32  copy  param-stored  one string  { ...old, x: old.x + 1 }
+13 copies: cannot-move 5, param-stored 8

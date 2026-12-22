@@ -1209,6 +1209,8 @@ decideStore(n, e, target):
   9. copy(reason(n, p))
 ```
 
+**A move through a second name.** `const d = doc` is an alias, so `d` and `doc` name one value, and points 6 and 7 can move `d.title` out while the text names `doc` or `d` again later for another part. Rust forbids a move out of a value that a reference still names (E0505). So before such a move each alias that covers `p` and that a later node names gives way to its place: the printed text writes `doc.tags` for `d.tags`, and has no `let d = &doc;`. When the alias stands for more than a plain path (an element, an unwrap that is not proved), the value does not move and point 9 copies it.
+
 **A spread** `{ ...e, f: v }` is one store for each field of `e` that the literal does not name, from `place(e)` with that field, or from the part of a temporary. So `{ ...state, items: state.items.map(g) }` moves `state.meta` and moves `state.items` into `map` when `state` is an owner local that is dead after (section 7.7).
 
 **The reason of a copy** is the first row that holds:

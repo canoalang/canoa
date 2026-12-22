@@ -260,14 +260,15 @@ impl BodyCheck<'_, '_> {
         false
     }
 
-    /// Whether a function type inside the type, not the type itself or its optional form, takes a
-    /// value of a type parameter: Rust has no conversion for its views.
+    /// Whether a list, a map or another value inside the type holds a function that takes a value of a type
+    /// parameter: Rust converts the views of a function, also of one in its parameters and its result, but not of
+    /// the elements of a list.
     fn nested_generic_function(&self, ty: TypeId, unbound: &[Option<TypeId>]) -> bool {
         match &self.table.values[ty] {
             TypeData::Fn { params, result, .. } => params
                 .iter()
                 .chain([result])
-                .any(|&ty| self.holds_generic_function(ty, unbound)),
+                .any(|&ty| self.nested_generic_function(ty, unbound)),
             TypeData::Optional(inner) => self.nested_generic_function(*inner, unbound),
             _ => self.holds_generic_function(ty, unbound),
         }

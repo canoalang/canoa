@@ -1,0 +1,107 @@
+// A function that takes or gives another function whose types have a type parameter, with each kind of argument.
+type Store<T> = {
+  update: (change: (old: T) => T) => T,
+  maybe: (change: ((old: T) => T)?) => T,
+  setter: () => (next: T) => void,
+  current: () => T,
+}
+
+fn store<T>(initial: T): Store<T> {
+  let value = initial
+  return {
+    update: (change) => {
+      value = change(value)
+      return value
+    },
+    maybe: (change) => {
+      if (change != null) {
+        value = change(value)
+      }
+      return value
+    },
+    setter: () =>
+      (next) => {
+        value = next
+      },
+    current: () => value,
+  }
+}
+
+fn twice<T>(change: (old: T) => T): (old: T) => T {
+  return (old) => change(change(old))
+}
+
+fn compose<T>(make: () => (old: T) => T, start: T): T {
+  const change = make()
+  return change(start)
+}
+
+fn pick<T>(first: bool): ((a: T, b: T) => T)? {
+  return first ? (a, _) => a : null
+}
+
+fn decorate<T>(wrap: (inner: (x: T) => T) => (x: T) => T, base: (x: T) => T, x: T): T {
+  return wrap(base)(x)
+}
+
+fn adder(): (old: int) => int {
+  return (x) => x + 100
+}
+
+fn dasher(): (old: string) => string {
+  return (x) => x + "-"
+}
+
+fn plusOne(inner: (x: int) => int): (x: int) => int {
+  return (x) => inner(x) + 1
+}
+
+fn closed(inner: (x: string) => string): (x: string) => string {
+  return (x) => inner(x) + "]"
+}
+
+type Point = { x: int, name: string }
+
+async fn later<T>(work: async (change: (old: T) => T) => T, change: (old: T) => T): T {
+  return await work(change)
+}
+
+export async fn main() {
+  const size = store(12)
+  print(size.update((old) => old * 2))
+  print(size.maybe((old) => old + 1))
+  print(size.maybe(null))
+  const set = size.setter()
+  set(5)
+  print(size.current())
+
+  const name = store("ab")
+  print(name.update((old) => old + "!"))
+  print(name.maybe((old) => old + "?"))
+  name.setter()("z")
+  print(name.current())
+
+  const names = store(["a"])
+  print(names.update((old) => [...old, "b"]))
+  names.setter()(["q"])
+  print(names.current())
+
+  const point = store<Point>({ x: 1, name: "p" })
+  print(point.update((old) => ({ ...old, x: old.x + 1 })))
+
+  const flag = store<int?>(null)
+  print(flag.update((old) => (old ?? 1) + 1))
+
+  print(twice((x: int) => x * 3)(2))
+  print(twice((x: string) => x + x)("k"))
+  print(compose(adder, 1))
+  print(compose(dasher, "s"))
+  const choose = pick<string>(true)
+  if (choose != null) {
+    print(choose("l", "r"))
+  }
+  print(decorate(plusOne, (x) => x * 10, 4))
+  print(decorate(closed, (x) => "[" + x, "m"))
+  print(await later(async (change) => change(20), (x: int) => x + 1))
+  print(await later(async (change) => change("v"), (x: string) => x + "w"))
+}

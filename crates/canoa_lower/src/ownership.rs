@@ -118,6 +118,8 @@ struct Plan {
     stores: FxHashMap<*const Expr, (StoreMark, Option<Path>)>,
     /// The temporaries that give way to their place, which is known once their statement is reached.
     forwards: FxHashMap<LocalId, Option<Place>>,
+    /// The names that are references in Rust, with their first value when the place can stand for the name.
+    aliases: FxHashMap<LocalId, Option<*const Expr>>,
     /// The forwarded temporaries whose place has an element access.
     indexed: FxHashSet<LocalId>,
     /// The loops that read the elements in place.
@@ -276,6 +278,13 @@ impl<'a> Pass<'a> {
                         }
                     }
                     View::Alias => {
+                        let plain = self.locals[local].ty == init.ty
+                            && !path
+                                .segs
+                                .iter()
+                                .any(|seg| matches!(seg, Seg::Index | Seg::Unwrap(false)));
+                        let init_node = plain.then_some(std::ptr::from_ref(init));
+                        self.plan.aliases.insert(local, init_node);
                         self.mark(graph, init, node, path.clone(), (StoreMark::Alias, None));
                     }
                 }
@@ -430,7 +439,7 @@ impl<'a> Pass<'a> {
 
     /// The decision for a store (section 9.10), with the node that changes the source of a copy.
     fn store(
-        &self,
+        &mut self,
         graph: &mut Graph<'_>,
         node: NodeId,
         path: &Path,
@@ -451,7 +460,33 @@ impl<'a> Pass<'a> {
     /// Whether the value of `path` can leave it at `node`: nothing reads the place again. In Rust a part of
     /// an optional or of a payload leaves with the whole value around it, or an optional gives its value
     /// and stays in a value that can change.
-    fn dies(&self, graph: &mut Graph<'_>, node: NodeId, path: &Path) -> bool {
+    fn dies(&mut self, graph: &mut Graph<'_>, node: NodeId, path: &Path) -> bool {
+        self.unread(graph, node, path) && self.unnamed(graph, node, path)
+    }
+
+    /// Rust moves no part of a value that an alias still names after `node`. So each such name gives way to its
+    /// place, or the value stays when the name does more than that.
+    fn unnamed(&mut self, graph: &Graph<'_>, node: NodeId, path: &Path) -> bool {
+        let named: Vec<_> = (self.plan.aliases.iter())
+            .filter(|(local, _)| {
+                (graph.resolve(&Path::local(**local))).covers(path)
+                    && (graph.mentions(Root::Local(**local)).last())
+                        .is_some_and(|last| *last > node)
+            })
+            .map(|(local, alias)| (*local, *alias))
+            .collect();
+        if named.iter().any(|(_, init)| init.is_none()) {
+            return false;
+        }
+        for (local, init) in named {
+            self.plan.aliases.remove(&local);
+            self.plan.stores.remove(&init.expect("a plain name"));
+            self.plan.forwards.insert(local, None);
+        }
+        true
+    }
+
+    fn unread(&self, graph: &mut Graph<'_>, node: NodeId, path: &Path) -> bool {
         let mut live = |segs: &[Seg]| {
             graph.live_after(
                 node,

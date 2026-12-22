@@ -1,0 +1,93 @@
+// A second name of a record whose fields leave one by one, while the name is still read.
+type Name = { first: string, last: string }
+
+type P = { a: string, b: string, name: Name, note: string? }
+
+fn make(n: int): P {
+  return {
+    a: `a${n}`,
+    b: `b${n}`,
+    name: { first: `f${n}`, last: `l${n}` },
+    note: n > 1 ? `note${n}` : null,
+  }
+}
+
+fn nested(): string[] {
+  const p = make(1)
+  const q = p
+  const name = q.name
+  let out: string[] = []
+  out.push(name.first)
+  print(name.last)
+  print(q.a)
+  out.push(q.b)
+  print(p.name.last)
+  return out
+}
+
+fn branches(flag: bool): string[] {
+  const p = make(2)
+  const q = p
+  let out: string[] = []
+  if (flag) {
+    out.push(q.a)
+  } else {
+    out.push(q.b)
+  }
+  print(q.name)
+  return out
+}
+
+fn loops(): string[] {
+  let out: string[] = []
+  for (const i of 0..<3) {
+    const p = make(i)
+    const q = p
+    out.push(q.a)
+    print(q.b + (q.note ?? "-"))
+    const note = q.note
+    if (note != null) {
+      out.push(note)
+    }
+    print(q.name.first)
+  }
+  return out
+}
+
+fn captured(): string[] {
+  const p = make(3)
+  const q = p
+  let out: string[] = []
+  out.push(q.a)
+  const show = () => q.name.first + q.b
+  print(show())
+  return out
+}
+
+type Cell = { get: () => string[], set: (value: string[]) => void }
+
+fn cell(): Cell {
+  let value: string[] = ["a"]
+  return {
+    get: () => value,
+    set: (next) => {
+      value = next
+    },
+  }
+}
+
+fn functions() {
+  const first = cell()
+  const second = first
+  second.set([...second.get(), "b"])
+  print(first.get().length)
+}
+
+export fn main() {
+  functions()
+  print(nested())
+  print(branches(true))
+  print(branches(false))
+  print(loops())
+  print(captured())
+}

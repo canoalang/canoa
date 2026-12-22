@@ -728,8 +728,7 @@ impl Module<'_> {
     }
 
     /// The type of a function value. The future of an `async` one can hold its arguments.
-    fn function_type(&self, mut params: Vec<String>, result: TypeId, is_async: bool) -> String {
-        let mut result = self.type_text(result, false);
+    fn function_type(&self, mut params: Vec<String>, mut result: String, is_async: bool) -> String {
         let mut binder = String::new();
         if is_async {
             let mut life = "'a".to_owned();
@@ -778,7 +777,7 @@ impl Module<'_> {
                 is_async,
             } => {
                 let params = params.iter().map(|ty| self.type_text(*ty, true)).collect();
-                let text = self.function_type(params, *result, *is_async);
+                let text = self.function_type(params, self.type_text(*result, false), *is_async);
                 return if view { format!("&{text}") } else { text };
             }
             Type::Cell(inner) => {
@@ -3729,10 +3728,32 @@ impl<'a> Body<'a> {
             (Type::Optional(declared), Type::Optional(actual)) => {
                 self.other_function(*declared, *actual)
             }
-            (Type::Fn { params, .. }, Type::Fn { params: actual, .. }) => {
-                self.other_views(params, actual)
+            (
+                Type::Fn { params, result, .. },
+                Type::Fn {
+                    params: actual,
+                    result: actual_result,
+                    ..
+                },
+            ) => {
+                self.other_function(*result, *actual_result)
+                    || (params.iter().zip(actual)).any(|(&formal, &actual)| {
+                        if self.is_function(formal) && self.is_function(actual) {
+                            self.other_function(formal, actual)
+                        } else {
+                            contains_parameter(self.m.ir, formal)
+                                && !matches!(self.ty(actual), Type::Param(_))
+                        }
+                    })
             }
             _ => false,
+        }
+    }
+
+    fn is_function(&self, ty: TypeId) -> bool {
+        match self.ty(ty) {
+            Type::Optional(inner) => matches!(self.ty(*inner), Type::Fn { .. }),
+            ty => matches!(ty, Type::Fn { .. }),
         }
     }
 
@@ -4103,7 +4124,7 @@ impl<'a> Body<'a> {
                     .map(|index| format!("cn_c{index}"))
                     .collect();
                 let call = format!("{name}({})", args.join(", "));
-                w.text(&closure(&list, &call, &held, &ty, *is_async));
+                w.text(&closure(&list, &call, &held, &ty, *is_async, None));
                 w.text(" }");
             }
             ExprKind::Coalesce(left, right) => {
@@ -4688,16 +4709,14 @@ impl<'a> Body<'a> {
                 self.expected(w, value, At::Any, Want::Owned, bindings[*index as usize]);
             }
             Type::Optional(inner)
-                if let Type::Optional(actual_ty) = self.ty(value.ty)
-                    && let Type::Fn { params: actual, .. } = self.ty(*actual_ty)
-                    && let Type::Fn { params, .. } = self.ty(*inner)
-                    && self.other_views(params, actual) =>
+                if let Type::Optional(actual) = self.ty(value.ty)
+                    && self.other_function(*inner, *actual) =>
             {
                 self.expr(w, value, At::Operand, Want::Owned);
                 w.text(&format!(
                     ".map(|cn_f: {}| {}){}",
-                    self.type_text(*actual_ty, false),
-                    self.generic_function(params, actual, *actual_ty),
+                    self.type_text(*actual, false),
+                    self.generic_function(*inner, *actual),
                     if want == Want::View { ".as_ref()" } else { "" }
                 ));
             }
@@ -4726,19 +4745,13 @@ impl<'a> Body<'a> {
                     w.text(")");
                 }
             }
-            Type::Fn { params, .. }
-                if let Type::Fn { params: actual, .. } = self.ty(value.ty)
-                    && self.other_views(params, actual) =>
-            {
+            Type::Fn { .. } if self.other_function(formal, value.ty) => {
                 if want == Want::View {
                     w.text("&");
                 }
                 w.text("{ let cn_f = ");
                 self.expr(w, value, At::Any, Want::Owned);
-                w.text(&format!(
-                    "; {} }}",
-                    self.generic_function(params, actual, value.ty)
-                ));
+                w.text(&format!("; {} }}", self.generic_function(formal, value.ty)));
             }
             Type::Named { .. }
             | Type::Tuple(_)
@@ -4771,28 +4784,32 @@ impl<'a> Body<'a> {
     /// The function `cn_f` of the declared type as a function of the type `ty`, and whether it is
     /// optional.
     fn concrete_function(&self, declared: TypeId, ty: TypeId) -> Option<(String, bool)> {
-        let (formal, optional) = match self.ty(declared) {
-            Type::Optional(inner) => (self.ty(*inner), true),
-            formal => (formal, false),
+        let (declared, optional) = match self.ty(declared) {
+            Type::Optional(inner) => (*inner, true),
+            _ => (declared, false),
         };
         let ty = match self.ty(ty) {
             Type::Optional(inner) => *inner,
             _ => ty,
         };
-        let (
-            Type::Fn { params: formal, .. },
-            Type::Fn {
-                params: actual,
-                is_async,
-                ..
-            },
-        ) = (formal, self.ty(ty))
-        else {
-            return None;
-        };
-        if !self.other_views(formal, actual) {
+        if !self.other_function(declared, ty) {
             return None;
         }
+        let (
+            Type::Fn {
+                params: formal,
+                result: formal_result,
+                ..
+            },
+            Type::Fn {
+                params: actual,
+                result,
+                is_async,
+            },
+        ) = (self.ty(declared), self.ty(ty))
+        else {
+            unreachable!("a function with other views")
+        };
         let plain = |ty: TypeId| self.m.ir.classes[ty] == canoa_ir::TypeClass::Plain;
         let mut names = Vec::new();
         let mut args = Vec::new();
@@ -4803,6 +4820,20 @@ impl<'a> Body<'a> {
                 |ty: TypeId| matches!(self.ty(ty), Type::String | Type::Bytes | Type::Array(_));
             args.push(match (self.ty(formal), self.ty(actual)) {
                 _ if !contains_parameter(self.m.ir, formal) => name,
+                (Type::Fn { .. }, Type::Fn { .. }) => {
+                    if self.other_function(formal, actual) {
+                        let function = self.generic_function(formal, actual);
+                        format!("&{{ let cn_f = {name}.clone(); {function} }}")
+                    } else {
+                        name
+                    }
+                }
+                (Type::Optional(formal), Type::Optional(actual))
+                    if self.other_function(*formal, *actual) =>
+                {
+                    let function = self.generic_function(*formal, *actual);
+                    format!("{name}.cloned().map(|cn_f| {function}).as_ref()")
+                }
                 (Type::Optional(_), Type::Optional(_)) if plain(actual) => {
                     format!("{name}.as_ref()")
                 }
@@ -4827,21 +4858,30 @@ impl<'a> Body<'a> {
                 &["cn_f".to_owned()],
                 &self.type_text(ty, false),
                 *is_async,
+                self.concrete_function(*formal_result, *result),
             ),
             optional,
         ))
     }
 
-    /// Whether a generic function passes another view than the function type takes.
-    fn other_views(&self, formal: &[TypeId], actual: &[TypeId]) -> bool {
-        formal.iter().zip(actual).any(|(&formal, &actual)| {
-            contains_parameter(self.m.ir, formal) && !matches!(self.ty(actual), Type::Param(_))
-        })
-    }
-
-    /// The function value `cn_f` with the views that a generic function passes: a `T` is always
-    /// a `&T` there, and a function with the concrete type takes the view of that type.
-    fn generic_function(&self, formal: &[TypeId], actual: &[TypeId], ty: TypeId) -> String {
+    /// The type of a function of the type `actual` with the views that a generic function passes, and the arguments
+    /// that it gives to the function with the views of `actual`.
+    fn generic_views(&self, formal: TypeId, actual: TypeId) -> (Vec<String>, Vec<String>, String) {
+        let (
+            Type::Fn {
+                params: formal,
+                result: formal_result,
+                ..
+            },
+            Type::Fn {
+                params: actual,
+                result,
+                is_async,
+            },
+        ) = (self.ty(formal), self.ty(actual))
+        else {
+            unreachable!("a function argument")
+        };
         let plain = |ty: TypeId| self.m.ir.classes[ty] == canoa_ir::TypeClass::Plain;
         let text_or_array =
             |ty: TypeId| matches!(self.ty(ty), Type::String | Type::Bytes | Type::Array(_));
@@ -4850,6 +4890,29 @@ impl<'a> Body<'a> {
         for (index, (&formal, &actual)) in formal.iter().zip(actual).enumerate() {
             let name = format!("cn_a{index}");
             let (ty, arg) = match (self.ty(formal), self.ty(actual)) {
+                (Type::Fn { .. }, Type::Fn { .. }) if self.other_function(formal, actual) => {
+                    let (function, _) = self
+                        .concrete_function(formal, actual)
+                        .expect("a function with other views");
+                    (
+                        format!("&{}", self.generic_views(formal, actual).2),
+                        format!("&{{ let cn_f = {name}.clone(); {function} }}"),
+                    )
+                }
+                (Type::Optional(formal), Type::Optional(actual))
+                    if self.other_function(*formal, *actual) =>
+                {
+                    let (function, _) = self
+                        .concrete_function(*formal, *actual)
+                        .expect("a function with other views");
+                    (
+                        format!(
+                            "::std::option::Option<&{}>",
+                            self.generic_views(*formal, *actual).2
+                        ),
+                        format!("{name}.cloned().map(|cn_f| {function}).as_ref()"),
+                    )
+                }
                 (Type::Param(_), _) => (
                     format!("&{}", self.type_text(actual, false)),
                     match self.ty(actual) {
@@ -4882,26 +4945,53 @@ impl<'a> Body<'a> {
                 ),
             };
             types.push(ty);
-            args.push((name, arg));
+            args.push(arg);
         }
-        let Type::Fn {
-            result, is_async, ..
-        } = self.ty(ty)
+        let list = (types.iter().enumerate())
+            .map(|(index, ty)| format!("cn_a{index}: {ty}"))
+            .collect();
+        let result = match (self.ty(*formal_result), self.ty(*result)) {
+            (Type::Optional(formal), Type::Optional(actual))
+                if self.other_function(*formal, *actual) =>
+            {
+                let inner = self.generic_views(*formal, *actual).2;
+                format!("::std::option::Option<{inner}>")
+            }
+            _ if self.other_function(*formal_result, *result) => {
+                self.generic_views(*formal_result, *result).2
+            }
+            _ => self.type_text(*result, false),
+        };
+        (list, args, self.m.function_type(types, result, *is_async))
+    }
+
+    /// The function value `cn_f` with the views that a generic function passes: a `T` is always
+    /// a `&T` there, and a function with the concrete type takes the view of that type.
+    fn generic_function(&self, formal: TypeId, actual: TypeId) -> String {
+        let (list, args, ty) = self.generic_views(formal, actual);
+        let (
+            Type::Fn { result: formal, .. },
+            Type::Fn {
+                result, is_async, ..
+            },
+        ) = (self.ty(formal), self.ty(actual))
         else {
             unreachable!("a function argument")
         };
-        let list: Vec<_> = args
-            .iter()
-            .zip(&types)
-            .map(|((name, _), ty)| format!("{name}: {ty}"))
-            .collect();
-        let args: Vec<_> = args.into_iter().map(|(_, arg)| arg).collect();
+        let result = match (self.ty(*formal), self.ty(*result)) {
+            _ if !self.other_function(*formal, *result) => None,
+            (Type::Optional(formal), Type::Optional(result)) => {
+                Some((self.generic_function(*formal, *result), true))
+            }
+            _ => Some((self.generic_function(*formal, *result), false)),
+        };
         closure(
             &list,
             &format!("cn_f({})", args.join(", ")),
             &["cn_f".to_owned()],
-            &self.m.function_type(types, *result, *is_async),
+            &ty,
             *is_async,
+            result,
         )
     }
 
@@ -6474,8 +6564,22 @@ fn changes(stmts: &[Stmt], local: LocalId) -> bool {
     })
 }
 
-fn closure(params: &[String], call: &str, held: &[String], ty: &str, is_async: bool) -> String {
+/// `result`: the conversion of a result `cn_f`, which is a function, and whether it is optional.
+fn closure(
+    params: &[String],
+    call: &str,
+    held: &[String],
+    ty: &str,
+    is_async: bool,
+    result: Option<(String, bool)>,
+) -> String {
     let params = params.join(", ");
+    let wait = if is_async { ".await" } else { "" };
+    let call = match result {
+        None => format!("{call}{wait}"),
+        Some((function, true)) => format!("{call}{wait}.map(|cn_f| {function})"),
+        Some((function, false)) => format!("{{ let cn_f = {call}{wait}; {function} }}"),
+    };
     if !is_async {
         return format!("::std::rc::Rc::new(move |{params}| {call}) as {ty}");
     }
@@ -6484,7 +6588,7 @@ fn closure(params: &[String], call: &str, held: &[String], ty: &str, is_async: b
         .map(|name| format!("let {name} = {name}.clone(); "))
         .collect();
     format!(
-        "{{ let cn_v: {ty} = ::std::rc::Rc::new(move |{params}| {{ {held}::std::boxed::Box::pin(async move {{ {call}.await }}) }}); cn_v }}"
+        "{{ let cn_v: {ty} = ::std::rc::Rc::new(move |{params}| {{ {held}::std::boxed::Box::pin(async move {{ {call} }}) }}); cn_v }}"
     )
 }
 
