@@ -1450,10 +1450,9 @@ impl Pass<'_> {
                         || key == Intrinsic::FixedDiv && call.mark.zero_test
                         || matches!(key, Intrinsic::MathMin | Intrinsic::MathMax)
                             && self.is_wide(expr.ty))
+                    && let [Arg::Value(a), Arg::Value(b)] = call.args.as_slice()
                 {
-                    if let [Arg::Value(a), Arg::Value(b)] = call.args.as_slice() {
-                        self.operands(&mut call.scratch, a, b, expr.origin);
-                    }
+                    self.operands(&mut call.scratch, a, b, expr.origin);
                 }
                 if self.target == Target::Ts
                     && matches!(
