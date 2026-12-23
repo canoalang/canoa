@@ -63,6 +63,12 @@ export fn main() {
   kept = [5]
   kept.push(6)
   print(`${copy} ${kept}`)
+  // An index that reads the same list, in a read, a write, a compound write and a push.
+  values[values[1] % values.length] = values[values.length - 1] - values[0]
+  values[values.length - 2] += values[values[3] % values.length]
+  values.push(values[values.length - 1])
+  order[order[order[0]]] = order[order[1]]
+  print(`${values} ${order} ${values.map((v) => v + values.length).length}`)
   print(empty.length)
   empty = primes
   empty.push(7)

@@ -168,16 +168,17 @@ Lab L3, the first task of M5 (A3), confirms it or moves the server to the templa
 
 ## O23 — The exclusivity check of module state on Swift
 
-**Question.** C-18 keeps the run-time exclusivity check of Swift on, also for a top-level `let`. With it, the workload module-state misses its budget of 1.5. Does the check stay?
+**Question.** C-18 keeps the run-time exclusivity check of Swift on, also for a top-level `let`. The workload module-state sits at the limit of its budget on Swift, with runs on both sides. Does the check stay?
 
-The same generated program at n = 30,000,000, the median of seven runs on a host that is not qualified, against the hand-written reference (0.184 s):
+What is known:
 
-| Build | Time | Ratio |
-| --- | --- | --- |
-| the generated code as it is | 0.772 s | 4.2 |
-| the same code with `-enforce-exclusivity=unchecked` | 0.220 s | 1.2 |
+- The check no longer runs in each turn. A small function that uses module state is printed `@inline(__always)` (`../targets/swift.md`, section 5.7), and Swift then proves that one check covers the loop.
+- The rest of the distance to the reference is the range test of NUM1 on each `int` operation, and the test that the list has one owner. The branch to a trap keeps that second test inside the loop.
+- A hand-written Swift program with a struct for the state and the same range tests and traps is not faster than the generated one. So the usual Swift form does not reach the limit with a margin either.
+- One form with all checks is a little faster: the loop holds the list in a local, gives it to the functions as a hidden `inout` argument, and puts it back at its end. Swift then tests the owner of the list one time. The compiler does not write this form. It needs a proof that nothing else in the loop reaches the binding.
+- The same generated program with the check off is faster by about as much. The check still costs something, but it is not the main part.
 
-**Proposal.** None is adopted. (a) Keep C-18 and give Swift its own budget for this workload. (b) Mark the storage of module state `@exclusivity(unchecked)`, as the runtime classes are: this needs a proof that no generated code holds a write access to a cell while another access to it starts. Until the answer, C-18 holds and the row stays a miss.
+**Proposal.** (a) Keep C-18: with the check off, the row would pass only by a small margin, and the check finds real errors. (b) Decide the budget of this workload on Swift again on the fixed machine (TEST4), against a reference that does the same tests. (c) Mark the storage of module state `@exclusivity(unchecked)`, as the runtime classes are: this needs a proof that no generated code holds a write access to a cell while another access to it starts. (d) Write the form with the list in a local, for a gain on loops of this shape only. Until the answer, C-18 and the budget hold, and a run over the budget is a miss.
 
 ## O24 — The limits of `http.serve`
 

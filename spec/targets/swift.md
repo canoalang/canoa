@@ -819,6 +819,11 @@ The forms (`../language/execution.md`, section 4.7; CD-execution-21):
 | write of a name over a lazy cell | `_ = cn_get_cn_state_lo("lo")`, then `cn_cell_cn_state_lo.value!.p0 = v` |
 
 4. A function that reads or writes a `@MainActor var` is a main-actor function (ASY3, section 10.1).
+5. **Functions that print `@inline(__always)`.** Swift decides before its own inliner runs where one test covers a whole loop, for the exclusivity check (C-18) and for the test that a list has one owner. So the printer asks for the body in the caller in two cases. The function is not `public`, not `async`, not recursive, not a method and has no Swift attribute of the user. (CD-swift-43)
+   - It uses module state, is not generic and is small, counted with the small functions that it calls.
+   - It is private and has an `&` parameter, and the file names it one time, in a call from a function that is not recursive. Its size does not matter, because the body still stands one time in the program.
+
+   The checks stay on. Swift itself moves a test out of a loop, and only when that keeps the behavior.
 
 ### 5.8 `extern fn`: the host form, the inline form and the check line
 
@@ -1891,6 +1896,7 @@ nonisolated private func save(_ doc: consuming Doc) -> Doc {
 3. **A `public` enum** gets no hidden case, and the printer does not empty the place: "copy, change, store back" (`../toolchain/ir.md`, section 6.2, point 8). The bind is the same, so the place still holds the payload, and the change copies it on the first write (reason `swift-payload`): `if case .open(draft: var cn_f0) = p { cnPush(&cn_f0.lines, line); p = .open(draft: cn_f0) }`.
 4. **A consumed `match`** prints `switch consume doc` with the arm `case .cnMoved: cnUnreachable()` when the enum has the hidden case. The parameter is `consuming` because the body stores it (owned). A pass of `legalize` for Swift decides the form (`../toolchain/ir.md`, section 11.4). A `match` statement takes it when all of these hold, and else its bindings are views or copies:
    - the subject is a whole local or an owned parameter of a function that is not `public`, nothing changes it, and the `match` is its last use;
+   - a read-only parameter counts as owned, and becomes `consuming`, when its function is private, not recursive and not a method, the file names the function one time, in a call from a function that is not recursive, and the argument is a new value or a temporary with no other use: no one else can read the argument after the call (CD-swift-44);
    - the enum is not `Result`, and no arm has a guard or an or-pattern;
    - in some arm a part that is not plain moves out of the payload.
 
@@ -4980,6 +4986,8 @@ The R5 checks below extend the table above; the rulings record the complete sour
 | CD-swift-40 | An `&` argument or a `&self` receiver whose place has an `Index`, an `Entry` or an `Unwrap` step that is not proved prints that step through a runtime accessor: `[cnPlace: i]` of `Array`, `[cnPlace: k]` of `CnMap`, `.cnPlace` of `Optional`. Its `_modify` accessor runs the check when the access starts, after the later arguments. | 7.6, 12.2 |
 | CD-swift-41 | The JSON item of a structural type that holds `Bytes`, and of a named type whose type arguments hold `Bytes` at a generic place (`Box<Bytes>`, `Result<Bytes, string>`), is not native: the printer writes private functions `cn_jsonw_<n>` and `cn_jsonr_<n>` in the file that uses it. | 6.4 |
 | CD-swift-42 | A template value whose holes are all `string` and `int` values, none of them a call with `Call::append` or of an `RtOp` and none holding a `Lambda`, is a string literal with interpolation `\(e')`; every other template value is a builder (`../toolchain/ir.md`, row 18, CD-ir-47). The owner chose the interpolation of `string` and `int` holes on 2026-12-21 (conflict C22 of `../../tests/diagnostics/conflicts/README.md`). | 7.7 |
+| CD-swift-43 | A small function that uses module state, and the one call of a function with an `&` parameter, print `@inline(__always)`, so that one exclusivity check or one test of the owner of a list covers a loop. | 5.7 |
+| CD-swift-44 | A read-only parameter of a function with one call, whose argument is a new value, is `consuming` when a `match` takes it over. | 9 |
 
 ## 18. Problems found in decisions and chapters
 

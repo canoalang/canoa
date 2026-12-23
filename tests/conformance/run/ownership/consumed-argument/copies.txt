@@ -1,0 +1,5 @@
+main.cn:28:30  copy  param-stored  one string  name
+main.cn:31:30  copy  param-stored  a list of string  tags
+main.cn:45:14  copy  param-stored  one string  name
+main.cn:75:19  copy  param-stored  a list of string  tags
+4 copies: param-stored 4

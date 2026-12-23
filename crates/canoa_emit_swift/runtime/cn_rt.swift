@@ -383,24 +383,31 @@ nonisolated func cnAssert(_ condition: Bool, _ message: String = "") {
 /// The entry conversion of an `int` that native code gives to a `public` function (FFI9, rule 5).
 @inline(__always)
 nonisolated func cnIntIn(_ v: Int) -> Int {
-    if v > 9_007_199_254_740_991 || v < -9_007_199_254_740_991 { cnTrap("conversion out of range") }
+    if cnOutside(v) { cnTrap("conversion out of range") }
     return v
 }
 
 // MARK: - `int` (`language/numbers-and-text.md`, sections 6.1 and 14.1)
 
+/// Whether `r` is outside the range of NUM1: one compare, so that a checked operation stays small enough for the
+/// early inlining of swiftc.
+@inline(__always)
+nonisolated private func cnOutside(_ r: Int) -> Bool {
+    UInt(bitPattern: r &+ 9_007_199_254_740_991) > 18_014_398_509_481_982
+}
+
 /// Checked `+`: two values of the range add to less than 2^54, so `&+` never wraps and one range test is exact.
 @inline(__always)
 nonisolated func cnIntAdd(_ a: Int, _ b: Int) -> Int {
     let r = a &+ b
-    if r > 9_007_199_254_740_991 || r < -9_007_199_254_740_991 { cnTrap("integer overflow") }
+    if cnOutside(r) { cnTrap("integer overflow") }
     return r
 }
 
 @inline(__always)
 nonisolated func cnIntSub(_ a: Int, _ b: Int) -> Int {
     let r = a &- b
-    if r > 9_007_199_254_740_991 || r < -9_007_199_254_740_991 { cnTrap("integer overflow") }
+    if cnOutside(r) { cnTrap("integer overflow") }
     return r
 }
 
@@ -408,7 +415,7 @@ nonisolated func cnIntSub(_ a: Int, _ b: Int) -> Int {
 @inline(__always)
 nonisolated func cnIntMul(_ a: Int, _ b: Int) -> Int {
     let (r, over) = a.multipliedReportingOverflow(by: b)
-    if over || r > 9_007_199_254_740_991 || r < -9_007_199_254_740_991 { cnTrap("integer overflow") }
+    if over || cnOutside(r) { cnTrap("integer overflow") }
     return r
 }
 
@@ -478,14 +485,14 @@ nonisolated func cnIdxMul(_ a: Int, _ b: Int) -> Int {
 @inline(__always)
 nonisolated func cnIdxCheckedAdd(_ a: Int, _ b: Int) -> Int {
     let r = a &+ b
-    if r > 9_007_199_254_740_991 || r < -9_007_199_254_740_991 { cnTrap("index out of range") }
+    if cnOutside(r) { cnTrap("index out of range") }
     return r
 }
 
 @inline(__always)
 nonisolated func cnIdxCheckedMul(_ a: Int, _ b: Int) -> Int {
     let (r, over) = a.multipliedReportingOverflow(by: b)
-    if over || r > 9_007_199_254_740_991 || r < -9_007_199_254_740_991 { cnTrap("index out of range") }
+    if over || cnOutside(r) { cnTrap("index out of range") }
     return r
 }
 
