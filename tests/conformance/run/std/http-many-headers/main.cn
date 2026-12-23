@@ -1,0 +1,26 @@
+// A client chooses how many members a JSON object has, so a `Headers` with many names is made in linear time.
+import * as http from "std:http"
+import * as json from "std:json"
+
+export fn main() {
+  let text = "{"
+  let entries: [string, string][] = []
+  for (const i of 0..<100000) {
+    text += `"X-${i}":"a",`
+    entries.push([`X-${i}`, "a"])
+  }
+  // A name again with other letters: the first spelling and the last value.
+  text += "\"x-7\":\"b\",\"last\":\"c\"}"
+  entries.push(["x-7", "b"])
+  entries.push(["last", "c"])
+  const made = http.Headers(entries)
+  match (json.decode<http.Headers>(text)) {
+    .Ok(read) => {
+      for (const headers of [made, read]) {
+        const all = headers.entries()
+        print(`${all.length} ${all[0]} ${all[7]} ${all[100000]} ${headers.get("X-7")}`)
+      }
+    }
+    .Err(error) => print(error),
+  }
+}

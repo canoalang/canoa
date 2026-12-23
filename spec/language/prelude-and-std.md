@@ -1466,7 +1466,7 @@ type Response = { status: int, headers: Headers, body: Bytes }
 enum HttpErrorKind { Network, Timeout, InvalidUrl }
 type HttpError = { kind: HttpErrorKind, message: string }
 type FetchOptions = { url: string, method?: string, headers?: Headers, body?: Bytes, timeoutMs?: int }
-type ServeOptions = { port: int, host?: string }
+type ServeOptions = { port: int, host?: string, maxBodyBytes?: int }
 ```
 
 The two option records of STD4 get the names `FetchOptions` and `ServeOptions`, so that a signature of `std` holds no inline record type (CD-prelude-36). A literal with the expected type builds them: `http.fetch({ url: "/api/users" })`.
@@ -1478,8 +1478,9 @@ The two option records of STD4 get the names `FetchOptions` and `ServeOptions`, 
 - `method`: the method as received (`GET`, `POST`), not changed.
 - `path` and `query`:
   1. When `t` starts with `/` (the origin form), `path` is `t` up to its first `?` or its end, and `query` is the text after that `?`, or `""` when `t` has no `?`.
-  2. When `t` starts with `http://` or `https://` (the absolute form; the letters compared without case), the scheme and the authority (up to the first `/`, `?` or the end) are removed, and the rest gives `path` and `query` by step 1; `path` is `/` when the rest gives an empty path.
+  2. When `t` starts with a scheme and `://`, as `http://` (the absolute form), the scheme and the authority (up to the first `/`, `?` or the end) are removed, and the rest gives `path` and `query` by step 1; `path` is `/` when the rest gives an empty path.
   3. Otherwise (the asterisk form `*`, the authority form of `CONNECT`), `path` is `t` and `query` is `""`.
+  4. A fragment is not legal in a request target. The text from the first `#` on is removed before step 1.
 - `headers`: one entry for each header name, with the name in lower case. The entries are in ascending order of their names, compared scalar by scalar (STR5); the values of a name that occurs more than once are joined with `", "` in the order received. This is also the order of a `Response` of `fetch` (section 19.4, step 4).
 - `body`: the whole body (bodies are buffered, STD4).
 
@@ -1562,12 +1563,19 @@ Rust only, in the Rust runtime: hyper on one current-thread tokio runtime (STD4,
 
 `serve` returns `Result<void, HttpError>` (STD4). It works in these steps:
 
-1. **Port.** A `port` outside 0 to 65535 traps with `conversion out of range` (STD4, ERR2).
+1. **Options.** A `port` outside 0 to 65535 traps with `conversion out of range` (STD4, ERR2), and a negative `maxBodyBytes` with `invalid argument`.
 2. **Bind.** The server listens on `host` (default `"0.0.0.0"`, every interface) and `port`. `host` is an address in text form (`"127.0.0.1"`, `"::1"`) or a name that the system resolves (`"localhost"`); the runtime binds as Rust `TcpListener::bind((host, port))` does, on the first address that it can bind (CD-prelude-41). When it cannot listen (the port is in use, no permission, a host that does not resolve to an address of the machine), `serve` returns `Err` with the kind `Network` (STD4), and the `message` is the text of the platform (G10, point 11).
 3. **Serve.** Otherwise `serve` serves until the program ends, and in 0.1 it never returns (STD4). It accepts connections with HTTP/1.0 and HTTP/1.1 only, and keeps connections alive as hyper does (CD-prelude-41).
 4. **Each request.** The runtime builds a `Request` (section 19.1), starts the handler in its own task of the isolate (`execution.md`, section 7.10), awaits its `Response`, and writes it. The body is buffered. The runtime writes the headers of the `Response` in insertion order, except `content-length` and `transfer-encoding`: hyper writes `content-length` from the body. hyper adds the header `date` when the `Response` has none (CD-prelude-42).
 5. **A trap in the handler**: the runtime flushes standard output, writes the line of the trap to standard error, and answers with status 500, the body `internal error` and the header `content-type: text/plain; charset=utf-8`. The server goes on with the next request (ERR3, point 3), and the trap does not change the exit status (`execution.md`, CD-execution-41 and CD-execution-42; CD-prelude-42).
-6. **A response that cannot be written** is a trap in the handler, with the steps of step 5: a status outside 100 to 599 is the trap `conversion out of range`; a header name that is not a token of RFC 9110, or a value with U+000D, U+000A or U+0000, is the trap `invalid argument` (the kinds of ERR2; CD-prelude-42).
+6. **A response that cannot be written** is a trap in the handler, with the steps of step 5: a status outside 200 to 599 is the trap `conversion out of range`; a header name that is not a token of RFC 9110, or a value with a control character other than a tab, such as U+000D, U+000A or U+0000, is the trap `invalid argument` (the kinds of ERR2; CD-prelude-42). A status from 100 to 199 is no final response (RFC 9110), so a handler cannot give it.
+7. **Limits** (CD-prelude-49). A client cannot hold memory or a connection without end, and a request that passes a limit never reaches the handler:
+   - A body of more than `maxBodyBytes` bytes gets the status 413 with the body `body too large`, and the connection closes. The default is 2,097,152 (2 MiB). A length that the client names in `content-length` is tested before the body is read.
+   - The server closes a connection when the head of a request does not arrive whole in 30 seconds. The time also runs between two requests of one connection.
+   - When no part of a body arrives for 30 seconds, the answer is the status 408 with the body `timeout`, and the connection closes.
+   - The server closes a connection when the client reads no part of a response for 30 seconds.
+   - hyper answers a head that is too large with 431 or 414, and a head that is not HTTP with 400.
+   - The time that a handler takes has no limit.
 
 - The handler is a parameter of function type that is not only called: it is kept (VAL7).
 - Handlers of several requests are tasks of one isolate: each runs alone between two `await`s (ASY2), and they share the module state (VAL8).
@@ -1726,6 +1734,7 @@ Each row is a gap in the decisions that this chapter fills. A later decision rep
 | CD-prelude-46 | Ratified: now ERR5. `Error` is an opaque type with the properties `name` and `message`, with no field and no literal. | 12.2 |
 | CD-prelude-47 | Ratified: now STD3. A payload field whose value is `null` is left out of the JSON, as a record field is. | 17.3 |
 | CD-prelude-48 | The declaration files have no form for a message. `constraint-not-met` has its own message only for `int(x)`, `T(x)` and `T.wrap(x)` of a `float` or an `f32`, and for a `float` or `f32` key of `Map` or `Set`. | 2.2 |
+| CD-prelude-49 | The limits of `serve`: `maxBodyBytes` (default 2 MiB, status 413) and 30 seconds for the head of a request, for each part of a body and for each part of a response. | 19.5 |
 
 ## Appendix A. The prelude declaration files
 
@@ -2537,7 +2546,7 @@ export type HttpError = { kind: HttpErrorKind, message: string }
 
 export type FetchOptions = { url: string, method?: string, headers?: Headers, body?: Bytes, timeoutMs?: int }
 
-export type ServeOptions = { port: int, host?: string }
+export type ServeOptions = { port: int, host?: string, maxBodyBytes?: int }
 
 @intrinsic("http.Headers")
 export type Headers

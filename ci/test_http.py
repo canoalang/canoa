@@ -101,6 +101,48 @@ def call(port, method, path, body=None, headers=None):
     return response.status, dict(response.getheaders()), response.read().decode()
 
 
+def raw(port, *parts):
+    connection = socket.create_connection(('127.0.0.1', port), timeout=45)
+    for part in parts:
+        connection.sendall(part)
+    return connection
+
+
+def rest(connection):
+    with connection:
+        data = b''
+        while part := connection.recv(65536):
+            data += part
+        return data
+
+
+def check_limits(port, process):
+    """The program gives `maxBodyBytes: 1000`; the server waits 30 seconds for a client."""
+    assert call(port, 'POST', '/length', b'a' * 1000)[::2] == (200, '1000')
+    status, headers, body = call(port, 'POST', '/length', b'a' * 1001)
+    assert (status, headers['content-type'], body) == (413, PLAIN, 'body too large'), (status, body)
+    head = b'POST /length HTTP/1.1\r\nhost: a\r\n'
+    chunks = (b'1f4\r\n' + b'a' * 500 + b'\r\n') * 2 + b'1\r\na\r\n'
+    # The length that a client names is no reason to wait for the body or to hold memory.
+    for start in [head + b'content-length: 9000000000000\r\n\r\n', head + b'transfer-encoding: chunked\r\n\r\n' + chunks]:
+        answer = rest(raw(port, start))
+        assert answer.startswith(b'HTTP/1.1 413 ') and answer.endswith(b'body too large'), answer
+    started = time.monotonic()
+    silent, part, idle, body, reader = (raw(port, *parts) for parts in [
+        [], [b'GET / HTTP/1.1\r\nhost'], [b'GET /count HTTP/1.1\r\nhost: a\r\n\r\n'],
+        [head + b'content-length: 9\r\n\r\nabc'], [b'GET /large HTTP/1.1\r\nhost: a\r\n\r\n']])
+    ends = [rest(connection) for connection in [silent, part, idle, body]]
+    assert ends[0] == b'' and ends[2].startswith(b'HTTP/1.1 200 '), ends
+    assert ends[3].startswith(b'HTTP/1.1 408 ') and ends[3].endswith(b'timeout'), ends
+    assert 25 < time.monotonic() - started < 40, time.monotonic() - started
+    if Path('/proc').is_dir():
+        time.sleep(3)
+        sockets = [os.readlink(path) for path in Path(f'/proc/{process}/fd').iterdir()]
+        # The listener alone: the connection of the client that does not read is closed too.
+        assert sum(name.startswith('socket:') for name in sockets) == 1, sockets
+    reader.close()
+
+
 def check_serve(binary, root):
     run([binary, 'new', root, '--template', 'api'], root.parent)
     shutil.copyfile(PROGRAMS / 'serve.cn', root / 'src/main.cn')
@@ -118,7 +160,7 @@ def check_serve(binary, root):
     with socket.socket() as free:
         free.bind(('127.0.0.1', 0))
         port = free.getsockname()[1]
-    server = subprocess.Popen([program, str(port)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    server = subprocess.Popen([program, str(port), '1000'], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     try:
         for _ in range(200):
             with socket.socket() as probe:
@@ -138,10 +180,10 @@ def check_serve(binary, root):
             seen = json.loads(call(port, 'OPTIONS', target)[2])
             assert (seen['path'], seen['query']) == (path, query), (target, seen)
         # A trap answers 500, and the server goes on.
-        for path in ['/trap', '/status', '/name', '/value']:
+        for path in ['/trap', '/status', '/early', '/name', '/value']:
             status, headers, body = call(port, 'GET', path)
             assert (status, headers['content-type'], body) == (500, PLAIN, 'internal error'), (path, status, body)
-        assert call(port, 'GET', '/count')[::2] == (200, '9')
+        assert call(port, 'GET', '/count')[::2] == (200, '10')
         # The requests share the isolate: one that waits does not hold the others.
         started = time.monotonic()
         with concurrent.futures.ThreadPoolExecutor(10) as pool:
@@ -151,14 +193,16 @@ def check_serve(binary, root):
         with socket.create_connection(('127.0.0.1', port)) as gone:
             gone.sendall(b'GET /slow HTTP/1.1\r\nhost: a\r\n\r\n')
         time.sleep(0.5)
-        assert call(port, 'GET', '/count')[::2] == (200, '21')
+        assert call(port, 'GET', '/count')[::2] == (200, '22')
+        check_limits(port, server.pid)
         assert server.poll() is None, 'the server ended'
     finally:
         server.kill()
         text, errors = server.communicate(timeout=20)
     assert text == 'before the trap\n', text
     assert errors.splitlines() == ['canoa: trap: index out of range', 'canoa: trap: conversion out of range',
-                                   'canoa: trap: invalid argument', 'canoa: trap: invalid argument'], errors
+                                   'canoa: trap: conversion out of range', 'canoa: trap: invalid argument',
+                                   'canoa: trap: invalid argument'], errors
     print('http/serve: requests, traps, shared state and errors of the port passed', flush=True)
 
 

@@ -1001,10 +1001,13 @@ function cn_httpAt(headers, name) {
     return headers.cn_entries.findIndex(([had]) => cn_httpLower(had) === lower);
 }
 export function cn_httpHeaders(entries) {
-    const headers = { cn_entries: [] };
-    for (const [name, value] of entries)
-        cn_httpSet(headers, name, value);
-    return headers;
+    // By the name in small letters, so a long list costs no search for each entry.
+    const headers = new Map();
+    for (const [name, value] of entries) {
+        const lower = cn_httpLower(name);
+        headers.set(lower, [headers.get(lower)?.[0] ?? name, value]);
+    }
+    return { cn_entries: [...headers.values()] };
 }
 export function cn_httpGet(headers, name) {
     return headers.cn_entries[cn_httpAt(headers, name)]?.[1];

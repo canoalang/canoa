@@ -2884,13 +2884,19 @@ pub struct CnHeaders {
     pub cn_entries: Vec<(String, String)>,
 }
 pub fn http_headers(entries: &[(String, String)]) -> CnHeaders {
-    let mut headers = CnHeaders {
-        cn_entries: Vec::with_capacity(entries.len()),
-    };
+    // The places by name, so a long list costs no search for each entry.
+    let mut places = std::collections::HashMap::new();
+    let mut cn_entries: Vec<(String, String)> = Vec::with_capacity(entries.len());
     for (name, value) in entries {
-        headers.http_set(name, value);
+        let place = *places
+            .entry(name.to_ascii_lowercase())
+            .or_insert(cn_entries.len());
+        match cn_entries.get_mut(place) {
+            Some((_, had)) => value.clone_into(had),
+            None => cn_entries.push((name.clone(), value.clone())),
+        }
     }
-    headers
+    CnHeaders { cn_entries }
 }
 pub fn http_get(headers: &CnHeaders, name: &str) -> Option<String> {
     let mut entries = headers.cn_entries.iter();
@@ -3015,10 +3021,12 @@ pub struct CnFetchOptions {
     pub timeoutMs: Option<i64>,
 }
 /// `http.ServeOptions`.
+#[allow(non_snake_case)]
 #[derive(Clone, PartialEq)]
 pub struct CnServeOptions {
     pub port: i64,
     pub host: Option<String>,
+    pub maxBodyBytes: Option<i64>,
 }
 impl CnShow for CnServeOptions {
     fn cn_show(&self, out: &mut String) {
@@ -3027,6 +3035,8 @@ impl CnShow for CnServeOptions {
             Some(host) => host.cn_inner(out),
             None => out.push_str("null"),
         }
+        out.push_str(", maxBodyBytes: ");
+        self.maxBodyBytes.cn_inner(out);
         out.push_str(" }");
     }
 }

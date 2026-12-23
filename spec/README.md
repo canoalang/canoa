@@ -549,6 +549,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-prelude-46 | 12.2 | Ratified: now ERR5. `Error` is an opaque type with the properties `name` and `message` ... |
 | CD-prelude-47 | 17.3 | Ratified: now STD3. A payload field whose value is `null` is left out of the JSON ... |
 | CD-prelude-48 | 2.2 | The declaration files have no form for a message |
+| CD-prelude-49 | 19.5 | The limits of `serve`: `maxBodyBytes` and 30 seconds for each part |
 
 ### language/typescript-forms.md
 

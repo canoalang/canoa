@@ -1768,7 +1768,13 @@ private fun cnHttpSame(a: String, b: String): Boolean =
 
 fun cnHttpHeaders(entries: MutableList<CnTuple2<String, String>>): CnHeaders {
     val headers = CnHeaders(mutableListOf())
-    for (entry in entries) cnHttpSet(headers, entry.v0, entry.v1)
+    // The places by name, so a long list costs no search for each entry.
+    val places = HashMap<String, Int>()
+    for (entry in entries) {
+        val at = places.getOrPut(String(CharArray(entry.v0.length) { cnHttpLower(entry.v0[it]) })) { places.size }
+        if (at == headers.cn_entries.size) headers.cn_entries.add(entry)
+        else headers.cn_entries[at] = CnTuple2(headers.cn_entries[at].v0, entry.v1)
+    }
     return headers
 }
 fun cnHttpGet(headers: CnHeaders, name: String): String? = headers.cn_entries.find { cnHttpSame(it.v0, name) }?.v1
@@ -1812,7 +1818,7 @@ class CnFetchOptions(
 )
 
 /** `http.ServeOptions`. */
-class CnServeOptions(@JvmField var port: Long, @JvmField var host: String?)
+class CnServeOptions(@JvmField var port: Long, @JvmField var host: String?, @JvmField var maxBodyBytes: Long?)
 
 // endregion
 

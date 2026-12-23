@@ -253,6 +253,7 @@ export type CnFetchOptions = {
 export type CnServeOptions = {
     port: number;
     host: string | undefined;
+    maxBodyBytes: number | undefined;
 };
 export declare function cn_httpHeaders(entries: readonly (readonly [string, string])[]): CnHeaders;
 export declare function cn_httpGet(headers: CnHeaders, name: string): string | undefined;

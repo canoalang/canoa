@@ -158,12 +158,12 @@ The chapter `../language/prelude-and-std.md` holds the signature of each of thes
 
 **`std:http` client:** `async fetch(options): Result<Response, HttpError>` with `options = { url: string, method?: string, headers?: Headers, body?: Bytes, timeoutMs?: int }`; **TypeScript only in 0.1** (the platform `fetch`).
 
-**`std:http` server:** `async serve(options, handler): Result<void, HttpError>` with `options = { port: int, host?: string }` and `handler: async (request: Request) => Response`; **Rust only in 0.1**, in the Rust runtime: hyper on one current-thread tokio runtime (ASY3).
+**`std:http` server:** `async serve(options, handler): Result<void, HttpError>` with `options = { port: int, host?: string, maxBodyBytes?: int }` and `handler: async (request: Request) => Response`; **Rust only in 0.1**, in the Rust runtime: hyper on one current-thread tokio runtime (ASY3).
 
 - When the server cannot listen on the host and the port (the port is in use, no permission, a host that does not resolve), `serve` returns `Err` with the kind `Network`.
 - Otherwise `serve` serves until the program ends. In 0.1 it never returns `Ok`.
 - A port outside 0 to 65535 is the trap `conversion out of range` (ERR2).
-- Bodies are buffered.
+- Bodies are buffered. A body above `maxBodyBytes` (default 2 MiB) answers 413, and a client that is silent for 30 seconds loses its connection (O24).
 - A trap in a handler answers 500, and the server continues (ERR3).
 - No streaming, no WebSocket, no TLS.
 - On the other targets the handler has the same function type, `async (request: Request) => Response`, and hand-written host code serves it. In 0.1 no type of a `std` module crosses the boundary (FFI9, rule 6), so the host code calls a `public` function of the project that takes and returns `public` types and calls the handler.

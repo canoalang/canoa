@@ -1049,16 +1049,20 @@ export type CnFetchOptions = {
   body: Uint8Array | undefined;
   timeoutMs: number | undefined;
 };
-export type CnServeOptions = { port: number; host: string | undefined };
+export type CnServeOptions = { port: number; host: string | undefined; maxBodyBytes: number | undefined };
 function cn_httpLower(name: string): string { return name.replace(/[A-Z]/g, (letter) => letter.toLowerCase()); }
 function cn_httpAt(headers: CnHeaders, name: string): number {
   const lower = cn_httpLower(name);
   return headers.cn_entries.findIndex(([had]) => cn_httpLower(had) === lower);
 }
 export function cn_httpHeaders(entries: readonly (readonly [string, string])[]): CnHeaders {
-  const headers: CnHeaders = { cn_entries: [] };
-  for (const [name, value] of entries) cn_httpSet(headers, name, value);
-  return headers;
+  // By the name in small letters, so a long list costs no search for each entry.
+  const headers = new Map<string, readonly [string, string]>();
+  for (const [name, value] of entries) {
+    const lower = cn_httpLower(name);
+    headers.set(lower, [headers.get(lower)?.[0] ?? name, value]);
+  }
+  return { cn_entries: [...headers.values()] };
 }
 export function cn_httpGet(headers: CnHeaders, name: string): string | undefined {
   return headers.cn_entries[cn_httpAt(headers, name)]?.[1];
