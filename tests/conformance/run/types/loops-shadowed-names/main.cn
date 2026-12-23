@@ -1,0 +1,94 @@
+// The body of a loop declares a variable with the name of the list, the text or the record that the loop walks.
+public type R = { v: int, xs: int[] }
+
+fn list(&xs: int[], names: string[]) {
+  for (&x of xs) {
+    const xs = [1, 2]
+    x += xs[1]
+  }
+  for (const name of names) {
+    const names = `${name}!`
+    print(names)
+  }
+}
+
+fn field(&r: R) {
+  for (&x of r.xs) {
+    let r = 5
+    r += x
+    x = r
+  }
+}
+
+public fn record(&rows: R[]) {
+  for (&row of rows) {
+    const rows = 7
+    row.v += rows
+  }
+}
+
+fn text(s: string): string {
+  let out = ""
+  for (const c of s) {
+    const s = `<${c}>`
+    out += s
+  }
+  return out
+}
+
+fn local(n: int): int[] {
+  let all = [n, 2]
+  for (&one of all) {
+    const all = one + 1
+    if (all == 3) { continue }
+    one = all
+    const n = 2
+    one *= n
+  }
+  return all
+}
+
+fn captured(): int[] {
+  let xs = [1, 2]
+  const add = () => { xs.push(3) }
+  add()
+  for (&x of xs) {
+    const xs = 10
+    x += xs
+  }
+  add()
+  return xs
+}
+
+fn views(xs: int[], rows: int[][]): int {
+  let sum = 0
+  for (const x of xs) {
+    const xs = x * 2
+    sum += xs
+  }
+  for (const xs of xs) { sum += xs }
+  for (const row of rows) {
+    const rows = row.length
+    for (const x of row) {
+      const row = x
+      sum += row * rows
+    }
+  }
+  return sum
+}
+
+export fn main() {
+  let xs = [1, 2, 3]
+  list(&xs, ["a", "b"])
+  print(xs)
+  let r: R = { v: 1, xs: [1, 2] }
+  field(&r)
+  print(r)
+  let rows = [r, r]
+  record(&rows)
+  print(rows.map((row) => row.v))
+  print(text("aé😀"))
+  print(local(5))
+  print(captured())
+  print(views([1, 2], [[1], [2, 3]]))
+}

@@ -2974,6 +2974,8 @@ struct Function<'a, 'b> {
     body_id: h::BodyId,
     result: Option<i::TypeId>,
     local_ids: Vec<Option<i::LocalId>>,
+    /// The names of parameters that no other local takes (`unshadow`).
+    taken_names: Vec<Symbol>,
     chain_inputs: FxHashMap<h::ExprId, i::Expr>,
     chain_places: FxHashMap<h::ExprId, i::Place>,
     entries: Vec<Entry>,
@@ -3073,6 +3075,7 @@ impl<'a, 'b> Function<'a, 'b> {
             body_id: body,
             result: None,
             local_ids: vec![None; hir.locals.len()],
+            taken_names: Vec::new(),
             chain_inputs: FxHashMap::default(),
             chain_places: FxHashMap::default(),
             entries: Vec::new(),
@@ -3174,6 +3177,9 @@ impl<'a, 'b> Function<'a, 'b> {
                     .then_some(i::CounterMark::Counter64),
                 origin: i::Origin::Source(spans.locals[id]),
             });
+            if self.taken_names.contains(&local.name) {
+                self.rename(i::LocalId(self.locals.len() as u32 - 1));
+            }
         }
     }
     fn local(&self, local: h::LocalId) -> i::LocalId {
@@ -8037,6 +8043,7 @@ impl<'a, 'b> Function<'a, 'b> {
         let (source, element) = match self.ctx.out.types[source.ty] {
             i::Type::Array(element) => (self.temp(source, out), element),
             i::Type::String => {
+                self.unshadow_source(&source);
                 let source = if simple(&source) {
                     source
                 } else {
@@ -8111,6 +8118,7 @@ impl<'a, 'b> Function<'a, 'b> {
         let local = self.local(local);
         self.locals[local].kind = i::LocalKind::LoopVar;
         self.locals[local].counter = None;
+        self.unshadow_source(&source);
         let (source, copy) = if self.entries.len() > entries {
             let entries = self.entries.split_off(entries);
             (source, Some(LoopCopy::Entries(entries)))

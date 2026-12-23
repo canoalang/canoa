@@ -1,0 +1,11 @@
+main.cn:4:13  copy  used-later  a list of T  xs
+main.cn:6:27  copy  used-later  a list of T  taken
+main.cn:7:18  copy  used-later  each element: T  all
+main.cn:8:60  copy  used-later  each element: T  xs
+main.cn:10:12  copy  param-stored  one T  other
+main.cn:22:14  copy  used-later  a list of int  ints
+main.cn:25:28  copy  used-later  a list of int  ints
+main.cn:27:19  copy  used-later  a list of int  work
+main.cn:31:25  copy  used-later  a list of int  work
+main.cn:32:28  copy  used-later  a list of int  work
+10 copies: used-later 9, param-stored 1

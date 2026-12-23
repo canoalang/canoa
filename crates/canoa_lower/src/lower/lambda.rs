@@ -571,12 +571,39 @@ impl Function<'_, '_> {
             .any(|(id, local)| id != source && local.name == name)
         {
             let local = self.local(source);
-            self.temps += 1;
-            self.locals[local].name = i::Name::Temp {
-                prefix: i::TempPrefix::T,
-                n: self.temps,
-            };
+            if self.locals[local].kind == i::LocalKind::Param {
+                // Native code can name a parameter, so the other locals change their names.
+                self.taken_names.push(name);
+                for (id, other) in self.body.locals.iter() {
+                    if let Some(other_id) = self.local_ids[id.index()]
+                        && other_id != local
+                        && other.name == name
+                    {
+                        self.rename(other_id);
+                    }
+                }
+            } else {
+                self.rename(local);
+            }
         }
+    }
+
+    /// The body of a loop names the local that the loop walks, also where it declares another local with that name.
+    pub(super) fn unshadow_source(&mut self, source: &i::Expr) {
+        if let i::ExprKind::Use { place, .. } = &source.kind
+            && let i::Root::Local(local) = place.root
+            && let Some(source) = (self.local_ids.iter()).position(|id| *id == Some(local))
+        {
+            self.unshadow(h::LocalId::new(source));
+        }
+    }
+
+    pub(super) fn rename(&mut self, local: i::LocalId) {
+        self.temps += 1;
+        self.locals[local].name = i::Name::Temp {
+            prefix: i::TempPrefix::T,
+            n: self.temps,
+        };
     }
 
     pub(super) fn lambda_callee(&self, callee: h::ExprId) -> Option<h::ExprId> {

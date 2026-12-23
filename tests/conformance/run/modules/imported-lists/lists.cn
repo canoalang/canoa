@@ -1,0 +1,25 @@
+export let counts: int[] = [1]
+export let bytes: u8[] = []
+export let names: string[] = ["a"]
+export const { low, high }: { low: int[], high: bool[] } = parts()
+
+fn parts(): { low: int[], high: bool[] } {
+  return { low: [1, 2], high: [true] }
+}
+
+/// Reaches `counts` by its name and by its parameter.
+export fn addCount(&list: int[]) {
+  list.push(counts.length)
+  counts.push(100)
+  list = [...list, 7]
+}
+
+export fn addByte(&list: u8[], byte: u8) {
+  list.push(byte)
+  bytes.push(0)
+}
+
+export fn addName(&list: string[]) {
+  names.push("lost")
+  list.push("b")
+}

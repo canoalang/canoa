@@ -112,14 +112,14 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | [targets/typescript.md](targets/typescript.md#20-index-of-the-chapter-decisions) | `CD-ts-n` | 60 |
 | [targets/rust.md](targets/rust.md#17-chapter-decisions) | `CD-rust-n` | 29 |
 | [targets/swift.md](targets/swift.md#17-chapter-decisions) | `CD-swift-n` | 44 |
-| [targets/kotlin.md](targets/kotlin.md#17-index-of-the-chapter-decisions) | `CD-kotlin-n` | 39 |
+| [targets/kotlin.md](targets/kotlin.md#17-index-of-the-chapter-decisions) | `CD-kotlin-n` | 40 |
 | [toolchain/architecture.md](toolchain/architecture.md#21-index-of-the-chapter-decisions) | `CD-architecture-n` | 69 |
 | [toolchain/ir.md](toolchain/ir.md#15-index-of-the-chapter-decisions) | `CD-ir-n` | 48 |
-| [toolchain/cli-and-projects.md](toolchain/cli-and-projects.md#17-chapter-decisions) | `CD-cli-n` | 56 |
+| [toolchain/cli-and-projects.md](toolchain/cli-and-projects.md#17-chapter-decisions) | `CD-cli-n` | 53 |
 | [toolchain/editors-and-lsp.md](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems) | `CD-editors-n` | 61 |
 | [toolchain/npm-and-vite.md](toolchain/npm-and-vite.md#14-chapter-decisions) | `CD-npm-n` | 48 |
 | [toolchain/testing.md](toolchain/testing.md#16-chapter-decisions) | `CD-testing-n` | 58 |
-| Total | | 934 |
+| Total | | 956 |
 
 ### language/tour.md
 
@@ -793,7 +793,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 ### targets/kotlin.md
 
-39 chapter decisions, `CD-kotlin-n`. Full rules: [targets/kotlin.md, "17. Index of the chapter decisions"](targets/kotlin.md#17-index-of-the-chapter-decisions).
+40 chapter decisions, `CD-kotlin-n`. Full rules: [targets/kotlin.md, "17. Index of the chapter decisions"](targets/kotlin.md#17-index-of-the-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -831,11 +831,12 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-kotlin-32 | 15.4 | The speed forms of the list classes are those of the table of section 15.4, a list class only at the top of a place ... |
 | CD-kotlin-33 | 5.5, 15.6 | In an `inline fun`, each inline parameter of `ir.md` 4.5, rule 6, is `crossinline`, and every other function-typed parameter is `noinline` ... |
 | CD-kotlin-34 | 5.7 | A plain `const` is a `const val` only when its type is `int`, `float`, `bool` or `string` and its initializer is one `Lit`, or `-` before a number `Lit`; every other plain `const` is ... |
-| CD-kotlin-35 | 5.2 | A module that declares an enum with a variant named like a type that the module declares or imports names that type `cn_t_<Name>`, by an import with `as` |
+| CD-kotlin-35 | 5.2 | A module that declares an enum with a variant named like a type that the module declares or imports names that type `cn_t_<Name>` |
 | CD-kotlin-36 | 5.1 | A property whose accessor has the JVM name of another accessor or of a member function of its class is a `@JvmField var` |
 | CD-kotlin-37 | 7.9 | A template as a value whose parts are texts and variables builds its text in the buffer of `cnText` ... |
 | CD-kotlin-38 | 15.4 | A temporary whose first value has a list class has that class. |
 | CD-kotlin-39 | 3.4 | A module calls an imported name that is a hard keyword of Kotlin `cn_u_<name>`, by an import with `as` |
+| CD-kotlin-40 | 5.7 | An append to a string of module state writes into a buffer of its cell, and the next read stores the text |
 
 ### toolchain/architecture.md
 
@@ -970,7 +971,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 ### toolchain/cli-and-projects.md
 
-56 chapter decisions, `CD-cli-n`. Full rules: [toolchain/cli-and-projects.md, "17. Chapter decisions"](toolchain/cli-and-projects.md#17-chapter-decisions).
+53 chapter decisions, `CD-cli-n`. Full rules: [toolchain/cli-and-projects.md, "17. Chapter decisions"](toolchain/cli-and-projects.md#17-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
