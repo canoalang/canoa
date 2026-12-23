@@ -1,0 +1,26 @@
+// A list of another module goes in and out of a function that also reaches it by its name (VAL6).
+import { addByte, addCount, addName, bytes, counts, high, low, names } from "./lists"
+
+fn longer(&list: int[]) {
+  list = [...list, counts.length]
+}
+
+export fn main() {
+  addCount(&counts)
+  longer(&counts)
+  counts[0] += 4
+  counts = [...counts, 8]
+  print(counts)
+  addByte(&bytes, 250)
+  for (&byte of bytes) {
+    byte += 5
+  }
+  bytes.push(bytes[0])
+  print(bytes)
+  addName(&names)
+  print(names)
+  for (const count of counts) {
+    counts.push(count)
+  }
+  print(`${counts.length} ${low} ${high}`)
+}

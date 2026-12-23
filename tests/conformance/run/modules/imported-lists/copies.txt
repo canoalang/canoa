@@ -1,0 +1,11 @@
+lists.cn:4:16  copy  cannot-move  a list of int  low
+lists.cn:4:21  copy  cannot-move  a list of bool  high
+lists.cn:14:14  copy  cannot-move  a list of int  list
+main.cn:5:14  copy  cannot-move  a list of int  list
+main.cn:9:13  copy  copy-in-out  a list of int  counts
+main.cn:10:11  copy  copy-in-out  a list of int  counts
+main.cn:12:16  copy  cannot-move  a list of int  counts
+main.cn:14:12  copy  copy-in-out  a list of u8  bytes
+main.cn:20:12  copy  copy-in-out  a list of string  names
+main.cn:22:23  copy  changes-while-viewed  a list of int  counts
+10 copies: cannot-move 5, changes-while-viewed 1, copy-in-out 4

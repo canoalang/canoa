@@ -3319,14 +3319,35 @@ impl Printer<'_> {
                 ItemKind::State(cell) => self.cell_class(cell),
                 _ => None,
             },
-            Root::State(ItemRef::Other(_)) => None,
+            Root::State(ItemRef::Other(id)) => match &self.ir.others[id].kind {
+                OtherKind::State {
+                    owner,
+                    vis,
+                    name,
+                    ty,
+                    ..
+                } => self.state_class(*owner, *vis, name, *ty),
+                _ => None,
+            },
         }
     }
 
-    /// The list class of a top-level name. Native code sees a `public` one, so it stays `MutableList<T'>`.
     fn cell_class(&self, cell: &StateCell) -> Option<&'static str> {
-        (cell.owner.is_none() && cell.vis != Vis::Public && !cell.is_pattern())
-            .then(|| self.literal_class(cell.ty))
+        self.state_class(cell.owner, cell.vis, &cell.name, cell.ty)
+    }
+
+    /// The list class of a top-level name, in its module and in each module that imports it. Native code sees a
+    /// `public` one, so it stays `MutableList<T'>`.
+    fn state_class(
+        &self,
+        owner: Option<canoa_ir::DeclId>,
+        vis: Vis,
+        name: &Name,
+        ty: TypeId,
+    ) -> Option<&'static str> {
+        let pattern = matches!(name, Name::Made(canoa_ir::MadeName::StatePattern { .. }));
+        (owner.is_none() && vis != Vis::Public && !pattern)
+            .then(|| self.literal_class(ty))
             .flatten()
     }
 
