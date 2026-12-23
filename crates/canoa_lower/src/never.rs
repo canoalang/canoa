@@ -171,6 +171,7 @@ pub(crate) fn children_mut(value: &mut Expr) -> Short<&mut Expr> {
             parts.iter_mut().collect()
         }
         ExprKind::Array(parts) => parts.iter_mut().map(ArrayPart::value_mut).collect(),
+        ExprKind::Use { place, .. } if place.steps.is_empty() => Short::default(),
         ExprKind::Use { place, .. } => place.indices_mut().collect(),
         ExprKind::Try(operand)
         | ExprKind::ToCanoa(operand)

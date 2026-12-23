@@ -95,6 +95,7 @@ pub fn children(value: &Expr, conditional: bool) -> Short<&Expr> {
         ExprKind::Record { fields, .. } => fields.iter().map(|field| &field.value).collect(),
         ExprKind::Tuple(parts) | ExprKind::Variant { payload: parts, .. } => parts.iter().collect(),
         ExprKind::Array(parts) => parts.iter().map(ArrayPart::value).collect(),
+        ExprKind::Use { place, .. } if place.steps.is_empty() => Short::default(),
         ExprKind::Use { place, .. } => place.indices().collect(),
         ExprKind::Try(operand)
         | ExprKind::ToCanoa(operand)

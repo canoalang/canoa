@@ -1,5 +1,7 @@
 //! The code writer and span maps (architecture, section 14.1).
 
+use std::sync::Arc;
+
 use canoa_base::Span;
 
 use crate::Origin;
@@ -105,7 +107,7 @@ impl CodeWriter {
             path,
             text: self.text,
             map: SpanMap {
-                entries: self.entries,
+                entries: Arc::new(self.entries),
             },
             type_text: self.type_text,
         }
@@ -172,7 +174,8 @@ pub fn is_header_line(line: &str) -> bool {
 /// Sorted by `out.start`, then by `out.end` from the largest. Two ranges nest or are apart.
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct SpanMap {
-    pub entries: Vec<MapEntry>,
+    /// The cache of the outputs and the result of a build share the entries.
+    pub entries: Arc<Vec<MapEntry>>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

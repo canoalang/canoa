@@ -1124,7 +1124,8 @@ mod tests {
                     source: Span::new(96, 101),
                     kind: MapKind::Made,
                 },
-            ],
+            ]
+            .into(),
         };
         expect![[
             r#"{"version":1,"source":"src/todo.cn","entries":[[0,412,0,388,0],[120,131,96,101,1]]}"#
