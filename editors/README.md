@@ -31,7 +31,7 @@ python3 editors/install.py
 The build also accepts tools on `PATH` and `WASI_SDK_PATH`. It generates keyword
 lists from `crates/canoa_syntax/src/kind.rs` and creates:
 
-- `dist/editors/canoa-0.1.0.vsix`, installed with the VS Code CLI.
+- `dist/editors/canoa-<version>.vsix`, installed with the VS Code CLI.
 - `dist/editors/zed`, a local Zed extension with its compiled grammar.
 - `dist/editors/grammar-repo`, a local Git snapshot pinned by the built Zed manifest.
 

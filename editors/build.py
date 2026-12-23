@@ -52,7 +52,8 @@ def build(tree_sitter, vsce, wasi_sdk):
     shutil.copy2(ROOT / 'editors/zed/target/wasm32-wasip2/release/canoa_zed.wasm',
                  zed / 'extension.wasm')
     run('npm', 'ci', '--ignore-scripts', '--no-audit', '--no-fund', cwd=ROOT / 'editors/vscode')
-    run(vsce, 'package', '--allow-missing-repository', '--out', dist / 'canoa-0.1.0.vsix', cwd=ROOT / 'editors/vscode')
+    version = json.loads((ROOT / 'editors/vscode/package.json').read_text())['version']
+    run(vsce, 'package', '--allow-missing-repository', '--out', dist / f'canoa-{version}.vsix', cwd=ROOT / 'editors/vscode')
     print(f'Packages: {dist}')
 
 

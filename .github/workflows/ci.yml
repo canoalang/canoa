@@ -28,6 +28,7 @@ jobs:
       - run: python3 -B -m unittest discover -s tests/diagnostics -p test_backlog.py
       - run: python3 -B -m unittest discover -s ci -p test_record.py
       - run: python3 -B ci/test_load_test.py
+      - run: python3 -B ci/test_check_versions.py
       - name: Cache the verified Kotlin compiler and coroutines
         uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
         with:

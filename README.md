@@ -53,6 +53,7 @@ project that you have.
 - [The examples](examples/README.md): small programs, and complete Vite, Cargo, SwiftPM and Gradle projects.
 - [The editor guide](editors/README.md): the extensions for VS Code and Zed, and the language server for others.
 - [The npm package](npm/README.md): how to pack the compiler and the Vite and Bun plugins from a checkout.
+- [The release runbook](docs/release.md): how a version is prepared, checked and published.
 
 ## State
 

@@ -1,5 +1,6 @@
 name: npm packages for six platforms
-# The rehearsal of npm-and-vite.md, section 4.4, steps 2, 4, 5 and 6. Nothing is published.
+# The rehearsal of npm-and-vite.md, section 4.4, steps 1, 2, 4, 5 and 6, and the archives of step 8.
+# Nothing is published: docs/release.md has the steps of a person.
 on:
   workflow_dispatch:
   push:
@@ -62,7 +63,7 @@ jobs:
           path: executables
           merge-multiple: true
       - run: |
-          version=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
+          version=$(python3 -B ci/check_versions.py)
           chmod +x executables/linux-x64/canoa
           assignments=()
           for file in executables/*/canoa*; do
