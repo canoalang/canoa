@@ -213,24 +213,36 @@ pub fn solve_facts(files: &[(FileId, &LocalFacts)], mode: FactsMode) -> Facts {
     facts
 }
 
-/// The calls that need type arguments without end, as `nest([value])` in `nest<T>(value: T)` does: a
-/// cycle of type parameters with a step that puts the parameter into a larger type.
+/// The calls that need type arguments without end, as `nest([value])` in `nest<T>(value: T)` does.
 fn growing_calls(files: &[(FileId, &LocalFacts)]) -> FxHashSet<(FileId, Span)> {
-    let mut next: FxHashMap<(DefId, u32), Vec<(DefId, u32)>> = FxHashMap::default();
-    let mut growing = Vec::new();
-    for (file, local) in files {
-        for body in &local.fns {
-            let (FnKey::Def(owner) | FnKey::Default(owner, _)) = body.key else {
-                continue;
+    let steps = files.iter().flat_map(|&(file, local)| {
+        local.fns.iter().flat_map(move |body| {
+            let owner = match body.key {
+                FnKey::Def(owner) | FnKey::Default(owner, _) => Some(owner),
+                FnKey::Test(..) => None,
             };
-            for flow in &body.type_flows {
-                let (from, to) = ((owner, flow.from), (flow.callee, flow.to));
-                next.entry(from).or_default().push(to);
-                if flow.grows {
-                    growing.push((from, to, (*file, flow.span)));
-                }
-            }
-        }
+            body.type_flows.iter().filter_map(move |flow| {
+                let (from, to) = ((owner?, flow.from), (flow.callee, flow.to));
+                Some((from, to, flow.grows.then_some((file, flow.span))))
+            })
+        })
+    });
+    growing_steps(steps).into_iter().collect()
+}
+
+/// A type parameter, by its declaration and its position.
+type Parameter = (DefId, u32);
+
+/// The steps that put a type parameter into a larger type and lie on a cycle of type parameters. Each step goes from
+/// a parameter to the one that takes it as its argument, with a value when the argument is larger.
+pub(crate) fn growing_steps<S>(
+    steps: impl Iterator<Item = (Parameter, Parameter, Option<S>)>,
+) -> Vec<S> {
+    let mut next: FxHashMap<Parameter, Vec<Parameter>> = FxHashMap::default();
+    let mut growing = Vec::new();
+    for (from, to, grows) in steps {
+        next.entry(from).or_default().push(to);
+        growing.extend(grows.map(|step| (from, to, step)));
     }
     growing
         .into_iter()
@@ -246,7 +258,7 @@ fn growing_calls(files: &[(FileId, &LocalFacts)]) -> FxHashSet<(FileId, Span)> {
             }
             seen.contains(&from)
         })
-        .map(|(.., call)| call)
+        .map(|(.., step)| step)
         .collect()
 }
 
@@ -261,9 +273,10 @@ pub fn fact_warnings(
     let mut growing: Vec<_> = facts.growing.iter().filter(|call| call.0 == file).collect();
     growing.sort_unstable_by_key(|call| (call.1.start, call.1.end));
     let growing = growing.into_iter().map(|&(_, span)| {
-        crate::diag::unsupported(
+        crate::diag::diag(
+            "growing-type-arguments",
             span,
-            "A function that calls itself with type arguments that grow",
+            "This call comes back to its function with larger type arguments each time, so the list of its types has no end. Pass the type parameters as they are.",
         )
     });
     hir.items

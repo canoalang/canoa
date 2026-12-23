@@ -407,6 +407,7 @@ Rules:
 5. **Generic externs.** An `extern fn` may have type parameters. It always takes the copy function of every type parameter (TYP13): in TypeScript and Kotlin a hidden parameter after the declared ones, in Rust the bound `T: Clone`, in Swift nothing. In Kotlin it also takes the list factory of every type parameter (TYP13). The host function declares them; section 9.2 gives the native types. No constraint of its type parameters names `Json` (section 10.1, rule 13).
 6. **Default values.** A parameter of an `extern fn` may have a default value. The default is always passed at the call (`legalize`, TGT7), so the host function declares every parameter and no native default. (CD-interop-8)
 7. **No rest parameter and no pattern parameter.** An `extern fn` has no rest parameter `...xs: T[]`; the declaration writes `xs: T[]` and callers pass an array. A parameter of an `extern fn` is a name, not a pattern (`{ a, b }: T`, `_: T`), because its native signature needs the name. That signature is the host function, or the function that the compiler writes around inline text (FFI2, FFI9; SYN1). (CD-interop-8)
+8. **No place in an `impl`.** An `extern fn` stands at the top level or in a top-level `#if`. In an `impl` it is the error `extern-in-impl`: the host form names a top-level native function, and the receiver has no name in a raw text. A function of the `impl` calls a top-level `extern fn`. (CD-interop-50)
 
 ### 3.9 Where an extern exists
 
@@ -1672,6 +1673,7 @@ The codes are in `diagnostics.md`: CN4xxx, "targets and foreign code", and CN520
 | 3.1 | error | — | "`extern fn` `nowMs` has two `ts` entries." |
 | 3.2 | error | `extern-name-collision` | "The host-form `extern fn` `share` is declared in `a.cn` and in `b.cn`; a host function name is unique in a build unit." |
 | 3.8 | error | `extern-rest-parameter`, `extern-pattern-parameter` | "An `extern fn` has no rest parameter; write `xs: T[]`." and "A parameter of an `extern fn` is a name, not a pattern." For `_`: "A parameter of an `extern fn` is a name, not `_`." |
+| 3.8 | error | `extern-in-impl` | "An `extern fn` cannot stand in an `impl`. Declare it at the top level, and call it from a function of the `impl`." |
 | 3.9, 7.3 | error | `missing-in-configuration` | "`tap` does not exist on target rust, and on target swift when the system is not ios." |
 | 3.10 | error | `missing-in-configuration` | "`View` has no native type for target `kotlin`; add a `kotlin` entry or use it inside `#if`." |
 | 4.1 | error (syntax) | `unterminated-raw-text` (`grammar.md`) | "This raw text has no closing fence of 2 backticks." |
@@ -1780,4 +1782,5 @@ Each sentence marked (CD-interop-n) is a rule that the decisions did not fix and
 | CD-interop-47 | A `public` native entry declares every parameter with no native default; a rest parameter is an array parameter; a pattern parameter is an error. The pattern part, `_` and the functions of the `impl` of a `public` type included, is ratified in SYN1 (R5-012). | 10.1 |
 | CD-interop-48 | An `&` parameter of function type in a `public` function or an `extern fn` is the error `boundary-amp-function`. The owner chose this rule on 2026-12-21 (conflict C16 of `../../tests/diagnostics/conflicts/README.md`). | 10.1 |
 | CD-interop-49 | A `Json` constraint of a `public` function or an `extern fn` is the error `boundary-json-constraint` in 0.1; the JSON items of a `public` type for native callers are [next]. The owner chose this rule on 2026-12-21 (conflict C17 of `../../tests/diagnostics/conflicts/README.md`). | 10.1 |
+| CD-interop-50 | An `extern fn` in an `impl` is the error `extern-in-impl` (the proposal of O16). | 3.8 |
 

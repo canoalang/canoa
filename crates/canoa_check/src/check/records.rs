@@ -114,23 +114,17 @@ mod tests {
         assert!(typed.diagnostics.is_empty(), "{:?}", typed.diagnostics);
     }
     #[test]
-    fn unsupported_record_features_are_rejected_explicitly() {
-        for (source, reason) in [
-            (
-                "type Spiral<T> = { value: T, next: Spiral<T[]>? }",
-                "type arguments that grow",
-            ),
-            (
-                "type Left<T> = { value: T, next: Right<T[]>? }; type Right<T> = { value: T, next: Left<T>? }",
-                "type arguments that grow",
-            ),
+    fn a_growing_record_gives_its_error() {
+        for source in [
+            "type Spiral<T> = { value: T, next: Spiral<T[]>? }",
+            "type Left<T> = { value: T, next: Right<T[]>? }; type Right<T> = { value: T, next: Left<T>? }",
         ] {
             let (hir, sigs, _) = checked(source);
             assert!(
                 hir.diagnostics
                     .iter()
                     .chain(sigs.errors.iter().map(|e| &e.diagnostic))
-                    .any(|d| d.code.0 == 2699 && d.message.contains(reason)),
+                    .any(|d| d.code == crate::diag::row("growing-type-arguments").0),
                 "{source}: {:?} {:?}",
                 hir.diagnostics,
                 sigs.errors

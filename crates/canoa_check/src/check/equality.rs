@@ -48,7 +48,7 @@ impl BodyCheck<'_, '_> {
             if let TypeData::Named(def, _) = self.table.values[ty]
                 && self.sigs.growing.contains(&def)
             {
-                return Some("a recursive generic record is not supported in this version".into());
+                continue;
             }
             let children: Vec<(TypeId, Option<Part>)> = match self.table.values[ty].clone() {
                 TypeData::Error

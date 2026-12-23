@@ -338,11 +338,7 @@ impl BodyCheck<'_, '_> {
                         && !expected_type
                             .is_some_and(|ty| matches!(self.table.values[ty], TypeData::Error))
                     {
-                        self.error(
-                            "generic-value-no-type",
-                            self.spans.exprs[expression],
-                            "A generic function value needs an expected function type. Call the function with arguments instead.",
-                        );
+                        self.generic_value(expression);
                     }
                     self.table.put(TypeData::Error)
                 }
@@ -660,7 +656,7 @@ impl BodyCheck<'_, '_> {
         self.called.extend(called);
     }
 
-    /// The errors of VAL7 and VAL13 for captures, and the captures that have no lowering yet.
+    /// The errors of VAL7 and VAL13 for captures.
     pub(super) fn check_lambda_names(&mut self) {
         let lambdas: Vec<_> = self
             .body
@@ -681,14 +677,9 @@ impl BodyCheck<'_, '_> {
             let value = self.out.lambda_values.contains(&lambda);
             for (id, local) in self.captured_names(lambda) {
                 let kind = self.body.locals[local].kind;
-                if in_place(kind) && self.comparators.contains(&lambda) {
-                    self.diagnostics.push(crate::diag::unsupported(
-                        self.spans.exprs[id],
-                        "An `&` parameter in a comparator",
-                    ));
-                    continue;
-                }
-                if in_place(kind) && (value || !self.called.contains(&lambda)) {
+                // The sort calls a comparator only while the place is lent.
+                let kept = value && !self.comparators.contains(&lambda);
+                if in_place(kind) && (kept || !self.called.contains(&lambda)) {
                     let name = self.name(self.body.locals[local].name).to_string();
                     let mut diagnostic = crate::diag::diag(
                         "X5",
@@ -703,20 +694,13 @@ impl BodyCheck<'_, '_> {
                     self.diagnostics.push(diagnostic);
                     continue;
                 }
-                let what = if self.local_lambdas.get(&local) == Some(&lambda) {
-                    "A lambda that calls itself"
-                } else {
-                    if (value || !self.called.contains(&lambda))
-                        && self.out.shared.contains(&local)
-                        && !shared.contains(&local)
-                    {
-                        shared.push(local);
-                        self.shared_type(local, lambda);
-                    }
-                    continue;
-                };
-                self.diagnostics
-                    .push(crate::diag::unsupported(self.spans.exprs[id], what));
+                if (value || !self.called.contains(&lambda))
+                    && self.out.shared.contains(&local)
+                    && !shared.contains(&local)
+                {
+                    shared.push(local);
+                    self.shared_type(local, lambda);
+                }
             }
         }
     }

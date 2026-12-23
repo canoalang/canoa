@@ -1,0 +1,10 @@
+// types 15: an import with no names of a Canoa file does nothing.
+import "./other" //~ unused-import
+import {} from "./other" //~ unused-import
+import "std:json" //~ unused-import
+import { one } from "./other"
+import "./missing" //~ module-not-found
+
+export fn main() {
+  print(one)
+}

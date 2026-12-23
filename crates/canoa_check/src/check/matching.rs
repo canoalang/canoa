@@ -126,68 +126,6 @@ pub(super) fn statement_matches(body: &Body) -> canoa_base::FxHashSet<ExprId> {
 }
 
 impl BodyCheck<'_, '_> {
-    fn executable_match_type(
-        &mut self,
-        ty: TypeId,
-        seen: &mut canoa_base::FxHashSet<TypeId>,
-    ) -> bool {
-        if !seen.insert(ty) {
-            return true;
-        }
-        if self.is_core_error(ty) {
-            return true;
-        }
-        match self.table.values[ty].clone() {
-            TypeData::Optional(inner) | TypeData::Array(inner) | TypeData::Set(inner) => {
-                self.executable_match_type(inner, seen)
-            }
-            TypeData::Map(key, value) => {
-                self.executable_match_type(key, seen) && self.executable_match_type(value, seen)
-            }
-            TypeData::Tuple(parts) => parts
-                .iter()
-                .all(|part| self.executable_match_type(*part, seen)),
-            TypeData::Shape(fields) => fields
-                .iter()
-                .all(|(_, ty)| self.executable_match_type(*ty, seen)),
-            TypeData::Named(def, _) if self.sigs.growing.contains(&def) => false,
-            TypeData::Named(def, arguments) => {
-                arguments
-                    .iter()
-                    .all(|ty| self.executable_match_type(*ty, seen))
-                    && match self.sigs.defs[&def].kind.clone() {
-                        DefKind::Enum { variants, .. } => variants.iter().all(|variant| {
-                            variant.fields.iter().all(|field| {
-                                let ty = self.table.ty(&field.ty);
-                                self.executable_match_type(ty, seen)
-                            })
-                        }),
-                        DefKind::Record { fields, .. } => fields.iter().all(|field| {
-                            let ty = self.table.ty(&field.ty);
-                            self.executable_match_type(ty, seen)
-                        }),
-                        DefKind::ExternType { .. } => true,
-                        _ => false,
-                    }
-            }
-            TypeData::Void
-            | TypeData::String
-            | TypeData::Bytes
-            | TypeData::TextWriter
-            | TypeData::Range
-            | TypeData::Char
-            | TypeData::Bool
-            | TypeData::Int
-            | TypeData::Float
-            | TypeData::Fixed(_)
-            | TypeData::Never
-            | TypeData::Error
-            | TypeData::Fn { .. }
-            | TypeData::Param(_) => true,
-            _ => false,
-        }
-    }
-
     fn matched_type(&mut self, subject: ExprId) -> TypeId {
         self.value(subject, None);
         self.declared_match_type(subject)
@@ -321,17 +259,6 @@ impl BodyCheck<'_, '_> {
             ty
         };
         self.out.match_subjects.insert(id, ty);
-        if arms
-            .iter()
-            .all(|arm| crate::hir::scalar_match_pattern(&self.body.pats, arm.pat))
-            && !self.executable_match_type(ty, &mut canoa_base::FxHashSet::default())
-        {
-            self.error(
-                "not-supported-yet",
-                self.spans.exprs[id],
-                "Matching this subject type is not supported yet in this version.",
-            );
-        }
         let infer = expected.is_none() && !statement;
         let mut order: Vec<_> = arms.iter().collect();
         if infer {

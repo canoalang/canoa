@@ -1,0 +1,10 @@
+// types 4.4: an inline record type has no defaults.
+fn size(box: { width: int, height: int = 1 }): int { //~ inline-record-default
+  return box.width * box.height
+}
+type Named = { width: int, height: int = 1, note?: string }
+
+export fn main() {
+  const named: Named = { width: 2 }
+  print(size({ width: 4, height: named.height }))
+}

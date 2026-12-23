@@ -100,6 +100,31 @@ pub(crate) fn module(
         if broken(site.whole, hir, types) {
             continue;
         }
+        let empty = match &import.names {
+            crate::ImportNames::Bare => true,
+            crate::ImportNames::Names(names) => names.is_empty(),
+            _ => false,
+        };
+        if empty
+            && crate::summary::foreign_specifier(&import.spec).is_none()
+            && !signatures.errors.iter().any(
+                |error| matches!(error.at, SigPlace::Import(at, i) if at == file && i as usize == index),
+            )
+        {
+            let mut diagnostic = diag(
+                "unused-import",
+                site.whole,
+                "This import names nothing, and a file runs no code when another file imports it.".to_string(),
+            );
+            diagnostic.unnecessary = true;
+            diagnostic.fixes.push(fix(
+                file,
+                "Remove the import".to_string(),
+                true,
+                vec![(site.whole, String::new())],
+            ));
+            warnings.push(diagnostic);
+        }
         for (n, local) in import.names.locals().enumerate() {
             if imported_names.contains(local) || signatures.errors.iter().any(|error| matches!(error.at, SigPlace::Import(file_id,i) if file_id == file && i as usize == index) || matches!(error.at, SigPlace::ImportName(file_id,i,name)|SigPlace::ImportLocal(file_id,i,name) if file_id == file && i as usize == index && name as usize == n)) {
                 continue;

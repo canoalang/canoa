@@ -264,7 +264,7 @@ fn check_hir(file: FileId, hir: &FileHir, signatures: &Signatures, configs: &Con
     checker.finish()
 }
 
-use crate::diag::{diag, fix, label, unsupported};
+use crate::diag::{diag, fix, label};
 use crate::{
     Arg, BinOp, Binding, Body, BodySpans, DefKind, Expr, FnKey, FnLocalFacts, Gate, ItemKind, Lit,
     ParamLocal, Pat, Stmt, StmtId, TemplatePart, Ty, UnOp,
@@ -1238,7 +1238,10 @@ fn written_type_in(
                                     )
                                 ) =>
                             {
-                                Some(TypeData::Named(*def, arguments.clone()))
+                                // A wrong count has its error where the type is written.
+                                let count = crate::resolve::parameters(&sigs.defs[def].kind).len();
+                                (count == arguments.len())
+                                    .then(|| TypeData::Named(*def, arguments.clone()))
                             }
                             _ => None,
                         })
@@ -1490,17 +1493,6 @@ impl BodyDiagnostics {
     }
     fn is_empty(&self) -> bool {
         self.iter().next().is_none()
-    }
-    fn withdraw_unsupported(&mut self, span: Span) {
-        let code = crate::diag::row("not-supported-yet").0;
-        for entry in &mut self.entries {
-            if entry
-                .as_ref()
-                .is_some_and(|found| found.code == code && found.span == span)
-            {
-                *entry = None;
-            }
-        }
     }
     fn finish(self) -> Vec<Diagnostic> {
         self.entries.into_iter().flatten().collect()
@@ -2255,7 +2247,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             && !self.body.adapters.contains_key(&id)
         {
             if self.out.res[id].is_some_and(|res| matches!(res, Res::Def(def) if matches!(&self.sigs.defs[&def].kind, DefKind::Fn { type_params, intrinsic: None, .. } if !type_params.is_empty()))) && expected.is_none() {
-                self.error("generic-value-no-type", span, "A generic function value needs an expected function type. Call the function with arguments instead.");
+                self.generic_value(id);
             } else if matches!(self.body.exprs[id], Expr::Member { .. }) {
                 let name = match self.body.exprs[id] {
                     Expr::Member { name, .. } => self.name(name).to_owned(),
@@ -2298,7 +2290,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                     format!("`{name}` has an `&` parameter and cannot be used as a value."),
                 );
             } else {
-                self.diagnostics.push(unsupported(span, "A function value"));
+                self.generic_value(id);
             }
             self.table.put(TypeData::Error)
         } else {
@@ -3508,6 +3500,10 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         }
     }
 
+    fn generic_value(&mut self, id: ExprId) {
+        self.error("generic-value-no-type", self.spans.exprs[id], "A generic function value needs an expected function type. Call the function with arguments instead.");
+    }
+
     fn enum_values_supported(&self, def: DefId) -> bool {
         matches!(&self.sigs.defs[&def].kind,
             DefKind::Enum { raw, variants, .. } if raw.is_some() || variants.iter().all(|variant| variant.raw.is_none()))
@@ -3522,8 +3518,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         expected: Option<TypeId>,
     ) -> TypeId {
         if !self.enum_values_supported(def) {
-            self.diagnostics
-                .push(unsupported(self.spans.exprs[id], "Values of this enum"));
+            // `raw-value-enum` stands at the declaration.
             return self.table.put(TypeData::Error);
         }
         let DefKind::Enum {
@@ -3553,7 +3548,11 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 _ => ty,
             });
             if let Some(expected) = expected
-                && matches!(&self.table.values[expected], TypeData::Named(owner, _) if *owner == def)
+                && match &self.table.values[expected] {
+                    TypeData::Named(owner, _) => *owner == def,
+                    TypeData::Error => true,
+                    _ => false,
+                }
             {
                 return expected;
             }
@@ -3793,10 +3792,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                     ..
                 } if type_params.is_empty() => self.table.function(params, result, *is_async),
                 DefKind::Fn { .. } => {
-                    self.diagnostics.push(unsupported(
-                        self.spans.exprs[id],
-                        "A generic function of `Math` as a value",
-                    ));
+                    self.generic_value(id);
                     self.table.put(TypeData::Error)
                 }
                 _ => float,
@@ -3827,7 +3823,10 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 _ => TypeData::Fixed(fixed.expect("a number type")),
             });
             self.out.exprs[receiver] = primitive;
-            if matches!(word.as_str(), "parse" | "from" | "fromUtf8") && fixed.is_none() {
+            if matches!(word.as_str(), "parse" | "from" | "fromUtf8")
+                && fixed.is_none()
+                && let Some(def) = self.prelude_member(owner, &word)
+            {
                 if optional {
                     self.error(
                         "never-null",
@@ -3835,9 +3834,6 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                         "A type is never `null`; remove `?.`.",
                     );
                 }
-                let def = self
-                    .prelude_member(owner, &word)
-                    .expect("the declaration of a static function");
                 self.out.res[id] = Some(Res::Def(def));
                 let DefKind::Fn {
                     params,
@@ -3851,10 +3847,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 return self.table.function(params, result, *is_async);
             }
             if word == "wrap" && fixed.is_some_and(Fixed::is_whole) {
-                self.diagnostics.push(unsupported(
-                    self.spans.exprs[id],
-                    &format!("`{owner}.wrap` as a value"),
-                ));
+                self.generic_value(id);
                 return self.table.put(TypeData::Error);
             }
             if ((owner == "int" || fixed.is_some_and(Fixed::is_whole))
@@ -5044,6 +5037,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         if kind == "Map" {
             let expected_kv = expected.and_then(|t| match self.table.values[t] {
                 TypeData::Map(k, v) => Some((k, v)),
+                TypeData::Error => Some((error, error)),
                 _ => None,
             });
             let (mut k, mut v) = if resolved_targs.len() >= 2 {
@@ -5120,6 +5114,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         }
         let expected_t = expected.and_then(|t| match self.table.values[t] {
             TypeData::Set(inner) => Some(inner),
+            TypeData::Error => Some(error),
             _ => None,
         });
         let mut elem = if !resolved_targs.is_empty() {
@@ -5211,7 +5206,11 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
     }
     /// A call resolves to its function, but a function that the call gives is another one.
     fn resolve_call(&mut self, id: ExprId, callee: ExprId, result: TypeId) {
-        if !matches!(self.table.values[result], TypeData::Fn { .. }) {
+        let given = match self.table.values[result] {
+            TypeData::Optional(inner) => inner,
+            _ => result,
+        };
+        if !matches!(self.table.values[given], TypeData::Fn { .. }) {
             self.out.res[id] = self.out.res[callee];
         }
     }
@@ -6841,9 +6840,6 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             self.declared[local.index()] = true;
             self.set_local_type(local, ty);
             let _ = mutable;
-        } else if !matches!(self.body.pats[pat], Pat::Wild | Pat::Missing) {
-            self.diagnostics
-                .push(unsupported(self.spans.pats[pat], "This binding pattern"));
         }
     }
     fn block(&mut self, stmts: &[StmtId], new_scope: bool) -> TypeId {
@@ -6896,7 +6892,8 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         }
     }
     /// The alias that the file sees by `name`.
-    fn alias_named(&self, name: Symbol) -> Option<DefId> {
+    /// The declaration of a type that a file names, not a builtin one.
+    fn type_named(&self, name: Symbol) -> Option<DefId> {
         self.sigs
             .scopes
             .get(&self.file)?
@@ -6906,7 +6903,13 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 Binding::Def(def)
                     if matches!(
                         self.sigs.defs.get(def).map(|sig| &sig.kind),
-                        Some(DefKind::Alias { .. })
+                        Some(
+                            DefKind::Alias { .. }
+                                | DefKind::Opaque { .. }
+                                | DefKind::Record { .. }
+                                | DefKind::Enum { .. }
+                                | DefKind::ExternType { .. }
+                        )
                     ) =>
                 {
                     Some(*def)
@@ -7006,7 +7009,10 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                         && !parameters
                             .iter()
                             .any(|parameter| *parameter.name == *self.hir.names.name(name))
-                        && let Some(alias) = self.alias_named(name)
+                        && let Some(def) = self.type_named(name)
+                        && let kind = &self.sigs.defs[&def].kind
+                        && (matches!(kind, DefKind::Alias { .. })
+                            || crate::resolve::parameters(kind).len() != args.len())
                     {
                         let arguments = args
                             .iter()
@@ -7022,7 +7028,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                             })
                             .collect();
                         for (key, message) in crate::resolve::application_errors(
-                            &crate::resolve::Ty::Named(alias, arguments),
+                            &crate::resolve::Ty::Named(def, arguments),
                             &parameters,
                             self.sigs,
                         ) {
@@ -10012,7 +10018,7 @@ export fn main() {
         assert!(facts.get(FnKey::Test(FileId(10), 99)).unknown);
     }
     #[test]
-    fn a_call_that_repeats_with_larger_type_arguments_is_unsupported() {
+    fn a_call_that_repeats_with_larger_type_arguments_is_an_error() {
         for (source, calls) in [
             (
                 "fn nest<T>(x: T): int { return nest([x]) }",

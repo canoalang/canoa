@@ -356,7 +356,7 @@ There is no general union type (TYP10), and no `any`, `unknown`, `object`, `numb
 
 A type expression names a type of section 4.1. The checker applies these rules to every type expression:
 
-1. A generic type takes all its type arguments: `Box<int>`. A missing type argument is the error `missing-type-arguments`; a wrong number is the error `type-argument-count`. A type expression never infers a type argument; only a call does (TYP5, section 6.4). (CD-types-18)
+1. A generic type takes all its type arguments: `Box<int>`. A missing type argument is the error `missing-type-arguments`; a wrong number is the error `type-argument-count`. Such a type is then the error type (section 4.1), so a value of it gives no second error. A type expression never infers a type argument; only a call does (TYP5, section 6.4). (CD-types-18)
 2. Each type argument meets the constraint of its type parameter (section 10.3). So `Map<float, int>` is an error that says "A `float` is never a key" (TYP5).
 3. `T??` is the error `nested-optional` (TYP4). This holds also after the replacement of an alias: with `type MaybeInt = int?`, the type `MaybeInt?` is an error.
 4. A tuple type with fewer than two or more than six elements is the error `tuple-size`. For more than six the fix declares a record (TGT4, TGT5); for one element the fix writes an array.
@@ -396,10 +396,10 @@ export type Todo = {
 2. `name?: T` is a field of type `T?` with the default `null` (TYP2). `T` itself must not be optional (`nested-optional`).
 3. `name: T = value` is a field with a default. The checker checks `value` against `T`. A field default follows the rules of a parameter default (SYN11): it has no `await`, names no field and no local, and resolves its names in the module that declares the record. It is evaluated at each literal that leaves the field out (VAL12, point 5).
 4. A field may hold the record itself, directly or through other types (`next: Node?`). Step 2 marks such a field as indirect (VAL10, MOD8; section 13.2).
-5. A generic record declares its type parameters: `type Box<T> = { value: T }`.
+5. A generic record declares its type parameters: `type Box<T> = { value: T }`. A record or an enum may hold itself with its own type parameters (`Tree<T>?`), in another order, or with types that name none of them (`Tree<int>?`). It must not hold itself, directly or through other types, with type arguments that grow at each step: `type Nest<T> = { value: T, next: Nest<T[]>? }` names `Nest<T>`, `Nest<T[]>`, `Nest<T[][]>` and so on with no end, and the generated copy functions need the whole list. That is the error `growing-type-arguments`, at the declaration. (CD-types-80)
 6. The order of the fields is the order of the declaration. Text, JSON, comparison and the native layout use it (TYP2).
 
-An **inline record type** is written in a type expression: `{ x: int, y?: int }`. It may have optional fields and has no defaults. It is legal in every signature except a `public` one (TYP2; section 3.6). (CD-types-22)
+An **inline record type** is written in a type expression: `{ x: int, y?: int }`. It may have optional fields and has no defaults: a default there is the error `inline-record-default`. It is legal in every signature except a `public` one (TYP2; section 3.6). (CD-types-22)
 
 ### 4.5 Enums
 
@@ -1236,6 +1236,8 @@ A `match` that is an expression statement drops the values of its arms. Each exp
 
 A constraint is one capability or several joined with `&`: `<T extends Comparable>`, `<T extends Comparable & Display>`. A type meets a joined constraint when it has each capability (TYP7). The constraints of user code are the five capabilities; `AnyNumber`, `AnyWhole` and `Joinable` exist only in declaration files (`prelude-and-std.md`, CD-prelude-3). A user `interface` with `impl Interface for Type` is **[next]** (TYP7).
 
+A generic function may call itself, directly or through other functions, with its own type parameters or with types that name none of them. A call that comes back to its function with larger type arguments each time (`fn deep<T>(x: T, n: int)` that calls `deep([x], n - 1)`) needs a list of types with no end, and is the error `growing-type-arguments`, at the call. (CD-types-80)
+
 ### 10.2 Capabilities
 
 There are five capabilities: `Equatable`, `Hashable`, `Comparable`, `Display`, `Json`. `Hashable` implies `Equatable`, and `Comparable` implies `Equatable`. The table of TYP7 derives them, and nothing else does (TYP7):
@@ -1619,7 +1621,7 @@ Step 3 gives these warnings. A warning never stops a build, and no warning comes
 | `let-never-changes` | a local `let`, or a private top-level `let`, that is never assigned, never changed in place, never passed with `&`, never the receiver of a `&self` method and never the collection of `for (&x of ...)`, and not a name of a `for` head with an error (section 6.8): "write `const`" (VAL2) | replace `let` with `const`; safe |
 | `redundant-null-check` | `?.`, `??` or `!` on a value that is not optional (section 6.6), except on a value of a type parameter where section 6.6 gives an error or no warning (section 4.6, point 7); unnecessary | remove the operator; safe |
 | `unused-binding` | a local `const` or `let`, or a name bound by a pattern, that is never read; unnecessary | rename it to `_` |
-| `unused-import` | an imported name or a module alias that is never used; unnecessary. A name of a foreign import is also used when a raw text or an `extern type` entry of its target names it as a maximal run of the characters `[A-Za-z0-9_$]` (FFI4; `interop.md`, section 5.3, rule 4). | remove it; safe |
+| `unused-import` | an imported name or a module alias that is never used; an import of a Canoa file or of a `std:` module with no names (`import "./setup"`, `import {} from "./setup"`), because a file runs no code when another file imports it (MOD3); unnecessary. A name of a foreign import is also used when a raw text or an `extern type` entry of its target names it as a maximal run of the characters `[A-Za-z0-9_$]` (FFI4; `interop.md`, section 5.3, rule 4). | remove it; safe |
 | `unused-declaration` | a private top-level declaration that its module never uses; unnecessary. A private declaration is also used when a raw text of its module names it as a maximal run of the characters `[A-Za-z0-9_$]` (`../toolchain/ir.md`, section 11.3, row 22). | remove it |
 
 A parameter that is never read gives no warning: callbacks often leave a parameter unused. (CD-types-72 for the last four rows, for the bindings that the first row covers, and for the rule on `{error}`.)
@@ -1699,6 +1701,8 @@ The codes of these diagnostics are in `diagnostics.md`. The column "Step" names 
 | `missing-type-arguments` | 2, 3 | "`<type>` takes type arguments: `<type><...>`." | — | 4.2 |
 | `type-argument-count` | 2, 3 | "`<name>` takes `<n>` type arguments, and `<m>` are written." | — | 4.2, 6.4 |
 | `nested-optional` | 2, 3 | "`<type>` is already optional, and an optional holds one `null`." | remove one `?` | 4.2, 4.4, 4.6 |
+| `growing-type-arguments` | 2, 3 | For a type: "`<name>` contains itself with larger type arguments each time, so the list of its types has no end. Use its type parameters as they are." For a function: "This call comes back to its function with larger type arguments each time, so the list of its types has no end. Pass the type parameters as they are." | — | 4.4, 10.1 |
+| `inline-record-default` | 1 | "An inline record type has no default values. Declare a named record: `type Name = { ... }`." | — | 4.4 |
 | `tuple-size` | 2, 3 | "A tuple has two to six elements; this one has `<n>`." | for more than six, a record; for one, an array | 4.2, 6.7 |
 | `function-type-names` | 2, 3 | "A function type names its parameters: `(x: int) => int`." | add the names | 4.2 |
 | `field-order` | 3 | "The fields are in another order. Write `<type>`." | reorder the fields | 4.3 |
@@ -1776,7 +1780,7 @@ The codes of these diagnostics are in `diagnostics.md`. The column "Step" names 
 | `array-pattern` | 3 | "An array has no pattern; `[...]` matches a tuple." | — | 9.1 |
 | `alternative-bindings` | 3 | "The alternatives of `\|` bind `<name>` with different types, or only one binds it." | — | 9.1 |
 | `pattern-type` | 3 | "This pattern cannot match a `<type>`." | — | 9.1 |
-| `refutable-pattern` | 3 | "This pattern can fail here. Use `match`." | — | 9.2 |
+| `refutable-pattern` | 1, 3 | "This pattern can fail here. Use `match`." | — | 9.2 |
 | `non-exhaustive` | 3 | "This `match` does not handle `<values>`.", with at most three witnesses and "and more" | add one arm for each witness with `trap("not handled")`, or one `_` arm when there are more than three; not safe | 9.4 |
 | `unreachable-arm` | 3 | "This arm is never reached: the arms above cover `<values>`." | remove the arm or the alternative; safe | 9.5 |
 | `arm-must-leave` | 3 | "This arm gives no value. Write an expression, or end the block with `return`, `break`, `continue` or a trap." | — | 9.6 |
@@ -1814,7 +1818,7 @@ The codes of these diagnostics are in `diagnostics.md`. The column "Step" names 
 | `let-never-changes` | 3 | "`<name>` never changes. Write `const`." | write `const`; safe | 15 |
 | `redundant-null-check` | 3 | "`<expr>` is a `<type>` and is never `null`, so `<op>` does nothing." | remove the operator; safe | 6.6, 7.1, 15 |
 | `unused-binding` | 3 | "`<name>` is never read." | rename it to `_` | 15 |
-| `unused-import` | 3 | "`<name>` is never used." | remove it; safe | 15 |
+| `unused-import` | 3 | "`<name>` is never used." For an import with no names: "This import names nothing, and a file runs no code when another file imports it." | remove it; safe | 15 |
 | `unused-declaration` | 3 | "`<name>` is never used in this module." | remove it | 15 |
 
 ### 17.3 Diagnostics that other chapters define
@@ -1857,7 +1861,7 @@ These rules are chapter decisions: the decisions do not fix them, and this chapt
 | CD-types-19 | The names of parameters do not count for the identity of function types. | 4.3 |
 | CD-types-20 | `type X = { ... }` declares a named record, and every other right side an alias; an alias may have type parameters. | 4.4, 4.9 |
 | CD-types-21 | Ratified: now SYN11. | 4.4 |
-| CD-types-22 | An inline record type may have optional fields and has no defaults. | 4.4 |
+| CD-types-22 | An inline record type may have optional fields and has no defaults (`inline-record-default`). | 4.4 |
 | CD-types-23 | An enum has at least one variant; payload fields have no `?` and no default; a raw-value enum has different literal raw values, no payload and no type parameter. | 4.5 |
 | CD-types-24 | Replaced: now TYP5. A tuple is read with a pattern or with an `int` literal index in range. | 4.7 |
 | CD-types-25 | Ratified: now TYP6 for the function type (no `&`, default or rest parameter). A function with an `&` parameter is not a value (`amp-function-value`), and a function with a default or a rest parameter, used as a value, has the function type of all its parameters, the rest parameter as an array. | 4.8 |
@@ -1915,4 +1919,5 @@ These rules are chapter decisions: the decisions do not fix them, and this chapt
 | CD-types-77 | Ratified: now MOD1. | 3.5 |
 | CD-types-78 | Ratified: now TYP9. | 8.5 |
 | CD-types-79 | `self` and `&self` stand only as the first parameter of a function of an `impl`; elsewhere they are the error `self-position`. | 11.1 |
+| CD-types-80 | A generic type or function that comes back to itself with larger type arguments each time is the error `growing-type-arguments`; every other form of generic recursion is legal (the proposal of O15). | 4.4, 10.1 |
 

@@ -407,23 +407,7 @@ impl<'a> Builder<'a> {
     }
 
     fn vis(&mut self, node: NodeId) -> Vis {
-        if let Some(t) = self.token(node, K::PublicKw) {
-            // The checker of a binding reports `public-binding`, or that a valid one waits.
-            if !self.prelude
-                && !matches!(
-                    self.kind(node),
-                    K::FnDecl
-                        | K::ConstDecl
-                        | K::LetDecl
-                        | K::TypeDecl
-                        | K::EnumDecl
-                        | K::ExternTypeDecl
-                )
-            {
-                let span = self.syn.tok_span(t);
-                self.diagnostics
-                    .push(unsupported(span, "A `public` declaration"));
-            }
+        if self.token(node, K::PublicKw).is_some() {
             Vis::Public
         } else if self.token(node, K::ExportKw).is_some() {
             Vis::Export
@@ -549,7 +533,14 @@ impl<'a> Builder<'a> {
         let user = !self.prelude;
         let is_extern = self.token(node, K::ExternKw).is_some();
         if user && is_extern && owner.is_some() {
-            self.later(node, "An `extern fn` of an `impl`");
+            self.report(
+                node,
+                diag(
+                    "extern-in-impl",
+                    span,
+                    "An `extern fn` cannot stand in an `impl`. Declare it at the top level, and call it from a function of the `impl`.",
+                ),
+            );
         }
         let is_async = self.token(node, K::AsyncKw).is_some();
         let type_params = match self.child(node, |k| k == K::TypeParamList) {
@@ -1083,6 +1074,15 @@ impl<'a> Builder<'a> {
             span,
         );
         if user {
+            if let Some(token) =
+                (self.token(node, K::PublicKw)).or_else(|| self.token(node, K::ExportKw))
+            {
+                self.diagnostics.push(diag(
+                    "visibility-in-impl",
+                    self.syn.tok_span(token),
+                    "An `impl` has the visibility of its type; remove this visibility word.",
+                ));
+            }
             for member in self.declarations(node) {
                 if matches!(self.kind(member), K::FnDecl | K::ConstDecl | K::LetDecl)
                     && let Some(token) = self
@@ -1516,7 +1516,11 @@ impl<'a> Builder<'a> {
                 if inline {
                     self.report(
                         value,
-                        unsupported(self.span(value), "A default in an inline record type"),
+                        diag(
+                            "inline-record-default",
+                            self.span(value),
+                            "An inline record type has no default values. Declare a named record: `type Name = { ... }`.",
+                        ),
                     );
                     None
                 } else {
@@ -2117,12 +2121,8 @@ impl<'a> Builder<'a> {
         } else {
             ImportNames::Bare
         };
-        match crate::summary::foreign_specifier(&spec) {
-            Some((target, path)) => self.foreign_form(node, target, path, &names),
-            None if matches!(names, ImportNames::Bare) => {
-                self.later(node, "An import with no names");
-            }
-            None => {}
+        if let Some((target, path)) = crate::summary::foreign_specifier(&spec) {
+            self.foreign_form(node, target, path, &names);
         }
         self.import_sites.push(crate::ImportSite {
             whole: self.span(node),
@@ -3128,7 +3128,14 @@ impl<'a> Builder<'a> {
                 Pat::Tuple(parts)
             }
             _ => {
-                self.later(node, "This binding pattern");
+                self.report(
+                    node,
+                    diag(
+                        "refutable-pattern",
+                        self.span(node),
+                        "This pattern can fail here. Use `match`.",
+                    ),
+                );
                 Pat::Missing
             }
         };
@@ -3345,12 +3352,6 @@ impl<'a> Builder<'a> {
                 .map(|value| self.expr(b, value))
                 .unwrap_or_else(|| b.expr(Expr::Missing, self.span(arm)));
             arms.push(crate::Arm { pat, guard, body });
-        }
-        if arms
-            .iter()
-            .any(|arm| !crate::hir::scalar_match_pattern(&b.pats, arm.pat))
-        {
-            self.later(node, "`match`");
         }
         Expr::Match { on, arms }
     }
@@ -4439,11 +4440,6 @@ mod tests {
             2
         );
         assert_eq!(hir.diagnostics.len(), 0, "{:?}", hir.diagnostics);
-        assert!(
-            hir.diagnostics
-                .iter()
-                .all(|diagnostic| diagnostic.code == crate::diag::row("not-supported-yet").0)
-        );
         assert!(
             body.pats
                 .iter()

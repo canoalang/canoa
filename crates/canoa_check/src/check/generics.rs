@@ -992,12 +992,22 @@ impl BodyCheck<'_, '_> {
         };
         let only_encodes = matches!(key, Some("json.encode" | "http.response.json"));
         let error = self.table.put(TypeData::Error);
+        // The expected type, or a type in the declaration, has an error of its own.
+        let mut written = vec![self.table.signature(ty)];
+        written.extend(expected.map(|ty| self.table.signature(ty)));
+        let mut pending: Vec<_> = written.iter().collect();
+        let mut wrong_type = false;
+        while let Some(ty) = pending.pop() {
+            wrong_type |= matches!(ty, crate::resolve::Ty::Error);
+            pending.extend(crate::resolve::parts(ty));
+        }
         let arguments: Vec<_> = bindings
             .into_iter()
             .enumerate()
             .map(|(index, binding)| {
                 binding.unwrap_or_else(|| {
                     if !explicit
+                        && !wrong_type
                         && !untyped_lambda
                         && !checked_arguments
                             .values()

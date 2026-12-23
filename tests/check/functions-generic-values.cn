@@ -1,0 +1,17 @@
+// types 11.1: a generic function needs an expected function type as a value, a function of the prelude too.
+type Reader = { read: (x: float) => float }
+enum Level { Low = 1, High } //~ raw-value-enum
+
+fn same<T>(x: T): T { return x }
+
+export fn main() {
+  print(print == print) //~ generic-value-no-type generic-value-no-type
+  print(Math.abs == Math.abs) //~ generic-value-no-type generic-value-no-type
+  const wraps = [i32.wrap] //~ generic-value-no-type
+  const reader: Reader = { read: same }
+  const wrap: (x: int) => i32 = i32.wrap
+  print(reader.read(1.5))
+  print(wrap(wraps.length))
+  print(int.from) //~ type-as-value
+  print(Level.Low is .High)
+}

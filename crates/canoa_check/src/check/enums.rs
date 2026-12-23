@@ -101,7 +101,7 @@ mod tests {
         }
     }
     #[test]
-    fn unsupported_enum_contracts_stay_explicit_without_expanding_recursive_applications() {
+    fn a_growing_enum_gives_its_error_without_expanding_recursive_applications() {
         let (hir, sigs, _) = checked(
             "enum Spiral<T> { Next(value: T, next: Spiral<T[]>?) }; fn read(value: Spiral<int>): int { return match (value) { .Next(_, _) => 1 } }",
         );
@@ -109,10 +109,7 @@ mod tests {
             hir.diagnostics
                 .iter()
                 .chain(sigs.errors.iter().map(|error| &error.diagnostic))
-                .any(|d| d.code.0 == 2699
-                    && d.message
-                        .to_ascii_lowercase()
-                        .contains("type arguments that grow")),
+                .any(|d| d.code == crate::diag::row("growing-type-arguments").0),
             "{:?} {:?}",
             hir.diagnostics,
             sigs.errors

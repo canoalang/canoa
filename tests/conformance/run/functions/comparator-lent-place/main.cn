@@ -1,0 +1,60 @@
+// A comparator changes an `&` parameter and the variable of an `&` loop: the sort calls it while the place is
+// lent. The number of calls is a choice of the target, so the program prints no count.
+type Tally = { calls: int, seen: Map<string, bool> }
+
+fn sort(&xs: int[], &n: int) {
+  xs.sort((a, b) => {
+    n = Math.max(n, a, b)
+    return a - b
+  })
+  n += 100
+}
+
+fn sorted(xs: int[], &tally: Tally): int[] {
+  return xs.toSorted((a, b) => {
+    tally.calls += 1
+    const pair = [a, b].map((x) => {
+      tally.seen.set(`${x}`, true)
+      return x
+    })
+    return pair[1] - pair[0]
+  })
+}
+
+fn nested(&most: int, rows: int[][]): int[][] {
+  return rows.toSorted((a, b) => {
+    const first = a.toSorted((x, y) => {
+      most = Math.max(most, x, y)
+      return x - y
+    })
+    const second = b.toSorted((x, y) => {
+      most = Math.max(most, x, y)
+      return x - y
+    })
+    return first[0] - second[0]
+  })
+}
+
+export fn main() {
+  let a = [2, 1, 3]
+  let n = 0
+  sort(&a, &n)
+  print(`${a} ${n}`)
+  let tally: Tally = { calls: 0, seen: Map() }
+  print(`${sorted([1, 2, 3], &tally)} ${tally.calls > 1} ${tally.seen.size}`)
+  let most = 0
+  print(`${nested(&most, [[3, 2], [5, 1]])} ${most}`)
+  let tops = [0, 0]
+  for (&top of tops) {
+    print(
+      [3, 1].toSorted((x, y) => {
+        top = Math.max(top, x, y)
+        return x - y
+      }),
+    )
+    top += 5
+  }
+  print(tops)
+  sort(&a, &tops[1])
+  print(tops)
+}

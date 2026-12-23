@@ -9,8 +9,8 @@ pub(crate) use display::displayable;
 mod visibility;
 pub use generic_records::substitute_ty;
 pub(crate) use generic_records::{
-    application_errors, argument_errors, invalid_void_type, parameters, parts, shared_json,
-    shared_json_message,
+    application_errors, argument_count, argument_errors, invalid_void_type, parameters, parts,
+    shared_json, shared_json_message,
 };
 
 use canoa_base::{CfgExpr, CfgSet, Configs, Diagnostic, FileId, FxHashMap, Span, Target};
@@ -91,7 +91,8 @@ pub struct Signatures {
     pub prelude_task: Option<DefId>,
     /// Syntax-only initializer classification from exported/public summaries (TYP9).
     pub initializers_run_no_code: canoa_base::FxHashSet<DefId>,
-    /// Generic types with no end of different applications, such as a `Nest<T>` that holds a `Nest<T[]>`.
+    /// Generic types with no end of different applications, such as a `Nest<T>` that holds a `Nest<T[]>`: each has
+    /// its error, so no rule reports a use of it again.
     pub growing: canoa_base::FxHashSet<DefId>,
     /// The declarations behind the names that each file re-exports, in source order, with the condition of the
     /// re-exports on the way.
@@ -2627,23 +2628,14 @@ impl Types<'_> {
                         _ => 0,
                     };
                     if args.len() != count {
+                        let (key, message) = argument_count(name, count, args.len());
                         errors.push(SigError {
-                            diagnostic: diag(
-                                if args.is_empty() {
-                                    "missing-type-arguments"
-                                } else {
-                                    "type-argument-count"
-                                },
-                                Span::default(),
-                                format!(
-                                    "`{name}` takes {count} type arguments; {} are given.",
-                                    args.len()
-                                ),
-                            ),
+                            diagnostic: diag(key, Span::default(), message),
                             at: SigPlace::Decl(at.0, at.1),
                             label_at: Vec::new(),
                             edit_at: Vec::new(),
                         });
+                        return Ty::Error;
                     } else if let Some(key) = args.first()
                         && !matches!(key, Ty::Error)
                         && !self.is_hashable_ty(key, params)
@@ -2712,7 +2704,28 @@ impl Types<'_> {
                         );
                         substitute_ty(&expanded, &args)
                     }
-                    Some(def) => Ty::Named(def, args.into()),
+                    Some(def) => {
+                        let count = match &self.by_file[&def.file].summary.decls
+                            [def.decl.0 as usize]
+                            .kind
+                        {
+                            DeclKind::Opaque { type_params, .. }
+                            | DeclKind::Record { type_params, .. }
+                            | DeclKind::Enum { type_params, .. } => type_params.len(),
+                            _ => 0,
+                        };
+                        if args.len() == count {
+                            return Ty::Named(def, args.into());
+                        }
+                        let (key, message) = argument_count(name, count, args.len());
+                        errors.push(SigError {
+                            diagnostic: diag(key, Span::default(), message),
+                            at: SigPlace::Decl(at.0, at.1),
+                            label_at: Vec::new(),
+                            edit_at: Vec::new(),
+                        });
+                        Ty::Error
+                    }
                     None => {
                         let mut error = unknown_type(name, at);
                         let diagnostic = error.diagnostic.clone();

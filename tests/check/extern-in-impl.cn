@@ -1,0 +1,17 @@
+// interop 3.8, rule 8: an `extern fn` stands at the top level.
+type Meter = { name: string }
+
+impl Meter {
+  extern fn now(): float { //~ extern-in-impl
+    ts`performance.now()`
+  }
+  extern fn share(self) //~ extern-in-impl
+  fn label(self): string {
+    return self.name
+  }
+}
+
+export fn main() {
+  const meter: Meter = { name: "time" }
+  print(meter.label())
+}
