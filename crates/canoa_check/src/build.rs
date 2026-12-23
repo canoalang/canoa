@@ -3533,7 +3533,9 @@ impl<'a> Builder<'a> {
             }
             self.report(node, error);
         }
-        let over_node = self.node_after(node, K::OfKw);
+        let over_node = self
+            .node_after(node, K::OfKw)
+            .filter(|&over| self.kind(over) != K::Block);
         let over = match over_node {
             Some(over) => self.expr(b, over),
             None => b.expr(Expr::Missing, span),

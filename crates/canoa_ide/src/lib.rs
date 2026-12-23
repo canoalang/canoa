@@ -419,7 +419,12 @@ fn head(ctx: &Ctx, def: DefId) -> Option<Head> {
             src.kind(*param) == K::Param
                 && !tokens_of(parse, *param).any(|token| parse.tokens.kind(token) == K::SelfKw)
         })
-        .map(|param| flat.span(tokens_of(parse, param)))
+        .filter_map(|param| {
+            // A broken parameter can take the blanks after it, which the head does not have.
+            let tokens = tokens_of(parse, param);
+            let tokens = tokens.start..tokens.end.min(end);
+            (!tokens.is_empty()).then(|| flat.span(tokens))
+        })
         .collect();
     let mut text = flat.text;
     if !typed && let Some(types) = &src.types {
@@ -1646,6 +1651,26 @@ mod source_tests {
         );
         assert_eq!(markdown("(add(lim"), "```canoa\nconst limit: int\n```");
         assert_eq!(markdown("print(rat"), "```canoa\nlet ratio: float\n```");
+    }
+
+    #[test]
+    fn a_broken_parameter_list_has_a_head() {
+        let source = "export fn main(() { let value = 2 }\n";
+        let (snapshot, built) = build(source);
+        let file = &built.files[0];
+        for at in 0..source.len() as u32 {
+            hover(&snapshot, &built, file, at);
+            completion(&snapshot, &built, file, at);
+        }
+    }
+
+    #[test]
+    fn a_loop_without_a_list_has_each_name_of_its_body_once() {
+        let source = "export fn main() {\n  for (&value of ) { value++ }\n}\n";
+        let (snapshot, built) = build(source);
+        let at = source.find("value++").unwrap() as u32;
+        let edits = rename(&snapshot, &built, &built.files[0], at, "item", false).unwrap();
+        assert_eq!(edits.len(), 2, "{edits:?}");
     }
 
     #[test]
