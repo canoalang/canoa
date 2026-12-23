@@ -34,7 +34,7 @@ impl Function<'_, '_> {
             return self.convert_and_store(result, want, store);
         }
         let entries = self.changed_entries(receiver);
-        let (target, array) = self.changed_array(receiver, out);
+        let (mut target, array) = self.changed_array(receiver, out);
         self.load_entries(entries, out);
         // The function of another kind can read the array that is sorted.
         let alone = matches!(self.body.exprs[function], h::Expr::Lambda { .. })
@@ -58,6 +58,7 @@ impl Function<'_, '_> {
             out.extend(after);
         }
         if !alone {
+            store_whole(&mut target);
             self.replace(target, work, array, out, origin);
         }
         self.store_entries(entries, out);

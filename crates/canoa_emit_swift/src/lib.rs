@@ -1789,7 +1789,9 @@ impl<'a> File<'a> {
             .enumerate()
             .skip(owner_k)
             .filter(|(index, _)| {
-                self.in_signature(f, *index) || self.metatypes(f).any(|(found, _)| found == *index)
+                self.in_parameters(f, *index)
+                    || self.contains_parameter(f.result, *index as u32)
+                    || self.metatypes(f).any(|(found, _)| found == *index)
             })
             .collect();
         let mut keys = FxHashSet::default();
@@ -1849,15 +1851,13 @@ impl<'a> File<'a> {
         )
     }
 
-    /// Whether a parameter or the result of `f` has its type parameter `index`: then a call of Swift finds it.
-    fn in_signature(&self, f: &Func, index: usize) -> bool {
-        (f.params.iter().map(|p| f.locals[p.local].ty))
-            .chain([f.result])
-            .any(|ty| self.contains_parameter(ty, index as u32))
+    /// Whether a parameter of `f` has its type parameter `index`: then a call of Swift finds it.
+    fn in_parameters(&self, f: &Func, index: usize) -> bool {
+        (f.params.iter()).any(|p| self.contains_parameter(f.locals[p.local].ty, index as u32))
     }
 
-    /// The type parameters of `f` that only its body names. Swift finds a type argument from the arguments, so
-    /// the function takes each of them as one more argument, `T.self`.
+    /// The type parameters of `f` that only its result and its body name. Swift finds a type argument from the
+    /// arguments, so the function takes each of them as one more argument, `T.self`.
     fn metatypes<'f>(
         &'f self,
         f: &'f Func,
@@ -1868,7 +1868,9 @@ impl<'a> File<'a> {
         (f.type_params.iter().enumerate())
             .skip(owner_k)
             .filter(|(index, _)| {
-                f.vis != Vis::Public && !f.is_hosted(Target::Swift) && !self.in_signature(f, *index)
+                f.vis != Vis::Public
+                    && !f.is_hosted(Target::Swift)
+                    && !self.in_parameters(f, *index)
             })
     }
 
@@ -3783,6 +3785,15 @@ impl<'a> Body<'a> {
                         format!("{}.self", self.file.type_name(call.type_args[index]))
                     })
                     .collect();
+                // A public function keeps its parameters, so the call gives the type of its result.
+                let given = metatypes.is_empty()
+                    && (0..f.type_params.len()).any(|index| {
+                        !self.file.in_parameters(f, index)
+                            && self.file.contains_parameter(f.result, index as u32)
+                    });
+                if given {
+                    w.text("(");
+                }
                 if let Some(decl) = f.owner {
                     if f.method {
                         match args[0] {
@@ -3815,6 +3826,9 @@ impl<'a> Body<'a> {
                     }
                 } else {
                     self.call_with(w, &self.file.fn_name(f), &args, &metatypes);
+                }
+                if given {
+                    w.text(&format!(" as {})", self.file.type_name(result)));
                 }
             }
             Callee::Local(local) => self.call_form(w, &self.local(local), &args),

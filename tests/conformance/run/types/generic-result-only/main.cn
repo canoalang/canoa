@@ -1,0 +1,60 @@
+// Type arguments that only a result names, and new collections that nothing keeps.
+type Box<T> = { v?: T, xs: T[] = [] }
+enum Opt<T> { Some(v: T), None }
+fn gen<T>(): T[] {
+  return []
+}
+fn box<T>(): Box<T> {
+  return {}
+}
+fn none<T>(): Opt<T> {
+  return .None
+}
+fn zero<T>(n: int): int {
+  return n
+}
+fn len<T>(xs: T[]): int {
+  return xs.length
+}
+export fn main() {
+  const a: Map<int, int> = Map()
+  const b: Set<int> = Set()
+  const c: string[] = gen()
+  const d = Map<int, int>()
+  const e: Box<int> = box()
+  const g: Opt<string> = none()
+  _ = Map<int, int>()
+  _ = gen<int>()
+  _ = box<string>()
+  _ = none<int>()
+  const _ = Set<string>()
+  print(gen<int>().length)
+  print(len(gen<string>()))
+  print(box<int>().xs.length)
+  print(none<int>() is .None)
+  print(zero<string>(4))
+  print(`${gen<int>()} ${box<char>()} ${none<bool>()}`)
+  print(gen<int>() == [])
+  for (const x of gen<int>()) {
+    print(x)
+  }
+  print([...gen<int>(), 1])
+  match (none<int>()) {
+    .Some(v) => print(v),
+    .None => print("none"),
+  }
+  const [h, t] = [gen<int>(), gen<string>()]
+  print(h.length + t.length)
+  print(gen<int>().map((x) => x + 1).length)
+  print(Map<string, int>().size + Set<int>().size)
+  print(Map<string, int>())
+  print(Map<string, int>().get("a") ?? 5)
+  for (const [k, v] of Map<string, int>()) {
+    print(`${k}${v}`)
+  }
+  for (const k of Set<string>()) {
+    print(k)
+  }
+  Map<string, int>().forEach((v, k) => print(`${k}${v}`))
+  print(len(gen<string>()))
+}

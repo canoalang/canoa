@@ -160,6 +160,8 @@ impl<'a> Quiet<'a> {
                             | Intrinsic::FloatConstruct
                             | Intrinsic::StringCount
                             | Intrinsic::CellNew
+                            | Intrinsic::MapConstruct
+                            | Intrinsic::SetConstruct
                     )
                 ) && call
                     .args
