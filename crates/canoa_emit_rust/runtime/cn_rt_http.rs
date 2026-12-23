@@ -41,17 +41,23 @@ pub async fn http_serve(options: &CnServeOptions, handler: &CnHandler) -> Result
             let _ = hyper::server::conn::http1::Builder::new()
                 .timer(hyper_util::rt::TokioTimer::new())
                 .header_read_timeout(HTTP_WAIT)
-                .serve_connection(CnHttpStream { io: hyper_util::rt::TokioIo::new(stream), full: None }, answer)
+                .serve_connection(
+                    CnHttpStream { io: hyper_util::rt::TokioIo::new(stream), full: None, end: None },
+                    answer,
+                )
                 .await;
         });
     }
 }
 
-/// A connection that fails when a write waits longer than `HTTP_WAIT`.
+/// A connection that fails when a write waits longer than `HTTP_WAIT`, and that closes in two steps: a socket that
+/// closes with bytes to read resets the connection, and the client loses the response (413, 408).
 struct CnHttpStream {
     io: hyper_util::rt::TokioIo<tokio::net::TcpStream>,
     /// The end of the wait, while the client does not read.
     full: Option<std::pin::Pin<Box<tokio::time::Sleep>>>,
+    /// The end of the wait for the client to close, after the last response.
+    end: Option<std::pin::Pin<Box<tokio::time::Sleep>>>,
 }
 
 impl CnHttpStream {
@@ -98,7 +104,24 @@ impl hyper::rt::Write for CnHttpStream {
         mut self: std::pin::Pin<&mut Self>,
         cx: &mut std::task::Context<'_>,
     ) -> std::task::Poll<std::io::Result<()>> {
-        std::pin::Pin::new(&mut self.io).poll_shutdown(cx)
+        use std::{future::Future, task::Poll::Ready};
+        if self.end.is_none() {
+            std::task::ready!(std::pin::Pin::new(&mut self.io).poll_shutdown(cx))?;
+        }
+        let end = self.end.get_or_insert_with(|| Box::pin(tokio::time::sleep(HTTP_WAIT)));
+        if end.as_mut().poll(cx).is_ready() {
+            return Ready(Ok(()));
+        }
+        // Drops what the client still sends, until it closes.
+        let mut bytes = [0; 8192];
+        loop {
+            let mut buffer = tokio::io::ReadBuf::new(&mut bytes);
+            let stream = std::pin::Pin::new(self.io.inner_mut());
+            std::task::ready!(tokio::io::AsyncRead::poll_read(stream, cx, &mut buffer))?;
+            if buffer.filled().is_empty() {
+                return Ready(Ok(()));
+            }
+        }
     }
     fn is_write_vectored(&self) -> bool {
         self.io.is_write_vectored()
@@ -113,26 +136,28 @@ impl hyper::rt::Write for CnHttpStream {
     }
 }
 
-/// The whole body, or the response to a client that sends too much or stops.
+/// The whole body, or the response to a client that sends too much, stops, or breaks the format.
 async fn http_body(
     mut body: hyper::body::Incoming,
     limit: usize,
-) -> Result<Result<Vec<u8>, hyper::Response<CnHttpBody>>, hyper::Error> {
+) -> Result<Vec<u8>, hyper::Response<CnHttpBody>> {
     use hyper::StatusCode;
-    let large = || Ok(Err(http_plain(StatusCode::PAYLOAD_TOO_LARGE, "body too large")));
+    let large = || Err(http_plain(StatusCode::PAYLOAD_TOO_LARGE, "body too large"));
     if hyper::body::Body::size_hint(&body).lower() > limit as u64 {
         return large();
     }
     let mut bytes = Vec::new();
     loop {
         let Ok(part) = tokio::time::timeout(HTTP_WAIT, http_body_util::BodyExt::frame(&mut body)).await else {
-            return Ok(Err(http_plain(StatusCode::REQUEST_TIMEOUT, "timeout")));
+            return Err(http_plain(StatusCode::REQUEST_TIMEOUT, "timeout"));
         };
-        let Some(part) = part else {
-            return Ok(Ok(bytes));
+        let part = match part {
+            None => return Ok(bytes),
+            Some(Err(_)) => return Err(http_plain(StatusCode::BAD_REQUEST, "invalid body")),
+            Some(Ok(part)) => part,
         };
         // Trailers are no data.
-        let Ok(part) = part?.into_data() else { continue };
+        let Ok(part) = part.into_data() else { continue };
         if part.len() > limit - bytes.len() {
             return large();
         }
@@ -153,9 +178,9 @@ async fn http_answer(
     request: hyper::Request<hyper::body::Incoming>,
     handler: CnHandler,
     limit: usize,
-) -> Result<hyper::Response<CnHttpBody>, hyper::Error> {
+) -> Result<hyper::Response<CnHttpBody>, std::convert::Infallible> {
     let (head, body) = request.into_parts();
-    let body = match http_body(body, limit).await? {
+    let body = match http_body(body, limit).await {
         Ok(body) => body,
         Err(response) => return Ok(response),
     };

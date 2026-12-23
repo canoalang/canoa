@@ -127,6 +127,13 @@ def check_limits(port, process):
     for start in [head + b'content-length: 9000000000000\r\n\r\n', head + b'transfer-encoding: chunked\r\n\r\n' + chunks]:
         answer = rest(raw(port, start))
         assert answer.startswith(b'HTTP/1.1 413 ') and answer.endswith(b'body too large'), answer
+    # A client that sends its whole body before it reads gets the answer, not a reset of the connection.
+    assert call(port, 'POST', '/length', b'a' * 8000000)[::2] == (413, 'body too large')
+    connection = raw(port, head + b'content-length: 9\r\n\r\nabc')
+    connection.shutdown(socket.SHUT_WR)
+    for connection in [connection, raw(port, head + b'transfer-encoding: chunked\r\n\r\nzz\r\n')]:
+        answer = rest(connection)
+        assert answer.startswith(b'HTTP/1.1 400 ') and answer.endswith(b'invalid body'), answer
     started = time.monotonic()
     silent, part, idle, body, reader = (raw(port, *parts) for parts in [
         [], [b'GET / HTTP/1.1\r\nhost'], [b'GET /count HTTP/1.1\r\nhost: a\r\n\r\n'],
