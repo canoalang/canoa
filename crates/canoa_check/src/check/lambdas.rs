@@ -910,14 +910,10 @@ mod tests {
     }
 
     #[test]
-    fn lambda_values_without_a_lowering_stay_gated() {
+    fn a_generic_function_takes_an_array_of_lambdas() {
         let source = "fn wrap<T>(fs: ((x: T) => T)[], value: T): T { return fs[0](value) }; export fn run() { print(wrap([(x: int) => x], 2)) }";
         let (_, _, typed) = checked(source);
-        assert!(
-            typed.diagnostics.iter().any(|d| d.code.0 == 2699),
-            "{:?}",
-            typed.diagnostics
-        );
+        assert!(typed.diagnostics.is_empty(), "{:?}", typed.diagnostics);
     }
     #[test]
     fn lambda_values_share_and_keep_their_captures() {
