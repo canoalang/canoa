@@ -205,7 +205,7 @@ A method has the visibility of its type (SYN12: a function in an `impl` is visib
 | --- | --- |
 | reserved words of ECMAScript 2025 in a module | `await`, `break`, `case`, `catch`, `class`, `const`, `continue`, `debugger`, `default`, `delete`, `do`, `else`, `enum`, `export`, `extends`, `false`, `finally`, `for`, `function`, `if`, `implements`, `import`, `in`, `instanceof`, `interface`, `let`, `new`, `null`, `package`, `private`, `protected`, `public`, `return`, `static`, `super`, `switch`, `this`, `throw`, `true`, `try`, `typeof`, `var`, `void`, `while`, `with`, `yield` |
 | names that strict code cannot bind | `arguments`, `eval` |
-| TypeScript type keywords (for a type name) | `any`, `bigint`, `boolean`, `never`, `number`, `object`, `string`, `symbol`, `undefined`, `unknown`, `void`, `type`, `as`, `satisfies`, `keyof`, `infer`, `is`, `asserts` |
+| TypeScript type keywords (for a type name) | `any`, `bigint`, `boolean`, `never`, `number`, `object`, `string`, `symbol`, `undefined`, `unknown`, `void`, `type`, `as`, `satisfies`, `keyof`, `infer`, `is`, `asserts`, `unique` |
 | TypeScript library types that generated code names (for a type name) | `Extract` (section 5.2), `ReadonlyMap` and `ReadonlySet` (section 4, rule 2) |
 | globals that generated code and the runtime name | `Array`, `Atomics`, `BigInt`, `Date`, `Error`, `Infinity`, `Int32Array`, `JSON`, `Map`, `Math`, `NaN`, `Number`, `Object`, `Promise`, `RangeError`, `Reflect`, `Set`, `SharedArrayBuffer`, `String`, `Symbol`, `TextDecoder`, `TextEncoder`, `Uint8Array`, `globalThis`, `undefined` |
 

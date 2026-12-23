@@ -67,6 +67,38 @@ pub const SWIFT_RUNTIME_NAMES: &[&str] = &[
     "withUnsafeMutableBytes",
 ];
 
+/// The hard keywords of Kotlin 2.2. A name that is one of them is written in backticks (MOD5).
+pub const KOTLIN_KEYWORDS: &[&str] = &[
+    "as",
+    "break",
+    "class",
+    "continue",
+    "do",
+    "else",
+    "false",
+    "for",
+    "fun",
+    "if",
+    "in",
+    "interface",
+    "is",
+    "null",
+    "object",
+    "package",
+    "return",
+    "super",
+    "this",
+    "throw",
+    "true",
+    "try",
+    "typealias",
+    "typeof",
+    "val",
+    "var",
+    "when",
+    "while",
+];
+
 /// Kotlin names used by printed code and runtime (target 3.5).
 pub const KOTLIN_STANDARD_NAMES: &[&str] = &[
     "Any",

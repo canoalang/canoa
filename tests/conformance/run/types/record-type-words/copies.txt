@@ -1,0 +1,4 @@
+main.cn:14:12  copy  param-stored  one infer  value
+main.cn:14:44  copy  param-stored  one infer  value
+main.cn:33:23  copy  used-later  one object  item
+3 copies: used-later 1, param-stored 2

@@ -1,0 +1,21 @@
+public type object = { key: string, next: object? = null }
+
+export enum symbol {
+  Mark(at: int),
+  Blank,
+}
+
+export enum unique { One, Two }
+
+public type any = object[]
+
+export fn wrap(key: string): object {
+  return { key }
+}
+
+export fn fun(when: int): int {
+  return when + 1
+}
+
+export let typealias = 3
+export const val = 4

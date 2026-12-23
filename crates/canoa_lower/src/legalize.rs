@@ -49,6 +49,24 @@ fn name_types_beside_variants(ir: &mut FileIr) {
     }
 }
 
+/// kotlinc does not find an alias in backticks, so the import of a name that is a keyword of Kotlin has the alias
+/// `cn_u_<name>` (kotlin.md, section 3.4, CD-kotlin-39).
+fn rename_keyword_imports(ir: &mut FileIr) {
+    let rename = |local: &mut Option<Name>| {
+        if let Some(Name::User(name)) = local
+            && canoa_base::KOTLIN_KEYWORDS.contains(&&**name)
+        {
+            *name = format!("cn_u_{name}").into();
+        }
+    };
+    for index in 0..ir.decls.len() {
+        rename(&mut ir.decls[DeclId(index as u32)].local_name);
+    }
+    for index in 0..ir.others.len() {
+        rename(&mut ir.others[OtherId(index as u32)].local_name);
+    }
+}
+
 pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
     let mut ir = input.clone();
     crate::builders::run(&mut ir, caps.target);
@@ -82,6 +100,7 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
         .collect();
     if caps.target == Target::Kotlin {
         name_types_beside_variants(&mut ir);
+        rename_keyword_imports(&mut ir);
     }
     let equatable: Vec<_> = ir
         .decls
