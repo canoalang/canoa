@@ -1377,6 +1377,8 @@ struct Typing {
     record_arguments: Vec<bool>,
     pending: std::collections::VecDeque<usize>,
     queued: Vec<bool>,
+    /// How often the type of each node changed (see [`Typing::changed`]).
+    changes: Vec<u8>,
     leaves: Vec<bool>,
     replay: Option<usize>,
     order: Vec<usize>,
@@ -1404,6 +1406,7 @@ impl Typing {
             record_arguments,
             pending: std::collections::VecDeque::new(),
             queued: vec![false; nodes],
+            changes: vec![0; nodes],
             leaves: vec![false; body.stmts.len()],
             replay: None,
             order: Vec::new(),
@@ -1434,7 +1437,14 @@ impl Typing {
             self.pending.push_back(node);
         }
     }
+    /// Two parents, or two steps of one call, can give a node with an error a different type each time. The bound
+    /// ends that exchange; the types of a program without an error settle after a few changes.
     fn changed(&mut self, node: usize) {
+        const MOST: u8 = 64;
+        if self.changes[node] == MOST {
+            return;
+        }
+        self.changes[node] += 1;
         for index in 0..self.parents[node].len() {
             self.enqueue(self.parents[node][index]);
         }
@@ -3845,7 +3855,10 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 _ => TypeData::Fixed(fixed.expect("a number type")),
             });
             self.out.exprs[receiver] = primitive;
-            if matches!(word.as_str(), "parse" | "from" | "fromUtf8") && fixed.is_none() {
+            if matches!(word.as_str(), "parse" | "from" | "fromUtf8")
+                && fixed.is_none()
+                && let Some(def) = self.prelude_member(owner, &word)
+            {
                 if optional {
                     self.error(
                         "never-null",
@@ -3853,9 +3866,6 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                         "A type is never `null`; remove `?.`.",
                     );
                 }
-                let def = self
-                    .prelude_member(owner, &word)
-                    .expect("the declaration of a static function");
                 self.out.res[id] = Some(Res::Def(def));
                 let DefKind::Fn {
                     params,
@@ -3883,6 +3893,12 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 self.out.res[id] = self.prelude_member(owner, &word).map(Res::Def);
                 return primitive;
             }
+            self.error(
+                "unknown-member",
+                self.spans.exprs[id],
+                format!("`{owner}` has no member `{word}`."),
+            );
+            return self.table.put(TypeData::Error);
         }
         if word != "filled" && self.prelude_name(receiver, &["Array"]) {
             self.error(

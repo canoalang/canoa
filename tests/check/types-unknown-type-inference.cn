@@ -1,0 +1,9 @@
+// A type with an error settles, also when a lambda and its call read each other.
+fn update<T>(&x: T, f: (y: T) => T) {
+  x = f(x)
+}
+
+export fn main() {
+  let o: Missing? = null //~ unknown-type
+  update(&o, (x) => x)
+}

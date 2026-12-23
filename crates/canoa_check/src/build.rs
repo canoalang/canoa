@@ -58,6 +58,14 @@ const PRELUDE_TYPES: [&str; 13] = [
 ];
 
 /// The text with its first letter in upper case.
+fn pattern_without_value(span: Span) -> canoa_base::Diagnostic {
+    diag(
+        "binding-without-value",
+        span,
+        "This binding needs an initializer after `=`.",
+    )
+}
+
 fn first_upper(text: &str) -> String {
     let mut chars = text.chars();
     chars.next().map_or(String::new(), |first| {
@@ -331,10 +339,20 @@ impl<'a> Builder<'a> {
     }
 
     /// The first token of `kind` that belongs to the node and to no child.
+    /// The first token of a kind. A word reserved for later is read as the name where a node has no other
+    /// identifier (grammar 3.4, rule 3).
     fn token(&self, node: NodeId, kind: K) -> Option<u32> {
-        self.syn.elems(node).into_iter().find_map(|el| match el {
-            El::Token(t) if self.syn.tok(t) == kind => Some(t),
-            _ => None,
+        let elems = self.syn.elems(node);
+        let find = |fits: &dyn Fn(K) -> bool| {
+            elems.iter().find_map(|el| match el {
+                El::Token(t) if fits(self.syn.tok(*t)) => Some(*t),
+                _ => None,
+            })
+        };
+        find(&|found| found == kind).or_else(|| {
+            (kind == K::Ident)
+                .then(|| find(&|found| (K::ClassKw..=K::WorkerKw).contains(&found)))
+                .flatten()
         })
     }
 
@@ -1118,6 +1136,23 @@ impl<'a> Builder<'a> {
         }
     }
 
+    fn binding_without_value(
+        &mut self,
+        node: NodeId,
+        name: u32,
+        ty: Option<TypeExprId>,
+        mutable: bool,
+    ) {
+        let word = if mutable { "let" } else { "const" };
+        let ty = ty.map_or(String::new(), |ty| {
+            format!(": {}", self.syn.slice(self.type_spans[ty]))
+        });
+        let at = self.syn.tok_span(name);
+        let name = self.syn.tok_text(name);
+        let message = format!("`{name}` needs a value: `{word} {name}{ty} = ...`.");
+        self.report(node, diag("binding-without-value", at, message));
+    }
+
     /// A top-level `const` or `let`, or a constant of an `impl` of a declaration file.
     fn binding_decl(&mut self, node: NodeId, owner: Option<(DeclIndex, ItemId)>) -> Option<ItemId> {
         let span = self.span(node);
@@ -1137,6 +1172,11 @@ impl<'a> Builder<'a> {
         let ty = self.child(node, is_type_kind).map(|ty| self.ty(ty));
         let init = self.node_after(node, K::Eq);
         if !self.prelude {
+            if init.is_none()
+                && let Some(token) = self.token(pattern, K::Ident)
+            {
+                self.binding_without_value(node, token, ty, is_let);
+            }
             match init {
                 Some(lambda) if vis != Vis::Private && self.kind(lambda) == K::LambdaExpr => {
                     self.exported_lambda(node, lambda, &name_text)
@@ -1214,6 +1254,9 @@ impl<'a> Builder<'a> {
         let span = self.span(node);
         let ty = self.child(node, is_type_kind).map(|ty| self.ty(ty));
         let text = ty.map(|ty| self.text(ty));
+        if self.node_after(node, K::Eq).is_none() {
+            self.report(node, pattern_without_value(self.span(pattern)));
+        }
         let mut body = BodyB::default();
         let root = self
             .node_after(node, K::Eq)
@@ -2980,14 +3023,7 @@ impl<'a> Builder<'a> {
             };
             let pat = self.local_pattern(b, pattern, kind, keyword);
             if init_node.is_none() {
-                self.report(
-                    node,
-                    diag(
-                        "binding-without-value",
-                        self.span(pattern),
-                        "This binding needs an initializer after `=`.",
-                    ),
-                );
+                self.report(node, pattern_without_value(self.span(pattern)));
             }
             return Stmt::Bind {
                 pat,
@@ -3005,14 +3041,7 @@ impl<'a> Builder<'a> {
                 self.occ(at, Role::Decl);
                 let symbol = self.sym(t);
                 if init_node.is_none() {
-                    let word = if mutable { "let" } else { "const" };
-                    let name = self.syn.tok_text(t);
-                    let ty_text = ty.map_or(String::new(), |ty| {
-                        format!(": {}", self.syn.slice(self.type_spans[ty]))
-                    });
-                    let message =
-                        format!("`{name}` needs a value: `{word} {name}{ty_text} = ...`.");
-                    self.report(node, diag("binding-without-value", at, message));
+                    self.binding_without_value(node, t, ty, mutable);
                 }
                 let kind = if mutable {
                     LocalKind::Let

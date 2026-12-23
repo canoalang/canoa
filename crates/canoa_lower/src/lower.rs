@@ -4765,6 +4765,8 @@ impl<'a, 'b> Function<'a, 'b> {
         } = target;
         if let Some(res @ (h::Res::EnumRaw(_) | h::Res::EnumFrom(_) | h::Res::EnumAll(_))) =
             self.typed.res[id]
+            // The adapter of `E.from` as a value names the function that it calls.
+            && !matches!(self.body.exprs[id], h::Expr::Lambda { .. })
         {
             let value = self.raw_enum(id, res, original, out, origin);
             return self.convert_and_store(value, ty, store);
