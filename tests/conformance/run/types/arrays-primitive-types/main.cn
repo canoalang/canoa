@@ -1,0 +1,139 @@
+// A list of each number type, of `bool` and of `char` in each place that holds a list: a local, a parameter, a field,
+// a name of the module and a result, and through generic code. Kotlin prints its list classes there (kotlin.md 15.4).
+
+type Channel = {
+  name: string,
+  samples: i16[],
+  flags: bool[]
+}
+
+type Frame = {
+  bytes: u8[],
+  channel: Channel
+}
+
+type Tagged<T> = {
+  tag: T,
+  counts: int[]
+}
+
+impl Channel {
+  fn total(self): int {
+    let sum = 0
+    for (const x of self.samples) {
+      sum += int(x)
+    }
+    return sum
+  }
+
+  fn add(&self, x: i16) {
+    self.samples.push(x)
+    self.flags.push(x > 0)
+    self.samples[0] = x
+  }
+}
+
+let ticks: u32[] = []
+let marks: char[] = letters("ab")
+
+fn letters(text: string): char[] {
+  return text.chars()
+}
+
+fn one<T>(x: T): T[] {
+  return [x]
+}
+
+fn twice<T>(xs: T[]): T[] {
+  let out: T[] = []
+  for (const x of xs) {
+    out.push(x)
+  }
+  return [...out, ...one(xs[0]), ...xs]
+}
+
+fn scale(&xs: f32[], k: f32) {
+  for (&x of xs) {
+    x = x * k
+  }
+}
+
+fn bytes(n: int): u8[] {
+  let out: u8[] = []
+  for (const i of 0..<n) {
+    out.push(u8(i + 250))
+  }
+  return out
+}
+
+fn wide(xs: u64[]): u64 {
+  let sum: u64 = 0
+  for (const x of xs) {
+    sum += x
+  }
+  return sum
+}
+
+fn swap(&a: i8[], &b: i8[]) {
+  const first = a
+  a = b
+  b = first
+}
+
+fn pick(xs: i32[]?, other: i32[]): i32[] {
+  return xs ?? other
+}
+
+async fn later(xs: u16[]): u16[] {
+  return xs.map((x) => x + 1)
+}
+
+export async fn main() {
+  let c: Channel = { name: "left", samples: [1, -2, 300], flags: [true, false, true] }
+  const before = c
+  c.add(7)
+  print(`${c.total()} ${before.total()} ${c.samples} ${before.samples} ${c.flags} ${before.flags}`)
+
+  let f: Frame = { bytes: bytes(5), channel: c }
+  f.channel.add(-9)
+  f.channel.samples[1] += 5
+  f.bytes[2] = 255
+  f.bytes = [...f.bytes, 9]
+  print(`${f.bytes} ${f.bytes.length} ${f.channel.samples} ${c.samples}`)
+
+  const g: Frame = { ...f, bytes: f.bytes.filter((b) => b > 251) }
+  print(`${g.bytes} ${f == g} ${f == { ...g, bytes: f.bytes }}`)
+
+  const t: Tagged<int[]> = { tag: [1, 2], counts: [3, 4] }
+  let u = t
+  u.tag.push(5)
+  u.counts.push(6)
+  print(`${t} ${u}`)
+
+  let halves: f32[] = [0.5, 1.5]
+  scale(&halves, 3.0)
+  print(`${halves} ${twice(halves)} ${twice([true])} ${twice(['x', 'y'])} ${twice(["s"])}`)
+
+  let a: i8[] = [1, -128]
+  let b: i8[] = one(i8(5))
+  swap(&a, &b)
+  print(`${a} ${b} ${a.concat(b).toSorted()}`)
+
+  ticks.push(4000000000)
+  ticks = [...ticks, 1]
+  marks.push('c')
+  print(`${ticks} ${marks} ${ticks[0]} ${marks.length}`)
+
+  print(`${wide([18446744073709551615, 0])} ${pick(null, [4, 5])} ${pick([6], [])}`)
+  const w = await later([65534, 0])
+  print(`${w} ${w.toReversed()} ${w.includes(1)} ${w.indexOf(65535)}`)
+
+  const rows: u16[][] = [w, one(u16(8))]
+  let row = rows[1]
+  row.push(1)
+  print(`${rows} ${row}`)
+
+  const make: (n: int) => u8[] = bytes
+  const sizes = [1, 2, 3].map(make).map((xs) => xs.length)
+  print(`${sizes} ${make(2)}`)
+}

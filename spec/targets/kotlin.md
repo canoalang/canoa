@@ -619,7 +619,7 @@ A generic function keeps its type parameters with no bound (R3-001, R4-002). Eac
 | `cn_p<i>_inner` | `(StringBuilder, T) -> Unit` | `::cn_inner_X_into` when `X` has an `Inner` item; `::cnShowStringInner` for `string`, `::cnShowCharInner` for `char`; for every other type, the function passed for `cn_p<i>_show` |
 | `cn_p<i>_jsonw` | `(CnJsonWriter, T) -> Unit` | `::cn_jsonw_X`, or the runtime writer of the prelude type |
 | `cn_p<i>_jsonr` | `(CnJsonReader) -> T` | `::cn_jsonr_X`, or the runtime reader of the prelude type |
-| `cn_p<i>_list` | `() -> MutableList<T>` | `::ArrayList`; with the speed form, the list class of section 15.4 for a primitive element: `::CnLongList` |
+| `cn_p<i>_list` | `() -> MutableList<T>` | `{ ArrayList() }`; with the speed form, the list class of section 15.4 for a primitive element: `::CnLongList` |
 
 The list factory exists only where `../toolchain/ir.md`, section 8.5, rule 3, puts it: for every type parameter when `options.primitive_lists` is on, and for a `public` generic function and a generic `extern fn` also when it is off. In the plain form a private or `export` generic function has no list factory, and the empty literal of a type that holds a type parameter is `ArrayList<T>()`.
 
@@ -651,7 +651,7 @@ private fun <T> dedupe(xs: MutableList<T>, cn_p0_copy: (T) -> T, cn_p0_eq: (T, T
 }
 ```
 
-A call is `dedupe(names, ::cnSame, ::cnEqSame)` for `string[]`. `out.push(x)` stores a part of a read-only parameter, so the store is `copy(param-stored)` (VAL4). `out` is changed in place, so it is a `var` (`Local::changed`, `../toolchain/ir.md`, section 11.3). With the speed form the function has the parameter `cn_p0_list: () -> MutableList<T>` after `cn_p0_eq`, the empty literal is `cn_p0_list()` (TGT5), and the call adds `::ArrayList`.
+A call is `dedupe(names, ::cnSame, ::cnEqSame)` for `string[]`. `out.push(x)` stores a part of a read-only parameter, so the store is `copy(param-stored)` (VAL4). `out` is changed in place, so it is a `var` (`Local::changed`, `../toolchain/ir.md`, section 11.3). With the speed form the function has the parameter `cn_p0_list: () -> MutableList<T>` after `cn_p0_eq`, the empty literal is `cn_p0_list()` (TGT5), and the call adds `{ ArrayList() }`.
 
 **TYP4 members in generic code** (R3-001, note 5). A prelude member that returns `X?` for an element type `X` (TYP4: `at`, `first`, `last`, `find`, `pop`, `shift`, `get`, `min`, `max`, `ok`, `err`) is printed as the native member or the runtime function of section 13, which gives one `null` for "absent" and for "a `null` element". A dropped value of such a call is printed with no flatten. Generic code gets no bound, no hidden parameter and no type test for these members.
 
@@ -3163,13 +3163,18 @@ The part `result` also holds `cn_copy_Result`, `cn_eq_Result`, `cn_cmp_Result`, 
 
 ### 12.5 The list classes
 
-The part `list` holds eleven final list classes over primitive arrays, the speed form of TGT5 (section 15.4). This is the text of `cnGrow` and `CnLongList`:
+The part `list` holds eleven final list classes over primitive arrays, the speed form of TGT5 (section 15.4). This is the text of `cnGrow`, `cnRoom` and `CnLongList`:
 
 ```kotlin
 // ---- part list ----
 fun cnGrow(n: Int): Int {
     if (n == 2147483647) throw OutOfMemoryError("canoa: array size limit")
     return if (n >= 1073741824) 2147483647 else n * 2
+}
+
+fun cnRoom(n: Int, m: Int): Int {
+    if (m > 2147483647 - n) throw OutOfMemoryError("canoa: array size limit")
+    return maxOf(n + m, if (n >= 1073741824) 2147483647 else n * 2)
 }
 
 class CnLongList private constructor(@JvmField var a: LongArray, @JvmField var n: Int) : AbstractMutableList<Long>(), RandomAccess {
@@ -3206,6 +3211,15 @@ class CnLongList private constructor(@JvmField var a: LongArray, @JvmField var n
         System.arraycopy(a, index, a, index + 1, n - index)
         a[index] = element
         n += 1
+    }
+
+    override fun addAll(elements: Collection<Long>): Boolean {
+        if (elements !is CnLongList) return super.addAll(elements)
+        val m = elements.n
+        if (m > a.size - n) a = a.copyOf(cnRoom(n, m))
+        System.arraycopy(elements.a, 0, a, n, m)
+        n += m
+        return m > 0
     }
 
     override fun removeAt(index: Int): Long {
@@ -3250,10 +3264,10 @@ The other ten classes have the same text with the names of the table. An unsigne
 | `CnUIntList` | `UInt` (`u32`) | `IntArray` | no |
 | `CnULongList` | `ULong` (`u64`) | `LongArray` | no |
 
-1. `get`, `set`, `add` and `removeAt` test the index with `cnIndex` and trap with `index out of range`, so native and generic code that use the class as a `MutableList` get the checks of Canoa. `getAt` and `setAt` test nothing; the printer writes them only where the index is tested before or proved in range (section 15.4). `push` appends one element with no index and returns nothing.
+1. `get`, `set`, `add` and `removeAt` test the index with `cnIndex` and trap with `index out of range`, so native and generic code that use the class as a `MutableList` get the checks of Canoa. `getAt` and `setAt` test nothing; the printer writes them only where the index is tested before or proved in range (section 15.4). `push` appends one element with no index and returns nothing. `addAll` of a list of the same class copies the array, so a spread boxes no element.
 2. `of(xs)` returns `xs` itself when it is already the class, and else copies it (TGT5). The constructor `CnLongList(xs)` copies.
 3. A `vararg` of an unsigned type needs an opt-in (kotlinc 2.4.10: "this declaration needs opt-in"), and generated code uses none (section 2.3), so the unsigned classes have no `lit`.
-4. `cnGrow` doubles the capacity, and stops at 2^31 - 1 elements with `OutOfMemoryError`, a limit (G10, point 8).
+4. `cnGrow` and `cnRoom` double the capacity, and stop at 2^31 - 1 elements with `OutOfMemoryError`, a limit (G10, point 8).
 
 ### 12.6 Android
 
@@ -3720,7 +3734,7 @@ Both programs print `2 3 2` and end with the status 0. kotlinc 2.4.10 compiled e
 
 `one` is private, so in the plain form it has no list factory (`../toolchain/ir.md`, section 8.5, rule 3). A `public` generic function takes the list factory in both forms, so its native signature does not depend on the switch. The result of `one` is a `MutableList<Long>` by its static type, so `ListOf` converts it at the store into `xs`; the factory made a `CnLongList`, so `of` returns it with no copy.
 
-**Only the top of a place** (conflict C15, answer (c)). The list class stands only where the array is the whole type of the place: a local, a parameter, a field, a top-level name or a result of the type `int[]`. A list inside another type stays `MutableList<T'>`: an element of `int[][]`, a value of `Map<string, int[]>`, the value of `int[]?` and a type argument, so `int[][]` is `MutableList<MutableList<Long>>` and `Box<int[]>` is `Box<MutableList<Long>>`, the types of the plain form. A loop variable and a pattern binding take their list from inside another type, so they keep `MutableList<T'>` too, and so does a temporary of lowering (`cn_t<n>`), which can stand for a list inside another value. A list class is a `MutableList<T'>`, so a list of a list class goes into such a type with no conversion: `[[1, 2], [3]]` is `mutableListOf<MutableList<Long>>(CnLongList.lit(1L, 2L), CnLongList.lit(3L))`. `ListOf` converts only at the top (`../toolchain/ir.md`, section 4.8, rule 5): a list read from inside another type and stored into a place of a list class takes `L.of(x)`, which copies it once when it is not yet the class, as `const first: int[] = parts[0]` and `total(box.value)` do. Three forms follow from this rule:
+**Only the top of a place** (conflict C15, answer (c)). The list class stands only where the array is the whole type of the place: a local, a parameter, a field, a top-level name or a result of the type `int[]`. A list inside another type stays `MutableList<T'>`: an element of `int[][]`, a value of `Map<string, int[]>`, the value of `int[]?` and a type argument, so `int[][]` is `MutableList<MutableList<Long>>` and `Box<int[]>` is `Box<MutableList<Long>>`, the types of the plain form. A loop variable and a pattern binding take their list from inside another type, so they keep `MutableList<T'>` too, and so does a temporary of lowering (`cn_t<n>`), which can stand for a list inside another value; a temporary whose first value has a list class (a list literal, a place of the class, a call whose result has it) has the class, so no store of it converts. A list class is a `MutableList<T'>`, so a list of a list class goes into such a type with no conversion: `[[1, 2], [3]]` is `mutableListOf<MutableList<Long>>(CnLongList.lit(1L, 2L), CnLongList.lit(3L))`. `ListOf` converts only at the top (`../toolchain/ir.md`, section 4.8, rule 5): a list read from inside another type and stored into a place of a list class takes `L.of(x)`, which copies it once when it is not yet the class, as `const first: int[] = parts[0]` and `total(box.value)` do. A list class has no place in a native signature, because native code makes and reads these values: a field of a `public` type, a `public` top-level name and the native entry of a `public` function keep `MutableList<T'>`. A type with a field of a list class has a second constructor with the types of the plain form, which converts with `of`, for native code of the module and for the derived functions: `constructor(name: String, xs: MutableList<Long>) : this(name, CnLongList.of(xs))`. Three forms follow from this rule:
 
 - **A function value.** A function type keeps `MutableList<T'>`, so a function whose parameter has a list class is passed as a lambda that converts its argument with `of`, never as `::f`: `each(parts, show)` with `fn show(xs: int[])` passes `{ cn_a0: MutableList<Long> -> show(CnLongList.of(cn_a0)) }`.
 - **An `&` argument from inside another type.** The converted list is stored back before the call, so the callee changes the list that the outer value holds: `scale(&grid[0], 2.0)` with `fn scale(&xs: float[], k: float)` is `scale(CnDoubleList.of(g).also { cn_v -> g = cn_v }, 2.0)`, where `g` is the access to `grid[0]` (with no `Unwrap` step at its end on the left of `=`). An `&` local that holds a `MutableList<T'>`, such as the variable of `for (&row of rows)`, is converted into `cn_m<i>` (`i` the index of the argument), and after the call its elements are copied back when `of` made a new list: `run { val cn_m0 = CnDoubleList.of(row); scale(cn_m0, 2.0).also { if (cn_m0 !== row) { row.clear(); row.addAll(cn_m0) }; } }`.
@@ -3745,7 +3759,7 @@ Both programs print `2 3 2` and end with the status 0. kotlinc 2.4.10 compiled e
 | `array.push` of one value | `xs.push(v)` |
 | a hidden list factory of a primitive element type | `::L` (section 5.6) |
 
-A private `let` of the module whose initializer is an array of literals has the list class too (section 11.6). `getAt` and `setAt` test nothing. The printer writes them only after `cnIndex`, or in a loop whose bound is `xs.size`, where the body cannot change the length of `xs` (VAL13). The loops read the element with `getAt`, so no element is boxed: the iterator of a `MutableList` would box each one. Every other operation is the `MutableList` form of section 13; the class implements it with the checks of Canoa (section 12.5, note 1).
+A top-level name that is not `public` has the list class too, with or without a cell (section 11.6). `getAt` and `setAt` test nothing. The printer writes them only after `cnIndex`, or in a loop whose bound is `xs.size` over a local or a field in one, where the body cannot change the length of `xs` (VAL13). The loops read the element with `getAt`, so no element is boxed: the iterator of a `MutableList` would box each one. Every other operation is the `MutableList` form of section 13; the class implements it with the checks of Canoa (section 12.5, note 1).
 
 ### 15.5 `&` parameters
 

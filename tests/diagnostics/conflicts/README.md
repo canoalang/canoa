@@ -91,6 +91,9 @@ temporary status; each feature task removes its own reachable uses (arrays:
 M2-08, records: M2-06, test blocks: M3-04). M6-06 must verify no valid 0.1 form
 still relies on it. Existing CN2699 behavior is an observation, not a new rule.
 
+**Closed (2026-12-23).** The compiler reports CN2699 for no form, and the code is no longer in `diag.rs`.
+[STATUS.md](../../../STATUS.md), "Known limits", lists the forms that 0.1 refuses, with their codes and decisions.
+
 ## C3 — Source length is absent from the validator's input contract
 
 The foundation [IR chapter §4.2](../../../spec/toolchain/ir.md#42-the-file)
@@ -439,8 +442,8 @@ converts with `of`, and an `&` argument from inside another type is stored back.
 parameters of `int[]`, `i64[]` and `float[]`. Tests: `crates/canoa_project/tests/primitive_lists.rs`, the
 runtime group `lists` and `run/types/arrays-primitive-lists` (the chunks example); every Kotlin case passes in
 five modes. matmul on Kotlin went from 16.46 to 4.52 here (budget 4.0; the rest is checked `int` arithmetic).
-Not yet built: `ListOf` as an IR node of `legalize` (the printer writes the same text), the factory of generic
-code (`HiddenKind::ListFactory`), list classes for fields, top-level names and results, and the other nine classes.
+Built since (2026-12-23): the eleven list classes, the factory of generic code, and the classes for fields, top-level
+names and results (`run/types/arrays-primitive-types`). `ListOf` is not an IR node: the printer writes the same text.
 
 ## C16 — An `&` parameter of function type has no native form
 
