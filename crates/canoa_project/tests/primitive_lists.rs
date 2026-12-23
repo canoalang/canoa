@@ -258,3 +258,19 @@ fn a_text_writer_passes_itself() {
     );
     has(&code, "    reset(w)\n");
 }
+
+/// Kotlin, section 15.4: a temporary that takes a list of a class has the class, so a loop over it boxes no element.
+#[test]
+fn a_temporary_that_takes_a_list_class_has_the_class() {
+    let code = kotlin(
+        &lowered(
+            "fn fill(&xs: int[]) {\n  xs.push(3)\n}\nexport fn main() {\n  let sum = 0\n  \
+             for (const round of 0..<2) {\n    let xs: int[] = []\n    fill(&xs)\n    \
+             for (const x of xs) {\n      sum += x * round\n    }\n  }\n  print(sum)\n}\n",
+        ),
+        true,
+    );
+    has(&code, ": CnLongList = xs");
+    has(&code, "val x: Long = cn_t");
+    assert!(!code.contains(": MutableList<Long> = xs"), "{code}");
+}

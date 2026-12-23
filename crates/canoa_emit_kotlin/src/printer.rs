@@ -764,6 +764,8 @@ struct Fx<'a> {
     block_labels: &'a [LabelId],
     /// The parameters and the locals of a list type take the list classes (`takes_lists`).
     lists: bool,
+    /// The temporaries that hold a value of a list class.
+    list_temps: &'a [LocalId],
 }
 
 struct Printer<'a> {
@@ -1651,6 +1653,7 @@ impl Printer<'_> {
                 native_mut: &[],
                 block_labels: &[],
                 lists: false,
+                list_temps: &[],
             };
             for stmt in &func.entry.checks.stmts {
                 self.stmt(w, entry, stmt, None);
@@ -1775,6 +1778,7 @@ impl Printer<'_> {
             native_mut: &native_mut,
             block_labels: &[],
             lists: takes_lists(self.ir, func),
+            list_temps: &[],
         };
         if func.calls_native() {
             return self.native_body(w, fx, func);
@@ -1815,6 +1819,7 @@ impl Printer<'_> {
             native_mut: &[],
             block_labels: &[],
             lists: self.ir.options.primitive_lists,
+            list_temps: &[],
         };
         let class = self.cell_class(cell);
         let ty = class.map_or_else(|| self.type_name(self.ty(cell.ty)), String::from);
@@ -1890,9 +1895,31 @@ impl Printer<'_> {
     // ----- Statements -----
 
     fn stmts(&self, w: &mut CodeWriter, fx: Fx<'_>, block: &Block) {
+        let mut list_temps = fx.list_temps.to_vec();
         for (at, stmt) in block.stmts.iter().enumerate() {
             w.newline();
             let size = canoa_ir::walk::filled_from(&block.stmts[at..], &self.ir.types);
+            if let StmtKind::Let {
+                local: id,
+                init: Some(init),
+            } = &stmt.kind
+                && fx.locals[*id].kind == canoa_ir::LocalKind::Temp
+                && !fx.locals[*id].changed
+                && matches!(init.kind, ExprKind::Use { .. })
+                && self.is_class(
+                    Fx {
+                        list_temps: &list_temps,
+                        ..fx
+                    },
+                    init,
+                )
+            {
+                list_temps.push(*id);
+            }
+            let fx = Fx {
+                list_temps: &list_temps,
+                ..fx
+            };
             self.stmt(w, fx, stmt, size);
         }
     }
@@ -3119,14 +3146,15 @@ impl Printer<'_> {
     // ----- The list classes of the speed form (TGT5; `targets/kotlin.md`, section 15.4) -----
 
     /// The list class of a local: a parameter, a `const` or a `let` of a list type in a function that takes the list
-    /// classes. A loop variable, a pattern binding and a temporary stay `MutableList<T'>`: a temporary can stand for
-    /// a list inside another value, where `L.of` would copy it.
+    /// classes. A loop variable and a pattern binding stay `MutableList<T'>`. So does a temporary, which can stand for
+    /// a list inside another value, where `L.of` would copy it; but one whose value has the class takes it.
     fn local_class(&self, fx: Fx<'_>, id: LocalId) -> Option<&'static str> {
         use canoa_ir::LocalKind::{Const, Let, Param};
         let local = &fx.locals[id];
-        let class = (fx.lists && matches!(local.kind, Param | Const | Let))
-            .then(|| list_class(self.ir, local.ty))
-            .flatten();
+        let class = (fx.lists
+            && (matches!(local.kind, Param | Const | Let) || fx.list_temps.contains(&id)))
+        .then(|| list_class(self.ir, local.ty))
+        .flatten();
         if class.is_some() {
             self.need(LIST);
         }
