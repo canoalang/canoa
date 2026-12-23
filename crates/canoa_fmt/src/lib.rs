@@ -265,6 +265,7 @@ impl Formatter<'_> {
     fn sequence(&self, parts: &[Part], parent: K) -> Doc {
         let mut docs = Vec::new();
         let mut previous = None;
+        let mut code = 0;
         let mut index = 0;
         while index < parts.len() {
             let part = parts[index];
@@ -318,6 +319,7 @@ impl Formatter<'_> {
                         block,
                     ));
                     previous = Some(parts[end]);
+                    code = docs.len();
                     index = end + 1;
                     continue;
                 }
@@ -341,18 +343,24 @@ impl Formatter<'_> {
             } else {
                 docs.push(self.part(part));
             }
+            if !comment(kind) {
+                code = docs.len();
+            }
             previous = Some(part);
             index += 1;
         }
+        // A comment between the last token and the `;` does not break the lines before it.
+        let after = Doc::seq(docs.split_off(code));
         let doc = Doc::seq(docs);
-        if matches!(
+        let doc = if matches!(
             parent,
             K::ConstDecl | K::LetDecl | K::AssignStmt | K::LambdaExpr | K::MatchArm
         ) {
             doc.group()
         } else {
             doc
-        }
+        };
+        Doc::seq(vec![doc, after])
     }
     fn close_for(&self, kind: K, parent: K) -> Option<K> {
         match kind {
@@ -987,6 +995,13 @@ fn weekly(user: User, project: Project, day: int, includeDone: bool): string {
             formatted("fn f(){;;foo();;bar();;}"),
             "fn f() {\n  foo()\n  bar()\n}\n"
         );
+    }
+
+    #[test]
+    fn a_comment_before_a_semicolon_does_not_break_the_statement() {
+        let source = "fn main() {\n  const x = a < b\n\n  // c\n  ;\n}\n";
+        let expected = "fn main() {\n  const x = a < b\n\n  // c\n}\n";
+        assert_eq!(formatted(source), expected);
     }
 
     #[test]
