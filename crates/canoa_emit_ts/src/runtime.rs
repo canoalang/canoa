@@ -81,7 +81,7 @@ fn head(line: &str) -> Option<(&str, bool)> {
     }
     match word {
         "type" | "interface" => Some((words.next()?, true)),
-        "const" | "let" | "function" => Some((words.next()?, false)),
+        "const" | "let" | "function" | "class" => Some((words.next()?, false)),
         _ => None,
     }
 }
@@ -95,6 +95,18 @@ fn words(text: &str) -> impl Iterator<Item = &str> {
 mod tests {
     use super::*;
     use crate::{RUNTIME, printer};
+
+    /// A line that no rule of `head` knows would be a part of the declaration before it, and go away with it.
+    #[test]
+    fn each_line_at_the_margin_starts_a_declaration() {
+        for line in RUNTIME.lines() {
+            assert!(
+                !line.starts_with(|c: char| c.is_ascii_alphabetic()) || head(line).is_some(),
+                "{line}"
+            );
+        }
+        assert!(used(RUNTIME, ["cn_errorFrom"].into_iter()).contains("export class CnError {"));
+    }
 
     /// `noUnusedLocals` of a strict project rejects a variable that the kept text only writes, unless it is exported.
     /// The text of several functions is the union of their texts, so the texts of the single functions are enough.
