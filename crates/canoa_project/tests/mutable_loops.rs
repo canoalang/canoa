@@ -42,7 +42,8 @@ fn kotlin_mutable_loops_preserve_objects_and_store_values_on_every_exit() {
     assert_eq!(dump(&prepared).matches(" #mut {").count(), 8);
     let output = canoa_emit_kotlin::emit(&prepared, &EmitOptions::default());
     let code = &output.files[0].text;
-    assert!(code.contains("for (row in rows)"));
+    assert!(code.contains("for (cn_a in 0 until rows.size)"));
+    assert!(code.contains("val row: MutableList<Long> = rows[cn_a]"));
     assert!(code.contains("row.clear(); row.addAll(cn_v)"));
     assert!(code.contains("entry.text = cn_v.text; entry.parts = cn_v.parts;"));
     assert!(code.contains("shape.count = cn_v.count; shape.parts = cn_v.parts;"));

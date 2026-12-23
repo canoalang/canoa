@@ -1,0 +1,8 @@
+// A list of functions whose element type has a type parameter, called with two concrete types.
+fn wrap<T>(fs: ((x: T) => T)[], value: T): T {
+  return fs[0](value)
+}
+export fn main() {
+  print(wrap([(x: int) => x + 1], 2))
+  print(wrap([(s: string) => s + "!"], "a"))
+}

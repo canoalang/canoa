@@ -910,16 +910,6 @@ mod tests {
     }
 
     #[test]
-    fn lambda_values_without_a_lowering_stay_gated() {
-        let source = "fn wrap<T>(fs: ((x: T) => T)[], value: T): T { return fs[0](value) }; export fn run() { print(wrap([(x: int) => x], 2)) }";
-        let (_, _, typed) = checked(source);
-        assert!(
-            typed.diagnostics.iter().any(|d| d.code.0 == 2699),
-            "{:?}",
-            typed.diagnostics
-        );
-    }
-    #[test]
     fn lambda_values_share_and_keep_their_captures() {
         for (source, shared) in [
             (
