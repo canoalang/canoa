@@ -17,6 +17,8 @@ impl P {
   }
 }
 type Q = { x: int, l: P[] }
+// `is` alone is no accessor name.
+type Word = { is: int, Is: int }
 export fn main() {
   let p: P = { x: 1, isOpen: true, open: true, X: 4, class_: 3, Class: "k" }
   p.setX(4)
@@ -25,4 +27,7 @@ export fn main() {
   let q: Q = { x: 1, l: [p, p] }
   q.l[0].X += 5
   print(q)
+  let word: Word = { is: 1, Is: 2 }
+  word.Is += word.is
+  print(word)
 }

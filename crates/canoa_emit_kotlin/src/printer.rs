@@ -271,7 +271,9 @@ pub(crate) fn property<'a>(
     let accessors = |name: &Name| {
         let name = raw(name);
         match name.strip_prefix("is") {
-            Some(rest) if !rest.starts_with(|c: char| c.is_ascii_lowercase()) => {
+            Some(rest)
+                if !rest.is_empty() && !rest.starts_with(|c: char| c.is_ascii_lowercase()) =>
+            {
                 [format!("set{rest}"), name]
             }
             _ => {
