@@ -298,6 +298,12 @@ fn body_name(func: &Func) -> String {
                 _ => panic!("public source name"),
             }
         )
+    } else if func.method
+        && let Name::User(name) = &func.name
+        && matches!(name.as_ref(), "into" | "try_into")
+    {
+        // The method of the Rust prelude takes `self` by value, so it comes before a method with `&self`.
+        format!("cn_{name}")
     } else {
         spell(&func.name)
     }
@@ -2370,7 +2376,7 @@ impl<'a> Body<'a> {
         w.text(&if func.vis == Vis::Public {
             public_name(&func.name)
         } else {
-            spell(&func.name)
+            body_name(func)
         });
         let owner_k = func
             .owner

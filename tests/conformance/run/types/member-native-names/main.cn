@@ -1,0 +1,20 @@
+// Members whose names meet a name of a target: an accessor or a method of `Object` and `Enum` on the JVM, a member of
+// `Hashable` or a metatype in Swift, a by-value method of the Rust prelude, and a keyword.
+import * as accessors from "./accessors"
+import * as derived from "./derived"
+import * as fields from "./fields"
+import * as keywords from "./keywords"
+import * as members from "./members"
+import * as object from "./object"
+import * as prelude from "./prelude"
+import * as state from "./state"
+export fn main() {
+  accessors.runAccessors()
+  derived.runDerived()
+  fields.runFields()
+  keywords.runKeywords()
+  members.runMembers()
+  object.runObject()
+  prelude.runPrelude()
+  state.runState()
+}

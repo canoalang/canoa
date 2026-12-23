@@ -1,0 +1,20 @@
+type Q = { n: int }
+impl Q {
+  fn toString(self): string { return "TS" }
+  fn hashCode(self): int { return 3 }
+  fn equals(self, other: Q): bool { return false }
+  fn notify(self) { print("notify") }
+  fn wait(self) { print("wait") }
+  fn getClass(self): string { return "class" }
+  fn finalize(self) { print("fin") }
+  fn apply(self): int { return 1 }
+  fn let_(self): int { return 2 }
+  fn also(self): int { return 2 }
+}
+export fn runObject() {
+  const q: Q = { n: 1 }
+  q.notify()
+  q.wait()
+  q.finalize()
+  print(`${q} ${q.toString()} ${q.hashCode()} ${q.equals(q)} ${q == q} ${q.getClass()} ${q.apply()} ${q.also()}`)
+}

@@ -527,9 +527,15 @@ impl<'a> Builder<'a> {
             _ => None,
         });
         match names.into_iter().find(after_word).or_else(|| {
-            self.prelude
-                .then(|| self.token(node, K::DeleteKw))
-                .flatten()
+            // A function in an `impl` can have a keyword as its name (`grammar.md`, section 3.4, rule 5).
+            let fn_kw = self.token(node, K::FnKw)?;
+            let next = self.syn.elems(node).into_iter().find_map(|el| match el {
+                El::Token(t) if t > fn_kw => Some(t),
+                _ => None,
+            })?;
+            let kind = self.syn.tok(next);
+            let keyword = canoa_syntax::KEYWORDS.iter().any(|row| row.1 == kind);
+            (keyword && kind != K::Underscore).then_some(next)
         }) {
             Some(t) => {
                 let span = self.syn.tok_span(t);

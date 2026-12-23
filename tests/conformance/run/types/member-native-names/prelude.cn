@@ -1,0 +1,37 @@
+type P = { n: int, m: Map<string, int> }
+impl P {
+  fn into(self): int { return 9 }
+  fn try_into(self): int { return 10 }
+  fn into_iter(self): int { return 11 }
+  fn from(self): int { return 12 }
+  fn max(self): int { return 13 }
+  fn partial_cmp(self): int { return 14 }
+  fn type_id(self): int { return 15 }
+  fn to_owned(self): int { return 15 }
+  fn as_ref(self): int { return 15 }
+  fn iter(self): int { return 15 }
+  fn next(self): int { return 15 }
+  fn default(): int { return 16 }
+  fn try_from(): int { return 17 }
+}
+enum K { A, B }
+impl K {
+  fn into(self): int { return 9 }
+  fn max(self, o: K): int { return 1 }
+  fn min(self, o: K): int { return 2 }
+  fn clone(self): int { return 3 }
+  fn eq(self, o: K): bool { return false }
+  fn hash(self): int { return 4 }
+  fn cmp(self, o: K): int { return 4 }
+  fn finalize(self): int { return 5 }
+  fn copy(self): int { return 5 }
+}
+fn both(p: P): int { return p.into() + p.max() }
+export fn runPrelude() {
+  const p: P = { n: 1, m: Map() }
+  print(`${p.into()} ${p.try_into()} ${p.into_iter()} ${p.from()} ${p.max()} ${p.partial_cmp()} ${p.type_id()} ${p.to_owned()} ${p.as_ref()} ${p.iter()} ${p.next()} ${P.default()} ${P.try_from()} ${both(p)}`)
+  const k = K.A
+  const s: Set<K> = Set([k])
+  const q = [k, K.B]
+  print(`${k.into()} ${k.max(k)} ${k.min(k)} ${k.clone()} ${k.eq(k)} ${k.hash()} ${k.cmp(k)} ${k.finalize()} ${k.copy()} ${s.has(k)} ${s} ${q} ${q.includes(k)}`)
+}

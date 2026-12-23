@@ -1,0 +1,40 @@
+import { state, getState, setState, Pub, isGo, go } from "./lib"
+let name = "n"
+let total = 0
+fn getName(): string { return "f" + name }
+fn setName(value: string) { name = value }
+fn getTotal(): int { return total }
+fn setTotal(n: int) { total = n }
+enum Color { Red, Green }
+impl Color {
+  fn max(self, other: Color): Color { return Color.Red }
+  fn min(self, other: Color): Color { return Color.Green }
+  fn clamp(self, a: Color, b: Color): int { return 4 }
+  fn name(self): string { return "n" }
+  fn ordinal(self): int { return 40 }
+  fn compareTo(self, other: Color): int { return 41 }
+  fn hashValue(self): int { return 42 }
+  fn rawValue(self): int { return 43 }
+  fn getDeclaringClass(self): int { return 43 }
+  fn values(self): int { return 44 }
+  fn valueOf(self): int { return 45 }
+}
+type C = { class: string, id: int }
+impl C {
+  fn getClass(self): int { return 1 }
+}
+export fn runState() {
+  setName("q")
+  setTotal(4)
+  setState(9)
+  isGo()
+  print(`${getName()} ${name} ${getTotal()} ${total} ${getState()} ${state} ${go}`)
+  const c = Color.Green
+  print(`${c.max(c)} ${c.min(c)} ${c.clamp(c, c)} ${c.name()} ${c.ordinal()} ${c.compareTo(c)} ${c.hashValue()} ${c.rawValue()} ${c}`)
+  print(`${c.getDeclaringClass()} ${c.values()} ${c.valueOf()}`)
+  const x: C = { class: "a", id: 1 }
+  print(`${x} ${x.getClass()}`)
+  let p: Pub = { name: "z", items: [] }
+  p.setName("y")
+  print(`${p} ${p.getName()} ${p.getItems()}`)
+}

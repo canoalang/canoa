@@ -164,12 +164,14 @@ pub(crate) fn type_head(ir: &FileIr, declaration: &canoa_ir::TypeDecl) -> String
         format!("<{}>", parameters.join(", "))
     };
     let name = spell(&declaration.name);
+    let methods = methods(ir, &declaration.name);
     let fields = |fields: &[canoa_ir::FieldDecl]| {
         fields
             .iter()
             .map(|field| {
                 let ty = kotlin_type_in(ir, &ir.types[field.ty], &declaration.type_params);
-                format!("var {}: {ty}", spell(&field.name))
+                let names = fields.iter().map(|field| &field.name);
+                format!("{}: {ty}", property(&field.name, names, &methods))
             })
             .collect::<Vec<_>>()
             .join(", ")
@@ -242,9 +244,64 @@ fn holder_name(ir: &FileIr, func: &Func) -> String {
     format!("cn_holder_{owner}{}{parameters}", raw(&func.name))
 }
 
-fn member_spell(name: &Name) -> String {
+/// Whether the enum is an `enum class`: no payload and no type parameter (`targets/kotlin.md`, section 5.2).
+fn enum_class(declaration: &canoa_ir::TypeDecl) -> bool {
+    matches!(&declaration.kind, canoa_ir::DeclKind::Enum { variants, .. }
+        if declaration.type_params.is_empty() && variants.iter().all(|variant| variant.fields.is_empty()))
+}
+
+/// The names of the member functions of a type on the JVM.
+fn methods(ir: &FileIr, name: &Name) -> Vec<String> {
+    let mut names = Vec::new();
+    for item in &ir.items {
+        if let ItemKind::Fn(func) = &item.kind
+            && func.method
+            && func
+                .owner
+                .is_some_and(|owner| ir.decls[owner].name == *name)
+        {
+            names.push(raw(&func.name));
+            names.push(canoa_base::native_camel_name(&raw(&func.name)));
+        }
+    }
+    names
+}
+
+/// The start of a property of a constructor. `@JvmField` stands on a property whose getter or setter would have the
+/// JVM name of a member function or of an accessor of another property (`targets/kotlin.md`, section 5.1).
+pub(crate) fn property<'a>(
+    name: &Name,
+    mut others: impl Iterator<Item = &'a Name>,
+    methods: &[String],
+) -> String {
+    let accessors = |name: &Name| {
+        let name = raw(name);
+        match name.strip_prefix("is") {
+            Some(rest) if !rest.starts_with(|c: char| c.is_ascii_lowercase()) => {
+                [format!("set{rest}"), name]
+            }
+            _ => {
+                let mut chars = name.chars();
+                let first = chars.next().map(|c| c.to_ascii_uppercase());
+                let name = first.into_iter().chain(chars).collect::<String>();
+                [format!("set{name}"), format!("get{name}")]
+            }
+        }
+    };
+    let own = accessors(name);
+    let clash = own.iter().any(|own| methods.contains(own))
+        || others.any(|other| other != name && accessors(other).iter().any(|n| own.contains(n)));
+    format!(
+        "{}var {}",
+        if clash { "@JvmField " } else { "" },
+        spell(name)
+    )
+}
+
+/// `enum_class`: the function is a member of an `enum class`.
+fn member_spell(name: &Name, enum_class: bool) -> String {
     let text = raw(name);
-    if matches!(text.as_str(), "equals" | "hashCode" | "toString") {
+    if canoa_base::kotlin_member_reserved(&text, enum_class) {
         format!("cn_{text}")
     } else {
         spell(name)
@@ -742,10 +799,10 @@ fn member_names(ir: &FileIr) -> FxHashSet<String> {
     for item in &ir.items {
         match &item.kind {
             ItemKind::Fn(func) if func.owner.is_some() => {
-                names.insert(member_spell(&func.name));
+                names.insert(member_spell(&func.name, false));
             }
             ItemKind::State(cell) if cell.owner.is_some() => {
-                names.insert(member_spell(&cell.name));
+                names.insert(member_spell(&cell.name, false));
             }
             _ => {}
         }
@@ -1014,6 +1071,7 @@ impl Printer<'_> {
             }
             return;
         }
+        let methods = methods(self.ir, &declaration.name);
         let has_methods = self.ir.items.iter().any(|item| {
             matches!(&item.kind, ItemKind::Fn(func) if func.owner == Some(id) && func.method)
         });
@@ -1079,8 +1137,12 @@ impl Printer<'_> {
                                     w.text(", ");
                                 }
                                 w.text(&format!(
-                                    "var {}: {}",
-                                    spell(&field.name),
+                                    "{}: {}",
+                                    property(
+                                        &field.name,
+                                        variant.fields.iter().map(|field| &field.name),
+                                        &methods
+                                    ),
                                     self.type_name(self.ty(field.ty))
                                 ));
                             }
@@ -1147,8 +1209,12 @@ impl Printer<'_> {
                 w.text(", ");
             }
             w.text(&format!(
-                "var {}: {}",
-                spell(&field.name),
+                "{}: {}",
+                property(
+                    &field.name,
+                    fields.iter().map(|field| &field.name),
+                    &methods
+                ),
                 self.type_name(self.ty(field.ty))
             ));
         }
@@ -1177,8 +1243,8 @@ impl Printer<'_> {
     fn fn_name(&self, func: &Func) -> String {
         if func.vis == Vis::Public {
             format!("cn_b_{}", raw(&func.name))
-        } else if func.owner.is_some() {
-            member_spell(&func.name)
+        } else if let Some(owner) = func.owner {
+            member_spell(&func.name, func.method && enum_class(&self.ir.decls[owner]))
         } else {
             spell(&func.name)
         }
@@ -1759,7 +1825,7 @@ impl Printer<'_> {
                     _ => "val",
                 };
                 let state_name = if cell.owner.is_some() {
-                    member_spell(&cell.name)
+                    member_spell(&cell.name, false)
                 } else {
                     spell(&cell.name)
                 };
@@ -2321,7 +2387,7 @@ impl Printer<'_> {
                 (Some(owner), name, false, _) => {
                     let decl = &self.ir.decls[owner];
                     let owner_text = spell(decl.local_name.as_ref().unwrap_or(&decl.name));
-                    format!("{owner_text}.{}", member_spell(name))
+                    format!("{owner_text}.{}", member_spell(name, false))
                 }
                 (None, name, lazy, _) => {
                     if let Root::State(ItemRef::Other(id)) = place.root
