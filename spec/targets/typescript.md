@@ -1744,7 +1744,7 @@ The printer writes the function on several lines, as every function (section 19.
 | 9 to 12, the end | `cn_end` sets `process.exitCode` to the status, or 70 after an unobserved trap; the timer is cleared when `main` has returned and `live` is 0 |
 
 1. `cn_start(true)` arms the keep-alive timer `setInterval(cn_noop, 2147483647)` at once; `cn_start(false)` arms it only when a task is spawned. `cn_spawn` arms it whenever `live` goes from 0 to 1 and it is not armed. This is the rule of ASY6 and of `../language/execution.md`, section 3.6, step 5. Before the first `spawn` under a `main` that is not `async`, only synchronous code of `main` runs, so the timer cannot keep anything alive, and `cn_end` clears it at the end of `main` when `live` is 0. So TypeScript does not read whether the program uses async, and `EmitOptions::uses_async` is false on TypeScript. (CD-ts-31)
-2. The terminal test uses `isatty(1)` of `node:tty`, not `process.stdout.isTTY`: reading `process.stdout` makes Node create the stream object, which can switch a pipe to non-blocking mode. The test is the one of STR7: made one time, when `cn_main` starts. It first asks `fstatSync(1)` of `node:fs`, which `print` needs in any case: only a character device can be a terminal, so a program whose output is a file or a pipe never loads `node:tty`. When `fstatSync` throws, `isatty(1)` decides. (CD-ts-32)
+2. The terminal test uses `isatty(1)` of `node:tty`, not `process.stdout.isTTY`: reading `process.stdout` makes Node create the stream object, which can switch a pipe to non-blocking mode. The test is the one of STR7: made one time, when `cn_main` starts. It first asks `fstatSync(1)` of `node:fs`, which `print` needs in any case: only a character device can be a terminal, so a program whose output is a file or a pipe never loads `node:tty`. When `fstatSync` throws, `isatty(1)` decides. On Bun, where `print` does not use `node:fs`, the test is `process.binding("tty_wrap").isTTY(1)`, which loads no module; a host with no such binding takes the test above. (CD-ts-32, CD-ts-60)
 3. The runtime installs no handler for `SIGINT` or `SIGTERM` (`../language/execution.md`, section 3.8).
 4. `process.exit(code)` prints `cn_exit(code)`: a code outside `0..=255` is the conversion trap; otherwise the runtime flushes standard output and calls `process.exit(code)`.
 
@@ -1770,6 +1770,7 @@ Under Vite and under the Bun loader the specifier is `./main.cn`. The scratch ho
 5. `cn_flush` writes the buffer with one write. The write calls `fs.writeSync(fd, bytes)` until every byte is written. On `EAGAIN` (standard output is a full pipe in non-blocking mode) it waits 1 ms with `Atomics.wait` on a private `Int32Array` and writes again. Any other error ends the write and is ignored (STR7; ERR3, point 5).
 6. **`RtOp::Flush`** prints the statement `if (cn_outSize !== 0) cn_flush();` before the statement of each `extern fn` call (`../toolchain/ir.md`, section 7.4; STR7; lead decision L2). `cn_outSize` is an exported live binding of the runtime. With an empty buffer the statement is one length test. (CD-ts-33)
 7. The flush points of `../language/execution.md`, section 3.7 are: the microtask of rule 4; before a trap line (`cn_mainTrap`, `cn_lost`, the test trap); `cn_exit`; the `exit` handler of the process; the end of the test program; each `print` on a terminal (by rule 3); each `RtOp::Flush`.
+8. **On Bun** (the global `Bun` exists) the buffer is one string and the write is `console.log(text)`. `node:fs` takes 3.5 MB of memory there and `node:tty` 2.4 MB, so a program that only prints loads neither. The buffer holds fewer than 21,845 UTF-16 units, and a unit is at most 3 bytes, so the bound of rule 4 holds; a text of 21,845 units or more is written at once, after the flush. `console.log` of Bun with one text writes it as it is (a `%` has no meaning), writes to the descriptor before it returns, waits for a full pipe, and ignores an error. A trap line and the other lines of standard error use `fs.writeSync(2, bytes)` of rule 5. (CD-ts-60)
 
 The flush before a wait and the write on `EAGAIN` were run as prototypes on Bun 1.4 and Node 26.14.0 (section 19.5): a line printed before `await cn_sleep(300)` reached a pipe 300 ms before the next line, and 2,020,000 bytes written to a non-blocking pipe with a slow reader arrived complete and in order after 690 to 695 (Bun) and 632 to 633 (Node) `EAGAIN` waits in two runs.
 
@@ -2002,7 +2003,7 @@ function cn_writeErr(line: string): void {
 }
 ```
 
-`cn_flat` keeps the result of the read that flattens a rope (`../language/numbers-and-text.md`, section 11.6). `cn_quote` is the inner text of a `string`, and `cn_quoteChar` (section 12.8) is the inner text of a `char` (STR7; `$Quote`). The output rules are section 11.3.
+`cn_flat` keeps the result of the read that flattens a rope (`../language/numbers-and-text.md`, section 11.6). `cn_quote` is the inner text of a `string`, and `cn_quoteChar` (section 12.8) is the inner text of a `char` (STR7; `$Quote`). The output rules are section 11.3; on Bun `cn_print` and `cn_flush` first take the path of its rule 8.
 
 ### 12.4 Traps, limits and errors
 
@@ -2934,7 +2935,7 @@ The platform is the `platform` of the `ts` target in `canoa.json`. Only the line
 | Platform | `cn_server` | Standard output | Trap | Run here |
 | --- | --- | --- | --- | --- |
 | `node` | `true` | `fs.writeSync(1, bytes)` through the buffer of section 11.3 | the line on standard error, exit status 70 | verified on Node 26.14.0 |
-| `bun` | `true` | the same | the same | verified on Bun 1.4 |
+| `bun` | `true` | `console.log(text)` through the buffer of section 11.3, rule 8 | the same | verified on Bun 1.5 |
 | `deno` | `true` | the same, through `process` of the Node compatibility of Deno | the same | not verified here |
 | `browser` | `false` | `console.log(text)` for each line | the line on the console; no exit status | not verified here |
 
@@ -3585,6 +3586,7 @@ Each row is a point that the decisions and the foundation chapters leave open, w
 | CD-ts-58 | The order of a generated file: the header line, the imports, the re-exports, the raw blocks, the items, `cn_check`, the export lines of the name table and of the ERR5 wrappers (`export { cn_x_<name> as <name> };`). | A fixed place for each part keeps the output byte-stable (TOOL12). | 3.6 |
 
 | CD-ts-59 | An import alias of another module's host-form extern keeps the native export name on the left and the local alias on the right; a Result wrapper is imported from the declaring module. | Import aliases name resolved items; the native host export keeps its own spelling (FFI2). | 5.7 |
+| CD-ts-60 | On Bun `print` writes with `console.log`, and the terminal test is `isTTY(1)` of `process.binding("tty_wrap")`. | A program that prints one line used 24.9 MB with `node:fs`, 23.2 MB with `console.log`, and the hand-written program 21.2 MB: 1.17 and 1.09 against the limit of 1.1. Order, flush points and bytes are the same. | 11.1, 11.3 |
 
 ## 21. Problems in the decisions and chapters
 
