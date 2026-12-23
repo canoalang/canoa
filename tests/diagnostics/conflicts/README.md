@@ -352,7 +352,7 @@ modes; the full run area passes (1,289 cases), with 678 check cases and diagnost
 
 ## C14 — The derived-list workload cannot fuse under the chain rule
 
-[benchmarks/derived-list](../../benchmarks/derived-list/main.cn) runs
+[benchmarks/derived-list](../../../benchmarks/derived-list/main.cn) runs
 `items.filter((it) => (it.qty + round) % 3 == 0).reduce((sum, it) => sum + it.id, 0)`
 with the time budget 1.5. Both lambdas add `int` values.
 [ir §10.2.10](../../../spec/toolchain/ir.md) makes a chain node with the end

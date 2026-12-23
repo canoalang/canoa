@@ -1,6 +1,6 @@
 //! References and rename: lookups in the name index (editors and LSP, section 3.10).
 use super::*;
-use crate::names::{Entry, Name, at, family, names};
+use crate::names::{Entry, Name, at, family, joined, names};
 use canoa_base::{Encoding, LineIndex, Severity};
 use canoa_check::{ItemKind, RawText};
 
@@ -117,14 +117,21 @@ fn subject(
             ));
         }
         Name::Def(def) => {
-            let sig = sigs.defs.get(def).ok_or("The declaration has an error.")?;
-            let alias = *sig.name != *text
+            let joined = joined(sigs);
+            let others = joined.iter().filter(|(_, one)| *one == def);
+            let defs: Vec<_> = (std::iter::once(def).chain(others.map(|(other, _)| other)))
+                .filter_map(|def| Some((def, sigs.defs.get(def)?)))
+                .collect();
+            if defs.is_empty() {
+                return Err("The declaration has an error.".into());
+            }
+            let alias = defs.iter().all(|(_, sig)| *sig.name != *text)
                 && here.iter().any(|entry| {
                     entry.role == Role::ImportAlias
                         && entry.name.as_ref() == Some(&name)
                         && written(entry.span) == text
                 });
-            if !alias {
+            for (def, sig) in defs.iter().filter(|_| !alias) {
                 if def.file.is_declaration() {
                     return standard();
                 }
@@ -135,6 +142,7 @@ fn subject(
                     native: Some(inline),
                     ..
                 } = &sig.kind
+                    && *sig.name == *text
                     && (snapshot.project().targets.iter())
                         .any(|target| !inline.contains(&target.target))
                 {
@@ -735,6 +743,64 @@ import { area, Shape as Form, most, Point } from "./shapes"
 print(area(form) + most + shapes.most + total)
 export const most = 10
 "##;
+
+    /// A name that two `#if` branches import from different modules is one name with both declarations.
+    #[test]
+    fn a_name_of_two_branches_is_renamed_with_its_declarations() {
+        let main = "#if (ts) {\n  import { save } from \"./web\"\n} #else {\n  import { save } from \"./app\"\n}\nexport fn main() { save(1) }\n";
+        let web = "export fn save(value: int) { print(value) }\n";
+        let app = "export fn save(value: int) { print(value + 1) }\n";
+        let other = "import { save } from \"./web\"\nexport fn more() { save(2) }\n";
+        let mut workspace = project(&[
+            ("src/main.cn", main),
+            ("src/web.cn", web),
+            ("src/app.cn", app),
+            ("src/other.cn", other),
+        ]);
+        for (path, needle) in [
+            ("src/main.cn", "main() { save"),
+            ("src/main.cn", "import { save"),
+            ("src/web.cn", "fn save"),
+            ("src/app.cn", "fn save"),
+            ("src/other.cn", "more() { save"),
+        ] {
+            let (snapshot, built) = check(&mut workspace);
+            let id = snapshot.file(path).unwrap();
+            let file = built.files.iter().find(|file| file.file == id).unwrap();
+            let offset = (file.hir.text.find(needle).unwrap() + needle.len()) as u32;
+            let found = references(&snapshot, &built, file, offset);
+            assert_eq!(found.len(), 7, "{path} {needle}: {found:?}");
+            let changed = lines(&mut workspace, path, needle, "store").unwrap();
+            assert_eq!(changed.len(), 7, "{path} {needle}: {changed:?}");
+        }
+        // One of the two is an alias: the exported name behind it stays.
+        let main = main.replace("save } from \"./app\"", "persist as save } from \"./app\"");
+        let app = app.replace("save", "persist");
+        workspace.set_text("src/main.cn", main.into());
+        workspace.set_text("src/app.cn", app.into());
+        let changed = lines(&mut workspace, "src/main.cn", "main() { save", "store").unwrap();
+        assert_eq!(
+            changed,
+            [
+                "import { store } from \"./web\"",
+                "import { persist as store } from \"./app\"",
+                "export fn main() { store(1) }",
+                "import { store } from \"./web\"",
+                "export fn more() { store(2) }",
+                "export fn store(value: int) { print(value) }",
+            ]
+        );
+        let changed = lines(&mut workspace, "src/app.cn", "fn persist", "keep").unwrap();
+        assert_eq!(changed.len(), 2, "{changed:?}");
+        // A module alias of two branches changes in both.
+        let main = "#if (ts) {\n  import * as m from \"./web\"\n} #else {\n  import * as m from \"./app\"\n}\nexport fn main() { m.save(1) }\n";
+        workspace.set_text("src/main.cn", main.into());
+        workspace.set_text("src/app.cn", web.into());
+        let changed = lines(&mut workspace, "src/main.cn", "main() { m", "store").unwrap();
+        assert_eq!(changed.len(), 3, "{changed:?}");
+        let changed = lines(&mut workspace, "src/main.cn", "m.save", "store").unwrap();
+        assert_eq!(changed.len(), 5, "{changed:?}");
+    }
 
     #[test]
     fn a_rename_that_would_change_the_meaning_is_refused() {

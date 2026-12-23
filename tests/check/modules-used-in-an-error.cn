@@ -1,0 +1,10 @@
+// An import that code with an error names is used, so `canoa fix` keeps it.
+import * as json from "std:json"
+import * as http from "std:http"
+import * as unused from "std:json" //~ unused-import
+
+export fn main() {
+  print(json.missing(1)) //~ name-not-exported
+  const answer: http.Missing = 1 //~ name-not-exported
+  print(answer)
+}

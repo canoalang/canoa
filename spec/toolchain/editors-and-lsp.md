@@ -411,7 +411,7 @@ References, rename and semantic tokens read one index of names: for each entry o
 
 **One name.** Two occurrences have the same name when they name the same local, declaration, field, variant, payload field, type parameter, module, label or foreign name. These cases need a rule (CD-editors-56):
 
-- The declarations of one name in branches of `#if` that exclude each other are one name.
+- The declarations of one name in branches of `#if` that exclude each other are one name. So are the declarations of different modules that one file binds to one name by the imports of such branches (`../language/interop.md`, section 7.3, rule 2): a rename changes all that have the text of the name.
 - The type parameters after `impl` are the type parameters of the type: an `impl` writes the same names.
 - An inline record type has no declaration. A field of it is the field with that name of each equal type, and of each instance of a generic type that it goes through, in the whole build unit.
 - An import alias and the exported name are one name with two texts.
