@@ -1,0 +1,10 @@
+[1, 2]
+[]
+Map { "a": [] }
+Set ["b"]
+null
+x
+null
+a [null, "a"]
+0
+Ok(null)

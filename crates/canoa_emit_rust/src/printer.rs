@@ -2835,9 +2835,18 @@ impl<'a> Body<'a> {
                             w.text(";");
                             return;
                         }
-                        if matches!(init.kind, ExprKind::Lit(Lit::Null))
+                        // A cell of a captured binding leaves it open as its value does.
+                        let value = match &init.kind {
+                            ExprKind::Call(call)
+                                if matches!(call.callee, Callee::Intrinsic(Intrinsic::CellNew)) =>
+                            {
+                                arg(call, 0)
+                            }
+                            _ => init,
+                        };
+                        if matches!(value.kind, ExprKind::Lit(Lit::Null))
                             || matches!(
-                                init.kind.callee(),
+                                value.kind.callee(),
                                 Some(Callee::Intrinsic(
                                     Intrinsic::MapConstruct | Intrinsic::SetConstruct
                                 ))

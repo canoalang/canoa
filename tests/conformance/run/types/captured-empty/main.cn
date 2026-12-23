@@ -1,0 +1,41 @@
+// A captured binding that starts as `null`, an empty map or an empty set, and is read before a first write.
+export fn main() {
+  let xs: int[]? = null
+  xs?.reverse()
+  const h0 = () => { print(xs) }
+  xs = [1, 2]
+  h0()
+  let m: Map<string, string[]> = Map()
+  const v = m.get("a")
+  if (v != null) { print(v[0].count()) }
+  let q = m.get("a") ?? []
+  q.reverse()
+  print(q)
+  for (const [k, xs] of m) { print(k.count() + xs[0].count()) }
+  const h = () => { print(m) }
+  m.set("a", [])
+  h()
+  let s: Set<string> = Set()
+  for (const k of s) { print(k.count()) }
+  const h2 = () => { print(s) }
+  s.add("b")
+  h2()
+  let o: string? = null
+  print(o?.count())
+  if (o != null) { print(o.count()) }
+  const h3 = () => { print(o) }
+  o = "x"
+  h3()
+  let x: string? = null
+  let y: string?[] = [null]
+  print(y[0]?.count())
+  const h4 = () => { print(`${x} ${y}`) }
+  x = "a"
+  y.push(x)
+  h4()
+  let r: Result<string?, int[]> = .Err([])
+  if (r is .Err) { print(r.error.length) }
+  const h5 = () => { print(r) }
+  r = .Ok(null)
+  h5()
+}
