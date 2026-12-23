@@ -12,6 +12,6 @@ export fn main() {
   const wrap: (x: int) => i32 = i32.wrap
   print(reader.read(1.5))
   print(wrap(wraps.length))
-  print(int.from) //~ type-as-value
+  print(int.from) //~ unknown-member
   print(Level.Low is .High)
 }
