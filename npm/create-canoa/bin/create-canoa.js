@@ -44,7 +44,7 @@ try {
   process.exit(2);
 }
 let added = [];
-if (process.stdin.isTTY) {
+if (process.stdin.isTTY && !args.includes("--help")) {
   try {
     added = await ask();
   } catch {
