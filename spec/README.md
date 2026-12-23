@@ -278,6 +278,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-types-79 | 11.1 | `self` and `&self` stand only as the first parameter of a function of an `impl` ... |
 | CD-types-80 | 4.4, 10.1 | A generic type or function that comes back to itself with larger type arguments each time is the error `growing-type-arguments` ... |
 | CD-types-81 | 4.10, 6.4 | A foreign argument whose parameter type holds a type parameter takes the type that the expected type of the call gives to the parameter ... |
+| CD-types-82 | 1.1, 5.2, 5.3 | `Map()` and `Set()` without type arguments are context forms, as `[]` is ... |
 
 ### language/values-and-ownership.md
 

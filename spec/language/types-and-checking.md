@@ -51,7 +51,7 @@ These terms have one meaning in this chapter.
 - **Expected type.** The type that the context of an expression asks for, or none (TYP8). Section 6.2 lists the contexts that give one.
 - **Found type.** The type that the checker gives an expression.
 - **Fits.** A type `A` fits a type `B` when `A` and `B` are the same type (section 4.3), when `A` is `never` or `{error}`, when `B` is `{error}`, or when an implicit conversion of section 5.1 turns a value of `A` into a value of `B`.
-- **Context form.** An expression that has no type without an expected type: a number literal (with a `-` in front of it, NUM4), the literal `null`, the empty array literal `[]`, a leading-dot form `.V` or `.V(...)`, and a lambda with a parameter that has no written type. Every other expression is a **standalone form**.
+- **Context form.** An expression that has no type without an expected type: a number literal (with a `-` in front of it, NUM4), the literal `null`, the empty array literal `[]`, the empty collections `Map()` and `Set()` without type arguments, a leading-dot form `.V` or `.V(...)`, and a lambda with a parameter that has no written type. Every other expression is a **standalone form**.
 - **Place.** An expression that names storage (section 7.1).
 - **Path.** A root binding followed by zero or more field steps (TYP9; section 8.1).
 - **Shared variable.** The definition of VAL1. **Direct lambda** and **lambda value**: the classes of VAL7. All three are syntax: they read no fact.
@@ -630,6 +630,7 @@ Where `A` does not fit `B`, the error is `type-mismatch`, or one of these errors
 | `true`, `false` | `bool` |
 | `null` | with an expected optional type `E`: `E`; in a foreign argument position: a foreign value; with the expected type `{error}`: `{error}` (section 2.2); with no expected type: the error `null-no-type`, "Cannot tell the type of `null`. Write the type: `let name: string? = null`" (CD-types-32); with any other expected type: `type-mismatch`. The operand `null` of `==` and `!=` is not typed by this row (section 6.6). |
 | `[]` | with an expected type `T[]` or `T[]?`: `T[]` (section 6.7); with an expected `Set` or `Map`: the error `array-for-collection`, whose fix writes `Set()` or `Map()` (CD-types-33); with the expected type `{error}`: `{error}`; with no expected type: `empty-array-no-type` (TYP5) |
+| `Map()`, `Set()` | with an expected `Map<K, V>` or `Set<T>`, or the optional of one: that type without its `?`; with the expected type `{error}`: `{error}`; else the error `cannot-infer`, whose text writes `Map<K, V>()` or `Set<T>()` (CD-types-82) |
 
 ### 5.3 The join of several expressions
 
@@ -648,13 +649,14 @@ The **join** gives one type to several expressions that must have one type. The 
 1. Type each standalone form with no expected type, and let `J = joinTypes` of their types. If that join fails, the join fails.
 2. If `J` is `{error}`, type each context form with the expected type `{error}` (section 2.2). The result is `{error}`.
 3. If `J` is none and there is no context form, the result is `never`: every expression has the type `never`.
-4. If `J` is none, each context form is a number literal or `null`, and at least one is a number literal: `J` is `float` when a literal has `.` or an exponent, else `int`. If `J` is still none, report the error of the first context form that is not a number literal (`null-no-type`, `empty-array-no-type`, `variant-no-type`, `lambda-parameter-type`). The result is `{error}`, and the join does not fail.
+4. If `J` is none, each context form is a number literal or `null`, and at least one is a number literal: `J` is `float` when a literal has `.` or an exponent, else `int`. If `J` is still none, report the error of the first context form that is not a number literal (`null-no-type`, `empty-array-no-type`, `cannot-infer` of `Map()` and `Set()`, `variant-no-type`, `lambda-parameter-type`). The result is `{error}`, and the join does not fail.
 5. If `J` without its outer `?` is `int` and a context form is a number literal with `.` or an exponent, `int` becomes `float` in `J`: `[n, 0.5]` with `n: int` is a `float[]` (TYP5), and `c ? n : 0.5` is a `float`.
 6. If a context form is `null` and `J` is a Canoa type that is not optional, `J` becomes `J?`. In a generic body, when `J` is now `U?` for a type parameter `U` of the enclosing declaration that can be bound to an optional type (section 10.4), the join is the error `optional-of-type-parameter` at the expression whose type it gives, unless the value of that expression is dropped (section 4.6, point 6). The result is then `{error}`, and each context form is typed with the expected type `{error}`, as in step 2. The join does not fail, so `[u, null]` is not a tuple (section 6.7).
 7. **Trial.** Each context form must accept `J`. The trial reports no diagnostic:
    - a number literal accepts `J` when `J` without its outer `?` is a number type; step 8 then checks its range (section 5.2, point 2), so `c ? x : 300` with `x: u8` is `literal-out-of-range`;
    - `null` accepts an optional `J`;
    - `[]` accepts `J` when `J` without its outer `?` is an array type;
+   - `Map()` and `Set()` accept `J` when `J` without its outer `?` is a `Map` or a `Set`;
    - `.V` and `.V(...)` accept `J` when `J` without its outer `?` is an enum with the variant `V`;
    - a lambda accepts `J` when `J` without its outer `?` is a function type with at least as many parameters as the lambda.
 
@@ -1924,4 +1926,5 @@ These rules are chapter decisions: the decisions do not fix them, and this chapt
 | CD-types-79 | `self` and `&self` stand only as the first parameter of a function of an `impl`; elsewhere they are the error `self-position`. | 11.1 |
 | CD-types-80 | A generic type or function that comes back to itself with larger type arguments each time is the error `growing-type-arguments`; every other form of generic recursion is legal (the proposal of O15). | 4.4, 10.1 |
 | CD-types-81 | A foreign argument whose parameter type holds a type parameter takes the type that the expected type of the call gives to the parameter; a type that only another argument gives does not count, because no Canoa type is written then. | 4.10, 6.4 |
+| CD-types-82 | `Map()` and `Set()` without type arguments are context forms, as `[]` is: they take their type from an optional `Map` or `Set`, from the payload of a variant and from a join. So `groups.get(k) ?? Map()` and `r.tags = Set()` with `tags?: Set<string>` need no type arguments. | 1.1, 5.2, 5.3 |
 

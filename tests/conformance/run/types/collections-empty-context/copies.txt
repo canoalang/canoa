@@ -1,0 +1,5 @@
+main.cn:7:18  copy  param-stored  one T  x
+main.cn:17:15  copy  cannot-move  one Map<string, int>?  mm.get("a")
+main.cn:21:13  copy  cannot-move  one Set<int>?  ss.get(1)
+main.cn:24:37  copy  used-later  a map of int to int  i
+4 copies: used-later 1, cannot-move 2, param-stored 1

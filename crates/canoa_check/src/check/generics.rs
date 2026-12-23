@@ -553,6 +553,7 @@ impl BodyCheck<'_, '_> {
 
     pub(super) fn generic_context_form(&self, expression: ExprId) -> bool {
         if self.empty_array(expression)
+            || self.empty_collection(expression)
             || self.needs_variant_context(expression)
             || matches!(
                 self.body.exprs[expression],
@@ -562,9 +563,13 @@ impl BodyCheck<'_, '_> {
             return true;
         }
         if let Expr::Call {
-            callee, ref args, ..
+            callee,
+            ref args,
+            ref type_args,
+            ..
         } = self.body.exprs[expression]
             && args.is_empty()
+            && type_args.is_empty()
             && let Some(Res::Def(def)) = self.out.res[callee]
             && matches!(&self.sigs.defs[&def].kind, DefKind::Fn { type_params, .. } if !type_params.is_empty())
         {
