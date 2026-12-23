@@ -18,7 +18,7 @@ mod lints;
 mod loops;
 mod matching;
 mod names;
-pub(crate) use names::lexical_names;
+pub(crate) use names::{Scopes, lexical_names};
 mod narrow;
 mod records;
 mod regex;
@@ -866,7 +866,7 @@ impl<'a> Checker<'a> {
                 check.out.locals[self_local] = self_ty;
                 check.declared[self_local.index()] = true;
                 let self_sym = body.locals[self_local].name;
-                check.scopes[0].insert(self_sym, self_local);
+                check.scopes.insert(self_sym, self_local);
             }
             let parameters =
                 fn_def
@@ -1111,59 +1111,31 @@ impl<'a> Checker<'a> {
     }
 }
 fn empty_body(body: &Body, error: TypeId) -> BodyTypes {
-    let mut exprs = IdVec::new();
-    let mut res = IdVec::new();
-    let mut chains = IdVec::new();
-    for _ in body.exprs.iter() {
-        exprs.push(error);
-        res.push(None);
-        chains.push(None);
-    }
-    let mut pats = IdVec::new();
-    for _ in body.pats.iter() {
-        pats.push(error);
-    }
-    let mut locals = IdVec::new();
-    for _ in body.locals.iter() {
-        locals.push(error);
-    }
+    let count = body.exprs.len();
     let mut blocks = IdVec::new();
     let entry = blocks.push(CfgBlock {
         events: Vec::new(),
         succ: Vec::new(),
     });
     BodyTypes {
-        store_narrowed: body.exprs.iter().map(|_| false).fold(
-            IdVec::new(),
-            |mut entries, value| {
-                entries.push(value);
-                entries
-            },
-        ),
-        narrowed: body
-            .exprs
-            .iter()
-            .map(|_| false)
-            .fold(IdVec::new(), |mut entries, value| {
-                entries.push(value);
-                entries
-            }),
-        chains,
-        uncoerced: exprs.clone(),
-        exprs,
-        pats,
+        store_narrowed: IdVec::filled(count, false),
+        narrowed: IdVec::filled(count, false),
+        chains: IdVec::filled(count, None),
+        uncoerced: IdVec::filled(count, error),
+        exprs: IdVec::filled(count, error),
+        pats: IdVec::filled(body.pats.len(), error),
         match_subjects: FxHashMap::default(),
         pattern_variants: FxHashMap::default(),
         variant_tests: FxHashMap::default(),
         narrowed_variants: FxHashMap::default(),
         pattern_fields: FxHashMap::default(),
-        locals,
+        locals: IdVec::filled(body.locals.len(), error),
         lambda_values: canoa_base::FxHashSet::default(),
         shared: canoa_base::FxHashSet::default(),
         called_values: Vec::new(),
         lent: Vec::new(),
         type_args: FxHashMap::default(),
-        res,
+        res: IdVec::filled(count, None),
         cfg: Cfg { blocks, entry },
     }
 }
@@ -1422,7 +1394,7 @@ impl Typing {
         for (id, expression) in body.exprs.iter() {
             record_arguments[id.index()] = matches!(expression, Expr::Record(_))
                 || narrow::expression_children(expression)
-                    .iter()
+                    .into_iter()
                     .any(|child| record_arguments[child.index()]);
         }
         Self {
@@ -1553,7 +1525,7 @@ struct BodyCheck<'a, 'b> {
     flow: Option<narrow::Flow>,
     control: Option<narrow::Control>,
     unreachable: Vec<Span>,
-    scopes: Vec<FxHashMap<Symbol, LocalId>>,
+    scopes: Scopes,
     /// The uses of a local above the end of its declaration, each with the local.
     early_names: FxHashMap<ExprId, LocalId>,
     /// The type of the entries of a `Map(...)` whose pairs have two parts of one type.
@@ -1679,7 +1651,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             flow: None,
             control: None,
             unreachable: Vec::new(),
-            scopes: vec![FxHashMap::default()],
+            scopes: Scopes::new(),
             early_names: FxHashMap::default(),
             map_pairs: FxHashMap::default(),
             declared: vec![false; n],
@@ -2700,7 +2672,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 _ => None,
             }
         } else {
-            self.scopes.iter().rev().find_map(|s| s.get(&name)).copied()
+            self.scopes.get(name)
         };
         if let Some(local) = local {
             self.typing.read_local(local, id);
@@ -3080,10 +3052,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         let used = |name: &str| {
             text.split(|c: char| !c.is_alphanumeric() && c != '_')
                 .any(|word| word == name)
-                || self
-                    .scopes
-                    .iter()
-                    .any(|scope| scope.keys().any(|symbol| self.name(*symbol) == name))
+                || self.scopes.names().any(|symbol| self.name(symbol) == name)
         };
         let name = std::iter::once("p".to_string())
             .chain((2..).map(|n| format!("p{n}")))
@@ -3625,7 +3594,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         let mut candidates: Vec<_> = self.sigs.scopes.get(&self.file).into_iter().flat_map(|scope| scope.iter())
             .filter_map(|(name, bindings)| match bindings.first() {
                 Some(Binding::Def(def)) if self.enum_values_supported(*def) && matches!(&self.sigs.defs[def].kind, DefKind::Enum { variants, .. } if variants.iter().any(|item| item.name.as_ref() == variant))
-                    && !self.scopes.iter().any(|scope| scope.keys().any(|local| self.name(*local) == name.as_ref())) => Some((name.to_string(), *def)),
+                    && !self.scopes.names().any(|local| self.name(local) == name.as_ref()) => Some((name.to_string(), *def)),
                 _ => None,
             }).collect();
         candidates.sort();
@@ -3735,7 +3704,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
     ) -> TypeId {
         let word = self.name(name).to_owned();
         if let Expr::Name(owner) = self.body.exprs[receiver]
-            && !self.scopes.iter().any(|scope| scope.contains_key(&owner))
+            && !self.scopes.contains(owner)
             && let Some(Binding::Def(def)) = self
                 .sigs
                 .scopes
@@ -3856,7 +3825,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             };
         }
         let static_type = if let Expr::Name(qual) = self.body.exprs[receiver]
-            && !self.scopes.iter().any(|scope| scope.contains_key(&qual))
+            && !self.scopes.contains(qual)
             && !matches!(self.out.res[receiver], Some(Res::Local(_)))
             && !self.sigs.hides_type(self.file, self.name(qual))
         {
@@ -4470,7 +4439,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         };
         let name = self.name(symbol);
         names.contains(&name)
-            && !self.scopes.iter().any(|scope| scope.contains_key(&symbol))
+            && !self.scopes.contains(symbol)
             && self
                 .sigs
                 .scopes
@@ -4826,11 +4795,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         })
     }
     fn user_function_for_value(&self, word: &str) -> Option<DefId> {
-        if self
-            .scopes
-            .iter()
-            .any(|scope| scope.keys().any(|sym| self.name(*sym) == word))
-        {
+        if self.scopes.names().any(|sym| self.name(sym) == word) {
             return None;
         }
         match self.sigs.scopes.get(&self.file)?.get(word)?.first() {
@@ -4890,7 +4855,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         };
         if self.name(owner) != "Array"
             || self.name(name) != "filled"
-            || self.scopes.iter().any(|scope| scope.contains_key(&owner))
+            || self.scopes.contains(owner)
             || matches!(self.out.res[receiver], Some(Res::Local(_)))
         {
             return None;
@@ -5307,7 +5272,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         let expected = expected.or_else(|| self.partial_result_type(id));
         if let Expr::Name(name) = self.body.exprs[callee]
             && matches!(self.name(name), "Map" | "Set" | "TextWriter")
-            && !self.scopes.iter().any(|scope| scope.contains_key(&name))
+            && !self.scopes.contains(name)
             && self
                 .sigs
                 .scopes
@@ -6878,11 +6843,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 self.set_local_type(local, ty);
                 return;
             }
-            let previous = self
-                .scopes
-                .last_mut()
-                .expect("a block scope")
-                .insert(name, local);
+            let previous = self.scopes.insert(name, local);
             if let Some(first) = previous {
                 let line = self.hir.lines.line(self.spans.locals[first].start) + 1;
                 let mut d = diag(
@@ -6907,7 +6868,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
     }
     fn block(&mut self, stmts: &[StmtId], new_scope: bool) -> TypeId {
         if new_scope {
-            self.scopes.push(FxHashMap::default());
+            self.scopes.push();
         }
         let mut leaves = false;
         for &id in stmts {
@@ -7416,7 +7377,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                     return false;
                 }
                 self.loops.push(label);
-                self.scopes.push(FxHashMap::default());
+                self.scopes.push();
                 self.bind(pat, element, None);
                 self.block(&body, false);
                 if in_place {

@@ -38,6 +38,16 @@ impl<I: Idx, T> IdVec<I, T> {
         self.items.push(item);
         id
     }
+    /// `count` copies of one item.
+    pub fn filled(count: usize, item: T) -> Self
+    where
+        T: Clone,
+    {
+        IdVec {
+            items: vec![item; count],
+            id: PhantomData,
+        }
+    }
     pub fn len(&self) -> usize {
         self.items.len()
     }

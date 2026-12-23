@@ -1,37 +1,39 @@
 //! The expressions and the blocks inside a statement or an expression, in evaluation order.
-use canoa_base::IdVec;
+use canoa_base::{IdVec, Short};
 
 use crate::*;
 
-pub fn statement_values(statement: &Stmt) -> Vec<&Expr> {
+pub fn statement_values(statement: &Stmt) -> Short<&Expr> {
     match &statement.kind {
         StmtKind::Let {
             init: Some(value), ..
         }
         | StmtKind::Expr(value)
         | StmtKind::Drop(value)
-        | StmtKind::Return(Some(value)) => vec![value],
+        | StmtKind::Return(Some(value)) => Short::one(value),
         StmtKind::Assign { place, value, .. } => {
             place.indices().chain(std::iter::once(value)).collect()
         }
-        StmtKind::If { cond, .. } | StmtKind::While { cond, .. } => vec![cond],
-        StmtKind::ForRange { range, .. } => vec![&range.from, &range.to],
-        StmtKind::ForEach { over, .. } => vec![over],
-        StmtKind::Match { subject, .. } => vec![subject],
-        _ => Vec::new(),
+        StmtKind::If { cond, .. } | StmtKind::While { cond, .. } => Short::one(cond),
+        StmtKind::ForRange { range, .. } => Short::two(&range.from, &range.to),
+        StmtKind::ForEach { over, .. } => Short::one(over),
+        StmtKind::Match { subject, .. } => Short::one(subject),
+        _ => Short::default(),
     }
 }
 
-pub fn child_blocks(statement: &Stmt) -> Vec<&Block> {
+pub fn child_blocks(statement: &Stmt) -> Short<&Block> {
     match &statement.kind {
         StmtKind::ForEach { body, .. }
         | StmtKind::ForRange { body, .. }
         | StmtKind::While { body, .. }
         | StmtKind::Scope(body)
-        | StmtKind::Labeled { body, .. } => vec![body],
-        StmtKind::If { then, els, .. } | StmtKind::NativeIf { then, els, .. } => vec![then, els],
+        | StmtKind::Labeled { body, .. } => Short::one(body),
+        StmtKind::If { then, els, .. } | StmtKind::NativeIf { then, els, .. } => {
+            Short::two(then, els)
+        }
         StmtKind::Match { arms, .. } => arms.iter().map(|arm| &arm.body).collect(),
-        _ => Vec::new(),
+        _ => Short::default(),
     }
 }
 
@@ -83,11 +85,11 @@ pub fn filled_from<'a>(stmts: &'a [Stmt], types: &IdVec<TypeId, Type>) -> Option
     .then_some(over)
 }
 
-pub fn children(value: &Expr, conditional: bool) -> Vec<&Expr> {
+pub fn children(value: &Expr, conditional: bool) -> Short<&Expr> {
     match &value.kind {
-        ExprKind::Exit(Exit::Return(Some(value))) => vec![value],
-        ExprKind::Exit(_) => Vec::new(),
-        ExprKind::Foreign(op) => op.operands(),
+        ExprKind::Exit(Exit::Return(Some(value))) => Short::one(value),
+        ExprKind::Exit(_) => Short::default(),
+        ExprKind::Foreign(op) => op.operands().into_iter().collect(),
         ExprKind::FnRef(_, captures) => captures.iter().collect(),
         ExprKind::Call(call) => call.args.iter().flat_map(Arg::children).collect(),
         ExprKind::Record { fields, .. } => fields.iter().map(|field| &field.value).collect(),
@@ -100,32 +102,32 @@ pub fn children(value: &Expr, conditional: bool) -> Vec<&Expr> {
         | ExprKind::Spawn(operand)
         | ExprKind::Unary { operand, .. }
         | ExprKind::Unwrap { operand, .. }
-        | ExprKind::Is { operand, .. } => vec![operand],
-        ExprKind::Binary { lhs, rhs, .. } => vec![lhs, rhs],
+        | ExprKind::Is { operand, .. } => Short::one(operand),
+        ExprKind::Binary { lhs, rhs, .. } => Short::two(lhs, rhs),
         ExprKind::And(lhs, rhs) | ExprKind::Or(lhs, rhs) | ExprKind::Coalesce(lhs, rhs) => {
             if conditional {
-                vec![lhs, rhs]
+                Short::two(lhs, rhs)
             } else {
-                vec![lhs]
+                Short::one(lhs)
             }
         }
         ExprKind::Match { subject, arms, .. } => {
-            let mut values = vec![&**subject];
-            if conditional {
-                for arm in arms {
-                    values.extend(arm.guard.as_ref());
-                    if let ArmValue::Expr(value) = &arm.value {
-                        values.push(value);
-                    }
-                }
-            }
-            values
+            let arms = if conditional { &arms[..] } else { &[] };
+            std::iter::once(&**subject)
+                .chain(arms.iter().flat_map(|arm| {
+                    let value = match &arm.value {
+                        ArmValue::Expr(value) => Some(value),
+                        ArmValue::Leave(_) => None,
+                    };
+                    arm.guard.iter().chain(value)
+                }))
+                .collect()
         }
         ExprKind::Cond { cond, then, els } => {
             if conditional {
-                vec![cond, then, els]
+                Short::three(cond, then, els)
             } else {
-                vec![cond]
+                Short::one(cond)
             }
         }
         ExprKind::Template(template) => template
@@ -136,7 +138,7 @@ pub fn children(value: &Expr, conditional: bool) -> Vec<&Expr> {
                 _ => None,
             })
             .collect(),
-        ExprKind::Lit(_) => Vec::new(),
+        ExprKind::Lit(_) => Short::default(),
     }
 }
 

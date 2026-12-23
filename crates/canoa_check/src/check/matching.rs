@@ -272,7 +272,7 @@ impl BodyCheck<'_, '_> {
         let mut inferred_context = None;
         let mut result = self.table.put(TypeData::Never);
         for arm in order {
-            self.scopes.push(FxHashMap::default());
+            self.scopes.push();
             let (pattern, bindings) = self.check_pattern(arm.pat, ty);
             self.match_patterns.insert(arm.pat, pattern);
             let mut bindings: Vec<_> = bindings.into_values().collect();

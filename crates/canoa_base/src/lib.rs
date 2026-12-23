@@ -11,6 +11,7 @@ mod interner;
 mod line_index;
 mod native_names;
 mod par;
+mod short;
 mod span;
 pub mod ts_forms;
 
@@ -28,6 +29,7 @@ pub use native_names::{
 };
 pub use par::{STACK_SIZE, par_map};
 pub use rustc_hash::{FxHashMap, FxHashSet};
+pub use short::Short;
 pub use span::{FileId, Span};
 
 /// Swift enum cases lowercase their initial character, regardless of visibility (CD-swift-3).

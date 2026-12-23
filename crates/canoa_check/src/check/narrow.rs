@@ -2,7 +2,7 @@
 //! phis only for paths written in the loop. No edge stores a whole environment.
 use super::changes::Access;
 use super::*;
-use canoa_base::FxHashSet;
+use canoa_base::{FxHashSet, Short};
 
 type PathId = usize;
 type Version = usize;
@@ -2206,7 +2206,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
         self.flow
     }
 }
-pub(super) fn expression_children(expression: &Expr) -> Vec<ExprId> {
+pub(super) fn expression_children(expression: &Expr) -> Short<ExprId> {
     match expression {
         Expr::Template(parts) => parts
             .iter()
@@ -2229,7 +2229,7 @@ pub(super) fn expression_children(expression: &Expr) -> Vec<ExprId> {
         }
         | Expr::Is {
             value: receiver, ..
-        } => vec![*receiver],
+        } => Short::one(*receiver),
         Expr::Index {
             receiver, index, ..
         }
@@ -2238,7 +2238,7 @@ pub(super) fn expression_children(expression: &Expr) -> Vec<ExprId> {
             from: receiver,
             to: index,
             ..
-        } => vec![*receiver, *index],
+        } => Short::two(*receiver, *index),
         Expr::Call { callee, args, .. }
         | Expr::New {
             class: callee,
@@ -2251,7 +2251,7 @@ pub(super) fn expression_children(expression: &Expr) -> Vec<ExprId> {
             cond,
             then,
             otherwise,
-        } => vec![*cond, *then, *otherwise],
+        } => Short::three(*cond, *then, *otherwise),
         Expr::Record(parts) => parts
             .iter()
             .filter_map(|part| match part {
@@ -2267,7 +2267,7 @@ pub(super) fn expression_children(expression: &Expr) -> Vec<ExprId> {
                 crate::ArrayPart::Item(value) | crate::ArrayPart::Spread(value) => *value,
             })
             .collect(),
-        Expr::Lambda { body, .. } => vec![*body],
+        Expr::Lambda { body, .. } => Short::one(*body),
         Expr::Return(value) => value.iter().copied().collect(),
         Expr::Match { on, arms } => std::iter::once(*on)
             .chain(
@@ -2275,7 +2275,7 @@ pub(super) fn expression_children(expression: &Expr) -> Vec<ExprId> {
                     .flat_map(|arm| arm.guard.iter().copied().chain(std::iter::once(arm.body))),
             )
             .collect(),
-        _ => Vec::new(),
+        _ => Short::default(),
     }
 }
 
