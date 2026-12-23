@@ -16,12 +16,14 @@ pub(super) fn slots(
     let mut slots = Slots::default();
     let mut order = Vec::new();
     let generic = generic_bodies(hir);
+    let test_bodies: FxHashSet<_> = (hir.items.iter())
+        .filter_map(|(_, item)| match item.kind {
+            h::ItemKind::Test { body, .. } => Some(body),
+            _ => None,
+        })
+        .collect();
     for (body_id, body) in hir.bodies.iter() {
-        if !tests
-            && hir.items.iter().any(
-                |(_, item)| matches!(item.kind, h::ItemKind::Test { body, .. } if body == body_id),
-            )
-        {
+        if !tests && test_bodies.contains(&body_id) {
             continue;
         }
         let spans = &hir.index.bodies[body_id];

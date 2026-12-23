@@ -13,37 +13,71 @@ enum Root {
     Global(DefId),
 }
 #[derive(Clone, PartialEq, Eq, Debug)]
-struct Cases(Vec<u64>);
+struct Cases {
+    /// A path with at most 63 variants needs no memory of its own.
+    first: u64,
+    rest: Box<[u64]>,
+}
 impl Cases {
     fn all(count: usize) -> Self {
-        let mut words = vec![u64::MAX; count.div_ceil(64)];
-        if !count.is_multiple_of(64) {
-            *words.last_mut().expect("at least null and value") = (1 << (count % 64)) - 1;
+        let word = |index: usize| match count - index * 64 {
+            0..64 => (1 << (count % 64)) - 1,
+            _ => u64::MAX,
+        };
+        Self {
+            first: word(0),
+            rest: (1..count.div_ceil(64)).map(word).collect(),
         }
-        Self(words)
     }
     fn empty(&self) -> Self {
-        Self(vec![0; self.0.len()])
+        Self {
+            first: 0,
+            rest: vec![0; self.rest.len()].into(),
+        }
     }
     fn only(&self, bit: usize) -> Self {
         let mut result = self.empty();
-        result.0[bit / 64] |= 1 << (bit % 64);
+        *result.word(bit / 64) |= 1 << (bit % 64);
         result
     }
     fn without(&self, bit: usize) -> Self {
         let mut result = self.clone();
-        result.0[bit / 64] &= !(1 << (bit % 64));
+        *result.word(bit / 64) &= !(1 << (bit % 64));
         result
     }
+    fn word(&mut self, index: usize) -> &mut u64 {
+        match index {
+            0 => &mut self.first,
+            _ => &mut self.rest[index - 1],
+        }
+    }
+    fn words(&self) -> impl Iterator<Item = u64> {
+        std::iter::once(self.first).chain(self.rest.iter().copied())
+    }
+    fn has(&self, bit: usize) -> bool {
+        (self.words().nth(bit / 64)).is_some_and(|word| word & (1 << (bit % 64)) != 0)
+    }
     fn has_null(&self) -> bool {
-        self.0[0] & 1 != 0
+        self.first & 1 != 0
     }
     fn intersect(&self, mask: &Self) -> Self {
-        Self(self.0.iter().zip(&mask.0).map(|(a, b)| a & b).collect())
+        self.zip(mask, |a, b| a & b)
+    }
+    fn minus(&self, mask: &Self) -> Self {
+        self.zip(mask, |a, b| a & !b)
+    }
+    fn zip(&self, other: &Self, word: impl Fn(u64, u64) -> u64) -> Self {
+        Self {
+            first: word(self.first, other.first),
+            rest: (self.rest.iter().zip(&other.rest))
+                .map(|(a, b)| word(*a, *b))
+                .collect(),
+        }
     }
     fn grow(&mut self, other: &Self) -> bool {
-        let mut changed = false;
-        for (a, b) in self.0.iter_mut().zip(&other.0) {
+        let mut changed = self.first | other.first != self.first;
+        self.first |= other.first;
+        for (a, b) in self.rest.iter_mut().zip(&other.rest) {
             changed |= *a | *b != *a;
             *a |= *b;
         }
@@ -66,7 +100,15 @@ enum Rule {
     Join(Vec<Version>),
     LoopPhi(Vec<Version>),
     Restrict(Version, Cases),
-    Write(ExprId),
+    /// The value, and the version before the write.
+    Write(ExprId, Version),
+    /// As `All`, where the facts of a version end.
+    Ended(Version, Cause),
+}
+impl Rule {
+    fn is_all(&self) -> bool {
+        matches!(self, Rule::All | Rule::Ended(..))
+    }
 }
 #[derive(Clone, Copy)]
 enum Cause {
@@ -77,11 +119,9 @@ struct Value {
     path: PathId,
     rule: Rule,
     cases: Cases,
-    users: Vec<Version>,
-    reads: Vec<ExprId>,
+    users: Few<Version>,
+    reads: Few<ExprId>,
     test: Option<Span>,
-    past: Option<(Version, Cause)>,
-    prior: Option<Version>,
 }
 /// The one source graph, created after lexical resolution and before expression typing.
 pub(super) struct Control {
@@ -102,7 +142,7 @@ pub(super) struct Flow {
     values: Vec<Value>,
     reads: Vec<Option<Version>>,
     store_reads: Vec<Option<Version>>,
-    type_users: Vec<Vec<Version>>,
+    type_users: Vec<Few<Version>>,
     pending: std::collections::VecDeque<Version>,
     queued: Vec<bool>,
     writes_started: bool,
@@ -122,15 +162,11 @@ impl Flow {
             return None;
         }
         let value = &self.values[self.reads[expression.index()]?];
-        if value.cases.0.iter().all(|word| *word == 0) {
+        if value.cases.words().all(|word| word == 0) {
             return None;
         }
         let count = self.paths[value.path].variants.len().max(1) + 1;
-        Some(
-            (0..count)
-                .map(|bit| value.cases.0[bit / 64] & (1 << (bit % 64)) != 0)
-                .collect(),
-        )
+        Some((0..count).map(|bit| value.cases.has(bit)).collect())
     }
     pub(super) fn possible_variants(&self, expression: ExprId) -> Option<Vec<&str>> {
         let cases = self.possible_cases(expression)?;
@@ -152,7 +188,7 @@ impl Flow {
     }
     fn value(&mut self, path: PathId, rule: Rule) -> Version {
         let id = self.values.len();
-        let cases = if matches!(rule, Rule::All) {
+        let cases = if rule.is_all() {
             self.paths[path].all.clone()
         } else {
             self.paths[path].all.empty()
@@ -164,18 +200,16 @@ impl Flow {
                 }
             }
             Rule::Restrict(input, _) => self.values[*input].users.push(id),
-            Rule::Write(expr) => self.type_users[expr.index()].push(id),
-            Rule::All => {}
+            Rule::Write(expr, _) => self.type_users[expr.index()].push(id),
+            Rule::All | Rule::Ended(..) => {}
         }
         self.values.push(Value {
             path,
             rule,
             cases,
-            users: Vec::new(),
-            reads: Vec::new(),
+            users: Few::default(),
+            reads: Few::default(),
             test: None,
-            past: None,
-            prior: None,
         });
         self.queued.push(false);
         self.enqueue(id);
@@ -223,7 +257,7 @@ impl Flow {
             let value = &self.values[id];
             let all = &self.paths[value.path].all;
             let next = match &value.rule {
-                Rule::All => all.clone(),
+                Rule::All | Rule::Ended(..) => all.clone(),
                 Rule::Join(inputs) | Rule::LoopPhi(inputs) => {
                     let mut result = all.empty();
                     for &input in inputs {
@@ -234,7 +268,7 @@ impl Flow {
                 Rule::Restrict(input, mask) => self.values[*input].cases.intersect(mask),
                 Rule::Write(..) if !self.writes_started => continue,
                 // Section 8.3, rule 4: the type of the value says whether it can be `null`, and nothing else.
-                Rule::Write(expr) => {
+                Rule::Write(expr, _) => {
                     let mut result = all.clone();
                     if !matches!(
                         types[typed.uncoerced[*expr]],
@@ -298,32 +332,29 @@ impl Flow {
             if value.test.is_some() {
                 continue;
             }
-            if let Some((before, cause)) = value.past {
-                if let Some(test) = tests[before] {
-                    ended[id] = Some((test, cause));
-                } else {
-                    users[before].push(id);
-                }
-            } else {
-                match &value.rule {
-                    Rule::Join(inputs) | Rule::LoopPhi(inputs) => {
-                        for &input in inputs {
-                            users[input].push(id);
-                        }
+            match &value.rule {
+                &Rule::Ended(before, cause) => {
+                    if let Some(test) = tests[before] {
+                        ended[id] = Some((test, cause));
+                    } else {
+                        users[before].push(id);
                     }
-                    Rule::Restrict(input, _) => users[*input].push(id),
-                    Rule::Write(expr)
-                        if matches!(
-                            types[typed.uncoerced[*expr]],
-                            TypeData::Optional(_) | TypeData::Error | TypeData::Foreign
-                        ) =>
-                    {
-                        if let Some(prior) = value.prior {
-                            users[prior].push(id);
-                        }
-                    }
-                    _ => {}
                 }
+                Rule::Join(inputs) | Rule::LoopPhi(inputs) => {
+                    for &input in inputs {
+                        users[input].push(id);
+                    }
+                }
+                Rule::Restrict(input, _) => users[*input].push(id),
+                Rule::Write(expr, prior)
+                    if matches!(
+                        types[typed.uncoerced[*expr]],
+                        TypeData::Optional(_) | TypeData::Error | TypeData::Foreign
+                    ) =>
+                {
+                    users[*prior].push(id);
+                }
+                _ => {}
             }
         }
         spread(&mut ended, &users);
@@ -424,7 +455,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
                 values: Vec::new(),
                 reads: vec![None; body.exprs.len()],
                 store_reads: vec![None; body.exprs.len()],
-                type_users: vec![Vec::new(); body.exprs.len()],
+                type_users: Few::lists(body.exprs.len()),
                 pending: std::collections::VecDeque::new(),
                 queued: Vec::new(),
                 writes_started: false,
@@ -1109,7 +1140,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
         self.journal.push((path, self.environment[path]));
         self.environment[path] = value;
         if self.flow.paths[path].shared {
-            if matches!(self.flow.values[value].rule, Rule::All) {
+            if self.flow.values[value].rule.is_all() {
                 self.refined_shared.remove(&path);
             } else {
                 self.refined_shared.insert(path);
@@ -1121,7 +1152,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
             let (path, value) = self.journal.pop().expect("journal entry");
             self.environment[path] = value;
             if self.flow.paths[path].shared {
-                if matches!(self.flow.values[value].rule, Rule::All) {
+                if self.flow.values[value].rule.is_all() {
                     self.refined_shared.remove(&path);
                 } else {
                     self.refined_shared.insert(path);
@@ -1229,9 +1260,8 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
         for index in 0..self.flow.paths[path].descendants.len() {
             let child = self.flow.paths[path].descendants[index];
             let before = self.environment[child];
-            if !matches!(self.flow.values[before].rule, Rule::All) {
-                let version = self.flow.value(child, Rule::All);
-                self.flow.values[version].past = Some((before, cause));
+            if !self.flow.values[before].rule.is_all() {
+                let version = self.flow.value(child, Rule::Ended(before, cause));
                 self.set(child, version);
             }
         }
@@ -1250,8 +1280,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
             && let Some(value) = value
         {
             let prior = self.environment[path];
-            let version = self.flow.value(path, Rule::Write(value));
-            self.flow.values[version].prior = Some(prior);
+            let version = self.flow.value(path, Rule::Write(value, prior));
             self.set(path, version);
         }
     }
@@ -1604,10 +1633,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
             if self.covers_anything(arm.pat) {
                 self.live = false;
             } else if total && let Some(path) = stable {
-                let mut failure = self.flow.paths[path].all.clone();
-                for (word, matched) in failure.0.iter_mut().zip(mask.0) {
-                    *word &= !matched;
-                }
+                let failure = self.flow.paths[path].all.minus(&mask);
                 self.refine(path, failure);
             }
             let failure = self.capture(checkpoint, u32::MAX);
@@ -1937,7 +1963,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
         changed.dedup();
         let mut phis = Vec::new();
         for path in changed {
-            if !matches!(self.flow.values[self.environment[path]].rule, Rule::All) {
+            if !self.flow.values[self.environment[path]].rule.is_all() {
                 let phi = self
                     .flow
                     .value(path, Rule::LoopPhi(vec![self.environment[path]]));
@@ -2282,7 +2308,9 @@ impl BodyCheck<'_, '_> {
                 let span = flow.unreachable[slot - self.body.exprs.len()];
                 let changed_run = context.unreachable_statement != span.is_some() || span.is_some();
                 context.unreachable_statement = span.is_some();
-                context.unreachable_span = span;
+                if let Some(span) = span {
+                    self.typing.unreachable.insert(slot, span);
+                }
                 if changed || changed_run {
                     self.typing.enqueue(slot);
                 }
@@ -2345,14 +2373,6 @@ impl BodyCheck<'_, '_> {
         }
     }
     fn add_flow_notes(&mut self) {
-        let flow = self.flow.as_ref().expect("settled flow graph");
-        let ended = flow.ended_facts(&self.out, &self.table.values);
-        let expressions: FxHashMap<_, _> = self
-            .spans
-            .exprs
-            .iter()
-            .map(|(id, span)| (*span, id))
-            .collect();
         let codes = [
             "optional-member",
             "optional-operand",
@@ -2361,6 +2381,17 @@ impl BodyCheck<'_, '_> {
             "payload-needs-narrowing",
         ]
         .map(|name| crate::diag::row(name).0);
+        if !(self.diagnostics.iter()).any(|diagnostic| codes.contains(&diagnostic.code)) {
+            return;
+        }
+        let flow = self.flow.as_ref().expect("settled flow graph");
+        let ended = flow.ended_facts(&self.out, &self.table.values);
+        let expressions: FxHashMap<_, _> = self
+            .spans
+            .exprs
+            .iter()
+            .map(|(id, span)| (*span, id))
+            .collect();
         let mut notes = Vec::new();
         let mut rows = Vec::new();
         for (index, diagnostic) in self.diagnostics.entries.iter().enumerate() {
@@ -2684,6 +2715,6 @@ mod tests {
             expected.grow(&all.only(131));
             expected
         });
-        assert_eq!(all.0.last().copied(), Some(15));
+        assert_eq!(all.words().last(), Some(15));
     }
 }
