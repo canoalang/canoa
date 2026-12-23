@@ -312,10 +312,10 @@ use canoa_syntax::Parse;
 pub fn format(text: &str, parse: &Parse) -> Option<String> { todo!() }
 ```
 
-**`canoa_ide`.** The first set of features of TOOL7, each a pure function of a snapshot. Positions are byte offsets in UTF-8; `canoa_lsp` converts them (TOOL5). Each function calls `Snapshot::build` with `Files::One(file)` and the goal `Check`, or `Copies` for tier 2, and reads `Built::files` and `Built::signatures` (section 12.4). For a `canoa.json`, `diagnostics` calls no `Snapshot::build`. It returns the diagnostics that `snapshot()` put on the file id of that `canoa.json` (section 12.2), because `Snapshot::build` returns them only with `Files::All` (section 12.4, point 3).
+**`canoa_ide`.** The features of TOOL7, each a pure function of a snapshot. Positions are byte offsets in UTF-8; `canoa_lsp` converts them (TOOL5). Each function calls `Snapshot::build` with `Files::One(file)` and the goal `Check`, or `Copies` for tier 2, and reads `Built::files` and `Built::signatures` (section 12.4). For a `canoa.json`, `diagnostics` calls no `Snapshot::build`. It returns the diagnostics that `snapshot()` put on the file id of that `canoa.json` (section 12.2), because `Snapshot::build` returns them only with `Files::All` (section 12.4, point 3).
 
 ```rust
-// crates/canoa_ide/src/lib.rs (the public API: the first set of features of TOOL7)
+// crates/canoa_ide/src/lib.rs (the public API: the features of TOOL7)
 use canoa_base::{Diagnostic, FileId, Fix, Span, TextEdit};
 use canoa_project::Snapshot;
 
@@ -350,9 +350,26 @@ pub fn symbols(s: &Snapshot, file: FileId) -> Vec<DocSymbol> { todo!() }
 pub fn format(s: &Snapshot, file: FileId) -> Option<Vec<TextEdit>> { todo!() }
 /// The fixes of the diagnostics whose primary span meets `span`.
 pub fn code_actions(s: &Snapshot, file: FileId, span: Span) -> Vec<Fix> { todo!() }
+
+pub struct Reference { pub file: FileId, pub span: Span, pub declaration: bool }
+/// `kind` and `modifiers` read `TOKEN_TYPES` and `TOKEN_MODIFIERS` (`toolchain/editors-and-lsp.md`, section 3.11).
+pub struct Token { pub span: Span, pub kind: u32, pub modifiers: u32 }
+pub struct Hint { pub at: u32, pub label: String, pub parameter: bool }
+
+/// The name at `offset` in every file of the build unit.
+pub fn references(s: &Snapshot, built: &Built, file: &FileResult, offset: u32) -> Vec<Reference> { todo!() }
+/// The error is the reason why the name cannot be renamed (`toolchain/editors-and-lsp.md`, section 3.10).
+pub fn prepare_rename(s: &Snapshot, built: &Built, file: &FileResult, offset: u32) -> Result<Option<(Span, String)>, String> { todo!() }
+/// `dependencies`: the edits can change files of the packages that this one uses.
+pub fn rename(s: &Snapshot, built: &Built, file: &FileResult, offset: u32, new: &str, dependencies: bool) -> Result<Vec<TextEdit>, String> { todo!() }
+/// The caller applies the edits to a fork and builds it; this compares the two builds.
+pub fn same_meaning(before: (&Snapshot, &Built), after: (&Snapshot, &Built)) -> Result<(), String> { todo!() }
+pub fn semantic_tokens(s: &Snapshot, built: &Built, file: &FileResult) -> Vec<Token> { todo!() }
+/// The types and the parameter names; the copies come from the tier-2 job.
+pub fn hints(s: &Snapshot, built: &Built, file: &FileResult, range: Span) -> Vec<Hint> { todo!() }
 ```
 
-References, rename, semantic tokens and inlay hints are the second set of features, **[next]** (TOOL7). Rename and references read the roles of `SourceIndex::occurrences` (section 7.2), never the text.
+References, rename, semantic tokens and inlay hints are the second set of features (TOOL7). They read one build, which the caller makes. Rename and references read the roles of `SourceIndex::occurrences` (section 7.2), never the text.
 
 **`canoa_lsp`.** Two loops behind two functions; section 13 gives the loops. The loop of the language server runs in `serve`, on any connection, so the scenes of TEST2 run it in memory. The module `service` holds the loop of the Vite service and shares the transport code (TOOL10). (CD-architecture-8)
 

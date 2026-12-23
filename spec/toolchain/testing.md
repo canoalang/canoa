@@ -114,8 +114,7 @@ Each test below is a `#[test]` in the named crate, except tests 8 and 9, which t
 7. **The rows of `legalize`** (`canoa_lower`, M1). For every case of the suite and every target, the IR after `legalize` holds no form outside the row of the target (TGT7).
 8. **The code table** (run by `canoa_conformance` with the check cases, M1; `architecture.md`, section 5.6). The rows of `CODES` are sorted and unique; each code except a CN0xxx code has a page `website/errors/<code>.md` and at least one `check` case that marks it (`../language/diagnostics.md`, section 6.4).
 9. **The cases of the rows of SYN14** (run by `canoa_conformance` with the check cases, M3; `../language/typescript-forms.md`, section 2.9). Each row case names a key of `TS_LINES`, and each key has its row cases (section 4.5, items 1 and 4).
-
-[next] A rename test applies the edit of a rename and checks again (TEST2, TOOL7).
+10. **The rename test** (`canoa_ide`, after M4). For every third run case that has no error, it renames one name to a new name, applies the edits and checks again: there is no new error, and each name has the meaning that it had (TEST2, TOOL7; `editors-and-lsp.md`, section 3.10, rule 8). Other tests rename each kind of name with a fixed result, and ask for renames that must be refused.
 
 ### 3.5 The formatter cases
 

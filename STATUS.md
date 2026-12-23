@@ -42,10 +42,9 @@ version is a new version with the exact pins of `spec/toolchain/npm-and-vite.md`
 
 **Known limits.** They follow the specification or cost only time, and none gives a wrong result:
 
-- A string in module state is no builder (numbers-and-text 11.2, rule 1). An append builds the text again on Rust and
-  Swift, so a loop of `n` appends takes time in
-  `n * n`. Append to a local text, then assign it.
-- The language server has no rename, no find references and no inlay hints in 0.1 (editors-and-lsp 3.10).
+- A rename in the editor changes the Canoa files only (editors-and-lsp 3.10). It refuses a name that target text holds
+  and a name of a dependency package, and it does not change hand-written TypeScript, Rust, Swift or Kotlin files that
+  use the name.
 
 ## Local M2 work (2026-12-20)
 

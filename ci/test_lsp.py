@@ -3,6 +3,7 @@
 import argparse
 from pathlib import Path
 import tempfile
+import time
 
 
 def exchange(binary, messages):
@@ -523,6 +524,110 @@ def generic_display_types(binary):
         print('LSP stdio: generic Display results, declared signature heads and nested dependency types passed')
 
 
+def names(binary):
+    """References, rename, semantic tokens and inlay hints of an unsaved buffer over two modules."""
+    from bench_lsp import Client
+    with tempfile.TemporaryDirectory(prefix='canoa lsp café-') as folder:
+        root = Path(folder)
+        (root / 'canoa.json').write_text('{"src":"src","targets":{"ts":{"platform":"node"}}}', encoding='utf-8')
+        (root / 'src').mkdir()
+        texts = {
+            (root / 'src/api.canoa').as_uri():
+                'export type User = { name: string, tags: string[] }\n'
+                'export fn rename(user: User, name: string): User { return { ...user, name } }\n',
+            (root / 'src/main.cn').as_uri():
+                'import { User, rename } from "./api"\n'
+                'export fn main() {\n'
+                '  const old: User = { name: "😀", tags: [] }\n'
+                '  const fresh = rename(old, "B")\n'
+                '  let last = old\n'
+                '  last.tags.push(fresh.name)\n'
+                '  print(last.tags.length + old.tags.length)\n'
+                '}\n',
+        }
+        (root / 'src/api.canoa').write_text(list(texts.values())[0], encoding='utf-8')
+        (root / 'src/main.cn').write_text('', encoding='utf-8')
+        api, main = texts
+        client = Client(binary)
+        try:
+            count = 0
+
+            def ask(method, params):
+                nonlocal count
+                count += 1
+                client.send({'id': count, 'method': method, 'params': params})
+                return client.wait(lambda message: message.get('id') == count and 'method' not in message)[1]
+
+            def at(uri, needle):
+                prefix = texts[uri][:texts[uri].index(needle) + len(needle)]
+                last = prefix.rsplit('\n', 1)[-1]
+                return {'textDocument': {'uri': uri}, 'position': {
+                    'line': prefix.count('\n'), 'character': len(last.encode('utf-16-le')) // 2}}
+
+            def apply(answer):
+                for change in answer['result']['documentChanges']:
+                    uri = change['textDocument']['uri']
+                    lines = [line.encode('utf-16-le') for line in texts[uri].split('\n')]
+                    for edit in reversed(change['edits']):
+                        start, end = edit['range']['start'], edit['range']['end']
+                        line = lines[start['line']]
+                        lines[start['line']] = (line[:start['character'] * 2] + edit['newText'].encode('utf-16-le')
+                                                + line[end['character'] * 2:])
+                    texts[uri] = '\n'.join(line.decode('utf-16-le') for line in lines)
+
+            capabilities = ask('initialize', {'rootUri': root.as_uri(), 'capabilities': {
+                'textDocument': {'diagnostic': {}, 'rename': {'prepareSupport': True}},
+                'workspace': {'workspaceEdit': {'documentChanges': True}}}})['result']['capabilities']
+            client.send({'method': 'initialized', 'params': {}})
+            client.send({'method': 'textDocument/didOpen', 'params': {'textDocument': {
+                'uri': main, 'languageId': 'canoa', 'version': 1, 'text': texts[main]}}})
+
+            found = ask('textDocument/references', {**at(main, 'fresh.name'), 'context': {'includeDeclaration': True}})
+            assert [(place['uri'] == api, place['range']['start']['line']) for place in found['result']] == [
+                (True, 0), (True, 1), (False, 2), (False, 5)], found
+            assert len(ask('textDocument/documentHighlight', at(main, 'const old'))['result']) == 4
+
+            whole = {'start': {'line': 0, 'character': 0}, 'end': {'line': 8, 'character': 0}}
+            hints = {'textDocument': {'uri': main}, 'range': whole}
+            labels = [hint['label'] for hint in ask('textDocument/inlayHint', hints)['result']]
+            assert [label for label in labels if label != 'copy'] == [': User', 'name:', ': User'], labels
+            # The copies come with the tier-2 job, 100 ms after the last change.
+            deadline = time.monotonic() + 120
+            while 'copy' not in labels:
+                assert time.monotonic() < deadline, labels
+                time.sleep(0.05)
+                labels = [hint['label'] for hint in ask('textDocument/inlayHint', hints)['result']]
+
+            legend = capabilities['semanticTokensProvider']['legend']['tokenTypes']
+            data = ask('textDocument/semanticTokens/full', {'textDocument': {'uri': main}})['result']['data']
+            assert len(data) % 5 == 0
+            assert [legend[kind] for kind in data[3::5]][:5] == ['type', 'function', 'function', 'variable', 'type'], data
+
+            place = ask('textDocument/prepareRename', at(main, '{ name'))
+            assert place['result']['placeholder'] == 'name', place
+            refused = ask('textDocument/rename', {**at(main, 'let last'), 'newName': 'old'})
+            assert refused['error']['code'] == -32803, refused
+            apply(ask('textDocument/rename', {**at(main, 'fresh.name'), 'newName': 'title'}))
+            assert 'return { ...user, title: name }' in texts[api], texts
+            assert '{ title: "😀", tags: [] }' in texts[main] and 'fresh.title' in texts[main], texts
+            for uri, version in [(main, 2), (api, 1)]:
+                if uri == main:
+                    client.send({'method': 'textDocument/didChange', 'params': {
+                        'textDocument': {'uri': uri, 'version': version}, 'contentChanges': [{'text': texts[uri]}]}})
+                else:
+                    client.send({'method': 'textDocument/didOpen', 'params': {'textDocument': {
+                        'uri': uri, 'languageId': 'canoa', 'version': version, 'text': texts[uri]}}})
+            for uri in texts:
+                pull = ask('textDocument/diagnostic', {'textDocument': {'uri': uri}})
+                assert [item for item in pull['result']['items'] if item['severity'] == 1] == [], pull
+            ask('shutdown', None)
+            client.send({'method': 'exit'})
+            assert client.process.wait(timeout=5) == 0
+        finally:
+            client.close()
+        print('LSP stdio: references, rename, semantic tokens and inlay hints passed')
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('binary', type=Path)
@@ -539,3 +644,4 @@ if __name__ == '__main__':
     result_void_types(binary)
     error_types(binary)
     generic_display_types(binary)
+    names(binary)

@@ -23,7 +23,7 @@ On all four targets. Where a decision exists on fewer targets, the decision name
 - FFI8 to FFI11.
 - STD1 to STD3 and the [0.1] modules of STD4: `std:json`, `std:time`, `std:env`, `std:process`, `std:html`, `std:http`. `std:http` has its types on four targets, `serve` in the Rust runtime and `fetch` on TypeScript (decided, C-6). `std:fs` is [next].
 - TGT1 to TGT7.
-- TOOL1 to TOOL6, the first set of features of TOOL7, TOOL8 to TOOL12 (TOOL13 is [no]). The suggestions on foreign values and in raw `ts` text (TOOL7, TOOL8) are step M7.
+- TOOL1 to TOOL12 (TOOL13 is [no]). The suggestions on foreign values and in raw `ts` text (TOOL7, TOOL8) are step M7.
 - PRJ1 to PRJ7 with the [0.1] hooks of PRJ2.
 - TEST1 to TEST7.
 
@@ -43,7 +43,7 @@ In this order:
 8. Typed target forms (FFI7): the `class` form, `is`, and `match` on foreign enums.
 9. Target variant files (FFI4).
 10. `defer` and local `fn` (SYN18, SYN19).
-11. The second set of features of the language server (TOOL7), with its rename test (TEST2).
+11. Done, and in 0.1 now: the second set of features of the language server (TOOL7), with its rename test (TEST2).
 12. Canoa tests written into the native test tools (MOD4; C-7).
 13. Build plugins: the crate `canoa-build`, a SwiftPM plugin, a Gradle plugin, a Node loader (PRJ2).
 14. Keys of record type in `Map` and `Set` (TYP5), with a derived hash.
@@ -78,7 +78,7 @@ In this order:
 - FFI5a is in 0.1 because the owner asked for TypeScript libraries with types and suggestions, and the owner's own libraries are called with lambdas and object literals. The language part needs no engine: the project's `tsc` already checks generated files (FFI11). Only the editor part needs `tsc --api`, and it cannot block the release (C-5; the owner can reverse it, O5).
 - `std:fs` was [0.1] in draft 1 and is [next] now (issue 40). `Math.random` is absent in 0.1, and the row of SYN14 names `std:random` (issue 35).
 - The word `readonly` is reserved now because the syntax is frozen after M3 (issue 40; A4).
-- The rename test moves with rename: both are [next] (issue 40).
+- The rename test moves with rename (issue 40). Both were [next], and they are in 0.1 now.
 - A derived hash comes with the keys of record type (issue 14).
 
 ## ROAD — Order of work

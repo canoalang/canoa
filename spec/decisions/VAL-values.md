@@ -194,7 +194,7 @@ Each copy has one reason. A copied capture (VAL7) whose captured place has a rea
 
 **W3, a hint** (the second tier of diagnostics, TOOL7; never an error): a `let` that is made from a place of another variable (an element, a field, a result of `find` or `get`) and is then changed, while the source is still used. The message: "This changes a copy; `users[0]` keeps its value. To change the element write `users[0].active = true` or `for (&u of users)`." A spread (`let user = { ...users[0] }`) says that the copy is wanted and gives no hint. An assignment to the whole variable (`x = e`, `x += 1`, `x++`) gives no hint, because it means the same in TypeScript.
 
-Inlay hints for copies in the editor: **[next]** (TOOL7).
+The editor shows the same copies as inlay hints (TOOL7).
 
 **Why.** Invisible copies are the first trap of value semantics. `rustc` and `swiftc` give no warning for a change of a copy that is never read (`canoa-specs/survey/critique-ts-developer-experience.md`, E5), and that line is the first mistake of a TypeScript developer. Issue 16: `let user = users[0]; user.active = true; save(user)` reads as "change the element" to a TypeScript developer. In Canoa it changes a copy, and `users[0]` keeps its value. The dead-change error does not fire, because `user` is read afterwards, and the inlay hints are [next]. Without W3 this line fails in silence in 0.1. C-1: a parameter that only some paths store is copied at the store, so the list of reasons names the whole parameter and the copy carries the take-over line. Issue 24: the Swift emitter cannot empty the place of a `public` enum without a hidden case, so that change copies and has its own reason.
 

@@ -70,6 +70,30 @@ The extensions do not download a compiler. Use a trusted compiler installation.
 Both clients synchronize unsaved file contents to the server; suggestions use the compiler's implemented Canoa type system.
 Unimplemented language features remain compiler limitations.
 
+## References, rename, semantic colors and hints
+
+Both clients ask the server for these with no code in the extensions. A rename changes every
+Canoa file of the project, and also the open projects that use the package. It is refused, with the
+reason, when it would change what the program means (editors-and-lsp 3.10).
+
+VS Code shows semantic colors and inlay hints with its default settings; `editor.inlayHints.enabled`
+turns the hints off. Zed has both off by default, and an extension cannot change that. Add this to
+the user settings, then restart the language server:
+
+```json
+{
+  "languages": {
+    "Canoa": {
+      "inlay_hints": { "enabled": true },
+      "semantic_tokens": "combined"
+    }
+  }
+}
+```
+
+The token types are standard ones, so neither editor needs rules for them. A Zed that is older than
+semantic tokens keeps the colors of the grammar.
+
 ## Suggestions on TypeScript values
 
 In a project with the target `ts`, the server also starts the TypeScript compiler
@@ -118,7 +142,8 @@ the existing conformance run sources. The Wasm parser can also be checked with
 grammar folder, using the same SDK and cache environment as `build.py`.
 
 The VS Code host check requests real completion items for an imported record and
-nested generic `Box<User>` fields, edits an unsaved buffer and restarts the server. The Zed host smoke loads the
+nested generic `Box<User>` fields, references, a rename over two files, semantic
+tokens and inlay hints, edits an unsaved buffer and restarts the server. The Zed host smoke loads the
 WASI component and starts the server through a configured compiler and a pnpm
 symlink layout. A third session opens a `.cn` file with an error and a `.canoa`
 file through a script that records the LSP traffic, and checks that Zed opens both

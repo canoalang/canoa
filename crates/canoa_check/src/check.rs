@@ -285,6 +285,59 @@ pub(crate) fn type_text(ty: &Ty, parameters: &[crate::TypeParamTy], sigs: &Signa
     table.text_in(id, sigs, parameters)
 }
 
+/// A type of a table of step 3 as a tree: the same type is the same tree in every file.
+pub fn type_tree(values: &IdVec<TypeId, TypeData>, id: TypeId) -> Ty {
+    let rec = |id: TypeId| type_tree(values, id);
+    match &values[id] {
+        TypeData::Error => Ty::Error,
+        TypeData::Never => Ty::Never,
+        TypeData::Void => Ty::Void,
+        TypeData::Bool => Ty::Bool,
+        TypeData::Int => Ty::Int,
+        TypeData::Float => Ty::Float,
+        TypeData::Char => Ty::Char,
+        TypeData::Bytes => Ty::Bytes,
+        TypeData::TextWriter => Ty::TextWriter,
+        TypeData::Range => Ty::Range,
+        TypeData::String => Ty::String,
+        TypeData::Fixed(fixed) => Ty::Fixed(*fixed),
+        TypeData::Optional(inner) => Ty::Optional(Box::new(rec(*inner))),
+        TypeData::Array(inner) => Ty::Array(Box::new(rec(*inner))),
+        TypeData::Set(inner) => Ty::Set(Box::new(rec(*inner))),
+        TypeData::Map(key, value) => Ty::Map(Box::new(rec(*key)), Box::new(rec(*value))),
+        TypeData::Tuple(parts) => Ty::Tuple(parts.iter().map(|id| rec(*id)).collect()),
+        TypeData::Shape(fields) => Ty::Shape(
+            fields
+                .iter()
+                .map(|(name, id)| (name.clone(), rec(*id)))
+                .collect(),
+        ),
+        TypeData::Named(def, args) => Ty::Named(*def, args.iter().map(|id| rec(*id)).collect()),
+        TypeData::Fn {
+            params,
+            result,
+            is_async,
+        } => Ty::Fn {
+            params: params.iter().map(|id| rec(*id)).collect(),
+            result: Box::new(rec(*result)),
+            is_async: *is_async,
+        },
+        TypeData::Param(i) => Ty::Param(*i),
+        TypeData::Foreign => Ty::Foreign,
+    }
+}
+/// The type that a type expression of a file writes, where `parameters` are the type parameters in scope.
+pub fn written_tree(
+    hir: &FileHir,
+    id: crate::TypeExprId,
+    parameters: &[crate::TypeParamTy],
+    sigs: &Signatures,
+) -> Ty {
+    let mut table = Table::default();
+    let id = written_type_in(hir, id, &mut table, sigs, parameters);
+    table.signature(id)
+}
+
 /// A type of a table of step 3 as hover and completion write it (`toolchain/editors-and-lsp.md`, section 3.1).
 pub fn type_text_in(
     values: &IdVec<TypeId, TypeData>,
@@ -404,44 +457,7 @@ impl Table {
         id
     }
     fn signature(&self, id: TypeId) -> Ty {
-        let rec = |id: TypeId| self.signature(id);
-        match &self.values[id] {
-            TypeData::Error => Ty::Error,
-            TypeData::Never => Ty::Never,
-            TypeData::Void => Ty::Void,
-            TypeData::Bool => Ty::Bool,
-            TypeData::Int => Ty::Int,
-            TypeData::Float => Ty::Float,
-            TypeData::Char => Ty::Char,
-            TypeData::Bytes => Ty::Bytes,
-            TypeData::TextWriter => Ty::TextWriter,
-            TypeData::Range => Ty::Range,
-            TypeData::String => Ty::String,
-            TypeData::Fixed(fixed) => Ty::Fixed(*fixed),
-            TypeData::Optional(inner) => Ty::Optional(Box::new(rec(*inner))),
-            TypeData::Array(inner) => Ty::Array(Box::new(rec(*inner))),
-            TypeData::Set(inner) => Ty::Set(Box::new(rec(*inner))),
-            TypeData::Map(key, value) => Ty::Map(Box::new(rec(*key)), Box::new(rec(*value))),
-            TypeData::Tuple(parts) => Ty::Tuple(parts.iter().map(|id| rec(*id)).collect()),
-            TypeData::Shape(fields) => Ty::Shape(
-                fields
-                    .iter()
-                    .map(|(name, id)| (name.clone(), rec(*id)))
-                    .collect(),
-            ),
-            TypeData::Named(def, args) => Ty::Named(*def, args.iter().map(|id| rec(*id)).collect()),
-            TypeData::Fn {
-                params,
-                result,
-                is_async,
-            } => Ty::Fn {
-                params: params.iter().map(|id| rec(*id)).collect(),
-                result: Box::new(rec(*result)),
-                is_async: *is_async,
-            },
-            TypeData::Param(i) => Ty::Param(*i),
-            TypeData::Foreign => Ty::Foreign,
-        }
+        type_tree(&self.values, id)
     }
     fn ty(&mut self, ty: &Ty) -> TypeId {
         let value = match ty {

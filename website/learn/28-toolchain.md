@@ -880,9 +880,29 @@ and the command line always agree. You get:
 - the type and the comment of a name when you point at it, and the native signature of a
   `public` function on each target;
 - go to definition, the outline of a file, and help with the parameters of a call;
+- find all references, and rename in every file of the project;
+- colors by the meaning of a name, and hints for types, parameter names and copies;
 - formatting, quick fixes, and one action that applies all safe fixes.
 
-Rename, "find all references" and inlay hints are not in 0.1.
+A rename never changes what the program means. When the new name is not free, or when target text
+uses the name, the editor shows the reason and changes nothing. A name of a dependency is renamed in
+its own package. Files that you write in TypeScript, Rust, Swift or Kotlin keep the old name: change
+them by hand; the build of your app shows where.
+
+The hint `copy` stands before a value that is copied; point at it for the reason
+([chapter 20](20-ownership-and-performance.md)). VS Code shows hints and colors with no setting. In Zed both are
+off at first; turn them on in `settings.json`:
+
+```json
+{
+  "languages": {
+    "Canoa": {
+      "inlay_hints": { "enabled": true },
+      "semantic_tokens": "combined"
+    }
+  }
+}
+```
 
 The VS Code setting `canoa.server.path` names a compiler that is not on `PATH`. The command
 **Canoa: Restart Language Server** starts it again after you built a new one.

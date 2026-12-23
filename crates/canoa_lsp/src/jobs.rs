@@ -1,11 +1,14 @@
 //! Tier-2 work owns an immutable snapshot and never blocks the protocol loop.
 use canoa_base::{Diagnostic, FileId};
 use canoa_host::CheckFolder;
-use canoa_project::{BuildOptions, FactsMode, Files, Goal, Request, Snapshot};
+use canoa_project::{BuildOptions, CopyEntry, FactsMode, Files, Goal, Request, Snapshot};
 use std::sync::{Arc, mpsc};
+/// The diagnostics and the copies of the files of a tier-2 job.
+type TierResult = (Vec<(FileId, Diagnostic)>, Vec<CopyEntry>);
+
 pub(crate) struct Job {
     pub snapshot: Arc<Snapshot>,
-    receiver: mpsc::Receiver<Vec<(FileId, Diagnostic)>>,
+    receiver: mpsc::Receiver<TierResult>,
 }
 impl Job {
     pub fn start(snapshot: Arc<Snapshot>, files: Vec<FileId>) -> Self {
@@ -15,6 +18,7 @@ impl Job {
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 canoa_base::fault("tier-2");
                 let mut diagnostics = Vec::new();
+                let mut copies = Vec::new();
                 for file in files {
                     let built = work.build(&Request {
                         files: Files::One(file),
@@ -26,29 +30,35 @@ impl Job {
                             probe: false,
                         },
                     });
+                    copies.extend(canoa_project::copy_entries(
+                        &work,
+                        &built,
+                        Some(&[file]),
+                        true,
+                    ));
                     for diagnostic in built.diagnostics {
                         if !diagnostics.contains(&diagnostic) {
                             diagnostics.push(diagnostic);
                         }
                     }
                 }
-                diagnostics
+                (diagnostics, copies)
             }));
-            let diagnostics = result.unwrap_or_else(|panic| {
+            let result = result.unwrap_or_else(|panic| {
                 canoa_host::lsp_log(&crate::panic_message(panic.as_ref()));
-                Vec::new()
+                TierResult::default()
             });
-            let _ = sender.send(diagnostics);
+            let _ = sender.send(result);
         });
         Self { snapshot, receiver }
     }
-    pub fn poll(&self) -> Option<Vec<(FileId, Diagnostic)>> {
+    pub fn poll(&self) -> Option<TierResult> {
         match self.receiver.try_recv() {
             Ok(result) => Some(result),
             Err(mpsc::TryRecvError::Empty) => None,
             Err(mpsc::TryRecvError::Disconnected) => {
                 canoa_host::lsp_log("A tier-2 worker ended without a result.");
-                Some(Vec::new())
+                Some(TierResult::default())
             }
         }
     }
@@ -125,6 +135,7 @@ mod tests {
         assert!(Arc::ptr_eq(&job.snapshot, &snapshot));
         assert!(
             !result
+                .0
                 .iter()
                 .any(|(_, diagnostic)| diagnostic.severity == canoa_base::Severity::Error),
             "{result:?}"

@@ -12,8 +12,15 @@ use std::sync::Arc;
 
 mod completion;
 mod foreign;
+mod hints;
+mod names;
+mod rename;
+mod tokens;
 pub use completion::{Completion, CompletionKind, completion, resolve_completion};
 pub use foreign::{ForeignCall, foreign_call, foreign_hover, foreign_member, raw_word};
+pub use hints::{Hint, hints};
+pub use rename::{Reference, prepare_rename, references, rename, same_meaning};
+pub use tokens::{TOKEN_MODIFIERS, TOKEN_TYPES, Token, semantic_tokens};
 
 /// The primitive type names of TYP1.
 const PRIMITIVES: [&str; 16] = [
