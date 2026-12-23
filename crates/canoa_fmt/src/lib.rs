@@ -106,9 +106,13 @@ impl Formatter<'_> {
             K::TemplateHole => self.sequence(&parts, kind).flat(),
             K::BinaryExpr => self.binary(id),
             K::CondExpr => {
-                let mut docs = Vec::new();
+                let mut docs: Vec<Doc> = Vec::new();
                 for (index, &part) in parts.iter().enumerate() {
                     if index > 0 && comment(self.kind(part)) {
+                        // The space after `?` or `:` is a part of the white space before the comment.
+                        docs.pop_if(
+                            |doc| matches!(&doc.kind, document::Kind::Text(text) if text == " "),
+                        );
                         docs.extend(self.separator(parts[index - 1], part, kind));
                         docs.push(self.part(part));
                     } else if matches!(self.kind(part), K::Question | K::Colon) {
@@ -116,6 +120,9 @@ impl Formatter<'_> {
                         docs.push(self.part(part));
                         docs.push(Doc::text(" "));
                     } else {
+                        if index > 0 && comment(self.kind(parts[index - 1])) {
+                            docs.extend(self.separator(parts[index - 1], part, kind));
+                        }
                         docs.push(self.part(part));
                     }
                 }
@@ -368,6 +375,7 @@ impl Formatter<'_> {
             !gap.contains('\n')
                 && (self.kind(part) == K::LineComment || self.token(start).contains('\n'))
         });
+        let commented = leading.is_some();
         let mut prefix = vec![self.part(open)];
         let parts = if let Some(comment) = leading {
             prefix.extend(self.separator(open, comment, parent));
@@ -378,7 +386,7 @@ impl Formatter<'_> {
             parts
         };
         if parts.is_empty() {
-            if leading.is_some() {
+            if commented {
                 prefix.push(Doc::hardline());
             }
             prefix.push(self.part(close));
@@ -428,6 +436,7 @@ impl Formatter<'_> {
             .filter(|&part| !comment(self.kind(part)) && self.kind(part) != K::Comma)
             .collect();
         let huggable = parent == K::ArgList
+            && !commented
             && !parts.iter().any(|&part| comment(self.kind(part)))
             && significant
                 .iter()
@@ -513,8 +522,15 @@ impl Formatter<'_> {
         let gap = &self.text
             [self.parse.tokens.span(at).end as usize..self.parse.tokens.span(bt).start as usize];
         let blank = gap.bytes().filter(|&c| c == b'\n').count() > 1;
+        let container = matches!(
+            parent,
+            K::Root | K::Block | K::DirectiveBody | K::ImplDecl | K::MatchExpr
+        );
         if comment(kb) {
-            let own = kb == K::DocComment || gap.contains('\n');
+            // A comment before the next entry of the line goes with that entry to a new line.
+            let leads =
+                container && matches!(a, Part::Node(_)) && entry(ka) && self.leads_entry(bt);
+            let own = kb == K::DocComment || leads || gap.contains('\n');
             return if own {
                 if blank {
                     vec![Doc::hardline(), Doc::hardline()]
@@ -528,7 +544,10 @@ impl Formatter<'_> {
         }
         if comment(ka) {
             let own = self.own_comment(at);
-            if own || matches!(ka, K::LineComment | K::DocComment) || self.token(at).contains('\n')
+            // The line end after a block comment also ends the statement before it.
+            if (own || container) && gap.contains('\n')
+                || matches!(ka, K::LineComment | K::DocComment)
+                || self.token(at).contains('\n')
             {
                 return if blank {
                     vec![Doc::hardline(), Doc::hardline()]
@@ -542,10 +561,6 @@ impl Formatter<'_> {
                 vec![Doc::text(" ")]
             };
         }
-        let container = matches!(
-            parent,
-            K::Root | K::Block | K::DirectiveBody | K::ImplDecl | K::MatchExpr
-        );
         if container
             && matches!(a, Part::Node(_))
             && matches!(b, Part::Node(_))
@@ -657,6 +672,22 @@ impl Formatter<'_> {
             return vec![Doc::text(" ")];
         }
         Vec::new()
+    }
+    /// Whether code that is no closing brace follows a block comment on its line.
+    fn leads_entry(&self, token: u32) -> bool {
+        let next = (token + 1..self.parse.tokens.len()).find(|&t| {
+            !matches!(
+                self.parse.tokens.kind(t),
+                K::Whitespace | K::BlockComment | K::Semicolon
+            )
+        });
+        self.parse.tokens.kind(token) == K::BlockComment
+            && next.is_some_and(|t| {
+                !matches!(
+                    self.parse.tokens.kind(t),
+                    K::Newline | K::LineComment | K::DocComment | K::RBrace | K::Comma
+                )
+            })
     }
     fn own_comment(&self, token: u32) -> bool {
         let start = self.parse.tokens.span(token).start as usize;

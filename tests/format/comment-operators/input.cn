@@ -16,4 +16,10 @@ export fn main() {
   const both = a == 1 // x
     && a == 2 // y
     || a == 3
+  print(a); /* next */ print(other)
+  print(block) /* after */
+  print(list)
+  print( // open
+    [power])
+  print(both ? /* yes */ 1 : /* no */ 2)
 }
