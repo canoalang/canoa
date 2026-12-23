@@ -101,6 +101,8 @@ fn a_second_call_or_a_kept_argument_leaves_the_parameter_read_only() {
 }
 
 /// The fastest of three Swift builds of a `main` with `count` statements that each make a value and pass it on.
+// Only a test reads the clock; the compiler does not.
+#[allow(clippy::disallowed_methods, clippy::disallowed_types)]
 fn build_time(count: usize) -> std::time::Duration {
     let mut functions = String::new();
     let mut calls = String::new();
