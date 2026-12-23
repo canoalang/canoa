@@ -423,7 +423,7 @@ The templates of `foreign-import-form` name the forms of the table of `interop.m
 - `kotlin:`: "A `kotlin:` import names its classes and functions: `import { <names> } from \"kotlin:<path>\"`."
 - `rust:`: "A `rust:` import names its items: `import { <names> } from \"rust:<path>\"`."
 
-`branch-signature-mismatch` stands at the name of each declaration of the chain whose signature differs from the first declaration of the name in source order, and a label names that first declaration. `<part>` is one of: the kind, the visibility, the type parameters, the parameters, the result type, the fields, the variants. (CD-diagnostics-19)
+`branch-signature-mismatch` stands at the name of each declaration of the chain whose signature differs from the first declaration of the name in source order, and a label names that first declaration. `<part>` is one of: the kind, the visibility, the type parameters, the parameters, the result type, the fields, the variants, and for a type that two branches import the declaration. For two imports, or an import and a declaration, the error stands at the import, and at the later one of two. (CD-diagnostics-19)
 
 An attribute before an item outside the places of SYN13 (an `import`, a re-export, an `impl`, a `test`, a raw block, a `#if`, an `extern fn` without a body) or before a statement is the parser error `misplaced-attribute` (`grammar.md`, sections 5.3 and 11.2). `attribute-host-form` is only for an `extern fn` with a body that has no entry for the target of the attribute. So one attribute gives at most one of the two errors (section 3). (CD-diagnostics-33)
 

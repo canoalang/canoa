@@ -1,0 +1,5 @@
+#if (ts || kotlin) {
+  export fn choice(value: int, by: int = 10): int {
+    return value * by
+  }
+}

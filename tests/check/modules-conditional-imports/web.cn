@@ -1,0 +1,16 @@
+#if (ts) {
+  export type Mode = { name: string }
+  export type Alias = int
+  export const limit: int = 1
+  export const state: string = "one"
+  export fn open(name: string): string { return name }
+  export fn size(): int { return 1 }
+  export fn first(): int { return 1 }
+  export fn second(): int { return 1 }
+  export fn third(): int { return 1 }
+  export fn mixed(): int { return 1 }
+  export fn other(): int { return 1 }
+  export fn both(): int { return 1 }
+  export fn part(): int { return 1 }
+  export fn left(): int { return 1 }
+}

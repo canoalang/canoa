@@ -1,4 +1,5 @@
 mod chain;
+mod choices;
 mod comparison;
 mod display;
 mod equality;
@@ -36,7 +37,9 @@ pub(crate) fn lower(
     branches: &[Branch],
     options: &i::LowerOptions,
 ) -> i::FileIr {
-    let branches = BranchMap::new(hir, types, sigs, branches);
+    let mut branches = BranchMap::new(hir, types, sigs, branches);
+    let chosen = choices::choose(hir, types, sigs, &mut branches);
+    let (hir, types) = (chosen.as_ref()).map_or((hir, types), |(hir, types)| (hir, types));
     let kept = branches.items(hir, sigs);
     let source = sigs
         .modules
@@ -810,6 +813,11 @@ pub(crate) fn lower(
         crate::locals::trim(&mut ctx.out);
     }
     ctx.out.warnings = h::lost_writes(hir, types, sigs, facts);
+    if chosen.is_some() {
+        // Each copy of a body has the warnings of the body.
+        let mut seen = canoa_base::FxHashSet::default();
+        (ctx.out.warnings).retain(|warning| seen.insert((warning.code, warning.span)));
+    }
     let take_overs = ctx.own_parameters();
     let mut forwarded = FxHashMap::default();
     if options.ownership {
@@ -1034,6 +1042,11 @@ struct BranchMap {
     names: FxHashMap<h::DefId, Branch>,
     /// One entry for each re-export of the file.
     reexports: Vec<Branch>,
+    /// One entry for each declaration behind a name that has another one in each `#if` branch.
+    choices: FxHashMap<h::DefId, Vec<Branch>>,
+    /// What the native build decides about an item or a body that uses such a name.
+    items: FxHashMap<h::ItemId, i::NativeCond>,
+    bodies: FxHashMap<h::BodyId, i::NativeCond>,
 }
 
 impl BranchMap {
@@ -1054,7 +1067,15 @@ impl BranchMap {
                 .into_iter()
                 .zip(list.by_ref())
                 .collect(),
-            reexports: list.collect(),
+            reexports: (list.by_ref())
+                .take(sigs.reexports.get(&hir.file).map_or(0, Vec::len))
+                .collect(),
+            choices: h::used_choices(types, sigs)
+                .into_iter()
+                .map(|def| (def, list.by_ref().take(sigs.choices[&def].len()).collect()))
+                .collect(),
+            items: FxHashMap::default(),
+            bodies: FxHashMap::default(),
         }
     }
 
@@ -1079,6 +1100,7 @@ impl BranchMap {
                 Branch::Second => continue,
                 Branch::Native(cond) => Some(cond),
             };
+            let cfg = joined(cfg, self.items.get(&id));
             let def = item.decl.map(|decl| {
                 let def = h::DefId {
                     file: hir.file,
@@ -1111,6 +1133,14 @@ impl BranchMap {
 
     fn of(&self, body: h::BodyId, stmt: h::StmtId) -> &Branch {
         &self.stmts[&(body, stmt)]
+    }
+}
+
+/// Both conditions of the native build.
+fn joined(cfg: Option<i::NativeCond>, choice: Option<&i::NativeCond>) -> Option<i::NativeCond> {
+    match (cfg, choice) {
+        (Some(cfg), Some(choice)) => Some(cfg.and(choice)),
+        (cfg, choice) => cfg.or_else(|| choice.cloned()),
     }
 }
 

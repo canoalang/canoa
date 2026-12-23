@@ -1,0 +1,24 @@
+// One foreign name that exclusive `#if` branches import from different host modules (interop 7.3, rules 2 and 3).
+#if (ts && debug) {
+  import { label, limits as bounds } from "ts:./checked.ts"
+  import * as host from "ts:./checked.ts"
+}
+#if (ts && !debug) {
+  import { label, limits as bounds } from "ts:./plain.ts"
+  import * as host from "ts:./plain.ts"
+}
+
+export fn main() {
+  #if (ts) {
+    const text: string = label("a")
+    print(text)
+    const top: int = bounds.top
+    print(top)
+    const again: string = host.label("b")
+    print(again)
+  } #else {
+    print("host a")
+    print(3)
+    print("host b")
+  }
+}

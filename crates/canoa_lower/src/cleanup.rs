@@ -1,5 +1,5 @@
 //! Step 12 of legalization for M1: private TypeScript items and exact source imports.
-use canoa_base::{FxHashMap, FxHashSet, IdVec, Target};
+use canoa_base::{Configuration, FxHashMap, FxHashSet, IdVec, Target};
 use canoa_ir::*;
 
 pub(crate) fn run(ir: &mut FileIr, caps: &crate::Caps) {
@@ -89,7 +89,7 @@ pub(crate) fn run(ir: &mut FileIr, caps: &crate::Caps) {
         })
         .collect();
     for (index, item) in ir.items.iter().enumerate() {
-        for declaration in printed_type_uses(ir, std::iter::once(item), Target::Ts) {
+        for declaration in printed_type_uses(ir, std::iter::once(item), Printing::all(Target::Ts)) {
             if let Some(id) = type_items.get(&declaration) {
                 edges[index].push(*id);
             }
@@ -145,22 +145,29 @@ pub(crate) fn run(ir: &mut FileIr, caps: &crate::Caps) {
     }
     remap_references(ir, &mut remap);
     ir.others = others;
-    let mut printed_others = FxHashSet::default();
     let native_copies: FxHashSet<_> = ir.others.iter().filter_map(|(id, item)| matches!(&item.kind, OtherKind::Derived(derived) if derived.native && derived.kind == DerivedKind::Copy).then_some(id)).collect();
-    for item in &mut ir.items {
-        refs_for(
-            item,
-            &mut |reference| {
-                if let ItemRef::Other(id) = reference
-                    && (target != Target::Rust || !native_copies.contains(id))
-                {
-                    printed_others.insert(*id);
-                }
-            },
-            &mut |_| {},
-            Some(target),
-        );
-    }
+    let mut printed = |ir: &mut FileIr, at: Printing| {
+        let mut printed = FxHashSet::default();
+        for item in &mut ir.items {
+            if at.holds(item.cfg.as_ref()) == Some(false) {
+                continue;
+            }
+            refs_for(
+                item,
+                &mut |reference| {
+                    if let ItemRef::Other(id) = reference
+                        && (target != Target::Rust || !native_copies.contains(id))
+                    {
+                        printed.insert(*id);
+                    }
+                },
+                &mut |_| {},
+                Some(at),
+            );
+        }
+        printed
+    };
+    let mut printed_others = printed(ir, Printing::all(target));
     for copy in ir.copy_fns.iter().filter(|_| target != Target::Rust) {
         if let Callee::Fn(ItemRef::Other(id)) = copy.callee {
             printed_others.insert(id);
@@ -194,7 +201,7 @@ pub(crate) fn run(ir: &mut FileIr, caps: &crate::Caps) {
         }
     }
     let printed_types = if matches!(target, Target::Rust | Target::Ts) {
-        printed_type_uses(ir, ir.items.iter(), target)
+        printed_type_uses(ir, ir.items.iter(), Printing::all(target))
     } else {
         FxHashSet::default()
     };
@@ -220,9 +227,156 @@ pub(crate) fn run(ir: &mut FileIr, caps: &crate::Caps) {
             });
         }
     }
+    if target == Target::Rust && ir.imports.iter().any(|import| !import.names.is_empty()) {
+        native_imports(ir, &mut printed);
+    }
     foreign_imports(ir, target);
     // An unused lazy state is never first-used, so dropping its initializer executes no effects.
     // A kept state retains every item/import that its initializer names.
+}
+
+/// The code of a target, or the part of it that one native build has.
+#[derive(Clone, Copy)]
+struct Printing {
+    target: Target,
+    build: Option<Configuration>,
+}
+
+impl Printing {
+    fn all(target: Target) -> Self {
+        Self {
+            target,
+            build: None,
+        }
+    }
+
+    /// Whether the build has a part with this condition; `None` when it is no single build.
+    fn holds(&self, cfg: Option<&NativeCond>) -> Option<bool> {
+        Some(cfg.is_none_or(|cond| self.build.is_none_or(|build| build.eval(cond))))
+            .filter(|_| self.build.is_some())
+    }
+}
+
+/// A module that only some native builds have is there for no other one, so an import carries the condition of the
+/// code that uses it.
+fn native_imports(
+    ir: &mut FileIr,
+    printed: &mut impl FnMut(&mut FileIr, Printing) -> FxHashSet<OtherId>,
+) {
+    let mut conds: Vec<NativeCond> = Vec::new();
+    for item in &ir.items {
+        native_conditions(item, &mut conds);
+    }
+    let mut seen = FxHashSet::default();
+    conds.retain(|cond| *cond != NativeCond::True && seen.insert(cond.clone()));
+    if conds.is_empty() {
+        return;
+    }
+    let builds: Vec<_> = crate::native_builds().collect();
+    let mut items: FxHashMap<OtherId, Vec<bool>> = FxHashMap::default();
+    let mut types: FxHashMap<DeclId, Vec<bool>> = FxHashMap::default();
+    for (index, &build) in builds.iter().enumerate() {
+        let at = Printing {
+            target: Target::Rust,
+            build: Some(build),
+        };
+        let absent = || vec![false; builds.len()];
+        for id in printed(ir, at) {
+            items.entry(id).or_insert_with(absent)[index] = true;
+        }
+        for id in printed_type_uses(ir, ir.items.iter(), at) {
+            types.entry(id).or_insert_with(absent)[index] = true;
+        }
+    }
+    let cond = |used: Option<&Vec<bool>>, own: &Option<NativeCond>| {
+        let used = used.filter(|used| used.contains(&false))?;
+        let values = |cond: &NativeCond| -> Vec<bool> {
+            builds.iter().map(|build| build.eval(cond)).collect()
+        };
+        let exact = own.iter().chain(&conds).find(|cond| values(cond) == *used);
+        exact.cloned().or_else(|| {
+            // Each use stands in a part with one of the conditions, so those of the uses cover the set.
+            let mut left = used.clone();
+            let mut found: Option<NativeCond> = None;
+            for cond in &conds {
+                let values = values(cond);
+                if values.iter().zip(used).all(|(value, used)| *used || !value)
+                    && values
+                        .iter()
+                        .zip(&left)
+                        .any(|(value, left)| *value && *left)
+                {
+                    left.iter_mut()
+                        .zip(values)
+                        .for_each(|(left, value)| *left &= !value);
+                    found = Some(match found {
+                        Some(found) => NativeCond::Or(Box::new(found), Box::new(cond.clone())),
+                        None => cond.clone(),
+                    });
+                }
+            }
+            found.filter(|_| !left.contains(&true))
+        })
+    };
+    for import in &ir.imports {
+        for name in &import.names {
+            match name {
+                ImportName::Item(id) => {
+                    let found = cond(items.get(id), &ir.others[*id].cfg);
+                    let own = &mut ir.others[*id].cfg;
+                    *own = found.or(own.take());
+                }
+                ImportName::Type(id) => {
+                    let found = cond(types.get(id), &ir.decls[*id].cfg);
+                    let own = &mut ir.decls[*id].cfg;
+                    *own = found.or(own.take());
+                }
+            }
+        }
+    }
+}
+
+/// The condition of each part of an item that a native build has or leaves out.
+fn native_conditions(item: &Item, found: &mut Vec<NativeCond>) {
+    let around = item.cfg.clone().unwrap_or(NativeCond::True);
+    found.push(around.clone());
+    let mut blocks = Vec::new();
+    let mut pending = Vec::new();
+    match &item.kind {
+        ItemKind::Fn(func) | ItemKind::Derived(Derived { func, .. }) => {
+            blocks.push((&func.body, around));
+        }
+        ItemKind::State(state) => match &state.init {
+            StateInit::Constant(value) => pending.push((value, around)),
+            StateInit::Lazy(block) => blocks.push((block, around)),
+        },
+        ItemKind::Main(_) | ItemKind::Type(_) => {}
+    }
+    loop {
+        while let Some((value, around)) = pending.pop() {
+            let inner = crate::never::expr_blocks(value).into_iter();
+            blocks.extend(inner.map(|block| (block, around.clone())));
+            let inner = crate::never::children(value, true).into_iter();
+            pending.extend(inner.map(|value| (value, around.clone())));
+        }
+        let Some((block, around)) = blocks.pop() else {
+            return;
+        };
+        for statement in &block.stmts {
+            if let StmtKind::NativeIf { cond, then, els } = &statement.kind {
+                for (block, cond) in [(then, cond.clone()), (els, cond.negated())] {
+                    let cond = around.and(&cond);
+                    found.push(cond.clone());
+                    blocks.push((block, cond));
+                }
+                continue;
+            }
+            let inner = crate::never::statement_values(statement).into_iter();
+            pending.extend(inner.map(|value| (value, around.clone())));
+            let inner = crate::never::child_blocks(statement).into_iter();
+            blocks.extend(inner.map(|block| (block, around.clone())));
+        }
+    }
 }
 
 /// Keeps the foreign names that the native texts of the target name (interop, section 5.3, rule 4).
@@ -349,58 +503,58 @@ pub(crate) fn remap_references(ir: &mut FileIr, visit: &mut impl FnMut(&mut Item
 fn printed_type_uses<'a>(
     ir: &FileIr,
     items: impl IntoIterator<Item = &'a Item>,
-    target: Target,
+    at: Printing,
 ) -> FxHashSet<DeclId> {
     fn value(
         ir: &FileIr,
         expr: &Expr,
         locals: &IdVec<LocalId, Local>,
         need: &mut impl FnMut(TypeId, bool),
-        target: Target,
+        at: Printing,
     ) {
         match &expr.kind {
-            ExprKind::Exit(Exit::Return(Some(expr))) => value(ir, expr, locals, need, target),
+            ExprKind::Exit(Exit::Return(Some(expr))) => value(ir, expr, locals, need, at),
             ExprKind::Exit(_) => {}
             ExprKind::FnRef(_, captures) => {
                 for capture in captures {
-                    value(ir, capture, locals, need, target);
+                    value(ir, capture, locals, need, at);
                 }
             }
             ExprKind::Array(parts) => {
                 need(expr.ty, true);
                 for part in parts {
-                    value(ir, part.value(), locals, need, target);
+                    value(ir, part.value(), locals, need, at);
                 }
             }
             ExprKind::Tuple(parts) => {
-                if matches!(target, Target::Swift | Target::Kotlin) {
+                if matches!(at.target, Target::Swift | Target::Kotlin) {
                     need(expr.ty, true);
                 }
                 for part in parts {
-                    value(ir, part, locals, need, target);
+                    value(ir, part, locals, need, at);
                 }
             }
             ExprKind::Variant { ty, payload, .. } => {
-                if target != Target::Ts {
+                if at.target != Target::Ts {
                     need(*ty, false);
                 }
                 for part in payload {
-                    value(ir, part, locals, need, target);
+                    value(ir, part, locals, need, at);
                 }
             }
             ExprKind::Record { ty, fields } => {
-                if target != Target::Ts {
+                if at.target != Target::Ts {
                     need(*ty, false);
                 }
                 for field in fields {
-                    value(ir, &field.value, locals, need, target);
+                    value(ir, &field.value, locals, need, at);
                 }
             }
             ExprKind::Call(call) => {
                 for argument in &call.type_args {
                     need(*argument, true);
                 }
-                if target != Target::Rust {
+                if at.target != Target::Rust {
                     let mut pending: Vec<_> = call.hidden.iter().collect();
                     while let Some(argument) = pending.pop() {
                         need(argument.of, true);
@@ -408,14 +562,14 @@ fn printed_type_uses<'a>(
                     }
                 }
                 for arg in call.args.iter().flat_map(Arg::children) {
-                    value(ir, arg, locals, need, target);
+                    value(ir, arg, locals, need, at);
                 }
             }
             ExprKind::Try(operand)
             | ExprKind::Await(operand)
             | ExprKind::Spawn(operand)
             | ExprKind::Unary { operand, .. }
-            | ExprKind::Unwrap { operand, .. } => value(ir, operand, locals, need, target),
+            | ExprKind::Unwrap { operand, .. } => value(ir, operand, locals, need, at),
             ExprKind::ToCanoa(operand) => {
                 let mut seen = FxHashSet::default();
                 let mut pending = vec![expr.ty];
@@ -425,7 +579,7 @@ fn printed_type_uses<'a>(
                         pending.extend(ir.type_parts(ty));
                     }
                 }
-                value(ir, operand, locals, need, target);
+                value(ir, operand, locals, need, at);
             }
             ExprKind::Foreign(op) => {
                 if let ForeignOp::Call { type_args, .. } | ForeignOp::New { type_args, .. } = op {
@@ -434,42 +588,42 @@ fn printed_type_uses<'a>(
                     }
                 }
                 for operand in op.operands() {
-                    value(ir, operand, locals, need, target);
+                    value(ir, operand, locals, need, at);
                 }
             }
             ExprKind::Is { operand, .. } => {
                 need(operand.ty, false);
-                value(ir, operand, locals, need, target);
+                value(ir, operand, locals, need, at);
             }
             ExprKind::Binary { lhs, rhs, .. }
             | ExprKind::And(lhs, rhs)
             | ExprKind::Coalesce(lhs, rhs)
             | ExprKind::Or(lhs, rhs) => {
-                value(ir, lhs, locals, need, target);
-                value(ir, rhs, locals, need, target);
+                value(ir, lhs, locals, need, at);
+                value(ir, rhs, locals, need, at);
             }
             ExprKind::Match { subject, arms, .. } => {
                 need(subject.ty, true);
-                value(ir, subject, locals, need, target);
+                value(ir, subject, locals, need, at);
                 for arm in arms {
                     if let Some(guard) = &arm.guard {
-                        value(ir, guard, locals, need, target);
+                        value(ir, guard, locals, need, at);
                     }
                     match &arm.value {
-                        ArmValue::Expr(expr) => value(ir, expr, locals, need, target),
-                        ArmValue::Leave(block) => body(ir, block, locals, need, target),
+                        ArmValue::Expr(expr) => value(ir, expr, locals, need, at),
+                        ArmValue::Leave(block) => body(ir, block, locals, need, at),
                     }
                 }
             }
             ExprKind::Cond { cond, then, els } => {
-                value(ir, cond, locals, need, target);
-                value(ir, then, locals, need, target);
-                value(ir, els, locals, need, target);
+                value(ir, cond, locals, need, at);
+                value(ir, then, locals, need, at);
+                value(ir, els, locals, need, at);
             }
             ExprKind::Template(template) => {
                 for part in &template.parts {
                     if let TemplatePart::Hole(expr) = part {
-                        value(ir, expr, locals, need, target);
+                        value(ir, expr, locals, need, at);
                     }
                 }
             }
@@ -494,7 +648,7 @@ fn printed_type_uses<'a>(
                         need(ty, false);
                     }
                     if let Step::Index { index, .. } = step {
-                        value(ir, index, locals, need, target);
+                        value(ir, index, locals, need, at);
                     }
                     ty = ir.projected_type(ty, std::slice::from_ref(step));
                 }
@@ -507,62 +661,66 @@ fn printed_type_uses<'a>(
         block: &Block,
         locals: &IdVec<LocalId, Local>,
         need: &mut impl FnMut(TypeId, bool),
-        target: Target,
+        at: Printing,
     ) {
         for statement in &block.stmts {
             match &statement.kind {
                 StmtKind::Let { local, init } => {
-                    if target == Target::Ts || init.is_none() {
+                    if at.target == Target::Ts || init.is_none() {
                         need(locals[*local].ty, true);
                     }
                     if let Some(expr) = init {
-                        value(ir, expr, locals, need, target);
+                        value(ir, expr, locals, need, at);
                     }
                 }
                 StmtKind::Return(Some(expr)) | StmtKind::Expr(expr) | StmtKind::Drop(expr) => {
-                    value(ir, expr, locals, need, target)
+                    value(ir, expr, locals, need, at)
                 }
-                StmtKind::Assign { value: expr, .. } => value(ir, expr, locals, need, target),
+                StmtKind::Assign { value: expr, .. } => value(ir, expr, locals, need, at),
                 StmtKind::Match { subject, arms, .. } => {
                     need(subject.ty, true);
-                    value(ir, subject, locals, need, target);
+                    value(ir, subject, locals, need, at);
                     for arm in arms {
                         if let Some(guard) = &arm.guard {
-                            value(ir, guard, locals, need, target);
+                            value(ir, guard, locals, need, at);
                         }
-                        body(ir, &arm.body, locals, need, target);
+                        body(ir, &arm.body, locals, need, at);
                     }
                 }
                 StmtKind::If { cond, then, els } => {
-                    value(ir, cond, locals, need, target);
-                    body(ir, then, locals, need, target);
-                    body(ir, els, locals, need, target);
+                    value(ir, cond, locals, need, at);
+                    body(ir, then, locals, need, at);
+                    body(ir, els, locals, need, at);
                 }
-                StmtKind::NativeIf { then, els, .. } => {
-                    body(ir, then, locals, need, target);
-                    body(ir, els, locals, need, target);
+                StmtKind::NativeIf { cond, then, els } => {
+                    if at.holds(Some(cond)) != Some(false) {
+                        body(ir, then, locals, need, at);
+                    }
+                    if at.holds(Some(cond)) != Some(true) {
+                        body(ir, els, locals, need, at);
+                    }
                 }
                 StmtKind::While {
                     cond, body: block, ..
                 } => {
-                    value(ir, cond, locals, need, target);
-                    body(ir, block, locals, need, target);
+                    value(ir, cond, locals, need, at);
+                    body(ir, block, locals, need, at);
                 }
                 StmtKind::ForRange {
                     range, body: block, ..
                 } => {
-                    value(ir, &range.from, locals, need, target);
-                    value(ir, &range.to, locals, need, target);
-                    body(ir, block, locals, need, target);
+                    value(ir, &range.from, locals, need, at);
+                    value(ir, &range.to, locals, need, at);
+                    body(ir, block, locals, need, at);
                 }
                 StmtKind::ForEach {
                     over, body: block, ..
                 } => {
-                    value(ir, over, locals, need, target);
-                    body(ir, block, locals, need, target);
+                    value(ir, over, locals, need, at);
+                    body(ir, block, locals, need, at);
                 }
                 StmtKind::Scope(block) | StmtKind::Labeled { body: block, .. } => {
-                    body(ir, block, locals, need, target)
+                    body(ir, block, locals, need, at)
                 }
                 _ => {}
             }
@@ -590,6 +748,9 @@ fn printed_type_uses<'a>(
         }
     };
     for item in items {
+        if at.holds(item.cfg.as_ref()) == Some(false) {
+            continue;
+        }
         match &item.kind {
             ItemKind::Type(id) => {
                 let fields = ir.decls[*id].kind.fields();
@@ -610,13 +771,13 @@ fn printed_type_uses<'a>(
                 for param in &func.params {
                     need(func.locals[param.local].ty, true);
                 }
-                body(ir, &func.body, &func.locals, &mut need, target);
+                body(ir, &func.body, &func.locals, &mut need, at);
             }
             ItemKind::State(state) => {
                 need(state.ty, true);
                 match &state.init {
-                    StateInit::Constant(expr) => value(ir, expr, &state.locals, &mut need, target),
-                    StateInit::Lazy(block) => body(ir, block, &state.locals, &mut need, target),
+                    StateInit::Constant(expr) => value(ir, expr, &state.locals, &mut need, at),
+                    StateInit::Lazy(block) => body(ir, block, &state.locals, &mut need, at),
                 }
             }
             ItemKind::Main(_) | ItemKind::Derived(_) => {}
@@ -631,7 +792,7 @@ fn refs_for(
     item: &mut Item,
     visit: &mut impl FnMut(&mut ItemRef),
     copy: &mut impl FnMut(TypeId),
-    printing: Option<Target>,
+    printing: Option<Printing>,
 ) {
     match &mut item.kind {
         ItemKind::Fn(func) | ItemKind::Derived(canoa_ir::Derived { func, .. }) => {
@@ -685,7 +846,7 @@ fn place(
     place: &mut Place,
     visit: &mut impl FnMut(&mut ItemRef),
     copy: &mut impl FnMut(TypeId),
-    printing: Option<Target>,
+    printing: Option<Printing>,
 ) {
     for index in place.indices_mut() {
         expr(index, visit, copy, printing);
@@ -698,7 +859,7 @@ fn expr(
     value: &mut Expr,
     visit: &mut impl FnMut(&mut ItemRef),
     copy: &mut impl FnMut(TypeId),
-    printing: Option<Target>,
+    printing: Option<Printing>,
 ) {
     match &mut value.kind {
         ExprKind::Exit(Exit::Return(Some(value))) => expr(value, visit, copy, printing),
@@ -771,7 +932,7 @@ fn expr(
                     Arg::Mut(target, _) => place(target, visit, copy, printing),
                 }
             }
-            if printing == Some(Target::Rust) {
+            if printing.is_some_and(|at| at.target == Target::Rust) {
                 if matches!(
                     call.callee,
                     Callee::Intrinsic(
@@ -846,7 +1007,7 @@ fn block(
     body: &mut Block,
     visit: &mut impl FnMut(&mut ItemRef),
     copy: &mut impl FnMut(TypeId),
-    printing: Option<Target>,
+    printing: Option<Printing>,
 ) {
     for statement in &mut body.stmts {
         match &mut statement.kind {
@@ -878,9 +1039,14 @@ fn block(
                 block(then, visit, copy, printing);
                 block(els, visit, copy, printing);
             }
-            StmtKind::NativeIf { then, els, .. } => {
-                block(then, visit, copy, printing);
-                block(els, visit, copy, printing);
+            StmtKind::NativeIf { cond, then, els } => {
+                let holds = printing.and_then(|at| at.holds(Some(cond)));
+                if holds != Some(false) {
+                    block(then, visit, copy, printing);
+                }
+                if holds != Some(true) {
+                    block(els, visit, copy, printing);
+                }
             }
             StmtKind::While { cond, body, .. } => {
                 expr(cond, visit, copy, printing);

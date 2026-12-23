@@ -348,7 +348,7 @@ A hover on `pad` in this file `pad.cn`, in a package with the targets `ts` and `
    - a type parameter: the span of its name;
    - a primitive type, a prelude declaration or a `std` declaration: the span of its name in its declaration file. The client cannot open a path `canoa:...`, so the answer is `null` for a target in a declaration file (ids 0 to 9). (CD-editors-20)
    - a foreign value: `null` in 0.1; the engine does not answer this request (TOOL7).
-3. The answer is a list of `Location` values: one for each declaration of the target. A function declared in two disjoint `#if` branches (`../language/types-and-checking.md`, section 2.4) gives both, in source order.
+3. The answer is a list of `Location` values: one for each declaration of the target. A function declared in two disjoint `#if` branches (`../language/types-and-checking.md`, section 2.4) gives both, in source order. So does a name that two such branches import from different modules (`../language/interop.md`, section 7.3, rule 2), by the path of the file and then in source order. Hover, completion and signature help show the first declaration of the name: the two have one signature.
 
 ### 3.6 Signature help
 

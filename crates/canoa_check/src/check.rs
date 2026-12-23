@@ -70,7 +70,7 @@ pub enum TypeData {
 }
 
 /// Total: every expression, pattern and local has a type; `Error` when it has none.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct FileTypes {
     pub types: IdVec<TypeId, TypeData>,
     pub items: IdVec<ItemId, TypeId>,
@@ -89,7 +89,7 @@ impl FileTypes {
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct BodyTypes {
     /// This source path read excludes null in the least flow solution.
     pub narrowed: IdVec<ExprId, bool>,
@@ -149,13 +149,13 @@ pub enum Res {
 }
 
 /// The control-flow graph of one body (TOOL2, step 3). `language/values-and-ownership.md` defines the events.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Cfg {
     pub blocks: IdVec<BlockId, CfgBlock>,
     pub entry: BlockId,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct CfgBlock {
     pub events: Vec<Event>,
     pub succ: Vec<BlockId>,
@@ -258,6 +258,7 @@ fn check_hir(file: FileId, hir: &FileHir, signatures: &Signatures, configs: &Con
             }
         }
     }
+    checker.join_choices();
     checker.join_twins();
     checker.twin_bindings();
     checker.missing_names(configs);

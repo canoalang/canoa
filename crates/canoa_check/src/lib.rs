@@ -24,7 +24,7 @@ pub use facts::*;
 pub use hir::*;
 pub use local_facts::*;
 pub use prelude::declaration_files;
-pub use resolve::configurations::conditional_names;
+pub use resolve::configurations::{conditional_names, used_choices};
 pub use resolve::*;
 pub use summary::*;
 pub use ts_rows::refine_ts_rows;

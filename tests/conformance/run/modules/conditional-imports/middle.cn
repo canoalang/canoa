@@ -1,0 +1,7 @@
+// The two branches export the name from different modules.
+#if (ts || kotlin) {
+  export { choice } from "./left"
+}
+#if (rust || swift) {
+  export { choice } from "./right"
+}

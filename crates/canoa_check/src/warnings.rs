@@ -21,6 +21,14 @@ pub(crate) fn module(
         for (expr, resolution) in types.bodies[id].res.iter() {
             if let Some(Res::Def(def)) = resolution {
                 used.insert(*def);
+                used.extend(
+                    signatures
+                        .choices
+                        .get(def)
+                        .into_iter()
+                        .flatten()
+                        .map(|(def, _)| *def),
+                );
                 if let Expr::Name(name) = body.exprs[expr] {
                     imported_names.insert(hir.names.name(name));
                 }

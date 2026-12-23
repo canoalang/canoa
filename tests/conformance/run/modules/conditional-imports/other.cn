@@ -1,0 +1,9 @@
+export const first: int = 3
+export let notes: string[] = []
+
+export fn call(text: string): string {
+  return `${text}?`
+}
+export fn pair<T>(value: T): T[] {
+  return [value, value]
+}

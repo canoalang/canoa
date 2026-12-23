@@ -40,7 +40,8 @@ pub enum Branch {
 }
 
 /// One entry for each statement `#if`, for each branch of every `#if` with its whole condition, and for each
-/// declaration under `#if` that the file has or uses (`language/interop.md`, section 7.2).
+/// declaration under `#if` that the file has or uses (`language/interop.md`, section 7.2), and for each
+/// declaration behind a name that has another one in each `#if` branch (section 7.3, rule 2).
 pub fn branches(
     hir: &FileHir,
     types: &FileTypes,
@@ -78,15 +79,19 @@ pub fn branches(
     let names = names.iter().map(|def| branch(&signatures.conditions[def]));
     let reexports = signatures.reexports.get(&hir.file).into_iter().flatten();
     let reexports = reexports.map(|(_, cond)| branch(cond));
+    let choices = canoa_check::used_choices(types, signatures);
+    let choices = choices.iter().flat_map(|def| &signatures.choices[def]);
+    let choices = choices.map(|(_, cond)| branch(cond));
     statements
         .chain(regions)
         .chain(names)
         .chain(reexports)
+        .chain(choices)
         .collect()
 }
 
-/// The value that a condition over the systems and `debug` has in every native build, as `a || !a` has.
-fn native_value(cond: &CfgExpr) -> Option<bool> {
+/// The native builds of a target whose native build resolves the system and `debug`.
+pub(crate) fn native_builds() -> impl Iterator<Item = canoa_base::Configuration> {
     let systems = [
         Platform::Ios,
         Platform::Macos,
@@ -94,17 +99,18 @@ fn native_value(cond: &CfgExpr) -> Option<bool> {
         Platform::Windows,
         Platform::OtherSystem,
     ];
-    let mut values = systems.into_iter().flat_map(|platform| {
-        [false, true].map(|debug| {
-            let target = Target::Rust;
-            let config = canoa_base::Configuration {
-                target,
-                platform,
-                debug,
-            };
-            config.eval(cond)
+    systems.into_iter().flat_map(|platform| {
+        [false, true].map(|debug| canoa_base::Configuration {
+            target: Target::Rust,
+            platform,
+            debug,
         })
-    });
+    })
+}
+
+/// The value that a condition over the systems and `debug` has in every native build, as `a || !a` has.
+fn native_value(cond: &CfgExpr) -> Option<bool> {
+    let mut values = native_builds().map(|build| build.eval(cond));
     let first = values.next()?;
     values.all(|value| value == first).then_some(first)
 }

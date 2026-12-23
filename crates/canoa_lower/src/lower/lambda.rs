@@ -490,13 +490,16 @@ impl Module<'_> {
             };
             self.out.items.push(i::Item {
                 attrs: Vec::new(),
-                cfg: match self
-                    .branches
-                    .at(self.hir, self.hir.index.bodies[body_id].exprs[expr])
-                {
-                    Branch::Native(cond) => Some(cond),
-                    _ => None,
-                },
+                cfg: super::joined(
+                    match self
+                        .branches
+                        .at(self.hir, self.hir.index.bodies[body_id].exprs[expr])
+                    {
+                        Branch::Native(cond) => Some(cond),
+                        _ => None,
+                    },
+                    self.branches.bodies.get(&body_id),
+                ),
                 kind: i::ItemKind::Fn(func),
                 origin,
             });

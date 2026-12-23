@@ -105,7 +105,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | [language/values-and-ownership.md](language/values-and-ownership.md#16-chapter-decisions) | `CD-ownership-n` | 42 |
 | [language/numbers-and-text.md](language/numbers-and-text.md#15-chapter-decisions) | `CD-numtext-n` | 36 |
 | [language/execution.md](language/execution.md#11-chapter-decisions) | `CD-execution-n` | 63 |
-| [language/interop.md](language/interop.md#15-chapter-decisions) | `CD-interop-n` | 50 |
+| [language/interop.md](language/interop.md#15-chapter-decisions) | `CD-interop-n` | 51 |
 | [language/prelude-and-std.md](language/prelude-and-std.md#21-index-of-the-chapter-decisions) | `CD-prelude-n` | 48 |
 | [language/typescript-forms.md](language/typescript-forms.md#22-chapter-decisions) | `CD-tsforms-n` | 28 |
 | [language/diagnostics.md](language/diagnostics.md#12-chapter-decisions) | `CD-diagnostics-n` | 36 |
@@ -119,7 +119,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | [toolchain/editors-and-lsp.md](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems) | `CD-editors-n` | 55 |
 | [toolchain/npm-and-vite.md](toolchain/npm-and-vite.md#14-chapter-decisions) | `CD-npm-n` | 48 |
 | [toolchain/testing.md](toolchain/testing.md#16-chapter-decisions) | `CD-testing-n` | 58 |
-| Total | | 931 |
+| Total | | 932 |
 
 ### language/tour.md
 
@@ -497,6 +497,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-interop-48 | 10.1 | An `&` parameter of function type in a `public` function or an `extern fn` is the error `boundary-amp-function` (owner, conflict C16) |
 | CD-interop-49 | 10.1 | A `Json` constraint of a `public` function or an `extern fn` is the error `boundary-json-constraint` in 0.1; the JSON items of a `public` type for native callers are [next] (owner, conflict C17) |
 | CD-interop-50 | 3.8 | An `extern fn` in an `impl` is the error `extern-in-impl` (the proposal of O16) |
+| CD-interop-51 | 7.2, 7.3 | Two imports of one name, or an import and a declaration, in `#if` branches with disjoint sets are legal: functions and bindings with equal signatures, types with one declaration, foreign names always ... |
 
 ### language/prelude-and-std.md
 

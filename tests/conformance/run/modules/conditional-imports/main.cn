@@ -1,0 +1,86 @@
+// One name that two exclusive `#if` branches import from different modules (interop 7.3, rule 2).
+#if (ts) {
+  import { save as store, level, Item, bump, count } from "./web"
+  import * as area from "./web"
+}
+#if (!ts) {
+  import { save as store, level, Item, bump, count } from "./app"
+  import * as area from "./app"
+}
+// Only the native build of Rust and of Swift knows these.
+#if (linux || macos) {
+  import { shout, twice, start, trace } from "./unix"
+} #else {
+  import { call as shout, pair as twice, first as start, notes as trace } from "./other"
+}
+#if (debug) {
+  import { shout as mark } from "./unix"
+} #else {
+  import { call as mark } from "./other"
+}
+import { choice } from "./middle"
+
+const head = shout("top")
+let cache: string[] = [head]
+
+type Note = { text: string, tag: string = shout("tag") }
+
+impl Note {
+  fn add(self) {
+    trace.push(shout(self.text))
+  }
+  fn loud(self): string {
+    return shout(self.text)
+  }
+}
+
+fn each<T>(items: T[], size: int = start): T[] {
+  let out: T[] = []
+  for (const item of items) {
+    if (out.length < size) {
+      out = [...out, ...twice(item)]
+    }
+  }
+  return out
+}
+
+fn labels(names: string[]): string[] {
+  const extra = "!"
+  return names.map((name) => shout(name) + extra)
+}
+
+test "a test uses the name of its build" {
+  assert(!shout("a").isEmpty)
+}
+
+export fn main() {
+  let items: Item[] = [{ name: "a" }]
+  store(&items, { name: "b" })
+  print(items.length)
+  print(level)
+  print(area.level == level)
+  bump()
+  bump()
+  area.bump()
+  print(count())
+  print(shout("x"))
+  print(cache)
+  const note: Note = { text: "n" }
+  print(note.tag)
+  print(note.loud())
+  print(each([1, 2, 3]))
+  print(each(["a", "b"], 1))
+  print(labels(["p", "q"]))
+  const call = shout
+  print(call("value"))
+  print(["u", "v"].map(shout))
+  print(mark("m"))
+  #if (linux || macos) {
+    print(shout("inside"))
+  } #else {
+    print(shout("inside"))
+  }
+  note.add()
+  print(trace)
+  print(choice(2))
+}

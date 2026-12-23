@@ -42,8 +42,6 @@ version is a new version with the exact pins of `spec/toolchain/npm-and-vite.md`
 
 **Known limits.** They follow the specification or cost only time, and none gives a wrong result:
 
-- One name imported in two branches of `#if` that exclude each other is CN2001: interop 7.3, rule 2 allows it only for
-  declarations. Give the two imports different names, or put the `#if` in the imported module.
 - A string in module state is no builder (numbers-and-text 11.2, rule 1). An append builds the text again on Rust and
   Swift, so a loop of `n` appends takes time in
   `n * n`. Append to a local text, then assign it.

@@ -1,0 +1,18 @@
+import { Item } from "./model"
+export { Item } from "./model"
+
+#if (ts) {
+  export const level: string = "one"
+  let calls = 0
+
+  export fn bump() {
+    calls += 1
+  }
+  export fn count(): int {
+    return calls
+  }
+  // Its element is stored, so the caller gives its value away.
+  export fn save(&items: Item[], item: Item) {
+    items.push(item)
+  }
+}

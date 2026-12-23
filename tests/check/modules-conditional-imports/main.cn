@@ -1,0 +1,93 @@
+// One name that several imports bind (interop 7.3, rule 2): each two of them need conditions that exclude each other.
+#if (ts) {
+  import { open, size, Mode, limit, Alias, state } from "./web"
+  import { Same } from "./model"
+  import * as area from "./web"
+  import { now } from "ts:./host"
+  import { cpus as cores } from "ts:node:os"
+} #else {
+  import { open, size, Mode, limit } from "./app" //~ branch-signature-mismatch branch-signature-mismatch branch-signature-mismatch
+  import { Alias, state } from "./app"
+  import { Same } from "./model"
+  import * as area from "./app" //~ branch-signature-mismatch branch-signature-mismatch branch-signature-mismatch
+  import { now } from "./app" //~ branch-signature-mismatch
+}
+
+// The conditions do not exclude each other: a debug build of TypeScript has both.
+#if (ts) {
+  import { first } from "./web"
+}
+#if (debug) {
+  import { state as first } from "./web" //~ duplicate-name
+}
+#if (ts) {
+  import { second } from "./web"
+}
+import { Same as second } from "./model" //~ duplicate-name
+// Two imports in one branch, also where no configuration has the branch.
+#if (kotlin) {
+  import { third } from "./web" //~ unused-import
+  import { Same as third } from "./model" //~ duplicate-name
+}
+#if (ts) {
+  import { cpus } from "ts:node:os"
+}
+#if (debug) {
+  import { cpus } from "ts:./host" //~ duplicate-name
+}
+
+// An import and a declaration follow the same rule.
+#if (ts) {
+  import { mixed, other, both } from "./web" //~ branch-signature-mismatch
+}
+#if (rust || swift) {
+  fn mixed(): int { return 1 }
+  fn other(): string { return "a" }
+}
+#if (ts) {
+  fn both(): int { return 2 } //~ duplicate-name
+}
+
+// A chain with a hole: no configuration of Swift has the name.
+#if (ts) {
+  import { part } from "./web"
+}
+#if (rust) {
+  import { part } from "./app"
+}
+import { mixed as mixed2 } from "./mid"
+
+export fn main() {
+  print(open("a"))
+  print(limit)
+  const alias: Alias = 1
+  const same: Same = { value: alias }
+  print(same.value)
+  print(state)
+  print(area.third()) //~ missing-in-configuration
+  print(mixed())
+  print(part()) //~ missing-in-configuration
+  #if (ts || rust) {
+    print(part())
+  }
+  #if (swift) {
+    print(part()) //~ missing-in-configuration
+  }
+  #if (ts) {
+    print(first())
+    print(second())
+    print(both())
+    const text: string = now()
+    const count: int = cores().length
+    print(text)
+    print(count)
+  }
+  print(cores()) //~ missing-in-configuration foreign-needs-type
+  print(size())
+  print(other())
+  const mode: Mode = { name: "m" }
+  print(mode.name)
+  open("a", 1) //~ argument-count
+  const wrong: string = part //~ missing-in-configuration type-mismatch
+  mixed2() //~ missing-in-configuration
+}
