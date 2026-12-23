@@ -100,6 +100,23 @@ exports.run = async () => {
   ]) assert.ok(markdown.includes(head), markdown);
   assert.ok(markdown.includes('Greets native callers.'), markdown);
 
+  // The answers that read the meaning of names, through the client of the extension with no setting.
+  const nameAt = document.positionAt(document.getText().indexOf('user.name') + 'user.n'.length);
+  const references = await vscode.commands.executeCommand('vscode.executeReferenceProvider', uri, nameAt);
+  assert.ok(new Set(references.map(place => path.basename(place.uri.fsPath))).size === 2, JSON.stringify(references));
+  const renamed = await vscode.commands.executeCommand('vscode.executeDocumentRenameProvider', uri, nameAt, 'title');
+  assert.equal(renamed.size, 2, JSON.stringify(renamed));
+  assert.equal(renamed.entries().flatMap(([, edits]) => edits).length, references.length);
+  await assert.rejects(async () => vscode.commands.executeCommand('vscode.executeDocumentRenameProvider', uri, nameAt, 'age'));
+  const whole = new vscode.Range(document.positionAt(0), document.positionAt(document.getText().length));
+  const hints = await vscode.commands.executeCommand('vscode.executeInlayHintProvider', uri, whole);
+  const labels = hints.map(hint => typeof hint.label === 'string' ? hint.label : hint.label.map(part => part.value).join(''));
+  assert.ok(labels.includes(': Box<User>') && labels.includes('suffix:'), JSON.stringify(labels));
+  const legend = await vscode.commands.executeCommand('vscode.provideDocumentSemanticTokensLegend', uri);
+  assert.ok(legend.tokenTypes.includes('enumMember'), JSON.stringify(legend));
+  const tokens = await vscode.commands.executeCommand('vscode.provideDocumentSemanticTokens', uri);
+  assert.ok(tokens.data.length > 0 && tokens.data.length % 5 === 0);
+
   const displayEdit = new vscode.WorkspaceEdit();
   const displaySource = "fn describe<T extends Display>(value: T): string { return string(value) } fn inspect(optional: string?) { const rendered = describe(optional); print(rendered.count()); const letter = '😀'; print(letter) }";
   displayEdit.replace(uri, new vscode.Range(document.positionAt(0), document.positionAt(document.getText().length)), displaySource);

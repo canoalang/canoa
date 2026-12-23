@@ -31,7 +31,7 @@ def run(binary, code):
         result = subprocess.run(command, env=dict(os.environ, CANOA_TEST_BINARY=str(binary.resolve()),
                                              CANOA_TEST_RESULT=str(root / 'host-result')),
                                 capture_output=True, text=True, timeout=90)
-        expected = 'Canoa extension host: imported types, generic inference, native hover, unsaved completion, restart, formatting and diagnostics passed'
+        expected = 'Canoa extension host: imported types, generic inference, native hover, unsaved completion, references, rename, semantic tokens, inlay hints, restart, formatting and diagnostics passed'
         passed = (root / 'host-result').is_file() and (root / 'host-result').read_text() == 'passed'
         if result.returncode != 0 or not passed:
             raise SystemExit(f'VS Code host checks failed ({result.returncode}):\n'
