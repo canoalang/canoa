@@ -26,8 +26,8 @@ def main():
     listing = subprocess.run(command + ['--ignored', '--list'], cwd=root, env=env,
                              text=True, capture_output=True, check=True)
     count = sum(line.endswith(': test') for line in listing.stdout.splitlines())
-    if count < 22:
-        raise SystemExit(f'Expected at least 22 native conformance tests, discovered {count}.')
+    if count < 23:
+        raise SystemExit(f'Expected at least 23 native conformance tests, discovered {count}.')
     print(f'Running all {count} ignored native tests; Linux GNU time is required.', flush=True)
     return subprocess.run(command + ['--ignored', '--test-threads=1', '--nocapture'],
                           cwd=root, env=env).returncode

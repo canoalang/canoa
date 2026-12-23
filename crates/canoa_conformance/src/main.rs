@@ -19,6 +19,8 @@ mod bench_measure;
 mod cases;
 mod client;
 mod compile;
+#[cfg(test)]
+mod growth_tests;
 mod json;
 #[cfg(test)]
 mod labeled_tests;
