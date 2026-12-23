@@ -111,7 +111,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | [language/diagnostics.md](language/diagnostics.md#12-chapter-decisions) | `CD-diagnostics-n` | 36 |
 | [targets/typescript.md](targets/typescript.md#20-index-of-the-chapter-decisions) | `CD-ts-n` | 60 |
 | [targets/rust.md](targets/rust.md#17-chapter-decisions) | `CD-rust-n` | 29 |
-| [targets/swift.md](targets/swift.md#17-chapter-decisions) | `CD-swift-n` | 44 |
+| [targets/swift.md](targets/swift.md#17-chapter-decisions) | `CD-swift-n` | 45 |
 | [targets/kotlin.md](targets/kotlin.md#17-index-of-the-chapter-decisions) | `CD-kotlin-n` | 40 |
 | [toolchain/architecture.md](toolchain/architecture.md#21-index-of-the-chapter-decisions) | `CD-architecture-n` | 69 |
 | [toolchain/ir.md](toolchain/ir.md#15-index-of-the-chapter-decisions) | `CD-ir-n` | 48 |
@@ -119,7 +119,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | [toolchain/editors-and-lsp.md](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems) | `CD-editors-n` | 61 |
 | [toolchain/npm-and-vite.md](toolchain/npm-and-vite.md#14-chapter-decisions) | `CD-npm-n` | 48 |
 | [toolchain/testing.md](toolchain/testing.md#16-chapter-decisions) | `CD-testing-n` | 58 |
-| Total | | 956 |
+| Total | | 957 |
 
 ### language/tour.md
 
@@ -742,7 +742,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 ### targets/swift.md
 
-44 chapter decisions, `CD-swift-n`. Full rules: [targets/swift.md, "17. Chapter decisions"](targets/swift.md#17-chapter-decisions).
+45 chapter decisions, `CD-swift-n`. Full rules: [targets/swift.md, "17. Chapter decisions"](targets/swift.md#17-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
