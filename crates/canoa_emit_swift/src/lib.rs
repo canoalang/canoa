@@ -2934,6 +2934,12 @@ impl<'a> Body<'a> {
         let Some(op) = op else {
             w.text(&format!("{name} = "));
             self.expr(w, value);
+            // Swift rejects `x = x`, a variable or a property that gets its own value.
+            if let ExprKind::Use { place, .. } = &value.kind
+                && self.place_mode(place, false).0 == name
+            {
+                w.text(&format!(" as {}", self.file.type_name(value.ty)));
+            }
             return;
         };
         if let Root::Local(id) = place.root

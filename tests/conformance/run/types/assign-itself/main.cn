@@ -1,0 +1,28 @@
+// A place that gets its own value keeps it: a local, module state, a field, an element, a captured binding.
+type P = { v: int, xs: int[] }
+let g = 1
+let gp: P = { v: 1, xs: [1] }
+fn f(&a: int) {
+  a = a
+}
+export fn main() {
+  let y = 2
+  y = y
+  g = g
+  let p: P = { v: 1, xs: [1, 2] }
+  p = p
+  p.v = p.v
+  p.xs = p.xs
+  p.xs[0] = p.xs[0]
+  gp.v = gp.v
+  gp.xs[0] = gp.xs[0]
+  gp = gp
+  f(&y)
+  let s = "a"
+  s = s
+  const h = () => {
+    s = s
+  }
+  h()
+  print(`${y} ${g} ${p} ${gp} ${s}`)
+}
