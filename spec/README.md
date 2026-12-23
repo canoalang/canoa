@@ -790,6 +790,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-swift-42 | 7.7 | A template value whose holes are all `string` and `int` values ... is a string literal with interpolation (owner, conflict C22) |
 | CD-swift-43 | 5.7 | A small function that uses module state, and the one call of a function with an `&` parameter, print `@inline(__always)` ... |
 | CD-swift-44 | 9 | A read-only parameter of a function with one call, whose argument is a new value, is `consuming` when a `match` takes it over |
+| CD-swift-45 | 7.8 | A `split` whose parts are only read, or become a `String` at most one time each, keeps byte ranges of one copy of the text |
 
 ### targets/kotlin.md
 
