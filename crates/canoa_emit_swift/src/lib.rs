@@ -3366,13 +3366,37 @@ impl<'a> Body<'a> {
         }
     }
 
+    /// Swift warns about a comparison with a name `nan`, also a name of the user. The prefix `+` has no effect on the
+    /// value and gives no warning (section 7.2 of `language/numbers-and-text.md`).
+    fn reads_nan(&self, operand: Operand) -> bool {
+        let Operand::Expr(e) = operand else {
+            return false;
+        };
+        if !matches!(self.ty(e.ty), Type::Float | Type::Fixed(Fixed::F32)) {
+            return false;
+        }
+        let mut w = CodeWriter::new(INDENT);
+        self.operand(&mut w, operand, Class::Prefix);
+        let text = w.finish("".into()).text;
+        !text.starts_with('-') && text.rsplit('.').next() == Some("nan")
+    }
+
     /// `a op b`, in parentheses when `parens`.
     fn infix(&self, w: &mut CodeWriter, a: Operand, op: &str, b: Operand, parens: bool) {
         if parens {
             w.text("(");
         }
+        let compares = matches!(op, "==" | "!=" | "<" | "<=" | ">" | ">=");
+        let sign = |operand| {
+            if compares && self.reads_nan(operand) {
+                "+"
+            } else {
+                ""
+            }
+        };
+        w.text(sign(a));
         self.operand(w, a, Class::Prefix);
-        w.text(&format!(" {op} "));
+        w.text(&format!(" {op} {}", sign(b)));
         self.operand(w, b, Class::Prefix);
         if parens {
             w.text(")");
@@ -3731,6 +3755,9 @@ impl<'a> Body<'a> {
                     w.text("cn_e.cnEq(");
                 } else {
                     w.text("cn_e == ");
+                    if self.reads_nan(Operand::Expr(arg(call, 1))) {
+                        w.text("+");
+                    }
                 }
                 self.expr(w, arg(call, 1));
                 if function.is_some() || parameter {

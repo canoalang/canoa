@@ -5,11 +5,13 @@ use std::fmt::Write;
 use canoa_ir::{HttpType, MadeName, Name, TempPrefix};
 
 /// The words that Swift reserves, in byte order. A name that is one of them is written in backticks (MOD5).
-/// swiftc 6.4.2 rejects each of them as the name of a local; every other word of Swift (`open`, `async`, `Type`)
-/// works as a name.
+/// swiftc 6.4.2 rejects each of them as the name of a local, and `Type` and `Protocol` as the name of a member;
+/// every other word of Swift (`open`, `async`) works as a name.
 const KEYWORDS: &[&str] = &[
     "Any",
+    "Protocol",
     "Self",
+    "Type",
     "_",
     "as",
     "associatedtype",
