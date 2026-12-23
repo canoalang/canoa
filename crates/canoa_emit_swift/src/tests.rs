@@ -1569,6 +1569,104 @@ fn templates_write_into_a_writer() {
     );
 }
 
+/// Row 128 and section 7.8: the parts of a `split` that is only iterated, indexed and measured are ranges of one
+/// copy of the text; a part that escapes one time converts there, and one that escapes more often is a `String`.
+#[test]
+fn split_parts_stay_ranges_until_they_escape() {
+    let mut m = Module::new("ranges");
+    let list = m.ir.types.push(Type::Array(STRING));
+    m.ir.classes.push(TypeClass::Owned);
+    let split = |s, t| key(Intrinsic::StringSplit, vec![s, t], list);
+    let at = |local, i| {
+        let place = Place {
+            root: Root::Local(local),
+            steps: vec![canoa_ir::Step::Index {
+                index: Box::new(int(i)),
+                check: canoa_ir::IndexCheck {
+                    elem_may_be_null: false,
+                },
+            }],
+        };
+        let how = Use::Read;
+        ex(ExprKind::Use { place, how }, STRING)
+    };
+    let each = |part, over, kind, stmts| {
+        st(StmtKind::ForEach {
+            label: None,
+            binding: canoa_ir::LoopBinding::One(part),
+            over,
+            kind,
+            body: Block { stmts },
+            scratch: Scratch::default(),
+        })
+    };
+
+    // The fields of a line share the bytes of the text.
+    let mut f = FnB::new();
+    let s = f.param("s", STRING);
+    let lines = f.var("lines", list);
+    let line = f.local(user("line"), STRING, LocalKind::LoopVar);
+    let fields = f.var("fields", list);
+    let body = vec![
+        let_(lines, split(f.get(s), text("\n"))),
+        each(
+            line,
+            f.moved(lines),
+            canoa_ir::LoopKind::Consume,
+            vec![
+                let_(fields, split(f.get(line), text(","))),
+                print(key(Intrinsic::ArrayLength, vec![f.get(fields)], INT)),
+                print(bin(BinOp::Eq, at(fields, 0), text("a"), PLAIN)),
+                print(at(fields, 1)),
+                print(f.get(line)),
+            ],
+        ),
+    ];
+    m.func(f.build("shared", Vis::Private, Isolation::MainActor, VOID, body));
+
+    // A variable that escapes two times, and a loop that does not consume its list.
+    let mut f = FnB::new();
+    let s = f.param("s", STRING);
+    let parts = f.var("parts", list);
+    let part = f.local(user("part"), STRING, LocalKind::LoopVar);
+    let body = vec![
+        let_(parts, split(f.get(s), text(","))),
+        each(
+            part,
+            f.get(parts),
+            canoa_ir::LoopKind::View,
+            vec![print(f.get(part)), print(f.get(part))],
+        ),
+    ];
+    m.func(f.build("built", Vis::Private, Isolation::MainActor, VOID, body));
+
+    // Two strings of one index: the list keeps its strings.
+    let mut f = FnB::new();
+    let s = f.param("s", STRING);
+    let parts = f.var("parts", list);
+    let body = vec![
+        let_(parts, split(f.get(s), text(","))),
+        print(at(parts, 0)),
+        print(at(parts, 0)),
+    ];
+    m.func(f.build("kept", Vis::Private, Isolation::MainActor, VOID, body));
+
+    let ir = m.main(FnB::new().main(Vec::new()));
+    let text = emit(&ir, &EmitOptions::default()).files.remove(0).text;
+    for part in [
+        "let cn_u1 = CnText(s)\n    var lines = CnParts(cn_u1, cn_u1.all, \"\\n\")\n    while let line = lines.next(cn_u1) {",
+        "let fields = CnPartList(cn_u1, line, \",\")",
+        "cn_o.write((fields).count)",
+        "cn_u1.equals(fields[cnIndex(0, fields.count)], \"a\")",
+        "cn_o.write(cn_u1.string(fields[cnIndex(1, fields.count)]))",
+        "cn_o.write(cn_u1.string(line))",
+        "let parts = CnPartList(cn_u1, cn_u1.all, \",\")\n    for cn_p in Swift.stride(from: 0, to: parts.count, by: 1) {\n        let part: String = cn_u1.string(parts[cn_p])",
+        "let parts: [String] = cnStrSplit(s, \",\")",
+    ] {
+        assert!(text.contains(part), "{part}\n{text}");
+    }
+}
+
 #[test]
 fn templates_with_string_and_int_holes_interpolate() {
     check(

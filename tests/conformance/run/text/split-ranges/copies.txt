@@ -1,0 +1,7 @@
+main.cn:53:21  copy  cannot-move  one string  f[0]
+main.cn:62:14  copy  cannot-move  one string  f[0]
+main.cn:64:12  copy  cannot-move  one string  f[1]
+main.cn:65:12  copy  cannot-move  one string  f[1]
+main.cn:73:14  copy  capture  a list of string  () => `${part}${f[0]}`
+main.cn:85:18  copy  cannot-move  one string  cells[round]
+6 copies: cannot-move 5, capture 1

@@ -1,0 +1,66 @@
+// The parts of a `split` that stay ranges on Swift (swift.md 7.8) live across `await`; a part that a task takes is
+// a string of its own.
+async fn width(s: string): int {
+  return s.count()
+}
+
+async fn total(text: string): int {
+  let n = 0
+  for (const line of text.split("\n")) {
+    const f = line.split(",")
+    n += await width(f[0])
+    if (f.length > 1) {
+      const task = spawn width(f[1])
+      n += (await task) * 10
+    }
+    match (f[0]) {
+      "a" if (f.length == 3) => {
+        n += 100
+      }
+      "b" => {
+        n += 1000
+      }
+      _ => {
+        n += line == "zz" ? 10000 : 0
+      }
+    }
+  }
+  return n
+}
+
+fn find(text: string, key: string): string? {
+  for (const line of text.split("\n")) {
+    const f = line.split("=")
+    if (f[0] == key) {
+      return f[1]
+    }
+  }
+  return null
+}
+
+export async fn main() {
+  print(await total("a,éé,c\nb,ddd\nzz"))
+  print(find("x=1\ny=2", "y") ?? "none")
+  let counts: Map<string, int> = Map()
+  for (const word of "a b a".split(" ")) {
+    counts.set(word, (counts.get(word) ?? 0) + 1)
+  }
+  print(counts.get("a") ?? 0)
+  let out: string[] = []
+  const names = "p,q".split(",")
+  for (const name of names) {
+    out.push(name)
+  }
+  print(out.join(""))
+  const digits = "1;2;3".split(";")
+  let i = 0
+  let sum = 0
+  while (i < digits.length) {
+    sum += int.parse(digits[i]) ?? 0
+    i += 1
+  }
+  for (const _ of "a,b".split(",")) {
+    sum += 10
+  }
+  print(sum)
+}
