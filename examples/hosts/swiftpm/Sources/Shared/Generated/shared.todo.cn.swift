@@ -218,14 +218,12 @@ nonisolated public func titleProblem(_ title: String) -> String? {
 nonisolated func cn_b_titleProblem(_ title: String) -> String? {
     let cn_t1: String = String(cnStrTrim(title))
     let length: Int = cn_t1.unicodeScalars.count
-    let cn_t2: Int = length
-    if (cn_t2 == 0) {
+    if (length == 0) {
         return "The title is empty."
     }
-    let cn_t3: Int = length
-    if cn_t3 > 80 {
-        let cn_t4: Int = length
-        return "The title has \(cn_t4) characters. The limit is 80."
+    if length > 80 {
+        let cn_t2: Int = length
+        return "The title has \(cn_t2) characters. The limit is 80."
     }
     return nil
 }
@@ -290,26 +288,25 @@ nonisolated func cn_b_summary(_ todos: [Todo]) -> Summary {
     let cn_t3: Int = total
     let cn_t4: Int = done
     let cn_t5: Double
-    let cn_t6: Int = total
-    if (cn_t6 == 0) {
+    if (total == 0) {
         cn_t5 = 0.0
     } else {
-        let cn_t7: Double = Double(done)
-        let cn_t8: Double = Double(total)
-        cn_t5 = cn_t7 / cn_t8
+        let cn_t6: Double = Double(done)
+        let cn_t7: Double = Double(total)
+        cn_t5 = cn_t6 / cn_t7
     }
-    let cn_t9: Double = cn_t5
-    let cn_t10: [Todo] = cn_b_open(todos)
-    let cn_t11: Int = 0
-    let cn_t12: Todo? = cnAt(cn_t10, cn_t11)
-    let cn_t13: String?
-    if (cn_t12 != nil) {
-        cn_t13 = cn_t12!.title
+    let cn_t8: Double = cn_t5
+    let cn_t9: [Todo] = cn_b_open(todos)
+    let cn_t10: Int = 0
+    let cn_t11: Todo? = cnAt(cn_t9, cn_t10)
+    let cn_t12: String?
+    if (cn_t11 != nil) {
+        cn_t12 = cn_t11!.title
     } else {
-        cn_t13 = nil
+        cn_t12 = nil
     }
-    let cn_t14: String? = cn_t13
-    return Summary(total: cn_t3, done: cn_t4, share: cn_t9, next: cn_t14)
+    let cn_t13: String? = cn_t12
+    return Summary(total: cn_t3, done: cn_t4, share: cn_t8, next: cn_t13)
 }
 
 // ../../shared/src/todo.cn:1

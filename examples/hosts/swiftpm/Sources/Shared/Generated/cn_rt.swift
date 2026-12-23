@@ -131,6 +131,8 @@ private typealias CnCThread = Darwin.pthread_t
 @inline(__always) nonisolated private func cnCWrite(_ fd: Int32, _ p: UnsafeRawPointer, _ n: Int) -> Int { Darwin.write(fd, p, n) }
 @inline(__always) nonisolated private func cnCInterrupted() -> Bool { Darwin.errno == Darwin.EINTR }
 @inline(__always) nonisolated private func cnCMemcmp(_ a: UnsafeRawPointer, _ b: UnsafeRawPointer, _ n: Int) -> Int32 { Darwin.memcmp(a, b, n) }
+@inline(__always) nonisolated private func cnCRealloc(_ p: UnsafeMutableRawPointer?, _ n: Int) -> UnsafeMutableRawPointer? { Darwin.realloc(p, n) }
+@inline(__always) nonisolated private func cnCFree(_ p: UnsafeMutableRawPointer) { Darwin.free(p) }
 @inline(__always) nonisolated private func cnCThread() -> CnCThread { Darwin.pthread_self() }
 @inline(__always) nonisolated private func cnCSameThread(_ a: CnCThread, _ b: CnCThread) -> Bool { Darwin.pthread_equal(a, b) != 0 }
 nonisolated private func cnCHandleSignals() {
@@ -147,6 +149,8 @@ private typealias CnCThread = Glibc.pthread_t
 @inline(__always) nonisolated private func cnCWrite(_ fd: Int32, _ p: UnsafeRawPointer, _ n: Int) -> Int { Glibc.write(fd, p, n) }
 @inline(__always) nonisolated private func cnCInterrupted() -> Bool { Glibc.errno == Glibc.EINTR }
 @inline(__always) nonisolated private func cnCMemcmp(_ a: UnsafeRawPointer, _ b: UnsafeRawPointer, _ n: Int) -> Int32 { Glibc.memcmp(a, b, n) }
+@inline(__always) nonisolated private func cnCRealloc(_ p: UnsafeMutableRawPointer?, _ n: Int) -> UnsafeMutableRawPointer? { Glibc.realloc(p, n) }
+@inline(__always) nonisolated private func cnCFree(_ p: UnsafeMutableRawPointer) { Glibc.free(p) }
 @inline(__always) nonisolated private func cnCThread() -> CnCThread { Glibc.pthread_self() }
 @inline(__always) nonisolated private func cnCSameThread(_ a: CnCThread, _ b: CnCThread) -> Bool { Glibc.pthread_equal(a, b) != 0 }
 nonisolated private func cnCHandleSignals() {
@@ -163,6 +167,8 @@ private typealias CnCThread = Musl.pthread_t
 @inline(__always) nonisolated private func cnCWrite(_ fd: Int32, _ p: UnsafeRawPointer, _ n: Int) -> Int { Musl.write(fd, p, n) }
 @inline(__always) nonisolated private func cnCInterrupted() -> Bool { Musl.errno == Musl.EINTR }
 @inline(__always) nonisolated private func cnCMemcmp(_ a: UnsafeRawPointer, _ b: UnsafeRawPointer, _ n: Int) -> Int32 { Musl.memcmp(a, b, n) }
+@inline(__always) nonisolated private func cnCRealloc(_ p: UnsafeMutableRawPointer?, _ n: Int) -> UnsafeMutableRawPointer? { Musl.realloc(p, n) }
+@inline(__always) nonisolated private func cnCFree(_ p: UnsafeMutableRawPointer) { Musl.free(p) }
 @inline(__always) nonisolated private func cnCThread() -> CnCThread { Musl.pthread_self() }
 @inline(__always) nonisolated private func cnCSameThread(_ a: CnCThread, _ b: CnCThread) -> Bool { Musl.pthread_equal(a, b) != 0 }
 nonisolated private func cnCHandleSignals() {
@@ -179,6 +185,8 @@ private typealias CnCThread = Android.pthread_t
 @inline(__always) nonisolated private func cnCWrite(_ fd: Int32, _ p: UnsafeRawPointer, _ n: Int) -> Int { Android.write(fd, p, n) }
 @inline(__always) nonisolated private func cnCInterrupted() -> Bool { Android.errno == Android.EINTR }
 @inline(__always) nonisolated private func cnCMemcmp(_ a: UnsafeRawPointer, _ b: UnsafeRawPointer, _ n: Int) -> Int32 { Android.memcmp(a, b, n) }
+@inline(__always) nonisolated private func cnCRealloc(_ p: UnsafeMutableRawPointer?, _ n: Int) -> UnsafeMutableRawPointer? { Android.realloc(p, n) }
+@inline(__always) nonisolated private func cnCFree(_ p: UnsafeMutableRawPointer) { Android.free(p) }
 @inline(__always) nonisolated private func cnCThread() -> CnCThread { Android.pthread_self() }
 @inline(__always) nonisolated private func cnCSameThread(_ a: CnCThread, _ b: CnCThread) -> Bool { Android.pthread_equal(a, b) != 0 }
 nonisolated private func cnCHandleSignals() {
@@ -975,14 +983,25 @@ nonisolated func cnStrRepeat(_ s: String, _ n: Int) -> String {
 nonisolated private final class CnWriterBytes {
     @exclusivity(unchecked) var bytes: UnsafeMutablePointer<UInt8>
     @exclusivity(unchecked) var count = 0
-    let capacity: Int
+    @exclusivity(unchecked) var capacity: Int
 
     init(capacity: Int) {
         self.capacity = capacity
-        bytes = .allocate(capacity: capacity)
+        bytes = CnWriterBytes.resized(nil, capacity)
     }
 
-    deinit { bytes.deallocate() }
+    deinit { cnCFree(bytes) }
+
+    /// Moves the bytes to a block of `capacity` bytes; a large block stays in its place, so no copy of it exists.
+    func resize(_ capacity: Int) {
+        bytes = CnWriterBytes.resized(bytes, capacity)
+        self.capacity = capacity
+    }
+
+    private static func resized(_ old: UnsafeMutablePointer<UInt8>?, _ capacity: Int) -> UnsafeMutablePointer<UInt8> {
+        guard let new = cnCRealloc(old, capacity) else { fatalError("canoa: out of memory") }
+        return new.assumingMemoryBound(to: UInt8.self)
+    }
 }
 
 /// The byte writer of templates and `print` (STR4): UTF-8 bytes in raw memory, copied on write when the writer
@@ -1006,6 +1025,7 @@ nonisolated public struct CnWriter: @unchecked Sendable {
     private mutating func grow(_ n: Int) {
         var capacity = b.capacity
         while capacity < b.count + n { capacity *= 2 }
+        if isKnownUniquelyReferenced(&b) { return b.resize(capacity) }
         let new = CnWriterBytes(capacity: capacity)
         new.bytes.initialize(from: b.bytes, count: b.count)
         new.count = b.count
@@ -1063,7 +1083,21 @@ nonisolated public struct CnWriter: @unchecked Sendable {
     }
 
     /// The text; ends the writer. A template as a value calls it one time, at its end.
-    public consuming func finish() -> String { toString() }
+    public consuming func finish() -> String {
+        let part = 1 << 20, count = b.count
+        if count <= part || !isKnownUniquelyReferenced(&b) { return toString() }
+        let b = b
+        return String(unsafeUninitializedCapacity: count) { out in
+            // Part by part from the end, and each part is free again at once: a long text does not stand here twice.
+            while b.count > 0 {
+                let from = (b.count - 1) / part * part
+                (out.baseAddress! + from).initialize(from: b.bytes + from, count: b.count - from)
+                b.count = from
+                b.resize(from + 1)
+            }
+            return count
+        }
+    }
 
     /// The text; the writer stays as it was.
     public func toString() -> String {
@@ -2135,25 +2169,38 @@ nonisolated public enum CnJsonValue: Sendable, CnEq, CnShow {
         out.write(")")
     }
 }
-/// A string as JSON text (prelude 17.3).
-nonisolated public func cnJsonQuote(_ text: String) -> String {
-    let hex = Array("0123456789abcdef".utf8)
-    var out: [UInt8] = [0x22]
-    out.reserveCapacity(text.utf8.count + 2)
-    for byte in text.utf8 {
-        switch byte {
-        case 0x22, 0x5C: out.append(0x5C); out.append(byte)
-        case 8: out += [0x5C, 0x62]
-        case 9: out += [0x5C, 0x74]
-        case 10: out += [0x5C, 0x6E]
-        case 12: out += [0x5C, 0x66]
-        case 13: out += [0x5C, 0x72]
-        case 0..<0x20: out += [0x5C, 0x75, 0x30, 0x30, hex[Int(byte >> 4)], hex[Int(byte & 15)]]
-        default: out.append(byte)
+extension CnWriter {
+    /// A string as JSON text (prelude 17.3).
+    nonisolated public mutating func writeJson(_ text: String) {
+        var text = text
+        write(byte: 0x22)
+        text.withUTF8 { text in
+            var from = 0
+            for (at, byte) in text.enumerated() where byte < 0x20 || byte == 0x22 || byte == 0x5C {
+                write(UnsafeBufferPointer(rebasing: text[from..<at]))
+                from = at + 1
+                switch byte {
+                case 0x22: write("\\\"")
+                case 0x5C: write("\\\\")
+                case 8: write("\\b")
+                case 9: write("\\t")
+                case 10: write("\\n")
+                case 12: write("\\f")
+                case 13: write("\\r")
+                default:
+                    write(byte < 16 ? "\\u000" : "\\u00")
+                    write(String(byte, radix: 16))
+                }
+            }
+            write(UnsafeBufferPointer(rebasing: text[from...]))
         }
+        write(byte: 0x22)
     }
-    out.append(0x22)
-    return String(decoding: out, as: UTF8.self)
+}
+nonisolated public func cnJsonQuote(_ text: String) -> String {
+    var out = CnWriter(capacity: text.utf8.count + 2)
+    out.writeJson(text)
+    return out.finish()
 }
 /// `Bytes` as JSON text: Base64 with padding.
 nonisolated public func cnJsonBase64(_ bytes: [UInt8]) -> String {
@@ -2203,30 +2250,42 @@ nonisolated func cnJsonBytes(_ text: String) -> [UInt8]? {
     }
     return bits == 0 ? out : nil
 }
-/// One value of a text. The number of a value is its place in the list of the reader.
+/// One value of a text in 8 bytes. The values stand in the order of the text.
 nonisolated struct CnJsonNode {
-    /// 0 `null`, 1 a boolean, 2 a number, 3 a string, 4 an array, 5 an object, -1 an invalid text.
-    var kind: Int
-    var depth = 1
-    /// The array or the object that holds the value, and its place there.
-    var parent = 0
-    var place = 0
-    /// The key of a member; whether it holds half of a surrogate pair.
-    var key = ""
-    var halfKey = false
-    /// The scalars of a string, or the text of any other leaf.
-    var text = ""
-    var half = false
-    var parts: [Int] = []
+    static let mark: UInt32 = 1 << 31
+    /// The first byte of the value, or of the key before it; `mark` for an array or an object.
+    var from: UInt32
+    /// The value after the parts of an array or an object. For another value, the byte after its last one, with
+    /// `mark` for a string with an escape.
+    var next: UInt32
+    var isOpen: Bool { from & CnJsonNode.mark != 0 }
+    var start: Int { Int(from & ~CnJsonNode.mark) }
+    var end: Int { Int(next & ~CnJsonNode.mark) }
+}
+/// A value that the program reads now. The number of a value is its depth, so its parent has the number before it.
+nonisolated struct CnJsonPlace {
+    var node: Int
+    /// The first byte of the value.
+    var from: Int
+    /// The place in the array or in the map that holds the value.
+    var index = 0
+    /// The place and the node of the next part to read.
+    var next = 0
+    var part: Int
     /// The members in the order of a map, once the value is read as one.
     var entries: [Int]?
 }
 nonisolated struct CnJsonParser {
-    let text: [UInt8]
+    let text: UnsafeBufferPointer<UInt8>
     var at = 0
-    func peek() -> UInt8? { at < text.count ? text[at] : nil }
+    /// The next byte, or 0 at the end; no valid text has a 0 here.
+    func peek() -> UInt8 { at < text.count ? text[at] : 0 }
     mutating func space() {
-        while let byte = peek(), byte == 0x20 || byte == 9 || byte == 10 || byte == 13 { at += 1 }
+        while true {
+            let byte = peek()
+            if byte != 0x20 && byte != 9 && byte != 10 && byte != 13 { return }
+            at += 1
+        }
     }
     mutating func eat(_ byte: UInt8) -> Bool {
         if peek() != byte { return false }
@@ -2235,7 +2294,7 @@ nonisolated struct CnJsonParser {
     }
     mutating func digits() -> Bool {
         let from = at
-        while let byte = peek(), byte >= 0x30 && byte <= 0x39 { at += 1 }
+        while peek() >= 0x30 && peek() <= 0x39 { at += 1 }
         return at > from
     }
     mutating func number() -> Bool {
@@ -2270,25 +2329,56 @@ nonisolated struct CnJsonParser {
         }
         return value
     }
-    /// The text of a string after its first quote, and whether it holds half of a surrogate pair.
-    mutating func string() -> (String, Bool)? {
+    /// Passes the part of a string without an escape from here on.
+    mutating func plain() {
+        while true {
+            let byte = peek()
+            if byte < 0x20 || byte == 0x22 || byte == 0x5C { return }
+            at += 1
+        }
+    }
+    /// Passes a string after its first quote, and tells whether it holds an escape.
+    mutating func skip() -> Bool? {
+        var escaped = false
+        while true {
+            plain()
+            if eat(0x22) { return escaped }
+            if !eat(0x5C) { return nil }
+            escaped = true
+            let escape = peek()
+            at += 1
+            switch escape {
+            case 0x22, 0x5C, 0x2F, 0x62, 0x66, 0x6E, 0x72, 0x74: break
+            case 0x75: if unit() == nil { return nil }
+            default: return nil
+            }
+        }
+    }
+    /// Passes the space and the colon after a key.
+    mutating func colon() -> Bool {
+        space()
+        if !eat(0x3A) { return false }
+        space()
+        return true
+    }
+    /// The text of a valid string after its first quote, and whether it holds half of a surrogate pair.
+    mutating func string() -> (String, Bool) {
         var out: [UInt8] = [], half = false
         while true {
             let from = at
-            while let byte = peek(), byte >= 0x20 && byte != 0x22 && byte != 0x5C { at += 1 }
+            plain()
             out += text[from..<at]
-            if eat(0x22) { return (String(decoding: out, as: UTF8.self), half) }
-            guard eat(0x5C), let escape = peek() else { return nil }
+            if !eat(0x5C) { return (String(decoding: out, as: UTF8.self), half) }
+            let escape = peek()
             at += 1
             switch escape {
-            case 0x22, 0x5C, 0x2F: out.append(escape)
             case 0x62: out.append(8)
             case 0x66: out.append(12)
             case 0x6E: out.append(10)
             case 0x72: out.append(13)
             case 0x74: out.append(9)
             case 0x75:
-                guard var unit = unit() else { return nil }
+                var unit = unit() ?? 0
                 if unit >= 0xD800 && unit < 0xDC00 {
                     let after = at
                     if eat(0x5C), eat(0x75), let low = self.unit(), low >= 0xDC00 && low < 0xE000 {
@@ -2298,73 +2388,59 @@ nonisolated struct CnJsonParser {
                     }
                 }
                 if let scalar = Unicode.Scalar(unit) {
-                    out += Array(String(Character(scalar)).utf8)
+                    out += UTF8.encode(scalar)!
                 } else {
                     half = true
                 }
-            default: return nil
+            default: out.append(escape)
             }
         }
     }
-    /// Reads the whole text without recursion, so no depth is a problem.
-    mutating func nodes() -> [CnJsonNode]? {
-        var nodes: [CnJsonNode] = [], open: [Int] = []
+    /// Reads the whole text without recursion, so no depth is a problem; tells also whether a key holds an escape.
+    mutating func nodes() -> ([CnJsonNode], Bool)? {
+        var nodes: [CnJsonNode] = [], escaped = false
+        // The arrays and the objects that hold the next value; whether each one is an object.
+        var open: [(Int, Bool)] = []
+        space()
         while true {
-            space()
-            var node = CnJsonNode(kind: 2)
-            node.depth = open.count + 1
-            if let parent = open.last {
-                node.parent = parent
-                node.place = nodes[parent].parts.count
-                if nodes[parent].kind == 5 {
-                    guard eat(0x22), let key = string() else { return nil }
-                    (node.key, node.halfKey) = key
-                    space()
-                    if !eat(0x3A) { return nil }
-                    space()
-                }
+            let from = UInt32(at)
+            if let last = open.last, last.1 {
+                guard eat(0x22), let escape = skip(), colon() else { return nil }
+                if escape { escaped = true }
             }
-            let from = at
-            switch peek() {
-            case 0x6E:
-                if !word("null") { return nil }
-                node.kind = 0
-            case 0x74:
-                if !word("true") { return nil }
-                node.kind = 1
-            case 0x66:
-                if !word("false") { return nil }
-                node.kind = 1
-            case 0x22:
+            let first = peek()
+            if first == 0x5B || first == 0x7B {
                 at += 1
-                guard let text = string() else { return nil }
-                (node.text, node.half) = text
-                node.kind = 3
-            case 0x5B:
-                at += 1
-                node.kind = 4
-            case 0x7B:
-                at += 1
-                node.kind = 5
-            default:
-                if !number() { return nil }
-            }
-            if node.kind == 1 || node.kind == 2 { node.text = String(decoding: text[from..<at], as: UTF8.self) }
-            if let parent = open.last { nodes[parent].parts.append(nodes.count) }
-            nodes.append(node)
-            if node.kind >= 4 {
                 space()
-                if !eat(node.kind == 4 ? 0x5D : 0x7D) {
-                    open.append(nodes.count - 1)
+                nodes.append(CnJsonNode(from: from | CnJsonNode.mark, next: UInt32(nodes.count + 1)))
+                if !eat(first + 2) {
+                    open.append((nodes.count - 1, first == 0x7B))
                     continue
                 }
+            } else {
+                var mark: UInt32 = 0
+                switch first {
+                case 0x22:
+                    at += 1
+                    guard let escape = skip() else { return nil }
+                    if escape { mark = CnJsonNode.mark }
+                case 0x6E: if !word("null") { return nil }
+                case 0x74: if !word("true") { return nil }
+                case 0x66: if !word("false") { return nil }
+                default: if !number() { return nil }
+                }
+                nodes.append(CnJsonNode(from: from, next: UInt32(at) | mark))
             }
             // Closes each array and object that ends here.
             while true {
                 space()
-                guard let last = open.last else { return at == text.count ? nodes : nil }
-                if eat(0x2C) { break }
-                if !eat(nodes[last].kind == 4 ? 0x5D : 0x7D) { return nil }
+                guard let (last, object) = open.last else { return at == text.count ? (nodes, escaped) : nil }
+                if eat(0x2C) {
+                    space()
+                    break
+                }
+                if !eat(object ? 0x7D : 0x5D) { return nil }
+                nodes[last].next = UInt32(nodes.count)
                 open.removeLast()
             }
         }
@@ -2372,33 +2448,81 @@ nonisolated struct CnJsonParser {
 }
 /// The parsed text of `json.decode`; it keeps the first error.
 nonisolated public final class CnJsonReader {
-    @exclusivity(unchecked) var nodes: [CnJsonNode]
+    let text: UnsafeBufferPointer<UInt8>
+    /// Empty for an invalid text.
+    let nodes: [CnJsonNode]
+    /// Whether a key holds an escape.
+    let escaped: Bool
+    @exclusivity(unchecked) var places: [CnJsonPlace]
     @exclusivity(unchecked) var error: CnJsonError?
     init(_ text: String) {
-        var parser = CnJsonParser(text: Array(text.utf8))
-        nodes = parser.nodes() ?? [CnJsonNode(kind: -1)]
+        let bytes = UnsafeMutableBufferPointer<UInt8>.allocate(capacity: text.utf8.count)
+        cnArraySize(bytes.count)
+        _ = bytes.initialize(from: text.utf8)
+        self.text = UnsafeBufferPointer(bytes)
+        var parser = CnJsonParser(text: self.text)
+        (nodes, escaped) = parser.nodes() ?? ([], false)
+        places = [CnJsonPlace(node: 0, from: nodes.first?.start ?? 0, part: 1)]
     }
-    func path(_ at: Int) -> String {
-        var steps: [String] = [], at = at
-        while at != 0 {
-            let node = nodes[at], parent = nodes[node.parent]
-            if parent.kind == 4 {
-                steps.append("[\(node.place)]")
-            } else if parent.entries != nil {
-                steps.append("[\(cnJsonQuote(node.key))]")
-            } else {
-                steps.append(".\(node.key)")
-            }
-            at = node.parent
+    deinit { text.deallocate() }
+    func after(_ node: Int) -> Int { nodes[node].isOpen ? nodes[node].end : node + 1 }
+    func parts(_ node: Int, _ each: (Int) -> Void) {
+        var part = node + 1
+        while part < nodes[node].end {
+            each(part)
+            part = after(part)
         }
-        return "$" + steps.reversed().joined()
+    }
+    func key(_ node: Int) -> (String, Bool) {
+        var parser = CnJsonParser(text: text, at: nodes[node].start + 1)
+        return parser.string()
+    }
+    /// Makes a part of `parent` the value with the next number.
+    func enter(_ parent: Int, _ node: Int, _ from: Int, _ index: Int) -> Int {
+        let place = CnJsonPlace(node: node, from: from, index: index, part: node + 1)
+        if parent + 1 == places.count { places.append(place) } else { places[parent + 1] = place }
+        return parent + 1
+    }
+    func member(_ parent: Int, _ node: Int, _ index: Int) -> Int {
+        var parser = CnJsonParser(text: text, at: nodes[node].start + 1)
+        _ = parser.skip()
+        _ = parser.colon()
+        return enter(parent, node, parser.at, index)
+    }
+    /// 0 `null`, 1 a boolean, 2 a number, 3 a string, 4 an array, 5 an object, -1 an invalid text.
+    func kind(_ at: Int) -> Int {
+        if nodes.isEmpty { return -1 }
+        switch text[places[at].from] {
+        case 0x6E: return 0
+        case 0x74, 0x66: return 1
+        case 0x22: return 3
+        case 0x5B: return 4
+        case 0x7B: return 5
+        default: return 2
+        }
+    }
+    /// The bytes of a value that is not an array or an object.
+    func leaf(_ at: Int) -> Slice<UnsafeBufferPointer<UInt8>> { text[places[at].from..<nodes[places[at].node].end] }
+    func path(_ at: Int) -> String {
+        var path = "$"
+        for step in 0..<at {
+            let parent = places[step], place = places[step + 1]
+            if text[parent.from] == 0x5B {
+                path += "[\(place.index)]"
+            } else if parent.entries != nil {
+                path += "[\(cnJsonQuote(key(place.node).0))]"
+            } else {
+                path += ".\(key(place.node).0)"
+            }
+        }
+        return path
     }
     func fail(_ at: Int, _ message: String) {
         if error == nil { error = CnJsonError(message: message, path: path(at)) }
     }
     func expected(_ at: Int, _ expected: String) {
         let found: String
-        switch nodes[at].kind {
+        switch kind(at) {
         case 0: found = "null"
         case 1: found = "a boolean"
         case 2: found = "a number"
@@ -2410,17 +2534,42 @@ nonisolated public final class CnJsonReader {
         fail(at, "expected \(expected), found \(found)")
     }
     func string(_ at: Int) -> String? {
-        if nodes[at].kind != 3 { expected(at, "a string"); return nil }
-        if nodes[at].half { fail(at, "half of a surrogate pair"); return nil }
-        return nodes[at].text
+        if kind(at) != 3 { expected(at, "a string"); return nil }
+        if nodes[places[at].node].next & CnJsonNode.mark == 0 {
+            return String(decoding: UnsafeBufferPointer(rebasing: leaf(at).dropFirst().dropLast()), as: UTF8.self)
+        }
+        var parser = CnJsonParser(text: text, at: places[at].from + 1)
+        let (held, half) = parser.string()
+        if half { fail(at, "half of a surrogate pair"); return nil }
+        return held
     }
     func number(_ at: Int, _ name: String = "a number") -> Double? {
-        if nodes[at].kind != 2 { expected(at, name); return nil }
-        return Double(nodes[at].text) ?? 0
+        if kind(at) != 2 { expected(at, name); return nil }
+        return Double(String(decoding: leaf(at), as: UTF8.self)) ?? 0
+    }
+    /// A number of at most 15 digits and no other part, the usual form of a whole number.
+    func short(_ at: Int) -> Int? {
+        if kind(at) != 2 { return nil }
+        var index = places[at].from, value = 0
+        let end = nodes[places[at].node].end, negative = text[index] == 0x2D
+        if negative { index += 1 }
+        if end - index > 15 { return nil }
+        while index < end {
+            let digit = Int(text[index]) - 0x30
+            if digit < 0 || digit > 9 { return nil }
+            value = value &* 10 &+ digit
+            index += 1
+        }
+        return negative ? -value : value
     }
     /// A whole number; its range is the range of the type.
     func whole<T: FixedWidthInteger>(_ at: Int, _ name: String) -> T? {
-        if T.bitWidth == 64 && T.self != Int.self && nodes[at].kind == 3 {
+        if let value = short(at) {
+            if let whole = T(exactly: value) { return whole }
+            fail(at, "out of range for \(name)")
+            return nil
+        }
+        if T.bitWidth == 64 && T.self != Int.self && kind(at) == 3 {
             guard let text = string(at) else { return nil }
             let digits = text.utf8.first == 0x2D ? text.utf8.dropFirst() : text.utf8[...]
             if digits.isEmpty || digits.contains(where: { $0 < 0x30 || $0 > 0x39 }) || (digits.count > 1 && digits.first == 0x30) {
@@ -2438,21 +2587,19 @@ nonisolated public final class CnJsonReader {
         return nil
     }
     /// The members in the order of a decoded map (prelude 17.5, rule 4).
-    func entries(_ at: Int) -> [Int] {
-        if let entries = nodes[at].entries { return entries }
-        var places: [[UInt8]: Int] = [:], members: [Int] = []
-        for part in nodes[at].parts {
-            let key = Array(nodes[part].key.utf8)
-            if let place = places[key] {
-                members[place] = part
+    func entries(_ node: Int) -> [Int] {
+        var places: [[UInt8]: Int] = [:], members: [(String, Int)] = []
+        parts(node) { part in
+            let key = key(part).0, bytes = Array(key.utf8)
+            if let place = places[bytes] {
+                members[place].1 = part
             } else {
-                places[key] = members.count
-                members.append(part)
+                places[bytes] = members.count
+                members.append((key, part))
             }
         }
         var indexed: [(UInt32, Int)] = [], named: [Int] = []
-        for part in members {
-            let key = nodes[part].key
+        for (key, part) in members {
             if let number = UInt32(key), number != UInt32.max, cnStrEq(String(number), key) {
                 indexed.append((number, part))
             } else {
@@ -2460,39 +2607,81 @@ nonisolated public final class CnJsonReader {
             }
         }
         indexed.sort { $0.0 < $1.0 }
-        let entries = indexed.map { $0.1 } + named
-        nodes[at].entries = entries
-        return entries
+        return indexed.map { $0.1 } + named
     }
 }
 nonisolated public func cnJsonParse(_ text: String) -> CnJsonReader { CnJsonReader(text) }
-/// Opens an array (`expected` is -1, or the number of elements), a map (-2) or a record (-3), and gives its count;
-/// -1 after an error.
+/// Opens an array (`expected` is -1, or the number of elements), a map (-2) or a record (-3), and gives its count (0
+/// for a record); -1 after an error.
 nonisolated public func cnJsonOpen(_ r: CnJsonReader, _ at: Int, _ expected: Int) -> Int {
-    let kind = expected < -1 ? 5 : 4, count = r.nodes[at].parts.count
-    if r.nodes[at].kind != kind {
+    let kind = expected < -1 ? 5 : 4
+    if r.kind(at) != kind {
         r.expected(at, kind == 5 ? "an object" : "an array")
-    } else if expected == -2 && r.nodes[at].parts.contains(where: { r.nodes[$0].halfKey }) {
+        return -1
+    }
+    let node = r.places[at].node
+    var count = 0, half = false
+    if expected == -2 && r.escaped { r.parts(node) { half = half || r.key($0).1 } }
+    if expected >= -1 { r.parts(node) { _ in count += 1 } }
+    if half {
         r.fail(at, "half of a surrogate pair")
-    } else if r.nodes[at].depth > 512 {
+    } else if at >= 512 {
         r.fail(at, "nesting deeper than 512")
     } else if expected >= 0 && count != expected {
         r.fail(at, "expected \(expected) elements, found \(count)")
     } else {
-        return expected == -2 ? r.entries(at).count : count
+        if expected != -2 { return count }
+        let entries = r.entries(node)
+        r.places[at].entries = entries
+        return entries.count
     }
     return -1
 }
 nonisolated public func cnJsonItem(_ r: CnJsonReader, _ at: Int, _ index: Int) -> Int {
-    r.nodes[at].entries?[index] ?? r.nodes[at].parts[index]
+    if let entries = r.places[at].entries { return r.member(at, entries[index], index) }
+    if index < r.places[at].next {
+        r.places[at].next = 0
+        r.places[at].part = r.places[at].node + 1
+    }
+    var node = r.places[at].part
+    for _ in r.places[at].next..<index { node = r.after(node) }
+    r.places[at].next = index + 1
+    r.places[at].part = r.after(node)
+    return r.enter(at, node, r.nodes[node].start, index)
 }
-nonisolated public func cnJsonKey(_ r: CnJsonReader, _ at: Int, _ part: Int) -> String { r.nodes[part].key }
+nonisolated public func cnJsonKey(_ r: CnJsonReader, _ at: Int, _ part: Int) -> String { r.key(r.places[part].node).0 }
 /// The member with this name, or -1; the last one wins.
 nonisolated public func cnJsonField(_ r: CnJsonReader, _ at: Int, _ name: String) -> Int {
-    r.nodes[at].parts.last { cnStrEq(r.nodes[$0].key, name) && !r.nodes[$0].halfKey } ?? -1
+    var found = -1, after = 0, name = name
+    let node = r.places[at].node
+    if r.escaped {
+        r.parts(node) { part in
+            let (key, half) = r.key(part)
+            if cnStrEq(key, name) && !half { found = part }
+        }
+        return found < 0 ? -1 : r.member(at, found, 0)
+    }
+    name.withUTF8 { name in
+        let end = r.nodes[node].end
+        var part = node + 1
+        while part < end {
+            let from = r.nodes[part].start + 1, quote = from + name.count
+            // The quote after the name first: most other keys have another length.
+            if quote < r.text.count && r.text[quote] == 0x22 {
+                var index = 0
+                while index < name.count && r.text[from + index] == name[index] { index += 1 }
+                if index == name.count { (found, after) = (part, quote + 1) }
+            }
+            part = r.after(part)
+        }
+    }
+    if found < 0 { return -1 }
+    var parser = CnJsonParser(text: r.text, at: after)
+    _ = parser.colon()
+    return r.enter(at, found, parser.at, 0)
 }
 /// The kind of a value; a missing one is `null`.
-nonisolated public func cnJsonKind(_ r: CnJsonReader, _ at: Int) -> Int { at < 0 ? 0 : r.nodes[at].kind }
+nonisolated public func cnJsonKind(_ r: CnJsonReader, _ at: Int) -> Int { at < 0 ? 0 : r.kind(at) }
 nonisolated public func cnJsonError(_ r: CnJsonReader) -> CnJsonError {
     r.error ?? CnJsonError(message: "invalid JSON", path: "$")
 }
@@ -2500,8 +2689,8 @@ nonisolated public func cnJsonMissing(_ r: CnJsonReader, _ at: Int, _ name: Stri
     CnJsonError(message: "missing field", path: r.path(at) + "." + name)
 }
 nonisolated public func cnJsonUnknown(_ r: CnJsonReader, _ at: Int) -> CnJsonError {
-    let node = r.nodes[at]
-    let found = node.kind == 3 ? cnJsonQuote(node.text) : cnShowText(Double(node.text) ?? 0)
+    var parser = CnJsonParser(text: r.text, at: r.places[at].from + 1)
+    let found = r.kind(at) == 3 ? cnJsonQuote(parser.string().0) : cnShowText(r.number(at) ?? 0)
     return CnJsonError(message: "unknown variant " + found, path: r.path(at))
 }
 /// A type that the reader reads as a whole.
@@ -2523,7 +2712,7 @@ extension Float: CnJsonLeaf { nonisolated public static func cnJson(_ r: CnJsonR
 extension String: CnJsonLeaf { nonisolated public static func cnJson(_ r: CnJsonReader, _ at: Int) -> String? { r.string(at) } }
 extension Bool: CnJsonLeaf {
     nonisolated public static func cnJson(_ r: CnJsonReader, _ at: Int) -> Bool? {
-        if r.nodes[at].kind == 1 { return r.nodes[at].text == "true" }
+        if r.kind(at) == 1 { return r.text[r.places[at].from] == 0x74 }
         r.expected(at, "a boolean")
         return nil
     }

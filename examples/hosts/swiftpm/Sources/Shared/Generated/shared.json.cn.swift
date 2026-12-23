@@ -187,7 +187,7 @@ nonisolated private func cn_eq_4(_ cn_a0: String?, _ cn_a1: String?) -> Bool {
 nonisolated private func cn_jsone1(_ cn_a0: [Todo]) -> String {
     var cn_t1: CnWriter = CnWriter()
     cn_jsonw9(&cn_t1, cn_a0)
-    return (cn_t1).toString()
+    return (consume cn_t1).finish()
 }
 
 // ../../shared/src/json.cn:1
@@ -200,7 +200,7 @@ nonisolated private func cn_jsond2(_ cn_a0: String) -> CnResult<[Todo], CnJsonEr
 nonisolated private func cn_jsone3(_ cn_a0: Draft) -> String {
     var cn_t1: CnWriter = CnWriter()
     cn_jsonw11(&cn_t1, cn_a0)
-    return (cn_t1).toString()
+    return (consume cn_t1).finish()
 }
 
 // ../../shared/src/json.cn:1
@@ -213,7 +213,7 @@ nonisolated private func cn_jsond4(_ cn_a0: String) -> CnResult<Draft, CnJsonErr
 nonisolated private func cn_jsone5(_ cn_a0: Change) -> String {
     var cn_t1: CnWriter = CnWriter()
     cn_jsonw13(&cn_t1, cn_a0)
-    return (cn_t1).toString()
+    return (consume cn_t1).finish()
 }
 
 // ../../shared/src/json.cn:1
@@ -226,7 +226,7 @@ nonisolated private func cn_jsond6(_ cn_a0: String) -> CnResult<Change, CnJsonEr
 nonisolated private func cn_jsone7(_ cn_a0: Summary) -> String {
     var cn_t1: CnWriter = CnWriter()
     cn_jsonw15(&cn_t1, cn_a0)
-    return (cn_t1).toString()
+    return (consume cn_t1).finish()
 }
 
 // ../../shared/src/json.cn:1
@@ -267,7 +267,7 @@ nonisolated private func cn_jsonr10(_ cn_a0: CnJsonReader, _ cn_a1: Int) -> CnRe
 
 // ../../shared/src/json.cn:1
 nonisolated private func cn_jsonw11(_ cn_a0: inout CnWriter, _ cn_a1: Draft) {
-    cn_a0.write("{\"title\":"); cn_a0.write(cnJsonQuote(cn_a1.title)); cn_a0.write("}")
+    cn_a0.write("{\"title\":"); cn_a0.writeJson(cn_a1.title); cn_a0.write("}")
 }
 
 // ../../shared/src/json.cn:1
@@ -290,7 +290,7 @@ nonisolated private func cn_jsonr12(_ cn_a0: CnJsonReader, _ cn_a1: Int) -> CnRe
 // ../../shared/src/json.cn:1
 nonisolated private func cn_jsonw13(_ cn_a0: inout CnWriter, _ cn_a1: Change) {
     if (cn_a1).cnIs_Rename {
-        cn_a0.write("{\"kind\":\"Rename\",\"title\":"); cn_a0.write(cnJsonQuote(cn_a1.cnGet_Rename_title)); cn_a0.write("}")
+        cn_a0.write("{\"kind\":\"Rename\",\"title\":"); cn_a0.writeJson(cn_a1.cnGet_Rename_title); cn_a0.write("}")
         return
     }
     if (cn_a1).cnIs_Finish {
@@ -346,7 +346,7 @@ nonisolated private func cn_jsonw15(_ cn_a0: inout CnWriter, _ cn_a1: Summary) {
         cn_a0.write("null")
     }
     if (cn_a1.next != nil) {
-        cn_a0.write(",\"next\":"); cn_a0.write(cnJsonQuote(cn_a1.next!))
+        cn_a0.write(",\"next\":"); cn_a0.writeJson(cn_a1.next!)
     }
     cn_a0.write("}")
 }
@@ -392,9 +392,7 @@ nonisolated private func cn_jsonr16(_ cn_a0: CnJsonReader, _ cn_a1: Int) -> CnRe
 
 // ../../shared/src/json.cn:1
 nonisolated private func cn_jsonw17(_ cn_a0: inout CnWriter, _ cn_a1: Todo) {
-    var cn_w1 = CnWriter(capacity: 16)
-    cn_w1.write(String(cn_a1.done))
-    cn_a0.write("{\"id\":"); cn_a0.write(cn_a1.id); cn_a0.write(",\"title\":"); cn_a0.write(cnJsonQuote(cn_a1.title)); cn_a0.write(",\"done\":"); cn_a0.write(cn_w1.finish()); cn_a0.write("}")
+    cn_a0.write("{\"id\":"); cn_a0.write(cn_a1.id); cn_a0.write(",\"title\":"); cn_a0.writeJson(cn_a1.title); cn_a0.write(",\"done\":"); cn_a0.write(String(cn_a1.done)); cn_a0.write("}")
 }
 
 // ../../shared/src/json.cn:1
