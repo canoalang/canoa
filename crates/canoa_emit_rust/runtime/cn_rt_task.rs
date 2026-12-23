@@ -130,7 +130,6 @@ pub async fn cn_all<T: Clone>(tasks: &[CnTask<T>]) -> Vec<T> {
     out
 }
 
-/// Waits until no spawned task is live.
 /// `time.sleep(ms)`; a wait of 0 or less is still an await (CD-prelude-32).
 pub async fn sleep(ms: i64) {
     if ms <= 0 {
@@ -139,6 +138,7 @@ pub async fn sleep(ms: i64) {
     tokio::time::sleep(std::time::Duration::from_millis(ms as u64)).await;
 }
 
+/// Waits until no spawned task is live.
 pub async fn cn_wait_all() {
     let all: &'static tokio::sync::Notify = ALL.with(|a| *a);
     loop {
