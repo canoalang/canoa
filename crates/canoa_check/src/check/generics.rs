@@ -571,11 +571,37 @@ impl BodyCheck<'_, '_> {
             && args.is_empty()
             && type_args.is_empty()
             && let Some(Res::Def(def)) = self.out.res[callee]
-            && matches!(&self.sigs.defs[&def].kind, DefKind::Fn { type_params, .. } if !type_params.is_empty())
+            && let DefKind::Fn { type_params, .. } = &self.sigs.defs[&def].kind
+            && type_params.len() > self.receiver_arguments(callee).len()
         {
             return true;
         }
         false
+    }
+
+    /// The type arguments that the receiver of a method gives: the first type parameters of the method are those of
+    /// its `impl`.
+    fn receiver_arguments(&self, callee: ExprId) -> Vec<TypeId> {
+        let (Some(Res::Def(def)), &Expr::Member { receiver, .. }) =
+            (self.out.res[callee], &self.body.exprs[callee])
+        else {
+            return Vec::new();
+        };
+        let DefKind::Fn {
+            receiver: Some(_), ..
+        } = self.sigs.defs[&def].kind
+        else {
+            return Vec::new();
+        };
+        let ty = self.out.exprs[receiver];
+        let ty = match self.table.values[ty] {
+            TypeData::Optional(inner) => inner,
+            _ => ty,
+        };
+        match &self.table.values[ty] {
+            TypeData::Named(_, args) => args.to_vec(),
+            _ => Vec::new(),
+        }
     }
 
     pub(super) fn display_argument_problem(&mut self, ty: TypeId) -> Option<&'static str> {
@@ -773,27 +799,7 @@ impl BodyCheck<'_, '_> {
                 _ => None,
             });
         let mut bindings = vec![None; type_params.len()];
-        let owner_args: Vec<TypeId> = match (self.out.res[callee], &self.body.exprs[callee]) {
-            (Some(Res::Def(def)), Expr::Member { receiver, .. })
-                if matches!(
-                    self.sigs.defs[&def].kind,
-                    DefKind::Fn {
-                        receiver: Some(_),
-                        ..
-                    }
-                ) =>
-            {
-                let mut rec_ty = self.out.exprs[*receiver];
-                if let TypeData::Optional(inner) = self.table.values[rec_ty] {
-                    rec_ty = inner;
-                }
-                match &self.table.values[rec_ty] {
-                    TypeData::Named(_, args) => args.to_vec(),
-                    _ => Vec::new(),
-                }
-            }
-            _ => Vec::new(),
-        };
+        let owner_args = self.receiver_arguments(callee);
         let owner_k = owner_args.len().min(bindings.len());
         for (slot, &arg) in bindings.iter_mut().zip(&owner_args) {
             *slot = Some(arg);
