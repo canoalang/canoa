@@ -3596,32 +3596,50 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         candidates
     }
 
-    fn needs_variant_context(&self, root: ExprId) -> bool {
-        let mut pending = vec![root];
-        while let Some(id) = pending.pop() {
-            match &self.body.exprs[id] {
-                Expr::Variant(_) => return true,
-                Expr::Call { callee, .. }
-                    if matches!(self.body.exprs[*callee], Expr::Variant(_)) =>
-                {
+    /// Whether an expression has a leading dot that no part of the expression itself gives an enum: `[.S]`, not
+    /// `[Dir.N, .S]` (types 5.3, step 1).
+    fn needs_variant_context(&self, id: ExprId) -> bool {
+        let join = |parts: &mut dyn Iterator<Item = ExprId>| {
+            let (mut dots, mut typed) = (false, false);
+            for part in parts {
+                if self.leading_dot(part) {
+                    dots = true;
+                } else if self.needs_variant_context(part) {
                     return true;
+                } else {
+                    typed |= !self.empty_array(part)
+                        && collections::numeric_literal(self.body, part).is_none()
+                        && !matches!(
+                            self.body.exprs[part],
+                            Expr::Lit(Lit::Null) | Expr::Lambda { .. }
+                        );
                 }
-                Expr::Array(parts) => pending.extend(parts.iter().map(|part| match part {
-                    crate::ArrayPart::Item(value) | crate::ArrayPart::Spread(value) => *value,
-                })),
-                Expr::Record(parts) => pending.extend(parts.iter().filter_map(|part| match part {
-                    crate::RecordPart::Field { value, .. } | crate::RecordPart::Spread(value) => {
-                        Some(*value)
-                    }
-                    crate::RecordPart::Shorthand(_) => None,
-                })),
-                Expr::Cond {
-                    then, otherwise, ..
-                } => pending.extend([*then, *otherwise]),
-                _ => {}
             }
+            dots && !typed
+        };
+        match &self.body.exprs[id] {
+            Expr::Array(parts) => join(&mut parts.iter().map(|part| match part {
+                crate::ArrayPart::Item(value) | crate::ArrayPart::Spread(value) => *value,
+            })),
+            Expr::Cond {
+                then, otherwise, ..
+            } => join(&mut [*then, *otherwise].into_iter()),
+            Expr::Record(parts) => parts.iter().any(|part| match part {
+                crate::RecordPart::Field { value, .. } | crate::RecordPart::Spread(value) => {
+                    self.needs_variant_context(*value)
+                }
+                crate::RecordPart::Shorthand(_) => false,
+            }),
+            _ => self.leading_dot(id),
         }
-        false
+    }
+
+    fn leading_dot(&self, id: ExprId) -> bool {
+        match &self.body.exprs[id] {
+            Expr::Variant(_) => true,
+            Expr::Call { callee, .. } => matches!(self.body.exprs[*callee], Expr::Variant(_)),
+            _ => false,
+        }
     }
 
     fn contextual_variant(&mut self, name: Symbol, id: ExprId, expected: Option<TypeId>) -> TypeId {

@@ -1,0 +1,23 @@
+enum Dir { N, S }
+enum W { Q(v: int), Z }
+type P = { a: Dir[], b: int }
+fn uniq<T extends Equatable>(xs: T[]): T[] {
+  let out: T[] = []
+  for (const x of xs) {
+    if (!out.includes(x)) {
+      out.push(x)
+    }
+  }
+  return out
+}
+fn id<T>(x: T): T {
+  return x
+}
+export fn main() {
+  print(uniq([Dir.N, .S, .N]))
+  print(uniq([.S, Dir.N]))
+  print(id([Dir.N, .S]))
+  print(id({ a: [Dir.N, .S], b: 1 }))
+  print(id([W.Q(3), .Z, null]))
+  print(id(id(4) > 3 ? [Dir.N, .S] : []))
+}
