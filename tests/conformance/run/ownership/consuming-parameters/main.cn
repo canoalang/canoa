@@ -1,6 +1,6 @@
-// An owned parameter that the body reads again (swift.md, section 5.5): a concat, a spread, an optional of a type
-// with a type parameter, the right side of `??`, tests of the variants of a generic enum, and `null` as the only
-// argument that names a type parameter.
+// An owned parameter that the body reads again (swift.md, section 5.5): a concat, a spread, a `split`, an optional
+// that the body reads through its test, both sides of `??`, a `match` of an optional, tests of the variants of a
+// generic enum, and `null` as the only argument that names a type parameter.
 type Pair<T> = { a: T, b: T }
 
 enum Step<T> { Go(to: T), Skip(over: T?, count: int), Stop }
@@ -46,6 +46,36 @@ fn records<T>(p: Pair<T>?, q: Pair<T>?): Pair<T>[] {
   return [x, y, { a: z, b: p.b }, { ...q, a: p.a }, q, all[0] ?? q]
 }
 
+fn inside(p: Pair<string>?, q: int[]?): string {
+  const c = p
+  const d = q
+  if (p == null || q == null) {
+    return `${c == null} ${d == null}`
+  }
+  return p.a + p.b + `${q[0]} ${q.length}`
+}
+
+fn cut(p: string): string {
+  const c = p
+  const parts = p.split(",")
+  return `${parts.length} ${parts[0]} ${c} ${p}`
+}
+
+fn first<T>(p: T?, other: T?): T[] {
+  const c = p
+  const x = p ?? other
+  if (c != null && x != null && p != null) {
+    return [c, x, p]
+  }
+  return []
+}
+
+fn shown<T extends Display>(p: T?): string {
+  const c = p
+  const text = match (p) { null => "null", v => `<${v}>` }
+  return `${text} ${c == null} ${p == null}`
+}
+
 fn fallback(p: int[], k: int[]?): int[] {
   const c = p
   print(c)
@@ -80,6 +110,13 @@ export fn main() {
   print(optional<int>(null, true))
   print(records({ a: "a", b: "b" }, { a: "c", b: "d" }))
   print(records<int>(null, null))
+  print(inside({ a: "a", b: "b" }, [7, 8]))
+  print(inside(null, [7]))
+  print(cut("a,b"))
+  print(first("a", null))
+  print(first<int>(null, 2))
+  print(shown("a"))
+  print(shown<int>(null))
   print(fallback([1], null))
   print(steps(Step.Go("a"), "b"))
   print(steps(Step.Skip([1], 1), [2]))

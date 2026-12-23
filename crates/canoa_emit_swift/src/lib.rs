@@ -612,14 +612,13 @@ impl<'a> File<'a> {
     }
 
     /// Whether the parameter prints `consuming` (TGT4). swiftc 6.4.2 stops with an assertion in its move
-    /// checker for a `consuming` value that holds an `indirect` case, and for `p!.a` of a `consuming` optional with
-    /// a type parameter, whose `p!` also consumes `p`. So such a parameter is borrowed.
+    /// checker for a `consuming` value that holds an `indirect` case, and for a `consuming` optional that the body
+    /// reads through `p!`. So such a parameter is borrowed.
     fn consuming(&self, f: &Func, param: &canoa_ir::Param) -> bool {
         let ty = f.locals[param.local].ty;
         param.mode == ParamMode::Owned
             && f.vis != Vis::Public
-            && !(matches!(self.ty(ty), Type::Optional(_))
-                && (0..f.type_params.len()).any(|index| self.contains_parameter(ty, index as u32)))
+            && !(matches!(self.ty(ty), Type::Optional(_)) && unwraps(&f.body, param.local))
             && !self.holds_indirect(ty, &mut Vec::new())
     }
 
@@ -2313,6 +2312,17 @@ fn span(origin: Origin) -> Span {
     }
 }
 
+/// Whether `body` reads the value inside the optional `local`.
+fn unwraps(body: &Block, local: LocalId) -> bool {
+    let mut found = false;
+    canoa_ir::walk::each_expr(body, &mut |expr| {
+        found |= matches!(&expr.kind, ExprKind::Use { place, .. }
+            if place.root == Root::Local(local)
+                && matches!(place.steps.first(), Some(canoa_ir::Step::Unwrap { .. })));
+    });
+    found
+}
+
 fn is_writer(local: &Local) -> bool {
     local.repr == LocalRepr::Builder
 }
@@ -2777,7 +2787,7 @@ impl<'a> Body<'a> {
             StmtKind::Unreachable => w.text("cnUnreachable()"),
             StmtKind::Drop(e) => {
                 w.text("_ = ");
-                self.expr(w, e);
+                self.copied(w, e);
             }
             StmtKind::Labeled { label, body } => {
                 w.text(&format!("{}: do", self.label(*label)));
@@ -2845,7 +2855,7 @@ impl<'a> Body<'a> {
         let (text, bytes) = (arg(call, 0), self.range_text(range.text));
         if range.text == id {
             w.text(&format!("let {bytes} = CnText("));
-            self.expr(w, text);
+            self.copied(w, text);
             w.text(")");
             w.newline();
         }
@@ -3087,7 +3097,7 @@ impl<'a> Body<'a> {
             }
             ExprKind::Coalesce(left, right) => {
                 w.text("(");
-                self.expr(w, left);
+                self.copied(w, left);
                 w.text(" ?? ");
                 Body {
                     late: true,
@@ -3413,8 +3423,12 @@ impl<'a> Body<'a> {
                 || self.consuming.contains(&local))
         {
             w.text("consume ");
+            self.expr(w, subject);
+        } else if (subject.whole_local()).is_some_and(|local| self.consuming.contains(&local)) {
+            self.copied(w, subject);
+        } else {
+            self.tested(w, subject);
         }
-        self.tested(w, subject);
         w.text(" {");
         w.indented(|w| {
             if let Some(pattern) = self.moved_pattern(subject.ty) {
@@ -4694,7 +4708,7 @@ impl<'a> Body<'a> {
                 }
                 Type::Optional(inner) => {
                     w.text("if let cn_v = ");
-                    self.expr(w, e);
+                    self.copied(w, e);
                     w.text(" { ");
                     match self.ty(*inner) {
                         Type::String | Type::Int | Type::Char => {

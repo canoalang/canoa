@@ -25,11 +25,14 @@ main.cn:46:28  copy  used-later  one T  p.b
 main.cn:46:35  copy  used-later  one T  { ...q, a: p.a }
 main.cn:46:53  copy  used-later  one Pair<T>  q
 main.cn:46:56  copy  cannot-move  one Pair<T>?  all[0]
-main.cn:52:10  copy  param-stored  one int[]?  k
-main.cn:59:19  copy  param-stored  one T  other
-main.cn:64:17  copy  param-stored  one T  other
-main.cn:66:27  copy  used-later  one T  over
-main.cn:66:42  copy  param-stored  one T  other
-main.cn:66:52  copy  used-later  one T?  again
-main.cn:69:36  copy  param-stored  one T  other
-34 copies: used-later 27, cannot-move 2, param-stored 5
+main.cn:66:13  copy  used-later  one T  p ?? other
+main.cn:66:18  copy  param-stored  one T?  other
+main.cn:68:13  copy  used-later  one T  c
+main.cn:82:10  copy  param-stored  one int[]?  k
+main.cn:89:19  copy  param-stored  one T  other
+main.cn:94:17  copy  param-stored  one T  other
+main.cn:96:27  copy  used-later  one T  over
+main.cn:96:42  copy  param-stored  one T  other
+main.cn:96:52  copy  used-later  one T?  again
+main.cn:99:36  copy  param-stored  one T  other
+37 copies: used-later 29, cannot-move 2, param-stored 6
