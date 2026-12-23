@@ -1,0 +1,13 @@
+// A text that a runtime cannot hold is a limit: never a trap, a foreign exception or a shorter text (G10, point 8).
+// Rust and Swift stop the process at a limit, so their host functions do not call the function.
+extern fn isLimit(make: () => string): bool
+
+export fn main() {
+  print(isLimit(() => "".padStart(4294967298, "a")))
+  print(isLimit(() => "x".padEnd(4294967298, "abc")))
+  print(isLimit(() => "ab".repeat(4294967298)))
+  print(isLimit(() => "ab".repeat(1073741824)))
+  print(isLimit(() => "ab".repeat(int.MAX)))
+  print("".repeat(int.MAX).isEmpty)
+  print("abc".padStart(int.MAX, ""))
+}

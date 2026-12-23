@@ -1039,12 +1039,18 @@ fun cnStrReplaceAll(s: String, t: String, r: String): String {
     return out.append(s, start, s.length).toString()
 }
 
+/** `s`, which is not empty, `n` times. A text that the JVM cannot hold is a limit (G10, point 8), never a short text. */
+private fun cnTimes(s: String, n: Long): String {
+    if (n > Int.MAX_VALUE / s.length) throw OutOfMemoryError("canoa: string size limit")
+    return s.repeat(n.toInt())
+}
+
 /** The scalars that fill `s` up to `n`. */
 private fun cnStrFill(s: String, n: Long, f: String): String {
     val m = n - cnStrCount(s)
     if (m <= 0 || f.isEmpty()) return ""
     val size = cnStrCount(f)
-    return f.repeat((m / size).toInt()) + f.substring(0, cnStrUnit(f, m % size))
+    return cnTimes(f, m / size) + f.substring(0, cnStrUnit(f, m % size))
 }
 
 fun cnStrPadStart(s: String, n: Long, f: String): String = cnStrFill(s, n, f) + s
@@ -1053,7 +1059,7 @@ fun cnStrPadEnd(s: String, n: Long, f: String): String = s + cnStrFill(s, n, f)
 
 fun cnStrRepeat(s: String, n: Long): String {
     if (n < 0) cnTrap("invalid argument")
-    return if (s.isEmpty()) "" else s.repeat(Math.toIntExact(n))
+    return if (s.isEmpty()) "" else cnTimes(s, n)
 }
 
 // endregion
