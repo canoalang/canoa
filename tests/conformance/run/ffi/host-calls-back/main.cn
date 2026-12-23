@@ -1,0 +1,90 @@
+// A host function calls `public` functions that change the module state it was given, and keeps values that Canoa
+// stored: nothing is shared across the boundary (interop, sections 9.3 and 9.5).
+public type Row = { id: int, tags: string[] }
+let rows: Row[] = [{ id: 1, tags: ["a"] }]
+let index: Map<string, int[]> = Map([["k", [1]]])
+let total = 5
+let name = "n"
+let saved: ((xs: int[]) => int)[] = []
+
+public fn touch(n: int): int {
+  rows.push({ id: n, tags: [`t${n}`] })
+  rows[0].tags.push("in")
+  index.set(`x${n}`, [n])
+  if (index.has("k")) {
+    index.get("k")!.push(n)
+  }
+  total += n
+  name += `${n}`
+  return rows.length
+}
+public fn list(): Row[] {
+  return rows
+}
+public fn mapOf(): Map<string, int[]> {
+  return index
+}
+public fn keepRow(r: Row) {
+  rows.push(r)
+}
+public fn setIndex(m: Map<string, int[]>) {
+  index = m
+}
+public fn hook(f: (xs: int[]) => int) {
+  saved.push(f)
+}
+public fn addTo(&xs: int[], n: int): int {
+  xs.push(n)
+  total += 1
+  return xs.length
+}
+
+extern fn readRows(xs: Row[], n: int): string
+extern fn changeRows(&xs: Row[], n: int): int
+extern fn changeMap(&m: Map<string, int[]>, n: int)
+extern fn changeNum(&t: int, n: int): int
+extern fn changeText(&t: string)
+extern fn eachRow(xs: Row[], f: (r: Row) => int): int
+extern fn boundary(): string
+extern fn give(m: Map<string, int[]>): Map<string, int[]>
+
+export fn main() {
+  print(readRows(rows, 2))
+  print(rows)
+  print(`${changeRows(&rows, 3)} ${rows}`)
+  changeMap(&index, 4)
+  print(index)
+  print(`${changeNum(&total, 5)} ${total}`)
+  changeText(&name)
+  print(name)
+  let seen: Row[] = []
+  print(
+    eachRow(rows, (r) => {
+      seen.push(r)
+      let c = r
+      c.tags.push("z")
+      seen.push(c)
+      return touch(6)
+    }),
+  )
+  print(seen)
+  print(rows.length)
+  rows = []
+  index = Map()
+  print(boundary())
+  print(rows)
+  print(index)
+  let ys = [1, 2]
+  let calls = 0
+  for (const f of saved) {
+    calls += f(ys)
+    ys.push(calls)
+  }
+  print(ys)
+  const g = give(index)
+  let gs = g.values()
+  if (gs.length > 0) {
+    gs[0].push(100)
+  }
+  print(`${index} ${g} ${gs}`)
+}
