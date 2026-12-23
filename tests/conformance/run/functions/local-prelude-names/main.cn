@@ -1,0 +1,34 @@
+fn f(None: int, Some: string): string {
+  return `${None}${Some}`
+}
+fn g(&Ok: int) {
+  Ok += 1
+}
+fn h(xs: int[]): int {
+  let Err = 0
+  for (const None of xs) {
+    Err += None
+  }
+  for (const [Some, Ok] of xs.entries()) {
+    Err += Some * Ok
+  }
+  return Err
+}
+enum E { A(x: int), B }
+export fn main() {
+  let Ok = 1
+  g(&Ok)
+  print(Ok)
+  print(f(1, "a"))
+  print(h([1, 2, 3]))
+  const e = E.A(Ok)
+  const Err = match (e) {
+    .A(None) => None + 1,
+    .B => 0,
+  }
+  print(Err)
+  const k = [1, 2].map((Some) => Some + Err)
+  print(k)
+  const { x: None } = { x: 4 }
+  print(None)
+}

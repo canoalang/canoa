@@ -261,6 +261,8 @@ The names `None`, `Some`, `Ok` and `Err` are tuple or unit variants of the Rust 
 
 **Methods named `clone`.** An inherent method comes before a trait method in a method call and in a path `T::clone`. So when the copied value has a named type whose `TypeDecl::clone_method` is set (`../toolchain/ir.md`, section 4.4), every copy that this chapter prints as `<e>.clone()` is printed `Clone::clone(r)`, with `r` the read-only form of `e` (section 4.1): `&e'` for a place and `e'` for a `&T`. Under the prelude rule it is `std::clone::Clone::clone(r)`. A copy of a value of a type parameter keeps `x.clone()`: a type parameter has no inherent method. (CD-rust-24)
 
+**Methods named as a method of a prelude trait.** A call `x.f(a)` looks for a method that takes `x` by value, then `&x`, then `&mut x`, and at each step a trait method also fits. So `x.into(1)` took `Into::into` before a user method `into(&self, ..)`, and `x.clone(1)` took `Clone::clone` before a user method `clone(&mut self, ..)` (E0061). A call of a method with the Rust name `clamp`, `clone`, `clone_from`, `cmp`, `eq`, `ge`, `gt`, `into`, `le`, `lt`, `max`, `min`, `ne`, `partial_cmp`, `to_owned`, `to_string` or `try_into` is written with its path, `T::into(&x, 1i64)`, with the receiver in the form of an argument. (CD-rust-24)
+
 ### 3.6 Names of module state
 
 A Rust `let` binding, a parameter or a pattern cannot have the name of a `const` or `static` item that is in scope: Rust reads the name as a constant pattern (E0005 for a `const`, E0308 for a `thread_local!` static; checked in section 16). Canoa allows a local to hide a top-level binding (SYN3). So:
