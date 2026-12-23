@@ -2353,7 +2353,8 @@ cfg: None,
             self.out.decls[i::DeclId(index as u32)].kind = i::DeclKind::Record { fields: lowered };
             index += 1;
         }
-        for def in self.decl_order[from..].to_vec() {
+        for index in from..self.decl_order.len() {
+            let def = self.decl_order[index];
             if !matches!(self.sigs.defs[&def].kind, h::DefKind::Alias { .. }) {
                 let ty = self.nominal_type(def);
                 self.out.materialize_record_fields(ty);
