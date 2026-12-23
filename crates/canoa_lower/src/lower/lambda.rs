@@ -162,8 +162,31 @@ pub(super) fn cells(
         .lambda_values
         .iter()
         .flat_map(|&lambda| captures(body, typed, spans, lambda))
-        .filter(|local| typed.shared.contains(local))
+        .filter(|local| typed.shared.contains(local) && !in_place(body, *local))
         .collect()
+}
+
+/// The `&` places that a comparator changes. The native sort takes it as a value, so each place has a cell while
+/// the array is sorted; the function of the comparator sees only the cell (values-and-ownership 8.6).
+pub(super) fn lent_cells(
+    body: &h::Body,
+    typed: &h::BodyTypes,
+    spans: &h::BodySpans,
+    lambda: h::ExprId,
+) -> Vec<h::LocalId> {
+    if !typed.lambda_values.contains(&lambda) {
+        return Vec::new();
+    }
+    (captures(body, typed, spans, lambda).into_iter())
+        .filter(|local| in_place(body, *local) && changes(body, *local))
+        .collect()
+}
+
+fn in_place(body: &h::Body, local: h::LocalId) -> bool {
+    matches!(
+        body.locals[local].kind,
+        h::LocalKind::Param(h::Written::Mut) | h::LocalKind::LoopVar { in_place: true }
+    )
 }
 
 pub(super) fn within(range: canoa_base::Span, span: canoa_base::Span) -> bool {
@@ -312,6 +335,11 @@ impl Module<'_> {
                         Some(h::DefKind::Fn {
                             intrinsic: None, ..
                         }) => self.facts.free.contains(&h::FnKey::Def(*def)),
+                        // The sort calls its comparator, a function value.
+                        Some(h::DefKind::Fn {
+                            intrinsic: Some(key),
+                            ..
+                        }) => !key.ends_with(".cmp"),
                         Some(h::DefKind::Const(_)) => self.facts.constants.contains(def),
                         Some(h::DefKind::Let(_)) => false,
                         _ => true,

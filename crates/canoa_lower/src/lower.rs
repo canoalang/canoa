@@ -3026,7 +3026,11 @@ impl<'a, 'b> Function<'a, 'b> {
             chain_entries: None,
             spawned: canoa_base::FxHashSet::default(),
             waits: false,
-            cells: lambda::cells(hir, typed, spans),
+            cells: (lambda::cells(hir, typed, spans).into_iter())
+                .chain(
+                    (lambda.into_iter()).flat_map(|it| lambda::lent_cells(hir, typed, spans, it)),
+                )
+                .collect(),
             bound_lambdas: lambda::bound_lambdas(hir),
             ctx,
             body: hir,
