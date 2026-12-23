@@ -643,6 +643,23 @@ impl BodyCheck<'_, '_> {
         false
     }
 
+    /// The type that the parameters give to each argument: a rest parameter `...xs: T[]` takes each
+    /// argument left as a `T`, and a spread as the `T[]`.
+    fn argument_types(&self, params: &[TypeId], has_rest: bool, args: &[Arg]) -> Vec<TypeId> {
+        let mut types = params.to_vec();
+        if has_rest
+            && let Some(array) = types.pop()
+            && let TypeData::Array(element) = self.table.values[array]
+        {
+            let fixed = types.len();
+            types.extend(args.iter().skip(fixed).map(|arg| match arg {
+                Arg::Spread(_) => array,
+                _ => element,
+            }));
+        }
+        types
+    }
+
     pub(super) fn instantiate_call(
         &mut self,
         callee: ExprId,
@@ -742,6 +759,8 @@ impl BodyCheck<'_, '_> {
         let TypeData::Fn { params, result, .. } = self.table.values[ty].clone() else {
             return (ty, checked_arguments);
         };
+        let has_rest = declared_params.last().is_some_and(|param| param.rest);
+        let params = self.argument_types(&params, has_rest, args);
         let conversion_error_slot = self.typing.contexts[call.index()]
             .partial_result
             .filter(|partial| self.is_core_error(partial.error))
@@ -1159,6 +1178,7 @@ impl BodyCheck<'_, '_> {
             });
         }
         if let TypeData::Fn { params, .. } = self.table.values[instantiated].clone() {
+            let params = self.argument_types(&params, has_rest, args);
             for (argument, expected) in args.iter().zip(params.iter()) {
                 let value = arg_expr(argument);
                 // A part without a type has its own diagnostic, and an expected `{error}` would remove it.
