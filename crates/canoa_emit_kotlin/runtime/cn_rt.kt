@@ -357,6 +357,20 @@ fun StringBuilder.cnAppendEscaped(s: String): StringBuilder {
     return append(s, from, s.length)
 }
 
+/** The buffer of `cnText`: the thread of the isolate builds one text after the other in it. */
+private var cnTextBuffer = StringBuilder()
+
+/**
+ * The empty builder of a template as a value; `size` is a hint. The caller appends the values of variables only and
+ * takes the text at once, so nothing else asks for the buffer before that. The next call drops the buffer of a long text.
+ */
+fun cnText(size: Int): StringBuilder {
+    if (Thread.currentThread() !== cnIsolate.get()) return StringBuilder(size)
+    if (cnTextBuffer.capacity() > 1024) cnTextBuffer = StringBuilder(size)
+    cnTextBuffer.setLength(0)
+    return cnTextBuffer
+}
+
 /** A local variable that function values share (VAL7). */
 class CnVar<T>(@JvmField var v: T)
 // endregion
@@ -864,6 +878,9 @@ fun cnStrCompare(a: String, b: String): Long {
 /** Counts Unicode scalar values, not UTF-16 units (STR2). */
 fun cnStrCount(s: String): Long = s.codePointCount(0, s.length).toLong()
 
+/** The count of the text of a builder, with no copy of the text. */
+fun cnStrCount(s: StringBuilder): Long = s.codePointCount(0, s.length).toLong()
+
 // The methods of `string` by scalars (numbers-and-text, sections 9 and 10).
 
 /** The unit position of the scalar position `p >= 0`, at most the length. */
@@ -1243,19 +1260,29 @@ sealed interface CnJsonValue {
 }
 
 /** A string as JSON text (prelude 17.3). */
-fun cnJsonQuote(text: String): String {
-    val out = StringBuilder(text.length + 2).append('"')
-    for (c in text) when (c) {
-        '"' -> out.append("\\\"")
-        '\\' -> out.append("\\\\")
-        '\b' -> out.append("\\b")
-        '\t' -> out.append("\\t")
-        '\n' -> out.append("\\n")
-        '\u000c' -> out.append("\\f")
-        '\r' -> out.append("\\r")
-        else -> if (c < ' ') out.append("\\u00").append(c.code.toString(16).padStart(2, '0')) else out.append(c)
+fun cnJsonQuote(text: String): String = StringBuilder(text.length + 2).cnAppendJsonQuoted(text).toString()
+
+/** `cnJsonQuote(text)` as a part of a text: the pieces between the escapes go straight into the buffer. */
+fun StringBuilder.cnAppendJsonQuoted(text: String): StringBuilder {
+    append('"')
+    var from = 0
+    for (at in text.indices) {
+        val c = text[at]
+        if (c >= ' ' && c != '"' && c != '\\') continue
+        append(text, from, at)
+        from = at + 1
+        when (c) {
+            '"' -> append("\\\"")
+            '\\' -> append("\\\\")
+            '\b' -> append("\\b")
+            '\t' -> append("\\t")
+            '\n' -> append("\\n")
+            '\u000c' -> append("\\f")
+            '\r' -> append("\\r")
+            else -> append("\\u00").append(c.code.toString(16).padStart(2, '0'))
+        }
     }
-    return out.append('"').toString()
+    return append(text, from, text.length).append('"')
 }
 
 private const val cnJsonDigits = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"

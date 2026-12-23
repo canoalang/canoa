@@ -173,7 +173,8 @@ fn an_and_loop_variable_copies_the_elements_of_the_class_back_after_the_call() {
         ),
         true,
     );
-    has(&speed, "for (row in grid) {");
+    has(&speed, "for (cn_a in 0 until grid.size) {");
+    has(&speed, "val row: MutableList<Double> = grid[cn_a]");
     has(
         &speed,
         "run { val cn_m0 = CnDoubleList.of(row); scale(cn_m0, 2.0).also { if (cn_m0 !== row) { row.clear(); \
@@ -194,5 +195,50 @@ fn the_native_entry_of_a_public_function_converts_its_lists_with_of() {
     has(
         &speed,
         "val cn_m0 = CnLongList.of(xs); cn_b_grow(cn_m0).also { if (cn_m0 !== xs) { xs.clear(); xs.addAll(cn_m0) }; }",
+    );
+}
+
+/// Kotlin, sections 7.9 and 12.9: a text goes straight into its buffer, and a buffer is not copied to be counted.
+#[test]
+fn kotlin_makes_no_text_between_a_value_and_its_buffer() {
+    let code = kotlin(
+        &lowered(
+            "import * as json from \"std:json\"\ntype Item = { name: string, tags: string[] }\n\
+             fn shout(s: string): string {\n  return `${s}!`\n}\nfn both(s: string): string {\n  \
+             return `${s}${shout(s)}`\n}\n\
+             export fn main() {\n  let w = TextWriter()\n  \
+             w.write(json.encode<Item>({ name: both(\"a\"), tags: [\"b\"] }))\n  \
+             print(w.toString().count())\n}\n",
+        ),
+        true,
+    );
+    has(
+        &code,
+        "return cnText(17).append(s).append(\"!\").toString()",
+    );
+    has(&code, ".cnAppendJsonQuoted(cn_a1.name)");
+    has(&code, "= cnStrCount(w)");
+}
+
+#[test]
+fn a_kotlin_loop_over_a_field_reads_by_the_index() {
+    let code = kotlin(
+        &lowered(
+            "type Node = { kids: Node[], v: int }\nfn sum(n: Node): int {\n  let all = n.v\n  \
+             for (const kid of n.kids) {\n    all += sum(kid)\n  }\n  return all\n}\n\
+             fn grow(&n: Node) {\n  n.v += 1\n  for (&kid of n.kids) {\n    grow(&kid)\n  }\n}\n\
+             export fn main() {\n  let n: Node = { kids: [], v: 1 }\n  grow(&n)\n  print(sum(n))\n}\n",
+        ),
+        true,
+    );
+    assert_eq!(
+        code.matches("val kid: Node = n.kids[cn_a]").count(),
+        2,
+        "{code}"
+    );
+    assert_eq!(
+        code.matches("for (cn_a in 0 until n.kids.size) {").count(),
+        2,
+        "{code}"
     );
 }

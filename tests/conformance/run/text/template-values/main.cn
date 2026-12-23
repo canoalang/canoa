@@ -1,0 +1,89 @@
+// A template as a value beside other templates, the text and the count of a writer, and loops over lists that change.
+import * as json from "std:json"
+
+type Item = { name: string, tags: string[] }
+type Node = { kids: Node[], name: string }
+
+let calls = 0
+
+fn next(): string {
+  calls += 1
+  return `n${calls}`
+}
+
+fn wrap(s: string): string {
+  return `<${s}>`
+}
+
+fn label(n: Node, depth: int): string {
+  let text = `${n.name}@${depth}`
+  for (const kid of n.kids) {
+    text += `(${label(kid, depth + 1)})`
+  }
+  return text
+}
+
+fn rename(&n: Node, prefix: string) {
+  n.name = `${prefix}${n.name}`
+  for (&kid of n.kids) {
+    rename(&kid, `${prefix}.`)
+  }
+}
+
+fn replace(&n: Node): string {
+  let seen = ""
+  for (const kid of n.kids) {
+    n.kids = [{ kids: [], name: `${kid.name}'` }]
+    seen += kid.name
+  }
+  return seen
+}
+
+async fn pause() {}
+
+async fn later(s: string): string {
+  const before = `a${s}`
+  await pause()
+  return `${before}|b${s}`
+}
+
+export async fn main() {
+  // A hole that builds a text of its own, before and after a plain hole.
+  const s = "s"
+  print(wrap(`${s}${wrap(`${s}${next()}`)}${s}${next()}`))
+  const first = `1${s}`
+  const second = `2${s}`
+  print([first, second, `${first}${second}`])
+  const map = Map<string, int>([[`k${s}`, 1]])
+  print(map.get(`k${s}`) ?? 0)
+
+  // A long text, and then a short one.
+  const long = "0123456789é".repeat(200)
+  const twice = `${long}${long}`
+  print(`${twice.count()} ${wrap(s)}`)
+
+  let w = TextWriter()
+  print(w.toString().count())
+  w.write(`é😀${s}`)
+  const size = w.toString().count()
+  w.write("more")
+  print(`${size} ${w.toString().count()} ${w.toString()}`)
+
+  const items: Item[] = [
+    { name: "", tags: [] },
+    { name: "plain", tags: ["\"", "\\", "a\"b", "x\n\t\r\u{8}\u{c}\u{1}\u{1f}y", "\u{7f}é😀\u{2028}"] },
+  ]
+  for (const item of items) {
+    print(json.encode(item))
+  }
+
+  let tree: Node = { kids: [{ kids: [{ kids: [], name: "c" }], name: "b" }, { kids: [], name: "d" }], name: "a" }
+  rename(&tree, "-")
+  print(label(tree, 0))
+  print(replace(&tree))
+  print(label(tree, 0))
+
+  const one = spawn later("1")
+  const two = spawn later("2")
+  print(`${await one} ${await two}`)
+}

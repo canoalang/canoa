@@ -1934,9 +1934,7 @@ impl Printer<'_> {
                 // list is read by its index too: the body cannot change it, so the tests of an iterator say nothing.
                 if let ExprKind::Use { place, how } = &over.kind
                     && !self.copy_store(*how, over.ty)
-                    && (self.place_class(fx, place).is_some()
-                        || over.whole_local().is_some()
-                            && matches!(self.ty(over.ty), Type::Array(_)))
+                    && (self.place_class(fx, place).is_some() || self.indexed_loop(place, over.ty))
                 {
                     let get = if self.place_class(fx, place).is_some() {
                         ".getAt(cn_a)"
@@ -1946,20 +1944,7 @@ impl Printer<'_> {
                     let receiver = self.access(fx, place, true);
                     let element = &fx.locals[*local];
                     self.label(w, fx, *label);
-                    w.text(&format!("for (cn_a in 0 until {receiver}.size) {{"));
-                    w.indented(|w| {
-                        if !element.unused {
-                            w.newline();
-                            w.text(&format!(
-                                "val {}: {} = {receiver}{get}",
-                                spell(&element.name),
-                                self.type_name(self.ty(element.ty))
-                            ));
-                        }
-                        self.stmts(w, fx, body);
-                    });
-                    w.newline();
-                    return w.text("}");
+                    return self.index_loop(w, fx, &receiver, get, element, body);
                 }
                 self.label(w, fx, *label);
                 w.text(&format!("for ({} in ", spell(&fx.locals[*local].name)));
@@ -2038,6 +2023,40 @@ impl Printer<'_> {
         }
     }
 
+    /// Whether a loop reads the elements of the list at `place` by their index. The place is a local or a field in
+    /// one: it stays the same list in the loop, and the read of it is cheap.
+    fn indexed_loop(&self, place: &Place, ty: TypeId) -> bool {
+        matches!(place.root, Root::Local(_))
+            && (place.steps.iter()).all(|step| matches!(step, canoa_ir::Step::Field(_)))
+            && matches!(self.ty(ty), Type::Array(_))
+    }
+
+    /// `for (cn_a in 0 until xs.size) { val x: T = xs[cn_a] ... }`.
+    fn index_loop(
+        &self,
+        w: &mut CodeWriter,
+        fx: Fx<'_>,
+        receiver: &str,
+        get: &str,
+        element: &Local,
+        body: &Block,
+    ) {
+        w.text(&format!("for (cn_a in 0 until {receiver}.size) {{"));
+        w.indented(|w| {
+            if !element.unused {
+                w.newline();
+                w.text(&format!(
+                    "val {}: {} = {receiver}{get}",
+                    spell(&element.name),
+                    self.type_name(self.ty(element.ty))
+                ));
+            }
+            self.stmts(w, fx, body);
+        });
+        w.newline();
+        w.text("}");
+    }
+
     /// CD-kotlin-23: a value element is stored back on every exit of the body.
     fn mutable_loop(
         &self,
@@ -2051,25 +2070,25 @@ impl Printer<'_> {
         let element = &fx.locals[local];
         let name = spell(&element.name);
         self.label(w, fx, label);
-        if self.ir.passes_itself(element.ty) {
-            w.text(&format!("for ({name} in "));
-            self.expr(w, fx, over);
-            w.text(") ");
-            let mut native_mut = fx.native_mut.to_vec();
-            native_mut.push(local);
-            self.block(
-                w,
-                Fx {
-                    native_mut: &native_mut,
-                    ..fx
-                },
-                body,
-            );
-            return;
-        }
         let ExprKind::Use { place, .. } = &over.kind else {
             unreachable!("mutable array place")
         };
+        if self.ir.passes_itself(element.ty) {
+            let mut native_mut = fx.native_mut.to_vec();
+            native_mut.push(local);
+            let fx = Fx {
+                native_mut: &native_mut,
+                ..fx
+            };
+            if self.indexed_loop(place, over.ty) {
+                let receiver = self.access(fx, place, true);
+                return self.index_loop(w, fx, &receiver, "[cn_a]", element, body);
+            }
+            w.text(&format!("for ({name} in "));
+            self.expr(w, fx, over);
+            w.text(") ");
+            return self.block(w, fx, body);
+        }
         let receiver = self.access(fx, place, true);
         // A list class reads and writes the element with `getAt` and `setAt` (section 15.4).
         let (get, set) = if self.place_class(fx, place).is_some() {
@@ -4423,7 +4442,18 @@ impl Printer<'_> {
             Intrinsic::StringCount => {
                 self.need(STR);
                 w.text("cnStrCount(");
-                self.expr(w, fx, arg(call, 0));
+                let text = match &arg(call, 0).kind {
+                    ExprKind::Call(text)
+                        if matches!(
+                            text.callee,
+                            Callee::Intrinsic(Intrinsic::TextwriterToString)
+                        ) =>
+                    {
+                        arg(text, 0)
+                    }
+                    _ => arg(call, 0),
+                };
+                self.expr(w, fx, text);
                 w.text(")");
             }
         }
@@ -4635,9 +4665,17 @@ impl Printer<'_> {
             kind: ExprKind::Call(call),
             ..
         })) = part
-            && matches!(call.callee, Callee::Intrinsic(Intrinsic::HtmlEscape))
+            && let Callee::Intrinsic(key) = call.callee
+            && let Some(form) = match key {
+                Intrinsic::HtmlEscape => Some(".cnAppendEscaped("),
+                Intrinsic::JsonQuote if self.ty(arg(call, 0).ty) == &Type::String => {
+                    self.need(JSON | FLOAT);
+                    Some(".cnAppendJsonQuoted(")
+                }
+                _ => None,
+            }
         {
-            w.text(".cnAppendEscaped(");
+            w.text(form);
             self.expr(w, fx, arg(call, 0));
             return w.text(")");
         }
@@ -4680,7 +4718,7 @@ impl Printer<'_> {
     }
 
     /// A template as a value (section 11.1): a literal when it has no hole, else
-    /// `StringBuilder(c)<parts as .append calls>.toString()`.
+    /// `cnText(c)<parts as .append calls>.toString()`, with `StringBuilder(c)` when a part is not a variable.
     fn template_value(&self, w: &mut CodeWriter, fx: Fx<'_>, parts: &[Part<'_>]) {
         if text_shape(parts) == Shape::Atom {
             let text: String = parts
@@ -4700,7 +4738,13 @@ impl Printer<'_> {
                 Part::Value(_) => 16,
             })
             .sum();
-        w.text(&format!("StringBuilder({hint})"));
+        // No part can run code that builds a text, so the buffer of the runtime serves (section 7.9, rule 1).
+        let shared = parts.iter().all(|part| match part {
+            Part::Text(_) => true,
+            Part::Value(value) => of_variable(*value),
+        });
+        let builder = if shared { "cnText" } else { "StringBuilder" };
+        w.text(&format!("{builder}({hint})"));
         for part in parts {
             if self.is_float(part) {
                 w.text(".also { cn_o -> ");
@@ -4731,6 +4775,13 @@ impl Printer<'_> {
             chain = !float;
         }
     }
+}
+
+/// The value of a local, or of a field in one.
+fn of_variable(value: Opd<'_>) -> bool {
+    matches!(value, Opd::Expr(Expr { kind: ExprKind::Use { place, .. }, .. })
+        if matches!(place.root, Root::Local(_))
+            && (place.steps.iter()).all(|step| matches!(step, canoa_ir::Step::Field(_))))
 }
 
 /// A text with no value is a string literal; else it is built by calls.
