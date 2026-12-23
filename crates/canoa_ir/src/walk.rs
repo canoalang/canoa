@@ -1,5 +1,5 @@
 //! The expressions and the blocks inside a statement or an expression, in evaluation order.
-use canoa_base::IdVec;
+use canoa_base::{FxHashMap, IdVec, Idx as _};
 
 use crate::*;
 
@@ -152,4 +152,82 @@ pub fn expr_blocks(value: &Expr) -> Vec<&Block> {
         blocks.extend(expr_blocks(child));
     }
     blocks
+}
+
+/// Every expression of `block`, each one before its parts.
+pub fn each_expr<'b>(block: &'b Block, visit: &mut dyn FnMut(&'b Expr)) {
+    for statement in &block.stmts {
+        if let StmtKind::Match { arms, .. } = &statement.kind {
+            for guard in arms.iter().filter_map(|arm| arm.guard.as_ref()) {
+                each_part(guard, visit);
+            }
+        }
+        for value in statement_values(statement) {
+            each_part(value, visit);
+        }
+        for child in child_blocks(statement) {
+            each_expr(child, visit);
+        }
+    }
+}
+
+/// `value`, then every expression inside it.
+fn each_part<'b>(value: &'b Expr, visit: &mut dyn FnMut(&'b Expr)) {
+    visit(value);
+    if let ExprKind::Match { arms, .. } = &value.kind {
+        for arm in arms {
+            if let ArmValue::Leave(body) = &arm.value {
+                each_expr(body, visit);
+            }
+        }
+    }
+    for child in children(value, true) {
+        each_part(child, visit);
+    }
+}
+
+/// The private functions that the file names one time, in a call of a function that is not recursive: the caller,
+/// and the call.
+pub fn lone_calls(ir: &FileIr) -> FxHashMap<ItemId, (&Func, &Call)> {
+    let mut calls: FxHashMap<ItemId, Option<(&Func, &Call)>> = FxHashMap::default();
+    for item in &ir.items {
+        let caller = match &item.kind {
+            ItemKind::Fn(func) | ItemKind::Derived(Derived { func, .. }) => Some(func),
+            _ => None,
+        };
+        let mut visit = |expr| {
+            let Expr { kind, .. }: &Expr = expr;
+            let (name, call) = match kind {
+                ExprKind::Call(call) => match call.callee {
+                    Callee::Fn(ItemRef::Own(name)) => {
+                        (name, caller.map(|caller| (caller, &**call)))
+                    }
+                    _ => return,
+                },
+                ExprKind::FnRef(ItemRef::Own(name), _) => (*name, None),
+                _ => return,
+            };
+            (calls.entry(name))
+                .and_modify(|first| *first = None)
+                .or_insert(call);
+        };
+        match &item.kind {
+            ItemKind::Fn(func) | ItemKind::Derived(Derived { func, .. }) => {
+                each_expr(&func.body, &mut visit);
+            }
+            ItemKind::State(cell) => match &cell.init {
+                StateInit::Constant(value) => each_part(value, &mut visit),
+                StateInit::Lazy(body) => each_expr(body, &mut visit),
+            },
+            _ => {}
+        }
+    }
+    let private = |name: ItemId| {
+        matches!(&ir.items[name.index()].kind, ItemKind::Fn(func)
+            if func.vis == Vis::Private && !func.recursive && func.owner.is_none() && func.native.is_none())
+    };
+    (calls.into_iter())
+        .filter_map(|(name, call)| Some((name, call?)))
+        .filter(|(name, (caller, _))| private(*name) && !caller.recursive)
+        .collect()
 }

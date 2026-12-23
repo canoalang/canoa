@@ -107,6 +107,11 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
         declaration.native.swift_equatable = plain_enum && caps.target == Target::Swift;
         declaration.native.swift_hashable = plain_enum && caps.target == Target::Swift;
     }
+    let taken = if caps.target == Target::Swift && ir.options.ownership {
+        consumed::taken_params(&ir)
+    } else {
+        FxHashMap::default()
+    };
     for (index, item) in ir.items.iter_mut().enumerate() {
         let returned = returned.get(&index);
         if let ItemKind::Derived(derived) = &mut item.kind {
@@ -127,7 +132,8 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
                         types: &types,
                         decls: &ir.decls,
                     };
-                    consumed::run(func, schema, &classes);
+                    let taken = taken.get(&index).map_or(&[][..], Vec::as_slice);
+                    consumed::run(func, schema, &classes, taken);
                 }
                 let mut pass = Pass {
                     target: caps.target,

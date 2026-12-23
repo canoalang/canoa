@@ -1,0 +1,10 @@
+{ cells: [{ name: "cell 9", count: 0, tags: ["t6", "é", "end"] }, { name: "cell 1", count: 4, tags: ["t10", "é", "end"] }, { name: "cell 5", count: 8, tags: ["t2", "é", "end"] }], total: 8 }
+new name of a cell Rename(1, "new name of a cell")
+15
+x,own
+Tag(1, ["x"])
+2 Tag(0, ["t6", "é"])
+34
+5 5
+-6 6
+-8 8

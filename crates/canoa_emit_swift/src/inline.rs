@@ -3,11 +3,14 @@
 //! Swift tests each access of module state at run time (C-18). It moves the test out of a loop when the whole loop
 //! names the variable, and it decides that before its own inliner has run. So a small function that uses module
 //! state is put into its callers first. The test stays on; Swift itself proves where one test covers a loop.
+//!
+//! The one call of a private function with a `&` parameter also takes its body, of any size: Swift then tests that
+//! the arrays of the argument have one owner before the loop of the caller, not in each turn.
 use canoa_base::{Idx, Target};
-use canoa_ir::walk::{child_blocks, children, statement_values};
+use canoa_ir::walk::{child_blocks, children, lone_calls, statement_values};
 use canoa_ir::{
-    Arg, Block, Callee, Derived, Expr, ExprKind, FileIr, Isolation, ItemKind, ItemRef, Place, Root,
-    StateInit, Stmt, StmtKind, Vis,
+    Arg, Block, Callee, Derived, Expr, ExprKind, FileIr, Isolation, ItemKind, ItemRef, ParamMode,
+    Place, Root, StateInit, Stmt, StmtKind, Vis,
 };
 
 /// The statements of a small function, with those of the small functions that it calls.
@@ -45,7 +48,14 @@ pub(crate) fn functions(ir: &FileIr) -> Vec<bool> {
             }
         }
         if !grown {
-            return sizes.iter().map(Option::is_some).collect();
+            let mut inlined: Vec<_> = sizes.iter().map(Option::is_some).collect();
+            for id in lone_calls(ir).into_keys() {
+                let item = &ir.items[id.index()];
+                inlined[id.index()] |= matches!(&item.kind, ItemKind::Fn(func)
+                    if !func.is_async && func.params.iter().any(|param| param.mode == ParamMode::Mut))
+                    && item.attributes(Target::Swift).next().is_none();
+            }
+            return inlined;
         }
     }
 }

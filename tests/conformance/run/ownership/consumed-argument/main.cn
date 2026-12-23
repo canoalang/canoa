@@ -1,0 +1,151 @@
+// A function with one call takes a new argument over when a `match` is its last use (swift.md 7.9): the payload
+// moves, and a value that the caller or a later statement still reads keeps its parts.
+type Cell = { name: string, count: int, tags: string[] }
+
+type Board = { cells: Cell[], total: int }
+
+enum Action { Add(at: int, by: int), Rename(at: int, name: string), Tag(at: int, tags: string[]), Clear }
+
+enum Tree { Leaf(value: int), Pair(left: Tree, right: Tree) }
+
+fn action(i: int): Action {
+  if (i % 4 == 0) {
+    return .Add(i % 3, i)
+  }
+  if (i % 4 == 1) {
+    return .Rename(i % 3, `cell ${i}`)
+  }
+  return i % 4 == 2 ? .Tag(i % 3, [`t${i}`, "é"]) : .Clear
+}
+
+fn apply(&board: Board, action: Action) {
+  match (action) {
+    .Add(at, by) => {
+      board.cells[at].count += by
+      board.total += by
+    }
+    .Rename(at, name) => {
+      board.cells[at].name = name
+    }
+    .Tag(at, tags) => {
+      board.cells[at].tags = tags
+      board.cells[at].tags.push("end")
+    }
+    .Clear => {
+      board.total = 0
+    }
+  }
+}
+
+// The value is read after the `match`, so the `match` only reads it.
+fn later(action: Action): string {
+  let out = ""
+  match (action) {
+    .Rename(_, name) => {
+      out += name
+    }
+    _ => {
+      out += "other"
+    }
+  }
+  return `${out} ${action}`
+}
+
+// The `match` runs again in a loop.
+fn again(action: Action): int {
+  let sum = 0
+  for (const i of 0..<3) {
+    match (action) {
+      .Tag(at, tags) => {
+        sum += at + tags.length + i
+      }
+      _ => {
+        sum += 100
+      }
+    }
+  }
+  return sum
+}
+
+// The `match` stands in a branch, and the other branch reads the value.
+fn branch(action: Action, deep: bool): string {
+  if (deep) {
+    match (action) {
+      .Tag(_, tags) => {
+        let own = tags
+        own.push("own")
+        return own.join(",")
+      }
+      _ => {
+        return "none"
+      }
+    }
+  }
+  return `${action}`
+}
+
+// The caller keeps the value of its only call.
+fn width(action: Action): int {
+  match (action) {
+    .Tag(_, tags) => {
+      return tags.length
+    }
+    .Rename(_, name) => {
+      return name.count()
+    }
+    _ => {
+      return 0
+    }
+  }
+}
+
+fn leaves(tree: Tree): int {
+  match (tree) {
+    .Leaf(value) => {
+      return value
+    }
+    .Pair(left, right) => {
+      return leaves(left) + leaves(right)
+    }
+  }
+}
+
+fn size(tree: Tree): int {
+  match (tree) {
+    .Leaf(_) => {
+      return 1
+    }
+    .Pair(left, right) => {
+      return leaves(left) * 10 + leaves(right)
+    }
+  }
+}
+
+fn bump(&n: int, by: int): int {
+  if (by == 0) {
+    return n
+  }
+  n += by
+  return -n
+}
+
+export fn main() {
+  let board: Board = { cells: Array.filled(3, { name: "", count: 0, tags: [] }), total: 0 }
+  for (const i of 0..<11) {
+    apply(&board, action(i))
+  }
+  print(board)
+  print(later(.Rename(1, "new name of a cell")))
+  print(again(.Tag(2, ["a", "b"])))
+  for (const deep of [true, false]) {
+    print(branch(.Tag(1, ["x"]), deep))
+  }
+  const kept = action(6)
+  const wide = width(kept)
+  print(`${wide} ${kept}`)
+  print(size(.Pair(.Pair(.Leaf(1), .Leaf(2)), .Leaf(4))))
+  let n = 5
+  for (const i of 0..<3) {
+    print(`${bump(&n, i)} ${n}`)
+  }
+}

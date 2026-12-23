@@ -1,32 +1,84 @@
 //! Swift: a `match` that takes its subject over prints `switch consume s` (values-and-ownership.md, section 9.9;
 //! TGT4). Each arm binds the parts of the payload that it reads, and a use of the whole subject becomes the variant
 //! built again from them, so no part of the subject ever has a second reference.
-use canoa_base::{FxHashSet, IdVec};
+use canoa_base::{FxHashMap, FxHashSet, IdVec, Idx as _};
 use canoa_ir::*;
 
 use crate::matching::PatternTypes;
 use crate::never::{children_mut, expr_blocks_mut, statement_values_mut};
 
-/// Sets `consumed` on each `match` statement that takes this form, and clears it on every other one.
-pub(super) fn run(func: &mut Func, schema: PatternTypes<'_>, classes: &IdVec<TypeId, TypeClass>) {
+/// The read-only parameters that own their argument when they are `consuming`: the function has one call in the
+/// file, and the argument is a new value or a temporary with no other use. The key is the index of the item.
+pub(super) fn taken_params(ir: &FileIr) -> FxHashMap<usize, Vec<LocalId>> {
+    let fresh = |caller: &Func, arg: &Expr| match &arg.kind {
+        ExprKind::Use { .. } => arg.whole_local().is_some_and(|temp| {
+            let mut uses = 0;
+            walk::each_expr(&caller.body, &mut |expr| {
+                uses += usize::from(matches!(&expr.kind,
+                    ExprKind::Use { place, .. } if place.root == Root::Local(temp)));
+            });
+            uses == 1 && caller.locals[temp].kind == LocalKind::Temp
+        }),
+        _ => true,
+    };
+    walk::lone_calls(ir)
+        .into_iter()
+        .filter_map(|(name, (caller, call))| {
+            let ItemKind::Fn(func) = &ir.items[name.index()].kind else {
+                return None;
+            };
+            let params: Vec<_> = (func.params.iter().zip(&call.args))
+                .filter(|(param, arg)| {
+                    param.mode == ParamMode::Read
+                        && ir.classes[func.locals[param.local].ty] != TypeClass::Plain
+                        && arg.as_value().is_some_and(|arg| fresh(caller, arg))
+                })
+                .map(|(param, _)| param.local)
+                .collect();
+            (!params.is_empty()).then_some((name.index(), params))
+        })
+        .collect()
+}
+
+/// Sets `consumed` on each `match` statement that takes this form, and clears it on every other one. A parameter of
+/// `taken` becomes owned when a `match` takes it over.
+pub(super) fn run(
+    func: &mut Func,
+    schema: PatternTypes<'_>,
+    classes: &IdVec<TypeId, TypeClass>,
+    taken: &[LocalId],
+) {
     let owned = func
         .params
         .iter()
         .filter(|param| param.mode == ParamMode::Owned && func.vis != Vis::Public)
         .map(|param| param.local)
+        .chain(taken.iter().copied())
         .collect();
     let mut pass = Pass {
         schema,
         classes,
         locals: &mut func.locals,
+        taken,
+        subjects: FxHashSet::default(),
     };
     pass.block(&mut func.body, owned);
+    let subjects = pass.subjects;
+    for param in &mut func.params {
+        if taken.contains(&param.local) && subjects.contains(&param.local) {
+            param.mode = ParamMode::Owned;
+        }
+    }
 }
 
 struct Pass<'a> {
     schema: PatternTypes<'a>,
     classes: &'a IdVec<TypeId, TypeClass>,
     locals: &'a mut IdVec<LocalId, Local>,
+    /// The parameters of [`taken_params`].
+    taken: &'a [LocalId],
+    /// The subjects that a `match` takes over.
+    subjects: FxHashSet<LocalId>,
 }
 
 /// The payload of the variant of an arm: the local of each field, once the arm names it.
@@ -35,6 +87,8 @@ struct Payload {
     ty: TypeId,
     variant: u32,
     fields: Vec<(TypeId, Option<LocalId>)>,
+    /// The subject is a parameter of [`taken_params`]: a stored copy of a part is a move, because the subject ends.
+    ends: bool,
     /// A part that is not plain leaves the subject.
     moves: bool,
 }
@@ -60,6 +114,7 @@ impl Pass<'_> {
                     .and_then(|local| self.arms(arms, local, subject));
                 *consumed = taken.is_some();
                 if let Some(taken) = taken {
+                    self.subjects.extend(subject.whole_local());
                     *arms = taken;
                 }
             }
@@ -67,8 +122,17 @@ impl Pass<'_> {
                 clear(value);
                 expr_blocks_mut(value, &mut |block| self.block(block, FxHashSet::default()));
             }
+            // A branch runs one time, so a local that the statements after it do not name can end in it.
+            let last = match stmt.kind {
+                StmtKind::ForEach { .. } | StmtKind::ForRange { .. } | StmtKind::While { .. } => {
+                    FxHashSet::default()
+                }
+                _ => (ends.iter().copied())
+                    .filter(|local| !rest.iter_mut().any(|stmt| mentions(stmt, *local)))
+                    .collect(),
+            };
             for block in blocks_mut(stmt) {
-                self.block(block, FxHashSet::default());
+                self.block(block, last.clone());
             }
         }
     }
@@ -82,6 +146,17 @@ impl Pass<'_> {
             return None;
         };
         if self.schema.decls[decl].name == Name::Made(MadeName::Result) {
+            return None;
+        }
+        // The match pass can write a `match` with one arm inside the test of its variant.
+        let covers = |variant| {
+            arms.iter().any(|arm| match &arm.pattern {
+                Pattern::Wild => true,
+                Pattern::Variant { variant: named, .. } => *named as usize == variant,
+                _ => false,
+            })
+        };
+        if !(0..variants.len()).all(covers) {
             return None;
         }
         let mut moves = false;
@@ -119,6 +194,7 @@ impl Pass<'_> {
                         (self.schema.project(read, step).ty, None)
                     })
                     .collect(),
+                ends: self.taken.contains(&subject),
                 moves: false,
             };
             // A copied name can outlive a move of the subject, so its local keeps the value.
@@ -195,13 +271,30 @@ impl Pass<'_> {
                     .any(|arg| matches!(arg, Arg::Mut(place, _) if place.root == subject));
                 (!changed).then_some(())
             }
+            ExprKind::Use {
+                place:
+                    Place {
+                        root: Root::Local(local),
+                        ..
+                    },
+                how: Use::Store(_),
+            } if payload.ends
+                && (payload.fields.iter()).any(|(_, bound)| *bound == Some(*local)) =>
+            {
+                payload.moves |= class != TypeClass::Plain;
+                Some(())
+            }
             ExprKind::Use { place, how } if place.root == Root::Local(payload.subject) => {
                 match place.steps.first() {
                     Some(&Step::Payload { variant, field }) if variant == payload.variant => {
                         place.root = Root::Local(self.field(payload, field as usize, origin));
                         place.steps.remove(0);
-                        payload.moves |=
-                            class != TypeClass::Plain && *how == Use::Store(StoreMark::Move);
+                        payload.moves |= class != TypeClass::Plain
+                            && match how {
+                                Use::Store(StoreMark::Move) => true,
+                                Use::Store(_) => payload.ends,
+                                Use::Read => false,
+                            };
                         Some(())
                     }
                     None if *how == Use::Store(StoreMark::Move) => {

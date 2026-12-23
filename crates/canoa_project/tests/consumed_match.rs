@@ -66,3 +66,36 @@ fn a_match_that_only_reads_or_whose_subject_lives_on_keeps_its_tests() {
     ));
     assert!(!code.contains("switch consume"), "{code}");
 }
+
+const REDUCER: &str = "enum Action { Add(by: int), Name(text: string) }\n\
+     type State = { names: string[], total: int }\n\
+     fn apply(&state: State, action: Action) {\n  match (action) {\n    .Add(by) => {\n      state.total += by\n    }\n    \
+     .Name(text) => {\n      state.names[0] = text\n    }\n  }\n}\n";
+
+#[test]
+fn the_new_argument_of_a_lone_call_moves_into_the_match() {
+    let code = swift(&format!(
+        "{REDUCER}export fn main() {{\n  let state: State = {{ names: [\"\"], total: 0 }}\n  \
+         for (const i of 0..<9) {{\n    apply(&state, i == 3 ? .Name(\"a\") : .Add(i))\n  }}\n  print(state)\n}}\n"
+    ));
+    has(
+        &code,
+        "@inline(__always)\nnonisolated private func apply(_ state: inout State, _ action: consuming Action) {",
+    );
+    has(&code, "switch consume action {");
+    has(&code, "case .name(text: let text):");
+}
+
+#[test]
+fn a_second_call_or_a_kept_argument_leaves_the_parameter_read_only() {
+    for calls in [
+        "apply(&state, .Add(1))\n  apply(&state, .Add(2))",
+        "const action = Action.Name(\"a\")\n  apply(&state, action)\n  print(action)",
+    ] {
+        let code = swift(&format!(
+            "{REDUCER}export fn main() {{\n  let state: State = {{ names: [\"\"], total: 0 }}\n  {calls}\n  print(state)\n}}\n"
+        ));
+        has(&code, "_ action: Action) {");
+        assert!(!code.contains("switch consume"), "{code}");
+    }
+}
