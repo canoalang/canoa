@@ -3603,7 +3603,10 @@ impl<'a> Builder<'a> {
             self.occ(at, Role::Decl);
             self.sym(t)
         });
-        let Some(&inner) = self.syn.children(node).first() else {
+        // An attribute that stands before the label by mistake is a child too.
+        let start = label_token.map_or(span.start, |t| self.syn.tok_span(t).end);
+        let children = self.syn.children(node);
+        let Some(&inner) = (children.iter()).find(|&&child| self.span(child).start >= start) else {
             return;
         };
         let stmt = match self.kind(inner) {

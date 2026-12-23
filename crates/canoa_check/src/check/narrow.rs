@@ -1750,11 +1750,17 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
                 for child in expression_children(&self.check.body.exprs[expression]) {
                     self.expr(child);
                 }
-                if matches!(self.check.body.exprs[expression], Expr::New { class, .. }
-                    if !self.check.is_foreign(self.check.out.exprs[class]))
-                {
+                let class = match self.check.body.exprs[expression] {
+                    Expr::New { class, .. } => Some(class),
+                    _ => None,
+                };
+                // Before typing no class is foreign, so the writes cannot depend on it.
+                if class.is_some() {
                     self.call_effects(expression);
-                } else if self.is_call(expression) {
+                }
+                if class.is_none_or(|class| self.check.is_foreign(self.check.out.exprs[class]))
+                    && self.is_call(expression)
+                {
                     let exempt = self.expression_paths[expression.index()]
                         .map(|path| self.flow.paths[path].root);
                     self.call(exempt, expression);

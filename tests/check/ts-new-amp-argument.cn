@@ -1,0 +1,10 @@
+#if (ts) {
+  import { Counter } from "ts:counter"
+
+  export fn run() {
+    let count = 1
+    const counter = new Counter(&count) //~ amp-not-expected
+    count += 1
+    counter.show(count)
+  }
+}
