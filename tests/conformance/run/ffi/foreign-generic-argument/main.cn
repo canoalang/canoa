@@ -1,0 +1,54 @@
+// A TypeScript value takes the type that the expected type gives to a type parameter (types 4.10, point 4).
+#if (ts) {
+  import { input } from "ts:./input.ts"
+}
+
+type Box<T> = { value: T }
+enum Found<T> { One(value: T), None }
+
+fn same<T>(value: T): T { return value }
+fn boxed<T>(value: T, spare: T): Box<T> { return { value: value } }
+fn first<T>(values: T[]): Box<T> { return { value: values[0] } }
+
+fn count(): Result<int, string> {
+  #if (ts) {
+    return .Ok(input.count)
+  } #else {
+    return .Ok(3)
+  }
+}
+
+fn name(): Result<int, string> {
+  #if (ts) {
+    return .Err(input.name)
+  } #else {
+    return .Err("ada")
+  }
+}
+
+fn found(): Found<string[]> {
+  #if (ts) {
+    const tags: Found<string[]> = .One(input.tags)
+    return tags
+  } #else {
+    return .One(["a", "b"])
+  }
+}
+
+fn boxes(): [Box<float>, Box<string>, int] {
+  #if (ts) {
+    const half: Box<float> = boxed(input.half, 1)
+    const tag: Box<string> = first(input.tags)
+    const whole: int = same(input.count)
+    return [half, tag, whole]
+  } #else {
+    return [{ value: 0.5 }, { value: "a" }, 3]
+  }
+}
+
+export fn main() {
+  print(count())
+  print(name())
+  print(found())
+  print(boxes())
+}

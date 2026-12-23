@@ -40,7 +40,15 @@ fn types(): Result<int, string> {
   const all = [box] //~ foreign-needs-type
   const more = [...box.tags] //~ foreign-needs-type
   try later(1) //~ foreign-needs-type
-  return .Ok(1)
+  const given: int = same(box.v)
+  const result: Result<int, string> = .Ok(box.v)
+  _ = result
+  print(same(box.v) + given) //~ foreign-needs-type
+  return .Ok(box.v)
+}
+
+fn generic<U>(): U {
+  return same(box.v) //~ foreign-needs-type
 }
 
 fn names(p: P) {

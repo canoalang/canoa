@@ -657,7 +657,7 @@ An operation whose generated code depends on the type needs a Canoa type first (
 - a pattern: `const { a, b } = f`, `const [a, b] = f`;
 - `f ?? v` (also `f ?? return`) and `try f`;
 - `spawn` of a call on a foreign value;
-- an argument for a parameter whose declared type holds a type parameter of the callee (`print(f)`, `assertEqual(f, 1)`), because then no Canoa type is written.
+- an argument for a parameter whose declared type holds a type parameter of the callee (`print(f)`, `assertEqual(f, 1)`), because then no Canoa type is written. The expected type of the call can write it: `return .Ok(f)` in a function that returns `Result<int, string>` is a conversion to `int` (`types-and-checking.md`, section 6.4, step 5; CD-types-81).
 
 The message names the value and the fix: "`input.value` is a TypeScript value with no Canoa type. Give it one first: `const value: string = input.value`." The fix is not marked "safe": the compiler does not know which Canoa type the developer means. On a member access `.` on a foreign value is always the TypeScript member: a Canoa method is never called on a foreign value.
 
@@ -667,7 +667,7 @@ A foreign value becomes a Canoa value only where a Canoa type is written (FFI5a,
 
 1. the initializer of a `const` or `let` with a written type: `const title: string = parsed.data`;
 2. the right side of an assignment to a Canoa place: `draft = input.value`;
-3. an argument of a call of a Canoa function, a method, an `extern fn` or a Canoa function value, when the type of the parameter, after the written type arguments, holds no type parameter of the callee;
+3. an argument of a call of a Canoa function, a method, an `extern fn` or a Canoa function value, when the type of the parameter, after the written type arguments and the types that the expected type of the call gives (CD-types-81), holds no type parameter of the callee;
 4. the value of `return`, and the expression body of a lambda, in a function or lambda whose result type is a Canoa type;
 5. a field value of a record literal of a known record type, an element of an array or tuple literal with an expected type, a payload argument of a variant, a default value of a parameter or a field;
 6. a branch of `? :` and an arm of a `match` used as a value, when the whole expression stands at a conversion position; the right operand of `??` when the `??` has an expected type (section 6.2, rule 8);

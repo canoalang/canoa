@@ -828,6 +828,7 @@ impl BodyCheck<'_, '_> {
             for (slot, &arg) in empty_bindings.iter_mut().zip(&owner_args) {
                 *slot = Some(arg);
             }
+            let mut foreign = Vec::new();
             for (arg, &pattern) in args.iter().zip(params.iter()) {
                 let value = arg_expr(arg);
                 if !self.unbound_type(pattern, &empty_bindings)
@@ -837,13 +838,17 @@ impl BodyCheck<'_, '_> {
                 {
                     continue;
                 }
-                let actual = self.typed(value, None);
+                let actual = self.value(value, None);
                 let actual = if matches!(self.table.values[actual], TypeData::Error) {
                     actual
                 } else {
                     self.out.uncoerced[value]
                 };
                 checked_arguments.insert(value, actual);
+                if self.is_foreign(actual) {
+                    foreign.push((value, pattern));
+                    continue;
+                }
                 self.infer_argument(
                     pattern,
                     actual,
@@ -867,6 +872,32 @@ impl BodyCheck<'_, '_> {
                 if let Some((slot, actual)) = actual_error_candidates {
                     candidates[slot] = actual;
                 }
+            }
+            // A TypeScript value takes the type that the expected type gives to its parameter.
+            let given: Vec<_> = (candidates.iter().zip(&empty_bindings))
+                .map(|(found, own)| {
+                    let expected = found.iter().find(|candidate| candidate.expected);
+                    own.or(expected.map(|candidate| candidate.ty))
+                })
+                .collect();
+            for (value, pattern) in foreign {
+                let actual = if self.unbound_type(pattern, &given) {
+                    let error = self.needs_type(value);
+                    checked_arguments.insert(value, error);
+                    error
+                } else {
+                    let error = self.table.put(TypeData::Error);
+                    let given: Vec<_> = given.iter().map(|ty| ty.unwrap_or(error)).collect();
+                    self.substitute_type(pattern, &given)
+                };
+                self.infer_argument(
+                    pattern,
+                    actual,
+                    &mut candidates,
+                    self.spans.exprs[value],
+                    false,
+                    false,
+                );
             }
             bindings = self.bind_candidates(&candidates, false);
             // A record literal is materialized after peer arguments bind a named

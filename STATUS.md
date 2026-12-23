@@ -44,8 +44,6 @@ version is a new version with the exact pins of `spec/toolchain/npm-and-vite.md`
 
 - One name imported in two branches of `#if` that exclude each other is CN2001: interop 7.3, rule 2 allows it only for
   declarations. Give the two imports different names, or put the `#if` in the imported module.
-- `.Ok(value)` with a TypeScript value is CN4301, because the payload type is a type parameter (types-and-checking 4.10,
-  point 6). Bind the value to a name with a written type first.
 - A string in module state is no builder (numbers-and-text 11.2, rule 1). An append builds the text again on Rust and
   Swift, so a loop of `n` appends takes time in
   `n * n`. Append to a local text, then assign it.

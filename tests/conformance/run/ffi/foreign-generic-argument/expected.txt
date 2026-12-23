@@ -1,0 +1,4 @@
+Ok(3)
+Err("ada")
+One(["a", "b"])
+[{ value: 0.5 }, { value: "a" }, 3]
