@@ -1,0 +1,56 @@
+enum Sh { Circle(r: int), Sq(a: int, b: string, B: int) }
+impl Sh {
+  fn getR(self): int {
+    return match (self) {
+      .Circle(r) => r,
+      .Sq(a, _, _) => a,
+    }
+  }
+  fn getA(self): int {
+    return 7
+  }
+}
+export let count = 3
+export fn getCount(): int {
+  return count
+}
+export fn setCount(v: int) {
+  count = v
+}
+enum Opt<T> { No, Yes(value: T) }
+impl Opt<T> {
+  fn getValue(self, d: T): T {
+    return match (self) {
+      .No => d,
+      .Yes(v) => v,
+    }
+  }
+}
+type Box<T> = { value: T, count: int }
+impl Box<T> {
+  const max = 4
+  fn getMax(): int {
+    return 4
+  }
+  fn getValue(self): T {
+    return self.value
+  }
+  fn setValue(&self, v: T) {
+    self.value = v
+  }
+  fn setCount(&self, n: int): Box<T> {
+    self.count = n
+    return self
+  }
+}
+export fn main() {
+  print(Sh.Circle(3).getR() + Sh.Sq(1, "a", 2).getA())
+  setCount(getCount() + 1)
+  print(count)
+  print(Opt.Yes(3).getValue(4))
+  let b: Box<string> = { value: "a", count: 1 }
+  b.setValue("z")
+  const c = b.setCount(4)
+  print(b.getValue())
+  print(c)
+}

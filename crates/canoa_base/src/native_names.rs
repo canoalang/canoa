@@ -64,6 +64,21 @@ pub const SWIFT_RUNTIME_NAMES: &[&str] = &[
     "withUnsafeMutableBytes",
 ];
 
+/// The members of every Kotlin class that a member of the user would meet (target 5.4).
+pub const KOTLIN_ANY_MEMBERS: &[&str] = &["equals", "hashCode", "toString"];
+
+/// The final members, and the static members, of every `enum class` of Kotlin (target 5.4).
+pub const KOTLIN_ENUM_MEMBERS: &[&str] = &[
+    "clone",
+    "compareTo",
+    "describeConstable",
+    "entries",
+    "finalize",
+    "getDeclaringClass",
+    "valueOf",
+    "values",
+];
+
 /// Kotlin names used by printed code and runtime (target 3.5).
 pub const KOTLIN_STANDARD_NAMES: &[&str] = &[
     "Any",

@@ -30,6 +30,14 @@ impl Meter {
   fn readValue(self): int { return self.value } //~ public-name-collision
 }
 
+public enum Level { Low, High }
+impl Level {
+  fn compareTo(self, other: Level): int { return self == other ? 0 : 1 } //~ kotlin-reserved-name
+}
+impl Shape {
+  fn compareTo(self, other: Shape): int { return self == other ? 0 : 1 }
+}
+
 public type Ids = int[]
 public type Rows<T> = Box<T>[]
 public type Hiddens = Hidden[] //~ non-public-type-in-public

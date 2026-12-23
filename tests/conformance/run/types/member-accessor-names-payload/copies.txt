@@ -1,0 +1,6 @@
+main.cn:24:14  copy  param-stored  one T  d
+main.cn:25:18  copy  param-stored  one T  v
+main.cn:36:12  copy  param-stored  one T  self.value
+main.cn:39:18  copy  param-stored  one T  v
+main.cn:43:12  copy  cannot-move  one Box<T>  self
+5 copies: cannot-move 1, param-stored 4

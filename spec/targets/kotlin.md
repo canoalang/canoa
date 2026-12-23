@@ -572,6 +572,10 @@ A method of a generic type is a member, so it uses the type parameters of the cl
 
 A member whose name is `equals`, `hashCode` or `toString` would meet a member of `Any`. The name table writes such a member name as `cn_` followed by the name: `fn toString(self)` is `fun cn_toString()`. A call writes the same name. (CD-kotlin-13) This holds for a method and a static function; a field follows section 3.5. On a `public` type such a name is the error `kotlin-reserved-name` (MOD5), so the native API never shows `cn_toString`.
 
+An `enum class` has more members of its own that are final or static: `clone`, `compareTo`, `describeConstable`, `entries`, `finalize`, `getDeclaringClass`, `valueOf` and `values`. A method, a static function or a constant of such an enum with one of these names follows the same two rules: `fn compareTo(self, o: Mode)` is `fun cn_compareTo(o: Mode)`, and on a `public` enum it is the error `kotlin-reserved-name`. A record and an enum with payload keep these names. (CD-kotlin-13)
+
+**A method beside a property.** Kotlin makes the JVM methods `getX` and `setX` for a property `x` (`isOpen` and `setOpen` for `isOpen`). A method `getX` of the type, or an earlier field with the same accessor name (`none` and `None`), then has the same JVM signature, which kotlinc rejects. So the printer gives such a property other JVM names, and the Kotlin names stay: `@get:JvmName("cn_get_x") @set:JvmName("cn_set_x") var x: Long`. The test compares only the names. (CD-kotlin-13)
+
 ### 5.5 Functions and parameters
 
 A function is `fun`, with the modifier of section 3.3, the parameters, the result type and a block body. A result `void` has no result type. A parameter is printed by its mode (VAL5, VAL6):
