@@ -195,6 +195,27 @@ fn sibling_back_edge_is_the_root_identity() {
 }
 
 #[test]
+fn a_package_that_names_itself_is_a_cycle() {
+    for path in [".", "./", "src/.."] {
+        let mut w = workspace();
+        w.set_text("canoa.json", project(&format!(r#""app":"{path}""#)).into());
+        let errors = w.snapshot().project_diagnostics();
+        assert_eq!(errors.len(), 1, "{path}: {errors:?}");
+        assert_eq!(errors[0].1.code.0, 5106);
+        assert!(errors[0].1.message.contains("`app` -> `app`"), "{errors:?}");
+    }
+}
+
+#[test]
+fn a_dependency_that_is_no_json_gives_one_error() {
+    let mut w = workspace();
+    w.set_text("../shared/canoa.json", "{bad".into());
+    let errors = w.snapshot().project_diagnostics();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert_eq!(errors[0].1.code.0, 5001);
+}
+
+#[test]
 fn missing_sources_and_dependency_module_name_collisions_are_project_errors() {
     let mut w = workspace();
     w.set_missing_folders(vec!["src".into()]);
