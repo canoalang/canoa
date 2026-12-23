@@ -5,7 +5,8 @@
 //! a file that has one, so a file with no error pays nothing.
 
 use canoa_base::{
-    CODES, Code, Diagnostic, FileId, Fix, Fixed, FxHashMap, Severity, Span, ts_forms::TS_LINES,
+    CODES, Code, Diagnostic, FileId, Fix, Fixed, FxHashMap, FxHashSet, Severity, Span,
+    ts_forms::TS_LINES,
 };
 use std::cell::OnceCell;
 
@@ -110,7 +111,9 @@ struct Rows<'a> {
     hir: &'a FileHir,
     types: &'a FileTypes,
     sigs: &'a Signatures,
-    /// The expressions of the file by the end of their place, in the order of the bodies and of their
+    /// The ends of the diagnostics.
+    wanted: FxHashSet<u32>,
+    /// The expressions of the file that end where a diagnostic ends, by the end of their place, in the order of the bodies and of their
     /// expressions: one pass over the file, not one for each diagnostic (architecture 17, rule 2).
     ends: OnceCell<FxHashMap<u32, Vec<(BodyId, ExprId)>>>,
 }
@@ -140,6 +143,10 @@ pub fn refine_ts_rows(
         hir,
         types,
         sigs,
+        wanted: diagnostics[first..]
+            .iter()
+            .map(|(_, one)| one.span.end)
+            .collect(),
         ends: OnceCell::new(),
     };
     rows.overloads(diagnostics, first);
@@ -275,7 +282,9 @@ impl<'a> Rows<'a> {
                     let mut ends = FxHashMap::<u32, Vec<_>>::default();
                     for (id, spans) in self.hir.index.bodies.iter() {
                         for (expr, span) in spans.exprs.iter() {
-                            ends.entry(span.end).or_default().push((id, expr));
+                            if self.wanted.contains(&span.end) {
+                                ends.entry(span.end).or_default().push((id, expr));
+                            }
                         }
                     }
                     ends

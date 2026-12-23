@@ -2104,8 +2104,8 @@ impl<'a> Builder<'a> {
         if self.module_aliases.is_empty() {
             return;
         }
-        let aliases: Vec<_> =
-            crate::check::lexical_names(body, vec![canoa_base::FxHashMap::default()])
+        let aliases: canoa_base::FxHashSet<_> =
+            crate::check::lexical_names(body, crate::check::Scopes::new())
                 .into_iter()
                 .filter(|(_, name, local)| local.is_none() && self.module_aliases.contains(name))
                 .map(|(id, ..)| id)

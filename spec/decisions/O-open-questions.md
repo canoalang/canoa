@@ -184,3 +184,15 @@ The same generated program at n = 30,000,000, the median of seven runs on a host
 **Question.** `serve` read a body of any size into memory, and it waited without end for a client that stopped in a head, in a body or in the read of a response. One client could take all memory or all connections of a server. Which limits does `serve` have, and which of them does a program choose?
 
 **Proposal.** The option `maxBodyBytes` with the default 2 MiB, and a fixed wait of 30 seconds for each part (`language/prelude-and-std.md`, section 19.5, step 7). The compiler does this today. A program that takes uploads above 2 MiB sets the option.
+
+## O25 — The measure of the linear-time contract
+
+**Question.** The linear-time contract (TEST4; `../toolchain/testing.md`, section 12.7) bounds a time by 1.10 times the growth of the tokens. The number of instructions of the compiler is linear, and the contract still fails on the development computer. Does the contract stay a measure of time by tokens?
+
+The measured note of section 12.7 has the numbers. Three causes are known, and none is a step that does work for each pair of nodes:
+
+1. A computer that runs other work changes the best of five of the same binary by a factor of 1.44 in the median. The bound allows 1.10.
+2. In the depth series of nested calls and of the chain, the tokens outside the levels cost less than the tokens of a level. The instructions for each token grow by up to 1.094 in the first step, although each level costs the same.
+3. In the depth series of nesting, the indentation makes the source and the output of Rust, Swift and Kotlin grow with the square of the depth.
+
+**Proposal.** None is adopted, and the bound stays. First run the contract on the fixed machine with nothing beside it (section 12.4); only that run says what the caches cost. Then, if it still fails: (a) judge a count of instructions with the bound 1.10, which finds each quadratic step and does not depend on the load, and keep the time as a report; or (b) keep the time, and compare a depth series by its levels, with the time of the same functions without levels taken off. Until the answer, a miss of the contract is a miss.

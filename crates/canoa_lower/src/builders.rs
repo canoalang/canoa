@@ -421,7 +421,8 @@ impl Pass<'_> {
     fn block(&mut self, block: &mut Block) {
         // The cells with a first use in the block.
         let mut used = FxHashSet::default();
-        for mut stmt in std::mem::take(&mut block.stmts) {
+        let stmts = Vec::with_capacity(block.stmts.len());
+        for mut stmt in std::mem::replace(&mut block.stmts, stmts) {
             let origin = stmt.origin;
             for value in statement_values_mut(&mut stmt) {
                 expr_blocks_mut(value, &mut |block| self.block(block));

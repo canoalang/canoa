@@ -178,7 +178,7 @@ impl BodyCheck<'_, '_> {
     ) -> TypeId {
         if let Expr::Name(name) = self.body.exprs[class]
             && self.foreign_binding(self.name(name)).is_none()
-            && !self.scopes.iter().any(|scope| scope.contains_key(&name))
+            && !self.scopes.contains(name)
         {
             let name = self.name(name).to_owned();
             let error = self.table.put(TypeData::Error);

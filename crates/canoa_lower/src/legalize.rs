@@ -510,7 +510,7 @@ impl Pass<'_> {
         })
     }
     fn block(&mut self, block: &mut Block) {
-        let mut result = Vec::new();
+        let mut result = Vec::with_capacity(block.stmts.len());
         for mut statement in std::mem::take(&mut block.stmts) {
             let value = match &statement.kind {
                 StmtKind::Let {
@@ -1331,7 +1331,10 @@ impl Pass<'_> {
                 | ExprKind::Binary { .. }
                 | ExprKind::Template(_)
         ) {
-            self.ordered(crate::never::children_mut(expr), prefix);
+            self.ordered(
+                crate::never::children_mut(expr).into_iter().collect(),
+                prefix,
+            );
         }
         let logic_or = matches!(expr.kind, ExprKind::Or(..));
         match &mut expr.kind {

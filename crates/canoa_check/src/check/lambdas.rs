@@ -310,7 +310,7 @@ impl BodyCheck<'_, '_> {
             );
             return self.table.put(TypeData::Error);
         }
-        self.scopes.push(FxHashMap::default());
+        self.scopes.push();
         let mut types = Vec::new();
         for (index, &param) in params.iter().enumerate() {
             let ty = if let Some(written) = param_types.get(index).copied().flatten() {
