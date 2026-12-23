@@ -78,7 +78,8 @@ A generated project of 100,000 lines in 500 modules, 8 threads (testing 12.6). E
 steps are 1.10 to 1.21, with one of 1.33. A quadratic step gives about 2 in this measure, and none is near it. For
 input 1, the check phase of `canoa check --timings` takes 45, 110, 200 and 425 ms for 16,000, 32,000, 64,000 and 128,000 reads: the growth rises
 once, then falls back to that of the size. That looks like the data leaving a cache; no counter of the processor
-confirms it.
+confirms it. The number of instructions is linear (testing 12.7, the measured note). Later runs on this computer beside
+other work miss 25 to 27 series, with steps from 0.60 to 2.05 for one binary, so they do not judge the compiler (O25).
 
 ## Server
 
