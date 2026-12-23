@@ -1,0 +1,9 @@
+export type Far = { n: int }
+export type Near = { n: int }
+export type Held = { n: int }
+export type Given = { n: int }
+export type Kept = { xs: int[] }
+export type Name = { text: string }
+export fn kept(): Kept {
+  return { xs: [1] }
+}

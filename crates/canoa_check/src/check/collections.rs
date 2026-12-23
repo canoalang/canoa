@@ -129,7 +129,7 @@ impl BodyCheck<'_, '_> {
                 && (matches!(self.body.exprs[value], Expr::Lit(Lit::Null))
                     || numeric_literal(self.body, value).is_some()
                     || self.empty_array(value)
-                    || self.variant_or_lambda(value))
+                    || self.joins_context(value))
             {
                 continue;
             }
@@ -224,7 +224,7 @@ impl BodyCheck<'_, '_> {
             {
                 continue;
             }
-            let context = if self.variant_or_lambda(value) {
+            let context = if self.joins_context(value) {
                 common.and_then(|ty| self.joined_context(value, ty))
             } else {
                 numeric_context

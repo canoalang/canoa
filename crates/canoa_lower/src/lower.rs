@@ -768,6 +768,7 @@ pub(crate) fn lower(
         });
     }
     ctx.finish_json();
+    crate::cleanup::isolate_lambdas(&mut ctx.out);
     // The probe reads the liveness of the plain form, so both builds of TEST7 probe the same bindings.
     let probes = options.probe.then(|| ctx.mark_probes());
     ctx.finish_formats();
@@ -3372,7 +3373,13 @@ impl<'a, 'b> Function<'a, 'b> {
                 if matches!(&self.ctx.sigs.defs[&def].kind, h::DefKind::Fn { receiver: Some(h::Written::Mut), .. })));
             let value = if mutating {
                 let entries = self.entries.len();
-                let place = self.place(base, out);
+                let mut place = self.place(base, out);
+                let ty = self.ctx.type_ids[self.typed.exprs[base].index()];
+                let found = (self.ctx.out).projected_type(self.root_type(place.root), &place.steps);
+                // `?.` after a test: the place holds the optional, and the base has the type without `?`.
+                if self.typed.narrowed[base] && found != ty {
+                    push_unwrap(&mut place, self.typed.store_narrowed[base]);
+                }
                 self.load_entries(entries, out);
                 chain_entries = Some(entries);
                 i::Expr {
@@ -3380,7 +3387,7 @@ impl<'a, 'b> Function<'a, 'b> {
                         place,
                         how: i::Use::Read,
                     },
-                    ty: self.ctx.type_ids[self.typed.exprs[base].index()],
+                    ty,
                     origin: i::Origin::Source(self.spans.exprs[base]),
                 }
             } else {
@@ -3389,7 +3396,7 @@ impl<'a, 'b> Function<'a, 'b> {
             (value, &steps[..])
         };
         let outer = std::mem::replace(&mut self.chain_entries, chain_entries);
-        let value = self.chain_tail(value, rest, out, ty, None);
+        let value = self.chain_tail(value, rest, out, ty, None, false);
         self.chain_entries = outer;
         value
     }
@@ -3406,6 +3413,7 @@ impl<'a, 'b> Function<'a, 'b> {
         out: &mut Vec<i::Stmt>,
         result: i::TypeId,
         storage: Option<i::Place>,
+        store: bool,
     ) -> Option<i::Expr> {
         let mut storage = storage.or_else(|| match &value.kind {
             i::ExprKind::Use { place, .. } => Some(place.clone()),
@@ -3450,7 +3458,8 @@ impl<'a, 'b> Function<'a, 'b> {
                     place.steps.push(i::Step::Unwrap { proved: false });
                     place
                 });
-                let then = self.chain_tail(present, &steps[index..], &mut branch, result, storage);
+                let then =
+                    self.chain_tail(present, &steps[index..], &mut branch, result, storage, true);
                 if self.ctx.out.types[result] == i::Type::Void {
                     if let Some(then) = then.filter(|then| !lambda::is_void_marker(then)) {
                         branch.push(stmt(i::StmtKind::Expr(then), origin));
@@ -3539,7 +3548,7 @@ impl<'a, 'b> Function<'a, 'b> {
                 self.chain_inputs.remove(&input);
             }
         }
-        Some(self.convert_and_store(value, result, true))
+        Some(self.convert_and_store(value, result, store))
     }
     #[inline(never)]
     fn finish_plain(&mut self, kind: i::ExprKind, target: ExprTarget) -> i::Expr {
@@ -4509,9 +4518,7 @@ impl<'a, 'b> Function<'a, 'b> {
             origin,
         };
         let held = self.temp(value, &mut access.before);
-        while matches!(place.steps.last(), Some(i::Step::Unwrap { .. })) {
-            place.steps.pop();
-        }
+        store_whole(&mut place);
         access
             .after
             .push(self.store_back(place, held.clone(), origin));
@@ -5209,6 +5216,7 @@ impl<'a, 'b> Function<'a, 'b> {
             };
             let callback = self.callback(cb_expr, out);
             let receiver_expr = self.callback_receiver(&callback, receiver_expr, out);
+            let receiver_expr = self.typed_source(receiver_expr, out);
             let (over, elem_ty, call_args_from) = match self.ctx.out.types[receiver_expr.ty] {
                 i::Type::Map(k, v) => {
                     let pair = self.primitive(i::Type::Tuple(vec![k, v]));
@@ -7969,9 +7977,7 @@ impl<'a, 'b> Function<'a, 'b> {
         };
         let mut place = place.clone();
         let held = self.temp(source, out);
-        while matches!(place.steps.last(), Some(i::Step::Unwrap { .. })) {
-            place.steps.pop();
-        }
+        store_whole(&mut place);
         (held.clone(), Some(LoopCopy::Variable { place, held }))
     }
     fn store_copy(&mut self, copy: LoopCopy, out: &mut Vec<i::Stmt>) {
@@ -7985,6 +7991,13 @@ impl<'a, 'b> Function<'a, 'b> {
                 let origin = held.origin;
                 out.push(self.store_back(place, held, origin));
             }
+        }
+    }
+    /// What a loop walks: a new `Map()` or `Set()` goes to a variable, which gives it its type.
+    fn typed_source(&mut self, source: i::Expr, out: &mut Vec<i::Stmt>) -> i::Expr {
+        match empty_collection(&source) {
+            true => self.temp(source, out),
+            false => source,
         }
     }
     /// Moves the variable that holds a copy back to its place.
@@ -8155,7 +8168,7 @@ impl<'a, 'b> Function<'a, 'b> {
                     origin,
                 ));
             }
-            h::Pat::Wild => out.push(stmt(i::StmtKind::Drop(value), origin)),
+            h::Pat::Wild => out.extend(dropped(value, origin)),
             h::Pat::Tuple(parts) => {
                 let value = if stable_read(&value) {
                     value
@@ -8371,7 +8384,7 @@ impl<'a, 'b> Function<'a, 'b> {
             }
             h::Stmt::Drop(id) => {
                 let value = self.expr(id, out, false);
-                out.push(stmt(i::StmtKind::Drop(value), origin));
+                out.extend(dropped(value, origin));
             }
             h::Stmt::Expr(expr)
                 if self.typed.chains[expr].is_some()
@@ -8577,6 +8590,7 @@ impl<'a, 'b> Function<'a, 'b> {
                         return;
                     }
                     if !in_place {
+                        let source = self.typed_source(source, out);
                         let source = match self.ctx.out.types[source.ty] {
                             i::Type::Map(k, v) => {
                                 let pair = self.primitive(i::Type::Tuple(vec![k, v]));
@@ -8711,6 +8725,26 @@ fn origin_span(origin: i::Origin) -> Span {
         i::Origin::Source(s) | i::Origin::Made(s) | i::Origin::Raw(s) | i::Origin::Host(s) => s,
     }
 }
+/// The place that a store of the whole value writes: `x`, not `x!`.
+pub(super) fn store_whole(place: &mut i::Place) {
+    while matches!(place.steps.last(), Some(i::Step::Unwrap { .. })) {
+        place.steps.pop();
+    }
+}
+
+/// `_ = value`. The new `Map()` or `Set()` of a target takes its type from what uses it, so none is built here.
+fn dropped(value: i::Expr, origin: i::Origin) -> Option<i::Stmt> {
+    (!empty_collection(&value)).then(|| stmt(i::StmtKind::Drop(value), origin))
+}
+
+/// `Map()` and `Set()`.
+fn empty_collection(value: &i::Expr) -> bool {
+    matches!(&value.kind, i::ExprKind::Call(call) if matches!(
+        call.callee,
+        i::Callee::Intrinsic(i::Intrinsic::MapConstruct | i::Intrinsic::SetConstruct)
+    ))
+}
+
 pub(super) fn stable_read(expr: &i::Expr) -> bool {
     matches!(
         expr.kind,

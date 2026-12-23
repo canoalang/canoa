@@ -1,0 +1,48 @@
+// The arguments of a rest parameter give the type arguments of the call (types-and-checking 7.1,
+// step B, point 2 and step C).
+type P = { a: int, b?: string }
+enum E { X, Y(v: int) }
+type Stack<T> = { xs: T[] = [] }
+
+impl Stack<T> {
+  fn of(...xs: T[]): Stack<T> {
+    return { xs }
+  }
+  fn add(&self, ...xs: T[]): int {
+    self.xs.push(...xs)
+    return self.xs.length
+  }
+}
+
+fn first<T>(...xs: T[]): T? {
+  return xs.at(0)
+}
+
+fn count<T>(label: string, ...xs: T[]): string {
+  return `${label}${xs.length}`
+}
+
+fn apply<T, U>(x: T, ...fs: ((x: T) => U)[]): U[] {
+  return fs.map((f) => f(x))
+}
+
+export fn main() {
+  print(first(1, 2.5))
+  print(first("a"))
+  print(first(...["b", "c"]))
+  print(first({ a: 1 }, { a: 2 }))
+  const p: P = { a: 1 }
+  print(first(p, { a: 2 }))
+  print(first({ a: 3, b: "c" }, p))
+  print(first(E.X, .Y(1)))
+  print(first([], [1]))
+  print(first(Map(), Map([["k", 1]])))
+  print(count("n", 1, 2))
+  print(count<int>("none"))
+  print(apply(1, (x) => x + 1, (x) => x * 10))
+  print(apply("a", (x) => x, (x) => x + "2"))
+  let s = Stack.of(1, 2)
+  print(s.add(3, 4))
+  print(s)
+  print(Stack.of("a").xs)
+}

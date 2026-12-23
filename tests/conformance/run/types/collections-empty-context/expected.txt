@@ -1,0 +1,7 @@
+Map { 1: 2 } Ok(Map {}) { m: Map {}, s: Set [] }
+Map { "a": Map { "x": 1 } } Map { 1: Set [] } [Set [], Set [], Set []] 0 Map { 1: 2 }
+4
+false
+true
+Set []
+[Map { 1: 2 }, Map {}]

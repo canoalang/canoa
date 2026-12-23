@@ -1,0 +1,40 @@
+// A type that a file names only inside a function type, in the cell of a captured binding or beside a
+// value that says no type: each target declares or imports it where it prints it.
+import { Far, Near, Held, Given, Kept, Name, kept } from "./shapes"
+
+type F = { n: int }
+type G = { n: int }
+type H = { n: int }
+type VM = { stack: int[] }
+
+fn count(f: ((x: Far) => int)?): int {
+  return f == null ? 0 : 1
+}
+
+export fn main() {
+  const fs: ((x: F) => int)[] = []
+  const gs: Map<string, () => G> = Map()
+  const r: (() => Result<int, H>)? = null
+  const near: Map<string, (x: int) => Near> = Map()
+  const held: Held? = null
+  const given: ((x: Given[]) => void)[] = []
+  print(`${fs.length} ${gs.size} ${r == null} ${near.size} ${held == null} ${given.length} ${count(null)}`)
+  let vm: VM = { stack: [] }
+  const run = (v: int) => {
+    vm.stack.push(v)
+    return vm.stack.last()
+  }
+  print(run(1))
+  let far = kept()
+  const add = () => {
+    far.xs.push(2)
+    return far.xs.length
+  }
+  print(add())
+  let name: Name? = null
+  const clear = () => {
+    name = null
+  }
+  clear()
+  print(name == null)
+}

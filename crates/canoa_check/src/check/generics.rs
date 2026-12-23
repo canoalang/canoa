@@ -553,6 +553,7 @@ impl BodyCheck<'_, '_> {
 
     pub(super) fn generic_context_form(&self, expression: ExprId) -> bool {
         if self.empty_array(expression)
+            || self.empty_collection(expression)
             || self.needs_variant_context(expression)
             || matches!(
                 self.body.exprs[expression],
@@ -562,9 +563,13 @@ impl BodyCheck<'_, '_> {
             return true;
         }
         if let Expr::Call {
-            callee, ref args, ..
+            callee,
+            ref args,
+            ref type_args,
+            ..
         } = self.body.exprs[expression]
             && args.is_empty()
+            && type_args.is_empty()
             && let Some(Res::Def(def)) = self.out.res[callee]
             && matches!(&self.sigs.defs[&def].kind, DefKind::Fn { type_params, .. } if !type_params.is_empty())
         {
@@ -624,6 +629,35 @@ impl BodyCheck<'_, '_> {
             }),
             _ => callback,
         }
+    }
+
+    fn holds_error(&self, ty: TypeId) -> bool {
+        let ty = self.table.signature(ty);
+        let mut pending = vec![&ty];
+        while let Some(ty) = pending.pop() {
+            if matches!(ty, crate::resolve::Ty::Error) {
+                return true;
+            }
+            pending.extend(crate::resolve::parts(ty));
+        }
+        false
+    }
+
+    /// The type that the parameters give to each argument: a rest parameter `...xs: T[]` takes each
+    /// argument left as a `T`, and a spread as the `T[]`.
+    fn argument_types(&self, params: &[TypeId], has_rest: bool, args: &[Arg]) -> Vec<TypeId> {
+        let mut types = params.to_vec();
+        if has_rest
+            && let Some(array) = types.pop()
+            && let TypeData::Array(element) = self.table.values[array]
+        {
+            let fixed = types.len();
+            types.extend(args.iter().skip(fixed).map(|arg| match arg {
+                Arg::Spread(_) => array,
+                _ => element,
+            }));
+        }
+        types
     }
 
     pub(super) fn instantiate_call(
@@ -725,6 +759,8 @@ impl BodyCheck<'_, '_> {
         let TypeData::Fn { params, result, .. } = self.table.values[ty].clone() else {
             return (ty, checked_arguments);
         };
+        let has_rest = declared_params.last().is_some_and(|param| param.rest);
+        let params = self.argument_types(&params, has_rest, args);
         let conversion_error_slot = self.typing.contexts[call.index()]
             .partial_result
             .filter(|partial| self.is_core_error(partial.error))
@@ -991,14 +1027,8 @@ impl BodyCheck<'_, '_> {
         let only_encodes = matches!(key, Some("json.encode" | "http.response.json"));
         let error = self.table.put(TypeData::Error);
         // The expected type, or a type in the declaration, has an error of its own.
-        let mut written = vec![self.table.signature(ty)];
-        written.extend(expected.map(|ty| self.table.signature(ty)));
-        let mut pending: Vec<_> = written.iter().collect();
-        let mut wrong_type = false;
-        while let Some(ty) = pending.pop() {
-            wrong_type |= matches!(ty, crate::resolve::Ty::Error);
-            pending.extend(crate::resolve::parts(ty));
-        }
+        let wrong_type =
+            self.holds_error(ty) || expected.is_some_and(|expected| self.holds_error(expected));
         let arguments: Vec<_> = bindings
             .into_iter()
             .enumerate()
@@ -1148,11 +1178,11 @@ impl BodyCheck<'_, '_> {
             });
         }
         if let TypeData::Fn { params, .. } = self.table.values[instantiated].clone() {
+            let params = self.argument_types(&params, has_rest, args);
             for (argument, expected) in args.iter().zip(params.iter()) {
                 let value = arg_expr(argument);
-                if self.typing.record_arguments[value.index()]
-                    && !matches!(self.table.values[*expected], TypeData::Error)
-                {
+                // A part without a type has its own diagnostic, and an expected `{error}` would remove it.
+                if self.typing.record_arguments[value.index()] && !self.holds_error(*expected) {
                     let actual = self.value(value, Some(*expected));
                     checked_arguments.insert(value, actual);
                 }

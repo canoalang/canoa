@@ -420,7 +420,7 @@ impl BodyCheck<'_, '_> {
         collections::numeric_literal(self.body, id).is_some()
             || self.empty_array(id)
             || matches!(self.body.exprs[id], Expr::Lit(Lit::Null))
-            || self.variant_or_lambda(id)
+            || self.joins_context(id)
     }
     pub(super) fn match_context_accepts(&self, id: ExprId, ty: TypeId) -> bool {
         let base = match self.table.values[ty] {
@@ -441,6 +441,10 @@ impl BodyCheck<'_, '_> {
             Expr::Variant(name) => {
                 matches!(self.table.values[base], TypeData::Named(def, _) if matches!(&self.sigs.defs[&def].kind, DefKind::Enum { variants, .. } if variants.iter().any(|variant| variant.name.as_ref() == self.name(*name))))
             }
+            Expr::Name(name) => matches!(
+                (self.name(*name), &self.table.values[base]),
+                ("Map", TypeData::Map(..)) | ("Set", TypeData::Set(_))
+            ),
             Expr::Call { callee, .. } => self.match_context_accepts(*callee, ty),
             Expr::Lambda { params, .. } => {
                 matches!(&self.table.values[base], TypeData::Fn { params: target, .. } if target.len() >= params.len())

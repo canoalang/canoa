@@ -1,0 +1,15 @@
+0
+0
+0
+true
+4
+[] { v: null, xs: [] } None
+true
+[1]
+none
+0
+0
+0
+Map {}
+5
+0

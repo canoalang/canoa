@@ -1,0 +1,13 @@
+main.cn:12:3  copy  copy-in-out  a list of int  xs?.sort((a, b) => a - b)
+main.cn:14:3  copy  copy-in-out  a list of int  xs?.sort((a, b) => a - b)
+main.cn:15:3  copy  copy-in-out  a list of int  xs?.sortBy((a) => -a)
+main.cn:16:3  copy  copy-in-out  a list of int  xs!.sort((a, b) => b - a)
+main.cn:22:3  copy  copy-in-out  a list of int  r.xs?.sort((a, b) => b - a)
+main.cn:28:3  copy  copy-in-out  a list of int  o?.t?.q.sort((a, b) => b - a)
+main.cn:30:3  copy  copy-in-out  a list of int  state?.sort((a, b) => a - b)
+main.cn:32:3  copy  copy-in-out  a list of int  state?.sort((a, b) => a - b)
+main.cn:33:3  copy  copy-in-out  a list of int  state!.sort((a, b) => b - a)
+main.cn:34:3  copy  copy-in-out  a list of int  state?.sortBy((a) => a)
+main.cn:36:3  copy  copy-in-out  a list of int  deep.xs?.sort((a, b) => b - a)
+main.cn:37:3  copy  copy-in-out  a list of int  deep.xs!.sortBy((a) => a)
+12 copies: copy-in-out 12

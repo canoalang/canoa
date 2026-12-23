@@ -1,0 +1,33 @@
+// `?.` on a place that a test already proved.
+type R = { xs?: int[], t?: { q: int[] }, zs: int[] }
+impl R {
+  fn add(&self, n: int): int {
+    self.zs.push(n)
+    return self.zs.length
+  }
+}
+fn g(): R? {
+  return { xs: [1], t: { q: [] }, zs: [] }
+}
+export fn main() {
+  let o = g()
+  if (o != null) {
+    o?.xs?.push(5)
+    o?.zs.push(5)
+    o?.t?.q.push(4)
+    print(o?.add(9))
+  }
+  if (o != null) {
+    if (o.xs != null) {
+      o?.xs?.push(6)
+      o.xs?.push(7)
+    }
+    print(`${o?.xs?.length} ${o?.zs}`)
+  }
+  print(o)
+  let m: Map<string, R> = Map([["a", { zs: [] }]])
+  print(m.get("a")?.zs.length)
+  m.get("a")!.xs = [1]
+  m.get("a")!.xs?.push(2)
+  print(m.get("a")?.xs)
+}

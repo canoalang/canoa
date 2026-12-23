@@ -2370,7 +2370,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         let choices = self.choices(id);
         self.called.contains(&id)
             && !choices.is_empty()
-            && !choices.iter().any(|&id| self.variant_or_lambda(id))
+            && !choices.iter().any(|&id| self.joins_context(id))
     }
     /// The lambdas of a choice give the result that the function type of the call leaves open.
     fn chosen_result(&mut self, id: ExprId, ty: TypeId) -> TypeId {
@@ -5016,6 +5016,10 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
     ) -> TypeId {
         let span = self.spans.exprs[id];
         let error = self.table.put(TypeData::Error);
+        let expected = expected.map(|ty| match self.table.values[ty] {
+            TypeData::Optional(inner) => inner,
+            _ => ty,
+        });
         if kind == "TextWriter" {
             if !type_args.is_empty() {
                 self.error(
@@ -6006,9 +6010,16 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
     fn empty_array(&self, id: ExprId) -> bool {
         matches!(&self.body.exprs[id], Expr::Array(parts) if parts.is_empty())
     }
-    /// A leading-dot form or a lambda, whose type comes from what stands beside it (types 5.3).
-    fn variant_or_lambda(&self, id: ExprId) -> bool {
+    /// `Map()` or `Set()` without type arguments: a context form, as `[]` is (types 1.1).
+    fn empty_collection(&self, id: ExprId) -> bool {
+        matches!(&self.body.exprs[id], Expr::Call { callee, args, type_args, .. }
+            if args.is_empty() && type_args.is_empty() && self.prelude_name(*callee, &["Map", "Set"]))
+    }
+    /// A leading-dot form, a lambda or an empty collection, whose type comes from what stands beside
+    /// it (types 5.3).
+    fn joins_context(&self, id: ExprId) -> bool {
         match self.body.exprs[id] {
+            _ if self.empty_collection(id) => true,
             Expr::Variant(_) | Expr::Lambda { .. } => true,
             Expr::Call { callee, .. } => matches!(self.body.exprs[callee], Expr::Variant(_)),
             _ => false,
@@ -6018,7 +6029,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
     fn joined_context(&self, id: ExprId, ty: TypeId) -> Option<TypeId> {
         // Below a `try` the variants of `Result` find its two types together.
         let scoped = self.typing.contexts[id.index()].partial_result.is_some();
-        (!scoped && self.variant_or_lambda(id) && self.match_context_accepts(id, ty)).then_some(ty)
+        (!scoped && self.joins_context(id) && self.match_context_accepts(id, ty)).then_some(ty)
     }
     fn array_context(&self, ty: TypeId) -> bool {
         let ty = match self.table.values[ty] {
@@ -6107,7 +6118,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             let a = self.value(left, None);
             let context = self.number_context(a, right);
             (a, self.value(right, context))
-        } else if self.variant_or_lambda(left) && !self.variant_or_lambda(right) {
+        } else if self.joins_context(left) && !self.joins_context(right) {
             let b = self.value(right, None);
             let context = self.joined_context(left, b);
             (self.value(left, context), b)
@@ -6284,10 +6295,12 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         let logic = matches!(op, BinOp::And | BinOp::Or);
         let left_context = left_number
             || self.empty_array(left)
+            || self.empty_collection(left)
             || self.needs_variant_context(left)
             || equality && matches!(self.body.exprs[left], Expr::Lit(Lit::Str(_)));
         let right_context = right_number
             || self.empty_array(right)
+            || self.empty_collection(right)
             || self.needs_variant_context(right)
             || equality && matches!(self.body.exprs[right], Expr::Lit(Lit::Str(_)));
         let operand = |this: &mut Self, id, expected| {

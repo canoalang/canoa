@@ -1319,12 +1319,14 @@ struct Printer<'a> {
 impl<'a> Printer<'a> {
     fn type_name(&self, ty: &Type) -> String {
         for (name, _, flag) in RUNTIME_TYPES {
-            if contains_builtin(self.ir, ty, &Name::Made(name)) {
+            let name = Name::Made(name);
+            let named = |ty: &Type| matches!(ty, Type::Named { decl, .. } if self.ir.decls[*decl].name == name);
+            if contains_type(self.ir, ty, &named) {
                 self.used.set(self.used.get() | flag);
             }
         }
         for (builtin, flag) in [(Type::TextWriter, WRITER_TYPE), (Type::Range, RANGE_TYPE)] {
-            if contains_type(self.ir, ty, &builtin) {
+            if contains_type(self.ir, ty, &|ty| *ty == builtin) {
                 self.used.set(self.used.get() | flag);
             }
         }
@@ -5488,46 +5490,19 @@ fn enum_tag(variant: &canoa_ir::VariantDecl) -> String {
         .unwrap_or_else(|| literal(&Lit::Str(canonical(&variant.name).into())))
 }
 
-fn contains_type(ir: &FileIr, ty: &Type, builtin: &Type) -> bool {
-    match ty {
-        ty if ty == builtin => true,
-        Type::Optional(inner) | Type::Array(inner) | Type::Set(inner) | Type::Cell(inner) => {
-            contains_type(ir, &ir.types[*inner], builtin)
+/// Whether the text of `ty` names a type that `found` accepts.
+fn contains_type(ir: &FileIr, ty: &Type, found: &impl Fn(&Type) -> bool) -> bool {
+    let within = |ty: &TypeId| contains_type(ir, &ir.types[*ty], found);
+    found(ty)
+        || match ty {
+            Type::Optional(inner) | Type::Array(inner) | Type::Set(inner) | Type::Cell(inner) => {
+                within(inner)
+            }
+            Type::Map(key, value) => within(key) || within(value),
+            Type::Tuple(parts)
+            | Type::Shape { args: parts, .. }
+            | Type::Named { args: parts, .. } => parts.iter().any(within),
+            Type::Fn { params, result, .. } => params.iter().chain([result]).any(within),
+            _ => false,
         }
-        Type::Map(key, value) => [key, value]
-            .iter()
-            .any(|ty| contains_type(ir, &ir.types[**ty], builtin)),
-        Type::Tuple(parts) | Type::Shape { args: parts, .. } | Type::Named { args: parts, .. } => {
-            parts
-                .iter()
-                .any(|ty| contains_type(ir, &ir.types[*ty], builtin))
-        }
-        Type::Fn { params, result, .. } => params
-            .iter()
-            .chain([result])
-            .any(|ty| contains_type(ir, &ir.types[*ty], builtin)),
-        _ => false,
-    }
-}
-
-fn contains_builtin(ir: &FileIr, ty: &Type, name: &Name) -> bool {
-    match ty {
-        Type::Named { decl, args } => {
-            &ir.decls[*decl].name == name
-                || args
-                    .iter()
-                    .any(|ty| contains_builtin(ir, &ir.types[*ty], name))
-        }
-        Type::Optional(inner) | Type::Array(inner) | Type::Set(inner) => {
-            contains_builtin(ir, &ir.types[*inner], name)
-        }
-        Type::Map(key, value) => {
-            contains_builtin(ir, &ir.types[*key], name)
-                || contains_builtin(ir, &ir.types[*value], name)
-        }
-        Type::Tuple(parts) | Type::Shape { args: parts, .. } => parts
-            .iter()
-            .any(|ty| contains_builtin(ir, &ir.types[*ty], name)),
-        _ => false,
-    }
 }

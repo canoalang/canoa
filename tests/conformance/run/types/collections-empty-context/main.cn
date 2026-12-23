@@ -1,0 +1,37 @@
+// `Map()` and `Set()` take their type from the place, as `[]` does (types-and-checking 5.2 and 5.3).
+type R = { m?: Map<int, string>, s?: Set<int> }
+fn f(m: Map<string, int>?): int {
+  return m?.size ?? -1
+}
+fn g<T>(xs: T[], x: T): T[] {
+  return [...xs, x]
+}
+export fn main() {
+  let i: Map<int, int>? = Map()
+  i.set(1, 2)
+  const l: Result<Map<int, int>, string> = .Ok(Map())
+  let r: R = { m: Map(), s: Set() }
+  r.m = null
+  r.m = Map()
+  let mm: Map<string, Map<string, int>> = Map()
+  let inner = mm.get("a") ?? Map()
+  inner.set("x", 1)
+  mm.set("a", inner)
+  let ss: Map<int, Set<int>> = Map()
+  ss.set(1, ss.get(1) ?? Set())
+  let sets: Set<int>[] = [Set(), Set([])]
+  sets.push(Set())
+  const tern = i.size > 5 ? Map() : i
+  print(`${i} ${l} ${r}`)
+  print(`${mm} ${ss} ${sets} ${f(Map())} ${tern}`)
+  print(g(sets, Set()).length)
+  let h: Set<int>? = Set([1])
+  print(h == Set())
+  h = Set([])
+  print(h == Set())
+  let o: Set<int>? = null
+  o ??= Set()
+  print(o)
+  const e = [i, Map()]
+  print(e)
+}

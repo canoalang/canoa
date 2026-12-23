@@ -501,6 +501,48 @@ pub(crate) fn remap_references(ir: &mut FileIr, visit: &mut impl FnMut(&mut Item
     }
 }
 
+/// A lambda that calls a made function of the main actor, such as the default of a field that reads module
+/// state, belongs to the main actor too. The body of the lambda names no function there, so the checker
+/// facts of its names do not show it.
+pub(crate) fn isolate_lambdas(ir: &mut FileIr) {
+    let made = |func: &Func| {
+        func.isolation == Isolation::MainActor
+            && matches!(&func.name, Name::Made(name) if !matches!(name, MadeName::Lambda { .. }))
+    };
+    let mut main: FxHashSet<ItemRef> = FxHashSet::default();
+    for (index, item) in ir.items.iter().enumerate() {
+        if matches!(&item.kind, ItemKind::Fn(func) if made(func)) {
+            main.insert(ItemRef::Own(ItemId(index as u32)));
+        }
+    }
+    for (id, other) in ir.others.iter() {
+        if matches!(&other.kind, OtherKind::Fn(func) if made(func)) {
+            main.insert(ItemRef::Other(id));
+        }
+    }
+    let mut changed = !main.is_empty();
+    while std::mem::take(&mut changed) {
+        for (index, item) in ir.items.iter_mut().enumerate() {
+            let free = matches!(&item.kind, ItemKind::Fn(func)
+                if func.isolation == Isolation::Nonisolated
+                    && matches!(func.name, Name::Made(MadeName::Lambda { .. })));
+            let mut calls = false;
+            if free {
+                refs(
+                    item,
+                    &mut |found| calls |= main.contains(found),
+                    &mut |_| {},
+                );
+            }
+            if calls && let ItemKind::Fn(func) = &mut item.kind {
+                func.isolation = Isolation::MainActor;
+                main.insert(ItemRef::Own(ItemId(index as u32)));
+                changed = true;
+            }
+        }
+    }
+}
+
 /// Keep type dependencies aligned with the annotations and constructors the target prints.
 fn printed_type_uses<'a>(
     ir: &FileIr,
@@ -669,7 +711,10 @@ fn printed_type_uses<'a>(
         for statement in &block.stmts {
             match &statement.kind {
                 StmtKind::Let { local, init } => {
-                    if at.target == Target::Ts || init.is_none() {
+                    let written = init
+                        .as_ref()
+                        .is_none_or(|init| init.is_alias() || init.leaves_type_open());
+                    if at.target == Target::Ts || written {
                         need(locals[*local].ty, true);
                     }
                     if let Some(expr) = init {
@@ -741,7 +786,13 @@ fn printed_type_uses<'a>(
                 }
                 Type::Shape { args, .. } if include_args => pending.extend(args),
                 Type::Tuple(parts) if include_args => pending.extend(parts),
-                Type::Array(element) | Type::Set(element) => pending.push(*element),
+                Type::Array(element) | Type::Set(element) | Type::Cell(element) => {
+                    pending.push(*element)
+                }
+                Type::Fn { params, result, .. } => {
+                    pending.extend(params);
+                    pending.push(*result);
+                }
                 Type::Map(key, value) => {
                     pending.push(*key);
                     pending.push(*value);

@@ -1,0 +1,6 @@
+main.cn:18:10  copy  param-stored  one T?  xs.at(0)
+main.cn:26:17  copy  param-stored  one T  (f) => f(x)
+main.cn:26:26  copy  used-later  one T  x
+main.cn:35:15  copy  used-later  one P  p
+main.cn:43:27  copy  param-stored  one string  x
+5 copies: used-later 2, param-stored 3

@@ -1,0 +1,29 @@
+// A function value takes no more parameters than the expected function type passes, also when the
+// function is generic or a function of the prelude (types-and-checking 5.1 and 10.6).
+
+fn id<T>(x: T): T {
+  return x
+}
+
+fn rest(...xs: int[]) {
+  print(xs)
+}
+
+fn run(f: () => void) {
+  f()
+}
+
+fn maybe(f: (() => float)?) {
+  print(f?.())
+}
+
+export fn main() {
+  run(id) //~ type-mismatch
+  run(print) //~ type-mismatch
+  run(rest) //~ type-mismatch
+  maybe(id) //~ type-mismatch
+  maybe(Math.sqrt) //~ type-mismatch
+  maybe(Math.abs) //~ type-mismatch
+  const f: (() => int)? = id //~ type-mismatch
+  print(f?.())
+}

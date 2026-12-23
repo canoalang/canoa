@@ -289,14 +289,24 @@ impl BodyCheck<'_, '_> {
             .as_ref()
             .map(|(_, _, result)| *result)
             .filter(|result| !matches!(self.table.values[*result], TypeData::Error));
+        let target = expected_fn.as_ref().map(|(ty, ..)| *ty);
         let expected_params = expected_fn.map(|(_, params, _)| params);
         let adapter = self.body.adapters.get(&expression).copied();
         if let Some(expected) = &expected_params
             && params.len() > expected.len()
             && !malformed
         {
-            if let (Some((function, _)), Some(target)) = (adapter, expected_type) {
-                self.function_mismatch(expression, function, &[], target);
+            if let (Some((function, _)), Some(target)) = (adapter, target) {
+                if !self.function_mismatch(expression, function, &[], target) {
+                    // The type arguments of a generic function are not known here.
+                    let message = format!(
+                        "Expected `{}`, and `{}` takes {} argument(s).",
+                        self.shown(target),
+                        self.sigs.defs[&function].name,
+                        params.len()
+                    );
+                    self.error("type-mismatch", self.spans.exprs[expression], message);
+                }
                 return self.table.put(TypeData::Error);
             }
             self.error(

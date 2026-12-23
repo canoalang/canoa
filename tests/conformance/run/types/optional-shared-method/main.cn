@@ -1,0 +1,39 @@
+// A method that changes an optional array of a shared variable, after `?.` and after `!`.
+type R = { xs?: int[], m?: Map<string, int>, t?: { q: int[] } }
+let state: int[]? = null
+let deep: R = {}
+export fn main() {
+  let xs: int[]? = null
+  let r: R = {}
+  let o: R? = null
+  const f = () => {
+    print(`${xs} ${r} ${o}`)
+  }
+  xs?.sort((a, b) => a - b)
+  xs = [3, 1, 2]
+  xs?.sort((a, b) => a - b)
+  xs?.sortBy((a) => -a)
+  xs!.sort((a, b) => b - a)
+  xs?.reverse()
+  _ = xs?.pop()
+  r.xs?.push(1)
+  r.xs = [1]
+  r.xs?.push(2)
+  r.xs?.sort((a, b) => b - a)
+  r.m = Map()
+  r.m?.set("a", 1)
+  o = { xs: [], t: { q: [3] } }
+  o?.xs?.push(5)
+  o?.t?.q.push(4)
+  o?.t?.q.sort((a, b) => b - a)
+  f()
+  state?.sort((a, b) => a - b)
+  state = [2, 1]
+  state?.sort((a, b) => a - b)
+  state!.sort((a, b) => b - a)
+  state?.sortBy((a) => a)
+  deep.xs = [4, 5]
+  deep.xs?.sort((a, b) => b - a)
+  deep.xs!.sortBy((a) => a)
+  print(`${state} ${deep.xs}`)
+}

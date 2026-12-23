@@ -13,7 +13,7 @@ use std::cell::OnceCell;
 use crate::diag::fix;
 use crate::{
     Arg, BinOp, Binding, Body, BodyId, BodySpans, BodyTypes, DefId, DefKind, Expr, ExprId, FileHir,
-    FileTypes, ImportNames, ItemKind, Lit, LocalKind, Pat, Res, Signatures, Stmt, TypeData,
+    FileTypes, ImportNames, ItemKind, Lit, LocalKind, Pat, Res, Role, Signatures, Stmt, TypeData,
     TypeExpr, TypeExprId, TypeId, UnOp, Written,
 };
 
@@ -167,6 +167,11 @@ pub fn refine_ts_rows(
                 diagnostic.span = span;
             }
         }
+        let edits = (diagnostic.fixes.iter_mut()).flat_map(|fix| &mut fix.edits);
+        for edit in edits.filter(|edit| edit.file == file && shorthand(hir, edit.span)) {
+            let field = &hir.text[edit.span.start as usize..edit.span.end as usize];
+            edit.text = format!("{field}: {}", edit.text);
+        }
     }
     // A type with `{error}` in it has a part with a diagnostic of its own (section 2.2), and only that one stays.
     // Without one the part is not known yet.
@@ -186,6 +191,13 @@ pub fn refine_ts_rows(
         true
     });
     diagnostics.append(&mut found);
+}
+
+/// Whether the place is a shorthand field, whose name is a member and a use: a fix that writes a value there keeps
+/// the field, `{ undefined }` to `{ undefined: null }`.
+fn shorthand(hir: &FileHir, span: Span) -> bool {
+    let has = |role| (hir.index.occurrences.iter()).any(|one| one.role == role && one.span == span);
+    has(Role::Member) && has(Role::Ref)
 }
 
 /// The place of `{error}` in a message, where it is a type and not the hole of a template.

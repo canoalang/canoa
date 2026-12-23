@@ -1,0 +1,8 @@
+let made = 0
+
+fn next(): int {
+  made += 1
+  return made
+}
+
+export type Far = { n: int = next() }

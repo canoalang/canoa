@@ -226,7 +226,7 @@ Two rules of Swift need a made name:
    nonisolated private var cn_u_limit: Int { limit }
    @MainActor private var cn_u_items: [String] { _read { yield items } _modify { yield &items } }
    ```
-2. **A type parameter that only the body names.** Swift finds a type argument from the arguments of a call and rejects a type parameter that no parameter and no result names. So the function takes one more argument for each of them, `_ cn_m0: T.Type`, and a call passes `Int.self`.
+2. **A type parameter that no parameter names.** Swift finds a type argument from the arguments of a call. It rejects a type parameter that only the body names, and it cannot find one that only the result names when nothing around the call gives the type (`gen<int>().length`). So the function takes one more argument for each of them, `_ cn_m0: T.Type`, and a call passes `Int.self`. A public function keeps its parameters; a call of it writes the type of the result, `(gen() as [Int])`.
 
 ### 3.7 Where the printer writes a declaration name
 
@@ -1508,7 +1508,7 @@ Notes on the text:
 | --- | --- |
 | `Let { local, init }` | `let x: T = e'`, or `var x: T = e'` when the local has the mark `changed`. With no `init`: `let x: T` (each path assigns it once). Every binding writes its type (TGT4), except a writer of a builder or a template, `var cn_w1 = CnWriter(capacity: 71)` and `var s = CnWriter()`, whose initializer names the type (`../toolchain/ir.md`, section 11.4, row 18). A literal is printed by section 7.2 with no written type of its own: in printed text a literal stands in a place of known type (a typed binding, a parameter, a field) or beside an operand of known type (`c1 != 0`, `3.141592653589793 * r * r`), and a literal with no such context gets the Swift default type `Int`, `Double`, `Bool` or `String`, which is the type of its Canoa literal (`../language/numbers-and-text.md`, section 2.4; TGT4; R5-069). (CD-swift-10) |
 | a pattern binding | `const [a, b] = t` prints `let a: A = t.p0` and `let b: B = t.p1`; `const { id, name } = item` prints `let id: Int = item.id` and `let name: String = item.name`. A subject that is not a local is first bound: `let cn_t1: CnTuple2<A, B> = e'`. |
-| `Assign`, no `op` | `p' = e'`. For `xs[i] = v` Swift evaluates `i`, then the test, then `v` (`xs[cnIndex(i, xs.count)] = v'`; `../toolchain/ir.md`, section 11.1, row 14, measured). |
+| `Assign`, no `op` | `p' = e'`. A place that gets its own value is `x = x as T`, because `x = x` is an error of Swift. For `xs[i] = v` Swift evaluates `i`, then the test, then `v` (`xs[cnIndex(i, xs.count)] = v'`; `../toolchain/ir.md`, section 11.1, row 14, measured). |
 | `Assign`, with `op` | `p' = <the form of p op e>` (section 8): `n = cnIntAdd(n, 1)`; `n = (n &+ 1)` with `In53`; `x = x * 2.0`; `b = (b & 1)` on a whole-number type. On `string`, `s += t'` (the native append, which joins the UTF-8 bytes). An element place takes its index once: `let cn_i1: Int = cnIndex(i, xs.count)`, then `xs[cn_i1] = cnIntAdd(xs[cn_i1], v')`. (CD-swift-11) |
 | `++`, `--` | as `+= 1` and `-= 1` |
 | `Expr(e)` | `e'` when `e` has no value or is a call of a `void` function; else `_ = e'`, because Swift warns for an unused result (CD-swift-11) |

@@ -1993,17 +1993,6 @@ impl Module<'_> {
     }
 }
 
-/// The value is another name of a place, not a value of its own.
-fn is_alias(value: &Expr) -> bool {
-    matches!(
-        value.kind,
-        ExprKind::Use {
-            how: Use::Store(StoreMark::Alias),
-            ..
-        }
-    )
-}
-
 /// The printer of one function.
 struct Body<'a> {
     m: &'a Module<'a>,
@@ -2049,7 +2038,7 @@ impl<'a> Body<'a> {
                             },
                         value,
                         ..
-                    } if is_alias(value) => {
+                    } if value.is_alias() => {
                         aliases.insert(*local);
                     }
                     StmtKind::ForEach {
@@ -2829,7 +2818,7 @@ impl<'a> Body<'a> {
                 match init {
                     Some(init) => {
                         // The uses of these values may leave a type argument open.
-                        if is_alias(init) {
+                        if init.is_alias() {
                             w.text(": ");
                             w.text(&self.type_text(local.ty, true));
                             w.text(" = ");
@@ -2845,14 +2834,7 @@ impl<'a> Body<'a> {
                             w.text(";");
                             return;
                         }
-                        if matches!(init.kind, ExprKind::Lit(Lit::Null))
-                            || matches!(
-                                init.kind.callee(),
-                                Some(Callee::Intrinsic(
-                                    Intrinsic::MapConstruct | Intrinsic::SetConstruct
-                                ))
-                            )
-                        {
+                        if init.leaves_type_open() {
                             w.text(": ");
                             w.text(&self.type_text(local.ty, false));
                         }
@@ -3147,7 +3129,7 @@ impl<'a> Body<'a> {
         let op = match op {
             None => {
                 w.text(" = ");
-                let want = if is_alias(value) {
+                let want = if value.is_alias() {
                     Want::View
                 } else {
                     Want::Owned
@@ -6917,7 +6899,7 @@ fn leave_blocks(value: &Expr) -> impl Iterator<Item = &Block> {
 /// and it reads at most one top-level binding, so no initializer runs and no write meets the borrow.
 fn may_borrow(stmt: &Stmt) -> bool {
     let scope = match &stmt.kind {
-        StmtKind::Let { init, .. } => !init.as_ref().is_some_and(is_alias),
+        StmtKind::Let { init, .. } => !init.as_ref().is_some_and(Expr::is_alias),
         StmtKind::Assign { place, .. } => matches!(place.root, Root::Local(_)),
         StmtKind::Expr(_)
         | StmtKind::Drop(_)

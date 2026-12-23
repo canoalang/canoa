@@ -1,0 +1,4 @@
+main.cn:11:11  copy  cannot-move  one string[]?  m.get("a")
+main.cn:31:9  copy  cannot-move  one string?  y[0]
+main.cn:34:10  copy  cannot-move  one string  x
+3 copies: cannot-move 3

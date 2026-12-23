@@ -1,0 +1,4 @@
+main.cn:19:8  copy  cannot-move  one P  gp
+main.cn:22:7  copy  cannot-move  one string  s
+main.cn:24:9  copy  cannot-move  one string  s
+3 copies: cannot-move 3

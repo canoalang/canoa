@@ -1,0 +1,3 @@
+main.cn:30:3  copy  cannot-move  one R?  m
+main.cn:31:3  copy  cannot-move  one R?  m
+2 copies: cannot-move 2

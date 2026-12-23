@@ -1,0 +1,28 @@
+// `Map()` and `Set()` are context forms: without a type from the place they are an error, and no
+// other type gives them one (types-and-checking 5.2 and 5.3).
+
+fn keep<T>(x: T): T {
+  return x
+}
+
+fn first<T>(x: T, y: T): T {
+  return x
+}
+
+fn find(): Map<string, int>? {
+  return null
+}
+
+export fn main() {
+  const numbers: Map<string, int> = Map([["a", 1]])
+  print(first(numbers, Map()))
+  print(first(Map(), numbers))
+  print(find() ?? Map())
+  _ = Map() //~ cannot-infer
+  _ = [Set()] //~ cannot-infer
+  _ = keep(Map()) //~ cannot-infer
+  _ = find() ?? Set() //~ cannot-infer
+  const count: int = Map() //~ cannot-infer
+  const names: Map<int, string> = Set() //~ cannot-infer
+  print(`${count} ${names}`)
+}

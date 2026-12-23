@@ -1,3 +1,6 @@
 export fn main() {
   ts`1` //~ raw-text-place
+  // A warning about the shape of the text does not hide the error of its place.
+  print(ts`1 + //~ raw-text-place raw-text-shape
+    1`)
 }
