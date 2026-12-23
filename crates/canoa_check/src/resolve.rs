@@ -2623,7 +2623,9 @@ impl Types<'_> {
                 // `Array` is the owner of the static members of the prelude; a type is written `T[]`.
                 if name.as_ref() == "Array"
                     && !self.file.is_declaration()
-                    && self.type_decl(name).is_none_or(|def| def.file.is_declaration())
+                    && self
+                        .type_decl(name)
+                        .is_none_or(|def| def.file.is_declaration())
                 {
                     errors.push(unknown_type(name, at));
                     return Ty::Error;
