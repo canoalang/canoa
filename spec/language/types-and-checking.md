@@ -1302,6 +1302,8 @@ Generic code is compiled with hidden parameters in TypeScript and Kotlin and wit
 3. For each use of a generic function as a value, the use and its type arguments (section 10.6). Lowering writes the adapter there (TYP13).
 4. The local facts of section 16 that decide which type parameters need the copy function (MOD7).
 
+**Functions over a type parameter on Rust.** On Rust a function that takes a `T` has another type inside the generic declaration than outside it. The output converts it, except in two uses that `../targets/rust.md`, section 4.1 defines: a place that `&` lends, and a named generic type with such a function in its type arguments. Each is the error `rust-generic-function`, at the smallest value that needs the conversion, when the configuration set of the code holds a Rust configuration (`interop.md`, section 7.3). (CD-rust-28)
+
 The checker gives no type at run time, and no type parameter has a test of its type (TYP13). The Kotlin list factory needs only point 1 (TYP13).
 
 By section 4.6, point 6, no expression of a generic body whose value is used has the type `U?` of a type parameter that can be bound to an optional type. So no target prints a flatten in generic code in 0.1 (TYP4).
@@ -1786,6 +1788,7 @@ The codes of these diagnostics are in `diagnostics.md`. The column "Step" names 
 | `arm-must-leave` | 3 | "This arm gives no value. Write an expression, or end the block with `return`, `break`, `continue` or a trap." | — | 9.6 |
 | `constraint-not-met` | 2, 3 | "`<type>` is not `<capability>`: `<part>`.", or the message of the prelude declaration. For a type argument that is or holds a record or an enum with no finite value: "`<name>` has no finite value, so it is not `Json`." | when the first part of the type argument that lacks the capability is a type parameter of the enclosing declaration and the missing constraint is one of the five capabilities: add it to the declaration of that type parameter (section 10.3, point 2); for `join` on an element type outside `Joinable`: write `<xs>.map((x) => string(x)).join(<separator>)` (`prelude-and-std.md`, section 8.2, rule 12); else none | 4.2, 10.2, 10.3 |
 | `json-type-argument` | 2, 3 | "`<type>` cannot be a `Json` type argument on target `<target>`; use a record field." | — | 10.3 |
+| `rust-generic-function` | 3 | For a place with `&`: "Target `rust` cannot change this value in place here: a function in it takes a value of a type parameter, and has another Rust type in the generic declaration than outside it. Return the new value, or give `&` to the whole generic record." For a named type: "Target `rust` cannot use a `<type>` here: a function in it takes a value of a type parameter, and has another Rust type in the generic declaration than outside it. Put the function in a list, a map, a tuple or a record with no name." | — | 10.5 |
 | `impl-type-parameters` | 2 | "This `impl` writes the type parameters of `<type>` as its declaration names them: `<form>`." | write the type parameters of the declaration | 10.1 |
 | `missing-parameter-type` | 2 | "A parameter of a `fn` writes its type: `<name>: T`." | — | 11.1 |
 | `default-order` | 2 | "`<name>` has no default and follows a parameter with one." | — | 11.1 |

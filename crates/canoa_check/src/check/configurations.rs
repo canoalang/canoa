@@ -311,7 +311,7 @@ impl Checker<'_> {
     }
 
     /// The configurations that use the code, and those that have the condition, when the first are not all there.
-    fn missing_in(
+    pub(super) fn missing_in(
         &self,
         configs: &Configs,
         span: Span,

@@ -1921,6 +1921,8 @@ struct Body<'a> {
     borrows: Cell<bool>,
     /// The module state and the alias whose guard the value printed now reads (section 7.5, rule 6).
     guard: Cell<Option<(ItemRef, LocalId)>>,
+    /// The next value stays in the form of its generic type: no function leaves it, or the caller converts it.
+    raw: Cell<bool>,
 }
 
 impl<'a> Body<'a> {
@@ -1983,6 +1985,7 @@ impl<'a> Body<'a> {
             splits,
             borrows: Cell::new(false),
             guard: Cell::new(None),
+            raw: Cell::new(false),
         }
     }
     /// The local holds a reference in the form of a read-only parameter.
@@ -2556,17 +2559,23 @@ impl<'a> Body<'a> {
                 self.local_name(update.key)
             ));
             w.newline();
-            w.text(&format!(
-                "let {} = cn_e.get();",
-                self.local_name(update.got)
-            ));
+            let mut got = "cn_e.get()".to_owned();
+            if let Some(declared) = self.declared_entry(map) {
+                let name = self.converted(declared);
+                if self.other_form(declared, update.value_ty) {
+                    let value = self.reform(declared, update.value_ty, false, name);
+                    got.push_str(&format!(".map(|{name}| {value})"));
+                }
+            }
+            w.text(&format!("let {} = {got};", self.local_name(update.got)));
             for stmt in &stmts[update.start + 1..update.end] {
                 w.newline();
                 self.stmt(w, stmt);
             }
             w.newline();
             w.text("cn_e.set(");
-            self.expected(w, arg(set, 2), At::Any, Want::Owned, update.value_ty);
+            let declared = self.declared_entry(map);
+            self.declared_write(w, arg(set, 2), declared, update.value_ty, Want::Owned);
             w.text(");");
         });
         w.newline();
@@ -3008,10 +3017,7 @@ impl<'a> Body<'a> {
             .m
             .ir
             .projected_type(self.root_type(place.root), &place.steps);
-        let declared = place.steps.split_last().and_then(|(last, holder)| {
-            let holder = self.m.ir.projected_type(self.root_type(place.root), holder);
-            self.declared_part(holder, last)
-        });
+        let declared = self.declared_type(place);
         // The new value is ready before the borrow of the cell starts (TGT3).
         if matches!(place.steps.first(), Some(canoa_ir::Step::Cell))
             || matches!(place.root, Root::State(item) if self.state_cell(item))
@@ -3815,34 +3821,56 @@ impl<'a> Body<'a> {
         }
     }
 
-    /// The declared type of a function that `place` holds in a generic type, when a function of the
-    /// type `actual` takes other views: the declared one takes a `&T` where a part is a `T`.
+    /// The declared type of what `place` holds in a generic type, when a function in it takes other views than one
+    /// of the type `actual`: the declared one takes a `&T` where a part is a `T`.
     fn declared_function(&self, place: &Place, actual: TypeId) -> Option<TypeId> {
-        let (last, holder, inner) = match &place.steps[..] {
-            [holder @ .., last, canoa_ir::Step::Unwrap { .. }] => (last, holder, true),
-            [holder @ .., last] => (last, holder, false),
-            [] => return None,
-        };
-        if !matches!(
-            last,
-            canoa_ir::Step::Field(_) | canoa_ir::Step::Payload { .. }
-        ) {
-            return None;
-        }
-        let holder = self.m.ir.projected_type(self.root_type(place.root), holder);
-        let declared = self.declared_part(holder, last)?;
-        let declared = match self.ty(declared) {
-            Type::Optional(declared) if inner => *declared,
-            _ => declared,
-        };
-        self.other_function(declared, actual).then_some(declared)
+        let declared = self.declared_type(place)?;
+        self.other_form(declared, actual).then_some(declared)
     }
 
-    /// Whether both types are functions, or both optional ones, that take other views.
-    fn other_function(&self, declared: TypeId, actual: TypeId) -> bool {
+    /// The type of `place` as the innermost generic type on the way to it declares it.
+    fn declared_type(&self, place: &Place) -> Option<TypeId> {
+        let mut holder = self.root_type(place.root);
+        let mut declared = None;
+        for step in &place.steps {
+            declared = self.declared_part(holder, step).or_else(|| {
+                let declared = declared?;
+                (match (self.ty(declared), step) {
+                    (Type::Optional(_), canoa_ir::Step::Unwrap { .. })
+                    | (Type::Array(_), canoa_ir::Step::Index { .. })
+                    | (Type::Tuple(_), canoa_ir::Step::Elem(_))
+                    | (Type::Shape { .. }, canoa_ir::Step::Field(_)) => true,
+                    _ => false,
+                })
+                .then(|| {
+                    self.m
+                        .ir
+                        .projected_type(declared, std::slice::from_ref(step))
+                })
+            });
+            holder = self.m.ir.projected_type(holder, std::slice::from_ref(step));
+        }
+        declared
+    }
+
+    /// The type of an element, or of a value of a map, as a generic type around `place` declares it.
+    fn declared_entry(&self, place: &Place) -> Option<TypeId> {
+        match self.ty(self.declared_type(place)?) {
+            Type::Array(entry) | Type::Map(_, entry) => Some(*entry),
+            _ => None,
+        }
+    }
+
+    /// Whether both types hold a function at one place, and the two functions take other views.
+    fn other_form(&self, declared: TypeId, actual: TypeId) -> bool {
         match (self.ty(declared), self.ty(actual)) {
-            (Type::Optional(declared), Type::Optional(actual)) => {
-                self.other_function(*declared, *actual)
+            (Type::Optional(declared), Type::Optional(actual))
+            | (Type::Array(declared), Type::Array(actual))
+            | (Type::Map(_, declared), Type::Map(_, actual)) => self.other_form(*declared, *actual),
+            (Type::Tuple(declared), Type::Tuple(actual))
+            | (Type::Shape { args: declared, .. }, Type::Shape { args: actual, .. }) => {
+                (declared.iter().zip(actual))
+                    .any(|(&declared, &actual)| self.other_form(declared, actual))
             }
             (
                 Type::Fn { params, result, .. },
@@ -3852,10 +3880,10 @@ impl<'a> Body<'a> {
                     ..
                 },
             ) => {
-                self.other_function(*result, *actual_result)
+                self.other_form(*result, *actual_result)
                     || (params.iter().zip(actual)).any(|(&formal, &actual)| {
-                        if self.is_function(formal) && self.is_function(actual) {
-                            self.other_function(formal, actual)
+                        if self.holds_function(formal) {
+                            self.other_form(formal, actual)
                         } else {
                             contains_parameter(self.m.ir, formal)
                                 && !matches!(self.ty(actual), Type::Param(_))
@@ -3866,38 +3894,191 @@ impl<'a> Body<'a> {
         }
     }
 
-    fn is_function(&self, ty: TypeId) -> bool {
+    fn holds_function(&self, ty: TypeId) -> bool {
         match self.ty(ty) {
-            Type::Optional(inner) => matches!(self.ty(*inner), Type::Fn { .. }),
-            ty => matches!(ty, Type::Fn { .. }),
+            Type::Fn { .. } => true,
+            Type::Optional(inner) | Type::Array(inner) | Type::Map(_, inner) => {
+                self.holds_function(*inner)
+            }
+            Type::Tuple(parts) | Type::Shape { args: parts, .. } => {
+                parts.iter().any(|&part| self.holds_function(part))
+            }
+            _ => false,
         }
     }
 
-    /// Reads a function out of a generic type, as a function with the views of the type of `e`.
-    fn declared_read(&self, w: &mut CodeWriter, e: &Expr, want: Want, declared: TypeId) {
-        let mut value = e.clone();
-        if let ExprKind::Use { how, .. } = &mut value.kind
-            && !matches!(how, Use::Store(StoreMark::Move))
-        {
-            *how = Use::Store(StoreMark::Copy(canoa_ir::CopyReason::Unproved));
+    /// The name of a converted value: `cn_f` for a function.
+    fn converted(&self, ty: TypeId) -> &'static str {
+        match self.ty(ty) {
+            Type::Fn { .. } => "cn_f",
+            _ => "cn_v",
         }
-        let (function, optional) = self
-            .concrete_function(declared, e.ty)
-            .expect("a function with other views");
-        if optional {
+    }
+
+    /// The owned `value` with each function in it converted: to the views that a generic declaration passes
+    /// (`generic`), or from them to those of the type `actual`.
+    fn reform(&self, formal: TypeId, actual: TypeId, generic: bool, value: &str) -> String {
+        if !self.other_form(formal, actual) {
+            return value.to_owned();
+        }
+        let each = |formal: TypeId, actual: TypeId| {
+            let name = self.converted(formal);
+            (name, self.reform(formal, actual, generic, name))
+        };
+        match (self.ty(formal), self.ty(actual)) {
+            (Type::Fn { .. }, _) => {
+                let function = if generic {
+                    self.generic_function(formal, actual)
+                } else {
+                    self.concrete_function(formal, actual)
+                };
+                if value == "cn_f" {
+                    function
+                } else {
+                    format!("{{ let cn_f = {value}; {function} }}")
+                }
+            }
+            (Type::Optional(formal), Type::Optional(actual)) => {
+                let (name, inner) = each(*formal, *actual);
+                format!("{value}.map(|{name}| {inner})")
+            }
+            (Type::Array(formal), Type::Array(actual)) => {
+                let (name, inner) = each(*formal, *actual);
+                format!("{value}.into_iter().map(|{name}| {inner}).collect::<::std::vec::Vec<_>>()")
+            }
+            (Type::Map(_, formal), Type::Map(_, actual)) => {
+                let (name, inner) = each(*formal, *actual);
+                format!(
+                    "{}({value}.entries().into_iter().map(|(cn_k, {name})| (cn_k, {inner})).collect())",
+                    self.rt("CnMap::from_entries")
+                )
+            }
+            (Type::Tuple(formal), Type::Tuple(actual)) => {
+                let parts: Vec<_> = (formal.iter().zip(actual).enumerate())
+                    .map(|(index, (&formal, &actual))| {
+                        self.reform(formal, actual, generic, &format!("cn_v.{index}"))
+                    })
+                    .collect();
+                format!("{{ let cn_v = {value}; ({}) }}", parts.join(", "))
+            }
+            (Type::Shape { shape, .. }, _) => {
+                let fields = |ty| self.m.ir.record_fields(ty).expect("the fields of a shape");
+                let parts: Vec<_> = (fields(formal).iter().zip(fields(actual)))
+                    .map(|(formal, actual)| {
+                        let name = spell(formal.name);
+                        let value = format!("cn_v.{name}");
+                        let value = self.reform(formal.ty, actual.ty, generic, &value);
+                        format!("{name}: {value}")
+                    })
+                    .collect();
+                let name = self.m.shape_name(*shape);
+                format!(
+                    "{{ let cn_v = {value}; {name} {{ {} }} }}",
+                    parts.join(", ")
+                )
+            }
+            _ => unreachable!("a value with a function"),
+        }
+    }
+
+    /// The owned value of a parameter with the read-only form of `ty`.
+    fn owned_parameter(&self, ty: TypeId, name: &str) -> String {
+        match self.ty(ty) {
+            Type::Array(_) => format!("{name}.to_vec()"),
+            Type::Optional(inner) if matches!(self.ty(*inner), Type::Array(_)) => {
+                format!("{name}.map(|cn_v| cn_v.to_vec())")
+            }
+            Type::Optional(_) => format!("{name}.cloned()"),
+            _ => format!("{name}.clone()"),
+        }
+    }
+
+    /// The read-only form of an owned value of the type `ty`.
+    fn viewed(&self, ty: TypeId, value: String) -> String {
+        match self.ty(ty) {
+            Type::Optional(inner) if matches!(self.ty(*inner), Type::Array(_)) => {
+                format!("{value}.as_deref()")
+            }
+            Type::Optional(_) => format!("{value}.as_ref()"),
+            _ => format!("&{value}"),
+        }
+    }
+
+    /// The native type of a value of the type `actual` whose functions take the views of the generic type `formal`.
+    fn formal_text(&self, formal: TypeId, actual: TypeId) -> String {
+        if !self.other_form(formal, actual) {
+            return self.type_text(actual, false);
+        }
+        let list = |formal: &[TypeId], actual: &[TypeId]| {
+            (formal.iter().zip(actual))
+                .map(|(&formal, &actual)| self.formal_text(formal, actual))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        match (self.ty(formal), self.ty(actual)) {
+            (Type::Fn { .. }, _) => self.generic_views(formal, actual).2,
+            (Type::Optional(formal), Type::Optional(actual)) => {
+                let inner = self.formal_text(*formal, *actual);
+                format!("::std::option::Option<{inner}>")
+            }
+            (Type::Array(formal), Type::Array(actual)) => {
+                format!("::std::vec::Vec<{}>", self.formal_text(*formal, *actual))
+            }
+            (Type::Map(_, formal), Type::Map(key, actual)) => format!(
+                "{}<{}, {}>",
+                self.rt("CnMap"),
+                self.type_text(*key, false),
+                self.formal_text(*formal, *actual)
+            ),
+            (Type::Tuple(formal), Type::Tuple(actual)) => format!("({})", list(formal, actual)),
+            (Type::Shape { shape, args }, Type::Shape { args: actual, .. }) => {
+                format!("{}<{}>", self.m.shape_name(*shape), list(args, actual))
+            }
+            _ => unreachable!("a value with a function"),
+        }
+    }
+
+    /// The read-only form of `formal_text`.
+    fn formal_view(&self, formal: TypeId, actual: TypeId) -> String {
+        match (self.ty(formal), self.ty(actual)) {
+            (Type::Optional(formal), Type::Optional(actual)) => {
+                format!(
+                    "::std::option::Option<{}>",
+                    self.formal_view(*formal, *actual)
+                )
+            }
+            (Type::Array(formal), Type::Array(actual)) => {
+                format!("&[{}]", self.formal_text(*formal, *actual))
+            }
+            _ => format!("&{}", self.formal_text(formal, actual)),
+        }
+    }
+
+    /// Reads a function, or a value with functions, out of a generic type, with the views of the type of `e`.
+    fn declared_read(&self, w: &mut CodeWriter, e: &Expr, want: Want, declared: TypeId) {
+        let value = own_value(e);
+        let view = want == Want::View;
+        if let (Type::Optional(formal), Type::Optional(actual)) = (self.ty(declared), self.ty(e.ty))
+        {
+            let name = self.converted(*formal);
+            let inner = self.reform(*formal, *actual, false, name);
             self.plain_expr(w, &value, At::Operand, Want::Owned);
-            w.text(&format!(".map(|cn_f| {function})"));
-            if want == Want::View {
-                w.text(".as_ref()");
+            w.text(&format!(".map(|{name}| {inner})"));
+            if view {
+                w.text(&self.viewed(e.ty, String::new()));
             }
             return;
         }
-        if want == Want::View {
+        if view {
             w.text("&");
         }
-        w.text("{ let cn_f = ");
+        let name = self.converted(declared);
+        w.text(&format!("{{ let {name} = "));
         self.plain_expr(w, &value, At::Any, Want::Owned);
-        w.text(&format!("; {function} }}"));
+        w.text(&format!(
+            "; {} }}",
+            self.reform(declared, e.ty, false, name)
+        ));
     }
 
     /// Writes a value to a place of a generic type: a function there has its declared type.
@@ -3915,7 +4096,7 @@ impl<'a> Body<'a> {
         };
         if let Some(declared) = declared
             && !matches!(value.kind, ExprKind::Lit(Lit::Null))
-            && self.other_function(inner(declared), inner(value.ty))
+            && self.other_form(inner(declared), inner(value.ty))
         {
             return self.generic_argument(w, value, declared, &[], Want::Owned);
         }
@@ -3924,7 +4105,8 @@ impl<'a> Body<'a> {
 
     /// Prints `e` inside one mapped range; as an operand, in parentheses unless its form is atomic.
     fn expr(&self, w: &mut CodeWriter, e: &Expr, at: At, want: Want) {
-        if let ExprKind::Use { place, .. } = &e.kind
+        if !self.raw.replace(false)
+            && let ExprKind::Use { place, .. } = &e.kind
             && let Some(declared) = self.declared_function(place, e.ty)
         {
             return self.declared_read(w, e, want, declared);
@@ -4245,7 +4427,7 @@ impl<'a> Body<'a> {
                     .map(|index| format!("cn_c{index}"))
                     .collect();
                 let call = format!("{name}({})", args.join(", "));
-                w.text(&closure(&list, &call, &held, &ty, *is_async, None));
+                w.text(&closure(&list, &call, &held, &ty, *is_async, str::to_owned));
                 w.text(" }");
             }
             ExprKind::Coalesce(left, right) => {
@@ -4495,13 +4677,17 @@ impl<'a> Body<'a> {
             }
             ExprKind::Use { place, .. } => w.text(&self.place(place)),
             ExprKind::Call(call) => match self.generic_result(call, e.ty) {
-                Some((function, optional)) => {
-                    w.text(if optional { "" } else { "{ let cn_f = " });
+                Some((inner, actual, optional)) => {
+                    let name = self.converted(inner);
+                    let value = self.reform(inner, actual, false, name);
+                    if !optional {
+                        w.text(&format!("{{ let {name} = "));
+                    }
                     self.call(w, call, e.ty);
                     w.text(&if optional {
-                        format!(".map(|cn_f| {function})")
+                        format!(".map(|{name}| {value})")
                     } else {
-                        format!("; {function} }}")
+                        format!("; {value} }}")
                     });
                 }
                 None => self.call(w, call, e.ty),
@@ -4831,15 +5017,18 @@ impl<'a> Body<'a> {
             }
             Type::Optional(inner)
                 if let Type::Optional(actual) = self.ty(value.ty)
-                    && self.other_function(*inner, *actual) =>
+                    && self.other_form(*inner, *actual) =>
             {
-                self.expr(w, value, At::Operand, Want::Owned);
+                let name = self.converted(*inner);
+                self.expr(w, &own_value(value), At::Operand, Want::Owned);
                 w.text(&format!(
-                    ".map(|cn_f: {}| {}){}",
+                    ".map(|{name}: {}| {})",
                     self.type_text(*actual, false),
-                    self.generic_function(*inner, *actual),
-                    if want == Want::View { ".as_ref()" } else { "" }
+                    self.reform(*inner, *actual, true, name),
                 ));
+                if want == Want::View {
+                    w.text(&self.viewed(formal, String::new()));
+                }
             }
             Type::Optional(inner) if contains_parameter(self.m.ir, *inner) => {
                 if want == Want::View
@@ -4866,13 +5055,17 @@ impl<'a> Body<'a> {
                     w.text(")");
                 }
             }
-            Type::Fn { .. } if self.other_function(formal, value.ty) => {
+            _ if self.other_form(formal, value.ty) => {
                 if want == Want::View {
                     w.text("&");
                 }
-                w.text("{ let cn_f = ");
-                self.expr(w, value, At::Any, Want::Owned);
-                w.text(&format!("; {} }}", self.generic_function(formal, value.ty)));
+                let name = self.converted(formal);
+                w.text(&format!("{{ let {name} = "));
+                self.expr(w, &own_value(value), At::Any, Want::Owned);
+                w.text(&format!(
+                    "; {} }}",
+                    self.reform(formal, value.ty, true, name)
+                ));
             }
             Type::Named { .. }
             | Type::Tuple(_)
@@ -4891,31 +5084,43 @@ impl<'a> Body<'a> {
         }
     }
 
-    /// A function that a generic function gives back takes a `&T`; its caller passes the view of
-    /// the concrete type. The converted `cn_f`, and whether the result is optional.
-    fn generic_result(&self, call: &Call, ty: TypeId) -> Option<(String, bool)> {
-        match call.callee {
+    /// The declared and the actual type of a call's result whose functions take a `&T`, when the caller passes the
+    /// view of the concrete type; of an optional result, the types inside it, and `true`.
+    fn generic_result(&self, call: &Call, ty: TypeId) -> Option<(TypeId, TypeId, bool)> {
+        let (formal, actual, optional) = match call.callee {
             Callee::Fn(item) if !call.type_args.is_empty() => {
-                self.concrete_function(self.head(item).result, ty)
+                let formal = self.head(item).result;
+                match (self.ty(formal), self.ty(ty)) {
+                    (Type::Optional(formal), Type::Optional(actual)) => (*formal, *actual, true),
+                    _ => (formal, ty, false),
+                }
             }
-            _ => None,
-        }
+            Callee::Intrinsic(key) => {
+                let place = match call.args.first()? {
+                    Arg::Mut(place, _) => place,
+                    Arg::Value(Expr {
+                        kind: ExprKind::Use { place, .. },
+                        ..
+                    }) if key == Intrinsic::MapGet => place,
+                    Arg::Value(_) => return None,
+                };
+                let declared = self.declared_type(place)?;
+                match (self.ty(declared), self.ty(ty)) {
+                    (Type::Array(formal) | Type::Map(_, formal), Type::Optional(actual)) => {
+                        (*formal, *actual, true)
+                    }
+                    (Type::Array(_), Type::Array(_)) => (declared, ty, false),
+                    _ => return None,
+                }
+            }
+            _ => return None,
+        };
+        self.other_form(formal, actual)
+            .then_some((formal, actual, optional))
     }
 
-    /// The function `cn_f` of the declared type as a function of the type `ty`, and whether it is
-    /// optional.
-    fn concrete_function(&self, declared: TypeId, ty: TypeId) -> Option<(String, bool)> {
-        let (declared, optional) = match self.ty(declared) {
-            Type::Optional(inner) => (*inner, true),
-            _ => (declared, false),
-        };
-        let ty = match self.ty(ty) {
-            Type::Optional(inner) => *inner,
-            _ => ty,
-        };
-        if !self.other_function(declared, ty) {
-            return None;
-        }
+    /// The function `cn_f` of the declared type as a function of the type `ty`.
+    fn concrete_function(&self, declared: TypeId, ty: TypeId) -> String {
         let (
             Type::Fn {
                 params: formal,
@@ -4941,20 +5146,11 @@ impl<'a> Body<'a> {
                 |ty: TypeId| matches!(self.ty(ty), Type::String | Type::Bytes | Type::Array(_));
             args.push(match (self.ty(formal), self.ty(actual)) {
                 _ if !contains_parameter(self.m.ir, formal) => name,
-                (Type::Fn { .. }, Type::Fn { .. }) => {
-                    if self.other_function(formal, actual) {
-                        let function = self.generic_function(formal, actual);
-                        format!("&{{ let cn_f = {name}.clone(); {function} }}")
-                    } else {
-                        name
-                    }
+                _ if self.other_form(formal, actual) => {
+                    let value = self.owned_parameter(actual, &name);
+                    self.viewed(formal, self.reform(formal, actual, true, &value))
                 }
-                (Type::Optional(formal), Type::Optional(actual))
-                    if self.other_function(*formal, *actual) =>
-                {
-                    let function = self.generic_function(*formal, *actual);
-                    format!("{name}.cloned().map(|cn_f| {function}).as_ref()")
-                }
+                _ if self.holds_function(formal) => name,
                 (Type::Optional(_), Type::Optional(_)) if plain(actual) => {
                     format!("{name}.as_ref()")
                 }
@@ -4972,17 +5168,14 @@ impl<'a> Body<'a> {
                 _ => name,
             });
         }
-        Some((
-            closure(
-                &names,
-                &format!("cn_f({})", args.join(", ")),
-                &["cn_f".to_owned()],
-                &self.type_text(ty, false),
-                *is_async,
-                self.concrete_function(*formal_result, *result),
-            ),
-            optional,
-        ))
+        closure(
+            &names,
+            &format!("cn_f({})", args.join(", ")),
+            &["cn_f".to_owned()],
+            &self.type_text(ty, false),
+            *is_async,
+            |call| self.reform(*formal_result, *result, false, call),
+        )
     }
 
     /// The type of a function of the type `actual` with the views that a generic function passes, and the arguments
@@ -5011,29 +5204,14 @@ impl<'a> Body<'a> {
         for (index, (&formal, &actual)) in formal.iter().zip(actual).enumerate() {
             let name = format!("cn_a{index}");
             let (ty, arg) = match (self.ty(formal), self.ty(actual)) {
-                (Type::Fn { .. }, Type::Fn { .. }) if self.other_function(formal, actual) => {
-                    let (function, _) = self
-                        .concrete_function(formal, actual)
-                        .expect("a function with other views");
+                _ if self.other_form(formal, actual) => {
+                    let value = self.owned_parameter(actual, &name);
                     (
-                        format!("&{}", self.generic_views(formal, actual).2),
-                        format!("&{{ let cn_f = {name}.clone(); {function} }}"),
+                        self.formal_view(formal, actual),
+                        self.viewed(formal, self.reform(formal, actual, false, &value)),
                     )
                 }
-                (Type::Optional(formal), Type::Optional(actual))
-                    if self.other_function(*formal, *actual) =>
-                {
-                    let (function, _) = self
-                        .concrete_function(*formal, *actual)
-                        .expect("a function with other views");
-                    (
-                        format!(
-                            "::std::option::Option<&{}>",
-                            self.generic_views(*formal, *actual).2
-                        ),
-                        format!("{name}.cloned().map(|cn_f| {function}).as_ref()"),
-                    )
-                }
+                _ if self.holds_function(formal) => (self.type_text(actual, true), name),
                 (Type::Param(_), _) => (
                     format!("&{}", self.type_text(actual, false)),
                     match self.ty(actual) {
@@ -5071,18 +5249,7 @@ impl<'a> Body<'a> {
         let list = (types.iter().enumerate())
             .map(|(index, ty)| format!("cn_a{index}: {ty}"))
             .collect();
-        let result = match (self.ty(*formal_result), self.ty(*result)) {
-            (Type::Optional(formal), Type::Optional(actual))
-                if self.other_function(*formal, *actual) =>
-            {
-                let inner = self.generic_views(*formal, *actual).2;
-                format!("::std::option::Option<{inner}>")
-            }
-            _ if self.other_function(*formal_result, *result) => {
-                self.generic_views(*formal_result, *result).2
-            }
-            _ => self.type_text(*result, false),
-        };
+        let result = self.formal_text(*formal_result, *result);
         (list, args, self.m.function_type(types, result, *is_async))
     }
 
@@ -5099,20 +5266,13 @@ impl<'a> Body<'a> {
         else {
             unreachable!("a function argument")
         };
-        let result = match (self.ty(*formal), self.ty(*result)) {
-            _ if !self.other_function(*formal, *result) => None,
-            (Type::Optional(formal), Type::Optional(result)) => {
-                Some((self.generic_function(*formal, *result), true))
-            }
-            _ => Some((self.generic_function(*formal, *result), false)),
-        };
         closure(
             &list,
             &format!("cn_f({})", args.join(", ")),
             &["cn_f".to_owned()],
             &ty,
             *is_async,
-            result,
+            |call| self.reform(*formal, *result, true, call),
         )
     }
 
@@ -5530,6 +5690,10 @@ impl<'a> Body<'a> {
     }
 
     fn intrinsic(&self, w: &mut CodeWriter, key: Intrinsic, call: &Call, result: TypeId) {
+        self.raw.set(matches!(
+            key,
+            Intrinsic::ArrayLength | Intrinsic::MapSize | Intrinsic::MapHas | Intrinsic::MapGet
+        ));
         match key {
             Intrinsic::ArrayJoin => {
                 let Type::Array(element) = self.ty(arg(call, 0).ty) else {
@@ -5565,13 +5729,26 @@ impl<'a> Body<'a> {
                     unreachable!("a comparator")
                 };
                 let element = params[0];
+                let declared = match self.declared_type(place).map(|ty| self.ty(ty)) {
+                    Some(Type::Array(declared)) if self.other_form(*declared, element) => {
+                        Some(*declared)
+                    }
+                    _ => None,
+                };
+                let lent = |name: &str| match declared {
+                    Some(declared) => {
+                        let value = format!("{name}.clone()");
+                        self.viewed(element, self.reform(declared, element, false, &value))
+                    }
+                    None => self.lent_element(element, name),
+                };
                 w.text("{ let cn_f = &");
                 self.expr(w, comparator, At::Operand, Want::View);
                 w.text(&format!(
                     "; {}.sort_by(|cn_a, cn_b| cn_f({}, {}).cmp(&0)) }}",
                     self.place_mode(place, true),
-                    self.lent_element(element, "cn_a"),
-                    self.lent_element(element, "cn_b"),
+                    lent("cn_a"),
+                    lent("cn_b"),
                 ));
             }
             Intrinsic::ArrayToSorted | Intrinsic::ArrayMin | Intrinsic::ArrayMax => {
@@ -5675,7 +5852,9 @@ impl<'a> Body<'a> {
                         w.text(&name);
                         for argument in &call.args[1..] {
                             w.text(", ");
-                            self.expr(w, argument.as_value().expect("value"), At::Any, Want::Owned);
+                            let value = argument.as_value().expect("value");
+                            let declared = self.declared_type(place);
+                            self.declared_write(w, value, declared, value.ty, Want::Owned);
                         }
                         w.text(")");
                     }
@@ -5818,7 +5997,8 @@ impl<'a> Body<'a> {
                 w.text(".set(");
                 self.expected(w, arg(call, 1), At::Any, Want::Owned, *key_ty);
                 w.text(", ");
-                self.expected(w, arg(call, 2), At::Any, Want::Owned, *val_ty);
+                let declared = self.declared_entry(place);
+                self.declared_write(w, arg(call, 2), declared, *val_ty, Want::Owned);
                 w.text(")");
             }
             Intrinsic::MapDelete | Intrinsic::SetDelete => {
@@ -5950,12 +6130,14 @@ impl<'a> Body<'a> {
                     let Type::Array(element) = self.ty(ty) else {
                         unreachable!()
                     };
-                    self.expected(w, value, At::Any, Want::Owned, *element);
+                    let declared = self.declared_entry(place);
+                    self.declared_write(w, value, declared, *element, Want::Owned);
                 } else {
                     w.text(&self.rt("spread_move(&mut "));
                     w.text(&self.place_mode(place, true));
                     w.text(", ");
-                    self.expr(w, values, At::Any, Want::Owned);
+                    let declared = self.declared_type(place);
+                    self.declared_write(w, values, declared, values.ty, Want::Owned);
                 }
                 w.text(")");
             }
@@ -6699,15 +6881,10 @@ fn closure(
     held: &[String],
     ty: &str,
     is_async: bool,
-    result: Option<(String, bool)>,
+    result: impl FnOnce(&str) -> String,
 ) -> String {
     let params = params.join(", ");
-    let wait = if is_async { ".await" } else { "" };
-    let call = match result {
-        None => format!("{call}{wait}"),
-        Some((function, true)) => format!("{call}{wait}.map(|cn_f| {function})"),
-        Some((function, false)) => format!("{{ let cn_f = {call}{wait}; {function} }}"),
-    };
+    let call = result(&format!("{call}{}", if is_async { ".await" } else { "" }));
     if !is_async {
         return format!("::std::rc::Rc::new(move |{params}| {call}) as {ty}");
     }
@@ -6718,6 +6895,17 @@ fn closure(
     format!(
         "{{ let cn_v: {ty} = ::std::rc::Rc::new(move |{params}| {{ {held}::std::boxed::Box::pin(async move {{ {call} }}) }}); cn_v }}"
     )
+}
+
+/// `value` as a value of its own: a copy, unless it moves.
+fn own_value(value: &Expr) -> Expr {
+    let mut value = value.clone();
+    if let ExprKind::Use { how, .. } = &mut value.kind
+        && !matches!(how, Use::Store(StoreMark::Move))
+    {
+        *how = Use::Store(StoreMark::Copy(canoa_ir::CopyReason::Unproved));
+    }
+    value
 }
 
 fn contains_parameter(ir: &FileIr, ty: TypeId) -> bool {

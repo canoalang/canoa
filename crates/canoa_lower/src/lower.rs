@@ -2516,6 +2516,15 @@ cfg: None,
                 shape,
                 args: inner.into_iter().map(|t| self.subst(t, args)).collect(),
             },
+            i::Type::Fn {
+                params,
+                result,
+                is_async,
+            } => i::Type::Fn {
+                params: params.into_iter().map(|t| self.subst(t, args)).collect(),
+                result: self.subst(result, args),
+                is_async,
+            },
             _ => return ty,
         };
         intern(&mut self.out, mapped)

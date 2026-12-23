@@ -269,6 +269,7 @@ pub static CODES: &[CodeInfo] = &[
     error(2502, "impl-type-parameters"),
     error(2503, "property-call"),
     error(2504, "json-type-argument"),
+    error(2505, "rust-generic-function"),
     error(2601, "missing-parameter-type"),
     error(2602, "default-order"),
     error(2603, "rest-parameter"),

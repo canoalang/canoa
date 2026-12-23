@@ -23,6 +23,7 @@ mod narrow;
 mod records;
 mod regex;
 mod result;
+mod rust_functions;
 #[cfg(test)]
 mod state;
 mod stores;
@@ -586,9 +587,10 @@ struct Checker<'a> {
     visiting: Vec<ItemId>,
     diagnostics: Vec<Diagnostic>,
     facts: Vec<FnLocalFacts>,
+    configs: &'a Configs,
 }
 impl<'a> Checker<'a> {
-    fn new(file: FileId, hir: &'a FileHir, sigs: &'a Signatures, _configs: &'a Configs) -> Self {
+    fn new(file: FileId, hir: &'a FileHir, sigs: &'a Signatures, configs: &'a Configs) -> Self {
         let mut table = Table::default();
         let error = table.put(TypeData::Error);
         let mut item_types = IdVec::new();
@@ -607,6 +609,7 @@ impl<'a> Checker<'a> {
             visiting: Vec::new(),
             diagnostics: Vec::new(),
             facts: Vec::new(),
+            configs,
         }
     }
     /// Rust reads a local with the name of a constant in scope as a constant pattern (rust.md 3.6).
@@ -885,10 +888,11 @@ impl<'a> Checker<'a> {
         check.settle_types();
         check.mark_called_on_optionals();
         check.find_lambda_values();
-        check.find_called_values();
         check.run_narrow();
-        // Narrowing resolves more methods, and with them the lambdas that they only call.
+        // Narrowing resolves more methods, and with them the lambdas that they only call, and the type of a function
+        // value in an optional.
         check.find_lambda_values();
+        check.find_called_values();
         check.check_initializer_spawns();
         check.check_matches();
         check.check_lambda_names();
@@ -1050,8 +1054,10 @@ impl<'a> Checker<'a> {
             });
         }
         check.finish_flow_graph();
+        let functions = check.find_rust_functions();
         self.diagnostics.extend(check.diagnostics.finish());
         self.bodies[id.index()] = Some(check.out);
+        self.rust_functions(functions);
         if let Some(item) = item
             && !initializer
         {

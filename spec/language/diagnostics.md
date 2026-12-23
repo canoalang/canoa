@@ -245,7 +245,7 @@ The ranges are those of TOOL5. The range of a code follows the subject of its ru
 
 Four consequences:
 
-1. A checker error that `types-and-checking.md` defines is in CN4xxx when its subject is foreign code or a target: `missing-in-configuration`, `foreign-name-as-type`, `foreign-name-use`, `global-rename`, `foreign-needs-type`, `as-on-canoa-value`, `new-on-canoa-value`, `boundary-type`, `extern-name-collision`, `inline-record-in-public`, `non-public-type-in-public`, `public-binding`, `public-name-collision`, `rust-reserved-public`, `allcases-variant`. So the rows of `interop.md`, section 13 that name them have CN4xxx codes, as that section says. `json-type-argument` is in CN2xxx: its subject is the capability `Json` of a type argument (TYP7), and only its condition names a target.
+1. A checker error that `types-and-checking.md` defines is in CN4xxx when its subject is foreign code or a target: `missing-in-configuration`, `foreign-name-as-type`, `foreign-name-use`, `global-rename`, `foreign-needs-type`, `as-on-canoa-value`, `new-on-canoa-value`, `boundary-type`, `extern-name-collision`, `inline-record-in-public`, `non-public-type-in-public`, `public-binding`, `public-name-collision`, `rust-reserved-public`, `allcases-variant`. So the rows of `interop.md`, section 13 that name them have CN4xxx codes, as that section says. `json-type-argument` is in CN2xxx: its subject is the capability `Json` of a type argument (TYP7), and only its condition names a target. So is `rust-generic-function`: its subject is a function type over a type parameter.
 2. `assign-to-read-only` is in CN3xxx, because its rule is deep `const` (VAL2).
 3. The lints `let-never-changes` (VAL2), `filter-length` (VAL9) and `text-index-loop` (STR2) are in CN9xxx with the other lints.
 4. A CN5xxx error gives the exit code 2 (TOOL5). So an error whose fix is a change of the program is never in CN5xxx, with one exception: `entry-without-main`, whose primary span is the value of `"main"` in `canoa.json`, and whose fix is a change of either file (section 7.12).
@@ -912,6 +912,7 @@ Generics, capabilities and forms of the prelude:
 | CN2502 | `impl-type-parameters` | error | 2 | types 10.1 |
 | CN2503 | `property-call` | error | 3 | prelude 2.2; here 7.3 |
 | CN2504 | `json-type-argument` | error | 2, 3 | types 10.3; rust 6.4; swift 6.4 (TYP7, CD-rust-10) |
+| CN2505 | `rust-generic-function` | error | 3 | types 10.5; rust 4.1 (CD-rust-28) |
 
 `json.encode` and `json.decode` of a type that is not `Json`, a type with no finite value included, are `constraint-not-met` (lead decision L12; `types-and-checking.md`, section 10.2). There is no code `decode-no-finite-value` (section 11.1). `json-type-argument` is the error of TYP7 for a type argument of a constraint that holds `Json` when the type argument is or holds `i64` or `Bytes` in a build unit with the Rust target, or `Bytes` with the Swift target (`types-and-checking.md`, section 10.3, point 1). Those types are `Json`, so the type argument is not `constraint-not-met`.
 
@@ -1220,7 +1221,7 @@ A reader who starts from a decision finds its diagnostics here.
 | names and types (TYP, MOD5) | CN2001 to CN2130, CN2133, CN2301 to CN2343 |
 | narrowing (TYP9) | CN2401, CN2402, CN2316, CN2320, CN2121 |
 | `match` (SYN6, TYP10) | CN2403 to CN2409 |
-| generics and capabilities (TYP7, TYP13) | CN2101, CN2102, CN2111, CN2112, CN2132, CN2306, CN2308, CN2501, CN2502, CN2504 |
+| generics and capabilities (TYP7, TYP13) | CN2101, CN2102, CN2111, CN2112, CN2132, CN2306, CN2308, CN2501, CN2502, CN2504, CN2505 |
 | numbers (NUM) | CN1008 to CN1012, CN1103, CN2122 to CN2124, CN2126, CN2313, CN2314, CN2318, CN2319, CN2131 |
 | strings (STR) | CN1013 to CN1017, CN1501, CN2125, CN2127, CN2315, CN2327, CN2707, CN9008 |
 | conditions (SYN17) | CN2325 |
