@@ -587,7 +587,7 @@ impl FileIr {
     pub fn passes_itself(&self, ty: TypeId) -> bool {
         (matches!(
             self.types[ty],
-            Type::Array(_) | Type::Map(..) | Type::Set(_)
+            Type::Array(_) | Type::Map(..) | Type::Set(_) | Type::TextWriter
         ) || self.record_fields(ty).is_some())
             && self.classes[ty] != TypeClass::Plain
     }

@@ -2353,6 +2353,14 @@ impl Printer<'_> {
             return;
         }
         let receiver = self.access(fx, place, false);
+        if self.is(ty, &Type::TextWriter) {
+            w.text("run { val cn_v: String = ");
+            self.value(w, fx, value, self.ty(ty));
+            w.text(&format!(
+                ".toString(); {receiver}.setLength(0); {receiver}.append(cn_v) }}"
+            ));
+            return;
+        }
         w.text(&format!(
             "run {{ val cn_v: {} = ",
             self.type_name(self.ty(ty))

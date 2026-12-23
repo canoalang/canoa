@@ -242,3 +242,19 @@ fn a_kotlin_loop_over_a_field_reads_by_the_index() {
         "{code}"
     );
 }
+
+/// VAL6: an `&` parameter of a `TextWriter` is the object of the caller, and an assignment changes its text.
+#[test]
+fn a_text_writer_passes_itself() {
+    let ir = lowered(
+        "fn row(&w: TextWriter) {\n  w.write(\"a\")\n}\nfn reset(&w: TextWriter) {\n  w = TextWriter()\n  row(&w)\n}\n\
+         export fn main() {\n  let w = TextWriter()\n  reset(&w)\n  print(w.toString())\n}\n",
+    );
+    let code = kotlin(&ir, true);
+    has(&code, "private fun row(w: StringBuilder) {");
+    has(
+        &code,
+        "run { val cn_v: String = StringBuilder().toString(); w.setLength(0); w.append(cn_v) }",
+    );
+    has(&code, "    reset(w)\n");
+}
