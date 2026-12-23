@@ -1,0 +1,6 @@
+// The parser does not read all of this loop, so a use of the import can be lost.
+import * as json from "std:json"
+
+export fn main() {
+  for (const b of [1] { json.encode(b) } //~ expected-token expected-token
+}

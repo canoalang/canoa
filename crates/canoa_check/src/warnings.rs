@@ -34,6 +34,14 @@ pub(crate) fn module(
                 }
             }
         }
+        // A name without a meaning has its own error, also as the module of a member that the module does not have.
+        for (expr, node) in body.exprs.iter() {
+            if let Expr::Name(name) = node
+                && types.bodies[id].res[expr].is_none()
+            {
+                imported_names.insert(hir.names.name(*name));
+            }
+        }
         for (_, pat) in body.pats.iter() {
             if let Pat::Variant { qualifier, .. } = pat
                 && let Some(name) = qualifier.first()
@@ -45,18 +53,23 @@ pub(crate) fn module(
     for (_, ty) in hir.types.iter() {
         if let crate::TypeExpr::Named { path, .. } = ty
             && let Some(name) = path.first()
-            && let Some(Binding::Def(def)) = signatures
+        {
+            let name = hir.names.name(*name);
+            let binding = signatures
                 .scopes
                 .get(&file)
-                .and_then(|scope| scope.get(hir.names.name(*name)))
-                .and_then(|bindings| bindings.first())
-        {
-            used.insert(*def);
-            imported_names.insert(hir.names.name(*name));
+                .and_then(|scope| scope.get(name))
+                .and_then(|bindings| bindings.first());
+            if let Some(Binding::Def(def)) = binding {
+                used.insert(*def);
+                imported_names.insert(name);
+            } else if name.contains('.') {
+                imported_names.insert(name);
+            }
         }
     }
     let mut warnings = Vec::new();
-    // Code at the top level or with a syntax error has its own error, and can use every declaration.
+    // Code at the top level or with a syntax error has its own error, and can use every declaration and import.
     let top_level = crate::diag::row("top-level-statement").0;
     let unread_code = !hir.syntax_errors.is_empty()
         || hir
@@ -134,7 +147,7 @@ pub(crate) fn module(
             warnings.push(diagnostic);
         }
         for (n, local) in import.names.locals().enumerate() {
-            if imported_names.contains(local) || signatures.errors.iter().any(|error| matches!(error.at, SigPlace::Import(file_id,i) if file_id == file && i as usize == index) || matches!(error.at, SigPlace::ImportName(file_id,i,name)|SigPlace::ImportLocal(file_id,i,name) if file_id == file && i as usize == index && name as usize == n)) {
+            if unread_code || imported_names.contains(local) || signatures.errors.iter().any(|error| matches!(error.at, SigPlace::Import(file_id,i) if file_id == file && i as usize == index) || matches!(error.at, SigPlace::ImportName(file_id,i,name)|SigPlace::ImportLocal(file_id,i,name) if file_id == file && i as usize == index && name as usize == n)) {
                 continue;
             }
             let binding = signatures
