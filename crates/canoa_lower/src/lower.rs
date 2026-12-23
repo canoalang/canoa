@@ -281,6 +281,7 @@ pub(crate) fn lower(
         record_items,
         decl_ids: FxHashMap::default(),
         decl_order: Vec::new(),
+        finished: None,
         other: FxHashMap::default(),
     };
     for (id, kept) in &kept {
@@ -353,11 +354,7 @@ pub(crate) fn lower(
         let id = intern(&mut ctx.out, ty);
         ctx.type_ids.push(id);
     }
-    ctx.finish_declarations();
-    for def in ctx.decl_order.clone() {
-        let ty = ctx.nominal_type(def);
-        ctx.out.materialize_record_fields(ty);
-    }
+    ctx.finish_declarations(0);
     let pairs = ctx.key_pairs();
     ctx.prepare_equality(index);
     ctx.prepare_comparison(index + ctx.eq_structural.len() as u32, pairs);
@@ -1193,6 +1190,9 @@ struct Module<'a> {
     record_items: FxHashMap<h::DefId, h::ItemId>,
     decl_ids: FxHashMap<h::DefId, i::DeclId>,
     decl_order: Vec<h::DefId>,
+    /// The declarations that have their fields and variants, after the first `finish_declarations`: one that a body or
+    /// a codec names first gets them at once.
+    finished: Option<usize>,
 }
 impl Module<'_> {
     fn copy_function(&mut self, def: h::DefId, origin: i::Origin) -> i::Derived {
@@ -2152,6 +2152,9 @@ cfg: None,
         }
         self.decl_ids.insert(def, id);
         self.decl_order.push(def);
+        if let Some(from) = self.finished.take() {
+            self.finish_declarations(from);
+        }
         id
     }
 
@@ -2231,13 +2234,15 @@ cfg: None,
             )
     }
 
-    fn finish_declarations(&mut self) {
-        let mut index = 0;
+    fn finish_declarations(&mut self, from: usize) {
+        let mut index = from;
         while index < self.decl_order.len() {
             let def = self.decl_order[index];
             if matches!(
                 self.sigs.defs[&def].kind,
-                h::DefKind::Opaque { .. } | h::DefKind::ExternType { .. }
+                h::DefKind::Opaque { .. }
+                    | h::DefKind::ExternType { .. }
+                    | h::DefKind::Alias { .. }
             ) {
                 index += 1;
                 continue;
@@ -2348,6 +2353,13 @@ cfg: None,
             self.out.decls[i::DeclId(index as u32)].kind = i::DeclKind::Record { fields: lowered };
             index += 1;
         }
+        for def in self.decl_order[from..].to_vec() {
+            if !matches!(self.sigs.defs[&def].kind, h::DefKind::Alias { .. }) {
+                let ty = self.nominal_type(def);
+                self.out.materialize_record_fields(ty);
+            }
+        }
+        self.finished = Some(self.decl_order.len());
     }
 
     /// The hidden arguments that a call of a generic function with these type arguments passes.
