@@ -1,6 +1,9 @@
 // An owned parameter that the body reads again (swift.md, section 5.5): a concat, a spread, an optional of a type
-// with a type parameter, and `null` as the only argument that names a type parameter.
+// with a type parameter, the right side of `??`, tests of the variants of a generic enum, and `null` as the only
+// argument that names a type parameter.
 type Pair<T> = { a: T, b: T }
+
+enum Step<T> { Go(to: T), Skip(over: T?, count: int), Stop }
 
 fn lists(p: int[]): int[][] {
   const q = p
@@ -43,6 +46,31 @@ fn records<T>(p: Pair<T>?, q: Pair<T>?): Pair<T>[] {
   return [x, y, { a: z, b: p.b }, { ...q, a: p.a }, q, all[0] ?? q]
 }
 
+fn fallback(p: int[], k: int[]?): int[] {
+  const c = p
+  print(c)
+  return k ?? p
+}
+
+fn steps<T>(step: Step<T>, other: T): T[] {
+  const kept = step
+  match (step) {
+    .Go(to) => {
+      return [to, other]
+    }
+    .Skip(over, count) => {
+      const again = over
+      if (over == null) {
+        return [other]
+      }
+      return count > 0 ? [over, again ?? other] : [again ?? over]
+    }
+    .Stop => {
+      return kept is .Stop ? [] : [other]
+    }
+  }
+}
+
 export fn main() {
   print(lists([1, 2]))
   print(generic(["a"], true))
@@ -52,4 +80,10 @@ export fn main() {
   print(optional<int>(null, true))
   print(records({ a: "a", b: "b" }, { a: "c", b: "d" }))
   print(records<int>(null, null))
+  print(fallback([1], null))
+  print(steps(Step.Go("a"), "b"))
+  print(steps(Step.Skip([1], 1), [2]))
+  print(steps(Step.Skip([1], 0), [2]))
+  print(steps<string>(.Skip(null, 0), "b"))
+  print(steps<string>(.Stop, "b"))
 }

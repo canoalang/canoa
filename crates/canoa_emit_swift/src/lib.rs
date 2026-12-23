@@ -1077,6 +1077,7 @@ impl<'a> File<'a> {
                     constants: &Default::default(),
                     taken: &Default::default(),
                     ranges: &Default::default(),
+                    late: false,
                 };
                 body.block(w, block);
                 w.text(")");
@@ -1102,6 +1103,7 @@ impl<'a> File<'a> {
                     constants: &Default::default(),
                     taken: &Default::default(),
                     ranges: &Default::default(),
+                    late: false,
                 };
                 body.expr(w, init);
             }
@@ -1934,6 +1936,7 @@ impl<'a> File<'a> {
                 constants: &Default::default(),
                 taken: &Default::default(),
                 ranges: &canoa_ir::split_ranges(&f.body, &f.locals),
+                late: false,
             };
             if f.calls_native() {
                 return self.native_body(w, f, &body);
@@ -2074,6 +2077,7 @@ impl<'a> File<'a> {
                 constants: &Default::default(),
                 taken: &Default::default(),
                 ranges: &Default::default(),
+                late: false,
             };
             let converted = |p: &canoa_ir::Param| {
                 let local = &f.locals[p.local];
@@ -2188,6 +2192,7 @@ impl<'a> File<'a> {
                     constants: &Default::default(),
                     taken: &Default::default(),
                     ranges: &Default::default(),
+                    late: false,
                 };
                 body.block(w, block);
                 w.text(")");
@@ -2240,6 +2245,7 @@ impl<'a> File<'a> {
                         constants: &Default::default(),
                         taken: &Default::default(),
                         ranges: &Default::default(),
+                        late: false,
                     };
                     body.expr(w, init);
                 }
@@ -2386,6 +2392,8 @@ struct Body<'a> {
     taken: &'a std::cell::RefCell<canoa_base::FxHashSet<LocalId>>,
     /// The lists of `split` that keep ranges of their text (section 7.8).
     ranges: &'a canoa_ir::SplitRanges,
+    /// The value stands at the right of `??`: Swift makes a closure of it, which cannot end a parameter.
+    late: bool,
 }
 
 impl<'a> Body<'a> {
@@ -3081,7 +3089,11 @@ impl<'a> Body<'a> {
                 w.text("(");
                 self.expr(w, left);
                 w.text(" ?? ");
-                self.expr(w, right);
+                Body {
+                    late: true,
+                    ..*self
+                }
+                .expr(w, right);
                 w.text(")");
             }
             ExprKind::Unwrap { operand, proved } => {
@@ -3134,16 +3146,20 @@ impl<'a> Body<'a> {
             }
             ExprKind::Is { operand, variant } => {
                 let variants = self.file.ir.enum_variants(operand.ty).expect("enum test");
-                w.text("(");
+                // `(p).x` takes a `consuming` parameter with a type parameter over; `p.x` reads it.
+                let bare =
+                    (operand.whole_local()).is_some_and(|local| self.consuming.contains(&local));
+                let (open, close) = if bare { ("", "") } else { ("(", ")") };
+                w.text(open);
                 self.expr(w, operand);
                 if variants.iter().any(|variant| !variant.fields.is_empty()) {
                     w.text(&format!(
-                        ").cnIs_{}",
+                        "{close}.cnIs_{}",
                         plain_name(&variants[*variant as usize].name)
                     ));
                 } else {
                     w.text(&format!(
-                        ") == {}.{}",
+                        "{close} == {}.{}",
                         self.file.type_name(operand.ty),
                         swift_name(&canoa_base::swift_variant_name(&plain_name(
                             &variants[*variant as usize].name
@@ -3227,12 +3243,12 @@ impl<'a> Body<'a> {
                     Root::Local(id)
                         if place.steps.is_empty()
                             && self.consuming.contains(&id)
-                            && matches!(
+                            && (matches!(
                                 how,
                                 Use::Store(
                                     StoreMark::Copy(_) | StoreMark::Alias | StoreMark::Share
                                 )
-                            ) =>
+                            ) || self.late && *how == Use::Store(StoreMark::Move)) =>
                     {
                         w.text(&format!("copy {name}"));
                     }
@@ -3240,6 +3256,7 @@ impl<'a> Body<'a> {
                     // local (nothing reads it again), so the value or its part keeps one owner.
                     Root::Local(id)
                         if *how == Use::Store(StoreMark::Move)
+                            && !(self.late && self.consuming.contains(&id))
                             && match place.steps.first() {
                                 None => {
                                     self.consuming.contains(&id)
