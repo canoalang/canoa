@@ -101,10 +101,7 @@ mod tests {
         assert!(hir.diagnostics.is_empty(), "{:?}", hir.diagnostics);
         assert!(sigs.errors.is_empty(), "{:?}", sigs.errors);
         assert!(
-            !typed
-                .diagnostics
-                .iter()
-                .any(|d| d.code.0 == 2407 || d.code.0 == 2699),
+            !typed.diagnostics.iter().any(|d| d.code.0 == 2407),
             "{:?}",
             typed.diagnostics
         );

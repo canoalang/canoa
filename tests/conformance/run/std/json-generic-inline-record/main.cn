@@ -1,0 +1,24 @@
+// A record type with no name that holds a type parameter: its codec takes the codecs of the generic function.
+import * as json from "std:json"
+
+type Todo = { title: string, tags: string[] }
+
+fn encodePage<T extends Json>(items: T[]): string {
+  return json.encode({ items, count: items.length })
+}
+
+fn decodePage<T extends Json>(text: string): T[] {
+  return match (json.decode<{ items: T[], count: int }>(text)) {
+    .Ok(page) => page.items,
+    .Err(_) => [],
+  }
+}
+
+export fn main() {
+  const todo: Todo = { title: "milk", tags: ["a", "b"] }
+  const text = encodePage([todo])
+  print(text)
+  print(decodePage<Todo>(text))
+  print(decodePage<int>(text))
+  print(encodePage([{ a: 1 }]))
+}

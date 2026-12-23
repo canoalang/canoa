@@ -1,0 +1,27 @@
+main.cn:5:11  copy  used-later  a list of T  xs
+main.cn:6:10  copy  param-stored  one T  a
+main.cn:6:13  copy  param-stored  one T  a
+main.cn:7:12  copy  used-later  a list of T  w
+main.cn:8:13  copy  param-stored  one T  a
+main.cn:9:12  copy  used-later  a list of T  w
+main.cn:10:27  copy  param-stored  one T  a
+main.cn:10:30  copy  param-stored  one T  a
+main.cn:13:12  copy  used-later  a list of T  w
+main.cn:14:12  copy  used-later  each element: T  w
+main.cn:15:12  copy  used-later  each element: T  w
+main.cn:16:12  copy  used-later  each element: T  w
+main.cn:16:22  copy  param-stored  one T  a
+main.cn:17:12  copy  used-later  each element: T  w
+main.cn:18:12  copy  used-later  each kept element: T  w
+main.cn:19:22  copy  param-stored  one T  (x, i) => i == 0 ? [] : [x, a]
+main.cn:19:47  copy  cannot-move  one T  x
+main.cn:19:50  copy  used-later  one T  a
+main.cn:20:42  copy  cannot-move  one T  x
+main.cn:21:28  copy  param-stored  one T  a
+main.cn:26:20  copy  cannot-move  one T?  w[0]
+main.cn:30:41  copy  param-stored  one T  d
+main.cn:31:29  copy  param-stored  one T  x
+main.cn:36:20  copy  used-later  one It  a
+main.cn:43:15  copy  used-later  one It  a
+main.cn:44:18  copy  used-later  one It  a
+26 copies: used-later 13, cannot-move 3, param-stored 10

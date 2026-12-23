@@ -367,6 +367,7 @@ impl Module<'_> {
                     if let i::Callee::Hidden { kind, param } = invocation.callee {
                         used.insert((param, kind));
                     }
+                    used.extend(waited_parameter(invocation, value.ty, &types));
                     if let i::Callee::Fn(reference) = invocation.callee
                         && resolver
                             .helpers
@@ -587,6 +588,20 @@ fn generic_value(value: &i::Expr, generic: &[bool]) -> bool {
     matches!(value.kind, i::ExprKind::FnRef(i::ItemRef::Own(item), _) if generic[item.index()])
 }
 
+/// The copy that the wait for a `Task<T>` makes of its result, when `T` is a type parameter (VAL4).
+fn waited_parameter(
+    call: &i::Call,
+    result: i::TypeId,
+    types: &IdVec<i::TypeId, i::Type>,
+) -> Option<(u32, i::DerivedKind)> {
+    match (&call.callee, &types[result]) {
+        (i::Callee::Intrinsic(i::Intrinsic::TaskWait), &i::Type::Param(param)) => {
+            Some((param, i::DerivedKind::Copy))
+        }
+        _ => None,
+    }
+}
+
 pub(crate) fn mark_hidden_usage(ir: &mut i::FileIr) {
     let generic = generic_functions(&ir.items);
     // A listing of a map or a set copies what it keeps where the pass recorded that copy (section 7.7).
@@ -648,6 +663,7 @@ pub(crate) fn mark_hidden_usage(ir: &mut i::FileIr) {
                 if let i::Callee::Hidden { kind, param } = invocation.callee {
                     used.insert((param, kind));
                 }
+                used.extend(waited_parameter(invocation, value.ty, &ir.types));
                 let mut pending: Vec<_> = invocation.hidden.iter().collect();
                 while let Some(argument) = pending.pop() {
                     if argument.item.is_none()

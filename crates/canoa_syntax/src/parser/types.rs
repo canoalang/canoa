@@ -539,6 +539,7 @@ impl Parser<'_> {
         }
         let named = self.at(K::Ident) && matches!(self.nth(1), K::Colon | K::Question);
         if matches!(self.current(), K::SelfKw | K::ThisKw) {
+            self.wrong_part(of);
             let end = self.here().end;
             self.bump();
             if self.eat(K::Colon) {

@@ -1,0 +1,16 @@
+// A generic function with the constraint `Json` in a module that reads no JSON: the reader that the constraint passes
+// needs `Result` and `JsonError`, which nothing else of the module names.
+import * as json from "std:json"
+
+type Todo = { title: string, tags: string[] }
+
+fn save<T extends Json>(value: T): string {
+  return json.encode(value)
+}
+
+export fn main() {
+  const todo: Todo = { title: "milk", tags: ["a", "b"] }
+  print(save(todo))
+  print(save([1, 2]))
+  print(save("x"))
+}

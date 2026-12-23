@@ -100,7 +100,7 @@ fn a_list_inside_another_type_stays_a_mutable_list() {
     );
     has(
         &speed,
-        "val cn_t3: MutableList<Long> = CnLongList.lit(cn_t1, cn_t2)",
+        "val cn_t3: CnLongList = CnLongList.lit(cn_t1, cn_t2)",
     );
     has(
         &speed,
@@ -195,6 +195,42 @@ fn the_native_entry_of_a_public_function_converts_its_lists_with_of() {
     has(
         &speed,
         "val cn_m0 = CnLongList.of(xs); cn_b_grow(cn_m0).also { if (cn_m0 !== xs) { xs.clear(); xs.addAll(cn_m0) }; }",
+    );
+}
+
+#[test]
+fn a_field_a_result_and_a_top_level_name_take_the_list_class() {
+    let source = "type Row = { name: string, on: bool[] }\npublic type Open = { on: bool[] }\n\
+        let marks: char[] = letters(\"ab\")\nfn letters(s: string): char[] {\n  return s.chars()\n}\n\
+        fn one<T>(x: T): T[] {\n  let out: T[] = []\n  out.push(x)\n  return out\n}\n\
+        export fn main() {\n  let r: Row = { name: \"a\", on: [true] }\n  r.on.push(false)\n  \
+        const b: u8[] = one(u8(3))\n  for (const on of r.on) {\n    print(on)\n  }\n  marks.push('c')\n  \
+        const o: Open = { on: r.on }\n  print(`${b} ${marks} ${r.on[0]} ${o}`)\n}\n";
+    let ir = lowered(source);
+    let speed = kotlin(&ir, true);
+    has(
+        &speed,
+        "private class Row(var name: String, var on: CnBoolList) {",
+    );
+    has(
+        &speed,
+        "constructor(name: String, on: MutableList<Boolean>) : this(name, CnBoolList.of(on))",
+    );
+    has(&speed, "class Open(var on: MutableList<Boolean>)");
+    has(&speed, "fun letters(s: String): CnIntList {");
+    has(&speed, "CnCell<CnIntList>");
+    has(
+        &speed,
+        "fun <T> one(x: T, cn_p0_copy: (T) -> T, cn_p0_list: () -> MutableList<T>): MutableList<T> {",
+    );
+    has(&speed, "var out: MutableList<T> = cn_p0_list()");
+    has(&speed, ", ::CnUByteList)");
+    has(&speed, "r.on.getAt(cn_a)");
+    has(&speed, "r.on.getAt(cnIndex(");
+    let plain = kotlin(&ir, false);
+    assert!(
+        !plain.contains("CnBoolList") && !plain.contains("cn_p0_list"),
+        "{plain}"
     );
 }
 

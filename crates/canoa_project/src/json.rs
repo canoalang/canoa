@@ -538,14 +538,7 @@ fn diagnostic_records<'a>(
             name: canoa_base::CODES
                 .iter()
                 .find(|row| row.code == d.code)
-                .map_or(
-                    if d.code.0 == 2699 {
-                        "not-supported-yet"
-                    } else {
-                        "unknown"
-                    },
-                    |row| row.name,
-                ),
+                .map_or("unknown", |row| row.name),
             message: &d.message,
             file: path,
             span: d.span.into(),

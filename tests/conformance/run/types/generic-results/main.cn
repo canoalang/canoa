@@ -1,0 +1,29 @@
+// `Result` with type parameters in both places.
+type E1 = { why: string[] }
+fn conv<T, E, U>(r: Result<T, E>, f: (x: T) => U, d: U): U { return match (r.map(f)) { .Ok(v) => v, .Err(_) => d } }
+fn errs<T, E>(rs: Result<T, E>[]): E[] { let o: E[] = []
+  for (const r of rs) { match (r) { .Ok(_) => {}, .Err(e) => { o.push(e)
+        o.push(e) } } }
+  return o }
+fn all<T, E>(rs: Result<T, E>[]): Result<T[], E> { let o: T[] = []
+  for (const r of rs) { o.push(try r) }
+  return .Ok(o) }
+fn wrap<T>(x: T): Result<T, T> { return .Err(x) }
+fn unwrapEither<T>(r: Result<T, T>): T { return match (r) { .Ok(a) | .Err(a) => a } }
+fn isOk<T, E>(r: Result<T, E>): bool { return r is .Ok }
+export fn main() {
+  const good: Result<int[], E1> = .Ok([1])
+  const bad: Result<int[], E1> = .Err({ why: ["w"] })
+  print(conv(good, (x) => x.length, -1))
+  let es = errs([good, bad])
+  es[0].why.push("z")
+  print(es)
+  print(bad)
+  print(all([good, good]))
+  print(all([good, bad]))
+  let u = unwrapEither(wrap([1]))
+  u.push(3)
+  print(u)
+  print(`${isOk(good)} ${isOk(bad)}`)
+  print(good.mapErr((e) => e.why))
+}

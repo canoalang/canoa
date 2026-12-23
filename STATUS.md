@@ -45,6 +45,27 @@ version is a new version with the exact pins of `spec/toolchain/npm-and-vite.md`
 - A rename in the editor changes the Canoa files only (editors-and-lsp 3.10). It refuses a name that target text holds
   and a name of a dependency package, and it does not change hand-written TypeScript, Rust, Swift or Kotlin files that
   use the name.
+- The compiler has no "not supported yet" report: CN2699 is gone, and an ordinary code refuses each form outside 0.1.
+  These forms have the stage [next] in the decisions:
+
+  | Form | Code | Decision |
+  |---|---|---|
+  | a `fn` inside a function | CN2341 | SYN19 |
+  | `defer` | CN1101 | SYN18 |
+  | `interface`; `impl Interface for Type` | CN1507; CN1123 | TYP7 |
+  | `class` | CN1506 | FFI7 |
+  | `readonly` | CN1508 | VAL11 |
+  | a record, tuple, array, optional or enum with payload as a key of a `Map` or an element of a `Set` | CN2501 | TYP5 |
+  | `Task.race` | CN2007 | ASY4 |
+  | `Math.sinh` and the seven functions listed with it | CN2007 | NUM2 |
+  | `s.scanner()` | CN2007 | STR2 |
+  | `Math.random`; a regular expression literal | CN2007; CN1546 | STD1, STD4 |
+  | `std:fs`, `std:regex`, `std:random`, `std:bytes`, `std:crypto`, `std:async`, `std:io` | CN2201 | STD4 |
+  | `http.fetch` outside TypeScript, `http.serve` outside Rust | CN4402 | STD4 |
+  | a `Json` constraint on a `public` function or an `extern fn` | CN4015 | CD-interop-49 |
+
+- A function over a type parameter has two uses that Rust cannot convert. They are the error CN2505 in code that exists
+  for Rust (rust.md 4.1, CD-rust-28).
 
 ## Local M2 work (2026-12-20)
 
@@ -77,8 +98,8 @@ Uncommitted local work on top of `6a82859`; nothing here is a sign-off, and `tes
   wrapper of interop 9.4, so a result out of range in that function traps (`run/ffi/extern-function-result`).
 - **C-12 and C-13** are measured in [labs/decided-forms](labs/decided-forms/README.md); both forms stay.
 - **Conflict C15 adopted ((c)).** A Kotlin list class stands only at the top of a place (kotlin.md 15.4, TGT5);
-  `primitive_lists` is on, with `CnLongList` and `CnDoubleList` for `int[]`, `i64[]` and `float[]` locals and
-  parameters. Fields, top-level names, results, the generic factory and the other nine classes are not built yet.
+  `primitive_lists` is on, with the eleven list classes for locals, parameters, fields, top-level names, results and
+  the generic list factory (`run/types/arrays-primitive-types`).
 - **Conflict C14.** derived-list misses its budget on every runtime because ir 10.2.10 refuses a chain node
   when two lambdas may trap, and every `int` operation counts as one that may; the note proposes treating
   lambdas that can only overflow as one. It waits for the language lead.
@@ -378,7 +399,7 @@ resolution owners at revision 36f1d84. Its collector reproduces equal summaries
 with different CN2209 fixes, CN2699 on a valid later-feature array type, failed
 untouched starters for both extensions, and the cumulative emit timing label.
 
-Open items are the CN2209 stage/fix contract, transitional CN2699 status, missing
+CN2699 is gone since (C2). Open items are the CN2209 stage/fix contract, missing
 source-length and imported-path contracts, ambiguous ecosystem-default discovery,
 phase timing, host lifecycle dependency policy, native spelling exceptions,
 starter compatibility and the all-code M1 gate. Recommendations remain proposals.

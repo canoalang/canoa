@@ -1,0 +1,15 @@
+main.cn:44:11  copy  param-stored  one T  x
+main.cn:50:14  copy  cannot-move  one T  x
+main.cn:52:26  copy  cannot-move  one T  xs[0]
+main.cn:78:17  copy  changes-while-viewed  a list of i8  a
+main.cn:79:7  copy  cannot-move  a list of i8  b
+main.cn:84:10  copy  param-stored  one i32[]?  xs
+main.cn:84:16  copy  param-stored  a list of i32  other
+main.cn:93:18  copy  changes-while-viewed  one Channel  c
+main.cn:97:46  copy  used-later  one Channel  c
+main.cn:104:20  copy  used-later  one Channel  { ...f, bytes: f.bytes.filter((b) => b >...
+main.cn:105:53  copy  used-later  a list of u8  f.bytes
+main.cn:108:11  copy  used-later  one Tagged<int[]>  t
+main.cn:123:15  copy  cannot-move  a list of u32  ticks
+main.cn:132:13  copy  cannot-move  a list of u16  rows[1]
+14 copies: used-later 4, cannot-move 5, changes-while-viewed 2, param-stored 3

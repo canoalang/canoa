@@ -1,0 +1,13 @@
+main.cn:4:81  copy  cannot-move  one A  a
+main.cn:4:93  copy  cannot-move  one B  b
+main.cn:5:66  copy  cannot-move  each element: T  tasks
+main.cn:6:55  copy  cannot-move  one T  tasks[0]
+main.cn:7:57  copy  cannot-move  one T  task
+main.cn:8:20  copy  cannot-move  one T  task
+main.cn:9:47  copy  cannot-move  one T  task
+main.cn:11:10  copy  param-stored  one T  value
+main.cn:14:25  copy  used-later  one Item  item
+main.cn:21:26  copy  used-later  one Task<Item>  t
+main.cn:23:25  copy  cannot-move  one Item  t
+main.cn:24:22  copy  used-later  one Task<Item>  t
+12 copies: used-later 3, cannot-move 8, param-stored 1

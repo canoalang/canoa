@@ -272,7 +272,9 @@ impl Module<'_> {
                 self.holds_param(*inner)
             }
             i::Type::Map(key, held) => self.holds_param(*key) || self.holds_param(*held),
-            i::Type::Tuple(parts) | i::Type::Named { args: parts, .. } => {
+            i::Type::Tuple(parts)
+            | i::Type::Named { args: parts, .. }
+            | i::Type::Shape { args: parts, .. } => {
                 parts.iter().any(|&part| self.holds_param(part))
             }
             _ => false,

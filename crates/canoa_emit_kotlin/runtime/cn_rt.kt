@@ -142,6 +142,12 @@ fun cnGrow(count: Int): Int {
     return if (count >= 1073741824) Int.MAX_VALUE else count * 2
 }
 
+/** The capacity for `m` more elements after `n`. */
+fun cnRoom(n: Int, m: Int): Int {
+    if (m > 2147483647 - n) throw OutOfMemoryError("canoa: array size limit")
+    return maxOf(n + m, if (n >= 1073741824) 2147483647 else n * 2)
+}
+
 /** The exception of a trap (ERR3). `line` is the first line: `canoa: trap: <kind>`. */
 class CnTrap(val line: String) : RuntimeException(line)
 
@@ -1976,6 +1982,15 @@ class CnLongList private constructor(@JvmField var a: LongArray, @JvmField var n
         n += 1
     }
 
+    override fun addAll(elements: Collection<Long>): Boolean {
+        if (elements !is CnLongList) return super.addAll(elements)
+        val m = elements.n
+        if (m > a.size - n) a = a.copyOf(cnRoom(n, m))
+        System.arraycopy(elements.a, 0, a, n, m)
+        n += m
+        return m > 0
+    }
+
     override fun removeAt(index: Int): Long {
         val old = a[cnIndex(index, n)]
         System.arraycopy(a, index + 1, a, index, n - index - 1)
@@ -2037,6 +2052,15 @@ class CnDoubleList private constructor(@JvmField var a: DoubleArray, @JvmField v
         n += 1
     }
 
+    override fun addAll(elements: Collection<Double>): Boolean {
+        if (elements !is CnDoubleList) return super.addAll(elements)
+        val m = elements.n
+        if (m > a.size - n) a = a.copyOf(cnRoom(n, m))
+        System.arraycopy(elements.a, 0, a, n, m)
+        n += m
+        return m > 0
+    }
+
     override fun removeAt(index: Int): Double {
         val old = a[cnIndex(index, n)]
         System.arraycopy(a, index + 1, a, index, n - index - 1)
@@ -2056,6 +2080,608 @@ class CnDoubleList private constructor(@JvmField var a: DoubleArray, @JvmField v
         @JvmStatic
         fun lit(vararg xs: Double): CnDoubleList {
             val r = CnDoubleList(DoubleArray(maxOf(xs.size, 8)), 0)
+            for (x in xs) r.push(x)
+            return r
+        }
+    }
+}
+
+class CnBoolList private constructor(@JvmField var a: BooleanArray, @JvmField var n: Int) : AbstractMutableList<Boolean>(), RandomAccess {
+    constructor() : this(BooleanArray(8), 0)
+
+    constructor(xs: CnBoolList) : this(xs.a.copyOf(maxOf(xs.n, 8)), xs.n)
+
+    override val size: Int
+        get() = n
+
+    fun getAt(i: Int): Boolean = a[i]
+
+    fun setAt(i: Int, v: Boolean) {
+        a[i] = v
+    }
+
+    fun push(v: Boolean) {
+        if (n == a.size) a = a.copyOf(cnGrow(n))
+        a[n] = v
+        n += 1
+    }
+
+    override fun get(index: Int): Boolean = a[cnIndex(index, n)]
+
+    override fun set(index: Int, element: Boolean): Boolean {
+        val old = a[cnIndex(index, n)]
+        a[index] = element
+        return old
+    }
+
+    override fun add(index: Int, element: Boolean) {
+        if (index < 0 || index > n) cnTrap("index out of range")
+        if (n == a.size) a = a.copyOf(cnGrow(n))
+        System.arraycopy(a, index, a, index + 1, n - index)
+        a[index] = element
+        n += 1
+    }
+
+    override fun addAll(elements: Collection<Boolean>): Boolean {
+        if (elements !is CnBoolList) return super.addAll(elements)
+        val m = elements.n
+        if (m > a.size - n) a = a.copyOf(cnRoom(n, m))
+        System.arraycopy(elements.a, 0, a, n, m)
+        n += m
+        return m > 0
+    }
+
+    override fun removeAt(index: Int): Boolean {
+        val old = a[cnIndex(index, n)]
+        System.arraycopy(a, index + 1, a, index, n - index - 1)
+        n -= 1
+        return old
+    }
+
+    companion object {
+        @JvmStatic
+        fun of(xs: MutableList<Boolean>): CnBoolList {
+            if (xs is CnBoolList) return xs
+            val r = CnBoolList(BooleanArray(maxOf(xs.size, 8)), 0)
+            for (x in xs) r.push(x)
+            return r
+        }
+
+        @JvmStatic
+        fun lit(vararg xs: Boolean): CnBoolList {
+            val r = CnBoolList(BooleanArray(maxOf(xs.size, 8)), 0)
+            for (x in xs) r.push(x)
+            return r
+        }
+    }
+}
+
+class CnIntList private constructor(@JvmField var a: IntArray, @JvmField var n: Int) : AbstractMutableList<Int>(), RandomAccess {
+    constructor() : this(IntArray(8), 0)
+
+    constructor(xs: CnIntList) : this(xs.a.copyOf(maxOf(xs.n, 8)), xs.n)
+
+    override val size: Int
+        get() = n
+
+    fun getAt(i: Int): Int = a[i]
+
+    fun setAt(i: Int, v: Int) {
+        a[i] = v
+    }
+
+    fun push(v: Int) {
+        if (n == a.size) a = a.copyOf(cnGrow(n))
+        a[n] = v
+        n += 1
+    }
+
+    override fun get(index: Int): Int = a[cnIndex(index, n)]
+
+    override fun set(index: Int, element: Int): Int {
+        val old = a[cnIndex(index, n)]
+        a[index] = element
+        return old
+    }
+
+    override fun add(index: Int, element: Int) {
+        if (index < 0 || index > n) cnTrap("index out of range")
+        if (n == a.size) a = a.copyOf(cnGrow(n))
+        System.arraycopy(a, index, a, index + 1, n - index)
+        a[index] = element
+        n += 1
+    }
+
+    override fun addAll(elements: Collection<Int>): Boolean {
+        if (elements !is CnIntList) return super.addAll(elements)
+        val m = elements.n
+        if (m > a.size - n) a = a.copyOf(cnRoom(n, m))
+        System.arraycopy(elements.a, 0, a, n, m)
+        n += m
+        return m > 0
+    }
+
+    override fun removeAt(index: Int): Int {
+        val old = a[cnIndex(index, n)]
+        System.arraycopy(a, index + 1, a, index, n - index - 1)
+        n -= 1
+        return old
+    }
+
+    companion object {
+        @JvmStatic
+        fun of(xs: MutableList<Int>): CnIntList {
+            if (xs is CnIntList) return xs
+            val r = CnIntList(IntArray(maxOf(xs.size, 8)), 0)
+            for (x in xs) r.push(x)
+            return r
+        }
+
+        @JvmStatic
+        fun lit(vararg xs: Int): CnIntList {
+            val r = CnIntList(IntArray(maxOf(xs.size, 8)), 0)
+            for (x in xs) r.push(x)
+            return r
+        }
+    }
+}
+
+class CnByteList private constructor(@JvmField var a: ByteArray, @JvmField var n: Int) : AbstractMutableList<Byte>(), RandomAccess {
+    constructor() : this(ByteArray(8), 0)
+
+    constructor(xs: CnByteList) : this(xs.a.copyOf(maxOf(xs.n, 8)), xs.n)
+
+    override val size: Int
+        get() = n
+
+    fun getAt(i: Int): Byte = a[i]
+
+    fun setAt(i: Int, v: Byte) {
+        a[i] = v
+    }
+
+    fun push(v: Byte) {
+        if (n == a.size) a = a.copyOf(cnGrow(n))
+        a[n] = v
+        n += 1
+    }
+
+    override fun get(index: Int): Byte = a[cnIndex(index, n)]
+
+    override fun set(index: Int, element: Byte): Byte {
+        val old = a[cnIndex(index, n)]
+        a[index] = element
+        return old
+    }
+
+    override fun add(index: Int, element: Byte) {
+        if (index < 0 || index > n) cnTrap("index out of range")
+        if (n == a.size) a = a.copyOf(cnGrow(n))
+        System.arraycopy(a, index, a, index + 1, n - index)
+        a[index] = element
+        n += 1
+    }
+
+    override fun addAll(elements: Collection<Byte>): Boolean {
+        if (elements !is CnByteList) return super.addAll(elements)
+        val m = elements.n
+        if (m > a.size - n) a = a.copyOf(cnRoom(n, m))
+        System.arraycopy(elements.a, 0, a, n, m)
+        n += m
+        return m > 0
+    }
+
+    override fun removeAt(index: Int): Byte {
+        val old = a[cnIndex(index, n)]
+        System.arraycopy(a, index + 1, a, index, n - index - 1)
+        n -= 1
+        return old
+    }
+
+    companion object {
+        @JvmStatic
+        fun of(xs: MutableList<Byte>): CnByteList {
+            if (xs is CnByteList) return xs
+            val r = CnByteList(ByteArray(maxOf(xs.size, 8)), 0)
+            for (x in xs) r.push(x)
+            return r
+        }
+
+        @JvmStatic
+        fun lit(vararg xs: Byte): CnByteList {
+            val r = CnByteList(ByteArray(maxOf(xs.size, 8)), 0)
+            for (x in xs) r.push(x)
+            return r
+        }
+    }
+}
+
+class CnShortList private constructor(@JvmField var a: ShortArray, @JvmField var n: Int) : AbstractMutableList<Short>(), RandomAccess {
+    constructor() : this(ShortArray(8), 0)
+
+    constructor(xs: CnShortList) : this(xs.a.copyOf(maxOf(xs.n, 8)), xs.n)
+
+    override val size: Int
+        get() = n
+
+    fun getAt(i: Int): Short = a[i]
+
+    fun setAt(i: Int, v: Short) {
+        a[i] = v
+    }
+
+    fun push(v: Short) {
+        if (n == a.size) a = a.copyOf(cnGrow(n))
+        a[n] = v
+        n += 1
+    }
+
+    override fun get(index: Int): Short = a[cnIndex(index, n)]
+
+    override fun set(index: Int, element: Short): Short {
+        val old = a[cnIndex(index, n)]
+        a[index] = element
+        return old
+    }
+
+    override fun add(index: Int, element: Short) {
+        if (index < 0 || index > n) cnTrap("index out of range")
+        if (n == a.size) a = a.copyOf(cnGrow(n))
+        System.arraycopy(a, index, a, index + 1, n - index)
+        a[index] = element
+        n += 1
+    }
+
+    override fun addAll(elements: Collection<Short>): Boolean {
+        if (elements !is CnShortList) return super.addAll(elements)
+        val m = elements.n
+        if (m > a.size - n) a = a.copyOf(cnRoom(n, m))
+        System.arraycopy(elements.a, 0, a, n, m)
+        n += m
+        return m > 0
+    }
+
+    override fun removeAt(index: Int): Short {
+        val old = a[cnIndex(index, n)]
+        System.arraycopy(a, index + 1, a, index, n - index - 1)
+        n -= 1
+        return old
+    }
+
+    companion object {
+        @JvmStatic
+        fun of(xs: MutableList<Short>): CnShortList {
+            if (xs is CnShortList) return xs
+            val r = CnShortList(ShortArray(maxOf(xs.size, 8)), 0)
+            for (x in xs) r.push(x)
+            return r
+        }
+
+        @JvmStatic
+        fun lit(vararg xs: Short): CnShortList {
+            val r = CnShortList(ShortArray(maxOf(xs.size, 8)), 0)
+            for (x in xs) r.push(x)
+            return r
+        }
+    }
+}
+
+class CnFloatList private constructor(@JvmField var a: FloatArray, @JvmField var n: Int) : AbstractMutableList<Float>(), RandomAccess {
+    constructor() : this(FloatArray(8), 0)
+
+    constructor(xs: CnFloatList) : this(xs.a.copyOf(maxOf(xs.n, 8)), xs.n)
+
+    override val size: Int
+        get() = n
+
+    fun getAt(i: Int): Float = a[i]
+
+    fun setAt(i: Int, v: Float) {
+        a[i] = v
+    }
+
+    fun push(v: Float) {
+        if (n == a.size) a = a.copyOf(cnGrow(n))
+        a[n] = v
+        n += 1
+    }
+
+    override fun get(index: Int): Float = a[cnIndex(index, n)]
+
+    override fun set(index: Int, element: Float): Float {
+        val old = a[cnIndex(index, n)]
+        a[index] = element
+        return old
+    }
+
+    override fun add(index: Int, element: Float) {
+        if (index < 0 || index > n) cnTrap("index out of range")
+        if (n == a.size) a = a.copyOf(cnGrow(n))
+        System.arraycopy(a, index, a, index + 1, n - index)
+        a[index] = element
+        n += 1
+    }
+
+    override fun addAll(elements: Collection<Float>): Boolean {
+        if (elements !is CnFloatList) return super.addAll(elements)
+        val m = elements.n
+        if (m > a.size - n) a = a.copyOf(cnRoom(n, m))
+        System.arraycopy(elements.a, 0, a, n, m)
+        n += m
+        return m > 0
+    }
+
+    override fun removeAt(index: Int): Float {
+        val old = a[cnIndex(index, n)]
+        System.arraycopy(a, index + 1, a, index, n - index - 1)
+        n -= 1
+        return old
+    }
+
+    companion object {
+        @JvmStatic
+        fun of(xs: MutableList<Float>): CnFloatList {
+            if (xs is CnFloatList) return xs
+            val r = CnFloatList(FloatArray(maxOf(xs.size, 8)), 0)
+            for (x in xs) r.push(x)
+            return r
+        }
+
+        @JvmStatic
+        fun lit(vararg xs: Float): CnFloatList {
+            val r = CnFloatList(FloatArray(maxOf(xs.size, 8)), 0)
+            for (x in xs) r.push(x)
+            return r
+        }
+    }
+}
+
+class CnUByteList private constructor(@JvmField var a: ByteArray, @JvmField var n: Int) : AbstractMutableList<UByte>(), RandomAccess {
+    constructor() : this(ByteArray(8), 0)
+
+    constructor(xs: CnUByteList) : this(xs.a.copyOf(maxOf(xs.n, 8)), xs.n)
+
+    override val size: Int
+        get() = n
+
+    fun getAt(i: Int): UByte = a[i].toUByte()
+
+    fun setAt(i: Int, v: UByte) {
+        a[i] = v.toByte()
+    }
+
+    fun push(v: UByte) {
+        if (n == a.size) a = a.copyOf(cnGrow(n))
+        a[n] = v.toByte()
+        n += 1
+    }
+
+    override fun get(index: Int): UByte = a[cnIndex(index, n)].toUByte()
+
+    override fun set(index: Int, element: UByte): UByte {
+        val old = a[cnIndex(index, n)].toUByte()
+        a[index] = element.toByte()
+        return old
+    }
+
+    override fun add(index: Int, element: UByte) {
+        if (index < 0 || index > n) cnTrap("index out of range")
+        if (n == a.size) a = a.copyOf(cnGrow(n))
+        System.arraycopy(a, index, a, index + 1, n - index)
+        a[index] = element.toByte()
+        n += 1
+    }
+
+    override fun addAll(elements: Collection<UByte>): Boolean {
+        if (elements !is CnUByteList) return super.addAll(elements)
+        val m = elements.n
+        if (m > a.size - n) a = a.copyOf(cnRoom(n, m))
+        System.arraycopy(elements.a, 0, a, n, m)
+        n += m
+        return m > 0
+    }
+
+    override fun removeAt(index: Int): UByte {
+        val old = a[cnIndex(index, n)].toUByte()
+        System.arraycopy(a, index + 1, a, index, n - index - 1)
+        n -= 1
+        return old
+    }
+
+    companion object {
+        @JvmStatic
+        fun of(xs: MutableList<UByte>): CnUByteList {
+            if (xs is CnUByteList) return xs
+            val r = CnUByteList(ByteArray(maxOf(xs.size, 8)), 0)
+            for (x in xs) r.push(x)
+            return r
+        }
+    }
+}
+
+class CnUShortList private constructor(@JvmField var a: ShortArray, @JvmField var n: Int) : AbstractMutableList<UShort>(), RandomAccess {
+    constructor() : this(ShortArray(8), 0)
+
+    constructor(xs: CnUShortList) : this(xs.a.copyOf(maxOf(xs.n, 8)), xs.n)
+
+    override val size: Int
+        get() = n
+
+    fun getAt(i: Int): UShort = a[i].toUShort()
+
+    fun setAt(i: Int, v: UShort) {
+        a[i] = v.toShort()
+    }
+
+    fun push(v: UShort) {
+        if (n == a.size) a = a.copyOf(cnGrow(n))
+        a[n] = v.toShort()
+        n += 1
+    }
+
+    override fun get(index: Int): UShort = a[cnIndex(index, n)].toUShort()
+
+    override fun set(index: Int, element: UShort): UShort {
+        val old = a[cnIndex(index, n)].toUShort()
+        a[index] = element.toShort()
+        return old
+    }
+
+    override fun add(index: Int, element: UShort) {
+        if (index < 0 || index > n) cnTrap("index out of range")
+        if (n == a.size) a = a.copyOf(cnGrow(n))
+        System.arraycopy(a, index, a, index + 1, n - index)
+        a[index] = element.toShort()
+        n += 1
+    }
+
+    override fun addAll(elements: Collection<UShort>): Boolean {
+        if (elements !is CnUShortList) return super.addAll(elements)
+        val m = elements.n
+        if (m > a.size - n) a = a.copyOf(cnRoom(n, m))
+        System.arraycopy(elements.a, 0, a, n, m)
+        n += m
+        return m > 0
+    }
+
+    override fun removeAt(index: Int): UShort {
+        val old = a[cnIndex(index, n)].toUShort()
+        System.arraycopy(a, index + 1, a, index, n - index - 1)
+        n -= 1
+        return old
+    }
+
+    companion object {
+        @JvmStatic
+        fun of(xs: MutableList<UShort>): CnUShortList {
+            if (xs is CnUShortList) return xs
+            val r = CnUShortList(ShortArray(maxOf(xs.size, 8)), 0)
+            for (x in xs) r.push(x)
+            return r
+        }
+    }
+}
+
+class CnUIntList private constructor(@JvmField var a: IntArray, @JvmField var n: Int) : AbstractMutableList<UInt>(), RandomAccess {
+    constructor() : this(IntArray(8), 0)
+
+    constructor(xs: CnUIntList) : this(xs.a.copyOf(maxOf(xs.n, 8)), xs.n)
+
+    override val size: Int
+        get() = n
+
+    fun getAt(i: Int): UInt = a[i].toUInt()
+
+    fun setAt(i: Int, v: UInt) {
+        a[i] = v.toInt()
+    }
+
+    fun push(v: UInt) {
+        if (n == a.size) a = a.copyOf(cnGrow(n))
+        a[n] = v.toInt()
+        n += 1
+    }
+
+    override fun get(index: Int): UInt = a[cnIndex(index, n)].toUInt()
+
+    override fun set(index: Int, element: UInt): UInt {
+        val old = a[cnIndex(index, n)].toUInt()
+        a[index] = element.toInt()
+        return old
+    }
+
+    override fun add(index: Int, element: UInt) {
+        if (index < 0 || index > n) cnTrap("index out of range")
+        if (n == a.size) a = a.copyOf(cnGrow(n))
+        System.arraycopy(a, index, a, index + 1, n - index)
+        a[index] = element.toInt()
+        n += 1
+    }
+
+    override fun addAll(elements: Collection<UInt>): Boolean {
+        if (elements !is CnUIntList) return super.addAll(elements)
+        val m = elements.n
+        if (m > a.size - n) a = a.copyOf(cnRoom(n, m))
+        System.arraycopy(elements.a, 0, a, n, m)
+        n += m
+        return m > 0
+    }
+
+    override fun removeAt(index: Int): UInt {
+        val old = a[cnIndex(index, n)].toUInt()
+        System.arraycopy(a, index + 1, a, index, n - index - 1)
+        n -= 1
+        return old
+    }
+
+    companion object {
+        @JvmStatic
+        fun of(xs: MutableList<UInt>): CnUIntList {
+            if (xs is CnUIntList) return xs
+            val r = CnUIntList(IntArray(maxOf(xs.size, 8)), 0)
+            for (x in xs) r.push(x)
+            return r
+        }
+    }
+}
+
+class CnULongList private constructor(@JvmField var a: LongArray, @JvmField var n: Int) : AbstractMutableList<ULong>(), RandomAccess {
+    constructor() : this(LongArray(8), 0)
+
+    constructor(xs: CnULongList) : this(xs.a.copyOf(maxOf(xs.n, 8)), xs.n)
+
+    override val size: Int
+        get() = n
+
+    fun getAt(i: Int): ULong = a[i].toULong()
+
+    fun setAt(i: Int, v: ULong) {
+        a[i] = v.toLong()
+    }
+
+    fun push(v: ULong) {
+        if (n == a.size) a = a.copyOf(cnGrow(n))
+        a[n] = v.toLong()
+        n += 1
+    }
+
+    override fun get(index: Int): ULong = a[cnIndex(index, n)].toULong()
+
+    override fun set(index: Int, element: ULong): ULong {
+        val old = a[cnIndex(index, n)].toULong()
+        a[index] = element.toLong()
+        return old
+    }
+
+    override fun add(index: Int, element: ULong) {
+        if (index < 0 || index > n) cnTrap("index out of range")
+        if (n == a.size) a = a.copyOf(cnGrow(n))
+        System.arraycopy(a, index, a, index + 1, n - index)
+        a[index] = element.toLong()
+        n += 1
+    }
+
+    override fun addAll(elements: Collection<ULong>): Boolean {
+        if (elements !is CnULongList) return super.addAll(elements)
+        val m = elements.n
+        if (m > a.size - n) a = a.copyOf(cnRoom(n, m))
+        System.arraycopy(elements.a, 0, a, n, m)
+        n += m
+        return m > 0
+    }
+
+    override fun removeAt(index: Int): ULong {
+        val old = a[cnIndex(index, n)].toULong()
+        System.arraycopy(a, index + 1, a, index, n - index - 1)
+        n -= 1
+        return old
+    }
+
+    companion object {
+        @JvmStatic
+        fun of(xs: MutableList<ULong>): CnULongList {
+            if (xs is CnULongList) return xs
+            val r = CnULongList(LongArray(maxOf(xs.size, 8)), 0)
             for (x in xs) r.push(x)
             return r
         }
