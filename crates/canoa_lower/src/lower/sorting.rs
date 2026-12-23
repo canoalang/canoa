@@ -268,12 +268,12 @@ impl Function<'_, '_> {
                 let init = self.convert_and_store(place, value, true);
                 let ty = self.primitive(i::Type::Cell(value));
                 let init = i::Expr {
-                    kind: i::ExprKind::Call(call(
+                    kind: i::ExprKind::Call(Box::new(call(
                         i::Callee::Intrinsic(i::Intrinsic::CellNew),
                         vec![i::Arg::Value(init)],
                         false,
                         false,
-                    )),
+                    ))),
                     ty,
                     origin,
                 };

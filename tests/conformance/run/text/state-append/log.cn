@@ -1,0 +1,9 @@
+export type Page = { title: string, body: string, lines: int, tags: string[] }
+
+export let shared = ""
+export let page: Page = { title: "t", body: "", lines: 0, tags: [] }
+
+export fn addShared(text: string) {
+  shared += text
+  page.body += `${text};`
+}

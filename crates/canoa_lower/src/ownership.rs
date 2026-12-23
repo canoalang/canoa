@@ -18,6 +18,7 @@ pub(crate) fn run(
     take_overs: &FxHashMap<(ItemId, LocalId), TakeOver>,
 ) -> FxHashMap<(ItemId, LocalId), Place> {
     let table = Table::new(ir, known);
+    let states = crate::builders::states(ir);
     let mut forwarded = FxHashMap::default();
     let mut items = std::mem::take(&mut ir.items);
     for (index, item) in items.iter_mut().enumerate() {
@@ -54,7 +55,11 @@ pub(crate) fn run(
         let mut plan = pass.plan;
         let sites = std::mem::take(&mut plan.sites);
         let warnings = std::mem::take(&mut plan.warnings);
-        let mut apply = Apply { plan, locals };
+        let mut apply = Apply {
+            plan,
+            states: &states,
+            locals,
+        };
         apply.block(body);
         forwarded.extend(
             (apply.plan.forwards.into_iter())
@@ -118,6 +123,8 @@ struct Plan {
     stores: FxHashMap<*const Expr, (StoreMark, Option<Path>)>,
     /// The temporaries that give way to their place, which is known once their statement is reached.
     forwards: FxHashMap<LocalId, Option<Place>>,
+    /// The forwarded temporaries whose statement stays as a use of the lazy cell that they read.
+    firsts: FxHashSet<LocalId>,
     /// The names that are references in Rust, with their first value when the place can stand for the name.
     aliases: FxHashMap<LocalId, Option<*const Expr>>,
     /// The forwarded temporaries whose place has an element access.
@@ -271,8 +278,11 @@ impl<'a> Pass<'a> {
                     self.guarded.insert(local);
                 }
                 match view {
-                    View::Forward => {
+                    View::Forward | View::Append => {
                         self.plan.forwards.insert(local, None);
+                        if let View::Append = view {
+                            self.plan.firsts.insert(local);
+                        }
                         if self.accesses(&Path::of(place(init))) > 0 {
                             self.plan.indexed.insert(local);
                         }
@@ -409,13 +419,26 @@ impl<'a> Pass<'a> {
             return None;
         }
         // The read may trap or run an initializer, so it keeps its place in the order.
-        let ordered = path
+        let traps = path
             .segs
             .iter()
-            .any(|seg| matches!(seg, Seg::Index | Seg::Unwrap(false)))
-            || matches!(path.root, Root::State(state) if self.table.lazy(state));
+            .any(|seg| matches!(seg, Seg::Index | Seg::Unwrap(false)));
+        let lazy = matches!(path.root, Root::State(state) if self.table.lazy(state));
+        let ordered = traps || lazy;
         let same = self.locals[local].ty == init.ty;
         let temporary = self.locals[local].kind == LocalKind::Temp;
+        // The text that an append reads: a use of the cell keeps the place of its initializer in the order.
+        if lazy
+            && !traps
+            && same
+            && temporary
+            && self.ir.types[init.ty] == Type::String
+            && graph.reads[local.index()] == 1
+            && (graph.mentions(Root::Local(local)).last())
+                .is_some_and(|last| graph.assigned_next(*last, &path))
+        {
+            return Some(View::Append);
+        }
         let forward = if !same {
             false
         } else if ordered {
@@ -933,6 +956,8 @@ impl Kind {
 enum View {
     /// Each use names the place itself.
     Forward,
+    /// The same, and a use of the lazy cell stays where the name was: the text that an append reads.
+    Append,
     Alias,
 }
 
@@ -956,6 +981,7 @@ fn place(value: &Expr) -> &Place {
 
 struct Apply<'a> {
     plan: Plan,
+    states: &'a FxHashMap<ItemRef, (TypeId, bool)>,
     locals: &'a mut IdVec<LocalId, Local>,
 }
 
@@ -969,8 +995,20 @@ impl Apply<'_> {
         }
         let mut stmts = Vec::with_capacity(block.stmts.len());
         for (mut statement, copy) in std::mem::take(&mut block.stmts).into_iter().zip(copies) {
-            if matches!(&statement.kind, StmtKind::Let { local, .. } if self.plan.forwards.contains_key(local))
+            if let StmtKind::Let { local, init } = &mut statement.kind
+                && self.plan.forwards.contains_key(local)
             {
+                if self.plan.firsts.contains(local)
+                    && let Some(mut value) = init.take()
+                    && let ExprKind::Use { place, how } = &mut value.kind
+                    && let Root::State(item) = place.root
+                {
+                    place.steps.clear();
+                    *how = Use::Read;
+                    value.ty = self.states[&item].0;
+                    statement.kind = StmtKind::Expr(value);
+                    stmts.push(statement);
+                }
                 continue;
             }
             if let Some(reason) = copy {

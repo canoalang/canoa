@@ -3,7 +3,7 @@
 //! MOD3 (`language/execution.md`, section 3.5). It derives nothing: every name, mark and scratch
 //! local comes from the IR.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::fmt::Write as _;
 
 use canoa_base::{CfgExpr, CfgName, Fixed, FxHashSet, Idx, Platform, Target};
@@ -31,6 +31,7 @@ pub(crate) fn print_module(
     let uses_tasks = Cell::new(false);
     let uses_http = Cell::new(false);
     let native_if = Cell::new(false);
+    let borrowed = RefCell::default();
     let keys = ir.key_parameters();
     let phantoms = ir.phantom_parameters();
     let module = Module {
@@ -42,6 +43,7 @@ pub(crate) fn print_module(
         uses_tasks: &uses_tasks,
         uses_http: &uses_http,
         native_if: &native_if,
+        borrowed: &borrowed,
         cfg: None,
         type_params: &[],
         shadowed_types: ir
@@ -56,7 +58,8 @@ pub(crate) fn print_module(
             .collect(),
     };
     // The first pass learns whether the module names `cn_rt`, so that the second writes the `use`
-    // line only then: an unused import fails `-D warnings` (TEST3).
+    // line only then: an unused import fails `-D warnings` (TEST3). It also learns which list of module state
+    // needs a borrow that outlives the access.
     module.write(&mut CodeWriter::new(UNIT));
     let mut w = CodeWriter::new(UNIT);
     module.write(&mut w);
@@ -135,6 +138,7 @@ fn head(
         uses_tasks: &used,
         uses_http: &used,
         native_if: &used,
+        borrowed: &RefCell::default(),
         cfg: None,
         type_params,
         shadowed_types: FxHashSet::default(),
@@ -410,6 +414,8 @@ struct Module<'a> {
     uses_http: &'a Cell<bool>,
     /// The module holds a native condition.
     native_if: &'a Cell<bool>,
+    /// The lists of module state that some code borrows for longer than one access (`Module::in_place`).
+    borrowed: &'a RefCell<FxHashSet<ItemRef>>,
     /// The native condition of the item that is printed: each native item of it carries the attribute.
     cfg: Option<&'a CfgExpr>,
     type_params: &'a [canoa_ir::TypeParam],
@@ -640,7 +646,10 @@ impl Module<'_> {
                     return;
                 };
                 if cell.is_let {
-                    self.plain_state(w, cell, init);
+                    let id = (self.ir.items.iter())
+                        .position(|other| std::ptr::eq(other, item))
+                        .expect("an item of the file");
+                    self.plain_state(w, ItemRef::Own(canoa_ir::ItemId(id as u32)), cell, init);
                     return;
                 }
                 let func = Func {
@@ -671,6 +680,20 @@ impl Module<'_> {
         }
     }
 
+    /// Whether the cell of a list stands in the thread-local itself, so that no use of it follows a pointer: a `let`
+    /// with a literal initializer and plain elements, whose every use is one access (`targets/rust.md`, section 5.7).
+    fn in_place(&self, item: ItemRef) -> bool {
+        let ItemRef::Own(id) = item else {
+            return false;
+        };
+        matches!(&self.ir.items[id.index()].kind, ItemKind::State(cell)
+            if cell.is_let
+                && matches!(cell.init, canoa_ir::StateInit::Constant(_))
+                && matches!(self.ir.types[cell.ty], Type::Array(element)
+                    if self.ir.classes[element] == canoa_ir::TypeClass::Plain))
+            && !self.borrowed.borrow().contains(&item)
+    }
+
     fn constant_head(&self, cell: &canoa_ir::StateCell) -> String {
         let vis = match cell.vis {
             Vis::Private => "",
@@ -687,8 +710,15 @@ impl Module<'_> {
 
     /// A `let` with a literal initializer has no state of a lazy cell (`targets/rust.md`, section 5.7). A number,
     /// a `bool` or a `char` stands in the thread-local itself; any other value stays in a cell that is never
-    /// dropped, so that a borrow of it outlives the access.
-    fn plain_state(&self, w: &mut CodeWriter, cell: &canoa_ir::StateCell, init: &Expr) {
+    /// dropped, so that a borrow of it outlives the access. A list that no code borrows for so long stands in the
+    /// thread-local too.
+    fn plain_state(
+        &self,
+        w: &mut CodeWriter,
+        item: ItemRef,
+        cell: &canoa_ir::StateCell,
+        init: &Expr,
+    ) {
         let function = Func {
             type_params: Vec::new(),
             name: cell.name.clone(),
@@ -714,15 +744,28 @@ impl Module<'_> {
             self.ir.types[cell.ty],
             Type::Int | Type::Float | Type::Fixed(_) | Type::Bool | Type::Char
         );
+        let in_place = self.in_place(item);
         self.guard(w);
         w.text(&format!("::std::thread_local! {{ static cn_cell_{raw}: "));
+        // The test of a first use goes only where Rust can build the value at compile time.
+        let empty = matches!(&init.kind, ExprKind::Array(parts) if parts.is_empty());
         w.text(&if scalar {
             format!("::std::cell::Cell<{ty}> = const {{ ::std::cell::Cell::new(")
+        } else if in_place {
+            format!(
+                "::std::mem::ManuallyDrop<::std::cell::RefCell<{ty}>> = {}::std::mem::ManuallyDrop::new(::std::cell::RefCell::new(",
+                if empty { "const { " } else { "" }
+            )
         } else {
             format!("&'static ::std::cell::RefCell<{ty}> = ::std::boxed::Box::leak(::std::boxed::Box::new(::std::cell::RefCell::new(")
         });
         body.expected(w, init, At::Any, Want::Owned, cell.ty);
-        w.text(if scalar { ") }; }" } else { "))); }" });
+        w.text(match (scalar, in_place) {
+            (true, _) => ") }; }",
+            (_, true) if empty => ")) }; }",
+            (_, true) => ")); }",
+            _ => "))); }",
+        });
         let visibility = match cell.vis {
             Vis::Private => "",
             Vis::Export => "pub(crate) ",
@@ -753,6 +796,18 @@ impl Module<'_> {
             format!("cn_get_{raw}() -> {ty}"),
             &with("cn_c.borrow().clone()"),
         );
+        access(set, &format!("{};", with("*cn_c.borrow_mut() = cn_v")));
+        if in_place {
+            access(
+                format!("cn_read_{raw}<R>(cn_f: impl FnOnce(&{ty}) -> R) -> R"),
+                &with("cn_f(&cn_c.borrow())"),
+            );
+            access(
+                format!("cn_write_{raw}<R>(cn_f: impl FnOnce(&mut {ty}) -> R) -> R"),
+                &with("cn_f(&mut cn_c.borrow_mut())"),
+            );
+            return;
+        }
         if self.ir.classes[cell.ty] != canoa_ir::TypeClass::Plain {
             access(
                 format!("cn_view_{raw}() -> ::std::cell::Ref<'static, {ty}>"),
@@ -763,7 +818,6 @@ impl Module<'_> {
             format!("cn_change_{raw}() -> ::std::cell::RefMut<'static, {ty}>"),
             &with("cn_c.borrow_mut()"),
         );
-        access(set, &format!("{};", with("*cn_c.borrow_mut() = cn_v")));
     }
 
     fn lazy_state(&self, w: &mut CodeWriter, cell: &canoa_ir::StateCell) {
@@ -1955,6 +2009,8 @@ struct Body<'a> {
     guard: Cell<Option<(ItemRef, LocalId)>>,
     /// The next value stays in the form of its generic type: no function leaves it, or the caller converts it.
     raw: Cell<bool>,
+    /// The place printed now stands inside an access of its cell, whose closure names the content `cn_c`.
+    inside: Cell<bool>,
 }
 
 impl<'a> Body<'a> {
@@ -2018,6 +2074,7 @@ impl<'a> Body<'a> {
             borrows: Cell::new(false),
             guard: Cell::new(None),
             raw: Cell::new(false),
+            inside: Cell::new(false),
         }
     }
     /// The local holds a reference in the form of a read-only parameter.
@@ -3068,7 +3125,12 @@ impl<'a> Body<'a> {
                 self.declared_write(w, value, declared, ty, Want::Owned);
             }
             self.borrows.set(before);
-            w.text(&format!("; {} = cn_v; }}", self.place_mode(place, true)));
+            w.text("; ");
+            match self.one_access(place, &[], "write", |place| format!("{place} = cn_v")) {
+                Some(text) => w.text(&text),
+                None => w.text(&format!("{} = cn_v", self.place_mode(place, true))),
+            }
+            w.text("; }");
             return;
         }
         w.text(&self.place_mode(place, true));
@@ -3124,6 +3186,9 @@ impl<'a> Body<'a> {
         }
     }
     fn state_accessor(&self, item: ItemRef, access: &str) -> String {
+        if matches!(access, "view" | "change") {
+            self.m.borrowed.borrow_mut().insert(item);
+        }
         match item {
             ItemRef::Own(id) => {
                 let ItemKind::State(state) = &self.m.ir.items[id.index()].kind else {
@@ -3174,7 +3239,38 @@ impl<'a> Body<'a> {
             spell_local(&self.local(id).name)
         }
     }
+    /// One access of a list of module state that stands in its thread-local: `text` gets the place inside it. No code
+    /// of the program runs during the access.
+    fn one_access(
+        &self,
+        place: &Place,
+        others: &[&Expr],
+        access: &str,
+        text: impl FnOnce(&str) -> String,
+    ) -> Option<String> {
+        let Root::State(item) = place.root else {
+            return None;
+        };
+        let quiet =
+            |value: &Expr| matches!(value.kind, ExprKind::Lit(_)) || value.whole_local().is_some();
+        if !self.m.in_place(item)
+            || !place.indices().all(quiet)
+            || !others.iter().copied().all(quiet)
+        {
+            return None;
+        }
+        let access = self.state_accessor(item, access);
+        let outer = self.inside.replace(true);
+        let inside = self.place_mode(place, true);
+        self.inside.set(outer);
+        Some(format!("{access}(|cn_c| {})", text(&inside)))
+    }
     fn place(&self, place: &Place) -> String {
+        if matches!(place.steps[..], [canoa_ir::Step::Index { .. }])
+            && let Some(text) = self.one_access(place, &[], "read", str::to_owned)
+        {
+            return text;
+        }
         let text = self.place_mode(place, false);
         // The block ends the borrow before other code of the statement runs.
         if self.views_state(place) {
@@ -3234,6 +3330,7 @@ impl<'a> Body<'a> {
     fn place_mode(&self, place: &Place, mutable: bool) -> String {
         let mut text = match place.root {
             Root::Local(id) => self.local_name(id),
+            Root::State(_) if self.inside.get() => "cn_c".to_owned(),
             Root::State(item) if self.state_cell(item) => {
                 if mutable {
                     format!("(*{}())", self.state_accessor(item, "change"))
@@ -5967,6 +6064,13 @@ impl<'a> Body<'a> {
                 }
             }
             Intrinsic::ArrayLength => {
+                if let ExprKind::Use { place, .. } = &arg(call, 0).kind
+                    && place.steps.is_empty()
+                    && let Some(text) =
+                        self.one_access(place, &[], "read", |list| format!("{list}.len() as i64"))
+                {
+                    return w.text(&text);
+                }
                 w.text("(");
                 self.expr(w, arg(call, 0), At::Any, Want::View);
                 w.text(").len() as i64");
@@ -6139,6 +6243,19 @@ impl<'a> Body<'a> {
                     unreachable!()
                 };
                 let values = arg(call, 1);
+                if let ExprKind::Array(parts) = &values.kind
+                    && let [canoa_ir::ArrayPart::Elem(value)] = parts.as_slice()
+                    && place.steps.is_empty()
+                    && let Type::Array(element) = self.ty(self.root_type(place.root))
+                    && let Some(text) = self.one_access(place, &[value], "write", |list| {
+                        let mut text = CodeWriter::new(UNIT);
+                        self.expected(&mut text, value, At::Any, Want::Owned, *element);
+                        let text = text.finish("".into()).text;
+                        format!("{}({list}, {text})", self.rt("push"))
+                    })
+                {
+                    return w.text(&text);
+                }
                 if let ExprKind::Array(parts) = &values.kind
                     && let [canoa_ir::ArrayPart::Elem(value)] = parts.as_slice()
                 {

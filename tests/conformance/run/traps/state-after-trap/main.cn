@@ -1,0 +1,52 @@
+// A trap in a task leaves module state whole: an append whose right side traps did not start, a list keeps its
+// values, and both take the next change (execution, section 2.2, point 5; numbers-and-text, section 11.2).
+let log = "a"
+let doc: { text: string, n: int } = { text: "d", n: 0 }
+let values: int[] = []
+
+fn piece(n: int): string {
+  if (n > 1) { trap("too big") }
+  return `${n}`
+}
+
+async fn append(n: int) {
+  log += "b"
+  doc.text += "e"
+  log += `<${piece(1)}${piece(n)}>`
+}
+
+async fn field(n: int) {
+  doc.text += `<${piece(1)}${piece(n)}>`
+}
+
+async fn store(at: int) {
+  values.push(1)
+  values[at] = 5
+}
+
+async fn load(at: int) {
+  values.push(2)
+  print(values[at])
+}
+
+export async fn main() {
+  spawn append(2)
+  await pause()
+  spawn field(3)
+  await pause()
+  spawn store(4)
+  await pause()
+  spawn load(5)
+  await pause()
+  log += "c"
+  doc.text += "f"
+  values.push(3)
+  values[0] += values[1]
+  print(`${log} ${doc.text} ${values}`)
+}
+
+async fn pause() {
+  for (const i of 0..<3) { await spawn step() }
+}
+
+async fn step() {}

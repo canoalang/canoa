@@ -635,6 +635,16 @@ impl<'a> Graph<'a> {
         called.map(|at| (CopyReason::SharedAcrossCall, at))
     }
 
+    /// Whether the statement of `node` assigns `place` next, and no code of the program runs before that.
+    pub fn assigned_next(&self, node: NodeId, place: &Path) -> bool {
+        let end = self.runs[self.run_of[node]].end;
+        self.nodes[node + 1..end]
+            .iter()
+            .take_while(|node| node.effects.is_none() && node.changes.is_empty())
+            .find(|node| !node.assigns.is_empty())
+            .is_some_and(|node| node.assigns.contains(place))
+    }
+
     /// Whether the nodes between two nodes neither act nor can trap before a read that can.
     pub fn quiet(&self, after: NodeId, before: NodeId) -> bool {
         self.run_of[after] == self.run_of[before]

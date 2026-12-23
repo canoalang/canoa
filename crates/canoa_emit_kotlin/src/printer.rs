@@ -1936,6 +1936,21 @@ impl Printer<'_> {
                 ..
             } => self.assign(w, fx, place, *op, value, *mark),
             StmtKind::Expr(expr) if self.shape(fx, expr) == Shape::Call => self.expr(w, fx, expr),
+            // The first use of a lazy cell: its value is not read, so no buffer of it is emptied.
+            StmtKind::Expr(Expr {
+                kind:
+                    ExprKind::Use {
+                        place:
+                            Place {
+                                root: Root::State(item),
+                                steps,
+                            },
+                        ..
+                    },
+                ..
+            }) if steps.is_empty() && matches!(self.state_of(*item), (None, _, true, _)) => {
+                w.text(&self.cell_text(*item));
+            }
             StmtKind::Expr(expr) => {
                 w.text("cnDiscard(");
                 self.expr(w, fx, expr);
@@ -2274,6 +2289,17 @@ impl Printer<'_> {
             }
             return w.text(")");
         }
+        // The value is ready before the write: code in it can still write into the buffer of the string.
+        if let (None, Root::State(item), [canoa_ir::Step::Field(index)]) =
+            (op, place.root, place.steps.as_slice())
+            && *self.ty(ty) == Type::String
+            && self.has_growing_field(item)
+        {
+            let field = self.growing_field(item, *index);
+            w.text(&format!("{}.store({}, ", self.cell_text(item), field.0));
+            self.value(w, fx, value, self.ty(ty));
+            return w.text(&format!(") {{ cn_r, cn_v -> cn_r.{} = cn_v }}", field.1));
+        }
         w.text(&self.access(fx, place, false));
         let Some(op) = op else {
             w.text(" = ");
@@ -2368,6 +2394,58 @@ impl Printer<'_> {
         self.ir.projected_type(ty, &place.steps)
     }
 
+    /// Whether the cell may hold text that grows in a buffer of the cell: a record of a `let` with a `string` field
+    /// (section 5.7). Each module that names the cell sees the same answer.
+    fn has_growing_field(&self, item: ItemRef) -> bool {
+        let (is_let, ty) = match item {
+            ItemRef::Own(id) => match &self.ir.items[id.index()].kind {
+                ItemKind::State(cell) => (cell.is_let, cell.ty),
+                _ => return false,
+            },
+            ItemRef::Other(id) => match self.ir.others[id].kind {
+                OtherKind::State { is_let, ty, .. } => (is_let, ty),
+                _ => return false,
+            },
+        };
+        is_let
+            && (self.ir.record_fields(ty)).is_some_and(|fields| {
+                fields
+                    .iter()
+                    .any(|field| *self.ty(field.ty) == Type::String)
+            })
+    }
+
+    /// The buffer of a string of module state, which takes the text of an append (section 5.7).
+    fn growing(&self, item: ItemRef, place: &Place) -> String {
+        let cell = self.cell_text(item);
+        let [canoa_ir::Step::Field(index)] = place.steps[..] else {
+            return format!("{cell}.text()");
+        };
+        let (part, name) = self.growing_field(item, index);
+        format!("{cell}.text({part}, {{ it.{name} }}, {{ cn_r, cn_v -> cn_r.{name} = cn_v }})")
+    }
+
+    /// The name of the buffer of a string field, and the name of the field.
+    fn growing_field(&self, item: ItemRef, index: u32) -> (String, String) {
+        let field = self
+            .ir
+            .record_field(self.state_of(item).3, index as usize)
+            .expect("record field");
+        (string_literal(&raw(field.name)), spell(field.name))
+    }
+
+    /// The use of a lazy cell with no owner: a call of its access function.
+    fn cell_text(&self, item: ItemRef) -> String {
+        self.need(CELL);
+        if let ItemRef::Other(id) = item
+            && let Some(local) = &self.ir.others[id].local_name
+        {
+            format!("{}()", self.unhidden(spell(local)))
+        } else {
+            format!("cn_get_{}()", raw(self.state_of(item).1))
+        }
+    }
+
     /// The text of a place: a lazy cell through its access function (execution, section 4.7). A read of a `Counter32`
     /// counter is `i.toLong()`.
     fn access(&self, fx: Fx<'_>, place: &Place, read: bool) -> String {
@@ -2397,20 +2475,29 @@ impl Printer<'_> {
                     let owner_text = spell(decl.local_name.as_ref().unwrap_or(&decl.name));
                     format!("{owner_text}.{}", member_spell(self.ir, owner, name))
                 }
-                (None, name, lazy, _) => {
+                (None, _, true, ty) => {
+                    let cell = self.cell_text(item);
+                    // A use of one field leaves the text that the buffers of the others hold.
+                    match place.steps.first() {
+                        Some(canoa_ir::Step::Field(index)) if self.has_growing_field(item) => {
+                            let field = self
+                                .ir
+                                .record_field(ty, *index as usize)
+                                .expect("record field");
+                            if *self.ty(field.ty) == Type::String {
+                                format!("{cell}.at({})", string_literal(&raw(field.name)))
+                            } else {
+                                format!("{cell}.raw")
+                            }
+                        }
+                        _ => format!("{cell}.value"),
+                    }
+                }
+                (None, name, false, _) => {
                     if let Root::State(ItemRef::Other(id)) = place.root
                         && let Some(local) = &self.ir.others[id].local_name
                     {
-                        let local = self.unhidden(spell(local));
-                        if lazy {
-                            self.need(CELL);
-                            format!("{local}().value")
-                        } else {
-                            local
-                        }
-                    } else if lazy {
-                        self.need(CELL);
-                        format!("cn_get_{}().value", raw(name))
+                        self.unhidden(spell(local))
                     } else {
                         self.unhidden(spell(name))
                     }
@@ -4103,7 +4190,12 @@ impl Printer<'_> {
                 let Arg::Mut(place, _) = &call.args[0] else {
                     unreachable!()
                 };
-                let out = self.access(fx, place, false);
+                let out = match place.root {
+                    Root::State(item) if *self.ty(self.place_type(fx, place)) == Type::String => {
+                        self.growing(item, place)
+                    }
+                    _ => self.access(fx, place, false),
+                };
                 self.append_into(w, fx, &out, &self.parts(Opd::Expr(arg(call, 1))));
             }
             Intrinsic::MapClear | Intrinsic::SetClear => {

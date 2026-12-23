@@ -1762,6 +1762,7 @@ fn module_state_and_isolation() {
             @MainActor var hits: Int = 0
 
             // src/state.cn:3
+            @inline(__always)
             @MainActor private func hit() -> Bool {
                 if hits >= limit {
                     return false

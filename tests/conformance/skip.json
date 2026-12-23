@@ -7,6 +7,13 @@
     "reason": "Swift places top-level private and exported module declarations in one build unit; MOD5 requires unique Swift top-level names. The runtime import-alias and top-level shadow case configures TypeScript, Rust and Kotlin."
   },
   {
+    "case": "conformance/run/traps/state-after-trap",
+    "target": "swift",
+    "kind": "unsupported",
+    "decision": "ERR3, point 5",
+    "reason": "A trap in a task always stops the process on Swift; the case reads module state after it."
+  },
+  {
     "case": "conformance/run/types/generic-import-names",
     "target": "swift",
     "kind": "unsupported",

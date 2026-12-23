@@ -6,6 +6,7 @@
 //! MOD3, MOD5, ASY3 and TGT4. Every declaration states its isolation, so the output compiles with and without
 //! `-default-isolation MainActor` (TEST3).
 
+mod inline;
 mod text;
 
 #[cfg(test)]
@@ -78,6 +79,7 @@ pub fn emit(ir: &FileIr, options: &EmitOptions) -> Output {
         uses_async: options.uses_async,
         empty_enums: &empty_enums,
         finite: &finite,
+        inlined: &inline::functions(ir),
     };
     let mut w = CodeWriter::new(INDENT);
     w.text(&header_line(&ir.source.file));
@@ -341,6 +343,7 @@ pub fn print_api(api: &FileIr) -> String {
         uses_async: false,
         empty_enums: &FxHashSet::default(),
         finite: &api.finite_values(),
+        inlined: &[],
     };
     let mut entries = Vec::new();
     for item in &api.items {
@@ -446,6 +449,8 @@ fn unhidden(name: &str) -> String {
 struct File<'a> {
     /// The attributes of the item that comes next: its first position comment takes them.
     attrs: &'a std::cell::Cell<Option<usize>>,
+    /// The items of [`inline::functions`].
+    inlined: &'a [bool],
     finite: &'a [bool],
     empty_enums: &'a FxHashSet<canoa_ir::DeclId>,
     keys: &'a [FxHashSet<u32>],
@@ -1596,6 +1601,10 @@ impl<'a> File<'a> {
         if let Some(id) = self.attrs.take() {
             for text in self.ir.items[id].attributes(Target::Swift) {
                 w.mapped(text.origin, |w| w.text(&text.text));
+                w.newline();
+            }
+            if self.inlined.get(id).is_some_and(|inlined| *inlined) {
+                w.text("@inline(__always)");
                 w.newline();
             }
         }
