@@ -10,14 +10,22 @@ use crate::never::{children_mut, expr_blocks_mut, statement_values_mut};
 /// The read-only parameters that own their argument when they are `consuming`: the function has one call in the
 /// file, and the argument is a new value or a temporary with no other use. The key is the index of the item.
 pub(super) fn taken_params(ir: &FileIr) -> FxHashMap<usize, Vec<LocalId>> {
-    let fresh = |caller: &Func, arg: &Expr| match &arg.kind {
+    // How often each caller names each of its locals, counted once: `main` can hold many of the calls.
+    let mut counts = FxHashMap::<*const Func, FxHashMap<LocalId, usize>>::default();
+    let mut fresh = |caller: &Func, arg: &Expr| match &arg.kind {
         ExprKind::Use { .. } => arg.whole_local().is_some_and(|temp| {
-            let mut uses = 0;
-            walk::each_expr(&caller.body, &mut |expr| {
-                uses += usize::from(matches!(&expr.kind,
-                    ExprKind::Use { place, .. } if place.root == Root::Local(temp)));
+            let uses = counts.entry(caller).or_insert_with(|| {
+                let mut uses = FxHashMap::default();
+                walk::each_expr(&caller.body, &mut |expr| {
+                    if let ExprKind::Use { place, .. } = &expr.kind
+                        && let Root::Local(local) = place.root
+                    {
+                        *uses.entry(local).or_default() += 1;
+                    }
+                });
+                uses
             });
-            uses == 1 && caller.locals[temp].kind == LocalKind::Temp
+            uses.get(&temp) == Some(&1) && caller.locals[temp].kind == LocalKind::Temp
         }),
         _ => true,
     };
@@ -96,8 +104,15 @@ struct Payload {
 impl Pass<'_> {
     /// `ends` holds the locals whose last use can be in `body`: no loop runs the block again before they get a value.
     fn block(&mut self, body: &mut Block, mut ends: FxHashSet<LocalId>) {
-        for at in 0..body.stmts.len() {
-            let (stmt, rest) = body.stmts[at..].split_first_mut().expect("a statement");
+        // The last statement that names each local: a walk for each question makes a long block slow.
+        let mut last_use = FxHashMap::default();
+        for (at, stmt) in body.stmts.iter_mut().enumerate() {
+            each_mention(stmt, &mut |local| {
+                last_use.insert(local, at);
+            });
+        }
+        for (at, stmt) in body.stmts.iter_mut().enumerate() {
+            let ended = |local: &LocalId| last_use.get(local).is_none_or(|last| *last <= at);
             if let StmtKind::Let { local, .. } = stmt.kind {
                 ends.insert(local);
             }
@@ -110,7 +125,7 @@ impl Pass<'_> {
                 let taken = subject
                     .whole_local()
                     .filter(|local| ends.contains(local) && !self.locals[*local].changed)
-                    .filter(|local| !rest.iter_mut().any(|stmt| mentions(stmt, *local)))
+                    .filter(ended)
                     .and_then(|local| self.arms(arms, local, subject));
                 *consumed = taken.is_some();
                 if let Some(taken) = taken {
@@ -123,15 +138,20 @@ impl Pass<'_> {
                 expr_blocks_mut(value, &mut |block| self.block(block, FxHashSet::default()));
             }
             // A branch runs one time, so a local that the statements after it do not name can end in it.
-            let last = match stmt.kind {
-                StmtKind::ForEach { .. } | StmtKind::ForRange { .. } | StmtKind::While { .. } => {
-                    FxHashSet::default()
-                }
-                _ => (ends.iter().copied())
-                    .filter(|local| !rest.iter_mut().any(|stmt| mentions(stmt, *local)))
-                    .collect(),
+            let repeats = matches!(
+                stmt.kind,
+                StmtKind::ForEach { .. } | StmtKind::ForRange { .. } | StmtKind::While { .. }
+            );
+            let blocks = blocks_mut(stmt);
+            if blocks.is_empty() {
+                continue;
+            }
+            let last: FxHashSet<_> = if repeats {
+                FxHashSet::default()
+            } else {
+                ends.iter().copied().filter(ended).collect()
             };
-            for block in blocks_mut(stmt) {
+            for block in blocks {
                 self.block(block, last.clone());
             }
         }
@@ -387,31 +407,50 @@ fn blocks_mut(stmt: &mut Stmt) -> Vec<&mut Block> {
 }
 
 fn mentions(stmt: &mut Stmt, local: LocalId) -> bool {
-    fn value(expr: &mut Expr, local: LocalId) -> bool {
-        let here = match &expr.kind {
-            ExprKind::Use { place, .. } => place.root == Root::Local(local),
-            ExprKind::Call(call) => {
-                matches!(call.callee, Callee::Local(callee) if callee == local)
-                    || call.args.iter().any(
-                        |arg| matches!(arg, Arg::Mut(place, _) if place.root == Root::Local(local)),
-                    )
-            }
-            _ => false,
-        };
-        let mut found = here;
-        expr_blocks_mut(expr, &mut |block| {
-            found |= block.stmts.iter_mut().any(|stmt| mentions(stmt, local));
-        });
-        found
-            || children_mut(expr)
-                .into_iter()
-                .any(|child| value(child, local))
+    let mut found = false;
+    each_mention(stmt, &mut |named| found |= named == local);
+    found
+}
+
+fn each_mention(stmt: &mut Stmt, f: &mut dyn FnMut(LocalId)) {
+    fn root(place: &Place, f: &mut dyn FnMut(LocalId)) {
+        if let Root::Local(local) = place.root {
+            f(local);
+        }
     }
-    matches!(&stmt.kind, StmtKind::Assign { place, .. } if place.root == Root::Local(local))
-        || statement_values_mut(stmt)
-            .into_iter()
-            .any(|expr| value(expr, local))
-        || blocks_mut(stmt)
-            .into_iter()
-            .any(|block| block.stmts.iter_mut().any(|stmt| mentions(stmt, local)))
+    fn value(expr: &mut Expr, f: &mut dyn FnMut(LocalId)) {
+        match &expr.kind {
+            ExprKind::Use { place, .. } => root(place, f),
+            ExprKind::Call(call) => {
+                if let Callee::Local(callee) = call.callee {
+                    f(callee);
+                }
+                for arg in &call.args {
+                    if let Arg::Mut(place, _) = arg {
+                        root(place, f);
+                    }
+                }
+            }
+            _ => {}
+        }
+        expr_blocks_mut(expr, &mut |block| {
+            for stmt in &mut block.stmts {
+                each_mention(stmt, f);
+            }
+        });
+        for child in children_mut(expr) {
+            value(child, f);
+        }
+    }
+    if let StmtKind::Assign { place, .. } = &stmt.kind {
+        root(place, f);
+    }
+    for expr in statement_values_mut(stmt) {
+        value(expr, f);
+    }
+    for block in blocks_mut(stmt) {
+        for stmt in &mut block.stmts {
+            each_mention(stmt, f);
+        }
+    }
 }

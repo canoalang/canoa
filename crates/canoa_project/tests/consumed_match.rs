@@ -99,3 +99,33 @@ fn a_second_call_or_a_kept_argument_leaves_the_parameter_read_only() {
         assert!(!code.contains("switch consume"), "{code}");
     }
 }
+
+/// The fastest of three Swift builds of a `main` with `count` statements that each make a value and pass it on.
+fn build_time(count: usize) -> std::time::Duration {
+    let mut functions = String::new();
+    let mut calls = String::new();
+    for index in 0..count {
+        functions.push_str(&format!(
+            "fn f{index}(xs: int[], on: bool): int {{\n  return on ? xs.length : 0\n}}\n"
+        ));
+        calls.push_str(&format!("  print(f{index}([{index}], true))\n"));
+    }
+    let source = format!("{functions}export fn main() {{\n{calls}}}\n");
+    (0..3)
+        .map(|_| {
+            let start = std::time::Instant::now();
+            assert!(!swift(&source).is_empty());
+            start.elapsed()
+        })
+        .min()
+        .expect("three runs")
+}
+
+#[test]
+fn a_long_function_takes_time_in_proportion_to_its_length() {
+    let ratio = build_time(800).as_secs_f64() / build_time(200).as_secs_f64();
+    assert!(
+        ratio < 8.0,
+        "four times the text takes {ratio:.1} times the time"
+    );
+}
