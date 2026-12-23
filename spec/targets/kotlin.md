@@ -674,6 +674,19 @@ A top-level binding is a plain binding or a lazy cell (VAL8; `../language/execut
 
 The visibility modifier of section 3.3 is written before `const val`, `val` and `var`. A use inside the declaring module goes through the cell: a read is `cn_cell_x.get("x")`, a write is `cn_cell_x.set("x", v)`. `CnCell` runs the table of `../language/execution.md`, section 4.2 (section 11.6). `<name>` in a trap line is the name of the binding as written, so each use passes it.
 
+**A string of module state that grows** (`../language/numbers-and-text.md`, section 11.2; CD-kotlin-39). The compiler of 0.1 prints the access as a function `cn_get_x()` that gives the cell after its first use, with the value in `.value`. An append to a `string` of a `let`, or to a `string` field of the record that a `let` holds, writes into a buffer of the cell, and the next read of the string stores the text of the buffer one time:
+
+| Use | Kotlin text |
+| --- | --- |
+| `log += e` | `cn_get_log().text().append(<e>)` |
+| `doc.text += e` | `cn_get_doc().text("text", { it.text }, { cn_r, cn_v -> cn_r.text = cn_v }).append(<e>)` |
+| a read of `log` or of the whole `doc` | `cn_get_log().value`, `cn_get_doc().value`: every buffer of the cell is stored first |
+| a use of `doc.text` | `cn_get_doc().at("text").text`: the buffer of this field is stored first |
+| `doc.text = e` | `cn_get_doc().store("text", <e>) { cn_r, cn_v -> cn_r.text = cn_v }`: the buffer is dropped after `e` runs |
+| a use of another field | `cn_get_doc().raw.count`: the buffers stay |
+
+A part of `e` that runs code, reads module state or can trap is ready in a local before the append, so nothing reads the string while its buffer is open.
+
 **The access property** (`../toolchain/ir.md`, section 12.5; note 51). The access to a lazy name `x` is a top-level property `cn_get_x` with a getter, and with a setter for a `let`. Another module reads it as `cn_get_x` and writes it as `cn_get_x = v`. Its visibility is the visibility of `x`. (CD-kotlin-14)
 
 ```canoa
@@ -3108,7 +3121,7 @@ A result that would hold more than 2^31 - 1 UTF-16 units throws `OutOfMemoryErro
 | Item | Signature |
 | --- | --- |
 | element and search | `cnArrAt(xs: MutableList<T>, i: Long): T?`; (i) `cnArrIncludes(xs: MutableList<T>, x: T, eq: (T, T) -> Boolean): Boolean`; (i) `cnArrIndexOf(xs: MutableList<T>, x: T, eq: (T, T) -> Boolean): Long?`, `cnArrLastIndexOf` (the same) |
-| making | `cnArrFilled(count: Long, value: T, copy: (T) -> T): MutableList<T>`, `cnArrSlice(xs: MutableList<T>, start: Long, end: Long): MutableList<T>`, `cnArrConcat(xs: MutableList<T>, others: MutableList<MutableList<T>>): MutableList<T>`, `cnArrEntries(xs: MutableList<T>): MutableList<CnTuple2<Long, T>>`, `cnArrToReversed(xs: MutableList<T>): MutableList<T>` |
+| making | `cnArrFilled(count: Long, value: T, copy: (T) -> T): MutableList<T>`, `cnListFor(source: List<*>): MutableList<T>` (an empty list with room for one value for each element of `source`, for a list that the loop after it fills with one `push` for each element), `cnArrSlice(xs: MutableList<T>, start: Long, end: Long): MutableList<T>`, `cnArrConcat(xs: MutableList<T>, others: MutableList<MutableList<T>>): MutableList<T>`, `cnArrEntries(xs: MutableList<T>): MutableList<CnTuple2<Long, T>>`, `cnArrToReversed(xs: MutableList<T>): MutableList<T>` |
 | changing | `cnArrSplice(xs: MutableList<T>, start: Long, deleteCount: Long, items: MutableList<T>): MutableList<T>`, `cnArrSwap(xs: MutableList<T>, i: Long, j: Long)` |
 | callbacks | (i) `cnArrFind(xs: MutableList<T>, f: (T, Long) -> Boolean): T?`, `cnArrFindLast` (the same), `cnArrFindIndex(xs: MutableList<T>, f: (T, Long) -> Boolean): Long?`, `cnArrFindLastIndex` (the same), `cnArrFilter(xs: MutableList<T>, f: (T, Long) -> Boolean): MutableList<T>`, `cnArrMap(xs: MutableList<T>, f: (T, Long) -> U): MutableList<U>`, `cnArrFlatMap(xs: MutableList<T>, f: (T, Long) -> MutableList<U>): MutableList<U>`, `cnArrForEach(xs: MutableList<T>, f: (T, Long) -> Unit)`, `cnArrSome(xs: MutableList<T>, f: (T, Long) -> Boolean): Boolean`, `cnArrEvery` (the same), `cnArrCount(xs: MutableList<T>, f: (T, Long) -> Boolean): Long`, `cnArrReduce(xs: MutableList<T>, f: (A, T, Long) -> A, initial: A): A` |
 | order | (i) `cnArrSort(xs: MutableList<T>, crossinline cmp: (T, T) -> Long)`, `cnArrSortBy(xs: MutableList<T>, key: (T) -> K, crossinline cmp: (K, K) -> Long)`, `cnArrToSorted(xs: MutableList<T>, crossinline cmp: (T, T) -> Long): MutableList<T>`, `cnArrMin(xs: MutableList<T>, cmp: (T, T) -> Long): T?`, `cnArrMax` (the same) |
@@ -4791,6 +4804,7 @@ Each row is a rule that closes a gap of the decisions and the foundation chapter
 | CD-kotlin-36 | A property whose accessor has the JVM name of another accessor or of a member function of its class is a `@JvmField var`. | kotlinc rejects the clash; a renamed property would change the native API. | 5.1 |
 | CD-kotlin-37 | A template as a value whose parts are texts and variables builds its text in the buffer of `cnText`, which the isolate keeps; the next call drops a buffer of more than 1,024 units. | A builder for each text is most of the garbage of a program that makes many short texts: the workload state-machine used 1.105 times the memory of the hand-written program, and 1.05 with the buffer. STR4 keeps the append chain. | 7.9 |
 | CD-kotlin-38 | A temporary whose first value has a list class has that class. | As a `MutableList<Long>` it boxed each element of a loop: tree-leaves took 1.44 times the time of the hand-written program, and 0.86 with the class. | 15.4 |
+| CD-kotlin-39 | An append to a string of module state writes into a buffer of its cell, and the next read stores the text. | A Kotlin string never changes, so `n` appends to a top-level `let` built the whole text `n` times. | 5.7 |
 
 ## 18. Problems in the decisions and chapters
 

@@ -1550,6 +1550,8 @@ The right side of `s += e` is an append position (11.3): a template is pushed pa
 
 A `String` of Rust and of Swift can grow where it is. So an append to a string that is no builder does not build the text again on these two targets: for a local or a field of a local that `e` does not name, `p += e` and `p = p + e` print the parts of `e` into `p` on Rust, and `p += e` on Swift. A string that is read between two appends, an `&` parameter and a field of a record are such places. On Kotlin, where a string never changes, each append of these builds a new string (CD-numtext-37).
 
+A string of module state, a top-level `let` or a `string` field of the record that it holds, grows in its cell on Rust, Swift and Kotlin; Kotlin keeps a buffer in the cell (`../targets/kotlin.md`, section 5.7). Each part of `e` that runs code, reads module state or can trap is ready before the append.
+
 The builder exists only for speed; its plain form is a plain string, and the plain form lands first (STR4, ROAD rule 4).
 
 ### 11.3 Append forms
