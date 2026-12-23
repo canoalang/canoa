@@ -1072,6 +1072,7 @@ impl<'a> File<'a> {
                     consuming: &[],
                     constants: &Default::default(),
                     taken: &Default::default(),
+                    ranges: &Default::default(),
                 };
                 body.block(w, block);
                 w.text(")");
@@ -1096,6 +1097,7 @@ impl<'a> File<'a> {
                     consuming: &[],
                     constants: &Default::default(),
                     taken: &Default::default(),
+                    ranges: &Default::default(),
                 };
                 body.expr(w, init);
             }
@@ -1925,6 +1927,7 @@ impl<'a> File<'a> {
                 consuming: &consuming,
                 constants: &Default::default(),
                 taken: &Default::default(),
+                ranges: &canoa_ir::split_ranges(&f.body, &f.locals),
             };
             if f.calls_native() {
                 return self.native_body(w, f, &body);
@@ -2064,6 +2067,7 @@ impl<'a> File<'a> {
                 consuming: &[],
                 constants: &Default::default(),
                 taken: &Default::default(),
+                ranges: &Default::default(),
             };
             let converted = |p: &canoa_ir::Param| {
                 let local = &f.locals[p.local];
@@ -2177,6 +2181,7 @@ impl<'a> File<'a> {
                     consuming: &[],
                     constants: &Default::default(),
                     taken: &Default::default(),
+                    ranges: &Default::default(),
                 };
                 body.block(w, block);
                 w.text(")");
@@ -2228,6 +2233,7 @@ impl<'a> File<'a> {
                         consuming: &[],
                         constants: &Default::default(),
                         taken: &Default::default(),
+                        ranges: &Default::default(),
                     };
                     body.expr(w, init);
                 }
@@ -2372,6 +2378,8 @@ struct Body<'a> {
     constants: &'a std::cell::RefCell<canoa_base::FxHashSet<LocalId>>,
     /// The parts that the arms of a consumed `match` took over.
     taken: &'a std::cell::RefCell<canoa_base::FxHashSet<LocalId>>,
+    /// The lists of `split` that keep ranges of their text (section 7.8).
+    ranges: &'a canoa_ir::SplitRanges,
 }
 
 impl<'a> Body<'a> {
@@ -2516,6 +2524,12 @@ impl<'a> Body<'a> {
     fn stmts(&self, w: &mut CodeWriter, block: &Block) {
         let mut i = 0;
         while let Some(stmt) = block.stmts.get(i) {
+            if let StmtKind::Let { local, .. } = &stmt.kind
+                && self.ranges.moved.contains_key(local)
+            {
+                i += 1;
+                continue;
+            }
             w.newline();
             if let Some(window) =
                 canoa_ir::map_update(&block.stmts[i..], self.locals, &self.file.ir.types)
@@ -2531,6 +2545,8 @@ impl<'a> Body<'a> {
                 && let Some(size) =
                     canoa_ir::walk::filled_from(&block.stmts[i..], &self.file.ir.types)
                 && let Some(size) = size.whole_local()
+                && let (size, false) = (self.ranges.list(size))
+                    .map_or((size, false), |(list, range)| (list, range.cursor))
             {
                 w.newline();
                 w.text(&format!(
@@ -2676,6 +2692,11 @@ impl<'a> Body<'a> {
                 if let Some(label) = label {
                     w.text(&format!("{}: ", self.label(*label)));
                 }
+                if let Some((list, range)) =
+                    (over.whole_local()).and_then(|local| self.ranges.list(local))
+                {
+                    return self.range_loop(w, *local, list, range, body);
+                }
                 if matches!(kind, canoa_ir::LoopKind::Mut(canoa_ir::MutPass::InPlace)) {
                     let ExprKind::Use { place, .. } = &over.kind else {
                         unreachable!("mutable array place")
@@ -2776,6 +2797,9 @@ impl<'a> Body<'a> {
             return;
         }
         if let Some(init) = init {
+            if let Some(&range) = self.ranges.lists.get(&id) {
+                return self.range_list(w, id, range, init);
+            }
             self.known(id, init);
         }
         let binding = if local.changed { "var" } else { "let" };
@@ -2791,6 +2815,102 @@ impl<'a> Body<'a> {
             }
             None => w.text(&format!("{binding} {name}: {ty}")),
         }
+    }
+
+    /// The bytes of the text of a list that keeps ranges (section 7.8).
+    fn range_text(&self, list: LocalId) -> String {
+        format!("cn_u{}", list.index())
+    }
+
+    /// The `let` of a `split` that keeps ranges: the bytes, unless an outer list owns them, then the list or the
+    /// cursor.
+    fn range_list(&self, w: &mut CodeWriter, id: LocalId, range: canoa_ir::RangeList, init: &Expr) {
+        let ExprKind::Call(call) = &init.kind else {
+            unreachable!("a call of `split`")
+        };
+        let (text, bytes) = (arg(call, 0), self.range_text(range.text));
+        if range.text == id {
+            w.text(&format!("let {bytes} = CnText("));
+            self.expr(w, text);
+            w.text(")");
+            w.newline();
+        }
+        let (binding, form) = match range.cursor {
+            true => ("var", "CnParts"),
+            false => ("let", "CnPartList"),
+        };
+        w.text(&format!("{binding} {} = {form}({bytes}, ", self.local(id)));
+        if range.text == id {
+            w.text(&format!("{bytes}.all"));
+        } else {
+            self.range(w, text);
+        }
+        w.text(", ");
+        self.expr(w, arg(call, 1));
+        w.text(")");
+    }
+
+    /// A loop over a list that keeps ranges. A variable with more than one use as a `String` is built one time.
+    fn range_loop(
+        &self,
+        w: &mut CodeWriter,
+        part: LocalId,
+        list: LocalId,
+        range: canoa_ir::RangeList,
+        body: &Block,
+    ) {
+        let (over, name, bytes) = (
+            self.local(list),
+            self.local(part),
+            self.range_text(range.text),
+        );
+        let string = !self.locals[part].unused && !self.ranges.parts.contains_key(&part);
+        let bound = match (self.locals[part].unused, string) {
+            (true, _) => "_",
+            (_, true) => "cn_p",
+            _ => &name,
+        };
+        if range.cursor {
+            w.text(&format!("while let {bound} = {over}.next({bytes}) {{"));
+        } else {
+            let index = if bound == "_" { "_" } else { "cn_p" };
+            w.text(&format!(
+                "for {index} in Swift.stride(from: 0, to: {over}.count, by: 1) {{"
+            ));
+        }
+        w.indented(|w| {
+            let from = if range.cursor {
+                "cn_p".into()
+            } else {
+                format!("{over}[cn_p]")
+            };
+            if string {
+                w.newline();
+                w.text(&format!("let {name}: String = {bytes}.string({from})"));
+            } else if !range.cursor && bound != "_" {
+                w.newline();
+                w.text(&format!("let {name} = {from}"));
+            }
+            self.stmts(w, body);
+        });
+        w.newline();
+        w.text("}");
+    }
+
+    /// The range that `e` reads, in a form that takes one.
+    fn range(&self, w: &mut CodeWriter, e: &Expr) {
+        let ExprKind::Use { place, .. } = &e.kind else {
+            unreachable!("a part of a list")
+        };
+        w.text(&self.place(place).0);
+    }
+
+    /// The bytes of the range that `operand` reads.
+    fn range_of(&self, operand: Operand<'_>) -> Option<String> {
+        let Operand::Expr(e) = operand else {
+            return None;
+        };
+        self.ranges.part(e).map(|list| self.range_text(list))
     }
 
     /// `v = e`, and `v op= e` as `v = <the form of v op e>` (rule 5 of section 6).
@@ -2886,6 +3006,11 @@ impl<'a> Body<'a> {
     }
 
     fn expr_text(&self, w: &mut CodeWriter, e: &Expr) {
+        if let Some(list) = self.ranges.part(e) {
+            w.text(&format!("{}.string(", self.range_text(list)));
+            self.range(w, e);
+            return w.text(")");
+        }
         match &e.kind {
             ExprKind::Foreign(_) | ExprKind::ToCanoa(_) => {
                 unreachable!("V9: a foreign value is only on TypeScript")
@@ -3450,6 +3575,40 @@ impl<'a> Body<'a> {
         b: Operand,
     ) {
         let ty = self.ty(ty);
+        if *ty == Type::String && !matches!(op, BinOp::Add) {
+            // One side can be a range: `b op a` reads the order the other way.
+            let (range, other, turned) = match self.range_of(a) {
+                None => (self.range_of(b), a, true),
+                bytes => (bytes, b, false),
+            };
+            if let Some(bytes) = range
+                && let Operand::Expr(part) = if turned { b } else { a }
+            {
+                let order = !matches!(op, BinOp::Eq | BinOp::Ne);
+                w.text(match op {
+                    BinOp::Eq => "",
+                    BinOp::Ne => "!",
+                    _ => "(",
+                });
+                let name = if order { "compare" } else { "equals" };
+                w.text(&format!("{bytes}.{name}("));
+                self.range(w, part);
+                w.text(", ");
+                self.operand(w, other, Class::Other);
+                w.text(")");
+                if order {
+                    let op = match (op, turned) {
+                        (BinOp::Lt, true) => BinOp::Gt,
+                        (BinOp::Le, true) => BinOp::Ge,
+                        (BinOp::Gt, true) => BinOp::Lt,
+                        (BinOp::Ge, true) => BinOp::Le,
+                        _ => op,
+                    };
+                    w.text(&format!(" {} 0)", comparison(op)));
+                }
+                return;
+            }
+        }
         match (ty, op) {
             (Type::Int, BinOp::Add) => match mark.proof {
                 Proof::Checked if mark.in_index => self.call_form(w, "cnIdxCheckedAdd", &[a, b]),
@@ -3671,6 +3830,29 @@ impl<'a> Body<'a> {
         args: &[Operand],
         result: TypeId,
     ) {
+        if canoa_ir::reads_range(key)
+            && let Some(bytes) = args.first().and_then(|part| self.range_of(*part))
+        {
+            let name = match key {
+                Intrinsic::IntParse => "int",
+                Intrinsic::FloatParse => "float",
+                Intrinsic::StringCount => "count",
+                Intrinsic::StringIsEmpty => {
+                    self.range(w, arg(call, 0));
+                    return w.text(".isEmpty");
+                }
+                Intrinsic::StringIncludes => "includes",
+                Intrinsic::StringStartsWith => "startsWith",
+                _ => "endsWith",
+            };
+            w.text(&format!("{bytes}.{name}("));
+            self.range(w, arg(call, 0));
+            for other in &args[1..] {
+                w.text(", ");
+                self.operand(w, *other, Class::Other);
+            }
+            return w.text(")");
+        }
         match key {
             Intrinsic::ArrayJoin => {
                 let Type::Array(element) = self.ty(arg(call, 0).ty) else {

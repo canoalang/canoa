@@ -1,0 +1,23 @@
+0000<>=falsetrue1 0000><=falsetrue1 0001<>=falsetrue0 1010><=falsetrue3 0110><=falsetrue3 
+1010><=falsetrue2 0000<>=falsetrue4 1110=<=truefalse1 0001<>=falsetrue0 
+1110><=falsetrue2 1111=<=truefalse0 1110><=falsetrue1 1111=<=truefalse0 
+0001<>=falsetrue0 0001<>=falsetrue0 1110=<=truefalse1 
+1111=<=truefalse0 
+1002 18014398509482996 6
+1 1 é
+4 4 é
+5 5 é
+12 12 é
+13 13 é
+21 21 é
+100 100 é
+clé:1.5
+b:-1
+:2
+é|é|b|b
+pp|qp
+4 a,b,aa,é,c
+x 3
+other ü
+2
+gonegoeAcA

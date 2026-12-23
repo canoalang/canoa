@@ -1,0 +1,154 @@
+// The range form of `split` on Swift (swift.md 7.8): each read that takes a range gives the answer of the string,
+// for text that is not ASCII, empty parts and more parts than the list holds in place, and a part that escapes one
+// time, more than one time, in a loop or in a closure is the same string.
+type Row = { key: string, value: float }
+
+fn reads(text: string, separator: string, probe: string): string {
+  let out = ""
+  for (const part of text.split(separator)) {
+    const tests = [part.startsWith(probe), part.endsWith(probe), part.includes(probe), part.isEmpty]
+    const order = part < probe ? "<" : part > probe ? ">" : "="
+    const turned = probe <= part ? "<=" : probe >= part ? ">=" : "?"
+    out += `${tests.map((t) => t ? "1" : "0").join("")}${order}${turned}${part == probe}${probe != part}${part.count()} `
+  }
+  return out
+}
+
+fn sums(text: string): string {
+  let ints = 0
+  let floats = 0.0
+  let bad = 0
+  for (const line of text.split("\r\n")) {
+    const f = line.split("::")
+    for (const i of 0..<f.length) {
+      const n = int.parse(f[i])
+      const x = float.parse(f[i])
+      ints += (n ?? 0) % 1000
+      floats += x ?? 0.0
+      bad += n == null && x == null ? 1 : 0
+    }
+  }
+  return `${ints} ${floats} ${bad}`
+}
+
+fn long(count: int): string {
+  const parts = Array.filled(count, "é").join("-").split("-")
+  let same = 0
+  for (const i of 0..<parts.length) {
+    same += parts[i] == "é" ? 1 : 0
+  }
+  return `${parts.length} ${same} ${parts[parts.length - 1]}`
+}
+
+fn rows(text: string): Row[] {
+  let out: Row[] = []
+  for (const line of text.split("\n")) {
+    if (line.startsWith("#") || line.isEmpty) {
+      continue
+    }
+    const f = line.split("=")
+    if (f.length != 2) {
+      break
+    }
+    out.push({ key: f[0], value: float.parse(f[1]) ?? -1.0 })
+  }
+  return out
+}
+
+fn twice(text: string): string[] {
+  const f = text.split(",")
+  let out: string[] = []
+  for (const _ of 0..<2) {
+    out.push(f[0])
+  }
+  out.push(f[1])
+  out.push(f[1])
+  return out
+}
+
+fn readers(text: string): (() => string)[] {
+  let out: (() => string)[] = []
+  const f = text.split(",")
+  for (const part of text.split(",")) {
+    out.push(() => `${part}${f[0]}`)
+  }
+  return out
+}
+
+fn grid(text: string): string {
+  let out: string[] = []
+  const lines = text.split("\n")
+  for (const round of 0..<2) {
+    for (const line of lines) {
+      const cells = line.split(line.startsWith("a") ? "|" : ";")
+      if (cells.length > round && cells[round] != "") {
+        out.push(cells[round])
+      }
+    }
+  }
+  return `${lines.length} ${out.join(",")}`
+}
+
+fn cut(text: string): string {
+  const parts = text.split(",")
+  const inner = parts[1].split(parts[0])
+  match (inner[0]) {
+    "x" => {
+      return `x ${inner.length}`
+    }
+    _ => {
+      return `other ${inner[inner.length - 1]}`
+    }
+  }
+}
+
+fn named(text: string, name: string): int {
+  let found = 0
+  outer: for (const line of text.split("\n")) {
+    for (const word of line.split(" ")) {
+      if (word == name) {
+        found += 1
+        continue outer
+      }
+      if (word == "stop") {
+        break outer
+      }
+    }
+  }
+  return found
+}
+
+export fn main() {
+  print(reads("a,b,,abc,cab", ",", "ab"))
+  print(reads("é😀, e\u{301} ,é,", ",", "é"))
+  print(reads("ab😀😀c😀", "😀", ""))
+  print(reads("aaaaa", "aa", "a"))
+  print(reads("", "x", ""))
+  print(sums("1::-2::3.5\r\n::x::9007199254740991\r\n9007199254740992::-::+1::NaNx::1e3\r\n-0::00012::12é"))
+  for (const n of [1, 4, 5, 12, 13, 21, 100]) {
+    print(long(n))
+  }
+  for (const row of rows("# é\nclé=1.5\n\nb=x\n=2\nend\nc=3")) {
+    print(`${row.key}:${row.value}`)
+  }
+  print(twice("é,b").join("|"))
+  print(readers("p,q").map((read) => read()).join("|"))
+  print(grid("a|é\nb;c;d\n\naa||"))
+  print(cut("-,x-y-z"))
+  print(cut("-,é-ü"))
+  print(named("a b\nstopped b b\nc stop b\nb", "b"))
+  print(changing("ab-c-ad"))
+}
+
+fn changing(start: string): string {
+  let text = start
+  const parts = text.split("-")
+  text = "gone"
+  for (const part of text.trim().split("n")) {
+    text += part
+  }
+  for (const part of parts) {
+    text += part.startsWith("a") ? "A" : part
+  }
+  return text
+}

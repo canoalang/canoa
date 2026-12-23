@@ -1,4 +1,4 @@
-//! The view form of `split` on Rust and Swift (rust.md row 131 and section 4.4, swift.md row 128; conflict C19):
+//! The view form of `split` on Rust and Swift (rust.md row 131 and section 4.4, swift.md section 7.8; conflict C19):
 //! the parts of a list that is only iterated, indexed and measured stay views of the text. The cut of a string
 //! (`trim`, `slice`, `before`, ...) that a local holds is such a part too, while its text stays as it is.
 use canoa_base::{FxHashMap, FxHashSet, IdVec};
@@ -17,6 +17,8 @@ pub struct SplitViews {
     /// Each temporary of `s.splitOnce(t)` or `s.splitOnce(t)!` that is only tested for `null` and read by element:
     /// a pair of parts.
     pub pairs: FxHashSet<LocalId>,
+    /// Each temporary that only takes over a list for its `for`, with the list (`copied_views`).
+    pub moved: FxHashMap<LocalId, LocalId>,
     /// The locals that each view borrows its text from.
     texts: FxHashMap<LocalId, Vec<LocalId>>,
 }
@@ -86,7 +88,19 @@ impl SplitViews {
 }
 
 pub fn split_views(body: &Block, locals: &IdVec<LocalId, Local>) -> SplitViews {
-    let mut found = Found::default();
+    views(body, locals, false)
+}
+
+/// The lists that would be in the view form if each one had its own copy of the text: any text will do.
+pub(crate) fn copied_views(body: &Block, locals: &IdVec<LocalId, Local>) -> SplitViews {
+    views(body, locals, true)
+}
+
+fn views(body: &Block, locals: &IdVec<LocalId, Local>, copied: bool) -> SplitViews {
+    let mut found = Found {
+        locals: copied.then_some(locals),
+        ..Found::default()
+    };
     found.block(body);
     let mut views = SplitViews::default();
     // The values come in the order of the text, so the parts of an outer list are known before an inner one.
@@ -96,7 +110,9 @@ pub fn split_views(body: &Block, locals: &IdVec<LocalId, Local>) -> SplitViews {
             continue;
         }
         let texts = found.texts(&views, locals, value);
-        if (texts.as_ref()).is_some_and(|texts| !texts_stay(after, local, texts)) {
+        if !(copied && is_split(value))
+            && (texts.as_ref()).is_some_and(|texts| !texts_stay(after, local, texts))
+        {
             continue;
         }
         let stable = |value: &Expr| match &value.kind {
@@ -122,7 +138,7 @@ pub fn split_views(body: &Block, locals: &IdVec<LocalId, Local>) -> SplitViews {
             ExprKind::Call(call) if is_split(value) => {
                 let (uses, viewed) = found.uses.get(&local).copied().unwrap_or_default();
                 if uses != viewed
-                    || !(call.args.iter()).all(|arg| arg.as_value().is_some_and(stable))
+                    || !copied && !(call.args.iter()).all(|arg| arg.as_value().is_some_and(stable))
                 {
                     continue;
                 }
@@ -161,6 +177,7 @@ pub fn split_views(body: &Block, locals: &IdVec<LocalId, Local>) -> SplitViews {
             }
         }
     }
+    views.moved = found.names;
     views
 }
 
@@ -331,6 +348,9 @@ fn value_places(value: &Expr, visit: &mut dyn FnMut(&Place, Access)) {
 
 #[derive(Default)]
 struct Found<'b> {
+    /// The locals of the body, when a temporary that takes over a list stands for it.
+    locals: Option<&'b IdVec<LocalId, Local>>,
+    names: FxHashMap<LocalId, LocalId>,
     /// Each `let` with its value and the statements of its block after it.
     values: Vec<(LocalId, &'b Expr, &'b [Stmt])>,
     /// The uses of each local, and how many of them are a view use: a `for` over it, an index, an element,
@@ -410,6 +430,11 @@ impl<'b> Found<'b> {
     }
 
     fn used(&mut self, local: LocalId, view: bool) {
+        // A use of the temporary that is not its loop keeps the list as it is.
+        let (local, view) = match self.names.get(&local) {
+            Some(list) => (*list, false),
+            None => (local, view),
+        };
         let uses = self.uses.entry(local).or_default();
         uses.0 += 1;
         uses.1 += usize::from(view);
@@ -423,6 +448,20 @@ impl<'b> Found<'b> {
                     init: Some(init),
                 } => {
                     self.values.push((*local, init, &block.stmts[index + 1..]));
+                    if let Some(locals) = self.locals
+                        && locals[*local].kind == LocalKind::Temp
+                        && !locals[*local].changed
+                        && let ExprKind::Use {
+                            how: Use::Store(StoreMark::Move),
+                            ..
+                        } = &init.kind
+                        && let Some(list) = init.whole_local()
+                        && (self.values.iter())
+                            .any(|(local, value, _)| *local == list && is_split(value))
+                    {
+                        self.names.insert(*local, list);
+                        continue;
+                    }
                     if let ExprKind::Use { place, .. } = &init.kind
                         && is_alias(init)
                     {
@@ -456,6 +495,7 @@ impl<'b> Found<'b> {
                     if let Root::Local(list) = place.root
                         && place.steps.is_empty()
                     {
+                        let list = self.names.get(&list).copied().unwrap_or(list);
                         self.loops.push((list, *part, *kind == LoopKind::Consume));
                         self.used(list, true);
                         self.places(place);
