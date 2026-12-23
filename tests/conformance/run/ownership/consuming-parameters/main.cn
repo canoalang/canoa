@@ -1,0 +1,126 @@
+// An owned parameter that the body reads again (swift.md, section 5.5): a concat, a spread, a `split`, an optional
+// that the body reads through its test, both sides of `??`, a `match` of an optional, tests of the variants of a
+// generic enum, and `null` as the only argument that names a type parameter.
+type Pair<T> = { a: T, b: T }
+
+enum Step<T> { Go(to: T), Skip(over: T?, count: int), Stop }
+
+fn lists(p: int[]): int[][] {
+  const q = p
+  const all = [q, p.concat(p), [...p, 5], [6, ...p, ...p]]
+  return [...all, p]
+}
+
+fn generic<T>(p: T[], more: bool): T[][] {
+  const q = p
+  let v = p
+  v.push(...p)
+  return [q, p, v, p.concat(p), [...p, p[0]], more ? p : q]
+}
+
+fn optional<T>(p: T?, on: bool): T[] {
+  let out: T[] = []
+  const all = p
+  if (p != null) {
+    for (const _ of 0..<2) {
+      out.push(p)
+    }
+    const a = p
+    const b = on ? p : a
+    if (on && out.length > 0) {
+      out.push(b, p)
+    }
+    out.push(all ?? p)
+  }
+  return out
+}
+
+fn records<T>(p: Pair<T>?, q: Pair<T>?): Pair<T>[] {
+  const all = [p, q]
+  if (p == null || q == null) {
+    return []
+  }
+  const x = p
+  const y = p
+  const z = p.a
+  return [x, y, { a: z, b: p.b }, { ...q, a: p.a }, q, all[0] ?? q]
+}
+
+fn inside(p: Pair<string>?, q: int[]?): string {
+  const c = p
+  const d = q
+  if (p == null || q == null) {
+    return `${c == null} ${d == null}`
+  }
+  return p.a + p.b + `${q[0]} ${q.length}`
+}
+
+fn cut(p: string): string {
+  const c = p
+  const parts = p.split(",")
+  return `${parts.length} ${parts[0]} ${c} ${p}`
+}
+
+fn first<T>(p: T?, other: T?): T[] {
+  const c = p
+  const x = p ?? other
+  if (c != null && x != null && p != null) {
+    return [c, x, p]
+  }
+  return []
+}
+
+fn shown<T extends Display>(p: T?): string {
+  const c = p
+  const text = match (p) { null => "null", v => `<${v}>` }
+  return `${text} ${c == null} ${p == null}`
+}
+
+fn fallback(p: int[], k: int[]?): int[] {
+  const c = p
+  print(c)
+  return k ?? p
+}
+
+fn steps<T>(step: Step<T>, other: T): T[] {
+  const kept = step
+  match (step) {
+    .Go(to) => {
+      return [to, other]
+    }
+    .Skip(over, count) => {
+      const again = over
+      if (over == null) {
+        return [other]
+      }
+      return count > 0 ? [over, again ?? other] : [again ?? over]
+    }
+    .Stop => {
+      return kept is .Stop ? [] : [other]
+    }
+  }
+}
+
+export fn main() {
+  print(lists([1, 2]))
+  print(generic(["a"], true))
+  print(generic([[1]], false))
+  print(optional([1], true))
+  print(optional("a", false))
+  print(optional<int>(null, true))
+  print(records({ a: "a", b: "b" }, { a: "c", b: "d" }))
+  print(records<int>(null, null))
+  print(inside({ a: "a", b: "b" }, [7, 8]))
+  print(inside(null, [7]))
+  print(cut("a,b"))
+  print(first("a", null))
+  print(first<int>(null, 2))
+  print(shown("a"))
+  print(shown<int>(null))
+  print(fallback([1], null))
+  print(steps(Step.Go("a"), "b"))
+  print(steps(Step.Skip([1], 1), [2]))
+  print(steps(Step.Skip([1], 0), [2]))
+  print(steps<string>(.Skip(null, 0), "b"))
+  print(steps<string>(.Stop, "b"))
+}

@@ -619,7 +619,7 @@ extension Counter {
 | --- | --- |
 | read-only `x: T` | `_ x: T` |
 | `&x: T` | `_ x: inout T`; a call passes `&p` |
-| owned (the fact of VAL5: the body stores the whole parameter on every path) | `_ x: consuming T` (TGT4) |
+| owned (the fact of VAL5: the body stores the whole parameter on every path) | `_ x: consuming T` (TGT4); `_ x: T` for a value that holds an `indirect` case and for an optional that the body reads through `x!`, because swiftc 6.4.2 stops in its move checker for them |
 | `x?: T` | `_ x: T? = nil` (rule 3) |
 | `x: T = d` | `_ x: T = <d>` (rule 3); `<d>` is the native default of `ParamDefault::native`: `lit` printed by section 7.2, or the call `cn_default_<func>_<i>()` (`../toolchain/ir.md`, sections 10.2.6 and 12.4) |
 | `...xs: T[]` | `_ xs: [T]`; a call passes `[a, b]` (no Swift variadic) |
@@ -1719,6 +1719,22 @@ extension Optional {
 - **`print(e)`** prints `cnPrint { (cn_o: inout CnWriter) in <the parts of e into cn_o> }` (`../language/numbers-and-text.md`, section 13.2); section 11.3 gives the buffer. With one part, the closure stands on one line: `cnPrint { (cn_o: inout CnWriter) in cn_o.write(text) }`. With more parts, each part is one statement on its own line inside the closure, and `}` stands on its own line (section 15.2). (CD-swift-39)
 - **`TextWriter`.** `TextWriter()` prints `CnWriter()`; `w.write(x)` writes the parts of `x` into `w`; `w.toString()` prints `w.toString()` (a copy) or, with `consuming`, `(consume w).finish()` (the last use of `w`; it copies the bytes too, STR4, and releases a long buffer part by part while it copies) (`../language/numbers-and-text.md`, section 11.4).
 
+### 7.8 `split` as byte ranges
+
+A list of `split` keeps its parts as pairs of byte offsets into one copy of the text, and builds no `[String]`, when all of these hold (conflict C19; CD-swift-45):
+
+- the uses of the list are those of the view form (`rust.md`, row 131); the text can be any value, because its bytes are copied;
+- no part is read in a closure that can outlive the text or run more than one time;
+- no part would become a `String` more than one time in a run: a list whose parts escape in two places, or in a loop inside, keeps the `[String]`.
+
+The printed forms are:
+
+- **The text:** `let cn_u<n> = CnText(s')`, which owns the bytes. The parts of a part use the bytes of the outer list.
+- **A list that one `for` consumes:** `var xs = CnParts(cn_u<n>, cn_u<n>.all, t')` and `while let x = xs.next(cn_u<n>) { ... }`. The parts are found one by one.
+- **Every other list:** `let xs = CnPartList(cn_u<n>, cn_u<n>.all, t')`, which an index, `length` and a `for` read.
+
+A comparison, `int.parse`, `float.parse`, `count`, `isEmpty`, `includes`, `startsWith` and `endsWith` read the range itself. Every other use builds the `String` of the part there. An empty separator traps `invalid argument`, as in `cnStrSplit`.
+
 ## 8. Numbers
 
 ### 8.1 The mapping
@@ -1897,10 +1913,10 @@ nonisolated private func save(_ doc: consuming Doc) -> Doc {
 4. **A consumed `match`** prints `switch consume doc` with the arm `case .cnMoved: cnUnreachable()` when the enum has the hidden case. The parameter is `consuming` because the body stores it (owned). A pass of `legalize` for Swift decides the form (`../toolchain/ir.md`, section 11.4). A `match` statement takes it when all of these hold, and else its bindings are views or copies:
    - the subject is a whole local or an owned parameter of a function that is not `public`, nothing changes it, and the `match` is its last use;
    - a read-only parameter counts as owned, and becomes `consuming`, when its function is private, not recursive and not a method, the file names the function one time, in a call from a function that is not recursive, and the argument is a new value or a temporary with no other use: no one else can read the argument after the call (CD-swift-44);
-   - the enum is not `Result`, and no arm has a guard or an or-pattern;
+   - the enum is not `Result`, no arm has a guard or an or-pattern, and no arm changes one of its bindings;
    - in some arm a part that is not plain moves out of the payload.
 
-   A binding that the arm changes is `var`, and every other one is `let`. A part that moves on its last use prints `consume`, as an owned parameter does. An arm that uses the whole subject (`return doc`) binds every field of its variant and builds the variant again.
+   Each binding is `let`. A part that moves on its last use prints `consume`, as an owned parameter does. An arm that uses the whole subject (`return doc`) binds every field of its variant and builds the variant again.
 
 The text above was compiled and run in both isolation modes (section 16).
 
@@ -2500,7 +2516,7 @@ Each row is one key of `@intrinsic` (`../language/prelude-and-std.md`), in the o
 | 125 | `string.includes` | `cnStrIncludes(s', t')` |
 | 126 | `string.startsWith` | `cnStrStartsWith(s', t')` |
 | 127 | `string.endsWith` | `cnStrEndsWith(s', t')` |
-| 128 | `string.split` | `cnStrSplit(s', t')` |
+| 128 | `string.split` | the range form of section 7.8 when the list meets its conditions; else `cnStrSplit(s', t')` |
 | 129 | `string.lines` | `cnStrLines(s')` |
 | 130 | `string.trim` | `String(cnStrTrim(s'))`; in append position the call alone (as row 122) |
 | 131 | `string.trimStart` | `String(cnStrTrimStart(s'))`; in append position the call alone. This conversion builds the new value of a result that is not `@view`. It is not a copy of VAL9 (STD2). |
@@ -2623,7 +2639,7 @@ The lab numbers come from the decisions. The numbers marked "here" were measured
 | `cnIntAdd`, `cnIndex` | two compares and a branch each; the interval proof removes them (`In32`, `In53`, `Index`) | `../language/numbers-and-text.md`, section 3.4 |
 | `print` | one append to the buffer for each line; one `write` for each 64 KiB, or for each line at a terminal | section 11.3 |
 | the text of a `float` | one `description` and its layout | section 8.3 |
-| `split` (row 128) | `text-scan` at n = 2,000: 11.0 times the hand-written Swift with the `[String]` of `cnStrSplit` before `cnSplitParts` (median of three runs on a host that is not qualified). At n = 1,000 the program takes 0.89 s with that `[String]`, 0.71 s with the `[String]` of `cnSplitParts`, and 1.05 s with parts as `Substring` views (alternative (a) of conflict C19, 13.0 times at n = 2,000): a `Substring` part checks that its bounds are on scalar boundaries and holds a counted reference to the text, while a part of up to 15 bytes is a small `String` with neither; so Swift keeps the `[String]` | C19, 2026-12-21 |
+| `split` (row 128) | `text-scan` at n = 2,000: 11.0 times the hand-written Swift with the `[String]` of `cnStrSplit` before `cnSplitParts` (median of three runs on a host that is not qualified). At n = 1,000 the program takes 0.89 s with that `[String]`, 0.71 s with the `[String]` of `cnSplitParts`, and 1.05 s with parts as `Substring` views (alternative (a) of conflict C19, 13.0 times at n = 2,000): a `Substring` part checks that its bounds are on scalar boundaries and holds a counted reference to the text, while a part of up to 15 bytes is a small `String` with neither; so Swift keeps the `[String]` where a part is stored, and reads the other parts as byte ranges (section 7.8), which count no reference | C19, 2026-12-21 |
 
 Whole-module optimization matters for the runtime: SwiftPM release builds use it (`-c release`), and a build with plain `swiftc` should pass `-wmo`. The output stays correct without it.
 
@@ -4990,6 +5006,7 @@ The R5 checks below extend the table above; the rulings record the complete sour
 | CD-swift-42 | A template value whose holes are all `string` and `int` values, none of them a call with `Call::append` or of an `RtOp` and none holding a `Lambda`, is a string literal with interpolation `\(e')`; every other template value is a builder (`../toolchain/ir.md`, row 18, CD-ir-47). The owner chose the interpolation of `string` and `int` holes on 2026-12-21 (conflict C22 of `../../tests/diagnostics/conflicts/README.md`). | 7.7 |
 | CD-swift-43 | A small function that uses module state, and the one call of a function with an `&` parameter, print `@inline(__always)`, so that one exclusivity check or one test of the owner of a list covers a loop. | 5.7 |
 | CD-swift-44 | A read-only parameter of a function with one call, whose argument is a new value, is `consuming` when a `match` takes it over. | 9 |
+| CD-swift-45 | A `split` whose parts are only read, or become a `String` at most one time each, keeps byte ranges of one copy of the text. | 7.8 |
 
 ## 18. Problems found in decisions and chapters
 

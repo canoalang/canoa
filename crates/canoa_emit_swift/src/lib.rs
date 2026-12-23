@@ -612,11 +612,14 @@ impl<'a> File<'a> {
     }
 
     /// Whether the parameter prints `consuming` (TGT4). swiftc 6.4.2 stops with an assertion in its move
-    /// checker for a `consuming` value that holds an `indirect` case, so such a parameter is borrowed.
+    /// checker for a `consuming` value that holds an `indirect` case, and for a `consuming` optional that the body
+    /// reads through `p!`. So such a parameter is borrowed.
     fn consuming(&self, f: &Func, param: &canoa_ir::Param) -> bool {
+        let ty = f.locals[param.local].ty;
         param.mode == ParamMode::Owned
             && f.vis != Vis::Public
-            && !self.holds_indirect(f.locals[param.local].ty, &mut Vec::new())
+            && !(matches!(self.ty(ty), Type::Optional(_)) && unwraps(&f.body, param.local))
+            && !self.holds_indirect(ty, &mut Vec::new())
     }
 
     fn holds_indirect(&self, ty: TypeId, seen: &mut Vec<TypeId>) -> bool {
@@ -1073,6 +1076,7 @@ impl<'a> File<'a> {
                     constants: &Default::default(),
                     taken: &Default::default(),
                     ranges: &Default::default(),
+                    late: false,
                 };
                 body.block(w, block);
                 w.text(")");
@@ -1098,6 +1102,7 @@ impl<'a> File<'a> {
                     constants: &Default::default(),
                     taken: &Default::default(),
                     ranges: &Default::default(),
+                    late: false,
                 };
                 body.expr(w, init);
             }
@@ -1930,6 +1935,7 @@ impl<'a> File<'a> {
                 constants: &Default::default(),
                 taken: &Default::default(),
                 ranges: &canoa_ir::split_ranges(&f.body, &f.locals),
+                late: false,
             };
             if f.calls_native() {
                 return self.native_body(w, f, &body);
@@ -2070,6 +2076,7 @@ impl<'a> File<'a> {
                 constants: &Default::default(),
                 taken: &Default::default(),
                 ranges: &Default::default(),
+                late: false,
             };
             let converted = |p: &canoa_ir::Param| {
                 let local = &f.locals[p.local];
@@ -2184,6 +2191,7 @@ impl<'a> File<'a> {
                     constants: &Default::default(),
                     taken: &Default::default(),
                     ranges: &Default::default(),
+                    late: false,
                 };
                 body.block(w, block);
                 w.text(")");
@@ -2236,6 +2244,7 @@ impl<'a> File<'a> {
                         constants: &Default::default(),
                         taken: &Default::default(),
                         ranges: &Default::default(),
+                        late: false,
                     };
                     body.expr(w, init);
                 }
@@ -2301,6 +2310,17 @@ fn span(origin: Origin) -> Span {
     match origin {
         Origin::Source(span) | Origin::Made(span) | Origin::Raw(span) | Origin::Host(span) => span,
     }
+}
+
+/// Whether `body` reads the value inside the optional `local`.
+fn unwraps(body: &Block, local: LocalId) -> bool {
+    let mut found = false;
+    canoa_ir::walk::each_expr(body, &mut |expr| {
+        found |= matches!(&expr.kind, ExprKind::Use { place, .. }
+            if place.root == Root::Local(local)
+                && matches!(place.steps.first(), Some(canoa_ir::Step::Unwrap { .. })));
+    });
+    found
 }
 
 fn is_writer(local: &Local) -> bool {
@@ -2382,6 +2402,8 @@ struct Body<'a> {
     taken: &'a std::cell::RefCell<canoa_base::FxHashSet<LocalId>>,
     /// The lists of `split` that keep ranges of their text (section 7.8).
     ranges: &'a canoa_ir::SplitRanges,
+    /// The value stands at the right of `??`: Swift makes a closure of it, which cannot end a parameter.
+    late: bool,
 }
 
 impl<'a> Body<'a> {
@@ -2771,7 +2793,7 @@ impl<'a> Body<'a> {
             StmtKind::Unreachable => w.text("cnUnreachable()"),
             StmtKind::Drop(e) => {
                 w.text("_ = ");
-                self.expr(w, e);
+                self.copied(w, e);
             }
             StmtKind::Labeled { label, body } => {
                 w.text(&format!("{}: do", self.label(*label)));
@@ -2839,7 +2861,7 @@ impl<'a> Body<'a> {
         let (text, bytes) = (arg(call, 0), self.range_text(range.text));
         if range.text == id {
             w.text(&format!("let {bytes} = CnText("));
-            self.expr(w, text);
+            self.copied(w, text);
             w.text(")");
             w.newline();
         }
@@ -3081,9 +3103,13 @@ impl<'a> Body<'a> {
             }
             ExprKind::Coalesce(left, right) => {
                 w.text("(");
-                self.expr(w, left);
+                self.copied(w, left);
                 w.text(" ?? ");
-                self.expr(w, right);
+                Body {
+                    late: true,
+                    ..*self
+                }
+                .expr(w, right);
                 w.text(")");
             }
             ExprKind::Unwrap { operand, proved } => {
@@ -3113,7 +3139,7 @@ impl<'a> Body<'a> {
                     if wrap {
                         w.text("[");
                     }
-                    self.expr(w, part.value());
+                    self.copied(w, part.value());
                     if wrap {
                         w.text("]");
                     }
@@ -3136,16 +3162,20 @@ impl<'a> Body<'a> {
             }
             ExprKind::Is { operand, variant } => {
                 let variants = self.file.ir.enum_variants(operand.ty).expect("enum test");
-                w.text("(");
+                // `(p).x` takes a `consuming` parameter with a type parameter over; `p.x` reads it.
+                let bare =
+                    (operand.whole_local()).is_some_and(|local| self.consuming.contains(&local));
+                let (open, close) = if bare { ("", "") } else { ("(", ")") };
+                w.text(open);
                 self.expr(w, operand);
                 if variants.iter().any(|variant| !variant.fields.is_empty()) {
                     w.text(&format!(
-                        ").cnIs_{}",
+                        "{close}.cnIs_{}",
                         plain_name(&variants[*variant as usize].name)
                     ));
                 } else {
                     w.text(&format!(
-                        ") == {}.{}",
+                        "{close} == {}.{}",
                         self.file.type_name(operand.ty),
                         swift_name(&canoa_base::swift_variant_name(&plain_name(
                             &variants[*variant as usize].name
@@ -3229,12 +3259,12 @@ impl<'a> Body<'a> {
                     Root::Local(id)
                         if place.steps.is_empty()
                             && self.consuming.contains(&id)
-                            && matches!(
+                            && (matches!(
                                 how,
                                 Use::Store(
                                     StoreMark::Copy(_) | StoreMark::Alias | StoreMark::Share
                                 )
-                            ) =>
+                            ) || self.late && *how == Use::Store(StoreMark::Move)) =>
                     {
                         w.text(&format!("copy {name}"));
                     }
@@ -3242,6 +3272,7 @@ impl<'a> Body<'a> {
                     // local (nothing reads it again), so the value or its part keeps one owner.
                     Root::Local(id)
                         if *how == Use::Store(StoreMark::Move)
+                            && !(self.late && self.consuming.contains(&id))
                             && match place.steps.first() {
                                 None => {
                                     self.consuming.contains(&id)
@@ -3398,8 +3429,12 @@ impl<'a> Body<'a> {
                 || self.consuming.contains(&local))
         {
             w.text("consume ");
+            self.expr(w, subject);
+        } else if (subject.whole_local()).is_some_and(|local| self.consuming.contains(&local)) {
+            self.copied(w, subject);
+        } else {
+            self.tested(w, subject);
         }
-        self.tested(w, subject);
         w.text(" {");
         w.indented(|w| {
             if let Some(pattern) = self.moved_pattern(subject.ty) {
@@ -3550,10 +3585,18 @@ impl<'a> Body<'a> {
 
     /// `name(a, b)`: an argument needs no parentheses.
     fn call_form(&self, w: &mut CodeWriter, name: &str, args: &[Operand]) {
-        self.call_with(w, name, args, &[]);
+        self.call_with(w, name, args, &[], false);
     }
 
-    fn call_with(&self, w: &mut CodeWriter, name: &str, args: &[Operand], metatypes: &[String]) {
+    /// `generic`: Swift finds a type argument from the arguments, and `nil` alone names none.
+    fn call_with(
+        &self,
+        w: &mut CodeWriter,
+        name: &str,
+        args: &[Operand],
+        metatypes: &[String],
+        generic: bool,
+    ) {
         w.text(name);
         w.text("(");
         for (i, a) in args.iter().enumerate() {
@@ -3565,6 +3608,9 @@ impl<'a> Body<'a> {
                 Operand::Expr(e) if is_empty_collection(e) => {
                     w.text(&self.file.type_name(e.ty));
                     w.text("()");
+                }
+                Operand::Expr(e) if generic && matches!(e.kind, ExprKind::Lit(Lit::Null)) => {
+                    w.text(&format!("nil as {}", self.file.type_name(e.ty)));
                 }
                 a => self.operand(w, *a, Class::Other),
             }
@@ -3742,9 +3788,10 @@ impl<'a> Body<'a> {
         }
     }
 
-    /// The argument of a copy that Swift makes by itself. A `consuming` parameter needs the word `copy`.
+    /// A value that Swift copies by itself where it reads it. A `consuming` parameter needs the word `copy`.
     fn copied(&self, w: &mut CodeWriter, value: &Expr) {
-        if (value.whole_local()).is_some_and(|local| self.consuming.contains(&local)) {
+        let read = matches!(&value.kind, ExprKind::Use { how: Use::Read, .. });
+        if read && (value.whole_local()).is_some_and(|local| self.consuming.contains(&local)) {
             w.text("copy ");
         }
         self.expr(w, value);
@@ -3800,6 +3847,7 @@ impl<'a> Body<'a> {
                     return self.copied(w, arg(call, 0));
                 }
                 let f = self.file.func_of(item);
+                let generic = !f.type_params.is_empty();
                 let metatypes: Vec<_> = (self.file.metatypes(f))
                     .map(|(index, _)| {
                         format!("{}.self", self.file.type_name(call.type_args[index]))
@@ -3821,7 +3869,7 @@ impl<'a> Body<'a> {
                             receiver => self.operand(w, receiver, Class::Atom),
                         }
                         w.text(".");
-                        self.call_with(w, &self.file.fn_name(f), &args[1..], &metatypes);
+                        self.call_with(w, &self.file.fn_name(f), &args[1..], &metatypes, generic);
                     } else {
                         let owner_k = self.file.ir.decls[decl].type_params.len();
                         let type_name = self.file.top(&plain_name(&self.file.ir.decls[decl].name));
@@ -3842,10 +3890,11 @@ impl<'a> Body<'a> {
                             &format!("{type_name}{owner_args}.{}", self.file.fn_name(f)),
                             &args,
                             &metatypes,
+                            generic,
                         );
                     }
                 } else {
-                    self.call_with(w, &self.file.fn_name(f), &args, &metatypes);
+                    self.call_with(w, &self.file.fn_name(f), &args, &metatypes, generic);
                 }
                 if given {
                     w.text(&format!(" as {})", self.file.type_name(result)));
@@ -4066,7 +4115,7 @@ impl<'a> Body<'a> {
             }
             Intrinsic::ArrayConcat => {
                 w.text("cnSpread([");
-                self.expr(w, arg(call, 0));
+                self.copied(w, arg(call, 0));
                 w.text("] + ");
                 self.expr(w, arg(call, 1));
                 w.text(")");
@@ -4665,7 +4714,7 @@ impl<'a> Body<'a> {
                 }
                 Type::Optional(inner) => {
                     w.text("if let cn_v = ");
-                    self.expr(w, e);
+                    self.copied(w, e);
                     w.text(" { ");
                     match self.ty(*inner) {
                         Type::String | Type::Int | Type::Char => {
