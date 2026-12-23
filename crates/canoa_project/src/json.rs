@@ -5,7 +5,7 @@
 use canoa_base::{
     Code, Diagnostic, Encoding, FileId, FxHashMap, LineCol, LineIndex, Severity, Span,
 };
-use canoa_ir::{MapKind, OutputFile, SpanMap, header_line};
+use canoa_ir::{MapEntry, MapKind, OutputFile, SpanMap, header_line};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -325,31 +325,32 @@ pub(crate) fn map_file(source: &str, map: &SpanMap) -> String {
     struct MapFile<'a> {
         version: u32,
         source: &'a str,
-        entries: Vec<[u32; 5]>,
+        entries: Entries<'a>,
     }
-    let entries = map
-        .entries
-        .iter()
-        .map(|entry| {
-            let kind = match entry.kind {
-                MapKind::Source => 0,
-                MapKind::Made => 1,
-                MapKind::Raw => 2,
-                MapKind::Host => 3,
-            };
-            [
-                entry.out.start,
-                entry.out.end,
-                entry.source.start,
-                entry.source.end,
-                kind,
-            ]
-        })
-        .collect();
+    struct Entries<'a>(&'a [MapEntry]);
+    impl Serialize for Entries<'_> {
+        fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+            serializer.collect_seq(self.0.iter().map(|entry| {
+                let kind = match entry.kind {
+                    MapKind::Source => 0,
+                    MapKind::Made => 1,
+                    MapKind::Raw => 2,
+                    MapKind::Host => 3,
+                };
+                [
+                    entry.out.start,
+                    entry.out.end,
+                    entry.source.start,
+                    entry.source.end,
+                    kind,
+                ]
+            }))
+        }
+    }
     let file = MapFile {
         version: 1,
         source,
-        entries,
+        entries: Entries(&map.entries),
     };
     serde_json::to_string(&file).expect("plain data serializes")
 }

@@ -573,7 +573,7 @@ fn breaks_to(body: &Block, label: LabelId) -> bool {
     })
 }
 fn strip_labels(body: &mut Block, locals: &IdVec<LocalId, Local>) {
-    let mut kept = Vec::new();
+    let mut kept = Vec::with_capacity(body.stmts.len());
     for mut statement in std::mem::take(&mut body.stmts) {
         for value in crate::never::statement_values_mut(&mut statement) {
             crate::never::expr_blocks_mut(value, &mut |body| strip_labels(body, locals));

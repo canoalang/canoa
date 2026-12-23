@@ -134,17 +134,94 @@ pub(super) enum Ran {
     Other,
 }
 
+/// What the builder gives for one node.
 #[derive(Clone, Default)]
-pub(super) struct Node {
-    pub uses: Vec<Path>,
+struct Node {
+    uses: Vec<Path>,
     /// Changes in place.
-    pub changes: Vec<Path>,
+    changes: Vec<Path>,
     /// Assignments of a whole place.
-    pub assigns: Vec<Path>,
-    pub declares: Vec<LocalId>,
-    pub effects: Effects,
+    assigns: Vec<Path>,
+    declares: Vec<LocalId>,
+    effects: Effects,
     /// The node may trap or write output, so a read that may trap does not cross it.
-    pub acts: bool,
+    acts: bool,
+}
+
+/// The nodes in the order of evaluation. A function has several nodes for each expression, so the parts of all
+/// nodes stand in shared lists, and a node holds only where its parts end (architecture, section 17, point 6).
+#[derive(Default)]
+pub(super) struct Nodes {
+    ends: Vec<Ends>,
+    /// The uses, the changes and the assignments of each node, in this order.
+    paths: Vec<Path>,
+    declares: Vec<LocalId>,
+    /// The nodes with effects, in order.
+    effects: Vec<(NodeId, Effects)>,
+}
+
+#[derive(Clone, Copy, Default)]
+struct Ends {
+    uses: u32,
+    changes: u32,
+    assigns: u32,
+    declares: u32,
+    acts: bool,
+}
+
+/// One node of [`Nodes`].
+struct NodeView<'g> {
+    /// The uses, then the changes.
+    reads: &'g [Path],
+    changes: &'g [Path],
+    assigns: &'g [Path],
+    declares: &'g [LocalId],
+    acts: bool,
+}
+
+impl Nodes {
+    fn len(&self) -> usize {
+        self.ends.len()
+    }
+    fn push(&mut self, node: Node) -> NodeId {
+        let id = self.ends.len();
+        self.paths.extend(node.uses);
+        let uses = self.paths.len() as u32;
+        self.paths.extend(node.changes);
+        let changes = self.paths.len() as u32;
+        self.paths.extend(node.assigns);
+        self.declares.extend(node.declares);
+        if !node.effects.is_none() {
+            self.effects.push((id, node.effects));
+        }
+        self.ends.push(Ends {
+            uses,
+            changes,
+            assigns: self.paths.len() as u32,
+            declares: self.declares.len() as u32,
+            acts: node.acts,
+        });
+        id
+    }
+    fn get(&self, node: NodeId) -> NodeView<'_> {
+        let before = node
+            .checked_sub(1)
+            .map_or(Ends::default(), |at| self.ends[at]);
+        let ends = self.ends[node];
+        let paths = |from: u32, to: u32| &self.paths[from as usize..to as usize];
+        NodeView {
+            reads: paths(before.assigns, ends.changes),
+            changes: paths(ends.uses, ends.changes),
+            assigns: paths(ends.changes, ends.assigns),
+            declares: &self.declares[before.declares as usize..ends.declares as usize],
+            acts: ends.acts,
+        }
+    }
+    /// What the node may change without a name for it, if anything.
+    pub fn effects(&self, node: NodeId) -> Option<&Effects> {
+        let at = self.effects.binary_search_by_key(&node, |(id, _)| *id);
+        at.ok().map(|at| &self.effects[at].1)
+    }
 }
 
 struct Run {
@@ -202,9 +279,9 @@ pub(super) struct Over<'a> {
 }
 
 pub(super) struct Graph<'a> {
-    pub nodes: Vec<Node>,
+    pub nodes: Nodes,
     runs: Vec<Run>,
-    run_of: Vec<usize>,
+    run_of: Vec<u32>,
     pub choices: Vec<Choice<'a>>,
     /// How many loops are around each node.
     pub depth: Vec<u32>,
@@ -285,7 +362,7 @@ impl<'a> Graph<'a> {
     ) -> Self {
         let mut builder = Builder {
             graph: Graph {
-                nodes: Vec::new(),
+                nodes: Nodes::default(),
                 runs: vec![Run {
                     start: 0,
                     end: 0,
@@ -329,12 +406,10 @@ impl<'a> Graph<'a> {
         let mut graph = builder.graph;
         let count = graph.nodes.len();
         graph.runs.last_mut().expect("the entry").end = count;
-        for (id, node) in graph.nodes.iter().enumerate() {
-            let roots = node
-                .uses
-                .iter()
-                .chain(&node.changes)
-                .chain(&node.assigns)
+        for id in 0..count {
+            let node = graph.nodes.get(id);
+            let places = node.reads.iter().chain(node.assigns);
+            let roots = places
                 .map(|path| path.root)
                 .chain(node.declares.iter().map(|local| Root::Local(*local)));
             for root in roots {
@@ -343,10 +418,7 @@ impl<'a> Graph<'a> {
                     list.push(id);
                 }
             }
-            if !node.effects.is_none() {
-                graph.wild.push(id);
-            }
-            for path in node.changes.iter().chain(&node.assigns) {
+            for path in node.changes.iter().chain(node.assigns) {
                 if let Root::Local(local) = path.root {
                     graph.changed[local.index()] = true;
                 }
@@ -356,6 +428,7 @@ impl<'a> Graph<'a> {
                 }
             }
         }
+        graph.wild = graph.nodes.effects.iter().map(|(id, _)| *id).collect();
         for run in 0..graph.runs.len() {
             for next in graph.runs[run].next.clone() {
                 graph.runs[next].before.push(run);
@@ -369,6 +442,10 @@ impl<'a> Graph<'a> {
         }
         graph.views = views.into_iter().collect();
         graph
+    }
+
+    fn run(&self, node: NodeId) -> usize {
+        self.run_of[node] as usize
     }
 
     /// The place behind the views of a path.
@@ -418,7 +495,7 @@ impl<'a> Graph<'a> {
             let mut work = Vec::new();
             let mentions = self.mentions.get(&root).map_or(&[][..], Vec::as_slice);
             for &node in mentions {
-                let run = self.run_of[node];
+                let run = self.run(node);
                 if found.insert(run) {
                     work.push(run);
                 }
@@ -432,7 +509,7 @@ impl<'a> Graph<'a> {
                 mentions[first..]
                     .iter()
                     .take_while(|&&at| at < end)
-                    .any(|&at| self.nodes[at].declares.contains(&local))
+                    .any(|&at| self.nodes.get(at).declares.contains(&local))
             };
             while let Some(run) = work.pop() {
                 if declared(run) {
@@ -480,7 +557,7 @@ impl<'a> Graph<'a> {
         let reached = &self.reached[&place.root];
         let mentions = self.mentions(place.root);
         let mut seen = FxHashSet::default();
-        let mut work = vec![(self.run_of[node], node + 1)];
+        let mut work = vec![(self.run(node), node + 1)];
         while let Some((run, from)) = work.pop() {
             let Run { end, next, .. } = &self.runs[run];
             let first = mentions.partition_point(|&at| at < from);
@@ -507,7 +584,7 @@ impl<'a> Graph<'a> {
     /// The nodes from a declaration on where a binding that never changes is live.
     pub fn range(&self, local: LocalId, declared: NodeId) -> Vec<Live> {
         let mentions = self.mentions(Root::Local(local));
-        let home = self.run_of[declared];
+        let home = self.run(declared);
         let last = |run: usize| {
             let Run { start, end, .. } = self.runs[run];
             let start = if run == home { declared + 1 } else { start };
@@ -519,7 +596,7 @@ impl<'a> Graph<'a> {
         let mut found: FxHashMap<usize, bool> = FxHashMap::default();
         let mut work = Vec::new();
         for &at in &mentions[mentions.partition_point(|&at| at <= declared)..] {
-            let run = self.run_of[at];
+            let run = self.run(at);
             if found.insert(run, false).is_none() {
                 work.push(run);
             }
@@ -564,9 +641,9 @@ impl<'a> Graph<'a> {
 
     /// `true` when the node needs the value of `place`, `false` when it replaces the value.
     fn reads(&self, node: NodeId, place: &Path) -> Option<bool> {
-        let node = &self.nodes[node];
+        let node = self.nodes.get(node);
         let touches = |path: &Path| self.resolve(path).overlaps(place);
-        if node.uses.iter().chain(&node.changes).any(touches) {
+        if node.reads.iter().any(touches) {
             return Some(true);
         }
         if let Root::Local(root) = place.root
@@ -574,7 +651,7 @@ impl<'a> Graph<'a> {
         {
             return Some(false);
         }
-        for path in &node.assigns {
+        for path in node.assigns {
             let path = self.resolve(path);
             if path.covers(place) {
                 return Some(false);
@@ -609,7 +686,7 @@ impl<'a> Graph<'a> {
         let changes = self.changes.get(&place.root).map_or(&[][..], Vec::as_slice);
         let direct = range.iter().find_map(|live| {
             inside(changes, live, &mut |at| {
-                let node = &self.nodes[at];
+                let node = self.nodes.get(at);
                 node.changes.iter().any(touches)
                     // The last use reads the value before the assignment of its statement.
                     || live.last != Some(at) && node.assigns.iter().any(touches)
@@ -623,7 +700,7 @@ impl<'a> Graph<'a> {
         }
         let called = range.iter().find_map(|live| {
             inside(&self.wild, live, &mut |at| {
-                let effects = &self.nodes[at].effects;
+                let effects = self.nodes.effects(at).expect("a node with effects");
                 effects.wild
                     || match shared {
                         Shared::No => false,
@@ -637,20 +714,21 @@ impl<'a> Graph<'a> {
 
     /// Whether the statement of `node` assigns `place` next, and no code of the program runs before that.
     pub fn assigned_next(&self, node: NodeId, place: &Path) -> bool {
-        let end = self.runs[self.run_of[node]].end;
-        self.nodes[node + 1..end]
-            .iter()
-            .take_while(|node| node.effects.is_none() && node.changes.is_empty())
+        let end = self.runs[self.run(node)].end;
+        (node + 1..end)
+            .take_while(|&at| self.nodes.effects(at).is_none())
+            .map(|at| self.nodes.get(at))
+            .take_while(|node| node.changes.is_empty())
             .find(|node| !node.assigns.is_empty())
             .is_some_and(|node| node.assigns.contains(place))
     }
 
     /// Whether the nodes between two nodes neither act nor can trap before a read that can.
     pub fn quiet(&self, after: NodeId, before: NodeId) -> bool {
-        self.run_of[after] == self.run_of[before]
+        self.run(after) == self.run(before)
             && (after + 1..before).all(|at| {
-                let node = &self.nodes[at];
-                node.effects.is_none()
+                let node = self.nodes.get(at);
+                self.nodes.effects(at).is_none()
                     && !node.acts
                     && node.changes.is_empty()
                     && node.assigns.is_empty()
@@ -668,11 +746,10 @@ pub(super) enum Shared {
 
 impl<'a> Builder<'a, '_> {
     fn node(&mut self, node: Node) -> NodeId {
-        self.graph.nodes.push(node);
-        self.graph.run_of.push(self.graph.runs.len() - 1);
+        self.graph.run_of.push(self.graph.runs.len() as u32 - 1);
         self.graph.depth.push(self.loops);
         self.graph.at.push(self.pos);
-        self.graph.nodes.len() - 1
+        self.graph.nodes.push(node)
     }
     /// The node of an access, also where the access names nothing.
     fn uses(&mut self, uses: Held) -> NodeId {

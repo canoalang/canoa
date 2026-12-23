@@ -10,6 +10,8 @@ pub struct CodeWriter {
     entries: Vec<MapEntry>,
     type_text: Vec<Span>,
     unit: &'static str,
+    /// The indentation of the deepest level so far.
+    margin: String,
     depth: u32,
 }
 
@@ -21,6 +23,7 @@ impl CodeWriter {
             entries: Vec::new(),
             type_text: Vec::new(),
             unit,
+            margin: String::new(),
             depth: 0,
         }
     }
@@ -49,9 +52,11 @@ impl CodeWriter {
     /// A line end, then the indentation of the current level.
     pub fn newline(&mut self) {
         self.text.push('\n');
-        for _ in 0..self.depth {
-            self.text.push_str(self.unit);
+        let margin = self.unit.len() * self.depth as usize;
+        while self.margin.len() < margin {
+            self.margin.push_str(self.unit);
         }
+        self.text.push_str(&self.margin[..margin]);
     }
     pub fn indented(&mut self, f: impl FnOnce(&mut CodeWriter)) {
         self.depth += 1;
