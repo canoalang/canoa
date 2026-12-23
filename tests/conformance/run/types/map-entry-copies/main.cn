@@ -1,0 +1,128 @@
+// A loop over a map gives views of its entries: a part that the body keeps is a copy, and so is a part of a copied map.
+type R = { v: int[] }
+enum E { A(xs: int[]), B }
+fn make(): Map<string, int[]> {
+  return Map([["a", [1]]])
+}
+fn loops(): string {
+  let m = make()
+  let out: Map<string, int[]> = Map()
+  let list: int[][] = []
+  for (const [k, v] of m) {
+    out.set(k, v)
+    list.push(v)
+  }
+  m.forEach((v, k) => {
+    list.push(v)
+    out.set(k + "2", v)
+  })
+  for (const [k, v] of m.entries()) {
+    list.push(v)
+    out.set(k + "3", v)
+  }
+  for (const v of m.values()) {
+    list.push(v)
+  }
+  let vs = m.values()
+  vs[0].push(9)
+  list[0].push(5)
+  let o = out.values()
+  o[0].push(6)
+  return `${list} ${o} ${vs}`
+}
+fn nested(): string {
+  let m: Map<string, Map<int, R[]>> = Map([["x", Map([[1, [{ v: [1] }]]])]])
+  const c = m
+  let vs = m.values()
+  let w = vs[0].values()
+  w[0][0].v.push(2)
+  w[0].push({ v: [3] })
+  return `${c.values().map((q) => q.values())} ${w}`
+}
+fn enums(): string {
+  let m: Map<int, E> = Map([[1, .A([1])]])
+  const c = m
+  let vs = m.values()
+  const t = vs[0]
+  let z = match (t) {
+    .A(xs) => xs,
+    .B => []
+  }
+  z.push(4)
+  return `${c.get(1)} ${z}`
+}
+fn tuples(): string {
+  let m: Map<int, [int, int[]]> = Map([[1, [1, [1]]]])
+  let k: Map<string, R> = Map([["r", { v: [1] }]])
+  const c = m
+  const kc = k
+  let es = m.entries()
+  let z = es[0][1][1]
+  z.push(4)
+  let ks = k.values()
+  ks[0].v.push(3)
+  return `${c.get(1)} ${z} ${kc.get("r")} ${ks}`
+}
+fn opt(): string {
+  let m: Map<int, int[]?> = Map([[1, [1]]])
+  const c = m
+  let vs = m.values()
+  let z = vs[0] ?? []
+  z.push(4)
+  return `${c.get(1)} ${z}`
+}
+fn parts(): string {
+  let m: Map<string, Map<int, int[]>> = Map([["a", Map([[1, [1]]])]])
+  let es: Map<int, E> = Map([[1, .A([1])]])
+  let out = ""
+  for (const [_, v] of m) {
+    let w = v.get(1) ?? []
+    w.push(2)
+    out += `${w}`
+  }
+  for (const [_, e] of es) {
+    let z = match (e) {
+      .A(xs) => xs,
+      .B => []
+    }
+    z.push(4)
+    out += `${z}`
+  }
+  for (const e of es) {
+    let z = e
+    match (z[1]) {
+      .A(xs) => {
+        let y = xs
+        y.push(3)
+        out += `${y}`
+      }
+      .B => {}
+    }
+  }
+  return `${m} ${es} ${out}`
+}
+fn copyAll<K extends Hashable, V>(m: Map<K, V>): Map<K, V> {
+  let out: Map<K, V> = Map()
+  for (const [k, v] of m) {
+    out.set(k, v)
+  }
+  return out
+}
+fn generic(): string {
+  let m = make()
+  let c = copyAll(m)
+  let vs = c.values()
+  vs[0].push(8)
+  let ws = m.values()
+  ws[0].push(9)
+  return `${m} ${c} ${vs} ${ws}`
+}
+export fn main() {
+  print(parts())
+  print(generic())
+  print(loops())
+  print(nested())
+  print(enums())
+  print(tuples())
+  print(opt())
+}

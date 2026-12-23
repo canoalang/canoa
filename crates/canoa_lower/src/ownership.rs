@@ -84,6 +84,8 @@ enum Kind {
     MutParam,
     /// A top-level `const`.
     Fixed,
+    /// A part of a map or a set that a loop over it names.
+    Entry,
     Shared(Shared),
 }
 
@@ -212,6 +214,18 @@ impl<'a> Pass<'a> {
         }
     }
 
+    /// The kind of the root for a value of the type `ty`. A listing that lowering makes copies nothing, so an owned
+    /// part of it still stands in the map (section 9.8). A shared type needs no copy: the listing holds a reference
+    /// of its own.
+    fn part(&self, graph: &Graph<'_>, root: Root, ty: TypeId) -> Kind {
+        match root {
+            Root::Local(local) if graph.listed.contains(&local) && self.ir.needs_value_copy(ty) => {
+                Kind::Entry
+            }
+            _ => self.kind(root),
+        }
+    }
+
     /// A local with a copy of a place: another name of the place, its new owner, or a copy (section 9.8).
     fn binding(
         &mut self,
@@ -234,7 +248,7 @@ impl<'a> Pass<'a> {
         } else {
             path
         };
-        let kind = self.kind(path.root);
+        let kind = self.part(graph, path.root, init.ty);
         let at = local.index();
         let over = graph
             .loops
@@ -344,7 +358,7 @@ impl<'a> Pass<'a> {
         let mut reason = (CopyReason::CannotMove, None);
         let whole = place.clone();
         if let Some(path) = place {
-            let kind = self.kind(path.root);
+            let kind = self.part(graph, path.root, value.ty);
             if kind == Kind::Owner && !graph.live_after(node, &path) {
                 // Nothing else holds the value.
                 if let Some((_, variable)) = over {
@@ -469,7 +483,7 @@ impl<'a> Pass<'a> {
         value: &Expr,
         reason: Option<(CopyReason, Option<NodeId>)>,
     ) -> (StoreMark, Option<NodeId>) {
-        let kind = self.kind(path.root);
+        let kind = self.part(graph, path.root, value.ty);
         if movable(kind, path) && self.dies(graph, node, path) {
             return (StoreMark::Move, None);
         }
@@ -794,7 +808,7 @@ impl<'a> Pass<'a> {
             return;
         }
         let path = graph.resolve(&Path::of(place(receiver)));
-        let kind = self.kind(path.root);
+        let kind = self.part(graph, path.root, receiver.ty);
         if movable(kind, &path) && self.dies(graph, node, &path) {
             return self.mark(graph, receiver, node, path, (StoreMark::Move, None));
         }
@@ -886,7 +900,7 @@ impl<'a> Pass<'a> {
             return;
         };
         let whole = graph.resolve(&Path::of(place));
-        let kind = self.kind(whole.root);
+        let kind = self.part(graph, whole.root, subject.ty);
         // The subject may be a name of a shared place: its root decides.
         let hidden = self.hidden(place.root) || self.hidden(whole.root);
         for (pattern, node) in arms {
