@@ -5491,6 +5491,32 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 }
             }
         }
+        if matches!(
+            intrinsic,
+            Some(
+                "result.map"
+                    | "result.mapErr"
+                    | "array.reduce"
+                    | "array.sortBy"
+                    | "array.map"
+                    | "array.flatMap"
+            )
+        ) && args.iter().any(|arg| !matches!(arg, Arg::Value(_)))
+        {
+            for (n, arg) in args.iter().enumerate() {
+                if !matches!(arg, Arg::Value(_)) {
+                    self.argument_form(arg);
+                }
+                self.value(arg_expr(arg), params.get(n).copied());
+            }
+            if intrinsic == Some("array.sortBy")
+                && let Expr::Member { receiver, .. } = self.body.exprs[callee]
+            {
+                self.write_place(receiver, true);
+            }
+            self.callee = outer_callee;
+            return self.table.put(TypeData::Error);
+        }
         if matches!(intrinsic, Some("result.map" | "result.mapErr")) && args.len() == 1 {
             let argument = arg_expr(&args[0]);
             let position = usize::from(intrinsic == Some("result.mapErr"));
@@ -5908,15 +5934,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 continue;
             }
             if !matches!(arg, Arg::Value(_)) {
-                let (code, message) = if matches!(arg, Arg::Mut(_)) {
-                    ("amp-not-expected", "This argument is a value, without `&`.")
-                } else {
-                    (
-                        "spread-argument",
-                        "This parameter takes one value, without a spread.",
-                    )
-                };
-                self.error(code, self.spans.exprs[value], message);
+                self.argument_form(arg);
                 self.value(value, None);
                 continue;
             }

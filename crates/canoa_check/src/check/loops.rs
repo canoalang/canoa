@@ -216,6 +216,19 @@ impl BodyCheck<'_, '_> {
                 }
     }
 
+    /// The error of an argument with `&` or `...` where the parameter takes one value.
+    pub(super) fn argument_form(&mut self, argument: &Arg) {
+        let (code, message) = if matches!(argument, Arg::Mut(_)) {
+            ("amp-not-expected", "This argument is a value, without `&`.")
+        } else {
+            (
+                "spread-argument",
+                "This parameter takes one value, without a spread.",
+            )
+        };
+        self.error(code, self.spans.exprs[arg_expr(argument)], message);
+    }
+
     /// The argument of an `&` parameter: a place of exactly the type of the parameter (types 6.4, 7.3).
     pub(super) fn mut_argument(&mut self, argument: &Arg, parameter: &str, want: TypeId) {
         let value = arg_expr(argument);

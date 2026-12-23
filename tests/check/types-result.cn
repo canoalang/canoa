@@ -37,3 +37,15 @@ fn droppedNested(): Result<int, string> {
   try nested() //~ dropped-result
   return .Ok(0)
 }
+
+fn callbackForm(): Result<int, string> {
+  return success().mapErr(...(error) => error) //~ spread-argument
+}
+
+fn first<T>(values: T[]): Result<T, string> {
+  return .Ok(values[0])
+}
+
+fn notInferred(value: int): Result<int, string> {
+  return .Ok(try first(value)) //~ cannot-infer
+}

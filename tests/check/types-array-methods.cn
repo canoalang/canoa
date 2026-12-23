@@ -101,3 +101,11 @@ export fn reversed_arguments(values: int[]) {
 export fn entries_arguments(values: int[]) {
   print(values.entries(1)) //~ argument-count
 }
+export fn callback_forms(values: int[]) {
+  print(values.map(...(value) => value)) //~ spread-argument
+  print(values.flatMap(&(value) => [value])) //~ amp-not-expected
+  print(values.reduce(...(sum, value) => sum + value, 0)) //~ spread-argument
+  print(values.reduce((sum: int, value: int) => sum + value, ...values)) //~ spread-argument
+  let local = values
+  local.sortBy(...(value) => value) //~ spread-argument
+}

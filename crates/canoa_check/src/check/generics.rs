@@ -1027,8 +1027,11 @@ impl BodyCheck<'_, '_> {
         let only_encodes = matches!(key, Some("json.encode" | "http.response.json"));
         let error = self.table.put(TypeData::Error);
         // The expected type, or a type in the declaration, has an error of its own.
-        let wrong_type =
-            self.holds_error(ty) || expected.is_some_and(|expected| self.holds_error(expected));
+        // The value of the partial `Result` of a `try` is only not known.
+        let partial = self.typing.contexts[call.index()].partial_result;
+        let expected_error = partial.map_or(expected, |partial| Some(partial.error));
+        let wrong_type = self.holds_error(ty)
+            || expected_error.is_some_and(|expected| self.holds_error(expected));
         let arguments: Vec<_> = bindings
             .into_iter()
             .enumerate()
