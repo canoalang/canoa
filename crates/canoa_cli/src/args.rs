@@ -175,6 +175,9 @@ pub(crate) fn parse(args: Vec<OsString>) -> Result<Option<Args>, lexopt::Error> 
         }
         return Ok(None);
     }
+    if first == "--version" || first == "--exe-path" {
+        return Err(format!("`canoa {}` takes no other argument", first.to_string_lossy()).into());
+    }
     let mut command = match first.to_str() {
         Some("check") => Command::Check,
         Some("new") => Command::New {
@@ -604,6 +607,7 @@ mod tests {
         let out = [
             args(""),
             args("unknown"),
+            args("--version extra"),
             args("check --target ts"),
             args("build --target go"),
             args("check --message-format xml"),
@@ -614,6 +618,7 @@ mod tests {
         expect![[r#"
             error: no command: use `canoa check` or `canoa build`
             error: unknown command `unknown`
+            error: `canoa --version` takes no other argument
             error: unknown flag `--target`
             error: unknown target `go`: use `ts`, `rust`, `swift` or `kotlin`
             error: unknown message format `xml`: use `human` or `json`

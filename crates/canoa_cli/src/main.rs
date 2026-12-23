@@ -802,6 +802,13 @@ fn build_snapshot(
             Ok(stats) => {
                 report.written += stats.written;
                 report.removed += stats.removed;
+                report.notes.extend(stats.kept.into_iter().map(|path| {
+                    let path = workspace_path(root, &path);
+                    (
+                        Some(target),
+                        format!("kept `{path}`: canoa listed it, and it has no header now"),
+                    )
+                }));
                 report
                     .failures
                     .extend(stats.errors.into_iter().map(|message| Failure {
@@ -1216,6 +1223,7 @@ enum WriteFailure {
     Host(String),
 }
 struct WriteStats {
+    kept: Vec<PathBuf>,
     written: usize,
     removed: usize,
     errors: Vec<String>,
@@ -1244,6 +1252,7 @@ fn write_folder(
         .filter(|path| outputs.iter().any(|p| dir.join(&*p.path) == **path))
         .count();
     Ok(WriteStats {
+        kept: result.kept,
         written,
         removed,
         errors: result.errors.into_iter().map(|e| e.to_string()).collect(),
