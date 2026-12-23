@@ -619,7 +619,7 @@ extension Counter {
 | --- | --- |
 | read-only `x: T` | `_ x: T` |
 | `&x: T` | `_ x: inout T`; a call passes `&p` |
-| owned (the fact of VAL5: the body stores the whole parameter on every path) | `_ x: consuming T` (TGT4) |
+| owned (the fact of VAL5: the body stores the whole parameter on every path) | `_ x: consuming T` (TGT4); `_ x: T` for a value that holds an `indirect` case and for an optional of a type with a type parameter, because swiftc 6.4.2 stops in its move checker for them |
 | `x?: T` | `_ x: T? = nil` (rule 3) |
 | `x: T = d` | `_ x: T = <d>` (rule 3); `<d>` is the native default of `ParamDefault::native`: `lit` printed by section 7.2, or the call `cn_default_<func>_<i>()` (`../toolchain/ir.md`, sections 10.2.6 and 12.4) |
 | `...xs: T[]` | `_ xs: [T]`; a call passes `[a, b]` (no Swift variadic) |

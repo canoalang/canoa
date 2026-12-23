@@ -1,0 +1,28 @@
+main.cn:7:16  copy  used-later  a list of int  q
+main.cn:7:28  copy  used-later  a list of int  p
+main.cn:7:36  copy  used-later  a list of int  p
+main.cn:7:50  copy  used-later  a list of int  p
+main.cn:7:56  copy  used-later  a list of int  p
+main.cn:13:11  copy  used-later  a list of T  p
+main.cn:14:13  copy  used-later  a list of T  p
+main.cn:15:11  copy  used-later  a list of T  q
+main.cn:15:14  copy  used-later  a list of T  p
+main.cn:15:20  copy  used-later  each element: T  p
+main.cn:15:29  copy  used-later  a list of T  p
+main.cn:15:37  copy  used-later  a list of T  p
+main.cn:15:40  copy  cannot-move  one T  p[0]
+main.cn:23:16  copy  used-later  one T  p
+main.cn:25:15  copy  used-later  one T  p
+main.cn:26:20  copy  used-later  one T  p
+main.cn:28:19  copy  used-later  one T  p
+main.cn:30:14  copy  used-later  one T?  all
+main.cn:36:16  copy  used-later  one Pair<T>?  p
+main.cn:36:19  copy  used-later  one Pair<T>?  q
+main.cn:42:13  copy  used-later  one T  p.a
+main.cn:43:11  copy  used-later  one Pair<T>  x
+main.cn:43:14  copy  used-later  one Pair<T>  y
+main.cn:43:28  copy  used-later  one T  p.b
+main.cn:43:35  copy  used-later  one T  { ...q, a: p.a }
+main.cn:43:53  copy  used-later  one Pair<T>  q
+main.cn:43:56  copy  cannot-move  one Pair<T>?  all[0]
+27 copies: used-later 25, cannot-move 2

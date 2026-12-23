@@ -612,11 +612,15 @@ impl<'a> File<'a> {
     }
 
     /// Whether the parameter prints `consuming` (TGT4). swiftc 6.4.2 stops with an assertion in its move
-    /// checker for a `consuming` value that holds an `indirect` case, so such a parameter is borrowed.
+    /// checker for a `consuming` value that holds an `indirect` case, and for `p!.a` of a `consuming` optional with
+    /// a type parameter, whose `p!` also consumes `p`. So such a parameter is borrowed.
     fn consuming(&self, f: &Func, param: &canoa_ir::Param) -> bool {
+        let ty = f.locals[param.local].ty;
         param.mode == ParamMode::Owned
             && f.vis != Vis::Public
-            && !self.holds_indirect(f.locals[param.local].ty, &mut Vec::new())
+            && !(matches!(self.ty(ty), Type::Optional(_))
+                && (0..f.type_params.len()).any(|index| self.contains_parameter(ty, index as u32)))
+            && !self.holds_indirect(ty, &mut Vec::new())
     }
 
     fn holds_indirect(&self, ty: TypeId, seen: &mut Vec<TypeId>) -> bool {
@@ -3107,7 +3111,7 @@ impl<'a> Body<'a> {
                     if wrap {
                         w.text("[");
                     }
-                    self.expr(w, part.value());
+                    self.copied(w, part.value());
                     if wrap {
                         w.text("]");
                     }
@@ -3544,10 +3548,18 @@ impl<'a> Body<'a> {
 
     /// `name(a, b)`: an argument needs no parentheses.
     fn call_form(&self, w: &mut CodeWriter, name: &str, args: &[Operand]) {
-        self.call_with(w, name, args, &[]);
+        self.call_with(w, name, args, &[], false);
     }
 
-    fn call_with(&self, w: &mut CodeWriter, name: &str, args: &[Operand], metatypes: &[String]) {
+    /// `generic`: Swift finds a type argument from the arguments, and `nil` alone names none.
+    fn call_with(
+        &self,
+        w: &mut CodeWriter,
+        name: &str,
+        args: &[Operand],
+        metatypes: &[String],
+        generic: bool,
+    ) {
         w.text(name);
         w.text("(");
         for (i, a) in args.iter().enumerate() {
@@ -3559,6 +3571,9 @@ impl<'a> Body<'a> {
                 Operand::Expr(e) if is_empty_collection(e) => {
                     w.text(&self.file.type_name(e.ty));
                     w.text("()");
+                }
+                Operand::Expr(e) if generic && matches!(e.kind, ExprKind::Lit(Lit::Null)) => {
+                    w.text(&format!("nil as {}", self.file.type_name(e.ty)));
                 }
                 a => self.operand(w, *a, Class::Other),
             }
@@ -3736,9 +3751,10 @@ impl<'a> Body<'a> {
         }
     }
 
-    /// The argument of a copy that Swift makes by itself. A `consuming` parameter needs the word `copy`.
+    /// A value that Swift copies by itself where it reads it. A `consuming` parameter needs the word `copy`.
     fn copied(&self, w: &mut CodeWriter, value: &Expr) {
-        if (value.whole_local()).is_some_and(|local| self.consuming.contains(&local)) {
+        let read = matches!(&value.kind, ExprKind::Use { how: Use::Read, .. });
+        if read && (value.whole_local()).is_some_and(|local| self.consuming.contains(&local)) {
             w.text("copy ");
         }
         self.expr(w, value);
@@ -3794,6 +3810,7 @@ impl<'a> Body<'a> {
                     return self.copied(w, arg(call, 0));
                 }
                 let f = self.file.func_of(item);
+                let generic = !f.type_params.is_empty();
                 let metatypes: Vec<_> = (self.file.metatypes(f))
                     .map(|(index, _)| {
                         format!("{}.self", self.file.type_name(call.type_args[index]))
@@ -3815,7 +3832,7 @@ impl<'a> Body<'a> {
                             receiver => self.operand(w, receiver, Class::Atom),
                         }
                         w.text(".");
-                        self.call_with(w, &self.file.fn_name(f), &args[1..], &metatypes);
+                        self.call_with(w, &self.file.fn_name(f), &args[1..], &metatypes, generic);
                     } else {
                         let owner_k = self.file.ir.decls[decl].type_params.len();
                         let type_name = self.file.top(&plain_name(&self.file.ir.decls[decl].name));
@@ -3836,10 +3853,11 @@ impl<'a> Body<'a> {
                             &format!("{type_name}{owner_args}.{}", self.file.fn_name(f)),
                             &args,
                             &metatypes,
+                            generic,
                         );
                     }
                 } else {
-                    self.call_with(w, &self.file.fn_name(f), &args, &metatypes);
+                    self.call_with(w, &self.file.fn_name(f), &args, &metatypes, generic);
                 }
                 if given {
                     w.text(&format!(" as {})", self.file.type_name(result)));
@@ -4060,7 +4078,7 @@ impl<'a> Body<'a> {
             }
             Intrinsic::ArrayConcat => {
                 w.text("cnSpread([");
-                self.expr(w, arg(call, 0));
+                self.copied(w, arg(call, 0));
                 w.text("] + ");
                 self.expr(w, arg(call, 1));
                 w.text(")");

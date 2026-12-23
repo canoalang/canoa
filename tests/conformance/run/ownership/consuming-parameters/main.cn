@@ -1,0 +1,55 @@
+// An owned parameter that the body reads again (swift.md, section 5.5): a concat, a spread, an optional of a type
+// with a type parameter, and `null` as the only argument that names a type parameter.
+type Pair<T> = { a: T, b: T }
+
+fn lists(p: int[]): int[][] {
+  const q = p
+  const all = [q, p.concat(p), [...p, 5], [6, ...p, ...p]]
+  return [...all, p]
+}
+
+fn generic<T>(p: T[], more: bool): T[][] {
+  const q = p
+  let v = p
+  v.push(...p)
+  return [q, p, v, p.concat(p), [...p, p[0]], more ? p : q]
+}
+
+fn optional<T>(p: T?, on: bool): T[] {
+  let out: T[] = []
+  const all = p
+  if (p != null) {
+    for (const _ of 0..<2) {
+      out.push(p)
+    }
+    const a = p
+    const b = on ? p : a
+    if (on && out.length > 0) {
+      out.push(b, p)
+    }
+    out.push(all ?? p)
+  }
+  return out
+}
+
+fn records<T>(p: Pair<T>?, q: Pair<T>?): Pair<T>[] {
+  const all = [p, q]
+  if (p == null || q == null) {
+    return []
+  }
+  const x = p
+  const y = p
+  const z = p.a
+  return [x, y, { a: z, b: p.b }, { ...q, a: p.a }, q, all[0] ?? q]
+}
+
+export fn main() {
+  print(lists([1, 2]))
+  print(generic(["a"], true))
+  print(generic([[1]], false))
+  print(optional([1], true))
+  print(optional("a", false))
+  print(optional<int>(null, true))
+  print(records({ a: "a", b: "b" }, { a: "c", b: "d" }))
+  print(records<int>(null, null))
+}
