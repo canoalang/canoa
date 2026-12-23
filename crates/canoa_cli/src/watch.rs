@@ -46,8 +46,9 @@ fn serve(args: &Args, cwd: &Path) -> Result<u8, Failure> {
     {
         report.snapshot = Some(snapshot.clone());
         report.diagnostics = snapshot.project_diagnostics();
-        write_out(&render_report(args, "watch", report));
-        return Ok(2);
+        return Ok(write_out(&render_report(args, "watch", report))
+            .err()
+            .unwrap_or(2));
     }
     if let Command::Watch {
         target, out_dir, ..
@@ -365,7 +366,7 @@ impl State {
         }
         self.retry = report.failures.iter().any(|failure| failure.kind == "host");
         let out = render_report(args, "watch", report);
-        if !write_out(&out) {
+        if !write_out(&out)? {
             return Err(0);
         }
         if out.code == 3 {

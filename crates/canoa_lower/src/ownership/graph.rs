@@ -222,6 +222,9 @@ pub(super) struct Graph<'a> {
     pub spans: Vec<std::ops::Range<NodeId>>,
     /// The loops over a local, by the local.
     pub loops: FxHashMap<LocalId, Over<'a>>,
+    /// The locals that hold a listing which lowering makes (`made_listing`), and the variables of the loops over
+    /// one. The listing copies nothing, so a part that they name still stands in the map.
+    pub listed: FxHashSet<LocalId>,
     /// The nodes that name each root, in order.
     mentions: FxHashMap<Root, Vec<NodeId>>,
     /// The nodes that assign or change each root in place, in order.
@@ -302,6 +305,7 @@ impl<'a> Graph<'a> {
                 stored_back: FxHashSet::default(),
                 spans: Vec::new(),
                 loops: FxHashMap::default(),
+                listed: FxHashSet::default(),
                 mentions: FxHashMap::default(),
                 changes: FxHashMap::default(),
                 reached: FxHashMap::default(),
@@ -840,6 +844,9 @@ impl<'a> Builder<'a, '_> {
                 if let ExprKind::FnRef(..) = init.kind {
                     self.functions.insert(*local, init);
                 }
+                if self.lists(init) {
+                    self.graph.listed.insert(*local);
+                }
                 let before = self.graph.choices.len();
                 let held = self.keep(init);
                 let node = self.uses(held.clone());
@@ -963,6 +970,9 @@ impl<'a> Builder<'a, '_> {
                 body,
                 ..
             } => {
+                if self.lists(over) {
+                    self.graph.listed.insert(*local);
+                }
                 let held = self.value(over);
                 let node = Node {
                     uses: held.clone(),
@@ -1021,6 +1031,19 @@ impl<'a> Builder<'a, '_> {
             StmtKind::Break(label) => self.jump(*label, false),
             StmtKind::Continue(label) => self.jump(*label, true),
             StmtKind::Unreachable => self.dead = true,
+        }
+    }
+
+    /// Whether the value is a listing that lowering makes, or the local that holds one.
+    fn lists(&self, value: &Expr) -> bool {
+        match &value.kind {
+            ExprKind::Call(call) => {
+                matches!(call.callee, Callee::Intrinsic(key) if made_listing(key, value.origin))
+            }
+            ExprKind::Use { place, .. } => {
+                matches!(place.root, Root::Local(local) if place.steps.is_empty() && self.graph.listed.contains(&local))
+            }
+            _ => false,
         }
     }
 

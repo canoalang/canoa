@@ -498,6 +498,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-interop-49 | 10.1 | A `Json` constraint of a `public` function or an `extern fn` is the error `boundary-json-constraint` in 0.1; the JSON items of a `public` type for native callers are [next] (owner, conflict C17) |
 | CD-interop-50 | 3.8 | An `extern fn` in an `impl` is the error `extern-in-impl` (the proposal of O16) |
 | CD-interop-51 | 7.2, 7.3 | Two imports of one name, or an import and a declaration, in `#if` branches with disjoint sets are legal: functions and bindings with equal signatures, types with one declaration, foreign names always ... |
+| CD-interop-52 | 6.5, 9.5 | Native code never changes the content of a `Bytes` that it gave to Canoa or got from Canoa: the type is shared |
 
 ### language/prelude-and-std.md
 
@@ -1016,6 +1017,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-cli-53 | 14.1 | `native-dependency-missing` is a warning found by a text test of the manifest; on Rust the test also reads the features of the line of each crate, and `"full"` counts as all of them |
 | CD-cli-54 | 13 | `hosts/swiftpm` commits its generated folder, and CI checks that `canoa build` changes nothing in it |
 | CD-cli-55 | 5.10 | The client gives the workspace the source folders that `find_sources` did not find (`Workspace::set_missing_folders`). The list starts empty, so a client that reads no folder gets no `source-folder-missing` |
+| CD-cli-56 | 3.5 | A command whose standard output fails, for a reason other than a closed pipe, says so on standard error and exits with 2 |
 
 ### toolchain/editors-and-lsp.md
 

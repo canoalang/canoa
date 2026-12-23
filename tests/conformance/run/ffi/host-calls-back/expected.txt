@@ -1,0 +1,14 @@
+2
+[{ id: 1, tags: ["a", "in"] }, { id: 2, tags: ["t2"] }]
+3 [{ id: 1, tags: ["a", "in", "host"] }, { id: 2, tags: ["t2"] }, { id: 3, tags: [] }]
+Map { "k": [1, 2, 3], "x2": [2], "x3": [3], "host": [4, 4] }
+5 114
+n2345!
+57
+[{ id: 1, tags: ["a", "in", "host", "in", "in", "in"] }, { id: 1, tags: ["a", "in", "host", "in", "in", "in", "z"] }, { id: 2, tags: ["t2"] }, { id: 2, tags: ["t2", "z"] }, { id: 3, tags: [] }, { id: 3, tags: ["z"] }, { id: 4, tags: ["t4"] }, { id: 4, tags: ["t4", "z"] }, { id: 5, tags: ["t5"] }, { id: 5, tags: ["t5", "z"] }, { id: 1, tags: ["t1"] }, { id: 1, tags: ["t1", "z"] }]
+12
+2 2 2 2 2
+[{ id: 10, tags: ["r"] }]
+Map { "m": [1] }
+[1, 2, 3, 4]
+Map { "m": [1], "x7": [7] } Map { "m": [1], "x7": [7] } [[1, 100], [7]]

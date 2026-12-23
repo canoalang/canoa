@@ -1,0 +1,24 @@
+main.cn:12:16  copy  cannot-move  a list of int  v
+main.cn:13:15  copy  cannot-move  a list of int  v
+main.cn:16:15  copy  cannot-move  a list of int  v
+main.cn:17:22  copy  cannot-move  a list of int  v
+main.cn:19:24  copy  used-later  each element: (string, int[])  m
+main.cn:20:15  copy  used-later  a list of int  v
+main.cn:23:19  copy  used-later  each element: int[]  m
+main.cn:36:12  copy  used-later  each element: Map<int, R[]>  m
+main.cn:37:11  copy  cannot-move  each element: R[]  vs[0]
+main.cn:45:12  copy  used-later  each element: E  m
+main.cn:48:15  copy  cannot-move  a list of int  xs
+main.cn:59:12  copy  used-later  each element: (int, (int, int[]))  m
+main.cn:60:11  copy  cannot-move  a list of int  es[0][1][1]
+main.cn:62:12  copy  used-later  each element: R  k
+main.cn:69:12  copy  used-later  each element: int[]?  m
+main.cn:70:11  copy  cannot-move  one int[]?  vs[0]
+main.cn:79:13  copy  cannot-move  one int[]?  v.get(1)
+main.cn:85:17  copy  cannot-move  a list of int  xs
+main.cn:95:17  copy  cannot-move  a list of int  xs
+main.cn:106:3  copy  cannot-move  one K  for (const [k, v] of m) { out.set(k, v) ...
+main.cn:106:3  copy  cannot-move  one V  for (const [k, v] of m) { out.set(k, v) ...
+main.cn:114:12  copy  used-later  each element: int[]  c
+main.cn:116:12  copy  used-later  each element: int[]  m
+23 copies: used-later 10, cannot-move 13

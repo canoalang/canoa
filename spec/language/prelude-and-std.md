@@ -1573,6 +1573,8 @@ Rust only, in the Rust runtime: hyper on one current-thread tokio runtime (STD4,
    - A body of more than `maxBodyBytes` bytes gets the status 413 with the body `body too large`, and the connection closes. The default is 2,097,152 (2 MiB). A length that the client names in `content-length` is tested before the body is read.
    - The server closes a connection when the head of a request does not arrive whole in 30 seconds. The time also runs between two requests of one connection.
    - When no part of a body arrives for 30 seconds, the answer is the status 408 with the body `timeout`, and the connection closes.
+   - A body that ends early, or that is not legal chunked coding, gets the status 400 with the body `invalid body`, and the connection closes.
+   - After the last response of a connection the server closes its side, then drops what the client still sends until the client closes, for at most 30 seconds. So a client that sends its whole body before it reads gets the answer 413, and not a reset of the connection (RFC 9112, section 9.6).
    - The server closes a connection when the client reads no part of a response for 30 seconds.
    - hyper answers a head that is too large with 431 or 414, and a head that is not HTTP with 400.
    - The time that a handler takes has no limit.

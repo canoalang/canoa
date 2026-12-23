@@ -1163,7 +1163,7 @@ else:
                               owner t before the loop;  x is view(t with [*])
 ```
 
-The second case lets a loop take over a local that nothing uses afterwards. (CD-ownership-19) For a map, `for (const [k, v] of m)` makes `k` and `v` views of the entry `m[k]`, with the paths `.0` and `.1` (section 4.1, pattern paths). The reason of a snapshot follows section 9.7.
+The second case lets a loop take over a local that nothing uses afterwards. (CD-ownership-19) For a map, `for (const [k, v] of m)` makes `k` and `v` views of the entry `m[k]`, with the paths `.0` and `.1` (section 4.1, pattern paths). So a store of `v` or of a part of it is a copy with the reason `cannot-move`, also where `m` is a temporary or is not live afterwards. The reason of a snapshot follows section 9.7.
 
 **`for (&x of P)`.** X3, X4 and X6 are errors of step 3. The loop is `copy-in-out` when the root of `P` is a shared root and the body may reach it by name: a node of the body, or of a lambda written in the body, is a wild point, or calls a declared function `h` (a hidden call of section 7.2, point 1, included) with the root in `reads(h)` or `writes(h)` (VAL6). Then the loop copies `P` into a temporary, loops over the temporary in place and assigns it back after the loop (VAL6, P2-C5). Otherwise the loop is `in-place`.
 

@@ -29,7 +29,26 @@ pub(crate) fn forward(connection: &Connection, events: Sender<Event>) {
 }
 
 pub fn stdio() -> u8 {
-    let (connection, threads) = Connection::stdio();
+    let (connection, client) = Connection::memory();
+    // `Connection::stdio` gives memory for each length that a header names; `read_frame` has a limit.
+    let Connection { sender, receiver } = client;
+    let reader = std::thread::spawn(move || {
+        let mut stdin = std::io::stdin().lock();
+        while let Some(text) = canoa_host::read_frame(&mut stdin)? {
+            let message = serde_json::from_str::<Message>(&text)?;
+            let exit = matches!(&message, Message::Notification(sent) if sent.method == "exit");
+            if sender.send(message).is_err() || exit {
+                break;
+            }
+        }
+        std::io::Result::Ok(())
+    });
+    let writer = std::thread::spawn(move || {
+        let mut stdout = std::io::stdout().lock();
+        receiver.into_iter().try_for_each(|message| {
+            canoa_host::write_frame(&mut stdout, value(&message).to_string().as_bytes())
+        })
+    });
     let code = crate::serve(
         connection,
         crate::ServeOptions {
@@ -39,12 +58,13 @@ pub fn stdio() -> u8 {
     if code == 3 {
         return code;
     }
-    if let Err(error) = threads.join() {
+    // The last answers leave also after an error of the reader.
+    let ended = [writer, reader].map(|thread| thread.join().expect("the transport does not panic"));
+    if let Some(error) = ended.into_iter().find_map(Result::err) {
         canoa_host::lsp_log(&error.to_string());
-        1
-    } else {
-        code
+        return 1;
     }
+    code
 }
 fn value(message: &Message) -> Value {
     let mut value = serde_json::to_value(message).expect("protocol message is serializable");
