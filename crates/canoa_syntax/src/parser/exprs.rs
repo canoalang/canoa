@@ -1194,7 +1194,8 @@ impl Parser<'_> {
         let name = self.at(K::Ident).then(|| self.text_at(self.pos));
         self.eat(K::Ident);
         let params = self.pos;
-        if self.at(K::LParen) {
+        let complete = self.at(K::LParen);
+        if complete {
             self.params(ParamsOf::Fn);
         } else {
             self.missing(EXPECTED_TOKEN, "`(`", TokenSet::new(&[K::LBrace]));
@@ -1215,14 +1216,18 @@ impl Parser<'_> {
         let used = name.is_some_and(|name| {
             (body..self.pos).any(|i| self.kind_at(i) == K::Ident && self.text_at(i) == name)
         });
-        let edits = vec![
-            (
-                Span::new(word.start, self.span_at(params).start),
-                String::new(),
-            ),
-            (Span::new(paren_end, type_end), " =>".into()),
-        ];
-        let fixes = vec![fix("Write a lambda", !typed && !used, edits)];
+        let fixes = if complete {
+            let edits = vec![
+                (
+                    Span::new(word.start, self.span_at(params).start),
+                    String::new(),
+                ),
+                (Span::new(paren_end, type_end), " =>".into()),
+            ];
+            vec![fix("Write a lambda", !typed && !used, edits)]
+        } else {
+            Vec::new()
+        };
         let inner = if params_end > params + 2 {
             self.part(params + 1, params_end - 1, "params")
         } else {

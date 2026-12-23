@@ -3269,3 +3269,34 @@ fn mapped_typescript_lambdas_preserve_parameter_lists_and_their_canoa_bodies() {
         "mapped bodies retain independent syntax errors"
     );
 }
+
+#[test]
+fn a_fix_of_unfinished_text_has_no_conflicting_edits() {
+    for source in [
+        "(){++ x",
+        "fn f() { --a.b }",
+        "-function (a: int) { return a }",
+        "const f = async function g(a) { return a }",
+        "fn f() { do { x() } while (y) }",
+        "fn f() { for (let i = 0; i < n; i++) { print(i) } }",
+        "fn f() { const a = <T>b as c; switch (a) { case 1: x(); break; default: y() } }",
+        "class A extends B { constructor(private a: int) { this.a = a } get b() { return 1 } }",
+        "interface A { b?: string } type C = { [k: string]: int }; enum D { E = 1, F }",
+        "const a = b ? 'c' : `d${e}`; if (a === b || a !== c) x = +a; else delete b.c",
+    ] {
+        for (end, _) in source.char_indices().skip(1) {
+            // White space after the text is a part of the first fix that failed.
+            for text in [source[..end].to_string(), format!("{} \n", &source[..end])] {
+                for fix in parse(&text).errors.iter().flat_map(|error| &error.fixes) {
+                    for (index, edit) in fix.edits.iter().enumerate() {
+                        assert!(edit.span.end as usize <= text.len(), "{text:?} {fix:?}");
+                        assert!(
+                            !fix.edits[..index].iter().any(|other| edit.conflicts(other)),
+                            "{text:?} {fix:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}

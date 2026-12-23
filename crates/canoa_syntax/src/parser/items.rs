@@ -1258,14 +1258,15 @@ impl Parser<'_> {
             op
         };
         let end = self.end_offset();
-        let edits = vec![(delete, String::new()), (Span::new(end, end), text.into())];
+        // Without a place there is nothing that the operator could follow.
+        let fixes = if self.pos > from {
+            let edits = vec![(delete, String::new()), (Span::new(end, end), text.into())];
+            vec![fix(format!("Write `{x}{text}`"), true, edits)]
+        } else {
+            Vec::new()
+        };
         let message = format!("`++` and `--` stand after the place: `{x}{text}`.");
-        self.error_fix(
-            TS_PRE_INCREMENT,
-            op,
-            message,
-            vec![fix(format!("Write `{x}{text}`"), true, edits)],
-        );
+        self.error_fix(TS_PRE_INCREMENT, op, message, fixes);
     }
 
     /// The fix of `ts-do-while` (typescript-forms, section 5.2): `do` becomes `while (true)`, and the
