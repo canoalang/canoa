@@ -3264,12 +3264,7 @@ mod tests {
                     twin: None,
                 })
                 .collect();
-            assert!(
-                !resolve(&inputs, &Configs::default())
-                    .errors
-                    .iter()
-                    .any(|error| error.diagnostic.code.0 == 2699)
-            );
+            assert!(resolve(&inputs, &Configs::default()).errors.is_empty());
         }
     }
 

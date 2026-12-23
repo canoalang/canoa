@@ -1,8 +1,7 @@
 //! Step 1: the HIR, the summary and the diagnostics of one file, from its tree and its text
 //! (architecture, sections 7.1 to 7.3).
 //!
-//! The diagnostics of step 1 here are the forms that the tree shows and later steps cannot see: a form
-//! that M1 does not have (`not-supported-yet`), and the errors that need the syntax.
+//! The diagnostics of step 1 here are the errors that need the syntax: later steps cannot see them.
 
 use canoa_base::{
     CfgExpr, CfgName, Diagnostic, FileId, IdVec, Interner, LineIndex, Platform, Span, Symbol,
@@ -10,7 +9,7 @@ use canoa_base::{
 use canoa_syntax::{NodeId, Parse, SyntaxKind as K};
 
 use crate::PatStep;
-use crate::diag::{diag, fix, unsupported};
+use crate::diag::{diag, fix};
 use crate::syntax::{El, Syntax};
 use crate::{
     Arg, ArrayPart, BinOp, BindingText, Body, BodyId, BodySpans, DeclIndex, DeclKind, DeclSig,
@@ -379,11 +378,6 @@ impl<'a> Builder<'a> {
         if !self.syn.broken(node) {
             self.diagnostics.push(diagnostic);
         }
-    }
-
-    fn later(&mut self, node: NodeId, what: &str) {
-        let span = self.span(node);
-        self.report(node, unsupported(span, what));
     }
 
     // ----- Declarations -----
@@ -1597,11 +1591,10 @@ impl<'a> Builder<'a> {
         }
         let Some(record) = self.child(node, |kind| kind == K::RecordType) else {
             let target = self.child(node, is_type_kind);
-            let Some(target) = target.filter(|_| !self.prelude) else {
-                self.other_decl(node, "A `type` declaration");
-                return;
-            };
             let span = self.span(node);
+            let Some(target) = target.filter(|_| !self.prelude) else {
+                return self.type_without_target(node, span);
+            };
             let vis = self.vis(node);
             let (name, name_text) = self.decl_name(node);
             let type_params = self
@@ -1988,10 +1981,10 @@ impl<'a> Builder<'a> {
         );
     }
 
-    /// An alias outside the implemented forms. The summary keeps its name.
-    fn other_decl(&mut self, node: NodeId, what: &str) {
-        let span = self.span(node);
-        self.later(node, what);
+    /// `type A` with no `=` is a form of the prelude. The summary keeps the name.
+    fn type_without_target(&mut self, node: NodeId, span: Span) {
+        let message = "Only the prelude text can use this form.";
+        self.report(node, diag("prelude-only-form", span, message));
         let vis = self.vis(node);
         let (name, name_text) = self.decl_name(node);
         let kind = ItemKind::Record {
@@ -2663,20 +2656,8 @@ impl<'a> Builder<'a> {
                 )
             }
             K::UnionType => self.union_type(node, None),
-            kind => {
-                if user {
-                    let what = match kind {
-                        K::OptionalType => "An optional type",
-                        K::ArrayType => "An array type",
-                        K::TupleType => "A tuple type",
-                        K::RecordType => "A record type",
-                        K::FnType => "A function type",
-                        _ => "This type",
-                    };
-                    self.later(node, what);
-                }
-                self.new_type(TypeExpr::Missing, span)
-            }
+            // The parser has reported every other type.
+            _ => self.new_type(TypeExpr::Missing, span),
         }
     }
 
@@ -2939,7 +2920,6 @@ impl<'a> Builder<'a> {
                 self.diagnostics.push(error);
                 return self.missing_stmt(b, span, out);
             }
-            K::ErrorNode | K::TsForm | K::Block => return self.missing_stmt(b, span, out),
             K::IfDirective => {
                 let mut then = Vec::new();
                 let mut otherwise = Vec::new();
@@ -2956,10 +2936,8 @@ impl<'a> Builder<'a> {
                     otherwise,
                 }
             }
-            _ => {
-                self.later(node, "This statement");
-                return self.missing_stmt(b, span, out);
-            }
+            // The parser has reported every other statement.
+            _ => return self.missing_stmt(b, span, out),
         };
         out.push(b.stmt(stmt, span));
     }
@@ -2999,10 +2977,7 @@ impl<'a> Builder<'a> {
         };
         let pattern = self.child(node, is_pattern_kind);
         if let Some(pattern) = pattern
-            && matches!(
-                self.kind(pattern),
-                K::TuplePattern | K::RecordPattern | K::WildcardPattern
-            )
+            && self.kind(pattern) != K::BindPattern
         {
             let keyword = if mutable { K::LetKw } else { K::ConstKw };
             let keyword = self
@@ -3050,9 +3025,6 @@ impl<'a> Builder<'a> {
                 pat
             }
             None => {
-                if let Some(pattern) = pattern {
-                    self.later(pattern, "A destructuring pattern");
-                }
                 b.pat_spans.push(span);
                 b.pats.push(Pat::Missing)
             }
@@ -3416,11 +3388,7 @@ impl<'a> Builder<'a> {
                 return Stmt::Expr(missing);
             }
             Some(_) => {
-                let t = op_token.unwrap_or_default();
-                let what = format!("The operator `{}`", self.syn.tok_text(t));
-                let span = self.syn.tok_span(t);
-                self.report(node, unsupported(span, &what));
-                let missing = b.expr(Expr::Missing, span);
+                let missing = b.expr(Expr::Missing, self.span(node));
                 return Stmt::Expr(missing);
             }
         };
@@ -3656,11 +3624,6 @@ impl<'a> Builder<'a> {
     }
 
     // ----- Expressions -----
-
-    fn missing(&mut self, b: &mut BodyB, node: NodeId, what: &str) -> ExprId {
-        self.later(node, what);
-        b.expr(Expr::Missing, self.span(node))
-    }
 
     fn expr(&mut self, b: &mut BodyB, node: NodeId) -> ExprId {
         let span = self.span(node);
@@ -3899,22 +3862,8 @@ impl<'a> Builder<'a> {
             K::RangeExpr => return self.range(b, node),
             K::BreakExpr => Expr::Break(self.label_ref(node)),
             K::ContinueExpr => Expr::Continue(self.label_ref(node)),
-            K::ErrorNode | K::TsForm => Expr::Missing,
-            kind => {
-                let what = match kind {
-                    K::LambdaExpr => "A lambda",
-                    K::RecordExpr => "A record literal",
-                    K::ArrayExpr => "An array literal",
-                    K::CondExpr => "`? :`",
-                    K::NonNullExpr => "`!` after a value",
-                    K::IsExpr => "`is`",
-                    K::TryExpr => "`try`",
-                    K::IndexExpr => "An index `[]`",
-                    K::VariantExpr => "A variant `.V`",
-                    _ => "This expression",
-                };
-                return self.missing(b, node, what);
-            }
+            // The parser has reported every other expression.
+            _ => Expr::Missing,
         };
         b.expr(expr, span)
     }
@@ -3924,14 +3873,6 @@ impl<'a> Builder<'a> {
         let mut param_types = Vec::new();
         if let Some(list) = self.child(node, |kind| kind == K::ParamList) {
             for param in self.syn.children(list) {
-                if self.token(param, K::Amp).is_some()
-                    || self.token(param, K::Dot3).is_some()
-                    || self.token(param, K::Question).is_some()
-                    || self.token(param, K::SelfKw).is_some()
-                    || self.node_after(param, K::Eq).is_some()
-                {
-                    self.later(param, "This lambda parameter form");
-                }
                 let Some(pattern) = self.child(param, is_pattern_kind) else {
                     continue;
                 };
@@ -4010,10 +3951,7 @@ impl<'a> Builder<'a> {
                 }
                 Lit::Char(value)
             }
-            _ => {
-                self.later(node, "This literal");
-                return None;
-            }
+            _ => return None,
         })
     }
 
@@ -4066,7 +4004,7 @@ impl<'a> Builder<'a> {
                 b.expr(Expr::Unary(UnOp::BitNot, operand), span)
             }
             Some(K::Plus) => self.expr_child(b, node),
-            _ => self.missing(b, node, "This operator"),
+            _ => b.expr(Expr::Missing, span),
         }
     }
 
@@ -4133,7 +4071,7 @@ impl<'a> Builder<'a> {
                 self.diagnostics.push(unsigned_shift(span, &text));
                 return b.expr(Expr::Missing, span);
             }
-            Err(text) => return self.missing(b, node, &format!("The operator `{text}`")),
+            Err(_) => return b.expr(Expr::Missing, span),
         };
         let children = self.syn.children(node);
         let (Some(&lhs_node), Some(&rhs_node)) = (children.first(), children.get(1)) else {

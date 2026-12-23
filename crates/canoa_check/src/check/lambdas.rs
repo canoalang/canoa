@@ -897,28 +897,14 @@ mod tests {
     }
 
     #[test]
-    fn lambda_optional_default_rest_and_mutable_parameters_stay_gated() {
-        for params in ["x?: int", "x: int = 1", "...x: int[]", "&x: int"] {
+    fn a_lambda_parameter_is_a_name_or_a_pattern() {
+        for params in ["x?: int", "x: int = 1", "...x: int[]", "&x: int", "self"] {
             let source = format!("export fn run() {{ const f = ({params}) => x; print(f(1)) }}");
             let parse = canoa_syntax::parse(&source);
-            let hir = crate::build::build(canoa_base::FileId(10), &source, &parse);
-            assert!(
-                !parse.errors.is_empty() || hir.diagnostics.iter().any(|d| d.code.0 == 2699),
-                "{source}"
-            );
+            assert!(!parse.errors.is_empty(), "{source}");
         }
     }
 
-    #[test]
-    fn lambda_values_without_a_lowering_stay_gated() {
-        let source = "fn wrap<T>(fs: ((x: T) => T)[], value: T): T { return fs[0](value) }; export fn run() { print(wrap([(x: int) => x], 2)) }";
-        let (_, _, typed) = checked(source);
-        assert!(
-            typed.diagnostics.iter().any(|d| d.code.0 == 2699),
-            "{:?}",
-            typed.diagnostics
-        );
-    }
     #[test]
     fn lambda_values_share_and_keep_their_captures() {
         for (source, shared) in [
@@ -1161,7 +1147,7 @@ mod tests {
                 !typed
                     .diagnostics
                     .iter()
-                    .any(|d| matches!(d.code.0, 2699 | 2003 | 2303)),
+                    .any(|d| matches!(d.code.0, 2003 | 2303)),
                 "{source}: {:?}",
                 typed.diagnostics
             );
@@ -1182,11 +1168,6 @@ mod tests {
             let (_, typed) = checked_mapped(source);
             assert!(
                 typed.diagnostics.iter().any(|d| d.code.0 == code),
-                "{:?}",
-                typed.diagnostics
-            );
-            assert!(
-                !typed.diagnostics.iter().any(|d| d.code.0 == 2699),
                 "{:?}",
                 typed.diagnostics
             );

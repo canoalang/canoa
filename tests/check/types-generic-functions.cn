@@ -62,8 +62,7 @@ export fn explicitMismatch() {
 }
 
 // Equality, ordering, hashable, and display constraints have executable source
-// coverage. `Json` remains gated until its implementation passes validation.
-// CN2699 is transitional and cannot be a normative conformance expectation.
+// coverage.
 
 export fn invalidCapability<T extends string>(value: T): T { //~ constraint-not-met
   return value

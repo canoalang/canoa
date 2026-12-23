@@ -3,19 +3,12 @@
 
 use canoa_base::{CODES, Code, Diagnostic, FileId, Fix, Label, Severity, Span, TextEdit};
 
-// spec gap: the normative table has no diagnostic for a parsed construct outside M1.
-// CN2699 is a transient checking error, separate from the normative code table.
-const MISSING: [(&str, u16, Severity); 1] = [("not-supported-yet", 2699, Severity::Error)];
-
 /// The code and the severity of a name.
 pub(crate) fn row(name: &str) -> (Code, Severity) {
-    if let Some(row) = CODES.iter().find(|row| row.name == name) {
-        return (row.code, row.severity);
-    }
-    MISSING
+    CODES
         .iter()
-        .find(|row| row.0 == name)
-        .map_or((Code(1), Severity::Error), |row| (Code(row.1), row.2))
+        .find(|row| row.name == name)
+        .map_or((Code(1), Severity::Error), |row| (row.code, row.severity))
 }
 
 /// Whether the name is that of the hidden cell of a top-level binding with a pattern, `[first]`.
@@ -144,15 +137,6 @@ pub fn copy_in_loop(span: Span, ty: &str, reason: String) -> Diagnostic {
     diagnostic
 }
 
-/// The one diagnostic of a construct outside the language of M1.
-pub(crate) fn unsupported(span: Span, what: &str) -> Diagnostic {
-    diag(
-        "not-supported-yet",
-        span,
-        format!("{what} is not supported yet in this version."),
-    )
-}
-
 /// A fix of edits in one file.
 pub(crate) fn fix(
     file: FileId,
@@ -185,7 +169,6 @@ pub(crate) fn name_of(code: Code) -> &'static str {
         .iter()
         .find(|row| row.code == code)
         .map(|row| row.name)
-        .or_else(|| MISSING.iter().find(|row| row.1 == code.0).map(|row| row.0))
         .unwrap_or("?")
 }
 
@@ -198,23 +181,10 @@ mod tests {
         assert_eq!(row("unknown-name"), (Code(2003), Severity::Error));
         assert_eq!(row("unused-binding"), (Code(9004), Severity::Warning));
         assert_eq!(row("always-traps"), (Code(2131), Severity::Warning));
-        assert_eq!(row("not-supported-yet").0, Code(2699));
-        for (name, code, _) in MISSING {
-            assert!(
-                CODES
-                    .iter()
-                    .all(|row| row.name != name && row.code.0 != code)
-            );
-            assert_eq!(name_of(Code(code)), name);
-        }
         let error = diag("missing-body", Span::new(1, 2), "m");
         assert_eq!((error.code, error.severity), (Code(1201), Severity::Error));
         let fixed = fix(FileId(10), "t", true, vec![(Span::new(0, 1), "x".into())]);
         assert_eq!(fixed.edits[0].file, FileId(10));
-        assert_eq!(
-            unsupported(Span::default(), "A lambda").message,
-            "A lambda is not supported yet in this version."
-        );
         assert_eq!(label(FileId(3), Span::default(), "l").file, FileId(3));
     }
 }

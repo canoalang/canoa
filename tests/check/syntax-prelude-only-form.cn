@@ -2,3 +2,5 @@
 export fn size(): int {
   return 1
 }
+
+type Handle //~ prelude-only-form

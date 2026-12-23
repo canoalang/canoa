@@ -47,3 +47,11 @@ export fn missing_value() {
   print(first)
   print(second)
 }
+
+export fn literal() {
+  const 3 = 3 //~ refutable-pattern
+}
+
+export fn variant(value: int?) {
+  let .Some(part) = value //~ refutable-pattern
+}
