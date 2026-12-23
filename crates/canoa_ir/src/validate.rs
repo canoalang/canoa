@@ -575,6 +575,16 @@ pub fn validate(ir: &FileIr) {
             None => loose.push((origin, ty, reason)),
         }
     }
+    // A resolved call takes the entry of its own source before the looser matches, else the narrowest entry inside it.
+    resolved.retain(
+        |&copy| match reports.iter().position(|r| (r.0, r.1) == copy) {
+            Some(at) => {
+                reports.swap_remove(at);
+                false
+            }
+            None => true,
+        },
+    );
     // Legalization may write a copy on a part of its source, such as `x!` for the source `x` of `x ?? e`.
     let inside = |copy: (Origin, TypeId), r: &(Origin, TypeId, CopyReason)| {
         (r.1 == copy.1 || ir.legal_for.is_some())
@@ -588,16 +598,6 @@ pub fn validate(ir: &FileIr) {
         require(at.is_some(), "V8", origin);
         reports.swap_remove(at.expect("checked"));
     }
-    // A resolved call takes the entry of its own source first, then the narrowest entry inside it.
-    resolved.retain(
-        |&copy| match reports.iter().position(|r| (r.0, r.1) == copy) {
-            Some(at) => {
-                reports.swap_remove(at);
-                false
-            }
-            None => true,
-        },
-    );
     for copy in resolved {
         let at = (0..reports.len())
             .filter(|&at| inside(copy, &reports[at]))
