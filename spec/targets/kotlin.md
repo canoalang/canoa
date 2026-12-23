@@ -4773,6 +4773,7 @@ Each row is a rule that closes a gap of the decisions and the foundation chapter
 | CD-kotlin-35 | A module that declares an enum with a variant named like a type that the module declares or imports names that type `cn_t_<Name>`, by an import with `as`. | Inside a Kotlin class the nested class hides the outer one, and a payload type named like its variant is common. A qualified name could meet a local with the name of the package. | 5.2 |
 | CD-kotlin-36 | A property whose accessor has the JVM name of another accessor or of a member function of its class is a `@JvmField var`. | kotlinc rejects the clash; a renamed property would change the native API. | 5.1 |
 | CD-kotlin-37 | A template as a value whose parts are texts and variables builds its text in the buffer of `cnText`, which the isolate keeps; the next call drops a buffer of more than 1,024 units. | A builder for each text is most of the garbage of a program that makes many short texts: the workload state-machine used 1.105 times the memory of the hand-written program, and 1.05 with the buffer. STR4 keeps the append chain. | 7.9 |
+| CD-kotlin-38 | A temporary whose first value has a list class has that class. | As a `MutableList<Long>` it boxed each element of a loop: tree-leaves took 1.44 times the time of the hand-written program, and 0.86 with the class. | 15.4 |
 
 ## 18. Problems in the decisions and chapters
 

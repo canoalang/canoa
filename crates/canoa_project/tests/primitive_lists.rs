@@ -278,3 +278,35 @@ fn a_kotlin_loop_over_a_field_reads_by_the_index() {
         "{code}"
     );
 }
+
+/// VAL6: an `&` parameter of a `TextWriter` is the object of the caller, and an assignment changes its text.
+#[test]
+fn a_text_writer_passes_itself() {
+    let ir = lowered(
+        "fn row(&w: TextWriter) {\n  w.write(\"a\")\n}\nfn reset(&w: TextWriter) {\n  w = TextWriter()\n  row(&w)\n}\n\
+         export fn main() {\n  let w = TextWriter()\n  reset(&w)\n  print(w.toString())\n}\n",
+    );
+    let code = kotlin(&ir, true);
+    has(&code, "private fun row(w: StringBuilder) {");
+    has(
+        &code,
+        "run { val cn_v: String = StringBuilder().toString(); w.setLength(0); w.append(cn_v) }",
+    );
+    has(&code, "    reset(w)\n");
+}
+
+/// Kotlin, section 15.4: a temporary that takes a list of a class has the class, so a loop over it boxes no element.
+#[test]
+fn a_temporary_that_takes_a_list_class_has_the_class() {
+    let code = kotlin(
+        &lowered(
+            "fn fill(&xs: int[]) {\n  xs.push(3)\n}\nexport fn main() {\n  let sum = 0\n  \
+             for (const round of 0..<2) {\n    let xs: int[] = []\n    fill(&xs)\n    \
+             for (const x of xs) {\n      sum += x * round\n    }\n  }\n  print(sum)\n}\n",
+        ),
+        true,
+    );
+    has(&code, ": CnLongList = xs");
+    has(&code, "val x: Long = cn_t");
+    assert!(!code.contains(": MutableList<Long> = xs"), "{code}");
+}

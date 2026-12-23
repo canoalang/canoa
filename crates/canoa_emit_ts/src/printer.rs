@@ -2876,6 +2876,18 @@ impl<'a> Printer<'a> {
                 w.text(&format!("for (const {entry} of cn_v) "));
                 w.append(&receiver);
                 w.text(store);
+            } else if matches!(ty, Type::TextWriter) {
+                w.text("{ const cn_v");
+                self.annotation(w, value.ty);
+                w.text(" = ");
+                self.expr(w, fx, value);
+                w.text(";");
+                for field in ["s", "t"] {
+                    w.text(" ");
+                    w.append(&receiver);
+                    w.text(&format!(".{field} = cn_v.{field};"));
+                }
+                w.text(" }");
             } else {
                 let fields = self
                     .ir
