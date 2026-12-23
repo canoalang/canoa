@@ -28,6 +28,7 @@ pub use typescript::{
 
 pub use watch::{Watch, interrupted, local_time, watch, watch_interrupts};
 
+use std::collections::HashSet;
 use std::ffi::OsString;
 use std::fmt;
 use std::fs::File;
@@ -366,6 +367,8 @@ fn lock_file(folder: &Path) -> Result<File, HostError> {
 #[derive(Debug, Default)]
 pub struct ApplyResult {
     pub paths: Vec<PathBuf>,
+    /// Listed files that are no output any more and have no header now: they stay (PRJ6).
+    pub kept: Vec<PathBuf>,
     pub errors: Vec<HostError>,
 }
 
@@ -399,10 +402,25 @@ pub fn apply(dir: &Path, plan: &WritePlan<'_>) -> ApplyResult {
             Err(error) => result.errors.push(error),
         }
     }
+    // On a file system that ignores case, the old path of a renamed module names its new file.
+    let live: HashSet<PathBuf> = if plan.remove.is_empty() {
+        HashSet::new()
+    } else {
+        (plan.write.iter())
+            .filter_map(|file| std::fs::canonicalize(dir.join(&*file.path)).ok())
+            .collect()
+    };
     for path in &plan.remove {
         let path = dir.join(&**path);
+        if std::fs::canonicalize(&path).is_ok_and(|real| live.contains(&real)) {
+            continue;
+        }
         let removed = (|| {
-            if plan.tool_folder || starts_with_header(&path)? {
+            if !plan.tool_folder && !starts_with_header(&path)? {
+                if path_exists(&path)? {
+                    result.kept.push(path.clone());
+                }
+            } else {
                 match std::fs::remove_file(&path) {
                     Ok(()) => return Ok(true),
                     Err(error) if error.kind() == ErrorKind::NotFound => {}
@@ -459,19 +477,19 @@ fn write_if_changed(path: &Path, bytes: &[u8]) -> Result<bool, HostError> {
                     TEMP_ID.fetch_add(1, Ordering::Relaxed)
                 ));
             }
-            Err(error) => return Err(io(&temp, error)),
+            Err(error) => return Err(io(path, error)),
         }
     };
     if let Err(error) = file.write_all(bytes) {
         drop(file);
         let _ = std::fs::remove_file(&temp);
-        return Err(io(&temp, error));
+        return Err(io(path, error));
     }
     drop(file);
     if let Ok(metadata) = std::fs::metadata(path) {
         std::fs::set_permissions(&temp, metadata.permissions()).map_err(|error| {
             let _ = std::fs::remove_file(&temp);
-            io(&temp, error)
+            io(path, error)
         })?;
     }
     std::fs::rename(&temp, path).map_err(|error| {
@@ -936,10 +954,13 @@ mod tests {
             output("main.cn.ts", "changed"),
             output("api/new.cn.ts", "4"),
         ];
-        let done = applied(
+        let result = apply(
             &dir,
             &plan_writes(&second, &manifest, owner, false).expect("owned folder"),
         );
+        assert!(result.errors.is_empty(), "{:?}", result.errors);
+        assert_eq!(result.kept, [dir.join("keep.cn.ts")]);
+        let done = result.paths;
         assert_eq!(
             names(&dir, &done),
             [
@@ -1024,6 +1045,26 @@ mod tests {
             std::fs::read(dir.join("user.ts")).unwrap(),
             b"user source\n"
         );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// The new name of a module can be the same file as its old name: `Todo.cn` to `todo.cn` where the file
+    /// system ignores case. A linked folder shows it on every system.
+    #[cfg(unix)]
+    #[test]
+    fn a_removed_path_that_names_a_new_output_stays() {
+        let dir = folder("renamed-case");
+        std::fs::create_dir(dir.join("new")).unwrap();
+        std::os::unix::fs::symlink("new", dir.join("Old")).unwrap();
+        let before = Manifest {
+            owner: "../canoa.json".into(),
+            files: vec![("Old/a.cn.ts".into(), 0)],
+            ..Manifest::default()
+        };
+        let outputs = [output("new/a.cn.ts", "x")];
+        let plan = plan_writes(&outputs, &before, "../canoa.json", false).unwrap();
+        applied(&dir, &plan);
+        assert!(dir.join("new/a.cn.ts").is_file());
         std::fs::remove_dir_all(dir).unwrap();
     }
 

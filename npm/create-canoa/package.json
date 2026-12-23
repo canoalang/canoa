@@ -4,6 +4,11 @@
   "private": true,
   "description": "Creates a Canoa project: npm create canoa@latest.",
   "license": "MIT OR Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/canoalang/canoa.git",
+    "directory": "npm/create-canoa"
+  },
   "type": "module",
   "bin": {
     "create-canoa": "bin/create-canoa.js"

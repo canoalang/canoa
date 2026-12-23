@@ -33,7 +33,7 @@ the path of a release build of `canoa`.
 | 38 of the 85 limits in time or memory are missed, and the linear-time contract has steps up to 1.33 against 1.10 ([RESULTS.md](benchmarks/RESULTS.md)) | M2-16, M3-01, M5-11, and M6-06 for the gate of M2 | work on the runtimes and the compiler |
 | `numeric-loop-int`, `matmul` and L3 are inside their limits here, on a host that the gate does not accept | M2-17, M5-01 | a quiet run with the governor `performance` (testing 12.4) |
 | The Swift form of `text-scan` | M5-11 | the owner (C19) |
-| The npm names, signing and the publication | M6-07 | the owner (O1) |
+| The npm names, signing and the publication ([the runbook](docs/release.md)) | M6-07 | the owner (O1) |
 | The gates and the release | M6-06, M6-07 | every row above, then the owner. The tests of a public install need a publication |
 
 **Rollback.** Nothing is published, so a rollback is a checkout of an earlier commit and `cargo install` again. The

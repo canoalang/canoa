@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Rehearse the release of npm-and-vite.md, section 4.4, without a publication.
 
-  rehearse.py pack <folder> --version <v> --binary <platform>=<file>...   steps 2 and 5: every tarball, and SHA256SUMS
+  rehearse.py pack <folder> --version <v> --binary <platform>=<file>...   steps 2 and 5: every tarball, and SHA256SUMS;
+      step 8: the archives of the GitHub Release in <folder>/release, with their SHA256SUMS. With --public, npm can
+      publish the tarballs.
   rehearse.py install <folder>                                            steps 4 and 6: on the machine of one platform
 """
 import argparse
@@ -17,8 +19,9 @@ import tarfile
 import tempfile
 import threading
 from urllib.parse import unquote
+import zipfile
 
-from prepare import prepare
+from prepare import LICENSES, prepare
 
 SUMS = 'SHA256SUMS'
 
@@ -37,13 +40,41 @@ def checksum(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def pack(folder, version, binaries):
+def write_sums(folder, files):
+    (folder / SUMS).write_text(''.join(f'{checksum(path)}  {path.name}\n' for path in files), newline='\n')
+
+
+def archives(folder, staged, version):
+    """The archive of each executable for a machine without Node, with the license files."""
+    folder.mkdir()
+    for package in sorted(staged.glob('cli-*')):
+        platform = package.name.removeprefix('cli-')
+        names = ['canoa.exe' if platform.startswith('win32-') else 'canoa', *LICENSES]
+        base = folder / f'canoa-{version}-{platform}'
+        if platform.startswith('win32-'):
+            with zipfile.ZipFile(f'{base}.zip', 'w', zipfile.ZIP_DEFLATED) as archive:
+                for name in names:
+                    archive.write(package / name, name)
+        else:
+            with tarfile.open(f'{base}.tar.gz', 'w:gz') as archive:
+                for name in names:
+                    info = archive.gettarinfo(package / name, name)
+                    info.uid = info.gid = 0
+                    info.uname = info.gname = ''
+                    info.mode = 0o755 if name == 'canoa' else 0o644
+                    with open(package / name, 'rb') as file:
+                        archive.addfile(info, file)
+    write_sums(folder, sorted(folder.iterdir()))
+
+
+def pack(folder, version, binaries, public=False):
     folder.mkdir(parents=True)
     with tempfile.TemporaryDirectory(prefix='canoa-pack-') as temporary:
         staged = Path(temporary) / 'npm'
-        prepare(staged, version, binaries)
+        prepare(staged, version, binaries, public)
         for package in sorted(staged.iterdir()):
             run(['npm', 'pack', '--ignore-scripts', '--pack-destination', str(folder.resolve())], package)
+        archives(folder / 'release', staged, version)
     tarballs = sorted(folder.glob('*.tgz'))
     assert len(tarballs) == len(binaries) + 2, tarballs
     for path in tarballs:
@@ -51,12 +82,14 @@ def pack(folder, version, binaries):
             modes = {member.name.removeprefix('package/'): member.mode & 0o777 for member in archive if member.isfile()}
             meta = json.load(archive.extractfile('package/package.json'))
         assert meta['version'] == version and 'scripts' not in meta, path.name
+        assert ('private' in meta) != public and meta['repository']['url'].endswith('/canoalang/canoa.git'), path.name
         if meta['name'].startswith('@canoa/cli-'):
             assert set(modes) == {'package.json', *meta['files']} and modes[meta['files'][0]] == 0o755, (path.name, modes)
         else:
-            assert all(name.startswith(('bin/', 'lib/', 'package.json', 'LICENSE-')) for name in modes), (path.name, modes)
+            assert 'README.md' in modes and all(name.startswith(
+                ('bin/', 'lib/', 'package.json', 'README.md', 'LICENSE-')) for name in modes), (path.name, modes)
         assert {'LICENSE-APACHE', 'LICENSE-MIT'} <= set(modes) and meta['license'] == 'MIT OR Apache-2.0', path.name
-    (folder / SUMS).write_text(''.join(f'{checksum(path)}  {path.name}\n' for path in tarballs), newline='\n')
+    write_sums(folder, tarballs)
     print(f'PASS: {len(tarballs)} tarballs of {version}')
 
 
@@ -143,10 +176,11 @@ def main():
     packing.add_argument('folder', type=Path)
     packing.add_argument('--version', required=True)
     packing.add_argument('--binary', action='append', required=True, metavar='PLATFORM=FILE')
+    packing.add_argument('--public', action='store_true')
     commands.add_parser('install').add_argument('folder', type=Path)
     args = parser.parse_args()
     if args.command == 'pack':
-        pack(args.folder, args.version, args.binary)
+        pack(args.folder, args.version, args.binary, args.public)
     else:
         install(args.folder)
 

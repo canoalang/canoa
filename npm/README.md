@@ -18,7 +18,8 @@ cd ../canoa && npm pack --ignore-scripts
 The destination must not exist. Supply another `--binary`, for example
 `darwin-arm64=/path/to/canoa`, for each additional native artifact. The exact
 optional dependency list contains only supplied platforms. Every staged package
-is private: registry names and licensing still need release-owner decisions.
+is private. With `--public` it is not, and then all six platforms are required:
+`docs/release.md` has the steps of a release.
 Preparation copies the supplied executable; it does not cross-compile or verify
 its ABI. A normal Linux host build does not establish the static musl release gate.
 

@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """Install the built local extensions for VS Code and Zed."""
 from pathlib import Path
+import json
 import os
 import shutil
 import subprocess
 
 ROOT = Path(__file__).resolve().parent.parent
 DIST = ROOT / 'dist/editors'
-vsix = DIST / 'canoa-0.1.0.vsix'
+version = json.loads((ROOT / 'editors/vscode/package.json').read_text())['version']
+vsix = DIST / f'canoa-{version}.vsix'
 zed = DIST / 'zed'
 if not vsix.is_file() or not (zed / 'grammars/canoa.wasm').is_file() or not (zed / 'extension.wasm').is_file():
     raise SystemExit('Build the extensions first: python3 editors/build.py --help')

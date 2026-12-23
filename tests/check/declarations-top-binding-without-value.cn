@@ -1,0 +1,9 @@
+const a //~ binding-without-value
+let b: int //~ binding-without-value
+export const c //~ binding-without-value
+const [d, e] //~ binding-without-value
+
+export fn main() {
+  print(a)
+  print(b)
+}

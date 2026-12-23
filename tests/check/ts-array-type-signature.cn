@@ -1,0 +1,7 @@
+export type Row = { cells: Array<int> } //~ unknown-type
+export fn sum(row: Row, more: Array<int>): int { //~ unknown-type
+  return row.cells.length + more.length
+}
+export fn all(): Array<int> { //~ unknown-type
+  return []
+}

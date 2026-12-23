@@ -42,8 +42,12 @@ pub(crate) fn build(
     while parent < graph.packages.len() {
         let (file, config) = parsed[parent].clone();
         for dependency in config.dependencies {
-            let dir = join(&graph.packages[parent].dir, &dependency.path)
-                .expect("validated relative path");
+            // The path `.` is checked and empty: the package itself, which is a cycle.
+            let dir = join(
+                &graph.packages[parent].dir,
+                &format!("./{}", dependency.path),
+            )
+            .expect("validated relative path");
             let dir = canonical(root_folder, &dir);
             let path = join(&dir, "canoa.json").expect("manifest name");
             let Some((id, text)) = manifests.get(path.as_str()) else {
@@ -91,7 +95,10 @@ pub(crate) fn build(
                     index
                 };
             let name = &graph.packages[child].name;
-            if name.is_empty() {
+            // A manifest that is no JSON has its own error, and its name is not known.
+            let unread =
+                (parsed[child].1.diagnostics.iter()).any(|d| matches!(d.code.0, 5001 | 5002));
+            if name.is_empty() && !unread {
                 graph.diagnostics.push((
                     file,
                     Diagnostic::new(
@@ -100,7 +107,7 @@ pub(crate) fn build(
                         format!("The dependency `{dir}` needs a package name."),
                     ),
                 ));
-            } else if name != &dependency.name {
+            } else if !unread && name != &dependency.name {
                 let mut diagnostic = Diagnostic::new(
                     Code(5108),
                     dependency.key_span,
@@ -142,12 +149,9 @@ pub(crate) fn build(
             ));
         }
         for target in &root.targets {
-            if !parsed[child]
-                .1
-                .targets
-                .iter()
-                .any(|t| t.target == target.target)
-            {
+            let config = &parsed[child].1;
+            let unread = (config.diagnostics.iter()).any(|d| matches!(d.code.0, 5001 | 5002));
+            if !unread && !config.targets.iter().any(|t| t.target == target.target) {
                 graph.diagnostics.push((
                     *file,
                     Diagnostic::new(

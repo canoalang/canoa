@@ -1138,6 +1138,7 @@ impl<'a> Builder<'a> {
         let init = self.node_after(node, K::Eq);
         if !self.prelude {
             match init {
+                None => self.name_without_value(node, self.span(pattern), ty, is_let),
                 Some(lambda) if vis != Vis::Private && self.kind(lambda) == K::LambdaExpr => {
                     self.exported_lambda(node, lambda, &name_text)
                 }
@@ -1215,8 +1216,11 @@ impl<'a> Builder<'a> {
         let ty = self.child(node, is_type_kind).map(|ty| self.ty(ty));
         let text = ty.map(|ty| self.text(ty));
         let mut body = BodyB::default();
-        let root = self
-            .node_after(node, K::Eq)
+        let init = self.node_after(node, K::Eq);
+        if init.is_none() {
+            self.pattern_without_value(node, pattern);
+        }
+        let root = init
             .map(|init| self.expr(&mut body, init))
             .unwrap_or_else(|| body.expr(Expr::Missing, span));
         let kind = if is_let {
@@ -2953,6 +2957,22 @@ impl<'a> Builder<'a> {
         }
     }
 
+    fn name_without_value(&mut self, node: NodeId, at: Span, ty: Option<TypeExprId>, is_let: bool) {
+        let word = if is_let { "let" } else { "const" };
+        let name = self.syn.slice(at);
+        let ty = ty.map_or(String::new(), |ty| {
+            format!(": {}", self.syn.slice(self.type_spans[ty]))
+        });
+        let message = format!("`{name}` needs a value: `{word} {name}{ty} = ...`.");
+        self.report(node, diag("binding-without-value", at, message));
+    }
+
+    fn pattern_without_value(&mut self, node: NodeId, pattern: NodeId) {
+        let message = "This binding needs an initializer after `=`.";
+        let error = diag("binding-without-value", self.span(pattern), message);
+        self.report(node, error);
+    }
+
     fn local_binding(&mut self, b: &mut BodyB, node: NodeId) -> Stmt {
         let span = self.span(node);
         let mutable = self.kind(node) == K::LetDecl;
@@ -2980,14 +3000,7 @@ impl<'a> Builder<'a> {
             };
             let pat = self.local_pattern(b, pattern, kind, keyword);
             if init_node.is_none() {
-                self.report(
-                    node,
-                    diag(
-                        "binding-without-value",
-                        self.span(pattern),
-                        "This binding needs an initializer after `=`.",
-                    ),
-                );
+                self.pattern_without_value(node, pattern);
             }
             return Stmt::Bind {
                 pat,
@@ -3005,14 +3018,7 @@ impl<'a> Builder<'a> {
                 self.occ(at, Role::Decl);
                 let symbol = self.sym(t);
                 if init_node.is_none() {
-                    let word = if mutable { "let" } else { "const" };
-                    let name = self.syn.tok_text(t);
-                    let ty_text = ty.map_or(String::new(), |ty| {
-                        format!(": {}", self.syn.slice(self.type_spans[ty]))
-                    });
-                    let message =
-                        format!("`{name}` needs a value: `{word} {name}{ty_text} = ...`.");
-                    self.report(node, diag("binding-without-value", at, message));
+                    self.name_without_value(node, at, ty, mutable);
                 }
                 let kind = if mutable {
                     LocalKind::Let
@@ -3603,7 +3609,10 @@ impl<'a> Builder<'a> {
             self.occ(at, Role::Decl);
             self.sym(t)
         });
-        let Some(&inner) = self.syn.children(node).first() else {
+        // An attribute that stands before the label by mistake is a child too.
+        let start = label_token.map_or(span.start, |t| self.syn.tok_span(t).end);
+        let children = self.syn.children(node);
+        let Some(&inner) = (children.iter()).find(|&&child| self.span(child).start >= start) else {
             return;
         };
         let stmt = match self.kind(inner) {

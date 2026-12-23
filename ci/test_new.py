@@ -118,6 +118,9 @@ def check(binary, native, hosts):
                 assert not result.stderr, result.stderr
                 assert created['written'] == verify_tree(destination, extension, version), created
                 projects[template, extension] = destination
+                for project in destination.rglob('canoa.json'):
+                    formatted = invoke(binary, project.parent, 'fmt', '--check', offline=True)
+                    assert formatted.returncode == 0, (project, formatted.stderr)
                 before = {path: path.read_bytes() for path in destination.rglob('*') if path.is_file()}
                 refused = invoke(binary, root, 'new', str(destination), '--template', template,
                                  '--message-format', 'json', offline=True)

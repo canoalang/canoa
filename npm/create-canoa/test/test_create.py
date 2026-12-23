@@ -69,6 +69,8 @@ def main():
             5, ['new', 'two', '--ext', 'cn', '--template', 'web'])
         assert terminal(['--template', 'web', '--ext', 'cn', '--', 'three'], []) == (
             5, ['new', '--template', 'web', '--ext', 'cn', '--', 'three'])
+        # The help needs no answer.
+        assert terminal(['--help'], []) == (5, ['new', '--help'])
         # Ctrl-C and Ctrl-D at a question end with 130, and nothing starts.
         for key in ['\x03', '\x04']:
             assert terminal([], [(FOLDER, key)]) == (130, None), repr(key)

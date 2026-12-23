@@ -1,0 +1,7 @@
+{
+  "targets": {
+    "ts": { "platform": "node", "out": "gen" },
+    "rust": { "out": "src/../gen" }, //~ two-output-roots
+    "kotlin": { "package": "app", "platform": "jvm", "out": "other" }
+  }
+}

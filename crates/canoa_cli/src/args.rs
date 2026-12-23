@@ -175,6 +175,13 @@ pub(crate) fn parse(args: Vec<OsString>) -> Result<Option<Args>, lexopt::Error> 
         }
         return Ok(None);
     }
+    if first == "--version" || first == "--exe-path" {
+        return Err(format!(
+            "`canoa {}` takes no other argument",
+            first.to_string_lossy()
+        )
+        .into());
+    }
     let mut command = match first.to_str() {
         Some("check") => Command::Check,
         Some("new") => Command::New {
@@ -343,7 +350,11 @@ pub(crate) fn parse(args: Vec<OsString>) -> Result<Option<Args>, lexopt::Error> 
                         "out-dir",
                         Command::Build { out_dir, .. } | Command::Watch { out_dir, .. },
                     ) => {
-                        *out_dir = Some(parser.value()?.into());
+                        let folder = parser.value()?;
+                        if folder.is_empty() {
+                            return Err("`--out-dir` needs a folder, and the text is empty".into());
+                        }
+                        *out_dir = Some(folder.into());
                     }
                     (
                         "debug" | "release",
@@ -604,22 +615,26 @@ mod tests {
         let out = [
             args(""),
             args("unknown"),
+            args("--version extra"),
             args("check --target ts"),
             args("build --target go"),
             args("check --message-format xml"),
             args("check extra"),
             args("build --out-dir"),
             args("build --out-dir gen"),
+            args("build --target ts --out-dir="),
         ];
         expect![[r#"
             error: no command: use `canoa check` or `canoa build`
             error: unknown command `unknown`
+            error: `canoa --version` takes no other argument
             error: unknown flag `--target`
             error: unknown target `go`: use `ts`, `rust`, `swift` or `kotlin`
             error: unknown message format `xml`: use `human` or `json`
             error: unexpected argument "extra"
             error: missing argument for option '--out-dir'
-            error: `--out-dir` needs `--target`: it replaces the `out` of one target"#]]
+            error: `--out-dir` needs `--target`: it replaces the `out` of one target
+            error: `--out-dir` needs a folder, and the text is empty"#]]
         .assert_eq(&out.join("\n"));
     }
 

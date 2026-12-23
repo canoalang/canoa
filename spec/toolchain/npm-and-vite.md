@@ -425,7 +425,7 @@ try {
   process.exit(2);
 }
 let added = [];
-if (process.stdin.isTTY) {
+if (process.stdin.isTTY && !args.includes("--help")) {
   try {
     added = await ask();
   } catch {
@@ -451,7 +451,7 @@ Rules (PRJ3):
    | `Template (web, api, swift, kotlin, library, workspace) [web]: ` | one of the six names; another answer asks again | `web` |
    | `Extension of the source files (cn, canoa) [cn]: ` | `cn` or `canoa`; another answer asks again | `cn` (ID2) |
 
-   A flag counts in both forms, `--template web` and `--template=web` (`cli-and-projects.md`, section 3.2). Ctrl-C or Ctrl-D at a question ends `create-canoa` with exit code 130, and nothing is written.
+   A flag counts in both forms, `--template web` and `--template=web` (`cli-and-projects.md`, section 3.2). Ctrl-C or Ctrl-D at a question ends `create-canoa` with exit code 130, and nothing is written. With `--help` nothing is asked: `canoa new` prints its help.
 3. **No terminal.** When the standard input is not a terminal (CI, a pipe), nothing is asked: `canoa new` gets the arguments as they are, and it reports a missing folder or a missing `--template` as a usage error with exit code 2 (`cli-and-projects.md`, section 4.13).
 4. **One implementation.** `canoa new` checks the values and writes the files; `create-canoa` has no template of its own (PRJ3).
 5. `canoa` is a normal dependency with the exact version of `create-canoa`. npm installs it, and its platform package, into its cache of `npm create` packages.
@@ -554,7 +554,7 @@ The release job runs on a push of a tag `v*` to `canoalang/canoa`. Its steps, in
    1. the published platform packages;
    2. after the first batch is visible in the registry, `canoa`, then `create-canoa`.
    So a user who installs `canoa` always finds its platform package (TOOL9; `canoa-specs/survey/research-npm-vite.md`, section 8).
-8. **Publish the GitHub Release** of the tag. It holds one archive for each published executable: `canoa-<version>-<system>-<processor>.tar.gz` with the file `canoa` for macOS and Linux, and `canoa-<version>-win32-<processor>.zip` with the file `canoa.exe` for Windows. The executable in an archive is the same file as in the platform package. The file `SHA256SUMS` lists the SHA-256 of each archive. Machines without Node take the executable from here and put it on `PATH` or name it in `CANOA_BINARY` (TOOL9, PRJ5).
+8. **Publish the GitHub Release** of the tag. It holds one archive for each published executable: `canoa-<version>-<system>-<processor>.tar.gz` with the file `canoa` for macOS and Linux, and `canoa-<version>-win32-<processor>.zip` with the file `canoa.exe` for Windows. Each archive also holds `LICENSE-APACHE` and `LICENSE-MIT`. The executable in an archive is the same file as in the platform package. The file `SHA256SUMS` lists the SHA-256 of each archive. Machines without Node take the executable from here and put it on `PATH` or name it in `CANOA_BINARY` (TOOL9, PRJ5).
 
 **The first publish.** A trusted publisher of npm is set for each package, and only for a package that exists. So the owner publishes version `0.0.0` of each of the eight packages one time by hand, with a placeholder content and the dist-tag `placeholder`, so that the first release of M4 can be `0.0.1` (section 4.1, rule 7), and then sets the trusted publisher of each package to the workflow of the release job. Each package has the setting "Require two-factor authentication and disallow tokens". (Whether npm still needs the package to exist first was not verified here; `canoa-specs/survey/research-npm-vite.md`, section 21.)
 
