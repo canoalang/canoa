@@ -19,6 +19,7 @@ type CnProcess = {
   on(event: string, listener: (error: unknown) => void): unknown;
   getBuiltinModule(id: "node:fs"): CnFs;
   getBuiltinModule(id: "node:tty"): { isatty(fd: number): boolean };
+  binding(id: "tty_wrap"): { isTTY(fd: number): boolean };
 };
 declare const console: { log(text: string): void; error(text: string): void };
 declare const TextEncoder: new () => { encode(text: string): Uint8Array };
@@ -48,6 +49,11 @@ type CnFetchHost = {
 };
 
 const cn_process: CnProcess | undefined = (globalThis as unknown as { process?: CnProcess }).process;
+/**
+ * On Bun `node:fs` takes 3.5 MB of memory, and `node:tty` 2.4 MB. There `console.log` of one text writes the text and
+ * a line feed before it returns, waits for a full pipe, and ignores an error, so `print` needs neither module.
+ */
+const cn_bun = "Bun" in globalThis;
 let cn_fsModule: CnFs | undefined;
 function cn_fs(): CnFs {
   return (cn_fsModule ??= (cn_process as CnProcess).getBuiltinModule("node:fs"));
@@ -55,9 +61,10 @@ function cn_fs(): CnFs {
 /** Standard output is a terminal. Only a character device can be one, so most programs never load `node:tty`. */
 function cn_isTerminal(p: CnProcess): boolean {
   try {
+    if (cn_bun) return p.binding("tty_wrap").isTTY(1);
     if (!cn_fs().fstatSync(1).isCharacterDevice()) return false;
   } catch {
-    // The host gives no state of this descriptor; `isatty` decides.
+    // The host gives no state of this descriptor, or has no such binding; `isatty` decides.
   }
   return p.getBuiltinModule("node:tty").isatty(1);
 }
@@ -124,8 +131,10 @@ export function cn_strCompare(a: string, b: string): number {
 // ----- `print` and the flush (`language/execution.md`, section 3.7) -----
 
 const CN_BUFFER = 65536;
-const cn_buffer = new Uint8Array(CN_BUFFER);
+const cn_buffer = new Uint8Array(cn_bun ? 0 : CN_BUFFER);
 let cn_used = 0;
+/** The lines that `print` holds on Bun. A UTF-16 unit takes at most 3 bytes, so 21,845 units fit the bound of the buffer. */
+let cn_held = "";
 /** Set by the start function (section 3.6, step 1): only then does `print` keep bytes in the buffer. */
 let cn_underMain = false;
 /** Standard output is a terminal: each `print` is written at once (flush point 5). */
@@ -137,6 +146,7 @@ export function cn_print(text: string): void {
     console.log(text);
     return;
   }
+  if (cn_bun) return cn_bunPrint(text);
   const bytes = cn_utf8Encode(text + "\n");
   if (!cn_underMain || cn_tty) {
     cn_write(1, bytes);
@@ -152,8 +162,23 @@ export function cn_print(text: string): void {
   cn_used += bytes.length;
 }
 
+function cn_bunPrint(text: string): void {
+  if (cn_held.length + text.length >= 21845) cn_flush();
+  if (!cn_underMain || cn_tty || text.length >= 21845) {
+    console.log(text);
+    return;
+  }
+  if (cn_held === "") queueMicrotask(cn_flush);
+  cn_held += text + "\n";
+}
+
 /** Writes the bytes that `print` holds. */
 export function cn_flush(): void {
+  if (cn_held !== "") {
+    const text = cn_held.slice(0, -1);
+    cn_held = "";
+    console.log(text);
+  }
   if (cn_used === 0) return;
   const n = cn_used;
   cn_used = 0;

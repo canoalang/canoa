@@ -282,6 +282,12 @@ for (const [scene, stdout, stderr, status] of scenes) {
   check("big: exit status", run.status, 70);
 }
 {
+  // On Bun a program that only prints loads no native module, which would take 2 to 4 MB of memory.
+  const run = spawn.spawnSync(proc.execPath, [child, "modules"], { encoding: "utf8" });
+  check("modules: standard output", run.stdout, "a\nb\n");
+  check("modules: loaded", new Set(run.stderr.split("\n")).has("node:fs"), engine !== "bun");
+}
+{
   // A limit is no trap: the native text, status 70, and the output before it (section 5.6).
   const run = spawn.spawnSync(proc.execPath, [child, "limit"], { encoding: "utf8" });
   check("limit: standard output", run.stdout, "before\n");
