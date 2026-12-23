@@ -577,6 +577,12 @@ fn kotlin_type_in(ir: &FileIr, ty: &Type, parameters: &[canoa_ir::TypeParam]) ->
             } else {
                 spell(declaration.local_name.as_ref().unwrap_or(&declaration.name))
             };
+            // `List<out>` starts a projection.
+            let name = if name == "out" {
+                "`out`".into()
+            } else {
+                name
+            };
             return if args.is_empty() {
                 name
             } else {

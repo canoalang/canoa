@@ -167,6 +167,8 @@ These are the hard keywords of Kotlin 2.2. The soft keywords and the modifier ke
 
 The name of an import is the exception: kotlinc 2.4.21 accepts `` import app.a.`object` as `object` `` and then does not find `` `object` ``. So a module calls an imported name that is one of these words `cn_u_<name>` (`` import app.a.`object` as cn_u_object ``). (CD-kotlin-39)
 
+A type with the name `out` is written `` `out` `` where it is used: `List<out>` starts a projection.
+
 ### 3.5 Fixed Kotlin names
 
 The printer writes these Kotlin names with no package:

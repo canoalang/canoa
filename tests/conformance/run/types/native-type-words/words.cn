@@ -1,0 +1,2 @@
+export type f64 = { scale: float }
+export type usize = { bits: i32[] }

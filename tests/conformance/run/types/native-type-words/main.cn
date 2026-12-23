@@ -1,0 +1,25 @@
+// A type may have the name of a primitive type of Rust, or of the word that starts a projection of Kotlin (MOD5).
+import { f64, usize } from "./words.cn"
+
+type i64 = { value: int, rest: int[] }
+type out = { name: string, parts: out[] }
+enum u8 { Low, High }
+enum f32: int { One = 1, Two = 2 }
+enum str: string { Tab = "\t", Dot = "." }
+
+impl i64 {
+  fn at(&self, index: int): int { self.rest[index] += self.rest.length; return self.rest[index] }
+}
+fn half(x: int, by: f64): float { return float(x) / by.scale }
+fn wide(xs: out[]): Map<string, out> { return Map(xs.map((x) => [x.name, x])) }
+
+export fn main() {
+  let number: i64 = { value: 7, rest: [1, 2, 3] }
+  print(`${number.at(1)} ${number.rest.indexOf(5) ?? -1} ${number}`)
+  print(half(number.value, { scale: 2.0 }))
+  const size: usize = { bits: [i32(3), i32(4)] }
+  print(`${size.bits[0] + size.bits[1]} ${size}`)
+  print([wide([{ name: "a", parts: [{ name: "b", parts: [] }] }]).get("a")!.parts[0]])
+  print(`${u8.High} ${"€".bytes().length} ${f32.One.raw} ${str.Dot.raw} ${'a'.code}`)
+  print(`${float.NaN} ${1.5.toFixed(2)} ${Math.floor(3.9)}`)
+}
