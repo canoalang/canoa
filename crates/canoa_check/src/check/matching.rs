@@ -132,7 +132,10 @@ impl BodyCheck<'_, '_> {
     }
     fn declared_match_type(&mut self, subject: ExprId) -> TypeId {
         let read = self.out.uncoerced[subject];
-        if self.out.chains[subject].is_some_and(|chain| chain.nullable) {
+        // A call of a function value names that value, not a place with the type of the result.
+        if matches!(self.body.exprs[subject], Expr::Call { .. })
+            || self.out.chains[subject].is_some_and(|chain| chain.nullable)
+        {
             return read;
         }
         match self.out.res[subject] {
