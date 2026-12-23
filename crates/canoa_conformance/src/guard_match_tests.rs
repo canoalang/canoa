@@ -78,7 +78,7 @@ fn int(value: i64, ty: i::TypeId) -> i::Expr {
 }
 fn call(function: usize, args: Vec<i::Arg>, ty: i::TypeId) -> i::Expr {
     i::Expr {
-        kind: i::ExprKind::Call(i::Call {
+        kind: i::ExprKind::call(i::Call {
             callee: i::Callee::Fn(i::ItemRef::Own(i::ItemId(function as u32))),
             args,
             type_args: Vec::new(),

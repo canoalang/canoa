@@ -481,7 +481,7 @@ fn nested_helper_applications_keep_the_callers_second_type_parameter() {
     let expression = canoa_ir::Expr {
         ty: array,
         origin: at(),
-        kind: canoa_ir::ExprKind::Call(canoa_ir::Call {
+        kind: canoa_ir::ExprKind::call(canoa_ir::Call {
             callee: canoa_ir::Callee::Intrinsic(canoa_ir::Intrinsic::ArrayFilled),
             type_args: vec![second],
             hidden: vec![argument],

@@ -265,7 +265,7 @@ impl Checks<'_> {
     fn invoke(&mut self, item: i::ItemId, value: i::Expr, origin: i::Origin) -> i::Stmt {
         let call = self.call(item, vec![i::Arg::Value(value)]);
         stmt(
-            i::StmtKind::Expr(expr(i::ExprKind::Call(call), VOID, origin)),
+            i::StmtKind::Expr(expr(i::ExprKind::call(call), VOID, origin)),
             origin,
         )
     }
@@ -404,7 +404,7 @@ impl Checks<'_> {
         let ty = value.ty;
         let item = self.function(ty, Made::Present(way));
         let called = self.call(item, vec![i::Arg::Value(value)]);
-        expr(i::ExprKind::Call(called), ty, origin)
+        expr(i::ExprKind::call(called), ty, origin)
     }
 
     /// Whether a value that crosses the boundary needs work.
@@ -447,7 +447,7 @@ impl Checks<'_> {
             false,
             false,
         );
-        expr(i::ExprKind::Call(converted), ty, origin)
+        expr(i::ExprKind::call(converted), ty, origin)
     }
 
     /// Returns the value of a call after it crosses the boundary.
@@ -545,7 +545,7 @@ impl Checks<'_> {
             })
             .collect();
         let called = self.call(inner, args);
-        let mut called = expr(i::ExprKind::Call(called), func.result, origin);
+        let mut called = expr(i::ExprKind::call(called), func.result, origin);
         if func.is_async {
             called = expr(i::ExprKind::Await(Box::new(called)), func.result, origin);
         }
@@ -651,7 +651,7 @@ impl Checks<'_> {
                     .collect();
                 let callee = i::Callee::Local(i::LocalId(params.len() as u32));
                 let mut called = expr(
-                    i::ExprKind::Call(call(callee, args, false, false)),
+                    i::ExprKind::call(call(callee, args, false, false)),
                     result,
                     origin,
                 );
@@ -676,7 +676,7 @@ impl Checks<'_> {
                 false,
             );
             return Some(stmt(
-                i::StmtKind::Drop(expr(i::ExprKind::Call(check), ty, origin)),
+                i::StmtKind::Drop(expr(i::ExprKind::call(check), ty, origin)),
                 origin,
             ));
         }
@@ -804,7 +804,7 @@ impl Checks<'_> {
             false,
             false,
         );
-        expr(i::ExprKind::Call(call), ty, origin)
+        expr(i::ExprKind::call(call), ty, origin)
     }
 
     fn each(

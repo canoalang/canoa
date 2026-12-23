@@ -1909,7 +1909,7 @@ impl Printer<'_> {
                     return self.mutable_loop(w, fx, *label, *local, over, body);
                 }
                 // A loop over code points: the index moves before the body, so a `continue` reads the next one.
-                if let Some(index) = scratch.i {
+                if let Some(index) = scratch.i.get() {
                     let index = spell(&fx.locals[index].name);
                     let scalar = spell(&fx.locals[*local].name);
                     w.text(&format!("var {index} = 0"));
@@ -2638,11 +2638,8 @@ impl Printer<'_> {
             // A call of a `suspend fun` waits with no word of its own.
             ExprKind::Await(call) => {
                 let copied = matches!(
-                    &call.kind,
-                    ExprKind::Call(Call {
-                        callee: Callee::Intrinsic(Intrinsic::TaskWait | Intrinsic::TaskAll),
-                        ..
-                    })
+                    call.kind.callee(),
+                    Some(Callee::Intrinsic(Intrinsic::TaskWait | Intrinsic::TaskAll))
                 ) && self.ir.needs_value_copy(call.ty);
                 // The task keeps its result, and another `await` can read it.
                 if copied {

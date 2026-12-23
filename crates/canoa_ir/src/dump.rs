@@ -414,7 +414,10 @@ impl Dump<'_> {
             ("i", s.i),
         ]
         .into_iter()
-        .filter_map(|(r, l)| l.map(|l| format!("{r}: {}", name(&self.locals[l].name))))
+        .filter_map(|(r, l)| {
+            l.get()
+                .map(|l| format!("{r}: {}", name(&self.locals[l].name)))
+        })
         .collect::<Vec<_>>();
         if roles.is_empty() {
             String::new()

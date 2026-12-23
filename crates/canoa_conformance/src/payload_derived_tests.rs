@@ -23,7 +23,7 @@ fn operation(ir: &i::FileIr, kind: i::DerivedKind, ty: i::TypeId, args: Vec<i::E
         )
         .unwrap();
     expr(
-        i::ExprKind::Call(i::Call {
+        i::ExprKind::call(i::Call {
             callee: i::Callee::Fn(i::ItemRef::Own(i::ItemId(item as u32))),
             type_args: vec![],
             args: args.into_iter().map(i::Arg::Value).collect(),

@@ -763,11 +763,7 @@ impl<'a> Pass<'a> {
     /// A prelude call that stores the parts of its receiver into its result, or moves them when it is the
     /// last use of a movable receiver (section 7.7).
     fn consume(&mut self, graph: &mut Graph<'_>, call: &Expr, receiver: &Expr, node: NodeId) {
-        let ExprKind::Call(Call {
-            callee: Callee::Intrinsic(key),
-            ..
-        }) = call.kind
-        else {
+        let Some(&Callee::Intrinsic(key)) = call.kind.callee() else {
             return;
         };
         // A plain receiver needs no mark.
@@ -822,12 +818,10 @@ impl<'a> Pass<'a> {
 
     /// The result of a task never moves: another holder can await it again (section 9.14).
     fn waited(&mut self, graph: &mut Graph<'_>, call: &Expr, node: NodeId) {
-        let ExprKind::Call(Call {
-            callee: Callee::Intrinsic(key),
-            args,
-            ..
-        }) = &call.kind
-        else {
+        let ExprKind::Call(waited) = &call.kind else {
+            return;
+        };
+        let (Callee::Intrinsic(key), args) = (&waited.callee, &waited.args) else {
             return;
         };
         let all = *key == Intrinsic::TaskAll;

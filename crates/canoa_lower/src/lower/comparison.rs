@@ -317,7 +317,7 @@ impl Module<'_> {
     pub(super) fn compare(&self, lhs: i::Expr, rhs: i::Expr, origin: i::Origin) -> i::Expr {
         if let i::Type::Param(param) = self.out.types[lhs.ty] {
             return expr(
-                i::ExprKind::Call(call(
+                i::ExprKind::call(call(
                     i::Callee::Hidden {
                         kind: i::DerivedKind::Cmp,
                         param,
@@ -366,7 +366,7 @@ impl Module<'_> {
                 })
                 .collect();
         }
-        expr(i::ExprKind::Call(invocation), INT, origin)
+        expr(i::ExprKind::call(invocation), INT, origin)
     }
     fn compare_part(
         &self,
@@ -595,7 +595,7 @@ impl Module<'_> {
                 i::Type::Array(element) => {
                     let length = |value| {
                         expr(
-                            i::ExprKind::Call(call(
+                            i::ExprKind::call(call(
                                 i::Callee::Intrinsic(i::Intrinsic::ArrayLength),
                                 vec![i::Arg::Value(value)],
                                 false,

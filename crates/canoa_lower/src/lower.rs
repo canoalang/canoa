@@ -1194,7 +1194,7 @@ impl Module<'_> {
                 )),
                 i::Type::Map(k, v) if !finite(k) || !finite(v) => Some(equality::returned(
                     equality::expr(
-                        i::ExprKind::Call(call(
+                        i::ExprKind::call(call(
                             i::Callee::Intrinsic(i::Intrinsic::MapConstruct),
                             Vec::new(),
                             false,
@@ -1207,7 +1207,7 @@ impl Module<'_> {
                 )),
                 i::Type::Set(element) if !finite(element) => Some(equality::returned(
                     equality::expr(
-                        i::ExprKind::Call(call(
+                        i::ExprKind::call(call(
                             i::Callee::Intrinsic(i::Intrinsic::SetConstruct),
                             Vec::new(),
                             false,
@@ -1343,7 +1343,7 @@ impl Module<'_> {
                 && let Some(entries_ty) = entries_ty
             {
                 let entries = i::Expr {
-                    kind: i::ExprKind::Call(call(
+                    kind: i::ExprKind::call(call(
                         i::Callee::Intrinsic(i::Intrinsic::MapEntries),
                         vec![i::Arg::Value(i::Expr {
                             kind: i::ExprKind::Use {
@@ -1364,7 +1364,7 @@ impl Module<'_> {
                 };
                 func.body.stmts.push(stmt(
                     i::StmtKind::Return(Some(i::Expr {
-                        kind: i::ExprKind::Call(call(
+                        kind: i::ExprKind::call(call(
                             i::Callee::Intrinsic(i::Intrinsic::MapConstructEntries),
                             vec![i::Arg::Value(entries)],
                             false,
@@ -1403,7 +1403,7 @@ impl Module<'_> {
                 i::StmtKind::Let {
                     local: builder,
                     init: Some(i::Expr {
-                        kind: i::ExprKind::Call(call(
+                        kind: i::ExprKind::call(call(
                             i::Callee::Intrinsic(i::Intrinsic::MapConstruct),
                             Vec::new(),
                             false,
@@ -1429,7 +1429,7 @@ impl Module<'_> {
                 origin,
             });
             let entries = i::Expr {
-                kind: i::ExprKind::Call(call(
+                kind: i::ExprKind::call(call(
                     i::Callee::Intrinsic(i::Intrinsic::MapEntries),
                     vec![i::Arg::Value(i::Expr {
                         kind: i::ExprKind::Use {
@@ -1487,7 +1487,7 @@ impl Module<'_> {
                     body: i::Block {
                         stmts: vec![stmt(
                             i::StmtKind::Expr(i::Expr {
-                                kind: i::ExprKind::Call(call(
+                                kind: i::ExprKind::call(call(
                                     i::Callee::Intrinsic(i::Intrinsic::MapSet),
                                     vec![
                                         i::Arg::Mut(
@@ -1547,7 +1547,7 @@ impl Module<'_> {
                 origin,
             );
             let copied = equality::expr(
-                i::ExprKind::Call(call(
+                i::ExprKind::call(call(
                     i::Callee::Intrinsic(i::Intrinsic::TextwriterConstruct),
                     vec![i::Arg::Value(value)],
                     false,
@@ -1569,7 +1569,7 @@ impl Module<'_> {
         if let i::Type::Set(elem_ty) = self.out.types[ty] {
             let values_ty = intern(&mut self.out, i::Type::Array(elem_ty));
             let values = i::Expr {
-                kind: i::ExprKind::Call(call(
+                kind: i::ExprKind::call(call(
                     i::Callee::Intrinsic(i::Intrinsic::SetValues),
                     vec![i::Arg::Value(i::Expr {
                         kind: i::ExprKind::Use {
@@ -1590,7 +1590,7 @@ impl Module<'_> {
             };
             func.body.stmts.push(stmt(
                 i::StmtKind::Return(Some(i::Expr {
-                    kind: i::ExprKind::Call(call(
+                    kind: i::ExprKind::call(call(
                         i::Callee::Intrinsic(i::Intrinsic::SetConstructValues),
                         vec![i::Arg::Value(values)],
                         false,
@@ -1723,7 +1723,7 @@ impl Module<'_> {
                             origin,
                         }),
                         to: Box::new(i::Expr {
-                            kind: i::ExprKind::Call(call(
+                            kind: i::ExprKind::call(call(
                                 i::Callee::Intrinsic(i::Intrinsic::ArrayLength),
                                 vec![i::Arg::Value(read(i::LocalId(0), ty, i::Use::Read))],
                                 false,
@@ -1737,7 +1737,7 @@ impl Module<'_> {
                     body: i::Block {
                         stmts: vec![stmt(
                             i::StmtKind::Expr(i::Expr {
-                                kind: i::ExprKind::Call(call(
+                                kind: i::ExprKind::call(call(
                                     i::Callee::Intrinsic(i::Intrinsic::ArrayPush),
                                     vec![
                                         i::Arg::Mut(
@@ -3260,7 +3260,7 @@ impl<'a, 'b> Function<'a, 'b> {
             let ty = expr.ty;
             let origin = expr.origin;
             return i::Expr {
-                kind: i::ExprKind::Call(call(
+                kind: i::ExprKind::call(call(
                     i::Callee::Hidden {
                         kind: i::DerivedKind::Copy,
                         param,
@@ -3735,7 +3735,7 @@ impl<'a, 'b> Function<'a, 'b> {
                 self.temp(receiver, out)
             };
             let result = i::Expr {
-                kind: i::ExprKind::Call(call(
+                kind: i::ExprKind::call(call(
                     i::Callee::Intrinsic(op),
                     vec![i::Arg::Value(receiver)],
                     false,
@@ -3756,7 +3756,7 @@ impl<'a, 'b> Function<'a, 'b> {
             let key = key.clone();
             let value = self.expr(receiver, out, false);
             let value = equality::expr(
-                i::ExprKind::Call(call(
+                i::ExprKind::call(call(
                     i::Callee::Intrinsic(intrinsic(&key)),
                     vec![i::Arg::Value(value)],
                     false,
@@ -3782,7 +3782,7 @@ impl<'a, 'b> Function<'a, 'b> {
             let receiver = self.expr(receiver, out, false);
             return self.convert_and_store(
                 i::Expr {
-                    kind: i::ExprKind::Call(call(
+                    kind: i::ExprKind::call(call(
                         i::Callee::Intrinsic(i::Intrinsic::ArrayLength),
                         vec![i::Arg::Value(receiver)],
                         false,
@@ -3830,7 +3830,7 @@ impl<'a, 'b> Function<'a, 'b> {
                 self.temp(receiver, out)
             };
             let result = i::Expr {
-                kind: i::ExprKind::Call(call(
+                kind: i::ExprKind::call(call(
                     i::Callee::Intrinsic(op),
                     vec![i::Arg::Value(receiver)],
                     false,
@@ -3893,13 +3893,13 @@ impl<'a, 'b> Function<'a, 'b> {
                     _ => unreachable!("a constant of `Math`"),
                 }
             })),
-            ("float", "NaN") => i::ExprKind::Call(call(
+            ("float", "NaN") => i::ExprKind::call(call(
                 i::Callee::Intrinsic(i::Intrinsic::FloatNaN),
                 Vec::new(),
                 false,
                 false,
             )),
-            ("float", "Infinity") => i::ExprKind::Call(call(
+            ("float", "Infinity") => i::ExprKind::call(call(
                 i::Callee::Intrinsic(i::Intrinsic::FloatInfinity),
                 Vec::new(),
                 false,
@@ -4239,7 +4239,7 @@ impl<'a, 'b> Function<'a, 'b> {
                     d_call.type_args = call_type_args.clone();
                     d_call.hidden = call_hidden.clone();
                     let expr = i::Expr {
-                        kind: i::ExprKind::Call(d_call),
+                        kind: i::ExprKind::call(d_call),
                         ty: param_ty,
                         origin,
                     };
@@ -4347,7 +4347,7 @@ impl<'a, 'b> Function<'a, 'b> {
             .iter()
             .any(|argument| matches!(argument, i::Arg::Mut(..)));
         let mut value = i::Expr {
-            kind: i::ExprKind::Call(invocation),
+            kind: i::ExprKind::call(invocation),
             ty: actual,
             origin,
         };
@@ -4820,7 +4820,7 @@ impl<'a, 'b> Function<'a, 'b> {
                     self.temp(task, out)
                 };
                 let wait = i::Expr {
-                    kind: i::ExprKind::Call(call(
+                    kind: i::ExprKind::call(call(
                         i::Callee::Intrinsic(i::Intrinsic::TaskWait),
                         vec![i::Arg::Value(task)],
                         false,
@@ -5031,7 +5031,7 @@ impl<'a, 'b> Function<'a, 'b> {
                     *hole = self.temp(hole.clone(), &mut bound);
                     out.splice(at..at, bound);
                 }
-                i::ExprKind::Template(i::Template {
+                i::ExprKind::template(i::Template {
                     parts,
                     scratch: i::Scratch::default(),
                 })
@@ -5114,7 +5114,7 @@ impl<'a, 'b> Function<'a, 'b> {
             arguments.push(i::Arg::Value(value));
         }
         let result = i::Expr {
-            kind: i::ExprKind::Call(call(
+            kind: i::ExprKind::call(call(
                 i::Callee::Intrinsic(operation),
                 arguments,
                 false,
@@ -5155,7 +5155,7 @@ impl<'a, 'b> Function<'a, 'b> {
                     let pair = self.primitive(i::Type::Tuple(vec![k, v]));
                     let entries_ty = self.primitive(i::Type::Array(pair));
                     let entries = i::Expr {
-                        kind: i::ExprKind::Call(call(
+                        kind: i::ExprKind::call(call(
                             i::Callee::Intrinsic(i::Intrinsic::MapEntries),
                             vec![i::Arg::Value(receiver_expr)],
                             false,
@@ -5169,7 +5169,7 @@ impl<'a, 'b> Function<'a, 'b> {
                 i::Type::Set(elem) => {
                     let values_ty = self.primitive(i::Type::Array(elem));
                     let values = i::Expr {
-                        kind: i::ExprKind::Call(call(
+                        kind: i::ExprKind::call(call(
                             i::Callee::Intrinsic(i::Intrinsic::SetValues),
                             vec![i::Arg::Value(receiver_expr)],
                             false,
@@ -5269,7 +5269,7 @@ impl<'a, 'b> Function<'a, 'b> {
                 arguments.push(i::Arg::Value(value));
             }
             let result = i::Expr {
-                kind: i::ExprKind::Call(call(
+                kind: i::ExprKind::call(call(
                     i::Callee::Intrinsic(operation),
                     arguments,
                     false,
@@ -5301,7 +5301,7 @@ impl<'a, 'b> Function<'a, 'b> {
             arguments.push(i::Arg::Value(value));
         }
         let result = i::Expr {
-            kind: i::ExprKind::Call(call(
+            kind: i::ExprKind::call(call(
                 i::Callee::Intrinsic(operation),
                 arguments,
                 false,
@@ -5519,7 +5519,7 @@ impl<'a, 'b> Function<'a, 'b> {
             ));
             let void = self.primitive(i::Type::Void);
             let push = i::Expr {
-                kind: i::ExprKind::Call(call(
+                kind: i::ExprKind::call(call(
                     i::Callee::Intrinsic(i::Intrinsic::ArrayPush),
                     vec![
                         i::Arg::Mut(
@@ -5849,7 +5849,7 @@ impl<'a, 'b> Function<'a, 'b> {
                 });
             }
             let result = i::Expr {
-                kind: i::ExprKind::Call(call),
+                kind: i::ExprKind::call(call),
                 ty: actual,
                 origin,
             };
@@ -5933,7 +5933,7 @@ impl<'a, 'b> Function<'a, 'b> {
                 });
             }
             let result = i::Expr {
-                kind: i::ExprKind::Call(invocation),
+                kind: i::ExprKind::call(invocation),
                 ty: actual,
                 origin,
             };
@@ -5993,7 +5993,7 @@ impl<'a, 'b> Function<'a, 'b> {
                 hidden: Vec::new(),
             });
             let result = i::Expr {
-                kind: i::ExprKind::Call(search),
+                kind: i::ExprKind::call(search),
                 ty: actual,
                 origin,
             };
@@ -6023,7 +6023,7 @@ impl<'a, 'b> Function<'a, 'b> {
             };
             let others = self.temp(others, out);
             let result = i::Expr {
-                kind: i::ExprKind::Call(call(
+                kind: i::ExprKind::call(call(
                     i::Callee::Intrinsic(operation),
                     vec![i::Arg::Value(receiver), i::Arg::Value(others)],
                     false,
@@ -6096,7 +6096,7 @@ impl<'a, 'b> Function<'a, 'b> {
             });
         }
         let result = i::Expr {
-            kind: i::ExprKind::Call(invocation),
+            kind: i::ExprKind::call(invocation),
             ty: actual,
             origin,
         };
@@ -6144,7 +6144,7 @@ impl<'a, 'b> Function<'a, 'b> {
         let rest = values.split_off(spread);
         let invoke = |values: Vec<i::Expr>| {
             equality::expr(
-                i::ExprKind::Call(call(
+                i::ExprKind::call(call(
                     i::Callee::Intrinsic(operation),
                     values.into_iter().map(i::Arg::Value).collect(),
                     false,
@@ -6390,7 +6390,7 @@ impl<'a, 'b> Function<'a, 'b> {
         } else {
             let callee = self.ctx.raw_from_function(def, origin);
             i::Expr {
-                kind: i::ExprKind::Call(call(
+                kind: i::ExprKind::call(call(
                     i::Callee::Fn(callee),
                     vec![i::Arg::Value(input)],
                     false,
@@ -6413,7 +6413,7 @@ impl<'a, 'b> Function<'a, 'b> {
         {
             let origin = expr.origin;
             i::Expr {
-                kind: i::ExprKind::Call(call(
+                kind: i::ExprKind::call(call(
                     i::Callee::Intrinsic(i::Intrinsic::FloatConstruct),
                     vec![i::Arg::Value(expr)],
                     false,
@@ -6769,7 +6769,7 @@ impl<'a, 'b> Function<'a, 'b> {
             origin,
         });
         let length = i::Expr {
-            kind: i::ExprKind::Call(call(
+            kind: i::ExprKind::call(call(
                 i::Callee::Intrinsic(i::Intrinsic::ArrayLength),
                 vec![i::Arg::Value(source.clone())],
                 false,
@@ -6797,7 +6797,7 @@ impl<'a, 'b> Function<'a, 'b> {
         let void = self.primitive(i::Type::Void);
         body.push(stmt(
             i::StmtKind::Expr(i::Expr {
-                kind: i::ExprKind::Call(call(
+                kind: i::ExprKind::call(call(
                     i::Callee::Intrinsic(i::Intrinsic::ArrayPush),
                     vec![
                         i::Arg::Mut(builder_place.clone(), i::MutPass::InPlace),
@@ -7235,7 +7235,7 @@ impl<'a, 'b> Function<'a, 'b> {
                 origin,
             };
             let value = i::Expr {
-                kind: i::ExprKind::Call(call(
+                kind: i::ExprKind::call(call(
                     i::Callee::Intrinsic(i::Intrinsic::MapGet),
                     vec![i::Arg::Value(map), i::Arg::Value(entry.key)],
                     false,
@@ -7291,7 +7291,7 @@ impl<'a, 'b> Function<'a, 'b> {
             let void = self.primitive(i::Type::Void);
             out.push(stmt(
                 i::StmtKind::Expr(i::Expr {
-                    kind: i::ExprKind::Call(call(
+                    kind: i::ExprKind::call(call(
                         i::Callee::Intrinsic(i::Intrinsic::MapSet),
                         vec![
                             i::Arg::Mut(entry.map, i::MutPass::InPlace),
@@ -7577,7 +7577,7 @@ impl<'a, 'b> Function<'a, 'b> {
                     invocation.type_args = type_args.clone();
                     invocation.hidden = self.ctx.hidden_arguments(&type_params, &type_args);
                     i::Expr {
-                        kind: i::ExprKind::Call(invocation),
+                        kind: i::ExprKind::call(invocation),
                         ty: declaration.ty,
                         origin,
                     }
@@ -7764,7 +7764,7 @@ impl<'a, 'b> Function<'a, 'b> {
             ty: self.primitive(i::Type::Bool),
             origin,
         };
-        i::ExprKind::Call(call(
+        i::ExprKind::call(call(
             i::Callee::Intrinsic(i::Intrinsic::RangeNew),
             [from, to, closed].map(i::Arg::Value).into(),
             false,
@@ -8078,7 +8078,7 @@ impl<'a, 'b> Function<'a, 'b> {
                 let mut value = self.store(value);
                 if cell {
                     value = i::Expr {
-                        kind: i::ExprKind::Call(call(
+                        kind: i::ExprKind::call(call(
                             i::Callee::Intrinsic(i::Intrinsic::CellNew),
                             vec![i::Arg::Value(value)],
                             false,
@@ -8523,7 +8523,7 @@ impl<'a, 'b> Function<'a, 'b> {
                                 let pair = self.primitive(i::Type::Tuple(vec![k, v]));
                                 let entries_ty = self.primitive(i::Type::Array(pair));
                                 i::Expr {
-                                    kind: i::ExprKind::Call(call(
+                                    kind: i::ExprKind::call(call(
                                         i::Callee::Intrinsic(i::Intrinsic::MapEntries),
                                         vec![i::Arg::Value(source)],
                                         false,
@@ -8536,7 +8536,7 @@ impl<'a, 'b> Function<'a, 'b> {
                             i::Type::Set(elem) => {
                                 let values_ty = self.primitive(i::Type::Array(elem));
                                 i::Expr {
-                                    kind: i::ExprKind::Call(call(
+                                    kind: i::ExprKind::call(call(
                                         i::Callee::Intrinsic(i::Intrinsic::SetValues),
                                         vec![i::Arg::Value(source)],
                                         false,

@@ -115,7 +115,7 @@ fn invocation(reference: usize, args: Vec<i::Arg>, ty: i::TypeId) -> i::Expr {
     i::Expr {
         ty,
         origin: MADE,
-        kind: i::ExprKind::Call(i::Call {
+        kind: i::ExprKind::call(i::Call {
             callee: i::Callee::Fn(i::ItemRef::Own(i::ItemId(reference as u32))),
             args,
             type_args: Vec::new(),
@@ -342,7 +342,7 @@ fn program() -> i::FileIr {
                         pattern: i::Pattern::Lit(i::Lit::Bool(true)),
                         guard: None,
                         value: i::ArmValue::Expr(i::Expr {
-                            kind: i::ExprKind::Call(i::Call {
+                            kind: i::ExprKind::call(i::Call {
                                 callee: i::Callee::Intrinsic(i::Intrinsic::CoreTrap),
                                 args: vec![i::Arg::Value(i::Expr {
                                     kind: i::ExprKind::Lit(i::Lit::Str("not reached".into())),

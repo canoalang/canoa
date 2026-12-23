@@ -376,7 +376,7 @@ impl Pass<'_> {
                     let first = std::mem::replace(
                         init,
                         Expr {
-                            kind: ExprKind::Call(call(Intrinsic::TextwriterConstruct, Vec::new())),
+                            kind: ExprKind::call(call(Intrinsic::TextwriterConstruct, Vec::new())),
                             ty: type_id(self.types, Type::TextWriter),
                             origin,
                         },
@@ -473,7 +473,7 @@ impl Pass<'_> {
         }
         out.push(statement(
             StmtKind::Expr(Expr {
-                kind: ExprKind::Call(call(
+                kind: ExprKind::call(call(
                     Intrinsic::TextwriterWrite,
                     vec![Arg::Mut(place, MutPass::InPlace), Arg::Value(value)],
                 )),
@@ -492,7 +492,7 @@ impl Pass<'_> {
             if let ExprKind::Use { how, .. } = &mut writer.kind {
                 *how = Use::Read;
             }
-            value.kind = ExprKind::Call(call(
+            value.kind = ExprKind::call(call(
                 Intrinsic::TextwriterToString,
                 vec![Arg::Value(writer)],
             ));

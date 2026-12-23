@@ -22,7 +22,7 @@ impl Function<'_, '_> {
             _ => i::Type::Foreign,
         };
         i::Expr {
-            kind: i::ExprKind::Foreign(op),
+            kind: i::ExprKind::foreign(op),
             ty: self.primitive(ty),
             origin,
         }
@@ -250,17 +250,19 @@ impl Function<'_, '_> {
     /// Keeps the present value of an operand; a literal keeps its parts, so it stays in place.
     fn hold_foreign(&mut self, value: &mut i::Expr, out: &mut Vec<i::Stmt>) {
         match &mut value.kind {
-            i::ExprKind::Lit(_)
-            | i::ExprKind::FnRef(..)
-            | i::ExprKind::Foreign(i::ForeignOp::Name(_)) => {}
+            i::ExprKind::Lit(_) | i::ExprKind::FnRef(..) => {}
+            i::ExprKind::Foreign(op) if matches!(**op, i::ForeignOp::Name(_)) => {}
             i::ExprKind::Use { place, .. } if place.steps.is_empty() && self.constant(place) => {}
-            i::ExprKind::Foreign(
-                op @ (i::ForeignOp::Object(_)
-                | i::ForeignOp::Array(_)
-                | i::ForeignOp::Spread(_)
-                | i::ForeignOp::Group(_)
-                | i::ForeignOp::Function(_)),
-            ) => {
+            i::ExprKind::Foreign(op)
+                if matches!(
+                    **op,
+                    i::ForeignOp::Object(_)
+                        | i::ForeignOp::Array(_)
+                        | i::ForeignOp::Spread(_)
+                        | i::ForeignOp::Group(_)
+                        | i::ForeignOp::Function(_)
+                ) =>
+            {
                 for part in op.operands_mut() {
                     self.hold_foreign(part, out);
                 }
@@ -287,9 +289,12 @@ impl Function<'_, '_> {
     /// Keeps the value that a step reads; the receiver of a method stays its receiver.
     fn hold_receiver(&mut self, value: &mut i::Expr, out: &mut Vec<i::Stmt>) {
         match &mut value.kind {
-            i::ExprKind::Foreign(
-                op @ (i::ForeignOp::Member { .. } | i::ForeignOp::Index { .. }),
-            ) => {
+            i::ExprKind::Foreign(op)
+                if matches!(
+                    **op,
+                    i::ForeignOp::Member { .. } | i::ForeignOp::Index { .. }
+                ) =>
+            {
                 for part in op.operands_mut() {
                     self.hold_foreign(part, out);
                 }
@@ -494,7 +499,7 @@ fn first_optional(value: &mut i::Expr) -> Option<(&mut i::Expr, &mut bool)> {
     let i::ExprKind::Foreign(op) = &mut value.kind else {
         return None;
     };
-    let (object, optional) = match op {
+    let (object, optional) = match &mut **op {
         i::ForeignOp::Member {
             object, optional, ..
         }

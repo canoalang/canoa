@@ -138,7 +138,7 @@ pub(crate) fn or(a: Expr, b: Expr) -> Expr {
 
 fn call_of(callee: Callee, args: Vec<Expr>, ty: TypeId, mark: OpMark) -> Expr {
     expr(
-        ExprKind::Call(Call {
+        ExprKind::call(Call {
             callee,
             type_args: Vec::new(),
             hidden: Vec::new(),
@@ -280,7 +280,7 @@ pub(crate) fn template(pieces: Vec<Piece>) -> Expr {
         })
         .collect();
     expr(
-        ExprKind::Template(Template {
+        ExprKind::template(Template {
             parts,
             scratch: Scratch::default(),
         }),

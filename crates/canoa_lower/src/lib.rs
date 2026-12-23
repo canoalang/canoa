@@ -985,10 +985,10 @@ mod source_tests {
                         for statement in &mut func.body.stmts {
                             if let StmtKind::ForEach { scratch, .. } = &mut statement.kind {
                                 assert_eq!(
-                                    scratch.i.is_some(),
+                                    scratch.i.get().is_some(),
                                     target == Target::Swift || target == Target::Ts && !object
                                 );
-                                scratch.i = None;
+                                scratch.i = Default::default();
                             }
                         }
                     }
@@ -1444,7 +1444,7 @@ mod source_tests {
             stmts: vec![
                 i::Stmt {
                     kind: i::StmtKind::Expr(i::Expr {
-                        kind: i::ExprKind::Call(i::Call {
+                        kind: i::ExprKind::call(i::Call {
                             callee: i::Callee::Fn(i::ItemRef::Own(i::ItemId(2))),
                             type_args: Vec::new(),
                             hidden: Vec::new(),

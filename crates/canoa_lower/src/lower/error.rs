@@ -42,7 +42,7 @@ impl Function<'_, '_> {
                 .expect("closed error conversion type name");
             let text = this.ctx.show_text(payload, origin);
             Some(vec![equality::expr(
-                i::ExprKind::Call(call(
+                i::ExprKind::call(call(
                     i::Callee::Intrinsic(i::Intrinsic::ErrorFrom),
                     vec![
                         i::Arg::Value(equality::expr(

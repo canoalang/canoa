@@ -30,7 +30,7 @@ pub(crate) fn run(ir: &mut i::FileIr) {
             i::ItemKind::Fn(func) if encoders[index] => {
                 let value = func.params[0].local;
                 let value = read(value, func.locals[value].ty, item.origin);
-                let text = i::ExprKind::Call(stringify(vec![i::Arg::Value(value)]));
+                let text = i::ExprKind::call(stringify(vec![i::Arg::Value(value)]));
                 let text = expr(text, func.result, item.origin);
                 func.body = i::Block {
                     stmts: vec![returned(text, item.origin)],
@@ -49,7 +49,7 @@ pub(crate) fn run(ir: &mut i::FileIr) {
                 && let i::Callee::Fn(i::ItemRef::Own(item)) = call.callee
                 && encoders[item.index()]
             {
-                *call = stringify(std::mem::take(&mut call.args));
+                **call = stringify(std::mem::take(&mut call.args));
             }
         });
     }

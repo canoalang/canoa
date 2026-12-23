@@ -371,7 +371,7 @@ impl Pass<'_> {
             && matches!(how, Use::Store(StoreMark::Copy(_)))
         {
             *how = Use::Read;
-            value.kind = ExprKind::Call(Call {
+            value.kind = ExprKind::call(Call {
                 callee: Callee::Hidden {
                     kind: DerivedKind::Copy,
                     param,
@@ -488,8 +488,8 @@ impl Pass<'_> {
     fn operands(&mut self, scratch: &mut Scratch, a: &Expr, b: &Expr, origin: Origin) {
         let simple = |e: &Expr| matches!(e.kind, ExprKind::Lit(_)) || e.whole_local().is_some();
         if !(simple(a) && simple(b)) {
-            scratch.x = Some(self.scratch(a.ty, TempPrefix::T, origin));
-            scratch.y = Some(self.scratch(b.ty, TempPrefix::T, origin));
+            scratch.x = self.scratch(a.ty, TempPrefix::T, origin).into();
+            scratch.y = self.scratch(b.ty, TempPrefix::T, origin).into();
         }
     }
 
@@ -779,7 +779,7 @@ impl Pass<'_> {
                             .iter()
                             .find_map(|(id, ty)| (*ty == Type::Int).then_some(id))
                             .expect("integer type");
-                        scratch.i = Some(self.scratch(int, TempPrefix::I, statement.origin));
+                        scratch.i = self.scratch(int, TempPrefix::I, statement.origin).into();
                     }
                     self.loop_body(label, body);
                 }
@@ -1291,7 +1291,7 @@ impl Pass<'_> {
             )
             && let [Arg::Value(value)] = invocation.args.as_slice()
         {
-            expr.kind = ExprKind::Template(Template {
+            expr.kind = ExprKind::template(Template {
                 parts: vec![TemplatePart::Hole(value.clone())],
                 scratch: Scratch::default(),
             });
@@ -1311,7 +1311,7 @@ impl Pass<'_> {
             } = &expr.kind
             && self.types[lhs.ty] == Type::String
         {
-            expr.kind = ExprKind::Template(Template {
+            expr.kind = ExprKind::template(Template {
                 parts: vec![
                     TemplatePart::Hole((**lhs).clone()),
                     TemplatePart::Hole((**rhs).clone()),
@@ -1412,12 +1412,12 @@ impl Pass<'_> {
                             for part in &mut template.parts {
                                 if let TemplatePart::Hole(hole) = part {
                                     // The text of `string(x)` is the text of `x` as a part.
-                                    if let ExprKind::Call(Call {
-                                        callee: Callee::Intrinsic(Intrinsic::StringConstruct),
-                                        args,
-                                        ..
-                                    }) = &hole.kind
-                                        && let [Arg::Value(value)] = args.as_slice()
+                                    if let ExprKind::Call(call) = &hole.kind
+                                        && matches!(
+                                            call.callee,
+                                            Callee::Intrinsic(Intrinsic::StringConstruct)
+                                        )
+                                        && let [Arg::Value(value)] = call.args.as_slice()
                                     {
                                         *hole = value.clone();
                                     }
@@ -1465,7 +1465,7 @@ impl Pass<'_> {
                         )
                     )
                 {
-                    call.scratch.t = Some(self.scratch(expr.ty, TempPrefix::T, expr.origin));
+                    call.scratch.t = self.scratch(expr.ty, TempPrefix::T, expr.origin).into();
                 }
                 // The test of a conversion, and the sign of a `bigint`, read their operand again.
                 if self.target == Target::Ts
@@ -1481,7 +1481,7 @@ impl Pass<'_> {
                     && let Some(value) = call.args.first().and_then(Arg::as_value)
                 {
                     let ty = value.ty;
-                    call.scratch.t = Some(self.scratch(ty, TempPrefix::T, expr.origin));
+                    call.scratch.t = self.scratch(ty, TempPrefix::T, expr.origin).into();
                 }
             }
             ExprKind::Foreign(op) => self.ordered(op.operands_mut(), prefix),
@@ -1514,7 +1514,7 @@ impl Pass<'_> {
                     if mark.proof == Proof::Checked
                         && matches!(op, BinOp::Add | BinOp::Sub | BinOp::Mul)
                     {
-                        scratch.t = Some(self.scratch(lhs.ty, TempPrefix::T, expr.origin));
+                        scratch.t = self.scratch(lhs.ty, TempPrefix::T, expr.origin).into();
                     }
                     // A proved `*` reads each operand one time. So does a `*` by a positive literal: its product is
                     // never `-0`.
@@ -1525,7 +1525,7 @@ impl Pass<'_> {
                         && !positive(lhs)
                         && !positive(rhs);
                     if twice {
-                        scratch.p = Some(self.scratch(lhs.ty, TempPrefix::T, expr.origin));
+                        scratch.p = self.scratch(lhs.ty, TempPrefix::T, expr.origin).into();
                     }
                     if twice || *op == BinOp::Rem && mark.zero_test {
                         self.operands(scratch, lhs, rhs, expr.origin);
@@ -1741,7 +1741,7 @@ impl Pass<'_> {
             }
             ExprKind::Template(template) => {
                 if self.target == Target::Rust {
-                    template.scratch.s = Some(self.scratch(expr.ty, TempPrefix::S, expr.origin));
+                    template.scratch.s = self.scratch(expr.ty, TempPrefix::S, expr.origin).into();
                 }
                 // Row 18: only a hole that is not a `string` or an `int` needs the writer; the others have the same
                 // text in Swift interpolation (C22).

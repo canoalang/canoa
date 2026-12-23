@@ -337,7 +337,7 @@ impl Module<'_> {
                         *how = i::Use::Read;
                     }
                     if let i::Type::Param(param) = types[value.ty] {
-                        value.kind = i::ExprKind::Call(call(
+                        value.kind = i::ExprKind::call(call(
                             i::Callee::Hidden {
                                 kind: i::DerivedKind::Copy,
                                 param,
@@ -360,7 +360,7 @@ impl Module<'_> {
                         );
                         (invocation.type_args, invocation.hidden) =
                             resolver.application(value.ty, reference);
-                        value.kind = i::ExprKind::Call(invocation);
+                        value.kind = i::ExprKind::call(invocation);
                     }
                 }
                 if let i::ExprKind::Call(invocation) = &mut value.kind {

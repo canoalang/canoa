@@ -39,19 +39,16 @@ fn marks(source: &str) -> String {
                 {
                     (format!("{op:?}"), mark, false)
                 }
-                ExprKind::Call(Call {
-                    callee: Callee::Intrinsic(Intrinsic::IntDiv),
-                    mark,
-                    ..
-                }) => ("Div".into(), mark, false),
-                ExprKind::Call(Call {
-                    callee: Callee::Intrinsic(Intrinsic::FixedConstruct),
-                    mark,
-                    fit_test,
-                    ..
-                }) => {
-                    found.push(format!("convert{}", if *fit_test { " fit" } else { "" }));
-                    let _ = mark;
+                ExprKind::Call(call)
+                    if matches!(call.callee, Callee::Intrinsic(Intrinsic::IntDiv)) =>
+                {
+                    ("Div".into(), &call.mark, false)
+                }
+                ExprKind::Call(call)
+                    if matches!(call.callee, Callee::Intrinsic(Intrinsic::FixedConstruct)) =>
+                {
+                    let fit = if call.fit_test { " fit" } else { "" };
+                    found.push(format!("convert{fit}"));
                     return;
                 }
                 _ => return,

@@ -139,8 +139,8 @@ fn mark(proof: Proof) -> OpMark {
 /// The scratch locals `t` and `p` of a checked form.
 fn tp(t: LocalId, p: Option<LocalId>) -> Scratch {
     Scratch {
-        t: Some(t),
-        p,
+        t: t.into(),
+        p: p.map(Into::into).unwrap_or_default(),
         ..Scratch::default()
     }
 }
@@ -186,7 +186,7 @@ fn neg(operand: Expr) -> Expr {
 fn call(callee: Callee, args: Vec<Expr>, ty: TypeId, mark: OpMark, scratch: Scratch) -> Expr {
     let args = args.into_iter().map(Arg::Value).collect();
     expr(
-        ExprKind::Call(Call {
+        ExprKind::call(Call {
             callee,
             type_args: Vec::new(),
             hidden: Vec::new(),
@@ -259,7 +259,7 @@ fn template(parts: Vec<P>) -> Expr {
         })
         .collect();
     expr(
-        ExprKind::Template(Template {
+        ExprKind::template(Template {
             parts,
             scratch: Scratch::default(),
         }),
@@ -548,10 +548,10 @@ fn int_forms() -> Case {
     };
     let none = Scratch::default;
     let stored = Scratch {
-        t: Some(t[10]),
-        p: Some(t[11]),
-        x: Some(t[8]),
-        y: Some(t[9]),
+        t: t[10].into(),
+        p: t[11].into(),
+        x: t[8].into(),
+        y: t[9].into(),
         ..Scratch::default()
     };
     let in_index = OpMark {
@@ -2103,10 +2103,10 @@ fn the_span_map_maps_items_statements_and_values() {
         unreachable!("a call statement");
     };
     call.origin = Origin::Source(Span::new(20, 41));
-    let ExprKind::Call(Call { args, .. }) = &mut call.kind else {
+    let ExprKind::Call(call) = &mut call.kind else {
         unreachable!("a call");
     };
-    let Arg::Value(literal) = &mut args[0] else {
+    let Arg::Value(literal) = &mut call.args[0] else {
         unreachable!()
     };
     literal.origin = Origin::Made(Span::new(26, 40));

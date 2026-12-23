@@ -23,7 +23,7 @@ impl Pass<'_> {
                 };
                 *how = Use::Read;
                 if let Type::Param(param) = self.types[subject.ty] {
-                    init.kind = ExprKind::Call(Call {
+                    init.kind = ExprKind::call(Call {
                         callee: Callee::Hidden {
                             kind: DerivedKind::Copy,
                             param,
