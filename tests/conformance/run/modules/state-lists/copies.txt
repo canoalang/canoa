@@ -1,4 +1,4 @@
 main.cn:41:19  copy  changes-while-viewed  a list of int  values
 main.cn:62:16  copy  changes-while-viewed  a list of int  kept
-main.cn:67:11  copy  cannot-move  a list of int  primes
+main.cn:73:11  copy  cannot-move  a list of int  primes
 3 copies: cannot-move 1, changes-while-viewed 2

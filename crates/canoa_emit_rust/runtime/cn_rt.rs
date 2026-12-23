@@ -138,7 +138,7 @@ pub fn assert(condition: bool, _message: &str) {
 /// Whether `r` lies outside the range of `int`, -(2^53 - 1) to 2^53 - 1.
 #[inline(always)]
 fn out_of_range(r: i64) -> bool {
-    r.unsigned_abs() > MAX.unsigned_abs()
+    r.wrapping_add(MAX) as u64 > 2 * MAX as u64
 }
 
 /// `a + b`, `Checked`. Two values of the range add to less than 2^54, so one test of the range is exact.
@@ -1135,6 +1135,34 @@ impl<T: Copy> std::ops::DerefMut for CnChange<T> {
 impl<T: Copy> Drop for CnChange<T> {
     fn drop(&mut self) {
         self.cell.set(self.value);
+    }
+}
+
+/// A list of a module whose every use is one access. The list leaves the cell for the access and goes back at its
+/// end, also when the access traps, so an access has no count to keep. An access inside another one finds no list
+/// and panics, as the borrow of a `RefCell` does.
+pub struct CnList<T>(Cell<Option<T>>);
+struct CnListOut<'a, T: Default>(&'a Cell<Option<T>>, T);
+impl<T: Default> CnList<T> {
+    pub const fn new(list: T) -> Self {
+        Self(Cell::new(Some(list)))
+    }
+    #[inline(always)]
+    pub fn read<R>(&self, f: impl FnOnce(&T) -> R) -> R {
+        let list = CnListOut(&self.0, self.0.take().expect("already borrowed"));
+        f(&list.1)
+    }
+    #[inline(always)]
+    pub fn write<R>(&self, f: impl FnOnce(&mut T) -> R) -> R {
+        let mut list = CnListOut(&self.0, self.0.take().expect("already borrowed"));
+        f(&mut list.1)
+    }
+}
+impl<T: Default> Drop for CnListOut<'_, T> {
+    #[inline(always)]
+    fn drop(&mut self) {
+        // The cell holds `None`: `forget` leaves out the code that would drop a list in it.
+        std::mem::forget(self.0.replace(Some(std::mem::take(&mut self.1))));
     }
 }
 

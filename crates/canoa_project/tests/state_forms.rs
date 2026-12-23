@@ -161,7 +161,7 @@ export fn main() {
 fn rust_keeps_a_list_with_plain_elements_in_the_cell() {
     let text = emit(Target::Rust, LISTS, true);
     assert!(
-        text.contains("static cn_cell_values: ::std::mem::ManuallyDrop<::std::cell::RefCell<"),
+        text.contains("static cn_cell_values: ::std::mem::ManuallyDrop<cn_rt::CnList<"),
         "{text}"
     );
     // A list that something borrows for longer than one access has the cell that gives guards.

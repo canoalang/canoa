@@ -745,6 +745,7 @@ impl Module<'_> {
             Type::Int | Type::Float | Type::Fixed(_) | Type::Bool | Type::Char
         );
         let in_place = self.in_place(item);
+        let list = self.rt("CnList");
         self.guard(w);
         w.text(&format!("::std::thread_local! {{ static cn_cell_{raw}: "));
         // The test of a first use goes only where Rust can build the value at compile time.
@@ -753,7 +754,7 @@ impl Module<'_> {
             format!("::std::cell::Cell<{ty}> = const {{ ::std::cell::Cell::new(")
         } else if in_place {
             format!(
-                "::std::mem::ManuallyDrop<::std::cell::RefCell<{ty}>> = {}::std::mem::ManuallyDrop::new(::std::cell::RefCell::new(",
+                "::std::mem::ManuallyDrop<{list}<{ty}>> = {}::std::mem::ManuallyDrop::new({list}::new(",
                 if empty { "const { " } else { "" }
             )
         } else {
@@ -792,22 +793,31 @@ impl Module<'_> {
             return;
         }
         let with = |body: &str| format!("cn_cell_{raw}.with(|cn_c| {body})");
+        if in_place {
+            for (head, body) in [
+                (
+                    format!("cn_get_{raw}() -> {ty}"),
+                    "cn_c.read(|cn_l| cn_l.clone())",
+                ),
+                (set, "cn_c.write(|cn_l| *cn_l = cn_v)"),
+                (
+                    format!("cn_read_{raw}<R>(cn_f: impl FnOnce(&{ty}) -> R) -> R"),
+                    "cn_c.read(cn_f)",
+                ),
+                (
+                    format!("cn_write_{raw}<R>(cn_f: impl FnOnce(&mut {ty}) -> R) -> R"),
+                    "cn_c.write(cn_f)",
+                ),
+            ] {
+                access(head, &with(body));
+            }
+            return;
+        }
         access(
             format!("cn_get_{raw}() -> {ty}"),
             &with("cn_c.borrow().clone()"),
         );
         access(set, &format!("{};", with("*cn_c.borrow_mut() = cn_v")));
-        if in_place {
-            access(
-                format!("cn_read_{raw}<R>(cn_f: impl FnOnce(&{ty}) -> R) -> R"),
-                &with("cn_f(&cn_c.borrow())"),
-            );
-            access(
-                format!("cn_write_{raw}<R>(cn_f: impl FnOnce(&mut {ty}) -> R) -> R"),
-                &with("cn_f(&mut cn_c.borrow_mut())"),
-            );
-            return;
-        }
         if self.ir.classes[cell.ty] != canoa_ir::TypeClass::Plain {
             access(
                 format!("cn_view_{raw}() -> ::std::cell::Ref<'static, {ty}>"),
