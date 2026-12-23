@@ -1942,15 +1942,17 @@ The supervisor contract of `../language/execution.md`, section 7.8 on Swift: a t
     return t
 }
 
-@MainActor public func cnAwait<T>(_ t: CnTask<T>) async -> T {
+// The result is a value of its own, so a free function takes it also when `T` is not known to be `Sendable`.
+@MainActor public func cnAwait<T>(_ t: CnTask<T>) async -> sending T {
     if t.result == nil {
         await t.handle!.value
     }
-    return t.result!
+    nonisolated(unsafe) let v = t.result!
+    return v
 }
 
-@MainActor public func cnAll<T>(_ ts: [CnTask<T>]) async -> [T] {
-    var out: [T] = []
+@MainActor public func cnAll<T>(_ ts: [CnTask<T>]) async -> sending [T] {
+    nonisolated(unsafe) var out: [T] = []
     for t in ts {
         out.append(await cnAwait(t))
     }

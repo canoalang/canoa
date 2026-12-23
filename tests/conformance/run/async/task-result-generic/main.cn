@@ -1,0 +1,28 @@
+// `await` on a `Task<T>` of a type parameter copies the result (VAL4), also in a function that starts no task.
+import * as time from "std:time"
+type Item = { name: string, tags: string[] }
+async fn both<A, B>(a: Task<A>, b: Task<B>): { a: A, b: B } { return { a: await a, b: await b } }
+async fn every<T>(tasks: Task<T>[]): T[] { return await Task.all(tasks) }
+async fn first<T>(tasks: Task<T>[]): T { return await tasks[0] }
+async fn twice<T>(task: Task<T>): T[] { const x = await task
+  return [x, await task] }
+async fn waited<T>(task: Task<T>) { _ = await task }
+async fn later<T>(value: T): T { await time.sleep(1)
+  return value }
+export async fn main() {
+  const item: Item = { name: "a", tags: ["x"] }
+  const t = spawn later(item)
+  let got = await both(t, spawn later(1))
+  got.a.tags.push("y")
+  print(got)
+  let pair = await twice(t)
+  pair[0].tags.push("z")
+  print(pair)
+  let one = await first([t])
+  one.name = "b"
+  print(`${one} ${await t}`)
+  print(await every([t, spawn later(item)]))
+  await waited(t)
+  const f = await first([spawn later<(x: int) => int>((x) => x + 1)])
+  print(f(1))
+}

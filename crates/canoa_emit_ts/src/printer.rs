@@ -5020,6 +5020,10 @@ impl<'a> Printer<'a> {
         }
     }
     fn copy_start(&self, w: &mut CodeWriter, ty: TypeId) {
+        // The caller passes the copy function of a type parameter.
+        if let Type::Param(param) = self.ty(ty) {
+            return w.text(&format!("cn_p{param}_copy("));
+        }
         let copy = self.copy_function(ty);
         let Callee::Fn(reference) = copy.callee else {
             unreachable!()
@@ -5029,6 +5033,9 @@ impl<'a> Printer<'a> {
         w.text("(");
     }
     fn copy_end(&self, w: &mut CodeWriter, ty: TypeId) {
+        if matches!(self.ty(ty), Type::Param(_)) {
+            return w.text(")");
+        }
         for hidden in &self.copy_function(ty).hidden {
             w.text(", ");
             self.hidden_argument(w, hidden);
