@@ -789,6 +789,10 @@ fn build_snapshot(
         let Some(out) = out else {
             continue;
         };
+        if let Some(error) = manifests::shared_folder(snapshot, root, target, &out) {
+            report.diagnostics.push(error);
+            continue;
+        }
         if let Some(error) =
             manifests::second_root(snapshot, target, &out).map_err(|error| Failure {
                 kind: "host",

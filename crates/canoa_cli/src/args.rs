@@ -176,7 +176,11 @@ pub(crate) fn parse(args: Vec<OsString>) -> Result<Option<Args>, lexopt::Error> 
         return Ok(None);
     }
     if first == "--version" || first == "--exe-path" {
-        return Err(format!("`canoa {}` takes no other argument", first.to_string_lossy()).into());
+        return Err(format!(
+            "`canoa {}` takes no other argument",
+            first.to_string_lossy()
+        )
+        .into());
     }
     let mut command = match first.to_str() {
         Some("check") => Command::Check,
@@ -346,7 +350,11 @@ pub(crate) fn parse(args: Vec<OsString>) -> Result<Option<Args>, lexopt::Error> 
                         "out-dir",
                         Command::Build { out_dir, .. } | Command::Watch { out_dir, .. },
                     ) => {
-                        *out_dir = Some(parser.value()?.into());
+                        let folder = parser.value()?;
+                        if folder.is_empty() {
+                            return Err("`--out-dir` needs a folder, and the text is empty".into());
+                        }
+                        *out_dir = Some(folder.into());
                     }
                     (
                         "debug" | "release",
@@ -614,6 +622,7 @@ mod tests {
             args("check extra"),
             args("build --out-dir"),
             args("build --out-dir gen"),
+            args("build --target ts --out-dir="),
         ];
         expect![[r#"
             error: no command: use `canoa check` or `canoa build`
@@ -624,7 +633,8 @@ mod tests {
             error: unknown message format `xml`: use `human` or `json`
             error: unexpected argument "extra"
             error: missing argument for option '--out-dir'
-            error: `--out-dir` needs `--target`: it replaces the `out` of one target"#]]
+            error: `--out-dir` needs `--target`: it replaces the `out` of one target
+            error: `--out-dir` needs a folder, and the text is empty"#]]
         .assert_eq(&out.join("\n"));
     }
 

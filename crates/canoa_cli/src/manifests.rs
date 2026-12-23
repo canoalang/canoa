@@ -6,7 +6,7 @@ use std::sync::Arc;
 use canoa_base::{Code, Diagnostic, FileId, Target};
 use canoa_host::MANIFEST;
 use canoa_project::native_manifest::{abort_profiles, is_cargo_workspace, missing};
-use canoa_project::{RuntimeNeeds, Snapshot, target_key_span};
+use canoa_project::{RuntimeNeeds, Snapshot, target_key_span, target_name};
 
 use crate::{normalize, workspace_path};
 
@@ -134,6 +134,30 @@ pub fn second_root(
         }
     }
     Ok(None)
+}
+
+/// `two-output-roots` for a target whose output folder is also the folder of another target of `canoa.json`: each
+/// build would remove the files of the other one. Of two targets the second one, in the order of the build, stops.
+pub fn shared_folder(
+    snapshot: &Snapshot,
+    root: &Path,
+    target: Target,
+    out: &Path,
+) -> Option<(FileId, Diagnostic)> {
+    let folders = crate::out_folders(snapshot.project(), root, root, None, None).ok()?;
+    let own = (folders.iter()).find(|(other, _)| *other == target)?;
+    let (other, _) = folders.iter().find(|(other, folder)| {
+        *other != target
+            && folder.as_deref() == Some(out)
+            && (own.1.as_deref() != Some(out) || other.index() < target.index())
+    })?;
+    let message = format!(
+        "The targets `{}` and `{}` have the same output folder `{}`, and one folder holds the files of one target. Give each target its own `out`.",
+        target_name(*other),
+        target_name(target),
+        out.display()
+    );
+    Some(at_target(snapshot, target, 5111, message))
 }
 
 /// The folders that the native tool compiles together with an output folder.
