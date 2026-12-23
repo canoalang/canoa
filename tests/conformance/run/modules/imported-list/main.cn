@@ -1,0 +1,27 @@
+// A list in the module state of another module: `&` arguments that a call copies, and lists that generic code makes.
+import { xs, cs, chg } from "./store"
+import * as store from "./store"
+fn twice(a: int[]): int[] { return a.map((x) => x * 2) }
+fn next(&a: int[]): int { a[0] += 1; return a[0] }
+export fn main() {
+  chg(&xs, 5)
+  const g = () => { chg(&xs, 6); return xs.length }
+  print(g())
+  print(xs)
+  xs = xs.map((x) => x + 1)
+  xs = twice(xs)
+  store.xs = [cs, cs][0]
+  xs = cs.concat(xs)
+  xs[0] = xs[1] + cs[0]
+  xs[1] += next(&xs)
+  const copy = xs
+  for (const x of xs) { xs.push(x) }
+  for (&x of xs) { x += 1 }
+  xs.sort((a, b) => b - a)
+  print(xs)
+  print(copy)
+  let sum = 0
+  for (const x of cs) { sum += x }
+  for (const i of 0..<xs.length) { sum += xs[i] }
+  print(sum)
+}

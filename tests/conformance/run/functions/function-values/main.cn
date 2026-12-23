@@ -17,4 +17,9 @@ export fn main() {
   assert(twice((x: int) => x + 10, 1) == 21)
   assert(greet((n: string) => n + "!", "Ada") == "Ada!")
   print("ok function values")
+  // The subject of a `match` can be the call of a function value.
+  const three = () => 3
+  const held = { f: (n: int) => n * 2 }
+  print(match (three()) { 3 => "three", _ => "other" })
+  print(match (held.f(2)) { 4 => "four", _ => "other" })
 }
