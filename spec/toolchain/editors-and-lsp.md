@@ -2,11 +2,11 @@
 
 Status: chapter of the Canoa specification, stage [0.1]. Normative.
 
-This chapter says how Canoa works inside an editor. It gives the language server `canoa lsp`: its process, its loop, the sync of documents, the two tiers of diagnostics, positions, and an exact algorithm for each feature of the first set. It gives the TypeScript engine of step M7 and its fallback, the tests of the server, the VS Code extension, the Zed extension, the tree-sitter grammar, and the one source of the keyword and operator lists. It makes TOOL7 and TOOL8 exact, with the parts of FFI5a, FFI9, PRJ5, ID2, ID3, TEST2 and ROAD that touch the editor.
+This chapter says how Canoa works inside an editor. It gives the language server `canoa lsp`: its process, its loop, the sync of documents, the two tiers of diagnostics, positions, and an exact algorithm for each feature. It gives the TypeScript engine of step M7 and its fallback, the tests of the server, the VS Code extension, the Zed extension, the tree-sitter grammar, and the one source of the keyword and operator lists. It makes TOOL7 and TOOL8 exact, with the parts of FFI5a, FFI9, PRJ5, ID2, ID3, TEST2 and ROAD that touch the editor.
 
 The decisions in `../decisions/` win, then the foundation chapters. A decision is cited by its id in parentheses, for example (TOOL7). A sentence marked "(CD-editors-n)" is a chapter decision: the decisions and the foundation chapters do not fix the point, and this chapter fixes it with the simplest rule that fits the goals and the rules around it. Section 12 lists all chapter decisions and the problems that this chapter found.
 
-Each part has a stage mark. **[0.1]** is in the release 0.1. **[next]** comes in the first releases after 0.1. **[later]** comes after them (ROAD). A part with no mark is [0.1]. Inside [0.1], the step of ROAD that builds a part is named where it matters: the VS Code extension and the first set of features at M4, the tree-sitter grammar and Zed at M6, the TypeScript engine at M7 (TOOL8).
+Each part has a stage mark. **[0.1]** is in the release 0.1. **[next]** comes in the first releases after 0.1. **[later]** comes after them (ROAD). A part with no mark is [0.1]. Inside [0.1], the step of ROAD that builds a part is named where it matters: the VS Code extension and the features at M4, the tree-sitter grammar and Zed at M6, the TypeScript engine at M7 (TOOL8).
 
 Other chapters hold rules that this chapter uses and does not repeat:
 
@@ -24,7 +24,7 @@ Other chapters hold rules that this chapter uses and does not repeat:
 
 1. [Terms](#1-terms)
 2. [The language server: process and loop](#2-the-language-server-process-and-loop)
-3. [The features of the first set](#3-the-features-of-the-first-set)
+3. [The features](#3-the-features)
 4. [The TypeScript engine [0.1, step M7]](#4-the-typescript-engine-01-step-m7)
 5. [Tests of the server](#5-tests-of-the-server)
 6. [The VS Code extension](#6-the-vs-code-extension)
@@ -89,7 +89,7 @@ The loop is the algorithm of `architecture.md`, section 13.4, with the workspace
 | Event | Comes from |
 | --- | --- |
 | a message of the client | the forward thread of `lsp-server` |
-| the end of a tier-2 job: the root package, the texts it was made for, its diagnostics | the tier-2 thread |
+| the end of a tier-2 job: the root package, the texts it was made for, its diagnostics and copies | the tier-2 thread |
 | the end of a stage-B job: the root package, the texts it was made for, its diagnostics, the output files it wrote to the check folder | the stage-B thread |
 | a frame of the engine, or its end | the reader thread of `Child` (section 4) |
 
@@ -133,7 +133,7 @@ A request in the queue of section 2.3 is handled by these rules, in this order (
 4. **Unknown method.** A request of a method that the server does not announce in section 2.8 is answered with the error `MethodNotFound` (-32601). An unknown notification is ignored.
 5. **Answer.** Otherwise take the snapshot and call the handler of the method (section 3) inside the catch of `architecture.md`, section 16. A panic outside the steps gives the error `InternalError` (-32603) with the message of `architecture.md`, section 16, rule 4, and the server goes on. A panic inside a step is the diagnostic CN0001 (TOOL12).
 6. **Engine requests.** A request that goes to the engine (section 4.6) is not answered at once. The server keeps it with its id and answers when the engine answers (section 4.7). A cancel that comes while it waits answers -32800 at once, and the late answer of the engine is dropped. The request keeps its snapshot, the line index of its text and the `OutputFile` `G` that its question used (section 4.5). Its answer, from the engine or from Canoa after an error, the time limit or the end of the engine (sections 4.3, 4.7 and 4.8), is made and converted with them, also when a change of the document came while it waited.
-7. **Responses of the client.** The client answers the requests of the server (`client/registerCapability`, `workspace/diagnostic/refresh`). The server reads each such response and drops it; an error response gives one log line (section 2.1, rule 3).
+7. **Responses of the client.** The client answers the requests of the server (`client/registerCapability` and the refresh requests of section 2.6, rule 7). The server reads each such response and drops it; an error response gives one log line (section 2.1, rule 3).
 
 So every request is answered on the state that the events before it made, and a request whose `$/cancelRequest` stands later in the same queue costs no work.
 
@@ -144,10 +144,10 @@ Diagnostics are pulled (TOOL7). The client asks with `textDocument/diagnostic`; 
 1. **Tier 1** is computed for every pull, on the snapshot of the pull: `canoa_ide::diagnostics(s, file, Tier::One)`, the diagnostics of steps 1 to 3 of the file (`architecture.md`, section 3.4). For a `canoa.json`, tier 1 is the diagnostics of the project model on that file (`../language/diagnostics.md`, section 8.1: CD-diagnostics-32 gives the tier, CD-diagnostics-35 says what the project model checks). Tier 1 of the root `canoa.json` also holds the CN0001 of step 2 of the snapshot (TOOL12; `architecture.md`, section 16, rule 2).
 2. **Tier 2** is the diagnostics of the step `4+` (the warnings that read facts, among them the initializer warning of VAL8; `../language/diagnostics.md`, section 8.1) and of step 5 (the copy warnings, hints and lints), and the diagnostics of stage B (TOOL7). The server never computes them for a pull. A pull returns a tier-2 result or a stage-B result only when it is current (rule 5). The warnings that read facts follow MOD7: none is given in a body that reaches an error, and none reads the facts of a function whose body reaches an error. So an error in one file removes no tier-2 warning of a body that does not reach it. The CN0001 of step 4 is a tier-2 diagnostic of the root `canoa.json`, and the CN0001 of step 7 is a stage-B diagnostic of it.
 3. **The answer of a pull** is the full report: the diagnostics of tier 1, of the current tier-2 result and of the current stage-B result of the file, with equal values given once, sorted by the total order of `architecture.md`, section 5.5. Its `resultId` is the decimal text of a counter of the file that grows by one each time the list differs from the list of the last answer. When the client sends `previousResultId` equal to the current id and the list is equal, the answer is the report of kind `unchanged`. (CD-editors-6)
-4. **A tier-2 job** starts at point 2 of section 2.3. It takes the snapshot of one workspace and calls `canoa_ide::diagnostics(s, file, Tier::Two)` for each open file of that workspace whose owner is that root package; that function calls `build` with `Goal::Copies` (`architecture.md`, section 4.4). One tier-2 job runs at a time for all workspaces; when several workspaces wait, the first in the order in which they were made goes first. (CD-editors-7)
+4. **A tier-2 job** starts at point 2 of section 2.3. It takes the snapshot of one workspace and calls `canoa_ide::diagnostics(s, file, Tier::Two)` for each open file of that workspace whose owner is that root package; that function calls `build` with `Goal::Copies` (`architecture.md`, section 4.4). The job also keeps the copies of that build, which the inlay hints show (section 3.12). One tier-2 job runs at a time for all workspaces; when several workspaces wait, the first in the order in which they were made goes first. (CD-editors-7)
 5. **A current result.** A job records the edit counter of its workspace (section 2.4, rule 5) when it takes its snapshot. Its result is current while the counter keeps that value, so any change of a text of the build unit makes every result of the workspace old. An old result is kept until the next job of the same kind for that workspace ends, but it is never returned. (CD-editors-51) A job that panics outside the steps ends with no diagnostics; that empty result is current for the texts of its snapshot like any result (`architecture.md`, section 16, rule 4).
 6. **Stage B.** The server keeps one stage-B queue for all workspaces: a list of root packages, each at most once, in the order in which a save put them there (section 2.4). When no stage-B job runs, the first root package `R` of the queue leaves it, and a job starts for `R` when `R` has the target `ts` and tier 1 of its build unit has no error (`architecture.md`, sections 3.2 and 12.4, CD-architecture-32); otherwise nothing starts for `R`. One stage-B job runs at a time, as `architecture.md`, section 13.4 says; a save during the job of `R` puts `R` into the queue again, so the job runs again after it. The job runs stage B of `architecture.md`, section 3.2 on its own thread: it finds the project's `tsc` (`../language/interop.md`, section 12.1, rule 1); it runs steps 5 and 6 for the `ts` target with `--debug`, the `platform` of `canoa.json` and `EmitOptions::check_layout`, takes the runtime file of step 7, writes the folder of `../language/interop.md`, section 12.2, and writes `.canoa/tsconfig.json` of `R` when its bytes differ (`cli-and-projects.md`, section 10.1, CD-cli-40); it runs `tsc` and maps its errors with `map_tool_errors` (`architecture.md`, sections 12.7 and 14.3); it keeps the diagnostics of `ToolPlace::File` and drops those of `ToolPlace::Native`, because the client pulls diagnostics only for Canoa documents and the editor's own TypeScript tools show the errors of other files (FFI11). When the `tsc` cannot run (no `typescript` package, no platform package, no runtime), the result of the job is the one warning `typescript-not-checked` on the key `ts` of `"targets"` in the root `canoa.json` (`../language/diagnostics.md`, section 7.12), with the reason of `../language/interop.md`, section 12.2, rule 3, as in `canoa check`. An error of `tsc` that names no file, and a run of `tsc` that ends with a status other than 0 and prints no error line, give the same warning with the reasons of that rule. With the first, the job keeps the mapped errors too. (CD-editors-50)
-7. **Refresh.** When a job ends and its result changed the list of a file, the server sends `workspace/diagnostic/refresh` when the client announces `workspace.diagnostics.refreshSupport`. The client then pulls again.
+7. **Refresh.** When a job ends and its result changed the list of a file, the server sends `workspace/diagnostic/refresh` when the client announces `workspace.diagnostics.refreshSupport`. The client then pulls again. When a tier-2 job ends, the server also sends `workspace/inlayHint/refresh` and `workspace/semanticTokens/refresh`, each when the client announces its `refreshSupport`: the hints of copies come from the job, and the types and the kinds of names of an open file can follow a change of another file. (CD-editors-61)
 8. **Project diagnostics.** The client pulls the diagnostics of a `canoa.json` only when it has opened it. When the project model of a workspace has an error, or a build of the workspace gave a CN0001 of a project step, and no `canoa.json` of that workspace is open, the server sends one `window/showMessage` of type Error with the text "`<path>`: `<message>`" of the first such error in the order of `architecture.md`, section 5.5, where `<path>` is the workspace path of the file, and sends it again only when that first error changes. A warning of a `canoa.json` (`typescript-not-checked`) gives no message. (CD-editors-8)
 
 **The fields.** A `Diagnostic` of `canoa_base` becomes an LSP diagnostic by this table:
@@ -186,17 +186,22 @@ The server answers `initialize` with these capabilities and no others (CD-editor
 | `hoverProvider` | `true` | section 3.4 |
 | `definitionProvider` | `true` | section 3.5 |
 | `signatureHelpProvider` | `{ triggerCharacters: ["(", ","], retriggerCharacters: [")"] }` | section 3.6 |
+| `referencesProvider` | `true` | section 3.10 |
+| `documentHighlightProvider` | `true` | section 3.10 |
+| `renameProvider` | `{ prepareProvider: true }`; `true` when the client does not announce `textDocument.rename.prepareSupport` | section 3.10 |
+| `semanticTokensProvider` | `{ legend, full: true }` | section 3.11 |
+| `inlayHintProvider` | `true` | section 3.12 |
 | `documentSymbolProvider` | `true` | section 3.7 |
 | `documentFormattingProvider` | `true` | section 3.8 |
 | `codeActionProvider` | `{ codeActionKinds: ["quickfix", "source.fixAll.canoa"] }` | section 3.9 |
 
-`serverInfo` is `{ name: "canoa", version: <the version of the binary> }`. The server reads from the capabilities of the client only `general.positionEncodings`, `textDocument.diagnostic`, `workspace.diagnostics.refreshSupport` and `workspace.didChangeWatchedFiles.dynamicRegistration`. It sends no snippet, so it does not read `snippetSupport`.
+`serverInfo` is `{ name: "canoa", version: <the version of the binary> }`. The server reads from the capabilities of the client only `general.positionEncodings`, `textDocument.diagnostic`, `workspace.diagnostics.refreshSupport`, `workspace.didChangeWatchedFiles.dynamicRegistration`, `textDocument.rename.prepareSupport`, `workspace.workspaceEdit.documentChanges`, `workspace.inlayHint.refreshSupport` and `workspace.semanticTokens.refreshSupport`. It sends no snippet, so it does not read `snippetSupport`.
 
-The requests that the server serves in 0.1 are therefore: `initialize`, `shutdown`, `textDocument/diagnostic`, `textDocument/completion`, `completionItem/resolve`, `textDocument/hover`, `textDocument/definition`, `textDocument/signatureHelp`, `textDocument/documentSymbol`, `textDocument/formatting` and `textDocument/codeAction`. The notifications it reads are `initialized`, `exit`, `$/cancelRequest`, the four of `textDocument` sync and `workspace/didChangeWatchedFiles`. It sends the requests `client/registerCapability` and `workspace/diagnostic/refresh`, and the notification `window/showMessage`.
+The requests that the server serves in 0.1 are therefore: `initialize`, `shutdown`, `textDocument/diagnostic`, `textDocument/completion`, `completionItem/resolve`, `textDocument/hover`, `textDocument/definition`, `textDocument/signatureHelp`, `textDocument/references`, `textDocument/documentHighlight`, `textDocument/prepareRename`, `textDocument/rename`, `textDocument/semanticTokens/full`, `textDocument/inlayHint`, `textDocument/documentSymbol`, `textDocument/formatting` and `textDocument/codeAction`. The notifications it reads are `initialized`, `exit`, `$/cancelRequest`, the four of `textDocument` sync and `workspace/didChangeWatchedFiles`. It sends the requests `client/registerCapability`, `workspace/diagnostic/refresh`, `workspace/inlayHint/refresh` and `workspace/semanticTokens/refresh`, and the notification `window/showMessage`.
 
 `architecture.md` assumes two tiers and these requests; it assumes no other request.
 
-## 3. The features of the first set
+## 3. The features
 
 Each feature is a function of `canoa_ide` on one snapshot (`architecture.md`, section 4.4). `canoa_lsp` converts the positions at the border (section 2.7) and builds the LSP value. The functions read the outputs of steps 1 and 3 (`Built::files`) and the signatures; none of them reads the text with a regular expression (evidence `canoa-specs/survey/poc-impl-editors.md`, the defects of the POC).
 
@@ -400,16 +405,74 @@ A loose file is formatted by the same rules from `canoa_syntax::parse` of its te
 
 The copy shares the slots of the workspace (each is an `Arc`); a round makes new slots only for the one file. The copy is `Workspace::fork` (`architecture.md`, section 12.2, CD-architecture-66).
 
-### 3.10 The second set of features [next]
+### 3.10 References and rename
 
-These come after 0.1 (TOOL7). Each reads the roles of `SourceIndex::occurrences`, never the text (`architecture.md`, section 4.4):
+References, rename and semantic tokens read one index of names: for each entry of `SourceIndex::occurrences`, its role and its **name**, the one thing that it names. The index comes from the checker, never from the text (TOOL7).
 
-- references (`textDocument/references`);
-- rename (`textDocument/rename` and `textDocument/prepareRename`), with the rename test of TEST2;
-- semantic tokens (`textDocument/semanticTokens/full`);
-- inlay hints: types, copies and parameter names (`textDocument/inlayHint`).
+**One name.** Two occurrences have the same name when they name the same local, declaration, field, variant, payload field, type parameter, module, label or foreign name. These cases need a rule (CD-editors-56):
 
-Also [next]: pushed diagnostics for clients without pull (section 2.6), and completion of the names of a foreign module in import braces (section 3.3, row 3).
+- The declarations of one name in branches of `#if` that exclude each other are one name.
+- The type parameters after `impl` are the type parameters of the type: an `impl` writes the same names.
+- An inline record type has no declaration. A field of it is the field with that name of each equal type, and of each instance of a generic type that it goes through, in the whole build unit.
+- An import alias and the exported name are one name with two texts.
+- A shorthand `{ a }`, in a value or in a pattern, holds two names in one span: the field and the value.
+
+**References.** `textDocument/references` answers the places of the name at the position in every file of the build unit, in the order of the paths and the places. `context.includeDeclaration: false` leaves out the declaration. On a shorthand it answers the places of both names. A member of a foreign value has no references. `textDocument/documentHighlight` answers the same places in the file of the request, with no kind. When other root packages of the server hold the file (section 2.2, rule 6), their places are added, each place once.
+
+**Rename.** `textDocument/prepareRename` answers the range and the text of the name, `null` where no name is, or the error of rules 4 and 5. `textDocument/rename` works by these rules (CD-editors-57, CD-editors-58):
+
+1. **The edit** changes each occurrence whose text is the text at the position. So a rename of an exported name keeps the aliases of the other files, and `import { a as b }` changes to `import { c as b }`.
+2. **An alias** changes only in its file. On a name of an alias the rename changes the alias, not the export.
+3. **A shorthand** keeps the name that does not change: a rename of the value `a` to `b` writes `{ a: b }`, and a rename of the field `a` to `b` writes `{ b: a }`. On a shorthand itself, the rename is that of the value.
+4. **Names that no rename changes**: a name of Canoa (the prelude, `std:`, a primitive type, the members that every enum has); a name of a foreign module with no alias, and a member of a foreign value; `main` of the entry module; an `extern fn` with no target text for some target, whose name is the native name.
+5. **A name with no meaning** because of an error is not renamed. The rename also stops when an occurrence with the same text has no meaning, or when a syntax error hides one, because it could be the same name.
+6. **The new name** is one identifier. For a field, a variant, a payload field and a method it can be a keyword (SYN4, "Field and member names").
+7. **Target text** is never changed. A rename stops when raw text, an attribute or the text of an `extern` declaration holds the old or the new name as a word, compared without `_` and without case, because the names change their case for a target (MOD5). For a parameter and a type parameter only the text of their own declaration counts, and a local is not in any text. The entries of an `extern type` do not count for the type itself.
+8. **The proof.** The server applies the edits to a `Workspace::fork` and builds it. It answers the edits only when that build has no new error and each occurrence of each file names the same thing as before. So a name that would collide, that would hide another name or that another name would hide gives an error, in any scope and any file. The workspace of the server never changes.
+9. **Packages.** A rename changes files of the root package only. A name of a dependency package is an error that names the file: rename it in its own package. A rename there also runs in every other root package of the server that holds the file, by the same rules, and the answer holds the edits of all of them; an error in one of them is the answer. A project that is not open in the editor is not changed.
+
+A refusal is the error `RequestFailed` (-32803) with a message that says the reason and the place. The edit has `documentChanges` with the version of each open document, `null` for a file that is not open, when the client announces `workspace.workspaceEdit.documentChanges`, and `changes` in every other case.
+
+A rename changes the Canoa sources. Three things outside them follow the new name, and the server does not show or change them: text that a program makes from a name (the JSON of a record, the printed form of a value), the native name of a `public` declaration, and hand-written files of a target that import the module.
+
+### 3.11 Semantic tokens
+
+`textDocument/semanticTokens/full` gives one token for each name that has a meaning, in the coding of LSP 3.17. The grammar of the editor colors all other text, so keywords, literals, comments and target text have no token. A label and a name with an error have none. A shorthand has the token of its value. (CD-editors-59)
+
+The legend holds only names that LSP 3.17 defines, in this order:
+
+| Type | What it marks |
+| --- | --- |
+| `namespace` | a module, an `impl` with no type |
+| `type` | a record type, an `extern type`, a primitive type, an interface of the prelude |
+| `enum` | an `enum` |
+| `typeParameter` | a type parameter |
+| `parameter` | a parameter of a function or a lambda |
+| `variable` | any other local, a top-level `const` or `let`, a foreign value |
+| `property` | a field, a payload field, `raw` of an enum, a member of a foreign value |
+| `enumMember` | a variant |
+| `function` | a function of a module |
+| `method` | a function of an `impl` |
+
+| Modifier | When |
+| --- | --- |
+| `declaration` | the occurrence declares the name |
+| `readonly` | a `const`, a parameter that the function cannot change, a loop variable that does not change the element |
+| `defaultLibrary` | a name of the prelude, of `std:` or a primitive type |
+
+### 3.12 Inlay hints
+
+`textDocument/inlayHint` answers the hints whose place is in the range of the request (CD-editors-60):
+
+1. **Types** (kind `Type`): `: T` after a name that has no written type: a `const` or a `let`, a loop variable, a parameter of a lambda, a name in a pattern of `match`. There is none when the first value is a literal or a template, when a record pattern or a pattern with `|` declares the name, and when the type holds an error or a foreign value.
+2. **Parameter names** (kind `Parameter`): `name:` before an argument that does not say what it is: a literal, a template, an array, a record or a lambda. It works for a call of a function by its name and for a variant with a payload. The first argument of a `...` parameter gets `...name:`. There is none after a spread argument, and none for a function of Canoa with one parameter, such as `print`.
+3. **Copies** (no kind): `copy` before each expression that `canoa check --copies` lists (VAL9), with the reason as its tooltip. A copy that only some build configurations make has them in the tooltip. The copies come from the tier-2 job, so a pull gives them only while its result is current (section 2.6, rule 5).
+
+The hints have no setting in Canoa: the editor turns them on and off.
+
+### 3.13 Features after 0.1 [next]
+
+Pushed diagnostics for clients without pull (section 2.6), and completion of the names of a foreign module in import braces (section 3.3, row 3).
 
 ## 4. The TypeScript engine [0.1, step M7]
 
@@ -645,6 +708,7 @@ The scenes of 0.1, one test each at least. The scenes of the rows tiers, complet
 | hover | a local, a parameter, a function of an `impl`, a field, a variant, a module alias, a type parameter; a `public` declaration with the native lines of two targets; the same with an error in another file; a non-`public` `extern fn` |
 | definition | a local, an imported name, a module, a field through a shorthand field, a prelude name (`null`) |
 | signature help | the active parameter at each comma; a `...` parameter; a call with no `)` |
+| names | references in every module, with and without the declaration, from an alias and from a dependency package; the highlights of one file; a rename with `documentChanges` and with `changes`; each kind of refusal; a rename in a package that another open project uses; semantic tokens with UTF-16 and with UTF-8; inlay hints before and after the tier-2 job; a cancelled rename and a rename after an edit in one batch; a loose file (`null`) |
 | symbols | every row of section 3.7, items in `#if` |
 | formatting | a text that changes, a text that does not, a text with a syntax error (`null`) |
 | code actions | the fix of a row of SYN14 (safe, preferred); a fix that is not safe; `source.fixAll.canoa` over three rounds; the filters `["source.fixAll.canoa"]` (the request of `codeActionsOnSave`), `["source"]` and `["quickfix"]` |
@@ -792,7 +856,7 @@ Rules (evidence `canoa-specs/survey/research-editors.md`, sections 2 and 3):
 4. **The floor** `^1.91.0` is the floor of `vscode-languageclient` 12.0.0, and `@types/vscode` is pinned to it, because `vsce` refuses a newer one.
 5. **No setting for the binary.** The extension has no setting `canoa.server.path`: the binary comes from the rule of PRJ5 only (TOOL8), and `CANOA_BINARY` serves the case of a binary outside the project. (CD-editors-31)
 6. **No format on save by default.** The format is canonical, but a save that reformats code that a person did not touch is a choice of the person. `editor.formatOnSave` stays at its default. `source.fixAll.canoa` on an explicit save is the default (`../language/typescript-forms.md`, CD-tsforms-9). (CD-editors-32)
-7. **No semantic tokens** in 0.1: they are in the second set (TOOL7), so no `semanticTokenScopes` and no setting for them.
+7. **Semantic tokens and inlay hints need no entry.** The legend of section 3.11 holds standard names only, which VS Code maps to TextMate scopes itself, so there is no `semanticTokenScopes`. The client library asks for both, and the settings `editor.semanticHighlighting.enabled` and `editor.inlayHints.enabled` turn them off.
 
 ### 6.3 The client and the binary
 
@@ -1146,6 +1210,8 @@ brackets = [
 
 Both suffixes map to the one language `Canoa`, whose documents the server gets with the language id `canoa` (section 7.2, rule 4; ID2, ID3, TOOL8). The brackets with `not_in` need the scopes of `overrides.scm` (section 7.5). `tab_size` is the two spaces of the format (`../language/grammar.md`, section 10.1).
 
+References and rename need no entry. Zed shows semantic tokens and inlay hints only when the person sets `semantic_tokens` and `inlay_hints.enabled`, which are off by default, and an extension cannot set them. `editors/README.md` gives the settings. The legend of section 3.11 holds standard names only, so the extension has no `semantic_token_rules.json`.
+
 ### 7.5 The queries
 
 The queries use the node names of `../language/grammar.md`, section 8.4: the kinds in snake_case, the named tokens and the fields. CI compiles each query against the generated parser (section 9.3).
@@ -1411,14 +1477,14 @@ The same job runs `tree-sitter test` (section 8.4) and the grammar tests of VS C
 | Part | Stage | Step of ROAD |
 | --- | --- | --- |
 | The process, the loop, sync, snapshots, cancelled requests and later changes, the two tiers, positions, capabilities (section 2) | [0.1] | M4 |
-| The first set of features (section 3, without 3.10) | [0.1] | M4 |
+| The first set of features (sections 3.1 to 3.9) | [0.1] | M4 |
+| The second set of features: references, rename, semantic tokens, inlay hints (sections 3.10 to 3.12) | [0.1] | after M4 |
 | The scenes in memory and the session of the gate of M4 (section 5) | [0.1] | M4 |
 | The VS Code extension (section 6) | [0.1] | M4 |
 | The tree-sitter grammar and the generated lists of `grammar.js` and `highlights.scm` (sections 8 and 9) | [0.1] | M6 |
 | The Zed extension (section 7) | [0.1] | M6 |
 | The TypeScript engine (section 4), not a gate of 0.1 | [0.1] | M7 |
 | The TypeScript engine when lab L4 fails or M7 is not done at the release (section 4.1, rule 3) | [next] | |
-| The second set of features: references, rename, semantic tokens, inlay hints (section 3.10) | [next] | |
 | Pushed diagnostics for clients without pull (section 2.6) | [next] | |
 | Completion of the names of a foreign module in import braces (section 3.3, row 3) | [next] | |
 | The Zed queries `textobjects.scm` and `runnables.scm` (section 7.5) | [next] | |
@@ -1485,6 +1551,12 @@ The same job runs `tree-sitter test` (section 8.4) and the grammar tests of VS C
 | CD-editors-53 | From Canoa to the engine, the entry that holds or ends at the offset, the shortest one; from the engine to Canoa, a span maps only inside one `Raw` entry or one entry whose two ranges have the same length. | 4.5 |
 | CD-editors-54 | In the content of a raw text, the word at an offset is the run of TypeScript name characters that holds it or ends at it. | 3.1 |
 | CD-editors-55 | The time of the gate of M4 is the row of the compiler benchmark of `testing.md`, section 12.6; the session script checks the features, not the time. | 5.2, 10 |
+| CD-editors-56 | What one name is: `#if` twins, the type parameters of an `impl`, the fields of equal inline record types, an alias and its export, the two names of a shorthand. | 3.10 |
+| CD-editors-57 | A rename writes `{ a: b }` or `{ b: a }` for a shorthand, changes an alias only in its file, and never changes target text: it stops when that text holds the old or the new name. | 3.10 |
+| CD-editors-58 | A rename is answered only when a build of a copy of the workspace proves that no name changes its meaning; a refusal is `RequestFailed` (-32803) with the reason; it runs in every open root package that holds the file. | 3.10 |
+| CD-editors-59 | Semantic tokens for names only, with a legend of ten types and three modifiers of LSP 3.17. | 3.11 |
+| CD-editors-60 | Which types, parameter names and copies an inlay hint shows. | 3.12 |
+| CD-editors-61 | The end of a tier-2 job refreshes the inlay hints and the semantic tokens. | 2.6 |
 
 ### 12.2 Problems in the decisions and the foundation chapters
 

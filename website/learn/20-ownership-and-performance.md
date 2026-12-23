@@ -184,6 +184,8 @@ Each entry has two or three lines. The first says where the copied value is, tha
 the reason, what is copied, and the source text. The second explains the reason in the words of
 your program. Sometimes a third line has a fix. The last line of the output counts the reasons.
 
+In an editor the same copies are the inlay hints `copy` ([chapter 28](28-toolchain.md#editors)).
+
 A copy is no error, and most of them are right: the program asked for two values. Look for the
 ones in a loop and the ones of large values, and leave the rest.
 

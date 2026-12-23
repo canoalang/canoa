@@ -222,7 +222,7 @@ Chapters (paths from `canoa/spec/`):
 - [TOOL4](TOOL-toolchain.md#tool4--dependencies-of-the-compiler) — Dependencies of the compiler — [0.1]
 - [TOOL5](TOOL-toolchain.md#tool5--the-cli-diagnostics-and-the-code-table) — The CLI, diagnostics and the code table — [0.1]
 - [TOOL6](TOOL-toolchain.md#tool6--the-parser-and-the-formatter) — The parser and the formatter — [0.1]
-- [TOOL7](TOOL-toolchain.md#tool7--language-server-01-and-next) — Language server — [0.1] and [next]
+- [TOOL7](TOOL-toolchain.md#tool7--language-server-01) — Language server — [0.1]
 - [TOOL8](TOOL-toolchain.md#tool8--editors-and-grammars) — Editors and grammars — [0.1]
 - [TOOL9](TOOL-toolchain.md#tool9--npm-packages) — npm packages — [0.1]
 - [TOOL10](TOOL-toolchain.md#tool10--the-vite-plugin-and-the-service) — The Vite plugin and the service — [0.1]
@@ -243,7 +243,7 @@ Chapters (paths from `canoa/spec/`):
 ### TEST. Tests and speed
 
 - [TEST1](TEST-tests.md#test1--conformance-cases) — Conformance cases — [0.1]
-- [TEST2](TEST-tests.md#test2--the-compiler-tests-and-the-checker-gate-01-and-next) — The compiler tests and the checker gate — [0.1] and [next]
+- [TEST2](TEST-tests.md#test2--the-compiler-tests-and-the-checker-gate-01) — The compiler tests and the checker gate — [0.1]
 - [TEST3](TEST-tests.md#test3--the-strictest-settings-of-each-ecosystem) — The strictest settings of each ecosystem — [0.1]
 - [TEST4](TEST-tests.md#test4--budgets-with-numbers) — Budgets with numbers — [0.1]
 - [TEST5](TEST-tests.md#test5--the-examples) — The examples — [0.1]

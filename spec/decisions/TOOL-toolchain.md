@@ -124,7 +124,7 @@ The parser never fails and never hangs: it returns a tree for any text, with err
 
 The formatter is a real pretty printer over the lossless tree; `canoa fmt` does not change a file that has a syntax error.
 
-## TOOL7 — Language server [0.1] and [next]
+## TOOL7 — Language server [0.1]
 
 Language server: `canoa lsp` over stdio.
 
@@ -132,7 +132,7 @@ Language server: `canoa lsp` over stdio.
 
 **The TypeScript engine [0.1], at step M7:** hover, completion and signature help on foreign values and inside raw `ts` text (FFI5a, the editor part). The answers come from `tsc --api` of the project's `typescript` package (7.0 or later), started as a child process. The span map (TOOL11) turns Canoa positions into positions of the generated file and back. For these requests the server asks the child process; every other request follows the design below. Details: the engine reads the generated TypeScript in `.canoa/check/ts/`, which the TypeScript stage of TOOL2 writes; the event loop sends a request to the child process and answers when the child answers, so it never waits; when the project's `typescript` is older than 7.0, the engine is off and the server says so one time. M7 is the last step, and it is not a gate of the release (ROAD). Lab L4, the first task of M5, fixes the interface and measures the size of the client. If the API cannot be used, this part moves to [next], and 0.1 ships with the check alone (FFI11).
 
-**The second set of features [next]:** references, rename, semantic tokens, inlay hints (types, copies, parameter names).
+**The second set of features [0.1], after M4:** references and document highlights, rename, semantic tokens, inlay hints (types, copies, parameter names).
 
 **Design:**
 
@@ -146,7 +146,7 @@ Language server: `canoa lsp` over stdio.
 - The word "tier" names only these two sets of diagnostics.
 - The initializer warning of VAL8 reads facts, so it comes at tier 2.
 - The editor gets no other diagnostic: none of the API comparison (MOD2), none of `canoa check --compile` (FFI11), and none of the checks of the host project, which read its native manifest or the manifest of an output folder (TGT6).
-- Rename reads the role of each name occurrence from the checker, never from text.
+- Rename reads the role of each name occurrence from the checker, never from text. It never changes the meaning of a program: the server builds a fork with the edits, and it refuses a rename that makes an error or gives a name another meaning (TEST2). It never changes target text and never changes a file of a dependency package.
 - The server writes no file, except the tool folder `.canoa/check/ts/` of the TypeScript check, which it runs on save (FFI11), and the file `.canoa/tsconfig.json`, which that check writes with its fixed bytes when the file on disk differs (TOOL2, FFI8); the diagnostics of that check come with tier 2 (changed in the chapter review).
 
 **Budget:** tier 1 is inside the budget of TEST4 for the path from an edit of one function body to the diagnostics of its file (50 ms). TEST4 holds the one number.

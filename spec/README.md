@@ -116,7 +116,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | [toolchain/architecture.md](toolchain/architecture.md#21-index-of-the-chapter-decisions) | `CD-architecture-n` | 69 |
 | [toolchain/ir.md](toolchain/ir.md#15-index-of-the-chapter-decisions) | `CD-ir-n` | 47 |
 | [toolchain/cli-and-projects.md](toolchain/cli-and-projects.md#17-chapter-decisions) | `CD-cli-n` | 52 |
-| [toolchain/editors-and-lsp.md](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems) | `CD-editors-n` | 55 |
+| [toolchain/editors-and-lsp.md](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems) | `CD-editors-n` | 61 |
 | [toolchain/npm-and-vite.md](toolchain/npm-and-vite.md#14-chapter-decisions) | `CD-npm-n` | 48 |
 | [toolchain/testing.md](toolchain/testing.md#16-chapter-decisions) | `CD-testing-n` | 58 |
 | Total | | 928 |
@@ -1010,7 +1010,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 ### toolchain/editors-and-lsp.md
 
-55 chapter decisions, `CD-editors-n`. Full rules: [toolchain/editors-and-lsp.md, "12. Chapter decisions and problems"](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems).
+61 chapter decisions, `CD-editors-n`. Full rules: [toolchain/editors-and-lsp.md, "12. Chapter decisions and problems"](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -1069,6 +1069,12 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-editors-53 | 4.5 | From Canoa to the engine, the entry that holds or ends at the offset, the shortest one; from the engine to Canoa, a span maps only inside one `Raw` entry or one entry whose ... |
 | CD-editors-54 | 3.1 | In the content of a raw text, the word at an offset is the run of ... |
 | CD-editors-55 | 5.2, 10 | The time of the gate of M4 is the row of the compiler benchmark of `testing.md` ... |
+| CD-editors-56 | 3.10 | What one name is: `#if` twins, the type parameters of an `impl`, the fields of equal inline record types, an alias and its export, the two names of a shorthand |
+| CD-editors-57 | 3.10 | A rename writes `{ a: b }` or `{ b: a }` for a shorthand, changes an alias only in its file, and never changes target text: it stops when that text holds the old or the new name |
+| CD-editors-58 | 3.10 | A rename is answered only when a build of a copy of the workspace proves that no name changes its meaning; a refusal is `RequestFailed` (-32803) with the reason; it runs in every open root package that holds the file |
+| CD-editors-59 | 3.11 | Semantic tokens for names only, with a legend of ten types and three modifiers of LSP 3.17 |
+| CD-editors-60 | 3.12 | Which types, parameter names and copies an inlay hint shows |
+| CD-editors-61 | 2.6 | The end of a tier-2 job refreshes the inlay hints and the semantic tokens |
 
 ### toolchain/npm-and-vite.md
 

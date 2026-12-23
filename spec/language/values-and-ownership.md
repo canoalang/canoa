@@ -2888,7 +2888,6 @@ The marks of four stores of program 3 show the order. The output stays the same 
 
 **[next]** (VAL5, VAL9, VAL11, TOOL7):
 
-- inlay hints for copies in the editor;
 - immutable record types (C-10): a value of such a type is never changed in place, so a copy of it is free on four targets;
 - wider views (C-9): results of user functions that are views of a parameter or of module state, and selection views (`filter`, `slice`, `keys`, `values` bound to a name and only read);
 - a second, owning entry of a function for callers that can move (lab L6);
