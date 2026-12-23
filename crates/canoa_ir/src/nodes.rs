@@ -2757,6 +2757,35 @@ pub enum Type {
     Foreign,
 }
 
+impl Expr {
+    /// The value is another name of a place, not a value of its own.
+    pub fn is_alias(&self) -> bool {
+        matches!(
+            self.kind,
+            ExprKind::Use {
+                how: Use::Store(StoreMark::Alias),
+                ..
+            }
+        )
+    }
+
+    /// Whether Rust needs the written type of a binding with this value: the value names no type and the uses
+    /// of the binding may leave it open. The cell of a captured binding leaves it open as its value does.
+    pub fn leaves_type_open(&self) -> bool {
+        match &self.kind {
+            ExprKind::Lit(Lit::Null) => true,
+            ExprKind::Call(call) => match call.callee {
+                Callee::Intrinsic(Intrinsic::MapConstruct | Intrinsic::SetConstruct) => true,
+                Callee::Intrinsic(Intrinsic::CellNew) => {
+                    matches!(&call.args[..], [Arg::Value(value)] if value.leaves_type_open())
+                }
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+}
+
 /// Whether `call` is a listing of a map or a set whose parts `sites` (from [`FileIr::listing_sites`]) copies.
 pub fn listing_copies(
     sites: &[(Origin, TypeId)],

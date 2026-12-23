@@ -711,7 +711,10 @@ fn printed_type_uses<'a>(
         for statement in &block.stmts {
             match &statement.kind {
                 StmtKind::Let { local, init } => {
-                    if at.target == Target::Ts || init.is_none() {
+                    let written = init
+                        .as_ref()
+                        .is_none_or(|init| init.is_alias() || init.leaves_type_open());
+                    if at.target == Target::Ts || written {
                         need(locals[*local].ty, true);
                     }
                     if let Some(expr) = init {
@@ -783,7 +786,13 @@ fn printed_type_uses<'a>(
                 }
                 Type::Shape { args, .. } if include_args => pending.extend(args),
                 Type::Tuple(parts) if include_args => pending.extend(parts),
-                Type::Array(element) | Type::Set(element) => pending.push(*element),
+                Type::Array(element) | Type::Set(element) | Type::Cell(element) => {
+                    pending.push(*element)
+                }
+                Type::Fn { params, result, .. } => {
+                    pending.extend(params);
+                    pending.push(*result);
+                }
                 Type::Map(key, value) => {
                     pending.push(*key);
                     pending.push(*value);
