@@ -3,18 +3,18 @@ import * as http from "std:http"
 import * as json from "std:json"
 
 export fn main() {
-  let text = "{"
+  let members: string[] = []
   let entries: [string, string][] = []
   for (const i of 0..<100000) {
-    text += `"X-${i}":"a",`
+    members.push(`"X-${i}":"a"`)
     entries.push([`X-${i}`, "a"])
   }
   // A name again with other letters: the first spelling and the last value.
-  text += "\"x-7\":\"b\",\"last\":\"c\"}"
+  members.push("\"x-7\":\"b\"", "\"last\":\"c\"")
   entries.push(["x-7", "b"])
   entries.push(["last", "c"])
   const made = http.Headers(entries)
-  match (json.decode<http.Headers>(text)) {
+  match (json.decode<http.Headers>(`{${members.join(",")}}`)) {
     .Ok(read) => {
       for (const headers of [made, read]) {
         const all = headers.entries()
