@@ -23,11 +23,8 @@ pub struct SplitViews {
 
 /// The text method that `value` calls.
 fn method(value: &Expr) -> Option<Intrinsic> {
-    match &value.kind {
-        ExprKind::Call(Call {
-            callee: Callee::Intrinsic(key),
-            ..
-        }) => Some(*key),
+    match value.kind.callee() {
+        Some(Callee::Intrinsic(key)) => Some(*key),
         _ => None,
     }
 }

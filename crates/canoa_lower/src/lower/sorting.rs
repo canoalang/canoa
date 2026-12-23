@@ -128,7 +128,7 @@ impl Function<'_, '_> {
         });
         let void = self.primitive(i::Type::Void);
         let sort = i::Expr {
-            kind: i::ExprKind::Call(sort),
+            kind: i::ExprKind::call(sort),
             ty: void,
             origin,
         };
@@ -197,7 +197,7 @@ impl Function<'_, '_> {
         let mut cycle = Vec::new();
         let from = self.temp(self.use_place(slot(self, at), int, origin), &mut cycle);
         let swap = i::Expr {
-            kind: i::ExprKind::Call(call(
+            kind: i::ExprKind::call(call(
                 i::Callee::Intrinsic(i::Intrinsic::ArraySwap),
                 vec![
                     i::Arg::Mut(target, i::MutPass::InPlace),
@@ -314,7 +314,7 @@ impl Function<'_, '_> {
         origin: i::Origin,
     ) {
         let sort = i::Expr {
-            kind: i::ExprKind::Call(call(
+            kind: i::ExprKind::call(call(
                 i::Callee::Intrinsic(i::Intrinsic::ArraySortCmp),
                 vec![
                     i::Arg::Mut(target, i::MutPass::InPlace),
@@ -420,7 +420,7 @@ impl Function<'_, '_> {
     ) -> i::Expr {
         let origin = array.origin;
         i::Expr {
-            kind: i::ExprKind::Call(call(
+            kind: i::ExprKind::call(call(
                 i::Callee::Intrinsic(operation),
                 vec![i::Arg::Value(array)],
                 false,
@@ -445,7 +445,7 @@ impl Function<'_, '_> {
             origin,
         };
         let push = i::Expr {
-            kind: i::ExprKind::Call(call(
+            kind: i::ExprKind::call(call(
                 i::Callee::Intrinsic(i::Intrinsic::ArrayPush),
                 vec![
                     i::Arg::Mut(target.clone(), i::MutPass::InPlace),

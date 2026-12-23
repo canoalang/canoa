@@ -905,7 +905,10 @@ impl<'a, 'b> Visitor<'a, 'b> {
         if self.ir.legal_for.is_none() {
             require(s == Scratch::default(), "V8", o);
         }
-        for id in [s.t, s.p, s.x, s.y, s.s, s.i].into_iter().flatten() {
+        for id in [s.t, s.p, s.x, s.y, s.s, s.i]
+            .into_iter()
+            .filter_map(ScratchLocal::get)
+        {
             require(self.local(id, o).kind == LocalKind::Scratch, "V15", o);
             require(self.scratch.insert(id), "V15", o);
         }
@@ -1805,7 +1808,7 @@ impl<'a, 'b> Visitor<'a, 'b> {
                 for operand in op.operands() {
                     self.expr(operand);
                 }
-                let result = match op {
+                let result = match **op {
                     ForeignOp::Test { .. } | ForeignOp::Absent { .. } => Type::Bool,
                     ForeignOp::Assign { .. } => Type::Void,
                     _ => Type::Foreign,
@@ -3200,11 +3203,11 @@ impl<'a, 'b> Visitor<'a, 'b> {
                                     && self.ir.classes[self.local(*local, st.origin).ty]
                                         == TypeClass::Plain);
                     if index_loop {
-                        let index = scratch.i.expect("V15: loop index");
+                        let index = scratch.i.get().expect("V15: loop index");
                         require(
                             *scratch
                                 == Scratch {
-                                    i: Some(index),
+                                    i: index.into(),
                                     ..Scratch::default()
                                 },
                             "V15",
@@ -3324,7 +3327,7 @@ impl<'a, 'b> Visitor<'a, 'b> {
                         self.writes[root.0 as usize] += 1;
                     }
                     self.available[local.0 as usize] = false;
-                    if let Some(index) = scratch.i {
+                    if let Some(index) = scratch.i.get() {
                         self.available[index.0 as usize] = false;
                     }
                 }

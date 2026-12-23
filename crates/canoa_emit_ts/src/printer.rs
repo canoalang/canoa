@@ -2662,8 +2662,8 @@ impl<'a> Printer<'a> {
                     self.range_loop(w, fx, &fx.local(*local), over);
                     self.block(w, fx, body);
                 } else if self.ty(over.ty) == &Type::String {
-                    self.string_loop(w, fx, *local, over, scratch.i.expect("string loop index"), body);
-                } else if let Some(index) = scratch.i {
+                    self.string_loop(w, fx, *local, over, scratch.i.get().expect("string loop index"), body);
+                } else if let Some(index) = scratch.i.get() {
                     let ExprKind::Use { place, .. } = &over.kind else {
                         unreachable!("mutable array place")
                     };
@@ -3335,11 +3335,8 @@ impl<'a> Printer<'a> {
             ExprKind::Try(_) => unreachable!("try must be legalized for TypeScript"),
             ExprKind::Await(call) => {
                 let copied = matches!(
-                    &call.kind,
-                    ExprKind::Call(Call {
-                        callee: Callee::Intrinsic(Intrinsic::TaskWait | Intrinsic::TaskAll),
-                        ..
-                    })
+                    call.kind.callee(),
+                    Some(Callee::Intrinsic(Intrinsic::TaskWait | Intrinsic::TaskAll))
                 ) && self.ir.needs_value_copy(call.ty);
                 // The task keeps its result, and another `await` can read it.
                 if copied {
@@ -3493,7 +3490,7 @@ impl<'a> Printer<'a> {
             | ExprKind::ToCanoa(_)
             | ExprKind::Tuple(_) => true,
             ExprKind::Foreign(op) => !matches!(
-                op,
+                **op,
                 canoa_ir::ForeignOp::Test { .. }
                     | canoa_ir::ForeignOp::Absent { .. }
                     | canoa_ir::ForeignOp::As { .. }
@@ -3506,8 +3503,8 @@ impl<'a> Printer<'a> {
                 op, lhs, scratch, ..
             } => {
                 let order = matches!(op, BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge);
-                scratch.x.is_some()
-                    || scratch.y.is_some()
+                scratch.x.get().is_some()
+                    || scratch.y.get().is_some()
                     || match self.ty(lhs.ty) {
                         Type::Int | Type::Fixed(_) | Type::Char => !order,
                         Type::Float => {
@@ -3685,7 +3682,7 @@ impl<'a> Printer<'a> {
         scratch: Scratch,
         form: impl FnOnce(&mut CodeWriter, Opd<'e>, Opd<'e>),
     ) {
-        if scratch.x.is_none() && scratch.y.is_none() {
+        if scratch.x.get().is_none() && scratch.y.get().is_none() {
             return form(w, a, b);
         }
         w.text("(");
@@ -3698,8 +3695,8 @@ impl<'a> Printer<'a> {
             }
             None => operand,
         };
-        let a = store(w, scratch.x, a);
-        let b = store(w, scratch.y, b);
+        let a = store(w, scratch.x.get(), a);
+        let b = store(w, scratch.y.get(), b);
         form(w, a, b);
         w.text(")");
     }
@@ -3742,9 +3739,9 @@ impl<'a> Printer<'a> {
                 // A `*` without the scratch local `p` cannot give `-0` (section 6.1).
                 (Type::Int, _, Proof::Checked)
                     if matches!(op, BinOp::Add | BinOp::Sub)
-                        || op == BinOp::Mul && scratch.p.is_none() =>
+                        || op == BinOp::Mul && scratch.p.get().is_none() =>
                 {
-                    let t = Self::scratch(fx, scratch.t);
+                    let t = Self::scratch(fx, scratch.t.get());
                     let (head, test, tail) = (
                         format!("({t} = "),
                         format!(", {t} !== ({t} | 0) && ({t} > {MAX} || {t} < -{MAX}) && "),
@@ -3762,7 +3759,10 @@ impl<'a> Printer<'a> {
                     seq(w, &[T("("), A, T(operator(op)), B, T(")")]);
                 }
                 (Type::Int, BinOp::Mul, Proof::Checked) => {
-                    let (t, p) = (Self::scratch(fx, scratch.t), Self::scratch(fx, scratch.p));
+                    let (t, p) = (
+                        Self::scratch(fx, scratch.t.get()),
+                        Self::scratch(fx, scratch.p.get()),
+                    );
                     let (head, middle, test, tail) = (
                         format!("({t} = Math.imul("),
                         format!("), {t} !== ({p} = "),
@@ -4503,7 +4503,7 @@ impl<'a> Printer<'a> {
                         w.text(&tail);
                     }
                     Some(Conversion::Tested { test, value: text }) => {
-                        let t = Self::scratch(fx, call.scratch.t);
+                        let t = Self::scratch(fx, call.scratch.t.get());
                         w.text(&format!("({t} = "));
                         self.expr(w, fx, value);
                         w.text(&format!(", {} && ", test.replace('@', &t)));
@@ -4728,7 +4728,7 @@ impl<'a> Printer<'a> {
                     &[T(head), T("Math.abs("), ArgA, T(")"), T(tail)],
                 );
             }
-            let t = Self::scratch(fx, call.scratch.t);
+            let t = Self::scratch(fx, call.scratch.t.get());
             w.text(&format!("({t} = "));
             self.operand(w, fx, a, false);
             w.text(&match (key, fixed.is_signed()) {
@@ -4951,7 +4951,7 @@ impl<'a> Printer<'a> {
 
     /// `Math.floor(x)` and its three siblings: the conversion to `int` with its range test (section 6.1).
     fn rounding(&self, w: &mut CodeWriter, fx: Fx, call: &Call, function: &str) {
-        let t = Self::scratch(fx, call.scratch.t);
+        let t = Self::scratch(fx, call.scratch.t.get());
         let (head, test, tail) = (
             format!("({t} = Math.{function}("),
             format!("), {t} >= -{MAX} && {t} <= {MAX} || "),

@@ -24,7 +24,7 @@ fn call(ir: &i::FileIr, name: &str, args: Vec<i::Expr>, ty: i::TypeId) -> i::Exp
         )
         .unwrap();
     expr(
-        i::ExprKind::Call(i::Call {
+        i::ExprKind::call(i::Call {
             callee: i::Callee::Fn(i::ItemRef::Own(i::ItemId(item as u32))),
             type_args: vec![],
             args: args.into_iter().map(i::Arg::Value).collect(),
@@ -559,7 +559,7 @@ fn variant_operations_retain_types_needed_only_by_the_native_body() {
         }),
     });
     let value = expr(
-        i::ExprKind::Call(i::Call {
+        i::ExprKind::call(i::Call {
             callee: i::Callee::Fn(i::ItemRef::Other(get)),
             type_args: vec![],
             args: vec![],

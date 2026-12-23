@@ -334,7 +334,7 @@ export fn main() {}
     let mark = ir.items.iter().position(|item| matches!(&item.kind, i::ItemKind::Fn(f) if f.name == i::Name::User("mark".into()))).unwrap();
     let call = |n| {
         expr(
-            i::ExprKind::Call(i::Call {
+            i::ExprKind::call(i::Call {
                 callee: i::Callee::Fn(i::ItemRef::Own(i::ItemId(mark as u32))),
                 type_args: Vec::new(),
                 args: vec![i::Arg::Value(expr(i::ExprKind::Lit(i::Lit::Int(n)), INT))],
@@ -1014,7 +1014,7 @@ fn calls_invalidate_variant_proofs_of_mutable_shared_state() {
         let mut then = vec![];
         if call_between {
             then.push(statement(i::StmtKind::Expr(expr(
-                i::ExprKind::Call(i::Call {
+                i::ExprKind::call(i::Call {
                     callee: i::Callee::Fn(i::ItemRef::Own(i::ItemId(mark as u32))),
                     type_args: vec![],
                     args: vec![i::Arg::Value(expr(i::ExprKind::Lit(i::Lit::Int(1)), INT))],

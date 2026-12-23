@@ -367,7 +367,7 @@ fn calls(callee: Callee, args: Vec<Expr>, ty: TypeId, mark: OpMark, scratch: Scr
         fit_test: false,
         scratch,
     };
-    ex(ExprKind::Call(call), ty)
+    ex(ExprKind::call(call), ty)
 }
 
 fn call(item: ItemId, args: Vec<Expr>, ty: TypeId) -> Expr {
@@ -403,11 +403,11 @@ fn template(parts: Vec<TemplatePart>, buffer: Option<LocalId>) -> Expr {
     let template = Template {
         parts,
         scratch: Scratch {
-            s: buffer,
+            s: buffer.map(Into::into).unwrap_or_default(),
             ..Scratch::default()
         },
     };
-    ex(ExprKind::Template(template), STRING)
+    ex(ExprKind::template(template), STRING)
 }
 
 fn part(s: &str) -> TemplatePart {
@@ -857,7 +857,7 @@ fn strings() -> Vec<FileIr> {
         STRING,
         PLAIN,
         Scratch {
-            s: Some(buffer),
+            s: buffer.into(),
             ..Scratch::default()
         },
     );
@@ -3023,7 +3023,7 @@ fn imported_comparator_aliases_reach_every_ordering_callback() {
             Intrinsic::ArrayToSorted => array,
             _ => optional,
         };
-        statements.push(exec(ex(ExprKind::Call(call), result)));
+        statements.push(exec(ex(ExprKind::call(call), result)));
     }
     module.func(body.build("order", Vis::Export, VOID, statements));
     canoa_ir::validate(&module.ir);

@@ -175,7 +175,7 @@ impl Module<'_> {
         }
         give(&mut args, modes, &self.out.classes);
         let invocation = call(i::Callee::Fn(of), args, false, false);
-        let mut value = equality::expr(i::ExprKind::Call(invocation), func.result, origin);
+        let mut value = equality::expr(i::ExprKind::call(invocation), func.result, origin);
         if func.is_async {
             value.kind = i::ExprKind::Await(Box::new(value.clone()));
         }

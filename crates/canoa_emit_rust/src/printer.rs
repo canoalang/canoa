@@ -2778,16 +2778,14 @@ impl<'a> Body<'a> {
                             w.text(";");
                             return;
                         }
-                        if matches!(
-                            &init.kind,
-                            ExprKind::Lit(Lit::Null)
-                                | ExprKind::Call(Call {
-                                    callee: Callee::Intrinsic(
-                                        Intrinsic::MapConstruct | Intrinsic::SetConstruct
-                                    ),
-                                    ..
-                                })
-                        ) {
+                        if matches!(init.kind, ExprKind::Lit(Lit::Null))
+                            || matches!(
+                                init.kind.callee(),
+                                Some(Callee::Intrinsic(
+                                    Intrinsic::MapConstruct | Intrinsic::SetConstruct
+                                ))
+                            )
+                        {
                             w.text(": ");
                             w.text(&self.type_text(local.ty, false));
                         }
@@ -3592,11 +3590,10 @@ impl<'a> Body<'a> {
     /// A `string` value that is a `&str` as it stands: a literal, a read-only parameter, a cut or a part of a `split`.
     fn is_view(&self, e: &Expr) -> bool {
         if matches!(
-            &e.kind,
-            ExprKind::Call(Call {
-                callee: Callee::Intrinsic(Intrinsic::ErrorName | Intrinsic::ErrorMessage),
-                ..
-            })
+            e.kind.callee(),
+            Some(Callee::Intrinsic(
+                Intrinsic::ErrorName | Intrinsic::ErrorMessage
+            ))
         ) || self.splits.cut(e)
         {
             return true;
@@ -3676,11 +3673,8 @@ impl<'a> Body<'a> {
             }
         }
         if matches!(
-            &e.kind,
-            ExprKind::Call(Call {
-                callee: Callee::Intrinsic(Intrinsic::StringSplitOnce),
-                ..
-            })
+            e.kind.callee(),
+            Some(Callee::Intrinsic(Intrinsic::StringSplitOnce))
         ) {
             // The store form of row 148.
             return if want == Want::View {
@@ -4160,17 +4154,13 @@ impl<'a> Body<'a> {
             }
             w.text(before);
             let never_match = self.ty(e.ty) == &Type::Never
-                && matches!(
+                && (matches!(
                     e.kind,
                     ExprKind::Use { .. }
                         | ExprKind::Try(_)
                         | ExprKind::Await(_)
                         | ExprKind::Spawn(_)
-                        | ExprKind::Call(Call {
-                            callee: Callee::Fn(_),
-                            ..
-                        })
-                );
+                ) || matches!(e.kind.callee(), Some(Callee::Fn(_))));
             if never_match {
                 w.text("match ");
             }
@@ -4566,8 +4556,8 @@ impl<'a> Body<'a> {
                 w.text(")");
             }
             ExprKind::Await(value) => {
-                let boxed = matches!(value.kind, ExprKind::Call(Call { callee: Callee::Fn(callee), .. })
-                    if self.head(callee).recursive);
+                let boxed = matches!(value.kind.callee(), Some(Callee::Fn(callee))
+                    if self.head(*callee).recursive);
                 w.text(if boxed { "::std::boxed::Box::pin(" } else { "" });
                 self.form(w, value);
                 w.text(if boxed { ").await" } else { ".await" });
@@ -4740,7 +4730,7 @@ impl<'a> Body<'a> {
             ExprKind::And(lhs, rhs) => self.infix(w, lhs, " && ", rhs),
             ExprKind::Or(lhs, rhs) => self.infix(w, lhs, " || ", rhs),
             ExprKind::Template(template) => {
-                self.template_value(w, &parts_of(template), template.scratch.s)
+                self.template_value(w, &parts_of(template), template.scratch.s.get())
             }
             ExprKind::Match { subject, arms, .. } => self.scalar_match(
                 w,
@@ -6414,7 +6404,7 @@ impl<'a> Body<'a> {
             // spec gap: lowering writes `string(x)` as the template `${x}` (section 10.2.1); the call,
             // when it stays, is printed as that template.
             Intrinsic::StringConstruct => {
-                self.template_value(w, &[Part::Hole(arg(call, 0))], call.scratch.s)
+                self.template_value(w, &[Part::Hole(arg(call, 0))], call.scratch.s.get())
             }
             canoa_ir::text_intrinsics!() => self.text_method(w, key, call),
             canoa_ir::number_intrinsics!() => self.number_function(w, key, call),

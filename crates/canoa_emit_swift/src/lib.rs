@@ -2592,10 +2592,7 @@ impl<'a> Body<'a> {
             StmtKind::Expr(e) => {
                 // Swift warns about an unused result.
                 let void_task = matches!(&e.kind, ExprKind::Await(call)
-                if matches!(&call.kind, ExprKind::Call(Call {
-                    callee: Callee::Intrinsic(Intrinsic::TaskWait),
-                    ..
-                })));
+                if matches!(call.kind.callee(), Some(Callee::Intrinsic(Intrinsic::TaskWait))));
                 if void_task || !matches!(self.ty(e.ty), Type::Void | Type::Never) {
                     w.text("_ = ");
                 }
@@ -2678,7 +2675,7 @@ impl<'a> Body<'a> {
                     let index = if self.locals[*local].unused {
                         "_".into()
                     } else {
-                        self.local(scratch.i.expect("mutable loop index"))
+                        self.local(scratch.i.get().expect("mutable loop index"))
                     };
                     w.text(&format!("for {index} in {receiver}.indices"));
                     let mut aliases = self.element_places.to_vec();

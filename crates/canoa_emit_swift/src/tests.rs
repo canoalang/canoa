@@ -349,7 +349,7 @@ fn calls(callee: Callee, args: Vec<Expr>, ty: TypeId, mark: OpMark) -> Expr {
         fit_test: false,
         scratch: Scratch::default(),
     };
-    ex(ExprKind::Call(call), ty)
+    ex(ExprKind::call(call), ty)
 }
 
 fn call(item: ItemId, args: Vec<Expr>, ty: TypeId) -> Expr {
@@ -365,7 +365,7 @@ fn template(parts: Vec<TemplatePart>) -> Expr {
         parts,
         scratch: Scratch::default(),
     };
-    ex(ExprKind::Template(template), STRING)
+    ex(ExprKind::template(template), STRING)
 }
 
 fn part(s: &str) -> TemplatePart {
@@ -2652,7 +2652,7 @@ fn map_update(read_key: &str, again: bool) -> String {
             ),
         ),
         let_(next, value),
-        st(StmtKind::Expr(ex(ExprKind::Call(write), VOID))),
+        st(StmtKind::Expr(ex(ExprKind::call(write), VOID))),
         print(key(Intrinsic::MapSize, vec![f.get(counts)], INT)),
     ];
     let output = emit(&m.main(f.main(body)), &EmitOptions::default());

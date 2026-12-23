@@ -183,7 +183,7 @@ fn view_bindings_are_read_only_and_keep_the_collection_available() {
                             kind: StmtKind::Expr(Expr {
                                 origin,
                                 ty: void,
-                                kind: ExprKind::Call(Call {
+                                kind: ExprKind::call(Call {
                                     callee: Callee::Intrinsic(Intrinsic::ArrayPush),
                                     type_args: Vec::new(),
                                     hidden: Vec::new(),

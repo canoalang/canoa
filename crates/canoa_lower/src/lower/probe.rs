@@ -185,7 +185,7 @@ impl Module<'_> {
                         false,
                     );
                     probes.push(stmt(
-                        i::StmtKind::Expr(equality::expr(i::ExprKind::Call(probe), void, origin)),
+                        i::StmtKind::Expr(equality::expr(i::ExprKind::call(probe), void, origin)),
                         origin,
                     ));
                 }
@@ -199,7 +199,7 @@ impl Module<'_> {
                 );
                 stmts.push(stmt(
                     i::StmtKind::If {
-                        cond: equality::expr(i::ExprKind::Call(on), bool, origin),
+                        cond: equality::expr(i::ExprKind::call(on), bool, origin),
                         then: i::Block { stmts: probes },
                         els: i::Block { stmts: Vec::new() },
                     },

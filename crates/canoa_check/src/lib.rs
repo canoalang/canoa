@@ -7,6 +7,7 @@ mod build;
 mod check;
 mod diag;
 mod facts;
+mod few;
 mod hir;
 mod local_facts;
 mod prelude;

@@ -189,7 +189,7 @@ impl Printer<'_> {
                 &value.kind,
                 ExprKind::Use { .. } | ExprKind::Lit(_) | ExprKind::Call(_) | ExprKind::ToCanoa(_)
             ) || matches!(&value.kind,
-                    ExprKind::Foreign(op) if !matches!(op, ForeignOp::Object(_))) =>
+                    ExprKind::Foreign(op) if !matches!(**op, ForeignOp::Object(_))) =>
             {
                 scope.expr(w, fx, value);
             }

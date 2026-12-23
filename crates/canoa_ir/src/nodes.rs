@@ -1797,7 +1797,7 @@ pub enum ExprKind {
         place: Place,
         how: Use,
     },
-    Call(Call),
+    Call(Box<Call>),
     /// The value of a noncapturing function item.
     /// A function as a value. The captures are the last parameters of the function, each a local that
     /// does not change; the function may take fewer of the first parameters than its type passes.
@@ -1848,12 +1848,33 @@ pub enum ExprKind {
         arms: Vec<ValueArm>,
         consumed: bool,
     },
-    Template(Template),
+    Template(Box<Template>),
     Exit(Exit),
     /// An operation on a foreign value (FFI5a). Only in an IR for TypeScript.
-    Foreign(ForeignOp),
+    Foreign(Box<ForeignOp>),
     /// A foreign value where a Canoa type is written (FFI5a, point 3).
     ToCanoa(Box<Expr>),
+}
+
+// A node holds its large parts in boxes, so a tree of plain operators stays small (architecture, section 17, point 6).
+const _: () = assert!(size_of::<Expr>() <= 64 && size_of::<Stmt>() <= 160);
+
+impl ExprKind {
+    pub fn call(call: Call) -> ExprKind {
+        ExprKind::Call(Box::new(call))
+    }
+    pub fn template(template: Template) -> ExprKind {
+        ExprKind::Template(Box::new(template))
+    }
+    pub fn foreign(op: ForeignOp) -> ExprKind {
+        ExprKind::Foreign(Box::new(op))
+    }
+    pub fn callee(&self) -> Option<&Callee> {
+        match self {
+            ExprKind::Call(call) => Some(&call.callee),
+            _ => None,
+        }
+    }
 }
 
 /// The type of each operation is `foreign`, except `Test` and `Absent` (`bool`) and `Assign` (`void`).
@@ -2007,7 +2028,7 @@ impl ForeignOp {
             let bare = match &value.kind {
                 ExprKind::Use { .. } => true,
                 ExprKind::Foreign(op) => !matches!(
-                    op,
+                    **op,
                     ForeignOp::As { .. } | ForeignOp::Absent { .. } | ForeignOp::Test { .. }
                 ),
                 _ => false,
@@ -2075,12 +2096,16 @@ impl ForeignOp {
             } => {
                 fn path(value: &Expr) -> bool {
                     match &value.kind {
-                        ExprKind::Use { .. } | ExprKind::Foreign(ForeignOp::Name(_)) => true,
-                        ExprKind::Foreign(ForeignOp::Member {
-                            object,
-                            optional: false,
-                            ..
-                        }) => path(object),
+                        ExprKind::Use { .. } => true,
+                        ExprKind::Foreign(op) => match &**op {
+                            ForeignOp::Name(_) => true,
+                            ForeignOp::Member {
+                                object,
+                                optional: false,
+                                ..
+                            } => path(object),
+                            _ => false,
+                        },
                         _ => false,
                     }
                 }
@@ -2240,16 +2265,38 @@ pub enum Proof {
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct Scratch {
     /// `cn_t` (or `cn_b`) of the TypeScript tables: the result of a checked form.
-    pub t: Option<LocalId>,
+    pub t: ScratchLocal,
     /// `cn_p` of the TypeScript tables: the exact product of a checked `*`.
-    pub p: Option<LocalId>,
+    pub p: ScratchLocal,
     /// `cn_x` and `cn_y`: the number operands of a TypeScript form that reads an operand twice.
-    pub x: Option<LocalId>,
-    pub y: Option<LocalId>,
+    pub x: ScratchLocal,
+    pub y: ScratchLocal,
     /// The buffer `cn_s` of a Rust template value.
-    pub s: Option<LocalId>,
+    pub s: ScratchLocal,
     /// The index of a mutable element loop, a loop over code points or a join into a buffer.
-    pub i: Option<LocalId>,
+    pub i: ScratchLocal,
+}
+
+/// An `Option<LocalId>` in four bytes: each operator holds six of them.
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub struct ScratchLocal(Option<std::num::NonZeroU32>);
+
+impl ScratchLocal {
+    pub fn get(self) -> Option<LocalId> {
+        self.0.map(|n| LocalId(n.get() - 1))
+    }
+}
+
+impl From<LocalId> for ScratchLocal {
+    fn from(local: LocalId) -> Self {
+        ScratchLocal(std::num::NonZeroU32::new(local.0 + 1))
+    }
+}
+
+impl std::fmt::Debug for ScratchLocal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.get().fmt(f)
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -2277,11 +2324,8 @@ impl Call {
         ) && self.args[0].as_value().is_some_and(|receiver| {
             receiver.is_moved()
                 || matches!(
-                    receiver.kind,
-                    ExprKind::Call(Call {
-                        callee: Callee::Fn(_) | Callee::Local(_),
-                        ..
-                    })
+                    receiver.kind.callee(),
+                    Some(Callee::Fn(_) | Callee::Local(_))
                 )
         })
     }
@@ -2437,14 +2481,13 @@ impl Expr {
     }
     /// The bounds of `a..<b` or `a..=b`.
     pub fn range_parts(&self) -> Option<(&Expr, &Expr, bool)> {
-        let ExprKind::Call(Call {
-            callee: Callee::Intrinsic(Intrinsic::RangeNew),
-            args,
-            ..
-        }) = &self.kind
-        else {
+        let ExprKind::Call(call) = &self.kind else {
             return None;
         };
+        if !matches!(call.callee, Callee::Intrinsic(Intrinsic::RangeNew)) {
+            return None;
+        }
+        let args = &call.args;
         let closed = matches!(args[2].as_value()?.kind, ExprKind::Lit(Lit::Bool(true)));
         Some((args[0].as_value()?, args[1].as_value()?, closed))
     }

@@ -33,7 +33,7 @@ impl Function<'_, '_> {
         };
         if !self.direct_test {
             return equality::expr(
-                i::ExprKind::Call(call(
+                i::ExprKind::call(call(
                     i::Callee::Intrinsic(i::Intrinsic::CoreAssert),
                     vec![i::Arg::Value(condition)],
                     false,
@@ -92,7 +92,7 @@ impl Function<'_, '_> {
         let failure = vec![
             stmt(
                 i::StmtKind::Expr(equality::expr(
-                    i::ExprKind::Call(call(
+                    i::ExprKind::call(call(
                         i::Callee::Intrinsic(intrinsic),
                         arguments.into_iter().map(i::Arg::Value).collect(),
                         false,
@@ -106,7 +106,7 @@ impl Function<'_, '_> {
             stmt(i::StmtKind::Return(None), origin),
         ];
         let condition = equality::expr(
-            i::ExprKind::Call(call(
+            i::ExprKind::call(call(
                 i::Callee::Intrinsic(i::Intrinsic::CoreTestCheck),
                 vec![i::Arg::Value(condition)],
                 false,
@@ -139,7 +139,7 @@ impl Function<'_, '_> {
 
 fn assertion_marker(origin: i::Origin) -> i::Expr {
     equality::expr(
-        i::ExprKind::Call(call(
+        i::ExprKind::call(call(
             i::Callee::Intrinsic(i::Intrinsic::CoreAssert),
             vec![i::Arg::Value(equality::expr(
                 i::ExprKind::Lit(i::Lit::Bool(true)),

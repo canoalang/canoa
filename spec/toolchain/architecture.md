@@ -2971,6 +2971,7 @@ The stages of plain `canoa check` are outside the 0.5 s (TEST4).
 3. Each fixpoint runs over a lattice of fixed height with a worklist, so each node is visited a bounded number of times: the capabilities of step 2, the facts of step 4, the liveness of the ownership pass.
 4. Step 3 checks each expression one time with its expected type. It never checks a subtree again to try another way: the POC did that for overloaded calls, and the time doubled with each level.
 5. A walk recurses only over the depth of a tree, which the parser bounds (section 6.3). A list of the source stays a list in the HIR and the IR (section 19).
+6. A step keeps its data small. When the data of a file leave a cache of the processor, each access costs more, and a step whose number of instructions is linear still breaks the measure. So an IR expression has at most 64 bytes and a statement at most 160; a large part, for example the arguments of a call, stands in a box.
 
 Deep nesting, nested calls and chains of operators stay at or below `MAX_DEPTH` levels, because each level and each link of a chain counts (TOOL6); a deeper input is a syntax error. So the inputs of these three kinds grow in depth up to `MAX_DEPTH`, and in number side by side (TEST4).
 

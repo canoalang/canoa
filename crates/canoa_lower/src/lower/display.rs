@@ -7,7 +7,7 @@ fn text(s: impl Into<Box<str>>, o: i::Origin) -> i::Expr {
 }
 fn template(parts: Vec<i::TemplatePart>, o: i::Origin) -> i::Expr {
     expr(
-        i::ExprKind::Template(i::Template {
+        i::ExprKind::template(i::Template {
             parts,
             scratch: i::Scratch::default(),
         }),
@@ -32,7 +32,7 @@ impl Module<'_> {
     fn format_text(&mut self, kind: i::DerivedKind, v: i::Expr, o: i::Origin) -> i::Expr {
         if let i::Type::Param(param) = self.out.types[v.ty] {
             return expr(
-                i::ExprKind::Call(call(
+                i::ExprKind::call(call(
                     i::Callee::Hidden { kind, param },
                     vec![i::Arg::Value(v)],
                     false,
@@ -44,7 +44,7 @@ impl Module<'_> {
         }
         if self.out.is_error(v.ty) {
             return expr(
-                i::ExprKind::Call(call(
+                i::ExprKind::call(call(
                     i::Callee::Intrinsic(i::Intrinsic::ErrorShow),
                     vec![i::Arg::Value(v)],
                     false,
@@ -56,7 +56,7 @@ impl Module<'_> {
         }
         if self.out.types[v.ty] == i::Type::Char {
             let text = expr(
-                i::ExprKind::Call(call(
+                i::ExprKind::call(call(
                     i::Callee::Intrinsic(i::Intrinsic::StringConstruct),
                     vec![i::Arg::Value(v)],
                     false,
@@ -69,7 +69,7 @@ impl Module<'_> {
                 text
             } else {
                 expr(
-                    i::ExprKind::Call(call(
+                    i::ExprKind::call(call(
                         i::Callee::Intrinsic(i::Intrinsic::CoreTestQuote),
                         vec![i::Arg::Value(text)],
                         false,
@@ -90,7 +90,7 @@ impl Module<'_> {
         };
         if let Some(op) = op {
             return expr(
-                i::ExprKind::Call(call(
+                i::ExprKind::call(call(
                     i::Callee::Intrinsic(op),
                     vec![i::Arg::Value(v)],
                     false,
@@ -104,7 +104,7 @@ impl Module<'_> {
             .format_reference(kind, v.ty)
             .expect("format helper for aggregate");
         expr(
-            i::ExprKind::Call(call(
+            i::ExprKind::call(call(
                 i::Callee::Fn(reference),
                 vec![i::Arg::Value(v)],
                 false,
@@ -358,7 +358,7 @@ impl Module<'_> {
             stmts.push(returned(self.inner_text(v, o), o));
         } else if self.out.is_headers(ty) {
             let key = i::Callee::Intrinsic(i::Intrinsic::HttpHeadersShow);
-            let shown = i::ExprKind::Call(call(key, vec![i::Arg::Value(v)], false, false));
+            let shown = i::ExprKind::call(call(key, vec![i::Arg::Value(v)], false, false));
             stmts.push(returned(expr(shown, STRING, o), o));
         } else {
             match self.out.types[ty].clone() {
@@ -549,7 +549,7 @@ impl Module<'_> {
         );
         body.push(append(self.inner_text(part, o)));
         let length = expr(
-            i::ExprKind::Call(call(
+            i::ExprKind::call(call(
                 i::Callee::Intrinsic(i::Intrinsic::ArrayLength),
                 vec![i::Arg::Value(v)],
                 false,
@@ -608,7 +608,7 @@ impl Module<'_> {
             i::StmtKind::Let {
                 local: values_local,
                 init: Some(expr(
-                    i::ExprKind::Call(call(
+                    i::ExprKind::call(call(
                         i::Callee::Intrinsic(i::Intrinsic::SetValues),
                         vec![i::Arg::Value(v)],
                         false,
@@ -657,7 +657,7 @@ impl Module<'_> {
             i::StmtKind::Let {
                 local: entries_local,
                 init: Some(expr(
-                    i::ExprKind::Call(call(
+                    i::ExprKind::call(call(
                         i::Callee::Intrinsic(i::Intrinsic::MapEntries),
                         vec![i::Arg::Value(v)],
                         false,
@@ -671,7 +671,7 @@ impl Module<'_> {
         ));
         let entries_expr = read(entries_local, entries_ty, o);
         let length = expr(
-            i::ExprKind::Call(call(
+            i::ExprKind::call(call(
                 i::Callee::Intrinsic(i::Intrinsic::ArrayLength),
                 vec![i::Arg::Value(entries_expr.clone())],
                 false,

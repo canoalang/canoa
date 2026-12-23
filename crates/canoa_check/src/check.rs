@@ -267,6 +267,7 @@ fn check_hir(file: FileId, hir: &FileHir, signatures: &Signatures, configs: &Con
 }
 
 use crate::diag::{diag, fix, label};
+use crate::few::Few;
 use crate::{
     Arg, BinOp, Binding, Body, BodySpans, DefKind, Expr, FnKey, FnLocalFacts, Gate, ItemKind, Lit,
     ParamLocal, Pat, Stmt, StmtId, TemplatePart, Ty, UnOp,
@@ -1342,7 +1343,7 @@ struct PartialResult {
     error: TypeId,
     group: ExprId,
 }
-#[derive(Clone, Default)]
+#[derive(Clone, Copy, Default)]
 struct TypingContext {
     expected: Option<TypeId>,
     partial_result: Option<PartialResult>,
@@ -1351,11 +1352,8 @@ struct TypingContext {
     assignment: Option<(ExprId, LocalId)>,
     /// The type that the place of the called expression expects.
     called_for: Option<TypeId>,
-    // Only exits need their enclosing labels during node-local replay.
-    loops: Option<Vec<Option<Symbol>>>,
     suppressed: bool,
     unreachable_statement: bool,
-    unreachable_span: Option<Span>,
 }
 /// Syntactic facts belong to their typing node too. Flatten in the original
 /// postorder, so a replay cannot duplicate a call or reorder initializer effects.
@@ -1367,14 +1365,15 @@ enum BodyFact {
     Call(FnKey, Span),
     Event(Event),
 }
+#[derive(Default)]
 struct NodeFacts {
-    nodes: Vec<Vec<BodyFact>>,
+    nodes: Vec<Few<BodyFact>>,
     outside: Vec<BodyFact>,
 }
 impl NodeFacts {
     fn new(nodes: usize) -> Self {
         Self {
-            nodes: vec![Vec::new(); nodes],
+            nodes: Few::lists(nodes),
             outside: Vec::new(),
         }
     }
@@ -1387,17 +1386,19 @@ impl NodeFacts {
             None => self.outside.push(fact),
         }
     }
-    fn ordered(&self, order: &[usize]) -> Vec<BodyFact> {
+    fn ordered(&self, order: &[usize]) -> impl Iterator<Item = BodyFact> {
         self.outside
             .iter()
-            .chain(order.iter().flat_map(|slot| &self.nodes[*slot]))
+            .chain(order.iter().flat_map(|slot| self.nodes[*slot].iter()))
             .copied()
-            .collect()
     }
 }
 struct Typing {
     contexts: Vec<TypingContext>,
-    parents: Vec<Vec<usize>>,
+    /// The labels around each exit; its replay needs them.
+    loops: FxHashMap<usize, Vec<Option<Symbol>>>,
+    unreachable: FxHashMap<usize, Span>,
+    parents: Vec<Few<usize>>,
     local_reads: Vec<Vec<ExprId>>,
     local_of_expr: Vec<Option<LocalId>>,
     record_arguments: Vec<bool>,
@@ -1426,7 +1427,9 @@ impl Typing {
         }
         Self {
             contexts: vec![TypingContext::default(); nodes],
-            parents: vec![Vec::new(); nodes],
+            loops: FxHashMap::default(),
+            unreachable: FxHashMap::default(),
+            parents: Few::lists(nodes),
             local_reads: vec![Vec::new(); body.locals.len()],
             local_of_expr: vec![None; body.exprs.len()],
             record_arguments,
@@ -1489,7 +1492,8 @@ impl Typing {
     }
 }
 struct BodyDiagnostics {
-    nodes: Vec<Vec<usize>>,
+    /// The entries of each node that has one.
+    nodes: FxHashMap<usize, Vec<usize>>,
     entries: Vec<Option<Diagnostic>>,
     current: Option<usize>,
     suppressed: bool,
@@ -1498,7 +1502,7 @@ struct BodyDiagnostics {
 impl BodyDiagnostics {
     fn new(body: &Body) -> Self {
         Self {
-            nodes: vec![Vec::new(); body.exprs.len() + body.stmts.len()],
+            nodes: FxHashMap::default(),
             entries: Vec::new(),
             current: None,
             suppressed: false,
@@ -1507,7 +1511,7 @@ impl BodyDiagnostics {
     }
     fn enter(&mut self, node: TypingNode) -> Option<usize> {
         let slot = node.slot(self.expr_count);
-        for index in self.nodes[slot].drain(..) {
+        for index in self.nodes.remove(&slot).into_iter().flatten() {
             self.entries[index] = None;
         }
         self.current.replace(slot)
@@ -1517,7 +1521,7 @@ impl BodyDiagnostics {
             return;
         }
         if let Some(slot) = self.current {
-            self.nodes[slot].push(self.entries.len());
+            self.nodes.entry(slot).or_default().push(self.entries.len());
         }
         self.entries.push(Some(diagnostic));
     }
@@ -1727,15 +1731,14 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 self.typing.visits[slot] += 1;
             }
             let node = TypingNode::from_slot(slot, self.body.exprs.len());
-            let context = self.typing.contexts[slot].clone();
+            let context = self.typing.contexts[slot];
             let previous = self.enter_typing(node);
             let suppressed = self.diagnostics.suppressed;
             self.diagnostics.suppressed = context.suppressed;
             let callee = std::mem::replace(&mut self.callee, context.callee);
             let assignment = std::mem::replace(&mut self.assignment, context.assignment);
             let called_for = std::mem::replace(&mut self.called_for, context.called_for);
-            let loops = context
-                .loops
+            let loops = (self.typing.loops.get(&slot).cloned())
                 .map(|loops| std::mem::replace(&mut self.loops, loops));
             self.typing.replay = Some(slot);
             match node {
@@ -1773,7 +1776,8 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 let TypingNode::Stmt(id) = node else {
                     unreachable!("statement reachability")
                 };
-                let span = context.unreachable_span.unwrap_or(self.spans.stmts[id]);
+                let span =
+                    (self.typing.unreachable.get(&slot).copied()).unwrap_or(self.spans.stmts[id]);
                 let mut diagnostic = diag("unreachable-code", span, "This code is never reached.");
                 diagnostic.fixes.push(fix(
                     self.file,
@@ -1798,7 +1802,8 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         self.const_reads.clear();
         self.calls.clear();
         self.out.cfg.blocks[self.out.cfg.entry].events.clear();
-        for fact in self.facts.ordered(&self.typing.order) {
+        let facts = std::mem::take(&mut self.facts);
+        for fact in facts.ordered(&self.typing.order) {
             match fact {
                 BodyFact::Read(def, span) => self.reads.push((def, span)),
                 BodyFact::Write(def, span) => self.writes.push((def, span)),
@@ -1809,6 +1814,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 }
             }
         }
+        self.facts = facts;
     }
     fn enter_typing(&mut self, node: TypingNode) -> Option<usize> {
         let slot = node.slot(self.body.exprs.len());
@@ -1922,7 +1928,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         context.called_for = self.called_for;
         context.suppressed = self.diagnostics.suppressed;
         if matches!(self.body.exprs[id], Expr::Break(_) | Expr::Continue(_)) {
-            context.loops = Some(self.loops.clone());
+            self.typing.loops.insert(slot, self.loops.clone());
         }
         let previous = self.enter_typing(TypingNode::Expr(id));
         let ty = self.expr_inner(id, expected);

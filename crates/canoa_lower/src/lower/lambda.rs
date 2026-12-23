@@ -305,7 +305,7 @@ impl Callback {
             .map(i::Arg::Value)
             .collect();
         equality::expr(
-            i::ExprKind::Call(call(callee.clone(), args, false, false)),
+            i::ExprKind::call(call(callee.clone(), args, false, false)),
             ty,
             origin,
         )
@@ -889,7 +889,7 @@ impl Function<'_, '_> {
         let boolean = self.primitive(i::Type::Bool);
         let done = equality::expr(i::ExprKind::Lit(i::Lit::Bool(true)), boolean, origin);
         equality::expr(
-            i::ExprKind::Call(call(
+            i::ExprKind::call(call(
                 i::Callee::Intrinsic(i::Intrinsic::CoreTestCheck),
                 vec![i::Arg::Value(done)],
                 false,
@@ -987,7 +987,7 @@ impl Function<'_, '_> {
             unreachable!("a function value")
         };
         let mut value = i::Expr {
-            kind: i::ExprKind::Call(call(
+            kind: i::ExprKind::call(call(
                 i::Callee::Local(temp_local(&function)),
                 values,
                 false,

@@ -37,7 +37,7 @@ fn null(ty: i::TypeId) -> i::Expr {
 fn made_call(key: i::Intrinsic, args: Vec<i::Expr>, ty: i::TypeId) -> i::Expr {
     let args = args.into_iter().map(i::Arg::Value).collect();
     expr(
-        i::ExprKind::Call(call(i::Callee::Intrinsic(key), args, false, false)),
+        i::ExprKind::call(call(i::Callee::Intrinsic(key), args, false, false)),
         ty,
         origin(),
     )
@@ -301,7 +301,7 @@ impl Module<'_> {
             invocation.hidden = self.hidden_arguments(&scope.type_params, &invocation.type_args);
             invocation
         };
-        expr(i::ExprKind::Call(invocation), result, origin)
+        expr(i::ExprKind::call(invocation), result, origin)
     }
 
     /// `Result<T, JsonError>`.
@@ -623,7 +623,7 @@ impl Codec<'_, '_> {
                 _ => unreachable!(),
             },
             _ => expr(
-                i::ExprKind::Template(i::Template {
+                i::ExprKind::template(i::Template {
                     parts,
                     scratch: i::Scratch::default(),
                 }),
@@ -641,7 +641,7 @@ impl Codec<'_, '_> {
             false,
         );
         out.push(stmt(
-            i::StmtKind::Expr(expr(i::ExprKind::Call(call), VOID, origin())),
+            i::StmtKind::Expr(expr(i::ExprKind::call(call), VOID, origin())),
             origin(),
         ));
     }
@@ -1192,11 +1192,7 @@ impl Codec<'_, '_> {
 
     /// The function needs the main actor when the reader that it calls does.
     fn called(&mut self, call: &i::Expr) {
-        if let i::ExprKind::Call(i::Call {
-            callee: i::Callee::Fn(i::ItemRef::Own(id)),
-            ..
-        }) = &call.kind
-        {
+        if let Some(i::Callee::Fn(i::ItemRef::Own(id))) = call.kind.callee() {
             self.calls.push((id.0 - FIRST) as usize);
         }
     }
@@ -1447,7 +1443,7 @@ impl Codec<'_, '_> {
                 let mut invocation = call(i::Callee::Fn(reference), codecs, false, false);
                 invocation.hidden = self.ctx.hidden_arguments(&params, &args);
                 invocation.type_args = args;
-                expr(i::ExprKind::Call(invocation), ty, origin())
+                expr(i::ExprKind::call(invocation), ty, origin())
             }
         }
     }
@@ -1457,7 +1453,7 @@ impl Codec<'_, '_> {
         args.extend(values.into_iter().map(i::Arg::Value));
         stmt(
             i::StmtKind::Expr(expr(
-                i::ExprKind::Call(call(i::Callee::Intrinsic(key), args, false, false)),
+                i::ExprKind::call(call(i::Callee::Intrinsic(key), args, false, false)),
                 VOID,
                 origin(),
             )),

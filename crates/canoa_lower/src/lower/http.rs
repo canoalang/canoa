@@ -29,7 +29,7 @@ impl Function<'_, '_> {
         let intrinsic = |key, value, ty| {
             let args = vec![i::Arg::Value(value)];
             let call = call(i::Callee::Intrinsic(key), args, false, false);
-            expr(i::ExprKind::Call(call), ty, origin)
+            expr(i::ExprKind::call(call), ty, origin)
         };
         let string = self.primitive(i::Type::String);
         let bytes = self.primitive(i::Type::Bytes);

@@ -437,17 +437,19 @@ fn foreign_names(item: &Item, values: &mut FxHashSet<String>, types: &mut FxHash
     }
     loop {
         while let Some(value) = pending.pop() {
-            match &value.kind {
-                ExprKind::Foreign(ForeignOp::Name(name)) => {
-                    // `m.x` of `import * as m` is one name.
-                    let first = name.split('.').next().expect("a name");
-                    values.insert(first.to_owned());
+            if let ExprKind::Foreign(op) = &value.kind {
+                match &**op {
+                    ForeignOp::Name(name) => {
+                        // `m.x` of `import * as m` is one name.
+                        let first = name.split('.').next().expect("a name");
+                        values.insert(first.to_owned());
+                    }
+                    ForeignOp::As { name, .. } => {
+                        let first = name.split('.').next().expect("a name");
+                        types.insert(first.to_owned());
+                    }
+                    _ => {}
                 }
-                ExprKind::Foreign(ForeignOp::As { name, .. }) => {
-                    let first = name.split('.').next().expect("a name");
-                    types.insert(first.to_owned());
-                }
-                _ => {}
             }
             blocks.extend(crate::never::expr_blocks(value));
             pending.extend(crate::never::children(value, true));
@@ -582,7 +584,8 @@ fn printed_type_uses<'a>(
                 value(ir, operand, locals, need, at);
             }
             ExprKind::Foreign(op) => {
-                if let ForeignOp::Call { type_args, .. } | ForeignOp::New { type_args, .. } = op {
+                if let ForeignOp::Call { type_args, .. } | ForeignOp::New { type_args, .. } = &**op
+                {
                     for argument in type_args {
                         need(*argument, true);
                     }

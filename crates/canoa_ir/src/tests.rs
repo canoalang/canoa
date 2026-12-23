@@ -290,7 +290,7 @@ fn validator_rejects_scratch_before_legalization() {
         unreachable!()
     };
     *e = expr(
-        ExprKind::Call(Call {
+        ExprKind::call(Call {
             callee: Callee::Intrinsic(Intrinsic::CorePrint),
             type_args: Vec::new(),
             hidden: Vec::new(),
@@ -303,7 +303,7 @@ fn validator_rejects_scratch_before_legalization() {
             },
             fit_test: false,
             scratch: Scratch {
-                t: Some(LocalId(0)),
+                t: LocalId(0).into(),
                 ..Scratch::default()
             },
         }),
@@ -774,7 +774,7 @@ fn v5_calls_invalidate_shared_state_but_keep_read_only_roots() {
             then: Block {
                 stmts: vec![
                     stmt(StmtKind::Expr(expr(
-                        ExprKind::Call(Call {
+                        ExprKind::call(Call {
                             callee: Callee::Intrinsic(Intrinsic::CorePrint),
                             type_args: Vec::new(),
                             hidden: Vec::new(),
@@ -1131,7 +1131,7 @@ fn array_push_sample() -> FileIr {
     func.body.stmts.insert(
         1,
         stmt(StmtKind::Expr(expr(
-            ExprKind::Call(Call {
+            ExprKind::call(Call {
                 callee: Callee::Intrinsic(Intrinsic::ArrayPush),
                 type_args: Vec::new(),
                 hidden: Vec::new(),
@@ -2034,7 +2034,7 @@ mod matches {
                 optional,
             );
             let guard = expr(
-                ExprKind::Call(Call {
+                ExprKind::call(Call {
                     callee: Callee::Fn(callee),
                     type_args: Vec::new(),
                     args: Vec::new(),
@@ -2288,7 +2288,7 @@ fn canonical_error_is_opaque_shared_and_intrinsics_keep_exact_types() {
     let text = |value: &str| expr(ExprKind::Lit(Lit::Str(value.into())), string);
     let made = || {
         expr(
-            ExprKind::Call(Call {
+            ExprKind::call(Call {
                 callee: Callee::Intrinsic(Intrinsic::ErrorFrom),
                 type_args: vec![],
                 hidden: vec![],
@@ -2330,7 +2330,7 @@ fn canonical_error_is_opaque_shared_and_intrinsics_keep_exact_types() {
             args.push(Arg::Value(made()));
         }
         let value = expr(
-            ExprKind::Call(Call {
+            ExprKind::call(Call {
                 callee: Callee::Intrinsic(key),
                 type_args: vec![],
                 hidden: vec![],

@@ -306,7 +306,7 @@ impl Module<'_> {
     ) -> i::Expr {
         if self.out.is_error(ty) {
             return expr(
-                i::ExprKind::Call(call(
+                i::ExprKind::call(call(
                     i::Callee::Intrinsic(i::Intrinsic::ErrorEq),
                     vec![i::Arg::Value(lhs), i::Arg::Value(rhs)],
                     false,
@@ -318,7 +318,7 @@ impl Module<'_> {
         }
         if let i::Type::Param(param) = self.out.types[ty] {
             return expr(
-                i::ExprKind::Call(call(
+                i::ExprKind::call(call(
                     i::Callee::Hidden {
                         kind: i::DerivedKind::Eq,
                         param,
@@ -368,7 +368,7 @@ impl Module<'_> {
                     })
                     .collect();
             }
-            expr(i::ExprKind::Call(invocation), BOOL, origin)
+            expr(i::ExprKind::call(invocation), BOOL, origin)
         } else if matches!(
             self.out.types[ty],
             i::Type::Void
@@ -404,7 +404,7 @@ impl Module<'_> {
             _ if self.out.is_headers(ty) => {
                 let args = vec![i::Arg::Value(lhs), i::Arg::Value(rhs)];
                 let key = i::Callee::Intrinsic(i::Intrinsic::HttpHeadersEq);
-                let equal = i::ExprKind::Call(call(key, args, false, false));
+                let equal = i::ExprKind::call(call(key, args, false, false));
                 let equal = expr(equal, BOOL, origin);
                 func.body.stmts.push(returned(equal, origin));
             }
@@ -467,7 +467,7 @@ impl Module<'_> {
             i::Type::Array(element) => {
                 let length = |value| {
                     expr(
-                        i::ExprKind::Call(call(
+                        i::ExprKind::call(call(
                             i::Callee::Intrinsic(i::Intrinsic::ArrayLength),
                             vec![i::Arg::Value(value)],
                             false,
@@ -556,7 +556,7 @@ impl Module<'_> {
                 let (key_ty, val_ty) = (*key_ty, *val_ty);
                 let size = |value| {
                     expr(
-                        i::ExprKind::Call(call(
+                        i::ExprKind::call(call(
                             i::Callee::Intrinsic(i::Intrinsic::MapSize),
                             vec![i::Arg::Value(value)],
                             false,
@@ -574,7 +574,7 @@ impl Module<'_> {
                 let pair_ty = intern(&mut self.out, i::Type::Tuple(vec![key_ty, val_ty]));
                 let entries_ty = intern(&mut self.out, i::Type::Array(pair_ty));
                 let entries = expr(
-                    i::ExprKind::Call(call(
+                    i::ExprKind::call(call(
                         i::Callee::Intrinsic(i::Intrinsic::MapEntries),
                         vec![i::Arg::Value(lhs)],
                         false,
@@ -600,7 +600,7 @@ impl Module<'_> {
                 let key_expr = project(entry_expr.clone(), i::Step::Elem(0), key_ty);
                 let val_expr = project(entry_expr, i::Step::Elem(1), val_ty);
                 let has = expr(
-                    i::ExprKind::Call(call(
+                    i::ExprKind::call(call(
                         i::Callee::Intrinsic(i::Intrinsic::MapHas),
                         vec![i::Arg::Value(rhs.clone()), i::Arg::Value(key_expr.clone())],
                         false,
@@ -638,7 +638,7 @@ impl Module<'_> {
                     origin,
                 });
                 let rhs_opt = expr(
-                    i::ExprKind::Call(call(
+                    i::ExprKind::call(call(
                         i::Callee::Intrinsic(i::Intrinsic::MapGet),
                         vec![i::Arg::Value(rhs), i::Arg::Value(key_expr)],
                         false,
@@ -724,7 +724,7 @@ impl Module<'_> {
                 let elem_ty = *elem_ty;
                 let size = |value| {
                     expr(
-                        i::ExprKind::Call(call(
+                        i::ExprKind::call(call(
                             i::Callee::Intrinsic(i::Intrinsic::SetSize),
                             vec![i::Arg::Value(value)],
                             false,
@@ -741,7 +741,7 @@ impl Module<'_> {
                 ));
                 let values_ty = intern(&mut self.out, i::Type::Array(elem_ty));
                 let values = expr(
-                    i::ExprKind::Call(call(
+                    i::ExprKind::call(call(
                         i::Callee::Intrinsic(i::Intrinsic::SetValues),
                         vec![i::Arg::Value(lhs)],
                         false,
@@ -765,7 +765,7 @@ impl Module<'_> {
                 });
                 let elem_expr = read(elem_local, elem_ty, origin);
                 let has = expr(
-                    i::ExprKind::Call(call(
+                    i::ExprKind::call(call(
                         i::Callee::Intrinsic(i::Intrinsic::SetHas),
                         vec![i::Arg::Value(rhs), i::Arg::Value(elem_expr)],
                         false,

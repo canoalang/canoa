@@ -790,8 +790,8 @@ fn numbers(body: &Block, locals: &mut IdVec<LocalId, Local>, next: &mut u32) {
                 body,
                 ..
             } => {
-                for id in scratch.i.iter().chain(std::iter::once(local)) {
-                    if let Name::Temp { n, .. } = &mut locals[*id].name {
+                for id in scratch.i.get().into_iter().chain([*local]) {
+                    if let Name::Temp { n, .. } = &mut locals[id].name {
                         *next += 1;
                         *n = *next;
                     }

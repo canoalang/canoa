@@ -868,7 +868,7 @@ pub enum ExprKind {
     Lit(Lit),
     /// The only read of a place. `how` is the context and the store decision.
     Use { place: Place, how: Use },
-    Call(Call),
+    Call(Box<Call>),
     Unary { op: UnOp, operand: Box<Expr>, mark: OpMark, scratch: Scratch },
     Binary { op: BinOp, lhs: Box<Expr>, rhs: Box<Expr>, mark: OpMark, scratch: Scratch },
     And(Box<Expr>, Box<Expr>),
@@ -890,7 +890,7 @@ pub enum ExprKind {
     /// A named function used as a value with its exact type.
     FnRef { item: ItemRef, type_args: Vec<TypeId> },
     Match { subject: Box<Expr>, arms: Vec<ValueArm>, consumed: bool },
-    Template(Template),
+    Template(Box<Template>),
     Chain(Chain),
     /// `try e` (ERR1); a conversion of the error is already part of `e` (section 10.2).
     Try(Box<Expr>),
@@ -901,7 +901,7 @@ pub enum ExprKind {
     /// Kotlin `CnLongList.of(x)` (TGT5); the other printers print `x`.
     ListOf(Box<Expr>),
     /// An operation on a foreign value (FFI5a). Only in an IR for TypeScript.
-    Foreign(ForeignOp),
+    Foreign(Box<ForeignOp>),
     /// A foreign value where a Canoa type is written (FFI5a, point 3).
     ToCanoa {
         operand: Box<Expr>,
@@ -937,17 +937,20 @@ pub enum Proof { NoCheck, In32, In53, Index, Checked }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct Scratch {
     /// `cn_t` (or `cn_b`) of the TypeScript tables: the result of a checked form.
-    pub t: Option<LocalId>,
+    pub t: ScratchLocal,
     /// `cn_p` of the TypeScript tables: the exact product of a checked `*`.
-    pub p: Option<LocalId>,
+    pub p: ScratchLocal,
     /// `cn_x` and `cn_y`: the number operands of a TypeScript form that reads an operand twice.
-    pub x: Option<LocalId>,
-    pub y: Option<LocalId>,
+    pub x: ScratchLocal,
+    pub y: ScratchLocal,
     /// The buffer `cn_s` of a Rust template value.
-    pub s: Option<LocalId>,
+    pub s: ScratchLocal,
     /// The index of a loop over code points or of a join into a buffer.
-    pub i: Option<LocalId>,
+    pub i: ScratchLocal,
 }
+
+/// An `Option<LocalId>` in four bytes.
+pub struct ScratchLocal(/* private */);
 
 pub struct Call {
     pub callee: Callee,
