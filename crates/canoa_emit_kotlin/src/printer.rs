@@ -3317,7 +3317,15 @@ impl Printer<'_> {
                 ItemKind::State(cell) => self.cell_class(cell),
                 _ => None,
             },
-            Root::State(ItemRef::Other(_)) => None,
+            Root::State(ItemRef::Other(id)) => match &self.ir.others[id].kind {
+                OtherKind::State {
+                    owner: None,
+                    vis,
+                    ty,
+                    ..
+                } if *vis != Vis::Public => self.literal_class(*ty),
+                _ => None,
+            },
         }
     }
 

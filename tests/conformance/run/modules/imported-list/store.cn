@@ -1,0 +1,4 @@
+export let xs: int[] = [1, 2]
+export const cs: int[] = [4]
+export let n = 0
+export fn chg(&a: int[], k: int) { a.push(k); xs.push(k); n += 1 }

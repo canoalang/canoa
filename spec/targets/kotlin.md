@@ -3759,7 +3759,7 @@ Both programs print `2 3 2` and end with the status 0. kotlinc 2.4.10 compiled e
 | `array.push` of one value | `xs.push(v)` |
 | a hidden list factory of a primitive element type | `::L` (section 5.6) |
 
-A top-level name that is not `public` has the list class too, with or without a cell (section 11.6). `getAt` and `setAt` test nothing. The printer writes them only after `cnIndex`, or in a loop whose bound is `xs.size` over a local or a field in one, where the body cannot change the length of `xs` (VAL13). The loops read the element with `getAt`, so no element is boxed: the iterator of a `MutableList` would box each one. Every other operation is the `MutableList` form of section 13; the class implements it with the checks of Canoa (section 12.5, note 1).
+A top-level name that is not `public` has the list class too, with or without a cell (section 11.6), also where another module uses it. `getAt` and `setAt` test nothing. The printer writes them only after `cnIndex`, or in a loop whose bound is `xs.size` over a local or a field in one, where the body cannot change the length of `xs` (VAL13). The loops read the element with `getAt`, so no element is boxed: the iterator of a `MutableList` would box each one. Every other operation is the `MutableList` form of section 13; the class implements it with the checks of Canoa (section 12.5, note 1).
 
 ### 15.5 `&` parameters
 
