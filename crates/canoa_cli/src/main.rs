@@ -41,31 +41,29 @@ fn main() -> ExitCode {
     if raw == [OsString::from("service"), OsString::from("--stdio")] {
         return ExitCode::from(canoa_lsp::run_service());
     }
-    let out = match canoa_host::current_dir() {
-        Ok(cwd) => run(raw, &cwd),
-        Err(error) => Out {
-            code: 2,
-            stdout: String::new(),
-            stderr: format!("error: {error}\n"),
-        },
-    };
-    // A closed pipe is no failure of the command: `canoa check --message-format json | head -1`.
-    write_out(&out);
-    ExitCode::from(out.code)
+    let out = run(raw);
+    ExitCode::from(write_out(&out).err().unwrap_or(out.code))
 }
 
-/// Watch rounds must be visible immediately, including when piped to another tool.
-fn write_out(out: &Out) -> bool {
+/// Writes the two streams at once: a round of `watch` is visible also when it is piped to another tool. `Ok(false)`
+/// means that a reader is gone, which is no failure: `canoa check --message-format json | head -1`. `Err` has the exit
+/// code of a command whose standard output is lost for another reason, such as a full disk (section 3.5).
+fn write_out(out: &Out) -> Result<bool, u8> {
     let mut stdout = std::io::stdout().lock();
     let mut stderr = std::io::stderr().lock();
-    stdout
+    let data = stdout
         .write_all(out.stdout.as_bytes())
-        .and_then(|()| stdout.flush())
-        .is_ok()
-        && stderr
-            .write_all(out.stderr.as_bytes())
-            .and_then(|()| stderr.flush())
-            .is_ok()
+        .and_then(|()| stdout.flush());
+    let messages = stderr
+        .write_all(out.stderr.as_bytes())
+        .and_then(|()| stderr.flush());
+    match data {
+        Err(error) if error.kind() != std::io::ErrorKind::BrokenPipe => {
+            let _ = writeln!(stderr, "canoa: standard output: {error}");
+            Err(out.code.max(2))
+        }
+        data => Ok(data.is_ok() && messages.is_ok()),
+    }
 }
 
 /// What a command prints, and its exit code.
@@ -126,7 +124,7 @@ fn transport_help(arguments: &[OsString]) -> bool {
     false
 }
 
-fn run(raw: Vec<OsString>, cwd: &Path) -> Out {
+fn run(raw: Vec<OsString>) -> Out {
     if raw.first().is_some_and(|arg| arg == "lsp") {
         let help = transport_help(&raw[1..]);
         return Out {
@@ -233,14 +231,19 @@ fn run(raw: Vec<OsString>, cwd: &Path) -> Out {
             );
         }
     };
+    // The help and the version need no current folder.
+    let cwd = match canoa_host::current_dir() {
+        Ok(cwd) => cwd,
+        Err(error) => return failure_output(&command, args.json, error.to_string().into()),
+    };
     if matches!(args.command, Command::Watch { .. }) {
-        return watch::run(&args, cwd);
+        return watch::run(&args, &cwd);
     }
     if matches!(args.command, Command::Run { .. }) {
-        return run::run(&args, cwd);
+        return run::run(&args, &cwd);
     }
     if matches!(args.command, Command::Test { .. }) {
-        return testing::run(&args, cwd);
+        return testing::run(&args, &cwd);
     }
     let command = match args.command {
         Command::New { .. } => "new",
@@ -255,7 +258,7 @@ fn run(raw: Vec<OsString>, cwd: &Path) -> Out {
         Command::Watch { .. } => "watch",
     };
     let mut report = Report::default();
-    let failure = execute(&args, cwd, &mut report).err();
+    let failure = execute(&args, &cwd, &mut report).err();
     report.failures.extend(failure);
     render_report(&args, command, report)
 }
@@ -1466,7 +1469,7 @@ mod lsp_arguments_tests {
 
     #[test]
     fn help_and_invalid_arguments_do_not_enter_the_protocol() {
-        let help = run(vec!["lsp".into(), "--help".into()], Path::new("."));
+        let help = run(vec!["lsp".into(), "--help".into()]);
         assert_eq!(help.code, 0);
         assert!(help.stdout.starts_with("Usage: canoa lsp [--stdio]"));
         assert!(help.stderr.is_empty());
@@ -1479,7 +1482,7 @@ mod lsp_arguments_tests {
                 .chain(tail)
                 .map(OsString::from)
                 .collect();
-            let out = run(args, Path::new("."));
+            let out = run(args);
             assert_eq!(out.code, 2);
             assert!(out.stdout.is_empty());
             assert_eq!(out.stderr, "canoa lsp takes no argument except --stdio.\n");
@@ -1492,7 +1495,7 @@ mod service_arguments_tests {
     use super::*;
     #[test]
     fn service_requires_stdio_and_rejects_other_flags_first() {
-        let out = run(vec!["service".into()], Path::new("."));
+        let out = run(vec!["service".into()]);
         assert_eq!(out.code, 2);
         assert_eq!(
             out.stderr,
@@ -1508,7 +1511,7 @@ mod service_arguments_tests {
                 .chain(tail)
                 .map(OsString::from)
                 .collect();
-            let out = run(args, Path::new("."));
+            let out = run(args);
             assert_eq!(out.code, 2);
             assert!(out.stdout.is_empty());
             assert_eq!(
@@ -1516,7 +1519,7 @@ mod service_arguments_tests {
                 "canoa service takes no argument except --stdio.\n"
             );
         }
-        let help = run(vec!["service".into(), "--help".into()], Path::new("."));
+        let help = run(vec!["service".into(), "--help".into()]);
         assert_eq!(help.code, 0);
         assert!(help.stderr.is_empty());
         assert!(help.stdout.starts_with("Usage: canoa service --stdio"));
@@ -1537,7 +1540,7 @@ mod transport_help_tests {
                     .chain(flags)
                     .map(OsString::from)
                     .collect();
-                let out = run(raw, Path::new("."));
+                let out = run(raw);
                 assert_eq!(out.code, 0);
                 assert!(out.stdout.starts_with("Usage: canoa "));
                 assert!(out.stderr.is_empty());
@@ -1550,7 +1553,7 @@ mod transport_help_tests {
                     .chain(flags)
                     .map(OsString::from)
                     .collect();
-                assert_eq!(run(raw, Path::new(".")).code, 2);
+                assert_eq!(run(raw).code, 2);
             }
         }
     }

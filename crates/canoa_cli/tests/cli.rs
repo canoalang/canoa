@@ -66,6 +66,49 @@ fn help_and_wrong_arguments() {
     );
 }
 
+/// Section 3.5: output that is lost is a failure, but a reader that is gone is none. Section 4.15: the version and the
+/// help need no current folder.
+#[test]
+#[cfg(target_os = "linux")]
+fn lost_output_a_lost_folder_and_a_large_frame() {
+    let shell = |script: &str| {
+        let dir = Path::new(env!("CARGO_TARGET_TMPDIR"));
+        let arguments = ["-c", script, "sh", env!("CARGO_BIN_EXE_canoa")];
+        run(Path::new("bash"), &arguments, dir, None).expect("bash runs")
+    };
+    for arguments in ["--version", "check --help", "check --message-format json"] {
+        let full = shell(&format!("\"$1\" {arguments} > /dev/full"));
+        assert_eq!(full.status, Some(2), "{arguments}");
+        assert!(
+            full.stderr.starts_with("canoa: standard output: "),
+            "{}",
+            full.stderr
+        );
+    }
+    let closed = shell("\"$1\" --help | true; exit ${PIPESTATUS[0]}");
+    assert_eq!((closed.status, &*closed.stderr), (Some(0), ""));
+    // A frame that is too large ends the language server, and takes no memory (editors-and-lsp, section 2.1).
+    let frame = shell("printf 'Content-Length: 99999999999\\r\\n\\r\\n' | \"$1\" lsp");
+    assert_eq!(frame.status, Some(1));
+    assert!(
+        frame.stderr.contains("oversized Content-Length"),
+        "{}",
+        frame.stderr
+    );
+    let gone = "mkdir -p gone && cd gone && rmdir ../gone && ";
+    for arguments in ["--version", "--help", "--exe-path", "build --help"] {
+        let run = shell(&format!("{gone}\"$1\" {arguments} 2>&1"));
+        assert_eq!(run.status, Some(0), "{arguments}: {}", run.stdout);
+    }
+    let check = shell(&format!("{gone}\"$1\" check --message-format json"));
+    assert_eq!(check.status, Some(2));
+    assert!(
+        check.stdout.contains("\"kind\":\"host\""),
+        "{}",
+        check.stdout
+    );
+}
+
 /// Section 4.15: the form of the command and one line for each of its flags, and no flag of another command.
 #[test]
 fn the_help_of_a_command_holds_its_flags() {

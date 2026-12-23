@@ -15,7 +15,7 @@ pub(super) fn run(args: &Args, cwd: &Path) -> Out {
     let Some(launch) = launch.filter(|_| out.code == 0) else {
         return out;
     };
-    write_out(&out);
+    let _ = write_out(&out);
     let Command::Run { arguments, .. } = &args.command else {
         unreachable!()
     };

@@ -168,6 +168,8 @@ When the project model has an error (any CN5xxx error of section 5.6 that the st
 
 So `canoa test > results.txt` keeps the test lines and shows the diagnostics, and a hook reads the JSON form from standard output alone. (CD-cli-4)
 
+A write to standard output can fail. When the reader closed the pipe (`canoa check --message-format json | head -1`), the rest is dropped and the exit code does not change. After every other error, such as a full disk, a part of the data is lost, so the command writes "canoa: standard output: `<error of the system>`" to standard error, and its exit code is 2, or 3 when it was 3 (section 3.9). `canoa watch` ends in both cases, with 0 after a closed pipe. An error of standard error changes no exit code. The program of `canoa run` has its own rule (STR7: `print` ignores the error). (CD-cli-56)
+
 ### 3.6 The human form
 
 `canoa_cli::render` prints a diagnostic with `annotate-snippets` 0.12 (`architecture.md`, section 4.3):
@@ -818,7 +820,7 @@ The flow:
 - `canoa --version` prints `canoa <version>` and a line end, for example `canoa 0.1.0`. Exit 0.
 - `canoa --help` prints the synopsis of section 3.1 and one line for each command. `canoa <command> --help` prints the synopsis of the command and one line for each of its flags. Exit 0.
 
-These three print to standard output and read no `canoa.json`. The three forms take no other argument. Another one is a usage error (section 3.2, rule 8) with the form in place of the command: `canoa --exe-path: <reason>. See canoa --help.`
+These three print to standard output, read no `canoa.json`, and need no current folder: they work also in a folder that was removed. So does `canoa <command> --help`. The three forms take no other argument. Another one is a usage error (section 3.2, rule 8) with the form in place of the command: `canoa --exe-path: <reason>. See canoa --help.`
 
 In the arguments of a command, `--help` counts wherever a flag may stand: before `--`, and not as the value of another flag (section 3.2, rules 2 and 4). The reader reads the arguments from left to right. A usage error that it finds at an earlier argument comes first: an unknown flag, a missing value, a flag that stands twice (rule 3), or a flag that excludes an earlier one (rule 6). When it meets `--help`, the command prints its help and exits with 0. It reads no later argument, makes neither check of rules 5 and 7, and reads no `canoa.json`. This holds for `lsp` and `service` too: `canoa lsp --help --x` prints the help, and `canoa lsp --x --help` exits with 2. `canoa run -- --help` passes `--help` to the program, and in `canoa build --target rust --out-dir --help` the text `--help` names the folder. An editor client and the Vite plugin never pass `--help`.
 
@@ -2976,6 +2978,7 @@ These rules are chapter decisions: the decisions do not fix them, and this chapt
 | CD-cli-53 | `native-dependency-missing` is a warning found by a text test of the manifest; on Rust the test also reads the features of the line of each crate, and `"full"` counts as all of them. | 14.1 |
 | CD-cli-54 | `hosts/swiftpm` commits its generated folder, and CI checks that `canoa build` changes nothing in it. | 13 |
 | CD-cli-55 | The client gives the workspace the source folders that `find_sources` did not find (`Workspace::set_missing_folders`). The list starts empty, so a client that reads no folder gets no `source-folder-missing`. | 5.10 |
+| CD-cli-56 | A command whose standard output fails, for a reason other than a closed pipe, says so on standard error and exits with 2. | 3.5 |
 
 ## 18. Problems in the decisions and the foundation chapters
 
