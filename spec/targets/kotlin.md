@@ -1821,7 +1821,7 @@ A place is printed from its root and its steps (`../toolchain/ir.md`, section 4.
 | `Payload { variant, field }` | `(p as T.V).f` | `(p as T.V).f = v` |
 | `Index` on an array | `xs[cnIndex(i, xs.size)]` | `xs[cnIndex(i, xs.size)] = v` |
 | `Index` on `Bytes` | `b[cnIndex(i, b.size)].toUByte()` | (none: `Bytes` never changes) |
-| `Entry { key }` | `(m[k] ?: cnNullTrap())` | (none: the entry is a prefix, `(m[k] ?: cnNullTrap()).count = v`) |
+| `Entry { key }` | `cnUnwrap(m[k])` | (none: the entry is a prefix, `cnUnwrap(m[k]).count = v`) |
 | `Unwrap { proved: false }` | `(x ?: cnNullTrap())` | (a prefix only) |
 | `Unwrap { proved: true }` | `x!!`; `x as T` on the type `Optional(Param(i))` (section 7.7) | (a prefix only) |
 

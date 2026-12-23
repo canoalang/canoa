@@ -136,7 +136,10 @@ impl<'a> Quiet<'a> {
                 .all(|part| matches!(part, ArrayPart::Elem(_)) && self.expr(part.value())),
             ExprKind::Use { place, .. }
                 if place.steps.iter().any(|step| {
-                    matches!(step, Step::Unwrap { proved: false } | Step::Index { .. })
+                    matches!(
+                        step,
+                        Step::Unwrap { proved: false } | Step::Index { .. } | Step::Entry { .. }
+                    )
                 }) =>
             {
                 false

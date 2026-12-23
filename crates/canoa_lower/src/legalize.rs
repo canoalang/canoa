@@ -847,8 +847,11 @@ impl Pass<'_> {
     }
     fn indices(&mut self, place: &mut Place, prefix: &mut Vec<Stmt>) {
         self.ordered(place.indices_mut().collect(), prefix);
-        for index in place.indices_mut() {
-            *index = self.capture(index.clone(), prefix);
+        for step in &mut place.steps {
+            // Lowering gives a key that stays as it is up to the change.
+            if let Step::Index { index, .. } = step {
+                **index = self.capture((**index).clone(), prefix);
+            }
         }
     }
     fn match_value(&mut self, value: &mut Expr, prefix: &mut Vec<Stmt>, whole: bool) {
@@ -998,7 +1001,8 @@ impl Pass<'_> {
         for step in &place.steps {
             ty = match (step, &self.types[ty]) {
                 (Step::Unwrap { .. }, Type::Optional(inner)) => *inner,
-                (Step::Index { .. }, Type::Array(inner)) => *inner,
+                (Step::Index { .. }, Type::Array(inner))
+                | (Step::Entry { .. }, Type::Map(_, inner)) => *inner,
                 (Step::Index { .. }, Type::Bytes) => canoa_ir::byte_type(self.types),
                 (Step::Elem(index), Type::Tuple(parts)) => parts[*index as usize],
                 (Step::Field(index), Type::Shape { args, .. }) => args[*index as usize],

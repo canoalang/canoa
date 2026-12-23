@@ -3227,6 +3227,17 @@ impl<'a> Printer<'a> {
                     }
                     ty = self.ir.projected_type(ty, std::slice::from_ref(step));
                 }
+                canoa_ir::Step::Entry { key } => {
+                    let text = w.finish("".into());
+                    ty = self.ir.projected_type(ty, std::slice::from_ref(step));
+                    w = CodeWriter::new(INDENT);
+                    self.unwrap_call(&mut w, ty);
+                    w.text("(");
+                    w.append(&text);
+                    w.text(".get(");
+                    self.expr(&mut w, fx, key);
+                    w.text("))");
+                }
                 canoa_ir::Step::Unwrap { proved } => {
                     let Type::Optional(inner) = self.ir.types[ty] else {
                         unreachable!()

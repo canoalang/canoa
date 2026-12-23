@@ -692,7 +692,7 @@ fn printed_type_uses<'a>(
                     if matches!(step, Step::Payload { .. }) {
                         need(ty, false);
                     }
-                    if let Step::Index { index, .. } = step {
+                    if let Step::Index { index, .. } | Step::Entry { key: index } = step {
                         value(ir, index, locals, need, at);
                     }
                     ty = ir.projected_type(ty, std::slice::from_ref(step));

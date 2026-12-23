@@ -199,7 +199,10 @@ fn quiet(value: &Expr, types: &IdVec<TypeId, Type>) -> bool {
         ExprKind::Use { place, .. } => {
             root_local(place).is_some()
                 && place.steps.iter().all(|step| {
-                    !matches!(step, Step::Index { .. } | Step::Unwrap { proved: false })
+                    !matches!(
+                        step,
+                        Step::Index { .. } | Step::Entry { .. } | Step::Unwrap { proved: false }
+                    )
                 })
         }
         ExprKind::Binary {

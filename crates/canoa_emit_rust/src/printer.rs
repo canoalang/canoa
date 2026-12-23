@@ -3544,6 +3544,20 @@ impl<'a> Body<'a> {
                     ty = self.m.ir.projected_type(ty, std::slice::from_ref(step));
                     view = false;
                 }
+                canoa_ir::Step::Entry { key } => {
+                    let mut w = CodeWriter::new(UNIT);
+                    self.expr(&mut w, key, At::Any, Want::Owned);
+                    text = format!(
+                        "{}({text}.get_mut(&({})))",
+                        self.rt("unwrap"),
+                        w.finish("".into()).text
+                    );
+                    if position + 1 == place.steps.len() {
+                        text = format!("(*{text})");
+                    }
+                    ty = self.m.ir.projected_type(ty, std::slice::from_ref(step));
+                    view = false;
+                }
                 canoa_ir::Step::Unwrap { proved } => {
                     let Type::Optional(inner) = self.ty(ty) else {
                         unreachable!()
@@ -3676,7 +3690,9 @@ impl<'a> Body<'a> {
                     );
                     (form, true)
                 }
-                canoa_ir::Step::Cell | canoa_ir::Step::Index { .. } => return None,
+                canoa_ir::Step::Cell
+                | canoa_ir::Step::Index { .. }
+                | canoa_ir::Step::Entry { .. } => return None,
             };
             ty = next;
         }
@@ -3975,6 +3991,7 @@ impl<'a> Body<'a> {
                     (self.ty(declared), step),
                     (Type::Optional(_), canoa_ir::Step::Unwrap { .. })
                         | (Type::Array(_), canoa_ir::Step::Index { .. })
+                        | (Type::Map(..), canoa_ir::Step::Entry { .. })
                         | (Type::Tuple(_), canoa_ir::Step::Elem(_))
                         | (Type::Shape { .. }, canoa_ir::Step::Field(_))
                 )

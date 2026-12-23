@@ -2041,6 +2041,18 @@ nonisolated public struct CnMap<K: CnKey, V> {
         cnSetWith(key) { _ in value }
     }
 
+    /// `m.get(k)!` as a place that changes (TYP5).
+    @inline(__always) public subscript(cnPlace key: K) -> V {
+        get {
+            guard let i = index[key.cnHashKey] else { cnTrap("null value") }
+            return slots[i]!.value
+        }
+        _modify {
+            guard let i = index[key.cnHashKey] else { cnTrap("null value") }
+            yield &slots[i]!.value
+        }
+    }
+
     /// One hash lookup for `m.set(k, E[m.get(k)])` (TGT3, CD-swift-29): `f` gets the value of `key`, or nil.
     public mutating func cnSetWith(_ key: K, _ f: (V?) -> V) {
         let fresh = free.last ?? slots.count

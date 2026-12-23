@@ -1,0 +1,12 @@
+Map { 3: ["one", "two"], 5: ["three", "seven"], 4: ["four"] }
+1 2 1
+[1, 2] Map { "a": [40, 7, 2, 3], "b": [4, 7] }
+3 [40] Map { "a": [7, 2], "b": [4, 7] }
+Map { "a": [7, 2], "b": [7, 4] }
+Map { "a": ["xy", "2"] }
+2
+2
+["n2!", "t", "n1!"] Map { 1: { name: "n1!", tags: ["n1!", "t"], count: 2, next: "n1!" }, 2: { name: "n2!", tags: ["n2!", "t", "n1!", "late"], count: 5, next: "n1!" } }
+Map { Red: Map { true: [{ name: "r", tags: [], count: 3, next: null }, { name: "s", tags: ["deep"], count: 0, next: null }], false: [] } }
+[{ byName: Map { "h": { name: "h", tags: ["in"], count: 0, next: "n" } } }]
+4 Map { "k": [1, 5, 2, 6] }

@@ -4499,6 +4499,21 @@ impl<'a, 'b> Function<'a, 'b> {
             push_unwrap(&mut place, self.typed.store_narrowed[source]);
             ty = passed;
         }
+        if !self.copies_in_and_out(source) && self.ctx.out.passes_itself(ty) {
+            let direct = (self.entries[entries..].iter().rev())
+                .try_fold(place.clone(), |place, entry| {
+                    (!entry.loaded).then(|| Self::in_entry(entry, &place))?
+                });
+            // The function could read a shared map by its name.
+            if let Some(direct) = direct
+                && self.entries.len() > entries
+                && matches!(direct.root, i::Root::Local(_))
+                && !matches!(direct.steps.first(), Some(i::Step::Cell))
+            {
+                self.entries.truncate(entries);
+                return i::Arg::Mut(direct, i::MutPass::InPlace);
+            }
+        }
         self.load_entries(entries, &mut access.before);
         let mut written = Vec::new();
         self.store_entries(entries, &mut written);
@@ -7326,9 +7341,179 @@ impl<'a, 'b> Function<'a, 'b> {
         }
     }
 
+    /// The place inside the map that `target`, a place inside the local of the entry, stands for.
+    fn in_entry(entry: &Entry, target: &i::Place) -> Option<i::Place> {
+        let [i::Step::Unwrap { proved: false }, steps @ ..] = target.steps.as_slice() else {
+            return None;
+        };
+        if target.root != i::Root::Local(entry.local)
+            || steps.iter().any(|step| {
+                matches!(
+                    step,
+                    i::Step::Elem(_) | i::Step::Payload { .. } | i::Step::Unwrap { proved: true }
+                )
+            })
+        {
+            return None;
+        }
+        let mut key = entry.key.clone();
+        if let i::ExprKind::Use { how, .. } = &mut key.kind {
+            *how = i::Use::Read;
+        }
+        let mut place = entry.map.clone();
+        place.steps.push(i::Step::Entry { key: Box::new(key) });
+        place.steps.extend(steps.iter().cloned());
+        Some(place)
+    }
+
+    /// Makes the last statement change the entry in its map (TYP5), when nothing else can see the map during the
+    /// change. Then the value needs no copy.
+    fn change_in_place(&mut self, entry: &Entry, out: &mut Vec<i::Stmt>) -> bool {
+        let root = i::Root::Local(entry.local);
+        let of_state = matches!(entry.map.root, i::Root::State(_));
+        let shared = of_state || matches!(entry.map.steps.first(), Some(i::Step::Cell));
+        // A `let` after the load holds a part of the change.
+        let Some(at) = out.iter().rposition(|statement| match &statement.kind {
+            i::StmtKind::Let { local, .. } => *local == entry.local,
+            i::StmtKind::Assign { place, .. } => place.root == root && place.steps.is_empty(),
+            _ => false,
+        }) else {
+            return false;
+        };
+        let (load, rest) = out[at..].split_first().expect("the load");
+        let Some((change, between)) = rest.split_last() else {
+            return false;
+        };
+        let is_load = |value: &i::Expr| {
+            matches!(&value.kind, i::ExprKind::Call(call)
+                if matches!(call.callee, i::Callee::Intrinsic(i::Intrinsic::MapGet)))
+        };
+        let again = match &load.kind {
+            i::StmtKind::Let {
+                local,
+                init: Some(value),
+            } if *local == entry.local && is_load(value) => false,
+            i::StmtKind::Assign { place, value, .. } if place.root == root && is_load(value) => {
+                true
+            }
+            _ => return false,
+        };
+        let (target, others) = match &change.kind {
+            i::StmtKind::Assign {
+                place,
+                op: None,
+                value,
+                ..
+            } => (place, vec![value]),
+            i::StmtKind::Expr(value)
+            | i::StmtKind::Let {
+                init: Some(value), ..
+            } => {
+                let i::ExprKind::Call(call) = &value.kind else {
+                    return false;
+                };
+                let Some(i::Arg::Mut(target, _)) = call.args.first() else {
+                    return false;
+                };
+                // Code of the program could see a map that it shares.
+                if shared && !matches!(call.callee, i::Callee::Intrinsic(_)) {
+                    return false;
+                }
+                let mut others = Vec::new();
+                for arg in &call.args[1..] {
+                    match arg {
+                        i::Arg::Value(value) => others.push(value),
+                        i::Arg::Mut(..) => return false,
+                    }
+                }
+                (target, others)
+            }
+            _ => return false,
+        };
+        let Some(place) = Self::in_entry(entry, target) else {
+            return false;
+        };
+        let assigns = matches!(change.kind, i::StmtKind::Assign { .. });
+        let changed = self
+            .ctx
+            .out
+            .projected_type(self.locals[entry.local].ty, &target.steps);
+        // TypeScript and Kotlin change only a value that they pass by itself.
+        if target.steps.len() == 1 && (assigns || !self.ctx.out.passes_itself(changed)) {
+            return false;
+        }
+        let mut reads = false;
+        let mut free = true;
+        for statement in between {
+            let i::StmtKind::Let {
+                init: Some(value), ..
+            } = &statement.kind
+            else {
+                return false;
+            };
+            i::walk::each_part(value, &mut |part| {
+                reads |= matches!(&part.kind, i::ExprKind::Use { place, .. } if place.root == root);
+                free &= !matches!(&part.kind, i::ExprKind::Call(call)
+                    if call.args.iter().any(|arg| matches!(arg, i::Arg::Mut(..))));
+            });
+        }
+        for value in others.into_iter().chain(target.indices()) {
+            i::walk::each_part(value, &mut |part| {
+                free &= !shared || !matches!(self.ctx.out.types[part.ty], i::Type::Fn { .. });
+                match &part.kind {
+                    i::ExprKind::Use { place, .. } => {
+                        reads |= place.root == root;
+                        free &= place.root != entry.map.root;
+                    }
+                    i::ExprKind::Call(call) => {
+                        free &= !shared || matches!(call.callee, i::Callee::Intrinsic(_));
+                        free &= !call.args.iter().any(
+                            |arg| matches!(arg, i::Arg::Mut(place, _) if place.root == entry.map.root),
+                        );
+                    }
+                    i::ExprKind::Await(_) | i::ExprKind::Spawn(_) | i::ExprKind::Foreign(_) => {
+                        free &= !shared
+                    }
+                    _ => {}
+                }
+            });
+        }
+        if !free || reads && !assigns {
+            return false;
+        }
+        let mut change = out.pop().expect("the change");
+        if again || !reads {
+            out.remove(at);
+        }
+        // What is left only reads the entry.
+        self.locals[entry.local].changed = false;
+        let target = match &mut change.kind {
+            i::StmtKind::Assign { place, .. } => place,
+            i::StmtKind::Expr(value)
+            | i::StmtKind::Let {
+                init: Some(value), ..
+            } => {
+                let i::ExprKind::Call(call) = &mut value.kind else {
+                    unreachable!("a change")
+                };
+                let Some(i::Arg::Mut(target, _)) = call.args.first_mut() else {
+                    unreachable!("a change")
+                };
+                target
+            }
+            _ => unreachable!("a change"),
+        };
+        *target = place;
+        out.push(change);
+        true
+    }
+
     /// Writes the entries from `from` on back to their maps, the innermost map first.
     fn store_entries(&mut self, from: usize, out: &mut Vec<i::Stmt>) {
         for entry in self.entries.split_off(from).into_iter().rev() {
+            if self.change_in_place(&entry, out) {
+                continue;
+            }
             let origin = self.locals[entry.local].origin;
             let ty = self.locals[entry.local].ty;
             let root = self.root_type(entry.map.root);

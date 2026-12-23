@@ -1,5 +1,4 @@
 main.cn:45:74  copy  param-stored  one string  ys[i]
-main.cn:54:5  copy  cannot-move  one int[]?  groups
 main.cn:94:9  copy  param-stored  one string  key
 main.cn:105:17  copy  param-stored  each element: (string, int)  m
 main.cn:121:21  copy  param-stored  one string  e
@@ -11,4 +10,4 @@ main.cn:134:24  copy  param-stored  one T  x
 main.cn:138:5  copy  param-stored  one T  x
 main.cn:223:13  copy  used-later  a list of int  xs
 main.cn:232:9  copy  used-later  a list of int  xs
-13 copies: used-later 2, cannot-move 1, param-stored 10
+12 copies: used-later 2, param-stored 10

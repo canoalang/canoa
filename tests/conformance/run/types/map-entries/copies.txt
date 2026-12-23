@@ -1,17 +1,4 @@
 main.cn:26:48  copy  used-later  one string  name
-main.cn:27:5  copy  cannot-move  one int[]?  groups
 main.cn:29:18  copy  changes-while-viewed  a map of string to int[]  groups
-main.cn:30:3  copy  cannot-move  one int[]?  groups
-main.cn:31:3  copy  cannot-move  one int[]?  groups
-main.cn:34:9  copy  cannot-move  one int[]?  groups
 main.cn:47:15  copy  changes-while-viewed  one Shelf  shelf
-main.cn:48:3  copy  cannot-move  one Item?  shelf.items
-main.cn:49:3  copy  cannot-move  one Item?  shelf.items
-main.cn:50:9  copy  cannot-move  one Item?  shelf.items
-main.cn:51:3  copy  cannot-move  one Item?  shelf.items
-main.cn:57:3  copy  cannot-move  one Map<int, string[]>?  nested
-main.cn:57:3  copy  cannot-move  one string[]?  nested.get("k")!
-main.cn:58:3  copy  cannot-move  one Map<int, string[]>?  nested
-main.cn:59:3  copy  cannot-move  one Map<int, string[]>?  nested
-main.cn:59:3  copy  cannot-move  one string[]?  nested.get("k")!
-16 copies: used-later 1, cannot-move 13, changes-while-viewed 2
+3 copies: used-later 1, changes-while-viewed 2

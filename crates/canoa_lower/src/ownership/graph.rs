@@ -46,7 +46,7 @@ impl Path {
                     Step::Field(field) => Seg::Field(*field),
                     Step::Payload { variant, field } => Seg::Payload(*variant, *field),
                     Step::Elem(index) => Seg::Elem(*index),
-                    Step::Index { .. } => Seg::Index,
+                    Step::Index { .. } | Step::Entry { .. } => Seg::Index,
                     Step::Unwrap { proved } => Seg::Unwrap(*proved),
                     Step::Cell => Seg::Cell,
                 })

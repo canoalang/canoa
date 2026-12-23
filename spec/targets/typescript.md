@@ -1369,6 +1369,7 @@ In the tables, `e`, `a` and `b` stand for printed expressions, `T` for a printed
 | `x += e`, `x -= e` on `int` with the mark `In53` | `x += e;`, `x -= e;` |
 | `x op= e` on `float`, `string` and the other native forms | `x op= e;` |
 | `x++`, `x--` | as `x += 1`, `x -= 1` |
+| `m.get(k)!.f = e`, `m.get(k)!.push(e)`: the place `m.get(k)!` (TYP5) | `cn_unwrap<V>(m.get(k)).f = e;`, `cn_unwrap<V>(m.get(k)).push(e);` |
 | `p op= e` where the place `p` has an index | `xs[i] = <the form of (xs[i] ?? cn_indexTrap()) op e>;` after lowering hoisted each index that is not simple (VAL12) |
 | `x ??= e` | `x ??= e;` |
 | a write to a top-level binding of another module | section 11.4 |

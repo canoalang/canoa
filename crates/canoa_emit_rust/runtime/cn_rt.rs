@@ -1889,6 +1889,12 @@ impl<K: CnHashKey, V> CnMap<K, V> {
         self.slots[idx].as_ref().map(|s| s.value.clone())
     }
 
+    /// `m.get(k)!` as a place that changes (TYP5).
+    pub fn get_mut(&mut self, key: &K) -> Option<&mut V> {
+        let idx = self.find_slot(key, Self::key_hash(key))?;
+        self.slots[idx].as_mut().map(|slot| &mut slot.value)
+    }
+
     pub fn set(&mut self, key: K, value: V) {
         let hash = Self::key_hash(&key);
         if let Some(idx) = self.find_slot(&key, hash) {

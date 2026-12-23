@@ -862,6 +862,10 @@ impl FileIr {
                     Type::Bytes => self.byte_type(),
                     _ => panic!("index needs an array"),
                 },
+                Step::Entry { .. } => match self.types[ty] {
+                    Type::Map(_, value) => value,
+                    _ => panic!("an entry needs a map"),
+                },
                 Step::Unwrap { .. } => match self.types[ty] {
                     Type::Optional(inner) => inner,
                     _ => panic!("unwrap place needs an optional"),
@@ -2527,6 +2531,10 @@ pub enum Step {
         index: Box<Expr>,
         check: IndexCheck,
     },
+    /// `m.get(k)!` as a place that can change (TYP5); traps `null value` for an absent key.
+    Entry {
+        key: Box<Expr>,
+    },
     Unwrap {
         proved: bool,
     },
@@ -2540,15 +2548,16 @@ pub struct IndexCheck {
 }
 
 impl Place {
+    /// The indices and the keys of the steps.
     pub fn indices(&self) -> impl Iterator<Item = &Expr> {
         self.steps.iter().filter_map(|step| match step {
-            Step::Index { index, .. } => Some(&**index),
+            Step::Index { index: value, .. } | Step::Entry { key: value } => Some(&**value),
             _ => None,
         })
     }
     pub fn indices_mut(&mut self) -> impl Iterator<Item = &mut Expr> {
         self.steps.iter_mut().filter_map(|step| match step {
-            Step::Index { index, .. } => Some(&mut **index),
+            Step::Index { index: value, .. } | Step::Entry { key: value } => Some(&mut **value),
             _ => None,
         })
     }

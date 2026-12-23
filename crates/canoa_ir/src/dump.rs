@@ -391,6 +391,10 @@ impl Dump<'_> {
                     ));
                     ty = self.ir.projected_type(ty, std::slice::from_ref(step));
                 }
+                Step::Entry { key } => {
+                    text.push_str(&format!(".get({})!", self.expr(key, 0)));
+                    ty = self.ir.projected_type(ty, std::slice::from_ref(step));
+                }
                 Step::Unwrap { proved } => {
                     text.push('!');
                     text.push_str(&flag(*proved, "proved"));
