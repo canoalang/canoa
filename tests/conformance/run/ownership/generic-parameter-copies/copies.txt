@@ -1,0 +1,18 @@
+main.cn:3:11  copy  used-later  a list of T  xs
+main.cn:4:10  copy  param-stored  one T  x
+main.cn:5:11  copy  used-later  a list of T  xs
+main.cn:6:10  copy  param-stored  one T  x
+main.cn:10:11  copy  used-later  a list of int  xs
+main.cn:12:11  copy  used-later  a list of int  xs
+main.cn:23:11  copy  param-stored  one T  x
+main.cn:24:11  copy  param-stored  one T  x
+main.cn:25:17  copy  param-stored  one T  x
+main.cn:27:7  copy  param-stored  one T  x
+main.cn:28:17  copy  param-stored  one T  x
+main.cn:31:11  copy  used-later  one Bag<T>  b
+main.cn:32:16  copy  used-later  one T  b.one
+main.cn:33:11  copy  used-later  one Bag<T>  b
+main.cn:34:11  copy  cannot-move  one T  b.items[0]
+main.cn:40:11  copy  used-later  one T[]?  a
+main.cn:40:20  copy  used-later  one T[]?  b
+17 copies: used-later 9, cannot-move 1, param-stored 7

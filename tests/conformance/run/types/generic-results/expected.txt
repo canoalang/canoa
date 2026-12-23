@@ -1,0 +1,8 @@
+1
+[{ why: ["w", "z"] }, { why: ["w"] }]
+Err({ why: ["w"] })
+Ok([[1], [1]])
+Err({ why: ["w"] })
+[1, 3]
+true false
+Ok([1])

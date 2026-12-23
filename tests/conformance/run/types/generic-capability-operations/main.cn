@@ -1,0 +1,29 @@
+// The operations that need `Comparable`, `Hashable` and `Display`, in generic functions.
+fn sorted<T extends Comparable & Display>(xs: T[]): string {
+  let w = xs
+  w.sort()
+  const hi = xs.toSorted((a, b) => a < b ? 1 : b < a ? -1 : 0)
+  let s = xs
+  s.sortBy((x) => x)
+  return `${w} ${hi} ${s} ${w.includes(xs[0])} ${w.indexOf(xs[0])} ${w.lastIndexOf(xs[0])} ${w == s} ${w < hi} ${[w, hi].toSorted()}`
+}
+fn setops<T extends Hashable & Display>(xs: T[]): string {
+  let s = Set(xs)
+  let m = Map<T, T[]>()
+  for (const x of xs) { m.set(x, [...sel(m, x), x]) }
+  const d = s.delete(xs[0])
+  let acc: string[] = []
+  m.forEach((v, k) => { acc.push(`${k}=${v.length}`) })
+  s.forEach((v) => { acc.push(string(v)) })
+  return `${s} ${m} ${d} ${acc} ${m.keys()} ${m.values()} ${m.entries()} ${m == m} ${s.has(xs[0])}`
+}
+fn sel<K extends Hashable, V>(m: Map<K, V[]>, k: K): V[] { return m.get(k) ?? [] }
+type V2 = { a: int, b: string }
+export fn main() {
+  print(sorted([3, 1, 2, 1]))
+  print(sorted(["b", "a"]))
+  print(sorted([[2, 1], [1, 5]]))
+  print(sorted<[int, string]>([[2, "x"], [1, "y"]]))
+  print(setops(["x", "y", "x"]))
+  print(setops([1, 2, 2]))
+}

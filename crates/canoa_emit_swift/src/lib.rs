@@ -3728,6 +3728,14 @@ impl<'a> Body<'a> {
         }
     }
 
+    /// The argument of a copy that Swift makes by itself. A `consuming` parameter needs the word `copy`.
+    fn copied(&self, w: &mut CodeWriter, value: &Expr) {
+        if (value.whole_local()).is_some_and(|local| self.consuming.contains(&local)) {
+            w.text("copy ");
+        }
+        self.expr(w, value);
+    }
+
     fn call(&self, w: &mut CodeWriter, call: &Call, result: TypeId) {
         let args: Vec<Operand> = call
             .args
@@ -3751,7 +3759,7 @@ impl<'a> Body<'a> {
                     },
                     &args,
                 ),
-                canoa_ir::DerivedKind::Copy => self.expr(w, arg(call, 0)),
+                canoa_ir::DerivedKind::Copy => self.copied(w, arg(call, 0)),
                 canoa_ir::DerivedKind::Eq => {
                     self.operand(w, Operand::Expr(arg(call, 0)), Class::Atom);
                     w.text(".cnEq(");
@@ -3775,7 +3783,7 @@ impl<'a> Body<'a> {
                     }
                 };
                 if native_copy {
-                    return self.expr(w, arg(call, 0));
+                    return self.copied(w, arg(call, 0));
                 }
                 let f = self.file.func_of(item);
                 let metatypes: Vec<_> = (self.file.metatypes(f))

@@ -1,0 +1,14 @@
+main.cn:3:76  copy  param-stored  one E  r.map(f)
+main.cn:3:112  copy  param-stored  one U  d
+main.cn:5:71  copy  param-stored  one E  e
+main.cn:6:16  copy  param-stored  one E  e
+main.cn:9:36  copy  param-stored  one Result<T, E>  r
+main.cn:11:46  copy  param-stored  one T  x
+main.cn:12:81  copy  param-stored  one T  a
+main.cn:18:18  copy  used-later  one Result<int[], E1>  good
+main.cn:18:24  copy  used-later  one Result<int[], E1>  bad
+main.cn:22:14  copy  used-later  one Result<int[], E1>  good
+main.cn:22:20  copy  used-later  one Result<int[], E1>  good
+main.cn:23:14  copy  used-later  one Result<int[], E1>  good
+main.cn:23:20  copy  used-later  one Result<int[], E1>  bad
+13 copies: used-later 6, param-stored 7

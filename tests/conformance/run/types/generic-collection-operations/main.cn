@@ -1,0 +1,47 @@
+// The operations of an array in a generic function, with elements that need a copy.
+type It = { n: int, tags: string[] }
+fn ops<T>(xs: T[], a: T): T[][] {
+  let out: T[][] = []
+  let w = xs
+  w.push(a, a)
+  out.push(w)
+  w.unshift(a)
+  out.push(w)
+  out.push(w.splice(1, 1, a, a))
+  w.swap(0, 1)
+  w.reverse()
+  out.push(w)
+  out.push(w.slice(1, 3))
+  out.push(w.slice(-1))
+  out.push(w.concat([a], xs))
+  out.push(w.toReversed())
+  out.push(w.filter((_, i) => i % 2 == 0))
+  out.push(w.flatMap((x, i) => i == 0 ? [] : [x, a]))
+  out.push(w.reduce((acc, x) => [...acc, x], []))
+  out.push(Array.filled(2, a))
+  out.push(w.entries().map(([_, x]) => x))
+  return out
+}
+fn opts<T>(xs: T?[]): T?[] { let w = xs
+  let out: T?[] = [w[0]]
+  w.push(null)
+  out.push(...w.toReversed())
+  return out }
+fn first<T>(xs: T[], d: T): T { let r = d
+  for (const x of xs) { r = x
+    break }
+  return r }
+export fn main() {
+  const a: It = { n: 1, tags: ["a"] }
+  let r = ops<It>([a, { n: 2, tags: [] }], { n: 3, tags: ["c"] })
+  r[0][0].tags.push("changed")
+  r[11][0].tags.push("c1")
+  for (const x of r) { print(x) }
+  print(a)
+  print(ops([1], 2))
+  print(ops([[1.5]], []))
+  print(opts([a, null]))
+  let f = first([a], a)
+  f.tags.push("q")
+  print(`${f} ${a}`)
+}

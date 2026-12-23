@@ -1,0 +1,47 @@
+// A parameter that a generic function stores and reads again: each earlier store is a copy.
+fn two<T>(xs: T[], x: T): int {
+  let w = xs
+  w.push(x)
+  let s = xs
+  s.push(x)
+  return w.length + s.length + xs.length
+}
+fn ints(xs: int[], x: int): int {
+  let w = xs
+  w.push(x)
+  let s = xs
+  s.push(x)
+  return w.length + s.length + xs.length
+}
+export fn main() {
+  print(two([1], 2))
+  print(ints([1], 2))
+  more()
+}
+type Bag<T> = { items: T[], one: T }
+fn pair<T>(x: T): T[] {
+  let a = x
+  let b = x
+  const c = [a, x]
+  a = b
+  b = x
+  return [a, b, x, ...c]
+}
+fn bags<T>(b: Bag<T>): Bag<T>[] {
+  let c = b
+  c.items.push(b.one)
+  let d = b
+  d.one = b.items[0]
+  return [b, c, d]
+}
+fn opt<T>(x: T[]?): T[][] {
+  let a = x
+  const b = x
+  return [a ?? [], b ?? [], x ?? []]
+}
+export fn more() {
+  print(pair("a"))
+  print(pair([1]))
+  print(bags({ items: [[1]], one: [2] }))
+  print(opt([1]))
+}
