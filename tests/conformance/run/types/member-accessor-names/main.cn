@@ -1,0 +1,28 @@
+type P = { x: int, isOpen: bool, open: bool, X: int, class_: int, Class: string }
+impl P {
+  fn getX(self): int {
+    return self.x + 1
+  }
+  fn setX(&self, v: int) {
+    self.x = v
+  }
+  fn getIsOpen(self): bool {
+    return !self.isOpen
+  }
+  fn setOpen(&self, b: bool) {
+    self.isOpen = b
+  }
+  fn isOpen2(self): bool {
+    return self.isOpen
+  }
+}
+type Q = { x: int, l: P[] }
+export fn main() {
+  let p: P = { x: 1, isOpen: true, open: true, X: 4, class_: 3, Class: "k" }
+  p.setX(4)
+  p.setOpen(false)
+  print(`${p.getX()} ${p.getIsOpen()} ${p} ${p.isOpen2()}`)
+  let q: Q = { x: 1, l: [p, p] }
+  q.l[0].X += 5
+  print(q)
+}

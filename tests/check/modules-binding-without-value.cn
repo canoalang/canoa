@@ -1,0 +1,9 @@
+// A top-level binding needs a value, as a local one does.
+let count: int //~ binding-without-value
+const names: string[] //~ binding-without-value
+let { a, b } //~ binding-without-value
+
+export fn main() {
+  print(count)
+  print(names)
+}

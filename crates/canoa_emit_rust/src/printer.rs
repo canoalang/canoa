@@ -255,6 +255,28 @@ const KEYWORDS: &[&str] = &[
     "virtual", "where", "while", "yield",
 ];
 
+/// The methods of the traits of the Rust prelude that a user type can have. `x.into()` takes the one of the trait
+/// before a method of the user, so a call of a method with such a name is written with its path (section 3.5).
+const PRELUDE_METHODS: &[&str] = &[
+    "clamp",
+    "clone",
+    "clone_from",
+    "cmp",
+    "eq",
+    "ge",
+    "gt",
+    "into",
+    "le",
+    "lt",
+    "max",
+    "min",
+    "ne",
+    "partial_cmp",
+    "to_owned",
+    "to_string",
+    "try_into",
+];
+
 /// A name of the source, or a module path part, in Rust (MOD5).
 pub(crate) fn ident(text: &str) -> String {
     // spec gap: MOD5 makes `self`, `super`, `crate` and `Self` an error as a `public` name and a path
@@ -286,6 +308,16 @@ fn spell(name: &Name) -> String {
         }
         Name::Label(n) => format!("cn_l{n}"),
         Name::Made(name) => name.canonical(),
+    }
+}
+
+/// The Rust spelling of a local or a parameter: a pattern `None` is the variant of the Rust prelude (CD-rust-4).
+fn spell_local(name: &Name) -> String {
+    match name {
+        Name::User(text) if matches!(text.as_ref(), "None" | "Some" | "Ok" | "Err") => {
+            format!("cn_{text}")
+        }
+        _ => spell(name),
     }
 }
 
@@ -2142,7 +2174,7 @@ impl<'a> Body<'a> {
         }
         let gives = self.func.entry.result.as_ref();
         if let Some((value, _)) = gives {
-            w.text(&format!("let {} = ", spell(&self.local(*value).name)));
+            w.text(&format!("let {} = ", spell_local(&self.local(*value).name)));
         }
         if self.func.owner.is_some() {
             if self.func.method {
@@ -2435,7 +2467,7 @@ impl<'a> Body<'a> {
                 w.text(&if func.vis == Vis::Public || func.calls_native() {
                     public_name(&local.name)
                 } else {
-                    spell(&local.name)
+                    spell_local(&local.name)
                 });
                 w.text(": ");
                 if param.mode == ParamMode::Mut {
@@ -2658,14 +2690,14 @@ impl<'a> Body<'a> {
             } else {
                 "let "
             });
-            w.mapped(local.origin, |w| w.text(&spell(&local.name)));
+            w.mapped(local.origin, |w| w.text(&spell_local(&local.name)));
             w.text(&format!(": {} = ", self.type_text(local.ty, false)));
             self.expr(w, over, At::Operand, Want::Owned);
             let element = self.local(*element);
             let name = if element.unused {
                 "_".into()
             } else {
-                spell(&element.name)
+                spell_local(&element.name)
             };
             w.text(&format!(".into_iter().map(|{name}| {{"));
             w.indented(|w| {
@@ -2726,7 +2758,7 @@ impl<'a> Body<'a> {
                     w.newline();
                 }
                 w.text(if local.changed { "let mut " } else { "let " });
-                w.mapped(local.origin, |w| w.text(&spell(&local.name)));
+                w.mapped(local.origin, |w| w.text(&spell_local(&local.name)));
                 match init {
                     Some(init) => {
                         // The uses of these values may leave a type argument open.
@@ -2847,7 +2879,7 @@ impl<'a> Body<'a> {
                 self.label(w, *label);
                 w.text("for ");
                 let counter = self.local(*counter);
-                w.mapped(counter.origin, |w| w.text(&spell(&counter.name)));
+                w.mapped(counter.origin, |w| w.text(&spell_local(&counter.name)));
                 w.text(" in ");
                 self.expr(w, &range.from, At::Any, Want::Natural);
                 w.text(if range.closed { "..=" } else { ".." });
@@ -2869,7 +2901,7 @@ impl<'a> Body<'a> {
                 let name = if local.unused {
                     "_".into()
                 } else {
-                    spell(&local.name)
+                    spell_local(&local.name)
                 };
                 w.text(&name);
                 w.text(" in ");
@@ -3141,7 +3173,7 @@ impl<'a> Body<'a> {
         if self.func.method && self.func.params.first().is_some_and(|p| p.local == id) {
             "self".to_owned()
         } else {
-            spell(&self.local(id).name)
+            spell_local(&self.local(id).name)
         }
     }
     fn place(&self, place: &Place) -> String {
@@ -5327,7 +5359,7 @@ impl<'a> Body<'a> {
                     .owner
                     .map_or(0, |decl| self.m.ir.decls[decl].type_params.len());
                 let arg_start = if let Some(decl) = head.owner {
-                    if head.method {
+                    if head.method && !PRELUDE_METHODS.contains(&body_name(head).as_str()) {
                         match &call.args[0] {
                             Arg::Value(receiver) => {
                                 let want = if head.params[0].mode == ParamMode::Owned {
@@ -6054,7 +6086,7 @@ impl<'a> Body<'a> {
                         .params
                         .iter()
                         .find(|param| param.local == id && param.mode == ParamMode::Mut)
-                        .map(|_| spell(&self.local(id).name)),
+                        .map(|_| spell_local(&self.local(id).name)),
                     _ => None,
                 };
                 let by_ref = parameter.is_some();
@@ -6469,7 +6501,7 @@ impl<'a> Body<'a> {
         }
         let buffer =
             buffer.expect("`legalize` names the buffer `cn_s` of a template value (section 9.4)");
-        let name = spell(&self.local(buffer).name);
+        let name = spell_local(&self.local(buffer).name);
         w.text(&format!(
             "{{ let mut {name} = {}::with_capacity({}); ",
             self.m.native_type("String"),

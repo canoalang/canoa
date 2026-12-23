@@ -1,0 +1,50 @@
+enum F { A, B }
+impl F {
+  fn into(self): int {
+    return 2
+  }
+  fn clone(&self): int {
+    self = .B
+    return 1
+  }
+  fn compareTo(self, o: F): int {
+    return self == o ? 0 : 1
+  }
+  fn getName(self): string {
+    return "nm"
+  }
+  fn getOrdinal(self): int {
+    return 3
+  }
+  fn finalize(self): int {
+    return 3
+  }
+  fn describeConstable(self): int {
+    return 3
+  }
+  fn getDeclaringClass(self): int {
+    return 3
+  }
+  fn getClass(self): int {
+    return 3
+  }
+  fn values(): F[] {
+    return [.A, .B]
+  }
+  fn valueOf(s: string): F {
+    return s == "a" ? .A : .B
+  }
+  fn entries(): int {
+    return 1
+  }
+}
+export fn main() {
+  let f = F.A
+  print(f.into() + f.compareTo(F.A) + f.getOrdinal() + f.finalize() + f.describeConstable() + f.getDeclaringClass() + f.getClass())
+  print(f.clone())
+  print(f.getName())
+  print(f)
+  print(F.values())
+  print(F.valueOf("a"))
+  print(F.entries())
+}

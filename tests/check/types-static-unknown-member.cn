@@ -1,0 +1,5 @@
+export fn main() {
+  print(int.from("1")) //~ unknown-member
+  print(float.of(1)) //~ unknown-member
+  print(u8.parse("1")) //~ unknown-member
+}

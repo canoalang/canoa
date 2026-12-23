@@ -1,0 +1,28 @@
+type T1 = { Type: int, self_: int, init: int, Protocol: string, nan: float }
+type T2 = { a: int, A: int, isA: bool, IsA: bool, url: string, uRL: string }
+fn isIt(t: T1, nan: float): bool {
+  return t.nan == 1 || nan == 2 || nan == t.nan
+}
+export fn main() {
+  const t: T1 = { Type: 1, self_: 2, init: 3, Protocol: "p", nan: 0 }
+  print(t)
+  print(t.Type + t.self_)
+  const u: T2 = { a: 1, A: 2, isA: true, IsA: false, url: "x", uRL: "y" }
+  print(u)
+  print(isIt(t, 2))
+  const nan = float.NaN
+  const x: float = 1
+  const y: float? = null
+  const g: f32 = 1
+  print(`${nan == nan} ${nan != nan} ${x == float.NaN} ${x != float.NaN} ${nan < x} ${nan >= x} ${y == float.NaN}`)
+  print([nan] == [nan])
+  print([x, nan].includes(nan))
+  print(float.NaN == float.NaN)
+  print(g == 1)
+  print(-t.nan == nan)
+  print(t == t)
+  print([[nan]].includes([nan]))
+  print(-nan < t.nan)
+  const gn: f32 = f32(nan)
+  print(gn == g || gn > gn)
+}

@@ -57,7 +57,6 @@ const PRELUDE_TYPES: [&str; 13] = [
     "Array",
 ];
 
-/// The text with its first letter in upper case.
 fn first_upper(text: &str) -> String {
     let mut chars = text.chars();
     chars.next().map_or(String::new(), |first| {
@@ -331,10 +330,20 @@ impl<'a> Builder<'a> {
     }
 
     /// The first token of `kind` that belongs to the node and to no child.
+    /// The first token of a kind. A word reserved for later is read as the name where a node has no other
+    /// identifier (grammar 3.4, rule 3).
     fn token(&self, node: NodeId, kind: K) -> Option<u32> {
-        self.syn.elems(node).into_iter().find_map(|el| match el {
-            El::Token(t) if self.syn.tok(t) == kind => Some(t),
-            _ => None,
+        let elems = self.syn.elems(node);
+        let find = |fits: &dyn Fn(K) -> bool| {
+            elems.iter().find_map(|el| match el {
+                El::Token(t) if fits(self.syn.tok(*t)) => Some(*t),
+                _ => None,
+            })
+        };
+        find(&|found| found == kind).or_else(|| {
+            (kind == K::Ident)
+                .then(|| find(&|found| (K::ClassKw..=K::WorkerKw).contains(&found)))
+                .flatten()
         })
     }
 

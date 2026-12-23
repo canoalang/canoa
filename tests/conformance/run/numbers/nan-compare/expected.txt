@@ -1,0 +1,14 @@
+{ Type: 1, self_: 2, init: 3, Protocol: "p", nan: 0 }
+3
+{ a: 1, A: 2, isA: true, IsA: false, url: "x", uRL: "y" }
+true
+false true false true false false false
+false
+false
+false
+true
+false
+true
+false
+false
+false

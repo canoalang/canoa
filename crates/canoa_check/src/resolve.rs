@@ -1497,12 +1497,19 @@ fn public_names(files: &[ResolveInput<'_>], configs: &Configs, sigs: &mut Signat
                 } else {
                     "kotlin-reserved-name"
                 };
-                // A member of `Any` (kotlin.md, section 5.4).
+                // A member of `Any` or of an `enum class` (kotlin.md, section 5.4).
                 let reserved = reserved
                     || target == Target::Kotlin
                         && is_fn
                         && !owner.is_empty()
-                        && matches!(native.as_str(), "equals" | "hashCode" | "toString");
+                        && (canoa_base::KOTLIN_ANY_MEMBERS.contains(&native.as_str())
+                            || canoa_base::KOTLIN_ENUM_MEMBERS.contains(&native.as_str())
+                                && input.summary.decls.iter().any(|item| {
+                                    item.name == owner
+                                        && matches!(&item.kind, DeclKind::Enum { variants, type_params, .. }
+                                            if type_params.is_empty()
+                                                && variants.iter().all(|variant| variant.fields.is_empty()))
+                                }));
                 if reserved && reserved_declarations.insert(def) {
                     sigs.errors.push(SigError { diagnostic: diag(reserved_code, Span::default(), format!("The public native name `{native}` is reserved by the {target:?} runtime.")), at: SigPlace::Decl(def, DeclPart::Name), label_at: Vec::new(), edit_at: Vec::new() });
                 }

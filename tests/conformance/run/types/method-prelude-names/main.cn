@@ -1,0 +1,35 @@
+type P = { x: int, s: string }
+impl P {
+  fn clone(&self, a: int): int {
+    self.x += a
+    return self.x + a
+  }
+  fn into(self): string {
+    return self.s
+  }
+  fn min(self, o: P): P {
+    return self.x < o.x ? self : o
+  }
+  fn eq(&self, o: P): bool {
+    self.x += 1
+    return self == o
+  }
+  fn twice(&self): int {
+    return self.clone(1) + self.clone(2) + self.into().count()
+  }
+  fn give(self): P[] {
+    return [self, self.min(self)]
+  }
+}
+type H = { p: P, l: P[] }
+export fn main() {
+  let p: P = { x: 1, s: "q" }
+  print(p.twice())
+  print(p.eq(p))
+  let h: H = { p, l: [p] }
+  print(h.l[0].clone(3))
+  print(h.p.clone(3) + h.p.min(p).x)
+  print(h.p.into() + p.into())
+  print(h.l[0].give())
+  print(h)
+}

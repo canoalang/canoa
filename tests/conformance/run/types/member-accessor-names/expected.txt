@@ -1,0 +1,2 @@
+5 true { x: 4, isOpen: false, open: true, X: 4, class_: 3, Class: "k" } false
+{ x: 1, l: [{ x: 4, isOpen: false, open: true, X: 9, class_: 3, Class: "k" }, { x: 4, isOpen: false, open: true, X: 4, class_: 3, Class: "k" }] }

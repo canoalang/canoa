@@ -154,8 +154,10 @@ associatedtype class deinit enum extension fileprivate func import init inout in
 let open operator private precedencegroup protocol public rethrows static struct
 subscript typealias var break case catch continue default defer do else fallthrough for
 guard if in repeat return throw switch where while Any as await false is nil self Self
-super throws true try _
+super throws true try _ Type Protocol
 ```
+
+`Type` and `Protocol` work as the name of a local, but swiftc 6.4.2 rejects them as the name of a stored member ("type member must not be named 'Type', since it would conflict with the 'foo.Type' expression").
 
 4. **A written `init`** (section 5.1). A parameter for a field whose Swift name is a keyword takes the label without backticks and the internal name `cn_f<i>`, where `i` is the position of the field from 0: ``nonisolated public init(self cn_f0: Int, default cn_f1: Bool)``, with the body ``self.`self` = cn_f0`` and ``self.`default` = cn_f1`` (note R1-033 measured `init(self p0: Int)`; `cn_f<i>` is a made name of `../toolchain/ir.md`, section 12.5, so it never meets a field name). (CD-swift-26)
 5. **Standard names.** A user declaration with the name of a standard declaration hides it in its scope, because generated code, the entry file and the runtime live in one Swift module and use these names without a module prefix. Two lists fix what is reserved (CD-swift-5):

@@ -242,13 +242,38 @@ fn holder_name(ir: &FileIr, func: &Func) -> String {
     format!("cn_holder_{owner}{}{parameters}", raw(&func.name))
 }
 
-fn member_spell(name: &Name) -> String {
+/// The name of a method, a static function or a constant of a type (section 5.4).
+fn member_spell(ir: &FileIr, owner: canoa_ir::DeclId, name: &Name) -> String {
     let text = raw(name);
-    if matches!(text.as_str(), "equals" | "hashCode" | "toString") {
+    if canoa_base::KOTLIN_ANY_MEMBERS.contains(&text.as_str())
+        || is_enum_class(ir, owner) && canoa_base::KOTLIN_ENUM_MEMBERS.contains(&text.as_str())
+    {
         format!("cn_{text}")
     } else {
         spell(name)
     }
+}
+
+/// Whether an enum is an `enum class`: no variant has a payload (section 5.2).
+fn is_enum_class(ir: &FileIr, id: canoa_ir::DeclId) -> bool {
+    let decl = &ir.decls[id];
+    decl.type_params.is_empty()
+        && matches!(&decl.kind, canoa_ir::DeclKind::Enum { variants, .. }
+            if variants.iter().all(|variant| variant.fields.is_empty()))
+}
+
+/// The JVM names of the getter and the setter that Kotlin makes for a property.
+fn accessors(name: &str) -> [String; 2] {
+    if let Some(rest) = name.strip_prefix("is")
+        && rest.starts_with(|c: char| !c.is_ascii_lowercase())
+    {
+        return [name.to_owned(), format!("set{rest}")];
+    }
+    let mut capital = name.to_owned();
+    if let Some(first) = capital.get_mut(..1) {
+        first.make_ascii_uppercase();
+    }
+    [format!("get{capital}"), format!("set{capital}")]
 }
 
 /// The native type of a read-only parameter: a collection at its top is a Kotlin view (`language/interop.md`, 9.2).
@@ -741,11 +766,17 @@ fn member_names(ir: &FileIr) -> FxHashSet<String> {
     );
     for item in &ir.items {
         match &item.kind {
-            ItemKind::Fn(func) if func.owner.is_some() => {
-                names.insert(member_spell(&func.name));
-            }
-            ItemKind::State(cell) if cell.owner.is_some() => {
-                names.insert(member_spell(&cell.name));
+            ItemKind::Fn(Func {
+                owner: Some(owner),
+                name,
+                ..
+            })
+            | ItemKind::State(canoa_ir::StateCell {
+                owner: Some(owner),
+                name,
+                ..
+            }) => {
+                names.insert(member_spell(ir, *owner, name));
             }
             _ => {}
         }
@@ -1079,7 +1110,8 @@ impl Printer<'_> {
                                     w.text(", ");
                                 }
                                 w.text(&format!(
-                                    "var {}: {}",
+                                    "{}var {}: {}",
+                                    self.jvm_names(id, &variant.fields, index),
                                     spell(&field.name),
                                     self.type_name(self.ty(field.ty))
                                 ));
@@ -1147,7 +1179,8 @@ impl Printer<'_> {
                 w.text(", ");
             }
             w.text(&format!(
-                "var {}: {}",
+                "{}var {}: {}",
+                self.jvm_names(id, fields, index),
                 spell(&field.name),
                 self.type_name(self.ty(field.ty))
             ));
@@ -1173,12 +1206,40 @@ impl Printer<'_> {
         }
     }
 
+    /// The annotations of a property whose JVM accessors, `getX` and `setX`, meet a method of the type or the
+    /// accessors of an earlier property (section 5.2). The Kotlin name of the property does not change.
+    fn jvm_names(
+        &self,
+        owner: canoa_ir::DeclId,
+        fields: &[canoa_ir::FieldDecl],
+        index: usize,
+    ) -> String {
+        let names = accessors(&raw(&fields[index].name));
+        let met = fields[..index]
+            .iter()
+            .any(|field| {
+                let other = accessors(&raw(&field.name));
+                names[0] == other[0] || names[1] == other[1]
+            })
+            || self.ir.items.iter().any(|item| {
+                matches!(&item.kind, ItemKind::Fn(func)
+                    if func.method && func.owner == Some(owner)
+                        && (names.contains(&raw(&func.name)) || names.contains(&camel(&raw(&func.name)))))
+            });
+        if met {
+            let name = raw(&fields[index].name);
+            format!("@get:JvmName(\"cn_get_{name}\") @set:JvmName(\"cn_set_{name}\") ")
+        } else {
+            String::new()
+        }
+    }
+
     /// The name of a function as Canoa code calls it: the body `cn_b_<name>` of a `public` function (CD-interop-37).
     fn fn_name(&self, func: &Func) -> String {
         if func.vis == Vis::Public {
             format!("cn_b_{}", raw(&func.name))
-        } else if func.owner.is_some() {
-            member_spell(&func.name)
+        } else if let Some(owner) = func.owner {
+            member_spell(self.ir, owner, &func.name)
         } else {
             spell(&func.name)
         }
@@ -1758,8 +1819,8 @@ impl Printer<'_> {
                     ExprKind::Lit(_) => "const val",
                     _ => "val",
                 };
-                let state_name = if cell.owner.is_some() {
-                    member_spell(&cell.name)
+                let state_name = if let Some(owner) = cell.owner {
+                    member_spell(self.ir, owner, &cell.name)
                 } else {
                     spell(&cell.name)
                 };
@@ -2321,7 +2382,7 @@ impl Printer<'_> {
                 (Some(owner), name, false, _) => {
                     let decl = &self.ir.decls[owner];
                     let owner_text = spell(decl.local_name.as_ref().unwrap_or(&decl.name));
-                    format!("{owner_text}.{}", member_spell(name))
+                    format!("{owner_text}.{}", member_spell(self.ir, owner, name))
                 }
                 (None, name, lazy, _) => {
                     if let Root::State(ItemRef::Other(id)) = place.root

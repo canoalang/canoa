@@ -1,0 +1,9 @@
+main.cn:8:12  copy  param-stored  one string  self.s
+main.cn:11:27  copy  param-stored  one P  self
+main.cn:11:34  copy  param-stored  one P  o
+main.cn:21:13  copy  used-later  one P  self
+main.cn:28:14  copy  changes-while-viewed  one P  p
+main.cn:29:16  copy  used-later  one P  p
+main.cn:29:23  copy  used-later  one P  p
+main.cn:33:9  copy  cannot-move  one P  h.l[0]
+8 copies: used-later 3, cannot-move 1, changes-while-viewed 1, param-stored 3

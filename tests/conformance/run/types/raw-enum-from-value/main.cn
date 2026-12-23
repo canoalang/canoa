@@ -1,0 +1,19 @@
+// `E.from` as a value (types 10.6).
+enum Code: int { Ok = 200, Missing = 404 }
+enum Side: string { Left = "l", Right = "r" }
+type Reader = { read: (x: string) => Side? }
+
+fn apply(f: (x: int) => Code?, x: int): Code? {
+  return f(x)
+}
+
+export fn main() {
+  const f = Code.from
+  print(`${f(200)} ${f(1)}`)
+  const g: (x: int) => Code? = Code.from
+  print(g(404))
+  print(apply(Code.from, 404))
+  const reader: Reader = { read: Side.from }
+  print(`${reader.read("l")} ${reader.read("x")}`)
+  print(["r", "q"].map(Side.from))
+}
