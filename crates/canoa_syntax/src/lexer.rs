@@ -1,6 +1,6 @@
 //! The lexer (`language/grammar.md`, sections 2 and 3): any text becomes tokens that tile it.
 
-use canoa_base::{Diagnostic, Fix, Span};
+use canoa_base::{Diagnostic, Fix, Severity, Span};
 use unicode_ident::{is_xid_continue, is_xid_start};
 
 use crate::diag::*;
@@ -50,7 +50,8 @@ pub(crate) fn lex(text: &str) -> Lexed {
             debug_assert!(false, "the lexer consumes text at {start}");
             lexer.pos += lexer.peek().map_or(1, char::len_utf8);
         }
-        if lexer.errors.len() > errors {
+        let mut found = lexer.errors[errors..].iter();
+        if found.any(|found| found.severity == Severity::Error) {
             lexer.error_tokens.push(lexer.kinds.len() as u32);
         }
         lexer.note_token(kind, closing_template);

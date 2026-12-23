@@ -467,6 +467,25 @@ fn fix_rechecks_nested_forms_and_is_idempotent() {
 }
 
 #[test]
+fn a_fix_of_a_shorthand_field_keeps_the_field() {
+    let source = "enum Color { Red, Blue }\nexport fn main() { print({ NaN, Red }) }\n";
+    let dir = project(
+        "fix-shorthand",
+        &[
+            ("canoa.json", r#"{"targets":{"ts":{"platform":"node"}}}"#),
+            ("src/main.cn", source),
+        ],
+    );
+    let fixed = canoa(&dir, &["fix"]);
+    assert_eq!(fixed.status, Some(0), "{}", fixed.stderr);
+    let result = text(&dir.join("src/main.cn"));
+    assert!(
+        result.contains("{ NaN: float.NaN, Red: Color.Red }"),
+        "{result}"
+    );
+}
+
+#[test]
 fn fix_respects_operands_and_reports_the_last_check_as_json() {
     let dir = project(
         "fix-files",
