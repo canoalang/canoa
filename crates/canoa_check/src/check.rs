@@ -6928,7 +6928,6 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             self.diagnostics.push(error);
         }
     }
-    /// The alias that the file sees by `name`.
     /// The declaration of a type that a file names, not a builtin one.
     fn type_named(&self, name: Symbol) -> Option<DefId> {
         self.sigs

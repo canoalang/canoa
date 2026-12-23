@@ -328,9 +328,8 @@ impl<'a> Builder<'a> {
         self.syn.kind(node)
     }
 
-    /// The first token of `kind` that belongs to the node and to no child.
-    /// The first token of a kind. A word reserved for later is read as the name where a node has no other
-    /// identifier (grammar 3.4, rule 3).
+    /// The first token of `kind` that belongs to the node and to no child. A word reserved for later is read as the
+    /// name where a node has no other identifier (grammar 3.4, rule 3).
     fn token(&self, node: NodeId, kind: K) -> Option<u32> {
         let elems = self.syn.elems(node);
         let find = |fits: &dyn Fn(K) -> bool| {
