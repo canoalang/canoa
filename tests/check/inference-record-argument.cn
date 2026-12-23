@@ -1,0 +1,14 @@
+// A part of a record literal that has no type of its own is the error of that part, also when the
+// literal is the argument of a type parameter (types-and-checking 6.4, step 7).
+
+fn keep<T>(x: T): T {
+  return x
+}
+
+export fn main() {
+  _ = keep({ a: null, b: 1 }) //~ null-no-type
+  _ = keep({ a: [], b: 1 }) //~ empty-array-no-type
+  _ = keep({ a: { b: .Up }, c: 1 }) //~ variant-no-type
+  _ = keep([{ a: [.Up] }]) //~ variant-no-type
+  _ = keep({ a: (x) => 1, b: 1 }) //~ lambda-parameter-type
+}

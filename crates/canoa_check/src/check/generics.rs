@@ -626,6 +626,18 @@ impl BodyCheck<'_, '_> {
         }
     }
 
+    fn holds_error(&self, ty: TypeId) -> bool {
+        let ty = self.table.signature(ty);
+        let mut pending = vec![&ty];
+        while let Some(ty) = pending.pop() {
+            if matches!(ty, crate::resolve::Ty::Error) {
+                return true;
+            }
+            pending.extend(crate::resolve::parts(ty));
+        }
+        false
+    }
+
     pub(super) fn instantiate_call(
         &mut self,
         callee: ExprId,
@@ -991,14 +1003,8 @@ impl BodyCheck<'_, '_> {
         let only_encodes = matches!(key, Some("json.encode" | "http.response.json"));
         let error = self.table.put(TypeData::Error);
         // The expected type, or a type in the declaration, has an error of its own.
-        let mut written = vec![self.table.signature(ty)];
-        written.extend(expected.map(|ty| self.table.signature(ty)));
-        let mut pending: Vec<_> = written.iter().collect();
-        let mut wrong_type = false;
-        while let Some(ty) = pending.pop() {
-            wrong_type |= matches!(ty, crate::resolve::Ty::Error);
-            pending.extend(crate::resolve::parts(ty));
-        }
+        let wrong_type =
+            self.holds_error(ty) || expected.is_some_and(|expected| self.holds_error(expected));
         let arguments: Vec<_> = bindings
             .into_iter()
             .enumerate()
@@ -1150,9 +1156,8 @@ impl BodyCheck<'_, '_> {
         if let TypeData::Fn { params, .. } = self.table.values[instantiated].clone() {
             for (argument, expected) in args.iter().zip(params.iter()) {
                 let value = arg_expr(argument);
-                if self.typing.record_arguments[value.index()]
-                    && !matches!(self.table.values[*expected], TypeData::Error)
-                {
+                // A part without a type has its own diagnostic, and an expected `{error}` would remove it.
+                if self.typing.record_arguments[value.index()] && !self.holds_error(*expected) {
                     let actual = self.value(value, Some(*expected));
                     checked_arguments.insert(value, actual);
                 }
