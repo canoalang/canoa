@@ -241,6 +241,11 @@ function cn_mul(a, b) {
 }
 /** NUM5 requires the entire decimal text. Normalize negative zero to the one integer zero. */
 export function cn_parseInt(text) {
+    if (cn_bun) {
+        // There a part of `split` is a view of the text: `charCodeAt` copies it first, and a regular expression does not.
+        const n = /^-?[0-9]+$/.test(text) ? Number(text) : NaN;
+        return Number.isSafeInteger(n) ? n + 0 : undefined;
+    }
     const length = text.length;
     const start = text.charCodeAt(0) === 45 ? 1 : 0;
     if (start === length)
