@@ -1,0 +1,53 @@
+// A lambda that builds a record, calls a function or decodes a text whose default value reads module
+// state: on Swift it belongs to the main actor, as the default does.
+import * as json from "std:json"
+import { Far } from "./stamp"
+
+type Stamp = { n: int = next() }
+let made = 0
+
+fn next(): int {
+  made += 1
+  return made
+}
+
+fn opt(a: int = next()): int {
+  return a
+}
+
+fn twice(f: () => int): int {
+  return f() + f()
+}
+
+export fn main() {
+  const field = () => {
+    const s: Stamp = {}
+    print(s.n)
+  }
+  field()
+  field()
+  const param = () => opt()
+  print(param())
+  print(twice(param))
+  const text = () => {
+    print(json.decode<Stamp>("{}"))
+  }
+  text()
+  text()
+  const far = () => {
+    const f: Far = {}
+    return f.n * 100
+  }
+  print(twice(far))
+  const outer = () => {
+    const inner = () => {
+      const s: Stamp = {}
+      return s.n
+    }
+    return twice(inner)
+  }
+  print(outer())
+  print(["a", "b"].map((x) => `${x}${opt()}`))
+  const free = (x: int) => x + 1
+  print(free(1))
+}

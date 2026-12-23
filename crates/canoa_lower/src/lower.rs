@@ -771,6 +771,7 @@ pub(crate) fn lower(
         });
     }
     ctx.finish_json();
+    crate::cleanup::isolate_lambdas(&mut ctx.out);
     // The probe reads the liveness of the plain form, so both builds of TEST7 probe the same bindings.
     let probes = options.probe.then(|| ctx.mark_probes());
     ctx.finish_formats();
