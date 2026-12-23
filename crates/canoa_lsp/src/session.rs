@@ -163,6 +163,12 @@ impl Session {
                     | "textDocument/documentSymbol"
                     | "textDocument/formatting"
                     | "textDocument/codeAction"
+                    | "textDocument/references"
+                    | "textDocument/documentHighlight"
+                    | "textDocument/prepareRename"
+                    | "textDocument/rename"
+                    | "textDocument/semanticTokens/full"
+                    | "textDocument/inlayHint"
             )
         {
             return Ok((self.control.handle(input), None));
@@ -296,6 +302,18 @@ impl Session {
                     }
                 }
             }
+            // A file of a package has references in each open project that uses the package.
+            if matches!(method, "textDocument/references" | "textDocument/rename") {
+                for (other_key, other) in &mut self.roots {
+                    if *other_key != key && !other.server.loose && other.server.path(uri).is_some()
+                    {
+                        other.server.dependent = true;
+                        let answer = other.server.handle(input.clone());
+                        other.server.dependent = false;
+                        crate::names::merge(&mut messages, answer);
+                    }
+                }
+            }
             if method == "textDocument/didSave" {
                 for root_key in &self.order {
                     let root = &self.roots[root_key];
@@ -379,17 +397,19 @@ impl Session {
                 root.dirty = true;
                 output.extend(root.server.diagnostic_refresh(true));
             }
-            if let Some(result) = root.job.as_ref().and_then(|job| job.poll()) {
+            if let Some((result, copies)) = root.job.as_ref().and_then(|job| job.poll()) {
                 let job = root.job.take().expect("job was polled");
                 let current = root.server.workspace.snapshot();
                 if Arc::ptr_eq(&current, &job.snapshot) {
                     let previous = root.server.diagnostics();
                     root.server.tier2 = Some((current, result));
+                    root.server.copies = copies;
                     if previous != root.server.diagnostics() {
                         output.extend(root.server.diagnostic_refresh(true));
                     } else {
                         output.extend(root.server.project_error_message());
                     }
+                    output.extend(root.server.view_refresh());
                 } else {
                     root.dirty = true;
                 }
@@ -450,6 +470,17 @@ impl Session {
                 .set_text("canoa.json", Arc::from(r#"{"src":""}"#));
         } else {
             refresh(&mut root)?;
+            // The editor already has other files open, with texts that the disk may not have.
+            for (uri, key) in &self.documents {
+                let owner = &self.roots[key].server;
+                if let Some(path) = owner.path(uri)
+                    && let Some(version) = owner.open.get(&path)
+                    && root.server.path(uri).is_some()
+                {
+                    let text = owner.text(&path);
+                    root.server.handle(json!({"method":"textDocument/didOpen","params":{"textDocument":{"uri":uri,"version":version,"text":&*text}}}));
+                }
+            }
         }
         self.order.push(uri.clone());
         self.roots.insert(uri, root);

@@ -3,6 +3,7 @@ mod actions;
 mod engine;
 mod foreign;
 mod jobs;
+mod names;
 mod service;
 mod session;
 pub use service::run as run_service;
@@ -33,8 +34,14 @@ pub struct Server {
     shutdown: bool,
     pull_diagnostics: bool,
     refresh_support: bool,
+    client: names::Client,
+    /// The request is about a file of a package that this one uses: a rename can then change that file (section
+    /// 3.10, rule 9).
+    dependent: bool,
     refresh_id: u64,
     tier2: Option<TierDiagnostics>,
+    /// The copies of the files of `tier2`.
+    copies: Vec<canoa_project::CopyEntry>,
     stage_b: Option<TierDiagnostics>,
     diagnostic_results: BTreeMap<String, (u64, Value)>,
     project_message: Option<String>,
@@ -56,8 +63,11 @@ impl Default for Server {
             shutdown: false,
             pull_diagnostics: false,
             refresh_support: false,
+            client: names::Client::default(),
+            dependent: false,
             refresh_id: 0,
             tier2: None,
+            copies: Vec::new(),
             stage_b: None,
             diagnostic_results: BTreeMap::new(),
             project_message: None,
@@ -118,6 +128,13 @@ impl Server {
         let relative = session::relative(&root, &target);
         self.disk.contains_key(&relative).then_some(relative)
     }
+    /// The current text of an open file.
+    fn text(&self, path: &str) -> Arc<str> {
+        let mut fork = self.workspace.fork();
+        let snapshot = fork.snapshot();
+        let file = snapshot.file(path);
+        file.map_or_else(|| Arc::from(""), |file| snapshot.text(file))
+    }
     fn uri(&self, path: &str) -> String {
         if self.loose && path == "loose.cn" {
             return self.root.clone();
@@ -170,8 +187,11 @@ impl Server {
                 .as_bool()
                 .unwrap_or(false);
             self.initialized = true;
+            self.client = names::Client::new(&p["capabilities"]);
+            let mut capabilities = json!({"positionEncoding":if self.encoding==Encoding::Utf8 {"utf-8"} else {"utf-16"},"textDocumentSync":{"openClose":true,"change":1,"save":{"includeText":false}},"completionProvider":{"triggerCharacters":[".","\""],"resolveProvider":true},"diagnosticProvider":{"identifier":"canoa","interFileDependencies":true,"workspaceDiagnostics":false},"signatureHelpProvider":{"triggerCharacters":["(",","],"retriggerCharacters":[")"]},"documentSymbolProvider":true,"codeActionProvider":{"codeActionKinds":["quickfix","source.fixAll.canoa"]},"hoverProvider":true,"definitionProvider":true,"documentFormattingProvider":true});
+            self.client.provide(&mut capabilities);
             return vec![response(
-                json!({"capabilities":{"positionEncoding":if self.encoding==Encoding::Utf8 {"utf-8"} else {"utf-16"},"textDocumentSync":{"openClose":true,"change":1,"save":{"includeText":false}},"completionProvider":{"triggerCharacters":[".","\""],"resolveProvider":true},"diagnosticProvider":{"identifier":"canoa","interFileDependencies":true,"workspaceDiagnostics":false},"signatureHelpProvider":{"triggerCharacters":["(",","],"retriggerCharacters":[")"]},"documentSymbolProvider":true,"codeActionProvider":{"codeActionKinds":["quickfix","source.fixAll.canoa"]},"hoverProvider":true,"definitionProvider":true,"documentFormattingProvider":true},"serverInfo":{"name":"canoa","version":env!("CARGO_PKG_VERSION")}}),
+                json!({"capabilities":capabilities,"serverInfo":{"name":"canoa","version":env!("CARGO_PKG_VERSION")}}),
             )];
         }
         if method == "initialize" {
@@ -325,6 +345,12 @@ impl Server {
                 | "textDocument/documentSymbol"
                 | "textDocument/formatting"
                 | "textDocument/codeAction"
+                | "textDocument/references"
+                | "textDocument/documentHighlight"
+                | "textDocument/prepareRename"
+                | "textDocument/rename"
+                | "textDocument/semanticTokens/full"
+                | "textDocument/inlayHint"
         ) {
             return if id.is_some() {
                 vec![error(-32601, "Method not found")]
@@ -389,6 +415,28 @@ impl Server {
                     })
                     .unwrap_or_else(|| json!([])),
             )];
+        }
+        if matches!(
+            method,
+            "textDocument/semanticTokens/full" | "textDocument/inlayHint"
+        ) {
+            let whole = method == "textDocument/semanticTokens/full";
+            let start = offset(&text, &p["range"]["start"], self.encoding);
+            let end = offset(&text, &p["range"]["end"], self.encoding);
+            if !whole && (start.is_none() || end < start) {
+                return vec![error(-32602, "Invalid range")];
+            }
+            let built = build(&snapshot);
+            let result = (built.files.iter())
+                .find(|result| result.file == file)
+                .filter(|_| !self.loose);
+            return vec![response(match (result, start.zip(end)) {
+                (Some(result), _) if whole => self.semantic_tokens(&snapshot, &built, result),
+                (Some(result), Some((start, end))) => {
+                    self.inlay_hints(&snapshot, &built, result, Span::new(start, end))
+                }
+                _ => Value::Null,
+            })];
         }
         let Some(offset) = offset(&text, &p["position"], self.encoding) else {
             return vec![error(-32602, "Invalid document position")];
@@ -466,7 +514,20 @@ impl Server {
                 let locations: Vec<_> = canoa_ide::definition(&snapshot, &built, result, offset).into_iter().map(|(file, span)| json!({"uri":self.uri(snapshot.path(file)),"range":range(&snapshot.text(file),span,self.encoding)})).collect();
                 if locations.is_empty() { Value::Null } else { json!(locations) }
             }
-            _ => return vec![error(-32601,"Method not found")],
+            "textDocument/references" => self.references(&snapshot, &built, result, offset, p["context"]["includeDeclaration"] != false),
+            "textDocument/documentHighlight" => self.highlights(&snapshot, &built, result, offset),
+            _ => {
+                let answer = if method == "textDocument/prepareRename" {
+                    self.prepare_rename(&snapshot, &built, result, offset)
+                } else {
+                    let new = p["newName"].as_str().unwrap_or_default();
+                    self.rename(&snapshot, &built, result, offset, new)
+                };
+                match answer {
+                    Ok(answer) => answer,
+                    Err(message) => return vec![json!({"jsonrpc":"2.0","id":id,"error":{"code":names::REQUEST_FAILED,"message":message}})],
+                }
+            }
         };
         vec![response(result)]
     }
@@ -537,6 +598,11 @@ impl Server {
         }).collect::<Vec<_>>())
     }
 
+    fn refresh_name(&self) -> String {
+        let root = canoa_project::fnv1a64(self.root.as_bytes());
+        format!("canoa/refresh/{}/{root:016x}", self.refresh_id)
+    }
+
     /// The messages after a change of the diagnostics. Only the end of a job sends
     /// `workspace/diagnostic/refresh` (section 2.6, rule 7); a sync event sends none.
     fn diagnostic_refresh(&mut self, refresh: bool) -> Vec<Value> {
@@ -544,7 +610,7 @@ impl Server {
             if self.refresh_support && refresh {
                 self.refresh_id += 1;
                 vec![
-                    json!({"jsonrpc":"2.0","id":format!("canoa/refresh/{}/{:016x}",self.refresh_id,canoa_project::fnv1a64(self.root.as_bytes())),"method":"workspace/diagnostic/refresh"}),
+                    json!({"jsonrpc":"2.0","id":self.refresh_name(),"method":"workspace/diagnostic/refresh"}),
                 ]
             } else {
                 Vec::new()
@@ -606,7 +672,11 @@ fn empty_result(method: &str) -> Value {
         "textDocument/completion"
         | "textDocument/documentSymbol"
         | "textDocument/formatting"
-        | "textDocument/codeAction" => json!([]),
+        | "textDocument/codeAction"
+        | "textDocument/references"
+        | "textDocument/documentHighlight"
+        | "textDocument/inlayHint" => json!([]),
+        "textDocument/semanticTokens/full" => json!({"data":[]}),
         "textDocument/diagnostic" => json!({"kind":"full","items":[]}),
         _ => Value::Null,
     }

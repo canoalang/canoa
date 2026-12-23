@@ -57,9 +57,35 @@ fn initialize_without_utf8_answers_utf16() {
                 "workspaceDiagnostics": false
               },
               "documentFormattingProvider": true,
+              "documentHighlightProvider": true,
               "documentSymbolProvider": true,
               "hoverProvider": true,
+              "inlayHintProvider": true,
               "positionEncoding": "utf-16",
+              "referencesProvider": true,
+              "renameProvider": true,
+              "semanticTokensProvider": {
+                "full": true,
+                "legend": {
+                  "tokenModifiers": [
+                    "declaration",
+                    "readonly",
+                    "defaultLibrary"
+                  ],
+                  "tokenTypes": [
+                    "namespace",
+                    "type",
+                    "enum",
+                    "typeParameter",
+                    "parameter",
+                    "variable",
+                    "property",
+                    "enumMember",
+                    "function",
+                    "method"
+                  ]
+                }
+              },
               "signatureHelpProvider": {
                 "retriggerCharacters": [
                   ")"
@@ -134,7 +160,7 @@ fn a_request_after_shutdown_is_invalid() {
 fn an_unknown_method() {
     let mut scene = Scene::new(&[("canoa.json", PROJECT)]);
     scene.notify("canoa/unknown", json!({}));
-    let answer = scene.request("textDocument/references", json!({}));
+    let answer = scene.request("textDocument/unknown", json!({}));
     expect![[r#"
         {
           "error": {
