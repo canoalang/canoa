@@ -1,0 +1,70 @@
+// Lists of module state with plain elements: one access at a time, and accesses that last (rust.md, section 5.7).
+let values: int[] = []
+let primes = [2, 3, 5]
+let order: int[] = [2, 0, 1]
+let marks: bool[] = []
+let letters = ['a', 'b']
+let gaps: (int?)[] = []
+let wide: i32[] = []
+let kept: int[] = [1, 2, 3]
+let empty: int[] = []
+
+fn add(n: int) {
+  values.push(n)
+  values[values.length - 1] += 1
+}
+
+fn next(): int {
+  values.push(100)
+  return values.length
+}
+
+fn grow(&list: int[]) {
+  list.push(9)
+}
+
+fn sum(list: int[]): int {
+  let total = 0
+  for (const v of list) { total += v }
+  return total
+}
+
+export fn main() {
+  for (const i of 0..<5) { add(i * 2) }
+  values[order[0]] = primes[order[1]] + values[primes[0]]
+  print(values)
+  // The value comes before the borrow of the list.
+  values[0] = next()
+  values.push(next())
+  print(values)
+  // The loop reads the list as it was.
+  for (const v of values) { if (v > 50) { values.push(v + 1) } }
+  print(values.length)
+  marks.push(true)
+  marks.push(!marks[0])
+  print(marks)
+  letters.push('c')
+  letters[0] = 'z'
+  print(letters)
+  gaps.push(null)
+  gaps.push(4)
+  gaps[0] = gaps[1]
+  gaps.push(null)
+  print(gaps)
+  wide.push(7)
+  wide[0] = wide[0] * wide[0]
+  print(wide[0])
+  // These uses borrow the list for longer than one access.
+  grow(&kept)
+  kept.push(4)
+  kept[0] = kept[1] + kept.length
+  print(`${sum(kept)} ${kept.indexOf(9)} ${kept}`)
+  const copy = kept
+  kept = [5]
+  kept.push(6)
+  print(`${copy} ${kept}`)
+  print(empty.length)
+  empty = primes
+  empty.push(7)
+  print(`${empty} ${primes}`)
+}
