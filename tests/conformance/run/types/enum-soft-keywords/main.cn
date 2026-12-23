@@ -1,0 +1,21 @@
+// A variant may have the name of a word that Kotlin reads as a keyword at the start of a member.
+enum Word { init, constructor, companion, open, data, inner, sealed, annotation, value, internal, override, abstract, final, lateinit, vararg, noinline, crossinline, reified, operator, infix, inline, external, suspend, tailrec, expect, actual, by, get, set, field, where, dynamic, file, property, receiver, param, setparam, delegate, out, context }
+enum Last { init }
+
+fn first(w: Word): bool {
+  return match (w) {
+    .init => true,
+    .constructor => true,
+    _ => false,
+  }
+}
+
+export fn main() {
+  print(Last.init)
+  let n = 0
+  for (const w of [Word.init, Word.constructor, Word.companion, Word.open, Word.data, Word.inner, Word.sealed, Word.annotation, Word.value, Word.internal, Word.override, Word.abstract, Word.final, Word.lateinit, Word.vararg, Word.noinline, Word.crossinline, Word.reified, Word.operator, Word.infix, Word.inline, Word.external, Word.suspend, Word.tailrec, Word.expect, Word.actual, Word.by, Word.get, Word.set, Word.field, Word.where, Word.dynamic, Word.file, Word.property, Word.receiver, Word.param, Word.setparam, Word.delegate, Word.out, Word.context]) {
+    if (first(w)) { n += 1 }
+    print(w)
+  }
+  print(n)
+}

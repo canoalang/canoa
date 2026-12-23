@@ -1214,7 +1214,13 @@ impl Printer<'_> {
                             ));
                         }
                     } else {
-                        w.text(&spell(&variant.name));
+                        // Without the backticks, these two words start another member (section 3.4).
+                        let entry = spell(&variant.name);
+                        if matches!(&*entry, "init" | "constructor") {
+                            w.text(&format!("`{entry}`"));
+                        } else {
+                            w.text(&entry);
+                        }
                         if let Some(value) = &variant.raw {
                             w.text(&format!("({})", literal(value)));
                         }

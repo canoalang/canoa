@@ -163,7 +163,7 @@ as break class continue do else false for fun if in interface is null object
 package return super this throw true try typealias typeof val var when while
 ```
 
-These are the hard keywords of Kotlin 2.2. The soft keywords and the modifier keywords (`by`, `catch`, `data`, `field`, `inline`, `open`, `value`, ...) are legal names in every place where the printer writes a name, so they take no backticks. A positional record construction writes no field name (section 7.10); a named argument of a construction takes the backticks too. kotlinc 2.4.10 compiled `` class Event(var `object`: String, var `when`: Long) ``, `` Event(`when` = 2L, `object` = "o") `` and `` e.`object` = "p" ``.
+These are the hard keywords of Kotlin 2.2. The soft keywords and the modifier keywords (`by`, `catch`, `data`, `field`, `inline`, `open`, `value`, ...) are legal names in every place where the printer writes a name, so they take no backticks. The entries `init` and `constructor` of an `enum class` are the exception: their declarations take them, because these words start another member there. A positional record construction writes no field name (section 7.10); a named argument of a construction takes the backticks too. kotlinc 2.4.10 compiled `` class Event(var `object`: String, var `when`: Long) ``, `` Event(`when` = 2L, `object` = "o") `` and `` e.`object` = "p" ``.
 
 The name of an import is the exception: kotlinc 2.4.21 accepts `` import app.a.`object` as `object` `` and then does not find `` `object` ``. So a module calls an imported name that is one of these words `cn_u_<name>` (`` import app.a.`object` as cn_u_object ``). (CD-kotlin-39)
 
