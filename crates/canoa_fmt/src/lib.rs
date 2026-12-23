@@ -90,7 +90,11 @@ impl Formatter<'_> {
                     K::TemplateText | K::StringLit | K::CharLit => text.replace("\r\n", "\n"),
                     _ => text.to_string(),
                 };
-                Doc::text(text)
+                if kind == K::LineComment {
+                    Doc::line_comment(text)
+                } else {
+                    Doc::text(text)
+                }
             }
         }
     }
@@ -103,8 +107,11 @@ impl Formatter<'_> {
             K::BinaryExpr => self.binary(id),
             K::CondExpr => {
                 let mut docs = Vec::new();
-                for &part in &parts {
-                    if matches!(self.kind(part), K::Question | K::Colon) {
+                for (index, &part) in parts.iter().enumerate() {
+                    if index > 0 && comment(self.kind(part)) {
+                        docs.extend(self.separator(parts[index - 1], part, kind));
+                        docs.push(self.part(part));
+                    } else if matches!(self.kind(part), K::Question | K::Colon) {
                         docs.push(Doc::line());
                         docs.push(self.part(part));
                         docs.push(Doc::text(" "));
@@ -117,6 +124,11 @@ impl Formatter<'_> {
                     docs.push(Doc::seq(tail).indent());
                 }
                 Doc::seq(docs).group()
+            }
+            K::CallExpr | K::MemberExpr if parts.iter().any(|&part| comment(self.kind(part))) => {
+                let mut tail = self.separator(parts[0], parts[1], kind);
+                tail.push(self.sequence(&parts[1..], kind));
+                Doc::seq(vec![self.part(parts[0]), Doc::seq(tail).indent()])
             }
             K::CallExpr => self
                 .chain(id)
@@ -153,12 +165,11 @@ impl Formatter<'_> {
         }
     }
     fn binary(&self, id: NodeId) -> Doc {
-        let parts = self.parts(id);
-        if parts.iter().any(|&part| comment(self.kind(part))) {
-            return self.sequence(&parts, K::BinaryExpr).group();
-        }
         let mut flattened = Vec::new();
         self.binary_parts(id, self.binary_level(id), &mut flattened);
+        if flattened.iter().any(|&part| comment(self.kind(part))) {
+            return self.sequence(&flattened, K::BinaryExpr).group();
+        }
         let mut docs = Vec::new();
         let mut tail = Vec::new();
         let mut index = 0;
@@ -614,7 +625,9 @@ impl Formatter<'_> {
         {
             return Vec::new();
         }
-        if right == K::Question && matches!(parent, K::OptionalType | K::FieldDecl | K::Param) {
+        if right == K::Question2 && parent == K::OptionalType
+            || right == K::Question && matches!(parent, K::OptionalType | K::FieldDecl | K::Param)
+        {
             return Vec::new();
         }
         if (right == K::LParen
@@ -1094,6 +1107,7 @@ fn weekly(user: User, project: Project, day: int, includeDone: bool): string {
     golden!(comment_4, "comment-4");
     golden!(comment_5, "comment-5");
     golden!(comment_6, "comment-6");
+    golden!(comment_operators, "comment-operators");
     golden!(comment_trailing, "comment-trailing");
     golden!(comment_own_line, "comment-own-line");
     golden!(comment_block_first, "comment-block-first");

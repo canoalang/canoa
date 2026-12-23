@@ -3,6 +3,8 @@
 #[derive(Clone)]
 pub(crate) enum Kind {
     Text(String),
+    /// The rest of the line belongs to the comment, so the next text starts a line.
+    LineComment(String),
     Break(&'static str),
     Hardline,
     IfBroken(&'static str),
@@ -29,6 +31,17 @@ impl Doc {
             kind: Kind::Text(text),
             width,
             first,
+        }
+    }
+    pub fn line_comment(text: String) -> Self {
+        let doc = Self::text(text);
+        let Kind::Text(text) = doc.kind else {
+            unreachable!("a text")
+        };
+        Self {
+            kind: Kind::LineComment(text),
+            width: None,
+            ..doc
         }
     }
     pub fn line() -> Self {
@@ -97,7 +110,7 @@ impl Doc {
     /// The column after the first line that the printer gives from `column`, and whether the line ends inside.
     fn first_line(&self, column: usize, broken: bool) -> (usize, bool) {
         match &self.kind {
-            Kind::Text(text) => (
+            Kind::Text(text) | Kind::LineComment(text) => (
                 column + text.split('\n').next().unwrap_or("").chars().count(),
                 text.contains('\n'),
             ),
@@ -161,6 +174,7 @@ pub(crate) fn print(doc: &Doc) -> String {
         text: String::new(),
         column: 0,
         pending_indent: None,
+        after_comment: None,
     };
     printer.doc(doc, 0, false, false, 0);
     while printer.text.ends_with([' ', '\n', '\r']) {
@@ -176,11 +190,19 @@ struct Printer {
     text: String,
     column: usize,
     pending_indent: Option<usize>,
+    /// The indent of a line comment that no line end follows yet.
+    after_comment: Option<usize>,
 }
 impl Printer {
     fn write(&mut self, text: &str) {
         if text.is_empty() {
             return;
+        }
+        if let Some(indent) = self.after_comment {
+            if text == " " {
+                return;
+            }
+            self.newline(indent);
         }
         if let Some(indent) = self.pending_indent.take() {
             self.text.extend(std::iter::repeat_n(' ', indent * 2));
@@ -194,6 +216,7 @@ impl Printer {
         };
     }
     fn newline(&mut self, indent: usize) {
+        self.after_comment = None;
         while self.text.ends_with(' ') {
             self.text.pop();
         }
@@ -212,6 +235,10 @@ impl Printer {
                 self.doc(chosen, indent, flat, force, following);
             }
             Kind::Text(text) => self.write(text),
+            Kind::LineComment(text) => {
+                self.write(text);
+                self.after_comment = Some(indent);
+            }
             Kind::Break(text) => {
                 if flat {
                     self.write(text);

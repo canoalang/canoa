@@ -1,0 +1,23 @@
+export fn main() {
+  const a = 1
+  const kind =
+    a == 1 // one
+      ? "x" // first
+      : "y" // second
+  const other =
+    a == 1
+      // own line
+      ? 1
+      : 2
+  const block = a == 1 /* b */ ? 1 /* c */ : 2
+  const list = [1] // start
+    .map((x) => x) // each
+    .filter((x) => x > 0).length // count
+  const power =
+    a ** 2 // two
+    ** 2
+  const both =
+    a == 1 // x
+    && a == 2 // y
+    || a == 3
+}
