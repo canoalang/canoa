@@ -436,10 +436,21 @@ impl Module<'_> {
         }
         match name {
             "String" => "::std::string::String",
-            "str" => "::std::primitive::str",
             "bool" => "::std::primitive::bool",
-            "i64" => "::std::primitive::i64",
+            "char" => "::std::primitive::char",
+            "str" => "::std::primitive::str",
+            "f32" => "::std::primitive::f32",
             "f64" => "::std::primitive::f64",
+            "i8" => "::std::primitive::i8",
+            "i16" => "::std::primitive::i16",
+            "i32" => "::std::primitive::i32",
+            "i64" => "::std::primitive::i64",
+            "isize" => "::std::primitive::isize",
+            "u8" => "::std::primitive::u8",
+            "u16" => "::std::primitive::u16",
+            "u32" => "::std::primitive::u32",
+            "u64" => "::std::primitive::u64",
+            "usize" => "::std::primitive::usize",
             _ => name,
         }
     }
@@ -1814,8 +1825,14 @@ impl Module<'_> {
             if let Some(raw) = raw {
                 let name = spell(&declaration.name);
                 let (result, argument) = match raw {
-                    canoa_ir::RawKind::String => ("&'static str", "&str"),
-                    canoa_ir::RawKind::Int => ("i64", "i64"),
+                    canoa_ir::RawKind::String => {
+                        let text = self.native_type("str");
+                        (format!("&'static {text}"), format!("&{text}"))
+                    }
+                    canoa_ir::RawKind::Int => {
+                        let whole = self.native_type("i64");
+                        (whole.to_owned(), whole.to_owned())
+                    }
                 };
                 w.newline();
                 self.guard(w);
@@ -3519,7 +3536,25 @@ impl<'a> Body<'a> {
                 canoa_ir::Step::Index { index, .. } => {
                     let mut w = CodeWriter::new(UNIT);
                     self.expr(&mut w, index, At::Any, Want::Natural);
-                    text.push_str(&format!("[({}) as usize]", w.finish("".into()).text));
+                    text.push_str(&format!(
+                        "[({}) as {}]",
+                        w.finish("".into()).text,
+                        self.m.native_type("usize")
+                    ));
+                    ty = self.m.ir.projected_type(ty, std::slice::from_ref(step));
+                    view = false;
+                }
+                canoa_ir::Step::Entry { key } => {
+                    let mut w = CodeWriter::new(UNIT);
+                    self.expr(&mut w, key, At::Any, Want::Owned);
+                    text = format!(
+                        "{}({text}.get_mut(&({})))",
+                        self.rt("unwrap"),
+                        w.finish("".into()).text
+                    );
+                    if position + 1 == place.steps.len() {
+                        text = format!("(*{text})");
+                    }
                     ty = self.m.ir.projected_type(ty, std::slice::from_ref(step));
                     view = false;
                 }
@@ -3655,7 +3690,9 @@ impl<'a> Body<'a> {
                     );
                     (form, true)
                 }
-                canoa_ir::Step::Cell | canoa_ir::Step::Index { .. } => return None,
+                canoa_ir::Step::Cell
+                | canoa_ir::Step::Index { .. }
+                | canoa_ir::Step::Entry { .. } => return None,
             };
             ty = next;
         }
@@ -3954,6 +3991,7 @@ impl<'a> Body<'a> {
                     (self.ty(declared), step),
                     (Type::Optional(_), canoa_ir::Step::Unwrap { .. })
                         | (Type::Array(_), canoa_ir::Step::Index { .. })
+                        | (Type::Map(..), canoa_ir::Step::Entry { .. })
                         | (Type::Tuple(_), canoa_ir::Step::Elem(_))
                         | (Type::Shape { .. }, canoa_ir::Step::Field(_))
                 )
@@ -4935,10 +4973,10 @@ impl<'a> Body<'a> {
     }
 
     /// `e as i64` or `e as f64`.
-    fn cast(&self, w: &mut CodeWriter, e: &Expr, ty: &str) {
+    fn cast(&self, w: &mut CodeWriter, e: &Expr, ty: &'static str) {
         self.expr(w, e, At::Operand, Want::Natural);
         w.text(" as ");
-        w.text(ty);
+        w.text(self.m.native_type(ty));
     }
 
     /// The operators of `numbers-and-text.md`, sections 6.1, 6.2 and 8.5.
@@ -5044,7 +5082,7 @@ impl<'a> Body<'a> {
     }
 
     /// `e as ty`, or `e` alone when it has that native type (section 6, rule 8).
-    fn convert(&self, w: &mut CodeWriter, e: &Expr, ty: &str) {
+    fn convert(&self, w: &mut CodeWriter, e: &Expr, ty: &'static str) {
         if self.number_type(e.ty) == ty {
             self.expr(w, e, At::Any, Want::Natural);
         } else {
@@ -5654,7 +5692,7 @@ impl<'a> Body<'a> {
                         w.text(if index == 0 { "" } else { ", " });
                         self.cast(w, arg(call, index), "f64");
                     }
-                    return w.text(") as f32");
+                    return w.text(&format!(") as {}", self.m.native_type("f32")));
                 }
                 _ => {}
             }
@@ -5920,7 +5958,10 @@ impl<'a> Body<'a> {
                 }
                 w.text(")");
                 if key != Intrinsic::ArrayIncludes {
-                    w.text(".map(|cn_i| cn_i as i64)");
+                    w.text(&format!(
+                        ".map(|cn_i| cn_i as {})",
+                        self.m.native_type("i64")
+                    ));
                 }
             }
             Intrinsic::ArrayFirst | Intrinsic::ArrayLast => {
@@ -6058,14 +6099,15 @@ impl<'a> Body<'a> {
             Intrinsic::ArrayLength => {
                 if let ExprKind::Use { place, .. } = &arg(call, 0).kind
                     && place.steps.is_empty()
-                    && let Some(text) =
-                        self.one_access(place, &[], "read", |list| format!("{list}.len() as i64"))
+                    && let Some(text) = self.one_access(place, &[], "read", |list| {
+                        format!("{list}.len() as {}", self.m.native_type("i64"))
+                    })
                 {
                     return w.text(&text);
                 }
                 w.text("(");
                 self.expr(w, arg(call, 0), At::Any, Want::View);
-                w.text(").len() as i64");
+                w.text(&format!(").len() as {}", self.m.native_type("i64")));
             }
             Intrinsic::MapConstruct => {
                 w.text(&self.rt("CnMap::new()"));
@@ -6469,16 +6511,23 @@ impl<'a> Body<'a> {
                 self.call_form(w, &self.rt(function), &[value]);
             }
             Intrinsic::IntConstruct if self.number_type(arg(call, 0).ty) != "i64" => {
-                self.call_form(w, "i64::from", &[arg(call, 0)]);
+                self.call_form(
+                    w,
+                    &format!("{}::from", self.m.native_type("i64")),
+                    &[arg(call, 0)],
+                );
             }
             Intrinsic::IntConstruct => self.expr(w, arg(call, 0), At::Any, Want::Natural),
             Intrinsic::FixedConstruct | Intrinsic::FixedWrap => {
                 let value = arg(call, 0);
                 let ty = self.number_type(result);
                 if call.fit_test {
-                    self.call_form(w, &self.rt(&format!("fit::<{ty}, _>")), &[value]);
+                    let name = self.m.native_type(ty);
+                    self.call_form(w, &self.rt(&format!("fit::<{name}, _>")), &[value]);
                 } else if ty == "f32" && self.is_whole(value) {
-                    self.cast(w, value, "f64 as f32");
+                    self.cast(w, value, "f64");
+                    w.text(" as ");
+                    w.text(self.m.native_type("f32"));
                 } else {
                     self.convert(w, value, ty);
                 }
@@ -6499,8 +6548,8 @@ impl<'a> Body<'a> {
             // spec gap: the IR has no node for the conversion of an `int` to a `float` (row "`int` to
             // `float`" of section 6.1); `float(x)` of an `int` is that conversion.
             Intrinsic::FloatConstruct => self.convert(w, arg(call, 0), "f64"),
-            Intrinsic::FloatNaN => w.text("f64::NAN"),
-            Intrinsic::FloatInfinity => w.text("f64::INFINITY"),
+            Intrinsic::FloatNaN => w.text(&format!("{}::NAN", self.m.native_type("f64"))),
+            Intrinsic::FloatInfinity => w.text(&format!("{}::INFINITY", self.m.native_type("f64"))),
             Intrinsic::MathFloor => self.to_int(w, arg(call, 0), "floor"),
             Intrinsic::MathCeil => self.to_int(w, arg(call, 0), "ceil"),
             Intrinsic::MathTrunc => self.to_int(w, arg(call, 0), "trunc"),

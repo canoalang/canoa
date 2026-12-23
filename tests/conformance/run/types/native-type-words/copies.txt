@@ -1,0 +1,4 @@
+main.cn:14:66  copy  param-stored  one string  x.name
+main.cn:14:74  copy  param-stored  one out  x
+main.cn:22:10  copy  cannot-move  one out  wide([{ name: "a", parts: [{ name: "b", ...
+3 copies: cannot-move 1, param-stored 2

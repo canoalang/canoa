@@ -112,14 +112,14 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | [targets/typescript.md](targets/typescript.md#20-index-of-the-chapter-decisions) | `CD-ts-n` | 59 |
 | [targets/rust.md](targets/rust.md#17-chapter-decisions) | `CD-rust-n` | 28 |
 | [targets/swift.md](targets/swift.md#17-chapter-decisions) | `CD-swift-n` | 42 |
-| [targets/kotlin.md](targets/kotlin.md#17-index-of-the-chapter-decisions) | `CD-kotlin-n` | 34 |
+| [targets/kotlin.md](targets/kotlin.md#17-index-of-the-chapter-decisions) | `CD-kotlin-n` | 35 |
 | [toolchain/architecture.md](toolchain/architecture.md#21-index-of-the-chapter-decisions) | `CD-architecture-n` | 69 |
 | [toolchain/ir.md](toolchain/ir.md#15-index-of-the-chapter-decisions) | `CD-ir-n` | 47 |
 | [toolchain/cli-and-projects.md](toolchain/cli-and-projects.md#17-chapter-decisions) | `CD-cli-n` | 52 |
 | [toolchain/editors-and-lsp.md](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems) | `CD-editors-n` | 61 |
 | [toolchain/npm-and-vite.md](toolchain/npm-and-vite.md#14-chapter-decisions) | `CD-npm-n` | 48 |
 | [toolchain/testing.md](toolchain/testing.md#16-chapter-decisions) | `CD-testing-n` | 58 |
-| Total | | 933 |
+| Total | | 934 |
 
 ### language/tour.md
 
@@ -788,7 +788,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 ### targets/kotlin.md
 
-34 chapter decisions, `CD-kotlin-n`. Full rules: [targets/kotlin.md, "17. Index of the chapter decisions"](targets/kotlin.md#17-index-of-the-chapter-decisions).
+35 chapter decisions, `CD-kotlin-n`. Full rules: [targets/kotlin.md, "17. Index of the chapter decisions"](targets/kotlin.md#17-index-of-the-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -829,6 +829,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-kotlin-36 | 5.1 | A property whose accessor has the JVM name of another accessor or of a member function of its class is a `@JvmField var` |
 | CD-kotlin-37 | 7.9 | A template as a value whose parts are texts and variables builds its text in the buffer of `cnText` ... |
 | CD-kotlin-38 | 15.4 | A temporary whose first value has a list class has that class. |
+| CD-kotlin-39 | 3.4 | A module calls an imported name that is a hard keyword of Kotlin `cn_u_<name>`, by an import with `as` |
 
 ### toolchain/architecture.md
 

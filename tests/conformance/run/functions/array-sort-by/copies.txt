@@ -12,5 +12,4 @@ main.cn:69:3  copy  copy-in-out  a list of string  names.sortBy((n) => n)
 main.cn:69:23  copy  cannot-move  one string  n
 main.cn:79:32  copy  param-stored  one string?  a
 main.cn:79:41  copy  param-stored  one string?  b
-main.cn:97:3  copy  cannot-move  one int[]?  table
-15 copies: used-later 1, cannot-move 5, param-stored 6, copy-in-out 3
+14 copies: used-later 1, cannot-move 4, param-stored 6, copy-in-out 3

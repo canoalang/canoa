@@ -1,0 +1,6 @@
+5 1 { value: 7, rest: [1, 5, 3] }
+3.5
+7 { bits: [3, 4] }
+[{ name: "b", parts: [] }]
+High 3 1 . 97
+NaN 1.50 3

@@ -1730,6 +1730,7 @@ cn_rt::print(|cn_o| ...);  // the last use of `head`
 | `a + b` in index position | `Checked` | `cn_rt::idx_checked_add(a, b)` |
 | `xs[i]` | (index) | `xs[i as usize]`; `xs[0]` for a literal |
 | `xs[i] = v` | (index) | `xs[i as usize] = v';` |
+| `m.get(k)!` as a place that changes (TYP5) | (entry) | `cn_rt::unwrap(m.get_mut(&k))`, and as a whole `&` argument or receiver `(*cn_rt::unwrap(m.get_mut(&k)))` |
 | `a.div(b)` | `zero_test` | `cn_rt::int_div(a, b)` |
 | `a.div(2)` | no `zero_test` (a literal other than 0) | `(a / 2i64)` |
 | `a % b` | `zero_test` | `cn_rt::int_rem(a, b)` |

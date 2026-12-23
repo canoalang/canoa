@@ -577,6 +577,8 @@ fn kotlin_type_in(ir: &FileIr, ty: &Type, parameters: &[canoa_ir::TypeParam]) ->
             } else {
                 spell(declaration.local_name.as_ref().unwrap_or(&declaration.name))
             };
+            // `List<out>` starts a projection.
+            let name = if name == "out" { "`out`".into() } else { name };
             return if args.is_empty() {
                 name
             } else {
@@ -2668,6 +2670,10 @@ impl Printer<'_> {
                     }
                     ty = self.ir.projected_type(ty, std::slice::from_ref(step));
                 }
+                canoa_ir::Step::Entry { key } => {
+                    text = format!("cnUnwrap({text}[{}])", self.index_text(fx, key));
+                    ty = self.ir.projected_type(ty, std::slice::from_ref(step));
+                }
                 canoa_ir::Step::Unwrap { proved } => {
                     text = if *proved {
                         format!("({text})!!")
@@ -3877,10 +3883,20 @@ impl Printer<'_> {
                         if matches!(target.steps.last(), Some(canoa_ir::Step::Unwrap { .. })) {
                             target.steps.pop();
                         }
+                        let target = match target
+                            .steps
+                            .pop_if(|step| matches!(step, canoa_ir::Step::Entry { .. }))
+                        {
+                            Some(canoa_ir::Step::Entry { key }) => format!(
+                                "{}[{}]",
+                                self.access(fx, &target, false),
+                                self.index_text(fx, &key)
+                            ),
+                            _ => self.access(fx, &target, false),
+                        };
                         w.text(&format!(
-                            "{class}.of({}).also {{ cn_v -> {} = cn_v }}",
+                            "{class}.of({}).also {{ cn_v -> {target} = cn_v }}",
                             self.access(fx, place, false),
-                            self.access(fx, &target, false)
                         ));
                     }
                     _ => w.text(&self.access(fx, place, false)),

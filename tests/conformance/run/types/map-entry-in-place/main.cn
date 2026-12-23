@@ -1,0 +1,90 @@
+// `m.get(k)!` as a place that changes: the entry changes inside its map, with no copy of the value (TYP5).
+type Item = { name: string, tags: string[], count: int, next: string? }
+impl Item {
+  fn tag(&self, tag: string): int { self.tags.push(tag); self.count += 1; return self.tags.length }
+}
+enum Color { Red, Green }
+
+let groups: Map<string, string[]> = Map()
+let items: Map<int, Item> = Map()
+
+fn group(words: string[]): Map<int, string[]> {
+  let byLength = Map<int, string[]>()
+  for (const word of words) {
+    if (!byLength.has(word.count())) { byLength.set(word.count(), []) }
+    byLength.get(word.count())!.push(word)
+  }
+  return byLength
+}
+fn put<T>(&m: Map<string, T[]>, key: string, value: T): int {
+  if (!m.has(key)) { m.set(key, []) }
+  m.get(key)!.push(value)
+  return m.get(key)!.length
+}
+// The method reads the map by its name, so the entry goes in and out.
+impl Item {
+  fn give(&self, id: int) { self.count -= 1; items.get(id)!.count += 1; items.get(id)!.tags.push(self.name) }
+}
+fn total(): int { return groups.size + (groups.get("a")?.length ?? 0) }
+fn grow(&xs: int[], by: int) { xs.push(by + total()) }
+fn item(name: string): Item { return { name, tags: [], count: 0, next: null } }
+
+export fn main() {
+  print(group(["one", "three", "two", "four", "seven"]))
+
+  let numbers = Map<string, int[]>()
+  print(`${put(&numbers, "a", 1)} ${put(&numbers, "a", 2)} ${put(&numbers, "b", 3)}`)
+  // A later argument reads the map; a view from before the change keeps its value.
+  const before = numbers.get("a")!
+  numbers.get("a")!.push(numbers.size)
+  numbers.get("a")!.push(numbers.get("b")![0])
+  numbers.get("a")![0] = numbers.get("a")!.length * 10
+  numbers.get("a")![1] += 5
+  numbers.get("b")![0]++
+  grow(&numbers.get("b")!, 7)
+  print(`${before} ${numbers}`)
+  print(`${numbers.get("a")!.pop()} ${numbers.get("a")!.splice(0, 1)} ${numbers}`)
+  numbers.get("a")!.sort((a, b) => b - a)
+  numbers.get("b")!.reverse()
+  print(numbers)
+
+  // Module state.
+  groups.set("a", [])
+  groups.get("a")!.push("x")
+  groups.get("a")!.push(`${total()}`)
+  groups.get("a")![0] += "y"
+  print(groups)
+  let id = 1
+  while (id <= 2) {
+    items.set(id, item(`n${id}`))
+    items.get(id)!.count += id
+    items.get(id)!.count++
+    items.get(id)!.name += "!"
+    items.get(id)!.next = items.get(1)!.name
+    items.get(id)!.tags.push(items.get(id)!.name)
+    print(items.get(id)!.tag("t"))
+    id++
+  }
+  items.get(1)!.give(2)
+  const kept = items.get(2)!
+  items.get(2)!.tags.push("late")
+  print(`${kept.tags} ${items}`)
+
+  // Entries of entries, and a map inside a record and a list.
+  let deep: Map<Color, Map<bool, Item[]>> = Map([[.Red, Map([[true, [item("r")]]])]])
+  deep.get(.Red)!.get(true)!.push(item("s"))
+  deep.get(.Red)!.get(true)![1].tags.push("deep")
+  deep.get(.Red)!.get(true)![0].count += 3
+  deep.get(.Red)!.set(false, [])
+  print(deep)
+  let holders = [{ byName: Map<string, Item>([["h", item("h")]]) }]
+  holders[0].byName.get("h")!.tags.push("in")
+  holders[0].byName.get("h")!.next = "n"
+  print(holders)
+
+  // A map that a function value shares.
+  let shared = Map<string, int[]>([["k", [1]]])
+  const add = (x: int) => { shared.get("k")!.push(x); return shared.get("k")!.length }
+  shared.get("k")!.push(add(5))
+  print(`${add(6)} ${shared}`)
+}

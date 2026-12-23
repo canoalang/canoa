@@ -165,6 +165,10 @@ package return super this throw true try typealias typeof val var when while
 
 These are the hard keywords of Kotlin 2.2. The soft keywords and the modifier keywords (`by`, `catch`, `data`, `field`, `inline`, `open`, `value`, ...) are legal names in every place where the printer writes a name, so they take no backticks. A positional record construction writes no field name (section 7.10); a named argument of a construction takes the backticks too. kotlinc 2.4.10 compiled `` class Event(var `object`: String, var `when`: Long) ``, `` Event(`when` = 2L, `object` = "o") `` and `` e.`object` = "p" ``.
 
+The name of an import is the exception: kotlinc 2.4.21 accepts `` import app.a.`object` as `object` `` and then does not find `` `object` ``. So a module calls an imported name that is one of these words `cn_u_<name>` (`` import app.a.`object` as cn_u_object ``). (CD-kotlin-39)
+
+A type with the name `out` is written `` `out` `` where it is used: `List<out>` starts a projection.
+
 ### 3.5 Fixed Kotlin names
 
 The printer writes these Kotlin names with no package:
@@ -1817,7 +1821,7 @@ A place is printed from its root and its steps (`../toolchain/ir.md`, section 4.
 | `Payload { variant, field }` | `(p as T.V).f` | `(p as T.V).f = v` |
 | `Index` on an array | `xs[cnIndex(i, xs.size)]` | `xs[cnIndex(i, xs.size)] = v` |
 | `Index` on `Bytes` | `b[cnIndex(i, b.size)].toUByte()` | (none: `Bytes` never changes) |
-| `Entry { key }` | `(m[k] ?: cnNullTrap())` | (none: the entry is a prefix, `(m[k] ?: cnNullTrap()).count = v`) |
+| `Entry { key }` | `cnUnwrap(m[k])` | (none: the entry is a prefix, `cnUnwrap(m[k]).count = v`) |
 | `Unwrap { proved: false }` | `(x ?: cnNullTrap())` | (a prefix only) |
 | `Unwrap { proved: true }` | `x!!`; `x as T` on the type `Optional(Param(i))` (section 7.7) | (a prefix only) |
 
@@ -4774,6 +4778,7 @@ Each row is a rule that closes a gap of the decisions and the foundation chapter
 | CD-kotlin-36 | A property whose accessor has the JVM name of another accessor or of a member function of its class is a `@JvmField var`. | kotlinc rejects the clash; a renamed property would change the native API. | 5.1 |
 | CD-kotlin-37 | A template as a value whose parts are texts and variables builds its text in the buffer of `cnText`, which the isolate keeps; the next call drops a buffer of more than 1,024 units. | A builder for each text is most of the garbage of a program that makes many short texts: the workload state-machine used 1.105 times the memory of the hand-written program, and 1.05 with the buffer. STR4 keeps the append chain. | 7.9 |
 | CD-kotlin-38 | A temporary whose first value has a list class has that class. | As a `MutableList<Long>` it boxed each element of a loop: tree-leaves took 1.44 times the time of the hand-written program, and 0.86 with the class. | 15.4 |
+| CD-kotlin-39 | A module calls an imported name that is a hard keyword of Kotlin `cn_u_<name>`, by an import with `as`. | kotlinc accepts an alias in backticks and then does not find it; without `as` two imports could have one name. | 3.4 |
 
 ## 18. Problems in the decisions and chapters
 

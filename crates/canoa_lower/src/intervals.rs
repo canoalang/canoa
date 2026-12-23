@@ -614,12 +614,32 @@ impl<'a> Flow<'a> {
         FULL.into()
     }
 
+    /// Evaluates the values in the steps of a place that changes: `indices` gets those that a length will bound.
+    fn place_values(&mut self, place: &'a Place, indices: &mut Vec<Val>) {
+        for step in &place.steps {
+            match step {
+                Step::Index { index, .. } => {
+                    let index = self.value(index);
+                    indices.push(index);
+                }
+                Step::Entry { key } => {
+                    self.value(key);
+                }
+                _ => {}
+            }
+        }
+    }
+
     fn read(&mut self, place: &'a Place) -> Val {
         for step in &place.steps {
             match step {
                 Step::Index { index, .. } => {
                     let index = self.value(index);
                     self.check_index(index);
+                }
+                Step::Entry { key } => {
+                    self.value(key);
+                    self.block_index(0);
                 }
                 Step::Unwrap { proved: false } => self.block_index(0),
                 _ => {}
@@ -684,10 +704,7 @@ impl<'a> Flow<'a> {
                 }
                 Arg::Mut(place, _) => {
                     quiet = false;
-                    for index in place.indices() {
-                        let index = self.value(index);
-                        places.push(index);
-                    }
+                    self.place_values(place, &mut places);
                 }
             }
         }
@@ -1222,10 +1239,7 @@ impl<'a> Flow<'a> {
             return;
         }
         let mut indices = Vec::new();
-        for index in place.indices() {
-            let index = self.value(index);
-            indices.push(index);
-        }
+        self.place_values(place, &mut indices);
         // A compound store checks the index first, a plain store after the value (VAL12).
         if compound {
             for index in std::mem::take(&mut indices) {
@@ -1235,7 +1249,7 @@ impl<'a> Flow<'a> {
         if place
             .steps
             .iter()
-            .any(|step| matches!(step, Step::Unwrap { proved: false }))
+            .any(|step| matches!(step, Step::Entry { .. } | Step::Unwrap { proved: false }))
         {
             self.block_index(0);
         }

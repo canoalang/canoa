@@ -1,0 +1,8 @@
+{ key: "c", next: { key: "b", next: null } }
+2
+{ value: "c", all: ["c", "c"] }
+{ bigint: { infer: 4 } }
+[7, -1]
+{ boolean: "3" }
+Two
+8

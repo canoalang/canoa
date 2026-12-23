@@ -1,0 +1,35 @@
+// A method without arguments gives its type to a generic call: its type parameters are those of the receiver
+// (`language/types-and-checking.md`, section 6.4).
+type Box<T> = { value: T }
+
+impl Box<T> {
+  fn map<U>(self, f: (x: T) => U): Box<U> {
+    return { value: f(self.value) }
+  }
+
+  fn many(self): Box<T[]> {
+    return { value: [self.value, self.value] }
+  }
+
+  fn get(self): T {
+    return self.value
+  }
+}
+
+fn pair<A, B>(a: Box<A>, b: Box<B>): Box<[A, B]> {
+  return { value: [a.value, b.value] }
+}
+
+fn same<T>(x: T): T {
+  return x
+}
+
+export fn main() {
+  const one: Box<int> = { value: 1 }
+  print(pair(one, one.many()))
+  print(pair(one.many(), pair(one, one).map((p) => p[1]).many()))
+  print(same(one.get()))
+  print(same(one.many().get()).length)
+  const none: Box<int>? = one
+  print(same(none?.many())?.value)
+}

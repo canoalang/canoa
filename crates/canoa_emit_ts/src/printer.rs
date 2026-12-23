@@ -365,6 +365,38 @@ const RESERVED: &[&str] = &[
     "yield",
 ];
 
+/// The words that a type cannot have as its name, and the library types that the printed forms name.
+const RESERVED_TYPES: &[&str] = &[
+    "Extract",
+    "ReadonlyMap",
+    "ReadonlySet",
+    "any",
+    "as",
+    "asserts",
+    "bigint",
+    "boolean",
+    "infer",
+    "is",
+    "keyof",
+    "never",
+    "number",
+    "object",
+    "satisfies",
+    "string",
+    "symbol",
+    "type",
+    "unique",
+    "unknown",
+];
+
+/// The TypeScript spelling of the name of a type or of a type parameter.
+fn spell_type(name: &Name) -> String {
+    match name {
+        Name::User(text) if RESERVED_TYPES.contains(&&**text) => format!("cn_{text}"),
+        name => spell(name),
+    }
+}
+
 /// The TypeScript spelling of a name (`toolchain/ir.md`, section 12.5; MOD5).
 fn spell(name: &Name) -> String {
     match name {
@@ -477,7 +509,7 @@ fn write_entry_head(writer: &mut CodeWriter, ir: &FileIr, func: &Func) {
 fn hidden_heads(parameters: &[canoa_ir::TypeParam]) -> Vec<(String, String)> {
     canoa_ir::hidden_params(parameters)
         .map(|(index, need)| {
-            let name = spell(&parameters[index].name);
+            let name = spell_type(&parameters[index].name);
             let canoa_ir::HiddenKind::Derived(kind) = need.kind;
             let signature = match kind {
                 canoa_ir::DerivedKind::Show | canoa_ir::DerivedKind::Inner => {
@@ -494,7 +526,7 @@ fn hidden_heads(parameters: &[canoa_ir::TypeParam]) -> Vec<(String, String)> {
 
 /// The type parameters of a head, or of the use of a type: `<T, U>`, or nothing.
 fn type_parameters(parameters: &[canoa_ir::TypeParam]) -> String {
-    let names: Vec<_> = parameters.iter().map(|p| spell(&p.name)).collect();
+    let names: Vec<_> = parameters.iter().map(|p| spell_type(&p.name)).collect();
     if names.is_empty() {
         String::new()
     } else {
@@ -599,7 +631,7 @@ fn read_only(ir: &FileIr, ty: &Type, parameters: &[canoa_ir::TypeParam]) -> Stri
 /// The TypeScript type of an IR type (TGT2).
 fn ts_type_in(ir: &FileIr, ty: &Type, parameters: &[canoa_ir::TypeParam]) -> String {
     match ty {
-        Type::Param(index) => return spell(&parameters[*index as usize].name),
+        Type::Param(index) => return spell_type(&parameters[*index as usize].name),
         Type::Cell(inner) => {
             return format!("{{ v: {} }}", ts_type_in(ir, &ir.types[*inner], parameters));
         }
@@ -678,7 +710,7 @@ fn ts_type_in(ir: &FileIr, ty: &Type, parameters: &[canoa_ir::TypeParam]) -> Str
                 .iter()
                 .find(|(name, ..)| declaration.name == Name::Made(name.clone()))
                 .map_or_else(
-                    || spell(declaration.local_name.as_ref().unwrap_or(&declaration.name)),
+                    || spell_type(declaration.local_name.as_ref().unwrap_or(&declaration.name)),
                     |(_, name, _)| name.to_string(),
                 );
             return if args.is_empty() {
@@ -1039,7 +1071,7 @@ pub(crate) fn print_mirror(ir: &FileIr, options: &EmitOptions) -> String {
                         "<{}>",
                         func.type_params
                             .iter()
-                            .map(|p| spell(&p.name))
+                            .map(|p| spell_type(&p.name))
                             .collect::<Vec<_>>()
                             .join(", ")
                     ));
@@ -1183,7 +1215,7 @@ pub(crate) fn print_mirror(ir: &FileIr, options: &EmitOptions) -> String {
                     let name = &ir.decls[*id].name;
                     let (exported, local) = (
                         canonical(name),
-                        spell(ir.decls[*id].local_name.as_ref().unwrap_or(name)),
+                        spell_type(ir.decls[*id].local_name.as_ref().unwrap_or(name)),
                     );
                     Some(if exported == local {
                         local
@@ -1471,7 +1503,9 @@ impl<'a> Printer<'a> {
                                 let name = &self.ir.decls[*id].name;
                                 Some((
                                     canonical(name),
-                                    spell(self.ir.decls[*id].local_name.as_ref().unwrap_or(name)),
+                                    spell_type(
+                                        self.ir.decls[*id].local_name.as_ref().unwrap_or(name),
+                                    ),
                                 ))
                             }
                             _ => None,
@@ -2063,7 +2097,7 @@ impl<'a> Printer<'a> {
                     "<{}>",
                     func.type_params
                         .iter()
-                        .map(|param| spell(&param.name))
+                        .map(|param| spell_type(&param.name))
                         .collect::<Vec<_>>()
                         .join(", ")
                 ))
@@ -2126,7 +2160,7 @@ impl<'a> Printer<'a> {
             w.type_text(|w| {
                 w.text(&format!(
                     "export type {}{} = {};",
-                    spell(&declaration.name),
+                    spell_type(&declaration.name),
                     type_parameters(&declaration.type_params),
                     ts_type_in(self.ir, self.ty(ty), &declaration.type_params)
                 ))
@@ -2141,7 +2175,10 @@ impl<'a> Printer<'a> {
             };
             for entry in declaration.kind.foreign(Target::Ts) {
                 w.type_text(|w| {
-                    w.text(&format!("{export}type {} = ", spell(&declaration.name)));
+                    w.text(&format!(
+                        "{export}type {} = ",
+                        spell_type(&declaration.name)
+                    ));
                     w.mapped(entry.text.origin, |w| w.text(&entry.text.text));
                     w.text(";");
                 });
@@ -2159,7 +2196,7 @@ impl<'a> Printer<'a> {
                 if variants.iter().any(|variant| !variant.fields.is_empty()) {
                     w.text(&format!(
                         "{vis}type {}{parameters} =",
-                        spell(&declaration.name)
+                        spell_type(&declaration.name)
                     ));
                     for variant in variants {
                         w.newline();
@@ -2175,7 +2212,7 @@ impl<'a> Printer<'a> {
                     let values = variants.iter().map(enum_tag).collect::<Vec<_>>();
                     w.text(&format!(
                         "{vis}type {}{parameters} = {};",
-                        spell(&declaration.name),
+                        spell_type(&declaration.name),
                         if values.is_empty() {
                             "never".into()
                         } else {
@@ -2183,7 +2220,7 @@ impl<'a> Printer<'a> {
                         }
                     ));
                 }
-                let local = spell(&declaration.name);
+                let local = spell_type(&declaration.name);
                 if declaration.vis != Vis::Private && local != canonical(&declaration.name) {
                     w.newline();
                     w.text(&format!(
@@ -2204,7 +2241,7 @@ impl<'a> Printer<'a> {
             let parameters = self.declared_parameters(declaration);
             w.text(&format!(
                 "type {}{parameters} = {{",
-                spell(&declaration.name)
+                spell_type(&declaration.name)
             ));
             w.indented(|w| {
                 for field in fields {
@@ -2220,7 +2257,7 @@ impl<'a> Printer<'a> {
             });
             w.newline();
             w.text("};");
-            let local = spell(&declaration.name);
+            let local = spell_type(&declaration.name);
             if declaration.vis != Vis::Private && local != canonical(&declaration.name) {
                 w.newline();
                 w.text(&format!(
@@ -2245,7 +2282,7 @@ impl<'a> Printer<'a> {
             .map(|(index, p)| {
                 let named =
                     (declaration.kind.fields()).any(|field| names(self.ir, field.ty, index as u32));
-                format!("{}{}", if named { "" } else { "_" }, spell(&p.name))
+                format!("{}{}", if named { "" } else { "_" }, spell_type(&p.name))
             })
             .collect();
         if parameters.is_empty() {
@@ -3190,6 +3227,17 @@ impl<'a> Printer<'a> {
                     }
                     ty = self.ir.projected_type(ty, std::slice::from_ref(step));
                 }
+                canoa_ir::Step::Entry { key } => {
+                    let text = w.finish("".into());
+                    ty = self.ir.projected_type(ty, std::slice::from_ref(step));
+                    w = CodeWriter::new(INDENT);
+                    self.unwrap_call(&mut w, ty);
+                    w.text("(");
+                    w.append(&text);
+                    w.text(".get(");
+                    self.expr(&mut w, fx, key);
+                    w.text("))");
+                }
                 canoa_ir::Step::Unwrap { proved } => {
                     let Type::Optional(inner) = self.ir.types[ty] else {
                         unreachable!()
@@ -3260,7 +3308,7 @@ impl<'a> Printer<'a> {
                 w.text(&format!(") => {name}"));
                 if !func.type_params.is_empty() {
                     let names: Vec<_> = (func.type_params.iter())
-                        .map(|param| spell(&param.name))
+                        .map(|param| spell_type(&param.name))
                         .collect();
                     w.type_text(|w| w.text(&format!("<{}>", names.join(", "))));
                 }

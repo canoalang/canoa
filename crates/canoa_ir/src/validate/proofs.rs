@@ -154,7 +154,12 @@ impl<'a> Proofs<'a> {
         place
             .steps
             .iter()
-            .all(|step| !matches!(step, Step::Unwrap { proved: false } | Step::Index { .. }))
+            .all(|step| {
+                !matches!(
+                    step,
+                    Step::Unwrap { proved: false } | Step::Index { .. } | Step::Entry { .. }
+                )
+            })
             .then(|| self.path(place))
     }
     // Equality of snapshots is a journaled fact, so a later test can refine
@@ -342,7 +347,7 @@ impl<'a> Proofs<'a> {
         let mut path = self.root(place.root);
         let mut ty = self.root_type(place.root);
         for step in &place.steps {
-            if matches!(step, Step::Index { .. }) {
+            if matches!(step, Step::Index { .. } | Step::Entry { .. }) {
                 break;
             }
             match step {
@@ -363,7 +368,10 @@ impl<'a> Proofs<'a> {
                 place,
                 how: Use::Read,
             } if place.steps.iter().all(|step| {
-                !matches!(step, Step::Unwrap { proved: false } | Step::Index { .. })
+                !matches!(
+                    step,
+                    Step::Unwrap { proved: false } | Step::Index { .. } | Step::Entry { .. }
+                )
             }) =>
             {
                 Some(self.path(place))
@@ -573,7 +581,7 @@ impl<'a> Proofs<'a> {
             && !place
                 .steps
                 .iter()
-                .any(|step| matches!(step, Step::Index { .. }))
+                .any(|step| matches!(step, Step::Index { .. } | Step::Entry { .. }))
         {
             let source = self.path(place);
             self.copied_facts(dest, source, facts);
@@ -893,7 +901,7 @@ impl<'a> Proofs<'a> {
                     self.require_variant(tracked.then_some(path), ty, *variant, origin);
                     path = self.member(path, Part::Payload(*variant, *field));
                 }
-                Step::Index { index, .. } => {
+                Step::Index { index, .. } | Step::Entry { key: index } => {
                     if indices {
                         self.expr(index);
                     }
@@ -1264,7 +1272,12 @@ impl<'a> Proofs<'a> {
                 let path = match &left.kind {
                     ExprKind::Use { place, .. }
                         if place.steps.iter().all(|step| {
-                            !matches!(step, Step::Unwrap { proved: false } | Step::Index { .. })
+                            !matches!(
+                                step,
+                                Step::Unwrap { proved: false }
+                                    | Step::Index { .. }
+                                    | Step::Entry { .. }
+                            )
                         }) =>
                     {
                         Some(self.path(place))

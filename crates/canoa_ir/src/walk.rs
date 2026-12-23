@@ -175,7 +175,7 @@ pub fn each_expr<'b>(block: &'b Block, visit: &mut dyn FnMut(&'b Expr)) {
 }
 
 /// `value`, then every expression inside it.
-fn each_part<'b>(value: &'b Expr, visit: &mut dyn FnMut(&'b Expr)) {
+pub fn each_part<'b>(value: &'b Expr, visit: &mut dyn FnMut(&'b Expr)) {
     visit(value);
     if let ExprKind::Match { arms, .. } = &value.kind {
         for arm in arms {

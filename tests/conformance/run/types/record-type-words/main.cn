@@ -1,0 +1,44 @@
+// The words that TypeScript keeps for its own types (`targets/typescript.md`, section 3.4) and the keywords of Kotlin
+// (`targets/kotlin.md`, section 3.4) are names in Canoa.
+import { any, fun, object, symbol, typealias, unique, val, wrap } from "./words"
+
+type unknown<never> = { value: never, all: never[] = [] }
+
+type number = { bigint: bigint }
+
+type bigint = { infer: int }
+
+type Extract = { boolean: string }
+
+fn keep<infer>(value: infer, times: int): unknown<infer> {
+  return { value, all: Array.filled(times, value) }
+}
+
+fn point(mark: symbol): int {
+  if (mark is .Mark) {
+    return mark.at
+  }
+  return -1
+}
+
+fn last(marks: symbol[]): Extract {
+  const { at } = marks[0] is .Mark ? { at: point(marks[0]) } : { at: 0 }
+  return { boolean: `${at}` }
+}
+
+export fn main() {
+  let item: object = { ...wrap("a"), next: wrap("b") }
+  item.key = "c"
+  print(item)
+  const items: any = [item, wrap("d")]
+  print(items.length)
+  print(keep(item.key, 2))
+  const n: number = { bigint: { infer: 4 } }
+  print(n)
+  print([point(.Mark(7)), point(.Blank)])
+  print(last([.Mark(3)]))
+  const u: unique = .Two
+  print(u)
+  typealias += fun(val)
+  print(typealias)
+}

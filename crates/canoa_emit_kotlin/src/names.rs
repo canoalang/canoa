@@ -4,41 +4,9 @@ use std::fmt::Write;
 
 use canoa_ir::{EmitOptions, Name, TempPrefix};
 
-/// The hard keywords of Kotlin 2.2. A name that is one of them is written in backticks (MOD5).
-const KEYWORDS: [&str; 28] = [
-    "as",
-    "break",
-    "class",
-    "continue",
-    "do",
-    "else",
-    "false",
-    "for",
-    "fun",
-    "if",
-    "in",
-    "interface",
-    "is",
-    "null",
-    "object",
-    "package",
-    "return",
-    "super",
-    "this",
-    "throw",
-    "true",
-    "try",
-    "typealias",
-    "typeof",
-    "val",
-    "var",
-    "when",
-    "while",
-];
-
 /// A name as Kotlin writes it: a keyword in backticks (MOD5).
 pub(crate) fn ident(name: &str) -> String {
-    if KEYWORDS.contains(&name) {
+    if canoa_base::KOTLIN_KEYWORDS.contains(&name) {
         format!("`{name}`")
     } else {
         name.to_owned()

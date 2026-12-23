@@ -876,6 +876,17 @@ impl<'a, 'b> Visitor<'a, 'b> {
                     );
                     element
                 }
+                Step::Entry { key } => match *self.ty(ty, o) {
+                    Type::Map(want, value) => {
+                        self.expr(key);
+                        require(key.ty == want, "V3", key.origin);
+                        value
+                    }
+                    _ => {
+                        require(false, "V3", o);
+                        unreachable!()
+                    }
+                },
                 Step::Unwrap { .. } => match self.ty(ty, o) {
                     Type::Optional(inner) => *inner,
                     _ => {

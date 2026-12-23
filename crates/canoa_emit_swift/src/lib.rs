@@ -2504,6 +2504,12 @@ impl<'a> Body<'a> {
                     };
                     ty = self.file.ir.projected_type(ty, std::slice::from_ref(step));
                 }
+                canoa_ir::Step::Entry { key } => {
+                    let mut w = CodeWriter::new(INDENT);
+                    self.expr(&mut w, key);
+                    text = format!("{text}[cnPlace: {}]", w.finish("".into()).text);
+                    ty = self.file.ir.projected_type(ty, std::slice::from_ref(step));
+                }
                 canoa_ir::Step::Unwrap { proved } => {
                     text.push_str(if *proved { "!" } else { ".cnPlace" });
                     let Type::Optional(inner) = self.file.ir.types[ty] else {

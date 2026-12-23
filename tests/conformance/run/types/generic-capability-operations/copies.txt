@@ -14,10 +14,11 @@ main.cn:13:31  copy  param-stored  one T  x
 main.cn:13:45  copy  param-stored  one T  x
 main.cn:13:49  copy  param-stored  one T  x
 main.cn:14:22  copy  param-stored  one T  xs[0]
+main.cn:16:3  copy  cannot-move  one T  m.forEach((v, k) => { acc.push(`${k}=${v...
 main.cn:18:35  copy  used-later  each element: T  m
 main.cn:18:47  copy  used-later  each element: T[]  m
 main.cn:18:61  copy  used-later  each element: (T, T[])  m
 main.cn:18:92  copy  param-stored  one T  xs[0]
 main.cn:20:67  copy  param-stored  one V[]?  m.get(k)
 main.cn:20:73  copy  param-stored  one K  k
-22 copies: used-later 6, cannot-move 4, param-stored 12
+23 copies: used-later 6, cannot-move 5, param-stored 12

@@ -1225,7 +1225,7 @@ pub struct CopySite {
 }
 ```
 
-A **read of a place** evaluates the root, then each step in order. A `Field`, `Elem` or `Payload` step evaluates nothing and cannot trap. An `Index` step evaluates its index and then tests it against the length (ERR4). An `Entry` step evaluates its key and then tests that the key is present (TYP5). An `Unwrap` step tests that the value is not `null`, unless it is `proved`. The first use of a lazy cell, a read or a write, runs its initializer first (VAL8).
+A **read of a place** evaluates the root, then each step in order. A `Field`, `Elem` or `Payload` step evaluates nothing and cannot trap. An `Index` step evaluates its index and then tests it against the length (ERR4). An `Entry` step evaluates its key and then tests that the key is present (TYP5). An `Entry` step stands only in a place that changes; its key is a literal or a local. Lowering writes `let e = m.get(k)`, the change of `e` and `m.set(k, e)` instead where the change calls code of the program that could name the map (a top-level `let`, a shared variable), where it gives the entry a whole new value, and in the head of an `&` loop. An `Unwrap` step tests that the value is not `null`, unless it is `proved`. The first use of a lazy cell, a read or a write, runs its initializer first (VAL8).
 
 A place of an assignment, or of an `&` argument, evaluates all its index and key expressions first, and tests its steps later (section 4.7, `Assign`; section 4.8, `Call`).
 
