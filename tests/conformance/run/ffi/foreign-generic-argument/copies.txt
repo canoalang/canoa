@@ -1,0 +1,6 @@
+main.cn:9:34  copy  param-stored  one T  value
+main.cn:10:59  copy  param-stored  one T  value
+main.cn:11:52  copy  param-stored  one T  values[0]
+main.cn:31:40  copy  boundary  a list of string  input.tags  [ts]
+main.cn:41:36  copy  boundary  a list of string  input.tags  [ts]
+5 copies: param-stored 3, boundary 2

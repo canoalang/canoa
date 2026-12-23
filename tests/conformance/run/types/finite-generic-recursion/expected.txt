@@ -1,0 +1,6 @@
+true
+false
+{ a: "a", b: true, next: { a: [false], b: 1, next: { a: [2, 3], b: 4, next: null } } }
+{ value: "x", sizes: { value: [1], sizes: null, left: { value: [2], sizes: null, left: null } }, left: { value: "y", sizes: null, left: null } }
+3
+More(1, More("a", More(2, End)))

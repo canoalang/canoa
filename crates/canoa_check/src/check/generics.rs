@@ -238,7 +238,7 @@ impl BodyCheck<'_, '_> {
         self.table.put(if invalid { TypeData::Error } else { data })
     }
 
-    fn unbound_type(&self, ty: TypeId, bindings: &[Option<TypeId>]) -> bool {
+    pub(super) fn unbound_type(&self, ty: TypeId, bindings: &[Option<TypeId>]) -> bool {
         let mut pending = vec![ty];
         while let Some(ty) = pending.pop() {
             match &self.table.values[ty] {
@@ -263,39 +263,6 @@ impl BodyCheck<'_, '_> {
             }
         }
         false
-    }
-
-    /// Whether a list, a map or another value inside the type holds a function that takes a value of a type
-    /// parameter: Rust converts the views of a function, also of one in its parameters and its result, but not of
-    /// the elements of a list.
-    fn nested_generic_function(&self, ty: TypeId, unbound: &[Option<TypeId>]) -> bool {
-        match &self.table.values[ty] {
-            TypeData::Fn { params, result, .. } => params
-                .iter()
-                .chain([result])
-                .any(|&ty| self.nested_generic_function(ty, unbound)),
-            TypeData::Optional(inner) => self.nested_generic_function(*inner, unbound),
-            _ => self.holds_generic_function(ty, unbound),
-        }
-    }
-
-    fn holds_generic_function(&self, ty: TypeId, unbound: &[Option<TypeId>]) -> bool {
-        let holds = |ty: TypeId| self.holds_generic_function(ty, unbound);
-        match &self.table.values[ty] {
-            TypeData::Fn { params, result, .. } => {
-                params
-                    .iter()
-                    .any(|&ty| self.unbound_type(ty, unbound) || holds(ty))
-                    || holds(*result)
-            }
-            TypeData::Optional(inner) | TypeData::Array(inner) | TypeData::Set(inner) => {
-                holds(*inner)
-            }
-            TypeData::Map(key, value) => holds(*key) || holds(*value),
-            TypeData::Tuple(parts) | TypeData::Named(_, parts) => parts.iter().any(|&ty| holds(ty)),
-            TypeData::Shape(fields) => fields.iter().any(|(_, ty)| holds(*ty)),
-            _ => false,
-        }
     }
 
     fn infer_argument(
@@ -828,6 +795,7 @@ impl BodyCheck<'_, '_> {
             for (slot, &arg) in empty_bindings.iter_mut().zip(&owner_args) {
                 *slot = Some(arg);
             }
+            let mut foreign = Vec::new();
             for (arg, &pattern) in args.iter().zip(params.iter()) {
                 let value = arg_expr(arg);
                 if !self.unbound_type(pattern, &empty_bindings)
@@ -837,13 +805,17 @@ impl BodyCheck<'_, '_> {
                 {
                     continue;
                 }
-                let actual = self.typed(value, None);
+                let actual = self.value(value, None);
                 let actual = if matches!(self.table.values[actual], TypeData::Error) {
                     actual
                 } else {
                     self.out.uncoerced[value]
                 };
                 checked_arguments.insert(value, actual);
+                if self.is_foreign(actual) {
+                    foreign.push((value, pattern));
+                    continue;
+                }
                 self.infer_argument(
                     pattern,
                     actual,
@@ -867,6 +839,32 @@ impl BodyCheck<'_, '_> {
                 if let Some((slot, actual)) = actual_error_candidates {
                     candidates[slot] = actual;
                 }
+            }
+            // A TypeScript value takes the type that the expected type gives to its parameter.
+            let given: Vec<_> = (candidates.iter().zip(&empty_bindings))
+                .map(|(found, own)| {
+                    let expected = found.iter().find(|candidate| candidate.expected);
+                    own.or(expected.map(|candidate| candidate.ty))
+                })
+                .collect();
+            for (value, pattern) in foreign {
+                let actual = if self.unbound_type(pattern, &given) {
+                    let error = self.needs_type(value);
+                    checked_arguments.insert(value, error);
+                    error
+                } else {
+                    let error = self.table.put(TypeData::Error);
+                    let given: Vec<_> = given.iter().map(|ty| ty.unwrap_or(error)).collect();
+                    self.substitute_type(pattern, &given)
+                };
+                self.infer_argument(
+                    pattern,
+                    actual,
+                    &mut candidates,
+                    self.spans.exprs[value],
+                    false,
+                    false,
+                );
             }
             bindings = self.bind_candidates(&candidates, false);
             // A record literal is materialized after peer arguments bind a named
@@ -992,12 +990,22 @@ impl BodyCheck<'_, '_> {
         };
         let only_encodes = matches!(key, Some("json.encode" | "http.response.json"));
         let error = self.table.put(TypeData::Error);
+        // The expected type, or a type in the declaration, has an error of its own.
+        let mut written = vec![self.table.signature(ty)];
+        written.extend(expected.map(|ty| self.table.signature(ty)));
+        let mut pending: Vec<_> = written.iter().collect();
+        let mut wrong_type = false;
+        while let Some(ty) = pending.pop() {
+            wrong_type |= matches!(ty, crate::resolve::Ty::Error);
+            pending.extend(crate::resolve::parts(ty));
+        }
         let arguments: Vec<_> = bindings
             .into_iter()
             .enumerate()
             .map(|(index, binding)| {
                 binding.unwrap_or_else(|| {
                     if !explicit
+                        && !wrong_type
                         && !untyped_lambda
                         && !checked_arguments
                             .values()
@@ -1123,25 +1131,6 @@ impl BodyCheck<'_, '_> {
                     diagnostic.fixes.push(fix);
                 }
                 self.diagnostics.push(diagnostic);
-            }
-        }
-        if matches!(self.out.res[callee], Some(Res::Def(def))
-            if matches!(self.sigs.defs[&def].kind, DefKind::Fn { intrinsic: None, .. }))
-        {
-            let unbound = vec![None; type_params.len()];
-            for (argument, &pattern) in args.iter().zip(params.iter()) {
-                if self.nested_generic_function(pattern, &unbound) {
-                    self.diagnostics.push(crate::diag::unsupported(
-                        self.spans.exprs[arg_expr(argument)],
-                        "A function value inside a type that has a type parameter",
-                    ));
-                }
-            }
-            if self.nested_generic_function(result, &unbound) {
-                self.diagnostics.push(crate::diag::unsupported(
-                    self.spans.exprs[call],
-                    "A function value inside a type that has a type parameter",
-                ));
             }
         }
         self.out.type_args.insert(call, arguments.clone());

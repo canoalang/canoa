@@ -407,6 +407,7 @@ Rules:
 5. **Generic externs.** An `extern fn` may have type parameters. It always takes the copy function of every type parameter (TYP13): in TypeScript and Kotlin a hidden parameter after the declared ones, in Rust the bound `T: Clone`, in Swift nothing. In Kotlin it also takes the list factory of every type parameter (TYP13). The host function declares them; section 9.2 gives the native types. No constraint of its type parameters names `Json` (section 10.1, rule 13).
 6. **Default values.** A parameter of an `extern fn` may have a default value. The default is always passed at the call (`legalize`, TGT7), so the host function declares every parameter and no native default. (CD-interop-8)
 7. **No rest parameter and no pattern parameter.** An `extern fn` has no rest parameter `...xs: T[]`; the declaration writes `xs: T[]` and callers pass an array. A parameter of an `extern fn` is a name, not a pattern (`{ a, b }: T`, `_: T`), because its native signature needs the name. That signature is the host function, or the function that the compiler writes around inline text (FFI2, FFI9; SYN1). (CD-interop-8)
+8. **No place in an `impl`.** An `extern fn` stands at the top level or in a top-level `#if`. In an `impl` it is the error `extern-in-impl`: the host form names a top-level native function, and the receiver has no name in a raw text. A function of the `impl` calls a top-level `extern fn`. (CD-interop-50)
 
 ### 3.9 Where an extern exists
 
@@ -656,7 +657,7 @@ An operation whose generated code depends on the type needs a Canoa type first (
 - a pattern: `const { a, b } = f`, `const [a, b] = f`;
 - `f ?? v` (also `f ?? return`) and `try f`;
 - `spawn` of a call on a foreign value;
-- an argument for a parameter whose declared type holds a type parameter of the callee (`print(f)`, `assertEqual(f, 1)`), because then no Canoa type is written.
+- an argument for a parameter whose declared type holds a type parameter of the callee (`print(f)`, `assertEqual(f, 1)`), because then no Canoa type is written. The expected type of the call can write it: `return .Ok(f)` in a function that returns `Result<int, string>` is a conversion to `int` (`types-and-checking.md`, section 6.4, step 5; CD-types-81).
 
 The message names the value and the fix: "`input.value` is a TypeScript value with no Canoa type. Give it one first: `const value: string = input.value`." The fix is not marked "safe": the compiler does not know which Canoa type the developer means. On a member access `.` on a foreign value is always the TypeScript member: a Canoa method is never called on a foreign value.
 
@@ -666,7 +667,7 @@ A foreign value becomes a Canoa value only where a Canoa type is written (FFI5a,
 
 1. the initializer of a `const` or `let` with a written type: `const title: string = parsed.data`;
 2. the right side of an assignment to a Canoa place: `draft = input.value`;
-3. an argument of a call of a Canoa function, a method, an `extern fn` or a Canoa function value, when the type of the parameter, after the written type arguments, holds no type parameter of the callee;
+3. an argument of a call of a Canoa function, a method, an `extern fn` or a Canoa function value, when the type of the parameter, after the written type arguments and the types that the expected type of the call gives (CD-types-81), holds no type parameter of the callee;
 4. the value of `return`, and the expression body of a lambda, in a function or lambda whose result type is a Canoa type;
 5. a field value of a record literal of a known record type, an element of an array or tuple literal with an expected type, a payload argument of a variant, a default value of a parameter or a field;
 6. a branch of `? :` and an arm of a `match` used as a value, when the whole expression stands at a conversion position; the right operand of `??` when the `??` has an expected type (section 6.2, rule 8);
@@ -1099,6 +1100,8 @@ Examples (FFI4): for Swift `#if (swift && ios)` becomes `native_if(ios, a, b)`; 
 - Swift, in a block: a branch that declares a name in its own scope is written as `do { ... }` inside its part of `#if P` / `#else` / `#endif`. Swift's `#if` makes no scope. Without `do`, the active branch gives "invalid redeclaration" for a name of the block around it (swiftc 6.4.2, run for ruling R2-001).
 - Swift and Rust: after such a block, a use that a narrowing inside the branch proves is printed without a binding made inside the block (on Swift `x!`, TGT4). A binding made inside `do { }` or a cfg block ends with the block.
 - Inside an `impl`: Swift writes `#if P` ... `#endif` around the methods, in the type body or in its extension. Rust writes `#[cfg(P)]` and `#[cfg(not(P))]` on each `fn` of the branch inside the `impl` block, and on the native entry and the body function of a `public` method (section 10.1). Both forms compile, also with two methods of one name in the two branches (run for ruling R2-001).
+- Swift and Rust: an item that uses a name which two native branches import from different modules (section 7.3, rule 2) is printed one time for each of the branches, each under its condition, as two declarations of one name are. Where the target name alone decides, the item is printed once.
+- Rust: a `use` line that only code under native conditions needs carries `#[cfg(P)]`, with the condition `P` of that code. So a module that this build does not have, because only such a branch imports it, is not named.
 - Rust: a module whose output holds a `native_if` carries `#[allow(unused_mut, unused_imports)]` on its `mod`, because the branch that the native build drops can be the only user of an import or of a `mut`. `unused_assignments` is off at the root, so a value that only the dropped branch reads gives no warning either. (TGT3)
 - Swift needs no allow list: swiftc 6.4.2 gives no unused or never-mutated warning when the only use is in an inactive `#if` branch.
 
@@ -1163,6 +1166,15 @@ The checker checks every branch one time, with the set of configurations in whic
 
 1. **A use needs its declaration.** A use of a name with set S(u) is legal when the declaration that it resolves to exists in every configuration of S(u). Otherwise it is the error `missing-in-configuration`, which names the declaration and the configurations where it is missing, grouped by target: "`tap` does not exist on target `rust`, and on target `swift` when the system is not `ios`. Put the use inside `#if (swift && ios)`." This is the rule of FFI2 for an `extern` inside `#if`. The rule also holds for a member: a use `value.name()` or `Type.name()` needs the function in every configuration of the use, so the union of the sets of the functions of the type with that name (rule 2) must cover S(u). Otherwise it is the error `missing-in-configuration`.
 2. **One name, two branches.** Two declarations of one name in one module are legal when their sets are disjoint and their signatures are equal by CD-types-3: the same kind, the same visibility, the same type parameters and constraints, the same parameter and result types (with `async` and the parameter modes), the same fields or variants. An inline `extern fn` and a host-form `extern fn` have the same kind. A use is then legal when the union of their sets covers S(u). Overlapping sets are the error `duplicate-name` ("`storageKey` is declared twice on target `ts` with platform `browser`"). (SYN3; CD-interop-31) The rule also holds for the functions of one type: two functions of one type with one name are legal when their sets are disjoint and their signatures are equal (CD-types-3). The `#if` can stand inside the `impl` or around the `impl` block, and a chain can hold more than two such functions. Overlapping sets are the error `duplicate-member`; different signatures are the error of this rule (SYN13). Two declarations in one list of items (`grammar.md`, section 5.4, rule 4) always overlap, also when the set of that list is empty. So they are `duplicate-name`, or `duplicate-member` for two functions of one type.
+
+   **Imports.** The rule also holds for an imported name, for a name that a module re-exports, and for a module alias: two imports of one name, or an import and a declaration, are legal when their sets are disjoint. The set of an imported name is the part of its `#if` in which the module exports the name. A use needs the union of the sets, as above, and it means the declaration of the branch that the build has. (CD-interop-51)
+
+   - Functions, `const`s and `let`s need equal signatures by CD-types-3, without the visibility: the importer sees only that the name is exported. A `const` or a `let` of one branch is not a `let` or a `const` of the other. Two aliases need one target type.
+   - A record, an enum and an `extern type` need one declaration, which both branches can import, also through re-exports. Two types with the same fields are two types (TYP1), and a value of one could reach code that has the other.
+   - A name of a `ts:` import and a Canoa name differ in the kind, and so do a function of `std` and another function. Two names of `ts:` imports need nothing: neither has a Canoa type.
+   - For `import * as m`, the rule holds for each name `m.x` that both modules export; a name that one of them exports has the set of its branch.
+
+   Different signatures are the error `branch-signature-mismatch` at the import. Two names of foreign imports with different prefixes never overlap (rule 3).
 3. **Foreign names.** A name from a foreign import exists in the configurations of its target (FFI4). So a use of `document` outside `#if` in a package with the targets `ts` and `swift` is an error on `swift`.
 4. **`extern type` entries.** A use of an `extern type` with set S(u) is an error when S(u) holds a configuration of a target for which the type has no entry (FFI2).
 5. **Host functions.** A host-form `extern fn` needs a host function only on the targets of its set; its check line is printed only in the configurations of its set (inside the native condition on Swift and Rust).
@@ -1672,6 +1684,7 @@ The codes are in `diagnostics.md`: CN4xxx, "targets and foreign code", and CN520
 | 3.1 | error | — | "`extern fn` `nowMs` has two `ts` entries." |
 | 3.2 | error | `extern-name-collision` | "The host-form `extern fn` `share` is declared in `a.cn` and in `b.cn`; a host function name is unique in a build unit." |
 | 3.8 | error | `extern-rest-parameter`, `extern-pattern-parameter` | "An `extern fn` has no rest parameter; write `xs: T[]`." and "A parameter of an `extern fn` is a name, not a pattern." For `_`: "A parameter of an `extern fn` is a name, not `_`." |
+| 3.8 | error | `extern-in-impl` | "An `extern fn` cannot stand in an `impl`. Declare it at the top level, and call it from a function of the `impl`." |
 | 3.9, 7.3 | error | `missing-in-configuration` | "`tap` does not exist on target rust, and on target swift when the system is not ios." |
 | 3.10 | error | `missing-in-configuration` | "`View` has no native type for target `kotlin`; add a `kotlin` entry or use it inside `#if`." |
 | 4.1 | error (syntax) | `unterminated-raw-text` (`grammar.md`) | "This raw text has no closing fence of 2 backticks." |
@@ -1780,4 +1793,6 @@ Each sentence marked (CD-interop-n) is a rule that the decisions did not fix and
 | CD-interop-47 | A `public` native entry declares every parameter with no native default; a rest parameter is an array parameter; a pattern parameter is an error. The pattern part, `_` and the functions of the `impl` of a `public` type included, is ratified in SYN1 (R5-012). | 10.1 |
 | CD-interop-48 | An `&` parameter of function type in a `public` function or an `extern fn` is the error `boundary-amp-function`. The owner chose this rule on 2026-12-21 (conflict C16 of `../../tests/diagnostics/conflicts/README.md`). | 10.1 |
 | CD-interop-49 | A `Json` constraint of a `public` function or an `extern fn` is the error `boundary-json-constraint` in 0.1; the JSON items of a `public` type for native callers are [next]. The owner chose this rule on 2026-12-21 (conflict C17 of `../../tests/diagnostics/conflicts/README.md`). | 10.1 |
+| CD-interop-50 | An `extern fn` in an `impl` is the error `extern-in-impl` (the proposal of O16). | 3.8 |
+| CD-interop-51 | Two imports of one name, or an import and a declaration, in `#if` branches with disjoint sets are legal: functions and bindings with equal signatures, types with one declaration, foreign names always. An item that uses such a name is printed once for each native branch. | 7.2, 7.3 |
 

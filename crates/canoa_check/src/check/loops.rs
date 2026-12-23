@@ -372,8 +372,6 @@ impl BodyCheck<'_, '_> {
             };
             for (access, place) in &accesses {
                 for id in self.overlapping_uses(place, Vec::new(), vec![body]) {
-                    // One mistake gives one diagnostic: the capture is also one that has no lowering yet.
-                    self.diagnostics.withdraw_unsupported(self.spans.exprs[id]);
                     let name = self.place_name(place);
                     let mut diagnostic = diag(
                         "X2",

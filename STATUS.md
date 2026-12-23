@@ -42,14 +42,9 @@ version is a new version with the exact pins of `spec/toolchain/npm-and-vite.md`
 
 **Known limits.** They follow the specification or cost only time, and none gives a wrong result:
 
-- One name imported in two branches of `#if` that exclude each other is CN2001: interop 7.3, rule 2 allows it only for
-  declarations. Give the two imports different names, or put the `#if` in the imported module.
-- `.Ok(value)` with a TypeScript value is CN4301, because the payload type is a type parameter (types-and-checking 4.10,
-  point 6). Bind the value to a name with a written type first.
 - A string in module state is no builder (numbers-and-text 11.2, rule 1). An append builds the text again on Rust and
   Swift, so a loop of `n` appends takes time in
   `n * n`. Append to a local text, then assign it.
-- A type with a wrong number of type arguments can give a second error where a value of it is used.
 - The language server has no rename, no find references and no inlay hints in 0.1 (editors-and-lsp 3.10).
 
 ## Local M2 work (2026-12-20)
@@ -164,7 +159,8 @@ Uncommitted local work on top of `6a82859`; nothing here is a sign-off, and `tes
   `extern fn` is the error CN4015 `boundary-json-constraint` in 0.1 (the JSON items of a `public` type for native
   callers are [next]), and an `&` parameter of function type there is CN4014 `boundary-amp-function` (interop
   10.1, rules 12 and 13). A converting `try` whose error type is a type parameter is CN2625 `try-generic-error`,
-  with a fix that inserts `.mapErr` (ERR1; conflict C18). An `extern fn` in an `impl` waits for O16. A non-public `extern type` of another
+  with a fix that inserts `.mapErr` (ERR1; conflict C18). An `extern fn` in an `impl` is CN4016 `extern-in-impl` (O16), and a
+  generic type or function that grows inside itself is CN2132 `growing-type-arguments` (O15). A non-public `extern type` of another
   module now crosses a `public` signature: Swift prints its native text there with the Swift imports of its
   module (`run/ffi/public-extern-other-module`).
 

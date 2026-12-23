@@ -27,8 +27,9 @@ impl Function<'_, '_> {
             }
             let array = self.convert_and_store(array, actual, true);
             let sorted = self.changed_local(array, out);
-            let order = self.comparator(function, out);
+            let (order, after) = self.comparator(function, out);
             self.sort_by(sorted.clone(), order, out, origin);
+            out.extend(after);
             let result = self.use_place(sorted, actual, origin);
             return self.convert_and_store(result, want, store);
         }
@@ -52,8 +53,9 @@ impl Function<'_, '_> {
         if key == "array.sortBy" {
             self.sort_by_key(work.clone(), array, function, out, origin);
         } else {
-            let order = self.comparator(function, out);
+            let (order, after) = self.comparator(function, out);
             self.sort_by(work.clone(), order, out, origin);
+            out.extend(after);
         }
         if !alone {
             self.replace(target, work, array, out, origin);
@@ -242,10 +244,66 @@ impl Function<'_, '_> {
         ));
     }
 
-    fn comparator(&mut self, function: h::ExprId, out: &mut Vec<i::Stmt>) -> i::Expr {
+    /// The comparator as a value, and the statements after the sort: they put the value of each cell back in its
+    /// `&` place.
+    fn comparator(
+        &mut self,
+        function: h::ExprId,
+        out: &mut Vec<i::Stmt>,
+    ) -> (i::Expr, Vec<i::Stmt>) {
         let ty = self.ctx.type_ids[self.typed.exprs[function].index()];
+        let mut lent = Vec::new();
+        let mut after = Vec::new();
+        if matches!(self.body.exprs[function], h::Expr::Lambda { .. }) {
+            for source in lambda::lent_cells(self.body, self.typed, self.spans, function) {
+                if !self.cells.insert(source) {
+                    continue;
+                }
+                let origin = i::Origin::Made(self.spans.exprs[function]);
+                let place = self.read(self.local(source), origin);
+                let i::ExprKind::Use { place: target, .. } = place.kind.clone() else {
+                    unreachable!("a variable")
+                };
+                let value = place.ty;
+                let init = self.convert_and_store(place, value, true);
+                let ty = self.primitive(i::Type::Cell(value));
+                let init = i::Expr {
+                    kind: i::ExprKind::Call(call(
+                        i::Callee::Intrinsic(i::Intrinsic::CellNew),
+                        vec![i::Arg::Value(init)],
+                        false,
+                        false,
+                    )),
+                    ty,
+                    origin,
+                };
+                let cell = lambda::temp_local(&self.hold(init, ty, out));
+                lent.push((source, self.local_ids[source.index()].replace(cell)));
+                let held = i::Place {
+                    root: i::Root::Local(cell),
+                    steps: vec![i::Step::Cell],
+                };
+                let held = self.use_place(held, value, origin);
+                let held = self.convert_and_store(held, value, true);
+                after.push(stmt(
+                    i::StmtKind::Assign {
+                        place: target,
+                        op: None,
+                        value: held,
+                        mark: mark(false, false),
+                        scratch: i::Scratch::default(),
+                    },
+                    origin,
+                ));
+            }
+        }
         let order = self.expr(function, out, true);
-        self.temp_as(order, ty, out)
+        let order = self.temp_as(order, ty, out);
+        for (source, local) in lent {
+            self.cells.remove(&source);
+            self.local_ids[source.index()] = local;
+        }
+        (order, after)
     }
 
     fn sort_by(

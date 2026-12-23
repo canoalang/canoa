@@ -245,7 +245,7 @@ The ranges are those of TOOL5. The range of a code follows the subject of its ru
 
 Four consequences:
 
-1. A checker error that `types-and-checking.md` defines is in CN4xxx when its subject is foreign code or a target: `missing-in-configuration`, `foreign-name-as-type`, `foreign-name-use`, `global-rename`, `foreign-needs-type`, `as-on-canoa-value`, `new-on-canoa-value`, `boundary-type`, `extern-name-collision`, `inline-record-in-public`, `non-public-type-in-public`, `public-binding`, `public-name-collision`, `rust-reserved-public`, `allcases-variant`. So the rows of `interop.md`, section 13 that name them have CN4xxx codes, as that section says. `json-type-argument` is in CN2xxx: its subject is the capability `Json` of a type argument (TYP7), and only its condition names a target.
+1. A checker error that `types-and-checking.md` defines is in CN4xxx when its subject is foreign code or a target: `missing-in-configuration`, `foreign-name-as-type`, `foreign-name-use`, `global-rename`, `foreign-needs-type`, `as-on-canoa-value`, `new-on-canoa-value`, `boundary-type`, `extern-name-collision`, `inline-record-in-public`, `non-public-type-in-public`, `public-binding`, `public-name-collision`, `rust-reserved-public`, `allcases-variant`. So the rows of `interop.md`, section 13 that name them have CN4xxx codes, as that section says. `json-type-argument` is in CN2xxx: its subject is the capability `Json` of a type argument (TYP7), and only its condition names a target. So is `rust-generic-function`: its subject is a function type over a type parameter.
 2. `assign-to-read-only` is in CN3xxx, because its rule is deep `const` (VAL2).
 3. The lints `let-never-changes` (VAL2), `filter-length` (VAL9) and `text-index-loop` (STR2) are in CN9xxx with the other lints.
 4. A CN5xxx error gives the exit code 2 (TOOL5). So an error whose fix is a change of the program is never in CN5xxx, with one exception: `entry-without-main`, whose primary span is the value of `"main"` in `canoa.json`, and whose fix is a change of either file (section 7.12).
@@ -401,6 +401,7 @@ export fn main() {
 | `extern-duplicate-entry` | 3.1, 3.10 | "`extern <kind>` `<name>` has two `<tag>` entries." `<kind>` is `fn` or `type`; the primary span is the second entry. | — |
 | `extern-rest-parameter` | 3.8 | "An `extern fn` has no rest parameter; write `<p>: <T>[]`." `<p>` is the name of the parameter and `<T>` its element type. | write the array parameter; not safe, because each call that passes separate arguments must then pass an array |
 | `extern-pattern-parameter` | 3.8 | "A parameter of an `extern fn` is a name, not a pattern." For `_`: "A parameter of an `extern fn` is a name, not `_`." | — |
+| `extern-in-impl` | 3.8, rule 8 | "An `extern fn` cannot stand in an `impl`. Declare it at the top level, and call it from a function of the `impl`." The primary span is the declaration. | — |
 | `rust-raw-block-condition` | 4.2 | "A Rust raw block cannot stand under a system or `debug` condition; write `#[cfg(...)]` on its items inside the text." | — |
 | `foreign-import-form` | 5.1 | the template of the prefix, below | — |
 | `foreign-let-assignment` | 6.1 | "`<name>` holds a TypeScript value; give the binding a Canoa type, or assign a TypeScript value." | — |
@@ -422,7 +423,7 @@ The templates of `foreign-import-form` name the forms of the table of `interop.m
 - `kotlin:`: "A `kotlin:` import names its classes and functions: `import { <names> } from \"kotlin:<path>\"`."
 - `rust:`: "A `rust:` import names its items: `import { <names> } from \"rust:<path>\"`."
 
-`branch-signature-mismatch` stands at the name of each declaration of the chain whose signature differs from the first declaration of the name in source order, and a label names that first declaration. `<part>` is one of: the kind, the visibility, the type parameters, the parameters, the result type, the fields, the variants. (CD-diagnostics-19)
+`branch-signature-mismatch` stands at the name of each declaration of the chain whose signature differs from the first declaration of the name in source order, and a label names that first declaration. `<part>` is one of: the kind, the visibility, the type parameters, the parameters, the result type, the fields, the variants, and for a type that two branches import the declaration. For two imports, or an import and a declaration, the error stands at the import, and at the later one of two. (CD-diagnostics-19)
 
 An attribute before an item outside the places of SYN13 (an `import`, a re-export, an `impl`, a `test`, a raw block, a `#if`, an `extern fn` without a body) or before a statement is the parser error `misplaced-attribute` (`grammar.md`, sections 5.3 and 11.2). `attribute-host-form` is only for an `extern fn` with a body that has no entry for the target of the attribute. So one attribute gives at most one of the two errors (section 3). (CD-diagnostics-33)
 
@@ -818,6 +819,8 @@ Types, literals, implicit conversions, numbers and strings:
 | CN2129 | `array-for-collection` | error | 3 | types 5.2, 6.7 |
 | CN2130 | `branch-types` | error | 3 | types 4.10, 5.3; interop 6.2, 6.6 |
 | CN2131 | `always-traps` | warning | 3 | here 7.2 |
+| CN2132 | `growing-type-arguments` | error | 2, 3 | types 4.4, 10.1 (CD-types-80) |
+| CN2133 | `inline-record-default` | error | 1 | types 4.4 (CD-types-22) |
 
 Modules, files, imports, exports, visibility and the entry module:
 
@@ -894,7 +897,7 @@ Narrowing, patterns and `match`:
 | CN2403 | `array-pattern` | error | 3 | types 9.1 |
 | CN2404 | `alternative-bindings` | error | 3 | types 9.1 |
 | CN2405 | `pattern-type` | error | 3 | types 9.1 |
-| CN2406 | `refutable-pattern` | error | 3 | types 9.2 |
+| CN2406 | `refutable-pattern` | error | 1, 3 | types 9.2 |
 | CN2407 | `non-exhaustive` | error | 3 | types 9.4 |
 | CN2408 | `unreachable-arm` | error | 3 | types 9.5 (TEST2) |
 | CN2409 | `arm-must-leave` | error | 3 | types 9.6 |
@@ -909,6 +912,7 @@ Generics, capabilities and forms of the prelude:
 | CN2502 | `impl-type-parameters` | error | 2 | types 10.1 |
 | CN2503 | `property-call` | error | 3 | prelude 2.2; here 7.3 |
 | CN2504 | `json-type-argument` | error | 2, 3 | types 10.3; rust 6.4; swift 6.4 (TYP7, CD-rust-10) |
+| CN2505 | `rust-generic-function` | error | 3 | types 10.5; rust 4.1 (CD-rust-28) |
 
 `json.encode` and `json.decode` of a type that is not `Json`, a type with no finite value included, are `constraint-not-met` (lead decision L12; `types-and-checking.md`, section 10.2). There is no code `decode-no-finite-value` (section 11.1). `json-type-argument` is the error of TYP7 for a type argument of a constraint that holds `Json` when the type argument is or holds `i64` or `Bytes` in a build unit with the Rust target, or `Bytes` with the Swift target (`types-and-checking.md`, section 10.3, point 1). Those types are `Json`, so the type argument is not `constraint-not-met`.
 
@@ -1005,6 +1009,7 @@ W1, a write by name is lost in a copy in, copy out; W2, a copy in every round of
 | CN4013 | `public-binding` | error | 2 | types 3.6; interop 10.1 (MOD2) |
 | CN4014 | `boundary-amp-function` | error | 2 | interop 10.1 (CD-interop-48); here 7.7 |
 | CN4015 | `boundary-json-constraint` | error | 1 | interop 10.1 (CD-interop-49); here 7.7 |
+| CN4016 | `extern-in-impl` | error | 1 | interop 3.8 (CD-interop-50); here 7.7 |
 
 Raw text:
 
@@ -1121,6 +1126,7 @@ The lists of the defining chapters cite their diagnostics by name or by rule. Th
 | 3.1 | `extern-duplicate-entry` | CN4001 |
 | 3.2 | `extern-name-collision` | CN4002 |
 | 3.8 | `extern-rest-parameter`, `extern-pattern-parameter` | CN4003, CN4004 |
+| 3.8, rule 8 | `extern-in-impl` | CN4016 |
 | 3.9, 7.3 | `missing-in-configuration` | CN4402 |
 | 3.10 | `missing-in-configuration` | CN4402 |
 | 4.1 | `unterminated-raw-text` (`grammar.md`) | CN1019 |
@@ -1212,10 +1218,10 @@ A reader who starts from a decision finds its diagnostics here.
 | Area | Codes |
 | --- | --- |
 | syntax errors and the nesting limit (SYN, TOOL6) | CN1001 to CN1141 (`nesting-too-deep` is CN1140) |
-| names and types (TYP, MOD5) | CN2001 to CN2130, CN2301 to CN2343 |
+| names and types (TYP, MOD5) | CN2001 to CN2130, CN2133, CN2301 to CN2343 |
 | narrowing (TYP9) | CN2401, CN2402, CN2316, CN2320, CN2121 |
 | `match` (SYN6, TYP10) | CN2403 to CN2409 |
-| generics and capabilities (TYP7, TYP13) | CN2101, CN2102, CN2111, CN2112, CN2306, CN2308, CN2501, CN2502, CN2504 |
+| generics and capabilities (TYP7, TYP13) | CN2101, CN2102, CN2111, CN2112, CN2132, CN2306, CN2308, CN2501, CN2502, CN2504, CN2505 |
 | numbers (NUM) | CN1008 to CN1012, CN1103, CN2122 to CN2124, CN2126, CN2313, CN2314, CN2318, CN2319, CN2131 |
 | strings (STR) | CN1013 to CN1017, CN1501, CN2125, CN2127, CN2315, CN2327, CN2707, CN9008 |
 | conditions (SYN17) | CN2325 |
@@ -1294,18 +1300,18 @@ A code that leaves the table is listed here, with its last name, and is never gi
 
 ### 11.2 The count of rows
 
-The table of section 8 has 352 rows with a code. A row of the form "CN... to CN..." is not counted.
+The table of section 8 has 355 rows with a code. A row of the form "CN... to CN..." is not counted.
 
 | Range | Rows | Errors | Warnings | Hints | Blocks |
 | --- | --- | --- | --- | --- | --- |
 | CN0xxx | 3 | 3 | 0 | 0 | internal 3 |
 | CN1xxx | 113 | 113 | 0 | 0 | lexer 22, parser 41, HIR 2, SYN14 lexer and parser rows 48 |
-| CN2xxx | 150 | 149 | 1 | 0 | names 18, types 31, modules 13, inference and operators 43, narrowing and `match` 9, generics 4, functions and flow 25, SYN14 own checker rows 7 |
+| CN2xxx | 152 | 151 | 1 | 0 | names 18, types 33, modules 13, inference and operators 43, narrowing and `match` 9, generics 4, functions and flow 25, SYN14 own checker rows 7 |
 | CN3xxx | 14 | 10 | 3 | 1 | errors 10, warnings and hints 4 |
-| CN4xxx | 43 | 39 | 4 | 0 | `extern` and boundary 15, raw text 1, foreign imports 5, foreign values 7, `#if` 3, recorded API 2, target text 3, target names 7 |
+| CN4xxx | 44 | 40 | 4 | 0 | `extern` and boundary 16, raw text 1, foreign imports 5, foreign values 7, `#if` 3, recorded API 2, target text 3, target names 7 |
 | CN5xxx | 21 | 18 | 3 | 0 | `canoa.json` 6, packages and output folders 12, targets 3 |
 | CN9xxx | 8 | 0 | 8 | 0 | lints and layout 8 |
-| **All** | **352** | **332** | **19** | **1** | |
+| **All** | **355** | **335** | **19** | **1** | |
 
 The 19 warnings are CN2131, CN3101, CN3102, CN3104, CN4501, CN4502, CN4602, CN4603, CN5112, CN5202, CN5203 and CN9001 to CN9008. The hint is CN3103 (W3).
 

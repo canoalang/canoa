@@ -101,16 +101,16 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | --- | --- | --- |
 | [language/tour.md](language/tour.md#21-chapter-decisions) | `CD-tour-n` | 4 |
 | [language/grammar.md](language/grammar.md#13-chapter-decisions) | `CD-grammar-n` | 52 |
-| [language/types-and-checking.md](language/types-and-checking.md#18-chapter-decisions) | `CD-types-n` | 79 |
+| [language/types-and-checking.md](language/types-and-checking.md#18-chapter-decisions) | `CD-types-n` | 81 |
 | [language/values-and-ownership.md](language/values-and-ownership.md#16-chapter-decisions) | `CD-ownership-n` | 42 |
 | [language/numbers-and-text.md](language/numbers-and-text.md#15-chapter-decisions) | `CD-numtext-n` | 36 |
 | [language/execution.md](language/execution.md#11-chapter-decisions) | `CD-execution-n` | 63 |
-| [language/interop.md](language/interop.md#15-chapter-decisions) | `CD-interop-n` | 49 |
+| [language/interop.md](language/interop.md#15-chapter-decisions) | `CD-interop-n` | 51 |
 | [language/prelude-and-std.md](language/prelude-and-std.md#21-index-of-the-chapter-decisions) | `CD-prelude-n` | 48 |
 | [language/typescript-forms.md](language/typescript-forms.md#22-chapter-decisions) | `CD-tsforms-n` | 28 |
 | [language/diagnostics.md](language/diagnostics.md#12-chapter-decisions) | `CD-diagnostics-n` | 36 |
 | [targets/typescript.md](targets/typescript.md#20-index-of-the-chapter-decisions) | `CD-ts-n` | 59 |
-| [targets/rust.md](targets/rust.md#17-chapter-decisions) | `CD-rust-n` | 27 |
+| [targets/rust.md](targets/rust.md#17-chapter-decisions) | `CD-rust-n` | 28 |
 | [targets/swift.md](targets/swift.md#17-chapter-decisions) | `CD-swift-n` | 42 |
 | [targets/kotlin.md](targets/kotlin.md#17-index-of-the-chapter-decisions) | `CD-kotlin-n` | 34 |
 | [toolchain/architecture.md](toolchain/architecture.md#21-index-of-the-chapter-decisions) | `CD-architecture-n` | 69 |
@@ -119,7 +119,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | [toolchain/editors-and-lsp.md](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems) | `CD-editors-n` | 55 |
 | [toolchain/npm-and-vite.md](toolchain/npm-and-vite.md#14-chapter-decisions) | `CD-npm-n` | 48 |
 | [toolchain/testing.md](toolchain/testing.md#16-chapter-decisions) | `CD-testing-n` | 58 |
-| Total | | 928 |
+| Total | | 933 |
 
 ### language/tour.md
 
@@ -276,6 +276,8 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-types-77 | 3.5 | Ratified: now MOD1 (imports and re-exports) |
 | CD-types-78 | 8.5 | Ratified: now TYP9 (narrowing facts inside a lambda) |
 | CD-types-79 | 11.1 | `self` and `&self` stand only as the first parameter of a function of an `impl` ... |
+| CD-types-80 | 4.4, 10.1 | A generic type or function that comes back to itself with larger type arguments each time is the error `growing-type-arguments` ... |
+| CD-types-81 | 4.10, 6.4 | A foreign argument whose parameter type holds a type parameter takes the type that the expected type of the call gives to the parameter ... |
 
 ### language/values-and-ownership.md
 
@@ -494,6 +496,8 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-interop-47 | 10.1 | A `public` native entry declares every parameter with no native default; a rest parameter is an array parameter; a pattern parameter is an error. The pattern part, `_` and the functions of the `impl` ... |
 | CD-interop-48 | 10.1 | An `&` parameter of function type in a `public` function or an `extern fn` is the error `boundary-amp-function` (owner, conflict C16) |
 | CD-interop-49 | 10.1 | A `Json` constraint of a `public` function or an `extern fn` is the error `boundary-json-constraint` in 0.1; the JSON items of a `public` type for native callers are [next] (owner, conflict C17) |
+| CD-interop-50 | 3.8 | An `extern fn` in an `impl` is the error `extern-in-impl` (the proposal of O16) |
+| CD-interop-51 | 7.2, 7.3 | Two imports of one name, or an import and a declaration, in `#if` branches with disjoint sets are legal: functions and bindings with equal signatures, types with one declaration, foreign names always ... |
 
 ### language/prelude-and-std.md
 
@@ -696,7 +700,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 ### targets/rust.md
 
-27 chapter decisions, `CD-rust-n`. Full rules: [targets/rust.md, "17. Chapter decisions"](targets/rust.md#17-chapter-decisions).
+28 chapter decisions, `CD-rust-n`. Full rules: [targets/rust.md, "17. Chapter decisions"](targets/rust.md#17-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -727,6 +731,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-rust-25 | 3.7, 7.5, 9 | A `const` alias of a part of a top-level `let` borrows from a guard `cn_g<n>` that a `drop` ends after its last use |
 | CD-rust-26 | 4.4, 13 | A `split` whose list is only iterated, indexed and measured keeps `&str` parts (`Vec<&str>` or the iterator); a part that escapes becomes a `String` (owner, conflict C19) |
 | CD-rust-27 | 5.1, 5.2 | A phantom type parameter gets the field `cn_marker: PhantomData<fn() -> T>` (in an enum, in the first variant), and the derive list becomes impls with no bound on it (owner, conflict C13) |
+| CD-rust-28 | 4.1 | A list, a map, a tuple, an optional or an unnamed record of functions over a type parameter is built again where it enters or leaves a generic declaration; an `&` place and a named generic type with such a function are the error `rust-generic-function` |
 
 ### targets/swift.md
 

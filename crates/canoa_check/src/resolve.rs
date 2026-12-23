@@ -9,8 +9,8 @@ pub(crate) use display::displayable;
 mod visibility;
 pub use generic_records::substitute_ty;
 pub(crate) use generic_records::{
-    application_errors, argument_errors, invalid_void_type, parameters, parts, shared_json,
-    shared_json_message,
+    application_errors, argument_count, argument_errors, invalid_void_type, parameters, parts,
+    shared_json, shared_json_message,
 };
 
 use canoa_base::{CfgExpr, CfgSet, Configs, Diagnostic, FileId, FxHashMap, Span, Target};
@@ -91,13 +91,19 @@ pub struct Signatures {
     pub prelude_task: Option<DefId>,
     /// Syntax-only initializer classification from exported/public summaries (TYP9).
     pub initializers_run_no_code: canoa_base::FxHashSet<DefId>,
-    /// Generic types with no end of different applications, such as a `Nest<T>` that holds a `Nest<T[]>`.
+    /// Generic types with no end of different applications, such as a `Nest<T>` that holds a `Nest<T[]>`: each has
+    /// its error, so no rule reports a use of it again.
     pub growing: canoa_base::FxHashSet<DefId>,
     /// The declarations behind the names that each file re-exports, in source order, with the condition of the
     /// re-exports on the way.
     pub reexports: FxHashMap<FileId, Vec<(DefId, CfgExpr)>>,
-    /// The names of a file's scope that reach their declaration through a re-export under `#if`.
-    pub reexported_under: FxHashMap<(FileId, Box<str>), CfgExpr>,
+    /// Where each imported name of a file exists, by the `#if` around its imports, around the re-exports on the way
+    /// and around its declarations. A name that is not here exists where its declaration does.
+    pub bound_under: FxHashMap<(FileId, Box<str>), CfgExpr>,
+    /// The declarations behind each name that has another declaration in each `#if` branch, with the condition of
+    /// each. The name has an entry of its own in `defs`, which stands in no file (`language/interop.md`, section
+    /// 7.3, rule 2).
+    pub choices: FxHashMap<DefId, Vec<(DefId, CfgExpr)>>,
     pub defs: FxHashMap<DefId, DefSig>,
     /// Each later declaration of one name in disjoint `#if` branches, with the first one: every use resolves to
     /// the first (`language/interop.md`, section 7.3, rule 2).
@@ -123,6 +129,11 @@ pub struct Signatures {
     pub swift_imports: FxHashMap<FileId, Vec<Box<str>>>,
 }
 impl Signatures {
+    /// The declaration behind a name: the first one when each `#if` branch has another.
+    pub fn declaration(&self, def: DefId) -> DefId {
+        self.choices.get(&def).map_or(def, |list| list[0].0)
+    }
+
     /// `http.Headers` is opaque to a program, and it has no order (prelude 19.2).
     pub(crate) fn is_headers(&self, def: DefId) -> bool {
         def.file == HTTP_FILE && &*self.defs[&def].name == "Headers"
@@ -652,6 +663,7 @@ pub fn resolve(files: &[ResolveInput<'_>], configs: &Configs) -> Signatures {
             }
         }
     }
+    let mut choices = Vec::new();
     for input in files {
         if let Some(twin) = input.twin {
             let other = by_file.get(&twin).map(|i| i.path).unwrap_or("module.canoa");
@@ -691,8 +703,7 @@ pub fn resolve(files: &[ResolveInput<'_>], configs: &Configs) -> Signatures {
                 edit_at: Vec::new(),
             });
         }
-        let mut names: FxHashMap<&str, SigPlace> = FxHashMap::default();
-        let mut foreign: FxHashMap<(&str, Target), SigPlace> = FxHashMap::default();
+        let mut names: FxHashMap<&str, Vec<Bound<'_>>> = FxHashMap::default();
         for (index, import) in input.summary.imports.iter().enumerate() {
             for (n, local) in import.names.locals().enumerate() {
                 let at = SigPlace::ImportLocal(input.file, index as u32, n as u32);
@@ -705,7 +716,7 @@ pub fn resolve(files: &[ResolveInput<'_>], configs: &Configs) -> Signatures {
                     });
                 }
                 // A foreign name exists only for its target (types, section 2.4).
-                let first = match input.imports.get(index) {
+                let target = match input.imports.get(index) {
                     Some(ImportTarget::Foreign { target, spec }) => {
                         if *target == Target::Ts
                             && **spec == *"global"
@@ -723,23 +734,23 @@ pub fn resolve(files: &[ResolveInput<'_>], configs: &Configs) -> Signatures {
                                 edit_at: Vec::new(),
                             });
                         }
-                        foreign
-                            .insert((local, *target), at)
-                            .or_else(|| names.get(local).copied())
+                        Some(*target)
                     }
-                    _ => names.insert(local, at).or_else(|| {
-                        Target::ALL
-                            .into_iter()
-                            .find_map(|target| foreign.get(&(local, target)).copied())
-                    }),
+                    _ => None,
                 };
-                if let Some(first) = first {
-                    sigs.errors.push(duplicate_name(local, at, first));
+                let bound = Bound {
+                    at,
+                    cfg: &import.cfg,
+                    target,
+                };
+                let list = names.entry(local).or_default();
+                if let Some(first) = list.iter().rev().find(|first| first.meets(&bound, configs)) {
+                    let mut error = duplicate_name(local, at, first.at);
+                    configurations::overlap(configs, first.cfg, bound.cfg, local, &mut error);
+                    sigs.errors.push(error);
                 }
+                list.push(bound);
             }
-        }
-        for ((local, _), at) in foreign {
-            names.entry(local).or_insert(at);
         }
         for (n, decl) in input.summary.decls.iter().enumerate() {
             if !names_a_decl(decl) {
@@ -765,28 +776,37 @@ pub fn resolve(files: &[ResolveInput<'_>], configs: &Configs) -> Signatures {
             if crate::diag::pattern_cell(&decl.name) {
                 continue;
             }
-            match names.get(&*decl.name).copied() {
-                Some(SigPlace::Decl(first, _)) if sigs.twin(configs, first, def, decl) => {}
-                Some(first) => {
-                    names.insert(&decl.name, at);
-                    let mut error = duplicate_name(&decl.name, at, first);
-                    if let SigPlace::Decl(first, _) = first
-                        && let Some(place) = sigs.overlap(configs, first, &decl.cfg)
-                    {
-                        error.diagnostic.message =
-                            format!("`{}` is declared twice on {place}.", decl.name);
-                    }
-                    sigs.errors.push(error);
+            let bound = Bound {
+                at,
+                cfg: &decl.cfg,
+                target: None,
+            };
+            let list = names.entry(&decl.name).or_default();
+            let mut first = list.iter().rev().find(|first| first.meets(&bound, configs));
+            let declared = |bound: &&Bound<'_>| matches!(bound.at, SigPlace::Decl(..));
+            if let Some(other) = list.iter().rev().find(declared)
+                && let SigPlace::Decl(other_def, _) = other.at
+            {
+                if first.is_none() && sigs.twin(configs, other_def, def, decl) {
+                    continue;
                 }
-                None => {
-                    names.insert(&decl.name, at);
-                }
+                first = first.or(Some(other));
             }
+            if let Some(first) = first {
+                let mut error = duplicate_name(&decl.name, at, first.at);
+                let cfg = match first.at {
+                    SigPlace::Decl(def, _) => sigs.conditions.get(&def).unwrap_or(first.cfg),
+                    _ => first.cfg,
+                };
+                configurations::overlap(configs, cfg, &decl.cfg, &decl.name, &mut error);
+                sigs.errors.push(error);
+            }
+            list.push(bound);
         }
-        let scope = scope(input, &by_file, &mut sigs);
+        let scope = scope(input, &by_file, configs, &mut sigs, &mut choices);
         sigs.scopes.insert(input.file, scope);
     }
-    let found = reexports(files, &by_file);
+    let found = reexports(files, &by_file, configs, &mut choices);
     sigs.errors.extend(found);
     for input in files {
         let names = input
@@ -797,12 +817,15 @@ pub fn resolve(files: &[ResolveInput<'_>], configs: &Configs) -> Signatures {
                 ImportNames::ReExport(names) => Some(names),
                 _ => None,
             });
+        let mut seen = canoa_base::FxHashSet::default();
         let found: Vec<_> = names
             .flatten()
-            .filter_map(|name| match exported(&by_file, input.file, name) {
-                Exported::Def(def, cfg) => Some((def, cfg)),
-                _ => None,
+            .filter(|name| seen.insert(&***name))
+            .flat_map(|name| match exported(&by_file, configs, input.file, name) {
+                Exported::Defs(defs) => defs,
+                _ => Vec::new(),
             })
+            .filter(|(def, _)| def.file != input.file)
             .collect();
         if !found.is_empty() {
             sigs.reexports.insert(input.file, found);
@@ -967,7 +990,40 @@ pub fn resolve(files: &[ResolveInput<'_>], configs: &Configs) -> Signatures {
     visibility::swift_names(files, configs, &mut sigs);
     visibility::rust_names(files, configs, &mut sigs);
     mark_indirect(&mut sigs, &order);
+    configurations::choices(configs, choices, &mut sigs);
     sigs
+}
+
+/// One binding of a top-level name while step 2 looks for two that meet.
+struct Bound<'a> {
+    at: SigPlace,
+    cfg: &'a CfgExpr,
+    /// The target of a foreign name.
+    target: Option<Target>,
+}
+
+impl Bound<'_> {
+    /// Whether one build can have both; two bindings of one branch meet also where no configuration has the branch.
+    fn meets(&self, other: &Bound<'_>, configs: &Configs) -> bool {
+        (self.target.is_none() || other.target.is_none() || self.target == other.target)
+            && configurations::meet(configs, self.cfg, other.cfg)
+    }
+}
+
+/// A name that more than one import or declaration binds, for step 2 to compare them.
+struct Choice {
+    /// The file and the name that gets the choice; `None` for a re-export, which binds no name here.
+    file: Option<FileId>,
+    name: Box<str>,
+    parts: Vec<Part>,
+}
+
+/// One declaration behind such a name, with the condition of the import and of the re-exports on the way.
+#[derive(Clone)]
+struct Part {
+    binding: Binding,
+    cfg: CfgExpr,
+    at: SigPlace,
 }
 
 fn resolve_impls(files: &[ResolveInput<'_>], configs: &Configs, sigs: &mut Signatures) {
@@ -1722,24 +1778,27 @@ fn duplicate_name(name: &str, at: SigPlace, first: SigPlace) -> SigError {
 fn scope(
     input: &ResolveInput<'_>,
     by_file: &FxHashMap<FileId, &ResolveInput<'_>>,
+    configs: &Configs,
     sigs: &mut Signatures,
+    choices: &mut Vec<Choice>,
 ) -> FxHashMap<Box<str>, Vec<Binding>> {
     let Signatures {
         twins,
         errors,
-        reexported_under,
+        conditions,
         ..
     } = sigs;
-    let mut under = |name: &str, cfg: CfgExpr| {
-        if cfg != CfgExpr::True {
-            reexported_under
-                .entry((input.file, name.into()))
-                .or_insert(cfg);
-        }
-    };
     let mut scope: FxHashMap<Box<str>, Vec<Binding>> = FxHashMap::default();
-    let mut add =
-        |name: &str, binding: Binding| scope.entry(name.into()).or_default().push(binding);
+    // The parts of each name in source order, a declaration first.
+    let mut parts: Vec<(Box<str>, Vec<Part>)> = Vec::new();
+    let mut positions: FxHashMap<Box<str>, usize> = FxHashMap::default();
+    let mut part = |name: &str, binding: Binding, cfg: CfgExpr, at: SigPlace| {
+        let position = *positions.entry(name.into()).or_insert(parts.len());
+        if position == parts.len() {
+            parts.push((name.into(), Vec::new()));
+        }
+        parts[position].1.push(Part { binding, cfg, at });
+    };
     fn defs(file: FileId, summary: &Summary) -> Vec<(DefId, &DeclSig)> {
         let decls = summary.decls.iter().enumerate();
         decls
@@ -1754,16 +1813,22 @@ fn scope(
     }
     for (def, decl) in defs(input.file, input.summary) {
         if names_a_decl(decl) && !twins.contains_key(&def) {
-            add(&decl.name, Binding::Def(def));
+            let cfg = conditions.get(&def).cloned().unwrap_or(CfgExpr::True);
+            let at = SigPlace::Decl(def, DeclPart::Name);
+            part(&decl.name, Binding::Def(def), cfg, at);
         }
     }
     let imports = input.summary.imports.iter().zip(input.imports).enumerate();
     for (i, (import, target)) in imports {
+        let place = |n: usize| SigPlace::ImportLocal(input.file, i as u32, n as u32);
+        let mut add = |name: &str, n: usize, binding: Binding, cfg: &CfgExpr| {
+            part(name, binding, import.cfg.and(cfg), place(n));
+        };
         let rejection = match &import.names {
             ImportNames::Names(_) | ImportNames::ReExport(_) if import.spec.starts_with("std:") => {
                 if let ImportNames::Names(names) = &import.names {
-                    for (_, local) in names {
-                        add(local, Binding::Error);
+                    for (n, (_, local)) in names.iter().enumerate() {
+                        add(local, n, Binding::Error, &CfgExpr::True);
                     }
                 }
                 Some((
@@ -1775,7 +1840,7 @@ fn scope(
                 ))
             }
             ImportNames::Default(local) if !matches!(target, ImportTarget::Foreign { .. }) => {
-                add(local, Binding::Error);
+                add(local, 0, Binding::Error, &CfgExpr::True);
                 Some((
                     "ts-import-default",
                     format!(
@@ -1815,36 +1880,40 @@ fn scope(
                 };
                 if let ImportNames::ReExport(names) = &import.names {
                     for (n, name) in names.iter().enumerate() {
-                        if let Exported::Missing(private) = exported(by_file, other.file, name) {
+                        if let Exported::Missing(private) =
+                            exported(by_file, configs, other.file, name)
+                        {
                             let error = not_exported(input.file, i, n, &import.spec, name, private);
                             errors.push(error);
                         }
                     }
                 }
                 if let ImportNames::All(alias) = &import.names {
-                    add(alias, Binding::Module(other.file));
-                    for name in exports(other.summary) {
+                    add(alias, 0, Binding::Module(other.file), &CfgExpr::True);
+                    let mut seen = canoa_base::FxHashSet::default();
+                    for name in exports(other.summary).filter(|name| seen.insert(*name)) {
                         let local = format!("{alias}.{name}");
-                        let binding = match exported(by_file, other.file, name) {
-                            Exported::Def(def, cfg) => {
-                                under(&local, cfg);
-                                Binding::Def(def)
+                        match exported(by_file, configs, other.file, name) {
+                            Exported::Defs(defs) => {
+                                for (def, cfg) in defs {
+                                    add(&local, 0, Binding::Def(def), &cfg);
+                                }
                             }
-                            _ => Binding::Error,
-                        };
-                        add(&local, binding);
+                            _ => add(&local, 0, Binding::Error, &CfgExpr::True),
+                        }
                     }
                 }
                 let ImportNames::Names(names) = &import.names else {
                     continue;
                 };
                 for (n, (name, local)) in names.iter().enumerate() {
-                    match exported(by_file, other.file, name) {
-                        Exported::Def(def, cfg) => {
-                            under(local, cfg);
-                            add(local, Binding::Def(def));
+                    match exported(by_file, configs, other.file, name) {
+                        Exported::Defs(defs) => {
+                            for (def, cfg) in defs {
+                                add(local, n, Binding::Def(def), &cfg);
+                            }
                         }
-                        Exported::Broken => add(local, Binding::Error),
+                        Exported::Broken => add(local, n, Binding::Error, &CfgExpr::True),
                         Exported::Missing(private) => {
                             errors.push(not_exported(
                                 input.file,
@@ -1854,7 +1923,7 @@ fn scope(
                                 name,
                                 private,
                             ));
-                            add(local, Binding::Error);
+                            add(local, n, Binding::Error, &CfgExpr::True);
                         }
                     }
                 }
@@ -1866,17 +1935,35 @@ fn scope(
                         spec: spec.clone(),
                         name: names.get(n).map_or(local, |(name, _)| name).into(),
                     };
-                    add(local, binding);
+                    add(local, n, binding, &CfgExpr::True);
                 }
             }
             ImportTarget::Missing | ImportTarget::LeavesSource | ImportTarget::Ambiguous { .. } => {
-                for (_, local) in names {
-                    add(local, Binding::Error);
+                for (n, (_, local)) in names.iter().enumerate() {
+                    add(local, n, Binding::Error, &CfgExpr::True);
                 }
                 if let ImportNames::All(alias) = &import.names {
-                    add(alias, Binding::Error);
+                    add(alias, 0, Binding::Error, &CfgExpr::True);
                 }
             }
+        }
+    }
+    for (name, parts) in parts {
+        let mut bindings: Vec<_> = parts.iter().map(|part| part.binding.clone()).collect();
+        // A TypeScript name is a value of the language, and a name of another target is not.
+        let is_ts = |binding: &Binding| matches!(binding, Binding::Foreign { target, .. } if *target == Target::Ts);
+        if matches!(bindings[0], Binding::Foreign { .. })
+            && let Some(at) = bindings.iter().position(is_ts)
+        {
+            bindings.swap(0, at);
+        }
+        scope.insert(name.clone(), bindings);
+        if parts.len() > 1 || parts[0].cfg != CfgExpr::True {
+            choices.push(Choice {
+                file: Some(input.file),
+                name,
+                parts,
+            });
         }
     }
     for file in (0..PRELUDE_FILES).map(FileId) {
@@ -1885,7 +1972,8 @@ fn scope(
         };
         for (def, decl) in defs(file, prelude.summary) {
             if decl.owner.is_none() {
-                add(&decl.name, Binding::Def(def));
+                let bindings = scope.entry(decl.name.clone()).or_default();
+                bindings.push(Binding::Def(def));
             }
         }
     }
@@ -1894,8 +1982,9 @@ fn scope(
 
 /// What a module exports with a name; a re-export leads to the module that declares it (CD-types-10).
 enum Exported {
-    /// The declaration, with the condition of the re-exports on the way.
-    Def(DefId, CfgExpr),
+    /// The declarations, each with the condition of the re-exports on the way: more than one when each `#if`
+    /// branch exports another.
+    Defs(Vec<(DefId, CfgExpr)>),
     /// No export; the private declaration of that name, when there is one.
     Missing(Option<DefId>),
     /// The error of an import or a re-export on the way is the one diagnostic of the mistake.
@@ -1961,13 +2050,13 @@ pub(crate) fn missing_name(
     }
 }
 
-/// The module after `from` of the first re-export of `name` in a file, with its condition.
-fn reexport<'a>(
+/// The module after `from` of each re-export of `name` in a file, with its condition.
+fn reexported<'a>(
     input: &'a ResolveInput<'_>,
-    name: &str,
-) -> Option<(&'a ImportTarget, &'a CfgExpr)> {
-    let mut imports = input.summary.imports.iter().zip(input.imports);
-    imports.find_map(|(import, target)| match &import.names {
+    name: &'a str,
+) -> impl Iterator<Item = (&'a ImportTarget, &'a CfgExpr)> {
+    let imports = input.summary.imports.iter().zip(input.imports);
+    imports.filter_map(move |(import, target)| match &import.names {
         ImportNames::ReExport(names) if names.iter().any(|found| **found == *name) => {
             Some((target, &import.cfg))
         }
@@ -1977,94 +2066,114 @@ fn reexport<'a>(
 
 fn exported(
     by_file: &FxHashMap<FileId, &ResolveInput<'_>>,
-    mut file: FileId,
-    name: &str,
-) -> Exported {
-    let mut seen = canoa_base::FxHashSet::default();
-    let mut under = CfgExpr::True;
-    loop {
-        let Some(input) = by_file.get(&file).filter(|_| seen.insert(file)) else {
-            return Exported::Broken;
-        };
-        let found = input
-            .summary
-            .decls
-            .iter()
-            .enumerate()
-            .filter(|(_, decl)| names_a_decl(decl) && *decl.name == *name)
-            .map(|(index, decl)| {
-                let def = DefId {
-                    file,
-                    decl: DeclIndex(index as u32),
-                };
-                (def, decl.vis)
-            })
-            .next();
-        if let Some((def, vis)) = found
-            && vis != Vis::Private
-        {
-            return Exported::Def(def, under);
-        }
-        match reexport(input, name) {
-            None => return Exported::Missing(found.map(|(def, _)| def)),
-            Some((ImportTarget::Module(next), cfg)) => {
-                under = under.and(cfg);
-                if matches!(exported_here(by_file, *next, name), Some(false)) {
-                    return Exported::Broken;
-                }
-                file = *next;
-            }
-            Some(_) => return Exported::Broken,
-        }
-    }
-}
-
-/// Whether the module declares or re-exports `name` for others; `None` when it is not part of the build.
-fn exported_here(
-    by_file: &FxHashMap<FileId, &ResolveInput<'_>>,
+    configs: &Configs,
     file: FileId,
     name: &str,
-) -> Option<bool> {
-    let input = by_file.get(&file)?;
-    Some(
-        reexport(input, name).is_some()
-            || input
-                .summary
-                .decls
-                .iter()
-                .any(|decl| names_a_decl(decl) && *decl.name == *name && decl.vis != Vis::Private),
-    )
+) -> Exported {
+    exported_on(by_file, configs, name, &mut vec![file], &CfgExpr::True)
+}
+
+/// The exports of the last file of `path`, which the re-exports of the files before it reach with `under`.
+fn exported_on(
+    by_file: &FxHashMap<FileId, &ResolveInput<'_>>,
+    configs: &Configs,
+    name: &str,
+    path: &mut Vec<FileId>,
+    under: &CfgExpr,
+) -> Exported {
+    let file = path[path.len() - 1];
+    let Some(input) = by_file.get(&file) else {
+        return Exported::Broken;
+    };
+    let mut private = None;
+    let mut found = Vec::new();
+    // What the module exports so far; the error of two exports that meet stands at the second.
+    let mut taken: Vec<&CfgExpr> = Vec::new();
+    for (index, decl) in input.summary.decls.iter().enumerate() {
+        if !names_a_decl(decl) || *decl.name != *name {
+            continue;
+        }
+        let def = DefId {
+            file,
+            decl: DeclIndex(index as u32),
+        };
+        if decl.vis == Vis::Private {
+            private = private.or(Some(def));
+        } else {
+            // A later declaration of the name is a twin of the first one.
+            if taken.is_empty() {
+                found.push((def, under.clone()));
+            }
+            taken.push(&decl.cfg);
+        }
+    }
+    let mut reexports = false;
+    for (target, cfg) in reexported(input, name) {
+        reexports = true;
+        if taken
+            .iter()
+            .any(|other| configurations::meet(configs, other, cfg))
+        {
+            continue;
+        }
+        taken.push(cfg);
+        let ImportTarget::Module(next) = target else {
+            return Exported::Broken;
+        };
+        if path.contains(next) {
+            return Exported::Broken;
+        }
+        path.push(*next);
+        let list = exported_on(by_file, configs, name, path, &under.and(cfg));
+        path.pop();
+        let Exported::Defs(list) = list else {
+            return Exported::Broken;
+        };
+        found.extend(list);
+    }
+    if found.is_empty() && !reexports {
+        return Exported::Missing(private);
+    }
+    Exported::Defs(found)
 }
 
 /// The errors of the re-exports themselves: their cycles and two exported names that are equal.
 fn reexports(
     files: &[ResolveInput<'_>],
     by_file: &FxHashMap<FileId, &ResolveInput<'_>>,
+    configs: &Configs,
+    choices: &mut Vec<Choice>,
 ) -> Vec<SigError> {
     let mut errors = Vec::new();
     let mut cycles = canoa_base::FxHashSet::default();
     for input in files.iter().filter(|input| !input.file.is_declaration()) {
-        let mut exports: FxHashMap<&str, SigPlace> = input
-            .summary
-            .decls
-            .iter()
-            .enumerate()
-            .filter(|(_, decl)| names_a_decl(decl) && decl.vis != Vis::Private)
-            .map(|(index, decl)| {
+        let mut exports: FxHashMap<&str, Vec<Bound<'_>>> = FxHashMap::default();
+        for (index, decl) in input.summary.decls.iter().enumerate() {
+            if names_a_decl(decl) && decl.vis != Vis::Private {
                 let def = DefId {
                     file: input.file,
                     decl: DeclIndex(index as u32),
                 };
-                (decl.name.as_ref(), SigPlace::Decl(def, DeclPart::Name))
-            })
-            .collect();
+                exports.entry(&decl.name).or_default().push(Bound {
+                    at: SigPlace::Decl(def, DeclPart::Name),
+                    cfg: &decl.cfg,
+                    target: None,
+                });
+            }
+        }
         for (index, import) in input.summary.imports.iter().enumerate() {
             let ImportNames::ReExport(names) = &import.names else {
                 continue;
             };
             for (position, name) in names.iter().enumerate() {
                 let at = SigPlace::ImportName(input.file, index as u32, position as u32);
-                if let Some(&first) = exports.get(name.as_ref()) {
+                let bound = Bound {
+                    at,
+                    cfg: &import.cfg,
+                    target: None,
+                };
+                let list = exports.entry(name).or_default();
+                if let Some(first) = list.iter().find(|first| first.meets(&bound, configs)) {
                     let mut diagnostic = diag(
                         "duplicate-name",
                         Span::default(),
@@ -2078,12 +2187,12 @@ fn reexports(
                     errors.push(SigError {
                         diagnostic,
                         at,
-                        label_at: vec![first],
+                        label_at: vec![first.at],
                         edit_at: Vec::new(),
                     });
                     continue;
                 }
-                exports.insert(name, at);
+                list.push(bound);
                 let Some(cycle) = reexport_cycle(by_file, input.file, name) else {
                     continue;
                 };
@@ -2113,6 +2222,34 @@ fn reexports(
                 }
             }
         }
+        for (name, list) in exports.iter().filter(|(_, list)| list.len() > 1) {
+            let mut parts = Vec::new();
+            for bound in list {
+                let defs = match bound.at {
+                    SigPlace::Decl(def, _) => vec![(def, CfgExpr::True)],
+                    SigPlace::ImportName(_, index, _) => match input.imports[index as usize] {
+                        ImportTarget::Module(next) => {
+                            match exported(by_file, configs, next, name) {
+                                Exported::Defs(defs) => defs,
+                                _ => Vec::new(),
+                            }
+                        }
+                        _ => Vec::new(),
+                    },
+                    _ => unreachable!("an export is a declaration or a re-export"),
+                };
+                parts.extend(defs.into_iter().map(|(def, cfg)| Part {
+                    binding: Binding::Def(def),
+                    cfg: bound.cfg.and(&cfg),
+                    at: bound.at,
+                }));
+            }
+            choices.push(Choice {
+                file: None,
+                name: (*name).into(),
+                parts,
+            });
+        }
     }
     errors
 }
@@ -2123,28 +2260,38 @@ fn reexport_cycle(
     start: FileId,
     name: &str,
 ) -> Option<Vec<FileId>> {
-    let mut cycle = vec![start];
-    loop {
-        let input = by_file.get(cycle.last()?)?;
-        let declared = input
-            .summary
-            .decls
-            .iter()
-            .any(|decl| names_a_decl(decl) && *decl.name == *name && decl.vis != Vis::Private);
-        let Some((ImportTarget::Module(next), _)) = reexport(input, name) else {
-            return None;
+    fn closes(
+        by_file: &FxHashMap<FileId, &ResolveInput<'_>>,
+        path: &mut Vec<FileId>,
+        name: &str,
+    ) -> bool {
+        let Some(input) = path.last().and_then(|file| by_file.get(file)) else {
+            return false;
         };
-        if declared {
-            return None;
+        let declared =
+            |decl: &DeclSig| names_a_decl(decl) && *decl.name == *name && decl.vis != Vis::Private;
+        if input.summary.decls.iter().any(declared) {
+            return false;
         }
-        if *next == start {
-            return Some(cycle);
+        for (target, _) in reexported(input, name) {
+            let ImportTarget::Module(next) = target else {
+                continue;
+            };
+            if *next == path[0] {
+                return true;
+            }
+            if !path.contains(next) {
+                path.push(*next);
+                if closes(by_file, path, name) {
+                    return true;
+                }
+                path.pop();
+            }
         }
-        if cycle.contains(next) {
-            return None;
-        }
-        cycle.push(*next);
+        false
     }
+    let mut path = vec![start];
+    closes(by_file, &mut path, name).then_some(path)
 }
 
 fn not_exported(
@@ -2637,23 +2784,14 @@ impl Types<'_> {
                         _ => 0,
                     };
                     if args.len() != count {
+                        let (key, message) = argument_count(name, count, args.len());
                         errors.push(SigError {
-                            diagnostic: diag(
-                                if args.is_empty() {
-                                    "missing-type-arguments"
-                                } else {
-                                    "type-argument-count"
-                                },
-                                Span::default(),
-                                format!(
-                                    "`{name}` takes {count} type arguments; {} are given.",
-                                    args.len()
-                                ),
-                            ),
+                            diagnostic: diag(key, Span::default(), message),
                             at: SigPlace::Decl(at.0, at.1),
                             label_at: Vec::new(),
                             edit_at: Vec::new(),
                         });
+                        return Ty::Error;
                     } else if let Some(key) = args.first()
                         && !matches!(key, Ty::Error)
                         && !self.is_hashable_ty(key, params)
@@ -2722,7 +2860,28 @@ impl Types<'_> {
                         );
                         substitute_ty(&expanded, &args)
                     }
-                    Some(def) => Ty::Named(def, args.into()),
+                    Some(def) => {
+                        let count = match &self.by_file[&def.file].summary.decls
+                            [def.decl.0 as usize]
+                            .kind
+                        {
+                            DeclKind::Opaque { type_params, .. }
+                            | DeclKind::Record { type_params, .. }
+                            | DeclKind::Enum { type_params, .. } => type_params.len(),
+                            _ => 0,
+                        };
+                        if args.len() == count {
+                            return Ty::Named(def, args.into());
+                        }
+                        let (key, message) = argument_count(name, count, args.len());
+                        errors.push(SigError {
+                            diagnostic: diag(key, Span::default(), message),
+                            at: SigPlace::Decl(at.0, at.1),
+                            label_at: Vec::new(),
+                            edit_at: Vec::new(),
+                        });
+                        Ty::Error
+                    }
                     None => {
                         let mut error = unknown_type(name, at);
                         let diagnostic = error.diagnostic.clone();

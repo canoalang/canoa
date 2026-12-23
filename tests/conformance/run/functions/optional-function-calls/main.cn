@@ -1,0 +1,20 @@
+// The value of a call is a function or `null`, and it is called at once.
+fn made(give: bool): ((e: int) => int)? {
+  return give ? ((n) => n + 1) : null
+}
+
+fn list(): ((e: int) => int)[] {
+  return [(n) => n * 10]
+}
+
+export fn main() {
+  let table: Map<string, (e: int) => int> = Map()
+  table.set("a", (n) => n * 3)
+  print(table.get("a")?.(4) ?? 0)
+  print(table.get("b")?.(4) ?? 0)
+  print(table.get("a")!(2))
+  print(made(true)?.(4) ?? 0)
+  print(made(false)?.(4) ?? 0)
+  print(list().at(0)?.(1) ?? 7)
+  print(list().at(1)?.(1) ?? 7)
+}

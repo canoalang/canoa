@@ -1,0 +1,9 @@
+export const start: int = 3
+export let trace: string[] = []
+
+export fn shout(text: string): string {
+  return `${text}?`
+}
+export fn twice<T>(value: T): T[] {
+  return [value, value]
+}

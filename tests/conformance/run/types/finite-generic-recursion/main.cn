@@ -1,0 +1,33 @@
+// types 4.4: a generic type may hold itself when the list of its types ends.
+type Both<A, B> = { a: A, b: B, next: Both<B[], int>? }
+type Tree<T> = { value: T, sizes: Tree<int[]>?, left: Tree<T>? }
+enum Swap<A, B> { End, More(first: A, rest: Swap<B, A>) }
+
+fn length<A, B>(list: Swap<A, B>): int {
+  return match (list) {
+    .End => 0,
+    .More(_, rest) => 1 + length(rest),
+  }
+}
+
+export fn main() {
+  let both: Both<string, bool> = {
+    a: "a",
+    b: true,
+    next: { a: [false], b: 1, next: { a: [2, 3], b: 4, next: null } },
+  }
+  const copy = both
+  print(both == copy)
+  both.next = null
+  print(both == copy)
+  print(copy)
+  const tree: Tree<string> = {
+    value: "x",
+    sizes: { value: [1], sizes: null, left: { value: [2], sizes: null, left: null } },
+    left: { value: "y", sizes: null, left: null },
+  }
+  print(tree)
+  const list: Swap<int, string> = .More(1, .More("a", .More(2, .End)))
+  print(length(list))
+  print(list)
+}

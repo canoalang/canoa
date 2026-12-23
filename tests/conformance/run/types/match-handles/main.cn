@@ -1,0 +1,26 @@
+// The subject of `match`, or a part of it, may be a task or a function: `_` and a name match it.
+async fn later(n: int): int {
+  return n
+}
+
+type Work = { name: string, run: () => int }
+
+export async fn main() {
+  const task = spawn later(3)
+  print(match (task) {
+    _ => 1
+  })
+  match (task) {
+    held => print(await held),
+  }
+  const work: Work = { name: "w", run: () => 5 }
+  print(match (work) {
+    { name: "x", run } => run(),
+    { name, run } => run() + name.count(),
+  })
+  const pair: [int, () => int] = [2, () => 6]
+  print(match (pair) {
+    [1, _] => 0,
+    [n, f] => n * f(),
+  })
+}

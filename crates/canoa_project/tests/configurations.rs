@@ -105,3 +105,49 @@ fn a_client_and_a_server_build_alone_together_and_after_a_switch() {
         }
     }
 }
+
+/// A module that only some native builds import is no part of the others, for example in a scratch program.
+#[test]
+fn a_rust_import_carries_the_condition_of_the_code_that_uses_it() {
+    let mut workspace = Workspace::new(1);
+    set_targets(&mut workspace, RUST);
+    for (path, text) in [
+        (
+            "src/low.cn",
+            "export type Tag = { name: string }\nexport fn low(): Tag { return { name: \"low\" } }\nexport fn all(): int { return 1 }",
+        ),
+        (
+            "src/high.cn",
+            "export fn high(): int { return 1 }\nexport fn both(): int { return 1 }",
+        ),
+        (
+            "src/main.cn",
+            "import { all, low, Tag } from \"./low\"\n#if (linux) {\n  import { both, high as pick } from \"./high\"\n} #else {\n  import { all as pick } from \"./low\"\n}\nfn count(): int { return pick() }\nexport fn main() {\n  #if (windows) {\n    const tag: Tag = low()\n    print(tag.name)\n  }\n  #if (linux) {\n    #if (debug) { print(both()) }\n  }\n  print(count())\n  print(all())\n}",
+        ),
+    ] {
+        workspace.set_text(path, Arc::from(text));
+    }
+    let files = emit(&mut workspace, Target::Rust, true);
+    let (_, main) = files
+        .iter()
+        .find(|(path, _)| path.contains("main.cn"))
+        .expect("the output of main.cn");
+    let uses: Vec<_> = main
+        .lines()
+        .skip_while(|line| !line.contains("use "))
+        .take_while(|line| !line.is_empty())
+        .collect();
+    assert_eq!(
+        uses,
+        [
+            "use crate::canoa::cn_rt;",
+            "#[cfg(target_os = \"linux\")]",
+            "use crate::canoa::high::high as pick;",
+            "#[cfg(all(target_os = \"linux\", debug_assertions))]",
+            "use crate::canoa::high::both as both;",
+            "#[cfg(target_os = \"windows\")]",
+            "use crate::canoa::low::low as low;",
+            "use crate::canoa::low::all as all;",
+        ]
+    );
+}

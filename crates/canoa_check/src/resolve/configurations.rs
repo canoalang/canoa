@@ -23,11 +23,7 @@ impl Signatures {
         let Some(cond) = self.conditions.get(&first) else {
             return false;
         };
-        // Two declarations of one branch always overlap, also where no configuration has the branch.
-        if decl.cfg == CfgExpr::True
-            || *cond == decl.cfg
-            || configs.eval(cond).0 & configs.eval(&decl.cfg).0 != 0
-        {
+        if meet(configs, cond, &decl.cfg) {
             return false;
         }
         let either = CfgExpr::Or(Box::new(cond.clone()), Box::new(decl.cfg.clone()));
@@ -35,27 +31,180 @@ impl Signatures {
         self.twins.insert(def, first);
         true
     }
+}
 
-    /// The place of the first configuration that has both declarations, when one of them is under `#if`.
-    pub(super) fn overlap(
-        &self,
-        configs: &Configs,
-        first: DefId,
-        cond: &CfgExpr,
-    ) -> Option<String> {
-        if *cond == CfgExpr::True && !self.conditions.contains_key(&first) {
-            return None;
+/// Whether two conditions hold in one configuration. Two bindings of one branch always meet, also where no
+/// configuration has the branch.
+pub(super) fn meet(configs: &Configs, a: &CfgExpr, b: &CfgExpr) -> bool {
+    *a == CfgExpr::True
+        || *b == CfgExpr::True
+        || a == b
+        || configs.eval(a).0 & configs.eval(b).0 != 0
+}
+
+/// Names in the error of a name with two bindings the first configuration that has both, when one is under `#if`.
+pub(super) fn overlap(
+    configs: &Configs,
+    a: &CfgExpr,
+    b: &CfgExpr,
+    name: &str,
+    error: &mut SigError,
+) {
+    let both = configs.eval(a).0 & configs.eval(b).0;
+    let Some(config) = configs.list.get(both.trailing_zeros() as usize) else {
+        return;
+    };
+    if *a == CfgExpr::True && *b == CfgExpr::True {
+        return;
+    }
+    let target = word(CfgName::Target(config.target));
+    let place = match config.platform {
+        Platform::OtherSystem => format!("target `{target}`"),
+        platform => {
+            let platform = word(CfgName::Platform(platform));
+            format!("target `{target}` with platform `{platform}`")
         }
-        let both = self.available(configs, first).0 & configs.eval(cond).0;
-        let config = configs.list.get(both.trailing_zeros() as usize)?;
-        let target = word(CfgName::Target(config.target));
-        Some(match config.platform {
-            Platform::OtherSystem => format!("target `{target}`"),
-            platform => {
-                let platform = word(CfgName::Platform(platform));
-                format!("target `{target}` with platform `{platform}`")
+    };
+    error.diagnostic.message = format!("`{name}` is declared twice on {place}.");
+}
+
+/// The names that several imports, or an import and a declaration, bind in different `#if` branches: they need one
+/// signature, and a function or a binding of module state gets one entry for all its declarations.
+pub(super) fn choices(configs: &Configs, choices: Vec<Choice>, sigs: &mut Signatures) {
+    for Choice { file, name, parts } in choices {
+        let mut errors = Vec::new();
+        for (index, part) in parts.iter().enumerate().skip(1) {
+            let meets = |other: &Part| meet(configs, &other.cfg, &part.cfg);
+            let first = &parts[0];
+            // Another error has the names that meet, those with no declaration, and the parts of one re-export.
+            if first.at == part.at
+                || errors.iter().any(|error: &SigError| error.at == part.at)
+                || matches!(
+                    (first.at, part.at),
+                    (SigPlace::Decl(..), SigPlace::Decl(..))
+                )
+                || parts[..index].iter().any(meets)
+            {
+                continue;
             }
-        })
+            let part_name = match (&first.binding, &part.binding) {
+                (Binding::Error, _) | (_, Binding::Error) => continue,
+                (Binding::Def(first), Binding::Def(def)) => match choice_part(sigs, *first, *def) {
+                    Some(part) => part,
+                    None => continue,
+                },
+                (Binding::Foreign { .. }, Binding::Foreign { .. })
+                | (Binding::Module(_), Binding::Module(_)) => continue,
+                _ => "the kind",
+            };
+            let file = place_file(first.at);
+            errors.push(SigError {
+                diagnostic: branch_mismatch(
+                    &name,
+                    part_name,
+                    file,
+                    Span::default(),
+                    Span::default(),
+                ),
+                at: part.at,
+                label_at: vec![first.at],
+                edit_at: Vec::new(),
+            });
+        }
+        let wrong = !errors.is_empty();
+        sigs.errors.extend(errors);
+        let Some(file) = file else { continue };
+        let mut defs: Vec<(DefId, CfgExpr)> = Vec::new();
+        let mut under: Option<CfgExpr> = None;
+        for part in &parts {
+            let cfg = match &part.binding {
+                Binding::Def(def) => {
+                    let declared = sigs.conditions.get(def);
+                    let cfg = declared.map_or(part.cfg.clone(), |cond| cond.and(&part.cfg));
+                    match defs.iter_mut().find(|(other, _)| other == def) {
+                        Some((_, other)) => *other = either(other, &cfg),
+                        None => defs.push((*def, cfg.clone())),
+                    }
+                    cfg
+                }
+                _ => part.cfg.clone(),
+            };
+            under = Some(under.map_or(cfg.clone(), |under| either(&under, &cfg)));
+        }
+        let under = under.expect("a name has a part");
+        if under != CfgExpr::True || parts.len() > 1 {
+            sigs.bound_under.insert((file, name.clone()), under.clone());
+        }
+        let first = defs.first().and_then(|(def, _)| sigs.defs.get(def));
+        let one = |kind: &DefKind| {
+            matches!(
+                kind,
+                DefKind::Fn { .. } | DefKind::Const(Some(_)) | DefKind::Let(Some(_))
+            )
+        };
+        if wrong || defs.len() < 2 || !first.is_some_and(|first| one(&first.kind)) {
+            continue;
+        }
+        let sig = DefSig {
+            name: name.clone(),
+            vis: Vis::Private,
+            cfg: configs.eval(&under),
+            ..first.expect("a declaration").clone()
+        };
+        // A file that is not there: the entry stands for declarations of other files.
+        let def = DefId {
+            file: FileId(!file.0),
+            decl: DeclIndex(
+                sigs.choices
+                    .keys()
+                    .filter(|def| def.file == FileId(!file.0))
+                    .count() as u32,
+            ),
+        };
+        sigs.defs.insert(def, sig);
+        if under != CfgExpr::True {
+            sigs.conditions.insert(def, under);
+        }
+        if (defs.iter()).all(|(def, _)| sigs.initializers_run_no_code.contains(def)) {
+            sigs.initializers_run_no_code.insert(def);
+        }
+        sigs.choices.insert(def, defs);
+        let bindings = sigs
+            .scopes
+            .get_mut(&file)
+            .and_then(|scope| scope.get_mut(&name));
+        (bindings.expect("the name of a choice")).insert(0, Binding::Def(def));
+    }
+}
+
+fn either(a: &CfgExpr, b: &CfgExpr) -> CfgExpr {
+    match (a, b) {
+        (CfgExpr::True, _) | (_, CfgExpr::True) => CfgExpr::True,
+        (a, b) if a == b => a.clone(),
+        (a, b) if *a == b.negated() || *b == a.negated() => CfgExpr::True,
+        (a, b) => CfgExpr::Or(Box::new(a.clone()), Box::new(b.clone())),
+    }
+}
+
+/// The first part in which two declarations of other modules differ that one name binds in two `#if` branches.
+fn choice_part(sigs: &Signatures, first: DefId, def: DefId) -> Option<&'static str> {
+    let (a, b) = (&sigs.defs[&first].kind, &sigs.defs[&def].kind);
+    if first == def {
+        return None;
+    }
+    if std::mem::discriminant(a) != std::mem::discriminant(b) {
+        return Some("the kind");
+    }
+    match a {
+        // The compiler gives a function of `std` its own form at each call.
+        DefKind::Fn { .. } if first.file.is_declaration() || def.file.is_declaration() => {
+            Some("the kind")
+        }
+        DefKind::Fn { .. } | DefKind::Alias { .. } | DefKind::Const(_) | DefKind::Let(_) => {
+            different_part(a, b)
+        }
+        // Values of a type go from one module to another, so the type has one declaration.
+        _ => Some("the declaration"),
     }
 }
 
@@ -267,6 +416,23 @@ fn when(target: Target, list: &[(Configuration, bool)]) -> String {
     }
 }
 
+/// The names of a file that stand for another declaration in each `#if` branch and that a body uses, in order.
+pub fn used_choices(types: &FileTypes, sigs: &Signatures) -> Vec<DefId> {
+    if sigs.choices.is_empty() {
+        return Vec::new();
+    }
+    let resolved = types.bodies.iter().flat_map(|(_, body)| body.res.iter());
+    let mut found: Vec<_> = resolved
+        .filter_map(|(_, res)| match res {
+            Some(Res::Def(def)) if sigs.choices.contains_key(def) => Some(*def),
+            _ => None,
+        })
+        .collect();
+    found.sort_unstable();
+    found.dedup();
+    found
+}
+
 /// The declarations under `#if` that the types and the names of a file reach, in order.
 pub fn conditional_names(hir: &FileHir, types: &FileTypes, sigs: &Signatures) -> Vec<DefId> {
     if sigs.conditions.is_empty() {
@@ -310,6 +476,13 @@ pub fn conditional_names(hir: &FileHir, types: &FileTypes, sigs: &Signatures) ->
             .into_iter()
             .map(|(_, ty)| ty)
             .collect();
+        pending.extend(
+            sigs.choices
+                .get(&def)
+                .into_iter()
+                .flatten()
+                .map(|(def, _)| *def),
+        );
         while let Some(ty) = parts.pop() {
             if let Ty::Named(def, _) = ty {
                 pending.push(*def);

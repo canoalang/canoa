@@ -1,7 +1,7 @@
 //! A use of a name needs its declaration in every configuration of the use (`language/interop.md`, section 7.3).
 use super::*;
+use crate::TypeExpr;
 use crate::resolve::configurations::{branch_mismatch, missing};
-use crate::{ImportNames, TypeExpr};
 use canoa_base::CfgExpr;
 
 impl Checker<'_> {
@@ -53,6 +53,101 @@ impl Checker<'_> {
         }
     }
 
+    /// The facts of a body that uses a name with a declaration in each `#if` branch are those of a body that uses
+    /// all of them (CD-interop-30).
+    pub(super) fn join_choices(&mut self) {
+        use crate::{Atom, GateId, TypeFlow};
+        let choices = &self.sigs.choices;
+        if choices.is_empty() {
+            return;
+        }
+        let defs = |def: DefId| -> Vec<DefId> {
+            choices
+                .get(&def)
+                .map_or(vec![def], |list| list.iter().map(|(def, _)| *def).collect())
+        };
+        let keys = |key: FnKey| -> Vec<FnKey> {
+            match key {
+                FnKey::Def(def) => defs(def).into_iter().map(FnKey::Def).collect(),
+                FnKey::Default(def, index) => (defs(def).into_iter())
+                    .map(|def| FnKey::Default(def, index))
+                    .collect(),
+                FnKey::Test(..) => vec![key],
+            }
+        };
+        for local in &mut self.facts {
+            let states = |list: &[(DefId, Span)]| -> Vec<_> {
+                let each = |&(def, span)| defs(def).into_iter().map(move |def| (def, span));
+                list.iter().flat_map(each).collect()
+            };
+            local.reads = states(&local.reads);
+            local.writes = states(&local.writes);
+            local.const_reads = local.const_reads.iter().copied().flat_map(defs).collect();
+            let each =
+                |&(key, span): &(FnKey, Span)| keys(key).into_iter().map(move |key| (key, span));
+            local.calls = local.calls.iter().flat_map(each).collect();
+            let each = |flow: &TypeFlow| {
+                let flow = *flow;
+                (defs(flow.callee).into_iter()).map(move |callee| TypeFlow { callee, ..flow })
+            };
+            local.type_flows = local.type_flows.iter().flat_map(each).collect();
+            let each = |&(key, def): &(FnKey, DefId)| {
+                (keys(key).into_iter())
+                    .flat_map(move |key| defs(def).into_iter().map(move |def| (key, def)))
+            };
+            local.w1_pairs = local.w1_pairs.iter().flat_map(each).collect();
+            let mut gates = IdVec::new();
+            let mut moved: Vec<GateId> = Vec::new();
+            for (_, gate) in local.gates.iter() {
+                let list = |ids: &[GateId]| ids.iter().map(|id| moved[id.index()]).collect();
+                let id = match gate {
+                    Gate::False | Gate::True => gates.push(gate.clone()),
+                    Gate::All(ids) => gates.push(Gate::All(list(ids))),
+                    Gate::Any(ids) => gates.push(Gate::Any(list(ids))),
+                    Gate::Atom(atom) => {
+                        let atoms: Vec<_> = match *atom {
+                            Atom::Owned(def, index) => (defs(def).into_iter())
+                                .map(|def| Atom::Owned(def, index))
+                                .collect(),
+                            Atom::Kept(def, index) => (defs(def).into_iter())
+                                .map(|def| Atom::Kept(def, index))
+                                .collect(),
+                            Atom::Unknown(key) => {
+                                keys(key).into_iter().map(Atom::Unknown).collect()
+                            }
+                            Atom::NeedsCopy(def, index) => (defs(def).into_iter())
+                                .map(|def| Atom::NeedsCopy(def, index))
+                                .collect(),
+                        };
+                        let atoms: Vec<_> = atoms
+                            .into_iter()
+                            .map(|atom| gates.push(Gate::Atom(atom)))
+                            .collect();
+                        match atoms.as_slice() {
+                            [one] => *one,
+                            _ => gates.push(Gate::Any(atoms)),
+                        }
+                    }
+                };
+                moved.push(id);
+            }
+            local.gates = gates;
+            let at = |id: &mut GateId| *id = moved[id.index()];
+            at(&mut local.unknown);
+            local.copies.iter_mut().for_each(at);
+            for param in &mut local.params {
+                match param {
+                    ParamLocal::Data { every, some } => {
+                        at(every);
+                        at(some);
+                    }
+                    ParamLocal::Function { kept, .. } => at(kept),
+                    ParamLocal::Mut => {}
+                }
+            }
+        }
+    }
+
     /// The twins of a private binding with no written type: step 2 cannot compare the types that step 3 infers.
     pub(super) fn twin_bindings(&mut self) {
         for (id, item) in self.hir.items.iter() {
@@ -98,19 +193,9 @@ impl Checker<'_> {
 
     /// The error `missing-in-configuration` at each use that a configuration has without the declaration.
     pub(super) fn missing_names(&mut self, configs: &Configs) {
-        let conditional_imports = self
-            .hir
-            .summary
-            .imports
-            .iter()
-            .any(|import| import.cfg != CfgExpr::True);
         let foreign = (self.bodies.iter().flatten())
             .any(|types| types.res.iter().any(|(_, res)| *res == Some(Res::Foreign)));
-        if self.sigs.conditions.is_empty()
-            && self.sigs.reexported_under.is_empty()
-            && !conditional_imports
-            && !foreign
-        {
+        if self.sigs.conditions.is_empty() && self.sigs.bound_under.is_empty() && !foreign {
             return;
         }
         let mut found = Vec::new();
@@ -203,38 +288,12 @@ impl Checker<'_> {
         statement: Option<Span>,
     ) -> Option<Diagnostic> {
         let name = name.map(|name| self.hir.names.name(name));
-        let import = name.and_then(|name| {
-            self.hir
-                .summary
-                .imports
-                .iter()
-                .find(|import| match &import.names {
-                    ImportNames::All(alias) => name
-                        .split_once('.')
-                        .is_some_and(|(first, _)| first == &**alias),
-                    names => def.file != self.file && names.locals().any(|local| local == name),
-                })
+        let bound = name.and_then(|name| {
+            let key = (self.file, name.into());
+            self.sigs.bound_under.get(&key)
         });
-        let conditions: Vec<_> = self
-            .sigs
-            .conditions
-            .get(&def)
-            .into_iter()
-            .chain(
-                import
-                    .map(|import| &import.cfg)
-                    .filter(|cfg| **cfg != CfgExpr::True),
-            )
-            .chain(name.and_then(|name| {
-                let key = (self.file, name.into());
-                self.sigs.reexported_under.get(&key)
-            }))
-            .collect();
-        let [first, rest @ ..] = conditions.as_slice() else {
-            return None;
-        };
-        let cond = (rest.iter()).fold((*first).clone(), |all, next| all.and(next));
-        let (needs, has) = self.missing_in(configs, span, &cond)?;
+        let cond = bound.or_else(|| self.sigs.conditions.get(&def))?;
+        let (needs, has) = self.missing_in(configs, span, cond)?;
         let text = self.sigs.defs[&def].name.to_string();
         let text = name.map_or(text, str::to_owned);
         let mut diagnostic = diag(
@@ -247,12 +306,12 @@ impl Checker<'_> {
         );
         diagnostic
             .fixes
-            .extend(statement.map(|at| self.inside_if(&cond, at)));
+            .extend(statement.map(|at| self.inside_if(cond, at)));
         Some(diagnostic)
     }
 
     /// The configurations that use the code, and those that have the condition, when the first are not all there.
-    fn missing_in(
+    pub(super) fn missing_in(
         &self,
         configs: &Configs,
         span: Span,
@@ -275,13 +334,19 @@ impl Checker<'_> {
         span: Span,
         statement: Option<Span>,
     ) -> Option<Diagnostic> {
-        let cond = CfgExpr::Name(canoa_base::CfgName::Target(canoa_base::Target::Ts));
+        let ts = CfgExpr::Name(canoa_base::CfgName::Target(canoa_base::Target::Ts));
+        let key = (self.file, self.hir.names.name(name).into());
+        let cond = match self.sigs.bound_under.get(&key) {
+            Some(cond) if configs.eval(cond).is_subset(configs.eval(&ts)) => cond.clone(),
+            Some(cond) => ts.and(cond),
+            None => ts,
+        };
         let (needs, has) = self.missing_in(configs, span, &cond)?;
         let mut diagnostic = diag(
             "missing-in-configuration",
             span,
             format!(
-                "`{}` is a TypeScript name; it does not exist {}. Put this code inside `#if (ts)`.",
+                "`{}` is a TypeScript name; it does not exist {}. Put this code inside `#if ({cond})`.",
                 self.hir.names.name(name),
                 missing(configs, needs, has)
             ),

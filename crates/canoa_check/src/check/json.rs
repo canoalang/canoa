@@ -89,7 +89,7 @@ impl BodyCheck<'_, '_> {
             TypeData::Named(..) if self.is_core_error(ty) => return None,
             TypeData::Named(def, arguments) => {
                 if self.sigs.growing.contains(&def) {
-                    return Some(Problem::Part("a recursive generic type that grows".into()));
+                    return None;
                 }
                 match self.sigs.defs[&def].kind.clone() {
                     DefKind::Record { .. } => self.json_fields(ty),

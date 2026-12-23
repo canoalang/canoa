@@ -1,0 +1,10 @@
+#if (!ts) {
+  export type Mode = { name: string }
+  export type Alias = int
+  export let limit: int = 1
+  export const state: string = "two"
+  export fn open(name: string): string { return name }
+  export fn size(): float { return 1.0 }
+  export fn part(): int { return 1 }
+  export fn now(): string { return "now" }
+}

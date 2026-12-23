@@ -1,0 +1,49 @@
+// types 4.2: a wrong number of type arguments gives one error, where the type is written. A value of the type gives
+// no second one.
+type Box<T> = { value: T }
+enum Maybe<T> { Some(value: T), Nothing }
+type Same<T> = Box<T, T> //~ type-argument-count
+type Held = {
+  box: Box<int, int>, //~ type-argument-count
+  table: Map<int>, //~ type-argument-count
+  names: Set, //~ missing-type-arguments
+  maybe: Maybe?, //~ missing-type-arguments
+}
+
+fn first(box: Box): int { return box.value } //~ missing-type-arguments
+fn both<T>(box: Box<T, T>): T { return box.value } //~ type-argument-count
+fn made(): Maybe<int, int> { return .Some(1) } //~ type-argument-count
+fn same<T>(value: T): T { return value }
+async fn later(): int { return 1 }
+async fn wait(task: Task<int, int>): int { return await task } //~ type-argument-count
+const shared: Box<int, int> = { value: 1 } //~ type-argument-count
+
+export async fn main() {
+  const good: Box<int> = { value: 1 }
+  print(first(good) + first({ value: 2 }))
+  print(both(good))
+  let other: Box<int, string> = good //~ type-argument-count
+  other = good
+  print(other == good)
+  print(other.value + 1)
+  const inner: Box<Box<int, int>> = { value: { value: 1 } } //~ type-argument-count
+  print(inner.value.value)
+  const maybe: Maybe<int, int> = .Nothing //~ type-argument-count
+  print(match (maybe) { .Some(value) => value, .Nothing => 0 })
+  print(match (made()) { .Some(value) => value + 1, .Nothing => 0 })
+  const table: Map<int> = Map() //~ type-argument-count
+  print(table.size)
+  const names: Set<int, int> = Set() //~ type-argument-count
+  print(names.has(1))
+  const result: Result<int> = .Ok(1) //~ type-argument-count
+  print(result.ok() ?? 0)
+  const passed: Box<int, int> = same({ value: 1 }) //~ type-argument-count
+  print(passed)
+  const held: Held = { box: good, table: Map(), names: Set(), maybe: .Nothing }
+  print(held.table.size + held.box.value)
+  const again: Same<int> = good
+  print(again.value + shared.value)
+  print(await wait(spawn later()))
+  const read = (box: Box<int, int>) => box.value //~ type-argument-count
+  print(read(good))
+}

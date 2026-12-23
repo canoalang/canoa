@@ -86,71 +86,47 @@ pub(super) fn signature(kind: &DefKind) -> Vec<(DeclPart, &Ty)> {
     }
 }
 
-/// The declarations that hold a named type with type arguments that grow at each step, as in
-/// `type Nest<T> = { next: Nest<T[]>? }`: such a type has no end of different applications.
+/// The declarations that contain themselves with type arguments that grow at each step, as
+/// `type Nest<T> = { next: Nest<T[]>? }` does: such a type has no end of different applications.
 fn growing(sigs: &Signatures) -> FxHashSet<DefId> {
-    let generic: Vec<_> = sigs
-        .defs
-        .iter()
-        .filter(|(def, declaration)| {
-            !def.file.is_declaration()
-                && matches!(
-                    declaration.kind,
-                    DefKind::Record { .. } | DefKind::Enum { .. }
-                )
-                && !parameters(&declaration.kind).is_empty()
-        })
-        .map(|(def, _)| *def)
-        .collect();
-    let applied = |def: DefId| {
-        let mut found = Vec::new();
-        let mut pending: Vec<_> = sigs.defs.get(&def).map_or_else(Vec::new, |declaration| {
-            signature(&declaration.kind)
-                .into_iter()
-                .map(|(_, ty)| ty)
-                .collect()
-        });
+    let mut steps = Vec::new();
+    for (&def, declaration) in &sigs.defs {
+        if def.file.is_declaration()
+            || !matches!(
+                declaration.kind,
+                DefKind::Record { .. } | DefKind::Enum { .. }
+            )
+        {
+            continue;
+        }
+        let mut pending: Vec<_> = (signature(&declaration.kind).into_iter())
+            .map(|(_, ty)| ty)
+            .collect();
         while let Some(ty) = pending.pop() {
             if let Ty::Named(target, args) = ty {
-                found.push((*target, args));
+                for (to, arg) in args.iter().enumerate() {
+                    let mut named = Vec::new();
+                    named_parameters(arg, &mut named);
+                    let grows = !matches!(arg, Ty::Param(_));
+                    steps.extend(
+                        (named.into_iter())
+                            .map(|from| ((def, from), (*target, to as u32), grows.then_some(def))),
+                    );
+                }
             }
             pending.extend(parts(ty));
         }
-        found
-    };
-    let reached = |from: DefId| {
-        let mut seen = FxHashSet::default();
-        let mut pending = vec![from];
-        while let Some(def) = pending.pop() {
-            for (target, _) in applied(def) {
-                if seen.insert(target) {
-                    pending.push(target);
-                }
-            }
-        }
-        seen
-    };
-    let reached: FxHashMap<_, _> = generic.iter().map(|&def| (def, reached(def))).collect();
-    let grow: Vec<_> = generic
-        .iter()
-        .filter(|&&def| {
-            applied(def).into_iter().any(|(target, args)| {
-                reached.get(&target).is_some_and(|seen| seen.contains(&def))
-                    && args
-                        .iter()
-                        .any(|arg| !matches!(arg, Ty::Param(_)) && names_parameter(arg))
-            })
-        })
-        .collect();
-    generic
-        .iter()
-        .filter(|def| grow.iter().any(|to| to == def || reached[def].contains(to)))
-        .copied()
+    }
+    crate::facts::growing_steps(steps.into_iter())
+        .into_iter()
         .collect()
 }
 
-fn names_parameter(ty: &Ty) -> bool {
-    matches!(ty, Ty::Param(_)) || parts(ty).into_iter().any(names_parameter)
+fn named_parameters(ty: &Ty, found: &mut Vec<u32>) {
+    match ty {
+        Ty::Param(index) => found.push(*index),
+        ty => (parts(ty).into_iter()).for_each(|part| named_parameters(part, found)),
+    }
 }
 
 fn can_be_optional(ty: &Ty, owner: &[TypeParamTy]) -> bool {
@@ -167,7 +143,7 @@ fn equatable(ty: &Ty, owner: &[TypeParamTy], sigs: &Signatures, seen: &mut FxHas
     if let Ty::Named(def, _) = ty
         && sigs.growing.contains(def)
     {
-        return false;
+        return true;
     }
     if !seen.insert(ty.clone()) {
         return true;
@@ -233,7 +209,7 @@ pub(crate) fn comparable(
     seen: &mut FxHashSet<Ty>,
 ) -> bool {
     if matches!(ty, Ty::Named(def, _) if sigs.growing.contains(def)) {
-        return false;
+        return true;
     }
     if !seen.insert(ty.clone()) {
         return true;
@@ -281,7 +257,7 @@ pub(crate) fn comparable(
 /// Whether a type has a codec; a type without a finite value is found where a value is encoded or decoded.
 fn json(ty: &Ty, owner: &[TypeParamTy], sigs: &Signatures, seen: &mut FxHashSet<Ty>) -> bool {
     if matches!(ty, Ty::Named(def, _) if sigs.growing.contains(def)) {
-        return false;
+        return true;
     }
     if !seen.insert(ty.clone()) {
         return true;
@@ -382,6 +358,17 @@ pub(crate) fn shared_json_message(text: &str, target: &str) -> String {
     format!("`{text}` cannot be a `Json` type argument on target `{target}`; use a record field.")
 }
 
+pub(crate) fn argument_count(name: &str, count: usize, given: usize) -> (&'static str, String) {
+    (
+        if given == 0 {
+            "missing-type-arguments"
+        } else {
+            "type-argument-count"
+        },
+        format!("`{name}` takes {count} type arguments; {given} are given."),
+    )
+}
+
 /// The errors of the type arguments of one named type, without its parts.
 pub(crate) fn application_errors(
     ty: &Ty,
@@ -394,19 +381,7 @@ pub(crate) fn application_errors(
     {
         let params = parameters(&decl.kind);
         if args.len() != params.len() {
-            errors.push((
-                if args.is_empty() {
-                    "missing-type-arguments"
-                } else {
-                    "type-argument-count"
-                },
-                format!(
-                    "`{}` takes {} type arguments; {} are given.",
-                    decl.name,
-                    params.len(),
-                    args.len()
-                ),
-            ));
+            errors.push(argument_count(&decl.name, params.len(), args.len()));
         } else {
             for (parameter, argument) in params.iter().zip(args) {
                 if matches!(argument, Ty::Error) {
@@ -577,58 +552,22 @@ pub(super) fn validate(sigs: &mut Signatures, aliases: &[AliasUse]) {
                 });
             }
         }
-        if let DefKind::Enum {
-            type_params,
-            variants,
-            raw: None,
-        } = &declaration.kind
-            && !type_params.is_empty()
-            && variants.iter().all(|variant| variant.raw.is_none())
-        {
-            let duplicate = type_params.iter().enumerate().any(|(i, parameter)| {
-                type_params[..i]
-                    .iter()
-                    .any(|earlier| earlier.name == parameter.name)
+        let duplicate = (owner.iter().enumerate())
+            .any(|(i, param)| owner[..i].iter().any(|earlier| earlier.name == param.name));
+        if sigs.growing.contains(&def) && !duplicate {
+            errors.push(SigError {
+                diagnostic: diag(
+                    "growing-type-arguments",
+                    Span::default(),
+                    format!(
+                        "`{}` contains itself with larger type arguments each time, so the list of its types has no end. Use its type parameters as they are.",
+                        declaration.name
+                    ),
+                ),
+                at: SigPlace::Decl(def, DeclPart::Whole),
+                label_at: Vec::new(),
+                edit_at: Vec::new(),
             });
-            let unsupported = if duplicate {
-                None
-            } else {
-                sigs.growing
-                    .contains(&def)
-                    .then_some("A type that contains itself with type arguments that grow")
-            };
-            if let Some(what) = unsupported {
-                errors.push(SigError {
-                    diagnostic: crate::diag::unsupported(Span::default(), what),
-                    at: SigPlace::Decl(def, DeclPart::Whole),
-                    label_at: Vec::new(),
-                    edit_at: Vec::new(),
-                });
-            }
-        }
-        if let DefKind::Record { type_params, .. } = &declaration.kind
-            && !type_params.is_empty()
-        {
-            let duplicate = type_params.iter().enumerate().any(|(i, param)| {
-                type_params[..i]
-                    .iter()
-                    .any(|earlier| earlier.name == param.name)
-            });
-            let unsupported = if duplicate {
-                None
-            } else {
-                sigs.growing
-                    .contains(&def)
-                    .then_some("A type that contains itself with type arguments that grow")
-            };
-            if let Some(what) = unsupported {
-                errors.push(SigError {
-                    diagnostic: crate::diag::unsupported(Span::default(), what),
-                    at: SigPlace::Decl(def, DeclPart::Whole),
-                    label_at: Vec::new(),
-                    edit_at: Vec::new(),
-                });
-            }
         }
     }
     sigs.errors.extend(errors);

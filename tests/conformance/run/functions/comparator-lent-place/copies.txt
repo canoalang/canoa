@@ -1,0 +1,7 @@
+main.cn:14:10  copy  param-stored  a list of int  xs
+main.cn:14:22  copy  cannot-move  one Tally  (a, b) => { tally.calls += 1 const pair ...
+main.cn:14:22  copy  cannot-move  one Tally  (a, b) => { tally.calls += 1 const pair ...
+main.cn:25:10  copy  param-stored  a list of int[]  rows
+main.cn:26:19  copy  param-stored  a list of int  a
+main.cn:30:20  copy  param-stored  a list of int  b
+6 copies: cannot-move 2, param-stored 4

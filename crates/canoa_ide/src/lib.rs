@@ -353,6 +353,7 @@ fn src(snapshot: &Snapshot, built: &Built, file: FileId) -> Option<Src> {
 }
 /// The doc comment of a declaration.
 fn doc(snapshot: &Snapshot, built: &Built, def: DefId) -> Option<String> {
+    let def = built.signatures.declaration(def);
     let src = src(snapshot, built, def.file)?;
     let span = doc_span(&src.parse, src.node(src.item(def.decl)?)?)?;
     Some(doc_text(src.text(span)))
@@ -364,6 +365,7 @@ struct Head {
     params: Vec<Span>,
 }
 fn head(ctx: &Ctx, def: DefId) -> Option<Head> {
+    let def = ctx.sigs().declaration(def);
     let src = ctx.src(def.file)?;
     let item = src.item(def.decl)?;
     let node = src.node(item)?;
@@ -897,9 +899,15 @@ pub fn definition(
             vec![(file.file, file.hir.index.bodies[*body].locals[*local])]
         }
         Target::Def(def) => {
-            let first = sigs.twins.get(def).copied().unwrap_or(*def);
-            let twins = sigs.twins.iter().filter(|(_, of)| **of == first);
-            (std::iter::once(first).chain(twins.map(|(twin, _)| *twin)))
+            // A name that several `#if` branches import has the declarations of all of them.
+            let choice = sigs.choices.get(def).into_iter().flatten();
+            let defs: Vec<_> = choice.map(|(def, _)| *def).collect();
+            let defs = if defs.is_empty() { vec![*def] } else { defs };
+            let firsts: Vec<_> = (defs.iter())
+                .map(|def| sigs.twins.get(def).copied().unwrap_or(*def))
+                .collect();
+            let twins = sigs.twins.iter().filter(|(_, of)| firsts.contains(of));
+            (firsts.iter().copied().chain(twins.map(|(twin, _)| *twin)))
                 .filter(|def| !def.file.is_declaration())
                 .filter_map(name_of)
                 .collect()
@@ -1578,12 +1586,19 @@ mod source_tests {
 
     /// The snapshot and the build of a package whose module `src/main.cn` holds `source`.
     pub(super) fn build(source: &str) -> (Arc<Snapshot>, Built) {
+        build_with(&[], source)
+    }
+    /// The same with other modules: each has a path and a text.
+    fn build_with(modules: &[(&str, &str)], source: &str) -> (Arc<Snapshot>, Built) {
         let mut workspace = Workspace::new(1);
         workspace.set_text(
             "canoa.json",
             Arc::from(r#"{"src":"src","targets":{"ts":{"platform":"node"}}}"#),
         );
         workspace.set_text("src/main.cn", Arc::from(source));
+        for (path, text) in modules {
+            workspace.set_text(path, Arc::from(*text));
+        }
         let snapshot = workspace.snapshot();
         let built = snapshot.build(&Request {
             files: Files::All,
@@ -1641,6 +1656,36 @@ mod source_tests {
                 (file.file, Span::new(second, second + 3)),
             ]
         );
+    }
+
+    #[test]
+    fn a_name_that_two_branches_import_has_the_declarations_of_both() {
+        let source = "#if (ts) {\n  import { save } from \"./web\"\n} #else {\n  import { save } from \"./app\"\n}\nexport fn main() { save(1) }\n";
+        let web = "/** Saves. */\nexport fn save(value: int) { print(value) }\n";
+        let app = "export fn save(value: int) { print(value) }\n";
+        let modules = [("src/app.cn", app), ("src/web.cn", web)];
+        let (snapshot, built) = build_with(&modules, source);
+        assert!(built.diagnostics.is_empty(), "{:?}", built.diagnostics);
+        let file = main(&snapshot, &built);
+        let at = after(source, "main() { sa");
+        let found = definition(&snapshot, &built, file, at).into_iter();
+        let found: Vec<_> = found
+            .map(|(file, span)| (snapshot.path(file), span))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ("src/app.cn", Span::new(10, 14)),
+                ("src/web.cn", Span::new(24, 28)),
+            ]
+        );
+        let shown = hover(&snapshot, &built, file, at).unwrap().markdown;
+        assert_eq!(shown, "```canoa\nexport fn save(value: int)\n```\n\nSaves.");
+        let help = signature_help(&snapshot, &built, file, after(source, "save(1")).unwrap();
+        assert_eq!(help.label, "export fn save(value: int)");
+        let list = completion::completion(&snapshot, &built, file, at);
+        let item = list.iter().find(|item| item.label == "save").unwrap();
+        assert_eq!(item.detail.as_deref(), Some("export fn save(value: int)"));
     }
 
     #[test]

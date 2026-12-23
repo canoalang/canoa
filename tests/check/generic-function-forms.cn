@@ -1,0 +1,37 @@
+// A function over a type parameter has two forms in Rust (types-and-checking 10.5, rust.md 4.1).
+type Box<T> = { value: T, n: int }
+type Bus<T> = { hs: ((e: T) => void)[], one: (e: T) => void }
+type Deep<T> = { box: Box<(e: T) => T>, n: int }
+fn add<T>(&hs: ((e: T) => T)[], h: (e: T) => T) { hs.push(h) }
+fn set<T>(&h: (e: T) => T, g: (e: T) => T) { h = g }
+fn both<T>(&hs: ((e: T) => T)[], h: (e: T) => T) { add(&hs, h) }
+fn put<T>(&xs: T[], x: T) { xs.push(x) }
+fn clear(&hs: ((e: int) => void)[]) { hs.clear() }
+fn on<T>(&bus: Bus<T>, h: (e: T) => void) { bus.hs.push(h) }
+fn box<T>(b: Box<(e: T) => T>, x: T): T { return b.value(x) }
+fn mk<T>(f: (e: T) => T): Box<(e: T) => T> { return { value: f, n: 1 } }
+fn res<T>(r: Result<(e: T) => T, string>, x: T): T { return match (r) { .Ok(f) => f(x), .Err(_) => x } }
+fn deep<T>(f: (e: T) => T): Deep<T> { return { box: { value: f, n: 1 }, n: 2 } }
+fn inner<T>(f: (e: T) => T, x: T): T { const d = deep(f); return d.box.value(x) }
+export fn main() {
+  let hs: ((e: int) => int)[] = []
+  add(&hs, (n) => n + 1) //~ rust-generic-function
+  both(&hs, (n) => n + 1) //~ rust-generic-function
+  let h = (n: int) => n
+  set(&h, (n) => n + 1) //~ rust-generic-function
+  put(&hs, (n) => n + 1)
+  let bus: Bus<int> = { hs: [], one: (e) => print(e) }
+  on(&bus, (e) => print(e))
+  clear(&bus.hs) //~ rust-generic-function
+  for (&g of bus.hs) { g = (e) => print(e) } //~ rust-generic-function
+  print(box({ value: (n: int) => n + 1, n: 2 }, 5)) //~ rust-generic-function
+  const m = mk((s: string) => s + "1") //~ rust-generic-function
+  print(m.value("z"))
+  print(res(.Ok((n: int) => n * 7), 3)) //~ rust-generic-function
+  const d = deep((n: int) => n) //~ rust-generic-function
+  print(d.box.value(2)) //~ rust-generic-function
+  print(d.n) //~ rust-generic-function
+  print(inner((n: int) => n, 3))
+  print(h(hs.length))
+  #if (!rust) { add(&hs, (n) => n + 1) }
+}

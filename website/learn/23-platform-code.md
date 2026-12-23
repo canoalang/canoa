@@ -313,6 +313,43 @@ The branches must also not overlap. A name that a build would have twice is the 
 }
 ```
 
+Imports follow the same rule. Two branches can import one name from different modules, and each
+build uses its own:
+
+<!-- test: file phone.cn -->
+```canoa
+export fn openPhone(path: string): string {
+  return `phone:${path}`
+}
+```
+
+<!-- test: file desk.cn -->
+```canoa
+export fn openDesk(path: string): string {
+  return `desk:${path}`
+}
+```
+
+<!-- test: run -->
+```canoa
+#if (ios || android) {
+  import { openPhone as open } from "./phone"
+} #else {
+  import { openDesk as open } from "./desk"
+}
+
+export fn main() {
+  print(open("notes"))
+}
+```
+
+```text
+desk:notes
+```
+
+The two functions need equal signatures. A type that both branches import must be one type: put it
+in a module of its own.
+
 ## Debug and release
 
 `canoa run`, `canoa build` and `canoa test` make a debug build. With `--release`, `debug` is

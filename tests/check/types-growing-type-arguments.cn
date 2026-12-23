@@ -1,0 +1,30 @@
+// types 4.4 and 10.1: generic recursion with larger type arguments has no end.
+type Nest<T> = { value: T, next: Nest<T[]>? } //~ growing-type-arguments
+enum Pair<A, B> { //~ growing-type-arguments
+  End,
+  More(value: A, rest: Pair<[A, B], B>),
+}
+type Left<T> = { value: T, right: Right<T?[]>? } //~ growing-type-arguments
+type Right<T> = { value: T, left: Left<T>? }
+
+// The list of types ends: `Swap<A, B>` and `Swap<B, A>`, `Tree<T>` and `Tree<int[]>`, `Both<A, B>` and `Both<B[], int>`.
+type Swap<A, B> = { first: A, second: B, next: Swap<B, A>? }
+type Tree<T> = { value: T, left: Tree<T>?, sizes: Tree<int[]>? }
+type Both<A, B> = { a: A, b: B, next: Both<B[], int>? }
+
+fn deep<T>(value: T, n: int): int {
+  if (n == 0) { return 0 }
+  return deep([value], n - 1) //~ growing-type-arguments
+}
+
+fn flat<T>(value: T, n: int): int {
+  if (n == 0) { return 0 }
+  return flat(value, n - 1) + flat([1], 0)
+}
+
+// One mistake gives one error: a value of the type has no other.
+export fn main() {
+  const nest: Nest<int> = { value: 1, next: null }
+  print(nest == nest)
+  print(deep(1, 2) + flat("a", 2))
+}
