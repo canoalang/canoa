@@ -1084,7 +1084,9 @@ async fn handle(request: http.Request): http.Response {
 
 export async fn main(): int {
   match (await http.serve({ port: 8080 }, handle)) {
-    .Ok(_) => { return 0 }
+    .Ok(_) => {
+      return 0
+    }
     .Err(error) => {
       print(`cannot listen: ${error.message}`)
       return 1
@@ -2372,7 +2374,9 @@ async fn handle(request: http.Request): http.Response {
 
 export async fn main(): int {
   match (await http.serve({ port: 8080 }, handle)) {
-    .Ok(_) => { return 0 }
+    .Ok(_) => {
+      return 0
+    }
     .Err(error) => {
       print(`cannot listen: ${error.message}`)
       return 1
