@@ -252,8 +252,8 @@ impl Printing {
 
     /// Whether the build has a part with this condition; `None` when it is no single build.
     fn holds(&self, cfg: Option<&NativeCond>) -> Option<bool> {
-        Some(cfg.is_none_or(|cond| self.build.is_none_or(|build| build.eval(cond))))
-            .filter(|_| self.build.is_some())
+        self.build
+            .map(|build| cfg.is_none_or(|cond| build.eval(cond)))
     }
 }
 

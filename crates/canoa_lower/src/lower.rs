@@ -4184,7 +4184,8 @@ impl<'a, 'b> Function<'a, 'b> {
                         matches!(arg, h::Arg::Value(value)
                             if matches!(self.body.exprs[*value], h::Expr::Lit(_)))
                     });
-                let value = if simple(&value) || direct || whole {
+                let built = operation == Some(i::Intrinsic::StringCount) && writer_text(&value);
+                let value = if simple(&value) || direct || whole || built {
                     value
                 } else {
                     self.temp(value, out)
@@ -8705,6 +8706,11 @@ pub(super) fn stable_read(expr: &i::Expr) -> bool {
             ..
         }
     ) && stable_place(expr)
+}
+/// `w.toString()` of a `TextWriter`. `count` takes it with no temporary: a target can count the buffer of `w`.
+fn writer_text(expr: &i::Expr) -> bool {
+    matches!(&expr.kind, i::ExprKind::Call(call)
+        if matches!(call.callee, i::Callee::Intrinsic(i::Intrinsic::TextwriterToString)))
 }
 /// `html.escape(x)` of a read that can wait for the statement that follows it.
 fn stable_escape(expr: &i::Expr) -> bool {

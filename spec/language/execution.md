@@ -445,6 +445,7 @@ A queued flush is not a task: the supervisor does not count it (section 7.8). A 
 | Target | Standard output | A trap line |
 | --- | --- | --- |
 | TypeScript, server platform | `fs.writeSync(1, bytes)` of `node:fs`, again until every byte is written; on `EAGAIN` (a full pipe in non-blocking mode) it waits 1 ms with `Atomics.wait` and writes the rest | `fs.writeSync(2, bytes)` |
+| TypeScript, server platform on Bun | `console.log(text)` with the lines of the buffer and no last line feed: Bun writes the text and one line feed before the call returns, and waits for a full pipe (`../targets/typescript.md`, section 11.3, rule 8) | `fs.writeSync(2, bytes)` |
 | TypeScript, `browser` | `console.log(text)`, with the text and no line feed | `console.error(line)` |
 | Rust | `write_all`, then `flush`, on `std::io::stdout().lock()` | `write_all` on `std::io::stderr().lock()` |
 | Swift | `write(1, ...)` of the C library, again until every byte is written, and again after `EINTR` | `write(2, ...)` |

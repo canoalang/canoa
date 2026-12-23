@@ -9,7 +9,7 @@ import canoa.*
 
 // src/main.cn:3
 private fun shout(s: String): String {
-    return StringBuilder(17).append(s).append("!").toString()
+    return cnText(17).append(s).append("!").toString()
 }
 
 // src/main.cn:7
@@ -21,7 +21,7 @@ fun main() {
     cnPrint { cn_o -> cn_o.append((s == "abc")) }
     cnPrint { cn_o -> cn_o.append((s != t)) }
     cnPrint { cn_o -> cn_o.append((cnStrCompare("～", "😀") < 0)) }
-    val u: String = StringBuilder(32).append(s).append(t).toString()
+    val u: String = cnText(32).append(s).append(t).toString()
     cnPrint { cn_o -> cn_o.append(u) }
     var w: String = "x"
     w = StringBuilder(32).append(w).append("y").toString()
@@ -37,7 +37,7 @@ fun main() {
     cnPrint { cn_o -> cn_o.append(shout(StringBuilder(16).also { cn_o -> cnAppendFloat(cn_o, 0.5) }.toString())) }
     cnPrint { cn_o -> cn_o.append("con").append(s).append("cat") }
     cnPrint { cn_o -> cn_o.append("é😀 ").append(s) }
-    cnPrint { cn_o -> cn_o.append((StringBuilder(17).append("a").append(s).toString() == "aabc")) }
+    cnPrint { cn_o -> cn_o.append((cnText(17).append("a").append(s).toString() == "aabc")) }
 }
 
 // src/main.cn:11

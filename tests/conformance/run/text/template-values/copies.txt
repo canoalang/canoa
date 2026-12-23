@@ -1,0 +1,6 @@
+main.cn:35:21  copy  changes-while-viewed  a list of Node  n.kids
+main.cn:56:10  copy  used-later  one string  first
+main.cn:56:17  copy  used-later  one string  second
+main.cn:88:18  copy  cannot-move  one string  one
+main.cn:88:31  copy  cannot-move  one string  two
+5 copies: used-later 2, cannot-move 2, changes-while-viewed 1

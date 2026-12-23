@@ -1284,7 +1284,7 @@ fun cn_show_Item_into(cn_out: StringBuilder, x: Item) {
 The rules (`../toolchain/ir.md`, section 8.3.3; `../language/numbers-and-text.md`, sections 11.1 and 13):
 
 1. The item returns a `String`. Its append form `cn_show_<T>_into` takes the buffer `cn_out` first and appends; it ends with `return` because the IR body ends with `return` (CD-ir-38).
-2. A template as a value is one `StringBuilder(c)` chain. In the append form the chain is broken into statements wherever a part is not one `.append` call (`../language/numbers-and-text.md`, section 11.1). `c` is the count of the units of the literal parts plus 16 for each hole (`../toolchain/ir.md`, section 12.4).
+2. A template as a value is one `StringBuilder(c)` chain, or one `cnText(c)` chain when each part is a text or a variable (section 7.9, rule 1). In the append form the chain is broken into statements wherever a part is not one `.append` call (`../language/numbers-and-text.md`, section 11.1). `c` is the count of the units of the literal parts plus 16 for each hole (`../toolchain/ir.md`, section 12.4).
 3. The inner text of a `string` or a `char` is `$Quote(e)`, printed `cnQuote(e)`, and appended with `.append(...)`. The inner text of an optional `e` is the `Cond` `if (e == null) "null" else <inner text of e!!>`. The inner text of a raw-value enum with `string` raw values is a call of its `Inner` item, `cn_inner_<T>`, or `cn_inner_<T>_into` in an append form. The enum has the item next to its type, used or not, and each arm of the item returns the raw value in double quotes as a literal (`../toolchain/ir.md`, sections 8.1 and 8.3.3; ruling R5-015). The inner text of a type parameter is a call of the hidden `cn_p<i>_inner` (section 6.6).
 4. The text of a `float` part is `cnAppendFloat(out, e)` (NUM5); of an `f32` part `cnAppendFloat(out, e.toDouble())`; of an `int` part `.append(e)`.
 5. The items of an array, a set and a map write into a builder `s` (CD-numtext-29) and return `s.toString()`:
@@ -1798,7 +1798,7 @@ fn label(p: [int, string]): string {
 private fun label(p: CnTuple2<Long, String>): String {
     val n: Long = p.v0
     val name: String = p.v1
-    return StringBuilder(33).append(n).append(" ").append(name).toString()
+    return cnText(33).append(n).append(" ").append(name).toString()
 }
 ```
 
@@ -1869,13 +1869,13 @@ private fun moveTo(p: Point, x: Long) {
 | `ForRange`, `a..=b` | `for (i in a..b) { }` |
 | `ForRange` with `ops` | each op in order: `.reversed()` is `(<r>).reversed()`, `.step(s)` is `cnRangeStep(<r>, s)`: `for (i in cnRangeStep(0L until n, 2L).reversed())` |
 | `ForRange`, `Counter32` | the counter is an `Int`: `for (i in 0 until n.toInt())` |
-| `ForEach` over an array that a local or a list class of section 15.4 holds, `View` or `Consume` | `for (cn_a in 0 until xs.size) { val x: T = xs[cn_a] ... }`, with `xs.getAt(cn_a)` for a list class: the body cannot change the length (VAL13), so the tests of an iterator say nothing |
+| `ForEach` over an array that a local, a field path in a local (`n.kids`) or a list class of section 15.4 holds, `View` or `Consume` | `for (cn_a in 0 until xs.size) { val x: T = xs[cn_a] ... }`, with `xs.getAt(cn_a)` for a list class: the body cannot change the length (VAL13), so the tests of an iterator say nothing |
 | `ForEach` over another array or a set, `View` or `Consume` | `for (x in xs) { }` |
 | `ForEach` over a value of type `Range` | `for (x in r) { }` |
 | `ForEach` with `KeyValue(k, v)` over a map | `for ((k, v) in m) { }` |
 | `ForEach` with `IndexElem(i, x)` | `for ((i, x) in xs.withIndex()) { }`; `i` is an `Int` |
 | `ForEach` over a string | the loop over code points below |
-| `ForEach` with `Mut(InPlace)`, an element of a record, array, map, set or `TextWriter` | `for (x in xs) { }`: `x` is the object itself |
+| `ForEach` with `Mut(InPlace)`, an element of a record, array, map, set or `TextWriter` | `for (cn_a in 0 until xs.size) { val x: T = xs[cn_a] ... }` for a local or a field path in a local, else `for (x in xs) { }`: `x` is the object itself |
 | `ForEach` with `Mut(InPlace)`, an element of a row 7 type | the index loop below |
 | `ForEach` over a `Chain` with the end `Iterate` | `for (x in <the chain>) { }`, the plain form of the chain: one native call for each step (`../language/prelude-and-std.md`, section 2.5) |
 
@@ -1980,7 +1980,7 @@ private fun classify(t: Tok): String {
         }
         if (t is Tok.Num) {
             val n: Long = (t as Tok.Num).value
-            cn_t1 = StringBuilder(23).append("number ").append(n).toString()
+            cn_t1 = cnText(23).append("number ").append(n).toString()
             return@cn_l1
         }
         if (t is Tok.Word) {
@@ -2086,7 +2086,7 @@ The conversion of an error type `E` to `Error` (ERR1) is the call of `result.map
 
 A template is printed by `../language/numbers-and-text.md`, section 11.1, with these Kotlin details:
 
-1. As a value: `StringBuilder(c)`, one `.append` call for each part, `.toString()`. `c` is the count of the UTF-16 units of the literal parts plus 16 for each hole.
+1. As a value: `StringBuilder(c)`, one `.append` call for each part, `.toString()`. `c` is the count of the UTF-16 units of the literal parts plus 16 for each hole. When each part is a literal text, or a local or a field path in a local, the chain starts with `cnText(c)`: `cnText(21).append("item ").append(id).toString()`. `cnText` gives the one buffer of the isolate, empty, so a short text makes no builder and no garbage. A part that is a call, an index or a cell of module state can run code that builds a text in the same buffer, so it keeps `StringBuilder(c)`. On another thread than the one of the isolate `cnText` makes a new builder. (CD-kotlin-37)
 2. In append position, into `out` (a builder, `cn_out`, `cn_o` or a `TextWriter`): the parts are statements on `out`, and a run of parts that are each one `.append` call stays one chain: `out.append("#").append(item.id).append(" ")`.
 3. A `float` hole is `.also { cn_o -> cnAppendFloat(cn_o, e) }` in a chain and `cnAppendFloat(out, e)` as a statement. An `f32` hole passes `e.toDouble()`. A `float` hole has no `.toDouble()`: kotlinc 2.4.10 reports "redundant call of conversion method" for it, and `-Werror` makes that an error. `../language/numbers-and-text.md`, section 11.1 writes the same forms, and its section 6, rule 8 gives the rule for every conversion (ruling R5-021; section 18, problem 6).
 4. A `char` hole is `.appendCodePoint(e)`. A `UByte`, `UShort` or `UInt` hole is `.append(e.toLong())`, and a `ULong` hole `.append(e.toString())`.
@@ -2094,6 +2094,8 @@ A template is printed by `../language/numbers-and-text.md`, section 11.1, with t
 6. A hole of an optional number, `bool`, `char` or `string` is `.also { cn_o -> val cn_v = e; if (cn_v == null) cn_o.append("null") else <the hole of cn_v into cn_o> }`.
 7. `$Quote(e)` is `cnQuote(e)` for a `string` and `cnQuote(cnCharText(e))` for a `char`.
 8. `print(e)` is `cnPrint { cn_o -> <the parts of e into cn_o> }` (`../language/numbers-and-text.md`, section 13.2).
+9. A text that the writer of JSON quotes is `.cnAppendJsonQuoted(e)`: the pieces between the escapes go from the text into the buffer, with no string in between.
+10. `w.toString().count()` of a `TextWriter` is `cnStrCount(w)`: it counts the buffer and makes no text. Lowering keeps the `toString()` in place for this form.
 
 ### 7.10 Literals and constructions
 
@@ -2336,7 +2338,7 @@ private suspend fun load(id: Long): String {
     if (id < 0L) {
         cnTrap("bad input")
     }
-    return StringBuilder(21).append("item ").append(id).toString()
+    return cnText(21).append("item ").append(id).toString()
 }
 
 // tasks.cn:11
@@ -3032,7 +3034,7 @@ The JSON codec of the runtime (STD3; `../language/prelude-and-std.md`, section 1
 | `CnJsonValue` | `sealed interface CnJsonValue` with `object Null`, `class Bool(var value: Boolean)`, `class Number(var value: Double)`, `class cn_String(var value: String)`, `class cn_Array(var items: MutableList<CnJsonValue>)`, `class Object(var fields: MutableMap<String, CnJsonValue>)` | `json.Value` (section 4); the variants `String` and `Array` take the prefix of section 3.5; `equals` and `hashCode` by section 5.1 |
 | its functions | `cnCopyJsonValue(x: CnJsonValue): CnJsonValue`, `cnJsonValueEq(a: CnJsonValue, b: CnJsonValue): Boolean`, `cnShowJsonValue(x: CnJsonValue): String`, `cnShowJsonValueInto(out: StringBuilder, x: CnJsonValue)`, `cnJsonwValue(w: CnJsonWriter, x: CnJsonValue)`, `cnJsonrValue(r: CnJsonReader): CnJsonValue` | section 6.7; the codec of `json.Value` (CD-prelude-31) |
 | `CnJsonWriter` | `class CnJsonWriter` with `writeNull()`, `writeBool(x: Boolean)`, `writeWhole(x: Long)` and its overloads for `Int`, `Short`, `Byte`, `UInt`, `UShort`, `UByte`, `writeWholeText(x: Long)`, `writeWholeText(x: ULong)`, `writeFloat(x: Double)`, `writeFloat(x: Float)`, `writeChar(x: Int)`, `writeString(x: String)`, `beginObject()`, `key(name: String)`, `endObject()`, `beginArray()`, `endArray()`, `finish(): String` | the writer operations of `../toolchain/ir.md`, section 7.4; the writer writes each `,`; `writeFloat` writes `null` for a NaN and the infinities and the text of section 8 otherwise (`-0.0` is `0`) |
-| `cnJsonQuote` | `fun cnJsonQuote(out: StringBuilder, s: String)` | a string with the escapes of `../language/prelude-and-std.md`, section 17.3 (CD-prelude-24) |
+| `cnJsonQuote` | `fun cnJsonQuote(text: String): String`, `fun StringBuilder.cnAppendJsonQuoted(text: String): StringBuilder` | a string, and its form in append position, with the escapes of `../language/prelude-and-std.md`, section 17.3 (CD-prelude-24) |
 | `CnJsonReader` | `class CnJsonReader(private val text: String)`, which keeps two `IntArray`s with one entry for each value of the text (its first unit, and the value after its parts or the unit after its end), with `readNull(): Boolean`, `readBool(): Boolean`, `readWhole(lo: Long, hi: Long): Long`, `readI64(): Long`, `readU64(): ULong`, `readFloat(): Double`, `readChar(): Int`, `readString(): String`, `readObject(): Boolean`, `nextKey(): String?`, `nextMapKey(): String?`, `readArray(): Boolean`, `nextElem(): Boolean`, `skip()`, `findKind(): String?`, `fail(message: String)`, `failMember(name: String, message: String)`, `takeError(): CnJsonError?`, `putError(e: CnJsonError)`, `absent(name: String): CnJsonReader`, `finish(): CnJsonError?` | the reader operations of `../toolchain/ir.md`, section 7.4, with `failMember` for `FailMember` (section 6.5, rule 3; CD-kotlin-18); `findKind()`, `nextMapKey()` and `putError` have the meaning of `FindKind`, `NextMapKey` and `PutError` in that section; `readI64` and `readU64` are `ReadWholeText` with `unsigned` false and true; `finish` checks that only white space follows the value and gives the kept error. No operation traps or leaves the function |
 | `cnJsonUnknown` | `fun cnJsonUnknown(kind: String): String`, and the overload `fun cnJsonUnknown(t: Long): String` | `unknown variant ` and the kind as `encode` writes a string; for the overload, `unknown variant ` and the digits |
 | `cnJsonEncode` | `fun <T> cnJsonEncode(x: T, write: (CnJsonWriter, T) -> Unit): String` | `json.encode` |
@@ -3071,6 +3073,8 @@ The part `json` also holds `cn_jsonw_Result` and `cn_jsonr_Result`; these functi
 | --- | --- | --- |
 | `cnQuote` | `cnQuote(s: String): String` | `$Quote` of `../toolchain/ir.md`, section 7.4: the escapes of STR7 |
 | `cnCharText` | `cnCharText(c: Int): String` | a string of one scalar |
+| `cnText` | `cnText(size: Int): StringBuilder` | the empty builder of a template whose parts are texts and variables (section 7.9, rule 1) |
+| `cnStrCount` | `cnStrCount(s: String): Long`, `cnStrCount(s: StringBuilder): Long` | `s.count()` |
 | `cnStrCompare` | `cnStrCompare(a: String, b: String): Long` | the order of scalars (STR5) |
 | `cnCopyWriter` | `cnCopyWriter(w: StringBuilder): StringBuilder` | the copy of a `TextWriter` (section 6.7) |
 | `cnStrChars` | `cnStrChars(s: String): MutableList<Int>`; with the speed form `cnStrChars(s: String): CnIntList` | `s.chars()` |
@@ -3413,7 +3417,7 @@ kotlinc 2.4.10 compiled one check file with a call of the form of every row that
 | 115 | `string.construct` | the text of `x` (section 7.9): `x` for a `string`; `x.toString()` for `int`, `bool` and a whole-number type; `cnFloatText(x)` for `float`; `cnFloatText(x.toDouble())` for `f32`; `cnCharText(x)` for `char`; `cn_show_X(x)` and the text functions of section 12 for a type with a text item; the template `` `${x}` `` for an optional type. Into `out`: the hole of `x` (section 7.9, rules 1 to 6) | `num`, `text` |
 | 116 | `string.fromUtf8` | `cnUtf8Decode(bs)` | `text` |
 | 117 | `string.isEmpty` | `s.isEmpty()` |  |
-| 118 | `string.count` | `s.codePointCount(0, s.length).toLong()` |  |
+| 118 | `string.count` | `cnStrCount(s)`, which is `s.codePointCount(0, s.length).toLong()`; for `w.toString().count()` of a `TextWriter`, `cnStrCount(w)` |  |
 | 119 | `string.chars` | `cnStrChars(s)` | `text` |
 | 120 | `string.bytes` | `s.encodeToByteArray()` |  |
 | 121 | `string.at` | `cnStrAt(s, i)` | `text` |
@@ -4754,6 +4758,7 @@ Each row is a rule that closes a gap of the decisions and the foundation chapter
 | CD-kotlin-34 | A plain `const` is a `const val` only when its type is `int`, `float`, `bool` or `string` and its initializer is one `Lit`, or `-` before a number `Lit`; every other plain `const` is a top-level `val`; a `string` literal has at most 21845 UTF-16 code units. | The Kotlin forms of the operators of SYN8 can call the runtime (`cnIntPow`, `cnStrCompare`, `Math.pow`), and kotlinc rejects a call in the initializer of a `const val`; a JVM class file holds a constant string in at most 65535 bytes. | 5.7 |
 | CD-kotlin-35 | A module that declares an enum with a variant named like a type that the module declares or imports names that type `cn_t_<Name>`, by an import with `as`. | Inside a Kotlin class the nested class hides the outer one, and a payload type named like its variant is common. A qualified name could meet a local with the name of the package. | 5.2 |
 | CD-kotlin-36 | A property whose accessor has the JVM name of another accessor or of a member function of its class is a `@JvmField var`. | kotlinc rejects the clash; a renamed property would change the native API. | 5.1 |
+| CD-kotlin-37 | A template as a value whose parts are texts and variables builds its text in the buffer of `cnText`, which the isolate keeps; the next call drops a buffer of more than 1,024 units. | A builder for each text is most of the garbage of a program that makes many short texts: the workload state-machine used 1.105 times the memory of the hand-written program, and 1.05 with the buffer. STR4 keeps the append chain. | 7.9 |
 
 ## 18. Problems in the decisions and chapters
 

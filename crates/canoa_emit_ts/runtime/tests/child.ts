@@ -17,7 +17,7 @@ function main(args: string[]): number | void {
     return 7;
   }
   if (scene === "status-range") return 256;
-  if (scene === "void") {
+  if (scene === "void" || scene === "modules") {
     cn_print("a");
     cn_print("b");
     return;
@@ -56,5 +56,13 @@ function main(args: string[]): number | void {
   if (scene === "limit") cn_print(String(deeper(0)));
 }
 
+type Loader = { argv: string[]; getBuiltinModule(id: string): unknown };
+const host = (globalThis as unknown as { process: Loader }).process;
+declare const console: { error(text: string): void };
+if (host.argv[2] === "modules") {
+  // One line on standard error for each native module that the runtime loads.
+  const load = host.getBuiltinModule;
+  host.getBuiltinModule = (id) => { console.error(id); return load.call(host, id); };
+}
 cn_start(false);
 try { cn_end(main(cn_args()) ?? 0); } catch (cn_e) { cn_mainTrap(cn_e); }
