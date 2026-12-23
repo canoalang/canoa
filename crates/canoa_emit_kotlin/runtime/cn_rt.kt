@@ -1991,6 +1991,23 @@ class CnLongList private constructor(@JvmField var a: LongArray, @JvmField var n
         return m > 0
     }
 
+    override fun addAll(index: Int, elements: Collection<Long>): Boolean {
+        if (index < 0 || index > n) cnTrap("index out of range")
+        val xs = if (elements === this) CnLongList(this) else elements
+        val m = xs.size
+        if (m > a.size - n) a = a.copyOf(cnRoom(n, m))
+        System.arraycopy(a, index, a, index + m, n - index)
+        var i = index
+        for (x in xs) a[i++] = x
+        n += m
+        return m > 0
+    }
+
+    override fun removeRange(fromIndex: Int, toIndex: Int) {
+        System.arraycopy(a, toIndex, a, fromIndex, n - toIndex)
+        n -= toIndex - fromIndex
+    }
+
     override fun removeAt(index: Int): Long {
         val old = a[cnIndex(index, n)]
         System.arraycopy(a, index + 1, a, index, n - index - 1)
@@ -2059,6 +2076,23 @@ class CnDoubleList private constructor(@JvmField var a: DoubleArray, @JvmField v
         System.arraycopy(elements.a, 0, a, n, m)
         n += m
         return m > 0
+    }
+
+    override fun addAll(index: Int, elements: Collection<Double>): Boolean {
+        if (index < 0 || index > n) cnTrap("index out of range")
+        val xs = if (elements === this) CnDoubleList(this) else elements
+        val m = xs.size
+        if (m > a.size - n) a = a.copyOf(cnRoom(n, m))
+        System.arraycopy(a, index, a, index + m, n - index)
+        var i = index
+        for (x in xs) a[i++] = x
+        n += m
+        return m > 0
+    }
+
+    override fun removeRange(fromIndex: Int, toIndex: Int) {
+        System.arraycopy(a, toIndex, a, fromIndex, n - toIndex)
+        n -= toIndex - fromIndex
     }
 
     override fun removeAt(index: Int): Double {
@@ -2131,6 +2165,23 @@ class CnBoolList private constructor(@JvmField var a: BooleanArray, @JvmField va
         return m > 0
     }
 
+    override fun addAll(index: Int, elements: Collection<Boolean>): Boolean {
+        if (index < 0 || index > n) cnTrap("index out of range")
+        val xs = if (elements === this) CnBoolList(this) else elements
+        val m = xs.size
+        if (m > a.size - n) a = a.copyOf(cnRoom(n, m))
+        System.arraycopy(a, index, a, index + m, n - index)
+        var i = index
+        for (x in xs) a[i++] = x
+        n += m
+        return m > 0
+    }
+
+    override fun removeRange(fromIndex: Int, toIndex: Int) {
+        System.arraycopy(a, toIndex, a, fromIndex, n - toIndex)
+        n -= toIndex - fromIndex
+    }
+
     override fun removeAt(index: Int): Boolean {
         val old = a[cnIndex(index, n)]
         System.arraycopy(a, index + 1, a, index, n - index - 1)
@@ -2199,6 +2250,23 @@ class CnIntList private constructor(@JvmField var a: IntArray, @JvmField var n: 
         System.arraycopy(elements.a, 0, a, n, m)
         n += m
         return m > 0
+    }
+
+    override fun addAll(index: Int, elements: Collection<Int>): Boolean {
+        if (index < 0 || index > n) cnTrap("index out of range")
+        val xs = if (elements === this) CnIntList(this) else elements
+        val m = xs.size
+        if (m > a.size - n) a = a.copyOf(cnRoom(n, m))
+        System.arraycopy(a, index, a, index + m, n - index)
+        var i = index
+        for (x in xs) a[i++] = x
+        n += m
+        return m > 0
+    }
+
+    override fun removeRange(fromIndex: Int, toIndex: Int) {
+        System.arraycopy(a, toIndex, a, fromIndex, n - toIndex)
+        n -= toIndex - fromIndex
     }
 
     override fun removeAt(index: Int): Int {
@@ -2271,6 +2339,23 @@ class CnByteList private constructor(@JvmField var a: ByteArray, @JvmField var n
         return m > 0
     }
 
+    override fun addAll(index: Int, elements: Collection<Byte>): Boolean {
+        if (index < 0 || index > n) cnTrap("index out of range")
+        val xs = if (elements === this) CnByteList(this) else elements
+        val m = xs.size
+        if (m > a.size - n) a = a.copyOf(cnRoom(n, m))
+        System.arraycopy(a, index, a, index + m, n - index)
+        var i = index
+        for (x in xs) a[i++] = x
+        n += m
+        return m > 0
+    }
+
+    override fun removeRange(fromIndex: Int, toIndex: Int) {
+        System.arraycopy(a, toIndex, a, fromIndex, n - toIndex)
+        n -= toIndex - fromIndex
+    }
+
     override fun removeAt(index: Int): Byte {
         val old = a[cnIndex(index, n)]
         System.arraycopy(a, index + 1, a, index, n - index - 1)
@@ -2339,6 +2424,23 @@ class CnShortList private constructor(@JvmField var a: ShortArray, @JvmField var
         System.arraycopy(elements.a, 0, a, n, m)
         n += m
         return m > 0
+    }
+
+    override fun addAll(index: Int, elements: Collection<Short>): Boolean {
+        if (index < 0 || index > n) cnTrap("index out of range")
+        val xs = if (elements === this) CnShortList(this) else elements
+        val m = xs.size
+        if (m > a.size - n) a = a.copyOf(cnRoom(n, m))
+        System.arraycopy(a, index, a, index + m, n - index)
+        var i = index
+        for (x in xs) a[i++] = x
+        n += m
+        return m > 0
+    }
+
+    override fun removeRange(fromIndex: Int, toIndex: Int) {
+        System.arraycopy(a, toIndex, a, fromIndex, n - toIndex)
+        n -= toIndex - fromIndex
     }
 
     override fun removeAt(index: Int): Short {
@@ -2411,6 +2513,23 @@ class CnFloatList private constructor(@JvmField var a: FloatArray, @JvmField var
         return m > 0
     }
 
+    override fun addAll(index: Int, elements: Collection<Float>): Boolean {
+        if (index < 0 || index > n) cnTrap("index out of range")
+        val xs = if (elements === this) CnFloatList(this) else elements
+        val m = xs.size
+        if (m > a.size - n) a = a.copyOf(cnRoom(n, m))
+        System.arraycopy(a, index, a, index + m, n - index)
+        var i = index
+        for (x in xs) a[i++] = x
+        n += m
+        return m > 0
+    }
+
+    override fun removeRange(fromIndex: Int, toIndex: Int) {
+        System.arraycopy(a, toIndex, a, fromIndex, n - toIndex)
+        n -= toIndex - fromIndex
+    }
+
     override fun removeAt(index: Int): Float {
         val old = a[cnIndex(index, n)]
         System.arraycopy(a, index + 1, a, index, n - index - 1)
@@ -2481,6 +2600,23 @@ class CnUByteList private constructor(@JvmField var a: ByteArray, @JvmField var 
         return m > 0
     }
 
+    override fun addAll(index: Int, elements: Collection<UByte>): Boolean {
+        if (index < 0 || index > n) cnTrap("index out of range")
+        val xs = if (elements === this) CnUByteList(this) else elements
+        val m = xs.size
+        if (m > a.size - n) a = a.copyOf(cnRoom(n, m))
+        System.arraycopy(a, index, a, index + m, n - index)
+        var i = index
+        for (x in xs) a[i++] = x.toByte()
+        n += m
+        return m > 0
+    }
+
+    override fun removeRange(fromIndex: Int, toIndex: Int) {
+        System.arraycopy(a, toIndex, a, fromIndex, n - toIndex)
+        n -= toIndex - fromIndex
+    }
+
     override fun removeAt(index: Int): UByte {
         val old = a[cnIndex(index, n)].toUByte()
         System.arraycopy(a, index + 1, a, index, n - index - 1)
@@ -2542,6 +2678,23 @@ class CnUShortList private constructor(@JvmField var a: ShortArray, @JvmField va
         System.arraycopy(elements.a, 0, a, n, m)
         n += m
         return m > 0
+    }
+
+    override fun addAll(index: Int, elements: Collection<UShort>): Boolean {
+        if (index < 0 || index > n) cnTrap("index out of range")
+        val xs = if (elements === this) CnUShortList(this) else elements
+        val m = xs.size
+        if (m > a.size - n) a = a.copyOf(cnRoom(n, m))
+        System.arraycopy(a, index, a, index + m, n - index)
+        var i = index
+        for (x in xs) a[i++] = x.toShort()
+        n += m
+        return m > 0
+    }
+
+    override fun removeRange(fromIndex: Int, toIndex: Int) {
+        System.arraycopy(a, toIndex, a, fromIndex, n - toIndex)
+        n -= toIndex - fromIndex
     }
 
     override fun removeAt(index: Int): UShort {
@@ -2607,6 +2760,23 @@ class CnUIntList private constructor(@JvmField var a: IntArray, @JvmField var n:
         return m > 0
     }
 
+    override fun addAll(index: Int, elements: Collection<UInt>): Boolean {
+        if (index < 0 || index > n) cnTrap("index out of range")
+        val xs = if (elements === this) CnUIntList(this) else elements
+        val m = xs.size
+        if (m > a.size - n) a = a.copyOf(cnRoom(n, m))
+        System.arraycopy(a, index, a, index + m, n - index)
+        var i = index
+        for (x in xs) a[i++] = x.toInt()
+        n += m
+        return m > 0
+    }
+
+    override fun removeRange(fromIndex: Int, toIndex: Int) {
+        System.arraycopy(a, toIndex, a, fromIndex, n - toIndex)
+        n -= toIndex - fromIndex
+    }
+
     override fun removeAt(index: Int): UInt {
         val old = a[cnIndex(index, n)].toUInt()
         System.arraycopy(a, index + 1, a, index, n - index - 1)
@@ -2668,6 +2838,23 @@ class CnULongList private constructor(@JvmField var a: LongArray, @JvmField var 
         System.arraycopy(elements.a, 0, a, n, m)
         n += m
         return m > 0
+    }
+
+    override fun addAll(index: Int, elements: Collection<ULong>): Boolean {
+        if (index < 0 || index > n) cnTrap("index out of range")
+        val xs = if (elements === this) CnULongList(this) else elements
+        val m = xs.size
+        if (m > a.size - n) a = a.copyOf(cnRoom(n, m))
+        System.arraycopy(a, index, a, index + m, n - index)
+        var i = index
+        for (x in xs) a[i++] = x.toLong()
+        n += m
+        return m > 0
+    }
+
+    override fun removeRange(fromIndex: Int, toIndex: Int) {
+        System.arraycopy(a, toIndex, a, fromIndex, n - toIndex)
+        n -= toIndex - fromIndex
     }
 
     override fun removeAt(index: Int): ULong {

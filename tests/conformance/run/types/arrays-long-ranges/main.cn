@@ -1,0 +1,49 @@
+// `clear`, `splice`, `unshift` and a new value for an `&` parameter move the other elements of a long list one time,
+// in a list of each plain element type (kotlin.md 12.5). A move for each element runs past the time limit.
+fn change<T extends Equatable>(xs: T[], other: T): string {
+  let all = xs
+  const taken = all.splice(1, all.length - 3)
+  _ = all.splice(1, 0, ...taken)
+  all.unshift(...all.slice(0, 2))
+  const text = `${taken.length} ${all.length} ${all == [...xs.slice(0, 2), ...xs]}`
+  all.clear()
+  all.push(other)
+  return `${text} ${all.length}`
+}
+
+fn reset(&xs: int[]) {
+  xs = [7]
+}
+
+export fn main() {
+  const size = 200000
+  let ints: int[] = []
+  for (const i of 0..<size) { ints.push(i) }
+  let work = ints
+  print(work.splice(10, size - 20).length)
+  print(work)
+  _ = work.splice(1, 2, ...ints)
+  print(`${work.length} ${work[0]} ${work[1]} ${work[size]} ${work[size + 1]}`)
+  work.unshift(...work)
+  print(`${work.length} ${work[size + 18]} ${work[size + 19]}`)
+  reset(&work)
+  print(work)
+  work.unshift(1, 2, ...work)
+  _ = work.splice(1, 1, ...work)
+  print(work)
+  work.clear()
+  work.push(3)
+  print(work)
+  print(change(ints, 1))
+  print(change(Array.filled(size, 1.5), 0.5))
+  print(change(Array.filled(size, true), false))
+  print(change(Array.filled(size, 'a'), 'b'))
+  print(change(Array.filled(size, i8(1)), i8(-2)))
+  print(change(Array.filled(size, i16(1)), i16(2)))
+  print(change(Array.filled(size, f32(1)), f32(2)))
+  print(change(Array.filled(size, u8(255)), u8(254)))
+  print(change(Array.filled(size, u16(1)), u16(2)))
+  print(change(Array.filled(size, u32(1)), u32(2)))
+  print(change(Array.filled(size, u64(1)), u64(2)))
+  print(change(Array.filled(size, "a"), "b"))
+}

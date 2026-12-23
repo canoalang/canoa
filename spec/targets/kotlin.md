@@ -3222,6 +3222,23 @@ class CnLongList private constructor(@JvmField var a: LongArray, @JvmField var n
         return m > 0
     }
 
+    override fun addAll(index: Int, elements: Collection<Long>): Boolean {
+        if (index < 0 || index > n) cnTrap("index out of range")
+        val xs = if (elements === this) CnLongList(this) else elements
+        val m = xs.size
+        if (m > a.size - n) a = a.copyOf(cnRoom(n, m))
+        System.arraycopy(a, index, a, index + m, n - index)
+        var i = index
+        for (x in xs) a[i++] = x
+        n += m
+        return m > 0
+    }
+
+    override fun removeRange(fromIndex: Int, toIndex: Int) {
+        System.arraycopy(a, toIndex, a, fromIndex, n - toIndex)
+        n -= toIndex - fromIndex
+    }
+
     override fun removeAt(index: Int): Long {
         val old = a[cnIndex(index, n)]
         System.arraycopy(a, index + 1, a, index, n - index - 1)
@@ -3264,7 +3281,7 @@ The other ten classes have the same text with the names of the table. An unsigne
 | `CnUIntList` | `UInt` (`u32`) | `IntArray` | no |
 | `CnULongList` | `ULong` (`u64`) | `LongArray` | no |
 
-1. `get`, `set`, `add` and `removeAt` test the index with `cnIndex` and trap with `index out of range`, so native and generic code that use the class as a `MutableList` get the checks of Canoa. `getAt` and `setAt` test nothing; the printer writes them only where the index is tested before or proved in range (section 15.4). `push` appends one element with no index and returns nothing. `addAll` of a list of the same class copies the array, so a spread boxes no element.
+1. `get`, `set`, `add` and `removeAt` test the index with `cnIndex` and trap with `index out of range`, so native and generic code that use the class as a `MutableList` get the checks of Canoa. `getAt` and `setAt` test nothing; the printer writes them only where the index is tested before or proved in range (section 15.4). `push` appends one element with no index and returns nothing. `addAll` of a list of the same class copies the array, so a spread boxes no element. `addAll` at an index and `removeRange` move the elements after the place one time: the text of `AbstractList` moves them for each element, so `clear` and `splice` of a long list took quadratic time.
 2. `of(xs)` returns `xs` itself when it is already the class, and else copies it (TGT5). The constructor `CnLongList(xs)` copies.
 3. A `vararg` of an unsigned type needs an opt-in (kotlinc 2.4.10: "this declaration needs opt-in"), and generated code uses none (section 2.3), so the unsigned classes have no `lit`.
 4. `cnGrow` and `cnRoom` double the capacity, and stop at 2^31 - 1 elements with `OutOfMemoryError`, a limit (G10, point 8).
