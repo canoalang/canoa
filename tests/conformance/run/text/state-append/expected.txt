@@ -1,0 +1,32 @@
+a7|1.5|true|xbc<7>[a7|1.5|true|xbc<7>]a7|1.5|true|xbc<7>[a7|1.5|true|xbc<7>]
+0r
+0rbr
+1r
+1r(r)
+{ text: "1r(r)s", count: 9, note: null, inner: { text: "j" }, parts: ["p"] }
+shown 2
+shown 3
+shown 5
+{ text: "1r(r)sxxxx<1>2|15|1r(r)sxxxx<1>", count: 23, note: null, inner: { text: "j01233" }, parts: ["p", "0", "1", "2", "3"] }
+{ left: "llll", right: "llllllllll" }
+1r(r)sxxxx<1>2|15|1r(r)sxxxx<1> 1r(r)sxxxx<1>2|15|1r(r)sxxxx<1>z 1r(r)sxxxx<1>2|15|1r(r)sxxxx<1>y
+false
+1r(r)sxxxx<1>2|15|1r(r)sxxxx<1>y@.
+1r(r)sxxxx<1>2|15|1r(r)sxxxx<1>y@.&!.&! 24
+2cr,
+2cr,cr,r
+3cr,
+{ text: "again", count: 0, note: null, inner: { text: "" }, parts: [] }
+start late
+start right
+lateright<6>
+6
+hé 🌍
+é
+xay
+z
+z12&!end
+shown 8
+onetwo<7>four
+{ title: "t!", body: "one;three8four;", lines: 1, tags: [] }
+onetwo<7>four012

@@ -2352,9 +2352,15 @@ impl<'a, 'b> Visitor<'a, 'b> {
                 }
             });
             if let Some(receiver) = receiver {
-                // Rust writes into a string that grows in place as into a writer (numbers-and-text, 11.2).
+                // Rust writes into a string that grows in place as into a writer, and so does Kotlin into one of
+                // module state (numbers-and-text, 11.2).
+                let state = matches!(c.args[0], Arg::Mut(ref place, _) if matches!(place.root, Root::State(_)));
                 let grows = writes
-                    && self.ir.legal_for == Some(canoa_base::Target::Rust)
+                    && match self.ir.legal_for {
+                        Some(canoa_base::Target::Rust) => true,
+                        Some(canoa_base::Target::Kotlin) => state,
+                        _ => false,
+                    }
                     && *self.ty(receiver, e.origin) == Type::String;
                 if !grows {
                     self.is(receiver, Type::TextWriter, e.origin);

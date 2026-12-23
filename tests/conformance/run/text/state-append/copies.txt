@@ -1,0 +1,16 @@
+log.cn:7:13  copy  param-stored  one string  text
+main.cn:54:10  copy  param-stored  one string  text
+main.cn:59:18  copy  param-stored  one string  text
+main.cn:76:10  copy  cannot-move  one string  log
+main.cn:83:3  copy  shared-across-call  one string  log
+main.cn:88:3  copy  shared-across-call  one string  doc.text
+main.cn:90:3  copy  shared-across-call  one string  doc.text
+main.cn:92:14  copy  shared-across-call  one string  doc.text
+main.cn:103:19  copy  cannot-move  one string  pair.left
+main.cn:107:3  copy  shared-across-call  one string  doc.text
+main.cn:108:3  copy  shared-across-call  one string  doc.inner.text
+main.cn:114:16  copy  changes-while-viewed  one Doc  doc
+main.cn:115:15  copy  cannot-move  one Doc  doc
+main.cn:132:3  copy  shared-across-call  one string  doc.text
+main.cn:156:3  copy  shared-across-call  one string  log
+15 copies: cannot-move 3, changes-while-viewed 1, param-stored 3, shared-across-call 8

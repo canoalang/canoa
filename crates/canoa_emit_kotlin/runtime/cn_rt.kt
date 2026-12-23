@@ -1092,13 +1092,94 @@ class CnCell<T>(private val label: String, private val debug: Boolean = true, pr
         return this
     }
 
+    /** The strings of the value that grow; mostly none. */
+    private var texts: Array<CnText> = NO_TEXTS
+
     /** The value of the cell after `use`. */
     var value: T
-        @Suppress("UNCHECKED_CAST")
-        get() = stored as T
+        get() {
+            for (text in texts) text.settle()
+            return raw
+        }
         set(v) {
+            for (text in texts) text.drop()
             stored = v
         }
+
+    /** The value, for a use of a part that no buffer holds. */
+    @Suppress("UNCHECKED_CAST")
+    val raw: T
+        get() = stored as T
+
+    /** The value, for a use of the string field `part`. */
+    fun at(part: String): T {
+        for (text in texts) if (text.part == part) text.settle()
+        return raw
+    }
+
+    /** Writes the string field `part`. The text of its buffer is not used. */
+    fun store(part: String, v: String, set: (T, String) -> Unit) {
+        for (text in texts) if (text.part == part) text.drop()
+        set(raw, v)
+    }
+
+    /** The buffer that an append to the value, a string, writes into. */
+    fun text(): StringBuilder = find("") ?: grow("", { stored as String }, { stored = it })
+
+    /** The buffer that an append to the string field `part` writes into. */
+    fun text(part: String, get: (T) -> String, set: (T, String) -> Unit): StringBuilder =
+        find(part) ?: grow(part, { get(raw) }, { set(raw, it) })
+
+    private fun find(part: String): StringBuilder? {
+        for (text in texts) if (text.part == part) return text.open()
+        return null
+    }
+
+    private fun grow(part: String, get: () -> String, set: (String) -> Unit): StringBuilder {
+        val text = CnText(part, get, set)
+        texts += text
+        return text.open()
+    }
+
+    private companion object {
+        val NO_TEXTS = arrayOf<CnText>()
+    }
+}
+
+/**
+ * A string of a cell that grows (STR4): an append writes into `out`, and the next read of the string stores the
+ * whole text with `set`. So `n` appends with no read between them copy each part one time.
+ */
+private class CnText(val part: String, private val get: () -> String, private val set: (String) -> Unit) {
+    private var out = StringBuilder()
+
+    /** The text of `out` as the cell got it. Another string in the cell means that `out` is old. */
+    private var seen: String? = null
+    private var waits = false
+
+    fun open(): StringBuilder {
+        if (!waits) {
+            val now = get()
+            if (now !== seen) out = StringBuilder(now)
+            seen = null
+            waits = true
+        }
+        return out
+    }
+
+    fun settle() {
+        if (!waits) return
+        waits = false
+        val now = out.toString()
+        seen = now
+        set(now)
+    }
+
+    /** The cell gets another value, so the text of `out` is not used. */
+    fun drop() {
+        waits = false
+        out = StringBuilder()
+    }
 }
 
 // endregion

@@ -3,6 +3,9 @@
 //! On Swift and Kotlin a local that is only appended to until its first read is a `TextWriter`. On
 //! Rust a `String` grows in place, so every `s += e` of a stable place is a write into it, and so is
 //! the append of a Swift string that is no writer. TypeScript has a native `+=`.
+//!
+//! A string of module state grows in its cell on the three targets: a top-level `let`, or a field of one. On
+//! Kotlin the text that waits stands in a buffer of the cell until the next read.
 use canoa_base::{FxHashMap, FxHashSet, IdVec, Target};
 use canoa_ir::walk::{child_blocks, children, expr_blocks, statement_values};
 use canoa_ir::*;
@@ -18,6 +21,8 @@ pub(crate) fn run(ir: &mut FileIr, target: Target) {
     let Some(text) = find(&ir.types, &Type::String) else {
         return;
     };
+    let states = states(ir);
+    let mut grown = FxHashSet::default();
     let mut items = std::mem::take(&mut ir.items);
     for item in items.iter_mut() {
         let (ItemKind::Fn(func) | ItemKind::Derived(Derived { func, .. })) = &mut item.kind else {
@@ -50,8 +55,21 @@ pub(crate) fn run(ir: &mut FileIr, target: Target) {
             builders,
             text,
             next,
+            states: &states,
+            grown: &mut grown,
         };
         pass.block(&mut func.body);
+    }
+    // The buffer of Kotlin belongs to the cell of the runtime.
+    for item in grown.into_iter().filter(|_| target == Target::Kotlin) {
+        if let ItemRef::Own(id) = item
+            && let ItemKind::State(StateCell { init, .. }) = &mut items[id.0 as usize].kind
+            && let StateInit::Constant(value) = init
+        {
+            let origin = value.origin;
+            let stmts = vec![statement(StmtKind::Return(Some(value.clone())), origin)];
+            *init = StateInit::Lazy(Block { stmts });
+        }
     }
     ir.items = items;
     if ir.types.len() != ir.classes.len() {
@@ -63,6 +81,27 @@ fn find(types: &IdVec<TypeId, Type>, wanted: &Type) -> Option<TypeId> {
     types
         .iter()
         .find_map(|(id, ty)| (ty == wanted).then_some(id))
+}
+
+/// The top-level `let`s that the file names, their types, and whether a use of each may run its initializer.
+pub(crate) fn states(ir: &FileIr) -> FxHashMap<ItemRef, (TypeId, bool)> {
+    let own = ir.items.iter().enumerate().filter_map(|(index, item)| {
+        let ItemKind::State(cell) = &item.kind else {
+            return None;
+        };
+        let lazy = matches!(cell.init, StateInit::Lazy(_));
+        (cell.is_let).then_some((ItemRef::Own(ItemId(index as u32)), (cell.ty, lazy)))
+    });
+    let others = ir.others.iter().filter_map(|(id, item)| match item.kind {
+        OtherKind::State {
+            is_let: true,
+            constant,
+            ty,
+            ..
+        } => Some((ItemRef::Other(id), (ty, !constant))),
+        _ => None,
+    });
+    own.chain(others).collect()
 }
 
 fn type_id(types: &mut IdVec<TypeId, Type>, wanted: Type) -> TypeId {
@@ -150,6 +189,41 @@ fn names(value: &Expr, local: LocalId) -> bool {
             && expr_blocks(value)
                 .into_iter()
                 .any(|block| mentions(&block.stmts, local))
+}
+
+/// Whether the value can be written part by part into a cell of module state: no part runs code, reads module
+/// state or traps.
+fn quiet(value: &Expr, types: &IdVec<TypeId, Type>) -> bool {
+    match &value.kind {
+        ExprKind::Lit(_) => true,
+        ExprKind::Use { place, .. } => {
+            root_local(place).is_some()
+                && place.steps.iter().all(|step| {
+                    !matches!(step, Step::Index { .. } | Step::Unwrap { proved: false })
+                })
+        }
+        ExprKind::Binary {
+            op: BinOp::Add,
+            lhs,
+            rhs,
+            ..
+        } => types[value.ty] == Type::String && quiet(lhs, types) && quiet(rhs, types),
+        ExprKind::Template(template) => template.parts.iter().all(|part| match part {
+            TemplatePart::Hole(hole) => {
+                matches!(
+                    types[hole.ty],
+                    Type::String
+                        | Type::Int
+                        | Type::Float
+                        | Type::Fixed(_)
+                        | Type::Bool
+                        | Type::Char
+                ) && quiet(hole, types)
+            }
+            _ => true,
+        }),
+        _ => false,
+    }
 }
 
 /// Whether a part of the value can leave the statement or wait after an earlier part was written.
@@ -338,10 +412,15 @@ struct Pass<'a> {
     builders: FxHashSet<LocalId>,
     text: TypeId,
     next: u32,
+    states: &'a FxHashMap<ItemRef, (TypeId, bool)>,
+    /// The module state with an append.
+    grown: &'a mut FxHashSet<ItemRef>,
 }
 
 impl Pass<'_> {
     fn block(&mut self, block: &mut Block) {
+        // The cells with a first use in the block.
+        let mut used = FxHashSet::default();
         for mut stmt in std::mem::take(&mut block.stmts) {
             let origin = stmt.origin;
             for value in statement_values_mut(&mut stmt) {
@@ -363,6 +442,14 @@ impl Pass<'_> {
                             self.reads(guard);
                         }
                         self.block(&mut arm.body);
+                    }
+                }
+                StmtKind::Expr(Expr {
+                    kind: ExprKind::Use { place, .. },
+                    ..
+                }) => {
+                    if let Root::State(item) = place.root {
+                        used.insert(item);
                     }
                 }
                 _ => {}
@@ -387,7 +474,7 @@ impl Pass<'_> {
                     };
                     block.stmts.push(stmt);
                     if !matches!(&first.kind, ExprKind::Lit(Lit::Str(text)) if text.is_empty()) {
-                        self.write(place, first, origin, &mut block.stmts);
+                        self.write(place, first, true, origin, &mut block.stmts);
                     }
                     continue;
                 }
@@ -399,17 +486,41 @@ impl Pass<'_> {
                         Some(AssignOp::Add) => Some(value.clone()),
                         Some(_) => None,
                     };
-                    if let Some(mut rest) = rest
+                    if let Some(mut rest) = rest.clone()
+                        && let Root::State(item) = place.root
+                        && op.is_none()
+                        && self.grows_in_cell(item, place)
+                    {
+                        let quiet = quiet(&rest, self.types);
+                        // The first use of the cell comes before the code of `rest`, as in `p = p + rest`.
+                        if let (ty, true) = self.states[&item]
+                            && !quiet
+                            && !used.contains(&item)
+                        {
+                            used.insert(item);
+                            block.stmts.push(first_use(item, ty, origin));
+                        }
+                        if self.target != Target::Swift {
+                            self.grown.insert(item);
+                            self.reads(&mut rest);
+                            let place = place.clone();
+                            self.write(place, rest, quiet, origin, &mut block.stmts);
+                            continue;
+                        }
+                        // Swift takes the string after it has the text of `rest`.
+                        *op = Some(AssignOp::Add);
+                        *value = rest;
+                    } else if let Some(mut rest) = rest
                         && let Some(local) = root_local(place)
                     {
                         if self.builders.contains(&local) {
                             self.reads(&mut rest);
-                            self.write(place.clone(), rest, origin, &mut block.stmts);
+                            self.write(place.clone(), rest, true, origin, &mut block.stmts);
                             continue;
                         }
                         if op.is_none() && self.grows(place, &rest) {
                             if self.target == Target::Rust {
-                                self.write(place.clone(), rest, origin, &mut block.stmts);
+                                self.write(place.clone(), rest, true, origin, &mut block.stmts);
                                 continue;
                             }
                             *op = Some(AssignOp::Add);
@@ -438,9 +549,26 @@ impl Pass<'_> {
             })
     }
 
-    /// `place.write(value)`. A value with a part that can leave is complete before the write starts.
-    fn write(&mut self, place: Place, mut value: Expr, origin: Origin, out: &mut Vec<Stmt>) {
-        if leaves(&value) {
+    /// Whether the string can grow in the cell of module state `item`. `p = p + rest` still reads `p` there only
+    /// when nothing in `rest` can change it: else the ownership pass kept a copy of `p`.
+    fn grows_in_cell(&self, item: ItemRef, place: &Place) -> bool {
+        self.states.contains_key(&item)
+            && (place.steps.iter()).all(|step| matches!(step, Step::Field(_)))
+            // The cell of Kotlin has a buffer for its own text and for each field of its record.
+            && (self.target != Target::Kotlin || place.steps.len() <= 1)
+    }
+
+    /// `place.write(value)`. A value that is not `parted`, or with a part that can leave, is complete before the
+    /// write starts.
+    fn write(
+        &mut self,
+        place: Place,
+        mut value: Expr,
+        parted: bool,
+        origin: Origin,
+        out: &mut Vec<Stmt>,
+    ) {
+        if !parted || leaves(&value) {
             self.next += 1;
             let origin = Origin::Made(span(value.origin));
             let ty = value.ty;
@@ -503,6 +631,17 @@ impl Pass<'_> {
             self.reads(child);
         }
     }
+}
+
+/// A use of module state for its initializer.
+fn first_use(item: ItemRef, ty: TypeId, origin: Origin) -> Stmt {
+    let place = Place {
+        root: Root::State(item),
+        steps: Vec::new(),
+    };
+    let how = Use::Read;
+    let kind = ExprKind::Use { place, how };
+    statement(StmtKind::Expr(Expr { kind, ty, origin }), origin)
 }
 
 fn call(key: Intrinsic, args: Vec<Arg>) -> Call {

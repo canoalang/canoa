@@ -1,0 +1,181 @@
+// `s += e` on a string of module state (numbers-and-text 11.2): a top-level `let` and a field of its record.
+import { addShared, page, shared } from "./log"
+
+type Doc = { text: string, count: int, note: string?, inner: Inner, parts: string[] }
+type Inner = { text: string }
+
+let log = ""
+let greeting = "hé"
+let late: string = start("late")
+let doc: Doc = { text: "d", count: 0, note: "n", inner: { text: "i" }, parts: [] }
+let pair: { left: string, right: string } = { left: "", right: "" }
+
+fn start(name: string): string {
+  print(`start ${name}`)
+  return name
+}
+
+fn seen(): string {
+  return `[${log}]`
+}
+
+fn change(): string {
+  log += "c"
+  doc.text += "c"
+  return "r"
+}
+
+fn piece(n: int): string {
+  return `<${n}>`
+}
+
+fn shown(n: int): string {
+  print(`shown ${n}`)
+  doc.count += n
+  return `${n}`
+}
+
+fn setDoc(): string {
+  doc = { text: "new", count: 9, note: null, inner: { text: "j" }, parts: ["p"] }
+  return "s"
+}
+
+fn into(&out: string) {
+  out += "&"
+  out += "!"
+}
+
+fn addTo(&target: Doc) {
+  target.text += "@"
+  target.count += 1
+}
+
+fn join(&out: string, text: string) {
+  out += text
+  out += ","
+}
+
+fn joinTo(&target: Doc, text: string) {
+  target.text += text
+  target.text += ","
+}
+
+async fn wait(): string {
+  log += "w"
+  return "a"
+}
+
+fn parts() {
+  const n = 7
+  log += "a"
+  log += `${n}|${1.5}|${true}|${'x'}`
+  log = log + "b" + "c"
+  log = `${log}<${n}>`
+  // The right side reads the string that grows.
+  log += seen()
+  log += log
+  print(log)
+}
+
+fn order() {
+  log = "0"
+  // The old text comes first, also when the right side changes it.
+  log += change()
+  print(log)
+  log = log + "b" + change()
+  print(log)
+  doc.text = "1"
+  doc.text += change()
+  print(doc.text)
+  doc.text += `(${change()})`
+  print(doc.text)
+  doc.text = doc.text + setDoc()
+  print(doc)
+}
+
+fn fields() {
+  for (const i of 0..<4) {
+    doc.text += "x"
+    doc.count += 1
+    doc.inner.text += `${i}`
+    doc.parts.push(`${i}`)
+    pair.left += "l"
+    pair.right += pair.left
+  }
+  if (doc.note != null) { doc.note += "+" }
+  doc.text += piece(1)
+  doc.text += `${shown(2)}|${doc.count}|${doc.text}`
+  doc.inner.text += shown(3)
+  log += piece(4)
+  log += shown(5)
+  print(doc)
+  print(pair)
+  // A copy keeps its text when the variable grows.
+  const copy = doc
+  let other = doc
+  doc.text += "y"
+  other.text += "z"
+  print(`${copy.text} ${other.text} ${doc.text}`)
+  print(copy == doc)
+  addTo(&doc)
+  doc.text += "."
+  print(doc.text)
+  into(&doc.text)
+  doc.text += "."
+  into(&doc.text)
+  print(`${doc.text} ${doc.count}`)
+  // The argument grows the string that the call takes.
+  doc.text = "2"
+  join(&doc.text, change())
+  print(doc.text)
+  joinTo(&doc, change())
+  doc.text += change()
+  print(doc.text)
+  log = "3"
+  join(&log, change())
+  print(log)
+  doc = { text: "", count: 0, note: null, inner: { text: "" }, parts: [] }
+  doc.text += "again"
+  print(doc)
+}
+
+export async fn main() {
+  parts()
+  order()
+  fields()
+  // The first use of a lazy cell comes before the right side.
+  late += start("right")
+  late += piece(6)
+  print(late)
+  greeting += " 🌍"
+  greeting += "\n"
+  greeting += "é"
+  print(greeting.count())
+  print(greeting)
+  log = "x"
+  log += await wait()
+  log += "y"
+  print(log)
+  log = ""
+  log += "z"
+  print(log)
+  const adders = [1, 2].map((n) => () => { log += `${n}` })
+  for (const add of adders) { add() }
+  into(&log)
+  log += "end"
+  print(log)
+  addShared("one")
+  shared += "two"
+  shared += piece(7)
+  page.body += "three"
+  page.body += shown(8)
+  page.lines += 1
+  page.title += "!"
+  addShared("four")
+  print(shared)
+  print(page)
+  let built = ""
+  for (const i of 0..<3) { built += `${i}` }
+  shared += built
+  print(shared)
+}
