@@ -103,9 +103,32 @@ pub(crate) fn family(name: &Name, files: &[(FileId, Vec<Entry>)]) -> Vec<Name> {
     family
 }
 
-/// The first declaration of a name in disjoint `#if` branches: every use has it as its meaning.
-pub(crate) fn first(sigs: &Signatures, def: DefId) -> DefId {
-    sigs.twins.get(&def).copied().unwrap_or(def)
+/// The declarations that a file binds to one name by the imports of disjoint `#if` branches, each with the one that
+/// stands for all of them.
+pub(crate) fn joined(sigs: &Signatures) -> FxHashMap<DefId, DefId> {
+    let mut joined: FxHashMap<DefId, DefId> = FxHashMap::default();
+    for (file, name) in sigs.bound_under.keys() {
+        let bindings = sigs.scopes.get(file).and_then(|scope| scope.get(name));
+        let defs: Vec<_> = (bindings.into_iter().flatten())
+            .filter_map(|binding| match binding {
+                Binding::Def(def) if !def.file.is_declaration() => {
+                    Some(sigs.twins.get(def).copied().unwrap_or(*def))
+                }
+                _ => None,
+            })
+            .collect();
+        let known: Vec<_> = (defs.iter())
+            .map(|def| joined.get(def).copied().unwrap_or(*def))
+            .collect();
+        let Some(&one) = known.iter().min().filter(|_| defs.len() > 1) else {
+            continue;
+        };
+        for other in joined.values_mut().filter(|other| known.contains(other)) {
+            *other = one;
+        }
+        joined.extend(defs.into_iter().map(|def| (def, one)));
+    }
+    joined
 }
 
 fn position<T>(items: &[T], name: &str, of: impl Fn(&T) -> &str) -> Option<u32> {
@@ -133,6 +156,7 @@ impl Slot {
 struct Indexer<'a> {
     snapshot: &'a Snapshot,
     sigs: &'a Signatures,
+    joined: FxHashMap<DefId, DefId>,
     file: &'a FileResult,
     /// The parent of each node.
     parents: Vec<Option<NodeId>>,
@@ -156,6 +180,7 @@ pub(crate) fn names(snapshot: &Snapshot, built: &Built, file: &FileResult) -> Ve
     let mut indexer = Indexer {
         snapshot,
         sigs: &built.signatures,
+        joined: joined(&built.signatures),
         file,
         parents,
         items: (hir.items.iter())
@@ -190,6 +215,11 @@ pub(crate) fn names(snapshot: &Snapshot, built: &Built, file: &FileResult) -> Ve
 }
 
 impl Indexer<'_> {
+    /// The one declaration that stands for a name with a declaration in each of several `#if` branches.
+    fn first(&self, def: DefId) -> DefId {
+        let def = self.sigs.twins.get(&def).copied().unwrap_or(def);
+        self.joined.get(&def).copied().unwrap_or(def)
+    }
     fn text(&self, span: Span) -> &str {
         &self.file.hir.text[span.start as usize..span.end as usize]
     }
@@ -251,9 +281,9 @@ impl Indexer<'_> {
                 Some(DefKind::Impl {
                     target: Some(Ty::Named(def, _)),
                     ..
-                }) => Some(Name::Def(first(self.sigs, *def))),
+                }) => Some(Name::Def(self.first(*def))),
                 Some(DefKind::Impl { .. }) => None,
-                Some(_) => Some(Name::Def(first(self.sigs, def))),
+                Some(_) => Some(Name::Def(self.first(def))),
                 None => None,
             };
             let span = canoa_check::name_span(hir, hir.index.items[id]);
@@ -321,7 +351,7 @@ impl Indexer<'_> {
         let def = |wanted: &dyn Fn(&DefKind) -> bool| {
             bindings.iter().find_map(|binding| match binding {
                 Binding::Def(def) if wanted(&self.sigs.defs.get(def)?.kind) => {
-                    Some(Name::Def(first(self.sigs, *def)))
+                    Some(Name::Def(self.first(*def)))
                 }
                 _ => None,
             })
@@ -508,7 +538,7 @@ impl Indexer<'_> {
         let parse = &self.file.parse;
         let word = |node| Some(parse.tokens.span(first_word(parse, node)?));
         let span = word(node)?;
-        let def = first(self.sigs, self.def(self.item_of(node)?)?);
+        let def = self.first(self.def(self.item_of(node)?)?);
         let name = match &self.sigs.defs.get(&def)?.kind {
             DefKind::Record { fields, .. } if self.kind(node) == K::FieldDecl => {
                 Name::Field(def, position(fields, self.text(span), |field| &field.name)?)
@@ -549,11 +579,14 @@ impl Indexer<'_> {
             };
             let names = hir.summary.imports.get(index).map(|import| &import.names);
             let module = |module: FileId, name: &str| {
-                exported(self.sigs, module, name).map(|def| Name::Def(first(self.sigs, def)))
+                exported(self.sigs, module, name).map(|def| Name::Def(self.first(def)))
             };
             let name = match (self.snapshot.import_target(self.file.file, index), names) {
                 (Some(ImportTarget::Module(target)), Some(names)) => match names {
-                    ImportNames::All(_) => Some(Name::Module(*target)),
+                    // Two branches can give one alias to different modules.
+                    ImportNames::All(alias) => {
+                        (self.scoped(alias, false)).or(Some(Name::Module(*target)))
+                    }
                     ImportNames::Names(names) => entry()
                         .and_then(|entry| names.get(entry))
                         .and_then(|name| module(*target, &name.0)),
@@ -587,7 +620,7 @@ impl Indexer<'_> {
             )),
             Ty::Named(def, _) => match &self.sigs.defs.get(def)?.kind {
                 DefKind::Record { fields, .. } => {
-                    let def = first(self.sigs, *def);
+                    let def = self.first(*def);
                     Some(Name::Field(
                         def,
                         position(fields, name, |field| &field.name)?,
@@ -601,9 +634,9 @@ impl Indexer<'_> {
     }
     fn enum_of(&self, ty: canoa_check::TypeId) -> Option<DefId> {
         match type_tree(&self.file.types.types, ty) {
-            Ty::Named(def, _) => Some(first(self.sigs, def)),
+            Ty::Named(def, _) => Some(self.first(def)),
             Ty::Optional(inner) => match *inner {
-                Ty::Named(def, _) => Some(first(self.sigs, def)),
+                Ty::Named(def, _) => Some(self.first(def)),
                 _ => None,
             },
             _ => None,
@@ -647,15 +680,15 @@ impl Indexer<'_> {
             let meaning = || {
                 Some(match types.res[expr]? {
                     Res::Local(bound) => local(bound),
-                    Res::Def(def) => Name::Def(first(self.sigs, def)),
-                    Res::Field(def, field) => Name::Field(first(self.sigs, def), field),
+                    Res::Def(def) => Name::Def(self.first(def)),
+                    Res::Field(def, field) => Name::Field(self.first(def), field),
                     Res::Payload(def, variant, field) => {
-                        Name::Payload(first(self.sigs, def), variant, field)
+                        Name::Payload(self.first(def), variant, field)
                     }
-                    Res::Variant(def, variant) => Name::Variant(first(self.sigs, def), variant),
-                    Res::EnumRaw(def) => Name::EnumMember(first(self.sigs, def), "raw".into()),
-                    Res::EnumFrom(def) => Name::EnumMember(first(self.sigs, def), "from".into()),
-                    Res::EnumAll(def) => Name::EnumMember(first(self.sigs, def), "all".into()),
+                    Res::Variant(def, variant) => Name::Variant(self.first(def), variant),
+                    Res::EnumRaw(def) => Name::EnumMember(self.first(def), "raw".into()),
+                    Res::EnumFrom(def) => Name::EnumMember(self.first(def), "from".into()),
+                    Res::EnumAll(def) => Name::EnumMember(self.first(def), "all".into()),
                     Res::Module(module) => Name::Module(module),
                     Res::ShapeField(_) => return None,
                     Res::Foreign => Name::ForeignMember,

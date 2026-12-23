@@ -279,6 +279,9 @@ Chapters (paths from `canoa/spec/`):
 - [O20](O-open-questions.md#o20--a-spread-argument-of-a-typescript-call) — A spread argument of a TypeScript call — proposal
 - [O21](O-open-questions.md#o21--the-measure-of-the-int-loop) — The measure of the `int` loop — answered by the owner
 - [O22](O-open-questions.md#o22--the-runtime-files-in-the-project-of-a-user) — The runtime files in the project of a user — proposal
+- [O23](O-open-questions.md#o23--the-exclusivity-check-of-module-state-on-swift) — The exclusivity check of module state on Swift — proposal
+- [O24](O-open-questions.md#o24--the-limits-of-httpserve) — The limits of `http.serve` — proposal
+- [O25](O-open-questions.md#o25--the-measure-of-the-linear-time-contract) — The measure of the linear-time contract — proposal
 
 ## Decided in the critique round
 

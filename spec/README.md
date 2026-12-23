@@ -101,21 +101,21 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | --- | --- | --- |
 | [language/tour.md](language/tour.md#21-chapter-decisions) | `CD-tour-n` | 4 |
 | [language/grammar.md](language/grammar.md#13-chapter-decisions) | `CD-grammar-n` | 52 |
-| [language/types-and-checking.md](language/types-and-checking.md#18-chapter-decisions) | `CD-types-n` | 81 |
-| [language/values-and-ownership.md](language/values-and-ownership.md#16-chapter-decisions) | `CD-ownership-n` | 42 |
-| [language/numbers-and-text.md](language/numbers-and-text.md#15-chapter-decisions) | `CD-numtext-n` | 36 |
+| [language/types-and-checking.md](language/types-and-checking.md#18-chapter-decisions) | `CD-types-n` | 82 |
+| [language/values-and-ownership.md](language/values-and-ownership.md#16-chapter-decisions) | `CD-ownership-n` | 43 |
+| [language/numbers-and-text.md](language/numbers-and-text.md#15-chapter-decisions) | `CD-numtext-n` | 37 |
 | [language/execution.md](language/execution.md#11-chapter-decisions) | `CD-execution-n` | 63 |
-| [language/interop.md](language/interop.md#15-chapter-decisions) | `CD-interop-n` | 51 |
-| [language/prelude-and-std.md](language/prelude-and-std.md#21-index-of-the-chapter-decisions) | `CD-prelude-n` | 48 |
+| [language/interop.md](language/interop.md#15-chapter-decisions) | `CD-interop-n` | 52 |
+| [language/prelude-and-std.md](language/prelude-and-std.md#21-index-of-the-chapter-decisions) | `CD-prelude-n` | 49 |
 | [language/typescript-forms.md](language/typescript-forms.md#22-chapter-decisions) | `CD-tsforms-n` | 28 |
 | [language/diagnostics.md](language/diagnostics.md#12-chapter-decisions) | `CD-diagnostics-n` | 36 |
-| [targets/typescript.md](targets/typescript.md#20-index-of-the-chapter-decisions) | `CD-ts-n` | 59 |
-| [targets/rust.md](targets/rust.md#17-chapter-decisions) | `CD-rust-n` | 28 |
-| [targets/swift.md](targets/swift.md#17-chapter-decisions) | `CD-swift-n` | 42 |
-| [targets/kotlin.md](targets/kotlin.md#17-index-of-the-chapter-decisions) | `CD-kotlin-n` | 34 |
+| [targets/typescript.md](targets/typescript.md#20-index-of-the-chapter-decisions) | `CD-ts-n` | 60 |
+| [targets/rust.md](targets/rust.md#17-chapter-decisions) | `CD-rust-n` | 29 |
+| [targets/swift.md](targets/swift.md#17-chapter-decisions) | `CD-swift-n` | 44 |
+| [targets/kotlin.md](targets/kotlin.md#17-index-of-the-chapter-decisions) | `CD-kotlin-n` | 38 |
 | [toolchain/architecture.md](toolchain/architecture.md#21-index-of-the-chapter-decisions) | `CD-architecture-n` | 69 |
-| [toolchain/ir.md](toolchain/ir.md#15-index-of-the-chapter-decisions) | `CD-ir-n` | 47 |
-| [toolchain/cli-and-projects.md](toolchain/cli-and-projects.md#17-chapter-decisions) | `CD-cli-n` | 52 |
+| [toolchain/ir.md](toolchain/ir.md#15-index-of-the-chapter-decisions) | `CD-ir-n` | 48 |
+| [toolchain/cli-and-projects.md](toolchain/cli-and-projects.md#17-chapter-decisions) | `CD-cli-n` | 53 |
 | [toolchain/editors-and-lsp.md](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems) | `CD-editors-n` | 61 |
 | [toolchain/npm-and-vite.md](toolchain/npm-and-vite.md#14-chapter-decisions) | `CD-npm-n` | 48 |
 | [toolchain/testing.md](toolchain/testing.md#16-chapter-decisions) | `CD-testing-n` | 58 |
@@ -193,7 +193,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 ### language/types-and-checking.md
 
-79 chapter decisions, `CD-types-n`. Full rules: [language/types-and-checking.md, "18. Chapter decisions"](language/types-and-checking.md#18-chapter-decisions).
+82 chapter decisions, `CD-types-n`. Full rules: [language/types-and-checking.md, "18. Chapter decisions"](language/types-and-checking.md#18-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -282,7 +282,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 ### language/values-and-ownership.md
 
-42 chapter decisions, `CD-ownership-n`. Full rules: [language/values-and-ownership.md, "16. Chapter decisions"](language/values-and-ownership.md#16-chapter-decisions).
+43 chapter decisions, `CD-ownership-n`. Full rules: [language/values-and-ownership.md, "16. Chapter decisions"](language/values-and-ownership.md#16-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -328,10 +328,11 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-ownership-40 | 8.1 | The dead-change error and the no-cycle error have the names `dead-change` and `shared-variable-type` in the code table |
 | CD-ownership-41 | 4.8, 9.7, 9.10, 9.13 | A place set never moves |
 | CD-ownership-42 | 6.5, 9.8 | The range of a `const` alias of a top-level `let` runs to the end of the statement that holds its last use |
+| CD-ownership-43 | 10.3 | An assignment to the whole variable (`x = e`, `x += 1`, `x++`) gives no W3, because it means the same in TypeScript |
 
 ### language/numbers-and-text.md
 
-36 chapter decisions, `CD-numtext-n`. Full rules: [language/numbers-and-text.md, "15. Chapter decisions"](language/numbers-and-text.md#15-chapter-decisions).
+37 chapter decisions, `CD-numtext-n`. Full rules: [language/numbers-and-text.md, "15. Chapter decisions"](language/numbers-and-text.md#15-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -371,6 +372,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-numtext-34 | 9.2 | Swift prints `String(e)`, or `e.map(String.init)` for an optional, around a runtime call that returns a `Substring`, except in append position; a runtime function whose result is a tuple or an array builds `String` values |
 | CD-numtext-35 | 12 | Swift `string.fromUtf8` uses `String(validating:as:)` where the system has it, and a strict `Unicode.UTF8` decode loop otherwise |
 | CD-numtext-36 | 11.2, 11.3, 13.2 | A template in append position holds no part that leaves, and the argument of `print` holds no part that leaves or waits. Lowering first moves out of it each `?? return`, `?? break`, `?? continue`, ... |
+| CD-numtext-37 | 11.2 | On Rust and Swift an append to a string that is no builder grows it in place |
 
 ### language/execution.md
 
@@ -444,7 +446,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 ### language/interop.md
 
-49 chapter decisions, `CD-interop-n`. Full rules: [language/interop.md, "15. Chapter decisions"](language/interop.md#15-chapter-decisions).
+52 chapter decisions, `CD-interop-n`. Full rules: [language/interop.md, "15. Chapter decisions"](language/interop.md#15-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -503,7 +505,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 ### language/prelude-and-std.md
 
-48 chapter decisions, `CD-prelude-n`. Full rules: [language/prelude-and-std.md, "21. Index of the chapter decisions"](language/prelude-and-std.md#21-index-of-the-chapter-decisions).
+49 chapter decisions, `CD-prelude-n`. Full rules: [language/prelude-and-std.md, "21. Index of the chapter decisions"](language/prelude-and-std.md#21-index-of-the-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -637,7 +639,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 ### targets/typescript.md
 
-59 chapter decisions, `CD-ts-n`. Full rules: [targets/typescript.md, "20. Index of the chapter decisions"](targets/typescript.md#20-index-of-the-chapter-decisions).
+60 chapter decisions, `CD-ts-n`. Full rules: [targets/typescript.md, "20. Index of the chapter decisions"](targets/typescript.md#20-index-of-the-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -704,7 +706,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 ### targets/rust.md
 
-28 chapter decisions, `CD-rust-n`. Full rules: [targets/rust.md, "17. Chapter decisions"](targets/rust.md#17-chapter-decisions).
+29 chapter decisions, `CD-rust-n`. Full rules: [targets/rust.md, "17. Chapter decisions"](targets/rust.md#17-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -736,10 +738,11 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-rust-26 | 4.4, 13 | A `split` whose list is only iterated, indexed and measured keeps `&str` parts (`Vec<&str>` or the iterator); a part that escapes becomes a `String` (owner, conflict C19) |
 | CD-rust-27 | 5.1, 5.2 | A phantom type parameter gets the field `cn_marker: PhantomData<fn() -> T>` (in an enum, in the first variant), and the derive list becomes impls with no bound on it (owner, conflict C13) |
 | CD-rust-28 | 4.1 | A list, a map, a tuple, an optional or an unnamed record of functions over a type parameter is built again where it enters or leaves a generic declaration; an `&` place and a named generic type with such a function are the error `rust-generic-function` |
+| CD-rust-29 | 5.7 | A top-level `let` that is a list of plain elements, whose every use is one access, stands in its thread-local as a `cn_rt::CnList` ... |
 
 ### targets/swift.md
 
-42 chapter decisions, `CD-swift-n`. Full rules: [targets/swift.md, "17. Chapter decisions"](targets/swift.md#17-chapter-decisions).
+44 chapter decisions, `CD-swift-n`. Full rules: [targets/swift.md, "17. Chapter decisions"](targets/swift.md#17-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -785,10 +788,12 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-swift-40 | 7.6, 12.2 | An `&` argument or a `&self` receiver whose place has an `Index`, an `Entry` or an `Unwrap` step that is not proved prints that step through a runtime accessor: `[cnPlace: i]` of `Array`, `[cnPlace: k]` ... |
 | CD-swift-41 | 6.4 | The JSON item of a structural type that holds `Bytes`, and of a named type whose type arguments hold `Bytes` at a generic place (`Box<Bytes>`, `Result<Bytes, string>`), is not native: the printer writes private ... |
 | CD-swift-42 | 7.7 | A template value whose holes are all `string` and `int` values ... is a string literal with interpolation (owner, conflict C22) |
+| CD-swift-43 | 5.7 | A small function that uses module state, and the one call of a function with an `&` parameter, print `@inline(__always)` ... |
+| CD-swift-44 | 9 | A read-only parameter of a function with one call, whose argument is a new value, is `consuming` when a `match` takes it over |
 
 ### targets/kotlin.md
 
-34 chapter decisions, `CD-kotlin-n`. Full rules: [targets/kotlin.md, "17. Index of the chapter decisions"](targets/kotlin.md#17-index-of-the-chapter-decisions).
+38 chapter decisions, `CD-kotlin-n`. Full rules: [targets/kotlin.md, "17. Index of the chapter decisions"](targets/kotlin.md#17-index-of-the-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -826,6 +831,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-kotlin-32 | 15.4 | The speed forms of the list classes are those of the table of section 15.4, a list class only at the top of a place ... |
 | CD-kotlin-33 | 5.5, 15.6 | In an `inline fun`, each inline parameter of `ir.md` 4.5, rule 6, is `crossinline`, and every other function-typed parameter is `noinline` ... |
 | CD-kotlin-34 | 5.7 | A plain `const` is a `const val` only when its type is `int`, `float`, `bool` or `string` and its initializer is one `Lit`, or `-` before a number `Lit`; every other plain `const` is ... |
+| CD-kotlin-35 | 5.2 | A module that declares an enum with a variant named like a type that the module declares or imports names that type `cn_t_<Name>`, by an import with `as` |
 | CD-kotlin-36 | 5.1 | A property whose accessor has the JVM name of another accessor or of a member function of its class is a `@JvmField var` |
 | CD-kotlin-37 | 7.9 | A template as a value whose parts are texts and variables builds its text in the buffer of `cnText` ... |
 | CD-kotlin-38 | 15.4 | A temporary whose first value has a list class has that class. |
@@ -908,7 +914,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 ### toolchain/ir.md
 
-47 chapter decisions, `CD-ir-n`. Full rules: [toolchain/ir.md, "15. Index of the chapter decisions"](toolchain/ir.md#15-index-of-the-chapter-decisions).
+48 chapter decisions, `CD-ir-n`. Full rules: [toolchain/ir.md, "15. Index of the chapter decisions"](toolchain/ir.md#15-index-of-the-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -963,7 +969,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 ### toolchain/cli-and-projects.md
 
-52 chapter decisions, `CD-cli-n`. Full rules: [toolchain/cli-and-projects.md, "17. Chapter decisions"](toolchain/cli-and-projects.md#17-chapter-decisions).
+53 chapter decisions, `CD-cli-n`. Full rules: [toolchain/cli-and-projects.md, "17. Chapter decisions"](toolchain/cli-and-projects.md#17-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
