@@ -164,12 +164,14 @@ pub(crate) fn type_head(ir: &FileIr, declaration: &canoa_ir::TypeDecl) -> String
         format!("<{}>", parameters.join(", "))
     };
     let name = spell(&declaration.name);
+    let methods = methods(ir, &declaration.name);
     let fields = |fields: &[canoa_ir::FieldDecl]| {
         fields
             .iter()
             .map(|field| {
                 let ty = kotlin_type_in(ir, &ir.types[field.ty], &declaration.type_params);
-                format!("var {}: {ty}", spell(&field.name))
+                let names = fields.iter().map(|field| &field.name);
+                format!("{}: {ty}", property(&field.name, names, &methods))
             })
             .collect::<Vec<_>>()
             .join(", ")
@@ -242,12 +244,58 @@ fn holder_name(ir: &FileIr, func: &Func) -> String {
     format!("cn_holder_{owner}{}{parameters}", raw(&func.name))
 }
 
+/// The names of the member functions of a type on the JVM.
+fn methods(ir: &FileIr, name: &Name) -> Vec<String> {
+    let mut names = Vec::new();
+    for item in &ir.items {
+        if let ItemKind::Fn(func) = &item.kind
+            && func.method
+            && func
+                .owner
+                .is_some_and(|owner| ir.decls[owner].name == *name)
+        {
+            names.push(raw(&func.name));
+            names.push(canoa_base::native_camel_name(&raw(&func.name)));
+        }
+    }
+    names
+}
+
+/// The start of a property of a constructor. `@JvmField` stands on a property whose getter or setter would have the
+/// JVM name of a member function or of an accessor of another property (`targets/kotlin.md`, section 5.1).
+pub(crate) fn property<'a>(
+    name: &Name,
+    mut others: impl Iterator<Item = &'a Name>,
+    methods: &[String],
+) -> String {
+    let accessors = |name: &Name| {
+        let name = raw(name);
+        match name.strip_prefix("is") {
+            Some(rest) if !rest.starts_with(|c: char| c.is_ascii_lowercase()) => {
+                [format!("set{rest}"), name]
+            }
+            _ => {
+                let mut chars = name.chars();
+                let first = chars.next().map(|c| c.to_ascii_uppercase());
+                let name = first.into_iter().chain(chars).collect::<String>();
+                [format!("set{name}"), format!("get{name}")]
+            }
+        }
+    };
+    let own = accessors(name);
+    let clash = own.iter().any(|own| methods.contains(own))
+        || others.any(|other| other != name && accessors(other).iter().any(|n| own.contains(n)));
+    format!(
+        "{}var {}",
+        if clash { "@JvmField " } else { "" },
+        spell(name)
+    )
+}
+
 /// The name of a method, a static function or a constant of a type (section 5.4).
 fn member_spell(ir: &FileIr, owner: canoa_ir::DeclId, name: &Name) -> String {
     let text = raw(name);
-    if canoa_base::KOTLIN_ANY_MEMBERS.contains(&text.as_str())
-        || is_enum_class(ir, owner) && canoa_base::KOTLIN_ENUM_MEMBERS.contains(&text.as_str())
-    {
+    if canoa_base::kotlin_member_reserved(&text, is_enum_class(ir, owner)) {
         format!("cn_{text}")
     } else {
         spell(name)
@@ -260,20 +308,6 @@ fn is_enum_class(ir: &FileIr, id: canoa_ir::DeclId) -> bool {
     decl.type_params.is_empty()
         && matches!(&decl.kind, canoa_ir::DeclKind::Enum { variants, .. }
             if variants.iter().all(|variant| variant.fields.is_empty()))
-}
-
-/// The JVM names of the getter and the setter that Kotlin makes for a property.
-fn accessors(name: &str) -> [String; 2] {
-    if let Some(rest) = name.strip_prefix("is")
-        && rest.starts_with(|c: char| !c.is_ascii_lowercase())
-    {
-        return [name.to_owned(), format!("set{rest}")];
-    }
-    let mut capital = name.to_owned();
-    if let Some(first) = capital.get_mut(..1) {
-        first.make_ascii_uppercase();
-    }
-    [format!("get{capital}"), format!("set{capital}")]
 }
 
 /// The native type of a read-only parameter: a collection at its top is a Kotlin view (`language/interop.md`, 9.2).
@@ -1045,6 +1079,7 @@ impl Printer<'_> {
             }
             return;
         }
+        let methods = methods(self.ir, &declaration.name);
         let has_methods = self.ir.items.iter().any(|item| {
             matches!(&item.kind, ItemKind::Fn(func) if func.owner == Some(id) && func.method)
         });
@@ -1110,9 +1145,12 @@ impl Printer<'_> {
                                     w.text(", ");
                                 }
                                 w.text(&format!(
-                                    "{}var {}: {}",
-                                    self.jvm_names(id, &variant.fields, index),
-                                    spell(&field.name),
+                                    "{}: {}",
+                                    property(
+                                        &field.name,
+                                        variant.fields.iter().map(|field| &field.name),
+                                        &methods
+                                    ),
                                     self.type_name(self.ty(field.ty))
                                 ));
                             }
@@ -1179,9 +1217,12 @@ impl Printer<'_> {
                 w.text(", ");
             }
             w.text(&format!(
-                "{}var {}: {}",
-                self.jvm_names(id, fields, index),
-                spell(&field.name),
+                "{}: {}",
+                property(
+                    &field.name,
+                    fields.iter().map(|field| &field.name),
+                    &methods
+                ),
                 self.type_name(self.ty(field.ty))
             ));
         }
@@ -1203,34 +1244,6 @@ impl Printer<'_> {
             });
             w.newline();
             w.text("}");
-        }
-    }
-
-    /// The annotations of a property whose JVM accessors, `getX` and `setX`, meet a method of the type or the
-    /// accessors of an earlier property (section 5.2). The Kotlin name of the property does not change.
-    fn jvm_names(
-        &self,
-        owner: canoa_ir::DeclId,
-        fields: &[canoa_ir::FieldDecl],
-        index: usize,
-    ) -> String {
-        let names = accessors(&raw(&fields[index].name));
-        let met = fields[..index]
-            .iter()
-            .any(|field| {
-                let other = accessors(&raw(&field.name));
-                names[0] == other[0] || names[1] == other[1]
-            })
-            || self.ir.items.iter().any(|item| {
-                matches!(&item.kind, ItemKind::Fn(func)
-                    if func.method && func.owner == Some(owner)
-                        && (names.contains(&raw(&func.name)) || names.contains(&camel(&raw(&func.name)))))
-            });
-        if met {
-            let name = raw(&fields[index].name);
-            format!("@get:JvmName(\"cn_get_{name}\") @set:JvmName(\"cn_set_{name}\") ")
-        } else {
-            String::new()
         }
     }
 

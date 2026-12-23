@@ -1,0 +1,36 @@
+enum Color { Red, Green }
+impl Color {
+  fn max(self, other: Color): Color { return Color.Red }
+  fn min(self, other: Color): Color { return Color.Green }
+  fn clamp(self, a: Color, b: Color): int { return 4 }
+  fn name(self): string { return "n" }
+  fn ordinal(self): int { return 40 }
+  fn compareTo(self, other: Color): int { return 41 }
+  fn hashValue(self): int { return 42 }
+  fn rawValue(self): int { return 43 }
+}
+enum Level: int { Low = 1, High = 5 }
+impl Level {
+  fn getRaw(self): int { return 6 }
+}
+enum Shape { Dot, Circle(r: int) }
+impl Shape {
+  fn map(self): int { return 1 }
+  fn unwrap(self): int { return 2 }
+  fn isDot(self): bool { return false }
+}
+type I = { iter: int, len: int, count: int, self_: int, init: int, Type: int, hash: int, description: string }
+impl I {
+  fn iter_(self): int { return 1 }
+  fn fmt(self): int { return 2 }
+  fn init_(self): int { return 3 }
+}
+export fn runMembers() {
+  const c = Color.Green
+  print(`${c.max(c)} ${c.min(c)} ${c.clamp(c, c)} ${c.name()} ${c.ordinal()} ${c.compareTo(c)} ${c.hashValue()} ${c.rawValue()} ${c}`)
+  print(`${Level.High.getRaw()} ${Level.High}`)
+  const s: Shape = .Circle(3)
+  print(`${s.map()} ${s.unwrap()} ${s.isDot()} ${s}`)
+  const i: I = { iter: 1, len: 2, count: 3, self_: 4, init: 5, Type: 6, hash: 7, description: "d" }
+  print(`${i} ${i.iter_()} ${i.fmt()} ${i.init_()}`)
+}

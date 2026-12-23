@@ -1,0 +1,21 @@
+type P = { n: int, tags: string[] }
+impl P {
+  fn clone(self): P { return { n: self.n + 100, tags: [] } }
+  fn eq(self, other: P): bool { return false }
+  fn cmp(self, other: P): int { return 7 }
+  fn hash(self): int { return 5 }
+  fn drop(self): int { return 8 }
+  fn borrow(self): int { return 10 }
+  fn to_string(self): string { return "ts" }
+  fn description(self): string { return "d" }
+  fn copy(self): P { return { n: 0, tags: [] } }
+}
+fn take(p: P): P { let q = p; q.n += 1; return q }
+export fn runDerived() {
+  const p: P = { n: 1, tags: ["a"] }
+  let xs = [p, p]
+  xs[0].n = 5
+  const q = take(p)
+  print(`${p} ${xs} ${q} ${p == q} ${p == xs[1]}`)
+  print(`${p.clone()} ${p.eq(p)} ${p.cmp(p)} ${p.hash()} ${p.drop()} ${p.borrow()} ${p.to_string()} ${p.description()} ${p.copy()}`)
+}

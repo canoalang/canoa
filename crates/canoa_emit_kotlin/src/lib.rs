@@ -134,13 +134,14 @@ pub fn project_files(modules: &[ModuleMeta], options: &EmitOptions) -> Vec<Outpu
             };
             records.newline();
             records.text(&format!("class {name}{generic}("));
+            let fields: Vec<_> = fields.iter().cloned().map(canoa_ir::Name::User).collect();
             for (index, field) in fields.iter().enumerate() {
                 if index != 0 {
                     records.text(", ");
                 }
                 records.text(&format!(
-                    "var {}: F{index}",
-                    names::spell(&canoa_ir::Name::User(field.clone()))
+                    "{}: F{index}",
+                    printer::property(field, fields.iter(), &[])
                 ));
             }
             records.text(")");

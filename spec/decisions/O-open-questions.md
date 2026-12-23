@@ -178,3 +178,9 @@ The same generated program at n = 30,000,000, the median of seven runs on a host
 | the same code with `-enforce-exclusivity=unchecked` | 0.220 s | 1.2 |
 
 **Proposal.** None is adopted. (a) Keep C-18 and give Swift its own budget for this workload. (b) Mark the storage of module state `@exclusivity(unchecked)`, as the runtime classes are: this needs a proof that no generated code holds a write access to a cell while another access to it starts. Until the answer, C-18 holds and the row stays a miss.
+
+## O24 — The limits of `http.serve`
+
+**Question.** `serve` read a body of any size into memory, and it waited without end for a client that stopped in a head, in a body or in the read of a response. One client could take all memory or all connections of a server. Which limits does `serve` have, and which of them does a program choose?
+
+**Proposal.** The option `maxBodyBytes` with the default 2 MiB, and a fixed wait of 30 seconds for each part (`language/prelude-and-std.md`, section 19.5, step 7). The compiler does this today. A program that takes uploads above 2 MiB sets the option.

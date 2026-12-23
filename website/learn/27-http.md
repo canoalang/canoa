@@ -799,6 +799,8 @@ export async fn main(): int {
   system choose, but in 0.1 the program cannot ask which one it got, so give a real one.
 - **`host`** is `"0.0.0.0"` when you leave it out: every network interface. During
   development write `"127.0.0.1"`, and nobody else in the network reaches the service.
+- **Limits.** A body above 2 MiB gets the status 413 and does not reach the handler. The option
+  `maxBodyBytes` changes that limit. A client that is silent for 30 seconds loses its connection.
 - **The result** is a `Result<void, HttpError>`. `serve` returns only when it cannot listen,
   because the port is taken for example. Otherwise it runs until the program ends.
 - **To stop**, call `process.exit`. The function `stopAfter` waits 50 milliseconds first, so

@@ -1,0 +1,27 @@
+get b false { name: "b", n: 4, open: true }
+e A("x")
+{ n: 1, tags: ["a"] } [{ n: 5, tags: ["a"] }, { n: 1, tags: ["a"] }] { n: 2, tags: ["a"] } false true
+{ n: 101, tags: [] } false 7 5 8 10 ts d { n: 0, tags: [] }
+{ isOpen: true, open: true, x: 1, X: 3 }
+{ isOpen: true, open: false }
+Moved(true, false, 1, 2)
+{ isValue: 1, value: 2 }
+16 1 1 1
+17
+18
+16
+Red Green 4 n 40 41 42 43 Green
+6 5
+1 2 false Circle(3)
+{ iter: 1, len: 2, count: 3, self_: 4, init: 5, Type: 6, hash: 7, description: "d" } 1 2 3
+notify
+wait
+fin
+{ n: 1 } TS 3 false true class 1 2
+9 10 11 12 13 14 15 15 15 15 15 16 17 22
+9 1 2 3 false 4 4 5 5 true Set [A] [A, B] true
+fq q 4 4 9 9 true
+Red Green 4 n 40 41 42 43 Green
+43 44 45
+{ class: "a", id: 1 } 1
+{ name: "y", items: [] } gy 0

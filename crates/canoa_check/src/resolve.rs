@@ -1449,6 +1449,14 @@ fn public_names(files: &[ResolveInput<'_>], configs: &Configs, sigs: &mut Signat
             let owner = declaration.owner.map_or("".into(), |owner| {
                 input.summary.decls[owner.0 as usize].name.clone()
             });
+            // Kotlin has an `enum class` for an enum with no payload and no type parameter (kotlin.md, section 5.2).
+            let enum_class = !owner.is_empty()
+                && input.summary.decls.iter().any(|decl| {
+                    decl.name == owner
+                        && decl.owner.is_none()
+                        && matches!(&decl.kind, DeclKind::Enum { type_params, variants, .. }
+                            if type_params.is_empty() && variants.iter().all(|variant| variant.fields.is_empty()))
+                });
             for &target in &targets {
                 let native = if constant && target == Target::Rust {
                     canoa_base::rust_state_name(&declaration.name)
@@ -1497,19 +1505,12 @@ fn public_names(files: &[ResolveInput<'_>], configs: &Configs, sigs: &mut Signat
                 } else {
                     "kotlin-reserved-name"
                 };
-                // A member of `Any` or of an `enum class` (kotlin.md, section 5.4).
+                // A member of `Any`, `Object` or `Enum` (kotlin.md, section 5.4).
                 let reserved = reserved
                     || target == Target::Kotlin
                         && is_fn
                         && !owner.is_empty()
-                        && (canoa_base::KOTLIN_ANY_MEMBERS.contains(&native.as_str())
-                            || canoa_base::KOTLIN_ENUM_MEMBERS.contains(&native.as_str())
-                                && input.summary.decls.iter().any(|item| {
-                                    item.name == owner
-                                        && matches!(&item.kind, DeclKind::Enum { variants, type_params, .. }
-                                            if type_params.is_empty()
-                                                && variants.iter().all(|variant| variant.fields.is_empty()))
-                                }));
+                        && canoa_base::kotlin_member_reserved(&native, enum_class);
                 if reserved && reserved_declarations.insert(def) {
                     sigs.errors.push(SigError { diagnostic: diag(reserved_code, Span::default(), format!("The public native name `{native}` is reserved by the {target:?} runtime.")), at: SigPlace::Decl(def, DeclPart::Name), label_at: Vec::new(), edit_at: Vec::new() });
                 }

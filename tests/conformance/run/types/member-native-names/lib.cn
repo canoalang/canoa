@@ -1,0 +1,11 @@
+export let state = 1
+export let go = false
+export fn getState(): int { return state }
+export fn setState(n: int) { state = n }
+export fn isGo() { go = true }
+public type Pub = { name: string, items: int[] }
+impl Pub {
+  fn getName(self): string { return "g" + self.name }
+  fn setName(&self, value: string) { self.name = value }
+  fn getItems(self): int { return self.items.length }
+}

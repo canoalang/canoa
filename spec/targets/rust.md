@@ -2022,8 +2022,8 @@ A library has no start function. The host runs Canoa `async` functions that spaw
 `http.serve(options, handler)` prints `cn_rt::http::serve(options', handler').await`, with `handler` as `std::rc::Rc<dyn Fn(&cn_rt::http::Request) -> cn_rt::CnFuture<'_, cn_rt::http::Response>>`. The runtime part `http`:
 
 1. traps with `conversion out of range` for a port outside 0 to 65535, then binds a `tokio::net::TcpListener` to the host (default `"0.0.0.0"`, every interface; CD-prelude-41) and the port of `ServeOptions`; a bind error returns `Err(HttpError { kind: HttpErrorKind::Network, message })` (STD4);
-2. accepts connections in a loop, and runs each connection with `tokio::task::spawn_local` and `hyper::server::conn::http1::Builder::new().serve_connection(hyper_util::rt::TokioIo::new(stream), hyper::service::service_fn(...))`;
-3. reads the whole body of each request with `http_body_util::BodyExt::collect` into a `Request` (method, path, query, `Headers`, body bytes);
+2. accepts connections in a loop, and runs each connection with `tokio::task::spawn_local` and `hyper::server::conn::http1::Builder`, with a `TokioTimer`, a `header_read_timeout` of 30 seconds and a stream that fails when a write waits longer than 30 seconds (CD-prelude-49);
+3. reads the body of each request with `http_body_util::BodyExt::frame`, up to `maxBodyBytes`, into a `Request` (method, path, query, `Headers`, body bytes). A body above the limit is answered with 413, and a wait of 30 seconds for a part with 408 (CD-prelude-49);
 4. runs the handler inside `CnCatch`, the boundary of a request (execution.md, section 7.10). A trap flushes standard output, writes its line to standard error, and answers `500` with the body `internal error` and the header `content-type: text/plain; charset=utf-8` (CD-execution-41, CD-prelude-42); the server goes on;
 5. converts the `Response` (status, `Headers`, body) into a `hyper::Response<http_body_util::Full<hyper::body::Bytes>>`. hyper re-exports `Bytes` as `hyper::body::Bytes`, so the crate `bytes` is not a dependency (section 2.3, point 10).
 

@@ -12,7 +12,7 @@ export type HttpError = { kind: HttpErrorKind, message: string }
 
 export type FetchOptions = { url: string, method?: string, headers?: Headers, body?: Bytes, timeoutMs?: int }
 
-export type ServeOptions = { port: int, host?: string }
+export type ServeOptions = { port: int, host?: string, maxBodyBytes?: int }
 
 // The checker hides the field, so the type is opaque to a program.
 @intrinsic("type.Headers")

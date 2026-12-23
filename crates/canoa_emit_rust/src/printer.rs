@@ -2405,7 +2405,7 @@ impl<'a> Body<'a> {
         w.text(&if func.vis == Vis::Public {
             public_name(&func.name)
         } else {
-            spell(&func.name)
+            body_name(func)
         });
         let owner_k = func
             .owner
@@ -3867,13 +3867,13 @@ impl<'a> Body<'a> {
         for step in &place.steps {
             declared = self.declared_part(holder, step).or_else(|| {
                 let declared = declared?;
-                (match (self.ty(declared), step) {
+                matches!(
+                    (self.ty(declared), step),
                     (Type::Optional(_), canoa_ir::Step::Unwrap { .. })
-                    | (Type::Array(_), canoa_ir::Step::Index { .. })
-                    | (Type::Tuple(_), canoa_ir::Step::Elem(_))
-                    | (Type::Shape { .. }, canoa_ir::Step::Field(_)) => true,
-                    _ => false,
-                })
+                        | (Type::Array(_), canoa_ir::Step::Index { .. })
+                        | (Type::Tuple(_), canoa_ir::Step::Elem(_))
+                        | (Type::Shape { .. }, canoa_ir::Step::Field(_))
+                )
                 .then(|| {
                     self.m
                         .ir

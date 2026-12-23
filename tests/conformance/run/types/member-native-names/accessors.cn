@@ -1,0 +1,19 @@
+type User = { name: string, n: int, open: bool }
+impl User {
+  fn getName(self): string { return "get " + self.name }
+  fn setName(&self, value: string) { self.name = value }
+  fn isOpen(self): bool { return !self.open }
+  fn setN(&self, n: int) { self.n = n }
+}
+enum E { A(name: string), B }
+impl E {
+  fn getName(self): string { return "e" }
+}
+export fn runAccessors() {
+  let u: User = { name: "a", n: 1, open: true }
+  u.setName("b")
+  u.setN(4)
+  print(`${u.getName()} ${u.isOpen()} ${u}`)
+  const e: E = .A("x")
+  print(`${e.getName()} ${e}`)
+}

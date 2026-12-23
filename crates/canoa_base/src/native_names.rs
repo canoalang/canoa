@@ -23,12 +23,14 @@ pub const SWIFT_STANDARD_NAMES: &[&str] = &[
     "MainActor",
     "Never",
     "Optional",
+    "Protocol",
     "Result",
     "Sendable",
     "String",
     "Substring",
     "Swift",
     "Task",
+    "Type",
     "UInt",
     "UInt8",
     "UInt16",
@@ -37,6 +39,7 @@ pub const SWIFT_STANDARD_NAMES: &[&str] = &[
     "Unicode",
     "Void",
     "exit",
+    "hashValue",
 ];
 
 /// Swift names used by the shared runtime (target 3.4 L2).
@@ -62,21 +65,6 @@ pub const SWIFT_RUNTIME_NAMES: &[&str] = &[
     "fatalError",
     "isKnownUniquelyReferenced",
     "withUnsafeMutableBytes",
-];
-
-/// The members of every Kotlin class that a member of the user would meet (target 5.4).
-pub const KOTLIN_ANY_MEMBERS: &[&str] = &["equals", "hashCode", "toString"];
-
-/// The final members, and the static members, of every `enum class` of Kotlin (target 5.4).
-pub const KOTLIN_ENUM_MEMBERS: &[&str] = &[
-    "clone",
-    "compareTo",
-    "describeConstable",
-    "entries",
-    "finalize",
-    "getDeclaringClass",
-    "valueOf",
-    "values",
 ];
 
 /// Kotlin names used by printed code and runtime (target 3.5).
@@ -124,6 +112,34 @@ pub const KOTLIN_STANDARD_NAMES: &[&str] = &[
     "mutableListOf",
     "run",
 ];
+
+/// Whether a member function of this name meets a member of `Any`, of `java.lang.Object` or, in an `enum class`, a
+/// member or a static member of `java.lang.Enum` (target 5.4).
+pub fn kotlin_member_reserved(name: &str, enum_class: bool) -> bool {
+    matches!(
+        name,
+        "equals"
+            | "finalize"
+            | "getClass"
+            | "hashCode"
+            | "notify"
+            | "notifyAll"
+            | "toString"
+            | "wait"
+    ) || enum_class
+        && matches!(
+            name,
+            "clone"
+                | "compareTo"
+                | "describeConstable"
+                | "getDeclaringClass"
+                | "name"
+                | "ordinal"
+                | "entries"
+                | "valueOf"
+                | "values"
+        )
+}
 
 /// MOD5 public function spelling shared by native printers and collision checking.
 /// Underscores before ASCII letters become camel case; leading and numeric underscores stay.

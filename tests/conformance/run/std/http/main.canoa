@@ -97,7 +97,7 @@ fn records() {
   print(options == same)
   const serve: http.ServeOptions = { port: 80 }
   print(serve)
-  const all: http.ServeOptions[] = [serve, { port: 81, host: "::1" }]
+  const all: http.ServeOptions[] = [serve, { port: 81, host: "::1", maxBodyBytes: 10 }]
   print(all)
 }
 

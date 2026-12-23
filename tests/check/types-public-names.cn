@@ -14,3 +14,20 @@ public const max_size: int = 1
 public fn maxSize() {} //~ public-name-collision
 public type Item = { due_date: int, dueDate: int } //~ public-name-collision
 public enum Move { Go(step_count: int, stepCount: int), Turn(step_count: int) } //~ public-name-collision
+
+public type Door = { isOpen: bool, open: bool }
+impl Door {
+  fn getOpen(self): bool { return self.open }
+  fn notify(self) {} //~ kotlin-reserved-name
+  fn name(self): string { return "" }
+}
+public enum Color { Red, Green }
+impl Color {
+  fn ordinal(self): int { return 0 } //~ kotlin-reserved-name
+  fn hashValue(self): int { return 0 } //~ swift-reserved-name
+}
+public enum Shape { Dot, Circle(r: int) }
+impl Shape {
+  fn ordinal(self): int { return 0 }
+  fn default(self): int { return 0 }
+}

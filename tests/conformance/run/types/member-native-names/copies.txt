@@ -1,0 +1,4 @@
+derived.cn:16:13  copy  used-later  one P  p
+derived.cn:16:16  copy  used-later  one P  p
+derived.cn:18:18  copy  used-later  one P  p
+3 copies: used-later 3

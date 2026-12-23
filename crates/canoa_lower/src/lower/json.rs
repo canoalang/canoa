@@ -1364,24 +1364,22 @@ impl Codec<'_, '_> {
             _ if self.ctx.out.is_headers(ty) => {
                 let count = self.open(at, here, MAP, out);
                 let pair = intern(&mut self.ctx.out, i::Type::Tuple(vec![STRING, STRING]));
-                let none = expr(i::ExprKind::Array(Vec::new()), self.array(pair), origin());
-                let none = self.temp(none.ty, Some(none), out);
-                let none = self.read(none);
-                let headers = made_call(i::Intrinsic::HttpHeadersConstruct, vec![none], ty);
-                let headers = self.temp(ty, Some(headers), out);
+                let list = self.array(pair);
+                let none = expr(i::ExprKind::Array(Vec::new()), list, origin());
+                let entries = self.temp(list, Some(none), out);
                 let here = at.at;
                 self.read_each(at, count, out, |this, part, out| {
                     let part = this.temp(INT, Some(part), out);
                     let value = this.take(at, this.read(part), STRING, out);
-                    let value = this.temp(STRING, Some(value), out);
-                    let value = this.read(value);
                     let args = vec![this.read(here), this.read(part)];
                     let name = this.reader(at, i::Intrinsic::JsonKey, args, STRING);
-                    let name = this.temp(STRING, Some(name), out);
-                    let name = this.read(name);
-                    this.change(i::Intrinsic::HttpHeadersSet, headers, vec![name, value])
+                    let entry = expr(i::ExprKind::Tuple(vec![name, value]), pair, origin());
+                    let more = i::ExprKind::Array(vec![i::ArrayPart::Elem(entry)]);
+                    let more = expr(more, list, origin());
+                    this.change(i::Intrinsic::ArrayPush, entries, vec![more])
                 });
-                self.moved(self.read(headers))
+                let args = vec![self.read(entries)];
+                made_call(i::Intrinsic::HttpHeadersConstruct, args, ty)
             }
             i::Type::Named { decl, .. }
                 if matches!(self.ctx.out.decls[decl].kind, i::DeclKind::Enum { .. }) =>

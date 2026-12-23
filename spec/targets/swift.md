@@ -166,13 +166,16 @@ super throws true try _ Type Protocol
 
 ```text
 L1: Any AnyObject Array Bool CaseIterable Character CommandLine Double Equatable Error
-    Float Hashable Hasher Int Int8 Int16 Int32 Int64 MainActor Never Optional Result
-    Sendable String Substring Swift Task UInt UInt8 UInt16 UInt32 UInt64 Unicode Void exit
+    Float Hashable Hasher Int Int8 Int16 Int32 Int64 MainActor Never Optional Protocol
+    Result Sendable String Substring Swift Task Type UInt UInt8 UInt16 UInt32 UInt64
+    Unicode Void exit hashValue
 L2: Android ArraySlice Darwin Glibc IteratorProtocol Musl ObjectIdentifier Sequence UTF8
     UnsafeBufferPointer UnsafeMutableBufferPointer UnsafeMutablePointer
     UnsafeMutableRawBufferPointer UnsafeRawBufferPointer UnsafeRawPointer _Concurrency
     fatalError isKnownUniquelyReferenced withUnsafeMutableBytes
 ```
+
+   `Type` and `Protocol` are in L1 because `T.Type` and `T.Protocol` are metatypes: a member with such a name is the error "type member must not be named 'Type'". `hashValue` is in L1 because a member with this name meets the synthesized member of `Hashable`.
 
    The lists are complete for the printed forms of this chapter and for the runtime text of sections 7.6, 10.2, 12.3 and 15.4. They were found by a test (section 16): for each identifier of those texts, a file with `public let <name>: Int = 0` or `public struct <name> {}` was added to each build, and a name is in a list when a build then failed with an error other than "invalid redeclaration". A runtime item outside these sections adds each standard name that it uses without a module prefix to L2. The runtime writes `Swift.type(of:)`, so `type` is not reserved.
 

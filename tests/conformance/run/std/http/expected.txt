@@ -42,5 +42,5 @@ true
 Map { Network: "n" }
 {"url":"/a","timeoutMs":5}
 true
-{ port: 80, host: null }
-[{ port: 80, host: null }, { port: 81, host: "::1" }]
+{ port: 80, host: null, maxBodyBytes: null }
+[{ port: 80, host: null, maxBodyBytes: null }, { port: 81, host: "::1", maxBodyBytes: 10 }]

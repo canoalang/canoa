@@ -2742,13 +2742,23 @@ nonisolated public struct CnHeaders: Sendable, CnEq, CnShow {
     nonisolated public func cnEq(_ other: CnHeaders) -> Bool { cnHttpEq(self, other) }
     nonisolated public func cnShow(_ out: inout CnWriter) { out.write(cnHttpShow(self)) }
 }
+nonisolated private func cnHttpLower(_ unit: UInt8) -> UInt8 { unit >= 65 && unit <= 90 ? unit + 32 : unit }
 nonisolated private func cnHttpSame(_ left: String, _ right: String) -> Bool {
-    func lower(_ unit: UInt8) -> UInt8 { unit >= 65 && unit <= 90 ? unit + 32 : unit }
-    return left.utf8.elementsEqual(right.utf8) { lower($0) == lower($1) }
+    left.utf8.elementsEqual(right.utf8) { cnHttpLower($0) == cnHttpLower($1) }
 }
 nonisolated public func cnHttpHeaders(_ entries: [CnTuple2<String, String>]) -> CnHeaders {
     var headers = CnHeaders()
-    for entry in entries { cnHttpSet(&headers, entry.p0, entry.p1) }
+    // The places by name, so a long list costs no search for each entry.
+    var places: [[UInt8]: Int] = [:]
+    for entry in entries {
+        let name = entry.p0.utf8.map(cnHttpLower)
+        if let at = places[name] {
+            headers.cn_entries[at] = CnTuple2(headers.cn_entries[at].p0, entry.p1)
+        } else {
+            places[name] = headers.cn_entries.count
+            headers.cn_entries.append(entry)
+        }
+    }
     return headers
 }
 nonisolated public func cnHttpGet(_ headers: CnHeaders, _ name: String) -> String? {
@@ -2847,10 +2857,16 @@ nonisolated private func cnHttpText(_ left: String?, _ right: String?) -> Bool {
 nonisolated public struct CnServeOptions: Sendable, CnEq, CnShow {
     public var port: Int
     public var host: String?
-    public init(port: Int, host: String?) { self.port = port; self.host = host }
-    nonisolated public func cnEq(_ other: CnServeOptions) -> Bool { port == other.port && cnHttpText(host, other.host) }
+    public var maxBodyBytes: Int?
+    public init(port: Int, host: String?, maxBodyBytes: Int?) {
+        self.port = port; self.host = host; self.maxBodyBytes = maxBodyBytes
+    }
+    nonisolated public func cnEq(_ other: CnServeOptions) -> Bool {
+        port == other.port && cnHttpText(host, other.host) && maxBodyBytes == other.maxBodyBytes
+    }
     nonisolated public func cnShow(_ out: inout CnWriter) {
-        out.write("{ port: \(port), host: \(host.map(cnTestQuote) ?? "null") }")
+        let limit = maxBodyBytes.map { "\($0)" } ?? "null"
+        out.write("{ port: \(port), host: \(host.map(cnTestQuote) ?? "null"), maxBodyBytes: \(limit) }")
     }
 }
 

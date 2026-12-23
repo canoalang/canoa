@@ -1,0 +1,16 @@
+type Door = { isOpen: bool, open: bool, x: int, X: int }
+public type Shown = { isOpen: bool, open: bool }
+enum Event { Moved(isDone: bool, done: bool, a: int, A: int), None }
+type Box<T> = { isValue: T, value: T }
+export fn runFields() {
+  let d: Door = { isOpen: true, open: false, x: 1, X: 2 }
+  d.open = true
+  d.X += 1
+  print(d)
+  const s: Shown = { isOpen: true, open: false }
+  print(s)
+  const e: Event = .Moved(true, false, 1, 2)
+  print(e)
+  const b: Box<int> = { isValue: 1, value: 2 }
+  print(b)
+}

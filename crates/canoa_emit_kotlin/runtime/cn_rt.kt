@@ -1039,12 +1039,18 @@ fun cnStrReplaceAll(s: String, t: String, r: String): String {
     return out.append(s, start, s.length).toString()
 }
 
+/** `s`, which is not empty, `n` times. A text that the JVM cannot hold is a limit (G10, point 8), never a short text. */
+private fun cnTimes(s: String, n: Long): String {
+    if (n > Int.MAX_VALUE / s.length) throw OutOfMemoryError("canoa: string size limit")
+    return s.repeat(n.toInt())
+}
+
 /** The scalars that fill `s` up to `n`. */
 private fun cnStrFill(s: String, n: Long, f: String): String {
     val m = n - cnStrCount(s)
     if (m <= 0 || f.isEmpty()) return ""
     val size = cnStrCount(f)
-    return f.repeat((m / size).toInt()) + f.substring(0, cnStrUnit(f, m % size))
+    return cnTimes(f, m / size) + f.substring(0, cnStrUnit(f, m % size))
 }
 
 fun cnStrPadStart(s: String, n: Long, f: String): String = cnStrFill(s, n, f) + s
@@ -1053,7 +1059,7 @@ fun cnStrPadEnd(s: String, n: Long, f: String): String = s + cnStrFill(s, n, f)
 
 fun cnStrRepeat(s: String, n: Long): String {
     if (n < 0) cnTrap("invalid argument")
-    return if (s.isEmpty()) "" else s.repeat(Math.toIntExact(n))
+    return if (s.isEmpty()) "" else cnTimes(s, n)
 }
 
 // endregion
@@ -1768,7 +1774,13 @@ private fun cnHttpSame(a: String, b: String): Boolean =
 
 fun cnHttpHeaders(entries: MutableList<CnTuple2<String, String>>): CnHeaders {
     val headers = CnHeaders(mutableListOf())
-    for (entry in entries) cnHttpSet(headers, entry.v0, entry.v1)
+    // The places by name, so a long list costs no search for each entry.
+    val places = HashMap<String, Int>()
+    for (entry in entries) {
+        val at = places.getOrPut(String(CharArray(entry.v0.length) { cnHttpLower(entry.v0[it]) })) { places.size }
+        if (at == headers.cn_entries.size) headers.cn_entries.add(entry)
+        else headers.cn_entries[at] = CnTuple2(headers.cn_entries[at].v0, entry.v1)
+    }
     return headers
 }
 fun cnHttpGet(headers: CnHeaders, name: String): String? = headers.cn_entries.find { cnHttpSame(it.v0, name) }?.v1
@@ -1812,7 +1824,7 @@ class CnFetchOptions(
 )
 
 /** `http.ServeOptions`. */
-class CnServeOptions(@JvmField var port: Long, @JvmField var host: String?)
+class CnServeOptions(@JvmField var port: Long, @JvmField var host: String?, @JvmField var maxBodyBytes: Long?)
 
 // endregion
 
