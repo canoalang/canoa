@@ -36,9 +36,12 @@ impl Function<'_, '_> {
         let entries = self.changed_entries(receiver);
         let (mut target, array) = self.changed_array(receiver, out);
         self.load_entries(entries, out);
-        // The function of another kind can read the array that is sorted.
+        // The function of another kind can read the array that is sorted, and one that changes the `&` place which
+        // holds the array puts a whole value back there after the sort.
         let alone = matches!(self.body.exprs[function], h::Expr::Lambda { .. })
-            && matches!(target.root, i::Root::Local(_))
+            && matches!(target.root, i::Root::Local(local) if key == "array.sortBy"
+                || !(lambda::lent_cells(self.body, self.typed, self.spans, function).into_iter())
+                    .any(|lent| self.local(lent) == local))
             && !target
                 .steps
                 .iter()

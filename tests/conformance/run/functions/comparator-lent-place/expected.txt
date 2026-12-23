@@ -5,3 +5,5 @@
 [1, 3]
 [8, 8]
 [8, 108]
+{ rows: [1, 2, 3], best: 4, names: ["aaaa", "b"] }
+{ rows: [3, 2, 1], best: -1, names: ["aaaa", "b"] }
