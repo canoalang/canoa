@@ -88,7 +88,7 @@ fn rust_pushes_into_the_cell() {
             "= piece(2i64);",
             "(*cn_change_page()).text.push_str(&",
             // The right side writes the string: the plain form.
-            "cn_get_log().clone();",
+            "= cn_get_log();",
             "cn_set_log({ let mut",
         ],
     );
