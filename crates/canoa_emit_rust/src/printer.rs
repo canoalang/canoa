@@ -9,10 +9,10 @@ use std::fmt::Write as _;
 use canoa_base::{CfgExpr, CfgName, Fixed, FxHashSet, Idx, Platform, Target};
 use canoa_ir::{
     Arg, ArmValue, AssignOp, BinOp, Block, Call, Callee, CodeWriter, EmitOptions, Expr, ExprKind,
-    FileIr, Func, Import, ImportName, Intrinsic, Item, ItemKind, ItemRef, LabelId, Lit, Local,
-    LocalId, MainFn, Name, OpMark, Origin, OtherKind, OutputFile, ParamMode, Pattern, Place, Proof,
-    Root, Stmt, StmtKind, StoreMark, TempPrefix, Template, TemplatePart, Type, TypeId, UnOp, Use,
-    Vis, header_line,
+    FileIr, Func, Import, ImportName, Intrinsic, Item, ItemKind, ItemRef, JsonFn, LabelId, Lit,
+    Local, LocalId, MadeName, MainFn, Name, OpMark, Origin, OtherKind, OutputFile, ParamMode,
+    Pattern, Place, Proof, Root, Stmt, StmtKind, StoreMark, TempPrefix, Template, TemplatePart,
+    Type, TypeId, UnOp, Use, Vis, header_line,
 };
 
 /// One level of indentation.
@@ -193,6 +193,40 @@ fn parts_of(template: &Template) -> Vec<Part<'_>> {
             TemplatePart::Hole(hole) => Part::Hole(hole),
         })
         .collect()
+}
+
+/// What one call writes. The signs around a JSON string belong to the constant text next to it.
+enum Piece<'a> {
+    Text(String),
+    Escaped(&'a Expr),
+    Hole(&'a Expr),
+}
+
+fn pieces<'a>(parts: &[Part<'a>]) -> Vec<Piece<'a>> {
+    let mut pieces = Vec::new();
+    let text = |pieces: &mut Vec<Piece<'a>>, more: &str| match pieces.last_mut() {
+        Some(Piece::Text(text)) => text.push_str(more),
+        _ => pieces.push(Piece::Text(more.to_owned())),
+    };
+    for part in parts {
+        match *part {
+            Part::Text(more) => text(&mut pieces, more),
+            Part::Hole(hole) => match &hole.kind {
+                // A place holds no writer, so it does not read the buffer.
+                ExprKind::Call(call)
+                    if parts.len() > 1
+                        && matches!(call.callee, Callee::Intrinsic(Intrinsic::JsonQuote))
+                        && matches!(arg(call, 0).kind, ExprKind::Use { .. }) =>
+                {
+                    text(&mut pieces, "\"");
+                    pieces.push(Piece::Escaped(arg(call, 0)));
+                    text(&mut pieces, "\"");
+                }
+                _ => pieces.push(Piece::Hole(hole)),
+            },
+        }
+    }
+    pieces
 }
 
 /// The number of parts once the templates inside are flattened (section 11.1, the row "a template").
@@ -2246,9 +2280,32 @@ impl<'a> Body<'a> {
         w.text(" ");
         if self.func.calls_native() {
             self.native_body(w);
+        } else if self.encodes() {
+            w.text("{");
+            w.indented(|w| {
+                w.newline();
+                w.text("::std::thread_local! { static cn_size: ::std::cell::Cell<usize> = const { ::std::cell::Cell::new(0) }; }");
+                for stmt in &self.func.body.stmts {
+                    w.newline();
+                    w.mapped(stmt.origin, |w| self.stmt(w, stmt));
+                }
+            });
+            w.newline();
+            w.text("}");
         } else {
             self.block(w, &self.func.body);
         }
+    }
+
+    /// Whether this is the function that makes the JSON text of a type. It holds the size of its last text.
+    fn encodes(&self) -> bool {
+        matches!(
+            self.func.name,
+            Name::Made(MadeName::Json {
+                kind: JsonFn::Encode,
+                ..
+            })
+        )
     }
 
     /// The native entry of a `public` function: the entry conversions, then the body (interop, section 10.1).
@@ -6433,6 +6490,9 @@ impl<'a> Body<'a> {
                 self.expr(w, arg(call, 1), At::Any, Want::Owned);
                 w.text("))");
             }
+            Intrinsic::TextwriterConstruct if self.encodes() => {
+                w.text(&self.rt("json_buffer(&cn_size)"))
+            }
             Intrinsic::TextwriterConstruct => w.text("::std::string::String::new()"),
             Intrinsic::RangeNew => {
                 w.text(&self.rt("CnRange::new("));
@@ -6452,6 +6512,11 @@ impl<'a> Body<'a> {
                 } else {
                     w.text(".reversed(");
                 }
+                w.text(")");
+            }
+            Intrinsic::TextwriterToString if self.encodes() => {
+                w.text(&self.rt("json_sized(&cn_size, "));
+                self.expr(w, arg(call, 0), At::Any, Want::Owned);
                 w.text(")");
             }
             Intrinsic::TextwriterToString => {
@@ -6941,7 +7006,7 @@ impl<'a> Body<'a> {
     /// Writes each part into `out` (section 11.1). A template part writes its own parts in place,
     /// inside its mapped range; `separate` puts a separator before the first part.
     fn write_parts(&self, w: &mut CodeWriter, out: &Out, parts: &[Part], mut separate: bool) {
-        for &part in parts {
+        for piece in pieces(parts) {
             if separate {
                 if out.inline {
                     w.text(" ");
@@ -6950,23 +7015,24 @@ impl<'a> Body<'a> {
                 }
             }
             separate = true;
-            match part {
-                Part::Text(text) => {
-                    w.text(&format!(
-                        "{}.push_str({}){}",
-                        out.name,
-                        string_literal(text),
-                        out.end
-                    ));
+            match piece {
+                Piece::Text(text) => {
+                    let text = string_literal(&text);
+                    w.text(&format!("{}.push_str({text}){}", out.name, out.end));
                 }
-                Part::Hole(Expr {
+                Piece::Escaped(value) => {
+                    w.text(&format!("{}({}, ", self.rt("json_escape_to"), out.arg()));
+                    self.expr(w, value, At::Any, Want::View);
+                    w.text(&format!("){}", out.end));
+                }
+                Piece::Hole(Expr {
                     kind: ExprKind::Template(template),
                     origin,
                     ..
                 }) => w.mapped(*origin, |w| {
                     self.write_parts(w, out, &parts_of(template), false)
                 }),
-                Part::Hole(hole) => {
+                Piece::Hole(hole) => {
                     self.hole(w, out, hole);
                     w.text(out.end);
                 }

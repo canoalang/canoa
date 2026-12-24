@@ -1,13 +1,13 @@
 //! Structural equality bodies shared by all targets (TYP7, VAL10).
 use super::*;
 
-const BOOL: i::TypeId = i::TypeId(2);
+pub(super) const BOOL: i::TypeId = i::TypeId(2);
 const INT: i::TypeId = i::TypeId(3);
 
 pub(super) fn expr(kind: i::ExprKind, ty: i::TypeId, origin: i::Origin) -> i::Expr {
     i::Expr { kind, ty, origin }
 }
-fn boolean(value: bool, origin: i::Origin) -> i::Expr {
+pub(super) fn boolean(value: bool, origin: i::Origin) -> i::Expr {
     expr(i::ExprKind::Lit(i::Lit::Bool(value)), BOOL, origin)
 }
 pub(super) fn read(local: i::LocalId, ty: i::TypeId, origin: i::Origin) -> i::Expr {

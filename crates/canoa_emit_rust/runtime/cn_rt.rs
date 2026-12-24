@@ -2305,6 +2305,18 @@ impl CnShow for CnJsonValue {
         out.push(')');
     }
 }
+/// The buffer of a function that makes JSON text, with the size that `json_sized` kept of its last text.
+pub fn json_buffer(size: &'static std::thread::LocalKey<Cell<usize>>) -> String {
+    String::with_capacity(size.get())
+}
+/// The finished text of `json_buffer`. Texts of one type often have nearly the same size.
+pub fn json_sized(size: &'static std::thread::LocalKey<Cell<usize>>, mut text: String) -> String {
+    size.set(text.len() + text.len() / 8);
+    if text.capacity() > 2 * text.len() + 1024 {
+        text.shrink_to_fit();
+    }
+    text
+}
 /// A string as JSON text (prelude 17.3).
 pub fn json_quote(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + 2);
