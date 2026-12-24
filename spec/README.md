@@ -114,12 +114,12 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | [targets/swift.md](targets/swift.md#17-chapter-decisions) | `CD-swift-n` | 45 |
 | [targets/kotlin.md](targets/kotlin.md#17-index-of-the-chapter-decisions) | `CD-kotlin-n` | 40 |
 | [toolchain/architecture.md](toolchain/architecture.md#21-index-of-the-chapter-decisions) | `CD-architecture-n` | 69 |
-| [toolchain/ir.md](toolchain/ir.md#15-index-of-the-chapter-decisions) | `CD-ir-n` | 48 |
+| [toolchain/ir.md](toolchain/ir.md#15-index-of-the-chapter-decisions) | `CD-ir-n` | 49 |
 | [toolchain/cli-and-projects.md](toolchain/cli-and-projects.md#17-chapter-decisions) | `CD-cli-n` | 53 |
 | [toolchain/editors-and-lsp.md](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems) | `CD-editors-n` | 61 |
 | [toolchain/npm-and-vite.md](toolchain/npm-and-vite.md#14-chapter-decisions) | `CD-npm-n` | 48 |
 | [toolchain/testing.md](toolchain/testing.md#16-chapter-decisions) | `CD-testing-n` | 58 |
-| Total | | 958 |
+| Total | | 959 |
 
 ### language/tour.md
 
@@ -918,7 +918,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 ### toolchain/ir.md
 
-48 chapter decisions, `CD-ir-n`. Full rules: [toolchain/ir.md, "15. Index of the chapter decisions"](toolchain/ir.md#15-index-of-the-chapter-decisions).
+49 chapter decisions, `CD-ir-n`. Full rules: [toolchain/ir.md, "15. Index of the chapter decisions"](toolchain/ir.md#15-index-of-the-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
