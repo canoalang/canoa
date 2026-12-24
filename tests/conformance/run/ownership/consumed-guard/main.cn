@@ -1,0 +1,23 @@
+// The guard of an inner match is the only reader of a part of the subject that the outer match takes over.
+enum Shape { Many(parts: string[], k: int), None }
+
+fn keep(&all: string[][], shape: Shape, n: int) {
+  match (shape) {
+    .Many(parts, k) => {
+      all.push(parts)
+      match (n) {
+        1 if (k > 1) => { print("one") }
+        _ => { print("other") }
+      }
+    }
+    .None => { print("none") }
+  }
+}
+
+export fn main() {
+  let all: string[][] = []
+  for (const n of 0..<3) {
+    keep(&all, .Many([`a${n}`, "b"], n + 1), n)
+  }
+  print(all)
+}

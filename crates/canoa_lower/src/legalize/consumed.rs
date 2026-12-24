@@ -1,11 +1,15 @@
 //! Swift: a `match` that takes its subject over prints `switch consume s` (values-and-ownership.md, section 9.9;
 //! TGT4). Each arm binds the parts of the payload that it reads, and a use of the whole subject becomes the variant
 //! built again from them, so no part of the subject ever has a second reference.
-use canoa_base::{FxHashMap, FxHashSet, IdVec, Idx as _};
+use std::ops::Range;
+
+use canoa_base::{FxHashMap, FxHashSet, IdVec, Idx as _, Short};
 use canoa_ir::*;
 
 use crate::matching::PatternTypes;
-use crate::never::{children_mut, expr_blocks_mut, statement_values_mut};
+use crate::never::{
+    child_blocks, children, children_mut, expr_blocks_mut, statement_values, statement_values_mut,
+};
 
 /// The read-only parameters that own their argument when they are `consuming`: the function has one call in the
 /// file, and the argument is a new value or a temporary with no other use. The key is the index of the item.
@@ -56,12 +60,13 @@ pub(super) fn run(
     classes: &IdVec<TypeId, TypeClass>,
     taken: &[LocalId],
 ) {
-    let owned = func
+    let ends = func
         .params
         .iter()
         .filter(|param| param.mode == ParamMode::Owned && func.vis != Vis::Public)
         .map(|param| param.local)
         .chain(taken.iter().copied())
+        .map(|local| (local, 0))
         .collect();
     let mut pass = Pass {
         schema,
@@ -69,8 +74,13 @@ pub(super) fn run(
         locals: &mut func.locals,
         taken,
         subjects: FxHashSet::default(),
+        uses: Uses::of(&func.body),
+        next: 0,
+        around: Vec::new(),
+        ends,
+        once: 0,
     };
-    pass.block(&mut func.body, owned);
+    pass.block(&mut func.body);
     let subjects = pass.subjects;
     for param in &mut func.params {
         if taken.contains(&param.local) && subjects.contains(&param.local) {
@@ -87,6 +97,59 @@ struct Pass<'a> {
     taken: &'a [LocalId],
     /// The subjects that a `match` takes over.
     subjects: FxHashSet<LocalId>,
+    uses: Uses,
+    /// The number of the next statement, in the order of [`Uses`].
+    next: usize,
+    /// For each block around the current statement: the numbers of its statements after the one that is open.
+    around: Vec<Range<usize>>,
+    /// The locals that this function owns, each with the index in `around` of the block that declares it.
+    ends: FxHashMap<LocalId, usize>,
+    /// The index in `around` of the innermost block that a loop or an expression runs: a local from outside it does not
+    /// end in it.
+    once: usize,
+}
+
+/// The statements of a function, numbered in the order in which they start, and where they name the subjects of its
+/// `match` statements. One walk gives both: a walk for each block makes deep nesting slow.
+#[derive(Default)]
+struct Uses {
+    /// For each statement, the number of the first statement that starts after its end.
+    after: Vec<usize>,
+    /// Each name of a subject with the last statement that started before it, sorted.
+    named: Vec<(LocalId, usize)>,
+}
+
+impl Uses {
+    fn of(body: &Block) -> Self {
+        let mut uses = Self::default();
+        let mut open = Vec::new();
+        let mut subjects = FxHashSet::default();
+        for stmt in &body.stmts {
+            walk_names(stmt, &mut |seen| match seen {
+                Seen::Start(stmt) => {
+                    open.push(uses.after.len());
+                    uses.after.push(0);
+                    if let StmtKind::Match { subject, .. } = &stmt.kind {
+                        subjects.extend(subject.whole_local());
+                    }
+                }
+                Seen::Name(local) => uses.named.push((local, uses.after.len() - 1)),
+                Seen::End => {
+                    let started = open.pop().expect("a statement that started");
+                    uses.after[started] = uses.after.len();
+                }
+            });
+        }
+        uses.named.retain(|(local, _)| subjects.contains(local));
+        uses.named.sort_unstable();
+        uses
+    }
+
+    /// Whether a statement of `range` names `local`.
+    fn names(&self, local: LocalId, range: &Range<usize>) -> bool {
+        let first = (self.named).partition_point(|name| *name < (local, range.start));
+        (self.named.get(first)).is_some_and(|(named, at)| *named == local && *at < range.end)
+    }
 }
 
 /// The payload of the variant of an arm: the local of each field, once the arm names it.
@@ -102,19 +165,15 @@ struct Payload {
 }
 
 impl Pass<'_> {
-    /// `ends` holds the locals whose last use can be in `body`: no loop runs the block again before they get a value.
-    fn block(&mut self, body: &mut Block, mut ends: FxHashSet<LocalId>) {
-        // The last statement that names each local: a walk for each question makes a long block slow.
-        let mut last_use = FxHashMap::default();
-        for (at, stmt) in body.stmts.iter_mut().enumerate() {
-            each_mention(stmt, &mut |local| {
-                last_use.insert(local, at);
-            });
-        }
-        for (at, stmt) in body.stmts.iter_mut().enumerate() {
-            let ended = |local: &LocalId| last_use.get(local).is_none_or(|last| *last <= at);
+    fn block(&mut self, body: &mut Block) {
+        let end = (body.stmts.iter()).fold(self.next, |at, _| self.uses.after[at]);
+        self.around.push(self.next..end);
+        let depth = self.around.len() - 1;
+        for stmt in &mut body.stmts {
+            self.around[depth].start = self.uses.after[self.next];
+            self.next += 1;
             if let StmtKind::Let { local, .. } = stmt.kind {
-                ends.insert(local);
+                self.ends.insert(local, depth);
             }
             if let StmtKind::Match {
                 subject,
@@ -124,8 +183,7 @@ impl Pass<'_> {
             {
                 let taken = subject
                     .whole_local()
-                    .filter(|local| ends.contains(local) && !self.locals[*local].changed)
-                    .filter(ended)
+                    .filter(|local| self.ended(*local) && !self.locals[*local].changed)
                     .and_then(|local| self.arms(arms, local, subject));
                 *consumed = taken.is_some();
                 if let Some(taken) = taken {
@@ -133,28 +191,40 @@ impl Pass<'_> {
                     *arms = taken;
                 }
             }
-            for value in statement_values_mut(stmt) {
+            for value in values_mut(stmt) {
                 clear(value);
-                expr_blocks_mut(value, &mut |block| self.block(block, FxHashSet::default()));
+                expr_blocks_mut(value, &mut |block| self.apart(block));
             }
             // A branch runs one time, so a local that the statements after it do not name can end in it.
             let repeats = matches!(
                 stmt.kind,
                 StmtKind::ForEach { .. } | StmtKind::ForRange { .. } | StmtKind::While { .. }
             );
-            let blocks = blocks_mut(stmt);
-            if blocks.is_empty() {
-                continue;
-            }
-            let last: FxHashSet<_> = if repeats {
-                FxHashSet::default()
-            } else {
-                ends.iter().copied().filter(ended).collect()
-            };
-            for block in blocks {
-                self.block(block, last.clone());
+            for block in blocks_mut(stmt) {
+                if repeats {
+                    self.apart(block);
+                } else {
+                    self.block(block);
+                }
             }
         }
+        self.around.pop();
+    }
+
+    /// A block in which no local from outside it ends.
+    fn apart(&mut self, body: &mut Block) {
+        let once = std::mem::replace(&mut self.once, self.around.len());
+        self.block(body);
+        self.once = once;
+    }
+
+    /// Whether the open statement holds the last use of `local`, which the function owns.
+    fn ended(&self, local: LocalId) -> bool {
+        (self.ends.get(&local)).is_some_and(|&from| {
+            from >= self.once
+                && (self.around.get(from..))
+                    .is_some_and(|blocks| !blocks.iter().any(|rest| self.uses.names(local, rest)))
+        })
     }
 
     fn arms(&mut self, arms: &[Arm], subject: LocalId, read: &Expr) -> Option<Vec<Arm>> {
@@ -187,12 +257,7 @@ impl Pass<'_> {
             }
             let (variant, parts) = match &mut arm.pattern {
                 Pattern::Wild => {
-                    if arm
-                        .body
-                        .stmts
-                        .iter_mut()
-                        .any(|stmt| mentions(stmt, subject))
-                    {
+                    if arm.body.stmts.iter().any(|stmt| names(stmt, subject)) {
                         return None;
                     }
                     continue;
@@ -237,7 +302,7 @@ impl Pass<'_> {
             moves |= payload.moves;
             let mut bound = payload.fields.into_iter().map(|(_, local)| {
                 local
-                    .filter(|local| arm.body.stmts.iter_mut().any(|stmt| mentions(stmt, *local)))
+                    .filter(|local| arm.body.stmts.iter().any(|stmt| names(stmt, *local)))
                     .map_or(Pattern::Wild, |local| Pattern::Bind {
                         local,
                         mark: (copied.iter().find(|(copied, _)| *copied == local))
@@ -255,7 +320,7 @@ impl Pass<'_> {
         {
             return None;
         }
-        for value in statement_values_mut(stmt) {
+        for value in values_mut(stmt) {
             self.value(value, payload)?;
         }
         for block in blocks_mut(stmt) {
@@ -393,37 +458,62 @@ fn clear(value: &mut Expr) {
     }
 }
 
-fn blocks_mut(stmt: &mut Stmt) -> Vec<&mut Block> {
+/// The expressions of a statement, with the guards of its arms.
+fn values_mut(stmt: &mut Stmt) -> Short<&mut Expr> {
+    if !matches!(stmt.kind, StmtKind::Match { .. }) {
+        return statement_values_mut(stmt);
+    }
+    let StmtKind::Match { subject, arms, .. } = &mut stmt.kind else {
+        unreachable!("tested above")
+    };
+    let guards = arms.iter_mut().filter_map(|arm| arm.guard.as_mut());
+    std::iter::once(subject).chain(guards).collect()
+}
+
+fn blocks_mut(stmt: &mut Stmt) -> Short<&mut Block> {
     match &mut stmt.kind {
         StmtKind::ForEach { body, .. }
         | StmtKind::ForRange { body, .. }
         | StmtKind::While { body, .. }
         | StmtKind::Scope(body)
-        | StmtKind::Labeled { body, .. } => vec![body],
-        StmtKind::If { then, els, .. } | StmtKind::NativeIf { then, els, .. } => vec![then, els],
+        | StmtKind::Labeled { body, .. } => Short::one(body),
+        StmtKind::If { then, els, .. } | StmtKind::NativeIf { then, els, .. } => {
+            Short::two(then, els)
+        }
         StmtKind::Match { arms, .. } => arms.iter_mut().map(|arm| &mut arm.body).collect(),
-        _ => Vec::new(),
+        _ => Short::default(),
     }
 }
 
-fn mentions(stmt: &mut Stmt, local: LocalId) -> bool {
+fn names(stmt: &Stmt, local: LocalId) -> bool {
     let mut found = false;
-    each_mention(stmt, &mut |named| found |= named == local);
+    walk_names(stmt, &mut |seen| {
+        found |= matches!(seen, Seen::Name(named) if named == local);
+    });
     found
 }
 
-fn each_mention(stmt: &mut Stmt, f: &mut dyn FnMut(LocalId)) {
-    fn root(place: &Place, f: &mut dyn FnMut(LocalId)) {
+/// What [`walk_names`] meets.
+pub(crate) enum Seen<'a> {
+    Start(&'a Stmt),
+    Name(LocalId),
+    End,
+}
+
+/// The names of locals in `stmt` and the statements inside it, reads and writes, in the order in which
+/// [`Pass::block`] visits them.
+pub(crate) fn walk_names(stmt: &Stmt, f: &mut dyn FnMut(Seen<'_>)) {
+    fn root(place: &Place, f: &mut dyn FnMut(Seen<'_>)) {
         if let Root::Local(local) = place.root {
-            f(local);
+            f(Seen::Name(local));
         }
     }
-    fn value(expr: &mut Expr, f: &mut dyn FnMut(LocalId)) {
+    fn value(expr: &Expr, f: &mut dyn FnMut(Seen<'_>)) {
         match &expr.kind {
             ExprKind::Use { place, .. } => root(place, f),
             ExprKind::Call(call) => {
                 if let Callee::Local(callee) = call.callee {
-                    f(callee);
+                    f(Seen::Name(callee));
                 }
                 for arg in &call.args {
                     if let Arg::Mut(place, _) = arg {
@@ -431,26 +521,33 @@ fn each_mention(stmt: &mut Stmt, f: &mut dyn FnMut(LocalId)) {
                     }
                 }
             }
+            ExprKind::Match { arms, .. } => {
+                for arm in arms {
+                    if let ArmValue::Leave(body) = &arm.value {
+                        body.stmts.iter().for_each(|stmt| walk_names(stmt, f));
+                    }
+                }
+            }
             _ => {}
         }
-        expr_blocks_mut(expr, &mut |block| {
-            for stmt in &mut block.stmts {
-                each_mention(stmt, f);
-            }
-        });
-        for child in children_mut(expr) {
+        for child in children(expr, true) {
             value(child, f);
         }
     }
+    f(Seen::Start(stmt));
     if let StmtKind::Assign { place, .. } = &stmt.kind {
         root(place, f);
     }
-    for expr in statement_values_mut(stmt) {
+    for expr in statement_values(stmt) {
         value(expr, f);
     }
-    for block in blocks_mut(stmt) {
-        for stmt in &mut block.stmts {
-            each_mention(stmt, f);
+    if let StmtKind::Match { arms, .. } = &stmt.kind {
+        for guard in arms.iter().filter_map(|arm| arm.guard.as_ref()) {
+            value(guard, f);
         }
     }
+    for block in child_blocks(stmt) {
+        block.stmts.iter().for_each(|stmt| walk_names(stmt, f));
+    }
+    f(Seen::End);
 }

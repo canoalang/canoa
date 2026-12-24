@@ -67,6 +67,20 @@ fn a_match_that_only_reads_or_whose_subject_lives_on_keeps_its_tests() {
     assert!(!code.contains("switch consume"), "{code}");
 }
 
+#[test]
+fn a_part_that_only_a_guard_reads_keeps_its_name() {
+    let code = swift(
+        "enum Shape { Many(parts: string[], k: int), None }\n\
+         fn keep(&all: string[][], shape: Shape, n: int) {\n  match (shape) {\n    .Many(parts, k) => {\n      \
+         all.push(parts)\n      match (n) {\n        1 if (k > 1) => { print(1) }\n        _ => { print(2) }\n      }\n    \
+         }\n    .None => {}\n  }\n}\n\
+         export fn main() {\n  let all: string[][] = []\n  keep(&all, .Many([\"a\"], 2), 1)\n  print(all)\n}\n",
+    );
+    has(&code, "switch consume shape {");
+    has(&code, "case .many(parts: let parts, k: let k):");
+    has(&code, "where k > 1");
+}
+
 const REDUCER: &str = "enum Action { Add(by: int), Name(text: string) }\n\
      type State = { names: string[], total: int }\n\
      fn apply(&state: State, action: Action) {\n  match (action) {\n    .Add(by) => {\n      state.total += by\n    }\n    \

@@ -1,0 +1,2 @@
+main.cn:7:16  copy  param-stored  a list of string  parts
+1 copy: param-stored 1
