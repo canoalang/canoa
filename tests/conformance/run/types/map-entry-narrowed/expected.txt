@@ -1,0 +1,5 @@
+{ name: "changed", tags: ["t"] }
+Map { "a": { name: "changed!", tags: ["t"] } } none
+3 0
+Map { "a": { name: "A", tags: ["more", "last"] } }
+Map { "a": { name: "state", tags: [] } } { items: Map { "a": { name: "A", tags: ["box"] } } }
