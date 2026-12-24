@@ -205,14 +205,6 @@ impl Printer<'_> {
         }
     }
 
-    /// Whether a lambda stands in the text where it is a value, and not among the functions of the module.
-    pub(super) fn inline(&self, func: &Func) -> bool {
-        matches!(func.name, Name::Made(canoa_ir::MadeName::Lambda { .. }))
-            && (*self.ty(func.result) == Type::Foreign
-                || (func.params.iter())
-                    .any(|param| *self.ty(func.locals[param.local].ty) == Type::Foreign))
-    }
-
     /// The text before and after a TypeScript value that becomes a Canoa value.
     fn conversion_call(&self, ty: TypeId) -> (String, &'static str) {
         let optional = match self.ty(ty) {

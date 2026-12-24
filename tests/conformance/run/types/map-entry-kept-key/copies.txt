@@ -1,0 +1,4 @@
+main.cn:5:37  copy  used-later  one string  name
+main.cn:10:9  copy  used-later  one string  key
+main.cn:14:25  copy  used-later  one string  key
+3 copies: used-later 3

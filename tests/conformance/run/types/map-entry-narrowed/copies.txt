@@ -1,0 +1,2 @@
+main.cn:14:30  copy  changes-while-viewed  each element: (string, Item)  own
+1 copy: changes-while-viewed 1

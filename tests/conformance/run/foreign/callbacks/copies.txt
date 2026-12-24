@@ -4,5 +4,4 @@ main.cn:49:28  copy  boundary  the arguments of (P) => int  total  [ts]
 main.cn:52:18  copy  boundary  one Ops  ops  [ts]
 main.cn:63:13  copy  param-stored  one string  prefix
 main.cn:96:50  copy  param-stored  one string  x
-main.cn:109:78  copy  param-stored  one T  x
-7 copies: used-later 1, param-stored 3, boundary 3
+6 copies: used-later 1, param-stored 2, boundary 3

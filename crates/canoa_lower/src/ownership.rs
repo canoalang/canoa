@@ -8,7 +8,9 @@ use canoa_ir::*;
 
 pub(crate) use effects::Effects;
 use effects::Table;
-use graph::{Choice, Graph, NodeId, Path, Ran, Seg, Shared, bindings};
+use graph::{
+    Choice, DefaultRead, Graph, Live, NodeId, Path, Ran, Seg, Shared, Walk, bindings, stored,
+};
 
 /// `known` has the effects of the functions of the source, by the facts.
 /// The result is the place of each binding that the pass replaced by the place it names (a forwarded view).
@@ -49,6 +51,10 @@ pub(crate) fn run(
                 .filter_map(|param| Some((param.local, take_overs.get(&(id, param.local))?)))
                 .collect(),
             guarded: FxHashSet::default(),
+            forwarded: FxHashMap::default(),
+            moved: FxHashSet::default(),
+            stored: FxHashSet::default(),
+            dying: Vec::new(),
             plan: Plan::default(),
         };
         pass.decide(body);
@@ -99,6 +105,14 @@ struct Pass<'a> {
     take_overs: FxHashMap<LocalId, &'a TakeOver>,
     /// The aliases of module state that Rust holds in a guard, and the views through them (section 9.8).
     guarded: FxHashSet<LocalId>,
+    /// The root that the text of each forwarded temporary starts at.
+    forwarded: FxHashMap<LocalId, Root>,
+    /// The locals that give their value, or a part of it, away.
+    moved: FxHashSet<LocalId>,
+    /// The locals with a part that a store takes, also through another name of it.
+    stored: FxHashSet<LocalId>,
+    /// The names of an entry of a map that nothing reads again, each with the node that declares it.
+    dying: Vec<(LocalId, NodeId, Path)>,
     plan: Plan,
 }
 
@@ -136,8 +150,10 @@ struct Plan {
     binds: FxHashMap<LocalId, BindMark>,
     /// The subjects whose value an arm takes over.
     consumed: FxHashSet<*const Expr>,
-    /// The statements whose value names a place and needs a copy.
-    named: FxHashMap<*const Stmt, CopyReason>,
+    /// The statements whose value names a place and needs a copy, and whether Rust reads it through a reference.
+    named: FxHashMap<*const Stmt, (CopyReason, LocalRepr)>,
+    /// The names of an entry of a map that are references in Rust (`LocalRepr::View`).
+    borrowed: FxHashSet<LocalId>,
     sites: Vec<CopySite>,
     /// W2 (section 10.2).
     warnings: Vec<canoa_base::Diagnostic>,
@@ -154,10 +170,15 @@ impl<'a> Pass<'a> {
                 | Choice::Named {
                     local: Some((local, _)),
                     ..
+                }
+                | Choice::Default {
+                    read: DefaultRead::Local(local, _),
+                    ..
                 } => Some(*local),
                 _ => None,
             })
             .collect();
+        self.stored = self.kept(&graph, &choices);
         // A loop over a value that nothing else holds takes its elements.
         let taken: Vec<_> = (graph.loops.iter())
             .filter(|(over, _)| !copied.contains(over))
@@ -186,6 +207,9 @@ impl<'a> Pass<'a> {
                     places,
                     node,
                 } => self.named(&mut graph, statement, local, value, &places, node),
+                Choice::Default { value, node, read } => {
+                    self.default(&mut graph, value, node, &read);
+                }
                 Choice::Match { subject, arms } => self.matched(&mut graph, subject, &arms),
                 Choice::Consume {
                     call,
@@ -193,8 +217,172 @@ impl<'a> Pass<'a> {
                     node,
                 } => self.consume(&mut graph, call, receiver, node),
                 Choice::Waited { call, node } => self.waited(&mut graph, call, node),
+                Choice::Listed {
+                    call,
+                    node,
+                    variable,
+                    walk,
+                } => self.listed(&mut graph, call, node, variable, walk),
             }
         }
+        // An entry that moved out of its name is a value of its own.
+        for (local, declared, path) in std::mem::take(&mut self.dying) {
+            let consumed = graph.loops.contains_key(&local);
+            if !consumed
+                && !graph.taken[local.index()]
+                && !graph.changed[local.index()]
+                && !self.moved.contains(&local)
+                && (graph.unstable(&path, Shared::No, &graph.range(local, declared))).is_none()
+            {
+                self.plan.borrowed.insert(local);
+            }
+        }
+    }
+
+    /// The locals that something takes a part of: a store, a move or a capture, also through a later name.
+    fn kept(&self, graph: &Graph<'_>, choices: &[Choice<'_>]) -> FxHashSet<LocalId> {
+        let mut kept = FxHashSet::default();
+        let mut keep = |path: &Path| {
+            if let Root::Local(local) = graph.resolve(path).root {
+                kept.insert(local);
+            }
+        };
+        for (at, _) in graph.taken.iter().enumerate().filter(|(_, taken)| **taken) {
+            keep(&Path::local(LocalId(at as u32)));
+        }
+        for choice in choices {
+            match choice {
+                Choice::Store { value, .. } => keep(&Path::of(place(value))),
+                Choice::Consume { receiver, .. } => keep(&Path::of(place(receiver))),
+                Choice::Named {
+                    local: None,
+                    places,
+                    ..
+                } => places.iter().for_each(&mut keep),
+                Choice::Match { arms, .. } => {
+                    for (pattern, _) in arms {
+                        let mut names = Vec::new();
+                        bindings(pattern, &mut Vec::new(), &mut names);
+                        (names
+                            .iter()
+                            .filter(|(local, _)| graph.changed[local.index()]))
+                        .for_each(|(local, _)| keep(&Path::local(*local)));
+                    }
+                }
+                _ => {}
+            }
+        }
+        // A name comes after the names that its place starts at.
+        for choice in choices.iter().rev() {
+            let (local, places) = match choice {
+                Choice::Binding { local, init, .. } => (local, vec![Path::of(place(init))]),
+                Choice::Named {
+                    local: Some((local, _)),
+                    places,
+                    ..
+                } => (local, places.clone()),
+                Choice::Default {
+                    value,
+                    read: DefaultRead::Local(local, _),
+                    ..
+                } => (local, vec![Path::of(place(value))]),
+                _ => continue,
+            };
+            if kept.contains(local) || graph.changed[local.index()] {
+                kept.extend(
+                    places
+                        .iter()
+                        .filter_map(|path| match graph.resolve(path).root {
+                            Root::Local(local) => Some(local),
+                            Root::State(_) => None,
+                        }),
+                );
+            }
+        }
+        kept
+    }
+
+    /// The operand of `x ?? d`: the value is another name of the place of `x`, or of the default, when it is only
+    /// read (section 9.8).
+    fn default(&mut self, graph: &mut Graph<'_>, value: &Expr, node: NodeId, read: &DefaultRead) {
+        let raw = Path::of(place(value));
+        let path = graph.resolve(&raw);
+        let kind = self.part(graph, path.root, value.ty);
+        let handle = self.ir.classes[value.ty] == TypeClass::Handle;
+        let mut reason = None;
+        if !handle && !(movable(kind, &path) && self.dies(graph, node, &path)) {
+            let range = match read {
+                DefaultRead::Local(local, _)
+                    if self.stored.contains(local) || graph.changed[local.index()] =>
+                {
+                    None
+                }
+                DefaultRead::Local(local, declared) => Some(graph.range(*local, *declared)),
+                DefaultRead::Call(call) => Some(vec![Live {
+                    nodes: node + 1..call + 1,
+                    last: None,
+                }]),
+            };
+            if let Some(range) = range {
+                let unstable = graph.unstable(&path, kind.shared(), &range);
+                if unstable.is_none() {
+                    let whole = path.clone().with([Seg::Unwrap(true)]);
+                    self.mark(graph, value, node, path, (StoreMark::Alias, None));
+                    if let DefaultRead::Local(local, declared) = *read {
+                        if let Some(over) = graph.loops.get(&local) {
+                            self.plan.views.insert(over.stmt);
+                        }
+                        if self.lends(graph, local, declared, raw.root, &whole, kind) {
+                            self.plan.borrowed.insert(local);
+                        }
+                        graph.view(local, whole);
+                    }
+                    return;
+                }
+                reason = unstable.map(|(reason, at)| (reason, Some(at)));
+            }
+        }
+        if let DefaultRead::Local(local, _) = read
+            && let Some(over) = graph.loops.get(local)
+        {
+            let variable = over.variable;
+            graph.own(variable);
+        }
+        let mark = self.store(graph, node, &path, value, reason);
+        self.mark(graph, value, node, path, mark);
+    }
+
+    /// Whether Rust can hold a reference to `path` in `local`, whose value starts at the name `root`. Rust reads
+    /// module state through a guard, which lives as the guard of an alias does (section 9.8), and a local cell
+    /// through a borrow that ends with the statement.
+    fn lends(
+        &mut self,
+        graph: &Graph<'_>,
+        local: LocalId,
+        declared: NodeId,
+        root: Root,
+        path: &Path,
+        kind: Kind,
+    ) -> bool {
+        if let Kind::Shared(Shared::Cell(_)) = kind {
+            return false;
+        }
+        let guarded = match root {
+            Root::Local(root) => match self.forwarded.get(&root) {
+                Some(Root::State(_)) => true,
+                Some(Root::Local(root)) => self.guarded.contains(root),
+                None => self.guarded.contains(&root),
+            },
+            Root::State(_) => true,
+        };
+        if guarded {
+            let held = [graph.held(local, declared)];
+            if graph.unstable(path, kind.shared(), &held).is_some() {
+                return false;
+            }
+            self.guarded.insert(local);
+        }
+        true
     }
 
     fn kind(&self, root: Root) -> Kind {
@@ -294,6 +482,12 @@ impl<'a> Pass<'a> {
                 match view {
                     View::Forward | View::Append => {
                         self.plan.forwards.insert(local, None);
+                        let root = place(init).root;
+                        let from = match root {
+                            Root::Local(root) => self.forwarded.get(&root).copied(),
+                            Root::State(_) => None,
+                        };
+                        self.forwarded.insert(local, from.unwrap_or(root));
                         if let View::Append = view {
                             self.plan.firsts.insert(local);
                         }
@@ -356,6 +550,7 @@ impl<'a> Pass<'a> {
             _ => None,
         };
         let mut reason = (CopyReason::CannotMove, None);
+        let mut repr = LocalRepr::Plain;
         let whole = place.clone();
         if let Some(path) = place {
             let kind = self.part(graph, path.root, value.ty);
@@ -363,6 +558,11 @@ impl<'a> Pass<'a> {
                 // Nothing else holds the value.
                 if let Some((_, variable)) = over {
                     graph.own(variable);
+                }
+                if let Some((local, declared)) = local
+                    && value.is_entry()
+                {
+                    self.dying.push((local, declared, path));
                 }
                 return;
             }
@@ -377,8 +577,17 @@ impl<'a> Pass<'a> {
                     if let Some((statement, _)) = over {
                         self.plan.views.insert(statement);
                     }
+                    if value.is_entry()
+                        && self.lends(graph, local, declared, places[0].root, &path, kind)
+                    {
+                        self.plan.borrowed.insert(local);
+                    }
                     return graph.view(local, path);
                 }
+            }
+            // A write of the statement would meet the guard of a shared map.
+            if value.is_entry() && !matches!(kind, Kind::Shared(_) | Kind::Fixed) {
+                repr = LocalRepr::View;
             }
             reason = self.reason(kind, &path, unstable.map(|(why, at)| (why, Some(at))));
         }
@@ -401,7 +610,7 @@ impl<'a> Pass<'a> {
         );
         self.plan
             .named
-            .insert(std::ptr::from_ref(statement), reason.0);
+            .insert(std::ptr::from_ref(statement), (reason.0, repr));
     }
 
     /// Rust reads the root through a guard, so no name of a part of it outlives a statement.
@@ -601,6 +810,9 @@ impl<'a> Pass<'a> {
                     what,
                 },
             );
+        }
+        if let (StoreMark::Move, Root::Local(local)) = (mark, path.root) {
+            self.moved.insert(local);
         }
         // A move takes the value from its owner, not from another name of it.
         let from =
@@ -853,6 +1065,62 @@ impl<'a> Pass<'a> {
         );
     }
 
+    /// A loop over a map walks a listing that names the values of the map, so it copies them when one may change in
+    /// place before the loop ends (section 9.8).
+    fn listed(
+        &mut self,
+        graph: &mut Graph<'_>,
+        call: &Expr,
+        node: NodeId,
+        (variable, round): (LocalId, NodeId),
+        walk: Walk,
+    ) {
+        let Type::Array(entry) = self.ir.types[call.ty] else {
+            return;
+        };
+        let ExprKind::Call(listing) = &call.kind else {
+            return;
+        };
+        let Some(Arg::Value(map)) = listing.args.first() else {
+            return;
+        };
+        let (Type::Map(..), ExprKind::Use { place, .. }) = (&self.ir.types[map.ty], &map.kind)
+        else {
+            return;
+        };
+        if !self.ir.needs_value_copy(entry) {
+            return;
+        }
+        let path = graph.resolve(&Path::of(place));
+        let shared = self.kind(path.root).shared();
+        // The names of a round live to their last use, also in a round that leaves the loop.
+        let mut range = graph.range(variable, round);
+        match walk {
+            Walk::Local(local, declared) => range.extend(graph.range(local, declared)),
+            Walk::Nodes(nodes) => range.push(Live { nodes, last: None }),
+        }
+        let Some((reason, witness)) = graph.entry_changes(&path, shared, &range) else {
+            return;
+        };
+        let what = format!(
+            "each element: {}",
+            self.ir.source_type(entry, self.type_params)
+        );
+        self.site(
+            graph,
+            Copied {
+                origin: map.origin,
+                ty: entry,
+                reason,
+                witness: Some(witness),
+                path: &path,
+                node,
+                view: Some(variable),
+                what: Some(what),
+            },
+        );
+    }
+
     /// The result of a task never moves: another holder can await it again (section 9.14).
     fn waited(&mut self, graph: &mut Graph<'_>, call: &Expr, node: NodeId) {
         let ExprKind::Call(waited) = &call.kind else {
@@ -924,6 +1192,10 @@ impl<'a> Pass<'a> {
             {
                 self.plan.binds.insert(local, BindMark::Moved);
                 self.plan.consumed.insert(std::ptr::from_ref(subject));
+                self.moved.extend(match whole.root {
+                    Root::Local(local) => Some(local),
+                    Root::State(_) => None,
+                });
                 continue;
             }
             for (local, segs) in names {
@@ -1025,7 +1297,7 @@ impl Apply<'_> {
                 }
                 continue;
             }
-            if let Some(reason) = copy {
+            if let Some((reason, repr)) = copy {
                 let (StmtKind::Let {
                     init: Some(value), ..
                 }
@@ -1034,7 +1306,7 @@ impl Apply<'_> {
                 else {
                     unreachable!("a statement that keeps a value")
                 };
-                stmts.push(self.copied(value, reason));
+                stmts.push(self.copied(value, reason, repr));
             }
             stmts.push(statement);
         }
@@ -1042,7 +1314,7 @@ impl Apply<'_> {
     }
 
     /// Gives the value a name, and puts a copy of that name in its place.
-    fn copied(&mut self, value: &mut Expr, reason: CopyReason) -> Stmt {
+    fn copied(&mut self, value: &mut Expr, reason: CopyReason, repr: LocalRepr) -> Stmt {
         let origin = Origin::Made(crate::legalize::span(value.origin));
         let local = self.locals.push(Local {
             name: Name::Temp {
@@ -1051,7 +1323,7 @@ impl Apply<'_> {
             },
             ty: value.ty,
             kind: LocalKind::Temp,
-            repr: LocalRepr::Plain,
+            repr,
             changed: false,
             unused: false,
             counter: None,
@@ -1090,9 +1362,12 @@ impl Apply<'_> {
                 init: Some(init),
             } => {
                 if let Some(place) = self.plan.forwards.get_mut(local)
-                    && let ExprKind::Use { place: source, .. } = &init.kind
+                    && let ExprKind::Use { place: source, .. } = &stored(init).kind
                 {
                     *place = Some(source.clone());
+                }
+                if self.plan.borrowed.contains(local) {
+                    self.locals[*local].repr = LocalRepr::View;
                 }
             }
             StmtKind::ForEach { kind, body, .. } => {

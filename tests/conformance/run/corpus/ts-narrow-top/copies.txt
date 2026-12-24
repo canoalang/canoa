@@ -1,4 +1,3 @@
-main.cn:25:16  copy  cannot-move  one User?  current
 main.cn:43:12  copy  cannot-move  one string  user.name
 main.cn:56:24  copy  cannot-move  one string  current?.name
-3 copies: cannot-move 3
+2 copies: cannot-move 2

@@ -1,4 +1,4 @@
-main.cn:4:16  copy  cannot-move  one T  a
+main.cn:4:16  copy  changes-while-viewed  one T  a
 main.cn:5:7  copy  cannot-move  one T  b
 main.cn:17:14  copy  used-later  one string  key
 main.cn:46:23  copy  changes-while-viewed  a list of int  values
@@ -7,4 +7,4 @@ main.cn:63:16  copy  changes-while-viewed  one Todo  todo
 main.cn:131:9  copy  copy-in-out  a list of Todo  board
 main.cn:132:9  copy  copy-in-out  a list of Todo  board
 shapes.cn:10:15  copy  changes-while-viewed  one string  todo.title
-9 copies: used-later 1, cannot-move 2, changes-while-viewed 4, copy-in-out 2
+9 copies: used-later 1, cannot-move 1, changes-while-viewed 5, copy-in-out 2

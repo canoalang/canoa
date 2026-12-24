@@ -1,10 +1,5 @@
-main.cn:14:31  copy  param-stored  one T  value
 main.cn:14:56  copy  param-stored  one T  value
 main.cn:17:17  copy  param-stored  one T  value
-main.cn:21:41  copy  param-stored  one B  b
-main.cn:21:44  copy  param-stored  one A  a
 main.cn:24:42  copy  param-stored  one B  b
-main.cn:27:45  copy  param-stored  one T  value
 other.cn:4:26  copy  param-stored  one T  value
-other.cn:4:43  copy  param-stored  one T  value
-9 copies: param-stored 9
+4 copies: param-stored 4

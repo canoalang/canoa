@@ -2521,7 +2521,7 @@ The names of a printed closure are made names with the reserved prefix (`cn_v`, 
 | 189 | `map.construct` | `cn_rt::CnMap::<K, V>::new()` |
 | 190 | `map.construct.entries` | `cn_rt::CnMap::from_entries(entries)` |
 | 191 | `map.size` | `m.len() as i64` |
-| 192 | `map.get` | `m.get(&k)`; `m.get(k)` for a `&str` key (a view; section 4.2 for `Map<K, V?>`) |
+| 192 | `map.get` | a view: `m.view(&k)`, an `Option` of the read-only form, in a local with `LocalRepr::View` and where the read needs no owner (section 4.2 for `Map<K, V?>`); a copy of the value, `m.get(&k)`, elsewhere |
 | 193 | `map.set` | `m.insert(k, v)` with an owned key; `m.entry(k).set(v)` with a borrowed key; `{ let mut cn_e = m.entry(k); cn_e.set(<value of cn_e.get()>) }` for `m.set(k, E[m.get(k)])` |
 | 194 | `map.delete` | `m.remove(&k).is_some()`; `m.remove(&k);` when the result is dropped |
 | 195 | `map.clear` | `m.clear()` |

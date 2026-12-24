@@ -1,6 +1,3 @@
 main.cn:8:16  copy  param-stored  one T  (value: T) => value == wanted
-main.cn:8:30  copy  param-stored  one T  value
-main.cn:8:39  copy  param-stored  one T  wanted
 main.cn:9:17  copy  param-stored  each kept element: T  values
-main.cn:9:67  copy  param-stored  one T  value
-5 copies: param-stored 5
+2 copies: param-stored 2

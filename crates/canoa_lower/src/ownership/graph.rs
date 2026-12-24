@@ -75,6 +75,12 @@ impl Path {
             .filter(|seg| !matches!(seg, Seg::Unwrap(_) | Seg::Cell))
             .map(|seg| if seg.is_index() { Seg::Index } else { *seg })
     }
+    /// How many steps of the path name a part. An unwrap and a cell name the same storage.
+    fn names(&self) -> usize {
+        (self.segs.iter())
+            .filter(|seg| !matches!(seg, Seg::Unwrap(_) | Seg::Cell))
+            .count()
+    }
     /// One place holds the other, or they share an element access.
     pub fn overlaps(&self, other: &Path) -> bool {
         self.root == other.root && self.cut().zip(other.cut()).all(|(a, b)| a == b)
@@ -248,6 +254,12 @@ pub(super) enum Choice<'a> {
     },
     /// A store of a place elsewhere.
     Store { value: &'a Expr, node: NodeId },
+    /// `x ?? d` with a default that names no place, bound to a name or read by a call: the operand `x`.
+    Default {
+        value: &'a Expr,
+        node: NodeId,
+        read: DefaultRead,
+    },
     /// A statement that keeps a value which still names places, as the result of `map.get` does.
     Named {
         statement: &'a Stmt,
@@ -270,6 +282,30 @@ pub(super) enum Choice<'a> {
     },
     /// The result of a task: `await t` or `Task.all` (section 9.14).
     Waited { call: &'a Expr, node: NodeId },
+    /// A loop over the entries of a map, listed by `call`.
+    Listed {
+        call: &'a Expr,
+        node: NodeId,
+        /// The variable of the loop, with the node that declares it in each round.
+        variable: (LocalId, NodeId),
+        walk: Walk,
+    },
+}
+
+/// Where a loop still reads its listing.
+pub(super) enum Walk {
+    /// While the local that holds it lives, with the node that declares it.
+    Local(LocalId, NodeId),
+    /// In the nodes of the loop.
+    Nodes(std::ops::Range<NodeId>),
+}
+
+/// Who reads the value of an `x ?? d`.
+pub(super) enum DefaultRead {
+    /// A binding, with the node that declares it.
+    Local(LocalId, NodeId),
+    /// A call that only reads it: its node.
+    Call(NodeId),
 }
 
 /// A loop over a local that holds a copy of the collection.
@@ -302,6 +338,11 @@ pub(super) struct Graph<'a> {
     /// The locals that hold a listing which lowering makes (`made_listing`), and the variables of the loops over
     /// one. The listing copies nothing, so a part that they name still stands in the map.
     pub listed: FxHashSet<LocalId>,
+    /// The listing of a map that each local holds, with its node and the one that declares the local.
+    listings: FxHashMap<LocalId, (&'a Expr, NodeId, NodeId)>,
+    /// The locals of each loop over a map, its listing and its variable, with the place of the map. They name values
+    /// of the map, so the map stays while one is live.
+    walked: Vec<(LocalId, Path)>,
     /// The nodes that name each root, in order.
     mentions: FxHashMap<Root, Vec<NodeId>>,
     /// The nodes that assign or change each root in place, in order.
@@ -383,6 +424,8 @@ impl<'a> Graph<'a> {
                 spans: Vec::new(),
                 loops: FxHashMap::default(),
                 listed: FxHashSet::default(),
+                listings: FxHashMap::default(),
+                walked: Vec::new(),
                 mentions: FxHashMap::default(),
                 changes: FxHashMap::default(),
                 reached: FxHashMap::default(),
@@ -547,7 +590,15 @@ impl<'a> Graph<'a> {
 
     /// A node that reads `place` after `node`, before it gets a new value.
     pub fn live_at(&mut self, node: NodeId, place: &Path) -> Option<NodeId> {
-        self.live_outside(node, place, 0..0)
+        let read = self.live_outside(node, place, 0..0);
+        if read.is_some() || self.walked.is_empty() {
+            return read;
+        }
+        let names: Vec<_> = (self.walked.iter())
+            .filter(|(_, map)| self.resolve(map).overlaps(place))
+            .map(|(name, _)| Path::local(*name))
+            .collect();
+        names.iter().find_map(|name| self.live_at(node, name))
     }
 
     /// A node outside `skip` that reads `place` after `node`, before it gets a new value.
@@ -699,21 +750,59 @@ impl<'a> Graph<'a> {
         if let Some(at) = direct {
             return Some((CopyReason::ChangesWhileViewed, at));
         }
+        self.called(shared, range)
+    }
+
+    /// The node of `range` that may change the variable `shared` without a name for it.
+    fn called(&self, shared: Shared, range: &[Live]) -> Option<(CopyReason, NodeId)> {
         if shared == Shared::No {
             return None;
         }
         let called = range.iter().find_map(|live| {
-            inside(&self.wild, live, &mut |at| {
-                let effects = self.nodes.effects(at).expect("a node with effects");
-                effects.wild
-                    || match shared {
-                        Shared::No => false,
-                        Shared::State(state) => effects.writes.contains(&state),
-                        Shared::Cell(cell) => effects.cells.contains(&cell),
-                    }
-            })
+            let first = self.wild.partition_point(|&at| at < live.nodes.start);
+            (self.wild[first..].iter())
+                .take_while(|&&at| at < live.nodes.end)
+                .find(|&&at| {
+                    let effects = self.nodes.effects(at).expect("a node with effects");
+                    effects.wild
+                        || match shared {
+                            Shared::No => false,
+                            Shared::State(state) => effects.writes.contains(&state),
+                            Shared::Cell(cell) => effects.cells.contains(&cell),
+                        }
+                })
         });
-        called.map(|at| (CopyReason::SharedAcrossCall, at))
+        called.map(|&at| (CopyReason::SharedAcrossCall, at))
+    }
+
+    /// Why the entries of the map at `map` may change in place over `range`, with the node that changes them. A call
+    /// that sets, deletes or clears entries, and an assignment of a whole entry, leave the old values alone.
+    pub fn entry_changes(
+        &self,
+        map: &Path,
+        shared: Shared,
+        range: &[Live],
+    ) -> Option<(CopyReason, NodeId)> {
+        let below = |path: &Path, entry: usize| {
+            let path = self.resolve(path);
+            path.overlaps(map) && path.names() > map.names() + entry
+        };
+        let changes = self.changes.get(&map.root).map_or(&[][..], Vec::as_slice);
+        let direct = (range.iter())
+            .flat_map(|live| changes.iter().filter(|at| live.nodes.contains(at)))
+            .find(|&&at| {
+                let node = self.nodes.get(at);
+                // A prelude call changes the collection that it names, and no value inside it.
+                let named = usize::from(self.ran.get(&at) == Some(&Ran::Other));
+                node.changes.iter().any(|path| match named {
+                    0 => self.resolve(path).overlaps(map),
+                    _ => below(path, 0),
+                }) || node.assigns.iter().any(|path| below(path, 1))
+            });
+        match direct {
+            Some(&at) => Some((CopyReason::ChangesWhileViewed, at)),
+            None => self.called(shared, range),
+        }
     }
 
     /// Whether the statement of `node` assigns `place` next, and no code of the program runs before that.
@@ -931,13 +1020,16 @@ impl<'a> Builder<'a, '_> {
                     declares: vec![*local],
                     ..Node::default()
                 });
+                if self.lists(init) && matches!(init.kind, ExprKind::Call(_)) {
+                    (self.graph.listings).insert(*local, (init, node, declared));
+                }
                 self.named(statement, Some((*local, declared)), init, held, node);
                 // The choice of the store is the one of the binding.
                 if let [.., Choice::Store { value, node }] = self.graph.choices.as_slice()
                     && self.graph.choices.len() == before + 1
-                    && std::ptr::eq(*value, init)
+                    && std::ptr::eq(*value, stored(init))
                 {
-                    let node = *node;
+                    let (init, node) = (*value, *node);
                     self.graph.choices[before] = Choice::Binding {
                         local: *local,
                         init,
@@ -945,6 +1037,7 @@ impl<'a> Builder<'a, '_> {
                         declared,
                     };
                 }
+                self.default(init, before, DefaultRead::Local(*local, declared));
             }
             StmtKind::Assign {
                 place, op, value, ..
@@ -1082,6 +1175,8 @@ impl<'a> Builder<'a, '_> {
                         self.graph.loops.insert(root, over);
                     }
                 }
+                let start = self.graph.nodes.len();
+                let mut round = start;
                 self.looped(
                     *label,
                     // Each round reads the collection.
@@ -1089,13 +1184,47 @@ impl<'a> Builder<'a, '_> {
                         this.node(node);
                     },
                     |this| {
-                        this.node(Node {
+                        round = this.node(Node {
                             declares: vec![*local],
                             ..Node::default()
                         });
                         this.block(body);
                     },
                 );
+                let listing = match &over.kind {
+                    ExprKind::Call(_) if self.lists(over) => {
+                        let nodes = start..self.graph.nodes.len();
+                        Some((over, start, Walk::Nodes(nodes)))
+                    }
+                    ExprKind::Use { place, .. } => match place.root {
+                        Root::Local(held) => {
+                            (self.graph.listings.get(&held)).map(|&(call, node, declared)| {
+                                (call, node, Walk::Local(held, declared))
+                            })
+                        }
+                        Root::State(_) => None,
+                    },
+                    _ => None,
+                };
+                if let Some((call, node, walk)) = listing {
+                    if let ExprKind::Call(listing) = &call.kind
+                        && let Some(Arg::Value(map)) = listing.args.first()
+                        && let ExprKind::Use { place, .. } = &map.kind
+                    {
+                        let held = match walk {
+                            Walk::Local(held, _) => Some(held),
+                            Walk::Nodes(_) => None,
+                        };
+                        let names = held.into_iter().chain([*local]);
+                        (self.graph.walked).extend(names.map(|name| (name, Path::of(place))));
+                    }
+                    self.graph.choices.push(Choice::Listed {
+                        call,
+                        node,
+                        variable: (*local, round),
+                        walk,
+                    });
+                }
             }
             StmtKind::Return(value) => {
                 if let Some(value) = value {
@@ -1121,6 +1250,20 @@ impl<'a> Builder<'a, '_> {
                 matches!(place.root, Root::Local(local) if place.steps.is_empty() && self.graph.listed.contains(&local))
             }
             _ => false,
+        }
+    }
+
+    /// The choice of the operand of an `x ?? d` whose value `read` only looks at. The choices from `before` on are
+    /// those of the value and of what follows it.
+    fn default(&mut self, value: &'a Expr, before: usize, read: DefaultRead) {
+        if let ExprKind::Coalesce(left, right) = &value.kind
+            && (matches!(right.kind, ExprKind::Lit(_) | ExprKind::Exit(_))
+                || matches!(&right.kind, ExprKind::Array(parts) if parts.is_empty()))
+            && let Some(choice) = (self.graph.choices[before..].iter_mut())
+                .find(|choice| matches!(choice, Choice::Store { value, .. } if std::ptr::eq(*value, stored(left))))
+            && let Choice::Store { value, node } = *choice
+        {
+            *choice = Choice::Default { value, node, read };
         }
     }
 
@@ -1573,9 +1716,16 @@ impl<'a> Builder<'a, '_> {
         let mut changes = Vec::new();
         let mut lent = Vec::new();
         let mut effects = Effects::default();
+        let mut read = Vec::new();
         let (receiver, params) = match call.callee {
             Callee::Intrinsic(key) => (info(key).receiver, info(key).params),
             _ => (false, &[][..]),
+        };
+        // A call that takes parts of its receiver over, or gives a view of it, keeps a value of its own.
+        let reads = match call.callee {
+            Callee::Intrinsic(key) => !info(key).consuming && !info(key).view_result,
+            Callee::Fn(_) => true,
+            _ => false,
         };
         for (index, arg) in call.args.iter().enumerate() {
             let param = match (receiver, index) {
@@ -1590,6 +1740,9 @@ impl<'a> Builder<'a, '_> {
                     self.passed(value, &mut effects);
                 }
                 Arg::Value(value) => {
+                    if reads {
+                        read.push((value, self.graph.choices.len()));
+                    }
                     held.extend(self.value(value));
                     self.passed(value, &mut effects);
                 }
@@ -1639,11 +1792,28 @@ impl<'a> Builder<'a, '_> {
             ..Node::default()
         });
         self.graph.ran.insert(node, ran);
+        for (value, before) in read {
+            self.default(value, before, DefaultRead::Call(node));
+        }
         for local in lent {
             self.graph.lent.insert(local, node);
         }
         held
     }
+}
+
+/// The place read under a store: a store of a value of a type parameter goes through the copy function of `T`.
+pub(super) fn stored(value: &Expr) -> &Expr {
+    if let ExprKind::Call(call) = &value.kind
+        && let Callee::Hidden {
+            kind: DerivedKind::Copy,
+            ..
+        } = call.callee
+        && let [Arg::Value(inner)] = call.args.as_slice()
+    {
+        return inner;
+    }
+    value
 }
 
 /// The names that a pattern binds, each with its path in the matched value.

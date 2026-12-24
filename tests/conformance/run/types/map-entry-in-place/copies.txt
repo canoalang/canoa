@@ -3,9 +3,9 @@ main.cn:20:28  copy  param-stored  one string  key
 main.cn:21:20  copy  param-stored  one T  value
 main.cn:26:98  copy  cannot-move  one string  self.name
 main.cn:38:18  copy  changes-while-viewed  a list of int  numbers.get("a")!
-main.cn:63:27  copy  cannot-move  one string  items.get(1)!.name
+main.cn:63:27  copy  changes-while-viewed  one string  items.get(1)!.name
 main.cn:64:30  copy  cannot-move  one string  items.get(id)!.name
 main.cn:65:11  copy  cannot-move  one Item?  items
 main.cn:68:3  copy  cannot-move  one Item?  items
 main.cn:69:16  copy  changes-while-viewed  one Item  items.get(2)!
-10 copies: cannot-move 5, changes-while-viewed 2, param-stored 3
+10 copies: cannot-move 4, changes-while-viewed 3, param-stored 3

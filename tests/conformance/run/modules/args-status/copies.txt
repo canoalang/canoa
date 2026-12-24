@@ -1,2 +1,1 @@
-main.canoa:3:9  copy  param-stored  one string?  args.at(0)
-1 copy: param-stored 1
+0 copies

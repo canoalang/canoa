@@ -1,0 +1,39 @@
+// The place `m.get(k)!` of an optional map that a test made a map (TYP5).
+type Item = { name: string, tags: string[] }
+type Box = { items: Map<string, Item>? }
+
+let state: Map<string, Item>? = null
+let box: Box = { items: null }
+
+fn made(): Map<string, Item>? { return Map([["a", { name: "A", tags: [] }]]) }
+fn change(m: Map<string, Item>?): string {
+  let own = m
+  if (own == null) { return "none" }
+  own.get("a")!.name = "changed"
+  own.get("a")!.tags.push("t")
+  for (const [name, item] of own) { own.get(name)!.name += "!"; print(item) }
+  return `${own}`
+}
+fn numbers(m: Map<string, int>?): int {
+  let own = m
+  if (own != null) { own.get("n")! += 2; return own.get("n")! }
+  return 0
+}
+fn shared(): string {
+  let own = made()
+  const more = () => { if (own != null) { own.get("a")!.tags.push("more") } }
+  more()
+  if (own != null) { own.get("a")!.tags.push("last") }
+  return `${own}`
+}
+
+export fn main() {
+  print(`${change(made())} ${change(null)}`)
+  print(`${numbers(Map([["n", 1]]))} ${numbers(null)}`)
+  print(shared())
+  state = made()
+  if (state != null) { state.get("a")!.name = "state" }
+  box.items = made()
+  if (box.items != null) { box.items.get("a")!.tags.push("box") }
+  print(`${state} ${box}`)
+}

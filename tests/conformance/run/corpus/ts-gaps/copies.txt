@@ -1,2 +1,1 @@
-main.cn:49:17  copy  cannot-move  one string?  names.get(1)
-1 copy: cannot-move 1
+0 copies

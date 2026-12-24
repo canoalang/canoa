@@ -3380,7 +3380,7 @@ impl<'a, 'b> Visitor<'a, 'b> {
     /// not move (values-and-ownership, section 7.7). The IR keeps no mark on a call, so its entry has the type of
     /// the parts and a source inside the call; `Unproved` stands for the reason that the pass chose.
     fn prelude_copy(&mut self, key: Intrinsic, receiver: Option<&Expr>, e: &Expr) {
-        if !self.ir.options.ownership || !info(key).consuming || made_listing(key, e.origin) {
+        if !self.ir.options.ownership || !info(key).consuming {
             return;
         }
         let Some(receiver) = receiver else {
@@ -3404,6 +3404,10 @@ impl<'a, 'b> Visitor<'a, 'b> {
                 self.ir.classes[stored],
                 TypeClass::Plain | TypeClass::Handle
             )
+            // The listing of a loop copies its parts only where the pass recorded it (section 9.8).
+            && (!made_listing(key, e.origin)
+                || (self.ir.copies.iter())
+                    .any(|site| (site.origin, site.ty) == (receiver.origin, stored)))
         {
             self.copies
                 .push((e.origin, stored, Some(CopyReason::Unproved)));

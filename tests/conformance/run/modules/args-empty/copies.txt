@@ -1,3 +1,2 @@
-main.cn:3:11  copy  cannot-move  one string?  args.at(0)
 main.cn:4:14  copy  used-later  a list of string  args
-2 copies: used-later 1, cannot-move 1
+1 copy: used-later 1

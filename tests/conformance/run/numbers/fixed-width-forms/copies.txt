@@ -1,9 +1,3 @@
-main.cn:18:10  copy  param-stored  one T  a
-main.cn:18:14  copy  param-stored  one T  b
 main.cn:18:18  copy  param-stored  one T  a
 main.cn:18:22  copy  param-stored  one T  b
-main.cn:22:10  copy  param-stored  one T  a
-main.cn:22:15  copy  param-stored  one T  b
-main.cn:126:12  copy  cannot-move  one string?  names.get(wide)
-main.cn:126:38  copy  cannot-move  one string?  names.get(1)
-8 copies: cannot-move 2, param-stored 6
+2 copies: param-stored 2

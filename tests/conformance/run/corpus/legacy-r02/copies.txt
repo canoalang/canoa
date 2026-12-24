@@ -1,4 +1,2 @@
 main.cn:20:43  copy  param-stored  one string  x
-main.cn:29:26  copy  param-stored  one string?  name
-main.cn:29:42  copy  param-stored  one string?  punct
-3 copies: param-stored 3
+1 copy: param-stored 1

@@ -1,0 +1,45 @@
+// A name of a map entry that lives over an `await` keeps its value when another task changes the map (VAL4).
+type Doc = { title: string, tags: string[] }
+
+let docs: Map<string, Doc> = Map([["a", { title: "one", tags: ["x"] }]])
+let lists: Map<string, int[]> = Map([["n", [1, 2, 3]]])
+
+async fn change(name: string): int {
+  docs.get(name)!.tags.push("late")
+  docs.get(name)!.title += "!"
+  lists.get("n")!.push(9)
+  return lists.get("n")!.length
+}
+async fn size(xs: int[]): int { return xs.length }
+async fn wait(n: int): int { return n }
+
+async fn overWait() {
+  const doc = docs.get("a")!
+  const list = lists.get("n") ?? []
+  const n = await spawn change("a")
+  print(`${doc.title} ${doc.tags} ${list} ${n}`)
+  // The wait is between the read and the use.
+  print(`${lists.get("n")!.length} ${await change("a")} ${lists.get("n")!.length}`)
+  print(`${await size(lists.get("n")!)} ${await size(lists.get("z") ?? [])}`)
+}
+async fn loops(m: Map<string, int[]>): int {
+  let n = 0
+  for (const x of lists.get("n")!) { n += await wait(x); lists.get("n")!.push(n) }
+  for (const x of lists.get("n") ?? []) { n += x; await change("a") }
+  for (const x of m.get("own") ?? []) { n += await wait(x) }
+  for (const x of m.get("own")!) { n += await wait(x) }
+  return n
+}
+
+export async fn main() {
+  await overWait()
+  let own = Map([["own", [10, 20]]])
+  const later = spawn loops(own)
+  own.get("own")!.push(1000)
+  print(await later)
+  const mine = own.get("own")!
+  const task = spawn size(own.get("own")!)
+  own.get("own")!.push(1)
+  print(`${await task} ${mine} ${own}`)
+  print(`${docs.get("a")!.tags.length} ${lists.get("n")!.length}`)
+}

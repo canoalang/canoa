@@ -7286,7 +7286,13 @@ impl<'a, 'b> Function<'a, 'b> {
         out: &mut Vec<i::Stmt>,
     ) -> i::LocalId {
         let origin = i::Origin::Made(self.spans.exprs[map]);
-        let map = self.place(map, out);
+        let source = map;
+        let mut map = self.place(source, out);
+        let found = (self.ctx.out).projected_type(self.root_type(map.root), &map.steps);
+        if self.typed.narrowed[source] && matches!(self.ctx.out.types[found], i::Type::Optional(_))
+        {
+            push_unwrap(&mut map, self.typed.store_narrowed[source]);
+        }
         let key = self.expr(key, out, true);
         let key = self.field_value(key, out);
         self.temps += 1;
@@ -8193,7 +8199,9 @@ impl<'a, 'b> Function<'a, 'b> {
     }
     /// What a loop walks: a new `Map()` or `Set()` goes to a variable, which gives it its type.
     fn typed_source(&mut self, source: i::Expr, out: &mut Vec<i::Stmt>) -> i::Expr {
-        match empty_collection(&source) {
+        // The plain form walks a copy of a map whose entries can change in place, as `array_each` does.
+        let entries = matches!(self.ctx.out.types[source.ty], i::Type::Map(_, value) if self.ctx.out.needs_value_copy(value));
+        match entries || empty_collection(&source) {
             true => self.temp(source, out),
             false => source,
         }

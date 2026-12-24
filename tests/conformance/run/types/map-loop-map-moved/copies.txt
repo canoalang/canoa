@@ -1,0 +1,11 @@
+main.cn:6:66  copy  used-later  a map of string to J  m
+main.cn:7:86  copy  used-later  a map of string to J  m
+main.cn:8:102  copy  used-later  a map of string to J  m
+main.cn:9:69  copy  param-stored  a map of string to J  x
+main.cn:10:81  copy  used-later  a list of { id: string, xs: int[] }  xs
+main.cn:11:63  copy  used-later  a map of string to J  m
+main.cn:12:44  copy  changes-while-viewed  each element: (string, J)  m
+main.cn:13:78  copy  used-later  one W  w
+main.cn:14:107  copy  used-later  a map of string to T[]  m
+main.cn:14:127  copy  param-stored  one T  y
+10 copies: used-later 7, changes-while-viewed 1, param-stored 2

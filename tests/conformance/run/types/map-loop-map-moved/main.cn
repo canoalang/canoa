@@ -1,0 +1,15 @@
+// A loop over a map whose body gives the map another name, changes an entry there and leaves the loop.
+// The loop variable keeps the value from before the loop.
+type J = { id: string, xs: int[] }
+type W = { m: Map<string, J> }
+fn mk(): Map<string, J> { return Map([["a", { id: "A", xs: [1] }], ["b", { id: "B", xs: [2] }]]) }
+fn a(): string { let m = mk(); for (const [_, v] of m) { let o = m; o.get("a")!.id = "q"; return `${v} ${o}` }; return "" }
+fn b(): string { let m = mk(); let s = ""; for (const [_, v] of m) { let w: W = { m: m }; w.m.get("a")!.xs.push(4); s = `${v} ${w}`; break }; return s }
+fn c(): string { const m = mk(); let r = Map<string, J>(); let s = ""; for (const [_, v] of m) { r = m; r.get("a")!.xs.push(4); s += `${v}`; break }; return s + `${r}` }
+fn d(x: Map<string, J>): string { for (const [_, v] of x) { let o = x; o.get("a")!.id = "q"; return `${v} ${o}` }; return "" }
+fn e(): string { let xs = [{ id: "A", xs: [1] }]; for (const v of xs) { let o = xs; o[0].id = "q"; return `${v} ${o}` }; return "" }
+fn f(): string { let m = mk(); const v = m.get("a")!; let o = m; o.get("a")!.id = "q"; return `${v} ${o}` }
+fn g(): string { let m = mk(); let s = ""; m.forEach((v, k) => { if (k == "a") { m.get(k)!.id = "z" }; s += `${v}` }); return s + `${m}` }
+fn h(): string { let w: W = { m: mk() }; for (const [_, v] of w.m) { let o = w; o.m.get("a")!.id = "q"; return `${v} ${o}` }; return "" }
+fn i<T extends Display>(x: Map<string, T[]>, y: T): string { let m = x; for (const [_, v] of m) { let o = m; o.get("a")!.push(y); return `${v} ${o}` }; return "" }
+export fn main() { print(a()); print(b()); print(c()); print(d(mk())); print(e()); print(f()); print(g()); print(h()); print(i(Map([["a", [1]]]), 2)) }

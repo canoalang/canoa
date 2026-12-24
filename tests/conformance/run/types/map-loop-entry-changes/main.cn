@@ -1,0 +1,93 @@
+// A loop over a map sees the entries from before it, also when the body changes one in place (TYP5).
+type Item = { name: string, tags: string[] }
+type Doc = { title: string, items: Map<string, Item> }
+
+let items: Map<string, Item> = Map()
+let doc: Doc = { title: "t", items: Map() }
+
+fn made(): Map<string, Item> {
+  return Map([["a", { name: "A", tags: ["1"] }], ["b", { name: "B", tags: [] }]])
+}
+fn touch(name: string) {
+  items.get(name)!.tags.push("t")
+  items.get(name)!.name += "!"
+}
+fn touchIn(&m: Map<string, Item>, name: string) { m.get(name)!.name += "&" }
+fn text(item: Item): string { return `${item.name}${item.tags.length}` }
+
+fn byCall(): string {
+  let out = ""
+  for (const [name, item] of items) { touch("b"); out += `${name}${text(item)} ` }
+  for (const [_, { name, tags }] of items) { touch("b"); out += `${name}${tags.length} ` }
+  for (const entry of items) { touch("b"); out += `${text(entry[1])} ` }
+  items.forEach((item, name) => { touch("b"); out += `${name}${text(item)} ` })
+  return out
+}
+fn byPlace(): string {
+  let out = ""
+  let m = made()
+  for (const [name, item] of m) { m.get("b")!.name += "?"; out += `${name}${text(item)} ` }
+  for (const [name, item] of m) { touchIn(&m, "b"); out += `${name}${text(item)} ` }
+  for (const [name, item] of m) { m.get(name)!.tags.push(item.name); out += `${text(item)} ` }
+  doc.items = made()
+  for (const [_, item] of doc.items) { doc.items.get("b")!.tags.push("x"); doc.title += "."; out += `${text(item)} ` }
+  return `${out}${m} ${doc}`
+}
+fn byLambda(): string {
+  let out = ""
+  let m = made()
+  const grow = () => { m.get("b")!.name += "+" }
+  for (const [_, item] of m) { grow(); out += `${text(item)} ` }
+  return `${out}${m.size}`
+}
+fn each<V>(m: Map<string, V>, run: (name: string, value: V) => void) {
+  for (const [name, value] of m) { run(name, value) }
+}
+fn update<V extends Display>(&m: Map<string, V[]>, more: V): string {
+  let out = ""
+  for (const [_, values] of m) { m.get("b")!.push(more); out += `${values} ` }
+  return out
+}
+// The change comes after the last read of the entry, and the loop ends.
+fn once(): string {
+  let m = made()
+  for (const [name, item] of m) { if (item.tags.length == 0) { m.get(name)!.tags.push("new"); break } }
+  return `${m}`
+}
+fn onceRead(): string {
+  let m = made()
+  for (const [name, item] of m) { if (item.tags.length == 0) { m.get(name)!.tags.push("new"); return `${item} ${m.size}` } }
+  return ""
+}
+// An entry that the body sets or deletes is a new value or none, so these loops copy nothing.
+fn replaced(): string {
+  let out = ""
+  let m = made()
+  for (const [name, item] of m) { m.set("b", { name: `${name}2`, tags: [] }); out += `${text(item)} ` }
+  for (const [name, item] of m) { m.delete(name); m.delete("b"); out += `${text(item)} ` }
+  for (const [name, item] of items) { items.clear(); out += `${name}${text(item)} ` }
+  doc.items = made()
+  for (const [_, item] of doc.items) { doc.items = Map(); doc.title = "new"; out += `${text(item)} ` }
+  return `${out}${m.size} ${doc}`
+}
+
+async fn later(name: string) { touch(name) }
+async fn byTask(): string {
+  let out = ""
+  for (const [name, item] of items) { await later("b"); out += `${name}${text(item)} ` }
+  return out
+}
+
+export async fn main() {
+  items = made()
+  print(byCall())
+  print(byPlace())
+  print(byLambda())
+  each(items, (name, item) => { touch("b"); print(`${name} ${text(item)}`) })
+  let lists = Map<string, int[]>([["a", [1]], ["b", [2]]])
+  print(`${update(&lists, 3)}${lists}`)
+  print(once())
+  print(onceRead())
+  print(await byTask())
+  print(replaced())
+}

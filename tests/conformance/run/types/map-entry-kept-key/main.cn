@@ -1,0 +1,24 @@
+// A function changes the entry of a key, then gives the key back: the key is still there after the change (TYP5).
+let words: Map<string, string[]> = Map()
+
+fn grown(name: string): string {
+  if (!words.has(name)) { words.set(name, []) }
+  words.get(name)!.push(`${words.get(name)!.length}`)
+  return name
+}
+fn first(&m: Map<string, int[]>, key: string): string {
+  m.get(key)![0] += 1
+  return key
+}
+fn named(&m: Map<string, { tags: string[] }>, key: string): { key: string } {
+  m.get(key)!.tags.push(key)
+  return { key }
+}
+
+export fn main() {
+  print(`${grown("a")} ${grown("a")} ${words}`)
+  let m = Map([["k", [1]]])
+  print(`${first(&m, "k")} ${m}`)
+  let r = Map<string, { tags: string[] }>([["t", { tags: [] }]])
+  print(`${named(&r, "t").key} ${r}`)
+}

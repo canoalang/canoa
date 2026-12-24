@@ -1,0 +1,135 @@
+// A read of `m.get(k)` is a view of the entry (VAL4). A map that changes while the name lives leaves the name alone.
+type Item = { name: string, tags: string[], next: Item[] }
+enum Shape { Dot, Line(points: int[]), Text(text: string, size: int) }
+
+let words: Map<string, string[]> = Map()
+let items: Map<int, Item> = Map([[1, { name: "one", tags: ["a", "b"], next: [] }]])
+const fixed: Map<string, int[]> = Map([["f", [7, 8]]])
+let calls = 0
+
+fn key(name: string): string { calls += 1; print(`key ${name}`); return name }
+// The key changes the map before the read.
+fn grown(name: string): string {
+  if (!words.has(name)) { words.set(name, []) }
+  words.get(name)!.push(`${words.get(name)!.length}`)
+  return name
+}
+fn add(name: string): int { words.get(name)!.push("+"); return words.get(name)!.length }
+fn count(xs: string[]): int { return xs.length }
+fn countAfter(xs: string[], n: int): int { return xs.length * 100 + n }
+fn sum(m: Map<string, int[]>, name: string): int {
+  let n = 0
+  for (const x of m.get(name) ?? []) { n += x }
+  for (const [i, x] of (m.get(name) ?? [1]).entries()) { n += i * x }
+  return n + (m.get(name) ?? []).length
+}
+fn first(m: Map<string, int[]>, name: string): int {
+  const xs = m.get(name) ?? return -1
+  return xs[0] + xs.length
+}
+fn firstOf<T>(m: Map<string, T[]>, name: string, or: T): T {
+  const xs = m.get(name) ?? []
+  return xs.length > 0 ? xs[0] : or
+}
+fn sizes<T>(m: Map<string, T[]>): int {
+  let n = 0
+  for (const name of m.keys()) { n += m.get(name)!.length }
+  return n
+}
+fn kept(m: Map<string, int[]>, name: string): int[] {
+  const xs = m.get(name) ?? []
+  return xs
+}
+fn both(m: Map<string, int[]>): int[][] { return [m.get("a")!, m.get("b") ?? [], m.get("c") ?? []] }
+fn text(m: Map<string, string>, name: string): string { return m.get(name) ?? "none" }
+fn textLength(m: Map<string, string>, name: string): int { return (m.get(name) ?? "none").count() }
+fn shape(m: Map<string, Shape>, name: string): string {
+  return match (m.get(name)) {
+    null => "nothing",
+    .Dot => "dot",
+    .Line(points) => `line ${points.length} ${points}`,
+    .Text(text, size) => text.repeat(size),
+  }
+}
+fn pick(a: Map<string, int[]>, b: Map<string, int[]>, which: bool): int {
+  return (which ? a.get("a") : b.get("b"))!.length + (which ? a : b).get("a")!.length
+}
+fn nullable(m: Map<string, int[]?>, name: string): string {
+  const xs = m.get(name)
+  if (xs == null) { return m.has(name) ? "empty" : "missing" }
+  return `${xs.length}`
+}
+impl Item {
+  fn deep(self): int { return self.next.length + (items.get(1)?.tags.length ?? 0) }
+}
+
+export fn main() {
+  let m = Map<string, int[]>([["a", [1, 2, 3]], ["b", [4]]])
+  print(`${m.get("a")!.length} ${m.get(key("a"))![1]} ${m.get("b")![m.get("b")!.length - 1]} ${calls}`)
+  print(`${sum(m, "a")} ${sum(m, "z")} ${first(m, "b")} ${first(m, "z")} ${firstOf(m, "a", 9)} ${firstOf(m, "z", 9)} ${sizes(m)}`)
+  print(`${kept(m, "a")} ${kept(m, "z")} ${both(m)} ${pick(m, m, true)} ${pick(m, m, false)}`)
+
+  // The map changes while a name of the entry lives.
+  const old = m.get("a")!
+  const orOld = m.get("a") ?? []
+  const maybe = m.get("a")
+  m.get("a")!.push(4)
+  print(`${old} ${orOld} ${maybe} ${m}`)
+  const gone = m.get("b")!
+  m.delete("b")
+  print(`${gone} ${m.get("b")?.length ?? 0}`)
+  for (const x of m.get("a")!) { m.get("a")!.push(x * 10) }
+  for (const x of m.get("a") ?? []) { if (x > 9) { m.set("a", [x]) } }
+  print(m)
+  for (const x of m.get("a") ?? []) { m = Map([["a", [x, x]]]) }
+  print(m)
+  // The name changes, the entry does not.
+  let mine = m.get("a") ?? []
+  mine.push(0)
+  let other = m.get("a")!
+  other[0] = 1
+  print(`${mine} ${other} ${m}`)
+  // The new value of an entry reads the old one.
+  m.set("a", [...(m.get("a") ?? []), 5])
+  m.set("c", [...(m.get("c") ?? []), 6])
+  m.set("a", (m.get("a") ?? []).map((x) => x + 1))
+  print(m)
+  // A function value keeps the entry.
+  const held = m.get("a")!
+  const show = () => held.length
+  m.clear()
+  print(`${show()} ${held} ${m}`)
+
+  // Module state, where the key or a later part of the expression changes the map.
+  words.set("w", ["x"])
+  print(`${words.get(grown("w"))!.length} ${words.get(grown("n")) ?? []} ${count(words.get(grown("w"))!)}`)
+  print(`${countAfter(words.get("w")!, add("w"))} ${countAfter(words.get("w") ?? [], add("w"))} ${words.get("w")!.length + add("w")}`)
+  for (const word of words.get("w")!) { if (word == "x") { print(add("w")) } }
+  for (const word of words.get("q") ?? words.get("n")!) { print(word) }
+  const now = words.get("w")!
+  const n = add("w")
+  print(`${now.length} ${n} ${words.get("w")!.join("")}`)
+  print(`${items.get(1)!.deep()} ${items.get(1)!.tags[1].count()} ${items.get(1)?.name ?? "none"} ${items.get(2)?.name ?? "none"}`)
+  for (const tag of items.get(1)!.tags) { items.get(1)!.tags.push(tag + tag) }
+  print(items)
+  print(`${fixed.get("f")!.length} ${(fixed.get("g") ?? []).length} ${sum(fixed, "f")}`)
+
+  // Text, enums, maps of maps and entries that may be null.
+  const texts = Map([["t", "héllo"]])
+  print(`${text(texts, "t")} ${text(texts, "u")} ${textLength(texts, "t")} ${textLength(texts, "u")} ${texts.get("t")!.slice(1, 3)}`)
+  const shapes = Map<string, Shape>([["d", .Dot], ["l", .Line([1, 2])], ["t", .Text("ab", 2)]])
+  print(`${shape(shapes, "d")} ${shape(shapes, "l")} ${shape(shapes, "t")} ${shape(shapes, "x")}`)
+  const deep = Map([["o", Map([["i", ["p", "q"]]])]])
+  print(`${deep.get("o")!.get("i")!.length} ${deep.get("o")?.get("i")?.length ?? 0} ${deep.get("z")?.get("i")?.length ?? 0}`)
+  const holes = Map<string, int[]?>([["n", null], ["y", [1, 2]]])
+  print(`${nullable(holes, "n")} ${nullable(holes, "y")} ${nullable(holes, "z")} ${(holes.get("y") ?? []).length}`)
+
+  // A map that a function value shares.
+  let shared = Map<string, int[]>([["k", [1, 2]]])
+  const grow = () => { shared.get("k")!.push(3); return shared.get("k")!.length }
+  const seen = shared.get("k")!
+  print(`${countInts(shared.get("k")!, grow())} ${grow()} ${seen} ${shared.get("k")!.length}`)
+  for (const x of shared.get("k")!) { if (x == 1) { print(grow()) } }
+  for (const x of shared.get("k") ?? []) { if (x == 1) { print(grow()) } }
+}
+fn countInts(xs: int[], n: int): int { return xs.length * 100 + n }

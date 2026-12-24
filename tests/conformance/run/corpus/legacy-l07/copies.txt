@@ -1,7 +1,5 @@
-main.canoa:10:17  copy  cannot-move  one T  xs[i]
-main.canoa:12:27  copy  used-later  one T  key
-main.canoa:12:32  copy  cannot-move  one T  xs[j]
+main.canoa:10:17  copy  changes-while-viewed  one T  xs[i]
 main.canoa:13:19  copy  cannot-move  one T  xs[j]
 main.canoa:36:16  copy  used-later  a list of int  data
 main.canoa:40:17  copy  used-later  a list of int  data
-6 copies: used-later 3, cannot-move 3
+4 copies: used-later 2, cannot-move 1, changes-while-viewed 1

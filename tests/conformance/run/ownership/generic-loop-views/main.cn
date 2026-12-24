@@ -1,0 +1,78 @@
+// A key or a value of a type parameter that a loop only reads is a view: it is no copy, and gives no CN3102 (section 9.8).
+type Pair<A, B> = { a: A, b: B }
+
+fn lines<K extends Hashable & Display, V extends Display>(m: Map<K, V>): string {
+  let out = ""
+  for (const [k, v] of m) { out += `${k}=${v};` }
+  m.forEach((v, k) => { out += `${string(k).count()}${string(v).count()};` })
+  for (const k of m.keys()) { out += string(k) }
+  for (const v of m.values()) { out += string(v) }
+  return out
+}
+fn found<K extends Hashable, V extends Equatable>(m: Map<K, V>, want: V): int {
+  let n = 0
+  for (const [k, v] of m) { if (v == want && m.has(k)) { n += 1 } }
+  return n
+}
+fn each<K extends Hashable, V>(m: Map<K, V>, run: (k: K, v: V) => void) {
+  for (const [k, v] of m) { run(k, v) }
+}
+fn members<T extends Hashable & Display>(s: Set<T>, xs: T[]): string {
+  let out = ""
+  for (const x of s) { out += string(x) }
+  s.forEach((x) => { out += string(x) })
+  for (const x of xs) { if (s.has(x)) { out += string(x) } }
+  return out
+}
+fn named<T extends Display>(xs: T[], pair: Pair<T, T>): string {
+  const x = xs[0]
+  const y = pair.a
+  return `${x}${y}${x}${pair.b}`
+}
+// These names leave the loop or outlive a change, so they stay copies.
+fn last<K extends Hashable, V>(m: Map<K, V>, or: V): V {
+  let found = or
+  for (const [_, v] of m) { found = v }
+  return found
+}
+fn turned<K extends Hashable, V extends Hashable>(m: Map<K, V>): Map<V, K> {
+  let out = Map<V, K>()
+  for (const [k, v] of m) { out.set(v, k) }
+  return out
+}
+fn cleared<K extends Hashable & Display, V extends Display>(&m: Map<K, V>): string {
+  let out = ""
+  for (const [k, v] of m) { m.delete(k); out += `${k}${v}${m.size};` }
+  return out
+}
+fn before<T extends Display>(&xs: T[], next: T): string {
+  const x = xs[0]
+  xs[0] = next
+  return `${x}${xs[0]}`
+}
+fn swapped<T>(&xs: T[]) { const x = xs[0]; xs[0] = xs[1]; xs[1] = x }
+fn late<K extends Hashable, V extends Display>(m: Map<K, V>): string[] {
+  let all: (() => string)[] = []
+  for (const [_, v] of m) { all.push(() => string(v)) }
+  return all.map((f) => f())
+}
+fn lookup<K extends Hashable, V extends Display>(m: Map<K, V[]>, k: K, or: V): string {
+  const v = m.get(k) ?? []
+  return `${v}${(m.get(k) ?? [or])[0]}${m.get(k)?.length ?? 0}${v.length > 0 ? v[0] : or}`
+}
+
+export fn main() {
+  let m = Map<string, int[]>([["one", [1]], ["two", [2, 2]]])
+  print(lines(m))
+  print(lines(Map([[1, "x"], [2, "yy"]])))
+  print(`${found(m, [1])} ${found(m, [3])} ${last(m, [])} ${turned(Map([["a", 1], ["b", 2]]))}`)
+  each(m, (k, v) => print(`${k} ${v.length}`))
+  each(Map([[1, "x"]]), (k, v) => print(`${k + 1} ${v}`))
+  print(`${members(Set(["a", "b"]), ["b", "c"])} ${named([[1], [2]], { a: [3], b: [4] })}`)
+  print(`${late(m)} ${lookup(m, "one", 0)} ${lookup(m, "six", 0)}`)
+  print(`${cleared(&m)} ${m}`)
+  let xs = ["p", "q"]
+  print(`${before(&xs, "r")} ${xs}`)
+  swapped(&xs)
+  print(xs)
+}

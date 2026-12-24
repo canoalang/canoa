@@ -1,0 +1,3 @@
+main.cn:4:73  copy  copy-in-out  one J  own
+main.cn:12:56  copy  cannot-move  one int[]?  own
+2 copies: cannot-move 1, copy-in-out 1
