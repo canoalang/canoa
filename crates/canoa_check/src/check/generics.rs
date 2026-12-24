@@ -873,9 +873,18 @@ impl BodyCheck<'_, '_> {
             if let Some(expected) = expected {
                 let actual_error_candidates =
                     conversion_error_slot.map(|slot| (slot, candidates[slot].clone()));
+                // A variant takes the enum of an expected optional (types, section 3.8).
+                let inner = match self.table.values[expected] {
+                    TypeData::Optional(inner)
+                        if matches!(self.out.res[callee], Some(Res::Variant(..))) =>
+                    {
+                        inner
+                    }
+                    _ => expected,
+                };
                 self.infer_argument(
                     result,
-                    expected,
+                    inner,
                     &mut candidates,
                     self.spans.exprs[call],
                     false,

@@ -1,0 +1,10 @@
+null Err("negative") Ok(2)
+Ok(1) Done(null)
+Err("no") Done("a")
+{ step: Done(1), answer: Ok(5) }
+[Done(1), null, More(Done(2), 3), Idle, More(null, 4)]
+More(More(Done("a"), "a"), "a")
+Ok([7])
+true Err("none")
+Ok(1) Err("late")
+Ok(1) null

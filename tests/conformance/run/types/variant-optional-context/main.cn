@@ -1,0 +1,32 @@
+// A variant with a payload takes its type arguments from the enum of an expected optional.
+enum Step<T> { Done(value: T), More(rest: Step<T>?, value: T), Idle }
+type Job = { step: Step<float>?, answer: Result<int, string>? }
+let last: Result<int[], string>? = null
+
+fn found(n: int): Result<int, string>? {
+  if (n == 0) { return null }
+  return n < 0 ? .Err("negative") : .Ok(n)
+}
+fn show(r: Result<int, string>?, also: Step<string?>? = .Done(null)): string { return `${r} ${also}` }
+fn chain<T>(x: T, n: int): Step<T>? { return n == 0 ? .Done(x) : .More(chain(x, n - 1), x) }
+async fn later(ok: bool): Result<float, string>? { return ok ? .Ok(1) : .Err("late") }
+
+export async fn main() {
+  print(`${found(0)} ${found(-1)} ${found(2)}`)
+  print(show(.Ok(1)))
+  print(show(.Err("no"), .Done("a")))
+  const job: Job = { step: .Done(1), answer: Result.Ok(5) }
+  print(job)
+  let steps: (Step<int>?)[] = [.Done(1), null, .More(.Done(2), 3), .Idle]
+  steps.push(.More(null, 4))
+  print(steps)
+  print(chain("a", 2))
+  last = .Ok([])
+  if (last is .Ok) { last.value.push(7) }
+  print(last)
+  const compared = found(2) == .Ok(2)
+  print(`${compared} ${found(0) ?? .Err("none")}`)
+  print(`${await later(true)} ${await later(false)}`)
+  const pick: (b: bool) => Result<int, string>? = (b) => b ? .Ok(1) : null
+  print(`${pick(true)} ${pick(false)}`)
+}
