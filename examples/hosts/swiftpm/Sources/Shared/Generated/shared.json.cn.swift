@@ -236,6 +236,7 @@ nonisolated private func cn_jsond8(_ cn_a0: String) -> CnResult<Summary, CnJsonE
 }
 
 // ../../shared/src/json.cn:1
+@inline(__always)
 nonisolated private func cn_jsonw9(_ cn_a0: inout CnWriter, _ cn_a1: [Todo]) {
     cn_a0.write("[")
     for cn_i1 in Swift.stride(from: 0, to: (cn_a1).count, by: 1) {
@@ -266,6 +267,7 @@ nonisolated private func cn_jsonr10(_ cn_a0: CnJsonReader, _ cn_a1: Int) -> CnRe
 }
 
 // ../../shared/src/json.cn:1
+@inline(__always)
 nonisolated private func cn_jsonw11(_ cn_a0: inout CnWriter, _ cn_a1: Draft) {
     cn_a0.write("{\"title\":"); cn_a0.writeJson(cn_a1.title); cn_a0.write("}")
 }
@@ -288,6 +290,7 @@ nonisolated private func cn_jsonr12(_ cn_a0: CnJsonReader, _ cn_a1: Int) -> CnRe
 }
 
 // ../../shared/src/json.cn:1
+@inline(__always)
 nonisolated private func cn_jsonw13(_ cn_a0: inout CnWriter, _ cn_a1: Change) {
     if (cn_a1).cnIs_Rename {
         cn_a0.write("{\"kind\":\"Rename\",\"title\":"); cn_a0.writeJson(cn_a1.cnGet_Rename_title); cn_a0.write("}")
@@ -336,6 +339,7 @@ nonisolated private func cn_jsonr14(_ cn_a0: CnJsonReader, _ cn_a1: Int) -> CnRe
 }
 
 // ../../shared/src/json.cn:1
+@inline(__always)
 nonisolated private func cn_jsonw15(_ cn_a0: inout CnWriter, _ cn_a1: Summary) {
     cn_a0.write("{\"total\":"); cn_a0.write(cn_a1.total); cn_a0.write(",\"done\":"); cn_a0.write(cn_a1.done); cn_a0.write(",\"share\":")
     if ((cn_a1.share - cn_a1.share) == 0.0) {
@@ -391,6 +395,7 @@ nonisolated private func cn_jsonr16(_ cn_a0: CnJsonReader, _ cn_a1: Int) -> CnRe
 }
 
 // ../../shared/src/json.cn:1
+@inline(__always)
 nonisolated private func cn_jsonw17(_ cn_a0: inout CnWriter, _ cn_a1: Todo) {
     cn_a0.write("{\"id\":"); cn_a0.write(cn_a1.id); cn_a0.write(",\"title\":"); cn_a0.writeJson(cn_a1.title); cn_a0.write(",\"done\":"); cn_a0.write(String(cn_a1.done)); cn_a0.write("}")
 }
