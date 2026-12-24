@@ -183,6 +183,12 @@ pub fn kotlin_member_reserved(name: &str, enum_class: bool) -> bool {
         )
 }
 
+/// Whether a variant of this name meets the companion object of its type or, in an `enum class`, a member of
+/// `java.lang.Enum` (target 5.2).
+pub fn kotlin_variant_reserved(name: &str, enum_class: bool) -> bool {
+    name == "Companion" || enum_class && matches!(name, "entries" | "name" | "ordinal")
+}
+
 /// MOD5 public function spelling shared by native printers and collision checking.
 /// Underscores before ASCII letters become camel case; leading and numeric underscores stay.
 pub fn native_camel_name(name: &str) -> String {

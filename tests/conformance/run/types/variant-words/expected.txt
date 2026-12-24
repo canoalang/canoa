@@ -1,0 +1,4 @@
+[name, ordinal, entries, Companion, open] ["by name", "by place", "by size", "none", "open"] true
+["open", "data", "value", "inner", "internal", "out", "final", "init", "field", "name", "ordinal", "entries", "Companion", "declare"] ["open", "data", "value", "inner", "internal", "out", "final", "init", "field", "name", "ordinal", "entries", "Companion", "declare"]
+open declare name value
+[Companion(5), name, entries, abstract(6)] [5, 1, 2, 6] true

@@ -1465,13 +1465,17 @@ fn public_names(files: &[ResolveInput<'_>], configs: &Configs, sigs: &mut Signat
                 input.summary.decls[owner.0 as usize].name.clone()
             });
             // Kotlin has an `enum class` for an enum with no payload and no type parameter (kotlin.md, section 5.2).
-            let enum_class = !owner.is_empty()
-                && input.summary.decls.iter().any(|decl| {
-                    decl.name == owner
-                        && decl.owner.is_none()
-                        && matches!(&decl.kind, DeclKind::Enum { type_params, variants, .. }
-                            if type_params.is_empty() && variants.iter().all(|variant| variant.fields.is_empty()))
-                });
+            let enum_name = if owner.is_empty() {
+                &declaration.name
+            } else {
+                &owner
+            };
+            let enum_class = input.summary.decls.iter().any(|decl| {
+                decl.name == *enum_name
+                    && decl.owner.is_none()
+                    && matches!(&decl.kind, DeclKind::Enum { type_params, variants, .. }
+                        if type_params.is_empty() && variants.iter().all(|variant| variant.fields.is_empty()))
+            });
             for &target in &targets {
                 let native = if constant && target == Target::Rust {
                     canoa_base::rust_state_name(&declaration.name)
@@ -1562,7 +1566,11 @@ fn public_names(files: &[ResolveInput<'_>], configs: &Configs, sigs: &mut Signat
                         Target::Kotlin => (reserved_code, canoa_base::KOTLIN_STANDARD_NAMES),
                         Target::Ts => continue,
                     };
-                    if taken.contains(&&*name) && reserved_members.insert((def, part)) {
+                    // `Companion`, or a member of `java.lang.Enum` (kotlin.md, section 5.2).
+                    let hidden = target == Target::Kotlin
+                        && matches!(part, DeclPart::Variant(_))
+                        && canoa_base::kotlin_variant_reserved(&name, enum_class);
+                    if (hidden || taken.contains(&&*name)) && reserved_members.insert((def, part)) {
                         sigs.errors.push(SigError {
                             diagnostic: diag(code, Span::default(), format!("The public name `{name}` is reserved by {target:?}. Choose another name.")),
                             at: SigPlace::Decl(def, part),

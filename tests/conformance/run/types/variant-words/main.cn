@@ -1,0 +1,17 @@
+import { Access, Sort, Tag } from "./words.cn"
+
+fn label(sort: Sort): string {
+  return match (sort) { .name => "by name", .ordinal => "by place", .entries => "by size", .Companion => "none", .open => "open" }
+}
+fn size(tag: Tag): int {
+  return match (tag) { .Companion(n) => n, .name => 1, .entries => 2, .abstract(n) => n }
+}
+
+export fn main() {
+  const all: Sort[] = [.name, .ordinal, .entries, .Companion, .open]
+  print(`${all} ${all.map(label)} ${Sort.first() == .name}`)
+  print(`${Access.all} ${Access.all.map((x) => x.raw)}`)
+  print(`${Access.from("open") ?? .value} ${Access.from("declare") ?? .value} ${Access.from("name") ?? .value} ${Access.from("") ?? .value}`)
+  const tags: Tag[] = [.Companion(5), .name, .entries, .abstract(6)]
+  print(`${tags} ${tags.map(size)} ${tags[1] == Tag.none()}`)
+}

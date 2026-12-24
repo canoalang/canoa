@@ -24,8 +24,8 @@ pub use interner::{Interner, Symbol};
 pub use line_index::{Encoding, LineCol, LineIndex};
 pub use native_names::{
     KOTLIN_KEYWORDS, KOTLIN_STANDARD_NAMES, RUST_PRELUDE_TYPES, SWIFT_RUNTIME_NAMES,
-    SWIFT_STANDARD_NAMES, kotlin_member_reserved, native_camel_name, native_member_name,
-    native_snake_name, rust_state_name,
+    SWIFT_STANDARD_NAMES, kotlin_member_reserved, kotlin_variant_reserved, native_camel_name,
+    native_member_name, native_snake_name, rust_state_name,
 };
 pub use par::{STACK_SIZE, par_map};
 pub use rustc_hash::{FxHashMap, FxHashSet};
