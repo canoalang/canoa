@@ -196,7 +196,11 @@ pub fn refine_ts_rows(
 /// Whether the place is a shorthand field, whose name is a member and a use: a fix that writes a value there keeps
 /// the field, `{ undefined }` to `{ undefined: null }`.
 fn shorthand(hir: &FileHir, span: Span) -> bool {
-    let has = |role| (hir.index.occurrences.iter()).any(|one| one.role == role && one.span == span);
+    let all = &hir.index.occurrences;
+    let place = (span.start, span.end);
+    let first = all.partition_point(|one| (one.span.start, one.span.end) < place);
+    let here = || all[first..].iter().take_while(|one| one.span == span);
+    let has = |role| here().any(|one| one.role == role);
     has(Role::Member) && has(Role::Ref)
 }
 
