@@ -1,0 +1,17 @@
+// A local, a parameter or a loop variable can have the name of a variant of its own type.
+enum Dir { up, down, other }
+enum Pay { some(n: int), other }
+
+fn flip(up: Dir): Dir { return up == Dir.up ? Dir.down : Dir.up }
+
+export fn main() {
+  const down: Dir = .down
+  const other: Pay = .some(1)
+  print(flip(down))
+  print(other == Pay.other)
+  for (const up of [Dir.up, Dir.down]) { print(up) }
+  const names = [Dir.up, Dir.other].map((up) => `${up}!`)
+  print(names)
+  const ranks: Map<Dir, int> = Map([[Dir.other, 1], [down, 2]])
+  print(ranks)
+}

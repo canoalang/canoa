@@ -197,3 +197,9 @@ The measured note of section 12.7 has the numbers. Three causes are known, and n
 3. In the depth series of nesting, the indentation makes the source and the output of Rust, Swift and Kotlin grow with the square of the depth.
 
 **Proposal.** None is adopted, and the bound stays. First run the contract on the fixed machine with nothing beside it (section 12.4); only that run says what the caches cost. Then, if it still fails: (a) judge a count of instructions with the bound 1.10, which finds each quadratic step and does not depend on the load, and keep the time as a report; or (b) keep the time, and compare a depth series by its levels, with the time of the same functions without levels taken off. Until the answer, a miss of the contract is a miss.
+
+## O26 — A local with the name of a variant on Rust
+
+**Question.** TGT3 lists the lints that the generated Rust module turns off. The list did not hold `bindings_with_variant_name`, which rustc makes an error (E0170). So `enum Dir { up, down }` with `const up: Dir = Dir.up` ran on three targets, and Rust refused it. Is one more lint in the list right?
+
+**Proposal.** Yes. The lint finds a pattern that forgot the path of its variant, and the printer writes the path in each pattern. The compiler does this today. The other way is to rename such a local, against TGT7.
