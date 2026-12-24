@@ -1,0 +1,20 @@
+[Err(2), Err(1), Ok()]
+true
+1
+[Ok(), Err(1), Err(2)]
+[null, Ok(1), Err(1), Ok(3)]
+true
+3
+["none", "ok 1", "err 1", "ok 3"]
+none
+ok 1
+err 1
+ok 3
+err 2
+true
+Ok(3)
+Ok(7)
+true
+ok 3
+true
+Ok(5)

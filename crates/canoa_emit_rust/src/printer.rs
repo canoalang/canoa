@@ -1034,6 +1034,8 @@ impl Module<'_> {
                 };
             }
             Type::Optional(inner) => {
+                // A plain optional goes by value, also around a `Result`.
+                let view = view && self.ir.classes[ty] != canoa_ir::TypeClass::Plain;
                 return format!("::std::option::Option<{}>", self.type_text(*inner, view));
             }
             Type::Shape { shape, args } => {
@@ -3944,10 +3946,17 @@ impl<'a> Body<'a> {
     fn expected(&self, w: &mut CodeWriter, e: &Expr, at: At, want: Want, ty: TypeId) {
         let wrap = matches!(self.ty(ty), Type::Optional(_))
             && !matches!(self.ty(e.ty), Type::Optional(_) | Type::Never);
+        let (at, want) = match want {
+            Want::View if wrap && self.m.ir.classes[ty] == canoa_ir::TypeClass::Plain => {
+                (At::Any, Want::Owned)
+            }
+            _ if wrap => (At::Any, want),
+            _ => (at, want),
+        };
         if wrap {
             w.text("::std::option::Option::Some(");
         }
-        self.expr(w, e, if wrap { At::Any } else { at }, want);
+        self.expr(w, e, at, want);
         if wrap {
             w.text(")");
         }
@@ -5638,6 +5647,8 @@ impl<'a> Body<'a> {
                 let text = matches!(self.ty(*inner), Type::String | Type::Bytes | Type::Array(_));
                 format!("{name}.{}()", if text { "as_deref" } else { "as_ref" })
             }
+            // A function value takes each `Result` behind a reference, also a plain one.
+            _ if is_result(self.m.ir, element) => name.into(),
             _ => self.comparison_view(element, element, name),
         }
     }
@@ -5939,20 +5950,7 @@ impl<'a> Body<'a> {
                 }
                 // Iterator elements are references to owners; derived equality
                 // parameters use the same view representation as ordinary calls.
-                let view = if self.m.ir.classes[element] == canoa_ir::TypeClass::Plain {
-                    "*cn_e"
-                } else {
-                    match self.ty(element) {
-                        Type::String => "cn_e.as_str()",
-                        Type::Bytes | Type::Array(_) => "cn_e.as_slice()",
-                        Type::Optional(inner) => match self.ty(*inner) {
-                            Type::String | Type::Bytes | Type::Array(_) => "cn_e.as_deref()",
-                            _ => "cn_e.as_ref()",
-                        },
-                        _ => "cn_e",
-                    }
-                };
-                w.text(view);
+                w.text(&self.lent_element(element, "cn_e"));
                 w.text(if call.hidden[0].item.is_some() {
                     ", "
                 } else {
