@@ -2528,7 +2528,8 @@ impl<'a> Body<'a> {
                 }
                 canoa_ir::Step::Entry { key } => {
                     let mut w = CodeWriter::new(INDENT);
-                    self.expr(&mut w, key);
+                    // The access holds the key to its end, so a `consuming` parameter gives a copy.
+                    self.copied(&mut w, key);
                     text = format!("{text}[cnPlace: {}]", w.finish("".into()).text);
                     ty = self.file.ir.projected_type(ty, std::slice::from_ref(step));
                 }
