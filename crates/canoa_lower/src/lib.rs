@@ -13,6 +13,7 @@ mod lower;
 mod matching;
 mod never;
 mod ownership;
+mod scopes;
 mod store_back;
 
 use canoa_base::{CfgExpr, CfgName, FileId, Platform, Target};
