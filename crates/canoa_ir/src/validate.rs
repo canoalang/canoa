@@ -1041,7 +1041,8 @@ impl<'a, 'b> Visitor<'a, 'b> {
                     origin,
                 );
                 require(
-                    kind != DerivedKind::Cmp || self.ir.types[argument.of] == Type::Never,
+                    kind != DerivedKind::Cmp
+                        || matches!(self.ir.types[argument.of], Type::Never | Type::Void),
                     "V3",
                     origin,
                 );
@@ -1945,7 +1946,7 @@ impl<'a, 'b> Visitor<'a, 'b> {
                 unreachable!()
             };
             require(
-                matches!(self.ty(receiver.ty, e.origin), Type::Array(element) if matches!(self.ir.types[*element], Type::Bool | Type::Int | Type::Float | Type::Fixed(_) | Type::String | Type::Char)),
+                matches!(self.ty(receiver.ty, e.origin), Type::Array(element) if matches!(self.ir.types[*element], Type::Never | Type::Bool | Type::Int | Type::Float | Type::Fixed(_) | Type::String | Type::Char)),
                 "V3",
                 e.origin,
             );
