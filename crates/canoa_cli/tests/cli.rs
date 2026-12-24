@@ -591,6 +591,28 @@ fn fix_leaves_unsafe_suggestions_unchanged() {
     assert!(fixed.stderr.contains("0 fixes applied in 0 files"));
 }
 
+/// The fix of `T | null` gives `T?`, and the place can be optional already.
+#[test]
+fn fix_of_an_optional_field_or_parameter_with_null_leaves_one_question_mark() {
+    let dir = project(
+        "fix-nested-optional",
+        &[
+            ("canoa.json", r#"{"targets":{"ts":{"platform":"node"}}}"#),
+            (
+                "src/main.cn",
+                "export type A = { a?: string | null, b?: int | undefined, c: int?? }\nexport fn f(x?: int | null): (int | null)? { return x }\n",
+            ),
+        ],
+    );
+    let fixed = canoa(&dir, &["fix"]);
+    assert_eq!(
+        text(&dir.join("src/main.cn")),
+        "export type A = { a?: string, b?: int, c: int? }\nexport fn f(x?: int): (int?) { return x }\n",
+        "{}",
+        fixed.stderr
+    );
+}
+
 /// A fix of a declaration that the parser could not read, or that removes a name that the code uses, can lose code.
 #[test]
 fn fix_deletes_no_code_that_a_repair_needs() {

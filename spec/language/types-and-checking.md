@@ -1704,7 +1704,7 @@ The codes of these diagnostics are in `diagnostics.md`. The column "Step" names 
 | `break-outside-loop` | 3 | "`<word>` stands only inside a loop of the same function or lambda." | — | 3.10 |
 | `missing-type-arguments` | 2, 3 | "`<type>` takes type arguments: `<type><...>`." | — | 4.2 |
 | `type-argument-count` | 2, 3 | "`<name>` takes `<n>` type arguments, and `<m>` are written." | — | 4.2, 6.4 |
-| `nested-optional` | 2, 3 | "`<type>` is already optional, and an optional holds one `null`." | remove one `?` | 4.2, 4.4, 4.6 |
+| `nested-optional` | 2, 3 | "`<type>` is already optional, and an optional holds one `null`." | remove one `?`; safe, and none when the type does not end with `?`, as an alias or `(int?)` | 4.2, 4.4, 4.6 |
 | `growing-type-arguments` | 2, 3 | For a type: "`<name>` contains itself with larger type arguments each time, so the list of its types has no end. Use its type parameters as they are." For a function: "This call comes back to its function with larger type arguments each time, so the list of its types has no end. Pass the type parameters as they are." | — | 4.4, 10.1 |
 | `inline-record-default` | 1 | "An inline record type has no default values. Declare a named record: `type Name = { ... }`." | — | 4.4 |
 | `tuple-size` | 2, 3 | "A tuple has two to six elements; this one has `<n>`." | for more than six, a record; for one, an array | 4.2, 6.7 |
