@@ -154,8 +154,11 @@ associatedtype class deinit enum extension fileprivate func import init inout in
 let open operator private precedencegroup protocol public rethrows static struct
 subscript typealias var break case catch continue default defer do else fallthrough for
 guard if in repeat return throw switch where while Any as await false is nil self Self
-super throws true try _ Type Protocol
+super throws true try _ any borrowing consuming each isolated nonisolated
+sending some Type Protocol
 ```
+
+`any`, `borrowing`, `consuming`, `each`, `isolated`, `nonisolated`, `sending` and `some` are no reserved words, but in the place of a type each can start a longer type: `xs: [any]` is no type, and `var a: consuming` takes the word at the start of the next line (measured with swiftc 6.4.2).
 
 `Type` and `Protocol` work as the name of a local, but swiftc 6.4.2 rejects them as the name of a stored member ("type member must not be named 'Type', since it would conflict with the 'foo.Type' expression").
 
@@ -169,15 +172,16 @@ L1: Any AnyObject Array Bool CaseIterable Character CommandLine Double Equatable
     Float Hashable Hasher Int Int8 Int16 Int32 Int64 MainActor Never Optional Protocol
     Result Sendable String Substring Swift Task Type UInt UInt8 UInt16 UInt32 UInt64
     Unicode Void exit hashValue
-L2: Android ArraySlice Darwin Glibc IteratorProtocol Musl ObjectIdentifier Sequence UTF8
-    UnsafeBufferPointer UnsafeMutableBufferPointer UnsafeMutablePointer
-    UnsafeMutableRawBufferPointer UnsafeRawBufferPointer UnsafeRawPointer _Concurrency
-    fatalError isKnownUniquelyReferenced withUnsafeMutableBytes
+L2: Android ArraySlice CLOCK_MONOTONIC CLOCK_REALTIME Darwin Glibc IteratorProtocol Musl
+    ObjectIdentifier Self Sequence UTF8 UnsafeBufferPointer UnsafeMutableBufferPointer
+    UnsafeMutablePointer UnsafeMutableRawBufferPointer UnsafeRawBufferPointer
+    UnsafeRawPointer _Concurrency clock_gettime clockid_t fatalError getenv
+    isKnownUniquelyReferenced timespec withUnsafeMutableBytes
 ```
 
    `Type` and `Protocol` are in L1 because `T.Type` and `T.Protocol` are metatypes: a member with such a name is the error "type member must not be named 'Type'". `hashValue` is in L1 because a member with this name meets the synthesized member of `Hashable`.
 
-   The lists are complete for the printed forms of this chapter and for the runtime text of sections 7.6, 10.2, 12.3 and 15.4. They were found by a test (section 16): for each identifier of those texts, a file with `public let <name>: Int = 0` or `public struct <name> {}` was added to each build, and a name is in a list when a build then failed with an error other than "invalid redeclaration". A runtime item outside these sections adds each standard name that it uses without a module prefix to L2. The runtime writes `Swift.type(of:)`, so `type` is not reserved.
+   The lists are complete for the printed forms of this chapter and for the runtime text of sections 7.6, 10.2, 12.3 and 15.4. They were found by a test (section 16): for each identifier of those texts, a file with `public let <name>: Int = 0` or `public struct <name> {}` was added to each build, and a name is in a list when a build then failed with an error other than "invalid redeclaration". A runtime item outside these sections adds each standard name that it uses without a module prefix to L2. The runtime writes `Swift.` before a name that a program often declares, so these names are not reserved: `type`, `min`, `max`, `Range`, `Slice`, `MemoryLayout`, `StaticString`, `StrideThrough`, `BinaryInteger`, `FixedWidthInteger`, `SignedInteger`, `Copyable`, `UnsafeMutableRawPointer`, `unsafeBitCast` and `withExtendedLifetime`. Without it, a call of `max` in the runtime took an `export fn max(a: int, b: int): int` of the program, and gave a wrong value without an error.
 
 6. **Reserved prefix.** A user name never starts with `cn_`, `Cn` or `cn` followed by a capital letter (ID3, MOD5). So the made names and the runtime names never meet a user name.
 
