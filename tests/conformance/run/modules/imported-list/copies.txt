@@ -7,5 +7,4 @@ main.cn:14:18  copy  cannot-move  a list of int  xs
 main.cn:17:16  copy  changes-while-viewed  a list of int  xs
 main.cn:18:19  copy  changes-while-viewed  a list of int  xs
 main.cn:20:3  copy  copy-in-out  a list of int  xs.sort((a, b) => b - a)
-main.cn:24:19  copy  cannot-move  a list of int  cs
-10 copies: cannot-move 5, changes-while-viewed 2, copy-in-out 3
+9 copies: cannot-move 4, changes-while-viewed 2, copy-in-out 3

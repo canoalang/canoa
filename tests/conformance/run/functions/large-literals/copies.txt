@@ -1,3 +1,2 @@
-main.cn:7:17  copy  cannot-move  a list of int[]  squares
 main.cn:18:16  copy  cannot-move  one City  changed[1]
-2 copies: cannot-move 2
+1 copy: cannot-move 1

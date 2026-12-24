@@ -1,0 +1,26 @@
+export type Rec = { name: string, list: int[], note: string? }
+export enum Shape { Dot, Line(from: string, to: string) }
+export const NAMES: string[] = ["a", "b"]
+export const REC: Rec = { name: "r", list: [1, 2], note: "n" }
+export const NOTE: string? = REC.note
+export const TEXT: string = REC.name.repeat(3)
+export const SHAPE: Shape = .Line("a", "b")
+export const DOT: Shape = .Dot
+export const MAP: Map<string, int[]> = Map([["a", [1]], ["b", [2, 3]]])
+export const DATA: Bytes = "bytes".bytes()
+export const PAIR: [int, string] = [1, "p"]
+export const funs: ((x: int) => int)[] = [(x) => x + NAMES.length, (x) => x * 2]
+export const [left, right]: [string, string[]] = ["l", ["r"]]
+
+export type Held = { count: int }
+impl Held {
+  const LIST: string[] = "a,b".split(",")
+  const ONE: Rec = { name: "r".repeat(2), list: [4, 5], note: "own" }
+  const LINE: string? = Held.ONE.note
+  const WORD: string = "t".repeat(2)
+  const FORM: Shape = .Line(Held.WORD, "b")
+  const TABLE: Map<string, int[]> = Map([["a", [1]], ["b", [2, 3]]])
+  const NEXT: (x: int) => int = funs[0]
+  const COUNT: int = Held.LIST.length + 1
+  fn first(self): string { return Held.LIST[self.count] + Held.WORD }
+}

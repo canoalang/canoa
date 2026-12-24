@@ -1,0 +1,11 @@
+own true [5] true own
+false on on
+s true [2] 1
+note r [1] ["note", "r"] 1 true
+["rn", "note"]
+3 n ab ["n", "ab"]
+6
+["note"]
+9 s true ["note", "ran"]
+again an ["note", "ran"] 9
+0 1

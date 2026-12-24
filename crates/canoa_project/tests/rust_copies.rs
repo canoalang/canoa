@@ -78,6 +78,34 @@ fn a_whole_binding_is_copied_once() {
     has(&text, "return cn_get_names();");
 }
 
+/// Nothing changes a lazy const, so a generic function takes its static reference.
+#[test]
+fn a_lazy_const_goes_to_a_generic_function_as_it_is() {
+    let text = rust(
+        "const NAMES: string[]? = \"a,b\".split(\",\")\nfn each<T>(value: T): int { return [value].length }\nfn given<T>(value: T?): bool { return value != null }\nfn list<T>(value: T[]?): int { return value?.length ?? 0 }\nexport fn main() {\n  print(each(NAMES))\n  print(given(NAMES))\n  print(list(NAMES))\n}\n",
+    );
+    has(
+        &text,
+        "each::<::std::option::Option<::std::vec::Vec<String>>>(cn_get_NAMES())",
+    );
+    has(
+        &text,
+        "given::<::std::vec::Vec<String>>(cn_get_NAMES().as_ref())",
+    );
+    has(&text, "list::<String>(cn_get_NAMES().as_deref())");
+}
+
+#[test]
+fn a_const_of_a_type_is_read_in_place() {
+    let text = rust(
+        "type Item = { name: string }\nimpl Item {\n  const ALL: Item[] = [{ name: \"a\" }]\n  const SIZE: int = Item.ALL.length\n}\nfn read(items: Item[]): int { return items.length }\nexport fn main() {\n  const all = Item.ALL\n  print(read(Item.ALL) + all.length + Item.SIZE)\n  for (const item of Item.ALL) { print(item.name) }\n}\n",
+    );
+    has(&text, "fn ALL() -> &'static ::std::vec::Vec<Item> {");
+    has(&text, "fn SIZE() -> i64 {");
+    has(&text, "read(Item::ALL().as_slice())");
+    assert!(!text.contains("clone(Item::ALL()"), "{text}");
+}
+
 #[test]
 fn a_quoted_text_goes_into_the_buffer() {
     let text = rust(

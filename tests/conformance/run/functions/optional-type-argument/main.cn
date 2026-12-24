@@ -1,0 +1,114 @@
+// The type argument is an optional and the argument is not: the function takes a new optional with the value in it.
+// The value stays what it was, from wherever it is read.
+type Rec = { s: string, xs: int[], o: string? }
+type Box<T> = { v: T, o: T? }
+enum Part<T> { Some(v: T, n: int), None }
+
+const NAME: string = "name"
+const LIST: int[] = [1, 2]
+const REC: Rec = { s: "s", xs: [3], o: "o" }
+const RESULTS: Result<string, int>[] = [.Ok("first"), .Err(2)]
+let title = "title"
+let numbers = [4]
+let held: Rec = { s: "t", xs: [5], o: null }
+
+fn same<T>(value: T): T { return value }
+fn size<T>(value: T): int { return [value].length }
+fn count<T>(value: T, other: T): int { return [value, other].length }
+fn made(n: int): string { return `m${n}` }
+
+fn constants(): string {
+  return `${same<string?>(NAME)} ${same<int[]?>(LIST)} ${same<Rec?>(REC)} ${same<string?>(REC.s)} ${same<int[]?>(REC.xs)}`
+}
+
+fn state(): string {
+  const first = `${same<string?>(title)} ${same<int[]?>(numbers)} ${same<Rec?>(held)} ${same<string?>(held.s)} ${same<int[]?>(held.xs)}`
+  title += "!"
+  numbers.push(6)
+  held.xs.push(7)
+  return `${first} / ${title} ${numbers} ${held} ${count<int[]?>(null, numbers)}`
+}
+
+fn parameters(s: string, xs: string[], r: Rec, o: string?, f: (n: int) => int): string {
+  let text = `${same<string?>(s)}${same<string?>(s)} ${same<string[]?>(xs)} ${same<string?>(xs[0])} ${same<Rec?>(r)}`
+  if (o != null) { text += ` ${same<string?>(o)}` }
+  if (r.o != null) { text += ` ${same<string?>(r.o)}` }
+  const g = same<((n: int) => int)?>(f)
+  return `${text} ${g == null ? 0 : g(1)} ${f(2)} ${s} ${xs}`
+}
+
+fn names(recs: Rec[], words: Map<string, int[]>): string {
+  let text = ""
+  for (const r of recs) { text += `${same<Rec?>(r)}${same<string?>(r.s)};` }
+  for (const [key, found] of words) { text += `${same<string?>(key)}${same<int[]?>(found)};` }
+  const first = recs[0]
+  text += `${same<Rec?>(first)}${count<Rec?>(first, first)};`
+  text += recs.map((r) => same<string?>(r.s) ?? "").join(",")
+  return text + [1, 2].map((n) => same<string?>(made(n)) ?? "").join(",")
+}
+
+fn results(given: Result<string, int>, by: Map<string, Result<string, int>>): string {
+  let text = `${size<Result<string, int>?>(given)} `
+  for (const r of RESULTS) { text += `${size<Result<string, int>?>(r)} ` }
+  const first = RESULTS[0]
+  text += `${size<Result<string, int>?>(first)} `
+  const found = by.get("k")
+  if (found != null) { text += `${size<Result<string, int>?>(found)} ` }
+  return text + match (given) { .Ok(value) => same<string?>(value) ?? "none", .Err(code) => `${same<int?>(code)}` }
+}
+
+fn boxes<T>(box: Box<T>): int { return count<Box<T>?>(box, null) }
+fn generic<T extends Display>(x: T, xs: T[], box: Box<T>, part: Part<T>, other: T?): string {
+  let text = `${same<T?>(x)} ${same<T?>(xs[0])} ${same<T?>(box.v)} ${size<T[]?>(xs)} ${boxes(box)}`
+  for (const y of xs) { text += ` ${same<T?>(y)}` }
+  if (part is .Some) { text += ` ${same<T?>(part.v)}` }
+  if (other != null) { text += ` ${same<T?>(other)}` }
+  if (box.o != null) { text += ` ${same<T?>(box.o)}` }
+  return `${text} ${x} ${xs}`
+}
+
+const LAZY = same<string?>(NAME + REC.s)
+
+export fn main() {
+  print(constants())
+  print(state())
+  print(state())
+  print(parameters("p", ["a", "b"], REC, "given", (n) => n * 10))
+  print(parameters("p", ["a"], { s: "q", xs: [], o: null }, null, (n) => n))
+  print(names([REC, { s: "u", xs: [8], o: null }], Map([["k", [9]]])))
+  print(results(.Ok("good"), Map([["k", RESULTS[1]]])))
+  print(results(.Err(3), Map()))
+  print(generic("x", ["y", "z"], { v: "b", o: "o" }, .Some("e", 1), "other"))
+  print(generic(1, [2], { v: 3, o: null }, .None, null))
+  print(LAZY)
+  const text = made(1)
+  const kept = same<string?>(text)
+  print(`${same<string?>(text)} ${kept} ${text}`)
+  let n = 0
+  while (same<string?>(made(n)) != "m3") { n += 1 }
+  print(n)
+  print(forms([["a"], null, []], [["b"], null], [{ v: "c", o: null }, null], [Map([["d", "e"]]), null], [["f", 1], null]))
+  parts = null
+  print(`${given(parts)} ${given(WORDS)}`)
+}
+
+// The argument is an optional already, so each place that holds the whole value gives a reference to it.
+let parts: string[]? = ["w"]
+const WORDS: string[]? = "x,y".split(",")
+const FIRST: string? = REC.s.repeat(2)
+
+fn given<T>(value: T?): int { return value == null ? 0 : 1 }
+fn list<T>(value: T[]?): int { return value?.length ?? -1 }
+fn box<T>(value: Box<T>?): int { return value == null ? 0 : 1 }
+fn entries<T>(value: Map<string, T>?): int { return value?.size ?? -1 }
+fn pair<T>(value: [T, int]?): int { return value?.[1] ?? -1 }
+
+fn forms(texts: (string[]?)[], lists: (string[]?)[], all: (Box<string>?)[], maps: (Map<string, string>?)[], pairs: ([string, int]?)[]): string {
+  let text = `${given(parts)} ${given(WORDS)} ${given(FIRST)} ${list(parts)} ${list(WORDS)}`
+  for (const one of texts) { text += ` ${given(one)}` }
+  for (const one of lists) { text += ` ${list(one)}` }
+  for (const one of all) { text += ` ${box(one)}${given(one)}` }
+  for (const one of maps) { text += ` ${entries(one)}${given(one)}` }
+  for (const one of pairs) { text += ` ${pair(one)}${given(one)}` }
+  return `${text} ${texts.map((one) => given(one) + list(one))} ${all.map((one) => box(one))}`
+}

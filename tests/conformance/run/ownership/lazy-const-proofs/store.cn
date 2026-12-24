@@ -1,0 +1,21 @@
+export type Rec = { name: string, list: int[], note: string? }
+export enum Limit { None, Up(to: int), Named(name: string) }
+export const UP: Limit = .Up(3)
+export const NAMED: Limit = .Named("n")
+export const OFF: Limit = .None
+export const RAN: Limit = .Up(first())
+export const NOTE: string? = text("note")
+export const REC: Rec? = { name: "r", list: [1], note: "rn" }
+export let order: string[] = []
+export let state: Rec? = { name: "s", list: [2], note: "sn" }
+
+fn first(): int {
+  order.push("ran")
+  state = null
+  return 9
+}
+fn text(s: string): string? {
+  order.push(s)
+  return s
+}
+export fn reset() { state = { name: "again", list: [3, 4], note: "an" } }

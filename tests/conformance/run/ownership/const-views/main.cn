@@ -1,0 +1,127 @@
+// Every way to read a top-level `const`, or a `const` of an `impl`, that a lazy cell holds. Nothing changes it, so a
+// name of it or of a part of it is a view, and only a store that must own its value copies.
+import { DATA, DOT, funs, Held, left, MAP, NAMES, NOTE, PAIR, REC, Rec, right, Shape, SHAPE, TEXT } from "./store"
+
+const own: Rec[] = [REC, { name: TEXT, list: [], note: null }]
+const words: Set<string> = Set(NAMES)
+const deep: string[][] = [["x", "y"], NAMES]
+const maybe: Rec? = own[0]
+const none: Rec? = null
+
+fn change(xs: string[]): string[] {
+  let ys = xs
+  ys.push("changed")
+  return ys
+}
+fn read(xs: string[]): int { return xs.length }
+fn optional(x: string?): string { return x ?? "none" }
+fn some(x: Rec?): string { return x?.name ?? "none" }
+fn each<T>(xs: T[], f: (x: T) => string): string { return xs.map(f).join(",") }
+fn first<T>(xs: T[]): T? { return xs[0] }
+fn same<T>(x: T): T { return x }
+fn shape(s: Shape): string {
+  return match (s) {
+    .Dot => "dot",
+    .Line(from, to) => `${from}-${to}`,
+  }
+}
+fn call(f: (x: int) => int): int { return f(1) }
+
+fn copies() {
+  print(change(NAMES))
+  let copy = NAMES
+  copy.push("c")
+  print(copy)
+  let rec = REC
+  rec.list.push(3)
+  rec.name = "changed"
+  print(rec)
+  let last = deep[0]
+  last = NAMES
+  last.push("z")
+  print(last)
+  let lists = MAP
+  lists.get("a")!.push(9)
+  print(lists)
+  print([...NAMES, "x"])
+  print({ ...REC, name: "spread" })
+  print(NAMES)
+  print(REC)
+  print(MAP)
+  print(deep)
+}
+
+fn views() {
+  const alias = REC
+  const head = own[0]
+  const list = MAP.get("b") ?? []
+  const text = TEXT
+  print(call((x) => x + alias.list.length + head.list.length + list.length))
+  print(`${alias.name} ${head.name} ${list} ${text}`)
+  print(`${read(NAMES)} ${optional(NOTE)} ${optional(REC.note)} ${some(maybe)} ${some(none)} ${some(own[1])}`)
+  if (NOTE != null) { print(NOTE + NOTE) }
+  if (maybe != null) { print(maybe.list) }
+  print(TEXT == "rrr" && text == TEXT)
+  print(`${shape(SHAPE)} ${shape(DOT)} ${SHAPE} ${SHAPE is .Line} ${DOT is .Line}`)
+  match (SHAPE) {
+    .Line(from, to) => {
+      print(call((x) => x + from.count()))
+      print(from + to)
+    }
+    _ => { print("no") }
+  }
+  print(`${DATA.length} ${DATA[0]} ${DATA.slice(0, 2).toArray()} ${PAIR[1]} ${PAIR}`)
+  print(`${funs[0](1)} ${call(funs[1])} ${left} ${right}`)
+  print(`${each(own, (x) => x.name)} ${first(NAMES) ?? "-"} ${same(NAMES).length} ${same(REC).name} ${same(TEXT)}`)
+  print(`${NAMES == deep[1]} ${REC == own[0]} ${NAMES.includes("a")} ${NAMES.join("+")} ${words.has("a")}`)
+}
+
+fn loops() {
+  for (const [key, value] of MAP) { print(`${key} ${value}`) }
+  for (const key of MAP.keys()) { print(key) }
+  for (const [i, inner] of deep.entries()) { print(`${i} ${inner}`) }
+  let kept: string[][] = []
+  for (const inner of deep) { kept.push(inner) }
+  kept[0].push("k")
+  print(kept)
+  print(own.map((r) => call((x) => x + r.list.length)))
+  print(own.filter((r) => r.note != null).length)
+  print(NAMES.toSorted((a, b) => compare(b, a)))
+  print(deep)
+}
+
+type Near = { name: string }
+impl Near {
+  const WORDS: string[] = [TEXT, "near"]
+  const FIRST: Near = { name: Near.WORDS[1] }
+}
+
+fn ofTypes() {
+  const names = Held.LIST
+  const rec = Held.ONE
+  const note = Held.LINE
+  const map = Held.TABLE
+  const text = Held.WORD
+  print(`${names} ${rec} ${note} ${map} ${text} ${Held.FORM} ${Held.COUNT} ${Held.NEXT(1)} ${call(Held.NEXT)}`)
+  print(`${read(names)} ${read(Held.LIST)} ${optional(note)} ${optional(Held.LINE)} ${some(rec)} ${some(Held.ONE)}`)
+  print(`${same(Held.LIST)} ${same(Held.ONE).name} ${same(Held.WORD)} ${first(Held.LIST)} ${each(names, (x) => x + text)}`)
+  print(`${shape(Held.FORM)} ${match (Held.FORM) { .Line(from, _) => from, .Dot => "dot" }} ${Held.FORM is .Dot}`)
+  if (note != null) { print(note + rec.name) }
+  for (const name of Held.LIST) { print(name) }
+  for (const [key, value] of Held.TABLE) { print(`${key} ${value} ${map.get(key) ?? []}`) }
+  print(Held.LIST.map((x) => `${x}${call((n) => n + rec.list.length)}`).join("+"))
+  const held: Held = { count: 1 }
+  print(`${held.first()} ${Near.FIRST.name} ${Near.WORDS.at(0) ?? ""} ${change(Near.WORDS)}`)
+  let mine = Held.LIST
+  mine.push("mine")
+  let other = Held.ONE
+  other.list = []
+  print(`${mine} ${Held.LIST} ${other} ${rec} ${Near.WORDS} ${Near.FIRST}`)
+}
+
+export fn main() {
+  copies()
+  views()
+  loops()
+  ofTypes()
+}

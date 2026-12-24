@@ -1,0 +1,47 @@
+["a", "b", "changed"]
+["a", "b", "c"]
+{ name: "changed", list: [1, 2, 3], note: "n" }
+["a", "b", "z"]
+Map { "a": [1, 9], "b": [2, 3] }
+["a", "b", "x"]
+{ name: "spread", list: [1, 2], note: "n" }
+["a", "b"]
+{ name: "r", list: [1, 2], note: "n" }
+Map { "a": [1], "b": [2, 3] }
+[["x", "y"], ["a", "b"]]
+7
+r r [2, 3] rrr
+2 n n r none rrr
+nn
+[1, 2]
+true
+a-b dot Line("a", "b") true false
+2
+ab
+5 98 [98, 121] p [1, "p"]
+3 2 l ["r"]
+r,rrr a 2 r rrr
+true true true a+b true
+a [1]
+b [2, 3]
+a
+b
+0 ["x", "y"]
+1 ["a", "b"]
+[["x", "y", "k"], ["a", "b"]]
+[3, 1]
+1
+["b", "a"]
+[["x", "y"], ["a", "b"]]
+["a", "b"] { name: "rr", list: [4, 5], note: "own" } own Map { "a": [1], "b": [2, 3] } tt Line("tt", "b") 3 3 3
+2 2 own own rr rr
+["a", "b"] rr tt a att,btt
+tt-b tt false
+ownrr
+a
+b
+a [1] [1]
+b [2, 3] [2, 3]
+a3+b3
+btt near rrr ["rrr", "near", "changed"]
+["a", "b", "mine"] ["a", "b"] { name: "rr", list: [], note: "own" } { name: "rr", list: [4, 5], note: "own" } ["rrr", "near"] { name: "near" }
