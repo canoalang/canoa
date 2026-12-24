@@ -25,7 +25,7 @@ use super::build::*;
 use super::meta;
 use super::samples::{End, SAMPLES};
 use crate::names::package;
-use crate::{HTTP, JSON, LIST, PARTS, emit, project_files};
+use crate::{HIDDEN, HTTP, JSON, LIST, PARTS, emit, project_files};
 
 /// The settings of TEST3 for Kotlin.
 const STRICT: [&str; 7] = [
@@ -70,7 +70,7 @@ const TRAPS: [(&str, &str, i32); 18] = [
 
 /// What `check` of the native runtime test prints after its line for the text of floats: one line for each group of
 /// checks.
-const CHECKS: &str = "ok edges 432\nok indexes 15\nok arrays 15\nok array ranges 205\nok lists 16\nok filled arrays 14\nok strings 11\nok cells 9\nok printing 6\nok arguments 17\n";
+const CHECKS: &str = "ok edges 432\nok indexes 15\nok arrays 15\nok array ranges 205\nok lists 16\nok filled arrays 14\nok strings 11\nok cells 10\nok printing 6\nok arguments 17\n";
 
 /// One run of `java`, with what it must print and how it must end.
 struct Job {
@@ -172,9 +172,9 @@ fn the_samples_compile_with_the_settings_of_test3_and_run_on_the_jvm() {
             metas.push(output.meta);
         }
     }
-    // No sample uses `json`, `http` or `list`, whose behavior the conformance cases check; this build still compiles
-    // them, and the native test checks the list classes.
-    metas.push(meta(JSON | HTTP | LIST));
+    // No sample uses `json`, `http`, `list` or `show`, whose behavior the conformance cases check; this build
+    // still compiles them, and the native test checks the list classes.
+    metas.push(meta(JSON | HTTP | LIST | HIDDEN));
     let needs = metas.iter().fold(0, |all, meta| all | meta.needs.0);
     assert_eq!(
         needs,

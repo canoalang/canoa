@@ -1,0 +1,6 @@
+up
+false
+up
+down
+["up!", "other!"]
+Map { other: 1, down: 2 }

@@ -4310,7 +4310,20 @@ impl<'a> Printer<'a> {
                 self.operand(w, fx, Opd::Expr(arg(call, 0)), true);
                 w.text(".length");
             }
-            Intrinsic::MapConstruct => w.text("new Map()"),
+            Intrinsic::MapConstruct => {
+                w.text("new Map");
+                // `new Map()` is a `Map<any, any>`, and `any` does not fit `never`.
+                if let Type::Map(key, value) = self.ty(result)
+                    && [key, value]
+                        .into_iter()
+                        .any(|part| self.ty(*part) == &Type::Never)
+                {
+                    let (key, value) = (self.ty(*key), self.ty(*value));
+                    let args = format!("<{}, {}>", self.type_name(key), self.type_name(value));
+                    w.type_text(|w| w.text(&args));
+                }
+                w.text("()");
+            }
             Intrinsic::MapConstructEntries => {
                 w.text("new Map(");
                 self.expr(w, fx, arg(call, 0));
@@ -5159,11 +5172,19 @@ impl<'a> Printer<'a> {
             w.text(&format!("cn_p{index}_{suffix}"));
         } else if self.ir.is_error(argument.of) && kind == canoa_ir::DerivedKind::Eq {
             self.rt(w, Rt::ErrorEq);
-        } else if matches!(
-            kind,
-            canoa_ir::DerivedKind::Show | canoa_ir::DerivedKind::Inner
-        ) && matches!(self.ty(argument.of), Type::Void | Type::Never)
-        {
+        } else if match self.ty(argument.of) {
+            Type::Void => matches!(
+                kind,
+                canoa_ir::DerivedKind::Show | canoa_ir::DerivedKind::Inner
+            ),
+            Type::Never => matches!(
+                kind,
+                canoa_ir::DerivedKind::Show
+                    | canoa_ir::DerivedKind::Inner
+                    | canoa_ir::DerivedKind::Cmp
+            ),
+            _ => false,
+        } {
             w.text("() => ");
             if self.ty(argument.of) == &Type::Void {
                 w.text("\"\"");
@@ -5175,7 +5196,7 @@ impl<'a> Printer<'a> {
             match kind {
                 canoa_ir::DerivedKind::Copy => w.text("() => undefined"),
                 canoa_ir::DerivedKind::Eq => w.text("() => true"),
-                canoa_ir::DerivedKind::Cmp => unreachable!("unit has no ordering dictionary"),
+                canoa_ir::DerivedKind::Cmp => w.text("() => 0"),
                 canoa_ir::DerivedKind::Show | canoa_ir::DerivedKind::Inner => {
                     unreachable!("handled unit format")
                 }

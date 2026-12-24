@@ -87,7 +87,13 @@ impl BodyCheck<'_, '_> {
 
     /// The join of the returned values (types 5.3), or `void` when none has a value.
     fn returned_type(&mut self, lambda: ExprId) -> TypeId {
-        let returns = self.lambda_returns[&lambda].clone();
+        let Some(returns) = self.lambda_returns.get(&lambda).cloned() else {
+            // The walk had a result type, and an error of the call took it away: the lambda keeps it.
+            return match self.table.values[self.out.exprs[lambda]] {
+                TypeData::Fn { result, .. } => result,
+                _ => self.table.put(TypeData::Error),
+            };
+        };
         let mut joined = None;
         for &(id, value) in &returns {
             let ty = if value {
@@ -1187,5 +1193,22 @@ mod tests {
             checked_mapped("export fn main(){const f=()=>((value:int)=>{field:value})(1);_ = f()}");
         assert!(syntax.contains(&1540), "{syntax:?}");
         assert!(typed.diagnostics.is_empty(), "{:?}", typed.diagnostics);
+    }
+    /// The call finds the result type of the lambda and loses it again, because another argument has an error.
+    #[test]
+    fn a_lambda_that_loses_its_expected_result_keeps_the_result() {
+        let (_, _, typed) = checked(
+            r#"
+            fn all<T, U>(x: T, f: (v: T) => U): U[] { return [f(x)] }
+            fn or<T>(x: T?, y: T): T { return x ?? y }
+            fn same<T>(x: T, y: T): T { return x }
+            export fn go(n: int, f: float, o: int?, given: int[]) {
+                let xs = given
+                const r: float = big({ v: match (o ?? 1) { 1 => com((a) => 1, (b) => { xs = xs; return f })(n), _ => 1 } }, all(same(or("a", xs), n), (v) => { if (1) { return 1 }; return 1 })[0])
+            }
+        "#,
+        );
+        let codes: Vec<_> = typed.diagnostics.iter().map(|d| d.code.0).collect();
+        assert!(codes.contains(&2306), "{:?}", typed.diagnostics);
     }
 }

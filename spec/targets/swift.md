@@ -223,7 +223,7 @@ The error names both declarations. Members, locals and parameters are scoped by 
 
 Two rules of Swift need a made name:
 
-1. **A member hides a top-level name.** Inside a type, Swift reads `size(1, 2)` as the member `size` when the type has one, also when only the top-level function takes these arguments. So for each top-level function, `const` and `let` whose name is also the name of a field or a method of a type of the file, the file has a private item `cn_u_<name>` that forwards to it, and the text inside a type uses that name. Outside a type the name stays.
+1. **A member hides a top-level name.** Inside a type, Swift reads `size(1, 2)` as the member `size` when the type has one, also when only the top-level function takes these arguments. So for each top-level function, `const` and `let` whose name is also the name of a field or a method of a type of the file, the file has a private item `cn_u_<name>` that forwards to it, and the text inside a type uses that name. Outside a type the name stays. A record or an enum of the module with such a name has the alias `private typealias cn_u_<name> = <name>`, which a body inside a type uses; a signature keeps the name, because Swift reads a type there.
 
    ```swift
    nonisolated private func cn_u_size(_ width: Int, _ height: Int) -> Int { size(width, height) }

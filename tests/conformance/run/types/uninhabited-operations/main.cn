@@ -1,0 +1,57 @@
+enum Only<T> { Value(value: T) }
+enum Maybe { Some(x: never), None }
+type Loop = { next: Loop }
+type Box<T> = { items: T[], n: int }
+
+fn primitive(a: never[], b: never[]): bool { return a < b }
+fn nominal(a: Only<never>[], b: Only<never>[]): bool { return a <= b }
+fn looped(a: Loop[], b: Loop[]): bool { return a < b }
+fn less<T extends Comparable>(a: T, b: T): bool { return a < b }
+fn sorted<T extends Comparable>(xs: T[]): T[] { return xs.toSorted() }
+fn text<T extends Display>(x: T): string { return `${x}` }
+fn same<T extends Equatable>(a: T, b: T): bool { return a == b }
+
+fn keys<T extends Hashable>(xs: T[]): int {
+  let found: Set<T> = Set()
+  for (const x of xs) { found.add(x) }
+  return found.size
+}
+
+fn known(xs: never[], set: Set<never>, map: Map<never, int>): bool {
+  return xs.length > 0 && set.has(xs[0]) && map.has(xs[0])
+}
+
+export fn main() {
+  print(primitive([], []))
+  print(nominal([], []))
+  print(looped([], []))
+
+  const boxes: Box<never>[] = [{ items: [], n: 2 }, { items: [], n: 1 }]
+  print(boxes[0] < boxes[1])
+  print(boxes[0] == boxes[1])
+  print(boxes.toSorted())
+  print(boxes.max())
+  print(Maybe.None < Maybe.None)
+  const pairs: [never, int][] = []
+  print(pairs.toSorted())
+
+  let empty: never[] = []
+  empty.sort()
+  print(empty.toSorted())
+  print(empty.min())
+  print(empty.join("-") == "")
+  print(empty.filter((_x) => true))
+  print(empty.find((_x) => true))
+  print(less(empty, empty))
+  print(sorted([empty, empty]))
+  print(text(empty))
+  print(same(empty, empty))
+
+  print(keys(empty))
+  const set: Set<never> = Set()
+  const map: Map<never, int> = Map()
+  print(set)
+  print(map)
+  print(set == Set())
+  print(known(empty, set, map))
+}

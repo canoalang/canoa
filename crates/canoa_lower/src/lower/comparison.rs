@@ -375,6 +375,10 @@ impl Module<'_> {
         rhs: i::Expr,
         origin: i::Origin,
     ) -> Vec<i::Stmt> {
+        if self.out.types[lhs.ty] == i::Type::Never {
+            // No value holds this part, so nothing compares it.
+            return Vec::new();
+        }
         let value = self.compare(lhs, rhs, origin);
         let local = func.locals.push(i::Local {
             name: i::Name::Temp {
@@ -591,6 +595,11 @@ impl Module<'_> {
                             origin,
                         ));
                     }
+                }
+                i::Type::Array(element) if !self.eq_finite[element.index()] => {
+                    // Two arrays of a type without values are empty.
+                    func.locals[i::LocalId(0)].unused = true;
+                    func.locals[i::LocalId(1)].unused = true;
                 }
                 i::Type::Array(element) => {
                     let length = |value| {

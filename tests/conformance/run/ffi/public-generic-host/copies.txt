@@ -1,0 +1,18 @@
+api.cn:8:10  copy  param-stored  one T?  xs.at(0)
+api.cn:11:11  copy  param-stored  one T  x
+api.cn:11:14  copy  param-stored  one T  x
+api.cn:15:9  copy  param-stored  one T  xs[i]
+api.cn:15:18  copy  param-stored  one T  x
+api.cn:21:39  copy  param-stored  one K  key
+api.cn:21:55  copy  param-stored  one K  key
+api.cn:25:14  copy  param-stored  one T  start
+api.cn:27:9  copy  param-stored  one T  x
+api.cn:27:13  copy  used-later  one T  best
+api.cn:27:28  copy  param-stored  one T  x
+api.cn:36:3  copy  param-stored  one A  for (const [left, right] of others) { if...
+api.cn:36:3  copy  param-stored  one B  for (const [left, right] of others) { if...
+api.cn:37:17  copy  param-stored  one A  a
+api.cn:37:32  copy  param-stored  one B  b
+api.cn:45:12  copy  param-stored  one T  value
+api.cn:45:19  copy  param-stored  one string?  note
+17 copies: used-later 1, param-stored 16

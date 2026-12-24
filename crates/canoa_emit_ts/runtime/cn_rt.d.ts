@@ -117,6 +117,17 @@ export declare function cn_probeOn(): boolean;
  *  64 KiB, which the end of the process writes out. */
 export declare function cn_probe(func: string, line: number, name: string, text: string): void;
 export declare function cn_testQuote(text: string): string;
+export declare function cn_id<T>(v: T): T;
+export declare function cn_eqPlain<T>(a: T, b: T): boolean;
+export declare function cn_cmpNumber(a: number, b: number): number;
+export declare function cn_cmpBig(a: bigint, b: bigint): number;
+export declare function cn_cmpBool(a: boolean, b: boolean): number;
+/** NaN equals NaN and stands after every other number. */
+export declare function cn_floatCompare(a: number, b: number): number;
+export declare function cn_showPlain(v: number | bigint | boolean): string;
+export declare function cn_showChar(c: number): string;
+export declare function cn_quote(text: string): string;
+export declare function cn_quoteChar(c: number): string;
 export declare function cn_testCheck(condition: boolean): boolean;
 export type CnResult<T, E> = {
     readonly kind: "Ok";

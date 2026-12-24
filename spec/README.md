@@ -193,7 +193,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 ### language/types-and-checking.md
 
-82 chapter decisions, `CD-types-n`. Full rules: [language/types-and-checking.md, "18. Chapter decisions"](language/types-and-checking.md#18-chapter-decisions).
+83 chapter decisions, `CD-types-n`. Full rules: [language/types-and-checking.md, "18. Chapter decisions"](language/types-and-checking.md#18-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -279,6 +279,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-types-80 | 4.4, 10.1 | A generic type or function that comes back to itself with larger type arguments each time is the error `growing-type-arguments` ... |
 | CD-types-81 | 4.10, 6.4 | A foreign argument whose parameter type holds a type parameter takes the type that the expected type of the call gives to the parameter ... |
 | CD-types-82 | 1.1, 5.2, 5.3 | `Map()` and `Set()` without type arguments are context forms, as `[]` is ... |
+| CD-types-83 | 10.2 | `never` has every capability except `Json`: a `never[]` compares, sorts and prints as an empty array ... |
 
 ### language/values-and-ownership.md
 
@@ -833,7 +834,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-kotlin-32 | 15.4 | The speed forms of the list classes are those of the table of section 15.4, a list class only at the top of a place ... |
 | CD-kotlin-33 | 5.5, 15.6 | In an `inline fun`, each inline parameter of `ir.md` 4.5, rule 6, is `crossinline`, and every other function-typed parameter is `noinline` ... |
 | CD-kotlin-34 | 5.7 | A plain `const` is a `const val` only when its type is `int`, `float`, `bool` or `string` and its initializer is one `Lit`, or `-` before a number `Lit`; every other plain `const` is ... |
-| CD-kotlin-35 | 5.2 | A module that declares an enum with a variant named like a type that the module declares or imports names that type `cn_t_<Name>` |
+| CD-kotlin-35 | 5.2 | A module that declares a type with a member named like a type that the module declares or imports names that type `cn_t_<Name>` |
 | CD-kotlin-36 | 5.1 | A property whose accessor has the JVM name of another accessor or of a member function of its class is a `@JvmField var` |
 | CD-kotlin-37 | 7.9 | A template as a value whose parts are texts and variables builds its text in the buffer of `cnText` ... |
 | CD-kotlin-38 | 15.4 | A temporary whose first value has a list class has that class. |

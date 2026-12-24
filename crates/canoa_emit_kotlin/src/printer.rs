@@ -1094,12 +1094,8 @@ impl Printer<'_> {
         w.text("companion object {");
         w.indented(|w| {
             if let Some(raw) = raw {
-                let name = spell(&declaration.name);
-                // Here `raw` is the parameter, and `field` is the value of the property (section 5.3).
-                let owner = match name.as_str() {
-                    "raw" | "field" => String::new(),
-                    _ => format!("{name}."),
-                };
+                let name = spell(declaration.local_name.as_ref().unwrap_or(&declaration.name));
+                // A variant stands without its owner: a member here can have the name of the enum (section 5.3).
                 let raw_type = if raw == canoa_ir::RawKind::String {
                     "String"
                 } else {
@@ -1114,7 +1110,7 @@ impl Printer<'_> {
                         for variant in variants {
                             w.newline();
                             w.text(&format!(
-                                "{} -> {owner}{}",
+                                "{} -> {}",
                                 literal(variant.raw.as_ref().unwrap()),
                                 variant_spell(self.ir, id, &variant.name)
                             ));
@@ -1131,17 +1127,7 @@ impl Printer<'_> {
                 w.text(&format!("val all: MutableList<{name}>"));
                 w.indented(|w| {
                     w.newline();
-                    w.text(&format!(
-                        "get() = mutableListOf({})",
-                        variants
-                            .iter()
-                            .map(|variant| {
-                                let variant = variant_spell(self.ir, id, &variant.name);
-                                format!("{owner}{variant}")
-                            })
-                            .collect::<Vec<_>>()
-                            .join(", ")
-                    ));
+                    w.text("get() = values().toMutableList()");
                 });
             }
             for item in &self.ir.items {
@@ -1262,7 +1248,9 @@ impl Printer<'_> {
                             }
                             w.text(")");
                         }
-                        w.text(&format!(" : {}{parameters}", spell(&declaration.name)));
+                        // A variant with the name of the enum hides it here.
+                        let name = declaration.local_name.as_ref().unwrap_or(&declaration.name);
+                        w.text(&format!(" : {}{parameters}", spell(name)));
                         // A variant without fields of a generic enum is equal to each value of its class, as an
                         // `object` is to itself, also as a key of a `Map` or a `Set` (section 5.2).
                         if variant.fields.is_empty() && !declaration.type_params.is_empty() {
@@ -1987,6 +1975,28 @@ impl Printer<'_> {
                 };
                 w.text(&format!("{vis}{keyword} {state_name}: {ty} = "));
                 self.stored(w, fx, value, self.ty(cell.ty), class);
+                if cell.is_let && self.options.debug {
+                    // The JVM names keep the accessors away from a function `getHits` and from the accessors of `Hits`.
+                    let name = raw(&cell.name);
+                    w.indented(|w| {
+                        for (kind, param, body) in
+                            [("get", "", "return field"), ("set", "v", "field = v")]
+                        {
+                            w.newline();
+                            w.text(&format!("@JvmName(\"cn_{kind}_{name}\")"));
+                            w.newline();
+                            w.text(&format!("{kind}({param}) {{"));
+                            w.indented(|w| {
+                                w.newline();
+                                w.text("cnThread()");
+                                w.newline();
+                                w.text(body);
+                            });
+                            w.newline();
+                            w.text("}");
+                        }
+                    });
+                }
                 // Canoa code uses its own name, which no local of it hides; native code uses the name of MOD5.
                 let native = camel(&raw(&cell.name));
                 if cell.vis == Vis::Public && cell.owner.is_none() && native != state_name {
@@ -4150,11 +4160,13 @@ impl Printer<'_> {
             } else {
                 "{ _: Nothing -> cnUnreachable() }"
             });
+        } else if self.ty(argument.of) == &Type::Never && kind == canoa_ir::DerivedKind::Cmp {
+            w.text("{ _: Nothing, _: Nothing -> cnUnreachable() }");
         } else if self.ty(argument.of) == &Type::Void {
             match kind {
                 canoa_ir::DerivedKind::Copy => w.text("{ _: Unit -> }"),
                 canoa_ir::DerivedKind::Eq => w.text("{ _: Unit, _: Unit -> true }"),
-                canoa_ir::DerivedKind::Cmp => unreachable!("unit has no ordering dictionary"),
+                canoa_ir::DerivedKind::Cmp => w.text("{ _: Unit, _: Unit -> 0L }"),
                 canoa_ir::DerivedKind::Show | canoa_ir::DerivedKind::Inner => {
                     unreachable!("handled unit format")
                 }

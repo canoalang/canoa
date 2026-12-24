@@ -24,6 +24,9 @@ fun cnJoinChars(values: List<Int>, separator: String): String {
 @JvmName("cnJoinFixed")
 fun cnJoin(values: List<Comparable<*>>, separator: String): String = values.joinToString(separator)
 
+@JvmName("cnJoinNothing")
+fun cnJoin(values: List<Nothing>, separator: String): String = ""
+
 @JvmName("cnJoinBool")
 fun cnJoin(values: List<Boolean>, separator: String): String = values.joinToString(separator)
 
@@ -169,6 +172,13 @@ fun cnDiscard(value: Any?) {}
 
 /** The thread of the isolate (FFI10): the start function sets it. */
 val cnIsolate = java.util.concurrent.atomic.AtomicReference<Thread?>()
+
+/** A use of module state: the first one sets the thread of the isolate, and in a debug build another thread traps. */
+fun cnThread(debug: Boolean = true) {
+    val thread = Thread.currentThread()
+    if (cnIsolate.get() === thread || cnIsolate.compareAndSet(null, thread)) return
+    if (debug) cnTrap("wrong thread")
+}
 
 /** The most bytes that the buffer of `print` holds (STR7). */
 private const val CN_OUT_MAX = 65536
@@ -1102,9 +1112,7 @@ class CnCell<T>(private val label: String, private val debug: Boolean = true, pr
 
     /** One use: runs the initializer at the first use, or traps in the states "running" and "failed". */
     fun use(): CnCell<T> {
-        val thread = Thread.currentThread()
-        cnIsolate.compareAndSet(null, thread)
-        if (debug && cnIsolate.get() !== thread) cnTrap("wrong thread")
+        cnThread(debug)
         when (state) {
             2 -> return this
             1 -> cnTrap("$name is used while it is being initialized")
@@ -2875,4 +2883,37 @@ class CnULongList private constructor(@JvmField var a: LongArray, @JvmField var 
     }
 }
 
+// endregion
+
+// region show
+// What a native caller of a generic `public` function passes for a type with no derived item (section 5.6).
+
+fun <T> cnSame(x: T): T = x
+
+fun <T> cnEqSame(a: T, b: T): Boolean = a == b
+
+/** IEEE equality (VAL10). */
+fun cnEqFloat(a: Double, b: Double): Boolean = a == b
+
+fun cnEqF32(a: Float, b: Float): Boolean = a == b
+
+fun <T : Comparable<T>> cnCmpSame(a: T, b: T): Long = a.compareTo(b).toLong()
+
+/** NaN equals NaN and stands after every other number. */
+fun cnFloatCompare(a: Double, b: Double): Long =
+    if (a < b) -1L else if (a > b) 1L else if (a == b) 0L else if (a == a) -1L else if (b == b) 1L else 0L
+
+fun cnF32Compare(a: Float, b: Float): Long = cnFloatCompare(a.toDouble(), b.toDouble())
+
+fun cnShowPlain(x: Any): String = x.toString()
+
+fun cnShowFloat(x: Double): String = cnFloatText(x)
+
+fun cnShowF32(x: Float): String = cnFloatText(x.toDouble())
+
+fun cnShowChar(x: Int): String = String(Character.toChars(x))
+
+fun cnQuote(x: String): String = cnTestQuote(x)
+
+fun cnQuoteChar(x: Int): String = cnTestQuote(cnShowChar(x))
 // endregion

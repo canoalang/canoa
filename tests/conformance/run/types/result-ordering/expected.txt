@@ -1,0 +1,10 @@
+true
+true
+false
+false
+[Ok(1), Ok(2), Err("a")]
+Err("a")
+true
+false
+true
+true

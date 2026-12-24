@@ -1,0 +1,21 @@
+fn less<T extends Comparable>(a: T, b: T): bool { return a < b }
+
+fn done(ok: bool, code: int): Result<void, int> {
+  return ok ? .Ok() : .Err(code)
+}
+
+export fn main() {
+  const ok: Result<int, string> = .Ok(2)
+  const lower: Result<int, string> = .Ok(1)
+  const failed: Result<int, string> = .Err("a")
+  print(less(lower, ok))
+  print(less(ok, failed))
+  print(less(failed, ok))
+  print(less(failed, failed))
+  print([failed, ok, lower].toSorted())
+  print([failed, ok, lower].max())
+  print(done(true, 0) < done(false, 1))
+  print(done(true, 0) < done(true, 1))
+  print(less(done(false, 1), done(false, 2)))
+  print(less([done(true, 0)], [done(true, 0), done(true, 0)]))
+}

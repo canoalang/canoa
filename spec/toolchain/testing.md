@@ -671,7 +671,7 @@ fn main() -> std::process::ExitCode {
 The runner writes `src/canoa/cn_root.rs` in the form of `architecture.md`, section 11.4: the attributes of TGT3; `pub mod canoa {`; the items that the Rust root file of step 7 holds besides the modules of the build unit, one time (the module `cn_rt`, and the root function `cn_isolate` in the form of `../targets/rust.md`); one line for each case, in the order of the case ids; and `}`. Without the attributes, `-D warnings` rejects the generated code; with a second `pub mod canoa` around the file, the paths `crate::canoa::...` of the generated code fail. A sample:
 
 ```rust
-#[allow(dead_code, unused_variables, unused_assignments, unreachable_code, non_snake_case, non_camel_case_types, non_upper_case_globals)]
+#[allow(dead_code, unused_variables, unused_assignments, unreachable_code, bindings_with_variant_name, non_snake_case, non_camel_case_types, non_upper_case_globals)]
 #[forbid(unsafe_code)]
 pub mod canoa {
     pub mod cn_rt { include!("cn_rt.rs"); }

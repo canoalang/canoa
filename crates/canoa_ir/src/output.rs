@@ -1,6 +1,6 @@
 //! What a printer gives back and the options of printing (architecture, section 11.3).
 
-use crate::{FileIr, ItemKind, MadeName, Name, NativeCond, OutputFile, Test};
+use crate::{FileIr, ItemKind, MadeName, Name, NativeCond, OutputFile, Test, Vis};
 use canoa_base::Platform;
 
 /// One bit for each part of the runtime that a module uses (TGT6). The printer sets the bits.
@@ -74,6 +74,14 @@ pub struct TestMeta {
 }
 
 impl FileIr {
+    /// Whether native code can call a generic function of the module, and then passes the hidden functions of
+    /// its type parameters on TypeScript and Kotlin (FFI9).
+    pub fn has_generic_api(&self) -> bool {
+        self.items.iter().any(|item| {
+            matches!(&item.kind, ItemKind::Fn(func) if func.vis == Vis::Public && !func.type_params.is_empty())
+        })
+    }
+
     /// The `test` blocks of the module, in source order.
     pub fn test_metas(&self) -> Vec<TestMeta> {
         let meta = |test: &Test| {

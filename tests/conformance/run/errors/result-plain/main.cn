@@ -1,0 +1,49 @@
+// A `Result` whose two types are plain, in an array that a function sorts or that a search reads, and behind `?`.
+type Entry = { result: Result<int, int>?, n: int }
+
+fn done(code: int): Result<void, int> { return code == 0 ? .Ok() : .Err(code) }
+fn parsed(n: int): Result<int, int> { return n > 0 ? .Ok(n) : .Err(-n) }
+fn found(n: int): Result<int, int>? { return n == 0 ? null : parsed(n) }
+
+fn rank(result: Result<int, int>?): int { return result == null ? 0 : result >= parsed(-99) ? 2 : 1 }
+fn text(result: Result<int, int>?): string {
+  if (result == null) { return "none" }
+  return match (result) {
+    .Ok(n) => `ok ${n}`,
+    .Err(e) => `err ${e}`,
+  }
+}
+fn same<T extends Equatable>(a: T?, b: T?): bool { return a == b }
+fn kept(result: Result<int, int>?): Entry { return { result, n: 1 } }
+fn filled(result: Result<int, int>?): Result<int, int> { return result ?? parsed(7) }
+fn finished(result: Result<void, int>?): bool { return result == done(0) }
+fn change(&result: Result<int, int>?) { result = parsed(5) }
+
+export fn main() {
+  let codes = [done(0), done(2), done(1)]
+  codes.sort((a, b) => a < b ? 1 : -1)
+  print(codes)
+  print(codes.includes(done(2)))
+  print(codes.indexOf(done(1)))
+  print(codes.toSorted((a, b) => a < b ? -1 : 1))
+
+  const first = found(3)
+  let results = [found(1), null, found(-1), first]
+  results.sort((a, b) => rank(a) - rank(b))
+  print(results)
+  print(results.includes(found(-1)))
+  print(results.lastIndexOf(first))
+  print(results.map(text))
+  for (const result of results) { print(text(result)) }
+
+  print(text(parsed(-2)))
+  print(same(first, found(3)))
+  print(filled(first))
+  print(filled(null))
+  print(kept(first) == kept(found(3)))
+  print(text(kept(first).result))
+  print(finished(done(0)))
+  let last = found(1)
+  change(&last)
+  print(last)
+}

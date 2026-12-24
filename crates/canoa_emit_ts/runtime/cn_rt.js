@@ -790,6 +790,20 @@ export function cn_testQuote(text) {
     }
     return out + '"';
 }
+// What a native caller of a generic `public` function passes for a type with no derived item (section 5.5, rule 4).
+export function cn_id(v) { return v; }
+export function cn_eqPlain(a, b) { return a === b; }
+export function cn_cmpNumber(a, b) { return a < b ? -1 : a > b ? 1 : 0; }
+export function cn_cmpBig(a, b) { return a < b ? -1 : a > b ? 1 : 0; }
+export function cn_cmpBool(a, b) { return a === b ? 0 : a ? 1 : -1; }
+/** NaN equals NaN and stands after every other number. */
+export function cn_floatCompare(a, b) {
+    return a < b ? -1 : a > b ? 1 : a === b ? 0 : a === a ? -1 : b === b ? 1 : 0;
+}
+export function cn_showPlain(v) { return String(v); }
+export function cn_showChar(c) { return String.fromCodePoint(c); }
+export function cn_quote(text) { return cn_testQuote(text); }
+export function cn_quoteChar(c) { return cn_testQuote(String.fromCodePoint(c)); }
 export function cn_testCheck(condition) {
     if (cn_currentTest === undefined)
         cn_trap("test assertion outside a test");

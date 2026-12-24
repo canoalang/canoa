@@ -1,0 +1,8 @@
+import { first } from "./api"
+
+extern fn calls(): string
+
+export fn main() {
+  print(first([1]))
+  print(calls())
+}

@@ -1539,6 +1539,52 @@ mod tests {
     }
 
     #[test]
+    fn nested_generic_calls_type_only_the_parts_that_get_a_new_expected_type() {
+        let declarations = "type Box<T> = { v: T }; fn to<T, U>(x: T, f: (v: T) => U): U { return f(x) }; \
+             fn all<T, U>(x: T, f: (v: T) => U): U[] { return [f(x)] }; fn box<T>(x: T): T { return x }; \
+             fn named<T>(x: Box<T>): Box<T> { return x }; fn ok<T, U>(x: T, f: (v: T) => Result<U, string>): Result<U, string> { return f(x) }";
+        for (open, inner, close) in [
+            ("to(1, (v) => v + ", "1", ")"),
+            ("to(1, (v) => { return v + ", "1", " })"),
+            (
+                "to(1, (v) => { if (v > 1) { return 2 }; const w = ",
+                "1",
+                "; return w })",
+            ),
+            ("all(1, (v) => ", "v", ")"),
+            ("to(1, (v) => v > 1 ? 2 : ", "1", ")"),
+            ("to(1.5, (v) => v + ", "1", ")"),
+            ("box({ v: ", "1", " })"),
+            ("box([{ v: ", "1", " }])"),
+            ("named({ v: ", "1", " })"),
+            ("to(1, (v) => ({ v: ", "v", " }))"),
+            ("to(1, (v) => box({ v, w: ", "1", " }))"),
+            ("to(1, (v) => (() => ", "1", ")())"),
+            (
+                "ok(1, (v) => { const w = try ",
+                "one()",
+                "; return .Ok(v + w) })",
+            ),
+            ("to(1, (v) => v + ", "missing", ")"),
+            ("to(1, (v) => { const w = missing; return v + ", "1", " })"),
+        ] {
+            for depth in [6, 12, 24] {
+                let expression = format!("{}{inner}{}", open.repeat(depth), close.repeat(depth));
+                let source = format!(
+                    "{declarations}; fn one(): Result<int, string> {{ return .Ok(1) }}; export fn main() {{ const found = {expression} }}"
+                );
+                crate::check::tests::with_body_checker(&source, |checker| {
+                    let (work, nodes) = (checker.typing.evaluations, checker.body.exprs.len());
+                    assert!(
+                        work <= nodes * 6,
+                        "{open}, depth {depth}: {work} evaluations for {nodes} expressions"
+                    );
+                });
+            }
+        }
+    }
+
+    #[test]
     fn generic_null_operations_do_not_assume_a_parameter_is_nonoptional() {
         for body in [
             "return value!",

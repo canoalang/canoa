@@ -98,7 +98,7 @@ fn every_case_compiles_and_runs() {
          let status = match case.to_str() {\n",
     );
     let mut root = String::from(
-        "#[allow(dead_code, unused_variables, unused_assignments, unreachable_code, non_snake_case, non_camel_case_types, non_upper_case_globals)]\n#[forbid(unsafe_code)]\npub mod canoa {\n    pub mod cn_rt { include!(\"cn_rt.rs\"); }\n    pub fn cn_isolate() { cn_rt::isolate() }\n",
+        "#[allow(dead_code, unused_variables, unused_assignments, unreachable_code, bindings_with_variant_name, non_snake_case, non_camel_case_types, non_upper_case_globals)]\n#[forbid(unsafe_code)]\npub mod canoa {\n    pub mod cn_rt { include!(\"cn_rt.rs\"); }\n    pub fn cn_isolate() { cn_rt::isolate() }\n",
     );
     for (i, (name, modules)) in programs.iter().enumerate() {
         let namespace = format!("c{i:02}");

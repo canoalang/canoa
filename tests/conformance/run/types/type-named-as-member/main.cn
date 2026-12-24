@@ -1,0 +1,57 @@
+// A field, a constant, a variant or a method can have the name of a type of the module. In Swift and in Kotlin the
+// member hides the type inside the body of its own type.
+type point = { x: int }
+type box<T> = { v: T }
+enum state { idle, busy(n: int) }
+type Step = { state: int, point: int, box: int, kind: string }
+enum kind: string { other = "x", point = "p" }
+enum Op { Op(n: int), All(xs: Op[]), None }
+
+impl state {
+  const zero = 5
+  fn make(): state { return state.idle }
+}
+impl Step {
+  fn next(self): state { return state.busy(self.state) }
+  fn at(self): point { return { x: self.point } }
+  fn made(self): state { return state.make() }
+  fn zero(self): int { return state.zero }
+  fn boxed(self): box<int> { return { v: self.box } }
+  fn boxes(self): box<point>[] {
+    let found: box<point>[] = []
+    found.push({ v: { x: 1 } })
+    return found
+  }
+  fn idle(self): bool { return self.next() == state.idle }
+  fn count(self): int {
+    return match (self.next()) {
+      .idle => 0,
+      .busy(n) => n + 1,
+    }
+  }
+  fn sort(self): kind { return self.kind == "p" ? kind.point : kind.first() }
+}
+impl kind {
+  fn first(): kind { return kind.point }
+  fn same(self): bool { return self == kind.point }
+}
+
+export fn main() {
+  const step: Step = { state: 1, point: 2, box: 3, kind: "p" }
+  print(step.next())
+  print(step.at())
+  print(step.made())
+  print(step.zero())
+  print(step.boxed())
+  print(step.boxes())
+  print(step.idle())
+  print(step.count())
+  print(step.sort())
+  print(step.sort().same())
+  const one: Op = .Op(1)
+  print([one, .All([one, .None])])
+  print(match (one) {
+    .Op(n) => n,
+    _ => 0,
+  })
+}

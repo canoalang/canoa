@@ -404,21 +404,21 @@ enum class Align(@JvmField val raw: String) {
     companion object {
         fun from(raw: String): Align? {
             return when (raw) {
-                "left" -> Align.Left
-                "right" -> Align.Right
+                "left" -> Left
+                "right" -> Right
                 else -> null
             }
         }
 
         val all: MutableList<Align>
-            get() = mutableListOf(Align.Left, Align.Right)
+            get() = values().toMutableList()
     }
 }
 ```
 
 `all` builds a new list at each read, because an array is not shared (VAL3).
 
-Inside `from` and `all` the variants of an enum named `raw` or `field` stand without the name of the enum: `raw` is the parameter there, and `field` is the value of the property.
+Inside `from` the variants stand without the name of the enum, because `raw`, `all` or a variant can have that name. `all` names no variant: in a getter `field` is the value of the property.
 
 A variant `entries`, `name` or `ordinal` of an `enum class` would meet a member of `java.lang.Enum`, and a variant `Companion` of any enum the companion object. Such a variant is written `cn_<name>`, and on a `public` enum it is the error `kotlin-reserved-name`. (CD-kotlin-13)
 
@@ -470,7 +470,7 @@ private sealed interface Tree<T> {
 
 An `object` keeps the identity `equals`, which is Canoa equality for a value with no field. A variant is constructed as `Shape.Circle(2.0)`, `Shape.Empty`, `Tree.Leaf(x)` and `Tree.Empty<Long>()`; the printer writes the type arguments of a variant with no property, and Kotlin infers the others. A variant name equal to a fixed Kotlin name is written `cn_<name>` (section 3.5): inside the body of the interface a nested class `String` would hide `kotlin.String`.
 
-Inside the body of an enum the name of a variant also hides a type of the module or of an import with the same name: in `enum Kind { Op(op: Op), End }` the property `op` would have the type `Kind.Op`. So a module that declares an enum with such a variant calls the type by an alias in all of its code, `import app.main.Op as cn_t_Op`, and the type keeps its own name for other modules and for native callers (CD-kotlin-35).
+Inside the body of a type the name of a member also hides a type of the module or of an import with the same name: a variant (in `enum Kind { Op(op: Op), End }` the property `op` would have the type `Kind.Op`), a field (`state.idle` in a method of `type Step = { state: int }`), a constant of an `impl`, and `Companion`, `all`, `entries`, `name`, `ordinal` and `raw` of an enum. So a module that declares a type with such a member calls the hidden type by an alias in all of its code, `import app.main.Op as cn_t_Op`, and the type keeps its own name for other modules and for native callers (CD-kotlin-35).
 
 `Result<T, E>` is the sealed interface of the runtime (section 12.2). A module type named `Result` is written `cn_Result` (section 3.5), so it never meets the runtime type. kotlinc 2.4.10 compiled `Result.Ok(item)` against the result type `Result<Item, CnError>`, and `is Result.Err` with no type arguments.
 
@@ -624,11 +624,13 @@ A generic function keeps its type parameters with no bound (R3-001, R4-002). Eac
 | `cn_p<i>_copy` | `(T) -> T` | `::cn_copy_X`; `::cnSame` for a plain type, a shared type and an `extern type` (VAL3) |
 | `cn_p<i>_eq` | `(T, T) -> Boolean` | `::cn_eq_X`; for `float` `::cnEqFloat`, for `f32` `::cnEqF32`; for every other type of the prelude with `==` `::cnEqSame` |
 | `cn_p<i>_cmp` | `(T, T) -> Long` | `::cn_cmp_X`; `::cnFloatCompare`, `::cnF32Compare`, `::cnStrCompare`, and `::cnCmpSame` for `bool`, `char` and the whole-number types |
-| `cn_p<i>_show` | `(StringBuilder, T) -> Unit` | `::cn_show_X_into`; `::cnShowInt`, `::cnShowFloat`, `::cnShowBool`, `::cnShowChar`, `::cnShowString` and the functions of sections 12.2 to 12.4 for the other prelude types |
-| `cn_p<i>_inner` | `(StringBuilder, T) -> Unit` | `::cn_inner_X_into` when `X` has an `Inner` item; `::cnShowStringInner` for `string`, `::cnShowCharInner` for `char`; for every other type, the function passed for `cn_p<i>_show` |
+| `cn_p<i>_show` | `(T) -> String` | `::cn_show_X`; `::cnShowPlain` for `bool` and the whole-number types, `::cnShowFloat`, `::cnShowF32`, `::cnShowChar`, and `::cnSame` for `string`; the functions of sections 12.2 to 12.4 for the other prelude types |
+| `cn_p<i>_inner` | `(T) -> String` | `::cn_inner_X`; `::cnQuote` for `string`, `::cnQuoteChar` for `char`; for every other type of the prelude, the function passed for `cn_p<i>_show` |
 | `cn_p<i>_jsonw` | `(CnJsonWriter, T) -> Unit` | `::cn_jsonw_X`, or the runtime writer of the prelude type |
 | `cn_p<i>_jsonr` | `(CnJsonReader) -> T` | `::cn_jsonr_X`, or the runtime reader of the prelude type |
 | `cn_p<i>_list` | `() -> MutableList<T>` | `{ ArrayList() }`; with the speed form, the list class of section 15.4 for a primitive element: `::CnLongList` |
+
+A module of Canoa may write a lambda with the same text in place of a runtime function of this table. The runtime functions are there for native callers of a generic `public` function (FFI9). So the part `show` of section 12.1 is written when a module of the build unit has such a function, and the list classes of section 15.4 are written with it when `options.primitive_lists` is on. A native caller may pass `{ ArrayList() }` as the list factory for every type. For a type of `../toolchain/ir.md`, section 8.1, rule 4 (`Error`, `Bytes`), it passes a lambda. (CD-kotlin-41)
 
 The list factory exists only where `../toolchain/ir.md`, section 8.5, rule 3, puts it: for every type parameter when `options.primitive_lists` is on, and for a `public` generic function and a generic `extern fn` also when it is off. In the plain form a private or `export` generic function has no list factory, and the empty literal of a type that holds a type parameter is `ArrayList<T>()`.
 
@@ -757,10 +759,12 @@ A plain binding of another module is imported by its name and read and written b
 
 ```kotlin
 var hits: Long = 0L
+    @JvmName("cn_get_hits")
     get() {
         cnThread()
         return field
     }
+    @JvmName("cn_set_hits")
     set(v) {
         cnThread()
         field = v
@@ -771,7 +775,7 @@ private val cn_cell_names = CnCell<MutableList<String>>("names", true) {
 }
 ```
 
-So every use is tested, and the text of a use does not change with the build mode. A plain `const` has no test (CD-execution-22). (CD-kotlin-15)
+So every use is tested, and the text of a use does not change with the build mode. The JVM names keep the accessors apart from a function `getHits` and from the accessors of another `let`, `Hits`. A plain `const` has no test (CD-execution-22). (CD-kotlin-15)
 
 ### 5.8 `extern fn` and `extern type`
 
@@ -1749,7 +1753,7 @@ fun <T> cn_copy_Box(x: Box<T>, cn_p0_copy: (T) -> T): Box<T> {
 
 A `Box<T>` whose `T` is `Equatable` has `cn_eq_Box(a: Box<T>, b: Box<T>, cn_p0_eq: (T, T) -> Boolean)`, with the order of section 5.6 when it has more than one. The class `Box` has no `equals` (section 5.1, rule 1).
 
-The inner text of a field whose type is a type parameter is a call of the hidden `cn_p<i>_inner` (`../toolchain/ir.md`, section 8.3.3). The text item of `Box<T>` calls only that function, so it takes only `cn_p0_inner`, of type `(StringBuilder, T) -> Unit`. `print(Box<string> { value: "a" })` calls `cn_show_Box_into(cn_o, b, ::cnShowStringInner)` and prints `{ value: "a" }` (STR7).
+The inner text of a field whose type is a type parameter is a call of the hidden `cn_p<i>_inner` (`../toolchain/ir.md`, section 8.3.3). The text item of `Box<T>` calls only that function, and it takes both text functions (section 5.6). `print(Box<string> { value: "a" })` passes `cnTestQuote` as the inner text and prints `{ value: "a" }` (STR7).
 
 ### 6.7 Derived functions in the runtime
 
@@ -2535,7 +2539,7 @@ The runtime is the file `<out>/cn_rt.kt` and, when a printed file names one of i
 | `tuple` | `core` | a tuple type (section 4) |
 | `num` | `core` | an operation, a conversion or a text of a number of section 8; `int.parse`, `float.parse`, `toFixed`; an element access with `cnIndex` |
 | `text` | `num`, `tuple`; also `list` by rule 6 | the quoted text of a `string` or a `char` (`cnQuote`, `cnCharText`); a function of `string`, of `Bytes` or `join` of section 13 that is not native; the copy of a `TextWriter` |
-| `show` | `num`, `text` | a function of the plain types of section 5.6 as a hidden argument or in a form of section 13: `cnShowInt` to `cnShowString`, `cnShowStringInner`, `cnShowCharInner`, `cnEqFloat`, `cnEqF32`, `cnEqSame`, `cnCmpSame` |
+| `show` | `num`, `text` | a generic `public` function (section 5.6, CD-kotlin-41): `cnSame`, `cnEqSame`, `cnEqFloat`, `cnEqF32`, `cnCmpSame`, `cnFloatCompare`, `cnF32Compare`, `cnShowPlain`, `cnShowFloat`, `cnShowF32`, `cnShowChar`, `cnQuote`, `cnQuoteChar` |
 | `error` | `core` | the type `Error` |
 | `entry` | `num` | a `public` function or type, the member `cnIn()` (section 5.10), an `extern fn` with `Result` (section 5.8) |
 | `array` | `num`, `tuple` | an array function of section 13 that is not native |
@@ -2724,11 +2728,11 @@ fun cnFlush() {
     cnWrite(System.out, s.buf, n)
 }
 
-fun cnThread() {
+fun cnThread(debug: Boolean = true) {
     val t = Thread.currentThread()
     val r = CnState.isolate
     if (r.get() === t || r.compareAndSet(null, t)) return
-    cnTrap("wrong thread")
+    if (debug) cnTrap("wrong thread")
 }
 
 fun <T> cnDiscard(x: T) {}
@@ -2794,9 +2798,7 @@ class CnCell<T>(private val label: String, private val debug: Boolean = true, pr
     private val name get() = label.ifEmpty { cnStarting }
 
     fun use(): CnCell<T> {
-        val thread = Thread.currentThread()
-        cnIsolate.compareAndSet(null, thread)
-        if (debug && cnIsolate.get() !== thread) cnTrap("wrong thread")
+        cnThread(debug)
         when (state) {
             2 -> return this
             1 -> cnTrap("$name is used while it is being initialized")
@@ -3134,9 +3136,10 @@ A result that would hold more than 2^31 - 1 UTF-16 units throws `OutOfMemoryErro
 
 | Item | Signature |
 | --- | --- |
-| text | `cnShowInt(out: StringBuilder, x: Long)`, `cnShowFloat(out: StringBuilder, x: Double)`, `cnShowBool(out: StringBuilder, x: Boolean)`, `cnShowChar(out: StringBuilder, x: Int)`, `cnShowString(out: StringBuilder, x: String)`; the inner texts `cnShowStringInner(out: StringBuilder, x: String)`, which appends `cnQuote(x)`, and `cnShowCharInner(out: StringBuilder, x: Int)`, which appends `cnQuote(cnCharText(x))` |
+| text | `cnShowPlain(x: Any): String` for `bool` and the whole-number types, `cnShowFloat(x: Double): String`, `cnShowF32(x: Float): String`, `cnShowChar(x: Int): String`; the inner texts `cnQuote(x: String): String` and `cnQuoteChar(x: Int): String` |
 | equality | `cnEqFloat(a: Double, b: Double): Boolean`, `cnEqF32(a: Float, b: Float): Boolean`, `fun <T> cnEqSame(a: T, b: T): Boolean` |
-| order | `cnCmpSame(a: T, b: T): Long`, one overload for each `T` of `Long`, `Int`, `Short`, `Byte`, `Boolean`, `ULong`, `UInt`, `UShort`, `UByte` |
+| copy | `fun <T> cnSame(x: T): T` |
+| order | `fun <T : Comparable<T>> cnCmpSame(a: T, b: T): Long` for `bool`, `char` and the whole-number types, `cnFloatCompare(a: Double, b: Double): Long`, `cnF32Compare(a: Float, b: Float): Long`, and `cnStrCompare` of the part `text` |
 
 `cnEqFloat` and `cnEqF32` compare on the static types `Double` and `Float`, so they are IEEE equality (VAL10). `cnEqSame` is `a == b` for the types whose Kotlin `equals` is Canoa `==`: `bool`, `char`, `string`, the whole-number types, and an enum without payload.
 
@@ -4824,12 +4827,13 @@ Each row is a rule that closes a gap of the decisions and the foundation chapter
 | CD-kotlin-32 | The speed forms of the list classes are those of the table of section 15.4: `L.lit(...)`, `L()`, `L.of(x)`, `getAt` and `setAt` only after a tested or proved index, `push`, the counter loop over `size`, and the factory `::L`. A list class stands only at the top of a place; a function value with a parameter of a list class is a lambda that converts with `of`, and an `&` argument from inside another type is stored back before the call. | TGT5 gives the classes but not each printed form; each form keeps the result of the plain form; conflict C15, answer (c), keeps a list inside another type a `MutableList<T'>`. | 15.4 |
 | CD-kotlin-33 | In an `inline fun`, each inline parameter of `../toolchain/ir.md`, section 4.5, rule 6 (mode `OnlyCalled`, a function type that is not optional, no default, named only as a callee or a whole argument) is `crossinline`, and every other parameter of a function type or of a nullable function type, hidden parameters included, is `noinline`. | kotlinc rejects a function-typed parameter without `noinline` that is stored, returned, passed to a plain function or to a `noinline` parameter, given to `cnDiscard`, used as a branch of `if` or `?:`, or nullable, and its back end crashes on a `crossinline` parameter with a call default that a call leaves out. | 5.5, 15.6 |
 | CD-kotlin-34 | A plain `const` is a `const val` only when its type is `int`, `float`, `bool` or `string` and its initializer is one `Lit`, or `-` before a number `Lit`; every other plain `const` is a top-level `val`; a `string` literal has at most 21845 UTF-16 code units. | The Kotlin forms of the operators of SYN8 can call the runtime (`cnIntPow`, `cnStrCompare`, `Math.pow`), and kotlinc rejects a call in the initializer of a `const val`; a JVM class file holds a constant string in at most 65535 bytes. | 5.7 |
-| CD-kotlin-35 | A module that declares an enum with a variant named like a type that the module declares or imports names that type `cn_t_<Name>`, by an import with `as`. | Inside a Kotlin class the nested class hides the outer one, and a payload type named like its variant is common. A qualified name could meet a local with the name of the package. | 5.2 |
+| CD-kotlin-35 | A module that declares a type with a member named like a type that the module declares or imports names that type `cn_t_<Name>`, by an import with `as`. | Inside a Kotlin class the nested class hides the outer one, and a payload type named like its variant is common. A qualified name could meet a local with the name of the package. | 5.2 |
 | CD-kotlin-36 | A property whose accessor has the JVM name of another accessor or of a member function of its class is a `@JvmField var`. | kotlinc rejects the clash; a renamed property would change the native API. | 5.1 |
 | CD-kotlin-37 | A template as a value whose parts are texts and variables builds its text in the buffer of `cnText`, which the isolate keeps; the next call drops a buffer of more than 1,024 units. | A builder for each text is most of the garbage of a program that makes many short texts: the workload state-machine used 1.105 times the memory of the hand-written program, and 1.05 with the buffer. STR4 keeps the append chain. | 7.9 |
 | CD-kotlin-38 | A temporary whose first value has a list class has that class. | As a `MutableList<Long>` it boxed each element of a loop: tree-leaves took 1.44 times the time of the hand-written program, and 0.86 with the class. | 15.4 |
 | CD-kotlin-39 | A module calls an imported name that is a hard keyword of Kotlin `cn_u_<name>`, by an import with `as`. | kotlinc accepts an alias in backticks and then does not find it; without `as` two imports could have one name. | 3.4 |
 | CD-kotlin-40 | An append to a string of module state writes into a buffer of its cell, and the next read stores the text. | A Kotlin string never changes, so `n` appends to a top-level `let` built the whole text `n` times. | 5.7 |
+| CD-kotlin-41 | The runtime on disk holds the hidden functions of the plain types when the build unit has a generic `public` function, and the text functions give a `String`. | Only a native caller names them, so the rule "written when a module names it" left them out, and no Kotlin host could call such a function by the table of section 5.6. | 5.6, 12.1 |
 
 ## 18. Problems in the decisions and chapters
 

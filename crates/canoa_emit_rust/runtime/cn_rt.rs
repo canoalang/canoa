@@ -1002,6 +1002,11 @@ pub fn arr_extreme<T: Clone>(
 pub trait CnText {
     fn write_text(&self, out: &mut String);
 }
+impl CnText for std::convert::Infallible {
+    fn write_text(&self, _out: &mut String) {
+        match *self {}
+    }
+}
 impl CnText for bool {
     fn write_text(&self, out: &mut String) {
         out.push_str(if *self { "true" } else { "false" });
@@ -1640,6 +1645,16 @@ impl<T: CnCompare> CnCompare for [T] {
         (self.len() as i64).cn_cmp(&(other.len() as i64))
     }
 }
+impl<T: CnCompare, E: CnCompare> CnCompare for Result<T, E> {
+    fn cn_cmp(&self, other: &Self) -> i64 {
+        match (self, other) {
+            (Ok(left), Ok(right)) => left.cn_cmp(right),
+            (Err(left), Err(right)) => left.cn_cmp(right),
+            (Ok(_), Err(_)) => -1,
+            (Err(_), Ok(_)) => 1,
+        }
+    }
+}
 impl<T: CnCompare> CnCompare for Vec<T> {
     fn cn_cmp(&self, other: &Self) -> i64 {
         self.as_slice().cn_cmp(other.as_slice())
@@ -1669,6 +1684,15 @@ tuple_compare!(A 0, B 1, C 2, D 3, E 4, F 5);
 pub trait CnHashKey {
     fn cn_hash<H: std::hash::Hasher>(&self, state: &mut H);
     fn cn_key_eq(&self, other: &Self) -> bool;
+}
+
+impl CnHashKey for std::convert::Infallible {
+    fn cn_hash<H: std::hash::Hasher>(&self, _state: &mut H) {
+        match *self {}
+    }
+    fn cn_key_eq(&self, _other: &Self) -> bool {
+        match *self {}
+    }
 }
 
 impl CnHashKey for bool {

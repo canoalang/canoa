@@ -438,6 +438,14 @@ impl Module<'_> {
                 }
                 func.body.stmts.push(stmt(i::StmtKind::Unreachable, origin));
             }
+            i::Type::Array(part) | i::Type::Optional(part) if !self.eq_finite[part.index()] => {
+                // The array is empty, and the optional is `null`: no value of the part exists.
+                func.locals[i::LocalId(0)].unused = true;
+                func.locals[i::LocalId(1)].unused = true;
+                func.body
+                    .stmts
+                    .push(returned(boolean(true, origin), origin));
+            }
             i::Type::Optional(inner) => {
                 let null = expr(i::ExprKind::Lit(i::Lit::Null), ty, origin);
                 func.body.stmts.push(conditional(
@@ -455,14 +463,6 @@ impl Module<'_> {
                 func.body
                     .stmts
                     .push(returned(self.equal(lhs, rhs, origin), origin));
-            }
-            i::Type::Array(element) if !self.eq_finite[element.index()] => {
-                // A well-typed array cannot contain a value of an uninhabited type.
-                func.locals[i::LocalId(0)].unused = true;
-                func.locals[i::LocalId(1)].unused = true;
-                func.body
-                    .stmts
-                    .push(returned(boolean(true, origin), origin));
             }
             i::Type::Array(element) => {
                 let length = |value| {

@@ -388,6 +388,44 @@ fn a_large_string_constant_uses_runtime_initialization() {
     assert!(!printed.contains("const val payload"));
 }
 
+/// FFI10: in a debug build a use of a top-level `let` tests the thread, also when the `let` has no cell (CD-kotlin-15).
+#[test]
+fn a_plain_let_tests_the_thread_in_a_debug_build() {
+    let print = |is_let, debug| {
+        let cell = canoa_ir::StateCell {
+            name: canoa_ir::Name::User("hits".into()),
+            vis: Vis::Export,
+            ty: INT,
+            is_let,
+            init: canoa_ir::StateInit::Constant(int(0)),
+            owner: None,
+            locals: Default::default(),
+            labels: Default::default(),
+        };
+        let options = EmitOptions {
+            debug,
+            ..EmitOptions::default()
+        };
+        let ir = module("state", vec![ItemKind::State(cell)]);
+        emit(&ir, &options).files[0].text.clone()
+    };
+    let accessors = r#"var hits: Long = 0L
+    @JvmName("cn_get_hits")
+    get() {
+        cnThread()
+        return field
+    }
+    @JvmName("cn_set_hits")
+    set(v) {
+        cnThread()
+        field = v
+    }
+"#;
+    assert!(print(true, true).contains(accessors));
+    assert!(!print(true, false).contains("cnThread"));
+    assert!(!print(false, true).contains("cnThread"));
+}
+
 #[test]
 fn bool_ordering_uses_comparable_boolean() {
     for (operator, text) in [

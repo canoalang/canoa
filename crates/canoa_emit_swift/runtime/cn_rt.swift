@@ -1917,6 +1917,19 @@ extension Array: CnCompare where Element: CnCompare {
         return count < other.count ? -1 : (count > other.count ? 1 : 0)
     }
 }
+extension CnVoid: CnCompare {
+    nonisolated public func cnCmp(_ other: CnVoid) -> Int { 0 }
+}
+extension CnResult: CnCompare where T: CnCompare, E: CnCompare {
+    nonisolated public func cnCmp(_ other: Self) -> Int {
+        switch (self, other) {
+        case (.ok(let a), .ok(let b)): return a.cnCmp(b)
+        case (.err(let a), .err(let b)): return a.cnCmp(b)
+        case (.ok, .err): return -1
+        case (.err, .ok): return 1
+        }
+    }
+}
 extension CnTuple2: CnCompare where A: CnCompare, B: CnCompare {
     nonisolated public func cnCmp(_ other: Self) -> Int {
         let c0 = p0.cnCmp(other.p0); if c0 != 0 { return c0 }
@@ -2004,6 +2017,7 @@ extension UInt16: CnKey {}
 extension UInt32: CnKey {}
 extension UInt64: CnKey {}
 extension Bool: CnKey {}
+extension Never: CnKey {}
 extension Unicode.Scalar: CnKey {}
 
 nonisolated public struct CnMap<K: CnKey, V> {

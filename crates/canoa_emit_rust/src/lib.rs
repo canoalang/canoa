@@ -278,7 +278,7 @@ fn root_file(modules: &[ModuleMeta], case: bool, tests: bool) -> OutputFile {
         }
         write_tree(&mut w, &tree);
     } else {
-        w.text("#[allow(dead_code, unused_variables, unused_assignments, unreachable_code, non_snake_case, non_camel_case_types, non_upper_case_globals)]");
+        w.text("#[allow(dead_code, unused_variables, unused_assignments, unreachable_code, bindings_with_variant_name, non_snake_case, non_camel_case_types, non_upper_case_globals)]");
         w.newline();
         w.text("#[forbid(unsafe_code)]");
         w.newline();

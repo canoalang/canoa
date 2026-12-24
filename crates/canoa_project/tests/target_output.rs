@@ -6,6 +6,9 @@ use canoa_project::{BuildOptions, Built, EmitOptions, FactsMode, Files, Goal, Re
 fn build(target: Target, emit: EmitOptions, files: &[(&str, &str)]) -> Built {
     let config = match target {
         Target::Ts => r#"{"src":"src","targets":{"ts":{"platform":"node"}}}"#,
+        Target::Kotlin => {
+            r#"{"src":"src","targets":{"kotlin":{"platform":"jvm","package":"app"}}}"#
+        }
         _ => r#"{"src":"src","targets":{"swift":{"module":"App"}}}"#,
     };
     let mut workspace = Workspace::new(1);
@@ -87,6 +90,64 @@ fn a_foreign_import_has_its_source() {
     let entry = file.map.find(at).expect("an entry of the span map");
     assert_eq!(entry.kind, canoa_ir::MapKind::Source);
     assert_eq!(entry.source.start, 0);
+}
+
+/// FFI9: a native caller of a generic `public` function passes functions of the runtime for the types with no derived
+/// item, so the runtime on disk holds them also when no module names them.
+#[test]
+fn a_generic_public_function_keeps_the_functions_that_its_callers_pass() {
+    let generic = "public fn same<T extends Equatable>(a: T, b: T): bool { return a == b }\n";
+    let private = generic.replace("public", "export");
+    for (target, path, functions) in [
+        (
+            Target::Ts,
+            "cn_rt.ts",
+            &[
+                "function cn_id<",
+                "function cn_eqPlain<",
+                "function cn_cmpNumber(",
+                "function cn_cmpBig(",
+                "function cn_cmpBool(",
+                "function cn_floatCompare(",
+                "function cn_strCompare(",
+                "function cn_showPlain(",
+                "function cn_showChar(",
+                "function cn_quote(",
+                "function cn_quoteChar(",
+            ][..],
+        ),
+        (
+            Target::Kotlin,
+            "cn_rt.kt",
+            &[
+                "fun <T> cnSame(",
+                "fun <T> cnEqSame(",
+                "fun cnEqFloat(",
+                "fun cnEqF32(",
+                "fun <T : Comparable<T>> cnCmpSame(",
+                "fun cnFloatCompare(",
+                "fun cnF32Compare(",
+                "fun cnStrCompare(",
+                "fun cnShowPlain(",
+                "fun cnShowFloat(",
+                "fun cnShowF32(",
+                "fun cnShowChar(",
+                "fun cnQuote(",
+                "fun cnQuoteChar(",
+                "class CnLongList",
+            ][..],
+        ),
+    ] {
+        let runtime = |source: &str| {
+            let files = [("src/lib.cn", source)];
+            text(&build(target, EmitOptions::default(), &files), path).to_string()
+        };
+        let held = runtime(generic);
+        for function in functions {
+            has(&held, function);
+        }
+        assert!(!runtime(&private).contains(functions[0]));
+    }
 }
 
 /// The declaration of a `public` function names types too, of the runtime and of other modules.

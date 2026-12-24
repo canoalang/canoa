@@ -23,6 +23,23 @@ const RUNTIME: &str = include_str!("../runtime/cn_rt.ts");
 const RUNTIME_JS: &str = include_str!("../runtime/cn_rt.js");
 const RUNTIME_DECLARATIONS: &str = include_str!("../runtime/cn_rt.d.ts");
 
+/// What a native caller of a generic `public` function passes for the types with no derived item (section 5.5, rule 4),
+/// and the bit in `RuntimeNeeds` of a module that has such a function. No printed module imports them for it.
+const HIDDEN_ARGUMENTS: [&str; 11] = [
+    "cn_id",
+    "cn_eqPlain",
+    "cn_cmpNumber",
+    "cn_cmpBig",
+    "cn_cmpBool",
+    "cn_floatCompare",
+    "cn_strCompare",
+    "cn_showPlain",
+    "cn_showChar",
+    "cn_quote",
+    "cn_quoteChar",
+];
+const GENERIC_API: u128 = 1 << 127;
+
 /// Step 6, the second part: prints one legalized module. Cannot fail.
 pub fn emit(ir: &FileIr, options: &EmitOptions) -> Output {
     assert_eq!(
@@ -39,7 +56,7 @@ pub fn emit(ir: &FileIr, options: &EmitOptions) -> Output {
         source: ir.source.file.clone(),
         // Bit `n` is the `n`-th runtime function in the order of the import. The types have bits too, but the
         // runtime always holds them.
-        needs: RuntimeNeeds(used),
+        needs: RuntimeNeeds(used | if ir.has_generic_api() { GENERIC_API } else { 0 }),
         shapes: ir.shape_names(),
         has_main: ir
             .items
@@ -67,7 +84,9 @@ pub fn project_files(modules: &[ModuleMeta], options: &EmitOptions) -> Vec<Outpu
     } else {
         let needs = modules.iter().fold(0, |all, module| all | module.needs.0);
         let tests = options.tests.then_some("cn_runTests");
-        runtime::used(RUNTIME, printer::runtime_names(needs).chain(tests))
+        let hidden = (HIDDEN_ARGUMENTS.into_iter()).filter(|_| needs & GENERIC_API != 0);
+        let roots = printer::runtime_names(needs).chain(tests).chain(hidden);
+        runtime::used(RUNTIME, roots)
     };
     let mut files = vec![OutputFile {
         path: "cn_rt.ts".into(),

@@ -2030,7 +2030,7 @@ The contract of step 6:
 **The Rust root file.** TGT3 asks for one root file that declares `pub mod canoa { ... }` with every module as an inline `mod`. Each inline `mod` holds one `include!` of the file of that module, which step 6 printed:
 
 ```rust
-#[allow(dead_code, unused_variables, unused_assignments, unreachable_code, non_snake_case, non_camel_case_types, non_upper_case_globals)]
+#[allow(dead_code, unused_variables, unused_assignments, unreachable_code, bindings_with_variant_name, non_snake_case, non_camel_case_types, non_upper_case_globals)]
 #[forbid(unsafe_code)]
 pub mod canoa {
     pub mod cn_rt { include!("cn_rt.rs"); }
