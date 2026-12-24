@@ -1,0 +1,111 @@
+// An alias of a part of module state in a block with more than 100 locals, so that Rust prints its statements in
+// scopes (ir.md, section 11.3, step 13). The last use of the alias stands beside a write of the state that uses the
+// same temporary: the guard of the alias (rust.md, section 7.5, rule 6) ends between the two.
+type Row = { name: string, tags: string[] }
+
+let rows: Row[] = [{ name: "a", tags: ["x"] }]
+
+fn f(p: string[]): string[] {
+  return [...p, "z"]
+}
+
+fn total(p: string[], q: string[]): int {
+  return p.length * 10 + q.length
+}
+
+fn direct() {
+  const row = rows[0]
+  print(row.name)
+  print(f(["d", "0"]))
+  print(f(["d", "1"]))
+  print(f(["d", "2"]))
+  print(f(["d", "3"]))
+  print(f(["d", "4"]))
+  print(f(["d", "5"]))
+  print(f(["d", "6"]))
+  print(f(["d", "7"]))
+  print(f(["d", "8"]))
+  print(f(["d", "9"]))
+  print(f(["d", "10"]))
+  print(f(["d", "11"]))
+  print(f(["d", "12"]))
+  print(f(["d", "13"]))
+  print(f(["d", "14"]))
+  print(f(["d", "15"]))
+  print(f(["d", "16"]))
+  print(f(["d", "17"]))
+  print(f(["d", "18"]))
+  print(f(["d", "19"]))
+  print(f(["d", "20"]))
+  print(f(["d", "21"]))
+  print(f(["d", "22"]))
+  print(f(["d", "23"]))
+  print(f(["d", "24"]))
+  print(f(["d", "25"]))
+  print(f(["d", "26"]))
+  print(f(["d", "27"]))
+  print(f(["d", "28"]))
+  print(f(["d", "29"]))
+  print(f(["d", "30"]))
+  print(f(["d", "31"]))
+  print(f(["d", "32"]))
+  print(f(["d", "33"]))
+  print(f(["d", "34"]))
+  print(f(["d", "35"]))
+  const more = f(["b", "c"])
+  print(total(row.tags, more))
+  rows.push({ name: "b", tags: more })
+  print(rows.length)
+}
+
+// The guard of `row` lives to the last use of `tags`.
+fn chained() {
+  const row = rows[0]
+  const tags = row.tags
+  print(row.name)
+  print(f(["c", "0"]))
+  print(f(["c", "1"]))
+  print(f(["c", "2"]))
+  print(f(["c", "3"]))
+  print(f(["c", "4"]))
+  print(f(["c", "5"]))
+  print(f(["c", "6"]))
+  print(f(["c", "7"]))
+  print(f(["c", "8"]))
+  print(f(["c", "9"]))
+  print(f(["c", "10"]))
+  print(f(["c", "11"]))
+  print(f(["c", "12"]))
+  print(f(["c", "13"]))
+  print(f(["c", "14"]))
+  print(f(["c", "15"]))
+  print(f(["c", "16"]))
+  print(f(["c", "17"]))
+  print(f(["c", "18"]))
+  print(f(["c", "19"]))
+  print(f(["c", "20"]))
+  print(f(["c", "21"]))
+  print(f(["c", "22"]))
+  print(f(["c", "23"]))
+  print(f(["c", "24"]))
+  print(f(["c", "25"]))
+  print(f(["c", "26"]))
+  print(f(["c", "27"]))
+  print(f(["c", "28"]))
+  print(f(["c", "29"]))
+  print(f(["c", "30"]))
+  print(f(["c", "31"]))
+  print(f(["c", "32"]))
+  print(f(["c", "33"]))
+  print(f(["c", "34"]))
+  print(f(["c", "35"]))
+  const more = f(["b"])
+  print(total(tags, more))
+  rows.push({ name: "c", tags: more })
+  print(rows.length)
+}
+
+export fn main() {
+  direct()
+  chained()
+}

@@ -53,9 +53,16 @@ fn split(block: &mut Block) {
     }
     let last = last_uses(&block.stmts);
     let mut runs = Vec::new();
+    let mut held = Vec::new();
     let mut start = 0;
     while start < block.stmts.len() {
-        let end = closed(&block.stmts, start, &last).unwrap_or(start) + 1;
+        // A scope that went on after the end of a guard would hold it during a write of the state.
+        let end = closed(&block.stmts, start, &last)
+            .filter(|end| !held.iter().any(|at| (start..*end).contains(at)));
+        if end.is_none() {
+            held.extend(guard_end(&block.stmts, start, &last));
+        }
+        let end = end.unwrap_or(start) + 1;
         runs.push(end - start);
         start = end;
     }
@@ -93,6 +100,46 @@ fn closed(stmts: &[Stmt], start: usize, last: &FxHashMap<LocalId, usize>) -> Opt
         index += 1;
     }
     Some(end)
+}
+
+/// The last statement that names the alias of module state that `stmts[start]` declares, or an alias of that alias:
+/// Rust ends the guard of the alias after it (rust.md, section 7.5, rule 6).
+fn guard_end(stmts: &[Stmt], start: usize, last: &FxHashMap<LocalId, usize>) -> Option<usize> {
+    let (first, Root::State(_)) = alias(&stmts[start])? else {
+        return None;
+    };
+    let mut names = vec![first];
+    let mut end = last.get(&first).copied()?;
+    let mut index = start + 1;
+    while index <= end {
+        if let Some((local, Root::Local(of))) = alias(&stmts[index])
+            && names.contains(&of)
+        {
+            names.push(local);
+            end = end.max(last.get(&local).copied().unwrap_or(index));
+        }
+        index += 1;
+    }
+    Some(end)
+}
+
+/// The alias that `statement` declares, and the root of the place that it names.
+fn alias(statement: &Stmt) -> Option<(LocalId, Root)> {
+    match &statement.kind {
+        StmtKind::Let {
+            local,
+            init:
+                Some(Expr {
+                    kind:
+                        ExprKind::Use {
+                            place,
+                            how: Use::Store(StoreMark::Alias),
+                        },
+                    ..
+                }),
+        } => Some((*local, place.root)),
+        _ => None,
+    }
 }
 
 /// The index of the last statement that reads or writes each local.
