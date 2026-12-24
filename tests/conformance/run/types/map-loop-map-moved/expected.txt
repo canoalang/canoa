@@ -1,0 +1,9 @@
+{ id: "A", xs: [1] } Map { "a": { id: "q", xs: [1] }, "b": { id: "B", xs: [2] } }
+{ id: "A", xs: [1] } { m: Map { "a": { id: "A", xs: [1, 4] }, "b": { id: "B", xs: [2] } } }
+{ id: "A", xs: [1] }Map { "a": { id: "A", xs: [1, 4] }, "b": { id: "B", xs: [2] } }
+{ id: "A", xs: [1] } Map { "a": { id: "q", xs: [1] }, "b": { id: "B", xs: [2] } }
+{ id: "A", xs: [1] } [{ id: "q", xs: [1] }]
+{ id: "A", xs: [1] } Map { "a": { id: "q", xs: [1] }, "b": { id: "B", xs: [2] } }
+{ id: "A", xs: [1] }{ id: "B", xs: [2] }Map { "a": { id: "z", xs: [1] }, "b": { id: "B", xs: [2] } }
+{ id: "A", xs: [1] } { m: Map { "a": { id: "q", xs: [1] }, "b": { id: "B", xs: [2] } } }
+[1] Map { "a": [1, 2] }

@@ -340,6 +340,9 @@ pub(super) struct Graph<'a> {
     pub listed: FxHashSet<LocalId>,
     /// The listing of a map that each local holds, with its node and the one that declares the local.
     listings: FxHashMap<LocalId, (&'a Expr, NodeId, NodeId)>,
+    /// The locals of each loop over a map, its listing and its variable, with the place of the map. They name values
+    /// of the map, so the map stays while one is live.
+    walked: Vec<(LocalId, Path)>,
     /// The nodes that name each root, in order.
     mentions: FxHashMap<Root, Vec<NodeId>>,
     /// The nodes that assign or change each root in place, in order.
@@ -422,6 +425,7 @@ impl<'a> Graph<'a> {
                 loops: FxHashMap::default(),
                 listed: FxHashSet::default(),
                 listings: FxHashMap::default(),
+                walked: Vec::new(),
                 mentions: FxHashMap::default(),
                 changes: FxHashMap::default(),
                 reached: FxHashMap::default(),
@@ -586,7 +590,15 @@ impl<'a> Graph<'a> {
 
     /// A node that reads `place` after `node`, before it gets a new value.
     pub fn live_at(&mut self, node: NodeId, place: &Path) -> Option<NodeId> {
-        self.live_outside(node, place, 0..0)
+        let read = self.live_outside(node, place, 0..0);
+        if read.is_some() || self.walked.is_empty() {
+            return read;
+        }
+        let names: Vec<_> = (self.walked.iter())
+            .filter(|(_, map)| self.resolve(map).overlaps(place))
+            .map(|(name, _)| Path::local(*name))
+            .collect();
+        names.iter().find_map(|name| self.live_at(node, name))
     }
 
     /// A node outside `skip` that reads `place` after `node`, before it gets a new value.
@@ -1195,6 +1207,17 @@ impl<'a> Builder<'a, '_> {
                     _ => None,
                 };
                 if let Some((call, node, walk)) = listing {
+                    if let ExprKind::Call(listing) = &call.kind
+                        && let Some(Arg::Value(map)) = listing.args.first()
+                        && let ExprKind::Use { place, .. } = &map.kind
+                    {
+                        let held = match walk {
+                            Walk::Local(held, _) => Some(held),
+                            Walk::Nodes(_) => None,
+                        };
+                        let names = held.into_iter().chain([*local]);
+                        (self.graph.walked).extend(names.map(|name| (name, Path::of(place))));
+                    }
                     self.graph.choices.push(Choice::Listed {
                         call,
                         node,
