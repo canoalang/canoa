@@ -1,0 +1,5 @@
+main.cn:24:3  copy  param-stored  a list of string  let { tags } = card
+main.cn:31:32  copy  param-stored  a list of string  tags
+main.cn:37:10  copy  cannot-move  a list of Card  cards
+main.cn:46:14  copy  cannot-move  one Card  cards[0]
+4 copies: cannot-move 2, param-stored 2

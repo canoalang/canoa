@@ -1,0 +1,68 @@
+// Each name of a pattern over a parameter is a part of it (values-and-ownership, sections 4.1 and 7.2): a function
+// that only reads the parts takes the parameter read-only, and a caller gives no copy.
+import * as http from "std:http"
+
+type Card = { title: string, tags: string[], size: [int, int] }
+
+fn head(card: Card): string {
+  const { title, tags } = card
+  return `${title} ${tags.length}`
+}
+
+fn area(size: [int, int]): int {
+  const [width, height] = size
+  return width * height
+}
+
+async fn later(card: Card): string {
+  const { title } = card
+  return `later ${title}`
+}
+
+// A changed name and a stored part are copies, and the value of the caller stays.
+fn grown(card: Card): string[] {
+  let { tags } = card
+  tags.push("new")
+  return tags
+}
+
+fn swapped(card: Card): Card {
+  const { title, tags, size } = card
+  return { title: `${title}!`, tags, size: [size[1], size[0]] }
+}
+
+let cards: Card[] = [{ title: "a", tags: ["x"], size: [2, 3] }]
+
+fn all(): Card[] {
+  return cards
+}
+
+export async fn main() {
+  const held = all()
+  cards[0].title = "b"
+  cards.push({ title: "c", tags: [], size: [1, 1] })
+  print(`${held.length} ${held[0].title} ${all().length} ${all()[0].title}`)
+
+  let card = cards[0]
+  print(head(card))
+  print(area(card.size))
+  print(grown(card))
+  print(card.tags)
+  const other = swapped(card)
+  card.tags.push("y")
+  print(`${other.title} ${other.tags} ${other.size} ${card.tags}`)
+
+  const functions = [later, later]
+  print(await functions[1](card))
+  print(head(card))
+
+  // The last use of a text and of a list gives its memory away, and an earlier use does not.
+  const text = `${card.title}é`
+  const first = text.bytes()
+  const second = text.bytes()
+  print(`${first.length} ${second == first}`)
+  const entries: [string, string][] = [["A", "1"], ["a", "2"], ["B", card.title]]
+  const one = http.Headers(entries)
+  const two = http.Headers(entries)
+  print(`${one.entries()} ${one == two}`)
+}

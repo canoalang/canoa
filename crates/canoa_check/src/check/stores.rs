@@ -457,7 +457,12 @@ impl Stores<'_, '_, '_> {
         let check = self.check;
         for stmt in stmts {
             match &check.body.stmts[*stmt] {
-                Stmt::Bind { init, .. } => self.expr(*init, Taker::Stores),
+                Stmt::Bind { pat, init, .. } => {
+                    // Each name of a pattern stores a part, never the whole value.
+                    let parts = matches!(check.body.pats[*pat], Pat::Record(_) | Pat::Tuple(_));
+                    let taker = if parts { Taker::Reads } else { Taker::Stores };
+                    self.expr(*init, taker);
+                }
                 Stmt::Assign { place, op, value } => {
                     self.expr(*place, Taker::Reads);
                     let stored = matches!(op, None | Some(BinOp::Coalesce));
