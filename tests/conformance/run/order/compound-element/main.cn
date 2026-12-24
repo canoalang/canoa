@@ -1,0 +1,29 @@
+// `xs[i].f op= v` reads the element before `v` and stores in the element that stands there after it (VAL12).
+type Item = { n: int, tags: string[] }
+type Box = { items: Item[] }
+
+fn replace(&box: Box, i: int): int {
+  box.items[i] = { n: 100, tags: ["new"] }
+  return 5
+}
+
+fn all(&box: Box, i: int, by: int) {
+  box.items[i].n += by
+  box.items[i].n *= box.items[i].n
+  box.items[i].n -= i * 2
+  box.items[i].n++
+  box.items[i].n = box.items[i].n + box.items[i].n
+}
+
+export fn main() {
+  let box: Box = { items: [{ n: 1, tags: [] }, { n: 2, tags: ["a"] }] }
+  const before = box
+  all(&box, 1, 3)
+  print(`${box} ${before}`)
+  box.items[0].n += replace(&box, 0)
+  print(`${box} ${before}`)
+  const copy = box.items[1]
+  for (const i of 0..<3) { box.items[1].n += i }
+  print(`${copy} ${box.items[1]}`)
+  all(&box, 2, 1)
+}

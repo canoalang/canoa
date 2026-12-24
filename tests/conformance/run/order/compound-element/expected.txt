@@ -1,0 +1,3 @@
+{ items: [{ n: 1, tags: [] }, { n: 48, tags: ["a"] }] } { items: [{ n: 1, tags: [] }, { n: 2, tags: ["a"] }] }
+{ items: [{ n: 6, tags: ["new"] }, { n: 48, tags: ["a"] }] } { items: [{ n: 1, tags: [] }, { n: 2, tags: ["a"] }] }
+{ n: 48, tags: ["a"] } { n: 51, tags: ["a"] }

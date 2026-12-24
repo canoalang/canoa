@@ -335,6 +335,71 @@ fn block_jump(body: &Block, depth: usize, target: Target) -> bool {
         }
     })
 }
+/// Whether both are the same place, with no index that runs code.
+fn same_place(a: &Place, b: &Place) -> bool {
+    a.root == b.root
+        && a.steps.len() == b.steps.len()
+        && a.steps.iter().zip(&b.steps).all(|steps| match steps {
+            (Step::Field(a), Step::Field(b)) => a == b,
+            (Step::Index { index: a, .. }, Step::Index { index: b, .. }) => {
+                match (&a.kind, &b.kind) {
+                    (ExprKind::Lit(Lit::Int(a)), ExprKind::Lit(Lit::Int(b))) => a == b,
+                    _ => a.whole_local().is_some() && a.whole_local() == b.whole_local(),
+                }
+            }
+            _ => false,
+        })
+}
+/// Statements that begin with a read of `xs[i].f` and store to the same place, with only operators on locals and
+/// literals between: the position of the store, and of the last index in its steps.
+fn shared_element(stmts: &[Stmt]) -> Option<(usize, usize)> {
+    fn first(value: &Expr) -> &Expr {
+        match &value.kind {
+            ExprKind::Binary { lhs, .. } => first(lhs),
+            _ => value,
+        }
+    }
+    fn operators(value: &Expr, old: &Place) -> bool {
+        match &value.kind {
+            ExprKind::Lit(_) => true,
+            ExprKind::Use { place, .. } => {
+                matches!(place.root, Root::Local(_)) && place.steps.is_empty()
+                    || same_place(place, old)
+            }
+            ExprKind::Binary { lhs, rhs, .. } => operators(lhs, old) && operators(rhs, old),
+            _ => false,
+        }
+    }
+    let StmtKind::Let {
+        init: Some(value), ..
+    } = &stmts[0].kind
+    else {
+        return None;
+    };
+    let ExprKind::Use { place: old, .. } = &first(value).kind else {
+        return None;
+    };
+    let index = old
+        .steps
+        .iter()
+        .rposition(|step| matches!(step, Step::Index { .. }))
+        .filter(|index| index + 1 < old.steps.len())?;
+    for (at, statement) in stmts.iter().enumerate() {
+        match &statement.kind {
+            StmtKind::Let {
+                init: Some(value), ..
+            } if operators(value, old) => {}
+            StmtKind::Assign {
+                place,
+                op: None,
+                value,
+                ..
+            } if operators(value, old) && same_place(place, old) => return Some((at, index)),
+            _ => return None,
+        }
+    }
+    None
+}
 // A repeated alternative must not retry its guard. Earlier unguarded arms
 // also make their scalar cases unreachable, which strict native compilers reject.
 fn scalar_arms<'a>(
@@ -547,7 +612,60 @@ impl Pass<'_> {
             origin: Origin::Made(span(origin)),
         })
     }
+    /// `xs[i].f op= v` on TypeScript: the element, which is an object, is read one time for the old value and for the
+    /// store (section 11.3, step 14; CD-ir-50). The statements from the read up to the store run no other code, so `xs[i]` stays.
+    fn shared_elements(&mut self, block: &mut Block) {
+        let mut at = 0;
+        while at < block.stmts.len() {
+            if let Some((end, step)) = shared_element(&block.stmts[at..]) {
+                let StmtKind::Assign { place, .. } = &block.stmts[at + end].kind else {
+                    unreachable!("the store of a shared element")
+                };
+                let place = place.clone();
+                let origin = block.stmts[at].origin;
+                let element = Place {
+                    root: place.root,
+                    steps: place.steps[..=step].to_vec(),
+                };
+                let mut prefix = Vec::new();
+                let element = Expr {
+                    ty: self.place_type(&element),
+                    kind: ExprKind::Use {
+                        place: element,
+                        how: Use::Read,
+                    },
+                    origin,
+                };
+                let held = self.held(element, TempPrefix::T, &mut prefix);
+                let field = Place {
+                    root: Root::Local(held.whole_local().expect("a held element")),
+                    steps: place.steps[step + 1..].to_vec(),
+                };
+                for statement in &mut block.stmts[at..=at + end] {
+                    match &mut statement.kind {
+                        StmtKind::Let {
+                            init: Some(value), ..
+                        } => crate::lower::generics::walk_expr(value, &mut |value| {
+                            if let ExprKind::Use { place: read, .. } = &mut value.kind
+                                && same_place(read, &place)
+                            {
+                                *read = field.clone();
+                            }
+                        }),
+                        StmtKind::Assign { place, .. } => *place = field.clone(),
+                        _ => unreachable!("the statements of a shared element"),
+                    }
+                }
+                block.stmts.splice(at..at, prefix);
+                at += end + 1;
+            }
+            at += 1;
+        }
+    }
     fn block(&mut self, block: &mut Block) {
+        if self.target == Target::Ts && self.ownership {
+            self.shared_elements(block);
+        }
         let mut result = Vec::with_capacity(block.stmts.len());
         for mut statement in std::mem::take(&mut block.stmts) {
             let value = match &statement.kind {

@@ -1,0 +1,3 @@
+main.cn:20:18  copy  changes-while-viewed  one Box  box
+main.cn:25:16  copy  changes-while-viewed  one Item  box.items[1]
+2 copies: changes-while-viewed 2
