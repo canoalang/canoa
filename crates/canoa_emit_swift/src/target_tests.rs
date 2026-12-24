@@ -412,6 +412,50 @@ exit(await cnTestRun(CommandLine.arguments, tests))
     }
 }
 
+/// A program may declare the names that `targets/swift.md`, section 3.4, calls not reserved, and the runtime never
+/// takes them. The conformance cases do not show this, because the runner writes a prefix before every name.
+#[test]
+fn the_runtime_ignores_the_names_of_the_program() {
+    let Some(dir) = out_dir("program-names") else {
+        return;
+    };
+    let entry = dir.join("main.swift");
+    fs::write(
+        &entry,
+        "import Foundation\nprint(cnSlice([1, 2, 3, 4], -2, 4), cnStrSlice(\"hello\", -3, 5))\n",
+    )
+    .unwrap();
+    let mut names = String::new();
+    for name in ["min", "max"] {
+        names += &format!("nonisolated public func {name}(_ a: Int, _ b: Int) -> Int {{ -100 }}\n");
+    }
+    for name in ["type", "unsafeBitCast", "withExtendedLifetime"] {
+        names += &format!("nonisolated public func {name}(_ a: Int) -> Int {{ -100 }}\n");
+    }
+    for name in [
+        "Range",
+        "Slice",
+        "MemoryLayout",
+        "StaticString",
+        "StrideThrough",
+        "BinaryInteger",
+        "FixedWidthInteger",
+        "SignedInteger",
+        "Copyable",
+        "UnsafeMutableRawPointer",
+    ] {
+        names +=
+            &format!("nonisolated public struct {name}: Sendable {{ public var from: Int }}\n");
+    }
+    let program_names = dir.join("names.swift");
+    fs::write(&program_names, names).unwrap();
+    let runtime = Path::new(env!("CARGO_MANIFEST_DIR")).join("runtime/cn_rt.swift");
+    let program = dir.join("program-names");
+    swiftc(&[runtime, program_names, entry], &program, false);
+    let output = run(&program, &[], None);
+    assert_text(&output.stdout, "[3, 4] llo\n", "slices");
+}
+
 #[test]
 fn test_restart_selectors_distinguish_canonically_equivalent_names() {
     let Some(dir) = out_dir("test-unicode-selectors") else {
