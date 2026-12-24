@@ -239,3 +239,29 @@ export fn main() {
     // Outside the type the function has its own name.
     has(module, "let cn_t1: Int = size(1, 2)");
 }
+
+/// `xs[i].f += v` reads the element once (CD-ir-50), and the last arm of a `match` that names every variant has no
+/// test (CD-ir-51). A call between the read and the store may put another element there, so both are read.
+#[test]
+fn a_compound_field_reads_its_element_once_and_the_last_arm_has_no_test() {
+    let source = "export type Item = { n: int }\nexport type Box = { items: Item[] }\n\
+                  export enum Step { Add(at: int, n: int), Clear, Skip }\n\
+                  fn swap(&box: Box): int {\n  box.items[0] = { n: 5 }\n  return 1\n}\n\
+                  export fn apply(&box: Box, step: Step) {\n  match (step) {\n    \
+                  .Add(at, n) => { box.items[at].n += n }\n    .Clear => { box.items = [] }\n    .Skip => { }\n  }\n}\n\
+                  export fn both(&box: Box) {\n  box.items[0].n += swap(&box)\n}\n";
+    let built = build(
+        Target::Ts,
+        EmitOptions::default(),
+        &[("src/main.cn", source)],
+    );
+    let (apply, both) = text(&built, "src/main.cn.ts")
+        .split_once("export function apply(")
+        .and_then(|(_, rest)| rest.split_once("export function both("))
+        .expect("both functions");
+    let both = both.split("\n}\n").next().expect("the body");
+    assert_eq!(apply.matches("cn_indexTrap()").count(), 1, "{apply}");
+    assert!(!apply.contains("cn_unreachable"), "{apply}");
+    assert!(!apply.contains("\"Skip\""), "{apply}");
+    assert_eq!(both.matches("cn_indexTrap()").count(), 2, "{both}");
+}
