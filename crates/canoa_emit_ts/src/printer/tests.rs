@@ -1433,46 +1433,46 @@ fn int_forms_print_the_rows_of_section_6_1() {
             // src/main.cn:5
             function forms(a: number, b: number): void {
               let cn_t1 = 0, cn_t2 = 0, cn_t3 = 0, cn_t4 = 0, cn_t5 = 0, cn_t6 = 0, cn_t7 = 0, cn_t8 = 0, cn_t9 = 0, cn_t10 = 0, cn_t11 = 0, cn_t12 = 0, cn_t13 = 0, cn_t14 = 0, cn_t15 = 0, cn_t16 = 0;
-              cn_print(String((cn_t1 = a + b, cn_t1 !== (cn_t1 | 0) && (cn_t1 > 9007199254740991 || cn_t1 < -9007199254740991) && cn_overflowTrap(), cn_t1)));
-              cn_print(String((cn_t2 = a - b, cn_t2 !== (cn_t2 | 0) && (cn_t2 > 9007199254740991 || cn_t2 < -9007199254740991) && cn_overflowTrap(), cn_t2)));
-              cn_print(String((cn_t3 = Math.imul(a, b), cn_t3 !== (cn_t4 = a * b) && ((cn_t4 > 9007199254740991 || cn_t4 < -9007199254740991) && cn_overflowTrap(), cn_t3 = cn_t4), cn_t3)));
-              cn_print(String(((a + b) | 0)));
-              cn_print(String((a - b)));
-              cn_print(String(Math.imul(a, b)));
-              cn_print(String((a * b + 0)));
-              cn_print(String((a * a)));
-              cn_print(String((0 - a)));
-              cn_print(String((a / b)));
-              cn_print(String((b === 0 && cn_divTrap(), Math.trunc(a / b) + 0)));
-              cn_print(String((b === 0 && cn_divTrap(), (a / b) | 0)));
-              cn_print(String((Math.trunc(a / 2) + 0)));
-              cn_print(String(((a / 2) | 0)));
-              cn_print(String((b === 0 && cn_divTrap(), a % b + 0)));
-              cn_print(String((a % 2)));
-              cn_print(String((b % 2 + 0)));
-              cn_print(String(cn_intPow(a, 2)));
-              cn_print(String(((a as number) === b)));
-              cn_print(String(((a as number) !== b)));
-              cn_print(String(a < b));
-              cn_print(String(-9007199254740991));
-              cn_print(String(9007199254740991));
-              cn_print(String((cn_t5 = Math.floor(2.5), cn_t5 >= -9007199254740991 && cn_t5 <= 9007199254740991 || cn_convTrap(), cn_t5 + 0)));
-              cn_print(String((cn_t6 = Math.ceil(-0.5), cn_t6 >= -9007199254740991 && cn_t6 <= 9007199254740991 || cn_convTrap(), cn_t6 + 0)));
-              cn_print(String((cn_t7 = Math.trunc(-2.7), cn_t7 >= -9007199254740991 && cn_t7 <= 9007199254740991 || cn_convTrap(), cn_t7 + 0)));
-              cn_print(String((cn_t8 = Math.round(2.5), cn_t8 >= -9007199254740991 && cn_t8 <= 9007199254740991 || cn_convTrap(), cn_t8 + 0)));
-              cn_print(String((cn_t9 = (a + 1), cn_t10 = b, (cn_t11 = Math.imul(cn_t9, cn_t10), cn_t11 !== (cn_t12 = cn_t9 * cn_t10) && ((cn_t12 > 9007199254740991 || cn_t12 < -9007199254740991) && cn_overflowTrap(), cn_t11 = cn_t12), cn_t11))));
-              cn_print(String((cn_t13 = a + b, cn_t13 !== (cn_t13 | 0) && (cn_t13 > 9007199254740991 || cn_t13 < -9007199254740991) && cn_indexTrap(), cn_t13)));
+              cn_print(`${(cn_t1 = a + b, cn_t1 !== (cn_t1 | 0) && (cn_t1 > 9007199254740991 || cn_t1 < -9007199254740991) && cn_overflowTrap(), cn_t1)}`);
+              cn_print(`${(cn_t2 = a - b, cn_t2 !== (cn_t2 | 0) && (cn_t2 > 9007199254740991 || cn_t2 < -9007199254740991) && cn_overflowTrap(), cn_t2)}`);
+              cn_print(`${(cn_t3 = Math.imul(a, b), cn_t3 !== (cn_t4 = a * b) && ((cn_t4 > 9007199254740991 || cn_t4 < -9007199254740991) && cn_overflowTrap(), cn_t3 = cn_t4), cn_t3)}`);
+              cn_print(`${((a + b) | 0)}`);
+              cn_print(`${(a - b)}`);
+              cn_print(`${Math.imul(a, b)}`);
+              cn_print(`${(a * b + 0)}`);
+              cn_print(`${(a * a)}`);
+              cn_print(`${(0 - a)}`);
+              cn_print(`${(a / b)}`);
+              cn_print(`${(b === 0 && cn_divTrap(), Math.trunc(a / b) + 0)}`);
+              cn_print(`${(b === 0 && cn_divTrap(), (a / b) | 0)}`);
+              cn_print(`${(Math.trunc(a / 2) + 0)}`);
+              cn_print(`${((a / 2) | 0)}`);
+              cn_print(`${(b === 0 && cn_divTrap(), a % b + 0)}`);
+              cn_print(`${(a % 2)}`);
+              cn_print(`${(b % 2 + 0)}`);
+              cn_print(`${cn_intPow(a, 2)}`);
+              cn_print(`${((a as number) === b)}`);
+              cn_print(`${((a as number) !== b)}`);
+              cn_print(`${a < b}`);
+              cn_print(`${-9007199254740991}`);
+              cn_print(`${9007199254740991}`);
+              cn_print(`${(cn_t5 = Math.floor(2.5), cn_t5 >= -9007199254740991 && cn_t5 <= 9007199254740991 || cn_convTrap(), cn_t5 + 0)}`);
+              cn_print(`${(cn_t6 = Math.ceil(-0.5), cn_t6 >= -9007199254740991 && cn_t6 <= 9007199254740991 || cn_convTrap(), cn_t6 + 0)}`);
+              cn_print(`${(cn_t7 = Math.trunc(-2.7), cn_t7 >= -9007199254740991 && cn_t7 <= 9007199254740991 || cn_convTrap(), cn_t7 + 0)}`);
+              cn_print(`${(cn_t8 = Math.round(2.5), cn_t8 >= -9007199254740991 && cn_t8 <= 9007199254740991 || cn_convTrap(), cn_t8 + 0)}`);
+              cn_print(`${(cn_t9 = (a + 1), cn_t10 = b, (cn_t11 = Math.imul(cn_t9, cn_t10), cn_t11 !== (cn_t12 = cn_t9 * cn_t10) && ((cn_t12 > 9007199254740991 || cn_t12 < -9007199254740991) && cn_overflowTrap(), cn_t11 = cn_t12), cn_t11))}`);
+              cn_print(`${(cn_t13 = a + b, cn_t13 !== (cn_t13 | 0) && (cn_t13 > 9007199254740991 || cn_t13 < -9007199254740991) && cn_indexTrap(), cn_t13)}`);
               let n: number = a;
               n = (cn_t14 = n + b, cn_t14 !== (cn_t14 | 0) && (cn_t14 > 9007199254740991 || cn_t14 < -9007199254740991) && cn_overflowTrap(), cn_t14);
-              cn_print(String(n));
+              cn_print(`${n}`);
               n += 1;
-              cn_print(String(n));
+              cn_print(`${n}`);
               n -= 2;
-              cn_print(String(n));
+              cn_print(`${n}`);
               n = (cn_t15 = Math.imul(n, b), cn_t15 !== (cn_t16 = n * b) && ((cn_t16 > 9007199254740991 || cn_t16 < -9007199254740991) && cn_overflowTrap(), cn_t15 = cn_t16), cn_t15);
-              cn_print(String(n));
+              cn_print(`${n}`);
               n = (n % 4 + 0);
-              cn_print(String(n));
+              cn_print(`${n}`);
             }
 
             // src/main.cn:1
@@ -1505,25 +1505,25 @@ fn float_forms_print_the_rows_of_section_6_2() {
 
             // src/main.cn:5
             function floats(x: number, y: number): void {
-              cn_print(String(x + y));
-              cn_print(String(x - y));
-              cn_print(String(x * y));
-              cn_print(String(x / y));
-              cn_print(String((x % y)));
-              cn_print(String((x ** y)));
-              cn_print(String((-x)));
-              cn_print(String(((x as number) === y)));
-              cn_print(String(x < y));
-              cn_print(String(NaN));
-              cn_print(String((-Infinity)));
-              cn_print(String(Math.sqrt(2)));
-              cn_print(String(1e+21));
-              cn_print(String(1.5e-7));
-              cn_print(String(-0));
-              cn_print(String(123456789012345680000));
-              cn_print(String(3));
-              cn_print(String((x + y) * 2));
-              cn_print(String(((-2) ** 2)));
+              cn_print(`${x + y}`);
+              cn_print(`${x - y}`);
+              cn_print(`${x * y}`);
+              cn_print(`${x / y}`);
+              cn_print(`${(x % y)}`);
+              cn_print(`${(x ** y)}`);
+              cn_print(`${(-x)}`);
+              cn_print(`${((x as number) === y)}`);
+              cn_print(`${x < y}`);
+              cn_print(`${NaN}`);
+              cn_print(`${(-Infinity)}`);
+              cn_print(`${Math.sqrt(2)}`);
+              cn_print(`${1e+21}`);
+              cn_print(`${1.5e-7}`);
+              cn_print(`${-0}`);
+              cn_print(`${123456789012345680000}`);
+              cn_print(`${3}`);
+              cn_print(`${(x + y) * 2}`);
+              cn_print(`${((-2) ** 2)}`);
             }
 
             // src/main.cn:1
@@ -1564,15 +1564,15 @@ fn strings_print_their_escapes_templates_and_order() {
               cn_print(`tick \` dollar \${ ${name}`);
               cn_print("plain");
               cn_print(`$${n}\nnext line`);
-              cn_print(String((cn_strCompare("～", "😀") < 0)));
-              cn_print(String((cn_strCompare("Z", "a") < 0)));
-              cn_print(String((cn_strCompare("abc", "abd") >= 0)));
+              cn_print(`${(cn_strCompare("～", "😀") < 0)}`);
+              cn_print(`${(cn_strCompare("Z", "a") < 0)}`);
+              cn_print(`${(cn_strCompare("abc", "abd") >= 0)}`);
               cn_print(name + "!");
               let s: string = "a";
               s += name;
               cn_print(s);
-              cn_print(String(((name as string) === "canoa")));
-              cn_print(String(n));
+              cn_print(`${((name as string) === "canoa")}`);
+              cn_print(`${n}`);
               cn_print(name);
             }
 
@@ -1632,7 +1632,7 @@ fn control_flow_prints_labels_and_ranges() {
               for (let _k = 1; _k <= 2; _k++) {
                 cn_print("closed");
               }
-              cn_print(String(i));
+              cn_print(`${i}`);
             }
 
             // src/main.cn:1
@@ -1663,7 +1663,7 @@ fn an_overflow_calls_the_trap_of_the_runtime() {
               let cn_t1 = 0;
               cn_print("before");
               const big: number = 9007199254740991;
-              cn_print(String((cn_t1 = big + 1, cn_t1 !== (cn_t1 | 0) && (cn_t1 > 9007199254740991 || cn_t1 < -9007199254740991) && cn_overflowTrap(), cn_t1)));
+              cn_print(`${(cn_t1 = big + 1, cn_t1 !== (cn_t1 | 0) && (cn_t1 > 9007199254740991 || cn_t1 < -9007199254740991) && cn_overflowTrap(), cn_t1)}`);
               cn_print("after");
             }
 
@@ -1693,7 +1693,7 @@ fn a_division_tests_its_divisor() {
             // src/main.cn:1
             export function main(): void {
               cn_print("before");
-              cn_print(String(divide(7, 0)));
+              cn_print(`${divide(7, 0)}`);
               cn_print("after");
             }
 
@@ -1760,8 +1760,8 @@ fn trap_and_never_print_no_unreachable_code() {
             // src/main.cn:1
             export function main(): void {
               cn_print("start");
-              cn_print(String(check(5)));
-              cn_print(String(check(500)));
+              cn_print(`${check(5)}`);
+              cn_print(`${check(500)}`);
               cn_print("never");
             }
 
@@ -1907,10 +1907,10 @@ fn module_state_prints_plain_bindings_and_lazy_cells() {
               cn_print("start");
               cn_print(`${cn_get_b()}${cn_get_a()}`);
               count += 1;
-              cn_print(String(count));
+              cn_print(`${count}`);
               cn_get_total();
               cn_value_total = 10;
-              cn_print(String(cn_get_total()));
+              cn_print(`${cn_get_total()}`);
               cn_print(greeting);
             }
 
@@ -1995,7 +1995,7 @@ fn a_lazy_cell_has_its_own_scratch_locals() {
             // src/main.cn:4
             export function main(): void {
               cn_print("start");
-              cn_print(String(cn_get_first()));
+              cn_print(`${cn_get_first()}`);
             }
 
             // src/main.cn:4
@@ -2027,9 +2027,9 @@ fn modules_import_each_other_inside_a_name_space() {
 
         // src/main.cn:3
         export function main(): void {
-          cn_print(String(twice(LIMIT)));
+          cn_print(`${twice(LIMIT)}`);
           cn_print(cn_get_banner());
-          cn_print(String(cn_delete(10)));
+          cn_print(`${cn_delete(10)}`);
         }
 
         // src/main.cn:3

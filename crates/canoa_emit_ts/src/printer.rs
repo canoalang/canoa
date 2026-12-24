@@ -5263,7 +5263,7 @@ impl<'a> Printer<'a> {
     }
 
     /// The text of a value at the top level (section 13.1): a string is itself; a number and a `bool` use the
-    /// native `String(x)`, which is the text of STR7 for them.
+    /// template with one hole, which is the text of STR7 for them.
     fn text_of(&self, w: &mut CodeWriter, fx: Fx, value: &Expr) {
         if matches!(value.kind, ExprKind::Lit(Lit::Null)) {
             return w.text("\"null\"");
@@ -5281,9 +5281,9 @@ impl<'a> Printer<'a> {
                 w.text(") ?? null)");
             }
             Type::Int | Type::Float | Type::Fixed(_) | Type::Bool => {
-                w.text("String(");
+                w.text("`${");
                 self.expr(w, fx, value);
-                w.text(")");
+                w.text("}`");
             }
             ty @ (Type::Param(_)
             | Type::Fn { .. }
