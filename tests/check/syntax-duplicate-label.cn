@@ -1,0 +1,11 @@
+export fn main() {
+  outer: for (const i of 0..<3) {
+    outer: while (i > 1) { break outer } //~ duplicate-name
+    const f = (n: int) => {
+      outer: for (const j of 0..<n) { if (j == 1) { break outer }; print(j) }
+    }
+    f(i)
+    if (i == 2) { continue outer }
+  }
+  outer: for (const i of 0..<3) { if (i == 1) { continue outer }; print(i) }
+}

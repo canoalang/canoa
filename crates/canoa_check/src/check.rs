@@ -1368,7 +1368,7 @@ impl NodeFacts {
 struct Typing {
     contexts: Vec<TypingContext>,
     /// The labels around each exit; its replay needs them.
-    loops: FxHashMap<usize, Vec<Option<Symbol>>>,
+    loops: FxHashMap<usize, Vec<Option<(Symbol, StmtId)>>>,
     unreachable: FxHashMap<usize, Span>,
     parents: Vec<Few<usize>>,
     local_reads: Vec<Vec<ExprId>>,
@@ -1580,7 +1580,8 @@ struct BodyCheck<'a, 'b> {
     result: TypeId,
     written_result: bool,
     item: Option<ItemId>,
-    loops: Vec<Option<Symbol>>,
+    /// The label of each loop around the node, with its statement.
+    loops: Vec<Option<(Symbol, StmtId)>>,
     reads: Vec<(DefId, Span)>,
     writes: Vec<(DefId, Span)>,
     const_reads: Vec<DefId>,
@@ -2245,7 +2246,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                         "A `break` or `continue` stands inside a loop.",
                     );
                 } else if let Some(label) = label
-                    && !self.loops.contains(&Some(label))
+                    && !self.loops.iter().flatten().any(|&(name, _)| name == label)
                 {
                     self.error(
                         "unknown-label",
@@ -6938,21 +6939,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             }
             let previous = self.scopes.insert(name, local);
             if let Some(first) = previous {
-                let line = self.hir.lines.line(self.spans.locals[first].start) + 1;
-                let mut d = diag(
-                    "duplicate-name",
-                    self.spans.locals[local],
-                    format!(
-                        "`{}` is declared two times in this scope; the first is on line `{line}`.",
-                        self.name(name)
-                    ),
-                );
-                d.labels.push(label(
-                    self.file,
-                    self.spans.locals[first],
-                    "First declaration.",
-                ));
-                self.diagnostics.push(d);
+                self.duplicate_name(name, self.spans.locals[first], self.spans.locals[local]);
             }
             self.declared[local.index()] = true;
             self.set_local_type(local, ty);
@@ -7414,7 +7401,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 if self.typing.replay.is_some() {
                     return false;
                 }
-                self.loops.push(label);
+                self.enter_loop(label, id);
                 self.block(&body, true);
                 self.loops.pop();
                 false
@@ -7468,7 +7455,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                     self.bind(pat, element, None);
                     return false;
                 }
-                self.loops.push(label);
+                self.enter_loop(label, id);
                 self.scopes.push();
                 self.bind(pat, element, None);
                 self.block(&body, false);
@@ -7497,13 +7484,42 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         if let Some(label) = label
             && crate::diag::reserved_prefix(self.name(label))
         {
-            let start = self.spans.stmts[statement].start;
-            let name = self.name(label);
             self.diagnostics.push(crate::diag::reserved_name(
-                name,
-                Span::new(start, start + name.len() as u32),
+                self.name(label),
+                self.label_span(label, statement),
             ));
         }
+    }
+    fn label_span(&self, label: Symbol, statement: StmtId) -> Span {
+        let start = self.spans.stmts[statement].start;
+        Span::new(start, start + self.name(label).len() as u32)
+    }
+    /// Two nested loops of one body have two names (types, section 3.10).
+    fn enter_loop(&mut self, label: Option<Symbol>, statement: StmtId) {
+        let label = label.map(|name| (name, statement));
+        if let Some((name, _)) = label
+            && let Some(&(_, first)) = (self.loops.iter().flatten()).find(|outer| outer.0 == name)
+        {
+            self.duplicate_name(
+                name,
+                self.label_span(name, first),
+                self.label_span(name, statement),
+            );
+        }
+        self.loops.push(label);
+    }
+    fn duplicate_name(&mut self, name: Symbol, first: Span, second: Span) {
+        let line = self.hir.lines.line(first.start) + 1;
+        let mut d = diag(
+            "duplicate-name",
+            second,
+            format!(
+                "`{}` is declared two times in this scope; the first is on line `{line}`.",
+                self.name(name)
+            ),
+        );
+        d.labels.push(label(self.file, first, "First declaration."));
+        self.diagnostics.push(d);
     }
     /// `always-traps` for the call `id` of `key` with this literal first argument.
     fn literal_trap(&mut self, key: &str, id: ExprId, argument: ExprId) {
