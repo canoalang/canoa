@@ -137,6 +137,15 @@ fn fields() {
   doc = { text: "", count: 0, note: null, inner: { text: "" }, parts: [] }
   doc.text += "again"
   print(doc)
+  // The same text comes back in a new record, or by a store, and grows again.
+  doc = { text: doc.text, count: 1, note: null, inner: { text: "" }, parts: [] }
+  doc.text += "+"
+  print(doc.text)
+  const kept = doc.text
+  doc.text = "other"
+  doc.text = kept
+  doc.text += "-"
+  print(doc.text)
 }
 
 export async fn main() {

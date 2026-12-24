@@ -1215,6 +1215,8 @@ private class CnText(val part: String, private val get: () -> String, private va
     /** The cell gets another value, so the text of `out` is not used. */
     fun drop() {
         waits = false
+        // The same text may come back to the cell, and the new `out` does not hold it.
+        seen = null
         out = StringBuilder()
     }
 }

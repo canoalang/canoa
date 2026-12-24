@@ -12,5 +12,7 @@ main.cn:108:3  copy  shared-across-call  one string  doc.inner.text
 main.cn:114:16  copy  changes-while-viewed  one Doc  doc
 main.cn:115:15  copy  cannot-move  one Doc  doc
 main.cn:132:3  copy  shared-across-call  one string  doc.text
-main.cn:156:3  copy  shared-across-call  one string  log
-15 copies: cannot-move 3, changes-while-viewed 1, param-stored 3, shared-across-call 8
+main.cn:141:17  copy  cannot-move  one string  doc.text
+main.cn:144:16  copy  changes-while-viewed  one string  doc.text
+main.cn:165:3  copy  shared-across-call  one string  log
+17 copies: cannot-move 4, changes-while-viewed 2, param-stored 3, shared-across-call 8

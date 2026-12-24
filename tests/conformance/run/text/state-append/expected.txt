@@ -17,6 +17,8 @@ false
 2cr,cr,r
 3cr,
 { text: "again", count: 0, note: null, inner: { text: "" }, parts: [] }
+again+
+again+-
 start late
 start right
 lateright<6>
