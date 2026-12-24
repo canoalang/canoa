@@ -25,7 +25,7 @@ use super::build::*;
 use super::meta;
 use super::samples::{End, SAMPLES};
 use crate::names::package;
-use crate::{HTTP, JSON, LIST, PARTS, emit, project_files};
+use crate::{HIDDEN, HTTP, JSON, LIST, PARTS, emit, project_files};
 
 /// The settings of TEST3 for Kotlin.
 const STRICT: [&str; 7] = [
@@ -172,9 +172,9 @@ fn the_samples_compile_with_the_settings_of_test3_and_run_on_the_jvm() {
             metas.push(output.meta);
         }
     }
-    // No sample uses `json`, `http` or `list`, whose behavior the conformance cases check; this build still compiles
-    // them, and the native test checks the list classes.
-    metas.push(meta(JSON | HTTP | LIST));
+    // No sample uses `json`, `http`, `list` or `show`, whose behavior the conformance cases check; this build
+    // still compiles them, and the native test checks the list classes.
+    metas.push(meta(JSON | HTTP | LIST | HIDDEN));
     let needs = metas.iter().fold(0, |all, meta| all | meta.needs.0);
     assert_eq!(
         needs,
