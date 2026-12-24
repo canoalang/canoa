@@ -282,6 +282,15 @@ pub(super) enum Choice<'a> {
     },
     /// The result of a task: `await t` or `Task.all` (section 9.14).
     Waited { call: &'a Expr, node: NodeId },
+    /// A loop over the entries of the map or the set at `map`, before the choices of its body.
+    Walked {
+        statement: &'a Stmt,
+        map: &'a Place,
+        /// The local that holds the listing, with the node that declares it.
+        held: Option<(LocalId, NodeId)>,
+        variable: LocalId,
+        nodes: std::ops::Range<NodeId>,
+    },
     /// A loop over the entries of a map, listed by `call`.
     Listed {
         call: &'a Expr,
@@ -327,6 +336,8 @@ pub(super) struct Graph<'a> {
     pub ran: FxHashMap<NodeId, Ran>,
     /// The call node that gets each `&` temporary.
     pub lent: FxHashMap<LocalId, NodeId>,
+    /// The node that still reads each local while it borrows another place to change it.
+    until: FxHashMap<LocalId, NodeId>,
     /// The stores that give a whole local a new value.
     pub assigned: FxHashSet<*const Expr>,
     /// The locals whose whole value an assignment stores: a temporary of copy-in-out goes back.
@@ -343,6 +354,8 @@ pub(super) struct Graph<'a> {
     /// The locals of each loop over a map, its listing and its variable, with the place of the map. They name values
     /// of the map, so the map stays while one is live.
     walked: Vec<(LocalId, Path)>,
+    /// The entries that each loop walks in place, with the nodes of the loop.
+    entries: Vec<(Path, std::ops::Range<NodeId>)>,
     /// The nodes that name each root, in order.
     mentions: FxHashMap<Root, Vec<NodeId>>,
     /// The nodes that assign or change each root in place, in order.
@@ -419,6 +432,7 @@ impl<'a> Graph<'a> {
                 at: Vec::new(),
                 ran: FxHashMap::default(),
                 lent: FxHashMap::default(),
+                until: FxHashMap::default(),
                 assigned: FxHashSet::default(),
                 stored_back: FxHashSet::default(),
                 spans: Vec::new(),
@@ -426,6 +440,7 @@ impl<'a> Graph<'a> {
                 listed: FxHashSet::default(),
                 listings: FxHashMap::default(),
                 walked: Vec::new(),
+                entries: Vec::new(),
                 mentions: FxHashMap::default(),
                 changes: FxHashMap::default(),
                 reached: FxHashMap::default(),
@@ -524,6 +539,20 @@ impl<'a> Graph<'a> {
         let place = self.resolve(&place);
         self.merge(local, place.root);
         self.views.insert(local, place);
+    }
+
+    /// Makes the variable of the loop over `nodes` a name of an entry of the map or the set at `map`.
+    pub fn enter(&mut self, variable: LocalId, map: Path, nodes: std::ops::Range<NodeId>) {
+        let entry = map.with([Seg::Index]);
+        self.view(variable, entry.clone());
+        self.entries.push((entry, nodes));
+    }
+
+    /// Whether `node` stands in a loop that walks the entries which `place` is in, and holds them to its end.
+    pub fn in_walk(&self, place: &Path, node: NodeId) -> bool {
+        self.entries.iter().any(|(entry, nodes)| {
+            nodes.contains(&node) && place.root == entry.root && place.segs.starts_with(&entry.segs)
+        })
     }
 
     /// Gives a binding a value of its own.
@@ -666,6 +695,10 @@ impl<'a> Graph<'a> {
                 }
             }
         }
+        let until = self.until.get(&local).map(|&node| Live {
+            nodes: node..node + 1,
+            last: None,
+        });
         found
             .into_iter()
             .map(|(run, through)| {
@@ -677,6 +710,7 @@ impl<'a> Graph<'a> {
                     last,
                 }
             })
+            .chain(until)
             .collect()
     }
 
@@ -1074,7 +1108,9 @@ impl<'a> Builder<'a, '_> {
                         ..Node::default()
                     }
                 };
-                self.node(node);
+                let node = self.node(node);
+                let keys = self.keys(place);
+                (self.graph.until).extend(keys.into_iter().map(|local| (local, node)));
             }
             StmtKind::Expr(value) | StmtKind::Drop(value) => {
                 let held = self.value(value);
@@ -1176,6 +1212,33 @@ impl<'a> Builder<'a, '_> {
                     }
                 }
                 let start = self.graph.nodes.len();
+                let held = match &over.kind {
+                    ExprKind::Use { place, .. } => match place.root {
+                        Root::Local(held) => self
+                            .graph
+                            .listings
+                            .get(&held)
+                            .map(|listing| (held, *listing)),
+                        Root::State(_) => None,
+                    },
+                    _ => None,
+                };
+                let listing = match held {
+                    Some((_, (call, node, _))) => Some((call, node)),
+                    None => (self.lists(over) && matches!(over.kind, ExprKind::Call(_)))
+                        .then_some((over, start)),
+                };
+                let map = listing.and_then(|(call, _)| listed_place(call));
+                let choice = self.graph.choices.len();
+                if let Some(map) = map {
+                    self.graph.choices.push(Choice::Walked {
+                        statement,
+                        map,
+                        held: held.map(|(held, (_, _, declared))| (held, declared)),
+                        variable: *local,
+                        nodes: start..start,
+                    });
+                }
                 let mut round = start;
                 self.looped(
                     *label,
@@ -1191,33 +1254,19 @@ impl<'a> Builder<'a, '_> {
                         this.block(body);
                     },
                 );
-                let listing = match &over.kind {
-                    ExprKind::Call(_) if self.lists(over) => {
-                        let nodes = start..self.graph.nodes.len();
-                        Some((over, start, Walk::Nodes(nodes)))
+                let all = start..self.graph.nodes.len();
+                if let Some(map) = map {
+                    let names = held.map(|(held, _)| held).into_iter().chain([*local]);
+                    (self.graph.walked).extend(names.map(|name| (name, Path::of(map))));
+                    if let Choice::Walked { nodes, .. } = &mut self.graph.choices[choice] {
+                        nodes.clone_from(&all);
                     }
-                    ExprKind::Use { place, .. } => match place.root {
-                        Root::Local(held) => {
-                            (self.graph.listings.get(&held)).map(|&(call, node, declared)| {
-                                (call, node, Walk::Local(held, declared))
-                            })
-                        }
-                        Root::State(_) => None,
-                    },
-                    _ => None,
-                };
-                if let Some((call, node, walk)) = listing {
-                    if let ExprKind::Call(listing) = &call.kind
-                        && let Some(Arg::Value(map)) = listing.args.first()
-                        && let ExprKind::Use { place, .. } = &map.kind
-                    {
-                        let held = match walk {
-                            Walk::Local(held, _) => Some(held),
-                            Walk::Nodes(_) => None,
-                        };
-                        let names = held.into_iter().chain([*local]);
-                        (self.graph.walked).extend(names.map(|name| (name, Path::of(place))));
-                    }
+                }
+                if let Some((call, node)) = listing {
+                    let walk = match held {
+                        Some((held, (_, _, declared))) => Walk::Local(held, declared),
+                        None => Walk::Nodes(all),
+                    };
                     self.graph.choices.push(Choice::Listed {
                         call,
                         node,
@@ -1388,6 +1437,14 @@ impl<'a> Builder<'a, '_> {
             let held = self.value(index);
             self.uses(held);
         }
+    }
+
+    /// The locals that are the keys of map entries on the way to a place: Rust reads them while it borrows the map.
+    fn keys(&self, place: &Place) -> Vec<LocalId> {
+        (place.indices())
+            .filter(|index| self.ir.classes[index.ty] != TypeClass::Plain)
+            .filter_map(Expr::whole_local)
+            .collect()
     }
 
     /// The effects of the function value in `value` when a call runs it.
@@ -1717,6 +1774,7 @@ impl<'a> Builder<'a, '_> {
         let mut lent = Vec::new();
         let mut effects = Effects::default();
         let mut read = Vec::new();
+        let mut until = Vec::new();
         let (receiver, params) = match call.callee {
             Callee::Intrinsic(key) => (info(key).receiver, info(key).params),
             _ => (false, &[][..]),
@@ -1740,6 +1798,10 @@ impl<'a> Builder<'a, '_> {
                     self.passed(value, &mut effects);
                 }
                 Arg::Value(value) => {
+                    // Rust borrows the place of an `&` argument before it reads a later argument (row 23).
+                    if !changes.is_empty() {
+                        until.extend(stored(value).whole_local());
+                    }
                     if reads {
                         read.push((value, self.graph.choices.len()));
                     }
@@ -1748,6 +1810,7 @@ impl<'a> Builder<'a, '_> {
                 }
                 Arg::Mut(place, _) => {
                     self.indices(place);
+                    until.extend(self.keys(place));
                     changes.push(Path::of(place));
                     if let Root::Local(local) = place.root {
                         lent.push(local);
@@ -1792,6 +1855,9 @@ impl<'a> Builder<'a, '_> {
             ..Node::default()
         });
         self.graph.ran.insert(node, ran);
+        self.graph
+            .until
+            .extend(until.into_iter().map(|local| (local, node)));
         for (value, before) in read {
             self.default(value, before, DefaultRead::Call(node));
         }
@@ -1800,6 +1866,17 @@ impl<'a> Builder<'a, '_> {
         }
         held
     }
+}
+
+/// The map or the set that a listing reads, where it is a place.
+fn listed_place(call: &Expr) -> Option<&Place> {
+    if let ExprKind::Call(listing) = &call.kind
+        && let Some(Arg::Value(map)) = listing.args.first()
+        && let ExprKind::Use { place, .. } = &map.kind
+    {
+        return Some(place);
+    }
+    None
 }
 
 /// The place read under a store: a store of a value of a type parameter goes through the copy function of `T`.

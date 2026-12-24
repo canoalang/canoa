@@ -2472,6 +2472,11 @@ impl Expr {
             _ => None,
         }
     }
+    /// The listing that a loop of the kind `View` walks in place: nothing changes the map or the set before the loop
+    /// ends (values-and-ownership, section 9.8).
+    pub fn is_walk(&self) -> bool {
+        matches!(self.kind.callee(), Some(&Callee::Intrinsic(key)) if made_listing(key, self.origin))
+    }
     /// `(a..<b).reversed()`, and `(a..<b).step(n)` with a literal `n` of 1 or more.
     pub fn range_head(&self) -> Option<RangeHead<'_>> {
         let ExprKind::Call(op) = &self.kind else {
@@ -2826,9 +2831,8 @@ pub fn listing_copies(
     call: &Call,
     result: TypeId,
 ) -> bool {
-    if let Callee::Intrinsic(
-        Intrinsic::MapKeys | Intrinsic::MapValues | Intrinsic::MapEntries | Intrinsic::SetValues,
-    ) = call.callee
+    if let Callee::Intrinsic(key) = call.callee
+        && is_listing(key)
         && let (Type::Array(element), Some(Arg::Value(receiver))) =
             (&types[result], call.args.first())
     {
@@ -2838,13 +2842,18 @@ pub fn listing_copies(
     }
 }
 
-/// A listing of a map or a set that lowering makes for a loop, a `forEach`, display, equality or JSON: each round
-/// gets a view of the entry, so the call stores no part of its receiver (values-and-ownership, sections 4.1 and 7.7).
-pub fn made_listing(key: Intrinsic, origin: Origin) -> bool {
+/// The calls that list the entries of a map or a set.
+pub fn is_listing(key: Intrinsic) -> bool {
     matches!(
         key,
         Intrinsic::MapKeys | Intrinsic::MapValues | Intrinsic::MapEntries | Intrinsic::SetValues
-    ) && matches!(origin, Origin::Made(_))
+    )
+}
+
+/// A listing of a map or a set that lowering makes for a loop, a `forEach`, display, equality or JSON: each round
+/// gets a view of the entry, so the call stores no part of its receiver (values-and-ownership, sections 4.1 and 7.7).
+pub fn made_listing(key: Intrinsic, origin: Origin) -> bool {
+    is_listing(key) && matches!(origin, Origin::Made(_))
 }
 
 #[cfg(test)]

@@ -1,5 +1,3 @@
 main.cn:17:13  copy  cannot-move  one string[]?  groups.get(k)
 main.cn:18:12  copy  param-stored  one string  w
-main.cn:33:19  copy  used-later  each element: string  groups
-main.cn:38:19  copy  used-later  each element: string  groups
-4 copies: used-later 2, cannot-move 1, param-stored 1
+2 copies: cannot-move 1, param-stored 1

@@ -3,6 +3,7 @@ main.cn:10:65  copy  used-later  a list of Point  points
 main.cn:13:38  copy  used-later  a list of Point  points
 shapes.cn:32:10  copy  cannot-move  a list of Point  points
 shapes.cn:37:54  copy  param-stored  one Point?  page.items.at(1)
+shapes.cn:47:39  copy  param-stored  one string  name
 shapes.cn:47:56  copy  param-stored  one Point?  points.at(out.size)
 shapes.cn:83:51  copy  param-stored  one string  error.message
-7 copies: used-later 2, cannot-move 2, param-stored 3
+8 copies: used-later 2, cannot-move 2, param-stored 4

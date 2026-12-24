@@ -1,0 +1,80 @@
+// A value that the function keeps is read before the place of an earlier `&` argument is lent, also through a name
+// of a part of that place (VAL4, VAL6).
+type Item = { name: string, tags: string[], note: string? }
+let state: Item[] = []
+
+fn item(name: string): Item { return { name, tags: [name], note: name } }
+fn cut(&xs: Item[], name: string): string { xs.pop(); return name }
+fn cutNote(&xs: Item[], note: string?): string? { xs.pop(); return note }
+fn cutAll(&xs: Item[], ...names: string[]): string[] { xs.pop(); return names }
+fn swap<T>(&xs: T[], x: T): T { const old = xs[0]; xs[0] = x; xs.push(old); return x }
+fn rename(&x: Item, name: string): string { x.name = "new"; return name }
+fn drop(&m: Map<string, Item>, key: string): string { m.delete(key); return key }
+fn take<K extends Hashable, V>(&m: Map<K, V>, key: K, value: V): V { m.delete(key); return value }
+fn leave(&s: Set<string>, x: string): string { s.clear(); return x }
+
+fn arrays(): string {
+  let xs = [item("a"), item("b"), item("c"), item("d")]
+  let out = ""
+  for (const x of xs) { out += cut(&xs, x.name); break }
+  const first = xs[0]
+  out += `${cutNote(&xs, first.note)}`
+  const tags = xs[0].tags
+  out += `${cutAll(&xs, ...tags)}`
+  xs = [item("e"), item("f")]
+  const e = xs[0]
+  out += `${cutAll(&xs, e.name, e.tags[0])}`
+  const x = xs[0]
+  out += swap(&xs, x).name
+  const y = xs[1]
+  out += rename(&xs[1], y.name)
+  let own = xs[0]
+  out += rename(&own, own.name)
+  return `${out}${own}${xs}`
+}
+fn maps(): string {
+  let m = Map([["a", item("A")], ["b", item("B")], ["c", item("C")], ["d", item("D")]])
+  let s = Set(["x", "y"])
+  let out = ""
+  for (const [k, v] of m) { if (v.tags.length == 1) { out += drop(&m, k); break } }
+  for (const [_, v] of m) { out += drop(&m, v.name); break }
+  for (const k of m.keys()) { out += drop(&m, k); break }
+  for (const [k, v] of m) { out += take(&m, k, v).name; break }
+  for (const x of s) { out += leave(&s, x); break }
+  const d = m.get("d")!.name
+  out += drop(&m, d)
+  return `${out}${m}${s}`
+}
+// The key of an entry that changes may be a name of a part of the map too.
+fn keys(): string {
+  let m = Map([["a", item("b")], ["b", item("a")], ["c", item("c")]])
+  let out = ""
+  for (const [_, v] of m) { out += rename(&m.get(v.name)!, "r"); break }
+  for (const [_, v] of m) { m.get(v.tags[0])!.tags.push("p"); break }
+  for (const [_, v] of m) { m.get(v.tags[0])!.name = "q"; break }
+  for (const [_, v] of m) { m.get(v.tags[0])!.name += "s"; break }
+  for (const k of m.keys()) { rename(&m.get(k)!, k); break }
+  for (const [k, _] of m) { m.get(k)!.name += "k"; break }
+  for (const k of m.keys()) { for (&t of m.get(k)!.tags) { t += "t" }; break }
+  for (const [_, v] of m) { for (&t of m.get(v.tags[0].slice(0, 1))!.tags) { t += "u" }; break }
+  const c = m.get("c")!
+  for (&t of m.get(c.name)!.tags) { t += "v" }
+  const d = m.get("c")!
+  out += rename(&m.get(d.name)!, d.name)
+  const n = m.get("b")!.tags[0]
+  if (m.has(n)) { m.get(n)!.tags = [n] }
+  return `${out}${m}`
+}
+fn shared(): string {
+  state = [item("s"), item("t")]
+  let out = ""
+  for (const x of state) { out += cut(&state, x.name); break }
+  const x = state[0]
+  return out + cut(&state, x.name) + `${state.length}`
+}
+export fn main() {
+  print(arrays())
+  print(maps())
+  print(keys())
+  print(shared())
+}

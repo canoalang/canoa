@@ -3,7 +3,6 @@ main.cn:23:25  copy  param-stored  a list of int  m.get(name) ?? [1]
 main.cn:31:14  copy  param-stored  one T[]?  m.get(name)
 main.cn:32:26  copy  cannot-move  one T  xs[0]
 main.cn:32:34  copy  param-stored  one T  or
-main.cn:36:22  copy  param-stored  each element: string  m
 main.cn:40:14  copy  param-stored  one int[]?  m.get(name)
 main.cn:43:51  copy  param-stored  a list of int  m.get("a")!
 main.cn:43:64  copy  param-stored  one int[]?  m.get("b")
@@ -43,4 +42,4 @@ main.cn:130:16  copy  shared-across-call  a list of int  shared.get("k")!
 main.cn:131:22  copy  shared-across-call  a list of int  shared.get("k")!
 main.cn:132:19  copy  shared-across-call  a list of int  shared.get("k")!
 main.cn:133:19  copy  shared-across-call  one int[]?  shared.get("k")
-45 copies: used-later 1, cannot-move 10, changes-while-viewed 9, param-stored 13, shared-across-call 11, capture 1
+44 copies: used-later 1, cannot-move 10, changes-while-viewed 9, param-stored 12, shared-across-call 11, capture 1

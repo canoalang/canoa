@@ -3262,13 +3262,14 @@ impl<'a, 'b> Visitor<'a, 'b> {
                     );
                     if *kind == LoopKind::View {
                         require(
-                            matches!(
-                                over.kind,
-                                ExprKind::Use {
-                                    how: Use::Read | Use::Store(StoreMark::Alias),
-                                    ..
-                                }
-                            ),
+                            over.is_walk()
+                                || matches!(
+                                    over.kind,
+                                    ExprKind::Use {
+                                        how: Use::Read | Use::Store(StoreMark::Alias),
+                                        ..
+                                    }
+                                ),
                             "V8",
                             st.origin,
                         );

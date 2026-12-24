@@ -1,0 +1,32 @@
+main.cn:14:11  copy  param-stored  one string  k
+main.cn:14:22  copy  param-stored  one string  k
+main.cn:14:32  copy  param-stored  one string  k
+main.cn:15:16  copy  param-stored  one string  k
+main.cn:16:13  copy  param-stored  one string  k
+main.cn:18:19  copy  param-stored  one string  k
+main.cn:18:30  copy  param-stored  one string  k
+main.cn:21:16  copy  cannot-move  one Item?  m.get(k)
+main.cn:22:29  copy  param-stored  one string  k
+main.cn:25:36  copy  cannot-move  one string  k
+main.cn:25:46  copy  cannot-move  one string  v.name
+main.cn:27:10  copy  cannot-move  one string  m.get("a")?.name
+main.cn:29:39  copy  cannot-move  one string  box.items.get("c")?.name
+main.cn:29:76  copy  cannot-move  one string  names[2]
+main.cn:29:109  copy  cannot-move  a list of int  grid[1]
+main.cn:32:29  copy  cannot-move  one string  names[0]
+main.cn:33:15  copy  cannot-move  a list of string  names
+main.cn:33:22  copy  cannot-move  one string  names[1]
+main.cn:34:9  copy  cannot-move  one string  names[0]
+main.cn:34:19  copy  cannot-move  one Item  m.get("a")!
+main.cn:35:22  copy  cannot-move  one string  text
+main.cn:35:34  copy  cannot-move  a list of string  names
+main.cn:37:11  copy  cannot-move  one string  text
+main.cn:39:41  copy  cannot-move  one string  names[names.length - 1]
+main.cn:40:31  copy  cannot-move  one string  maybe
+main.cn:42:15  copy  cannot-move  one Item?  m.get("zz")
+main.cn:42:30  copy  used-later  one Item  fallback
+main.cn:43:16  copy  cannot-move  one Item?  m.get("a")
+main.cn:43:30  copy  used-later  one Item  fallback
+main.cn:45:13  copy  shared-across-call  one Item?  box.next
+main.cn:46:27  copy  used-later  one string  n.name
+31 copies: used-later 3, cannot-move 19, param-stored 8, shared-across-call 1

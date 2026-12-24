@@ -1,0 +1,18 @@
+1asAB{ name: "A", tags: ["1"] }{ name: "B", tags: [] }abu1
+ABbasB
+{ title: "s", items: Map { "b": { name: "B", tags: [] } }, inner: { sets: [Set ["a", "s", "B"], Set ["a"], Set ["s"], Set ["B"]] } }
+38
+s!!!
+[0, 1, 1, 1]
+3
+no201
+a1b1BMap {}Set [1, 3]
+Map { "a": { name: "A", tags: ["1"] }, "b": { name: "B", tags: [] } }
+Map { "a": { name: "A", tags: ["1", "a"] }, "b": { name: "B", tags: ["b"] }, "a1": { name: "A", tags: ["1"] }, "b1": { name: "B", tags: [] } } Set ["a", "b", "q"] A Map { "a": { name: "A", tags: ["1"] }, "b": { name: "B", tags: [] } }
+aAnbB0AB["1"][]bpMap { "a": { name: "A", tags: ["1"] }, "b": { name: "B", tags: [] }, "ap": { name: "ap", tags: [] } }3
+{ name: "B", tags: [] }{ name: "A", tags: ["1"] }
+11nonenf1none
+abab
+11
+aAbBaAbBgh
+{ title: "d", items: Map { "a": { name: "A", tags: ["1"] }, "b": { name: "B", tags: [] }, "z": { name: "Z", tags: [] } }, inner: { sets: [Set ["a", "s"]] } } Map { "g": Map { "a": { name: "A", tags: ["1"] }, "b": { name: "B", tags: [] }, "ak": { name: "A", tags: ["1"] }, "bk": { name: "B", tags: [] } }, "h": Map {} } ["a", "A", "b", "B", "a", "s", "a", "[\"1\"]", "more", "b", "[]", "zero", "a", "b", "B", "2", "1", "none", "a", "b", "a", "b", "a", "b", "a", "b", "0", "g", "h"]

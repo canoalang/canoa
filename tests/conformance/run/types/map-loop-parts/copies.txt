@@ -1,0 +1,55 @@
+main.cn:18:42  copy  cannot-move  one string  k
+main.cn:18:51  copy  cannot-move  one string  v.name
+main.cn:19:45  copy  cannot-move  one string  x
+main.cn:19:56  copy  cannot-move  one string  x
+main.cn:20:65  copy  cannot-move  one string  k
+main.cn:20:76  copy  cannot-move  one string  v.name
+main.cn:21:49  copy  cannot-move  one string  k
+main.cn:22:24  copy  changes-while-viewed  each element: (string, Map<string, Item>)  groups
+main.cn:22:90  copy  cannot-move  one Item  v
+main.cn:22:101  copy  cannot-move  one string  k
+main.cn:28:46  copy  cannot-move  one string  k
+main.cn:28:56  copy  cannot-move  one string  v.name
+main.cn:29:67  copy  cannot-move  one string  x
+main.cn:30:55  copy  cannot-move  one string  v.name
+main.cn:30:71  copy  cannot-move  one string  k
+main.cn:31:61  copy  used-later  one string  x
+main.cn:35:11  copy  param-stored  one T  x
+main.cn:49:86  copy  param-stored  one string  n
+main.cn:68:63  copy  cannot-move  one string  v.name
+main.cn:75:37  copy  cannot-move  one string  k
+main.cn:75:40  copy  cannot-move  one Item  v
+main.cn:75:53  copy  cannot-move  one string  k
+main.cn:76:49  copy  cannot-move  one string  k
+main.cn:78:98  copy  cannot-move  one Item  v
+main.cn:80:51  copy  cannot-move  one Item  v
+main.cn:87:30  copy  cannot-move  one string  m.get(k)?.name
+main.cn:88:38  copy  param-stored  one string  k
+main.cn:88:49  copy  param-stored  one string  k
+main.cn:90:36  copy  cannot-move  one string  k
+main.cn:90:46  copy  cannot-move  one string  v.name
+main.cn:91:24  copy  shared-across-call  each element: (string, Item)  m
+main.cn:92:24  copy  shared-across-call  each element: (string, Item)  m
+main.cn:97:53  copy  param-stored  one Item  v
+main.cn:98:10  copy  param-stored  one Item  m.get("a") ?? { name: "x", tags: [] }
+main.cn:102:39  copy  param-stored  one string?  v.tags.at(0)
+main.cn:102:83  copy  param-stored  one string  v.tags
+main.cn:103:47  copy  cannot-move  one string?  v.tags.at(0)
+main.cn:103:76  copy  used-later  one string  t
+main.cn:108:28  copy  param-stored  a map of string to Item  a
+main.cn:108:32  copy  param-stored  a map of string to Item  b
+main.cn:108:44  copy  cannot-move  one string  k
+main.cn:109:37  copy  param-stored  a map of string to Item  a
+main.cn:109:58  copy  cannot-move  one string  k
+main.cn:115:36  copy  param-stored  each element: string  m
+main.cn:115:58  copy  param-stored  one string  k
+main.cn:116:23  copy  param-stored  each element: string  m
+main.cn:119:41  copy  used-later  one string  x
+main.cn:123:49  copy  cannot-move  one string  k
+main.cn:123:60  copy  cannot-move  one string  v.name
+main.cn:124:47  copy  param-stored  one string  k
+main.cn:124:58  copy  param-stored  one string  v.name
+main.cn:126:24  copy  shared-across-call  each element: (string, Map<string, Item>)  groups
+main.cn:133:11  copy  cannot-move  one Doc  doc
+main.cn:138:51  copy  param-stored  a list of int  x
+54 copies: used-later 3, cannot-move 30, changes-while-viewed 1, param-stored 17, shared-across-call 3

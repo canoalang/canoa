@@ -1,0 +1,148 @@
+// A loop that cannot change its map walks the entries in place; any other loop sees the content from before it (TYP5).
+type Item = { name: string, tags: string[] }
+enum Shape { Dot, Line(points: int[]), Text(text: string) }
+
+const fixed: Map<string, string[]> = Map([["f", ["1", "2"]]])
+let state: Map<string, Item> = Map()
+let shapes: Map<string, Shape> = Map()
+let names: Set<string> = Set()
+let seen = 0
+
+fn made(): Map<string, Item> {
+  return Map([["a", { name: "A", tags: ["1"] }], ["b", { name: "B", tags: [] }]])
+}
+fn text(item: Item): string { return `${item.name}${item.tags.length}` }
+fn look(name: string): string { seen += 1; return state.has(name) ? "+" : "-" }
+fn add(name: string) { state.set(name, { name, tags: [] }); names.add(name) }
+
+fn reads(m: Map<string, Item>, s: Set<string>): string {
+  let out = ""
+  for (const [k, v] of m) { out += `${k}${text(v)} ` }
+  for (const e of m) { out += `${e[0]}${e[1].name} ` }
+  for (const [_, { name, tags }] of m) { out += `${name}${tags} ` }
+  for (const k of m.keys()) { out += `${k} ` }
+  for (const v of m.values()) { out += `${text(v)} ` }
+  for (const [k, v] of m.entries()) { out += `${k}${text(v)} ` }
+  for (const x of s) { out += x }
+  for (const x of s.values()) { out += x }
+  m.forEach((v, k) => { out += `${k}${v.name}` })
+  s.forEach((x) => { out += x })
+  return out
+}
+// What the body keeps is a value of its own.
+fn keeps(m: Map<string, Item>): string {
+  let keys: string[] = []
+  let items: Item[] = []
+  let pairs: [string, Item][] = []
+  let last: Item? = null
+  for (const [k, v] of m) {
+    keys.push(k)
+    keys.push(k)
+    items.push(v)
+    last = v
+    let own = v
+    own.tags.push("own")
+    items.push(own)
+  }
+  for (const e of m) { pairs.push(e) }
+  items[0].name = "changed"
+  return `${keys} ${items} ${pairs} ${last} ${m}`
+}
+fn first(m: Map<string, Item>): Item? {
+  for (const [k, v] of m) { if (k != "a") { return v } }
+  return null
+}
+// The round that changes the map leaves the loop.
+fn leaves(): string {
+  let m = made()
+  for (const [k, v] of m) { if (v.tags.length == 0) { m.delete(k); break } }
+  for (const [k, _] of m) { m.set(`${k}2`, { name: k, tags: [] }); break }
+  for (const k of m.keys()) { if (k == "a") { m.clear(); return `${k}${m}` } }
+  return `${m}`
+}
+fn changes(): string {
+  let out = ""
+  let m = made()
+  let s = Set(["x", "y"])
+  for (const [k, v] of m) { m.set(`${k}!`, v); out += k }
+  for (const k of m.keys()) { m.delete(k); out += k }
+  for (const x of s) { s.add(`${x}${x}`); out += x }
+  for (const x of s.values()) { s.delete(x); out += x }
+  m = made()
+  for (const v of m.values()) { m.get("b")!.tags.push("t"); out += text(v) }
+  for (const [k, v] of m.entries()) { m = Map(); out += `${k}${text(v)}` }
+  return `${out}${m}${s}`
+}
+fn shared(): string {
+  let out = ""
+  for (const [k, v] of state) { out += `${look(k)}${text(v)}` }
+  for (const x of names) { out += look(x) }
+  for (const [k, v] of state) { add(`${k}'`); out += text(v) }
+  for (const x of names) { add(`${x}"`); out += x }
+  for (const [k, v] of state) { if (k == "b") { state.delete(k); out += v.name; break } }
+  for (const k of state.keys()) { if (k == "a") { state.clear(); return `${out}${k}${state}` } }
+  return out
+}
+fn matches(): string {
+  let out = ""
+  for (const [k, shape] of shapes) {
+    match (shape) {
+      .Dot => { out += `${k}. ` },
+      .Line(points) => { out += `${k}${points.length} ` },
+      .Text(text) => { out += `${k}${text} ` },
+    }
+  }
+  for (const [_, tags] of fixed) { out += `${tags}` }
+  return out
+}
+fn lambdas(): string {
+  let out = ""
+  let m = made()
+  const grow = (name: string) => { m.set(name, { name, tags: [] }) }
+  for (const [k, v] of m) { out += `${k}${text(v)}` }
+  for (const [k, _] of m) { grow(`${k}+`); out += k }
+  let later: (() => string)[] = []
+  for (const [k, v] of m) { later.push(() => `${k}${v.name}`) }
+  for (const f of later) { out += f() }
+  return out
+}
+fn nested(groups: Map<string, Map<string, int[]>>, names: Map<string, string?>): string {
+  let out = ""
+  for (const [g, inner] of groups) {
+    for (const [k, v] of inner) { for (const [h, _] of groups) { out += `${g}${k}${v}${h} ` } }
+  }
+  for (const [k, v] of names) { const name = v ?? "none"; out += `${k}${name} ` }
+  return out
+}
+fn total<V>(m: Map<string, V>, size: (value: V) => int): int {
+  let n = 0
+  for (const [_, v] of m) { n += size(v) }
+  for (const v of m.values()) { n += size(v) }
+  return n
+}
+async fn later(name: string) { add(name) }
+async fn tasks(m: Map<string, Item>): string {
+  let out = ""
+  for (const [k, v] of m) { await later(k); out += text(v) }
+  for (const [k, v] of state) { await later(`${k}~`); out += text(v) }
+  return out
+}
+
+export async fn main() {
+  const m = made()
+  print(reads(m, Set(["p", "q"])))
+  print(keeps(m))
+  print(`${first(m)}`)
+  print(leaves())
+  print(changes())
+  state = made()
+  names = Set(["a", "z"])
+  shapes = Map([["d", Shape.Dot], ["l", Shape.Line([1, 2])], ["t", Shape.Text("text")]])
+  print(shared())
+  print(matches())
+  print(lambdas())
+  print(nested(Map([["g", Map([["x", [1]], ["y", []]])], ["h", Map()]]), Map([["n", null], ["o", "one"]])))
+  print(total(m, (item) => item.tags.length + 1))
+  print(await tasks(m))
+  print(`${state} ${names.size} ${seen}`)
+}

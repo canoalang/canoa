@@ -5,6 +5,5 @@ main.cn:75:17  copy  cannot-move  one string  parts[1]
 main.cn:77:28  copy  cannot-move  one string  parts[0]
 main.cn:85:16  copy  used-later  one string  line
 main.cn:86:18  copy  capture  one string  () => `${line}?`
-main.cn:96:19  copy  used-later  each element: string  counts
 main.cn:107:17  copy  cannot-move  one string  w
-9 copies: used-later 2, cannot-move 5, param-stored 1, capture 1
+8 copies: used-later 1, cannot-move 5, param-stored 1, capture 1

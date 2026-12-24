@@ -1,3 +1,2 @@
 main.cn:22:17  copy  changes-while-viewed  a map of string to Todo  todos
-main.cn:28:19  copy  used-later  each element: string  todos
-2 copies: used-later 1, changes-while-viewed 1
+1 copy: changes-while-viewed 1
