@@ -1002,7 +1002,9 @@ impl<'a> Checker<'a> {
                     matches!(self.hir.items[item].kind, ItemKind::Const { .. })
                 })
                 && (constant_value(self.hir, body, body.root).is_some()
-                    || matches!(check.out.res[body.root], Some(Res::Variant(..))));
+                    // A variant with a payload is built at the first use.
+                    || matches!(check.out.res[body.root], Some(Res::Variant(..)))
+                        && !matches!(body.exprs[body.root], Expr::Call { .. }));
             let (gates, fact_params) = stores::conditions(&check);
             let conservative = !check.diagnostics.is_empty()
                 && check

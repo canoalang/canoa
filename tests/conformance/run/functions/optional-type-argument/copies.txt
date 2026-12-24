@@ -1,0 +1,9 @@
+main.cn:15:34  copy  param-stored  one T  value
+main.cn:16:37  copy  param-stored  one T  value
+main.cn:17:48  copy  param-stored  one T  value
+main.cn:17:55  copy  param-stored  one T  other
+main.cn:62:94  copy  used-later  one Box<T>  box
+main.cn:76:37  copy  cannot-move  one Rec  REC
+main.cn:78:16  copy  cannot-move  one Rec  REC
+main.cn:79:41  copy  cannot-move  one Result<string, int>  RESULTS[1]
+8 copies: used-later 1, cannot-move 3, param-stored 4

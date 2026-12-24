@@ -526,6 +526,11 @@ impl FileIr {
         }
         false
     }
+    /// Whether a value of the type `from` becomes a new optional where one of the type `to` stands (TYP4).
+    pub fn becomes_optional(&self, from: TypeId, to: TypeId) -> bool {
+        matches!(self.types[to], Type::Optional(_))
+            && !matches!(self.types[from], Type::Optional(_) | Type::Never)
+    }
     /// Whether deriving native Rust Copy is legal, conditionally on generic binders being Copy.
     pub fn rust_enum_copyable(&self, decl: DeclId) -> bool {
         fn value(

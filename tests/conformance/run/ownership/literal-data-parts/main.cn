@@ -1,0 +1,54 @@
+// Parts of a list of literal data and of a lazy `const`, held in names, changed, and given to calls.
+type Rec = { name: string, xs: int[], f: (a: int) => int }
+const DATA: Rec[] = [{ name: "a", xs: [1, 2], f: up }, { name: "b", xs: [], f: (a) => a - 1 }]
+const BY: Map<string, int[]> = Map([["x", [1]], ["y", [2, 3]]])
+const DEEP: int[][][] = [[[1], [2]], [[3]]]
+const PICK: Rec = DATA[0]
+
+fn up(a: int): int { return a + 1 }
+fn sum(xs: int[]): int { return xs.reduce((a, b) => a + b, 0) }
+fn id<T>(x: T): T { return x }
+fn opt<T>(x: T?): T? { return x }
+fn run(f: (a: int, b: int) => int): int { return f(1, 1) }
+fn local(k: int): int {
+  const small: Rec[] = [{ name: "l", xs: [k], f: up }, { name: "m", xs: [7, 8], f: up }]
+  const first = small[0]
+  let second = small[1]
+  second.xs.push(k)
+  return sum(first.xs) + sum(second.xs) + sum(small[1].xs) + run(first.f) + run(small[1].f)
+}
+fn names(): string {
+  const one = DATA[1]
+  const xs = DATA[0].xs
+  const y = BY.get("y")
+  const inner = DEEP[0]
+  const last = DEEP[1][0]
+  let mine = DEEP[0]
+  mine[0].push(9)
+  let more = y ?? []
+  more.push(5)
+  const both = [xs, last, ...inner]
+  return `${one.name} ${run(one.f)} ${sum(xs)} ${y == null ? 0 : sum(y)} ${inner} ${last} ${mine} ${more} ${both} ${id(xs)} ${opt(xs) == null} ${opt<int[]>(y) == null}`
+}
+fn walk(): int {
+  let total = 0
+  for (const [i, rec] of DATA.entries()) {
+    const f = rec.f
+    total += run(f) * i + sum(rec.xs)
+    for (const [j, x] of rec.xs.entries()) { total += j * x }
+  }
+  for (const [i, row] of DEEP.entries()) { for (const [j, cell] of row.entries()) { total += i * j + sum(cell) } }
+  return total
+}
+
+export fn main() {
+  print(local(1) + local(2))
+  print(names())
+  print(names())
+  print(walk())
+  const kept = PICK
+  let own = PICK
+  own.xs.push(3)
+  own.f = (a) => 0
+  print(`${kept.name} ${kept.xs} ${own.xs} ${run(own.f)} ${run(PICK.f)} ${DATA[0].xs} ${DEEP} ${BY}`)
+}

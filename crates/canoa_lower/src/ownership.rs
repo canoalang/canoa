@@ -620,7 +620,7 @@ impl<'a> Pass<'a> {
                 }
             }
             // A write of the statement would meet the guard of a shared map.
-            if value.is_entry() && !matches!(kind, Kind::Shared(_) | Kind::Fixed) {
+            if value.is_entry() && !matches!(kind, Kind::Shared(_)) {
                 repr = LocalRepr::View;
             }
             reason = self.reason(kind, &path, unstable.map(|(why, at)| (why, Some(at))));
@@ -647,9 +647,9 @@ impl<'a> Pass<'a> {
             .insert(std::ptr::from_ref(statement), (reason.0, repr));
     }
 
-    /// Rust reads the root through a guard, so no name of a part of it outlives a statement.
+    /// Rust reads the root through a guard, so no name of a part of it outlives a statement. A `const` needs none.
     fn hidden(&self, root: Root) -> bool {
-        matches!(self.kind(root), Kind::Shared(_) | Kind::Fixed)
+        matches!(self.kind(root), Kind::Shared(_))
     }
 
     /// How many element accesses the text of the place has, up to two. A target may print the collection of
@@ -670,6 +670,7 @@ impl<'a> Pass<'a> {
     ) -> Option<View> {
         // A view in the path is a name of its own, also where it names a part of a cell.
         let path = Path::of(place(init));
+        let kind = self.kind(path.root);
         let shared = self.hidden(path.root);
         // Only a name can be called.
         if graph.called[local.index()] && (shared || !path.is_root()) {
@@ -706,14 +707,14 @@ impl<'a> Pass<'a> {
                     .last()
                     .is_some_and(|last| graph.quiet(declared, *last))
         } else {
-            temporary || shared
+            temporary || shared || kind == Kind::Fixed
         } && (shared || self.accesses(&path) < 2);
         if forward {
             return Some(View::Forward);
         }
         let handle = self.ir.classes[init.ty] == TypeClass::Handle;
         // Rust takes an alias of module state from a guard of its cell (section 9.8); a local cell has no guard.
-        let state = matches!(self.kind(path.root), Kind::Shared(Shared::State(_)));
+        let state = matches!(kind, Kind::Shared(Shared::State(_)));
         ((!shared || state) && !handle).then_some(View::Alias)
     }
 

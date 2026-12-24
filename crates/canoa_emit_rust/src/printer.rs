@@ -872,35 +872,81 @@ impl Module<'_> {
         let body = Body::new(self, &function);
         let ty = body.type_text(cell.ty, false);
         let runtime = self.rt("CnCell");
+        let plain = self.ir.classes[cell.ty] == canoa_ir::TypeClass::Plain;
+        // Nothing writes a `const`, so its value needs no `RefCell`, and a read gives a view that never ends.
+        let held = if cell.is_let || plain {
+            ty.clone()
+        } else {
+            format!("{ty}, {ty}")
+        };
         self.guard(w);
         w.text(&format!(
-            "::std::thread_local! {{ static cn_cell_{raw}: &'static {runtime}<{ty}> = ::std::boxed::Box::leak(::std::boxed::Box::new({runtime}::new({}, || ",
+            "::std::thread_local! {{ static cn_cell_{raw}: &'static {runtime}<{held}> = ::std::boxed::Box::leak(::std::boxed::Box::new({runtime}::new({}, || ",
             string_literal(&label)
         ));
         body.block(w, block);
         w.text("))); }");
-        w.newline();
         let visibility = match cell.vis {
             Vis::Private => "",
             Vis::Export => "pub(crate) ",
             Vis::Public => "pub ",
         };
-        self.guard(w);
-        w.text(&format!(
-            "{visibility}fn cn_get_{raw}() -> {ty} {{ cn_cell_{raw}.with(|cn_c| cn_c.get()) }}"
-        ));
-        if self.ir.classes[cell.ty] != canoa_ir::TypeClass::Plain {
+        let access = |w: &mut CodeWriter, text: String| {
             w.newline();
             self.guard(w);
-            w.text(&format!("{visibility}fn cn_view_{raw}() -> ::std::cell::Ref<'static, {ty}> {{ cn_cell_{raw}.with(|cn_c| cn_c.view()) }}"));
+            w.text(&format!("{visibility}fn {text}"));
+        };
+        if !cell.is_let && !plain {
+            return access(
+                w,
+                format!(
+                    "cn_get_{raw}() -> &'static {ty} {{ cn_cell_{raw}.with(|cn_c| cn_c.held()) }}"
+                ),
+            );
+        }
+        access(
+            w,
+            format!("cn_get_{raw}() -> {ty} {{ cn_cell_{raw}.with(|cn_c| cn_c.get()) }}"),
+        );
+        if !plain {
+            access(
+                w,
+                format!(
+                    "cn_view_{raw}() -> ::std::cell::Ref<'static, {ty}> {{ cn_cell_{raw}.with(|cn_c| cn_c.view()) }}"
+                ),
+            );
         }
         if cell.is_let {
-            w.newline();
-            self.guard(w);
-            w.text(&format!("{visibility}fn cn_change_{raw}() -> ::std::cell::RefMut<'static, {ty}> {{ cn_cell_{raw}.with(|cn_c| cn_c.change()) }}"));
-            w.newline();
-            self.guard(w);
-            w.text(&format!("{visibility}fn cn_set_{raw}(cn_v: {ty}) {{ cn_cell_{raw}.with(|cn_c| cn_c.set(cn_v)); }}"));
+            access(
+                w,
+                format!(
+                    "cn_change_{raw}() -> ::std::cell::RefMut<'static, {ty}> {{ cn_cell_{raw}.with(|cn_c| cn_c.change()) }}"
+                ),
+            );
+            access(
+                w,
+                format!(
+                    "cn_set_{raw}(cn_v: {ty}) {{ cn_cell_{raw}.with(|cn_c| cn_c.set(cn_v)); }}"
+                ),
+            );
+        }
+    }
+
+    /// What makes the view of a value of the type out of a reference to it.
+    fn view_of_reference(&self, ty: TypeId) -> &'static str {
+        match self.ir.types[ty] {
+            Type::String => ".as_str()",
+            Type::Bytes | Type::Array(_) => ".as_slice()",
+            Type::Optional(inner)
+                if matches!(
+                    self.ir.types[inner],
+                    Type::String | Type::Bytes | Type::Array(_)
+                ) =>
+            {
+                ".as_deref()"
+            }
+            Type::Optional(_) => ".as_ref()",
+            _ => "",
         }
     }
 
@@ -1227,23 +1273,30 @@ impl Module<'_> {
                 let body = Body::new(self, &function);
                 let ty = body.type_text(cell.ty, false);
                 let runtime = self.rt("CnCell");
+                // The two forms of a top-level `const` (`lazy_state`).
+                let (held, result, read) = if self.ir.classes[cell.ty] == canoa_ir::TypeClass::Plain
+                {
+                    (ty.clone(), ty, "get")
+                } else {
+                    (format!("{ty}, {ty}"), format!("&'static {ty}"), "held")
+                };
                 let owner_raw = raw_name(&self.ir.decls[owner].name).replace('_', "_0");
                 let member_raw = raw_name(&cell.name).replace('_', "_0");
                 let cell_id = format!("cn_cell_{owner_raw}_{member_raw}");
                 w.text(&format!(
-                    "{visibility}fn {}() -> {ty} {{",
+                    "{visibility}fn {}() -> {result} {{",
                     spell(&cell.name)
                 ));
                 w.indented(|w| {
                     w.newline();
                     w.text(&format!(
-                        "::std::thread_local! {{ static {cell_id}: {runtime}<{ty}> = {runtime}::new({}, || ",
+                        "::std::thread_local! {{ static {cell_id}: &'static {runtime}<{held}> = ::std::boxed::Box::leak(::std::boxed::Box::new({runtime}::new({}, || ",
                         string_literal(&raw_name(&cell.name))
                     ));
                     body.block(w, block);
-                    w.text("); }");
+                    w.text("))); }");
                     w.newline();
-                    w.text(&format!("{cell_id}.with(|cn_c| cn_c.get())"));
+                    w.text(&format!("{cell_id}.with(|cn_c| cn_c.{read}())"));
                 });
                 w.newline();
                 w.text("}");
@@ -3212,18 +3265,36 @@ impl<'a> Body<'a> {
         w.text(";");
     }
 
+    /// Module state that its access functions read and write: every `let`, and a lazy `const` of a plain type.
     fn state_cell(&self, item: ItemRef) -> bool {
+        let (is_let, lazy, ty) = self.state_form(item);
+        is_let || lazy && self.m.ir.classes[ty] == canoa_ir::TypeClass::Plain
+    }
+    /// A lazy `const` of any other type: `cn_get_<name>()` gives a view of it (section 5.7).
+    fn lazy_view(&self, item: ItemRef) -> bool {
+        let (is_let, lazy, ty) = self.state_form(item);
+        !is_let && lazy && self.m.ir.classes[ty] != canoa_ir::TypeClass::Plain
+    }
+    /// Whether module state is a `let` and whether it is lazy, with its type.
+    fn state_form(&self, item: ItemRef) -> (bool, bool, TypeId) {
         match item {
-            ItemRef::Own(id) => {
-                matches!(&self.m.ir.items[id.index()].kind, ItemKind::State(state) if state.is_let || matches!(state.init, canoa_ir::StateInit::Lazy(_)))
-            }
-            ItemRef::Other(id) => matches!(
-                self.m.ir.others[id].kind,
+            ItemRef::Own(id) => match &self.m.ir.items[id.index()].kind {
+                ItemKind::State(state) => (
+                    state.is_let,
+                    matches!(state.init, canoa_ir::StateInit::Lazy(_)),
+                    state.ty,
+                ),
+                _ => unreachable!("a state place names a binding"),
+            },
+            ItemRef::Other(id) => match self.m.ir.others[id].kind {
                 OtherKind::State {
-                    constant: false,
+                    is_let,
+                    constant,
+                    ty,
                     ..
-                }
-            ),
+                } => (is_let, !constant, ty),
+                _ => unreachable!("a state place names a binding"),
+            },
         }
     }
     fn state_accessor(&self, item: ItemRef, access: &str) -> String {
@@ -3413,6 +3484,15 @@ impl<'a> Body<'a> {
                     format!("{}()", self.state_accessor(item, "get"))
                 }
             }
+            Root::State(item) if self.lazy_view(item) => {
+                let ty = self.root_type(place.root);
+                let view = match self.ty(ty) {
+                    Type::Optional(_) => self.m.view_of_reference(ty),
+                    _ if place.steps.is_empty() => self.m.view_of_reference(ty),
+                    _ => "",
+                };
+                format!("{}(){view}", self.state_accessor(item, "get"))
+            }
             Root::State(item) => match item {
                 ItemRef::Own(id) => {
                     let ItemKind::State(s) = &self.m.ir.items[id.index()].kind else {
@@ -3560,22 +3640,7 @@ impl<'a> Body<'a> {
                         } else {
                             "cn_payload"
                         };
-                        match self.ty(applied) {
-                            Type::String => format!("{value}.as_str()"),
-                            Type::Bytes | Type::Array(_) => format!("{value}.as_slice()"),
-                            Type::Optional(inner) => format!(
-                                "{value}{}",
-                                if matches!(
-                                    self.ty(*inner),
-                                    Type::String | Type::Bytes | Type::Array(_)
-                                ) {
-                                    ".as_deref()"
-                                } else {
-                                    ".as_ref()"
-                                }
-                            ),
-                            _ => value.into(),
-                        }
+                        format!("{value}{}", self.m.view_of_reference(applied))
                     };
                     // A block would end the temporary at its end (edition 2024), and parentheses are a warning
                     // where the read is an argument.
@@ -3763,14 +3828,7 @@ impl<'a> Body<'a> {
     fn root_type(&self, root: Root) -> TypeId {
         match root {
             Root::Local(id) => self.local(id).ty,
-            Root::State(ItemRef::Own(id)) => match &self.m.ir.items[id.index()].kind {
-                ItemKind::State(state) => state.ty,
-                _ => unreachable!(),
-            },
-            Root::State(ItemRef::Other(id)) => match self.m.ir.others[id].kind {
-                OtherKind::State { ty, .. } => ty,
-                _ => unreachable!(),
-            },
+            Root::State(item) => self.state_form(item).2,
         }
     }
 
@@ -3849,6 +3907,14 @@ impl<'a> Body<'a> {
                 ("&", "")
             } else if want == Want::Owned && self.is_view(e) {
                 ("::std::clone::Clone::clone(", ")")
+            } else if matches!(
+                e.kind,
+                ExprKind::Use {
+                    how: Use::Store(StoreMark::Copy(_)),
+                    ..
+                }
+            ) {
+                ("::std::clone::Clone::clone(&", ")")
             } else {
                 ("", "")
             };
@@ -4014,8 +4080,7 @@ impl<'a> Body<'a> {
     }
 
     fn expected(&self, w: &mut CodeWriter, e: &Expr, at: At, want: Want, ty: TypeId) {
-        let wrap = matches!(self.ty(ty), Type::Optional(_))
-            && !matches!(self.ty(e.ty), Type::Optional(_) | Type::Never);
+        let wrap = self.m.ir.becomes_optional(e.ty, ty);
         let (at, want) = match want {
             Want::View if wrap && self.m.ir.classes[ty] == canoa_ir::TypeClass::Plain => {
                 (At::Any, Want::Owned)
@@ -5323,10 +5388,19 @@ impl<'a> Body<'a> {
     ) {
         match self.ty(formal) {
             Type::Param(index) => {
+                let bound = bindings[*index as usize];
                 if want == Want::View {
+                    // The new optional holds a value, not a reference, so a place gives a copy.
+                    if self.m.ir.becomes_optional(value.ty, bound) {
+                        w.text("&");
+                        return self.expected(w, &own_value(value), At::Any, Want::Owned, bound);
+                    }
+                    if let Some(whole) = self.whole_reference(value) {
+                        return w.mapped(value.origin, |w| w.text(&whole));
+                    }
                     w.text("&");
                 }
-                self.expected(w, value, At::Any, Want::Owned, bindings[*index as usize]);
+                self.expected(w, value, At::Any, Want::Owned, bound);
             }
             Type::Optional(inner)
                 if let Type::Optional(actual) = self.ty(value.ty)
@@ -5349,15 +5423,24 @@ impl<'a> Body<'a> {
                     return self.expr(w, value, At::Any, want);
                 }
                 if want == Want::View
-                    && self.is_view(value)
+                    && self.m.ir.classes[value.ty] != canoa_ir::TypeClass::Plain
                     && let Type::Optional(actual) = self.ty(value.ty)
-                    && (!matches!(self.ty(*inner), Type::Param(_))
-                        || !matches!(
+                {
+                    let whole = self.whole_reference(value);
+                    // The view of an optional text is an `Option<&str>`, and a `T?` takes an `Option<&String>`.
+                    if matches!(self.ty(*inner), Type::Param(_))
+                        && matches!(
                             self.ty(*actual),
                             Type::String | Type::Bytes | Type::Array(_)
-                        ))
-                {
-                    return self.expr(w, value, At::Any, Want::View);
+                        )
+                    {
+                        if let Some(whole) = whole {
+                            return w
+                                .mapped(value.origin, |w| w.text(&format!("{whole}.as_ref()")));
+                        }
+                    } else if whole.is_some() || self.is_view(value) {
+                        return self.expr(w, value, At::Any, Want::View);
+                    }
                 }
                 if matches!(self.ty(value.ty), Type::Optional(_)) {
                     self.expr(w, value, At::Operand, Want::Owned);
@@ -5398,6 +5481,19 @@ impl<'a> Body<'a> {
                 self.expected(w, value, At::Any, Want::Owned, formal);
             }
             _ => self.expected(w, value, At::Any, want, formal),
+        }
+    }
+
+    /// The text of a reference to the whole value that a binding holds.
+    fn whole_reference(&self, value: &Expr) -> Option<String> {
+        let ExprKind::Use { place, .. } = &value.kind else {
+            return None;
+        };
+        match (place.root, &place.steps[..]) {
+            (Root::State(item), []) if self.lazy_view(item) => {
+                Some(format!("{}()", self.state_accessor(item, "get")))
+            }
+            _ => None,
         }
     }
 

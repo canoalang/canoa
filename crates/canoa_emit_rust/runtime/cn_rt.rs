@@ -1111,29 +1111,31 @@ pub fn var_get<T: Clone>(var: &std::cell::RefCell<T>) -> T {
 
 /// Four-state module storage; no borrow crosses user code. The cell of a binding with a pattern has no name:
 /// the name that started last reads it.
-pub struct CnCell<T> {
+pub struct CnCell<T, C = RefCell<T>> {
     name: &'static str,
     state: Cell<u8>,
-    value: RefCell<Option<T>>,
+    value: std::cell::OnceCell<C>,
     init: fn() -> T,
 }
-impl<T: Clone> CnCell<T> {
+impl<T, C: From<T>> CnCell<T, C> {
     pub const fn new(name: &'static str, init: fn() -> T) -> Self {
         Self {
             name,
             state: Cell::new(0),
-            value: RefCell::new(None),
+            value: std::cell::OnceCell::new(),
             init,
         }
     }
-    fn ensure(&self) {
+    fn ensure(&self) -> &C {
         check_thread();
         let name = || match self.name {
             "" => CN.with(|s| s.starting.get()),
             name => name,
         };
+        if let Some(value) = self.value.get() {
+            return value;
+        }
         match self.state.get() {
-            2 => return,
             1 => trap(&format!("{} is used while it is being initialized", name())),
             3 => trap(&format!("initializer of {} failed", name())),
             _ => {}
@@ -1141,41 +1143,34 @@ impl<T: Clone> CnCell<T> {
         self.state.set(1);
         CN.with(|s| s.starting.set(name()));
         match panic::catch_unwind(AssertUnwindSafe(self.init)) {
-            Ok(value) => {
-                *self.value.borrow_mut() = Some(value);
-                self.state.set(2);
-            }
+            Ok(value) => self.value.get_or_init(|| value.into()),
             Err(error) => {
                 self.state.set(3);
                 panic::resume_unwind(error);
             }
         }
     }
+}
+impl<T> CnCell<T, T> {
+    /// The value of a `const`.
+    pub fn held(&self) -> &T {
+        self.ensure()
+    }
+}
+impl<T: Clone> CnCell<T> {
     pub fn get(&self) -> T {
-        self.ensure();
-        self.value
-            .borrow()
-            .as_ref()
-            .expect("initialized module state")
-            .clone()
+        self.ensure().borrow().clone()
     }
     pub fn set(&self, value: T) {
-        self.ensure();
-        *self.value.borrow_mut() = Some(value);
+        *self.ensure().borrow_mut() = value;
     }
     /// The value for one read of a part of it.
     pub fn view(&self) -> std::cell::Ref<'_, T> {
-        self.ensure();
-        std::cell::Ref::map(self.value.borrow(), |value| {
-            value.as_ref().expect("initialized module state")
-        })
+        self.ensure().borrow()
     }
     /// The value for one change in place.
     pub fn change(&self) -> std::cell::RefMut<'_, T> {
-        self.ensure();
-        std::cell::RefMut::map(self.value.borrow_mut(), |value| {
-            value.as_mut().expect("initialized module state")
-        })
+        self.ensure().borrow_mut()
     }
 }
 

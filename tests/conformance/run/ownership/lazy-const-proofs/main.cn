@@ -1,0 +1,40 @@
+// A tested place stays proved while a `const` is read; the first use of a `const` can run code.
+import { Limit, NAMED, NOTE, OFF, order, RAN, REC, Rec, reset, state, UP } from "./store"
+
+const HERE: Limit = .Up(4)
+const MINE: Rec? = REC
+const LONG: Limit = .Named(`${"a"}b`)
+let own: Rec? = { name: "own", list: [5], note: "on" }
+let limit: Limit = .Up(6)
+
+fn size(l: Limit): int {
+  return match (l) { .None => 0, .Up(to) => to, .Named(name) => name.count() }
+}
+fn names<T>(x: T, y: T): T[] { return [x, y] }
+fn len(xs: int[]): int { return xs.length }
+
+export fn main() {
+  if (own != null) {
+    print(`${own.name} ${UP is .Up} ${own.list} ${HERE is .Up} ${own.name}`)
+  }
+  if (own != null && own.note != null) { print(`${NAMED is .Up} ${own.note} ${own.note}`) }
+  if (state != null) {
+    print(`${state.name} ${UP is .Up} ${state.list} ${len(state.list)}`)
+  }
+  if (NOTE != null && REC != null && MINE != null) {
+    print(`${NOTE} ${REC.name} ${MINE.list} ${names(NOTE, REC.name)} ${len(REC.list)} ${MINE == REC}`)
+    if (MINE.note != null) { print(names<string?>(MINE.note, NOTE)) }
+  }
+  if (UP is .Up && NAMED is .Named && LONG is .Named) { print(`${UP.to} ${NAMED.name} ${LONG.name} ${names(NAMED.name, LONG.name)}`) }
+  if (limit is .Up) {
+    const b = HERE is .Up
+    print(b ? limit.to : 0)
+  }
+  print(order)
+  const before = state?.name
+  print(`${size(RAN)} ${before} ${state == null} ${order}`)
+  reset()
+  if (state != null) { print(`${state.name} ${state.note ?? "-"} ${order} ${size(RAN)}`) }
+  const list = MINE?.list ?? []
+  for (const [i, x] of list.entries()) { print(`${i} ${x}`) }
+}

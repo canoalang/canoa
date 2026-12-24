@@ -1,0 +1,42 @@
+main.cn:5:21  copy  cannot-move  one Rec  REC
+main.cn:5:34  copy  cannot-move  one string  TEXT
+main.cn:6:32  copy  cannot-move  a list of string  NAMES
+main.cn:7:39  copy  cannot-move  a list of string  NAMES
+main.cn:8:21  copy  cannot-move  one Rec  own[0]
+main.cn:17:42  copy  param-stored  one string?  x
+main.cn:18:35  copy  param-stored  one string  x?.name
+main.cn:20:35  copy  param-stored  one T  xs[0]
+main.cn:21:30  copy  param-stored  one T  x
+main.cn:31:16  copy  cannot-move  a list of string  NAMES
+main.cn:32:14  copy  cannot-move  a list of string  NAMES
+main.cn:35:13  copy  cannot-move  one Rec  REC
+main.cn:39:14  copy  cannot-move  a list of string  deep[0]
+main.cn:40:10  copy  cannot-move  a list of string  NAMES
+main.cn:43:15  copy  cannot-move  a map of string to int[]  MAP
+main.cn:46:13  copy  cannot-move  a list of string  NAMES
+main.cn:47:9  copy  cannot-move  a list of int  { ...REC, name: "spread" }
+main.cn:47:9  copy  cannot-move  one string?  { ...REC, name: "spread" }
+main.cn:57:16  copy  cannot-move  one int[]?  MAP.get("b")
+main.cn:59:14  copy  capture  one Rec  (x) => x + alias.list.length + head.list...
+main.cn:59:14  copy  capture  one Rec  (x) => x + alias.list.length + head.list...
+main.cn:59:14  copy  capture  a list of int  (x) => x + alias.list.length + head.list...
+main.cn:68:18  copy  capture  one string  (x) => x + from.count()
+main.cn:75:29  copy  param-stored  one string  x.name
+main.cn:82:28  copy  cannot-move  each element: string[]  deep
+main.cn:84:41  copy  cannot-move  a list of string  inner
+main.cn:87:29  copy  capture  one Rec  (x) => x + r.list.length
+main.cn:89:9  copy  cannot-move  a list of string  NAMES
+main.cn:95:28  copy  cannot-move  one string  TEXT
+main.cn:96:31  copy  cannot-move  one string  Near.WORDS[1]
+main.cn:107:105  copy  capture  one string  (x) => x + text
+main.cn:109:23  copy  cannot-move  one string  from
+main.cn:115:42  copy  capture  one Rec  (n) => n + rec.list.length
+main.cn:117:80  copy  cannot-move  a list of string  Near.WORDS
+main.cn:118:14  copy  cannot-move  a list of string  Held.LIST
+main.cn:120:15  copy  cannot-move  one Rec  Held.ONE
+store.cn:5:30  copy  cannot-move  one string?  REC.note
+store.cn:13:15  copy  cannot-move  one string  left
+store.cn:13:21  copy  cannot-move  a list of string  right
+store.cn:19:25  copy  cannot-move  one string?  Held.ONE.note
+store.cn:21:29  copy  cannot-move  one string  Held.WORD
+41 copies: cannot-move 29, param-stored 5, capture 7

@@ -1,0 +1,14 @@
+main.cn:6:19  copy  cannot-move  one Rec  DATA[0]
+main.cn:10:28  copy  param-stored  one T  x
+main.cn:16:16  copy  cannot-move  one Rec  small[1]
+main.cn:26:14  copy  cannot-move  a list of int[]  DEEP[0]
+main.cn:28:14  copy  cannot-move  one int[]?  y
+main.cn:30:17  copy  cannot-move  a list of int  xs
+main.cn:30:21  copy  cannot-move  a list of int  last
+main.cn:30:30  copy  cannot-move  a list of int[]  inner
+main.cn:31:131  copy  cannot-move  a list of int  xs
+main.cn:31:157  copy  cannot-move  one int[]?  y
+main.cn:35:26  copy  cannot-move  each element: Rec  DATA
+main.cn:40:26  copy  cannot-move  each element: int[][]  DEEP
+main.cn:50:13  copy  cannot-move  one Rec  PICK
+13 copies: cannot-move 12, param-stored 1

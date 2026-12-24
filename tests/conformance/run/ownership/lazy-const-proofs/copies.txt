@@ -1,0 +1,9 @@
+main.cn:5:20  copy  cannot-move  one Rec?  REC
+main.cn:13:40  copy  param-stored  one T  x
+main.cn:13:43  copy  param-stored  one T  y
+main.cn:34:18  copy  cannot-move  one string  state?.name
+main.cn:37:33  copy  shared-across-call  one string  state.name
+main.cn:37:47  copy  shared-across-call  one string?  state.note
+main.cn:38:16  copy  cannot-move  a list of int  MINE?.list
+store.cn:18:14  copy  used-later  one string  s
+8 copies: used-later 1, cannot-move 3, param-stored 2, shared-across-call 2
