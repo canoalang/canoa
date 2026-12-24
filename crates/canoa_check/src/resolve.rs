@@ -1677,20 +1677,54 @@ fn fields(kind: &DefKind) -> impl Iterator<Item = &FieldTy> {
         .chain(variants.iter().flat_map(|variant| &variant.fields))
 }
 
-/// The named types held by value; collections and function values end a value path (VAL10).
-fn held_types(ty: &Ty) -> Vec<DefId> {
-    let mut found = Vec::new();
+/// The type parameters that each generic declaration holds by value, by their index.
+type HeldParams = FxHashMap<DefId, canoa_base::FxHashSet<u32>>;
+
+/// The named types and the type parameters held by value; collections and function values end a value path (VAL10).
+fn held_types(ty: &Ty, held: &HeldParams) -> (Vec<DefId>, Vec<u32>) {
+    let (mut found, mut params) = (Vec::new(), Vec::new());
     let mut todo = vec![ty];
     while let Some(ty) = todo.pop() {
         match ty {
-            Ty::Named(def, _) => found.push(*def),
+            Ty::Named(def, args) => {
+                found.push(*def);
+                if let Some(held) = held.get(def) {
+                    let args = (0..).zip(args).filter(|(index, _)| held.contains(index));
+                    todo.extend(args.map(|(_, arg)| arg));
+                }
+            }
+            Ty::Param(index) => params.push(*index),
             Ty::Optional(inner) => todo.push(inner),
             Ty::Tuple(parts) => todo.extend(parts.iter().rev()),
             Ty::Shape(parts) => todo.extend(parts.iter().rev().map(|(_, ty)| ty)),
             _ => {}
         }
     }
-    found
+    (found, params)
+}
+
+fn held_params(sigs: &Signatures, order: &[DefId]) -> HeldParams {
+    let generic: Vec<_> = (order.iter())
+        .filter(|def| {
+            matches!(&sigs.defs[def].kind, DefKind::Record { type_params, .. } | DefKind::Enum { type_params, .. }
+                if !type_params.is_empty())
+        })
+        .collect();
+    let mut held = HeldParams::default();
+    loop {
+        let mut changed = false;
+        for def in &generic {
+            for field in fields(&sigs.defs[def].kind) {
+                let (_, params) = held_types(&field.ty, &held);
+                for param in params {
+                    changed |= held.entry(**def).or_default().insert(param);
+                }
+            }
+        }
+        if !changed {
+            return held;
+        }
+    }
 }
 
 /// Iterative Tarjan walk in input order. A deep chain never consumes the machine stack.
@@ -1700,11 +1734,12 @@ fn mark_indirect(sigs: &mut Signatures, order: &[DefId]) {
         .enumerate()
         .map(|(index, def)| (*def, index))
         .collect();
+    let held = held_params(sigs, order);
     let edges: Vec<Vec<usize>> = order
         .iter()
         .map(|def| {
             fields(&sigs.defs[def].kind)
-                .flat_map(|field| held_types(&field.ty))
+                .flat_map(|field| held_types(&field.ty, &held).0)
                 .filter_map(|def| ids.get(&def).copied())
                 .collect()
         })
@@ -1764,7 +1799,8 @@ fn mark_indirect(sigs: &mut Signatures, order: &[DefId]) {
     }
     for (node, def) in order.iter().enumerate() {
         let mark = |field: &mut FieldTy| {
-            field.indirect = held_types(&field.ty)
+            field.indirect = held_types(&field.ty, &held)
+                .0
                 .iter()
                 .filter_map(|def| ids.get(def))
                 .any(|&target| components[node] == components[target]);
@@ -3934,10 +3970,18 @@ mod tests {
         }
         let nominal = Ty::Named(reverse[0], Box::new([]));
         assert_eq!(
-            held_types(&Ty::Optional(Box::new(nominal.clone()))),
+            held_types(
+                &Ty::Optional(Box::new(nominal.clone())),
+                &HeldParams::default()
+            )
+            .0,
             [reverse[0]]
         );
-        assert!(held_types(&Ty::Array(Box::new(nominal))).is_empty());
+        assert!(
+            held_types(&Ty::Array(Box::new(nominal)), &HeldParams::default())
+                .0
+                .is_empty()
+        );
     }
 
     #[test]
