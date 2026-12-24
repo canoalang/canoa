@@ -411,11 +411,13 @@ Each operation on `int` carries one **proof mark** (TGT7, marks: the check bits 
 | --- | --- | --- |
 | `NoCheck` | the operation cannot trap with `integer overflow`: unary `-`, `.div` (when it is not `In32`), `%`, `Math.abs`, `Math.sign`, `Math.min`, `Math.max`, a comparison | no range test |
 | `In32` | `+`, `-`, `*`: `R` lies inside the int32 range. `.div`: `I(a)`, `I(b)` and `R` lie inside the int32 range | no range test; the 32-bit form of section 6.1 |
-| `In53` | `+`, `-`, `*`: `R` lies inside `FULL` and not inside the int32 range | no range test; the plain 64-bit form |
+| `In53` | `+`, `-`, `*`: `R` lies inside `FULL` and not inside the int32 range. `%`: `a` is a **wide product**, and `I(a)` does not lie inside the int32 range | no range test; the plain 64-bit form. For `%`, the TypeScript form that needs no `fmod` (section 6.1) |
 | `Index` | section 3.3.7 | no range test; the machine-word test on Rust, Swift and Kotlin |
 | `Checked` | every other `+`, `-`, `*`, and every `**` | the range test of section 6.1; in index position its trap is `index out of range` |
 
 In unreachable code (the state is `⊥`) every operation gets `Checked`.
+
+A value is a **wide product** when it is the result of a `*` whose mark is not `In32`, or of a `+` or `-` whose mark is not `In32` and that has a wide product as an operand. A local that holds the value keeps this fact; a variable that two paths join does not (CD-numtext-38).
 
 Two more bits are part of the mark (CD-numtext-13):
 
@@ -652,6 +654,7 @@ These tables are normative for the emitters (NUM, the NUM table). The checked fo
 | `a.div(b)` | no `zeroTest` | `(Math.trunc(a / b) + 0)`; when `In32`: `((a / b) \| 0)` | `(a / b)` | `(a / b)` | `(a / b)` |
 | `a % b` | `zeroTest` | `(b === 0 && cn_divTrap(), a % b + 0)`; when `nonNegative`: `(b === 0 && cn_divTrap(), a % b)` | `cn_rt::int_rem(a, b)` | `cnIntRem(a, b)` | `cnIntRem(a, b)` |
 | `a % b` | no `zeroTest` | `(a % b + 0)`; when `nonNegative`: `(a % b)` | `(a % b)` | `(a % b)` | `(a % b)` |
+| `a % b` | `In53` | `(a === (a \| 0) ? a % b + 0 : a - Math.trunc(a / b) * b)`, with `a % b` when `nonNegative`; with `zeroTest`, `b === 0 && cn_divTrap(), ` comes first in the parentheses | the rows above | the rows above | the rows above |
 | `a ** b` | `Checked` | `cn_intPow(a, b)` | `cn_rt::int_pow(a, b)` | `cnIntPow(a, b)` | `cnIntPow(a, b)` |
 | `a == b`, `a != b` | | `(a === b)`, `(a !== b)` | `(a == b)`, `(a != b)` | `(a == b)`, `(a != b)` | `(a == b)`, `(a != b)` |
 | `a < b`, `<=`, `>`, `>=` | | the operator | the operator | the operator | the operator |
@@ -673,6 +676,7 @@ Notes on the rows:
 - **The index functions** (section 3.3.7; NUM1). `idx_checked_add` and `idx_checked_mul` (Swift and Kotlin `cnIdxCheckedAdd`, `cnIdxCheckedMul`) are `int_add` and `int_mul` with the trap `index out of range` in place of `integer overflow`. `idx_add` and `idx_mul` (`cnIdxAdd`, `cnIdxMul`) test only the 64-bit word, and trap with `index out of range` when it overflows. None of them relies on a native overflow trap.
 - **Why the TypeScript test is exact.** An exact result outside the range rounds to a `number` outside the range, because rounding is monotone and 2^53 is a `number`. The test `cn_t !== (cn_t | 0)` is true for every value outside the int32 range, so the two comparisons run only for large values.
 - **`-0` in TypeScript.** `0 - a` is never `-0`. `Math.imul` never gives `-0`. In the `Checked` product, `cn_p` is used only when it is not an int32, so it is not zero. A product with a positive literal is `-0` only when the other factor is `-0`, and no `int` is. `a * b + 0`, `a % b + 0`, `Math.trunc(..) + 0` and `cn_t + 0` turn `-0` into `0`. A form marked `nonNegative` cannot give `-0`.
+- **Why a wide product has its own form of `%` in TypeScript.** V8 and JavaScriptCore compute `a % b` with a call of `fmod` when `a` is not an int32: 5 ns on Node and 20 ns on Bun, against 2 ns for the quotient, the product and the difference. The form is exact: `Math.trunc(a / b)` is the exact quotient `q` (see the note on `Math.trunc(a / b)` below), `q * b` is not larger than `a` in magnitude, and so the product and the difference are whole numbers below 2^53. It never gives `-0`, because `x - x` is `0`. The test keeps the int32 operation of the engine for a small dividend; a dividend that is no product is small in most programs and keeps `a % b` (CD-numtext-38).
 - **`int_div`, `int_rem`** test `b == 0` and trap with `division by zero`, then divide natively. `MIN.div(-1)` cannot occur for `int`.
 - **`Math.trunc(a / b)` and `(a / b) | 0` are exact** for two `int` operands: when the quotient is not whole, its distance to the next whole number is at least `1 / abs(b)`, and the rounding error of `a / b` is below that, because `abs(a) < 2^53`.
 - **`int_from_float`, `cnIntFromFloat`** trap with `conversion out of range` unless `-MAX <= x <= MAX` (false for NaN), then convert (`x as i64`, `Int(x)`, `x.toLong()`). The argument is already whole, except in the Kotlin row of `Math.trunc`, where the conversion truncates. There the test on the value before the truncation gives the same answer, because a `float` with a fraction is below 2^52 in magnitude.
@@ -1890,3 +1894,4 @@ Each row is a point that the decisions do not fix; this chapter fixes it. A row 
 | CD-numtext-35 | Swift `string.fromUtf8` uses `String(validating:as:)` where the system has it, and a strict `Unicode.UTF8` decode loop otherwise. | 12 |
 | CD-numtext-36 | A template in append position holds no part that leaves, and the argument of `print` holds no part that leaves or waits. Lowering first moves out of it each `?? return`, `?? break`, `?? continue`, `try` and `match` value with a block arm, and in `print` also each `await`, on every target. The text of `print` is built in a buffer of the call and passed on whole; this part is ratified as STR7 (ruling R5-019). | 11.2, 11.3, 13.2 |
 | CD-numtext-37 | On Rust and Swift an append to a string that is no builder grows it in place. | A loop that reads its text, or that appends to a field or an `&` parameter, takes linear time on the two targets that allow it; the condition reads only the statement. | 11.2 |
+| CD-numtext-38 | The mark `In53` on `%` says that the dividend is a product beyond 32 bits; TypeScript then prints a form with no `fmod` for a dividend that is not an int32. | A hash step `(h * 31 + x) % m` spent most of its time in `fmod`; the form is exact for every `int`. | 3.4, 6.1 |

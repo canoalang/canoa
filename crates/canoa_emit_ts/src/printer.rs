@@ -3931,25 +3931,25 @@ impl<'a> Printer<'a> {
                 }
                 (Type::Int, BinOp::Div, _) => seq(w, &[T("("), A, T(" / "), B, T(")")]),
                 (Type::Int, BinOp::Rem, _) => {
-                    let end = if mark.non_negative { ")" } else { " + 0)" };
+                    let mut pieces = vec![T("(")];
                     if mark.zero_test {
-                        seq(
-                            w,
-                            &[
-                                T("("),
-                                B,
-                                T(" === 0 && "),
-                                R(Rt::DivTrap),
-                                T("(), "),
-                                A,
-                                T(" % "),
-                                B,
-                                T(end),
-                            ],
-                        );
-                    } else {
-                        seq(w, &[T("("), A, T(" % "), B, T(end)]);
+                        pieces.extend([B, T(" === 0 && "), R(Rt::DivTrap), T("(), ")]);
                     }
+                    let wide = mark.proof == Proof::In53;
+                    if wide {
+                        pieces.extend([A, T(" === ("), A, T(" | 0) ? ")]);
+                    }
+                    pieces.extend([A, T(" % "), B]);
+                    if !mark.non_negative {
+                        pieces.push(T(" + 0"));
+                    }
+                    if wide {
+                        // The engines call `fmod` for a dividend beyond 32 bits.
+                        pieces.extend([T(" : "), A, T(" - Math.trunc("), A, T(" / "), B]);
+                        pieces.extend([T(") * "), B]);
+                    }
+                    pieces.push(T(")"));
+                    seq(w, &pieces);
                 }
                 (Type::Int, BinOp::Pow, _) => {
                     seq(w, &[R(Rt::IntPow), T("("), ArgA, T(", "), ArgB, T(")")])

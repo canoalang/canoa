@@ -1,0 +1,33 @@
+// The remainder of a product beyond 32 bits is exact, has the sign of the dividend, and is never `-0` (NUM1, NUM2).
+fn scaled(a: int, b: int, d: int): int {
+  return a * b % d
+}
+
+fn hash(h: int, x: int): int {
+  return (h * 31 + x) % 1000000007
+}
+
+export fn main() {
+  const factors = [0, 1, 7919, 65537, 94906265, 4503599627370495]
+  const divisors = [1, 2, 7, 10000, 1000000007, 4503599627370497, 9007199254740991]
+  let bad = 0
+  for (const a of factors) {
+    for (const sign of [1, 0 - 1]) {
+      for (const d of divisors) {
+        const b = 2 * sign
+        const r = scaled(a, b, d)
+        const q = (a * b).div(d)
+        if (r != a * b - q * d || r != 0 - scaled(a, 0 - b, d) || r != scaled(a, b, 0 - d)) { bad += 1 }
+        if (1.0 / float(r) == 0.0 - float.Infinity) { bad += 1 }
+        print(r)
+      }
+    }
+  }
+  // Below and above the range of 32 bits, and at the end of the range.
+  print(`${scaled(2147483647, 1, 10)} ${scaled(2147483647, 2, 10)} ${scaled(-2147483648, 1, 10)} ${scaled(-2147483649, 1, 10)}`)
+  print(`${scaled(94906265, 94906265, 94906264)} ${scaled(-94906265, 94906265, 94906266)}`)
+  let h = 17
+  for (const x of 0..<1000) { h = hash(h, x) }
+  print(`${h} ${hash(-1000000006, -5)}`)
+  print(bad)
+}

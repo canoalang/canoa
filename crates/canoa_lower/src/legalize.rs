@@ -1572,7 +1572,7 @@ impl Pass<'_> {
                     if twice {
                         scratch.p = self.scratch(lhs.ty, TempPrefix::T, expr.origin).into();
                     }
-                    if twice || *op == BinOp::Rem && mark.zero_test {
+                    if twice || *op == BinOp::Rem && (mark.zero_test || mark.proof == Proof::In53) {
                         self.operands(scratch, lhs, rhs, expr.origin);
                     }
                 }

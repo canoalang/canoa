@@ -2260,6 +2260,7 @@ pub enum BinOp {
 /// The marks of an operation (NUM1; section 6.4).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct OpMark {
+    /// On `%`, `In53` says that the dividend comes from a product beyond 32 bits (`../language/numbers-and-text.md`, section 3.4; CD-numtext-38).
     pub proof: Proof,
     pub zero_test: bool,
     pub non_negative: bool,

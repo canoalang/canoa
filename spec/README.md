@@ -334,7 +334,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 ### language/numbers-and-text.md
 
-37 chapter decisions, `CD-numtext-n`. Full rules: [language/numbers-and-text.md, "15. Chapter decisions"](language/numbers-and-text.md#15-chapter-decisions).
+38 chapter decisions, `CD-numtext-n`. Full rules: [language/numbers-and-text.md, "15. Chapter decisions"](language/numbers-and-text.md#15-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -375,6 +375,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-numtext-35 | 12 | Swift `string.fromUtf8` uses `String(validating:as:)` where the system has it, and a strict `Unicode.UTF8` decode loop otherwise |
 | CD-numtext-36 | 11.2, 11.3, 13.2 | A template in append position holds no part that leaves, and the argument of `print` holds no part that leaves or waits. Lowering first moves out of it each `?? return`, `?? break`, `?? continue`, ... |
 | CD-numtext-37 | 11.2 | On Rust and Swift an append to a string that is no builder grows it in place |
+| CD-numtext-38 | 3.4, 6.1 | The mark `In53` on `%` says that the dividend is a product beyond 32 bits; TypeScript then prints a form with no `fmod` |
 
 ### language/execution.md
 

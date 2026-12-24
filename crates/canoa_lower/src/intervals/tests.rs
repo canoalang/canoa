@@ -235,6 +235,27 @@ fn loops_without_a_bound_widen() {
     );
 }
 
+/// CD-numtext-38: a dividend beyond 32 bits that comes from a product, also through a local.
+#[test]
+fn a_remainder_knows_a_wide_product() {
+    check(
+        "fn wide(h: int, x: int): int {
+           const sum = h * 31 + x
+           return sum % 1009 + (h * x) % 7
+         }
+         fn small(h: int, i: int): int {
+           const digit = i % 10
+           const product = h * 31
+           if (product >= 0 && product < 100) { return product % 7 }
+           return (h + i) % 7 + digit * 31 % 7
+         }",
+        expect![[r#"
+            wide: Mul Checked, Add Checked, Rem In53, Mul Checked, Rem In53, Add In32
+            small: Rem NoCheck, Mul Checked, Rem NoCheck natural, Add Checked, Rem NoCheck, Mul In32, Rem NoCheck, Add In32
+        "#]],
+    );
+}
+
 #[test]
 fn division_and_conversion_keep_only_needed_tests() {
     check(

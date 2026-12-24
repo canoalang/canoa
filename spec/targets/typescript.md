@@ -1616,6 +1616,7 @@ The number forms are those of `../language/numbers-and-text.md`: the operator ta
 | conversion | `char(n)` | `(cn_t1 = n, (cn_t1 < 0 \|\| cn_t1 > 1114111 \|\| cn_t1 >= 55296 && cn_t1 <= 57343) && cn_charTrap(), cn_t1)` |
 | division | `a.div(b)` | `(b === 0 && cn_divTrap(), Math.trunc(a / b) + 0)`; `(b === 0 && cn_divTrap(), (a / b) \| 0)` with the mark `In32` |
 | remainder | `a % b` | `(b === 0 && cn_divTrap(), a % b + 0)` |
+| remainder of a product beyond 32 bits (`In53`) | `(h * 31 + x) % 10007`, with the dividend in `cn_t1` | `(cn_t1 === (cn_t1 \| 0) ? cn_t1 % 10007 + 0 : cn_t1 - Math.trunc(cn_t1 / 10007) * 10007)` |
 | float division | `x / y` | `(x / y)` |
 
 1. A literal `2.0` of type `float` prints `2`, and `4.5` prints `4.5` (NUM5; `../language/numbers-and-text.md`, section 2.4). A `float` or `f32` literal whose value is -0 prints `-0`. An `f32` literal prints the `D` of its binary32 value: `0.10000000149011612` for `0.1` (`../language/numbers-and-text.md`, section 2.4). An `i64` literal prints with the suffix `n`. A `char` literal prints its code.

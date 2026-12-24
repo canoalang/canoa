@@ -125,6 +125,8 @@ struct Val {
     id: Option<ValueId>,
     /// The operations of an index whose result this value is (the index rule).
     group: Option<u32>,
+    /// A product beyond 32 bits, or a sum with one (section 3.4, the mark of `%`).
+    wide: bool,
 }
 
 impl From<Interval> for Val {
@@ -133,6 +135,7 @@ impl From<Interval> for Val {
             range,
             id: None,
             group: None,
+            wide: false,
         }
     }
 }
@@ -208,6 +211,8 @@ struct Flow<'a> {
     current: Vec<ValueId>,
     declared: Vec<u32>,
     values: Vec<Interval>,
+    /// The values with `Val::wide`.
+    wide: FxHashSet<ValueId>,
     journal: Vec<Undo>,
     live: bool,
     time: u32,
@@ -246,6 +251,7 @@ impl<'a> Flow<'a> {
             current: vec![0; locals.len()],
             declared: vec![0; locals.len()],
             values: vec![FULL],
+            wide: FxHashSet::default(),
             journal: Vec::new(),
             live: true,
             time: 0,
@@ -297,6 +303,9 @@ impl<'a> Flow<'a> {
         value.id.unwrap_or_else(|| {
             let id = self.values.len();
             self.values.push(value.range);
+            if value.wide {
+                self.wide.insert(id);
+            }
             if let Some(group) = self.group(value) {
                 group.value = Some(id);
             }
@@ -654,6 +663,7 @@ impl<'a> Flow<'a> {
                     group: (self.groups.iter().rev())
                         .find(|group| group.value == Some(id))
                         .map(|group| group.time),
+                    wide: self.wide.contains(&id),
                 };
             }
             Root::Local(_) if self.is_index(place) => return INDEX.into(),
@@ -875,7 +885,12 @@ impl<'a> Flow<'a> {
             BinOp::Sub => a.plus(b.negated()),
             BinOp::Mul => a.times(b),
             BinOp::Rem => {
-                self.note(mark, Proof::NoCheck, b.holds(0), a.lo >= 0);
+                let proof = if left.wide && !a.within(INT32) {
+                    Proof::In53
+                } else {
+                    Proof::NoCheck
+                };
+                self.note(mark, proof, b.holds(0), a.lo >= 0);
                 if b.holds(0) {
                     self.block_index(0);
                 }
@@ -905,6 +920,7 @@ impl<'a> Flow<'a> {
             // The range test always fails.
             None => self.live = false,
         }
+        result.wide = proof != Proof::In32 && (op == BinOp::Mul || left.wide || right.wide);
         if mark.in_index {
             let mut marks = Vec::new();
             for (child, other) in [(left, b), (right, a)] {

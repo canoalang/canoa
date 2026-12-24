@@ -589,6 +589,13 @@ fn int_forms() -> Case {
             BinOp::Rem,
             ga(),
             gb(),
+            flags(Proof::NoCheck, true, false),
+            none(),
+        )),
+        print(binary(
+            BinOp::Rem,
+            ga(),
+            gb(),
             flags(Proof::In53, true, false),
             none(),
         )),
@@ -596,7 +603,7 @@ fn int_forms() -> Case {
             BinOp::Rem,
             ga(),
             int(2),
-            flags(Proof::In53, false, true),
+            flags(Proof::NoCheck, false, true),
             none(),
         )),
         print(binary(BinOp::Rem, gb(), int(2), mark(Proof::In53), none())),
@@ -656,7 +663,7 @@ fn int_forms() -> Case {
             Root::Local(n),
             Some(AssignOp::Rem),
             int(4),
-            mark(Proof::In53),
+            mark(Proof::NoCheck),
             none(),
         ),
         print(gn()),
@@ -1448,8 +1455,9 @@ fn int_forms_print_the_rows_of_section_6_1() {
               cn_print(`${(Math.trunc(a / 2) + 0)}`);
               cn_print(`${((a / 2) | 0)}`);
               cn_print(`${(b === 0 && cn_divTrap(), a % b + 0)}`);
+              cn_print(`${(b === 0 && cn_divTrap(), a === (a | 0) ? a % b + 0 : a - Math.trunc(a / b) * b)}`);
               cn_print(`${(a % 2)}`);
-              cn_print(`${(b % 2 + 0)}`);
+              cn_print(`${(b === (b | 0) ? b % 2 + 0 : b - Math.trunc(b / 2) * 2)}`);
               cn_print(`${cn_intPow(a, 2)}`);
               cn_print(`${((a as number) === b)}`);
               cn_print(`${((a as number) !== b)}`);
