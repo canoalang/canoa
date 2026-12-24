@@ -75,6 +75,12 @@ impl Path {
             .filter(|seg| !matches!(seg, Seg::Unwrap(_) | Seg::Cell))
             .map(|seg| if seg.is_index() { Seg::Index } else { *seg })
     }
+    /// How many steps of the path name a part. An unwrap and a cell name the same storage.
+    fn names(&self) -> usize {
+        (self.segs.iter())
+            .filter(|seg| !matches!(seg, Seg::Unwrap(_) | Seg::Cell))
+            .count()
+    }
     /// One place holds the other, or they share an element access.
     pub fn overlaps(&self, other: &Path) -> bool {
         self.root == other.root && self.cut().zip(other.cut()).all(|(a, b)| a == b)
@@ -276,6 +282,22 @@ pub(super) enum Choice<'a> {
     },
     /// The result of a task: `await t` or `Task.all` (section 9.14).
     Waited { call: &'a Expr, node: NodeId },
+    /// A loop over the entries of a map, listed by `call`.
+    Listed {
+        call: &'a Expr,
+        node: NodeId,
+        /// The variable of the loop, with the node that declares it in each round.
+        variable: (LocalId, NodeId),
+        walk: Walk,
+    },
+}
+
+/// Where a loop still reads its listing.
+pub(super) enum Walk {
+    /// While the local that holds it lives, with the node that declares it.
+    Local(LocalId, NodeId),
+    /// In the nodes of the loop.
+    Nodes(std::ops::Range<NodeId>),
 }
 
 /// Who reads the value of an `x ?? d`.
@@ -316,6 +338,8 @@ pub(super) struct Graph<'a> {
     /// The locals that hold a listing which lowering makes (`made_listing`), and the variables of the loops over
     /// one. The listing copies nothing, so a part that they name still stands in the map.
     pub listed: FxHashSet<LocalId>,
+    /// The listing of a map that each local holds, with its node and the one that declares the local.
+    listings: FxHashMap<LocalId, (&'a Expr, NodeId, NodeId)>,
     /// The nodes that name each root, in order.
     mentions: FxHashMap<Root, Vec<NodeId>>,
     /// The nodes that assign or change each root in place, in order.
@@ -397,6 +421,7 @@ impl<'a> Graph<'a> {
                 spans: Vec::new(),
                 loops: FxHashMap::default(),
                 listed: FxHashSet::default(),
+                listings: FxHashMap::default(),
                 mentions: FxHashMap::default(),
                 changes: FxHashMap::default(),
                 reached: FxHashMap::default(),
@@ -713,21 +738,59 @@ impl<'a> Graph<'a> {
         if let Some(at) = direct {
             return Some((CopyReason::ChangesWhileViewed, at));
         }
+        self.called(shared, range)
+    }
+
+    /// The node of `range` that may change the variable `shared` without a name for it.
+    fn called(&self, shared: Shared, range: &[Live]) -> Option<(CopyReason, NodeId)> {
         if shared == Shared::No {
             return None;
         }
         let called = range.iter().find_map(|live| {
-            inside(&self.wild, live, &mut |at| {
-                let effects = self.nodes.effects(at).expect("a node with effects");
-                effects.wild
-                    || match shared {
-                        Shared::No => false,
-                        Shared::State(state) => effects.writes.contains(&state),
-                        Shared::Cell(cell) => effects.cells.contains(&cell),
-                    }
-            })
+            let first = self.wild.partition_point(|&at| at < live.nodes.start);
+            (self.wild[first..].iter())
+                .take_while(|&&at| at < live.nodes.end)
+                .find(|&&at| {
+                    let effects = self.nodes.effects(at).expect("a node with effects");
+                    effects.wild
+                        || match shared {
+                            Shared::No => false,
+                            Shared::State(state) => effects.writes.contains(&state),
+                            Shared::Cell(cell) => effects.cells.contains(&cell),
+                        }
+                })
         });
-        called.map(|at| (CopyReason::SharedAcrossCall, at))
+        called.map(|&at| (CopyReason::SharedAcrossCall, at))
+    }
+
+    /// Why the entries of the map at `map` may change in place over `range`, with the node that changes them. A call
+    /// that sets, deletes or clears entries, and an assignment of a whole entry, leave the old values alone.
+    pub fn entry_changes(
+        &self,
+        map: &Path,
+        shared: Shared,
+        range: &[Live],
+    ) -> Option<(CopyReason, NodeId)> {
+        let below = |path: &Path, entry: usize| {
+            let path = self.resolve(path);
+            path.overlaps(map) && path.names() > map.names() + entry
+        };
+        let changes = self.changes.get(&map.root).map_or(&[][..], Vec::as_slice);
+        let direct = (range.iter())
+            .flat_map(|live| changes.iter().filter(|at| live.nodes.contains(at)))
+            .find(|&&at| {
+                let node = self.nodes.get(at);
+                // A prelude call changes the collection that it names, and no value inside it.
+                let named = usize::from(self.ran.get(&at) == Some(&Ran::Other));
+                node.changes.iter().any(|path| match named {
+                    0 => self.resolve(path).overlaps(map),
+                    _ => below(path, 0),
+                }) || node.assigns.iter().any(|path| below(path, 1))
+            });
+        match direct {
+            Some(&at) => Some((CopyReason::ChangesWhileViewed, at)),
+            None => self.called(shared, range),
+        }
     }
 
     /// Whether the statement of `node` assigns `place` next, and no code of the program runs before that.
@@ -945,6 +1008,9 @@ impl<'a> Builder<'a, '_> {
                     declares: vec![*local],
                     ..Node::default()
                 });
+                if self.lists(init) && matches!(init.kind, ExprKind::Call(_)) {
+                    (self.graph.listings).insert(*local, (init, node, declared));
+                }
                 self.named(statement, Some((*local, declared)), init, held, node);
                 // The choice of the store is the one of the binding.
                 if let [.., Choice::Store { value, node }] = self.graph.choices.as_slice()
@@ -1097,6 +1163,8 @@ impl<'a> Builder<'a, '_> {
                         self.graph.loops.insert(root, over);
                     }
                 }
+                let start = self.graph.nodes.len();
+                let mut round = start;
                 self.looped(
                     *label,
                     // Each round reads the collection.
@@ -1104,13 +1172,36 @@ impl<'a> Builder<'a, '_> {
                         this.node(node);
                     },
                     |this| {
-                        this.node(Node {
+                        round = this.node(Node {
                             declares: vec![*local],
                             ..Node::default()
                         });
                         this.block(body);
                     },
                 );
+                let listing = match &over.kind {
+                    ExprKind::Call(_) if self.lists(over) => {
+                        let nodes = start..self.graph.nodes.len();
+                        Some((over, start, Walk::Nodes(nodes)))
+                    }
+                    ExprKind::Use { place, .. } => match place.root {
+                        Root::Local(held) => {
+                            (self.graph.listings.get(&held)).map(|&(call, node, declared)| {
+                                (call, node, Walk::Local(held, declared))
+                            })
+                        }
+                        Root::State(_) => None,
+                    },
+                    _ => None,
+                };
+                if let Some((call, node, walk)) = listing {
+                    self.graph.choices.push(Choice::Listed {
+                        call,
+                        node,
+                        variable: (*local, round),
+                        walk,
+                    });
+                }
             }
             StmtKind::Return(value) => {
                 if let Some(value) = value {

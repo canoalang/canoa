@@ -8188,7 +8188,9 @@ impl<'a, 'b> Function<'a, 'b> {
     }
     /// What a loop walks: a new `Map()` or `Set()` goes to a variable, which gives it its type.
     fn typed_source(&mut self, source: i::Expr, out: &mut Vec<i::Stmt>) -> i::Expr {
-        match empty_collection(&source) {
+        // The plain form walks a copy of a map whose entries can change in place, as `array_each` does.
+        let entries = matches!(self.ctx.out.types[source.ty], i::Type::Map(_, value) if self.ctx.out.needs_value_copy(value));
+        match entries || empty_collection(&source) {
             true => self.temp(source, out),
             false => source,
         }

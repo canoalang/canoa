@@ -8,7 +8,9 @@ use canoa_ir::*;
 
 pub(crate) use effects::Effects;
 use effects::Table;
-use graph::{Choice, DefaultRead, Graph, Live, NodeId, Path, Ran, Seg, Shared, bindings, stored};
+use graph::{
+    Choice, DefaultRead, Graph, Live, NodeId, Path, Ran, Seg, Shared, Walk, bindings, stored,
+};
 
 /// `known` has the effects of the functions of the source, by the facts.
 /// The result is the place of each binding that the pass replaced by the place it names (a forwarded view).
@@ -215,6 +217,12 @@ impl<'a> Pass<'a> {
                     node,
                 } => self.consume(&mut graph, call, receiver, node),
                 Choice::Waited { call, node } => self.waited(&mut graph, call, node),
+                Choice::Listed {
+                    call,
+                    node,
+                    variable,
+                    walk,
+                } => self.listed(&mut graph, call, node, variable, walk),
             }
         }
         // An entry that moved out of its name is a value of its own.
@@ -1052,6 +1060,62 @@ impl<'a> Pass<'a> {
                 path: &path,
                 node,
                 view: None,
+                what: Some(what),
+            },
+        );
+    }
+
+    /// A loop over a map walks a listing that names the values of the map, so it copies them when one may change in
+    /// place before the loop ends (section 9.8).
+    fn listed(
+        &mut self,
+        graph: &mut Graph<'_>,
+        call: &Expr,
+        node: NodeId,
+        (variable, round): (LocalId, NodeId),
+        walk: Walk,
+    ) {
+        let Type::Array(entry) = self.ir.types[call.ty] else {
+            return;
+        };
+        let ExprKind::Call(listing) = &call.kind else {
+            return;
+        };
+        let Some(Arg::Value(map)) = listing.args.first() else {
+            return;
+        };
+        let (Type::Map(..), ExprKind::Use { place, .. }) = (&self.ir.types[map.ty], &map.kind)
+        else {
+            return;
+        };
+        if !self.ir.needs_value_copy(entry) {
+            return;
+        }
+        let path = graph.resolve(&Path::of(place));
+        let shared = self.kind(path.root).shared();
+        // The names of a round live to their last use, also in a round that leaves the loop.
+        let mut range = graph.range(variable, round);
+        match walk {
+            Walk::Local(local, declared) => range.extend(graph.range(local, declared)),
+            Walk::Nodes(nodes) => range.push(Live { nodes, last: None }),
+        }
+        let Some((reason, witness)) = graph.entry_changes(&path, shared, &range) else {
+            return;
+        };
+        let what = format!(
+            "each element: {}",
+            self.ir.source_type(entry, self.type_params)
+        );
+        self.site(
+            graph,
+            Copied {
+                origin: map.origin,
+                ty: entry,
+                reason,
+                witness: Some(witness),
+                path: &path,
+                node,
+                view: Some(variable),
                 what: Some(what),
             },
         );
