@@ -1,0 +1,12 @@
+busy(1)
+{ x: 2 }
+idle
+5
+{ v: 3 }
+[{ v: { x: 1 } }]
+false
+2
+p
+true
+[Op(1), All([Op(1), None])]
+1

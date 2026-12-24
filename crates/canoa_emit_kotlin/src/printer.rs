@@ -1094,12 +1094,8 @@ impl Printer<'_> {
         w.text("companion object {");
         w.indented(|w| {
             if let Some(raw) = raw {
-                let name = spell(&declaration.name);
-                // Here `raw` is the parameter, and `field` is the value of the property (section 5.3).
-                let owner = match name.as_str() {
-                    "raw" | "field" => String::new(),
-                    _ => format!("{name}."),
-                };
+                let name = spell(declaration.local_name.as_ref().unwrap_or(&declaration.name));
+                // A variant stands without its owner: a member here can have the name of the enum (section 5.3).
                 let raw_type = if raw == canoa_ir::RawKind::String {
                     "String"
                 } else {
@@ -1114,7 +1110,7 @@ impl Printer<'_> {
                         for variant in variants {
                             w.newline();
                             w.text(&format!(
-                                "{} -> {owner}{}",
+                                "{} -> {}",
                                 literal(variant.raw.as_ref().unwrap()),
                                 variant_spell(self.ir, id, &variant.name)
                             ));
@@ -1131,17 +1127,7 @@ impl Printer<'_> {
                 w.text(&format!("val all: MutableList<{name}>"));
                 w.indented(|w| {
                     w.newline();
-                    w.text(&format!(
-                        "get() = mutableListOf({})",
-                        variants
-                            .iter()
-                            .map(|variant| {
-                                let variant = variant_spell(self.ir, id, &variant.name);
-                                format!("{owner}{variant}")
-                            })
-                            .collect::<Vec<_>>()
-                            .join(", ")
-                    ));
+                    w.text("get() = values().toMutableList()");
                 });
             }
             for item in &self.ir.items {
@@ -1262,7 +1248,9 @@ impl Printer<'_> {
                             }
                             w.text(")");
                         }
-                        w.text(&format!(" : {}{parameters}", spell(&declaration.name)));
+                        // A variant with the name of the enum hides it here.
+                        let name = declaration.local_name.as_ref().unwrap_or(&declaration.name);
+                        w.text(&format!(" : {}{parameters}", spell(name)));
                         // A variant without fields of a generic enum is equal to each value of its class, as an
                         // `object` is to itself, also as a key of a `Map` or a `Set` (section 5.2).
                         if variant.fields.is_empty() && !declaration.type_params.is_empty() {

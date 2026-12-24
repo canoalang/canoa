@@ -1,0 +1,25 @@
+// The list and the lookup of a `public` enum with raw values, read by native code, when a name of the enum meets a
+// member that the target gives it: `field` and `all` in Kotlin, or a variant with the name of its enum.
+public enum field: string { field = "a", other = "b" }
+public enum all: int { One = 1, Two = 2 }
+public enum Same: int { X = 1, Same = 2 }
+enum entries: string { X = "x", Y = "y" }
+type Step = { raw: int, entries: int }
+
+impl Step {
+  fn kind(self): entries { return self.raw > 0 ? entries.X : entries.Y }
+}
+impl Same {
+  fn next(self): Same { return self == Same.X ? Same.Same : Same.X }
+}
+
+extern fn listed(): string
+
+export fn main() {
+  print(listed())
+  print(field.all)
+  print(all.from(2))
+  print(Same.X.next())
+  const step: Step = { raw: 1, entries: 2 }
+  print(step.kind())
+}

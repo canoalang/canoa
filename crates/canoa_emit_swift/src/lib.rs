@@ -73,6 +73,7 @@ pub fn emit(ir: &FileIr, options: &EmitOptions) -> Output {
         keys: &keys,
         members: &members,
         in_member: false,
+        in_body: false,
         ir,
         type_params: &[],
         prefix: &prefix,
@@ -337,6 +338,7 @@ pub fn print_api(api: &FileIr) -> String {
         keys: &keys,
         members: &FxHashSet::default(),
         in_member: false,
+        in_body: false,
         ir: api,
         type_params: &[],
         prefix: "",
@@ -461,6 +463,8 @@ struct File<'a> {
     /// The names of [`member_names`], and whether the printer is inside a type, where they hide top-level names.
     members: &'a FxHashSet<String>,
     in_member: bool,
+    /// Whether the printer is inside a body, where a type name can be a private alias.
+    in_body: bool,
 }
 
 /// The names that a type of the module with an `impl` has inside its body: its own members, and those of the
@@ -558,6 +562,32 @@ impl<'a> File<'a> {
                 self.type_name(ty)
             ));
         };
+        for (id, declaration) in self.ir.decls.iter() {
+            let name = self.top(&plain_name(&declaration.name));
+            if declaration.name.in_runtime() || !self.members.contains(&name) {
+                continue;
+            }
+            let params = &declaration.type_params;
+            let list = |parts: Vec<String>| match parts.len() {
+                0 => String::new(),
+                _ => format!("<{}>", parts.join(", ")),
+            };
+            let bounds = (params.iter().enumerate())
+                .map(|(index, p)| self.declared_parameter(id, index, p))
+                .collect();
+            let args = params.iter().map(parameter_name).collect();
+            start(w, declaration.cfg.as_ref());
+            w.text(&format!(
+                "private typealias {}{} = {name}{}",
+                unhidden(&name),
+                list(bounds),
+                list(args)
+            ));
+            if declaration.cfg.is_some() {
+                w.newline();
+                w.text("#endif");
+            }
+        }
         for item in &self.ir.items {
             let name = match &item.kind {
                 ItemKind::Fn(f) if f.owner.is_none() => self.fn_name(f),
@@ -752,7 +782,12 @@ impl<'a> File<'a> {
                 } else if self.ir.decls[*decl].name.in_runtime() {
                     plain_name(&self.ir.decls[*decl].name)
                 } else {
-                    self.top(&plain_name(&self.ir.decls[*decl].name))
+                    let name = self.top(&plain_name(&self.ir.decls[*decl].name));
+                    if self.in_body {
+                        self.unhidden(name)
+                    } else {
+                        name
+                    }
                 };
                 return if args.is_empty() {
                     name
@@ -1576,7 +1611,7 @@ impl<'a> File<'a> {
         };
         if let Some(owner) = owner {
             if self.ir.decls[owner].type_params.is_empty() {
-                let type_name = self.top(&plain_name(&self.ir.decls[owner].name));
+                let type_name = self.unhidden(self.top(&plain_name(&self.ir.decls[owner].name)));
                 return (
                     format!("{type_name}.{}", self.member_state_name(name, vis)),
                     ty,
@@ -2454,6 +2489,14 @@ impl<'a> Body<'a> {
         self.file.ty(ty)
     }
 
+    fn type_name(&self, ty: TypeId) -> String {
+        let file = File {
+            in_body: true,
+            ..self.file
+        };
+        file.type_name(ty)
+    }
+
     fn local(&self, id: LocalId) -> String {
         if self.self_local == Some(id) {
             "self".to_owned()
@@ -2601,7 +2644,7 @@ impl<'a> Body<'a> {
         let Arg::Mut(target, _) = &call.args[0] else {
             unreachable!("checked write");
         };
-        let ty = self.file.type_name(window.value_ty);
+        let ty = self.type_name(window.value_ty);
         w.text(&self.place(target).0);
         w.text(".cnSetWith(");
         let key = Place {
@@ -2833,7 +2876,7 @@ impl<'a> Body<'a> {
             self.known(id, init);
         }
         let binding = if local.changed { "var" } else { "let" };
-        let ty = self.file.type_name(local.ty);
+        let ty = self.type_name(local.ty);
         match init {
             Some(init) if local.unused => {
                 w.text("_ = ");
@@ -2966,7 +3009,7 @@ impl<'a> Body<'a> {
             if let ExprKind::Use { place, .. } = &value.kind
                 && self.place_mode(place, false).0 == name
             {
-                w.text(&format!(" as {}", self.file.type_name(value.ty)));
+                w.text(&format!(" as {}", self.type_name(value.ty)));
             }
             return;
         };
@@ -3150,7 +3193,7 @@ impl<'a> Body<'a> {
                 }
             }
             ExprKind::Tuple(values) => {
-                w.text(&self.file.type_name(e.ty));
+                w.text(&self.type_name(e.ty));
                 w.text("(");
                 for (index, value) in values.iter().enumerate() {
                     if index != 0 {
@@ -3176,7 +3219,7 @@ impl<'a> Body<'a> {
                 } else {
                     w.text(&format!(
                         "{close} == {}.{}",
-                        self.file.type_name(operand.ty),
+                        self.type_name(operand.ty),
                         swift_name(&canoa_base::swift_variant_name(&plain_name(
                             &variants[*variant as usize].name
                         )))
@@ -3206,7 +3249,7 @@ impl<'a> Body<'a> {
                     &self.file.ir.enum_variants(*ty).expect("enum variant")[*variant as usize].name;
                 w.text(&format!(
                     "{}.{}",
-                    self.file.type_name(*ty),
+                    self.type_name(*ty),
                     swift_name(&canoa_base::swift_variant_name(&plain_name(name)))
                 ));
                 if self.file.ir.is_void_result_ok(*ty, *variant) {
@@ -3230,7 +3273,7 @@ impl<'a> Body<'a> {
             }
             ExprKind::Record { ty, fields } => {
                 let declarations = self.file.ir.record_fields(*ty).expect("record constructor");
-                w.text(&self.file.type_name(*ty));
+                w.text(&self.type_name(*ty));
                 w.text("(");
                 for (index, field) in fields.iter().enumerate() {
                     if index != 0 {
@@ -3606,11 +3649,11 @@ impl<'a> Body<'a> {
             match a {
                 // A generic parameter gives an empty `Map` or `Set` no type arguments.
                 Operand::Expr(e) if is_empty_collection(e) => {
-                    w.text(&self.file.type_name(e.ty));
+                    w.text(&self.type_name(e.ty));
                     w.text("()");
                 }
                 Operand::Expr(e) if generic && matches!(e.kind, ExprKind::Lit(Lit::Null)) => {
-                    w.text(&format!("nil as {}", self.file.type_name(e.ty)));
+                    w.text(&format!("nil as {}", self.type_name(e.ty)));
                 }
                 a => self.operand(w, *a, Class::Other),
             }
@@ -3849,9 +3892,7 @@ impl<'a> Body<'a> {
                 let f = self.file.func_of(item);
                 let generic = !f.type_params.is_empty();
                 let metatypes: Vec<_> = (self.file.metatypes(f))
-                    .map(|(index, _)| {
-                        format!("{}.self", self.file.type_name(call.type_args[index]))
-                    })
+                    .map(|(index, _)| format!("{}.self", self.type_name(call.type_args[index])))
                     .collect();
                 // A public function keeps its parameters, so the call gives the type of its result.
                 let given = metatypes.is_empty()
@@ -3872,13 +3913,14 @@ impl<'a> Body<'a> {
                         self.call_with(w, &self.file.fn_name(f), &args[1..], &metatypes, generic);
                     } else {
                         let owner_k = self.file.ir.decls[decl].type_params.len();
-                        let type_name = self.file.top(&plain_name(&self.file.ir.decls[decl].name));
+                        let type_name = plain_name(&self.file.ir.decls[decl].name);
+                        let type_name = self.file.unhidden(self.file.top(&type_name));
                         let owner_args = if owner_k > 0 {
                             format!(
                                 "<{}>",
                                 call.type_args[..owner_k]
                                     .iter()
-                                    .map(|ty| self.file.type_name(*ty))
+                                    .map(|ty| self.type_name(*ty))
                                     .collect::<Vec<_>>()
                                     .join(", ")
                             )
@@ -3897,7 +3939,7 @@ impl<'a> Body<'a> {
                     self.call_with(w, &self.file.fn_name(f), &args, &metatypes, generic);
                 }
                 if given {
-                    w.text(&format!(" as {})", self.file.type_name(result)));
+                    w.text(&format!(" as {})", self.type_name(result)));
                 }
             }
             Callee::Local(local) => self.call_form(w, &self.local(local), &args),
@@ -4427,7 +4469,7 @@ impl<'a> Body<'a> {
             | Intrinsic::FixedWrap => {
                 let value = arg(call, 0);
                 let (from, to) = (self.ty(value.ty), self.ty(result));
-                let name = self.file.type_name(result);
+                let name = self.type_name(result);
                 match (from, to) {
                     _ if from == to => self.expr(w, value),
                     (Type::Fixed(Fixed::U64), Type::Int) => self.call_form(w, "cnIntFromU64", args),

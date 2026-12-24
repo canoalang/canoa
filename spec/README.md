@@ -834,7 +834,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-kotlin-32 | 15.4 | The speed forms of the list classes are those of the table of section 15.4, a list class only at the top of a place ... |
 | CD-kotlin-33 | 5.5, 15.6 | In an `inline fun`, each inline parameter of `ir.md` 4.5, rule 6, is `crossinline`, and every other function-typed parameter is `noinline` ... |
 | CD-kotlin-34 | 5.7 | A plain `const` is a `const val` only when its type is `int`, `float`, `bool` or `string` and its initializer is one `Lit`, or `-` before a number `Lit`; every other plain `const` is ... |
-| CD-kotlin-35 | 5.2 | A module that declares an enum with a variant named like a type that the module declares or imports names that type `cn_t_<Name>` |
+| CD-kotlin-35 | 5.2 | A module that declares a type with a member named like a type that the module declares or imports names that type `cn_t_<Name>` |
 | CD-kotlin-36 | 5.1 | A property whose accessor has the JVM name of another accessor or of a member function of its class is a `@JvmField var` |
 | CD-kotlin-37 | 7.9 | A template as a value whose parts are texts and variables builds its text in the buffer of `cnText` ... |
 | CD-kotlin-38 | 15.4 | A temporary whose first value has a list class has that class. |

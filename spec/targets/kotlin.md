@@ -404,21 +404,21 @@ enum class Align(@JvmField val raw: String) {
     companion object {
         fun from(raw: String): Align? {
             return when (raw) {
-                "left" -> Align.Left
-                "right" -> Align.Right
+                "left" -> Left
+                "right" -> Right
                 else -> null
             }
         }
 
         val all: MutableList<Align>
-            get() = mutableListOf(Align.Left, Align.Right)
+            get() = values().toMutableList()
     }
 }
 ```
 
 `all` builds a new list at each read, because an array is not shared (VAL3).
 
-Inside `from` and `all` the variants of an enum named `raw` or `field` stand without the name of the enum: `raw` is the parameter there, and `field` is the value of the property.
+Inside `from` the variants stand without the name of the enum, because `raw`, `all` or a variant can have that name. `all` names no variant: in a getter `field` is the value of the property.
 
 A variant `entries`, `name` or `ordinal` of an `enum class` would meet a member of `java.lang.Enum`, and a variant `Companion` of any enum the companion object. Such a variant is written `cn_<name>`, and on a `public` enum it is the error `kotlin-reserved-name`. (CD-kotlin-13)
 
@@ -470,7 +470,7 @@ private sealed interface Tree<T> {
 
 An `object` keeps the identity `equals`, which is Canoa equality for a value with no field. A variant is constructed as `Shape.Circle(2.0)`, `Shape.Empty`, `Tree.Leaf(x)` and `Tree.Empty<Long>()`; the printer writes the type arguments of a variant with no property, and Kotlin infers the others. A variant name equal to a fixed Kotlin name is written `cn_<name>` (section 3.5): inside the body of the interface a nested class `String` would hide `kotlin.String`.
 
-Inside the body of an enum the name of a variant also hides a type of the module or of an import with the same name: in `enum Kind { Op(op: Op), End }` the property `op` would have the type `Kind.Op`. So a module that declares an enum with such a variant calls the type by an alias in all of its code, `import app.main.Op as cn_t_Op`, and the type keeps its own name for other modules and for native callers (CD-kotlin-35).
+Inside the body of a type the name of a member also hides a type of the module or of an import with the same name: a variant (in `enum Kind { Op(op: Op), End }` the property `op` would have the type `Kind.Op`), a field (`state.idle` in a method of `type Step = { state: int }`), a constant of an `impl`, and `Companion`, `all`, `entries`, `name`, `ordinal` and `raw` of an enum. So a module that declares a type with such a member calls the hidden type by an alias in all of its code, `import app.main.Op as cn_t_Op`, and the type keeps its own name for other modules and for native callers (CD-kotlin-35).
 
 `Result<T, E>` is the sealed interface of the runtime (section 12.2). A module type named `Result` is written `cn_Result` (section 3.5), so it never meets the runtime type. kotlinc 2.4.10 compiled `Result.Ok(item)` against the result type `Result<Item, CnError>`, and `is Result.Err` with no type arguments.
 
@@ -4824,7 +4824,7 @@ Each row is a rule that closes a gap of the decisions and the foundation chapter
 | CD-kotlin-32 | The speed forms of the list classes are those of the table of section 15.4: `L.lit(...)`, `L()`, `L.of(x)`, `getAt` and `setAt` only after a tested or proved index, `push`, the counter loop over `size`, and the factory `::L`. A list class stands only at the top of a place; a function value with a parameter of a list class is a lambda that converts with `of`, and an `&` argument from inside another type is stored back before the call. | TGT5 gives the classes but not each printed form; each form keeps the result of the plain form; conflict C15, answer (c), keeps a list inside another type a `MutableList<T'>`. | 15.4 |
 | CD-kotlin-33 | In an `inline fun`, each inline parameter of `../toolchain/ir.md`, section 4.5, rule 6 (mode `OnlyCalled`, a function type that is not optional, no default, named only as a callee or a whole argument) is `crossinline`, and every other parameter of a function type or of a nullable function type, hidden parameters included, is `noinline`. | kotlinc rejects a function-typed parameter without `noinline` that is stored, returned, passed to a plain function or to a `noinline` parameter, given to `cnDiscard`, used as a branch of `if` or `?:`, or nullable, and its back end crashes on a `crossinline` parameter with a call default that a call leaves out. | 5.5, 15.6 |
 | CD-kotlin-34 | A plain `const` is a `const val` only when its type is `int`, `float`, `bool` or `string` and its initializer is one `Lit`, or `-` before a number `Lit`; every other plain `const` is a top-level `val`; a `string` literal has at most 21845 UTF-16 code units. | The Kotlin forms of the operators of SYN8 can call the runtime (`cnIntPow`, `cnStrCompare`, `Math.pow`), and kotlinc rejects a call in the initializer of a `const val`; a JVM class file holds a constant string in at most 65535 bytes. | 5.7 |
-| CD-kotlin-35 | A module that declares an enum with a variant named like a type that the module declares or imports names that type `cn_t_<Name>`, by an import with `as`. | Inside a Kotlin class the nested class hides the outer one, and a payload type named like its variant is common. A qualified name could meet a local with the name of the package. | 5.2 |
+| CD-kotlin-35 | A module that declares a type with a member named like a type that the module declares or imports names that type `cn_t_<Name>`, by an import with `as`. | Inside a Kotlin class the nested class hides the outer one, and a payload type named like its variant is common. A qualified name could meet a local with the name of the package. | 5.2 |
 | CD-kotlin-36 | A property whose accessor has the JVM name of another accessor or of a member function of its class is a `@JvmField var`. | kotlinc rejects the clash; a renamed property would change the native API. | 5.1 |
 | CD-kotlin-37 | A template as a value whose parts are texts and variables builds its text in the buffer of `cnText`, which the isolate keeps; the next call drops a buffer of more than 1,024 units. | A builder for each text is most of the garbage of a program that makes many short texts: the workload state-machine used 1.105 times the memory of the hand-written program, and 1.05 with the buffer. STR4 keeps the append chain. | 7.9 |
 | CD-kotlin-38 | A temporary whose first value has a list class has that class. | As a `MutableList<Long>` it boxed each element of a loop: tree-leaves took 1.44 times the time of the hand-written program, and 0.86 with the class. | 15.4 |

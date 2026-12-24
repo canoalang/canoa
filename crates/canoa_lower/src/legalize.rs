@@ -23,26 +23,36 @@ fn native_fields(kind: &mut DeclKind, target: Target) {
     }
 }
 
-/// Inside a Kotlin enum the name of a variant hides a type of the same name (`enum Kind { Op(op: Op) }`), so
-/// the module calls such a type `cn_t_<Name>`, by an import (kotlin.md, section 5.2, CD-kotlin-35).
-fn name_types_beside_variants(ir: &mut FileIr) {
-    let variants: FxHashSet<_> = ir
-        .items
-        .iter()
-        .filter_map(|item| match item.kind {
-            ItemKind::Type(id) => Some(&ir.decls[id].kind),
-            _ => None,
-        })
-        .flat_map(|kind| match kind {
-            DeclKind::Enum { variants, .. } => &variants[..],
-            _ => &[],
-        })
-        .map(|variant| variant.name.clone())
-        .collect();
+/// Inside a Kotlin type the name of a member hides a type of the same name: the variant of `enum Kind { Op(op: Op) }`,
+/// the field of `type Step = { state: int }`, `all` of an enum with raw values. So the module calls such a type
+/// `cn_t_<Name>`, by an import (kotlin.md, section 5.2, CD-kotlin-35).
+fn name_types_beside_members(ir: &mut FileIr) {
+    let mut members: FxHashSet<Name> = FxHashSet::default();
+    for item in &ir.items {
+        match &item.kind {
+            ItemKind::Type(id) => match &ir.decls[*id].kind {
+                DeclKind::Enum { variants, .. } => {
+                    members.extend(variants.iter().map(|variant| variant.name.clone()));
+                    members.extend(
+                        ["Companion", "all", "entries", "name", "ordinal", "raw"]
+                            .map(|name| Name::User(name.into())),
+                    );
+                }
+                DeclKind::Record { fields } => {
+                    members.extend(fields.iter().map(|field| field.name.clone()));
+                }
+                DeclKind::Opaque | DeclKind::Foreign { .. } | DeclKind::Alias(_) => {}
+            },
+            ItemKind::State(cell) if cell.owner.is_some() => {
+                members.insert(cell.name.clone());
+            }
+            _ => {}
+        }
+    }
     for index in 0..ir.decls.len() {
         let declaration = &mut ir.decls[DeclId(index as u32)];
         if let Name::User(name) = (declaration.local_name.as_ref()).unwrap_or(&declaration.name)
-            && variants.contains(&Name::User(name.clone()))
+            && members.contains(&Name::User(name.clone()))
         {
             declaration.local_name = Some(Name::User(format!("cn_t_{name}").into()));
         }
@@ -99,7 +109,7 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
         }))
         .collect();
     if caps.target == Target::Kotlin {
-        name_types_beside_variants(&mut ir);
+        name_types_beside_members(&mut ir);
         rename_keyword_imports(&mut ir);
     }
     let equatable: Vec<_> = ir
