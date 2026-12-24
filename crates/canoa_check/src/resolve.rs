@@ -1108,6 +1108,21 @@ fn resolve_impls(files: &[ResolveInput<'_>], configs: &Configs, sigs: &mut Signa
                         }
                     }
                     for (vi, variant) in variants.iter().enumerate() {
+                        if raw.is_some() && matches!(&*variant.name, "raw" | "from" | "all") {
+                            sigs.errors.push(SigError {
+                                diagnostic: diag(
+                                    "duplicate-member",
+                                    Span::default(),
+                                    format!(
+                                        "`{}` has two members named `{}`: every enum with raw values has its own.",
+                                        decl.name, variant.name
+                                    ),
+                                ),
+                                at: SigPlace::Decl(def, DeclPart::Variant(vi as u32)),
+                                label_at: Vec::new(),
+                                edit_at: Vec::new(),
+                            });
+                        }
                         entries.entry(variant.name.to_string()).or_default().push((
                             def,
                             DeclPart::Variant(vi as u32),
