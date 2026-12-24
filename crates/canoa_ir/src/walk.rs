@@ -144,16 +144,19 @@ pub fn children(value: &Expr, conditional: bool) -> Short<&Expr> {
 }
 
 pub fn expr_blocks(value: &Expr) -> Vec<&Block> {
+    fn add<'a>(value: &'a Expr, blocks: &mut Vec<&'a Block>) {
+        if let ExprKind::Match { arms, .. } = &value.kind {
+            blocks.extend(arms.iter().filter_map(|arm| match &arm.value {
+                ArmValue::Leave(body) => Some(body),
+                _ => None,
+            }));
+        }
+        for child in children(value, true) {
+            add(child, blocks);
+        }
+    }
     let mut blocks = Vec::new();
-    if let ExprKind::Match { arms, .. } = &value.kind {
-        blocks.extend(arms.iter().filter_map(|arm| match &arm.value {
-            ArmValue::Leave(body) => Some(body),
-            _ => None,
-        }));
-    }
-    for child in children(value, true) {
-        blocks.extend(expr_blocks(child));
-    }
+    add(value, &mut blocks);
     blocks
 }
 

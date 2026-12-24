@@ -2,6 +2,8 @@
 use canoa_base::{FxHashMap, IdVec, Target};
 use canoa_ir::*;
 
+use crate::legalize::{Seen, walk_names};
+
 /// The number of `Let` statements of one block from which the block is split.
 const LONG: usize = 100;
 /// The largest number of statements that one scope takes.
@@ -82,12 +84,16 @@ fn split(block: &mut Block, later: &impl Fn(&Stmt) -> bool) {
         return;
     }
     let last = last_uses(&block.stmts);
+    // The last use of the local that each statement declares: `closed` asks for up to `SPAN` of them from each start.
+    let ends: Vec<_> = (block.stmts.iter())
+        .map(|statement| last.get(&declared(statement)?).copied())
+        .collect();
     let mut runs = Vec::new();
     let mut held = Vec::new();
     let mut start = 0;
     while start < block.stmts.len() {
         // A scope that went on after the end of a guard would hold it during a write of the state.
-        let end = closed(&block.stmts, start, &last, later)
+        let end = closed(&block.stmts, start, &ends, later)
             .filter(|end| !held.iter().any(|at| (start..*end).contains(at)));
         if end.is_none() {
             held.extend(guard_end(&block.stmts, start, &last));
@@ -145,19 +151,19 @@ fn assign(local: LocalId, value: Expr, origin: Origin) -> Stmt {
 }
 
 /// The last statement of the shortest run from `start` that holds every use of the locals it declares. The last
-/// `Let` of a run may have a longer life where its value can come `later`.
+/// `Let` of a run may have a longer life where its value can come `later`. `ends` holds the last use of each of them.
 fn closed(
     stmts: &[Stmt],
     start: usize,
-    last: &FxHashMap<LocalId, usize>,
+    ends: &[Option<usize>],
     later: &impl Fn(&Stmt) -> bool,
 ) -> Option<usize> {
     declared(&stmts[start])?;
     let (mut index, mut end) = (start, start);
     while index <= end {
-        if let Some(local) = declared(&stmts[index]) {
+        if let Some(last) = ends[index] {
             let before = end;
-            end = end.max(last.get(&local).copied().unwrap_or(index));
+            end = end.max(last);
             if end - start >= SPAN {
                 return (start < index && index == before && later(&stmts[index])).then_some(index);
             }
@@ -211,35 +217,11 @@ fn alias(statement: &Stmt) -> Option<(LocalId, Root)> {
 fn last_uses(stmts: &[Stmt]) -> FxHashMap<LocalId, usize> {
     let mut last = FxHashMap::default();
     for (index, statement) in stmts.iter().enumerate() {
-        let mut note = |local| {
-            last.insert(local, index);
-        };
-        crate::locals::read_statement(statement, &mut note);
-        writes(statement, &mut note);
+        walk_names(statement, &mut |seen| {
+            if let Seen::Name(local) = seen {
+                last.insert(local, index);
+            }
+        });
     }
     last
-}
-
-fn writes(statement: &Stmt, note: &mut impl FnMut(LocalId)) {
-    if let StmtKind::Assign {
-        place: Place {
-            root: Root::Local(local),
-            ..
-        },
-        ..
-    } = &statement.kind
-    {
-        note(*local);
-    }
-    let guards = match &statement.kind {
-        StmtKind::Match { arms, .. } => &arms[..],
-        _ => &[],
-    };
-    let blocks = (walk::statement_values(statement).into_iter())
-        .chain(guards.iter().filter_map(|arm| arm.guard.as_ref()))
-        .flat_map(walk::expr_blocks)
-        .chain(walk::child_blocks(statement));
-    for inner in blocks.flat_map(|block| &block.stmts) {
-        writes(inner, note);
-    }
 }

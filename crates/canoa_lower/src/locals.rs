@@ -913,7 +913,7 @@ fn read_block(body: &Block, read: &mut impl FnMut(LocalId)) {
         read_statement(statement, read);
     }
 }
-pub(crate) fn read_statement(statement: &Stmt, read: &mut impl FnMut(LocalId)) {
+fn read_statement(statement: &Stmt, read: &mut impl FnMut(LocalId)) {
     match &statement.kind {
         StmtKind::Let {
             init: Some(value), ..

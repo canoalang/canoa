@@ -4,6 +4,7 @@ mod matching;
 use crate::Caps;
 use canoa_base::{FxHashMap, FxHashSet, IdVec, Span, Target};
 use canoa_ir::*;
+pub(crate) use consumed::{Seen, walk_names};
 
 /// The fields of a `public` type have their native names (MOD5). The text and the codec of a value hold the Canoa
 /// names already.
