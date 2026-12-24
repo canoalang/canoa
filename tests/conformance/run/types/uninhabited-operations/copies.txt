@@ -1,10 +1,6 @@
-main.cn:9:58  copy  param-stored  one T  a
-main.cn:9:62  copy  param-stored  one T  b
 main.cn:10:56  copy  param-stored  each element: T  xs
-main.cn:12:57  copy  param-stored  one T  a
-main.cn:12:62  copy  param-stored  one T  b
 main.cn:16:35  copy  param-stored  one T  x
 main.cn:32:9  copy  used-later  each element: Box<never>  boxes
 main.cn:46:17  copy  used-later  a list of never  empty
 main.cn:46:24  copy  used-later  a list of never  empty
-9 copies: used-later 3, param-stored 6
+5 copies: used-later 3, param-stored 2

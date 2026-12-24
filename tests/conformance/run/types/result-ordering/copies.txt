@@ -1,6 +1,4 @@
-main.cn:1:58  copy  param-stored  one T  a
-main.cn:1:62  copy  param-stored  one T  b
 main.cn:15:10  copy  used-later  one Result<int, string>  failed
 main.cn:15:18  copy  used-later  one Result<int, string>  ok
 main.cn:15:22  copy  used-later  one Result<int, string>  lower
-5 copies: used-later 3, param-stored 2
+3 copies: used-later 3
