@@ -75,7 +75,8 @@ A generated project of 100,000 lines in 500 modules, 8 threads (testing 12.6). E
 | peak memory | 437 MB | 500 MB |
 
 **The linear-time contract (testing 12.7) does not hold in every run.** Three runs on 2026-12-24, at a load of 1.1 to 1.3,
-held 34, 32 and 33 of 35 series; before the repair of two quadratic steps 19 held. The misses are input 1 for
+held 34, 32 and 33 of 35 series; before the repair of two quadratic steps 19 held. A later check of the same day held
+28 and 33 at a load of 1.2 to 1.9, and 25 to 31 at a load of 3 to 7. The misses are input 1 for
 `canoa check` (1.12 and 1.11) and for TypeScript (1.14 and 1.13), and one run of input 3 in depth for Swift (1.12); the
 limit is 1.10. With the best of 20 runs in place of five, input 1 gives 1.06. The rest of the growth is the size of the
 data (testing 12.7, the measured note; O25).

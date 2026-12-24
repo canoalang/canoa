@@ -188,9 +188,9 @@ What is known:
 
 ## O25 — The measure of the linear-time contract
 
-**Question.** The linear-time contract (TEST4; `../toolchain/testing.md`, section 12.7) bounds a time by 1.10 times the growth of the tokens. No step of the compiler is known that is not linear, and 1 to 3 of the 35 series still miss on the development computer. Does the contract stay a measure of time by tokens?
+**Question.** The linear-time contract (TEST4; `../toolchain/testing.md`, section 12.7) bounds a time by 1.10 times the growth of the tokens. No step of the compiler is known that is not linear, and 1 to 7 of the 35 series still miss on the quiet development computer. Does the contract stay a measure of time by tokens?
 
-The measured note of section 12.7 has the numbers. The contract found two quadratic steps on 2026-12-24, which are repaired: 32 to 34 series hold now, and 19 held before. Four causes are left, and none is a step that does work for each pair of nodes:
+The measured note of section 12.7 has the numbers. The contract found two quadratic steps on 2026-12-24, which are repaired: 28 to 34 series hold now, and 19 held before. Four causes are left, and none is a step that does work for each pair of nodes:
 
 1. A computer that runs other work changes the best of five of the same binary by a factor of 1.44 in the median. The bound allows 1.10.
 2. In the depth series of nested calls and of the chain, the tokens outside the levels cost less than the tokens of a level. The instructions for each token grow by up to 1.094 in the first step, although each level costs the same.
