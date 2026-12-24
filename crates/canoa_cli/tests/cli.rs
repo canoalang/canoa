@@ -623,6 +623,10 @@ fn fix_deletes_no_code_that_a_repair_needs() {
             "export fn f(): int {\n  return n\n  let n = 0\n  n += 1\n}\n",
         ),
         (
+            "late-function",
+            "export fn f(n: int): int {\n  return g()\n  fn g(): int { return n }\n}\n",
+        ),
+        (
             "statement-end",
             "fn g(xs: int[]) {\n  for (const x of xs) {\n    break found = x\n    print(x)\n  }\n}\n",
         ),
