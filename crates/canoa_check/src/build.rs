@@ -502,11 +502,16 @@ impl<'a> Builder<'a> {
 
     /// The name token of a declaration, with its occurrence.
     fn decl_name(&mut self, node: NodeId) -> (Symbol, Box<str>) {
-        // `abstract` and `declare` before the word of the declaration are no names (row `ts-modifier`).
-        let word = self.syn.elems(node).into_iter().find(|el| match el {
-            El::Token(t) => !matches!(self.syn.tok_text(*t), "abstract" | "declare"),
-            El::Node(_) => false,
-        });
+        // `abstract` and `declare` before the word of the declaration are no names (row `ts-modifier`). A variant
+        // has no such word: `abstract(n: int)` and `abstract = 1` are names.
+        let word = (self.syn.elems(node).into_iter())
+            .find(|el| match el {
+                El::Token(t) => !matches!(self.syn.tok_text(*t), "abstract" | "declare"),
+                El::Node(_) => false,
+            })
+            .filter(|el| {
+                matches!(el, El::Token(t) if self.syn.tok_text(*t).starts_with(char::is_alphabetic))
+            });
         let after_word = |t: &u32| !matches!(word, Some(El::Token(word)) if *t < word);
         let names = self.syn.elems(node).into_iter().filter_map(|el| match el {
             El::Token(t) if self.syn.tok(t) == K::Ident => Some(t),

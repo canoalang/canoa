@@ -16,3 +16,11 @@ export fn invalid(stage: Stage) {
   const values: Stage[] = [stage]
   values.join() //~ constraint-not-met
 }
+
+// `abstract` and `declare` before a payload or a raw value are the names of the variants.
+enum Mode { abstract(n: int), declare }
+enum Level: int { abstract = 1, declare = 2 }
+export fn modes(): string {
+  const mode: Mode = .abstract(1)
+  return `${mode} ${Level.abstract} ${Level.declare}`
+}
