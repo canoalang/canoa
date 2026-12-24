@@ -131,8 +131,8 @@ private typealias CnCThread = Darwin.pthread_t
 @inline(__always) nonisolated private func cnCWrite(_ fd: Int32, _ p: UnsafeRawPointer, _ n: Int) -> Int { Darwin.write(fd, p, n) }
 @inline(__always) nonisolated private func cnCInterrupted() -> Bool { Darwin.errno == Darwin.EINTR }
 @inline(__always) nonisolated private func cnCMemcmp(_ a: UnsafeRawPointer, _ b: UnsafeRawPointer, _ n: Int) -> Int32 { Darwin.memcmp(a, b, n) }
-@inline(__always) nonisolated private func cnCRealloc(_ p: UnsafeMutableRawPointer?, _ n: Int) -> UnsafeMutableRawPointer? { Darwin.realloc(p, n) }
-@inline(__always) nonisolated private func cnCFree(_ p: UnsafeMutableRawPointer) { Darwin.free(p) }
+@inline(__always) nonisolated private func cnCRealloc(_ p: Swift.UnsafeMutableRawPointer?, _ n: Int) -> Swift.UnsafeMutableRawPointer? { Darwin.realloc(p, n) }
+@inline(__always) nonisolated private func cnCFree(_ p: Swift.UnsafeMutableRawPointer) { Darwin.free(p) }
 @inline(__always) nonisolated private func cnCThread() -> CnCThread { Darwin.pthread_self() }
 @inline(__always) nonisolated private func cnCSameThread(_ a: CnCThread, _ b: CnCThread) -> Bool { Darwin.pthread_equal(a, b) != 0 }
 nonisolated private func cnCHandleSignals() {
@@ -149,8 +149,8 @@ private typealias CnCThread = Glibc.pthread_t
 @inline(__always) nonisolated private func cnCWrite(_ fd: Int32, _ p: UnsafeRawPointer, _ n: Int) -> Int { Glibc.write(fd, p, n) }
 @inline(__always) nonisolated private func cnCInterrupted() -> Bool { Glibc.errno == Glibc.EINTR }
 @inline(__always) nonisolated private func cnCMemcmp(_ a: UnsafeRawPointer, _ b: UnsafeRawPointer, _ n: Int) -> Int32 { Glibc.memcmp(a, b, n) }
-@inline(__always) nonisolated private func cnCRealloc(_ p: UnsafeMutableRawPointer?, _ n: Int) -> UnsafeMutableRawPointer? { Glibc.realloc(p, n) }
-@inline(__always) nonisolated private func cnCFree(_ p: UnsafeMutableRawPointer) { Glibc.free(p) }
+@inline(__always) nonisolated private func cnCRealloc(_ p: Swift.UnsafeMutableRawPointer?, _ n: Int) -> Swift.UnsafeMutableRawPointer? { Glibc.realloc(p, n) }
+@inline(__always) nonisolated private func cnCFree(_ p: Swift.UnsafeMutableRawPointer) { Glibc.free(p) }
 @inline(__always) nonisolated private func cnCThread() -> CnCThread { Glibc.pthread_self() }
 @inline(__always) nonisolated private func cnCSameThread(_ a: CnCThread, _ b: CnCThread) -> Bool { Glibc.pthread_equal(a, b) != 0 }
 nonisolated private func cnCHandleSignals() {
@@ -167,8 +167,8 @@ private typealias CnCThread = Musl.pthread_t
 @inline(__always) nonisolated private func cnCWrite(_ fd: Int32, _ p: UnsafeRawPointer, _ n: Int) -> Int { Musl.write(fd, p, n) }
 @inline(__always) nonisolated private func cnCInterrupted() -> Bool { Musl.errno == Musl.EINTR }
 @inline(__always) nonisolated private func cnCMemcmp(_ a: UnsafeRawPointer, _ b: UnsafeRawPointer, _ n: Int) -> Int32 { Musl.memcmp(a, b, n) }
-@inline(__always) nonisolated private func cnCRealloc(_ p: UnsafeMutableRawPointer?, _ n: Int) -> UnsafeMutableRawPointer? { Musl.realloc(p, n) }
-@inline(__always) nonisolated private func cnCFree(_ p: UnsafeMutableRawPointer) { Musl.free(p) }
+@inline(__always) nonisolated private func cnCRealloc(_ p: Swift.UnsafeMutableRawPointer?, _ n: Int) -> Swift.UnsafeMutableRawPointer? { Musl.realloc(p, n) }
+@inline(__always) nonisolated private func cnCFree(_ p: Swift.UnsafeMutableRawPointer) { Musl.free(p) }
 @inline(__always) nonisolated private func cnCThread() -> CnCThread { Musl.pthread_self() }
 @inline(__always) nonisolated private func cnCSameThread(_ a: CnCThread, _ b: CnCThread) -> Bool { Musl.pthread_equal(a, b) != 0 }
 nonisolated private func cnCHandleSignals() {
@@ -185,8 +185,8 @@ private typealias CnCThread = Android.pthread_t
 @inline(__always) nonisolated private func cnCWrite(_ fd: Int32, _ p: UnsafeRawPointer, _ n: Int) -> Int { Android.write(fd, p, n) }
 @inline(__always) nonisolated private func cnCInterrupted() -> Bool { Android.errno == Android.EINTR }
 @inline(__always) nonisolated private func cnCMemcmp(_ a: UnsafeRawPointer, _ b: UnsafeRawPointer, _ n: Int) -> Int32 { Android.memcmp(a, b, n) }
-@inline(__always) nonisolated private func cnCRealloc(_ p: UnsafeMutableRawPointer?, _ n: Int) -> UnsafeMutableRawPointer? { Android.realloc(p, n) }
-@inline(__always) nonisolated private func cnCFree(_ p: UnsafeMutableRawPointer) { Android.free(p) }
+@inline(__always) nonisolated private func cnCRealloc(_ p: Swift.UnsafeMutableRawPointer?, _ n: Int) -> Swift.UnsafeMutableRawPointer? { Android.realloc(p, n) }
+@inline(__always) nonisolated private func cnCFree(_ p: Swift.UnsafeMutableRawPointer) { Android.free(p) }
 @inline(__always) nonisolated private func cnCThread() -> CnCThread { Android.pthread_self() }
 @inline(__always) nonisolated private func cnCSameThread(_ a: CnCThread, _ b: CnCThread) -> Bool { Android.pthread_equal(a, b) != 0 }
 nonisolated private func cnCHandleSignals() {
@@ -349,7 +349,7 @@ nonisolated public func cnEnvGet(_ name: String) -> String? {
 
 /// `html.escape(text)`; the input itself when nothing changes (CD-prelude-35).
 nonisolated public func cnHtmlEscape(_ text: String) -> String {
-    func entity(_ byte: UInt8) -> StaticString? {
+    func entity(_ byte: UInt8) -> Swift.StaticString? {
         switch byte {
         case 0x22: return "&quot;"
         case 0x26: return "&amp;"
@@ -508,24 +508,24 @@ nonisolated func cnIntFromFloat(_ x: Double) -> Int {
 
 /// `a.div(b)`: toward zero; `MIN.div(-1)` is `MIN`.
 @inline(__always)
-nonisolated func cnWrapDiv<T: FixedWidthInteger>(_ a: T, _ b: T) -> T {
+nonisolated func cnWrapDiv<T: Swift.FixedWidthInteger>(_ a: T, _ b: T) -> T {
     if b == 0 { cnTrap("division by zero") }
     return a.dividedReportingOverflow(by: b).partialValue
 }
 
 /// `a % b`: the sign of `a`; `MIN % -1` is 0.
 @inline(__always)
-nonisolated func cnWrapRem<T: FixedWidthInteger>(_ a: T, _ b: T) -> T {
+nonisolated func cnWrapRem<T: Swift.FixedWidthInteger>(_ a: T, _ b: T) -> T {
     if b == 0 { cnTrap("division by zero") }
     return a.remainderReportingOverflow(dividingBy: b).partialValue
 }
 
 @inline(__always)
-nonisolated func cnWrapAbs<T: FixedWidthInteger & SignedInteger>(_ a: T) -> T { a < 0 ? 0 &- a : a }
+nonisolated func cnWrapAbs<T: Swift.FixedWidthInteger & Swift.SignedInteger>(_ a: T) -> T { a < 0 ? 0 &- a : a }
 
 /// `T(x)` with `fitTest`.
 @inline(__always)
-nonisolated func cnFit<T: FixedWidthInteger, U: BinaryInteger>(_ x: U, _ type: T.Type) -> T {
+nonisolated func cnFit<T: Swift.FixedWidthInteger, U: Swift.BinaryInteger>(_ x: U, _ type: T.Type) -> T {
     guard let value = T(exactly: x) else { cnTrap("conversion out of range") }
     return value
 }
@@ -717,8 +717,8 @@ nonisolated func cnFloatText(_ x: Double) -> String {
 /// bytes. The native `==` is canonical equivalence, which equal bytes imply, so its `false` is the answer; its
 /// `true` is tested again on the bytes.
 nonisolated func cnStrEq(_ a: String, _ b: String) -> Bool {
-    if MemoryLayout<String>.size == 16,
-        unsafeBitCast(a, to: (UInt64, UInt64).self) == unsafeBitCast(b, to: (UInt64, UInt64).self) { return true }
+    if Swift.MemoryLayout<String>.size == 16,
+        Swift.unsafeBitCast(a, to: (UInt64, UInt64).self) == Swift.unsafeBitCast(b, to: (UInt64, UInt64).self) { return true }
     if a != b { return false }
     var a = a, b = b // `withUTF8` makes a bridged string native on these copies
     return a.withUTF8 { x in
@@ -785,14 +785,14 @@ nonisolated func cnStrAt(_ s: String, _ i: Int) -> Unicode.Scalar? {
 
 nonisolated func cnStrSlice(_ s: String, _ a: Int, _ b: Int) -> Substring {
     let n = a < 0 || b < 0 ? s.unicodeScalars.count : 0
-    let from = a < 0 ? max(n + a, 0) : a
-    let to = b < 0 ? max(n + b, 0) : b
+    let from = a < 0 ? Swift.max(n + a, 0) : a
+    let to = b < 0 ? Swift.max(n + b, 0) : b
     if from >= to { return "" }
     return Substring(s.unicodeScalars[cnStrPosition(s, from)..<cnStrPosition(s, to)])
 }
 
 /// The place of `t` in `s` from `start`, by UTF-8 bytes: no canonical equivalence (STR5).
-nonisolated private func cnStrFind(_ s: String, _ t: String, _ start: String.Index) -> Range<String.Index>? {
+nonisolated private func cnStrFind(_ s: String, _ t: String, _ start: String.Index) -> Swift.Range<String.Index>? {
     let text = s.utf8, search = t.utf8
     guard let first = search.first else { return start..<start }
     var at = start
@@ -809,7 +809,7 @@ nonisolated private func cnStrFind(_ s: String, _ t: String, _ start: String.Ind
     return nil
 }
 
-nonisolated private func cnStrFindLast(_ s: String, _ t: String) -> Range<String.Index>? {
+nonisolated private func cnStrFindLast(_ s: String, _ t: String) -> Swift.Range<String.Index>? {
     let text = s.utf8, size = t.utf8.count
     guard var at = text.index(text.endIndex, offsetBy: -size, limitedBy: text.startIndex) else { return nil }
     while true {
@@ -900,7 +900,7 @@ nonisolated struct CnPart: Sendable {
 
 /// The bytes of a text whose `split` keeps ranges (`targets/swift.md`, section 7.8). A read of a part counts no
 /// reference and tests no form of `String`.
-nonisolated struct CnText: ~Copyable {
+nonisolated struct CnText: ~Swift.Copyable {
     private let bytes: UnsafeBufferPointer<UInt8>
 
     init(_ text: String) {
@@ -1007,7 +1007,7 @@ nonisolated struct CnParts {
 }
 
 /// The parts of a `split` that an index reads. The ends of the first four parts need no allocation.
-nonisolated struct CnPartList: ~Copyable {
+nonisolated struct CnPartList: ~Swift.Copyable {
     private let from: Int
     private let width: Int
     private(set) var count = 0
@@ -1102,7 +1102,7 @@ nonisolated private func cnTrimEnd(_ s: Substring) -> Substring {
 nonisolated func cnStrReplaceAll(_ s: String, _ t: String, _ r: String) -> String {
     var out = String.UnicodeScalarView()
     let replacement = Array(r.unicodeScalars)
-    func insert(_ match: Range<String.Index>) {
+    func insert(_ match: Swift.Range<String.Index>) {
         var i = 0
         while i < replacement.count {
             let next = i + 1 < replacement.count ? replacement[i + 1] : " "
@@ -1318,7 +1318,7 @@ nonisolated public struct CnWriter: @unchecked Sendable {
         b.count += p.count
     } }
     public func withBytes<R>(_ body: (UnsafeRawBufferPointer) -> R) -> R {
-        withExtendedLifetime(b) { body(UnsafeRawBufferPointer(start: b.bytes, count: b.count)) }
+        Swift.withExtendedLifetime(b) { body(UnsafeRawBufferPointer(start: b.bytes, count: b.count)) }
     }
 }
 
@@ -1472,12 +1472,12 @@ nonisolated public func cnSwap<T>(_ xs: inout [T], _ i: Int, _ j: Int) {
 }
 
 @inline(__always) nonisolated private func cnArrayPos(_ index: Int, _ count: Int) -> Int {
-    return min(max(index < 0 ? index + count : index, 0), count)
+    return Swift.min(Swift.max(index < 0 ? index + count : index, 0), count)
 }
 
 nonisolated public func cnSlice<T>(_ xs: [T], _ start: Int, _ end: Int) -> [T] {
     let start = cnArrayPos(start, xs.count)
-    let end = max(start, cnArrayPos(end, xs.count))
+    let end = Swift.max(start, cnArrayPos(end, xs.count))
     return Array(xs[start..<end])
 }
 
@@ -1505,7 +1505,7 @@ nonisolated public func cnUtf8Decode(_ b: [UInt8]) -> String? {
 
 nonisolated public func cnSplice<T>(_ xs: inout [T], _ start: Int, _ count: Int, _ items: [T]) -> [T] {
     let start = cnArrayPos(start, xs.count)
-    let count = min(max(count, 0), xs.count - start)
+    let count = Swift.min(Swift.max(count, 0), xs.count - start)
     cnArraySize(xs.count - count + items.count)
     let removed = Array(xs[start..<start + count])
     xs.replaceSubrange(start..<start + count, with: items)
@@ -1575,7 +1575,7 @@ nonisolated public protocol CnEq {
 extension Int: CnEq {
     nonisolated public func cnEq(_ other: Int) -> Bool { self == other }
 }
-extension CnEq where Self: FixedWidthInteger {
+extension CnEq where Self: Swift.FixedWidthInteger {
     nonisolated public func cnEq(_ other: Self) -> Bool { self == other }
 }
 extension Int8: CnEq {}
@@ -1831,7 +1831,7 @@ extension String: CnShow {
 }
 extension Bool: CnShow { nonisolated public func cnShow(_ out: inout CnWriter) { out.write(self ? "true" : "false") } }
 extension Int: CnShow { nonisolated public func cnShow(_ out: inout CnWriter) { out.write(self) } }
-extension CnShow where Self: FixedWidthInteger {
+extension CnShow where Self: Swift.FixedWidthInteger {
     nonisolated public func cnShow(_ out: inout CnWriter) { out.write(String(self)) }
 }
 extension Int8: CnShow {}
@@ -1878,7 +1878,7 @@ extension Bool: CnCompare {
 extension Int: CnCompare {
     nonisolated public func cnCmp(_ other: Int) -> Int { self < other ? -1 : (self > other ? 1 : 0) }
 }
-extension CnCompare where Self: FixedWidthInteger {
+extension CnCompare where Self: Swift.FixedWidthInteger {
     nonisolated public func cnCmp(_ other: Self) -> Int { self < other ? -1 : (self > other ? 1 : 0) }
 }
 extension Int8: CnCompare {}
@@ -2521,7 +2521,7 @@ nonisolated struct CnJsonParser {
         }
         return true
     }
-    mutating func word(_ word: StaticString) -> Bool {
+    mutating func word(_ word: Swift.StaticString) -> Bool {
         let length = word.utf8CodeUnitCount
         if at + length > text.count { return false }
         for index in 0..<length where text[at + index] != word.utf8Start[index] { return false }
@@ -2716,7 +2716,7 @@ nonisolated public final class CnJsonReader {
         }
     }
     /// The bytes of a value that is not an array or an object.
-    func leaf(_ at: Int) -> Slice<UnsafeBufferPointer<UInt8>> { text[places[at].from..<nodes[places[at].node].end] }
+    func leaf(_ at: Int) -> Swift.Slice<UnsafeBufferPointer<UInt8>> { text[places[at].from..<nodes[places[at].node].end] }
     func path(_ at: Int) -> String {
         var path = "$"
         for step in 0..<at {
@@ -2777,7 +2777,7 @@ nonisolated public final class CnJsonReader {
         return negative ? -value : value
     }
     /// A whole number; its range is the range of the type.
-    func whole<T: FixedWidthInteger>(_ at: Int, _ name: String) -> T? {
+    func whole<T: Swift.FixedWidthInteger>(_ at: Int, _ name: String) -> T? {
         if let value = short(at) {
             if let whole = T(exactly: value) { return whole }
             fail(at, "out of range for \(name)")
@@ -3111,7 +3111,7 @@ nonisolated public struct CnRange: Sendable, Sequence {
         return CnRange(first: first, last: empty ? last : first + (last - first) / wide * wide, stride: wide)
     }
 
-    public func makeIterator() -> StrideThrough<Int>.Iterator {
+    public func makeIterator() -> Swift.StrideThrough<Int>.Iterator {
         Swift.stride(from: first, through: last, by: stride).makeIterator()
     }
 }

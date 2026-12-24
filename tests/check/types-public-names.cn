@@ -31,3 +31,6 @@ impl Shape {
   fn ordinal(self): int { return 0 }
   fn default(self): int { return 0 }
 }
+public enum Sort { name, date, ordinal } //~ kotlin-reserved-name kotlin-reserved-name
+public enum Part: int { entries = 1, Companion = 2, values = 3 } //~ kotlin-reserved-name kotlin-reserved-name
+public enum Named { name(text: string), Dot }

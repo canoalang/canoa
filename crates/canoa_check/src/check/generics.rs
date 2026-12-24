@@ -426,13 +426,14 @@ impl BodyCheck<'_, '_> {
 
     /// Types the lambda arguments in rounds: a round types each lambda whose parameter types are
     /// known, and its result type may bind a variable that another lambda needs (types 6.4, step 7).
-    /// Returns whether a lambda has an error of its own.
+    /// Returns whether a lambda has an error of its own. `contexts` gets the expected type of each typed lambda.
     fn infer_lambdas(
         &mut self,
         args: &[Arg],
         params: &[TypeId],
         owner_args: &[TypeId],
         candidates: &mut [Vec<Candidate>],
+        contexts: &mut FxHashMap<ExprId, TypeId>,
     ) -> bool {
         let mut failed = false;
         let mut pending: Vec<_> = args
@@ -499,6 +500,7 @@ impl BodyCheck<'_, '_> {
                     is_async,
                 });
                 let actual = self.value(value, Some(context));
+                contexts.insert(value, context);
                 let span = self.spans.exprs[value];
                 if let TypeData::Fn {
                     params: own,
@@ -806,6 +808,7 @@ impl BodyCheck<'_, '_> {
         }
         let explicit = !written.is_empty();
         let mut untyped_lambda = false;
+        let mut lambda_contexts = FxHashMap::default();
         if explicit {
             let expected_count = bindings.len().saturating_sub(owner_k);
             if expected_count == 0 {
@@ -972,7 +975,13 @@ impl BodyCheck<'_, '_> {
                     }
                 }
             }
-            untyped_lambda = self.infer_lambdas(args, &params, &owner_args, &mut candidates);
+            untyped_lambda = self.infer_lambdas(
+                args,
+                &params,
+                &owner_args,
+                &mut candidates,
+                &mut lambda_contexts,
+            );
             bindings = self.bind_candidates(&candidates, true);
             for (slot, &arg) in bindings.iter_mut().zip(&owner_args) {
                 *slot = Some(arg);
@@ -1190,10 +1199,17 @@ impl BodyCheck<'_, '_> {
             let params = self.argument_types(&params, has_rest, args);
             for (argument, expected) in args.iter().zip(params.iter()) {
                 let value = arg_expr(argument);
+                let inner = match self.table.values[*expected] {
+                    TypeData::Optional(inner) => inner,
+                    _ => *expected,
+                };
                 // A part without a type has its own diagnostic, and an expected `{error}` would remove it.
                 if self.typing.record_arguments[value.index()] && !self.holds_error(*expected) {
                     let actual = self.value(value, Some(*expected));
                     checked_arguments.insert(value, actual);
+                } else if lambda_contexts.get(&value) == Some(&inner) {
+                    // Typed once is enough: a second time at each level doubles the work of nested calls.
+                    checked_arguments.insert(value, self.out.exprs[value]);
                 }
             }
         }
@@ -1492,6 +1508,33 @@ mod tests {
                     checker.body.exprs.len()
                 );
             });
+        }
+    }
+
+    #[test]
+    fn nested_generic_calls_type_a_lambda_once_for_each_expected_type() {
+        for parameter in [
+            "f: (v: T) => T",
+            "f: ((v: T) => T)?",
+            "...f: ((v: T) => T)[]",
+        ] {
+            for depth in [6, 12, 24] {
+                let mut expression = "1".to_owned();
+                for _ in 0..depth {
+                    expression = format!("two(1, (v) => v + {expression})");
+                }
+                let source = format!(
+                    "fn two<T>(x: T, {parameter}): T {{ return x }}; export fn main() {{ print({expression}) }}"
+                );
+                crate::check::tests::with_body_checker(&source, |checker| {
+                    assert!(
+                        checker.typing.evaluations <= checker.body.exprs.len() * (depth + 2),
+                        "{parameter}, depth {depth}: {} evaluations for {} expressions",
+                        checker.typing.evaluations,
+                        checker.body.exprs.len()
+                    );
+                });
+            }
         }
     }
 

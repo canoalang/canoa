@@ -6,25 +6,30 @@ use canoa_ir::{HttpType, MadeName, Name, TempPrefix};
 
 /// The words that Swift reserves, in byte order. A name that is one of them is written in backticks (MOD5).
 /// swiftc 6.4.2 rejects each of them as the name of a local, and `Type` and `Protocol` as the name of a member;
-/// every other word of Swift (`open`, `async`) works as a name.
+/// `any`, `borrowing`, `consuming`, `each`, `isolated`, `nonisolated`, `sending` and `some` start a longer type in the
+/// place of a type. Every other word of Swift (`open`, `async`) works as a name.
 const KEYWORDS: &[&str] = &[
     "Any",
     "Protocol",
     "Self",
     "Type",
     "_",
+    "any",
     "as",
     "associatedtype",
     "await",
+    "borrowing",
     "break",
     "case",
     "catch",
     "class",
+    "consuming",
     "continue",
     "default",
     "defer",
     "deinit",
     "do",
+    "each",
     "else",
     "enum",
     "extension",
@@ -41,8 +46,10 @@ const KEYWORDS: &[&str] = &[
     "inout",
     "internal",
     "is",
+    "isolated",
     "let",
     "nil",
+    "nonisolated",
     "open",
     "operator",
     "precedencegroup",
@@ -53,6 +60,8 @@ const KEYWORDS: &[&str] = &[
     "rethrows",
     "return",
     "self",
+    "sending",
+    "some",
     "static",
     "struct",
     "subscript",

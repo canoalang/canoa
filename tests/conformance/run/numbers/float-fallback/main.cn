@@ -1,0 +1,18 @@
+// The `int` that `??` gives becomes a `float` beside a `float`, from its value and from its fallback.
+fn next(n: int): int {
+  print(`next ${n}`)
+  return n + 1
+}
+fn add(total: float, best: int?, other: int): float {
+  return total + (best ?? -1) + (best ?? other) * 0.5 + (best ?? next(other)) + (best ?? trap("no value"))
+}
+fn pick(total: float, best: int?, last: int?): bool {
+  return total < (best ?? last ?? 7) && total != (last ?? 2)
+}
+
+export fn main() {
+  const none: int? = null
+  print(add(1.5, 3, 10))
+  print(`${1.5 + (none ?? -1)} ${1.5 * (none ?? next(4))} ${0.5 + (none ?? 9007199254740991)}`)
+  print(`${pick(2.5, null, null)} ${pick(2.5, null, 2)} ${pick(2, 3, null)}`)
+}

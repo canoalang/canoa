@@ -1208,20 +1208,65 @@ pub fn symbols(file: &FileResult) -> Vec<DocumentSymbol> {
         .collect()
 }
 
-/// Diagnostics arrive in TOOL12 order; stable sorting preserves that order on ties.
+/// The parser did not find the token that it needs, or a `return` stands inside an expression, so the tree is a guess.
+fn missing_token(code: canoa_base::Code) -> bool {
+    [
+        "unterminated-string",
+        "unterminated-template",
+        "unterminated-comment",
+        "statement-end",
+        "expected-token",
+        "expected-expression",
+        "expected-type",
+        "expected-pattern",
+        "exit-place",
+    ]
+    .contains(&canoa_base::code_info(code).name)
+}
+
+/// The start of each top-level item, in source order.
+fn item_starts(snapshot: &Snapshot, file: FileId) -> Vec<u32> {
+    let Some(hir) = snapshot.hir(file) else {
+        return Vec::new();
+    };
+    let mut starts: Vec<_> = (hir.items.iter())
+        .filter(|(_, item)| item.parent.is_none())
+        .map(|(id, _)| hir.index.items[id].start)
+        .chain(hir.index.imports.iter().map(|site| site.whole.start))
+        .collect();
+    starts.sort_unstable();
+    starts
+}
+
+/// The safe fixes of one round (CD-tsforms-8). Diagnostics arrive in TOOL12 order; stable sorting preserves that order on ties.
 pub fn fix_plans(
     snapshot: &Snapshot,
     diagnostics: &[(FileId, Diagnostic)],
     selected: &std::collections::HashSet<FileId>,
 ) -> Result<Vec<(FileId, String, usize)>, String> {
+    let items: BTreeMap<_, _> = (selected.iter())
+        .map(|&file| (file, item_starts(snapshot, file)))
+        .collect();
+    let item = |file: FileId, at: u32| {
+        let starts = items.get(&file).map_or(&[][..], Vec::as_slice);
+        (file, starts.partition_point(|&start| start <= at))
+    };
+    let mut unread = std::collections::HashSet::new();
+    for (file, diagnostic) in diagnostics {
+        if missing_token(diagnostic.code) {
+            let at = diagnostic.span.start;
+            unread.extend([item(*file, at), item(*file, at.saturating_sub(1))]);
+        }
+    }
     let mut fixes: BTreeMap<_, Vec<_>> = BTreeMap::new();
     for (file, diagnostic) in diagnostics {
         if selected.contains(file) {
-            for fix in diagnostic
-                .fixes
-                .iter()
-                .filter(|fix| fix.safe && !fix.edits.is_empty())
-            {
+            for fix in diagnostic.fixes.iter().filter(|fix| {
+                fix.safe
+                    && !fix.edits.is_empty()
+                    && !(fix.edits.iter())
+                        .any(|edit| unread.contains(&item(*file, edit.span.start)))
+            }) {
                 fixes.entry(*file).or_default().push(fix);
             }
         }

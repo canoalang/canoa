@@ -502,11 +502,16 @@ impl<'a> Builder<'a> {
 
     /// The name token of a declaration, with its occurrence.
     fn decl_name(&mut self, node: NodeId) -> (Symbol, Box<str>) {
-        // `abstract` and `declare` before the word of the declaration are no names (row `ts-modifier`).
-        let word = self.syn.elems(node).into_iter().find(|el| match el {
-            El::Token(t) => !matches!(self.syn.tok_text(*t), "abstract" | "declare"),
-            El::Node(_) => false,
-        });
+        // `abstract` and `declare` before the word of the declaration are no names (row `ts-modifier`). A variant
+        // has no such word: `abstract(n: int)` and `abstract = 1` are names.
+        let word = (self.syn.elems(node).into_iter())
+            .find(|el| match el {
+                El::Token(t) => !matches!(self.syn.tok_text(*t), "abstract" | "declare"),
+                El::Node(_) => false,
+            })
+            .filter(|el| {
+                matches!(el, El::Token(t) if self.syn.tok_text(*t).starts_with(char::is_alphabetic))
+            });
         let after_word = |t: &u32| !matches!(word, Some(El::Token(word)) if *t < word);
         let names = self.syn.elems(node).into_iter().filter_map(|el| match el {
             El::Token(t) if self.syn.tok(t) == K::Ident => Some(t),
@@ -818,6 +823,20 @@ impl<'a> Builder<'a> {
             .any(|error| error.span.start >= span.start && error.span.start <= line_end)
     }
 
+    /// The fix removes the last `?` of the type at `ty`, which gives the same type (types 4.4).
+    fn nested_optional(&self, at: Span, ty: Span, message: &str) -> Diagnostic {
+        let mut error = diag("nested-optional", at, message);
+        if self.syn.text[..ty.end as usize].ends_with('?') {
+            error.fixes.push(fix(
+                self.file,
+                "Remove one `?`",
+                true,
+                vec![(Span::new(ty.end - 1, ty.end), String::new())],
+            ));
+        }
+        error
+    }
+
     fn type_params(&mut self, list: NodeId) -> Vec<TypeParam> {
         let mut out = Vec::new();
         let mut names = canoa_base::FxHashMap::default();
@@ -954,14 +973,10 @@ impl<'a> Builder<'a> {
                     let ty = self.ty(ty);
                     if optional {
                         if matches!(self.types[ty], TypeExpr::Optional(_)) {
-                            self.report(
-                                param,
-                                diag(
-                                    "nested-optional",
-                                    self.type_spans[ty],
-                                    "An optional parameter cannot have an optional inner type.",
-                                ),
-                            );
+                            let span = self.type_spans[ty];
+                            let message =
+                                "An optional parameter cannot have an optional inner type.";
+                            self.report(param, self.nested_optional(span, span, message));
                         }
                         let span = self.type_spans[ty];
                         self.type_spans.push(span);
@@ -1517,11 +1532,9 @@ impl<'a> Builder<'a> {
                 .map(|ty| self.ty(ty))
                 .unwrap_or_else(|| self.new_type(TypeExpr::Missing, self.span(field)));
             if optional && matches!(self.types[ty], TypeExpr::Optional(_)) {
-                self.diagnostics.push(diag(
-                    "nested-optional",
-                    self.span(field),
-                    "An optional field cannot have an optional inner type.",
-                ));
+                let message = "An optional field cannot have an optional inner type.";
+                let error = self.nested_optional(self.span(field), self.type_spans[ty], message);
+                self.diagnostics.push(error);
                 ty = self.new_type(TypeExpr::Missing, self.span(field));
             }
             let default = self.node_after(field, K::Eq).and_then(|value| {
@@ -2600,11 +2613,9 @@ impl<'a> Builder<'a> {
                     if self.token(node, K::Question2).is_some()
                         || matches!(self.types[inner], TypeExpr::Optional(_))
                     {
-                        self.diagnostics.push(diag(
-                            "nested-optional",
-                            span,
-                            "An optional type cannot contain another optional type.",
-                        ));
+                        let message = "An optional type cannot contain another optional type.";
+                        let error = self.nested_optional(span, span, message);
+                        self.diagnostics.push(error);
                         return self.new_type(TypeExpr::Missing, span);
                     }
                     TypeExpr::Optional(inner)

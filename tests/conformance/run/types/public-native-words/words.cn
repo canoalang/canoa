@@ -1,0 +1,25 @@
+// Names that the runtime of a target, or its printed text, also writes (MOD5).
+public enum i64 { Low, High }
+public enum str: string { Tab = "\t", Dot = "." }
+public enum raw: string { One = "1", Two = "2" }
+public enum field: int { One = 1, Two = 2 }
+public type u8 = { value: int, next: u8? }
+public type Vec = { first: int, rest: int[] }
+public type Range = { from: int, to: int }
+public type any = { list: any[] }
+public type some = { value: any }
+public type each<T> = { value: T }
+public type suspend = { list: suspend[] }
+public type dynamic = { value: suspend? }
+public type consuming = { value: int }
+public type Pair = { a: consuming, b: consuming }
+
+public fn max(a: int, b: int): int { return a * 100 + b }
+public fn min(a: int, b: int): int { return 7 }
+export fn abs(a: int): int { return a - 1 }
+
+public fn wrap(x: any, all: any[], f: (x: some) => any): each<some> { return { value: { value: f({ value: x }) } } }
+public fn later(x: suspend, f: (x: suspend) => dynamic): dynamic { return f(x) }
+public fn sorted(xs: i64[]): i64[] { return xs.toSorted() }
+public fn lines(text: string): string[] { return text.lines() }
+public fn chars(text: string): char[] { return text.chars() }

@@ -4681,6 +4681,11 @@ impl<'a, 'b> Function<'a, 'b> {
                     ));
                     return self.convert_and_store(present, ty, store);
                 }
+                let rhs = if self.ctx.out.types[rhs.ty] == i::Type::Never {
+                    rhs
+                } else {
+                    self.convert_and_store(rhs, ty, true)
+                };
                 return self.conditional(
                     cond,
                     (present, Vec::new()),

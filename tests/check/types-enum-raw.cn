@@ -25,3 +25,12 @@ export fn invalid(value: Valid) {
   assert(parsed == .A)
   value.raw = 2 //~ not-a-place
 }
+
+// `raw`, `from` and `all` are members of every enum with raw values (types 3.7).
+enum Part: int {
+  raw = 1, //~ duplicate-member
+  from = 2, //~ duplicate-member
+  all = 3, //~ duplicate-member
+  field = 4,
+}
+enum Plain { raw, from, all }

@@ -1,0 +1,35 @@
+// A type argument that its declaration holds by value lies on the cycle of the type that writes it (types 13.2).
+type Crate<T> = { v: T, n: int }
+type Outer<T> = { a: Crate<T>?, tag: string }
+type Page<T> = { items: T[], n: int }
+enum Tree<T> { Leaf(v: T), Node(r: Crate<Tree<T>>, more: Page<Tree<T>>) }
+type User = { id: int, boss: Outer<User>?, team: Page<User> }
+type Pair<A, B> = { a: A, b: B[] }
+type Left = { next: Pair<Left?, Left>?, n: int }
+enum Step { Done, Next(r: Result<Pair<Step, int>, string>) }
+
+fn depth(t: Tree<int>): int {
+  return match (t) { .Leaf(v) => v, .Node(r, more) => depth(r.v) + r.n + more.items.length }
+}
+
+export fn main() {
+  const leaf: Tree<int> = .Leaf(1)
+  let tree: Tree<int> = .Node({ v: leaf, n: 2 }, { items: [leaf], n: 1 })
+  const before = tree
+  tree = .Node({ v: tree, n: 5 }, { items: [], n: 0 })
+  print(`${tree} ${depth(tree)} ${depth(before)} ${tree == before}`)
+
+  let user: User = { id: 1, boss: null, team: { items: [], n: 0 } }
+  user.boss = { a: { v: user, n: 1 }, tag: "x" }
+  const copy = user
+  user.id = 9
+  if (user.boss.a != null) { user.boss.a.v.id = 7 }
+  user.team.items.push(copy)
+  print(user)
+  print(`${copy} ${copy == user}`)
+
+  const left: Left = { next: { a: { next: null, n: 1 }, b: [] }, n: 2 }
+  print(`${left} ${left.next?.a?.n ?? 0}`)
+  const step: Step = .Next(.Ok({ a: .Next(.Err("end")), b: [1] }))
+  print(step)
+}

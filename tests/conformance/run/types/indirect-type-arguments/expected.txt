@@ -1,0 +1,5 @@
+Node({ v: Node({ v: Leaf(1), n: 2 }, { items: [Leaf(1)], n: 1 }), n: 5 }, { items: [], n: 0 }) 9 4 false
+{ id: 9, boss: { a: { v: { id: 7, boss: null, team: { items: [], n: 0 } }, n: 1 }, tag: "x" }, team: { items: [{ id: 1, boss: { a: { v: { id: 1, boss: null, team: { items: [], n: 0 } }, n: 1 }, tag: "x" }, team: { items: [], n: 0 } }], n: 0 } }
+{ id: 1, boss: { a: { v: { id: 1, boss: null, team: { items: [], n: 0 } }, n: 1 }, tag: "x" }, team: { items: [], n: 0 } } false
+{ next: { a: { next: null, n: 1 }, b: [] }, n: 2 } 1
+Next(Ok({ a: Next(Err("end")), b: [1] }))

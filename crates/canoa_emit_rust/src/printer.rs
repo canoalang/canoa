@@ -712,7 +712,7 @@ impl Module<'_> {
             Vis::Public => "pub ",
         };
         let ty = if self.ir.types[cell.ty] == Type::String {
-            "&'static str".to_owned()
+            format!("&'static {}", self.native_type("str"))
         } else {
             self.type_text(cell.ty, true)
         };
@@ -1024,7 +1024,7 @@ impl Module<'_> {
                     parts
                         .iter()
                         .map(|part| self.type_text(*part, false))
-                        .collect::<Vec<_>>()
+                        .collect::<::std::vec::Vec<_>>()
                         .join(", ")
                 );
                 return if view && self.ir.classes[ty] != canoa_ir::TypeClass::Plain {
@@ -1043,7 +1043,7 @@ impl Module<'_> {
                         "<{}>",
                         args.iter()
                             .map(|ty| self.type_text(*ty, false))
-                            .collect::<Vec<_>>()
+                            .collect::<::std::vec::Vec<_>>()
                             .join(", ")
                     ));
                 }
@@ -1070,7 +1070,7 @@ impl Module<'_> {
                         "<{}>",
                         args.iter()
                             .map(|ty| self.type_text(*ty, false))
-                            .collect::<Vec<_>>()
+                            .collect::<::std::vec::Vec<_>>()
                             .join(", ")
                     ));
                 }
@@ -1195,7 +1195,7 @@ impl Module<'_> {
                     "{visibility}const {}: {} = ",
                     spell(&cell.name),
                     if self.ir.types[cell.ty] == Type::String {
-                        "&'static str".to_owned()
+                        format!("&'static {}", self.native_type("str"))
                     } else {
                         body.type_text(cell.ty, true)
                     }
@@ -1322,7 +1322,8 @@ impl Module<'_> {
             };
             w.newline();
             w.text(&format!(
-                "fn cn_cmp(&self, cn_other: &Self) -> i64 {{ {}({left}, {right}) }}",
+                "fn cn_cmp(&self, cn_other: &Self) -> {} {{ {}({left}, {right}) }}",
+                self.native_type("i64"),
                 spell(&cmp.func.name)
             ));
         });
@@ -1401,7 +1402,7 @@ impl Module<'_> {
             .type_params
             .iter()
             .map(|p| spell(&p.name))
-            .collect::<Vec<_>>();
+            .collect::<::std::vec::Vec<_>>();
         let name = format!(
             "{}{}",
             spell(&declaration.name),
@@ -1541,6 +1542,10 @@ impl Module<'_> {
             out.push("}".to_string());
             out
         };
+        let eq_head = format!(
+            "fn eq(&self, other: &Self) -> {} {{",
+            self.native_type("bool")
+        );
         let native = declaration.native;
         match &declaration.kind {
             canoa_ir::DeclKind::Record { fields } => {
@@ -1573,11 +1578,7 @@ impl Module<'_> {
                     } else {
                         equal.join(" && ")
                     };
-                    item(
-                        w,
-                        "::std::cmp::PartialEq",
-                        block("fn eq(&self, other: &Self) -> bool {".into(), vec![equal]),
-                    );
+                    item(w, "::std::cmp::PartialEq", block(eq_head, vec![equal]));
                 }
             }
             canoa_ir::DeclKind::Enum { variants, .. } => {
@@ -1660,10 +1661,7 @@ impl Module<'_> {
                     item(
                         w,
                         "::std::cmp::PartialEq",
-                        block(
-                            "fn eq(&self, other: &Self) -> bool {".into(),
-                            block("match (self, other) {".into(), arms),
-                        ),
+                        block(eq_head, block("match (self, other) {".into(), arms)),
                     );
                 }
                 if native.rust_eq_hash {
@@ -1748,7 +1746,7 @@ impl Module<'_> {
             ]
             .into_iter()
             .filter_map(|(enabled, name)| (enabled && marker.is_none()).then_some(name))
-            .collect::<Vec<_>>();
+            .collect::<::std::vec::Vec<_>>();
             self.guard(w);
             if !derives.is_empty() {
                 w.text(&format!("#[derive({})]", derives.join(", ")));
@@ -1764,7 +1762,7 @@ impl Module<'_> {
                 .iter()
                 .enumerate()
                 .map(|(index, _)| self.declared_parameter(id, index))
-                .collect::<Vec<_>>();
+                .collect::<::std::vec::Vec<_>>();
             let parameters = if parameters.is_empty() {
                 String::new()
             } else {
@@ -1817,7 +1815,8 @@ impl Module<'_> {
                     w.newline();
                     w.text("fn cn_hash<H: ::std::hash::Hasher>(&self, state: &mut H) { ::std::hash::Hash::hash(self, state); }");
                     w.newline();
-                    w.text("fn cn_key_eq(&self, other: &Self) -> bool { self == other }");
+                    let bool = self.native_type("bool");
+                    w.text(&format!("fn cn_key_eq(&self, other: &Self) -> {bool} {{ self == other }}"));
                 });
                 w.newline();
                 w.text("}");
@@ -1891,7 +1890,7 @@ impl Module<'_> {
                             variants
                                 .iter()
                                 .map(|variant| format!("{name}::{}", spell(&variant.name)))
-                                .collect::<Vec<_>>()
+                                .collect::<::std::vec::Vec<_>>()
                                 .join(", ")
                         ));
                     });
@@ -1925,7 +1924,7 @@ impl Module<'_> {
             .iter()
             .enumerate()
             .map(|(index, _)| self.declared_parameter(id, index))
-            .collect::<Vec<_>>();
+            .collect::<::std::vec::Vec<_>>();
         let parameters = if parameters.is_empty() {
             String::new()
         } else {
@@ -1995,7 +1994,8 @@ impl Module<'_> {
                 });
             } else if main.returns_int {
                 w.text(&format!(
-                    "let cn_v: i64 = cn_rt::cn_main_task(|| {main_name}({args}));"
+                    "let cn_v: {} = cn_rt::cn_main_task(|| {main_name}({args}));",
+                    self.native_type("i64")
                 ));
                 w.newline();
                 w.text("cn_rt::cn_end(cn_rt::cn_status(cn_v))");
@@ -2505,7 +2505,7 @@ impl<'a> Body<'a> {
                         format!("{name}: {}", bounds.join(" + "))
                     }
                 })
-                .collect::<Vec<_>>();
+                .collect::<::std::vec::Vec<_>>();
             w.text(&format!("<{}>", params.join(", ")));
         }
         w.text("(");
@@ -4165,7 +4165,7 @@ impl<'a> Body<'a> {
         let list = |formal: &[TypeId], actual: &[TypeId]| {
             (formal.iter().zip(actual))
                 .map(|(&formal, &actual)| self.formal_text(formal, actual))
-                .collect::<Vec<_>>()
+                .collect::<::std::vec::Vec<_>>()
                 .join(", ")
         };
         match (self.ty(formal), self.ty(actual)) {
@@ -4790,7 +4790,7 @@ impl<'a> Body<'a> {
                                 "{name}::<{}>",
                                 args.iter()
                                     .map(|ty| self.type_text(*ty, false))
-                                    .collect::<Vec<_>>()
+                                    .collect::<::std::vec::Vec<_>>()
                                     .join(", ")
                             )
                         }
@@ -4895,7 +4895,7 @@ impl<'a> Body<'a> {
             Pattern::Or(parts) => parts
                 .iter()
                 .map(|part| self.scalar_pattern(part, ty))
-                .collect::<Vec<_>>()
+                .collect::<::std::vec::Vec<_>>()
                 .join(" | "),
             _ => unreachable!("V14: non-scalar native pattern"),
         }
@@ -5143,7 +5143,7 @@ impl<'a> Body<'a> {
                 "{name}::<{}>",
                 args.iter()
                     .map(|ty| self.type_text(*ty, false))
-                    .collect::<Vec<_>>()
+                    .collect::<::std::vec::Vec<_>>()
                     .join(", ")
             )
         }
@@ -5496,7 +5496,7 @@ impl<'a> Body<'a> {
                                 call.type_args[owner_k..]
                                     .iter()
                                     .map(|ty| self.type_text(*ty, false))
-                                    .collect::<Vec<_>>()
+                                    .collect::<::std::vec::Vec<_>>()
                                     .join(", ")
                             ));
                         }
@@ -5517,7 +5517,7 @@ impl<'a> Body<'a> {
                                 call.type_args[..owner_k]
                                     .iter()
                                     .map(|ty| self.type_text(*ty, false))
-                                    .collect::<Vec<_>>()
+                                    .collect::<::std::vec::Vec<_>>()
                                     .join(", ")
                             ));
                         }
@@ -5529,7 +5529,7 @@ impl<'a> Body<'a> {
                                 call.type_args[owner_k..]
                                     .iter()
                                     .map(|ty| self.type_text(*ty, false))
-                                    .collect::<Vec<_>>()
+                                    .collect::<::std::vec::Vec<_>>()
                                     .join(", ")
                             ));
                         }
@@ -5543,7 +5543,7 @@ impl<'a> Body<'a> {
                             call.type_args
                                 .iter()
                                 .map(|ty| self.type_text(*ty, false))
-                                .collect::<Vec<_>>()
+                                .collect::<::std::vec::Vec<_>>()
                                 .join(", ")
                         ));
                     }
@@ -5717,7 +5717,7 @@ impl<'a> Body<'a> {
         };
         let arguments = (0..call.args.len())
             .map(|n| arg(call, n))
-            .collect::<Vec<_>>();
+            .collect::<::std::vec::Vec<_>>();
         match method.strip_prefix("cn:") {
             Some(function) => self.call_form(w, &self.rt(function), &arguments),
             None => self.method_form(w, arguments[0], method, &arguments[1..]),
@@ -5784,14 +5784,20 @@ impl<'a> Body<'a> {
             Intrinsic::StringFromUtf8 => {
                 w.text("::std::str::from_utf8(");
                 self.expr(w, arg(call, 0), At::Any, Want::View);
-                return w.text(").ok().map(String::from)");
+                return w.text(&format!(
+                    ").ok().map({}::from)",
+                    self.m.native_type("String")
+                ));
             }
             Intrinsic::StringIsEmpty => (".is_empty(", ")"),
-            Intrinsic::StringChars => (".chars(", ").collect::<Vec<char>>()"),
+            Intrinsic::StringChars => (".chars(", ").collect::<::std::vec::Vec<_>>()"),
             Intrinsic::StringIncludes => (".contains(", ")"),
             Intrinsic::StringStartsWith => (".starts_with(", ")"),
             Intrinsic::StringEndsWith => (".ends_with(", ")"),
-            Intrinsic::StringLines => (".lines(", ").map(String::from).collect::<Vec<String>>()"),
+            Intrinsic::StringLines => (
+                ".lines(",
+                ").map(::std::string::String::from).collect::<::std::vec::Vec<_>>()",
+            ),
             Intrinsic::StringToUpperCase => (".to_uppercase(", ")"),
             Intrinsic::StringToLowerCase => (".to_lowercase(", ")"),
             Intrinsic::StringBefore => (".split_once(", ").map(|(cn_v, _)| cn_v)"),
@@ -6052,19 +6058,19 @@ impl<'a> Body<'a> {
             Intrinsic::ArrayEntries => {
                 w.text("(0_i64..).zip((");
                 self.expr(w, arg(call, 0), At::Any, Want::View);
-                w.text(").iter().cloned()).collect::<Vec<_>>()");
+                w.text(").iter().cloned()).collect::<::std::vec::Vec<_>>()");
             }
             Intrinsic::ArrayToReversed => {
                 w.text("(");
                 self.expr(w, arg(call, 0), At::Any, Want::View);
-                w.text(").iter().rev().cloned().collect::<Vec<_>>()");
+                w.text(").iter().rev().cloned().collect::<::std::vec::Vec<_>>()");
             }
             Intrinsic::ArrayConcat => {
                 w.text(&self.rt("arr_concat("));
                 self.expr(w, arg(call, 0), At::Any, Want::View);
                 w.text(", &(");
                 self.expr(w, arg(call, 1), At::Any, Want::View);
-                w.text(").iter().map(|cn_v| cn_v.as_slice()).collect::<Vec<_>>())");
+                w.text(").iter().map(|cn_v| cn_v.as_slice()).collect::<::std::vec::Vec<_>>())");
             }
             Intrinsic::ArraySlice => {
                 w.text(&self.rt("arr_slice("));
@@ -7120,7 +7126,7 @@ fn other_module_prefix(options: &EmitOptions, other: &canoa_ir::OtherItem) -> St
         .module
         .split('/')
         .map(|part| ident(&part.replace('-', "_")))
-        .collect::<Vec<_>>()
+        .collect::<::std::vec::Vec<_>>()
         .join("::");
     format!("crate::canoa{namespace}::{module}::")
 }

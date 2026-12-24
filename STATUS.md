@@ -68,6 +68,9 @@ version is a new version with the exact pins of `spec/toolchain/npm-and-vite.md`
   append, as in hand-written Kotlin, so such a loop takes time in proportion to the square of the text. A string that is
   only appended to and then read has a builder; a `TextWriter` is linear in each case (numbers-and-text 11.2,
   CD-numtext-37).
+- `canoa check` accepts a function that calls itself on every path, such as `fn v(): int { return 1 + v() }`. rustc and
+  swiftc warn about it at the Canoa source (CN4602), and a native project that makes warnings errors does not build it
+  (diagnostics 7.10).
 - A function over a type parameter has two uses that Rust cannot convert. They are the error CN2505 in code that exists
   for Rust (rust.md 4.1, CD-rust-28).
 

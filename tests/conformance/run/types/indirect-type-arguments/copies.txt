@@ -1,0 +1,6 @@
+main.cn:17:36  copy  used-later  one Tree<int>  leaf
+main.cn:18:18  copy  changes-while-viewed  one Tree<int>  tree
+main.cn:23:25  copy  used-later  one User  user
+main.cn:24:16  copy  changes-while-viewed  one User  user
+main.cn:27:24  copy  used-later  one User  copy
+5 copies: used-later 3, changes-while-viewed 2

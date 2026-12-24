@@ -51,6 +51,7 @@ struct Checks<'a> {
 
 /// Gives each `extern fn` the checks of its result as its body.
 pub(crate) fn run(ir: &mut i::FileIr, target: Target) {
+    materialize(ir, target);
     let mut checks = Checks {
         ir,
         target,
@@ -161,6 +162,22 @@ pub(crate) fn run(ir: &mut i::FileIr, target: Target) {
             _ => i::MadeName::NativeCall(index),
         });
         checks.ir.items[item.index()].kind = i::ItemKind::Fn(func);
+    }
+}
+
+/// Adds the types of the parts of every value that crosses: the checks visit them, and the source may name none of them.
+fn materialize(ir: &mut i::FileIr, target: Target) {
+    let mut types = Vec::new();
+    for item in &ir.items {
+        if let i::ItemKind::Fn(func) = &item.kind
+            && (func.calls_native() || func.vis == i::Vis::Public && !func.is_hosted(target))
+        {
+            types.extend(func.params.iter().map(|param| func.locals[param.local].ty));
+            types.push(func.native_back().map_or(func.result, |back| back.result));
+        }
+    }
+    if !types.is_empty() {
+        ir.materialize_conversion(types);
     }
 }
 

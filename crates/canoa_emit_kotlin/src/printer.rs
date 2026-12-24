@@ -183,7 +183,7 @@ pub(crate) fn type_head(ir: &FileIr, declaration: &canoa_ir::TypeDecl) -> String
             let values: Vec<_> = variants
                 .iter()
                 .map(|variant| {
-                    let case = spell(&variant.name);
+                    let case = entry(spell(&variant.name), variant.raw.is_some());
                     match &variant.raw {
                         Some(value) => format!("{case}({})", literal(value)),
                         None if !payload => case,
@@ -301,6 +301,58 @@ fn member_spell(ir: &FileIr, owner: canoa_ir::DeclId, name: &Name) -> String {
         format!("cn_{text}")
     } else {
         spell(name)
+    }
+}
+
+/// The name of a variant of the enum `owner` (section 5.2).
+fn variant_spell(ir: &FileIr, owner: canoa_ir::DeclId, name: &Name) -> String {
+    let text = raw(name);
+    if canoa_base::kotlin_variant_reserved(&text, is_enum_class(ir, owner)) {
+        format!("cn_{text}")
+    } else {
+        spell(name)
+    }
+}
+
+/// The declaration of a variant of an `enum class`, up to its raw value: in backticks when the word starts another
+/// member there, the first two always and a modifier when a raw value follows, as in `open(1L)` (section 3.4).
+fn entry(name: String, raw: bool) -> String {
+    const MODIFIERS: &[&str] = &[
+        "abstract",
+        "actual",
+        "annotation",
+        "companion",
+        "const",
+        "context",
+        "crossinline",
+        "data",
+        "enum",
+        "expect",
+        "external",
+        "final",
+        "infix",
+        "inline",
+        "inner",
+        "internal",
+        "lateinit",
+        "noinline",
+        "open",
+        "operator",
+        "out",
+        "override",
+        "private",
+        "protected",
+        "public",
+        "reified",
+        "sealed",
+        "tailrec",
+        "value",
+        "vararg",
+    ];
+    if matches!(&*name, "init" | "constructor") || raw && MODIFIERS.contains(&&*name) {
+        format!("`{name}`")
+    } else {
+        name
     }
 }
 
@@ -867,9 +919,8 @@ fn member_names(ir: &FileIr) -> FxHashSet<String> {
             canoa_ir::DeclKind::Record { fields } => {
                 names.extend(fields.iter().map(|field| spell(&field.name)))
             }
-            canoa_ir::DeclKind::Enum { variants, .. } => {
-                names.extend(variants.iter().map(|variant| spell(&variant.name)))
-            }
+            canoa_ir::DeclKind::Enum { variants, .. } => names
+                .extend((variants.iter()).map(|variant| variant_spell(ir, owner, &variant.name))),
             _ => {}
         }
     }
@@ -1044,6 +1095,11 @@ impl Printer<'_> {
         w.indented(|w| {
             if let Some(raw) = raw {
                 let name = spell(&declaration.name);
+                // Here `raw` is the parameter, and `field` is the value of the property (section 5.3).
+                let owner = match name.as_str() {
+                    "raw" | "field" => String::new(),
+                    _ => format!("{name}."),
+                };
                 let raw_type = if raw == canoa_ir::RawKind::String {
                     "String"
                 } else {
@@ -1058,9 +1114,9 @@ impl Printer<'_> {
                         for variant in variants {
                             w.newline();
                             w.text(&format!(
-                                "{} -> {name}.{}",
+                                "{} -> {owner}{}",
                                 literal(variant.raw.as_ref().unwrap()),
-                                spell(&variant.name)
+                                variant_spell(self.ir, id, &variant.name)
                             ));
                         }
                         w.newline();
@@ -1079,7 +1135,10 @@ impl Printer<'_> {
                         "get() = mutableListOf({})",
                         variants
                             .iter()
-                            .map(|variant| format!("{name}.{}", spell(&variant.name)))
+                            .map(|variant| {
+                                let variant = variant_spell(self.ir, id, &variant.name);
+                                format!("{owner}{variant}")
+                            })
                             .collect::<Vec<_>>()
                             .join(", ")
                     ));
@@ -1183,7 +1242,7 @@ impl Printer<'_> {
                                 "class "
                             },
                         );
-                        w.text(&spell(&variant.name));
+                        w.text(&variant_spell(self.ir, id, &variant.name));
                         w.text(&parameters);
                         if !variant.fields.is_empty() || !declaration.type_params.is_empty() {
                             w.text("(");
@@ -1210,17 +1269,12 @@ impl Printer<'_> {
                             let stars = vec!["*"; declaration.type_params.len()].join(", ");
                             w.text(&format!(
                                 " {{ override fun equals(other: Any?): Boolean = other is {}<{stars}>; override fun hashCode(): Int = {index} }}",
-                                spell(&variant.name)
+                                variant_spell(self.ir, id, &variant.name)
                             ));
                         }
                     } else {
-                        // Without the backticks, these two words start another member (section 3.4).
-                        let entry = spell(&variant.name);
-                        if matches!(&*entry, "init" | "constructor") {
-                            w.text(&format!("`{entry}`"));
-                        } else {
-                            w.text(&entry);
-                        }
+                        let name = variant_spell(self.ir, id, &variant.name);
+                        w.text(&entry(name, variant.raw.is_some()));
                         if let Some(value) = &variant.raw {
                             w.text(&format!("({})", literal(value)));
                         }
@@ -1365,7 +1419,10 @@ impl Printer<'_> {
                     .join(", ")
             )
         };
-        format!("{name}.{}{params}", spell(&variants[variant as usize].name))
+        format!(
+            "{name}.{}{params}",
+            variant_spell(self.ir, *decl, &variants[variant as usize].name)
+        )
     }
 
     fn callee_name(&self, item: ItemRef) -> String {

@@ -1,0 +1,15 @@
+// Variants with the name of a member of a Kotlin `enum class`, or of a word that starts a member in its body.
+export enum Sort { name, ordinal, entries, Companion, open }
+export enum Access: string {
+  open = "open", data = "data", value = "value", inner = "inner", internal = "internal",
+  out = "out", final = "final", init = "init", field = "field", name = "name", ordinal = "ordinal", entries = "entries",
+  Companion = "Companion", declare = "declare"
+}
+export enum Tag { Companion(n: int), name, entries, abstract(n: int) }
+
+impl Sort {
+  fn first(): Sort { return .name }
+}
+impl Tag {
+  fn none(): Tag { return .name }
+}
