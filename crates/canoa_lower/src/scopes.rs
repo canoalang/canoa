@@ -28,8 +28,8 @@ pub(crate) fn run(ir: &mut FileIr) {
     }
 }
 
-/// Whether the `Let` can stand without its value, which a scope after it assigns: a constant with the result of a
-/// declared function. The printers give a cell, an alias, a part of a `split`, a writer and a function a form of
+/// Whether the `Let` can stand without its value, which a scope after it assigns: a constant of the program with the result
+/// of a declared function. The printers give a cell, an alias, a part of a `split`, a writer and a function a form of
 /// their own at the `Let`.
 fn later(statement: &Stmt, locals: &IdVec<LocalId, Local>, types: &IdVec<TypeId, Type>) -> bool {
     let StmtKind::Let {
@@ -41,10 +41,9 @@ fn later(statement: &Stmt, locals: &IdVec<LocalId, Local>, types: &IdVec<TypeId,
     };
     let local = &locals[*local];
     matches!(init.kind.callee(), Some(Callee::Fn(_)))
-        && matches!(
-            local.kind,
-            LocalKind::Const | LocalKind::Let | LocalKind::Temp
-        )
+        && matches!(local.kind, LocalKind::Const | LocalKind::Let)
+        // The temporaries keep their numbers in the order of the program.
+        && matches!(local.name, Name::User(_))
         && local.repr == LocalRepr::Plain
         && local.counter.is_none()
         && !local.changed

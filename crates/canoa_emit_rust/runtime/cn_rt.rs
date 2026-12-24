@@ -2063,7 +2063,7 @@ impl<K, V> CnMap<K, V> {
         self.iter().map(|entry| &entry.1)
     }
 
-    fn list<T: Clone>(&self, parts: CnParts<'_, K, V, T>) -> Vec<T> {
+    fn list<'a, T: Clone + 'a>(&self, parts: impl Iterator<Item = &'a T>) -> Vec<T> {
         let mut out = Vec::with_capacity(self.len);
         out.extend(parts.cloned());
         out
@@ -2080,7 +2080,7 @@ impl<K: Clone, V: Clone> CnMap<K, V> {
     }
 
     pub fn entries(&self) -> Vec<(K, V)> {
-        self.list(self.iter().map(|entry| entry))
+        self.list(self.iter())
     }
 }
 
