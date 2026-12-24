@@ -812,7 +812,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-kotlin-11 | 5.4 | A function with `self` or `&self` is a member function ... |
 | CD-kotlin-12 | 5.4 | A method that assigns a store-back `self` starts with `var self = this` ... |
 | CD-kotlin-13 | 5.4 | A method or a static function named `equals`, `hashCode` or `toString` is written `cn_<name>`; on a `public` type it is the error `kotlin-reserved-name` |
-| CD-kotlin-14 | 5.7 | The access to a lazy top-level name `x` is the top-level property `cn_get_x` ... |
+| CD-kotlin-14 | 5.7 | The access to a lazy top-level name `x` is the top-level function `cn_get_x()`, which gives the cell after its first use ... |
 | CD-kotlin-15 | 5.7 | In a `--debug` build every plain `let` gets accessors that test the thread, and each lazy ... |
 | CD-kotlin-16 | 5.8, 11.4 | `cnError(e)` throws `e` again when it is a `CnTrap` or a `CancellationException` ... |
 | CD-kotlin-17 | 5.10 | The native entry of a `public` function converts read-only collections (`cnListIn`, `cnMapIn`, `cnSetIn`), checks each parameter ... |

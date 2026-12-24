@@ -673,15 +673,15 @@ A top-level binding is a plain binding or a lazy cell (VAL8; `../language/execut
 | a plain `const` of `int`, `float`, `bool` or `string` whose initializer is a literal; a `string` literal has at most 21845 UTF-16 code units | `const val limit: Long = 10L` |
 | any other plain `const` | `val origin: Point = Point(0L, 0L)`, `val kib: Long = cnIntPow(2L, 10L)` |
 | a plain `let` | `var hits: Long = 0L` |
-| a lazy cell `x` (a `const` or a `let`) | `private val cn_cell_x: CnCell<T'> = CnCell { <init> }`, and the access property `cn_get_x` below |
+| a lazy cell `x` (a `const` or a `let`) | `private val cn_cell_x = CnCell<T'>("x", <debug>) { <init> }`, and the access function `cn_get_x()` below; `<debug>` is `true` in a `--debug` build and else `false` |
 | a pattern binding over a plain cell | each name is a plain binding with its part of the value |
-| a pattern binding over a lazy cell | `private val cn_state_<first>: CnCell<T'> = CnCell { <init> }`, and one access property `cn_get_<x>` for each name `x` |
+| a pattern binding over a lazy cell | the cell `private val cn_cell_cn_state_<first> = CnCell<T'>("", <debug>) { <init> }` with its private access function, and for each name `x` a lazy cell of its own, whose initializer reads its part |
 
 **`const val`** (CD-kotlin-34). "A literal" is an initializer that is one `Lit` of `../toolchain/ir.md`, section 4.8, or the sign `-` before a number `Lit`; a template with no hole is a string `Lit`. Every other constant initializer (`../language/execution.md`, section 4.1), also one of these four types, gives a top-level `val`. A Kotlin `const val` needs an initializer that kotlinc can evaluate, and the Kotlin forms of the operators of SYN8 can call the runtime: `const n = 2 ** 10` is `cnIntPow(2L, 10L)`, a comparison of strings calls `cnStrCompare`, a `float` power is `Math.pow`. kotlinc 2.4.10 rejected `const val a: Long = cnIntPow(2L, 3L)` and `const val b: Double = Math.pow(2.0, 3.0)` with "const 'val' initializer must be a constant value". A `val` holds the same value, and another module reads it by the same name. A `string` literal of more than 21845 UTF-16 code units also gives a top-level `val`. A JVM class file holds a constant string in at most 65535 bytes of modified UTF-8, and one UTF-16 code unit takes at most 3 of them. kotlinc 2.4.10 stopped with an internal error ("UTF8 string too large") on a `const val` of 21846 times U+4E00 (65538 bytes). It compiled a `const val` of 21845 times U+4E00, a `const val` of 65535 ASCII letters, and a top-level `val` of 70000 letters (R5-077).
 
-The visibility modifier of section 3.3 is written before `const val`, `val` and `var`. A use inside the declaring module goes through the cell: a read is `cn_cell_x.get("x")`, a write is `cn_cell_x.set("x", v)`. `CnCell` runs the table of `../language/execution.md`, section 4.2 (section 11.6). `<name>` in a trap line is the name of the binding as written, so each use passes it.
+The visibility modifier of section 3.3 is written before `const val`, `val` and `var`. Every use of a lazy cell, also inside the declaring module, goes through `cn_get_x()`: a read is `cn_get_x().value`, a write is `cn_get_x().value = v`. `CnCell` runs the table of `../language/execution.md`, section 4.2 (section 11.6). `<name>` in a trap line is the name of the binding as written, so the cell holds it. The cell of a pattern has no name of its own (`""`): its trap line has the name of the part that started last.
 
-**A string of module state that grows** (`../language/numbers-and-text.md`, section 11.2; CD-kotlin-40). The compiler of 0.1 prints the access as a function `cn_get_x()` that gives the cell after its first use, with the value in `.value`. An append to a `string` of a `let`, or to a `string` field of the record that a `let` holds, writes into a buffer of the cell, and the next read of the string stores the text of the buffer one time:
+**A string of module state that grows** (`../language/numbers-and-text.md`, section 11.2; CD-kotlin-40). An append to a `string` of a `let`, or to a `string` field of the record that a `let` holds, writes into a buffer of the cell, and the next read of the string stores the text of the buffer one time:
 
 | Use | Kotlin text |
 | --- | --- |
@@ -694,14 +694,14 @@ The visibility modifier of section 3.3 is written before `const val`, `val` and 
 
 A part of `e` that runs code, reads module state or can trap is ready in a local before the append, so nothing reads the string while its buffer is open.
 
-**The access property** (`../toolchain/ir.md`, section 12.5; note 51). The access to a lazy name `x` is a top-level property `cn_get_x` with a getter, and with a setter for a `let`. Another module reads it as `cn_get_x` and writes it as `cn_get_x = v`. Its visibility is the visibility of `x`. (CD-kotlin-14)
+**The access function** (`../toolchain/ir.md`, section 12.5; note 51). The access to a lazy name `x` is a top-level function `cn_get_x()`. It runs the initializer at the first use and gives the cell, a `CnCell<T'>`, whose property `value` is read and, for a `let`, written. Another module imports the function and uses it in the same way: `cn_get_x().value` and `cn_get_x().value = v`. Its visibility is the visibility of `x`. (CD-kotlin-14)
 
 ```canoa
 // config.cn
 export const limit = 10
 export let hits = 0
-export let names = loadNames()
-export const [lo, hi] = bounds()
+export let names: string[] = loadNames()
+export const [lo, hi]: [int, int] = bounds()
 ```
 
 ```kotlin
@@ -712,33 +712,42 @@ const val limit: Long = 10L
 var hits: Long = 0L
 
 // config.cn:3
-private val cn_cell_names: CnCell<MutableList<String>> = CnCell { loadNames() }
-
-var cn_get_names: MutableList<String>
-    get() = cn_cell_names.get("names")
-    set(v) {
-        cn_cell_names.set("names", v)
-    }
+private val cn_cell_names = CnCell<MutableList<String>>("names", false) {
+    return@CnCell loadNames()
+}
+fun cn_get_names(): CnCell<MutableList<String>> = cn_cell_names.use()
 
 // config.cn:4
-private val cn_state_lo: CnCell<CnTuple2<Long, Long>> = CnCell { bounds() }
+private val cn_cell_cn_state_lo = CnCell<CnTuple2<Long, Long>>("", false) {
+    return@CnCell bounds()
+}
+private fun cn_get_cn_state_lo(): CnCell<CnTuple2<Long, Long>> = cn_cell_cn_state_lo.use()
 
-val cn_get_lo: Long
-    get() = cn_state_lo.get("lo").v0
+// config.cn:4
+private val cn_cell_lo = CnCell<Long>("lo", false) {
+    return@CnCell cn_get_cn_state_lo().value.v0
+}
+fun cn_get_lo(): CnCell<Long> = cn_cell_lo.use()
 
-val cn_get_hi: Long
-    get() = cn_state_lo.get("hi").v1
+// config.cn:4
+private val cn_cell_hi = CnCell<Long>("hi", false) {
+    return@CnCell cn_get_cn_state_lo().value.v1
+}
+fun cn_get_hi(): CnCell<Long> = cn_cell_hi.use()
 ```
 
-A write of a part of a pattern over a lazy `let` sets the part: for a record pattern `set(v) { cn_state_a.get("a").a = v }`; for a tuple pattern the setter stores a new tuple, because a tuple is replaced as a whole (TYP3): `set(v) { val cn_v = cn_state_a.get("a"); cn_state_a.set("a", CnTuple2(v, cn_v.v1)) }`.
+A write of a name of a pattern over a lazy `let` stores the value in the cell of that name; the cell of the pattern keeps the value of the initializer.
 
 In another module, with `import dev.example.app.config.hits` and `import dev.example.app.config.cn_get_names`:
 
 ```kotlin
 hits = cnIntAdd(hits, 1L)
-cn_get_names.add("new")
-cn_get_names = ArrayList()
+cn_get_names().value.add("new")
+cn_get_names()
+cn_get_names().value = mutableListOf<String>()
 ```
+
+A write calls `cn_get_x()` first, so the initializer runs before the new value is computed.
 
 A plain binding of another module is imported by its name and read and written by its name: Kotlin allows an assignment to an imported top-level `var`.
 
@@ -755,7 +764,9 @@ var hits: Long = 0L
         field = v
     }
 
-private val cn_cell_names: CnCell<MutableList<String>> = CnCell(true) { loadNames() }
+private val cn_cell_names = CnCell<MutableList<String>>("names", true) {
+    return@CnCell loadNames()
+}
 ```
 
 So every use is tested, and the text of a use does not change with the build mode. A plain `const` has no test (CD-execution-22). (CD-kotlin-15)
@@ -1831,7 +1842,7 @@ A place is printed from its root and its steps (`../toolchain/ir.md`, section 4.
 | Step | Kotlin, read | Kotlin, as the target of `=` |
 | --- | --- | --- |
 | `Root::Local(x)` | `x` | `x = v` |
-| `Root::State(x)` | section 5.7: `x`, `cn_cell_x.get("x")`, `cn_get_x` | `x = v`, `cn_cell_x.set("x", v)`, `cn_get_x = v` |
+| `Root::State(x)` | section 5.7: `x`, `cn_get_x().value` | `x = v`, `cn_get_x().value = v` |
 | `Field(f)` | `p.f` | `p.f = v` |
 | `Elem(i)` | `t.v<i>` | (none: a tuple is replaced as a whole, TYP3) |
 | `Payload { variant, field }` | `(p as T.V).f` | `(p as T.V).f = v` |
@@ -2457,7 +2468,7 @@ fun main(args: Array<String>) {
 2. **Native failures.** Generated Kotlin relies on no native failure: every check is a call of the runtime, and every cast that the printer writes is proved. A native exception that reaches a boundary is a foreign exception (`../language/execution.md`, section 5.6).
 3. **Limits.** A `VirtualMachineError` (`StackOverflowError`, `OutOfMemoryError`) is never a trap. Under the start function `cnDie` writes its native text and exits with 70. In a library section 10, point 8 holds.
 4. **The library case** (`../language/execution.md`, section 5.8). With no start function, nothing catches a trap in Canoa code: the `CnTrap` reaches the native caller through the native entry, which turns every other exception into `CnTrap("canoa: trap: foreign exception")` with `cnEntryTrap` (section 5.10). `cnUnreachable()` throws an `IllegalStateException`: it marks a bug of the compiler, and a boundary reports it as a foreign exception.
-5. A trap leaves a lazy cell "failed": the `finally` of `CnCell.get` sets the state 3.
+5. A trap leaves a lazy cell "failed": the `finally` of `CnCell.use` sets the state 3.
 
 ### 11.4 Errors from foreign code
 
@@ -2487,18 +2498,18 @@ A test program has the start function `cnTestMain` (CD-kotlin-7; section 5.11). 
 
 ### 11.6 Module state
 
-A lazy cell is a `CnCell<T>` (section 5.7). `get(name)` runs the table of `../language/execution.md`, section 4.2:
+A lazy cell is a `CnCell<T>` (section 5.7), which holds the name of its binding. `use()` runs the table of `../language/execution.md`, section 4.2:
 
-| State | `get(name)` |
+| State | `use()` |
 | --- | --- |
-| 0, not started | sets 1, runs the initializer in `try`/`finally`, stores the value, sets 2 (or 3 when the initializer left with an exception), returns the value |
+| 0, not started | sets 1, runs the initializer in `try`/`finally`, stores the value, sets 2 (or 3 when the initializer left with an exception), returns the cell |
 | 1, running | traps with `<name> is used while it is being initialized` |
-| 2, done | returns the value |
+| 2, done | returns the cell |
 | 3, failed | traps with `initializer of <name> failed` |
 
-`set(name, v)` runs `get(name)` first, so a write runs the initializer of a cell that is not done, then stores `v`. A cell made with `CnCell(true) { ... }` (the `--debug` build of section 5.7) tests the thread first (`cnThread`, FFI10). A plain binding needs no cell: its initializer is a constant expression (`../language/execution.md`, section 4.1).
+The property `value` reads or stores the value after `use()`, so a write also runs the initializer of a cell that is not done. A cell made with `CnCell<T>(<name>, true) { ... }` (the `--debug` build of section 5.7) tests the thread first (FFI10). A plain binding needs no cell: its initializer is a constant expression (`../language/execution.md`, section 4.1).
 
-`StateInit::Part` (note 19): a name of a pattern over a lazy cell reads its part through the cell of the pattern, `cn_state_<first>.get("<name>").v0`, and a name over a plain cell is a plain binding of its part (section 5.7). Another module reads and writes a binding of this module as section 5.7 gives.
+`StateInit::Part` (note 19): a name of a pattern over a lazy cell is a lazy cell whose initializer reads its part through the cell of the pattern, `cn_get_cn_state_<first>().value.v0`, and a name over a plain cell is a plain binding of its part (section 5.7). Another module reads and writes a binding of this module as section 5.7 gives.
 
 ## 12. The runtime
 
@@ -2775,34 +2786,38 @@ fun <T> cnSetIn(x: Set<T>): MutableSet<T> = if (x is MutableSet<*>) x as Mutable
 fun cnEntryTrap(e: Exception): Exception = if (e is CnTrap || e is kotlin.coroutines.cancellation.CancellationException) e else CnTrap("canoa: trap: foreign exception")
 
 // ---- part state ----
-class CnCell<T>(private val check: Boolean, private val init: () -> T) {
-    constructor(init: () -> T) : this(false, init)
+class CnCell<T>(private val label: String, private val debug: Boolean = true, private val init: () -> T) {
+    private var state = 0
+    private var stored: Any? = null
+    private val name get() = label.ifEmpty { cnStarting }
 
-    private var state: Int = 0
-    private var value: T? = null
-
-    fun get(name: String): T {
-        if (check) cnThread()
+    fun use(): CnCell<T> {
+        val thread = Thread.currentThread()
+        cnIsolate.compareAndSet(null, thread)
+        if (debug && cnIsolate.get() !== thread) cnTrap("wrong thread")
         when (state) {
-            2 -> return value as T
-            1 -> cnTrap(StringBuilder(name).append(" is used while it is being initialized").toString())
-            3 -> cnTrap(StringBuilder("initializer of ").append(name).append(" failed").toString())
+            2 -> return this
+            1 -> cnTrap("$name is used while it is being initialized")
+            3 -> cnTrap("initializer of $name failed")
         }
         state = 1
-        var ok = false
+        cnStarting = name
         try {
-            value = init()
-            ok = true
+            stored = init()
+            state = 2
         } finally {
-            state = if (ok) 2 else 3
+            if (state == 1) state = 3
         }
-        return value as T
+        return this
     }
 
-    fun set(name: String, v: T) {
-        get(name)
-        value = v
-    }
+    var value: T
+        get() = stored as T
+        set(v) {
+            stored = v
+        }
+
+    // `raw`, `at`, `store` and `text`: the buffers of a string that grows (section 5.7)
 }
 
 // ---- part test ----
@@ -4786,7 +4801,7 @@ Each row is a rule that closes a gap of the decisions and the foundation chapter
 | CD-kotlin-11 | A function with `self` or `&self` is a member function; a function without `self` is a member of the `companion object`, called as `T.f(...)`. | Kotlin has no static function; TGT5 does not fix the form of an `impl`. | 5.4 |
 | CD-kotlin-12 | A method that assigns a store-back `self` starts with `var self = this` and returns the new value or a holder. | Kotlin cannot assign `this`. | 5.4 |
 | CD-kotlin-13 | A method or a static function with the name of a member of `Any` or `java.lang.Object`, and a method of an `enum class` with the name of a member of `java.lang.Enum`, is written `cn_<name>`; on a `public` type it is the error `kotlin-reserved-name`. | It would meet that member. | 5.4 |
-| CD-kotlin-14 | The access to a lazy top-level name `x` is the top-level property `cn_get_x`, with a setter for a `let`. | Another module reaches the cell through one name (note 51; `../toolchain/ir.md`, section 12.5). | 5.7 |
+| CD-kotlin-14 | The access to a lazy top-level name `x` is the top-level function `cn_get_x()`, which gives the cell after its first use; the value is `cn_get_x().value`. | Another module reaches the cell through one name (note 51; `../toolchain/ir.md`, section 12.5). | 5.7 |
 | CD-kotlin-15 | In a `--debug` build every plain `let` gets accessors that test the thread, and each lazy cell is made with the check on; the text of a use stays the same. | The thread check of FFI10 then covers every use, and no use depends on the build mode. | 5.7 |
 | CD-kotlin-16 | `cnError(e)` throws `e` again when it is a `CnTrap` or a `CancellationException`, and else makes the `CnError` with the name and the message of section 11.4. | The two tests of `../language/interop.md`, section 3.7, rules 3 and 4, stand in one place (note 10). | 5.8, 11.4 |
 | CD-kotlin-17 | The native entry of a `public` function converts read-only collections (`cnListIn`, `cnMapIn`, `cnSetIn`), checks each parameter, calls the body `cn_b_<name>` and turns a foreign exception into a trap (`cnEntryTrap`); a class whose fields need checks gets the member `cnIn()`. | `../language/interop.md`, section 9.4, asks for the entry conversion, and no cast makes a read-only Kotlin collection mutable. | 5.10 |
