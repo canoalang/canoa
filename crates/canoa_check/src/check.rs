@@ -1367,8 +1367,10 @@ impl NodeFacts {
 }
 struct Typing {
     contexts: Vec<TypingContext>,
-    /// The labels around each exit; its replay needs them.
+    /// The labels around each exit and each loop with a label; its replay needs them.
     loops: FxHashMap<usize, Vec<Option<(Symbol, StmtId)>>>,
+    /// The first local of the scope with the name of the key; the replay of its statement needs it.
+    duplicates: FxHashMap<LocalId, LocalId>,
     unreachable: FxHashMap<usize, Span>,
     parents: Vec<Few<usize>>,
     local_reads: Vec<Vec<ExprId>>,
@@ -1418,6 +1420,7 @@ impl Typing {
         Self {
             contexts: vec![TypingContext::default(); nodes],
             loops: FxHashMap::default(),
+            duplicates: FxHashMap::default(),
             unreachable: FxHashMap::default(),
             parents: Few::lists(nodes),
             local_reads: vec![Vec::new(); body.locals.len()],
@@ -6933,13 +6936,17 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 ty = self.table.put(TypeData::Error);
                 self.out.pats[pat] = ty;
             }
+            if self.typing.replay.is_none()
+                && let Some(first) = self.scopes.insert(name, local)
+            {
+                self.typing.duplicates.insert(local, first);
+            }
+            if let Some(&first) = self.typing.duplicates.get(&local) {
+                self.duplicate_name(name, self.spans.locals[first], self.spans.locals[local]);
+            }
             if self.typing.replay.is_some() {
                 self.set_local_type(local, ty);
                 return;
-            }
-            let previous = self.scopes.insert(name, local);
-            if let Some(first) = previous {
-                self.duplicate_name(name, self.spans.locals[first], self.spans.locals[local]);
             }
             self.declared[local.index()] = true;
             self.set_local_type(local, ty);
@@ -7401,7 +7408,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 if self.typing.replay.is_some() {
                     return false;
                 }
-                self.enter_loop(label, id);
+                self.loops.push(label.map(|name| (name, id)));
                 self.block(&body, true);
                 self.loops.pop();
                 false
@@ -7455,7 +7462,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                     self.bind(pat, element, None);
                     return false;
                 }
-                self.enter_loop(label, id);
+                self.loops.push(label.map(|name| (name, id)));
                 self.scopes.push();
                 self.bind(pat, element, None);
                 self.block(&body, false);
@@ -7481,32 +7488,29 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         }
     }
     fn label_name(&mut self, label: Option<Symbol>, statement: StmtId) {
-        if let Some(label) = label
-            && crate::diag::reserved_prefix(self.name(label))
-        {
+        let Some(label) = label else { return };
+        if crate::diag::reserved_prefix(self.name(label)) {
             self.diagnostics.push(crate::diag::reserved_name(
                 self.name(label),
                 self.label_span(label, statement),
             ));
         }
+        // Two nested loops of one body have two names (types, section 3.10).
+        if let Some(&(_, first)) = (self.loops.iter().flatten()).find(|outer| outer.0 == label) {
+            self.duplicate_name(
+                label,
+                self.label_span(label, first),
+                self.label_span(label, statement),
+            );
+        }
+        if self.typing.replay.is_none() {
+            let slot = TypingNode::Stmt(statement).slot(self.body.exprs.len());
+            self.typing.loops.insert(slot, self.loops.clone());
+        }
     }
     fn label_span(&self, label: Symbol, statement: StmtId) -> Span {
         let start = self.spans.stmts[statement].start;
         Span::new(start, start + self.name(label).len() as u32)
-    }
-    /// Two nested loops of one body have two names (types, section 3.10).
-    fn enter_loop(&mut self, label: Option<Symbol>, statement: StmtId) {
-        let label = label.map(|name| (name, statement));
-        if let Some((name, _)) = label
-            && let Some(&(_, first)) = (self.loops.iter().flatten()).find(|outer| outer.0 == name)
-        {
-            self.duplicate_name(
-                name,
-                self.label_span(name, first),
-                self.label_span(name, statement),
-            );
-        }
-        self.loops.push(label);
     }
     fn duplicate_name(&mut self, name: Symbol, first: Span, second: Span) {
         let line = self.hir.lines.line(first.start) + 1;

@@ -1,3 +1,16 @@
+// The checker types the inner loop again, because the type of `n` changes on a way back to it.
+fn typedAgain(xs: int[]): int {
+  let n: int? = 0
+  for (const x of xs) {
+    a: while (xs.length > x) {
+      a: for (const _y of xs) { if (n != null) { n = null } } //~ duplicate-name
+      n = 1
+      break a
+    }
+  }
+  return n
+}
+
 export fn main() {
   outer: for (const i of 0..<3) {
     outer: while (i > 1) { break outer } //~ duplicate-name
@@ -8,4 +21,5 @@ export fn main() {
     if (i == 2) { continue outer }
   }
   outer: for (const i of 0..<3) { if (i == 1) { continue outer }; print(i) }
+  print(typedAgain([1]))
 }

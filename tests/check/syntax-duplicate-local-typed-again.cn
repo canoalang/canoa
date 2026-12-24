@@ -1,0 +1,16 @@
+// The checker types a declaration again when the type of its value changes on a way back in a loop.
+export fn main() {
+  let n: int? = 0
+  for (const x of [1, 2]) {
+    const a = x
+    print(a)
+    const a = n //~ duplicate-name
+    const f = (b: int) => {
+      const b = n //~ duplicate-name
+      print(b)
+    }
+    f(x)
+    while (x > 2) { n = null }
+    print(a)
+  }
+}
