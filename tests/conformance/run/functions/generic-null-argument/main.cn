@@ -1,0 +1,16 @@
+// `null` as the argument of an optional parameter whose type names a type parameter.
+type Box<T> = { value: T? }
+
+fn size<T>(xs: T[]?): int { return (xs ?? []).length }
+fn has<T>(x: T?): bool { return x != null }
+fn either<T>(a: T[]?, b: T[]?): T[] { return a ?? b ?? [] }
+fn entries<K extends Hashable, V>(m: Map<K, V>?): int { return m == null ? -1 : m.size }
+fn boxed<T>(value: T?): Box<T> { return { value: value } }
+async fn later<T>(xs: T[]?): int { return size(xs) }
+
+export async fn main() {
+  const some: string[]? = ["a"]
+  print(`${size<int>(null)} ${size<string>(null)} ${has<int[]>(null)} ${has<string>(null)} ${has<int>(null)}`)
+  print(`${either(some, null)} ${either(null, some)} ${either<int>(null, null)}`)
+  print(`${entries<string, int>(null)} ${boxed<int[]>(null)} ${await later<int>(null)} ${await spawn later<string>(null)}`)
+}

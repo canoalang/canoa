@@ -5281,6 +5281,10 @@ impl<'a> Body<'a> {
                 }
             }
             Type::Optional(inner) if contains_parameter(self.m.ir, *inner) => {
+                // Rust cannot find the type of `None.as_ref()`.
+                if matches!(value.kind, ExprKind::Lit(Lit::Null)) {
+                    return self.expr(w, value, At::Any, want);
+                }
                 if want == Want::View
                     && self.is_view(value)
                     && let Type::Optional(actual) = self.ty(value.ty)
