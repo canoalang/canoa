@@ -1403,9 +1403,11 @@ impl Typing {
         let mut exits = vec![false; body.exprs.len()];
         for (id, expression) in body.exprs.iter() {
             record_arguments[id.index()] = matches!(expression, Expr::Record(_))
-                || narrow::expression_children(expression)
-                    .into_iter()
-                    .any(|child| record_arguments[child.index()]);
+                // The parameters of a lambda get their types first, so its body waits for them.
+                || !matches!(expression, Expr::Lambda { .. })
+                    && narrow::expression_children(expression)
+                        .into_iter()
+                        .any(|child| record_arguments[child.index()]);
             exits[id.index()] = match expression {
                 Expr::Block(_) | Expr::Return(_) | Expr::Try(_) => true,
                 Expr::Lambda { .. } => false,
@@ -1938,7 +1940,8 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         context.expected = expected;
         context.callee = self.callee;
         context.assignment = self.assignment;
-        context.called_for = self.called_for;
+        // Only the callee itself reads it, not the parts of a callee.
+        context.called_for = self.called_for.filter(|_| self.callee == Some(id));
         context.suppressed = self.diagnostics.suppressed;
         // A call types an argument again when it knows more. A part of it that gets nothing new keeps its types: without
         // this, each level of nested calls doubles the work.
