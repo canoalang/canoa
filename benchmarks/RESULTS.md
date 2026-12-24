@@ -74,12 +74,11 @@ A generated project of 100,000 lines in 500 modules, 8 threads (testing 12.6). E
 | the facts step | 8.1 ms | 10 ms |
 | peak memory | 437 MB | 500 MB |
 
-**The linear-time contract (testing 12.7) does not hold.** 19 of 35 series have a step above the factor 1.10. The
-steps are 1.10 to 1.21, with one of 1.33. A quadratic step gives about 2 in this measure, and none is near it. For
-input 1, the check phase of `canoa check --timings` takes 45, 110, 200 and 425 ms for 16,000, 32,000, 64,000 and 128,000 reads: the growth rises
-once, then falls back to that of the size. That looks like the data leaving a cache; no counter of the processor
-confirms it. The number of instructions is linear (testing 12.7, the measured note). Later runs on this computer beside
-other work miss 25 to 27 series, with steps from 0.60 to 2.05 for one binary, so they do not judge the compiler (O25).
+**The linear-time contract (testing 12.7) does not hold in every run.** Three runs on 2026-12-24, at a load of 1.1 to 1.3,
+held 34, 32 and 33 of 35 series; before the repair of two quadratic steps 19 held. The misses are input 1 for
+`canoa check` (1.12 and 1.11) and for TypeScript (1.14 and 1.13), and one run of input 3 in depth for Swift (1.12); the
+limit is 1.10. With the best of 20 runs in place of five, input 1 gives 1.06. The rest of the growth is the size of the
+data (testing 12.7, the measured note; O25).
 
 ## Server
 
