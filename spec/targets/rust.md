@@ -1578,7 +1578,7 @@ The tables give the printed form of each IR node (`../toolchain/ir.md`, section 
 | `ForEach`, `View`, over an array or a set | `for x in xs'.iter() { ... }` |
 | `ForEach`, `Consume`, over an array | `for x in xs' { ... }` |
 | `ForEach`, `Mut` | `for x in xs'.iter_mut() { ... }` |
-| `ForEach`, `KeyValue` on a map | `for (k, v) in m'.iter() { ... }` |
+| `ForEach`, `View`, over a listing of a map or a set | `for cn_t<n> in m'.iter() { ... }`, where `cn_t<n>` is a `&(K, V)`; `m'.iter_keys()`, `m'.iter_values()` and `s'.iter()` give one part. Any other loop over a listing walks the `Vec` of `m'.entries()`, `m'.keys()`, `m'.values()` or `s'.values()` |
 | `ForEach`, `IndexElem` | `for (i, x) in (0_i64..).zip(xs'.iter()) { ... }` |
 | `ForEach` over a `string` | `for c in s'.chars() { ... }` (the scalars in order; `c` is a `char`) |
 | `ForEach` over a value of type `Range` | `for x in r'.iter() { ... }` (`CnRange::iter`, section 12.2) |
@@ -1592,7 +1592,7 @@ The tables give the printed form of each IR node (`../toolchain/ir.md`, section 
 | `NativeIf` | `#[cfg(<cond>)] { ... }` and `#[cfg(not(<cond>))] { ... }`, with the conditions of SYN13 (`target_os = "linux"`, `debug_assertions`) |
 | `Unreachable` | `unreachable!();` |
 
-The loop variable of `KeyValue` and of a set is a view in every kind: `CnMap` and `CnSet` have no consuming iterator, so a `Consume` loop over a map or a set prints the `View` form, and a store of the variable copies (CD-rust-19). A loop variable of a plain type that is a view is read as `*x` (`*v` in `cn_show_8`, section 15.2).
+The pass gives a loop over a map or a set the kind `View` when nothing can change the map before the loop ends (`../language/values-and-ownership.md`, section 9.8). `CnMap` and `CnSet` have no consuming iterator, so a loop that keeps the kind `Consume` owns the parts of its listing, and a store of a name in a `View` loop copies (CD-rust-19). The head of a `View` loop over a shared map holds the borrow of its cell to the end of the loop: `for cn_t1 in (&(*cn_view_state())).iter() { ... }` (section 7.5, rule 2). A loop variable of a plain type that is a view is read as `*x` (`*v` in `cn_show_8`, section 15.2).
 
 ### 7.2 Expressions
 
@@ -1704,7 +1704,7 @@ A **cell** holds a value that more than one place can write (TGT3):
 Reads and writes of a `Cell` are `c.get()` and `c.set(v')`. A `RefCell` follows these rules, so no borrow meets a write of its cell: rules 1 to 5 hold no borrow across a call, and rule 6 holds one only across code that does not write the cell (execution.md, section 5.10, point 4; TGT3):
 
 1. A copy of the value prints `cn_rt::read(c)`, which ends the borrow before it returns.
-2. A view prints `c.borrow()` only when the statement that holds it has no call of user code, no call of a function value and no `await` after the borrow. Else the IR has a copy mark there (VAL8), and the printer writes rule 1. The rule holds for every part (`grid[1].length`, a payload, an element of a tuple) and for the whole value: `cache.has(k)`, `names.length`, `user != null` and the read that starts a lazy cell before a store all borrow. A copy of the whole value there makes each round of a loop as long as the list. In `doc.text = doc.text + "b"` the block of the new value ends the borrow before the store.
+2. A view prints `c.borrow()` only when the statement that holds it has no call of user code, no call of a function value and no `await` after the borrow. Else the IR has a copy mark there (VAL8), and the printer writes rule 1. The rule holds for every part (`grid[1].length`, a payload, an element of a tuple) and for the whole value: `cache.has(k)`, `names.length`, `user != null` and the read that starts a lazy cell before a store all borrow. A copy of the whole value there makes each round of a loop as long as the list. The head of a `for` that walks a map or a set in place is such a statement, and its borrow lives to the end of the loop: no node of the loop may change the cell, so every other borrow in it is a read. In `doc.text = doc.text + "b"` the block of the new value ends the borrow before the store.
 3. A write prints `*c.borrow_mut() = v';`. Rust evaluates `v'` before the borrow.
 4. A change in place prints the form of the member (section 13) with `c.borrow_mut()` in place of the receiver: `c.borrow_mut().clear();` for a native method, and `cn_rt::push(&mut c.borrow_mut(), a');` for a runtime function that takes `&mut xs`. When an argument holds a call of user code, a function value, an `await` or a use of the same cell, the printer first binds it: `{ let cn_a1: T = a'; cn_rt::push(&mut c.borrow_mut(), cn_a1); }` (CD-rust-6).
 5. `legalize` splits a read of a cell out of a statement that writes the same cell (row 16 of the target table), so rules 1 to 4 never meet a read and a write of one cell in one statement.
@@ -2266,7 +2266,8 @@ The sort functions use `sort_by` of the standard library, which is stable. A com
 | `insert` | `fn insert(&mut self, key: K, value: V)` |
 | `remove` | `fn remove<Q>(&mut self, key: &Q) -> Option<V>` |
 | `clear` | `fn clear(&mut self)` |
-| `iter`, `keys`, `values` | `fn iter(&self) -> impl Iterator<Item = (&K, &V)>`; `keys` and `values` give one side |
+| `iter`, `iter_keys`, `iter_values` | `fn iter(&self) -> CnEntries<'_, K, V>`, whose items are `&(K, V)`; the other two give one side. The iterators have no `Drop`, so a round that leaves the loop can change the map |
+| `entries`, `keys`, `values` | `fn entries(&self) -> Vec<(K, V)>`: a list of copies |
 
 `CnEntry` has `fn get(&self) -> Option<&V>` and `fn set(&mut self, value: V)`; the key is cloned only when it is new. The map keeps the entries in insertion order in `entries`, with a hole for a removed entry, and an open-address table of positions; growth packs the holes (TGT3).
 
@@ -4962,7 +4963,7 @@ All checks ran with rustc 1.100.1 on x86-64 Linux, with `-D warnings`. The build
 | CD-rust-16 | A plain `const` without a Rust constant form is a leaked `&'static T` in a `thread_local!`, read with `cn_rt::constant`. | execution.md 4.7 asks for a `thread_local!` with the native lazy initializer; the leak gives a `&'static` view without a closure. | 5.7 |
 | CD-rust-17 | The type of an `async` function value is `Rc<dyn for<'a> Fn(A'a) -> cn_rt::CnFuture<'a, R'>>`, with `'a` on every reference of the parameter forms; with no reference it is `Rc<dyn Fn(A') -> cn_rt::CnFuture<'static, R'>>`. | `'_` in the result is E0106 with no reference parameter and ambiguous with two; `for<'a>` serves every count (section 16). | 4.1, 10.3 |
 | CD-rust-18 | The read-only form of `TextWriter` is `&String`; `w.toString()` is `w` at the last use of an owned local and `w.clone()` everywhere else. | numbers-and-text.md 11.4 fixes the type `String` and the two forms of `toString`, but no read-only form; `&String` keeps `w.clone()` a `String` in every position. | 4.1, 7.4, 9 |
-| CD-rust-19 | A loop over a map or a set binds views also when the IR marks it `Consume`. | `CnMap` and `CnSet` have no consuming iterator in 0.1; a store of the loop variable copies, which is correct and only slower. | 7.1 |
+| CD-rust-19 | A loop over a map or a set binds views where the IR marks it `View`; a loop with the kind `Consume` walks a list of copies. | `CnMap` and `CnSet` have no consuming iterator in 0.1; a store of the loop variable copies, which is correct and only slower. | 7.1 |
 | CD-rust-20 | An only-called parameter of a function with the fact `recursive` is `&mut dyn FnMut`; every other only-called parameter is `impl FnMut`. An `await` of a call of a recursive `async` function boxes the future. | rustc stops at the recursion limit for an `impl FnMut` parameter of a recursive function, and rejects an unboxed recursive `async fn` (E0733) (TGT3, R5-060). | 4.1, 7.2, 10.3 |
 | CD-rust-21 | Withdrawn (R5-028): a Rust library follows TGT6 by names. | A library has no start function and no fact "uses async" (ASY6); an `async fn` alone names no item of the part `task` (section 10.1). | 10.1 |
 | CD-rust-22 | In an intrinsic row, a lambda argument is printed in parentheses and called inside the printed closure: `(\|x: &T\| ...)(cn_v)`; a function name `g(cn_v)`; a parameter or value `f(cn_v)`. | The rows of section 13 need one meaning for `f(cn_v)`; rustc inlines the inner closure and coerces `&&T` to `&T` (section 16). | 13 |

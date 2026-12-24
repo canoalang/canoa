@@ -102,7 +102,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | [language/tour.md](language/tour.md#21-chapter-decisions) | `CD-tour-n` | 4 |
 | [language/grammar.md](language/grammar.md#13-chapter-decisions) | `CD-grammar-n` | 52 |
 | [language/types-and-checking.md](language/types-and-checking.md#18-chapter-decisions) | `CD-types-n` | 82 |
-| [language/values-and-ownership.md](language/values-and-ownership.md#16-chapter-decisions) | `CD-ownership-n` | 43 |
+| [language/values-and-ownership.md](language/values-and-ownership.md#16-chapter-decisions) | `CD-ownership-n` | 44 |
 | [language/numbers-and-text.md](language/numbers-and-text.md#15-chapter-decisions) | `CD-numtext-n` | 37 |
 | [language/execution.md](language/execution.md#11-chapter-decisions) | `CD-execution-n` | 63 |
 | [language/interop.md](language/interop.md#15-chapter-decisions) | `CD-interop-n` | 52 |
@@ -119,7 +119,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | [toolchain/editors-and-lsp.md](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems) | `CD-editors-n` | 61 |
 | [toolchain/npm-and-vite.md](toolchain/npm-and-vite.md#14-chapter-decisions) | `CD-npm-n` | 48 |
 | [toolchain/testing.md](toolchain/testing.md#16-chapter-decisions) | `CD-testing-n` | 58 |
-| Total | | 959 |
+| Total | | 960 |
 
 ### language/tour.md
 
@@ -282,7 +282,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 ### language/values-and-ownership.md
 
-43 chapter decisions, `CD-ownership-n`. Full rules: [language/values-and-ownership.md, "16. Chapter decisions"](language/values-and-ownership.md#16-chapter-decisions).
+44 chapter decisions, `CD-ownership-n`. Full rules: [language/values-and-ownership.md, "16. Chapter decisions"](language/values-and-ownership.md#16-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -329,6 +329,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-ownership-41 | 4.8, 9.7, 9.10, 9.13 | A place set never moves |
 | CD-ownership-42 | 6.5, 9.8 | The range of a `const` alias of a top-level `let` runs to the end of the statement that holds its last use |
 | CD-ownership-43 | 10.3 | An assignment to the whole variable (`x = e`, `x += 1`, `x++`) gives no W3, because it means the same in TypeScript |
+| CD-ownership-44 | 9.8 | A loop over a map or a set that nothing can change before the loop ends reads the entries in place |
 
 ### language/numbers-and-text.md
 
@@ -729,7 +730,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-rust-16 | 5.7 | A plain `const` without a Rust constant form is a leaked `&'static T` in a `thread_local!` ... |
 | CD-rust-17 | 4.1, 10.3 | The type of an `async` function value is `Rc<dyn for<'a> Fn(A'a) -> cn_rt::CnFuture<'a, R'>>`, with `'a` on every reference of the parameter forms; with no reference it is `Rc<dyn Fn(A') -> cn_rt::CnFuture<'static, R'>>` |
 | CD-rust-18 | 4.1, 7.4, 9 | The read-only form of `TextWriter` is `&String` ... |
-| CD-rust-19 | 7.1 | A loop over a map or a set binds views also ... |
+| CD-rust-19 | 7.1 | A loop over a map or a set binds views where the IR marks it `View`; a `Consume` loop walks a list of copies |
 | CD-rust-20 | 4.1, 7.2, 10.3 | An only-called parameter of a recursive function is `&mut dyn FnMut`; every other only-called parameter is `impl FnMut`; an `await` of a call of a recursive `async` function boxes the future |
 | CD-rust-21 | 10.1 | Withdrawn (R5-028): a Rust library follows TGT6 by names |
 | CD-rust-22 | 13 | In an intrinsic row, a lambda argument is printed in parentheses and called inside the printed ... |
