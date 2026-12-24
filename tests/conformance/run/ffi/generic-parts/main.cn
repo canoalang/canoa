@@ -1,0 +1,26 @@
+// The checks of a native value visit parts whose types no other line of the program names.
+public type Page<T> = { first: T, rest: T[] }
+public enum Pick<T> { All(items: T[]), Named(byName: Map<string, T>) }
+
+public fn count(pages: Page<string>[], pick: Pick<char>, make: (page: Page<bool>) => Page<u8>): int {
+  return pages.length
+}
+
+extern fn pages(): Page<int?>[] {
+  ts`[]`
+  rust`Vec::new()`
+  swift`[]`
+  kotlin`mutableListOf()`
+}
+// The number of a payload is out of range, and only the check of its type can see it.
+extern fn picks(): Pick<int>[] {
+  ts`[{ kind: "All", items: [2 ** 53] }]`
+  rust`vec![Pick::All { items: vec![9007199254740992] }]`
+  swift`[.all(items: [9007199254740992])]`
+  kotlin`mutableListOf(Pick.All(mutableListOf(9007199254740992L)))`
+}
+
+export fn main() {
+  print(pages().length)
+  print(picks().length)
+}

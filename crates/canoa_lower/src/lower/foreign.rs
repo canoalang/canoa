@@ -33,7 +33,7 @@ impl Function<'_, '_> {
         if !self.ctx.out.wraps_given(value.ty) {
             return value;
         }
-        self.ctx.out.materialize_conversion(value.ty);
+        self.ctx.out.materialize_conversion([value.ty]);
         let origin = value.origin;
         self.foreign(i::ForeignOp::Function(Box::new(value)), origin)
     }
@@ -47,7 +47,7 @@ impl Function<'_, '_> {
         origin: i::Origin,
     ) -> i::Expr {
         let ir = &mut self.ctx.out;
-        ir.materialize_conversion(ty);
+        ir.materialize_conversion([ty]);
         if let Some(what) = ir.converted_what(ty) {
             let name = ir.source_type(ty, &[]);
             ir.copies.push(i::CopySite {

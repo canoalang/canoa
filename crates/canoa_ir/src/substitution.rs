@@ -106,6 +106,11 @@ impl FileIr {
 
     /// Materializes one accessed nominal application, without recursively expanding descendants.
     pub fn materialize_record_fields(&mut self, ty: TypeId) {
+        self.intern_fields(ty);
+        self.classes = self.type_classes();
+    }
+
+    fn intern_fields(&mut self, ty: TypeId) {
         if let Type::Named { decl, args } = self.types[ty].clone() {
             let fields: Vec<_> = self.decls[decl]
                 .kind
@@ -116,19 +121,19 @@ impl FileIr {
                 self.intern_substitution(field, &args);
             }
         }
-        self.classes = self.type_classes();
     }
 
-    /// Adds every type that a conversion from a foreign value to `ty` builds.
-    pub fn materialize_conversion(&mut self, ty: TypeId) {
+    /// Adds every type that a conversion from a foreign value to one of `types` builds.
+    pub fn materialize_conversion(&mut self, types: impl IntoIterator<Item = TypeId>) {
         let mut seen = canoa_base::FxHashSet::default();
-        let mut pending = vec![ty];
+        let mut pending: Vec<_> = types.into_iter().collect();
         while let Some(ty) = pending.pop() {
             if seen.insert(ty) {
-                self.materialize_record_fields(ty);
+                self.intern_fields(ty);
                 pending.extend(self.type_parts(ty));
             }
         }
+        self.classes = self.type_classes();
     }
 }
 
