@@ -1,0 +1,49 @@
+// What a hand-written host can call: `public` generic functions with each constraint, and the types of its arguments.
+public type Item = { name: string, tags: string[] }
+public type Point = { x: int, y: int }
+public enum Shape { Circle(radius: int), Named(name: string), Empty }
+public type Box<T> = { value: T, note: string? }
+
+public fn first<T>(xs: T[]): T? {
+  return xs.at(0)
+}
+public fn twice<T>(x: T): T[] {
+  return [x, x]
+}
+public fn indexOf<T extends Equatable>(xs: T[], x: T): int {
+  for (const i of 0..<xs.length) {
+    if (xs[i] == x) { return i }
+  }
+  return -1
+}
+public fn count<K extends Hashable>(keys: K[]): Map<K, int> {
+  let found: Map<K, int> = Map()
+  for (const key of keys) { found.set(key, (found.get(key) ?? 0) + 1) }
+  return found
+}
+public fn largest<T extends Comparable>(xs: T[], start: T): T {
+  let best = start
+  for (const x of xs) {
+    if (x > best) { best = x }
+  }
+  return best
+}
+public fn text<T extends Display>(x: T, xs: T[]): string {
+  return `${x} ${xs}`
+}
+public fn both<A extends Display & Equatable, B extends Comparable & Display>(a: A, b: B, others: [A, B][]): string {
+  let same = 0
+  for (const [left, right] of others) {
+    if (left == a && !(right < b)) { same += 1 }
+  }
+  return `${a} ${b} ${same} ${others}`
+}
+public fn mapped<A, B>(xs: A[], f: (x: A) => B): B[] {
+  return xs.map(f)
+}
+public fn boxed<T>(value: T, note?: string): Box<T> {
+  return { value, note }
+}
+public fn unboxed<T extends Display>(b: Box<T>): string {
+  return `${b.value} ${b.note}`
+}

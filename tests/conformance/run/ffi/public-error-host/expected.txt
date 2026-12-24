@@ -1,0 +1,18 @@
+Err(NotFound({ key: "xa", tried: ["disk", "net"] }))
+value of a
+xy: disk+net
+no xy in ["disk", "net"]; NotFound({ key: "xy", tried: ["disk", "net"] })
+code 4
+denied 4; Denied(4)
+is busy
+busy; Busy
+saved { key: "", tried: [] }
+3 empty too long
+7 no number: x
+no k in ["here"]
+Ok(3)
+Err(NotFound({ key: "k", tried: ["here"] }))
+5 no k in ["here", "there"] no k in ["here"]
+Ok(1)
+Ok(102)
+Err(Denied(2))

@@ -1,0 +1,45 @@
+// The error types of a library: a record, an enum, a raw enum, the prelude `Error` and a generic record.
+public type Missing = { key: string, tried: string[] }
+public enum LoadError {
+  NotFound(missing: Missing),
+  Denied(code: int),
+  Busy,
+}
+public enum Reason: string { Empty = "empty", TooLong = "too long" }
+public type Traced<E> = { error: E, at: int }
+
+public fn load(key: string): Result<string, LoadError> {
+  if (key == "") { return .Err(.Busy) }
+  if (key.startsWith("x")) { return .Err(.NotFound({ key, tried: ["disk", "net"] })) }
+  if (key.startsWith("d")) { return .Err(.Denied(key.bytes().length)) }
+  return .Ok(`value of ${key}`)
+}
+public fn save(key: string): Result<void, Missing> {
+  if (key == "") { return .Err({ key, tried: [] }) }
+  return .Ok()
+}
+public fn check(text: string): Result<int, Reason> {
+  const length = text.bytes().length
+  if (length == 0) { return .Err(.Empty) }
+  return length > 3 ? .Err(.TooLong) : .Ok(length)
+}
+public fn parse(text: string): Result<int, Error> {
+  const n = int.parse(text)
+  return n == null ? .Err(Error(`no number: ${text}`)) : .Ok(n)
+}
+public fn describe(error: LoadError): string {
+  return match (error) {
+    .NotFound(missing) => `no ${missing.key} in ${missing.tried}`,
+    .Denied(code) => `denied ${code}`,
+    .Busy => "busy",
+  }
+}
+public fn settle(result: Result<int, LoadError>): string { return `${result}` }
+public fn traced<T, E extends Display>(result: Result<T, E>, at: int): Result<T, Traced<E>> {
+  return result.mapErr((error) => ({ error, at }))
+}
+public fn retry(load: (attempt: int) => Result<int, LoadError>): Result<int, LoadError> {
+  const first = load(1)
+  if (first is .Ok) { return first }
+  return .Ok(try load(2) + 100)
+}

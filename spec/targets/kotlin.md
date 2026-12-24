@@ -624,11 +624,13 @@ A generic function keeps its type parameters with no bound (R3-001, R4-002). Eac
 | `cn_p<i>_copy` | `(T) -> T` | `::cn_copy_X`; `::cnSame` for a plain type, a shared type and an `extern type` (VAL3) |
 | `cn_p<i>_eq` | `(T, T) -> Boolean` | `::cn_eq_X`; for `float` `::cnEqFloat`, for `f32` `::cnEqF32`; for every other type of the prelude with `==` `::cnEqSame` |
 | `cn_p<i>_cmp` | `(T, T) -> Long` | `::cn_cmp_X`; `::cnFloatCompare`, `::cnF32Compare`, `::cnStrCompare`, and `::cnCmpSame` for `bool`, `char` and the whole-number types |
-| `cn_p<i>_show` | `(StringBuilder, T) -> Unit` | `::cn_show_X_into`; `::cnShowInt`, `::cnShowFloat`, `::cnShowBool`, `::cnShowChar`, `::cnShowString` and the functions of sections 12.2 to 12.4 for the other prelude types |
-| `cn_p<i>_inner` | `(StringBuilder, T) -> Unit` | `::cn_inner_X_into` when `X` has an `Inner` item; `::cnShowStringInner` for `string`, `::cnShowCharInner` for `char`; for every other type, the function passed for `cn_p<i>_show` |
+| `cn_p<i>_show` | `(T) -> String` | `::cn_show_X`; `::cnShowPlain` for `bool` and the whole-number types, `::cnShowFloat`, `::cnShowF32`, `::cnShowChar`, and `::cnSame` for `string`; the functions of sections 12.2 to 12.4 for the other prelude types |
+| `cn_p<i>_inner` | `(T) -> String` | `::cn_inner_X`; `::cnQuote` for `string`, `::cnQuoteChar` for `char`; for every other type of the prelude, the function passed for `cn_p<i>_show` |
 | `cn_p<i>_jsonw` | `(CnJsonWriter, T) -> Unit` | `::cn_jsonw_X`, or the runtime writer of the prelude type |
 | `cn_p<i>_jsonr` | `(CnJsonReader) -> T` | `::cn_jsonr_X`, or the runtime reader of the prelude type |
 | `cn_p<i>_list` | `() -> MutableList<T>` | `{ ArrayList() }`; with the speed form, the list class of section 15.4 for a primitive element: `::CnLongList` |
+
+A module of Canoa may write a lambda with the same text in place of a runtime function of this table. The runtime functions are there for native callers of a generic `public` function (FFI9). So the part `show` of section 12.1 is written when a module of the build unit has such a function, and the list classes of section 15.4 are written with it when `options.primitive_lists` is on. A native caller may pass `{ ArrayList() }` as the list factory for every type. For a type of `../toolchain/ir.md`, section 8.1, rule 4 (`Error`, `Bytes`), it passes a lambda. (CD-kotlin-41)
 
 The list factory exists only where `../toolchain/ir.md`, section 8.5, rule 3, puts it: for every type parameter when `options.primitive_lists` is on, and for a `public` generic function and a generic `extern fn` also when it is off. In the plain form a private or `export` generic function has no list factory, and the empty literal of a type that holds a type parameter is `ArrayList<T>()`.
 
@@ -1751,7 +1753,7 @@ fun <T> cn_copy_Box(x: Box<T>, cn_p0_copy: (T) -> T): Box<T> {
 
 A `Box<T>` whose `T` is `Equatable` has `cn_eq_Box(a: Box<T>, b: Box<T>, cn_p0_eq: (T, T) -> Boolean)`, with the order of section 5.6 when it has more than one. The class `Box` has no `equals` (section 5.1, rule 1).
 
-The inner text of a field whose type is a type parameter is a call of the hidden `cn_p<i>_inner` (`../toolchain/ir.md`, section 8.3.3). The text item of `Box<T>` calls only that function, so it takes only `cn_p0_inner`, of type `(StringBuilder, T) -> Unit`. `print(Box<string> { value: "a" })` calls `cn_show_Box_into(cn_o, b, ::cnShowStringInner)` and prints `{ value: "a" }` (STR7).
+The inner text of a field whose type is a type parameter is a call of the hidden `cn_p<i>_inner` (`../toolchain/ir.md`, section 8.3.3). The text item of `Box<T>` calls only that function, and it takes both text functions (section 5.6). `print(Box<string> { value: "a" })` passes `cnTestQuote` as the inner text and prints `{ value: "a" }` (STR7).
 
 ### 6.7 Derived functions in the runtime
 
@@ -2537,7 +2539,7 @@ The runtime is the file `<out>/cn_rt.kt` and, when a printed file names one of i
 | `tuple` | `core` | a tuple type (section 4) |
 | `num` | `core` | an operation, a conversion or a text of a number of section 8; `int.parse`, `float.parse`, `toFixed`; an element access with `cnIndex` |
 | `text` | `num`, `tuple`; also `list` by rule 6 | the quoted text of a `string` or a `char` (`cnQuote`, `cnCharText`); a function of `string`, of `Bytes` or `join` of section 13 that is not native; the copy of a `TextWriter` |
-| `show` | `num`, `text` | a function of the plain types of section 5.6 as a hidden argument or in a form of section 13: `cnShowInt` to `cnShowString`, `cnShowStringInner`, `cnShowCharInner`, `cnEqFloat`, `cnEqF32`, `cnEqSame`, `cnCmpSame` |
+| `show` | `num`, `text` | a generic `public` function (section 5.6, CD-kotlin-41): `cnSame`, `cnEqSame`, `cnEqFloat`, `cnEqF32`, `cnCmpSame`, `cnFloatCompare`, `cnF32Compare`, `cnShowPlain`, `cnShowFloat`, `cnShowF32`, `cnShowChar`, `cnQuote`, `cnQuoteChar` |
 | `error` | `core` | the type `Error` |
 | `entry` | `num` | a `public` function or type, the member `cnIn()` (section 5.10), an `extern fn` with `Result` (section 5.8) |
 | `array` | `num`, `tuple` | an array function of section 13 that is not native |
@@ -3134,9 +3136,10 @@ A result that would hold more than 2^31 - 1 UTF-16 units throws `OutOfMemoryErro
 
 | Item | Signature |
 | --- | --- |
-| text | `cnShowInt(out: StringBuilder, x: Long)`, `cnShowFloat(out: StringBuilder, x: Double)`, `cnShowBool(out: StringBuilder, x: Boolean)`, `cnShowChar(out: StringBuilder, x: Int)`, `cnShowString(out: StringBuilder, x: String)`; the inner texts `cnShowStringInner(out: StringBuilder, x: String)`, which appends `cnQuote(x)`, and `cnShowCharInner(out: StringBuilder, x: Int)`, which appends `cnQuote(cnCharText(x))` |
+| text | `cnShowPlain(x: Any): String` for `bool` and the whole-number types, `cnShowFloat(x: Double): String`, `cnShowF32(x: Float): String`, `cnShowChar(x: Int): String`; the inner texts `cnQuote(x: String): String` and `cnQuoteChar(x: Int): String` |
 | equality | `cnEqFloat(a: Double, b: Double): Boolean`, `cnEqF32(a: Float, b: Float): Boolean`, `fun <T> cnEqSame(a: T, b: T): Boolean` |
-| order | `cnCmpSame(a: T, b: T): Long`, one overload for each `T` of `Long`, `Int`, `Short`, `Byte`, `Boolean`, `ULong`, `UInt`, `UShort`, `UByte` |
+| copy | `fun <T> cnSame(x: T): T` |
+| order | `fun <T : Comparable<T>> cnCmpSame(a: T, b: T): Long` for `bool`, `char` and the whole-number types, `cnFloatCompare(a: Double, b: Double): Long`, `cnF32Compare(a: Float, b: Float): Long`, and `cnStrCompare` of the part `text` |
 
 `cnEqFloat` and `cnEqF32` compare on the static types `Double` and `Float`, so they are IEEE equality (VAL10). `cnEqSame` is `a == b` for the types whose Kotlin `equals` is Canoa `==`: `bool`, `char`, `string`, the whole-number types, and an enum without payload.
 
@@ -4830,6 +4833,7 @@ Each row is a rule that closes a gap of the decisions and the foundation chapter
 | CD-kotlin-38 | A temporary whose first value has a list class has that class. | As a `MutableList<Long>` it boxed each element of a loop: tree-leaves took 1.44 times the time of the hand-written program, and 0.86 with the class. | 15.4 |
 | CD-kotlin-39 | A module calls an imported name that is a hard keyword of Kotlin `cn_u_<name>`, by an import with `as`. | kotlinc accepts an alias in backticks and then does not find it; without `as` two imports could have one name. | 3.4 |
 | CD-kotlin-40 | An append to a string of module state writes into a buffer of its cell, and the next read stores the text. | A Kotlin string never changes, so `n` appends to a top-level `let` built the whole text `n` times. | 5.7 |
+| CD-kotlin-41 | The runtime on disk holds the hidden functions of the plain types when the build unit has a generic `public` function, and the text functions give a `String`. | Only a native caller names them, so the rule "written when a module names it" left them out, and no Kotlin host could call such a function by the table of section 5.6. | 5.6, 12.1 |
 
 ## 18. Problems in the decisions and chapters
 

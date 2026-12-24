@@ -2884,3 +2884,36 @@ class CnULongList private constructor(@JvmField var a: LongArray, @JvmField var 
 }
 
 // endregion
+
+// region show
+// What a native caller of a generic `public` function passes for a type with no derived item (section 5.6).
+
+fun <T> cnSame(x: T): T = x
+
+fun <T> cnEqSame(a: T, b: T): Boolean = a == b
+
+/** IEEE equality (VAL10). */
+fun cnEqFloat(a: Double, b: Double): Boolean = a == b
+
+fun cnEqF32(a: Float, b: Float): Boolean = a == b
+
+fun <T : Comparable<T>> cnCmpSame(a: T, b: T): Long = a.compareTo(b).toLong()
+
+/** NaN equals NaN and stands after every other number. */
+fun cnFloatCompare(a: Double, b: Double): Long =
+    if (a < b) -1L else if (a > b) 1L else if (a == b) 0L else if (a == a) -1L else if (b == b) 1L else 0L
+
+fun cnF32Compare(a: Float, b: Float): Long = cnFloatCompare(a.toDouble(), b.toDouble())
+
+fun cnShowPlain(x: Any): String = x.toString()
+
+fun cnShowFloat(x: Double): String = cnFloatText(x)
+
+fun cnShowF32(x: Float): String = cnFloatText(x.toDouble())
+
+fun cnShowChar(x: Int): String = String(Character.toChars(x))
+
+fun cnQuote(x: String): String = cnTestQuote(x)
+
+fun cnQuoteChar(x: Int): String = cnTestQuote(cnShowChar(x))
+// endregion

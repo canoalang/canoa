@@ -1,0 +1,6 @@
+import { load } from "./api"
+extern fn calls(): string
+export fn main() {
+  print(load("xa"))
+  print(calls())
+}

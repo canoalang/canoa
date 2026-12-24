@@ -29,11 +29,14 @@ pub(crate) const JSON: u128 = 1 << 6;
 pub(crate) const HTTP: u128 = 1 << 7;
 /// The list classes of the speed form of TGT5 (`targets/kotlin.md`, section 12.5).
 pub(crate) const LIST: u128 = 1 << 8;
+/// What a native caller of a generic `public` function passes for the types with no derived item (section 5.6), with the
+/// parts that these functions call.
+const HIDDEN: u128 = 1 << 9 | FLOAT | STR | CELL;
 /// The second runtime file `cn_rt_async.kt`, which needs `kotlinx-coroutines-core`.
 pub const ASYNC: u128 = 1 << 5;
 
 /// Each part of the runtime that a module may need: its region and its bit in `RuntimeNeeds`.
-const PARTS: [(&str, u128); 8] = [
+const PARTS: [(&str, u128); 9] = [
     ("entry", ENTRY),
     ("int", INT),
     ("float", FLOAT),
@@ -42,6 +45,7 @@ const PARTS: [(&str, u128); 8] = [
     ("json", JSON),
     ("http", HTTP),
     ("list", LIST),
+    ("show", 1 << 9),
 ];
 
 /// Step 6, the second part: prints one legalized module. Cannot fail.
@@ -52,13 +56,18 @@ pub fn emit(ir: &FileIr, options: &EmitOptions) -> Output {
         "CN0001: the Kotlin printer got an IR that `legalize` did not prepare for Kotlin"
     );
     let (file, needs) = printer::print_module(ir, options);
+    let hidden = match (ir.has_generic_api(), ir.options.primitive_lists) {
+        (true, true) => HIDDEN | LIST,
+        (true, false) => HIDDEN,
+        (false, _) => 0,
+    };
     let meta = ModuleMeta {
         json_shapes: Vec::new(),
         spawns: ir.spawns,
         primitive_lists: ir.options.primitive_lists,
         module: ir.module.clone(),
         source: ir.source.file.clone(),
-        needs: RuntimeNeeds(needs),
+        needs: RuntimeNeeds(needs | hidden),
         shapes: ir.shape_names(),
         has_main: ir
             .items

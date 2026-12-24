@@ -1,0 +1,18 @@
+1
+{ name: "a", tags: ["x"] }
+{ name: "a", tags: ["x"] } [{ name: "a", tags: ["x", "y"] }, { name: "a", tags: ["x"] }]
+{ name: "b", tags: ["x"] }
+true
+1 -1
+1
+Named("s") [Named("s"), Empty]
+k2 l1
+9 b
+NaN true
+9 a ["b"]
+b
+s ["t"]
+{ x: 1, y: 2 } 5 1 [[{ x: 1, y: 2 }, 5], [{ x: 1, y: 2 }, 4]]
+n1 n2
+1 { name: "a", tags: ["x", "z"] } null
+0
