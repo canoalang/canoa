@@ -112,9 +112,37 @@ fn a_quoted_text_goes_into_the_buffer() {
         "import * as html from \"std:html\"\nimport * as json from \"std:json\"\nexport type Item = { name: string }\nexport fn row(name: string): string {\n  return `<li>${html.escape(name)}</li>`\n}\nexport fn encoded(item: Item): string {\n  return json.encode(item)\n}\n",
     );
     has(&text, "html_escape_to(&mut cn_s1, name)");
-    has(&text, "json_quote_to(cn_a0, &cn_a1.name)");
+    has(&text, "json_escape_to(cn_a0, &cn_a1.name)");
     assert!(
         !text.contains("html_escape(") && !text.contains("json_quote("),
+        "{text}"
+    );
+}
+
+/// The quotes stand in the constant text, the buffer has the size of the last text, and a map is walked in place.
+#[test]
+fn json_text_is_written_in_place() {
+    let text = rust(
+        "import * as json from \"std:json\"\nexport type Item = { id: int, name: string, sizes: Map<string, int> }\nexport fn encoded(item: Item): string {\n  return json.encode(item)\n}\n",
+    );
+    has(&text, r#"cn_a0.push_str(",\"name\":\"");"#);
+    has(&text, r#"cn_a0.push_str("\",\"sizes\":");"#);
+    has(&text, "json_buffer(&cn_size)");
+    has(&text, "json_sized(&cn_size, cn_t1)");
+    has(&text, "in (cn_a1).iter()");
+}
+
+/// A `const` never changes, so its accessor gives a view that lives on.
+#[test]
+fn a_const_is_read_in_place() {
+    let text = rust(
+        "type Item = { name: string }\nconst items: Item[] = [{ name: \"a\" }]\nfn read(items: Item[]): int { return items.length }\nfn same<T>(value: T): T { return value }\nexport fn main() {\n  const first = items[0]\n  print(read(items))\n  print(same(items).length)\n  print(items.map((item) => item.name + first.name))\n}\n",
+    );
+    has(&text, "read(cn_get_items().as_slice())");
+    has(&text, "same::<::std::vec::Vec<Item>>(cn_get_items())");
+    has(&text, "let first: &Item = &cn_get_items()[");
+    assert!(
+        !text.contains("cn_get_items().as_slice().to_vec()"),
         "{text}"
     );
 }

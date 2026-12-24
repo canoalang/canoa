@@ -297,7 +297,7 @@ The printer writes the made names of the IR (`../toolchain/ir.md`, section 12.5)
 | body of a `public` function | `cn_b_<name>` |
 | check line, host wrapper | `cn_check_<name>`, `cn_x_<name>` |
 | start function | `cn_main` |
-| names that a printed form adds in its own scope | `cn_v`, `cn_o`, `cn_e`, `cn_k`, `cn_a`, `cn_a<i>`, `cn_f<i>` |
+| names that a printed form adds in its own scope | `cn_v`, `cn_o`, `cn_e`, `cn_k`, `cn_a`, `cn_a<i>`, `cn_f<i>`, `cn_size` (section 6.4) |
 
 `cn_a<i>` also names the arguments that the cell rule of section 7.5 evaluates first, inside the block of that form (CD-rust-6).
 
@@ -1550,7 +1550,7 @@ The order of the variants decides `cn_cmp_Shape` first; equal variants compare t
 
 ### 6.4 JSON codecs and null tests
 
-1. **The writer.** `cn_jsonw(&self, w: &mut cn_rt::CnJsonWriter)` writes the value. A field of a type parameter or of a prelude type calls the trait in path form: `cn_rt::CnJson::cn_jsonw(&x.f, w)`.
+1. **The writer.** `cn_jsonw(&self, w: &mut cn_rt::CnJsonWriter)` writes the value. A field of a type parameter or of a prelude type calls the trait in path form: `cn_rt::CnJson::cn_jsonw(&x.f, w)`. The function that makes the text of a type keeps the size of its last text for its thread, and `cn_rt::json_buffer(&cn_size)` asks for a buffer of that size and an eighth more: one allocation in place of one for each doubling (CD-rust-37). `cn_rt::json_sized(&cn_size, text)` gives back the part of a buffer that a much shorter text leaves empty. A map and a set are written from the collection itself, with no list of their entries.
 2. **The reader.** `cn_jsonr(r: &mut cn_rt::CnJsonReader<'_>) -> Self` reads one value. `CnJsonReader` borrows the text and keeps 8 bytes for each value of it: the first byte of the value, and the value after its parts or the byte after its end. A string with no escape and a number are read from the text itself. On an error it records the first error in `r` and returns a filler value; `cn_rt::json_decode` returns `Err` when `r` holds an error. A field read calls `<T as cn_rt::CnJson>::cn_jsonr(r)`.
 3. **Missing members.** A record reader reads the members in any order into `Option` locals. For a member that is missing, it reads the field type from `r.absent("<f>")`: `<T as cn_rt::CnJson>::cn_jsonr(&mut r.absent("<f>"))`. `absent(name)` is a reader of no value with the path of the member. `read_null()` gives `true` on it, so an optional type (`Option<X>`, also through a type parameter) gives `None`; every other read on it records `missing field` at the path of the member (R4-002). The error moves back into `r` with `r.put_error(e)`.
 4. **An unknown variant.** The enum reader calls `r.find_kind()`. For a `kind` that no variant has, it prints `r.fail_member("kind", &cn_rt::json_unknown(k)); r.skip();` and returns the plain value of the enum as filler (L11).
@@ -1678,7 +1678,7 @@ A template as a value prints a block with the buffer `cn_s<n>` of the IR (`Scrat
 1. The capacity is the length in bytes of the literal parts plus 16 for each hole (`../language/numbers-and-text.md`, section 11.1). Here `#` and ` ` give 2 bytes and the two holes 32, so 34. A `Cond` hole (below) counts as one hole, and the literals inside it are not counted.
 2. A literal part prints `push_str("text")`, also when it has one character (`../language/numbers-and-text.md`, section 11.1). `out` below is the buffer: `&mut cn_s1` for a local buffer, and `cn_out` or `cn_o` for a buffer parameter, which is already a `&mut String`. A method of the buffer takes it as the receiver: `cn_s1.push_str("text")`, `cn_out.push_str("text")`.
 3. A hole prints the part of its type (`../language/numbers-and-text.md`, section 11.1):
-   - `string`: `push_str(&e)`, or `push_str(e)` when `e'` is already a `&str`; `html.escape(s)` and the quoted text of `json.encode`, with a place as `s`, write into `out` themselves: `cn_rt::html_escape_to(out, s)`, `cn_rt::json_quote_to(out, s)`; `char`: `push(e)`; `bool`: `push_str(if e { "true" } else { "false" })`.
+   - `string`: `push_str(&e)`, or `push_str(e)` when `e'` is already a `&str`; `html.escape(s)` and the quoted text of `json.encode`, with a place as `s`, write into `out` themselves: `cn_rt::html_escape_to(out, s)`, `cn_rt::json_quote_to(out, s)`; between other parts the quotes of a JSON text join the constant text next to them, and `cn_rt::json_escape_to(out, s)` writes the rest; `char`: `push(e)`; `bool`: `push_str(if e { "true" } else { "false" })`.
    - `int` and `i64`: `cn_rt::write_int(out, e)`; `i8` to `u32`: `cn_rt::write_int(out, e as i64)`; `u64`: `cn_rt::write_uint(out, e)`; `float`: `cn_rt::write_float(out, e)`; `f32`: `cn_rt::write_float(out, e as f64)`. A cast stands only where the type is not already `i64`, `u64` or `f64`.
    - `T?` where `T` is a number, `bool`, `char` or `string`: `match e { Some(cn_v) => <the hole of cn_v>, None => out.push_str("null") }`.
    - A call of a Canoa `fn` that returns `string`: its append form `cn_f_into(out, args)` (rule 6). `x.toFixed(d)`: `cn_rt::to_fixed(out, x, d)`.
@@ -5002,6 +5002,7 @@ All checks ran with rustc 1.100.1 on x86-64 Linux, with `-D warnings`. The build
 | CD-rust-28 | A list, a map, a tuple, an optional or an unnamed record of functions that take a value of a type parameter is built again where it enters or leaves a generic declaration. An `&` place and a named generic type with such a function in its arguments are the error `rust-generic-function`. | A `T` of a generic declaration is a `&T`, and the actual `int` an `i64`, so the two functions are two Rust types. The conversion costs one closure for each function. In an `&` place it would run at each call and nest the closures; a named type can hold itself, so its conversion has no end. The other three targets have one form for both. | 4.1 |
 | CD-rust-29 | A top-level `let` that is a list of plain elements, whose every use is one access, stands in its thread-local as a `cn_rt::CnList`: the list leaves the cell for the access and goes back at its end. | A `RefCell` in a loop writes its count two times for each access, and each access follows a pointer. | 5.7 |
 | CD-rust-30 | A lazy `const`, of the module or of an `impl`, is read through the `&'static T` of its accessor in every place that takes a view, an alias and a loop included. | A const never changes, so nothing can end the view. Before, an argument cloned the whole value at each call: 8.8 µs for a list of 100 records, now 3 ns. | 5.4, 5.7 |
+| CD-rust-37 | The function that makes the JSON text of a type asks for a buffer of the size of its last text in the thread and an eighth more. The quotes of a text are one constant text with the names and commas next to them. | A buffer that grows by doubling copies the text at each step, and texts of one type often have nearly the same size. The price is one number for each such function and thread. | 6.4, 7.4 |
 
 ## 18. Problems found in decisions and chapters
 

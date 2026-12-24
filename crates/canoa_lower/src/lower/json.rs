@@ -2,7 +2,9 @@
 //! decodes gets one private writer or reader, the same on every target.
 //!
 //! A reader gets the parsed text and the number of a value in it. The runtime keeps the first error.
-use super::equality::{binary, conditional, expr, project, read, returned, variant_test};
+use super::equality::{
+    BOOL, binary, boolean, conditional, expr, project, read, returned, variant_test,
+};
 use super::*;
 use canoa_base::Fixed;
 
@@ -821,15 +823,12 @@ impl Codec<'_, '_> {
             i::Type::Set(element) => {
                 let list = self.array(element);
                 let values = made_call(i::Intrinsic::SetValues, vec![value], list);
-                let values = self.temp(list, Some(values), out);
-                self.write_list(writer, self.read(values), element, out);
+                self.write_list(writer, values, element, out);
             }
             i::Type::Map(key, held) => {
                 let pair = intern(&mut self.ctx.out, i::Type::Tuple(vec![key, held]));
                 let list = self.array(pair);
                 let entries = made_call(i::Intrinsic::MapEntries, vec![value], list);
-                let entries = self.temp(list, Some(entries), out);
-                let entries = self.read(entries);
                 if key == STRING {
                     self.write_members(writer, entries, pair, held, out);
                 } else {
@@ -1018,8 +1017,8 @@ impl Codec<'_, '_> {
         each: impl FnOnce(&mut Self, i::Expr, &mut Vec<i::TemplatePart>, &mut Vec<i::Stmt>),
     ) {
         self.flush(writer, &mut vec![i::TemplatePart::Text(open.into())], out);
-        let length = made_call(i::Intrinsic::ArrayLength, vec![list.clone()], INT);
-        let counter = self.counter();
+        // The entries of a map and the values of a set have no index: a loop takes them with no list of copies.
+        let walked = matches!(list.kind, i::ExprKind::Call(_));
         let mut body = Vec::new();
         let mut comma = Vec::new();
         self.flush(
@@ -1027,16 +1026,43 @@ impl Codec<'_, '_> {
             &mut vec![i::TemplatePart::Text(",".into())],
             &mut comma,
         );
-        body.push(when(
-            binary(i::BinOp::Ne, self.read(counter), literal(0), origin()),
-            comma,
-            Vec::new(),
-        ));
-        let part = self.element(list, counter, element);
+        let (local, part) = if walked {
+            let first = self.temp(BOOL, Some(boolean(true, origin())), out);
+            self.locals[first].changed = true;
+            let started = self.assign(first, boolean(false, origin()));
+            body.push(when(self.read(first), vec![started], comma));
+            self.temps += 1;
+            let name = i::Name::Temp {
+                prefix: i::TempPrefix::T,
+                n: self.temps,
+            };
+            let held = self.local(name, element, i::LocalKind::LoopVar);
+            (held, self.read(held))
+        } else {
+            let counter = self.counter();
+            let later = binary(i::BinOp::Ne, self.read(counter), literal(0), origin());
+            body.push(when(later, comma, Vec::new()));
+            (counter, self.element(list.clone(), counter, element))
+        };
         let mut parts = Vec::new();
         each(self, part, &mut parts, &mut body);
         self.flush(writer, &mut parts, &mut body);
-        out.push(self.range(counter, length, body));
+        out.push(if walked {
+            stmt(
+                i::StmtKind::ForEach {
+                    label: None,
+                    binding: i::LoopBinding::One(local),
+                    over: list,
+                    kind: i::LoopKind::Consume,
+                    body: i::Block { stmts: body },
+                    scratch: i::Scratch::default(),
+                },
+                origin(),
+            )
+        } else {
+            let length = made_call(i::Intrinsic::ArrayLength, vec![list], INT);
+            self.range(local, length, body)
+        });
         self.flush(writer, &mut vec![i::TemplatePart::Text(close.into())], out);
     }
 
