@@ -1315,7 +1315,7 @@ struct PartialResult {
     error: TypeId,
     group: ExprId,
 }
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, PartialEq)]
 struct TypingContext {
     expected: Option<TypeId>,
     partial_result: Option<PartialResult>,
@@ -1374,6 +1374,15 @@ struct Typing {
     local_reads: Vec<Vec<ExprId>>,
     local_of_expr: Vec<Option<LocalId>>,
     record_arguments: Vec<bool>,
+    /// The expressions with a block, a `return` or a `try` outside an inner lambda. Their types can depend on the
+    /// result type around them.
+    exits: Vec<bool>,
+    /// The result of the last walk of each expression: `locals_version` after it, the type and the type before the
+    /// conversion.
+    walked: Vec<Option<(usize, TypeId, TypeId)>>,
+    /// Counts the times that a local with a type got another type.
+    locals_version: usize,
+    typed_locals: Vec<bool>,
     pending: std::collections::VecDeque<usize>,
     queued: Vec<bool>,
     /// How often the type of each node changed (see [`Typing::changed`]).
@@ -1391,11 +1400,18 @@ impl Typing {
     fn new(body: &Body) -> Self {
         let nodes = body.exprs.len() + body.stmts.len();
         let mut record_arguments = vec![false; body.exprs.len()];
+        let mut exits = vec![false; body.exprs.len()];
         for (id, expression) in body.exprs.iter() {
             record_arguments[id.index()] = matches!(expression, Expr::Record(_))
                 || narrow::expression_children(expression)
                     .into_iter()
                     .any(|child| record_arguments[child.index()]);
+            exits[id.index()] = match expression {
+                Expr::Block(_) | Expr::Return(_) | Expr::Try(_) => true,
+                Expr::Lambda { .. } => false,
+                _ => (narrow::expression_children(expression).into_iter())
+                    .any(|child| exits[child.index()]),
+            };
         }
         Self {
             contexts: vec![TypingContext::default(); nodes],
@@ -1405,6 +1421,10 @@ impl Typing {
             local_reads: vec![Vec::new(); body.locals.len()],
             local_of_expr: vec![None; body.exprs.len()],
             record_arguments,
+            exits,
+            walked: vec![None; body.exprs.len()],
+            locals_version: 0,
+            typed_locals: vec![false; body.locals.len()],
             pending: std::collections::VecDeque::new(),
             queued: vec![false; nodes],
             changes: vec![0; nodes],
@@ -1914,16 +1934,31 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             }
             return self.out.exprs[id];
         }
+        let before = *context;
         context.expected = expected;
         context.callee = self.callee;
         context.assignment = self.assignment;
         context.called_for = self.called_for;
         context.suppressed = self.diagnostics.suppressed;
+        // A call types an argument again when it knows more. A part of it that gets nothing new keeps its types: without
+        // this, each level of nested calls doubles the work.
+        if *context == before
+            && context.partial_result.is_none()
+            && !self.typing.exits[slot]
+            && let Some((version, ty, uncoerced)) = self.typing.walked[slot]
+            && version == self.typing.locals_version
+            && !matches!(self.table.values[ty], TypeData::Void)
+        {
+            self.out.exprs[id] = ty;
+            self.out.uncoerced[id] = uncoerced;
+            return ty;
+        }
         if matches!(self.body.exprs[id], Expr::Break(_) | Expr::Continue(_)) {
             self.typing.loops.insert(slot, self.loops.clone());
         }
         let previous = self.enter_typing(TypingNode::Expr(id));
         let ty = self.expr_inner(id, expected);
+        self.typing.walked[slot] = Some((self.typing.locals_version, ty, self.out.uncoerced[id]));
         self.typing.finish(slot);
         self.diagnostics.current = previous;
         ty
@@ -6788,7 +6823,11 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         if self.out.locals[local] != ty {
             self.out.locals[local] = ty;
             self.typing.local_changed(local);
+            if self.typing.typed_locals[local.index()] {
+                self.typing.locals_version += 1;
+            }
         }
+        self.typing.typed_locals[local.index()] = true;
     }
     fn bind(&mut self, pat: PatId, mut ty: TypeId, mutable: Option<bool>) {
         // A pattern with a syntax error, such as `[first, ...rest]`, has its own diagnostic.
