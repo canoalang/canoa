@@ -8796,8 +8796,29 @@ impl<'a, 'b> Function<'a, 'b> {
                         return;
                     }
                     if !in_place {
+                        // `m.entries()` in the head walks the entries as `m` does.
+                        let (source, listing) = match source.kind {
+                            i::ExprKind::Call(mut call) if matches!(call.callee, i::Callee::Intrinsic(key) if i::is_listing(key)) =>
+                            {
+                                let Some(i::Arg::Value(map)) = call.args.pop() else {
+                                    unreachable!("the receiver of a listing")
+                                };
+                                (map, Some((call.callee, source.ty)))
+                            }
+                            _ => (source, None),
+                        };
                         let source = self.typed_source(source, out);
                         let source = match self.ctx.out.types[source.ty] {
+                            _ if let Some((listing, ty)) = listing => i::Expr {
+                                kind: i::ExprKind::call(call(
+                                    listing,
+                                    vec![i::Arg::Value(source)],
+                                    false,
+                                    false,
+                                )),
+                                ty,
+                                origin: i::Origin::Made(origin_span(origin)),
+                            },
                             i::Type::Map(k, v) => {
                                 let pair = self.primitive(i::Type::Tuple(vec![k, v]));
                                 let entries_ty = self.primitive(i::Type::Array(pair));

@@ -1815,8 +1815,7 @@ tuple_hash_key!(A 0, B 1, C 2, D 3, E 4, F 5);
 
 #[derive(Clone, Debug)]
 struct MapSlot<K, V> {
-    key: K,
-    value: V,
+    entry: (K, V),
     prev: Option<usize>,
     next: Option<usize>,
     hash: u64,
@@ -1863,7 +1862,7 @@ impl<K: CnHashKey, V> CnMap<K, V> {
         let bucket = self.buckets.get(&hash)?;
         for &idx in bucket {
             if let Some(slot) = &self.slots[idx]
-                && slot.key.cn_key_eq(key)
+                && slot.entry.0.cn_key_eq(key)
             {
                 return Some(idx);
             }
@@ -1890,20 +1889,20 @@ impl<K: CnHashKey, V> CnMap<K, V> {
     /// `m.get(k)` where a reference is enough (VAL4).
     pub fn view(&self, key: &K) -> Option<&V> {
         let idx = self.find_slot(key, Self::key_hash(key))?;
-        self.slots[idx].as_ref().map(|slot| &slot.value)
+        self.slots[idx].as_ref().map(|slot| &slot.entry.1)
     }
 
     /// `m.get(k)!` as a place that changes (TYP5).
     pub fn get_mut(&mut self, key: &K) -> Option<&mut V> {
         let idx = self.find_slot(key, Self::key_hash(key))?;
-        self.slots[idx].as_mut().map(|slot| &mut slot.value)
+        self.slots[idx].as_mut().map(|slot| &mut slot.entry.1)
     }
 
     pub fn set(&mut self, key: K, value: V) {
         let hash = Self::key_hash(&key);
         if let Some(idx) = self.find_slot(&key, hash) {
             if let Some(slot) = &mut self.slots[idx] {
-                slot.value = value;
+                slot.entry.1 = value;
             }
             return;
         }
@@ -1928,8 +1927,7 @@ impl<K: CnHashKey, V> CnMap<K, V> {
         grow(self.len + 1);
         let prev = self.tail;
         let slot = MapSlot {
-            key,
-            value,
+            entry: (key, value),
             prev,
             next: None,
             hash,
@@ -2013,7 +2011,7 @@ impl<K: CnHashKey + Clone, V: Clone> CnEntry<'_, '_, K, V> {
 
     pub fn view(&self) -> Option<&V> {
         let slot = self.map.slots[self.found?].as_ref()?;
-        Some(&slot.value)
+        Some(&slot.entry.1)
     }
 
     /// Stores the value; clones the key only when it is new.
@@ -2021,7 +2019,7 @@ impl<K: CnHashKey + Clone, V: Clone> CnEntry<'_, '_, K, V> {
         match self.found {
             Some(idx) => {
                 if let Some(slot) = &mut self.map.slots[idx] {
-                    slot.value = value;
+                    slot.entry.1 = value;
                 }
             }
             None => self.map.insert(self.key.clone(), value, self.hash),
@@ -2029,38 +2027,60 @@ impl<K: CnHashKey + Clone, V: Clone> CnEntry<'_, '_, K, V> {
     }
 }
 
+/// The entries of a map in their order, for a loop that nothing in its body changes. It has no `Drop`, so a round
+/// that leaves the loop can change the map.
+pub struct CnEntries<'a, K, V> {
+    slots: &'a [Option<MapSlot<K, V>>],
+    next: Option<usize>,
+}
+
+impl<'a, K, V> Iterator for CnEntries<'a, K, V> {
+    type Item = &'a (K, V);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let slot = self.slots[self.next?].as_ref()?;
+        self.next = slot.next;
+        Some(&slot.entry)
+    }
+}
+
+/// One part of each entry.
+pub type CnParts<'a, K, V, T> = std::iter::Map<CnEntries<'a, K, V>, fn(&(K, V)) -> &T>;
+
+impl<K, V> CnMap<K, V> {
+    pub fn iter(&self) -> CnEntries<'_, K, V> {
+        CnEntries {
+            slots: &self.slots,
+            next: self.head,
+        }
+    }
+
+    pub fn iter_keys(&self) -> CnParts<'_, K, V, K> {
+        self.iter().map(|entry| &entry.0)
+    }
+
+    pub fn iter_values(&self) -> CnParts<'_, K, V, V> {
+        self.iter().map(|entry| &entry.1)
+    }
+
+    fn list<T: Clone>(&self, parts: CnParts<'_, K, V, T>) -> Vec<T> {
+        let mut out = Vec::with_capacity(self.len);
+        out.extend(parts.cloned());
+        out
+    }
+}
+
 impl<K: Clone, V: Clone> CnMap<K, V> {
     pub fn keys(&self) -> Vec<K> {
-        let mut out = Vec::with_capacity(self.len);
-        let mut cur = self.head;
-        while let Some(idx) = cur {
-            let slot = self.slots[idx].as_ref().unwrap();
-            out.push(slot.key.clone());
-            cur = slot.next;
-        }
-        out
+        self.list(self.iter_keys())
     }
 
     pub fn values(&self) -> Vec<V> {
-        let mut out = Vec::with_capacity(self.len);
-        let mut cur = self.head;
-        while let Some(idx) = cur {
-            let slot = self.slots[idx].as_ref().unwrap();
-            out.push(slot.value.clone());
-            cur = slot.next;
-        }
-        out
+        self.list(self.iter_values())
     }
 
     pub fn entries(&self) -> Vec<(K, V)> {
-        let mut out = Vec::with_capacity(self.len);
-        let mut cur = self.head;
-        while let Some(idx) = cur {
-            let slot = self.slots[idx].as_ref().unwrap();
-            out.push((slot.key.clone(), slot.value.clone()));
-            cur = slot.next;
-        }
-        out
+        self.list(self.iter().map(|entry| entry))
     }
 }
 
@@ -2105,6 +2125,12 @@ impl<T: CnHashKey> CnSet<T> {
     }
 }
 
+impl<T> CnSet<T> {
+    pub fn iter(&self) -> CnParts<'_, T, (), T> {
+        self.inner.iter_keys()
+    }
+}
+
 impl<T: Clone> CnSet<T> {
     pub fn values(&self) -> Vec<T> {
         self.inner.keys()
@@ -2117,9 +2143,9 @@ impl<K: CnHashKey, V: PartialEq> PartialEq for CnMap<K, V> {
         self.len == other.len
             && self.slots.iter().flatten().all(|slot| {
                 other
-                    .find_slot(&slot.key, slot.hash)
+                    .find_slot(&slot.entry.0, slot.hash)
                     .and_then(|index| other.slots[index].as_ref())
-                    .is_some_and(|found| found.value == slot.value)
+                    .is_some_and(|found| found.entry.1 == slot.entry.1)
             })
     }
 }
@@ -2129,9 +2155,9 @@ impl<K: CnShow, V: CnShow> CnShow for CnMap<K, V> {
         let mut next = self.head;
         while let Some(slot) = next.and_then(|index| self.slots[index].as_ref()) {
             out.push_str(if slot.prev.is_some() { ", " } else { " " });
-            slot.key.cn_inner(out);
+            slot.entry.0.cn_inner(out);
             out.push_str(": ");
-            slot.value.cn_inner(out);
+            slot.entry.1.cn_inner(out);
             next = slot.next;
         }
         out.push_str(if self.head.is_some() { " }" } else { "}" });

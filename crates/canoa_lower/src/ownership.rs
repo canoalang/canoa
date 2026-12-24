@@ -147,6 +147,8 @@ struct Plan {
     indexed: FxHashSet<LocalId>,
     /// The loops that read the elements in place.
     views: FxHashSet<*const Stmt>,
+    /// The locals that hold a listing which its loop walks in place, with the listing once its statement is reached.
+    walks: FxHashMap<LocalId, Option<Expr>>,
     binds: FxHashMap<LocalId, BindMark>,
     /// The subjects whose value an arm takes over.
     consumed: FxHashSet<*const Expr>,
@@ -217,6 +219,17 @@ impl<'a> Pass<'a> {
                     node,
                 } => self.consume(&mut graph, call, receiver, node),
                 Choice::Waited { call, node } => self.waited(&mut graph, call, node),
+                Choice::Walked {
+                    statement,
+                    map,
+                    held,
+                    variable,
+                    nodes,
+                } => self.walked(&mut graph, statement, map, held, variable, nodes),
+                Choice::Listed {
+                    variable: (variable, round),
+                    ..
+                } if graph.in_walk(&graph.resolve(&Path::local(variable)), round) => {}
                 Choice::Listed {
                     call,
                     node,
@@ -364,6 +377,9 @@ impl<'a> Pass<'a> {
         path: &Path,
         kind: Kind,
     ) -> bool {
+        if self.held_entry(graph, root, path, declared) {
+            return true;
+        }
         if let Kind::Shared(Shared::Cell(_)) = kind {
             return false;
         }
@@ -383,6 +399,15 @@ impl<'a> Pass<'a> {
             self.guarded.insert(local);
         }
         true
+    }
+
+    /// Whether `path`, whose text starts at the name `root`, is in an entry that a loop around `node` holds.
+    fn held_entry(&self, graph: &Graph<'_>, root: Root, path: &Path, node: NodeId) -> bool {
+        let text = match root {
+            Root::Local(local) => self.forwarded.get(&local).copied().unwrap_or(root),
+            Root::State(_) => root,
+        };
+        !self.hidden(text) && graph.in_walk(path, node)
     }
 
     fn kind(&self, root: Root) -> Kind {
@@ -1065,6 +1090,38 @@ impl<'a> Pass<'a> {
         );
     }
 
+    /// A loop over a map or a set that nothing changes, moves or can reach before the loop ends walks it in place, and
+    /// each name of an entry is another name of its place (section 9.8).
+    fn walked(
+        &mut self,
+        graph: &mut Graph<'_>,
+        statement: &Stmt,
+        map: &Place,
+        held: Option<(LocalId, NodeId)>,
+        variable: LocalId,
+        nodes: std::ops::Range<NodeId>,
+    ) {
+        let path = graph.resolve(&Path::of(map));
+        let shared = self.kind(path.root).shared();
+        let range = match held {
+            Some((held, declared)) if shared == Shared::No => graph.range(held, declared),
+            // Rust holds the borrow of a shared map to the end of the loop, also in a round that leaves it.
+            _ => vec![Live {
+                nodes: nodes.clone(),
+                last: None,
+            }],
+        };
+        if graph.unstable(&path, shared, &range).is_some() {
+            return;
+        }
+        if let Some((held, _)) = held {
+            graph.view(held, path.clone());
+            self.plan.walks.insert(held, None);
+        }
+        graph.enter(variable, path, nodes);
+        self.plan.views.insert(statement);
+    }
+
     /// A loop over a map walks a listing that names the values of the map, so it copies them when one may change in
     /// place before the loop ends (section 9.8).
     fn listed(
@@ -1170,7 +1227,7 @@ impl<'a> Pass<'a> {
         let whole = graph.resolve(&Path::of(place));
         let kind = self.part(graph, whole.root, subject.ty);
         // The subject may be a name of a shared place: its root decides.
-        let hidden = self.hidden(place.root) || self.hidden(whole.root);
+        let shared = self.hidden(place.root) || self.hidden(whole.root);
         for (pattern, node) in arms {
             let mut names = Vec::new();
             bindings(pattern, &mut Vec::new(), &mut names);
@@ -1202,6 +1259,7 @@ impl<'a> Pass<'a> {
                 let ty = self.locals[local].ty;
                 let path = whole.clone().with(segs);
                 let range = graph.range(local, *node);
+                let hidden = shared && !self.held_entry(graph, place.root, &path, *node);
                 let mark = match graph.unstable(&path, kind.shared(), &range) {
                     None if !graph.changed[local.index()] && !hidden => BindMark::View,
                     unstable => {
@@ -1281,6 +1339,11 @@ impl Apply<'_> {
         }
         let mut stmts = Vec::with_capacity(block.stmts.len());
         for (mut statement, copy) in std::mem::take(&mut block.stmts).into_iter().zip(copies) {
+            if let StmtKind::Let { local, .. } = &statement.kind
+                && self.plan.walks.contains_key(local)
+            {
+                continue;
+            }
             if let StmtKind::Let { local, init } = &mut statement.kind
                 && self.plan.forwards.contains_key(local)
             {
@@ -1366,13 +1429,23 @@ impl Apply<'_> {
                 {
                     *place = Some(source.clone());
                 }
+                if let Some(listing) = self.plan.walks.get_mut(local) {
+                    *listing = Some(init.clone());
+                }
                 if self.plan.borrowed.contains(local) {
                     self.locals[*local].repr = LocalRepr::View;
                 }
             }
-            StmtKind::ForEach { kind, body, .. } => {
+            StmtKind::ForEach {
+                over, kind, body, ..
+            } => {
                 if view {
                     *kind = LoopKind::View;
+                }
+                if let Some(held) = over.whole_local()
+                    && let Some(listing) = self.plan.walks.get_mut(&held)
+                {
+                    *over = listing.take().expect("a loop comes after its listing");
                 }
                 self.block(body);
             }

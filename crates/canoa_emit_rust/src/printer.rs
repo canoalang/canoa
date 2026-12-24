@@ -2999,6 +2999,17 @@ impl<'a> Body<'a> {
                     };
                     w.text(&self.place_mode(place, true));
                     w.text(".iter_mut()");
+                } else if *kind == canoa_ir::LoopKind::View
+                    && let ExprKind::Call(listing) = &over.kind
+                    && let Callee::Intrinsic(key) = listing.callee
+                {
+                    w.text("(");
+                    self.expr(w, arg(listing, 0), At::Any, Want::View);
+                    w.text(match key {
+                        Intrinsic::MapKeys => ").iter_keys()",
+                        Intrinsic::MapValues => ").iter_values()",
+                        _ => ").iter()",
+                    });
                 } else if *kind == canoa_ir::LoopKind::View {
                     self.expr(w, over, At::Operand, Want::Natural);
                     // A `Vec<&str>` of `split` gives its parts, not references to them (row 131).
@@ -7107,6 +7118,8 @@ fn may_borrow(stmt: &Stmt) -> bool {
         | StmtKind::Return(_)
         | StmtKind::If { .. }
         | StmtKind::While { .. } => true,
+        // The body cannot change what the loop walks (section 7.1).
+        StmtKind::ForEach { over, kind, .. } => *kind == canoa_ir::LoopKind::View && over.is_walk(),
         _ => false,
     };
     let mut state = None;
