@@ -3346,6 +3346,15 @@ impl<'a> Body<'a> {
         }
     }
 
+    /// The same for a local that function values share.
+    fn viewed_cell(&self, e: &Expr, want: Want) -> bool {
+        matches!(&e.kind, ExprKind::Use { place, how: Use::Read } if matches!(place.root, Root::Local(_))
+            && matches!(place.steps[..], [canoa_ir::Step::Cell]))
+            && matches!(want, Want::View | Want::AsStr)
+            && self.borrows.get()
+            && self.m.ir.classes[e.ty] != canoa_ir::TypeClass::Plain
+    }
+
     /// A value that its context does not take: a binding gives the borrow of its cell, not a copy.
     fn unowned(&self, w: &mut CodeWriter, e: &Expr, at: At) {
         match self.viewed_state(e, Want::View) {
@@ -3452,7 +3461,14 @@ impl<'a> Body<'a> {
                 canoa_ir::Step::Cell => {
                     text = if mutable {
                         format!("(*{text}.borrow_mut())")
-                    } else if self.views_state(place) {
+                    } else if self.views_state(place)
+                        || self.borrows.get()
+                            && place.steps.len() > 1
+                            && self.m.ir.classes
+                                [self.m.ir.projected_type(ty, std::slice::from_ref(step))]
+                                != canoa_ir::TypeClass::Plain
+                    {
+                        // Rule 2 of section 7.5, as for a binding of the module.
                         format!("(*{text}.borrow())")
                     } else {
                         format!("{}(&{text})", self.rt("var_get"))
@@ -4401,6 +4417,16 @@ impl<'a> Body<'a> {
                     w.text(&format!("({text})"));
                 }
                 Some((text, _)) => w.text(&text),
+                None if self.viewed_cell(e, want) => {
+                    let ExprKind::Use { place, .. } = &e.kind else {
+                        unreachable!("a cell")
+                    };
+                    let root = Place {
+                        root: place.root,
+                        steps: Vec::new(),
+                    };
+                    w.text(&format!("(*{}.borrow())", self.place_mode(&root, false)));
+                }
                 None => match self.viewed_state(e, want) {
                     Some(item) => w.text(&match self.guard.get() {
                         Some((guarded, local)) if guarded == item => {
@@ -7112,7 +7138,11 @@ fn leave_blocks(value: &Expr) -> impl Iterator<Item = &Block> {
 fn may_borrow(stmt: &Stmt) -> bool {
     let scope = match &stmt.kind {
         StmtKind::Let { init, .. } => !init.as_ref().is_some_and(Expr::is_alias),
-        StmtKind::Assign { place, .. } => matches!(place.root, Root::Local(_)),
+        // A write of a cell reads its indices while it holds the cell.
+        StmtKind::Assign { place, .. } => {
+            matches!(place.root, Root::Local(_))
+                && !matches!(place.steps.first(), Some(canoa_ir::Step::Cell))
+        }
         StmtKind::Expr(_)
         | StmtKind::Drop(_)
         | StmtKind::Return(_)

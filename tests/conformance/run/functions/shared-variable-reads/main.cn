@@ -1,0 +1,53 @@
+// A read of a variable that a lambda shares borrows it, and no borrow meets a write of it (VAL7).
+type Item = { name: string, tags: string[] }
+type Box = { items: Map<string, Item>, list: int[], title: string, next: Item? }
+
+fn made(): Map<string, Item> { return Map([["a", { name: "A", tags: ["1"] }], ["b", { name: "B", tags: [] }]]) }
+fn cells(): string {
+  let m = made()
+  let box: Box = { items: made(), list: [1, 2, 3], title: "t", next: null }
+  let names = ["x", "y"]
+  let text = "one"
+  let grid = [[1, 2], [3]]
+  let maybe: string? = "m"
+  const put = (k: string) => {
+    m.set(k, { name: k, tags: [k] })
+    names.push(k)
+    text += k
+    grid[1].push(names.length)
+    box.items.set(k, { name: k, tags: [] })
+    box.list[0] += m.size
+    box.title = box.title + text
+    box.next = m.get(k)
+    maybe = maybe == null ? k : null
+  }
+  let out = ""
+  for (const [k, v] of m) { out += k; out += v.name; match (v.tags.length) { 0 => { out += "0" }, _ => { out += "n" } } }
+  put("c")
+  out += m.get("a")?.name ?? "-"
+  out += m.has("c") ? "yes" : "no"
+  out += `${m.get("c")!.tags.length}${box.items.get("c")?.name ?? "none"}${names[2]}${names.length}${text}${grid[1][1]}`
+  box.list[box.list.length - 1] = box.list[0] + box.list.length
+  grid[grid.length - 1][grid[1].length - 1] = grid[0].length + grid[grid.length - 1][0]
+  names[names.length - 1] = names[0]
+  names = [...names, names[1]]
+  m.set(names[0], m.get("a")!)
+  m.set("n", { name: text, tags: names })
+  text = `${text}${text.count()}`
+  text += text
+  if (m.has("n")) { m.delete("n"); put("d") }
+  while (names.length < 7) { names.push(names[names.length - 1]) }
+  if (maybe != null) { out += maybe; put("e"); out += `${maybe}` }
+  const fallback: Item = { name: "f", tags: ["f"] }
+  const got = m.get("zz") ?? fallback
+  const got2 = m.get("a") ?? fallback
+  out += `${got.name}${got.tags.length}${got2.name}${fallback}`
+  const n = box.next
+  if (n != null) { out += n.name; put("g"); out += n.name }
+  const same = m == box.items
+  for (const c of text.trim().slice(0, 3)) { out += `${c}.` }
+  const sum = box.list.reduce((a, b) => a + b, 0)
+  const twice = box.list.map((x) => x + box.list.length)
+  return `${out} ${same} ${sum} ${twice} ${m} ${box} ${names} ${text} ${grid} ${maybe}`
+}
+export fn main() { print(cells()) }

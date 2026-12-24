@@ -1,0 +1,152 @@
+// A loop over a map or a set that is a part, a parameter, a shared variable or a temporary (TYP5).
+type Item = { name: string, tags: string[] }
+type Doc = { title: string, items: Map<string, Item>, inner: { sets: Set<string>[] } }
+type Op<T> = { run: Map<string, (x: T) => T> }
+type Kind = { m: Map<string, int?> }
+let doc: Doc = { title: "t", items: Map(), inner: { sets: [] } }
+let groups: Map<string, Map<string, Item>> = Map()
+let log: string[] = []
+const top: Map<string, Map<string, int>> = Map([["t", Map([["u", 1]])]])
+
+fn made(): Map<string, Item> { return Map([["a", { name: "A", tags: ["1"] }], ["b", { name: "B", tags: [] }]]) }
+fn note(s: string) { log.push(s) }
+fn touch() { doc.items.set("z", { name: "Z", tags: [] }) }
+fn size(m: Map<string, Item>): int { return m.size }
+
+fn a1(): string {
+  let out = ""
+  for (const [k, v] of doc.items) { note(k); note(v.name); out += v.tags.join(",") }
+  for (const x of doc.inner.sets[0]) { note(x); out += x }
+  for (const [_, g] of groups) { for (const [k, v] of g) { note(k); out += v.name; const t = v.tags; note(`${t}`); match (v.tags.length) { 0 => { note("zero") }, _ => { note("more") } } } }
+  for (const [k, v] of groups.get("g")!) { note(k); out += `${v}` }
+  for (const [_, g] of groups) { for (const [k, v] of g) { groups.get("g")!.set(`${k}k`, v); out += k } }
+  for (const [_, m] of top) { for (const [k, n] of m) { out += `${k}${n}` } }
+  return out
+}
+fn a3(&d: Doc): string {
+  let out = ""
+  for (const [k, v] of d.items) { d.title += k; out += v.name }
+  for (const x of d.inner.sets[0]) { d.items.delete(x); d.title = x }
+  for (const [k, v] of d.items) { d.inner.sets[0].add(v.name); out += k }
+  for (const x of d.inner.sets[0]) { d.inner.sets.push(Set([x])); out += x }
+  return out
+}
+fn apply<T>(op: Op<T>, x: T): T {
+  let r = x
+  for (const [_, f] of op.run) { r = f(r) }
+  for (const f of op.run.values()) { r = f(r) }
+  op.run.forEach((f) => { r = f(r) })
+  return r
+}
+fn direct(m: Map<string, (x: int[]) => int>): int {
+  let n = 0
+  for (const [_, f] of m) { n += f([1, 2]) }
+  for (const f of m.values()) { n += f([1]) }
+  return n
+}
+fn opts(k: Kind): string {
+  let out = ""
+  for (const [n, v] of k.m) { if (v != null) { out += `${n}${v + 1}` } else { out += n } }
+  for (const v of k.m.values()) { out += `${v ?? 0}` }
+  return out
+}
+fn labels(): string {
+  let m = made()
+  let s = Set([1, 2, 3])
+  let out = ""
+  outer: for (const [k, v] of m) {
+    for (const n of s) {
+      if (n == 2) { s.delete(n); m.delete(k); continue outer }
+      if (n == 3) { m = Map(); out += v.name; break outer }
+      out += `${k}${n}`
+    }
+  }
+  return `${out}${m}${s}`
+}
+fn moves(): Map<string, Item> {
+  const m = made()
+  for (const [k, v] of m) { if (k == "b") { const w = m; note(v.name); note(`${w.size}`); return w } }
+  return m
+}
+fn grown(): string {
+  const m = made()
+  let out: Map<string, Item> = Map()
+  let keys: Set<string> = Set()
+  for (const [k, v] of m) { out.set(k, v); keys.add(k) }
+  for (const k of keys) { out.get(k)!.tags.push(k) }
+  let best: Item? = null
+  for (const v of out.values()) { if (best == null || v.tags.length > best.tags.length) { best = v } }
+  const first = best?.name ?? "none"
+  for (const [k, v] of made()) { out.set(`${k}1`, v) }
+  for (const k of Set(["q"])) { out.delete(k); keys.add(k) }
+  return `${out} ${keys} ${first} ${m}`
+}
+fn cells(): string {
+  let m = made()
+  let n = 0
+  const get = (k: string) => m.get(k)?.name ?? "-"
+  const put = (k: string) => { m.set(k, { name: k, tags: [] }); n += 1 }
+  let out = ""
+  for (const [k, v] of m) { out += k; out += v.name; match (v.tags.length) { 0 => { out += "0" }, _ => { out += "n" } } }
+  for (const [k, v] of m) { out += get(k); n += v.tags.length }
+  for (const [k, v] of m) { put(`${k}p`); const t = v.tags; out += `${t}` }
+  for (const k of m.keys()) { if (k == "bp") { m.delete(k); out += k; break } }
+  return `${out}${m}${n}`
+}
+fn picks(m: Map<string, Item>, pick: string): Item {
+  for (const [k, v] of m) { if (k == pick) { return v } }
+  return m.get("a") ?? { name: "x", tags: [] }
+}
+fn defaults(m: Map<string, Item>): string {
+  let out = ""
+  for (const [_, v] of m) { const t = v.tags.at(0) ?? "none"; out += t; const f = v.tags.find((x) => x == "1"); out += f ?? "nf" }
+  for (const [_, v] of doc.items) { const t = v.tags.at(0) ?? "none"; note(t); out += t }
+  return out
+}
+fn condition(c: bool, a: Map<string, Item>, b: Map<string, Item>): string {
+  let out = ""
+  for (const [k, _] of c ? a : b) { out += k }
+  for (const [k, _] of a.size > 5 ? a : made()) { out += k }
+  return out
+}
+fn exprs(m: Map<string, Item>): int {
+  let n = 0
+  for (const [_, v] of m) { n += size(m); const q = v; n += q.tags.map((t) => t.count()).length }
+  for (const k of m.keys()) { n += m.keys().length; note(k) }
+  for (const k of [...m.keys()].toSorted()) { n += 1; note(k) }
+  return n
+}
+async fn slow(x: string): string { note(x); return x }
+async fn waits(m: Map<string, Item>): string {
+  let out = ""
+  let own = made()
+  for (const [k, v] of own) { out += await slow(k); out += v.name }
+  for (const [k, v] of m) { out += await slow(k); out += v.name }
+  own.clear(); note(`${own.size}`)
+  for (const [k, _] of groups) { out += await slow(k) }
+  return out
+}
+export async fn main() {
+  doc = { title: "d", items: made(), inner: { sets: [Set(["a", "s"])] } }
+  groups = Map([["g", made()], ["h", Map()]])
+  print(a1())
+  let d = doc
+  print(a3(&d))
+  print(`${d}`)
+  print(apply({ run: Map([["x", (x: int) => x + 1], ["y", (x: int) => x * 2]]) }, 3))
+  print(apply({ run: Map([["x", (x: string) => `${x}!`]]) }, "s"))
+  print(apply({ run: Map([["x", (x: int[]) => [...x, 1]]]) }, [0]))
+  print(direct(Map([["x", (x: int[]) => x.length]])))
+  print(opts({ m: Map([["n", null], ["o", 1]]) }))
+  print(labels())
+  print(`${moves()}`)
+  print(grown())
+  print(cells())
+  print(`${picks(made(), "b")}${picks(made(), "zz")}`)
+  print(defaults(made()))
+  print(condition(true, made(), Map()))
+  print(exprs(made()))
+  print(await waits(made()))
+  touch()
+  print(`${doc} ${groups} ${log}`)
+}
