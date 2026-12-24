@@ -4,17 +4,8 @@ main.cn:5:62  copy  param-stored  one T  self.value
 main.cn:5:74  copy  param-stored  one U  other
 main.cn:8:44  copy  param-stored  one T  () => value
 main.cn:8:50  copy  param-stored  one T  value
-main.cn:9:60  copy  param-stored  one T  value
-main.cn:11:16  copy  param-stored  one A  value
-main.cn:11:34  copy  param-stored  one A  a
 main.cn:14:16  copy  param-stored  one T  (item: T) => item == wanted
-main.cn:14:29  copy  param-stored  one T  item
-main.cn:14:37  copy  param-stored  one T  wanted
-main.cn:17:15  copy  param-stored  one T  item
-main.cn:22:16  copy  param-stored  one T  a
 main.cn:22:19  copy  param-stored  one T  (x) => x < b ? x : b
-main.cn:22:26  copy  param-stored  one T  x
-main.cn:22:30  copy  param-stored  one T  b
 main.cn:22:34  copy  param-stored  one T  x
 main.cn:22:38  copy  param-stored  one T  b
 main.cn:24:62  copy  param-stored  one T  () => `<${value}>`
@@ -28,15 +19,11 @@ main.cn:35:28  copy  cannot-move  one T  inner()[i]
 main.cn:40:40  copy  param-stored  one T  () => item
 main.cn:40:46  copy  param-stored  one T  item
 main.cn:45:40  copy  param-stored  one T  item
-main.cn:46:9  copy  param-stored  one T  value
-main.cn:47:9  copy  param-stored  one T  v
-main.cn:50:7  copy  param-stored  one T  value
 main.cn:51:10  copy  cannot-move  a list of T  seen
-main.cn:60:83  copy  param-stored  one A  a
 main.cn:61:53  copy  param-stored  one T  (value) => value ?? other
 main.cn:61:64  copy  param-stored  one T?  value
 main.cn:61:73  copy  param-stored  one T  other
 main.cn:83:9  copy  used-later  one Box<int>  box
 main.cn:91:30  copy  param-stored  one string?  s
 main.cn:96:36  copy  param-stored  one string  s
-41 copies: used-later 1, cannot-move 2, param-stored 38
+28 copies: used-later 1, cannot-move 2, param-stored 25

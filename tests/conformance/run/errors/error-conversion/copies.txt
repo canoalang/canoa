@@ -1,7 +1,5 @@
 main.cn:4:14  copy  param-stored  one T  try value
 main.cn:16:14  copy  param-stored  one string  try value
 main.cn:24:18  copy  param-stored  one Result<int, Error>  value
-main.cn:48:10  copy  param-stored  one T  left
-main.cn:48:18  copy  param-stored  one T  right
 main.cn:63:19  copy  used-later  one Error  defined
-6 copies: used-later 1, param-stored 5
+4 copies: used-later 1, param-stored 3

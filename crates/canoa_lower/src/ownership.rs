@@ -8,7 +8,7 @@ use canoa_ir::*;
 
 pub(crate) use effects::Effects;
 use effects::Table;
-use graph::{Choice, Graph, NodeId, Path, Ran, Seg, Shared, bindings};
+use graph::{Choice, Graph, NodeId, Path, Ran, Seg, Shared, bindings, stored};
 
 /// `known` has the effects of the functions of the source, by the facts.
 /// The result is the place of each binding that the pass replaced by the place it names (a forwarded view).
@@ -1090,7 +1090,7 @@ impl Apply<'_> {
                 init: Some(init),
             } => {
                 if let Some(place) = self.plan.forwards.get_mut(local)
-                    && let ExprKind::Use { place: source, .. } = &init.kind
+                    && let ExprKind::Use { place: source, .. } = &stored(init).kind
                 {
                     *place = Some(source.clone());
                 }

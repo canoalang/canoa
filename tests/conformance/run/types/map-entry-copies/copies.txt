@@ -17,8 +17,8 @@ main.cn:70:11  copy  cannot-move  one int[]?  vs[0]
 main.cn:79:13  copy  cannot-move  one int[]?  v.get(1)
 main.cn:85:17  copy  cannot-move  a list of int  xs
 main.cn:95:17  copy  cannot-move  a list of int  xs
-main.cn:106:3  copy  cannot-move  one K  for (const [k, v] of m) { out.set(k, v) ...
-main.cn:106:3  copy  cannot-move  one V  for (const [k, v] of m) { out.set(k, v) ...
+main.cn:107:13  copy  cannot-move  one K  k
+main.cn:107:16  copy  cannot-move  one V  v
 main.cn:114:12  copy  used-later  each element: int[]  c
 main.cn:116:12  copy  used-later  each element: int[]  m
 23 copies: used-later 10, cannot-move 13

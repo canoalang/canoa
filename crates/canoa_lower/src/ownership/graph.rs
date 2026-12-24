@@ -935,9 +935,9 @@ impl<'a> Builder<'a, '_> {
                 // The choice of the store is the one of the binding.
                 if let [.., Choice::Store { value, node }] = self.graph.choices.as_slice()
                     && self.graph.choices.len() == before + 1
-                    && std::ptr::eq(*value, init)
+                    && std::ptr::eq(*value, stored(init))
                 {
-                    let node = *node;
+                    let (init, node) = (*value, *node);
                     self.graph.choices[before] = Choice::Binding {
                         local: *local,
                         init,
@@ -1644,6 +1644,20 @@ impl<'a> Builder<'a, '_> {
         }
         held
     }
+}
+
+/// The place read under a store: a store of a value of a type parameter goes through the copy function of `T`.
+pub(super) fn stored(value: &Expr) -> &Expr {
+    if let ExprKind::Call(call) = &value.kind
+        && let Callee::Hidden {
+            kind: DerivedKind::Copy,
+            ..
+        } = call.callee
+        && let [Arg::Value(inner)] = call.args.as_slice()
+    {
+        return inner;
+    }
+    value
 }
 
 /// The names that a pattern binds, each with its path in the matched value.

@@ -1,10 +1,5 @@
-main.cn:5:42  copy  param-stored  one T  item
-main.cn:12:14  copy  param-stored  one T  item
 main.cn:12:32  copy  param-stored  one T  item
 main.cn:18:15  copy  param-stored  one U  start
-main.cn:19:48  copy  param-stored  one T  item
-main.cn:23:76  copy  param-stored  one A  value
-main.cn:30:7  copy  param-stored  one T  item
 main.cn:36:31  copy  param-stored  one T  value
 main.cn:45:33  copy  param-stored  one string  u.name
-9 copies: param-stored 9
+4 copies: param-stored 4

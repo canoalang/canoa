@@ -12,15 +12,15 @@ main.cn:18:29  copy  used-later  a list of T  p
 main.cn:18:37  copy  used-later  a list of T  p
 main.cn:18:40  copy  cannot-move  one T  p[0]
 main.cn:26:16  copy  used-later  one T  p
-main.cn:28:15  copy  used-later  one T  p
 main.cn:29:20  copy  used-later  one T  p
+main.cn:29:24  copy  used-later  one T  a
 main.cn:31:19  copy  used-later  one T  p
 main.cn:33:14  copy  used-later  one T?  all
 main.cn:39:16  copy  used-later  one Pair<T>?  p
 main.cn:39:19  copy  used-later  one Pair<T>?  q
-main.cn:45:13  copy  used-later  one T  p.a
 main.cn:46:11  copy  used-later  one Pair<T>  x
 main.cn:46:14  copy  used-later  one Pair<T>  y
+main.cn:46:22  copy  used-later  one T  z
 main.cn:46:28  copy  used-later  one T  p.b
 main.cn:46:35  copy  used-later  one T  { ...q, a: p.a }
 main.cn:46:53  copy  used-later  one Pair<T>  q

@@ -2,7 +2,4 @@ main.canoa:15:18  copy  changes-while-viewed  one http.Headers  held
 main.canoa:16:16  copy  changes-while-viewed  a list of (string, string)  held
 main.canoa:29:35  copy  used-later  one http.Headers  held
 main.canoa:29:56  copy  used-later  one http.Headers  none
-main.canoa:84:10  copy  param-stored  one T  a
-main.canoa:84:14  copy  param-stored  one T  b
-routes.cn:6:34  copy  param-stored  one T  value
-7 copies: used-later 2, changes-while-viewed 2, param-stored 3
+4 copies: used-later 2, changes-while-viewed 2

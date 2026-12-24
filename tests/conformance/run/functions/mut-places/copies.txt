@@ -1,8 +1,8 @@
 main.cn:74:25  copy  used-later  one string?  box.note
 main.cn:76:16  copy  used-later  one Box  box
 main.cn:76:21  copy  used-later  one Box  box
-tools.cn:2:15  copy  cannot-move  one T  slot
+tools.cn:2:15  copy  changes-while-viewed  one T  slot
 tools.cn:3:10  copy  param-stored  one T  value
 tools.cn:7:14  copy  param-stored  one T  item
 tools.cn:8:14  copy  param-stored  one T  item
-7 copies: used-later 3, cannot-move 1, param-stored 3
+7 copies: used-later 3, changes-while-viewed 1, param-stored 3

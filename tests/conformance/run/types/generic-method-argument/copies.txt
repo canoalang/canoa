@@ -1,8 +1,7 @@
-main.cn:7:23  copy  param-stored  one T  self.value
 main.cn:11:22  copy  param-stored  one T  self.value
 main.cn:11:34  copy  param-stored  one T  self.value
 main.cn:15:12  copy  param-stored  one T  self.value
 main.cn:20:20  copy  param-stored  one A  a.value
 main.cn:20:29  copy  param-stored  one B  b.value
 main.cn:24:10  copy  param-stored  one T  x
-7 copies: param-stored 7
+6 copies: param-stored 6

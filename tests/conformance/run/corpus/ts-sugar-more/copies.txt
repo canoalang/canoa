@@ -1,3 +1,1 @@
-main.cn:13:10  copy  param-stored  one T  a
-main.cn:13:15  copy  param-stored  one T  b
-2 copies: param-stored 2
+0 copies

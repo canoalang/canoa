@@ -1,15 +1,10 @@
-main.cn:15:33  copy  param-stored  one T  value
 main.cn:16:18  copy  param-stored  one T  value
-main.cn:28:18  copy  param-stored  one T  first
 main.cn:28:34  copy  param-stored  one U  second
 main.cn:28:60  copy  param-stored  one T  first
 main.cn:28:67  copy  param-stored  one U  second
-main.cn:32:44  copy  param-stored  one T  value
 main.cn:39:10  copy  param-stored  one T  () => json.encode([value])
 main.cn:39:29  copy  param-stored  one T  value
-main.cn:56:51  copy  param-stored  one T  value
 main.cn:57:56  copy  param-stored  one T  value
 main.cn:78:37  copy  used-later  one User  ana
 main.cn:92:16  copy  cannot-move  one Result<User, json.JsonError>  later
-store.cn:18:34  copy  param-stored  one T  value
-14 copies: used-later 1, cannot-move 1, param-stored 12
+9 copies: used-later 1, cannot-move 1, param-stored 7

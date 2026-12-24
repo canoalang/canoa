@@ -1,2 +1,1 @@
-main.cn:29:30  copy  param-stored  one T  value
-1 copy: param-stored 1
+0 copies

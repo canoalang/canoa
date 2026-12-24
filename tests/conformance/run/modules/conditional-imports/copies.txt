@@ -1,7 +1,6 @@
 main.cn:24:24  copy  cannot-move  one string  head
-main.cn:41:31  copy  param-stored  one T  item
 other.cn:8:11  copy  param-stored  one T  value
 other.cn:8:18  copy  param-stored  one T  value
 unix.cn:8:11  copy  param-stored  one T  value
 unix.cn:8:18  copy  param-stored  one T  value
-6 copies: cannot-move 1, param-stored 5
+5 copies: cannot-move 1, param-stored 4
