@@ -1585,7 +1585,7 @@ The tables give the printed form of each IR node (`../toolchain/ir.md`, section 
 | `ForEach` over a `Chain` with the end `Iterate` | `for x in <iterator of section 7.2> { ... }` |
 | `Match` | `match s' { p => { ... } ... }`; the subject is a place and the arms bind views (`match &x` for a value that is not plain). With `consumed` (the subject is an owner local), the form is the same, and each store that moves a part of the subject first destructures it a second time, by value (section 9, consuming forms) |
 | `Labeled` | `'cn_l<n>: { ... }` |
-| `Scope` | `{ ... }` |
+| `Scope` | `{ ... }`. A block with 100 or more `let` statements prints its statements in such scopes (`../toolchain/ir.md`, section 11.3, step 13; CD-ir-49) |
 | `Return` | `return e';` or `return;` |
 | `Break`, `Continue` | `break;`, `continue;`, `break 'cn_l<n>;`, `continue 'cn_l<n>;` |
 | `FailTest { message, line }` | `cn_rt::fail_test(&message', line); return;` (the statement does not complete; execution.md, section 8.2, CD-execution-46) |

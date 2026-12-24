@@ -1,0 +1,283 @@
+// A block with more than 100 locals: Rust and Swift print its statements in scopes (ir.md, section 11.3).
+type R = { a: string, b: int[] }
+fn f(p: int[]): int[] { return [...p, 1] }
+fn g(p: R): string { return `${p.a}${p.b.length}` }
+fn find(xs: int[], limit: int): int {
+  let sum = 0
+  for (const x of xs) {
+    const r0 = f([x, 0])
+    print(g({ a: "r0", b: r0 }))
+    if (r0.length + x > limit + 0) { break }
+    sum += r0[1]
+    const r1 = f([x, 1])
+    print(g({ a: "r1", b: r1 }))
+    if (r1.length + x > limit + 1) { break }
+    sum += r1[1]
+    const r2 = f([x, 2])
+    print(g({ a: "r2", b: r2 }))
+    if (r2.length + x > limit + 2) { break }
+    sum += r2[1]
+    const r3 = f([x, 3])
+    print(g({ a: "r3", b: r3 }))
+    if (r3.length + x > limit + 3) { break }
+    if (x == 3) { continue }
+    const r4 = f([x, 4])
+    print(g({ a: "r4", b: r4 }))
+    if (r4.length + x > limit + 4) { break }
+    sum += r4[1]
+    const r5 = f([x, 5])
+    print(g({ a: "r5", b: r5 }))
+    if (r5.length + x > limit + 5) { break }
+    sum += r5[1]
+    const r6 = f([x, 6])
+    print(g({ a: "r6", b: r6 }))
+    if (r6.length + x > limit + 6) { break }
+    sum += r6[1]
+    const r7 = f([x, 7])
+    print(g({ a: "r7", b: r7 }))
+    if (r7.length + x > limit + 7) { break }
+    sum += r7[1]
+    const r8 = f([x, 8])
+    print(g({ a: "r8", b: r8 }))
+    if (r8.length + x > limit + 8) { break }
+    sum += r8[1]
+    const r9 = f([x, 9])
+    print(g({ a: "r9", b: r9 }))
+    if (r9.length + x > limit + 9) { break }
+    sum += r9[1]
+    const r10 = f([x, 10])
+    print(g({ a: "r10", b: r10 }))
+    if (r10.length + x > limit + 10) { break }
+    if (x == 10) { continue }
+    const r11 = f([x, 11])
+    print(g({ a: "r11", b: r11 }))
+    if (r11.length + x > limit + 11) { break }
+    sum += r11[1]
+    const r12 = f([x, 12])
+    print(g({ a: "r12", b: r12 }))
+    if (r12.length + x > limit + 12) { break }
+    sum += r12[1]
+    const r13 = f([x, 13])
+    print(g({ a: "r13", b: r13 }))
+    if (r13.length + x > limit + 13) { break }
+    sum += r13[1]
+    const r14 = f([x, 14])
+    print(g({ a: "r14", b: r14 }))
+    if (r14.length + x > limit + 14) { break }
+    sum += r14[1]
+    const late = match (x) { 0 => "zero", _ => f([x]).length > 1 ? "some" : "none" }
+    const r15 = f([x, 15])
+    print(g({ a: "r15", b: r15 }))
+    if (r15.length + x > limit + 15) { break }
+    sum += r15[1]
+    const r16 = f([x, 16])
+    print(g({ a: "r16", b: r16 }))
+    if (r16.length + x > limit + 16) { break }
+    sum += r16[1]
+    const r17 = f([x, 17])
+    print(g({ a: "r17", b: r17 }))
+    if (r17.length + x > limit + 17) { break }
+    if (x == 17) { continue }
+    const r18 = f([x, 18])
+    print(g({ a: "r18", b: r18 }))
+    if (r18.length + x > limit + 18) { break }
+    sum += r18[1]
+    const r19 = f([x, 19])
+    print(g({ a: "r19", b: r19 }))
+    if (r19.length + x > limit + 19) { break }
+    sum += r19[1]
+    const r20 = f([x, 20])
+    print(g({ a: "r20", b: r20 }))
+    if (r20.length + x > limit + 20) { break }
+    sum += r20[1]
+    const r21 = f([x, 21])
+    print(g({ a: "r21", b: r21 }))
+    if (r21.length + x > limit + 21) { break }
+    sum += r21[1]
+    const r22 = f([x, 22])
+    print(g({ a: "r22", b: r22 }))
+    if (r22.length + x > limit + 22) { break }
+    sum += r22[1]
+    const r23 = f([x, 23])
+    print(g({ a: "r23", b: r23 }))
+    if (r23.length + x > limit + 23) { break }
+    sum += r23[1]
+    const r24 = f([x, 24])
+    print(g({ a: "r24", b: r24 }))
+    if (r24.length + x > limit + 24) { break }
+    if (x == 24) { continue }
+    const r25 = f([x, 25])
+    print(g({ a: "r25", b: r25 }))
+    if (r25.length + x > limit + 25) { break }
+    sum += r25[1]
+    const r26 = f([x, 26])
+    print(g({ a: "r26", b: r26 }))
+    if (r26.length + x > limit + 26) { break }
+    sum += r26[1]
+    const r27 = f([x, 27])
+    print(g({ a: "r27", b: r27 }))
+    if (r27.length + x > limit + 27) { break }
+    sum += r27[1]
+    const r28 = f([x, 28])
+    print(g({ a: "r28", b: r28 }))
+    if (r28.length + x > limit + 28) { break }
+    sum += r28[1]
+    const r29 = f([x, 29])
+    print(g({ a: "r29", b: r29 }))
+    if (r29.length + x > limit + 29) { break }
+    sum += r29[1]
+    print(late)
+  }
+  return sum
+}
+export fn main() {
+  let all: (() => int)[] = []
+  let n = 1
+  all.push(() => n)
+  let kept: int[] = []
+  print(f([0, 2]))
+  kept.push(f([0]).length + 0)
+  const t0: R = { a: "t", b: [0] }
+  print(g(t0))
+  print(f([1, 2]))
+  kept.push(f([1]).length + 1)
+  const t1: R = { a: "t", b: [1] }
+  print(g(t1))
+  print(f([2, 2]))
+  kept.push(f([2]).length + 2)
+  const t2: R = { a: "t", b: [2] }
+  print(g(t2))
+  print(f([3, 2]))
+  kept.push(f([3]).length + 3)
+  const t3: R = { a: "t", b: [3] }
+  print(g(t3))
+  print(f([4, 2]))
+  kept.push(f([4]).length + 4)
+  const t4: R = { a: "t", b: [4] }
+  print(g(t4))
+  print(f([5, 2]))
+  kept.push(f([5]).length + 5)
+  const t5: R = { a: "t", b: [5] }
+  print(g(t5))
+  print(f([6, 2]))
+  kept.push(f([6]).length + 6)
+  const t6: R = { a: "t", b: [6] }
+  print(g(t6))
+  print(f([7, 2]))
+  kept.push(f([7]).length + 7)
+  const t7: R = { a: "t", b: [7] }
+  print(g(t7))
+  print(f([8, 2]))
+  kept.push(f([8]).length + 8)
+  const t8: R = { a: "t", b: [8] }
+  print(g(t8))
+  print(f([9, 2]))
+  kept.push(f([9]).length + 9)
+  const t9: R = { a: "t", b: [9] }
+  print(g(t9))
+  print(f([10, 2]))
+  kept.push(f([10]).length + 10)
+  const t10: R = { a: "t", b: [10] }
+  print(g(t10))
+  print(f([11, 2]))
+  kept.push(f([11]).length + 11)
+  const t11: R = { a: "t", b: [11] }
+  print(g(t11))
+  print(f([12, 2]))
+  kept.push(f([12]).length + 12)
+  const t12: R = { a: "t", b: [12] }
+  print(g(t12))
+  print(f([13, 2]))
+  kept.push(f([13]).length + 13)
+  const t13: R = { a: "t", b: [13] }
+  print(g(t13))
+  print(f([14, 2]))
+  kept.push(f([14]).length + 14)
+  const t14: R = { a: "t", b: [14] }
+  print(g(t14))
+  print(f([15, 2]))
+  kept.push(f([15]).length + 15)
+  const t15: R = { a: "t", b: [15] }
+  print(g(t15))
+  print(f([16, 2]))
+  kept.push(f([16]).length + 16)
+  const t16: R = { a: "t", b: [16] }
+  print(g(t16))
+  print(f([17, 2]))
+  kept.push(f([17]).length + 17)
+  const t17: R = { a: "t", b: [17] }
+  print(g(t17))
+  print(f([18, 2]))
+  kept.push(f([18]).length + 18)
+  const t18: R = { a: "t", b: [18] }
+  print(g(t18))
+  print(f([19, 2]))
+  kept.push(f([19]).length + 19)
+  const t19: R = { a: "t", b: [19] }
+  print(g(t19))
+  print(f([20, 2]))
+  kept.push(f([20]).length + 20)
+  const t20: R = { a: "t", b: [20] }
+  print(g(t20))
+  print(f([21, 2]))
+  kept.push(f([21]).length + 21)
+  const t21: R = { a: "t", b: [21] }
+  print(g(t21))
+  print(f([22, 2]))
+  kept.push(f([22]).length + 22)
+  const t22: R = { a: "t", b: [22] }
+  print(g(t22))
+  print(f([23, 2]))
+  kept.push(f([23]).length + 23)
+  const t23: R = { a: "t", b: [23] }
+  print(g(t23))
+  print(f([24, 2]))
+  kept.push(f([24]).length + 24)
+  const t24: R = { a: "t", b: [24] }
+  print(g(t24))
+  print(f([25, 2]))
+  kept.push(f([25]).length + 25)
+  const t25: R = { a: "t", b: [25] }
+  print(g(t25))
+  print(f([26, 2]))
+  kept.push(f([26]).length + 26)
+  const t26: R = { a: "t", b: [26] }
+  print(g(t26))
+  print(f([27, 2]))
+  kept.push(f([27]).length + 27)
+  const t27: R = { a: "t", b: [27] }
+  print(g(t27))
+  print(f([28, 2]))
+  kept.push(f([28]).length + 28)
+  const t28: R = { a: "t", b: [28] }
+  print(g(t28))
+  print(f([29, 2]))
+  kept.push(f([29]).length + 29)
+  const t29: R = { a: "t", b: [29] }
+  print(g(t29))
+  print(f([30, 2]))
+  kept.push(f([30]).length + 30)
+  const t30: R = { a: "t", b: [30] }
+  print(g(t30))
+  print(f([31, 2]))
+  kept.push(f([31]).length + 31)
+  const t31: R = { a: "t", b: [31] }
+  print(g(t31))
+  print(f([32, 2]))
+  kept.push(f([32]).length + 32)
+  const t32: R = { a: "t", b: [32] }
+  print(g(t32))
+  print(f([33, 2]))
+  kept.push(f([33]).length + 33)
+  const t33: R = { a: "t", b: [33] }
+  print(g(t33))
+  print(f([34, 2]))
+  kept.push(f([34]).length + 34)
+  const t34: R = { a: "t", b: [34] }
+  print(g(t34))
+  n = kept.length
+  print(all[0]())
+  print(kept)
+  print(find([0, 1, 2, 3], 9))
+  print(find([9], 3))
+}
