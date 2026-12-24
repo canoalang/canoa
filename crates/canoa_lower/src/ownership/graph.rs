@@ -336,6 +336,8 @@ pub(super) struct Graph<'a> {
     pub ran: FxHashMap<NodeId, Ran>,
     /// The call node that gets each `&` temporary.
     pub lent: FxHashMap<LocalId, NodeId>,
+    /// The node that still reads each local while it borrows another place to change it.
+    until: FxHashMap<LocalId, NodeId>,
     /// The stores that give a whole local a new value.
     pub assigned: FxHashSet<*const Expr>,
     /// The locals whose whole value an assignment stores: a temporary of copy-in-out goes back.
@@ -430,6 +432,7 @@ impl<'a> Graph<'a> {
                 at: Vec::new(),
                 ran: FxHashMap::default(),
                 lent: FxHashMap::default(),
+                until: FxHashMap::default(),
                 assigned: FxHashSet::default(),
                 stored_back: FxHashSet::default(),
                 spans: Vec::new(),
@@ -692,6 +695,10 @@ impl<'a> Graph<'a> {
                 }
             }
         }
+        let until = self.until.get(&local).map(|&node| Live {
+            nodes: node..node + 1,
+            last: None,
+        });
         found
             .into_iter()
             .map(|(run, through)| {
@@ -703,6 +710,7 @@ impl<'a> Graph<'a> {
                     last,
                 }
             })
+            .chain(until)
             .collect()
     }
 
@@ -1100,7 +1108,9 @@ impl<'a> Builder<'a, '_> {
                         ..Node::default()
                     }
                 };
-                self.node(node);
+                let node = self.node(node);
+                let keys = self.keys(place);
+                (self.graph.until).extend(keys.into_iter().map(|local| (local, node)));
             }
             StmtKind::Expr(value) | StmtKind::Drop(value) => {
                 let held = self.value(value);
@@ -1427,6 +1437,14 @@ impl<'a> Builder<'a, '_> {
             let held = self.value(index);
             self.uses(held);
         }
+    }
+
+    /// The locals that are the keys of map entries on the way to a place: Rust reads them while it borrows the map.
+    fn keys(&self, place: &Place) -> Vec<LocalId> {
+        (place.indices())
+            .filter(|index| self.ir.classes[index.ty] != TypeClass::Plain)
+            .filter_map(Expr::whole_local)
+            .collect()
     }
 
     /// The effects of the function value in `value` when a call runs it.
@@ -1756,6 +1774,7 @@ impl<'a> Builder<'a, '_> {
         let mut lent = Vec::new();
         let mut effects = Effects::default();
         let mut read = Vec::new();
+        let mut until = Vec::new();
         let (receiver, params) = match call.callee {
             Callee::Intrinsic(key) => (info(key).receiver, info(key).params),
             _ => (false, &[][..]),
@@ -1779,13 +1798,9 @@ impl<'a> Builder<'a, '_> {
                     self.passed(value, &mut effects);
                 }
                 Arg::Value(value) => {
-                    // Rust borrows the place of an `&` argument before a later argument, so what the function keeps
-                    // is a value of its own before the call, and no name of a place that may overlap (row 23).
-                    if !changes.is_empty()
-                        && let Some(local) = stored(value).whole_local()
-                        && !matches!(value.kind, ExprKind::Use { how: Use::Read, .. })
-                    {
-                        self.graph.taken[local.index()] = true;
+                    // Rust borrows the place of an `&` argument before it reads a later argument (row 23).
+                    if !changes.is_empty() {
+                        until.extend(stored(value).whole_local());
                     }
                     if reads {
                         read.push((value, self.graph.choices.len()));
@@ -1795,6 +1810,7 @@ impl<'a> Builder<'a, '_> {
                 }
                 Arg::Mut(place, _) => {
                     self.indices(place);
+                    until.extend(self.keys(place));
                     changes.push(Path::of(place));
                     if let Root::Local(local) = place.root {
                         lent.push(local);
@@ -1839,6 +1855,9 @@ impl<'a> Builder<'a, '_> {
             ..Node::default()
         });
         self.graph.ran.insert(node, ran);
+        self.graph
+            .until
+            .extend(until.into_iter().map(|local| (local, node)));
         for (value, before) in read {
             self.default(value, before, DefaultRead::Call(node));
         }

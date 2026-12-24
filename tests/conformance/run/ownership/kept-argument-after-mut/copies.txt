@@ -4,22 +4,38 @@ main.cn:10:45  copy  changes-while-viewed  one T  xs[0]
 main.cn:10:60  copy  param-stored  one T  x
 main.cn:10:84  copy  param-stored  one T  x
 main.cn:13:92  copy  param-stored  one V  value
-main.cn:19:41  copy  cannot-move  one string  x.name
-main.cn:21:26  copy  cannot-move  one string?  first.note
-main.cn:23:28  copy  cannot-move  a list of string  tags
+main.cn:19:41  copy  changes-while-viewed  one string  x.name
+main.cn:21:26  copy  changes-while-viewed  one string?  first.note
+main.cn:23:28  copy  changes-while-viewed  a list of string  tags
 main.cn:26:25  copy  cannot-move  one string  e.name
 main.cn:26:33  copy  cannot-move  one string  e.tags[0]
 main.cn:28:20  copy  changes-while-viewed  one Item  x
-main.cn:30:25  copy  cannot-move  one string  y.name
+main.cn:30:25  copy  changes-while-viewed  one string  y.name
 main.cn:31:13  copy  cannot-move  one Item  xs[0]
-main.cn:32:23  copy  used-later  one string  own.name
-main.cn:39:71  copy  cannot-move  one string  k
-main.cn:40:45  copy  cannot-move  one string  v.name
-main.cn:41:47  copy  cannot-move  one string  k
+main.cn:32:23  copy  changes-while-viewed  one string  own.name
+main.cn:39:71  copy  changes-while-viewed  one string  k
+main.cn:40:45  copy  changes-while-viewed  one string  v.name
+main.cn:41:47  copy  changes-while-viewed  one string  k
 main.cn:42:45  copy  changes-while-viewed  one string  k
 main.cn:42:48  copy  changes-while-viewed  one Item  v
-main.cn:43:41  copy  cannot-move  one string  x
-main.cn:45:19  copy  cannot-move  one string  d
-main.cn:51:47  copy  cannot-move  one string  x.name
-main.cn:53:28  copy  cannot-move  one string  x.name
-24 copies: used-later 3, cannot-move 14, changes-while-viewed 4, param-stored 3
+main.cn:43:41  copy  changes-while-viewed  one string  x
+main.cn:45:19  copy  changes-while-viewed  one string  d
+main.cn:52:50  copy  changes-while-viewed  one string  v.name
+main.cn:53:35  copy  changes-while-viewed  one string  v.tags[0]
+main.cn:54:35  copy  changes-while-viewed  one string  v.tags[0]
+main.cn:55:35  copy  cannot-move  one string  v.tags[0]
+main.cn:56:45  copy  changes-while-viewed  one string  k
+main.cn:56:50  copy  changes-while-viewed  one string  k
+main.cn:57:35  copy  cannot-move  one string  k
+main.cn:58:42  copy  cannot-move  one Item?  m
+main.cn:58:48  copy  cannot-move  one string  k
+main.cn:59:40  copy  cannot-move  one Item?  m
+main.cn:61:14  copy  cannot-move  one Item?  m
+main.cn:61:20  copy  cannot-move  one string  c.name
+main.cn:63:24  copy  changes-while-viewed  one string  d.name
+main.cn:63:34  copy  changes-while-viewed  one string  d.name
+main.cn:65:25  copy  changes-while-viewed  one string  n
+main.cn:65:37  copy  cannot-move  one string  n
+main.cn:71:47  copy  changes-while-viewed  one string  x.name
+main.cn:73:28  copy  changes-while-viewed  one string  x.name
+40 copies: used-later 2, cannot-move 11, changes-while-viewed 24, param-stored 3

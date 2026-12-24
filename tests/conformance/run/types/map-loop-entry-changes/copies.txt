@@ -12,7 +12,9 @@ main.cn:33:27  copy  changes-while-viewed  each element: (string, Item)  doc.ite
 main.cn:40:27  copy  shared-across-call  each element: (string, Item)  m
 main.cn:48:29  copy  changes-while-viewed  each element: (string, V[])  m
 main.cn:48:51  copy  param-stored  one V  more
+main.cn:54:70  copy  changes-while-viewed  one string  name
 main.cn:59:3  copy  changes-while-viewed  one Item  for (const [name, item] of m) { if (item...
+main.cn:59:70  copy  changes-while-viewed  one string  name
 main.cn:77:30  copy  shared-across-call  each element: (string, Item)  items
 main.cn:86:8  copy  shared-across-call  a map of string to Item  items
-17 copies: used-later 1, changes-while-viewed 6, param-stored 3, shared-across-call 7
+19 copies: used-later 1, changes-while-viewed 8, param-stored 3, shared-across-call 7
