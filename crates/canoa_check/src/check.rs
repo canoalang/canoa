@@ -1365,6 +1365,14 @@ impl NodeFacts {
             .copied()
     }
 }
+/// The result of a walk of an expression.
+#[derive(Clone, Copy)]
+struct Walked {
+    ty: TypeId,
+    uncoerced: TypeId,
+    /// A call in the expression left out its last pass (see [`Typing::first_pass`]).
+    partial: bool,
+}
 struct Typing {
     contexts: Vec<TypingContext>,
     /// The labels around each exit and each loop with a label; its replay needs them.
@@ -1379,12 +1387,16 @@ struct Typing {
     /// The expressions with a block, a `return` or a `try` outside an inner lambda. Their types can depend on the
     /// result type around them.
     exits: Vec<bool>,
-    /// The result of the last walk of each expression: `locals_version` after it, the type and the type before the
-    /// conversion.
-    walked: Vec<Option<(usize, TypeId, TypeId)>>,
-    /// Counts the times that a local with a type got another type.
-    locals_version: usize,
+    /// The result of the last walk of each expression, until a local that it reads gets another type.
+    walked: Vec<Option<Walked>>,
+    /// The expressions whose walk is not at its end.
+    walking: Vec<bool>,
     typed_locals: Vec<bool>,
+    /// An argument has its first pass, which only finds its type. A call in it leaves out the last pass over its own
+    /// arguments, because the argument gets a full walk later.
+    first_pass: bool,
+    /// Counts the last passes that are left out.
+    left_out: usize,
     pending: std::collections::VecDeque<usize>,
     queued: Vec<bool>,
     /// How often the type of each node changed (see [`Typing::changed`]).
@@ -1428,8 +1440,10 @@ impl Typing {
             record_arguments,
             exits,
             walked: vec![None; body.exprs.len()],
-            locals_version: 0,
+            walking: vec![false; body.exprs.len()],
             typed_locals: vec![false; body.locals.len()],
+            first_pass: false,
+            left_out: 0,
             pending: std::collections::VecDeque::new(),
             queued: vec![false; nodes],
             changes: vec![0; nodes],
@@ -1485,6 +1499,22 @@ impl Typing {
     fn local_changed(&mut self, local: LocalId) {
         for index in 0..self.local_reads[local.index()].len() {
             self.enqueue(self.local_reads[local.index()][index].index());
+        }
+    }
+    /// The expressions around each read of the local lose the result of their last walk, up to the walk that goes on.
+    fn forget_reads(&mut self, local: LocalId) {
+        let mut around: Vec<_> = (self.local_reads[local.index()].iter())
+            .map(|read| read.index())
+            .collect();
+        let mut seen = canoa_base::FxHashSet::default();
+        while let Some(node) = around.pop() {
+            if self.walking.get(node) == Some(&true) || !seen.insert(node) {
+                continue;
+            }
+            if let Some(walked) = self.walked.get_mut(node) {
+                *walked = None;
+            }
+            around.extend(self.parents[node].iter());
         }
     }
 }
@@ -1952,10 +1982,15 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         if *context == before
             && context.partial_result.is_none()
             && !self.typing.exits[slot]
-            && let Some((version, ty, uncoerced)) = self.typing.walked[slot]
-            && version == self.typing.locals_version
+            && let Some(Walked {
+                ty,
+                uncoerced,
+                partial,
+            }) = self.typing.walked[slot]
+            && (!partial || self.typing.first_pass)
             && !matches!(self.table.values[ty], TypeData::Void)
         {
+            self.typing.left_out += usize::from(partial);
             self.out.exprs[id] = ty;
             self.out.uncoerced[id] = uncoerced;
             return ty;
@@ -1964,8 +1999,15 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             self.typing.loops.insert(slot, self.loops.clone());
         }
         let previous = self.enter_typing(TypingNode::Expr(id));
+        let left_out = self.typing.left_out;
+        self.typing.walking[slot] = true;
         let ty = self.expr_inner(id, expected);
-        self.typing.walked[slot] = Some((self.typing.locals_version, ty, self.out.uncoerced[id]));
+        self.typing.walking[slot] = false;
+        self.typing.walked[slot] = Some(Walked {
+            ty,
+            uncoerced: self.out.uncoerced[id],
+            partial: self.typing.left_out != left_out,
+        });
         self.typing.finish(slot);
         self.diagnostics.current = previous;
         ty
@@ -5158,8 +5200,15 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                     let pair = self.table.put(TypeData::Tuple(vec![k, v].into()));
                     self.table.put(TypeData::Array(pair))
                 });
-                let want = want.or(self.map_pairs.get(&id).copied());
+                // A walk finds the pairs again, because the types in them can be new.
+                let in_first_pass = self.typing.first_pass;
+                let want = want.or_else(|| {
+                    let pairs = self.map_pairs.get(&id).copied();
+                    pairs.filter(|_| self.typing.replay.is_some())
+                });
+                self.typing.first_pass |= want.is_none();
                 let mut got = self.value(expr_id, want);
+                self.typing.first_pass = in_first_pass;
                 if want.is_none()
                     && let TypeData::Array(elem) = self.table.values[got]
                     && let TypeData::Array(part) = self.table.values[elem]
@@ -5168,7 +5217,15 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                     let pair = self.table.put(TypeData::Tuple(Box::new([part, part])));
                     let pairs = self.table.put(TypeData::Array(pair));
                     self.map_pairs.insert(id, pairs);
-                    got = self.value(expr_id, Some(pairs));
+                    if in_first_pass {
+                        self.typing.left_out += 1;
+                        got = pairs;
+                    } else {
+                        got = self.value(expr_id, Some(pairs));
+                    }
+                } else if want.is_none() && !in_first_pass {
+                    self.map_pairs.remove(&id);
+                    got = self.value(expr_id, None);
                 }
                 if k == error && v == error {
                     match self.table.values[got] {
@@ -6830,8 +6887,8 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         if self.out.locals[local] != ty {
             self.out.locals[local] = ty;
             self.typing.local_changed(local);
-            if self.typing.typed_locals[local.index()] {
-                self.typing.locals_version += 1;
+            if self.typing.typed_locals[local.index()] && self.typing.replay.is_none() {
+                self.typing.forget_reads(local);
             }
         }
         self.typing.typed_locals[local.index()] = true;

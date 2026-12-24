@@ -433,7 +433,7 @@ impl BodyCheck<'_, '_> {
         params: &[TypeId],
         owner_args: &[TypeId],
         candidates: &mut [Vec<Candidate>],
-        contexts: &mut FxHashMap<ExprId, TypeId>,
+        contexts: &mut FxHashMap<ExprId, Option<TypeId>>,
     ) -> bool {
         let mut failed = false;
         let mut pending: Vec<_> = args
@@ -499,8 +499,10 @@ impl BodyCheck<'_, '_> {
                     result: expected_result,
                     is_async,
                 });
+                let in_first_pass = std::mem::replace(&mut self.typing.first_pass, true);
                 let actual = self.value(value, Some(context));
-                contexts.insert(value, context);
+                self.typing.first_pass = in_first_pass;
+                contexts.insert(value, Some(context));
                 let span = self.spans.exprs[value];
                 if let TypeData::Fn {
                     params: own,
@@ -808,7 +810,9 @@ impl BodyCheck<'_, '_> {
         }
         let explicit = !written.is_empty();
         let mut untyped_lambda = false;
-        let mut lambda_contexts = FxHashMap::default();
+        // The expected type of each argument that has a first pass.
+        let mut first_contexts = FxHashMap::default();
+        let in_first_pass = self.typing.first_pass;
         if explicit {
             let expected_count = bindings.len().saturating_sub(owner_k);
             if expected_count == 0 {
@@ -939,7 +943,10 @@ impl BodyCheck<'_, '_> {
                         .collect();
                     Some(self.substitute_type(pattern, &arguments))
                 };
+                self.typing.first_pass = true;
                 let actual = self.value(value, context);
+                self.typing.first_pass = in_first_pass;
+                first_contexts.insert(value, context);
                 checked_arguments.insert(value, actual);
                 self.infer_argument(
                     pattern,
@@ -989,7 +996,7 @@ impl BodyCheck<'_, '_> {
                 &params,
                 &owner_args,
                 &mut candidates,
-                &mut lambda_contexts,
+                &mut first_contexts,
             );
             bindings = self.bind_candidates(&candidates, true);
             for (slot, &arg) in bindings.iter_mut().zip(&owner_args) {
@@ -1206,18 +1213,31 @@ impl BodyCheck<'_, '_> {
         }
         if let TypeData::Fn { params, .. } = self.table.values[instantiated].clone() {
             let params = self.argument_types(&params, has_rest, args);
-            for (argument, expected) in args.iter().zip(params.iter()) {
-                let value = arg_expr(argument);
-                let inner = match self.table.values[*expected] {
+            for (index, value) in args.iter().map(arg_expr).enumerate() {
+                let expected = params.get(index).copied();
+                let inner = expected.map(|ty| match self.table.values[ty] {
                     TypeData::Optional(inner) => inner,
-                    _ => *expected,
-                };
-                // A part without a type has its own diagnostic, and an expected `{error}` would remove it.
-                if self.typing.record_arguments[value.index()] && !self.holds_error(*expected) {
-                    let actual = self.value(value, Some(*expected));
-                    checked_arguments.insert(value, actual);
-                } else if lambda_contexts.get(&value) == Some(&inner) {
-                    // Typed once is enough: a second time at each level doubles the work of nested calls.
+                    _ => ty,
+                });
+                if self.typing.record_arguments[value.index()] {
+                    // A part without a type has its own diagnostic, and an expected `{error}` would remove it.
+                    let known = expected.filter(|&ty| !self.holds_error(ty));
+                    if in_first_pass {
+                        self.typing.left_out += 1;
+                    } else if known.is_some() {
+                        let actual = self.value(value, known);
+                        checked_arguments.insert(value, actual);
+                    } else if let Some(&context) = first_contexts.get(&value) {
+                        self.value(value, context);
+                    }
+                } else if let Some(&context) = first_contexts.get(&value)
+                    && (in_first_pass || context == inner)
+                {
+                    if in_first_pass {
+                        self.typing.left_out += 1;
+                    } else {
+                        self.value(value, context);
+                    }
                     checked_arguments.insert(value, self.out.exprs[value]);
                 }
             }
@@ -1591,6 +1611,91 @@ mod tests {
                 });
             }
         }
+    }
+
+    #[test]
+    fn nested_generic_calls_with_a_lambda_inside_an_argument_take_linear_work() {
+        let declarations = "type Config<T> = { f: (v: T) => T, x: T }; type Maybe<T> = { f?: (v: T) => T, x: T }; \
+             type Many<T> = { f: ((v: T) => T)[], x: T }; type Pair<T> = { f: [(v: T) => T, T] }; enum Side { A, B }; \
+             fn run<T>(c: Config<T>): T { return c.f(c.x) }; fn maybe<T>(c: Maybe<T>): T { return c.x }; \
+             fn many<T>(c: Many<T>): T { return c.x }; fn pair<T>(c: Pair<T>): T { return c.f[1] }; \
+             fn list<T>(c: Config<T>[]): T { return c[0].x }; fn rest<T>(...c: Config<T>[]): T { return c[0].x }; \
+             fn to<T, U>(x: T, f: (v: T) => U): U { return f(x) }; fn ok<T, U>(x: T, f: (v: T) => Result<U, string>): U { trap(\"\") }; \
+             fn result<T>(c: Config<T>): Result<T, string> { return .Ok(c.x) }";
+        // `#` is the number of the level, so that a lambda can read the parameters of the lambdas around it.
+        for (open, inner, close) in [
+            ("run({ f: (q#) => q# + ", "1", ", x: 1 })"),
+            ("run({ f: (q#) => q0 + ", "1", ", x: 1 })"),
+            (
+                "run({ x: 1, f: (q#) => { const w = ",
+                "1",
+                "; return w + q# } })",
+            ),
+            ("maybe({ f: (q#) => q# + ", "1", ", x: 1 })"),
+            (
+                "maybe({ f: s is .A ? (q#) => q# + ",
+                "1",
+                " : null, x: 1 })",
+            ),
+            ("many({ f: [(q#) => q#, (q#) => q# + ", "1", "], x: 1 })"),
+            ("pair({ f: [(q#) => q# + ", "1", ", 1] })"),
+            ("list([{ f: (q#) => q# + ", "1", ", x: 1 }])"),
+            (
+                "run(s is .A ? { f: (q#) => q# + ",
+                "1",
+                ", x: 1 } : { f: (r) => r, x: 2 })",
+            ),
+            (
+                "run(match (s) { .A => ({ f: (q#) => q# + ",
+                "1",
+                ", x: 1 }), .B => ({ f: (r) => r, x: 2 }) })",
+            ),
+            // The two arguments give two types, so the parameter has no type.
+            (
+                "rest({ f: (q#) => q# + ",
+                "1",
+                ", x: 1 }, { f: (r) => 1.5, x: 1 })",
+            ),
+            ("run({ f: (q#) => q# + ", "missing", ", x: 1 })"),
+            // The lambda gets a type with a result only after its first pass.
+            ("to(1, (q#) => run({ f: (r) => r + ", "1", ", x: q# }))"),
+            (
+                "to({ v: 1 }, (q#) => run({ f: (r) => ",
+                "1",
+                ", x: q#.v }))",
+            ),
+            ("ok(1, (q#) => result({ f: (r) => r + ", "1", ", x: q# }))"),
+            ("run({ f: (q#) => q# + Map([[1, ", "1", "]]).size, x: 1 })"),
+        ] {
+            for depth in [4, 8, 16] {
+                let mut found = inner.to_owned();
+                for level in (0..depth).rev() {
+                    found = format!("{open}{found}{close}").replace('#', &level.to_string());
+                }
+                let source = format!(
+                    "{declarations}; export fn main() {{ const s: Side = .A; const found = {found} }}"
+                );
+                crate::check::tests::with_body_checker(&source, |checker| {
+                    let (work, nodes) = (checker.typing.evaluations, checker.body.exprs.len());
+                    assert!(
+                        work <= nodes * 3,
+                        "{open}, depth {depth}: {work} evaluations for {nodes} expressions"
+                    );
+                });
+            }
+        }
+    }
+
+    #[test]
+    fn the_pairs_of_a_map_have_the_types_of_the_last_walk() {
+        // The first pass types `a` as unknown, and `pick(1, a)` is an `int` there. The key is a `float` at the end.
+        let (_, _, typed) = checked(
+            "type Config<T> = { f: (v: T) => T, x: T }; fn run<T>(c: Config<T>): T { return c.f(c.x) }; \
+             fn to<T, U>(x: T, f: (v: T) => U): U { return f(x) }; fn pick<T>(a: T, b: T): T { return a }; \
+             export fn main() { print(run({ f: (a) => to(pick(1, a), (q) => Map([[1, q]]).size > 0 ? q : q) + a, x: 1.5 })) }",
+        );
+        let codes: Vec<_> = typed.diagnostics.iter().map(|d| d.code.0).collect();
+        assert_eq!(codes, [2501], "{:?}", typed.diagnostics);
     }
 
     #[test]
