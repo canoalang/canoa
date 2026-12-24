@@ -103,7 +103,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | [language/grammar.md](language/grammar.md#13-chapter-decisions) | `CD-grammar-n` | 52 |
 | [language/types-and-checking.md](language/types-and-checking.md#18-chapter-decisions) | `CD-types-n` | 83 |
 | [language/values-and-ownership.md](language/values-and-ownership.md#16-chapter-decisions) | `CD-ownership-n` | 44 |
-| [language/numbers-and-text.md](language/numbers-and-text.md#15-chapter-decisions) | `CD-numtext-n` | 37 |
+| [language/numbers-and-text.md](language/numbers-and-text.md#15-chapter-decisions) | `CD-numtext-n` | 38 |
 | [language/execution.md](language/execution.md#11-chapter-decisions) | `CD-execution-n` | 63 |
 | [language/interop.md](language/interop.md#15-chapter-decisions) | `CD-interop-n` | 52 |
 | [language/prelude-and-std.md](language/prelude-and-std.md#21-index-of-the-chapter-decisions) | `CD-prelude-n` | 49 |
@@ -112,14 +112,14 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | [targets/typescript.md](targets/typescript.md#20-index-of-the-chapter-decisions) | `CD-ts-n` | 61 |
 | [targets/rust.md](targets/rust.md#17-chapter-decisions) | `CD-rust-n` | 29 |
 | [targets/swift.md](targets/swift.md#17-chapter-decisions) | `CD-swift-n` | 45 |
-| [targets/kotlin.md](targets/kotlin.md#17-index-of-the-chapter-decisions) | `CD-kotlin-n` | 41 |
+| [targets/kotlin.md](targets/kotlin.md#17-index-of-the-chapter-decisions) | `CD-kotlin-n` | 42 |
 | [toolchain/architecture.md](toolchain/architecture.md#21-index-of-the-chapter-decisions) | `CD-architecture-n` | 69 |
-| [toolchain/ir.md](toolchain/ir.md#15-index-of-the-chapter-decisions) | `CD-ir-n` | 49 |
+| [toolchain/ir.md](toolchain/ir.md#15-index-of-the-chapter-decisions) | `CD-ir-n` | 51 |
 | [toolchain/cli-and-projects.md](toolchain/cli-and-projects.md#17-chapter-decisions) | `CD-cli-n` | 53 |
 | [toolchain/editors-and-lsp.md](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems) | `CD-editors-n` | 61 |
 | [toolchain/npm-and-vite.md](toolchain/npm-and-vite.md#14-chapter-decisions) | `CD-npm-n` | 48 |
 | [toolchain/testing.md](toolchain/testing.md#16-chapter-decisions) | `CD-testing-n` | 58 |
-| Total | | 963 |
+| Total | | 967 |
 
 ### language/tour.md
 
