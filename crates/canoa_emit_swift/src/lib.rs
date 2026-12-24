@@ -55,9 +55,10 @@ pub fn emit(ir: &FileIr, options: &EmitOptions) -> Output {
         .types
         .iter()
         .filter_map(|(ty, kind)| match kind {
-            Type::Named { decl, .. }
+            // Type arguments with values: the enum itself is the cause.
+            Type::Named { decl, args }
                 if !finite[ty.index()]
-                    && ir.decls[*decl].type_params.is_empty()
+                    && args.iter().all(|arg| finite[arg.index()])
                     && matches!(ir.decls[*decl].kind, canoa_ir::DeclKind::Enum { .. }) =>
             {
                 Some(*decl)

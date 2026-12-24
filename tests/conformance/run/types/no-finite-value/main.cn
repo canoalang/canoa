@@ -1,6 +1,7 @@
 // An enum with no finite value: no run makes a value of it, and code that would use one still builds with no warning.
 enum Void { A(x: never), B(y: Void) }
 public enum Endless { Next(rest: Endless) }
+public enum Chain<T> { Link(rest: Chain<T>, value: T) }
 type Holder = { v: Void, n: int }
 
 fn pick(a: Void, b: Void): Void { return a < b ? a : b }
@@ -10,6 +11,14 @@ fn text(v: Void): string { return `${v}` }
 fn at(xs: Void[]): Void? { return xs.at(0) }
 fn same(xs: Endless[]): Endless { return xs[0] }
 fn change(&v: Void, w: Void) { if (v is .B) { v = w } }
+fn links<T extends Display & Equatable>(xs: Chain<T>[]): string {
+  let out = ""
+  for (const x of xs) {
+    if (x is .Link) { out += `${x.value}` }
+    out += `${x} ${x == xs[0]}`
+  }
+  return out
+}
 
 export fn main() {
   const vs: Void[] = []
@@ -35,4 +44,5 @@ export fn main() {
     if (e is .Next) { print(`${same([e])} ${same(es) == e}`) }
   }
   print(es)
+  print(links<int>([]) == "")
 }
