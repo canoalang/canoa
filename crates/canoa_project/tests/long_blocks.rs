@@ -61,6 +61,22 @@ fn a_long_block_ends_the_life_of_its_locals_early() {
 }
 
 #[test]
+fn a_value_with_a_long_life_leaves_its_temporaries_in_a_scope() {
+    let lines = |line: &str| -> String {
+        (0..70)
+            .map(|n| line.replace("$n", &n.to_string()))
+            .collect()
+    };
+    let text = lines("  const x$n = f([\"a\", \"b\"])\n") + &lines("  print(x$n)\n");
+    let long = main_of(Target::Swift, &text);
+    let open: Vec<_> = (long.lines())
+        .filter(|line| line.starts_with("    let "))
+        .collect();
+    assert_eq!(open.len(), 70, "{long}");
+    assert!(open.iter().all(|line| !line.contains('=')), "{long}");
+}
+
+#[test]
 fn a_long_block_of_rust_has_scopes() {
     let line = "  print(f([\"a\", \"b\"]))\n";
     let short = main_of(Target::Rust, &line.repeat(3));
