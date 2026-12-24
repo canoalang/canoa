@@ -1632,7 +1632,7 @@ impl<'a> Printer<'a> {
 
     fn items(&self, w: &mut CodeWriter) {
         for item in &self.ir.items {
-            if matches!(&item.kind, ItemKind::Fn(func) if self.inline(func)) {
+            if matches!(&item.kind, ItemKind::Fn(func) if self.ir.foreign_lambda(func)) {
                 continue;
             }
             w.newline();
@@ -3286,7 +3286,7 @@ impl<'a> Printer<'a> {
             ExprKind::ToCanoa(value) => self.to_canoa(w, fx, value, expr.ty),
             ExprKind::FnRef(item, captures) => {
                 let func = self.function(*item);
-                if self.inline(func) {
+                if self.ir.foreign_lambda(func) {
                     return self.inline_function(w, fx, func, captures);
                 }
                 let name = self.callee_name(*item);

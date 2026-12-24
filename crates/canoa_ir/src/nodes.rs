@@ -642,6 +642,14 @@ impl FileIr {
         }
     }
 
+    /// Whether the TypeScript text of a lambda stands where it is a value, and not among the functions of the module.
+    pub fn foreign_lambda(&self, func: &Func) -> bool {
+        matches!(func.name, Name::Made(MadeName::Lambda { .. }))
+            && (self.types[func.result] == Type::Foreign
+                || (func.params.iter())
+                    .any(|param| self.types[func.locals[param.local].ty] == Type::Foreign))
+    }
+
     /// Whether a value between TypeScript code and Canoa code needs no copy and no check (interop, section 6.4).
     pub fn crosses_as_is(&self, ty: TypeId) -> bool {
         match &self.types[ty] {

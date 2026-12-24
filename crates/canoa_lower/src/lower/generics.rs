@@ -606,15 +606,32 @@ pub(crate) fn mark_hidden_usage(ir: &mut i::FileIr) {
     let generic = generic_functions(&ir.items);
     // A listing of a map or a set copies what it keeps where the pass recorded that copy (section 7.7).
     let listed = ir.listing_sites();
+    // TypeScript prints such a lambda in place, so its body names the dictionaries of this function.
+    let in_place: Vec<_> = (ir.items.iter())
+        .map(|item| {
+            ir.legal_for == Some(canoa_base::Target::Ts)
+                && matches!(&item.kind, i::ItemKind::Fn(func) if ir.foreign_lambda(func))
+        })
+        .collect();
+    let mut usage = Vec::with_capacity(ir.items.len());
     for item in &mut ir.items {
-        let func = match &mut item.kind {
-            i::ItemKind::Fn(func) | i::ItemKind::Derived(i::Derived { func, .. }) => func,
-            _ => continue,
-        };
         let mut used = FxHashSet::default();
         let mut hands_over = false;
+        let mut lambdas = Vec::new();
+        let func = match &mut item.kind {
+            i::ItemKind::Fn(func) | i::ItemKind::Derived(i::Derived { func, .. }) => func,
+            _ => {
+                usage.push((used, hands_over, lambdas));
+                continue;
+            }
+        };
         walk_block(&mut func.body, &mut |value| {
-            hands_over |= generic_value(value, &generic);
+            match value.kind {
+                i::ExprKind::FnRef(i::ItemRef::Own(item), _) if in_place[item.index()] => {
+                    lambdas.push(item.index());
+                }
+                _ => hands_over |= generic_value(value, &generic),
+            }
             // Target legalization can introduce payload stores after the first
             // dictionary pass. Their structural copier still uses caller dictionaries.
             let copy = match &value.kind {
@@ -676,6 +693,27 @@ pub(crate) fn mark_hidden_usage(ir: &mut i::FileIr) {
                 }
             }
         });
+        usage.push((used, hands_over, lambdas));
+    }
+    let mut again = true;
+    while std::mem::take(&mut again) {
+        for item in 0..usage.len() {
+            for lambda in usage[item].2.clone() {
+                let (used, hands_over, _) = usage[lambda].clone();
+                let own = &mut usage[item];
+                let before = (own.0.len(), own.1);
+                own.0.extend(used);
+                own.1 |= hands_over;
+                again |= before != (own.0.len(), own.1);
+            }
+        }
+    }
+    for (item, (used, hands_over, _)) in ir.items.iter_mut().zip(usage) {
+        let (i::ItemKind::Fn(func) | i::ItemKind::Derived(i::Derived { func, .. })) =
+            &mut item.kind
+        else {
+            continue;
+        };
         // A native text names the hidden parameters that it uses; a host function gets all of them.
         let native = func.calls_native();
         let text = ir.legal_for.and_then(|target| func.inline_text(target));
