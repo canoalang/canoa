@@ -969,7 +969,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-ir-46 | 8.1, 12.3 | On Rust and Swift a shape needs a JSON codec when the legalized IR of a ... |
 | CD-ir-47 | 11.1, 11.4 | On Swift, row 18 hoists only a template value with a hole that is not a `string` or an `int` ... (owner, conflict C22) |
 | CD-ir-48 | 9.4 | `legalize` for TypeScript gives a made name to an inner local whose scope still names an outer local with the same user name; the other targets keep the name |
-| CD-ir-49 | 11.3 | On Swift, `legalize` puts the statements of a block with 100 or more `Let` statements in scopes, each with every use of the locals it declares |
+| CD-ir-49 | 11.3 | On Rust and Swift, `legalize` puts the statements of a block with 100 or more `Let` statements in scopes, each with every use of the locals it declares |
 
 ### toolchain/cli-and-projects.md
 

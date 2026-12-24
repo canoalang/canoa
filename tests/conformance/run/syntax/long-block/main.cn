@@ -1,4 +1,4 @@
-// A block with more than 100 locals: Swift prints its statements in scopes (swift.md, section 7.1).
+// A block with more than 100 locals: Rust and Swift print its statements in scopes (ir.md, section 11.3).
 type R = { a: string, b: int[] }
 fn f(p: int[]): int[] { return [...p, 1] }
 fn g(p: R): string { return `${p.a}${p.b.length}` }

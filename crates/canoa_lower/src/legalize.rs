@@ -244,7 +244,7 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
     if caps.target == Target::Ts {
         crate::hidden::run(&mut ir);
     }
-    if caps.target == Target::Swift {
+    if matches!(caps.target, Target::Rust | Target::Swift) {
         crate::scopes::run(&mut ir);
     }
     ir

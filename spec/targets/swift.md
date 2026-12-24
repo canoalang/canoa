@@ -1519,7 +1519,7 @@ Notes on the text:
 | `ForEach` | section 7.3 |
 | `Match` | section 7.4 |
 | `Labeled` | `cn_l1: do { ... }` |
-| `Scope` | `do { ... }`. A block with 100 or more `let` statements prints its statements in such scopes, because the time of swiftc grows with the cube of the number of locals that live to the end of one block (`../toolchain/ir.md`, section 11.3, step 13; CD-ir-49) |
+| `Scope` | `do { ... }`. A block with 100 or more `let` statements prints its statements in such scopes, because of the time of swiftc (`../toolchain/ir.md`, section 11.3, step 13; CD-ir-49) |
 | `Return` | `return e'` or `return` |
 | `Break`, `Continue` | `break`, `continue`, `break cn_l1`, `continue cn_l1`. A `break` that leaves a loop from an arm of a printed `switch` always names the label of the loop, because a Swift `break` there ends the `switch` (measured, section 16). `legalize` gave the loop its label and gave the `break` that label (`../toolchain/ir.md`, section 11.4, row 25). So the printer writes the label of the IR and makes none |
 | `FailTest { message, line }` | `cnFailTest(message', line)`, then `return` (section 5.11) |

@@ -2813,7 +2813,7 @@ A unit test asserts that `caps(t).target == t` for each target, and that each fi
 
 ### 11.3 The steps of `legalize`
 
-`legalize` copies its input and rewrites the copy in these steps, in this order (CD-ir-28). Steps 1 to 10 run only for the rows whose cell in `caps` is "no", except step 2. Its call part (section 10.2.6, rule 5) runs on every target, because no printer prints an `Arg::Default`. Step 11 sets the native derives of the row, step 12 runs on every target, and step 13 runs on Swift. Each rewrite keeps the order of evaluation of section 4 (VAL12). Each made node has the origin `Made` with the span of the node that caused it. A temporary has the prefix `T` unless the rewrite names another one, and it gets its final number in step 12.
+`legalize` copies its input and rewrites the copy in these steps, in this order (CD-ir-28). Steps 1 to 10 run only for the rows whose cell in `caps` is "no", except step 2. Its call part (section 10.2.6, rule 5) runs on every target, because no printer prints an `Arg::Default`. Step 11 sets the native derives of the row, step 12 runs on every target, and step 13 runs on Rust and Swift. Each rewrite keeps the order of evaluation of section 4 (VAL12). Each made node has the origin `Made` with the span of the node that caused it. A temporary has the prefix `T` unless the rewrite names another one, and it gets its final number in step 12.
 
 1. Row 17: copy in, copy out.
 2. Row 8: left-out arguments.
@@ -2834,14 +2834,17 @@ A unit test asserts that `caps(t).target == t` for each target, and that each fi
     5. Temporaries and labels get their numbers (section 9.4).
     6. `legal_for` becomes `Some(caps.target)`.
     7. The validator runs (section 13).
-13. **Long blocks**, on Swift, after the clean-up and before the validator (CD-ir-49). In a block that holds 100 or more `Let` statements, each shortest run of statements that starts with a `Let` and holds every read and every write of the locals that it declares goes into a `Scope`. A run has at most 64 statements. A local with a longer life stays in the block, and the next run starts after it. The order of the statements and the numbers of the temporaries stay as they are.
+13. **Long blocks**, on Rust and Swift, after the clean-up and before the validator (CD-ir-49). In a block that holds 100 or more `Let` statements, each shortest run of statements that starts with a `Let` and holds every read and every write of the locals that it declares goes into a `Scope`. A run has at most 64 statements. A local with a longer life stays in the block, and the next run starts after it. The order of the statements and the numbers of the temporaries stay as they are.
 
-    The step exists for the time of swiftc 6.4.2. In one function of `print(f(["a", "b"]))` statements, each one with 4 temporaries, 100 statements took 5.5 s with `-Onone` and 200 took 45.6 s; in scopes the time grows with the number of statements. Measured on one module of small functions and a `main` that calls each of them (user seconds, before and after the step; the computer also ran other work, so read them as sizes):
+    The step exists for the time of swiftc and rustc. swiftc 6.4.2 needs time that grows with the cube of the number of locals that live to the end of one block: 100 calls with 4 temporaries each took 5.5 s with `-Onone`, 200 took 45.6 s. Measured on one module of small functions and a `main` that calls each of them (user seconds, before and after the step):
 
-    | Functions | `-typecheck` | `-Onone -g` | `-O` |
-    | --- | --- | --- | --- |
-    | 224 | 1.9, 1.4 | 68, 8.6 | 24, 25 |
-    | 700 | 12, 2.9 | more than 580, 31 | not measured |
+    | Functions | swiftc `-typecheck` | swiftc `-Onone -g` | swiftc `-O` | rustc `-O` |
+    | --- | --- | --- | --- | --- |
+    | 224 | 1.6, 1.3 | 62, 4.8 | 18, 18 | 11, 11 |
+    | 448 | | | | 45, 25 |
+    | 700 | 12, 2.1 | more than 580, 14 | 75, 50 | 145, 47 |
+
+    Kotlin and TypeScript do not need the step: kotlinc and tsc take time in proportion to the number of functions.
 
 The rules of step 12:
 
@@ -3695,7 +3698,7 @@ export fn sell(&items: Item[], read at: int?, read k: int): string {
 | CD-ir-46 | On Rust and Swift a shape needs a JSON codec when the legalized IR of a module holds a JSON item of it; the printer lists such shapes in `ModuleMeta::json_shapes`, and step 7 writes one generic codec for each list of field names. | 8.1, 12.3 |
 | CD-ir-47 | On Swift, row 18 hoists only a template value with a hole that is not a `string` or an `int`, a hole that is a call with `Call::append` or a call of an `RtOp`, or a hole that holds a `Lambda`; every other template value stays, and the printer writes it as a string literal with interpolation. The owner chose the interpolation of `string` and `int` holes on 2026-12-21 (conflict C22 of `../../tests/diagnostics/conflicts/README.md`). | 11.1, 11.4 |
 | CD-ir-48 | `legalize` for TypeScript gives a made name to an inner local whose scope still names an outer local with the same user name; the other targets keep the name. | 9.4 |
-| CD-ir-49 | On Swift, `legalize` puts the statements of a block with 100 or more `Let` statements in scopes, each with every use of the locals it declares; the time of swiftc grows with the cube of the locals that live to the end of one block. | 11.3 |
+| CD-ir-49 | On Rust and Swift, `legalize` puts the statements of a block with 100 or more `Let` statements in scopes, each with every use of the locals it declares; the time of swiftc and rustc grows faster than the number of locals that live to the end of one block. | 11.3 |
 
 ### 15.2 Problems in the decisions
 

@@ -1,4 +1,4 @@
-//! Step 13 of legalization (CD-ir-49): the statements of a very long Swift block get scopes of their own.
+//! Step 13 of legalization (CD-ir-49): the statements of a very long block of Rust or Swift get scopes of their own.
 use canoa_base::FxHashMap;
 use canoa_ir::*;
 
@@ -7,7 +7,7 @@ const LONG: usize = 100;
 /// The largest number of statements that one scope takes.
 const SPAN: usize = 64;
 
-/// swiftc needs time that grows with the cube of the number of locals that live to the end of one block.
+/// The time of swiftc and rustc grows faster than the number of locals that live to the end of one block.
 pub(crate) fn run(ir: &mut FileIr) {
     for item in &mut ir.items {
         match &mut item.kind {
