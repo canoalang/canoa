@@ -1,0 +1,23 @@
+false
+true
+false
+false
+false
+[{ items: [], n: 1 }, { items: [], n: 2 }]
+{ items: [], n: 2 }
+false
+[]
+[]
+null
+true
+[]
+null
+false
+[[], []]
+[]
+true
+0
+Set []
+Map {}
+true
+false

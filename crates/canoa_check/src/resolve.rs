@@ -3055,7 +3055,7 @@ impl Types<'_> {
 
     fn is_hashable_ty(&self, ty: &Ty, params: &[&TypeParamText]) -> bool {
         match ty {
-            Ty::Bool | Ty::Int | Ty::Char | Ty::String => true,
+            Ty::Never | Ty::Bool | Ty::Int | Ty::Char | Ty::String => true,
             Ty::Fixed(fixed) => !matches!(fixed, crate::Fixed::F32),
             Ty::Param(i) => params
                 .get(*i as usize)

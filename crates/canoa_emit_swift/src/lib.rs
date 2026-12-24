@@ -3959,20 +3959,23 @@ impl<'a> Body<'a> {
                         unreachable!()
                     };
                     w.text(&self.place_mode(place, true).0);
-                    w.text(".sort(by: { ");
+                    w.text(".sort(by: ");
                 } else {
                     w.text("(");
                     self.expr(w, arg(call, 0));
-                    w.text(").sorted(by: { ");
+                    w.text(").sorted(by: ");
                 }
                 if let Some(reference) = call.hidden[0].item
                     && call.hidden[0].hidden.is_empty()
                     && call.hidden[0].type_args.is_empty()
                 {
                     let name = self.file.fn_name(self.file.func_of(reference));
-                    w.text(&format!("{name}($0, $1) < 0 }})"));
+                    w.text(&format!("{{ {name}($0, $1) < 0 }})"));
+                } else if self.ty(call.hidden[0].of) == &Type::Never {
+                    // `swiftc` warns about a closure with a parameter of the type `Never`.
+                    w.text("<)");
                 } else {
-                    w.text("$0.cnCmp($1) < 0 })");
+                    w.text("{ $0.cnCmp($1) < 0 })");
                 }
             }
             Intrinsic::ArraySortCmp => {
@@ -3984,6 +3987,13 @@ impl<'a> Body<'a> {
                 w.text(", ");
                 self.expr(w, arg(call, 1));
                 w.text(")");
+            }
+            Intrinsic::ArrayMin | Intrinsic::ArrayMax
+                if self.ty(call.hidden[0].of) == &Type::Never =>
+            {
+                w.text("(");
+                self.expr(w, arg(call, 0));
+                w.text(").min()");
             }
             Intrinsic::ArrayMin | Intrinsic::ArrayMax => {
                 w.text("cnArrayExtreme(");

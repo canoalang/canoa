@@ -193,7 +193,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 ### language/types-and-checking.md
 
-82 chapter decisions, `CD-types-n`. Full rules: [language/types-and-checking.md, "18. Chapter decisions"](language/types-and-checking.md#18-chapter-decisions).
+83 chapter decisions, `CD-types-n`. Full rules: [language/types-and-checking.md, "18. Chapter decisions"](language/types-and-checking.md#18-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -279,6 +279,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-types-80 | 4.4, 10.1 | A generic type or function that comes back to itself with larger type arguments each time is the error `growing-type-arguments` ... |
 | CD-types-81 | 4.10, 6.4 | A foreign argument whose parameter type holds a type parameter takes the type that the expected type of the call gives to the parameter ... |
 | CD-types-82 | 1.1, 5.2, 5.3 | `Map()` and `Set()` without type arguments are context forms, as `[]` is ... |
+| CD-types-83 | 10.2 | `never` has every capability except `Json`: a `never[]` compares, sorts and prints as an empty array ... |
 
 ### language/values-and-ownership.md
 

@@ -24,6 +24,9 @@ fun cnJoinChars(values: List<Int>, separator: String): String {
 @JvmName("cnJoinFixed")
 fun cnJoin(values: List<Comparable<*>>, separator: String): String = values.joinToString(separator)
 
+@JvmName("cnJoinNothing")
+fun cnJoin(values: List<Nothing>, separator: String): String = ""
+
 @JvmName("cnJoinBool")
 fun cnJoin(values: List<Boolean>, separator: String): String = values.joinToString(separator)
 

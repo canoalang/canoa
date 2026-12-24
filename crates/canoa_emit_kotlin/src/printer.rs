@@ -4150,11 +4150,13 @@ impl Printer<'_> {
             } else {
                 "{ _: Nothing -> cnUnreachable() }"
             });
+        } else if self.ty(argument.of) == &Type::Never && kind == canoa_ir::DerivedKind::Cmp {
+            w.text("{ _: Nothing, _: Nothing -> cnUnreachable() }");
         } else if self.ty(argument.of) == &Type::Void {
             match kind {
                 canoa_ir::DerivedKind::Copy => w.text("{ _: Unit -> }"),
                 canoa_ir::DerivedKind::Eq => w.text("{ _: Unit, _: Unit -> true }"),
-                canoa_ir::DerivedKind::Cmp => unreachable!("unit has no ordering dictionary"),
+                canoa_ir::DerivedKind::Cmp => w.text("{ _: Unit, _: Unit -> 0L }"),
                 canoa_ir::DerivedKind::Show | canoa_ir::DerivedKind::Inner => {
                     unreachable!("handled unit format")
                 }

@@ -4279,7 +4279,6 @@ impl<'a> Body<'a> {
             if paren {
                 w.text("(");
             }
-            w.text(before);
             let never_match = self.ty(e.ty) == &Type::Never
                 && (matches!(
                     e.kind,
@@ -4291,6 +4290,7 @@ impl<'a> Body<'a> {
             if never_match {
                 w.text("match ");
             }
+            w.text(before);
             match self.moved(e) {
                 Some((text, true)) if at != At::Any || !before.is_empty() || !after.is_empty() => {
                     w.text(&format!("({text})"));
