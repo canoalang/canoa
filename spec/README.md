@@ -107,7 +107,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | [language/execution.md](language/execution.md#11-chapter-decisions) | `CD-execution-n` | 63 |
 | [language/interop.md](language/interop.md#15-chapter-decisions) | `CD-interop-n` | 52 |
 | [language/prelude-and-std.md](language/prelude-and-std.md#21-index-of-the-chapter-decisions) | `CD-prelude-n` | 49 |
-| [language/typescript-forms.md](language/typescript-forms.md#22-chapter-decisions) | `CD-tsforms-n` | 28 |
+| [language/typescript-forms.md](language/typescript-forms.md#22-chapter-decisions) | `CD-tsforms-n` | 29 |
 | [language/diagnostics.md](language/diagnostics.md#12-chapter-decisions) | `CD-diagnostics-n` | 36 |
 | [targets/typescript.md](targets/typescript.md#20-index-of-the-chapter-decisions) | `CD-ts-n` | 60 |
 | [targets/rust.md](targets/rust.md#17-chapter-decisions) | `CD-rust-n` | 29 |
@@ -119,7 +119,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | [toolchain/editors-and-lsp.md](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems) | `CD-editors-n` | 61 |
 | [toolchain/npm-and-vite.md](toolchain/npm-and-vite.md#14-chapter-decisions) | `CD-npm-n` | 48 |
 | [toolchain/testing.md](toolchain/testing.md#16-chapter-decisions) | `CD-testing-n` | 58 |
-| Total | | 957 |
+| Total | | 958 |
 
 ### language/tour.md
 
@@ -561,7 +561,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 ### language/typescript-forms.md
 
-28 chapter decisions, `CD-tsforms-n`. Full rules: [language/typescript-forms.md, "22. Chapter decisions"](language/typescript-forms.md#22-chapter-decisions).
+29 chapter decisions, `CD-tsforms-n`. Full rules: [language/typescript-forms.md, "22. Chapter decisions"](language/typescript-forms.md#22-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -593,6 +593,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-tsforms-26 | 3 | A `fn` without a body gives no `missing-body` when the same list of items holds another `fn` of its name (the form is `ts-overload`, one diagnostic at the second declaration), or when `declare` stands ... |
 | CD-tsforms-27 | 7 | The fix of `ts-plus-text` writes one template for the left chain of `+` that holds the ... |
 | CD-tsforms-28 | 13 | For a lambda as the second argument of `replaceAll` on a `string`, the checker reports `ts-string-replace-function` before it types the lambda, and types the lambda with the expected type `{error}`, so the form gives ... |
+| CD-tsforms-29 | 2.7 | `canoa fix` changes no top-level item and no import in which the parser missed a token (`expected-token` and the other codes of the list) or found a `return` inside an expression: its fixes wait for the repair. |
 
 ### language/diagnostics.md
 

@@ -1754,7 +1754,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 diagnostic.fixes.push(fix(
                     self.file,
                     "Remove unreachable code",
-                    true,
+                    !self.names_a_local_of(span),
                     vec![(span, String::new())],
                 ));
                 self.diagnostics.push(diagnostic);
@@ -1787,6 +1787,22 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             }
         }
         self.facts = facts;
+    }
+    /// The code around `span` names a local that `span` declares, such as a `let` that stands too low.
+    fn names_a_local_of(&self, span: Span) -> bool {
+        let inside = |other: Span| span.start <= other.start && other.end <= span.end;
+        let declared: canoa_base::FxHashSet<_> = (self.body.locals.iter())
+            .filter(|(id, local)| {
+                matches!(local.kind, crate::LocalKind::Const | crate::LocalKind::Let)
+                    && inside(self.spans.locals[*id])
+            })
+            .map(|(_, local)| local.name)
+            .collect();
+        !declared.is_empty()
+            && self.body.exprs.iter().any(|(id, expr)| {
+                matches!(expr, Expr::Name(name) if declared.contains(name))
+                    && !inside(self.spans.exprs[id])
+            })
     }
     fn enter_typing(&mut self, node: TypingNode) -> Option<usize> {
         let slot = node.slot(self.body.exprs.len());

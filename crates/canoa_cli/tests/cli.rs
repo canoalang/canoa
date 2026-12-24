@@ -591,6 +591,56 @@ fn fix_leaves_unsafe_suggestions_unchanged() {
     assert!(fixed.stderr.contains("0 fixes applied in 0 files"));
 }
 
+/// A fix of a declaration that the parser could not read, or that removes a name that the code uses, can lose code.
+#[test]
+fn fix_deletes_no_code_that_a_repair_needs() {
+    let config = r#"{"targets":{"ts":{"platform":"node"}}}"#;
+    let kept = [
+        (
+            "late-declaration",
+            "export fn f(): int {\n  return n\n  let n = 0\n  n += 1\n}\n",
+        ),
+        (
+            "statement-end",
+            "fn g(xs: int[]) {\n  for (const x of xs) {\n    break found = x\n    print(x)\n  }\n}\n",
+        ),
+        ("unclosed-head", "fn g(a: bool) {\n  if (a\n  print(1)\n}\n"),
+        (
+            "unclosed-type",
+            "type User = { name: string\n  age: int\ntype Other = { id: int }\n",
+        ),
+        (
+            "exit-place",
+            "fn g(xs: int[]) {\n  const ys = [1, -return 2]\n  print(xs)\n  print(ys)\n}\n",
+        ),
+        (
+            "arm",
+            "enum E { A, B }\nfn h(e: E): int {\n  return match (e) {\n    x = 1\n    .A => 1,\n    .B => 2,\n  }\n}\n",
+        ),
+    ];
+    for (name, source) in kept {
+        let dir = project(
+            &format!("fix-keeps-{name}"),
+            &[("canoa.json", config), ("src/main.cn", source)],
+        );
+        assert_eq!(canoa(&dir, &["fix"]).status, Some(1), "{name}");
+        assert_eq!(text(&dir.join("src/main.cn")), source, "{name}");
+    }
+    // The other declarations of the file are still fixed.
+    let dir = project(
+        "fix-other-item",
+        &[
+            ("canoa.json", config),
+            (
+                "src/main.cn",
+                "fn a() { print(1 2) }\nexport fn main() { if (1 === 1) { print(1) } }\n",
+            ),
+        ],
+    );
+    canoa(&dir, &["fix"]);
+    assert!(text(&dir.join("src/main.cn")).contains("if (1 == 1)"));
+}
+
 #[test]
 fn scalar_diagnostic_fixes_preserve_utf8_and_leave_manual_renames() {
     let config = r#"{"targets":{"ts":{"platform":"node"}}}"#;
