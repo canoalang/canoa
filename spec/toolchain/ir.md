@@ -750,6 +750,9 @@ pub enum LocalRepr {
     StackCell,
     /// A local string that is only appended to (STR4), or a Kotlin `&string` parameter (VAL6).
     Builder,
+    /// A `const` or a temporary that names an entry of a map, or the result of a `??` of a place (VAL4), and that
+    /// nothing takes: a Rust reference.
+    View,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -763,6 +766,7 @@ Rules:
 3. `repr` is `Builder` on a local that step 5 made a builder (STR4; CD-numtext-29), on the writer of the Swift template rewrite (section 11.4, row 18), and on a Kotlin `&string` parameter after `legalize` (row 7). `legalize` for TypeScript sets every `Builder` to `Plain` (row 19).
 4. `counter` is set on the counter of a range loop by the interval analysis (NUM1; `../language/numbers-and-text.md`, section 3.4).
 5. `changed` is false on a local that no statement assigns or changes after its first value. The printer then writes the immutable form: `const`, `let` in Rust and Swift, `val` in Kotlin (`../language/types-and-checking.md`, warning-free output). A `Let` with no initializer is written with the mutable form on TypeScript, because TypeScript cannot declare a `const` without a value.
+6. `repr` is `View` on a local whose value the ownership pass made a view (`../language/values-and-ownership.md`, section 9.8) and whose value is `m.get(k)`, `m.get(k)!` or `x ?? d` with `x` an alias. Only the Rust printer reads it: the local holds a reference (`../targets/rust.md`, row 192 of section 13), and a reference into module state has the guard of section 7.5, rule 6, there. A local that names an entry of a shared local has `Plain`, because Rust holds no borrow of a cell in a name.
 
 ### 4.7 Statements
 

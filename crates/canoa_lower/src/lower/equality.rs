@@ -664,14 +664,17 @@ impl Module<'_> {
                     } else {
                         let is_null = binary(
                             i::BinOp::Eq,
-                            rhs_read.clone(),
+                            rhs_read,
                             expr(i::ExprKind::Lit(i::Lit::Null), get_ty, origin),
                             origin,
                         );
                         let unwrapped = expr(
-                            i::ExprKind::Unwrap {
-                                operand: Box::new(rhs_read),
-                                proved: true,
+                            i::ExprKind::Use {
+                                place: i::Place {
+                                    root: i::Root::Local(rhs_tmp),
+                                    steps: vec![i::Step::Unwrap { proved: true }],
+                                },
+                                how: i::Use::Read,
                             },
                             val_ty,
                             origin,

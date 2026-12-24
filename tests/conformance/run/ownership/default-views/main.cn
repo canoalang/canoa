@@ -1,0 +1,58 @@
+// `x ?? d` that is only read names the place of `x`; a value that is kept or changed is a copy (section 9.8).
+type Box<T> = { v: T }
+fn fill<T>(n: int, value: T): T[] { return Array.filled(n, value) }
+fn fill2<T>(n: int, value: T): T[][] { return [Array.filled(n, value), Array.filled(n, value)] }
+fn put<T extends Hashable>(value: T): Map<T, T> { let m = Map<T, T>(); m.set(value, value); return m }
+fn id<T>(x: T): T { const y = x; return y }
+fn box<T>(x: T): Box<T> { const y = x; return { v: y } }
+fn or<T>(x: Box<T>?, d: T): T { const b = x ?? box(d); return b.v }
+fn pick<T>(xs: T[][], i: int): T[] { const y = xs.at(i) ?? []; return y }
+fn pickLet(xs: int[][], i: int): int[] { let y = xs.at(i) ?? []; y.push(1); return y }
+fn push<T>(&xs: T[], x: T) { const y = x; xs.push(y); xs.push(y) }
+fn arr<T>(x: T): T[] { const y = x; return [y, y] }
+fn spread<T>(x: T[]?): T[] { return [...(x ?? []), ...(x ?? [])] }
+fn conc(x: int[]?): int[] { return (x ?? []).concat([1]) }
+fn sorted(x: int[]?): int[] { return (x ?? []).toSorted() }
+fn sliced(x: int[][]?): int[][] { return (x ?? []).slice(0, 1) }
+fn mapped(x: int[][]?): int[][] { return (x ?? []).map((e) => e) }
+fn ident(x: int[]): int[] { return x }
+fn through(x: int[]?): int[] { return ident(x ?? []) }
+fn found(x: int[][]?): int[] { return (x ?? []).find((e) => e.length > 0) ?? [] }
+fn at(x: int[][]?): int[] { return (x ?? [])[0] }
+fn values(x: Map<string, int[]>?): int[][] { return (x ?? return []).values() }
+fn mp(m: Map<string, int[]>): int[] { const r = m.get("a") ?? []; return r.concat(r) }
+fn cond(m: Map<string, int[]>, c: bool): int[] { const r = m.get("a") ?? []; return c ? r : [] }
+fn obj(m: Map<string, int[]>): Box<int[]> { return { v: m.get("a") ?? [] } }
+fn arrw(m: Map<string, int[]>): () => int[] { const r = m.get("a") ?? []; return () => r }
+fn joined(x: string[]?): string { return (x ?? []).join("-") }
+fn reduced(x: int[][]?): int[] { return (x ?? []).reduce((a, e) => e, [0]) }
+fn mtch(x: Box<int[]>?): int[] { return match (x ?? box([1])) { { v } => v } }
+export fn main() {
+  const a = [1]
+  let f = fill(2, a); f[0].push(5); print(`${a} ${f}`)
+  let f2 = fill2(2, a); f2[0][0].push(5); print(`${a} ${f2}`)
+  print(put("k"))
+  let i = id(a); i.push(3); print(`${a} ${i}`)
+  let b = box(a); b.v.push(3); print(`${a} ${b}`)
+  let o = or({ v: a }, []); o.push(3); print(`${a} ${o}`)
+  const q: int[][] = [[1]]
+  let y = pick(q, 0); y.push(4); print(`${q} ${y} ${pickLet(q, 0)} ${q}`)
+  let r: int[][] = []; push(&r, a); r[0].push(9); print(`${a} ${r}`)
+  let ar = arr(a); ar[0].push(9); print(`${a} ${ar}`)
+  let sp = spread(q); sp[0].push(9); print(`${q} ${sp}`)
+  let c = conc(a); c.push(2); print(`${a} ${c}`)
+  let so = sorted(a); so.push(2); print(`${a} ${so}`)
+  let sl = sliced(q); sl[0].push(2); print(`${q} ${sl}`)
+  let ma = mapped(q); ma[0].push(2); print(`${q} ${ma}`)
+  let th = through(a); th.push(2); print(`${a} ${th}`)
+  let fo = found(q); fo.push(2); print(`${q} ${fo}`)
+  let at0 = at(q); at0.push(2); print(`${q} ${at0}`)
+  const m = Map([["a", [1]]])
+  let va = values(m); va[0].push(2); print(`${m} ${va}`)
+  let mm = mp(m); mm.push(2); print(`${m} ${mm}`)
+  let co = cond(m, true); co.push(2); print(`${m} ${co}`)
+  let ob = obj(m); ob.v.push(2); print(`${m} ${ob}`)
+  const fr = arrw(m); let fv = fr(); fv.push(2); print(`${m} ${fr()} ${fv}`)
+  let re = reduced(q); re.push(2); print(`${q} ${re} ${joined(["a", "b"])}`)
+  let mt = mtch({ v: a }); mt.push(2); print(`${a} ${mt}`)
+}

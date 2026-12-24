@@ -1884,9 +1884,13 @@ impl<K: CnHashKey, V> CnMap<K, V> {
     where
         V: Clone,
     {
-        let hash = Self::key_hash(key);
-        let idx = self.find_slot(key, hash)?;
-        self.slots[idx].as_ref().map(|s| s.value.clone())
+        self.view(key).cloned()
+    }
+
+    /// `m.get(k)` where a reference is enough (VAL4).
+    pub fn view(&self, key: &K) -> Option<&V> {
+        let idx = self.find_slot(key, Self::key_hash(key))?;
+        self.slots[idx].as_ref().map(|slot| &slot.value)
     }
 
     /// `m.get(k)!` as a place that changes (TYP5).
@@ -2004,8 +2008,12 @@ pub struct CnEntry<'a, 'q, K, V> {
 impl<K: CnHashKey + Clone, V: Clone> CnEntry<'_, '_, K, V> {
     /// The value of the key before the write.
     pub fn get(&self) -> Option<V> {
+        self.view().cloned()
+    }
+
+    pub fn view(&self) -> Option<&V> {
         let slot = self.map.slots[self.found?].as_ref()?;
-        Some(slot.value.clone())
+        Some(&slot.value)
     }
 
     /// Stores the value; clones the key only when it is new.

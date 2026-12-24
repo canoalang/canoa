@@ -1576,6 +1576,9 @@ pub enum LocalRepr {
     Plain,
     /// The writer of a legalized Swift template value (IR row 18).
     Builder,
+    /// A `const` or a temporary that names a part of a map (VAL4), or a `??` of one, and that nothing takes: Rust
+    /// holds a reference. The other targets print a plain local.
+    View,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -2767,6 +2770,19 @@ pub enum Type {
 }
 
 impl Expr {
+    /// The value is `m.get(k)` or `m.get(k)!`, which names an entry of the map.
+    pub fn is_entry(&self) -> bool {
+        match &self.kind {
+            ExprKind::Unwrap { operand, .. } => operand.is_entry(),
+            kind => matches!(kind.callee(), Some(Callee::Intrinsic(Intrinsic::MapGet))),
+        }
+    }
+
+    /// The value is `x ?? d` with `x` an alias: a view of the place of `x`, or of the default.
+    pub fn is_default_view(&self) -> bool {
+        matches!(&self.kind, ExprKind::Coalesce(left, _) if left.is_alias())
+    }
+
     /// The value is another name of a place, not a value of its own.
     pub fn is_alias(&self) -> bool {
         matches!(

@@ -1,0 +1,46 @@
+main.cn:13:37  copy  used-later  one string  name
+main.cn:23:25  copy  param-stored  a list of int  m.get(name) ?? [1]
+main.cn:31:14  copy  param-stored  one T[]?  m.get(name)
+main.cn:32:26  copy  cannot-move  one T  xs[0]
+main.cn:32:34  copy  param-stored  one T  or
+main.cn:36:22  copy  param-stored  each element: string  m
+main.cn:40:14  copy  param-stored  one int[]?  m.get(name)
+main.cn:43:51  copy  param-stored  a list of int  m.get("a")!
+main.cn:43:64  copy  param-stored  one int[]?  m.get("b")
+main.cn:43:82  copy  param-stored  one int[]?  m.get("c")
+main.cn:44:64  copy  param-stored  one string?  m.get(name)
+main.cn:55:19  copy  param-stored  one int[]?  a.get("a")
+main.cn:55:32  copy  param-stored  one int[]?  b.get("b")
+main.cn:55:63  copy  param-stored  a map of string to int[]  a
+main.cn:55:67  copy  param-stored  a map of string to int[]  b
+main.cn:73:15  copy  changes-while-viewed  a list of int  m.get("a")!
+main.cn:74:17  copy  changes-while-viewed  one int[]?  m.get("a")
+main.cn:75:17  copy  changes-while-viewed  one int[]?  m.get("a")
+main.cn:78:16  copy  changes-while-viewed  a list of int  m.get("b")!
+main.cn:81:19  copy  changes-while-viewed  a list of int  m.get("a")!
+main.cn:82:19  copy  changes-while-viewed  one int[]?  m.get("a")
+main.cn:84:19  copy  changes-while-viewed  one int[]?  m.get("a")
+main.cn:87:14  copy  cannot-move  one int[]?  m.get("a")
+main.cn:89:15  copy  cannot-move  a list of int  m.get("a")!
+main.cn:93:19  copy  cannot-move  one int[]?  m.get("a")
+main.cn:94:19  copy  cannot-move  one int[]?  m.get("c")
+main.cn:98:16  copy  changes-while-viewed  a list of int  m.get("a")!
+main.cn:99:16  copy  capture  a list of int  () => held.length
+main.cn:105:12  copy  shared-across-call  a map of string to string[]  words
+main.cn:105:45  copy  shared-across-call  a map of string to string[]  words
+main.cn:105:82  copy  shared-across-call  a map of string to string[]  words
+main.cn:106:23  copy  shared-across-call  a list of string  words.get("w")!
+main.cn:106:64  copy  shared-across-call  one string[]?  words.get("w")
+main.cn:107:22  copy  shared-across-call  a list of string  words.get("w")!
+main.cn:108:22  copy  cannot-move  a list of string  words.get("q") ?? words.get("n")!
+main.cn:108:40  copy  cannot-move  a list of string  words.get("n")!
+main.cn:109:15  copy  shared-across-call  a list of string  words.get("w")!
+main.cn:112:69  copy  cannot-move  one string  items.get(1)?.name
+main.cn:112:101  copy  cannot-move  one string  items.get(2)?.name
+main.cn:113:21  copy  changes-while-viewed  a list of string  items.get(1)!.tags
+main.cn:115:12  copy  cannot-move  a map of string to int[]  fixed
+main.cn:130:16  copy  shared-across-call  a list of int  shared.get("k")!
+main.cn:131:22  copy  shared-across-call  a list of int  shared.get("k")!
+main.cn:132:19  copy  shared-across-call  a list of int  shared.get("k")!
+main.cn:133:19  copy  shared-across-call  one int[]?  shared.get("k")
+45 copies: used-later 1, cannot-move 10, changes-while-viewed 9, param-stored 13, shared-across-call 11, capture 1

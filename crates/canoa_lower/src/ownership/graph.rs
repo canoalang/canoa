@@ -248,6 +248,12 @@ pub(super) enum Choice<'a> {
     },
     /// A store of a place elsewhere.
     Store { value: &'a Expr, node: NodeId },
+    /// `x ?? d` with a default that names no place, bound to a name or read by a call: the operand `x`.
+    Default {
+        value: &'a Expr,
+        node: NodeId,
+        read: DefaultRead,
+    },
     /// A statement that keeps a value which still names places, as the result of `map.get` does.
     Named {
         statement: &'a Stmt,
@@ -270,6 +276,14 @@ pub(super) enum Choice<'a> {
     },
     /// The result of a task: `await t` or `Task.all` (section 9.14).
     Waited { call: &'a Expr, node: NodeId },
+}
+
+/// Who reads the value of an `x ?? d`.
+pub(super) enum DefaultRead {
+    /// A binding, with the node that declares it.
+    Local(LocalId, NodeId),
+    /// A call that only reads it: its node.
+    Call(NodeId),
 }
 
 /// A loop over a local that holds a copy of the collection.
@@ -945,6 +959,7 @@ impl<'a> Builder<'a, '_> {
                         declared,
                     };
                 }
+                self.default(init, before, DefaultRead::Local(*local, declared));
             }
             StmtKind::Assign {
                 place, op, value, ..
@@ -1121,6 +1136,20 @@ impl<'a> Builder<'a, '_> {
                 matches!(place.root, Root::Local(local) if place.steps.is_empty() && self.graph.listed.contains(&local))
             }
             _ => false,
+        }
+    }
+
+    /// The choice of the operand of an `x ?? d` whose value `read` only looks at. The choices from `before` on are
+    /// those of the value and of what follows it.
+    fn default(&mut self, value: &'a Expr, before: usize, read: DefaultRead) {
+        if let ExprKind::Coalesce(left, right) = &value.kind
+            && (matches!(right.kind, ExprKind::Lit(_) | ExprKind::Exit(_))
+                || matches!(&right.kind, ExprKind::Array(parts) if parts.is_empty()))
+            && let Some(choice) = (self.graph.choices[before..].iter_mut())
+                .find(|choice| matches!(choice, Choice::Store { value, .. } if std::ptr::eq(*value, stored(left))))
+            && let Choice::Store { value, node } = *choice
+        {
+            *choice = Choice::Default { value, node, read };
         }
     }
 
@@ -1573,9 +1602,16 @@ impl<'a> Builder<'a, '_> {
         let mut changes = Vec::new();
         let mut lent = Vec::new();
         let mut effects = Effects::default();
+        let mut read = Vec::new();
         let (receiver, params) = match call.callee {
             Callee::Intrinsic(key) => (info(key).receiver, info(key).params),
             _ => (false, &[][..]),
+        };
+        // A call that takes parts of its receiver over, or gives a view of it, keeps a value of its own.
+        let reads = match call.callee {
+            Callee::Intrinsic(key) => !info(key).consuming && !info(key).view_result,
+            Callee::Fn(_) => true,
+            _ => false,
         };
         for (index, arg) in call.args.iter().enumerate() {
             let param = match (receiver, index) {
@@ -1590,6 +1626,9 @@ impl<'a> Builder<'a, '_> {
                     self.passed(value, &mut effects);
                 }
                 Arg::Value(value) => {
+                    if reads {
+                        read.push((value, self.graph.choices.len()));
+                    }
                     held.extend(self.value(value));
                     self.passed(value, &mut effects);
                 }
@@ -1639,6 +1678,9 @@ impl<'a> Builder<'a, '_> {
             ..Node::default()
         });
         self.graph.ran.insert(node, ran);
+        for (value, before) in read {
+            self.default(value, before, DefaultRead::Call(node));
+        }
         for local in lent {
             self.graph.lent.insert(local, node);
         }

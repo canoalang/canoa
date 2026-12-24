@@ -1,0 +1,33 @@
+main.cn:5:78  copy  param-stored  one T  value
+main.cn:5:85  copy  param-stored  one T  value
+main.cn:6:41  copy  param-stored  one T  y
+main.cn:7:52  copy  param-stored  one T  y
+main.cn:8:43  copy  param-stored  one Box<T>  x ?? box(d)
+main.cn:9:48  copy  param-stored  one T[]?  xs.at(i)
+main.cn:10:50  copy  param-stored  one int[]?  xs.at(i)
+main.cn:11:51  copy  param-stored  one T  y
+main.cn:11:63  copy  param-stored  one T  y
+main.cn:12:45  copy  param-stored  one T  y
+main.cn:12:48  copy  param-stored  one T  y
+main.cn:13:42  copy  param-stored  one T[]?  x
+main.cn:13:56  copy  param-stored  one T[]?  x
+main.cn:14:37  copy  param-stored  one int[]?  x
+main.cn:15:39  copy  param-stored  one int[]?  x
+main.cn:16:43  copy  param-stored  one int[][]?  x
+main.cn:17:43  copy  param-stored  one int[][]?  x
+main.cn:19:45  copy  param-stored  one int[]?  x
+main.cn:20:40  copy  param-stored  one int[][]?  x
+main.cn:21:36  copy  cannot-move  a list of int  (x ?? [])[0]
+main.cn:21:37  copy  param-stored  one int[][]?  x
+main.cn:22:54  copy  param-stored  one Map<string, int[]>?  x
+main.cn:23:49  copy  param-stored  one int[]?  m.get("a")
+main.cn:23:83  copy  used-later  a list of int  r
+main.cn:24:60  copy  param-stored  one int[]?  m.get("a")
+main.cn:25:57  copy  param-stored  one int[]?  m.get("a")
+main.cn:26:57  copy  param-stored  one int[]?  m.get("a")
+main.cn:26:88  copy  param-stored  a list of int  r
+main.cn:28:42  copy  param-stored  one int[][]?  x
+main.cn:29:48  copy  param-stored  one Box<int[]>  x ?? box([1])
+main.cn:37:19  copy  used-later  a list of int  a
+main.cn:57:22  copy  used-later  a list of int  a
+32 copies: used-later 3, cannot-move 1, param-stored 28

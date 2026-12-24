@@ -1,5 +1,4 @@
-main.cn:44:15  copy  param-stored  one string?  name
 main.cn:76:11  copy  used-later  one TextWriter  a
 main.cn:87:18  copy  changes-while-viewed  one Page  page
 main.cn:100:14  copy  used-later  one Out  same
-4 copies: used-later 2, changes-while-viewed 1, param-stored 1
+3 copies: used-later 2, changes-while-viewed 1

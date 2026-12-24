@@ -1,6 +1,4 @@
 main.cn:13:13  copy  cannot-move  one int[]?  groups.get(k)
 main.cn:35:19  copy  used-later  each element: string  groups
-main.cn:36:15  copy  cannot-move  one int[]?  groups.get(k)
 main.cn:39:14  copy  cannot-move  one int[]?  groups.get("odd")
-main.cn:43:13  copy  cannot-move  one int[]?  bySize.get("small")
-5 copies: used-later 1, cannot-move 4
+3 copies: used-later 1, cannot-move 2

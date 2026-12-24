@@ -7,6 +7,4 @@ main.cn:65:3  copy  copy-in-out  a list of string  names.sort(longest)
 main.cn:67:3  copy  copy-in-out  a list of string  names.sort(shortest)
 main.cn:69:3  copy  copy-in-out  a list of string  names.sortBy((n) => n)
 main.cn:69:23  copy  cannot-move  one string  n
-main.cn:79:32  copy  param-stored  one string?  a
-main.cn:79:41  copy  param-stored  one string?  b
-11 copies: used-later 1, cannot-move 3, param-stored 4, copy-in-out 3
+9 copies: used-later 1, cannot-move 3, param-stored 2, copy-in-out 3

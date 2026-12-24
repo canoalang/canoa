@@ -2081,7 +2081,9 @@ impl<'a> Body<'a> {
         let splits = canoa_ir::split_views(&func.body, &func.locals);
         element_views.retain(|local| !splits.parts.contains(local));
         aliases.extend(splits.parts.iter().chain(&splits.pairs));
-        Self {
+        let mut entries = Vec::new();
+        find_entries(&func.body, &func.locals, &mut entries);
+        let mut body = Self {
             m,
             func,
             element_views,
@@ -2091,7 +2093,19 @@ impl<'a> Body<'a> {
             guard: Cell::new(None),
             raw: Cell::new(false),
             inside: Cell::new(false),
+        };
+        // A value whose functions take other views is built again, so it is no reference (section 4.1).
+        for (local, value) in entries {
+            let fits = match value.is_default_view() {
+                true => view_source(value)
+                    .is_some_and(|place| body.declared_function(place, value.ty).is_none()),
+                false => body.entry(value),
+            };
+            if fits {
+                body.aliases.insert(local);
+            }
         }
+        body
     }
     /// The local holds a reference in the form of a read-only parameter.
     fn borrowed(&self, local: LocalId) -> bool {
@@ -2603,7 +2617,7 @@ impl<'a> Body<'a> {
             let mut guards = Vec::new();
             while let Some(stmt) = block.stmts.get(index) {
                 if let Some((local, _)) = self.guarded(stmt) {
-                    guards.push((held_to(&block.stmts, index, local), local));
+                    guards.push((held_to(&block.stmts, index, local, &self.aliases), local));
                 }
                 w.newline();
                 if self.collect_map(w, &block.stmts[index..]) {
@@ -2639,8 +2653,16 @@ impl<'a> Body<'a> {
         let text_view = matches!(self.ty(self.local(update.key).ty), Type::String)
             && (self.aliases.contains(&update.key)
                 || (self.func.params.iter()).any(|param| param.local == update.key));
-        (!text_view && !(self.aliases.iter()).any(|&local| canoa_ir::mentions(values, local)))
-            .then_some(update)
+        // A name of the update itself reads the entry, which ends before the write.
+        let inner = |local: &LocalId| {
+            stmts[update.start..update.end].iter().any(
+                |stmt| matches!(&stmt.kind, StmtKind::Let { local: bound, .. } if bound == local),
+            )
+        };
+        (!text_view
+            && !(self.aliases.iter())
+                .any(|local| !inner(local) && canoa_ir::mentions(values, *local)))
+        .then_some(update)
     }
 
     /// `{ let mut cn_e = m.entry(&k); let got = cn_e.get(); ...; cn_e.set(v); }`.
@@ -2664,7 +2686,11 @@ impl<'a> Body<'a> {
                 self.local_name(update.key)
             ));
             w.newline();
-            let mut got = "cn_e.get()".to_owned();
+            let view = self.aliases.contains(&update.got);
+            let mut got = match view {
+                true => format!("cn_e.view(){}", self.entry_form(self.local(update.got).ty)),
+                false => "cn_e.get()".to_owned(),
+            };
             if let Some(declared) = self.declared_entry(map) {
                 let name = self.converted(declared);
                 if self.other_form(declared, update.value_ty) {
@@ -2799,20 +2825,11 @@ impl<'a> Body<'a> {
         match &stmt.kind {
             StmtKind::Let {
                 local,
-                init:
-                    Some(Expr {
-                        kind:
-                            ExprKind::Use {
-                                place:
-                                    Place {
-                                        root: Root::State(item),
-                                        ..
-                                    },
-                                how: Use::Store(StoreMark::Alias),
-                            },
-                        ..
-                    }),
-            } if self.state_cell(*item) => Some((*local, *item)),
+                init: Some(init),
+            } if self.aliases.contains(local) => match view_source(init)?.root {
+                Root::State(item) if self.state_cell(item) => Some((*local, item)),
+                _ => None,
+            },
             _ => None,
         }
     }
@@ -2835,7 +2852,9 @@ impl<'a> Body<'a> {
                 match init {
                     Some(init) => {
                         // The uses of these values may leave a type argument open.
-                        if init.is_alias() {
+                        if init.is_alias()
+                            || local.repr == canoa_ir::LocalRepr::View && self.aliases.contains(id)
+                        {
                             w.text(": ");
                             w.text(&self.type_text(local.ty, true));
                             w.text(" = ");
@@ -3302,7 +3321,11 @@ impl<'a> Body<'a> {
                 how: Use::Read,
             } if steps.is_empty()
                 && matches!(want, Want::View | Want::AsStr)
-                && self.borrows.get()
+                && (self.borrows.get()
+                    || self
+                        .guard
+                        .get()
+                        .is_some_and(|(guarded, _)| guarded == *item))
                 && self.state_cell(*item)
                 && self.m.ir.classes[e.ty] != canoa_ir::TypeClass::Plain =>
             {
@@ -3771,6 +3794,14 @@ impl<'a> Body<'a> {
     fn around(&self, e: &Expr, want: Want) -> (&'static str, &'static str) {
         if matches!(e.kind, ExprKind::Lit(Lit::Null)) {
             return ("", "");
+        }
+        if e.is_default_view() {
+            return match self.ty(e.ty) {
+                _ if want != Want::Owned => ("", ""),
+                Type::String => ("", ".to_string()"),
+                Type::Bytes | Type::Array(_) => ("", ".to_vec()"),
+                _ => ("::std::clone::Clone::clone(", ")"),
+            };
         }
         if matches!(self.ty(e.ty), Type::Param(_)) {
             return if want == Want::View && !self.is_view(e) {
@@ -4267,7 +4298,70 @@ impl<'a> Body<'a> {
         self.plain_expr(w, e, at, want);
     }
 
+    /// `m.get(k)` or `m.get(k)!` with a value that a reference saves the copy of.
+    fn entry(&self, e: &Expr) -> bool {
+        match &e.kind {
+            ExprKind::Unwrap { operand, .. } => self.entry(operand),
+            ExprKind::Call(call) => {
+                e.is_entry()
+                    && matches!(
+                        self.m.ir.classes[e.ty],
+                        canoa_ir::TypeClass::Owned | canoa_ir::TypeClass::SharedHeap
+                    )
+                    && self.generic_result(call, e.ty).is_none()
+            }
+            _ => false,
+        }
+    }
+
+    /// The text after the reference to an entry that gives the read-only form of the optional type `ty`.
+    fn entry_form(&self, ty: TypeId) -> &'static str {
+        match self.base(ty) {
+            Type::String => ".map(::std::string::String::as_str)",
+            Type::Bytes | Type::Array(_) => ".map(::std::vec::Vec::as_slice)",
+            _ => "",
+        }
+    }
+
+    /// The entry as a reference into its map (VAL4).
+    fn entry_view(&self, w: &mut CodeWriter, e: &Expr) {
+        w.mapped(e.origin, |w| match &e.kind {
+            ExprKind::Unwrap {
+                operand,
+                proved: true,
+            } => {
+                self.entry_view(w, operand);
+                w.text(".unwrap()");
+            }
+            ExprKind::Unwrap { operand, .. } => {
+                w.text(&self.rt("unwrap("));
+                self.entry_view(w, operand);
+                w.text(")");
+            }
+            ExprKind::Call(call) => {
+                let map = arg(call, 0);
+                w.text("(");
+                self.raw.set(true);
+                self.expr(w, map, At::Any, Want::View);
+                w.text(").view(&(");
+                self.raw.set(false);
+                self.expr(w, arg(call, 1), At::Any, Want::Owned);
+                w.text("))");
+                if let Type::Map(_, value) = self.ty(map.ty)
+                    && matches!(self.ty(*value), Type::Optional(_))
+                {
+                    w.text(".and_then(|cn_v| cn_v.as_ref())");
+                }
+                w.text(self.entry_form(e.ty));
+            }
+            _ => unreachable!("a lookup in a map"),
+        });
+    }
+
     fn plain_expr(&self, w: &mut CodeWriter, e: &Expr, at: At, want: Want) {
+        if matches!(want, Want::View | Want::AsStr) && self.entry(e) {
+            return self.entry_view(w, e);
+        }
         let (before, after) = self.around(e, want);
         // Only names, literals, calls and blocks get text around them: `&s` is a prefix form and
         // `s.clone()` a method call. `Clone::clone(...)` is itself a call.
@@ -4297,9 +4391,12 @@ impl<'a> Body<'a> {
                 }
                 Some((text, _)) => w.text(&text),
                 None => match self.viewed_state(e, want) {
-                    Some(item) => {
-                        w.text(&format!("(*{}())", self.state_accessor(item, "view")));
-                    }
+                    Some(item) => w.text(&match self.guard.get() {
+                        Some((guarded, local)) if guarded == item => {
+                            format!("(*{})", guard_name(local))
+                        }
+                        _ => format!("(*{}())", self.state_accessor(item, "view")),
+                    }),
                     None => self.form(w, e),
                 },
             }
@@ -4580,7 +4677,8 @@ impl<'a> Body<'a> {
                 w.text(" }");
             }
             ExprKind::Coalesce(left, right) => {
-                let want = match self.splits.cut(e) {
+                let view = e.is_default_view();
+                let want = match view || self.splits.cut(e) {
                     true => Want::View,
                     false => Want::Owned,
                 };
@@ -4589,7 +4687,10 @@ impl<'a> Body<'a> {
                 w.text(
                     " { ::std::option::Option::Some(cn_v) => cn_v, ::std::option::Option::None => ",
                 );
-                self.expr(w, right, At::Any, want);
+                match &right.kind {
+                    ExprKind::Array(_) if view => w.text("&[]"),
+                    _ => self.expr(w, right, At::Any, want),
+                }
                 w.text(" }");
             }
             ExprKind::Unwrap { operand, proved } => {
@@ -6837,6 +6938,50 @@ fn names_cell(stmts: &[Stmt], local: LocalId) -> bool {
     })
 }
 
+/// The place that the reference in a local with the value `init` starts at.
+fn view_source(init: &Expr) -> Option<&Place> {
+    match &init.kind {
+        ExprKind::Use {
+            place,
+            how: Use::Store(StoreMark::Alias),
+        } => Some(place),
+        ExprKind::Coalesce(left, _) => view_source(left),
+        ExprKind::Unwrap { operand, .. } => view_source(operand),
+        ExprKind::Call(call) if init.is_entry() => match call.args.first()? {
+            Arg::Value(Expr {
+                kind: ExprKind::Use { place, .. },
+                ..
+            }) => Some(place),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// The locals of `LocalRepr::View`, each with its value.
+fn find_entries<'b>(
+    block: &'b Block,
+    locals: &canoa_base::IdVec<LocalId, Local>,
+    found: &mut Vec<(LocalId, &'b Expr)>,
+) {
+    for statement in &block.stmts {
+        if let StmtKind::Let {
+            local,
+            init: Some(init),
+        } = &statement.kind
+            && locals[*local].repr == canoa_ir::LocalRepr::View
+        {
+            found.push((*local, init));
+        }
+        for block in canoa_ir::walk::child_blocks(statement).into_iter().chain(
+            (canoa_ir::walk::statement_values(statement).into_iter())
+                .flat_map(canoa_ir::walk::expr_blocks),
+        ) {
+            find_entries(block, locals, found);
+        }
+    }
+}
+
 /// The name of the guard of the alias `local` (section 7.5, rule 6).
 fn guard_name(local: LocalId) -> String {
     format!("cn_g{}", local.index())
@@ -6844,7 +6989,7 @@ fn guard_name(local: LocalId) -> String {
 
 /// The statement of `stmts` after which the guard of the alias `local`, declared by `stmts[at]`, ends: the last
 /// that names the alias or an alias that takes its reference from it (section 7.5, rule 6).
-fn held_to(stmts: &[Stmt], at: usize, local: LocalId) -> usize {
+fn held_to(stmts: &[Stmt], at: usize, local: LocalId, views: &FxHashSet<LocalId>) -> usize {
     let mut aliases = vec![local];
     let mut last = at;
     for (index, stmt) in stmts.iter().enumerate().skip(at + 1) {
@@ -6860,15 +7005,12 @@ fn held_to(stmts: &[Stmt], at: usize, local: LocalId) -> usize {
             local,
             init: Some(init),
         } = &stmt.kind
-            && let ExprKind::Use {
-                place:
-                    Place {
-                        root: Root::Local(from),
-                        ..
-                    },
-                how: Use::Store(StoreMark::Alias),
-            } = init.kind
-            && aliases.contains(&from)
+            && views.contains(local)
+            && let Some(Place {
+                root: Root::Local(from),
+                ..
+            }) = view_source(init)
+            && aliases.contains(from)
         {
             aliases.push(*local);
         }
