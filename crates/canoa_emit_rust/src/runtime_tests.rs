@@ -180,6 +180,71 @@ fn the_float_functions_follow_ecmascript() {
     assert_eq!(round(4503599627370495.5), "4503599627370496");
 }
 
+/// The numbers that `write_short` and `write_fixed` write: decimals of a few digits, and the values next to them.
+fn decimals() -> impl Iterator<Item = f64> {
+    let mut seed = 0x9E37_79B9_7F4A_7C15_u64;
+    (0..4_000).flat_map(move |count| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        let whole = (seed >> (30 + seed % 34)) as f64;
+        let decimal = whole / 10f64.powi(count % 9);
+        [decimal, decimal.next_up(), decimal.next_down()]
+    })
+}
+
+#[test]
+fn a_decimal_has_its_shortest_text() {
+    for x in decimals().filter(|x| (1e-6..1e8).contains(x)) {
+        // Rust writes the shortest digits too. It differs only on a tie, which needs more digits than these have.
+        assert_eq!(float_text(x), x.to_string(), "{x:e}");
+        assert_eq!(float_text(-x), (-x).to_string(), "-{x:e}");
+    }
+}
+
+#[test]
+fn to_fixed_rounds_the_exact_value_half_up() {
+    let ties = (0..4_096).map(|n| f64::from(n) / 128.0);
+    for x in decimals().chain(ties) {
+        // At most 52 bits stand after the point of a value from 1 on, and `exact` has all of their digits.
+        let x = x + 1.0;
+        let exact = format!("{x:.60}").replace('.', "");
+        for d in 0..=8 {
+            let (digits, rest) = exact.split_at(exact.len() - 60 + d);
+            let rounded = digits.parse::<u128>().unwrap() + u128::from(rest >= "5");
+            let mut text = rounded.to_string();
+            if d > 0 {
+                text.insert(text.len() - d, '.');
+            }
+            assert_eq!(cn_rt::to_fixed_text(x, d as i64), text, "{x:e} {d}");
+        }
+    }
+}
+
+#[test]
+fn json_text_escapes_the_same_bytes_at_every_place() {
+    let escaped = |found: char| match found {
+        '"' => "\\\"".to_owned(),
+        '\\' => "\\\\".to_owned(),
+        '\u{8}' => "\\b".to_owned(),
+        '\t' => "\\t".to_owned(),
+        '\n' => "\\n".to_owned(),
+        '\u{c}' => "\\f".to_owned(),
+        '\r' => "\\r".to_owned(),
+        '\0'..' ' => format!("\\u{:04x}", found as u32),
+        _ => found.to_string(),
+    };
+    for length in 0..40 {
+        for at in 0..=length {
+            for found in ('\0'..='\u{ff}').chain(['\u{2028}', '\u{1f600}']) {
+                let text = format!("{}{found}{}", "a".repeat(at), "b".repeat(length - at));
+                let expected: String = text.chars().map(escaped).collect();
+                assert_eq!(cn_rt::json_quote(&text), format!("\"{expected}\""));
+            }
+        }
+    }
+}
+
 #[test]
 fn the_text_of_an_int_has_its_digits() {
     let text = |x: i64| {

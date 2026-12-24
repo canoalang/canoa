@@ -6,6 +6,7 @@
 // `language/numbers-and-text.md`, section 6, and the start function of MOD3
 // (`language/execution.md`, sections 3 and 5).
 
+use core::fmt::NumBuffer;
 use std::any::Any;
 use std::cell::{Cell, RefCell};
 use std::fmt::Write as _;
@@ -411,6 +412,9 @@ pub fn to_fixed(out: &mut String, x: f64, d: i64) {
         out.push('-');
     }
     let d = d as usize;
+    if write_fixed(out, a, d) {
+        return;
+    }
     // The last bit of `a` is the place `2^-f`, so `a` has `f` decimal digits: at `d + 1` a tie.
     let bits = a.to_bits();
     let exponent = ((bits >> 52) as i64).max(1) - 1075;
@@ -452,14 +456,65 @@ pub fn to_fixed_text(x: f64, d: i64) -> String {
 
 // ----- The text of numbers (NUM5; `numbers-and-text.md`, sections 7.1 and 7.2) -----
 
-/// Appends the decimal digits of `x`, with `-` in front of a negative value. No allocation.
+/// Appends the decimal digits of `x`, with `-` in front of a negative value. No allocation. It stays a call: a writer
+/// that calls itself for each level of a value would hold the buffer of the digits in each one.
+#[inline(never)]
 pub fn write_int(out: &mut String, x: i64) {
-    let _ = write!(out, "{x}");
+    out.push_str(x.format_into(&mut NumBuffer::new()));
 }
 
-/// Appends the decimal digits of a `u64`.
+/// Appends the decimal digits of a `u64`, as `write_int`.
+#[inline(never)]
 pub fn write_uint(out: &mut String, x: u64) {
-    let _ = write!(out, "{x}");
+    out.push_str(x.format_into(&mut NumBuffer::new()));
+}
+
+/// Appends the digits of `x`, with a point before the last `places` of them.
+fn write_places(out: &mut String, x: u64, places: usize) {
+    let mut buffer = NumBuffer::new();
+    let digits = x.format_into(&mut buffer);
+    let (whole, fraction) = digits.split_at(digits.len().saturating_sub(places));
+    out.push_str(if whole.is_empty() { "0" } else { whole });
+    if places > 0 {
+        out.push('.');
+        (digits.len()..places).for_each(|_| out.push('0'));
+        out.push_str(fraction);
+    }
+}
+
+/// Appends a positive number with at most 6 digits after the point and 15 digits in all, such as a price, and tells
+/// whether it is one. Two decimals of at most 15 digits are never the same `f64`, so one that reads back as `a` is the
+/// shortest text and no tie; the division is the one of a parser.
+fn write_short(out: &mut String, a: f64) -> bool {
+    for (power, most) in [(1e2, 2), (1e6, 6)] {
+        let mut whole = (a * power + 0.5) as i64;
+        if (1..1_000_000_000_000_000).contains(&whole) && whole as f64 / power == a {
+            let mut places = most;
+            while whole % 10 == 0 {
+                (whole, places) = (whole / 10, places - 1);
+            }
+            write_places(out, whole as u64, places);
+            return true;
+        }
+    }
+    false
+}
+
+/// `a.toFixed(d)` for a number whose value times `10^d` fits into 128 bits, with a tie rounded up; tells whether it is
+/// one.
+fn write_fixed(out: &mut String, a: f64, d: usize) -> bool {
+    let bits = a.to_bits();
+    // The last bit of `a` is the place `2^-below`.
+    let below = 1075 - (bits >> 52) as i64;
+    if d > 6 || !(1..=100).contains(&below) {
+        return false;
+    }
+    let exact = u128::from(bits & ((1 << 52) - 1) | 1 << 52) * 10u128.pow(d as u32);
+    let whole = u64::try_from((exact + (1 << (below - 1))) >> below);
+    whole.is_ok_and(|whole| {
+        write_places(out, whole, d);
+        true
+    })
 }
 
 /// Appends the ECMAScript `Number::toString` text of `x`.
@@ -482,21 +537,26 @@ pub fn write_float(out: &mut String, x: f64) {
     }
     if a < 9_007_199_254_740_992.0 && a.fract() == 0.0 {
         // A whole value below 2^53: rule 6 gives its digits.
-        let _ = write!(out, "{}", a as u64);
+        return write_uint(out, a as u64);
+    }
+    if write_short(out, a) {
         return;
     }
-    // `{:e}` gives the shortest digits that read back as `a` (`d.ddde-7`), but on a tie it takes
-    // the upper candidate, where ECMAScript takes the even one.
-    let mut shortest = Digits::default();
-    let _ = write!(shortest, "{a:e}");
-    let (mut digits, mut k, mut e) = shortest.split();
-    // The tie fix: a tie needs at most 25 bits after the binary point, and `{:.*e}` rounds the exact
-    // value half to even.
+    // Rust gives the shortest digits that read back as `a`, but on a tie it takes the upper candidate, where
+    // ECMAScript takes the even one. A tie needs at most 25 bits after the binary point.
     let bits = a.to_bits();
     let exponent = (bits >> 52) as i32;
     let significand = (bits & ((1 << 52) - 1)) | if exponent == 0 { 0 } else { 1 << 52 };
     let after_point = 1075 - exponent.max(1) - significand.trailing_zeros() as i32;
-    // A tie has one digit more after the decimal point than the shortest digits.
+    if after_point > 25 && a >= 1e-6 {
+        let _ = write!(out, "{a}");
+        return;
+    }
+    let mut shortest = Digits::default();
+    let _ = write!(shortest, "{a:e}");
+    let (mut digits, mut k, mut e) = shortest.split();
+    // A tie has one digit more after the decimal point than the shortest digits, and `{:.*e}` rounds the exact value
+    // half to even.
     let tie = after_point <= 25 && (after_point < 1 || after_point == k as i32 - e);
     if tie && (digits[k - 1] - b'0') % 2 == 1 {
         let mut even = Digits::default();
@@ -2262,13 +2322,19 @@ pub fn json_quote(text: &str) -> String {
 /// Appends the text of `json_quote`.
 pub fn json_quote_to(out: &mut String, text: &str) {
     out.push('"');
-    let mut from = 0;
-    for (at, byte) in text.bytes().enumerate() {
-        if byte >= b' ' && byte != b'"' && byte != b'\\' {
-            continue;
-        }
-        out.push_str(&text[from..at]);
-        from = at + 1;
+    json_escape_to(out, text);
+    out.push('"');
+}
+/// Appends the text of `json_quote` without its quotes.
+pub fn json_escape_to(out: &mut String, text: &str) {
+    let mut rest = text;
+    loop {
+        let at = json_plain(rest.as_bytes());
+        out.push_str(&rest[..at]);
+        let Some(&byte) = rest.as_bytes().get(at) else {
+            return;
+        };
+        rest = &rest[at + 1..];
         match byte {
             b'"' => out.push_str("\\\""),
             b'\\' => out.push_str("\\\\"),
@@ -2277,11 +2343,36 @@ pub fn json_quote_to(out: &mut String, text: &str) {
             10 => out.push_str("\\n"),
             12 => out.push_str("\\f"),
             13 => out.push_str("\\r"),
-            _ => out.push_str(&format!("\\u{byte:04x}")),
+            _ => _ = write!(out, "\\u{byte:04x}"),
         }
     }
-    out.push_str(&text[from..]);
-    out.push('"');
+}
+/// The number of bytes at the start that a JSON string holds as they are.
+fn json_plain(bytes: &[u8]) -> usize {
+    let mut at = 0;
+    while bytes[at..].first_chunk::<16>().is_some_and(json_clean) {
+        at += 16;
+    }
+    let rest = &bytes[at..];
+    // Two blocks that share their middle hold the whole text, or its last 16 bytes.
+    let ends = json_ends::<16>(bytes)
+        .or_else(|| json_ends::<8>(bytes))
+        .or_else(|| json_ends::<4>(bytes));
+    if rest.len() < 16 && ends == Some(true) {
+        return bytes.len();
+    }
+    let special = |byte: &u8| !json_clean(&[*byte]);
+    at + rest.iter().position(special).unwrap_or(rest.len())
+}
+fn json_ends<const N: usize>(bytes: &[u8]) -> Option<bool> {
+    Some(json_clean(bytes.first_chunk::<N>()?) & json_clean(bytes.last_chunk::<N>()?))
+}
+/// Whether no byte needs an escape: without a branch for each one, so that the compiler takes all of them at once.
+fn json_clean<const N: usize>(block: &[u8; N]) -> bool {
+    let special = |byte: u8| (byte < b' ') | (byte == b'"') | (byte == b'\\');
+    !block
+        .iter()
+        .fold(false, |found, &byte| found | special(byte))
 }
 const JSON_BASE64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 /// `Bytes` as JSON text: Base64 with padding.

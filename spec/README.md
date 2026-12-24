@@ -103,7 +103,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | [language/grammar.md](language/grammar.md#13-chapter-decisions) | `CD-grammar-n` | 52 |
 | [language/types-and-checking.md](language/types-and-checking.md#18-chapter-decisions) | `CD-types-n` | 84 |
 | [language/values-and-ownership.md](language/values-and-ownership.md#16-chapter-decisions) | `CD-ownership-n` | 45 |
-| [language/numbers-and-text.md](language/numbers-and-text.md#15-chapter-decisions) | `CD-numtext-n` | 38 |
+| [language/numbers-and-text.md](language/numbers-and-text.md#15-chapter-decisions) | `CD-numtext-n` | 39 |
 | [language/execution.md](language/execution.md#11-chapter-decisions) | `CD-execution-n` | 64 |
 | [language/interop.md](language/interop.md#15-chapter-decisions) | `CD-interop-n` | 52 |
 | [language/prelude-and-std.md](language/prelude-and-std.md#21-index-of-the-chapter-decisions) | `CD-prelude-n` | 49 |
@@ -119,7 +119,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | [toolchain/editors-and-lsp.md](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems) | `CD-editors-n` | 61 |
 | [toolchain/npm-and-vite.md](toolchain/npm-and-vite.md#14-chapter-decisions) | `CD-npm-n` | 48 |
 | [toolchain/testing.md](toolchain/testing.md#16-chapter-decisions) | `CD-testing-n` | 58 |
-| Total | | 973 |
+| Total | | 974 |
 
 ### language/tour.md
 
@@ -336,7 +336,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 ### language/numbers-and-text.md
 
-38 chapter decisions, `CD-numtext-n`. Full rules: [language/numbers-and-text.md, "15. Chapter decisions"](language/numbers-and-text.md#15-chapter-decisions).
+39 chapter decisions, `CD-numtext-n`. Full rules: [language/numbers-and-text.md, "15. Chapter decisions"](language/numbers-and-text.md#15-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -378,6 +378,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-numtext-36 | 11.2, 11.3, 13.2 | A template in append position holds no part that leaves, and the argument of `print` holds no part that leaves or waits. Lowering first moves out of it each `?? return`, `?? break`, `?? continue`, ... |
 | CD-numtext-37 | 11.2 | On Rust and Swift an append to a string that is no builder grows it in place |
 | CD-numtext-38 | 3.4, 6.1 | The mark `In53` on `%` says that the dividend is a product beyond 32 bits; TypeScript then prints a form with no `fmod` |
+| CD-numtext-39 | 7.2, 7.3 | On Rust a decimal of at most 15 digits, such as a price, is written with one division, and `toFixed(0)` to `toFixed(6)` is exact arithmetic in 128 bits |
 
 ### language/execution.md
 
