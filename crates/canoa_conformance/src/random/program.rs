@@ -73,11 +73,15 @@ struct Function {
     state: bool,
     /// It makes an array longer, itself or through a call.
     grows: bool,
+    /// It goes over the elements of an array.
+    over: bool,
     cost: usize,
 }
 
 /// The most statements that one call of a function may run.
 const MOST: usize = 600;
+/// The most elements that the loops of a module with a nested loop over elements may add to its arrays.
+const ADDED: usize = 80;
 const KEYS: [&str; 4] = ["ada", "bo", "é", "😀"];
 
 struct Writer {
@@ -98,19 +102,25 @@ struct Writer {
     cost: usize,
     state: bool,
     grows: bool,
+    over: bool,
+    /// The elements that the module adds in one call of each function.
+    added: usize,
+    /// A loop over elements is inside another one, so the work grows with a power of the length.
+    nested: bool,
     /// The body of an `async fn`: it has no module state, no call and no output.
     task: bool,
     /// A body of a lambda: a short one, with no call of a lambda.
     lambda: bool,
 }
 
-/// The module of a seed. A text with a wrong length is written again with the next numbers.
+/// The module of a seed. A text with a wrong length or with too much work is written again with the next numbers.
 pub fn program(seed: u64) -> String {
     let mut rng = Rng(seed);
     loop {
         let mut writer = Writer::new(rng);
         writer.module();
-        if (50..=300).contains(&writer.lines.len()) {
+        let short = !writer.nested || writer.added <= ADDED;
+        if short && (50..=300).contains(&writer.lines.len()) {
             return writer.lines.join("\n") + "\n";
         }
         rng = writer.rng;
@@ -135,6 +145,9 @@ impl Writer {
             cost: 0,
             state: false,
             grows: false,
+            over: false,
+            added: 0,
+            nested: false,
             task: false,
             lambda: false,
         }
@@ -297,6 +310,7 @@ impl Writer {
         self.cost = 0;
         self.state = false;
         self.grows = false;
+        self.over = false;
     }
 
     fn params(&mut self, by_reference: bool) -> (Vec<(Ty, bool)>, Vec<Var>, String) {
@@ -349,6 +363,7 @@ impl Writer {
             result,
             state: self.state,
             grows: self.grows,
+            over: self.over,
             cost: self.cost,
         });
     }
@@ -373,6 +388,7 @@ impl Writer {
             result: None,
             state: false,
             grows: false,
+            over: self.over,
             cost: MOST + 1,
         });
     }
@@ -549,6 +565,7 @@ impl Writer {
         let text = match ty {
             Ty::Ints if grows && self.rng.chance(40) => {
                 self.grows = true;
+                self.added += self.turns;
                 format!("{place}.push({})", self.value(Ty::Int))
             }
             Ty::Ints if self.rng.chance(75) => {
@@ -566,6 +583,7 @@ impl Writer {
             }
             Ty::Records(n) if grows && self.rng.chance(35) => {
                 self.grows = true;
+                self.added += self.turns;
                 format!("{place}.push({})", self.value(Ty::Record(n)))
             }
             Ty::Records(n) if self.rng.chance(80) => {
@@ -648,6 +666,8 @@ impl Writer {
             self.vars[at].locked += 1;
             self.vars[at].changed = true;
         }
+        self.over = true;
+        self.nested |= self.over_elements;
         let before = std::mem::replace(&mut self.over_elements, true);
         self.looped(8, |w| {
             w.bind(name, ty, by_reference);
@@ -792,6 +812,7 @@ impl Writer {
         let function = &self.functions[at];
         self.state |= function.state;
         self.grows |= function.grows;
+        self.nested |= self.over_elements && function.over;
         self.cost += function.cost * self.turns;
         let call = format!("{}({args})", function.name);
         match function.result {
@@ -1109,11 +1130,18 @@ mod tests {
             result: None,
             state: false,
             grows: true,
+            over: false,
             cost: 1,
         });
         assert!(writer.allowed(0));
         writer.over_elements = true;
         assert!(!writer.allowed(0));
+    }
+
+    #[test]
+    fn a_program_with_nested_loops_over_long_arrays_is_written_again() {
+        // This seed gave a module that prints 689 MB.
+        assert!(!program(5004613).contains("for (const x8 of v7)"));
     }
 
     #[test]

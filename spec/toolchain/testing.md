@@ -1055,6 +1055,7 @@ The generator never writes a trap or a point of G10:
 - an `int` expression has at most three operators of `+`, `-` and `*`, each operand of them is in -999 to 999, and the result is reduced with `% 1000` before it is stored, passed or printed; so no value leaves the range (999^4 is below 2^53). The only division is `% 1000`, and `/` and `div` are not written;
 - every index is `k % xs.length`, where `k` is a loop counter or a literal from 0 to 999, on an array that never becomes empty: the generator writes no call that removes an element;
 - every loop has a counter with a bound of at most 20 turns; no function calls itself;
+- the work has a bound: a module where a loop over elements is inside another one, and whose functions add more than 80 elements to its arrays, is written again with the next numbers, as a module of a wrong length is;
 - no `float`, no `sort` with a comparator, no value from outside;
 - a spawned task writes no module state and prints nothing, so the order of tasks shows in no output (G10, point 2).
 
