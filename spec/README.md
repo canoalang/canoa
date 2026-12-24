@@ -923,7 +923,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 ### toolchain/ir.md
 
-50 chapter decisions, `CD-ir-n`. Full rules: [toolchain/ir.md, "15. Index of the chapter decisions"](toolchain/ir.md#15-index-of-the-chapter-decisions).
+51 chapter decisions, `CD-ir-n`. Full rules: [toolchain/ir.md, "15. Index of the chapter decisions"](toolchain/ir.md#15-index-of-the-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -977,6 +977,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-ir-48 | 9.4 | `legalize` for TypeScript gives a made name to an inner local whose scope still names an outer local with the same user name; the other targets keep the name |
 | CD-ir-49 | 11.3 | On Rust and Swift, `legalize` puts the statements of a block with 100 or more `Let` statements in scopes, each with every use of the locals it declares |
 | CD-ir-50 | 11.3 | On TypeScript, `legalize` reads the element of `xs[i].f op= v` one time |
+| CD-ir-51 | 11.4 | On TypeScript, the last arm of a labeled `match` has no test when the arms name every variant |
 
 ### toolchain/cli-and-projects.md
 

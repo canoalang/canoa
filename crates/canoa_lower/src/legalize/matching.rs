@@ -274,6 +274,7 @@ impl Pass<'_> {
             },
             origin,
             None,
+            self.target == Target::Ts,
         );
         // A newly introduced labeled block must preserve enclosing loop exits.
         let mut matched = vec![matched];

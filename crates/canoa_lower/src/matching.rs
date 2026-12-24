@@ -80,7 +80,21 @@ pub(crate) struct Guard {
     pub exit: Option<LabelId>,
 }
 
-/// The subject is captured once; a binding keeps its canonical arm scope.
+/// Adds the variants that a test accepts, when it tests nothing else.
+fn tested_variants(test: &Expr, variants: &mut Vec<u32>) -> bool {
+    match &test.kind {
+        ExprKind::Is { variant, .. } => {
+            variants.push(*variant);
+            true
+        }
+        ExprKind::Or(lhs, rhs) => tested_variants(lhs, variants) && tested_variants(rhs, variants),
+        _ => false,
+    }
+}
+
+/// The subject is captured once; a binding keeps its canonical arm scope. With `exhaustive_end` the last arm has no
+/// test when the arms without a guard before it test every other variant of the enum.
+#[allow(clippy::too_many_arguments)] // the parts of one match
 pub(crate) fn guard_fallthrough(
     subject: Expr,
     arms: Vec<Arm>,
@@ -89,6 +103,7 @@ pub(crate) fn guard_fallthrough(
     schema: PatternTypes<'_>,
     origin: Origin,
     source_completes: Option<&[bool]>,
+    exhaustive_end: bool,
 ) -> Stmt {
     assert_eq!(arms.len(), guards.len());
     if let Some(flags) = source_completes {
@@ -96,6 +111,14 @@ pub(crate) fn guard_fallthrough(
     }
     let mut stmts = Vec::new();
     let mut closed = false;
+    let variants = match &schema.types[subject.ty] {
+        Type::Named { decl, .. } => match &schema.decls[*decl].kind {
+            DeclKind::Enum { variants, .. } => variants.len() as u32,
+            _ => 0,
+        },
+        _ => 0,
+    };
+    let mut covered = Vec::new();
     let last = arms.len() - 1;
     for (index, (arm, guard)) in arms.into_iter().zip(guards).enumerate() {
         let start = stmts.len();
@@ -104,8 +127,19 @@ pub(crate) fn guard_fallthrough(
             exit,
         } = guard;
         let test = pattern_test(schema, &arm.pattern, &subject, origin);
-        let always = matches!(test.kind, ExprKind::Lit(Lit::Bool(true)));
-        let final_arm = index == last && always && arm.guard.is_none();
+        let unguarded_end = index == last && arm.guard.is_none();
+        let mut tested = Vec::new();
+        let plain = arm.guard.is_none() && tested_variants(&test, &mut tested);
+        if plain {
+            covered.extend(tested);
+        }
+        let always = matches!(test.kind, ExprKind::Lit(Lit::Bool(true)))
+            || exhaustive_end
+                && index == last
+                && plain
+                && variants > 0
+                && (0..variants).all(|variant| covered.contains(&variant));
+        let final_arm = always && unguarded_end;
         let mut body = arm.body;
         if !final_arm && source_completes.is_none_or(|flags| flags[index]) {
             body.stmts

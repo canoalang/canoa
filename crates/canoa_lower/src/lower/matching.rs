@@ -150,6 +150,7 @@ impl Function<'_, '_> {
             },
             i::Origin::Made(origin_span(origin)),
             Some(completes),
+            false,
         )
     }
     pub(super) fn match_statement(
