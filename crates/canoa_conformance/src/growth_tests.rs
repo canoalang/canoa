@@ -9,7 +9,7 @@ export let shared = ""
 export let page: Page = { title: "t", body: "", lines: 0 }
 "#;
 
-/// The best time of each form for a number of appends, and for eight times as many.
+/// The best time of each form for a number of appends, and for 64 times as many.
 const MAIN: &str = r#"import * as time from "std:time"
 import { page, shared } from "./store"
 
@@ -44,7 +44,7 @@ fn best(form: int, n: int): float {
   return least
 }
 export fn main() {
-  for (const form of 0..<3) { print(`${form} ${best(form, 10000)} ${best(form, 80000)}`) }
+  for (const form of 0..<3) { print(`${form} ${best(form, 10000)} ${best(form, 640000)}`) }
 }
 "#;
 
@@ -77,7 +77,8 @@ fn the_program_of_the_growth_test_compiles() {
     }
 }
 
-/// Eight times the appends take 8 times as long, or 64 times when each append builds the text again.
+/// 64 times the appends take 64 times as long, or 4096 times when each append builds the text again.
+/// The limit is between the two: a garbage collector alone moves the time of an append by 5 times.
 #[test]
 #[ignore = "needs the pinned four-target native toolchains"]
 fn appends_to_module_state_are_linear() {
@@ -110,7 +111,7 @@ fn appends_to_module_state_are_linear() {
                     .collect();
                 let growth = times[1] / times[0];
                 println!("{:?} form {line} growth {growth:.1}", launch.variant);
-                assert!(growth < 24.0, "{:?} form {line}", launch.variant);
+                assert!(growth < 512.0, "{:?} form {line}", launch.variant);
             }
         }
     }
