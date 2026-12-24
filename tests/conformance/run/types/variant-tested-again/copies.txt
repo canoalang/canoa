@@ -1,0 +1,5 @@
+main.cn:103:32  copy  used-later  one Shape  e
+main.cn:103:53  copy  used-later  one Shape  e
+main.cn:108:23  copy  used-later  one Shape  e
+main.cn:111:20  copy  used-later  one Shape  e
+4 copies: used-later 4

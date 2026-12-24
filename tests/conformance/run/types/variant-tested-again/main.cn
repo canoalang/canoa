@@ -1,0 +1,125 @@
+// A test of a variant after a test that proves another variant: kotlinc calls it impossible (an error under `-Werror`,
+// and an error of language version 2.4), so the test hides the smart cast.
+enum Shape { Dot, Line(length: int), Label(text: string, size: int) }
+enum Mode { On, Off, Auto }
+enum Align: string { Start = "start", End = "end" }
+type Slot = { shape: Shape?, answer: Result<int, string>?, mode: Mode? }
+let last: Shape? = null
+let hits = 0
+
+fn hit() { hits += 1 }
+fn answer(n: int): Result<int, string> { return n < 0 ? .Err("negative") : .Ok(n) }
+
+// The subject has a second name, so the checker does not know that the arm is never reached.
+fn nestedMatch(e: Shape): int {
+  const same = e
+  match (same) {
+    .Line(n) => {
+      match (e) {
+        .Dot => { return -1 },
+        _ => { return n },
+      }
+    },
+    _ => { return 0 },
+  }
+}
+fn nestedOptional(e: Shape?): int {
+  const same = e
+  return match (same) {
+    .Line(n) => match (e) { .Dot => -1, null => -2, .Label(_, size) => size, _ => n },
+    _ => 0,
+  }
+}
+fn plain(e: Shape, c: bool) {
+  if (e is .Line && c) { if (e is .Dot || c) { hit() } }
+  if (!(e is .Line)) { return }
+  if (e is .Dot) { hit() }
+  if (e is .Line) { hit() }
+}
+fn optional(e: Shape?) {
+  if (e is .Line) {
+    if (e is .Dot) { hit() }
+    if (e is .Line) { hit() }
+    if (!(e is .Label)) { hit() }
+  }
+  if (e != null && e is .Line && !(e is .Dot)) { hit() }
+  while (e is .Line) {
+    if (e is .Dot) { hit() }
+    break
+  }
+  print(e is .Line ? (e is .Dot ? 1 : 2) : 3)
+}
+fn armThenTest(e: Shape?, r: Result<int, string>) {
+  match (e) {
+    .Line(n) => { if (e is .Dot) { hit() } else { print(n) } },
+    _ => {},
+  }
+  match (r) {
+    .Ok(n) => { if (r is .Err) { hit() }; if (r is .Ok) { print(n) } },
+    .Err(text) => { if (r is .Ok) { hit() }; print(text) },
+  }
+}
+fn left(e: Shape) {
+  if (e is .Line) { return }
+  if (e is .Line) { hit() }
+  if (e is .Dot) { return }
+  if (e is .Dot) { hit() }
+  print("label")
+}
+fn changed(&e: Shape?) {
+  if (e is .Line) { if (e is .Dot) { hit() } }
+  e = Shape.Dot
+  if (e is .Line) { hit() }
+}
+fn results(r: Result<int, string>?) {
+  if (r is .Ok) { if (r is .Err) { hit() }; if (r is .Ok) { hit() } }
+}
+fn generic<T>(r: Result<T, string>): int {
+  if (r is .Ok) { if (r is .Err) { return 1 }; return 2 }
+  return 3
+}
+fn parts(s: Slot) {
+  if (s.shape is .Line) { if (s.shape is .Dot) { hit() } }
+  if (s.answer is .Ok) { if (s.answer is .Err) { hit() } }
+  if (s.mode is .On) { if (s.mode is .Off) { hit() } }
+}
+fn modes(m: Mode, o: Mode?, a: Align) {
+  if (m == Mode.On) { if (m == Mode.Off) { hit() }; if (m is .On) { hit() } }
+  if (o is .On) { if (o is .Off) { hit() }; if (o is .On) { hit() } }
+  if (a == Align.Start) { if (a == Align.End) { hit() }; if (a is .End) { hit() } }
+}
+fn nulls(n: int?) {
+  if (n == null) { if (n != null) { hit() } }
+  const same = n
+  if (n != null && same == null) { hit() }
+}
+fn shared() {
+  if (last is .Line) { if (last is .Dot) { hit() }; hit() }
+}
+
+export fn main() {
+  const shapes: Shape[] = [.Dot, .Line(5), .Label("a", 3)]
+  for (const e of shapes) {
+    print(`${e}: ${nestedMatch(e)} ${nestedOptional(e)}`)
+    plain(e, true)
+    optional(e)
+    armThenTest(e, answer(-1))
+    left(e)
+    let own: Shape? = e
+    changed(&own)
+    print(own)
+    parts({ shape: e, answer: answer(1), mode: .On })
+    last = e
+    shared()
+  }
+  optional(null)
+  armThenTest(null, answer(7))
+  results(answer(1))
+  results(null)
+  print(generic(answer(1)) + generic(answer(-1)))
+  modes(.On, .On, .Start)
+  modes(.Off, null, .End)
+  nulls(null)
+  nulls(1)
+  print(hits)
+}

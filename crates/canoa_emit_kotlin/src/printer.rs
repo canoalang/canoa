@@ -2997,7 +2997,12 @@ impl Printer<'_> {
                 // A generic enum is a sealed interface, also without payload (section 5.2).
                 let sealed = variants.iter().any(|variant| !variant.fields.is_empty())
                     || matches!(self.ty(operand.ty), Type::Named { args, .. } if !args.is_empty());
-                w.text(if sealed { ") is " } else { ") == " });
+                if sealed {
+                    // The cast hides a smart cast to another variant, which makes the test an error (section 7.10).
+                    w.text(&format!(" as {}) is ", self.type_name(self.ty(operand.ty))));
+                } else {
+                    w.text(") == ");
+                }
                 w.text(&self.enum_case(operand.ty, *variant, true));
             }
             ExprKind::Try(_) => unreachable!("try must be legalized for Kotlin"),

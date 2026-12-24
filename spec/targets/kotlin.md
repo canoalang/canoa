@@ -2008,24 +2008,24 @@ fn classify(t: Tok): string {
 private fun classify(t: Tok): String {
     val cn_t1: String
     run cn_l1@{
-        if (t is Tok.Num) {
+        if ((t as Tok) is Tok.Num) {
             val n: Long = (t as Tok.Num).value
             if (n < 0L) {
                 cn_t1 = "negative"
                 return@cn_l1
             }
         }
-        if (t is Tok.Num) {
+        if ((t as Tok) is Tok.Num) {
             val n: Long = (t as Tok.Num).value
             cn_t1 = cnText(23).append("number ").append(n).toString()
             return@cn_l1
         }
-        if (t is Tok.Word) {
+        if ((t as Tok) is Tok.Word) {
             val w: String = (t as Tok.Word).text
             cn_t1 = w
             return@cn_l1
         }
-        if (t is Tok.End) {
+        if ((t as Tok) is Tok.End) {
             cn_t1 = "end"
             return@cn_l1
         }
@@ -2041,10 +2041,10 @@ A guard on an arm that binds no name stays a guard condition: `match (t) { .Num 
 
 ```kotlin
 run cn_l1@{
-    if (t != null && t!! is Tok.Word && (t!! as Tok.Word).text == "stop") {
+    if (t != null && (t!! as Tok) is Tok.Word && (t!! as Tok.Word).text == "stop") {
         break
     }
-    if (t != null && t!! is Tok.Word) {
+    if (t != null && (t!! as Tok) is Tok.Word) {
         val w: String = (t!! as Tok.Word).text
         out = w
         return@cn_l1
@@ -2103,7 +2103,7 @@ Row 6 hoists each `try` (`../toolchain/ir.md`, section 11.4). The Kotlin text of
 
 ```kotlin
 val cn_t1: Result<Item, CnError> = check(first)
-if (cn_t1 is Result.Err) {
+if ((cn_t1 as Result<Item, CnError>) is Result.Err) {
     return Result.Err<String, CnError>((cn_t1 as Result.Err<Item, CnError>).error)
 }
 val item: Item = (cn_t1 as Result.Ok<Item, CnError>).value
@@ -2151,7 +2151,7 @@ A template is printed by `../language/numbers-and-text.md`, section 11.1, with t
 | `.V(a, b)`, `T.V(a, b)` | `Variant` | `T.V(a, b)` |
 | `.V` with no payload | `Variant` | `T.V`: an `object` or an `enum class` constant |
 | `a..<b`, `a..=b` as a value | `Range` | `(a until b)`, `(a..b)`, with the `ops` of section 7.4 |
-| `x is .V` | `Is` | `x is T.V`; `x == T.V` for an `enum class` |
+| `x is .V` | `Is` | `(x as T) is T.V`; `x == T.V` for an `enum class`. After a test that proves another variant, kotlinc 2.4.21 rejects `x is T.V`: "check for instance is always 'false'", a warning under the TEST3 flags and an error at language version 2.4. The cast hides the smart cast and gives no bytecode. |
 | a payload field after a narrowing | `Payload` step | `(x as T.V).f` |
 | `c ? a : b` | `Cond` | `if (c) a else b` |
 | `a && b`, `a \|\| b`, `!a` | `And`, `Or`, `Unary(Not)` | `a && b`, `a \|\| b`, `!a` |
@@ -3854,7 +3854,7 @@ The list is fixed: the same eight names in this order in every file, so the head
 | Name | The form that raises it | kotlinc 2.4.10 |
 | --- | --- | --- |
 | `UNCHECKED_CAST` | `x as T` for a type parameter `T`: a proved unwrap of a value of type `T?` (section 7.7, point 3), `vi as T` in a JSON reader (section 6.5), and the casts of the runtime (`t.value as T` in `cnAwait`) | reports it: "unchecked cast of 'T?' to 'T'" |
-| `USELESS_CAST` | the `Payload` step `(<subject> as T.V).f` in an arm `is T.V`, where the smart cast of Kotlin already gives `T.V` (section 7.5) | does not report it under the TEST3 flags; at its default language version 2.4 it reports "no cast needed" |
+| `USELESS_CAST` | the `Payload` step `(<subject> as T.V).f` in an arm `is T.V`, where the smart cast of Kotlin already gives `T.V` (section 7.5), and the cast of a test, `(x as T) is T.V` (section 7.10) | does not report it under the TEST3 flags; at its default language version 2.4 it reports "no cast needed" |
 | `NAME_SHADOWING` | `var n = n` at the start of a body that assigns a store-back parameter (section 5.5), and the `val` of a captured copy inside `run` (section 7.6, point 3) | does not report it |
 | `REDUNDANT_ELSE_IN_WHEN` | the arm `else` of a `when` whose other arms already cover a sealed type, an `enum class` or `Boolean` (section 7.5, point 5) | reports it: "'when' is exhaustive so 'else' is redundant here" |
 | `DUPLICATE_BRANCH_CONDITION_IN_WHEN` | an arm with a guard before an arm with the same condition (section 7.5, point 5) | does not report it |
@@ -4278,7 +4278,7 @@ private fun check(item: Item): Result<Item, CnError> {
 private fun firstValid(items: MutableList<Item>): Result<String, CnError> {
     val first: Item = items.getOrNull(0) ?: return Result.Err<String, CnError>(CnError("Error", "empty"))
     val cn_t1: Result<Item, CnError> = check(first)
-    if (cn_t1 is Result.Err) {
+    if ((cn_t1 as Result<Item, CnError>) is Result.Err) {
         return Result.Err<String, CnError>((cn_t1 as Result.Err<Item, CnError>).error)
     }
     val item: Item = (cn_t1 as Result.Ok<Item, CnError>).value
