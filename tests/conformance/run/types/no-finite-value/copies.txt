@@ -1,0 +1,10 @@
+main.cn:6:50  copy  param-stored  one Void  a
+main.cn:6:54  copy  param-stored  one Void  b
+main.cn:7:37  copy  param-stored  one Void  xs[0]
+main.cn:8:43  copy  param-stored  one Void  xs[0]
+main.cn:10:35  copy  param-stored  one Void?  xs.at(0)
+main.cn:11:42  copy  param-stored  one Endless  xs[0]
+main.cn:12:51  copy  param-stored  one Void  w
+main.cn:19:13  copy  cannot-move  one Void  v
+main.cn:35:38  copy  cannot-move  one Endless  e
+9 copies: cannot-move 2, param-stored 7

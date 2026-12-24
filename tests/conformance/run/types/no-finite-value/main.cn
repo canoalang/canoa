@@ -1,0 +1,38 @@
+// An enum with no finite value: no run makes a value of it, and code that would use one still builds with no warning.
+enum Void { A(x: never), B(y: Void) }
+public enum Endless { Next(rest: Endless) }
+type Holder = { v: Void, n: int }
+
+fn pick(a: Void, b: Void): Void { return a < b ? a : b }
+fn first(xs: Void[]): Void { return xs[0] }
+fn hold(xs: Void[]): Holder { return { v: xs[0], n: 1 } }
+fn text(v: Void): string { return `${v}` }
+fn at(xs: Void[]): Void? { return xs.at(0) }
+fn same(xs: Endless[]): Endless { return xs[0] }
+fn change(&v: Void, w: Void) { if (v is .B) { v = w } }
+
+export fn main() {
+  const vs: Void[] = []
+  for (const v of vs) {
+    print(pick(v, v))
+    if (v is .B) { print("b") }
+    let w = v
+    change(&w, v)
+    print(w == v)
+  }
+  print(vs)
+  print(vs.map((v) => text(pick(v, v))).length)
+  if (vs.length > 0) {
+    print(first(vs))
+    print(hold(vs).n)
+  }
+  const none = at(vs)
+  print(none)
+  if (none != null) { print(text(none)) }
+  print(vs.length > 0 && text(vs[0]) == "a")
+  const es: Endless[] = []
+  for (const e of es) {
+    if (e is .Next) { print(`${same([e])} ${same(es) == e}`) }
+  }
+  print(es)
+}

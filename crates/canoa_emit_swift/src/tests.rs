@@ -2421,7 +2421,7 @@ fn aligned_forms_use_scalar_count_and_scope() {
 }
 
 #[test]
-fn uninhabited_enum_equality_has_no_unreachable_statements() {
+fn an_enum_with_no_finite_value_gets_the_hidden_case() {
     use canoa_ir::{DeclKind, Derived, DerivedKind, NativeDerives, TypeDecl};
 
     for native in [false, true] {
@@ -2454,11 +2454,9 @@ fn uninhabited_enum_equality_has_no_unreachable_statements() {
             native,
         }));
         let output = emit(&module.ir, &EmitOptions::default());
-        assert!(
-            output.files[0]
-                .text
-                .contains("nonisolated public func cnEq(_ other: Empty) -> Bool { }")
-        );
+        let text = &output.files[0].text;
+        assert!(text.contains("public enum Empty: Sendable {\n    case cnMoved\n}"));
+        assert!(!text.contains("-> Bool { }"));
     }
 }
 

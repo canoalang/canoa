@@ -1014,15 +1014,11 @@ impl<'a> File<'a> {
                 w.text(&format!(
                     "nonisolated {access}func cnEq(_ other: {other}) -> Bool {{"
                 ));
-                // Swift accepts an empty body for an uninhabited parameter. Even an
-                // empty switch triggers its unreachable-code warning during SIL generation.
-                if !self.empty_enums.contains(&id) {
-                    w.text(" ");
-                    if derived.native {
-                        w.text("self == other");
-                    } else {
-                        w.text(&format!("{}(self, other)", self.fn_name(&derived.func)));
-                    }
+                w.text(" ");
+                if derived.native {
+                    w.text("self == other");
+                } else {
+                    w.text(&format!("{}(self, other)", self.fn_name(&derived.func)));
                 }
                 w.text(" }");
             });
@@ -1195,10 +1191,7 @@ impl<'a> File<'a> {
             w.text(&format!(
                 "nonisolated {access}func cnCmp(_ other: {other}) -> Int {{"
             ));
-            if !self.empty_enums.contains(&id) {
-                w.text(" ");
-                w.text(&format!("{}(self, other)", self.fn_name(&derived.func)));
-            }
+            w.text(&format!(" {}(self, other)", self.fn_name(&derived.func)));
             w.text(" }");
         });
         w.newline();
@@ -1218,15 +1211,9 @@ impl<'a> File<'a> {
                 Vis::Export => "",
                 Vis::Public => "public ",
             };
-            if self.empty_enums.contains(&id) {
-                // Swift rejects enums with only recursive cases. With no
-                // finite Canoa value, an empty enum preserves the value set.
-                w.text(&format!(
-                    "nonisolated {access}enum {}: Sendable {{}}",
-                    self.top(&plain_name(&declaration.name))
-                ));
-                return;
-            }
+            // Swift rejects an enum with only recursive cases, and warns at the code after a call that gives an enum
+            // with no value. The hidden case ends both.
+            let hidden_case = *swift_moved_case || self.empty_enums.contains(&id);
             let parameters = declaration
                 .type_params
                 .iter()
@@ -1336,7 +1323,7 @@ impl<'a> File<'a> {
                     w.newline();
                     w.text("}");
                 }
-                if *swift_moved_case {
+                if hidden_case {
                     w.newline();
                     w.text("case cnMoved");
                 }
@@ -1368,7 +1355,7 @@ impl<'a> File<'a> {
                         w.newline();
                         w.text(&format!("{access}nonisolated var cnIs_{name}: Bool {{"));
                         w.indented(|w| {
-                            if *swift_moved_case {
+                            if hidden_case {
                                 w.newline();
                                 w.text("if case .cnMoved = self { cnUnreachable() }");
                             }
@@ -1402,7 +1389,7 @@ impl<'a> File<'a> {
                                 w.newline();
                                 w.text("}");
                                 if declaration.vis != Vis::Public
-                                    && !*swift_moved_case
+                                    && !hidden_case
                                     && !variants.iter().any(|variant| variant.fields.is_empty())
                                 {
                                     return;
@@ -1417,7 +1404,7 @@ impl<'a> File<'a> {
                                         .join(", ");
                                     w.text(&format!("guard case .{case}({args}) = self else {{ cnUnreachable() }}"));
                                     if declaration.vis != Vis::Public {
-                                        let empty = if *swift_moved_case {
+                                        let empty = if hidden_case {
                                             "cnMoved".to_owned()
                                         } else {
                                             let empty = variants.iter().find(|variant| variant.fields.is_empty()).expect("private enum has an empty case");
@@ -1716,12 +1703,10 @@ impl<'a> File<'a> {
                 w.text(&format!(
                     "nonisolated {access}func {method}(_ cn_out: inout CnWriter) {{"
                 ));
-                if !self.empty_enums.contains(&id) {
-                    w.text(&format!(
-                        " cn_out.write({}(self))",
-                        self.fn_name(&derived.func)
-                    ));
-                }
+                w.text(&format!(
+                    " cn_out.write({}(self))",
+                    self.fn_name(&derived.func)
+                ));
                 w.text(" }");
             }
         });
