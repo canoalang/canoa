@@ -884,7 +884,7 @@ The uses:
 | write of a plain `let`, plain type | `cn_rt::state(&X).set(v);` |
 | read of a plain `let`, other type | `cn_rt::read(cn_rt::state(&X))` for a copy; `cn_rt::state(&X).borrow()` for a view (section 7.5) |
 | write of a plain `let`, other type | `*cn_rt::state(&X).borrow_mut() = v;`; a change in place, for example `x.push(v)`: `cn_rt::push(&mut cn_rt::state(&X).borrow_mut(), v);` (section 7.5, rule 4) |
-| a lazy cell | `cn_get_x()` in place of `cn_rt::state(&X)`; a lazy `const` is read as `*cn_get_x()` (plain) or `cn_get_x()` (a view) |
+| a lazy cell | `cn_get_x()` in place of `cn_rt::state(&X)`; a lazy `const` is read as `*cn_get_x()` (plain) or `cn_get_x()` (a view); where `cn_get_x()` returns a copy, a store takes it with no second copy |
 | a binding of another module | the same text with the path `crate::canoa::<path>::X` or `crate::canoa::<path>::cn_get_x()` |
 
 **A scalar `let`.** A number, a `bool` or a `char` has no part that a borrow could outlive, so its cell stands in the thread-local itself, with no leaked box, and `const { .. }` leaves out the test of a thread-local that starts at its first use. The module reaches it through access functions, which test the thread as `cn_rt::state` does: `<vis> fn cn_get_x() -> T { cn_rt::check_thread(); cn_cell_x.get() }`, `<vis> fn cn_set_x(cn_v: T)`, and for a change in place (`x` passed with `&`) `<vis> fn cn_change_x() -> cn_rt::CnChange<T>`. A `CnChange` holds the value, gives `&mut T` through `DerefMut`, and writes the value back when it ends.
@@ -1678,7 +1678,7 @@ A template as a value prints a block with the buffer `cn_s<n>` of the IR (`Scrat
 1. The capacity is the length in bytes of the literal parts plus 16 for each hole (`../language/numbers-and-text.md`, section 11.1). Here `#` and ` ` give 2 bytes and the two holes 32, so 34. A `Cond` hole (below) counts as one hole, and the literals inside it are not counted.
 2. A literal part prints `push_str("text")`, also when it has one character (`../language/numbers-and-text.md`, section 11.1). `out` below is the buffer: `&mut cn_s1` for a local buffer, and `cn_out` or `cn_o` for a buffer parameter, which is already a `&mut String`. A method of the buffer takes it as the receiver: `cn_s1.push_str("text")`, `cn_out.push_str("text")`.
 3. A hole prints the part of its type (`../language/numbers-and-text.md`, section 11.1):
-   - `string`: `push_str(&e)`, or `push_str(e)` when `e'` is already a `&str`; `char`: `push(e)`; `bool`: `push_str(if e { "true" } else { "false" })`.
+   - `string`: `push_str(&e)`, or `push_str(e)` when `e'` is already a `&str`; `html.escape(s)` and the quoted text of `json.encode`, with a place as `s`, write into `out` themselves: `cn_rt::html_escape_to(out, s)`, `cn_rt::json_quote_to(out, s)`; `char`: `push(e)`; `bool`: `push_str(if e { "true" } else { "false" })`.
    - `int` and `i64`: `cn_rt::write_int(out, e)`; `i8` to `u32`: `cn_rt::write_int(out, e as i64)`; `u64`: `cn_rt::write_uint(out, e)`; `float`: `cn_rt::write_float(out, e)`; `f32`: `cn_rt::write_float(out, e as f64)`. A cast stands only where the type is not already `i64`, `u64` or `f64`.
    - `T?` where `T` is a number, `bool`, `char` or `string`: `match e { Some(cn_v) => <the hole of cn_v>, None => out.push_str("null") }`.
    - A call of a Canoa `fn` that returns `string`: its append form `cn_f_into(out, args)` (rule 6). `x.toFixed(d)`: `cn_rt::to_fixed(out, x, d)`.
@@ -2028,8 +2028,8 @@ A library has no start function. The host runs Canoa `async` functions that spaw
 
 1. traps with `conversion out of range` for a port outside 0 to 65535, then binds a `tokio::net::TcpListener` to the host (default `"0.0.0.0"`, every interface; CD-prelude-41) and the port of `ServeOptions`; a bind error returns `Err(HttpError { kind: HttpErrorKind::Network, message })` (STD4);
 2. accepts connections in a loop, and runs each connection with `tokio::task::spawn_local` and `hyper::server::conn::http1::Builder`, with a `TokioTimer`, a `header_read_timeout` of 30 seconds and a stream that fails when a write waits longer than 30 seconds (CD-prelude-49);
-3. reads the body of each request with `http_body_util::BodyExt::frame`, up to `maxBodyBytes`, into a `Request` (method, path, query, `Headers`, body bytes). A body above the limit is answered with 413, and a wait of 30 seconds for a part with 408 (CD-prelude-49);
-4. runs the handler inside `CnCatch`, the boundary of a request (execution.md, section 7.10). A trap flushes standard output, writes its line to standard error, and answers `500` with the body `internal error` and the header `content-type: text/plain; charset=utf-8` (CD-execution-41, CD-prelude-42); the server goes on;
+3. reads the body of each request that has one with `http_body_util::BodyExt::frame`, up to `maxBodyBytes`, into a `Request` (method, path, query, `Headers`, body bytes). A body above the limit is answered with 413, and a wait of 30 seconds for a part with 408 (CD-prelude-49);
+4. runs the handler in a task of its own (`tokio::task::spawn_local`), which catches a trap: it is the boundary of a request (execution.md, section 7.10). A trap flushes standard output, writes its line to standard error, and answers `500` with the body `internal error` and the header `content-type: text/plain; charset=utf-8` (CD-execution-41, CD-prelude-42); the server goes on;
 5. converts the `Response` (status, `Headers`, body) into a `hyper::Response<http_body_util::Full<hyper::body::Bytes>>`. hyper re-exports `Bytes` as `hyper::body::Bytes`, so the crate `bytes` is not a dependency (section 2.3, point 10).
 
 In 0.1 `serve` serves until the program ends and never returns `Ok`; bodies are buffered; there is no streaming, no WebSocket and no TLS (STD4). `http.fetch` is TypeScript only in 0.1 (STD4): the Rust target has no form for it, and a call of it in a build unit with the Rust target is the error `missing-in-configuration` (CN4402), because its declaration stands in `#if (ts)` (STD4); `fetch` on the native targets is [next].
@@ -2551,7 +2551,7 @@ The names of a printed closure are made names with the reserved prefix (`cn_v`, 
 | 217 | `process.args` | `cn_rt::args()` |
 | 218 | `html.escape` | `cn_rt::html_escape_text(text)`; in an append place `cn_rt::html_escape(cn_o, text)` |
 | 219 | `http.Headers` | `cn_rt::http::Headers` |
-| 220 | `http.headers.construct` | `cn_rt::http::Headers::new(entries)` |
+| 220 | `http.headers.construct` | `cn_rt::http::Headers::new(entries)`, which takes the list: `entries` at its last use, else a copy |
 | 221 | `http.headers.get` | `h.get(name)` (an `Option<&str>`) |
 | 222 | `http.headers.set` | `h.set(name, value)` |
 | 223 | `http.headers.entries` | `h.entries()` (a `Vec<(String, String)>`) |

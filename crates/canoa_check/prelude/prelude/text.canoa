@@ -23,7 +23,7 @@ impl string {
   @intrinsic("string.fromUtf8")
   fn fromUtf8(bytes: Bytes): string?
 
-  @intrinsic("string.bytes")
+  @intrinsic("string.bytes") @consuming
   fn bytes(self): Bytes
 
   @intrinsic("string.chars")

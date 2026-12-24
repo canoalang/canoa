@@ -49,7 +49,7 @@ The exact rules of the text functions (what `split`, `trim` or `padStart` return
 - a result that is a **view** names a place of the receiver (VAL4); reading it never copies;
 - a result that is a **new value** is owned by the caller (VAL5);
 - a parameter that is **stored** keeps its argument: the argument is moved when it is dead after the store and copied otherwise (VAL4);
-- a function with a **consuming form** builds its result from the elements of its receiver; when the receiver is a temporary or is dead after the node of the receiver, the elements move into the result, and a callback gets each element as an owner (VAL4, C-9). The node of the receiver comes before the arguments. The call uses every place that a lambda argument uses, so a lambda argument that uses the receiver keeps it live: `xs.map((x) => x + xs.length)` is not consuming (`values-and-ownership.md`, section 7.7). For `TextWriter.toString` the consuming form moves the buffer into the result (STR4).
+- a function with a **consuming form** builds its result from the elements of its receiver; when the receiver is a temporary or is dead after the node of the receiver, the elements move into the result, and a callback gets each element as an owner (VAL4, C-9). The node of the receiver comes before the arguments. The call uses every place that a lambda argument uses, so a lambda argument that uses the receiver keeps it live: `xs.map((x) => x + xs.length)` is not consuming (`values-and-ownership.md`, section 7.7). For `TextWriter.toString` the consuming form moves the buffer into the result (STR4), and for `string.bytes` and `http.Headers(entries)` it moves the text and the list `entries`.
 
 **Only called.** A parameter of function type that the declaration file marks with `@called`. The function calls the argument and never stores it. A lambda that is written as the argument of such a parameter is a **direct lambda** (VAL7). Every other lambda is a lambda value. This mark is declared, not inferred (G11).
 
@@ -475,7 +475,7 @@ A `string` is a shared type (VAL3): a result of type `string` never needs a copy
 | `string.isEmpty` | `s.isEmpty: bool` (`@property`) | `true` when the text has no scalar. | `O(1)` | - |
 | `string.count` | `s.count(): int` | The number of scalars. | `O(n)` | - |
 | `string.chars` | `s.chars(): char[]` | The scalars, in order. | `O(n)` | new |
-| `string.bytes` | `s.bytes(): Bytes` | The UTF-8 encoding. | `O(n)` | new |
+| `string.bytes` | `s.bytes(): Bytes` | The UTF-8 encoding. | `O(n)` | new; consuming |
 | `string.at` | `s.at(index: int): char?` | The scalar at `index`; a negative `index` counts from the end; `null` outside the text (STR2). Listed difference (section 15). | `O(p)` | - |
 | `string.slice` | `s.slice(start: int = 0, end?: int): string` | The scalars from `start` up to `end` (not included); `end` is the end of the text when `null`; negative positions count from the end; a position outside the text is clamped (STR2). Listed difference. | `O(n)` | new |
 | `string.indexOf` | `s.indexOf(search: string): int?` | The position of the first match of `search`, or `null`. Listed difference. | `O(n·m)` | - |
@@ -1490,7 +1490,7 @@ The two option records of STD4 get the names `FetchOptions` and `ServeOptions`, 
 
 | Key | Signature | Meaning | Cost | Ownership |
 | --- | --- | --- | --- | --- |
-| `http.headers.construct` | `Headers(entries: [string, string][] = [])` | A `Headers` with each entry set in order, as by `set`. | `O(m)` | new |
+| `http.headers.construct` | `Headers(entries: [string, string][] = [])` | A `Headers` with each entry set in order, as by `set`. | `O(m)` | new; consuming (`entries`) |
 | `http.headers.get` | `h.get(name: string): string?` | The value of `name`, or `null`. | `O(1)` | - |
 | `http.headers.set` | `h.set(name: string, value: string)` | Sets the value of `name`. A present name keeps its position and its first spelling, and gets the new value; a new name goes to the end. | `O(1)*` | `&self` |
 | `http.headers.entries` | `h.entries(): [string, string][]` | The entries in insertion order, with the names as stored. | `O(n)` | new |
@@ -2166,7 +2166,7 @@ impl string {
   @intrinsic("string.chars")
   fn chars(self): char[]
 
-  @intrinsic("string.bytes")
+  @intrinsic("string.bytes") @consuming
   fn bytes(self): Bytes
 
   @intrinsic("string.at")
@@ -2554,7 +2554,7 @@ export type ServeOptions = { port: int, host?: string, maxBodyBytes?: int }
 export type Headers
 
 impl Headers {
-  @intrinsic("http.headers.construct")
+  @intrinsic("http.headers.construct") @consuming
   fn construct(entries: [string, string][] = []): Headers
 
   @intrinsic("http.headers.get")

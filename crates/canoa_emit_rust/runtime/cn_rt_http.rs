@@ -147,6 +147,10 @@ async fn http_body(
         return large();
     }
     let mut bytes = Vec::new();
+    // Most requests have no body, and they need no timer.
+    if hyper::body::Body::is_end_stream(&body) {
+        return Ok(bytes);
+    }
     loop {
         let Ok(part) = tokio::time::timeout(HTTP_WAIT, http_body_util::BodyExt::frame(&mut body)).await else {
             return Err(http_plain(StatusCode::REQUEST_TIMEOUT, "timeout"));
@@ -185,14 +189,14 @@ async fn http_answer(
         Err(response) => return Ok(response),
     };
     let request = http_request(&head, body);
-    let task = CnCatch(Box::pin(async move {
-        let response = handler(&request).await;
-        http_response(response)
-    }));
-    let line = match tokio::task::spawn_local(task).await {
-        Ok(Ok(response)) => return Ok(response),
-        Ok(Err(line)) => line,
-        Err(_) => "canoa: trap: foreign exception".to_string(),
+    let task = tokio::task::spawn_local(async move { http_response(handler(&request).await) });
+    let line = match task.await {
+        Ok(response) => return Ok(response),
+        // The task catches a trap.
+        Err(error) => match error.try_into_panic() {
+            Ok(payload) => trap_line(&*payload),
+            Err(_) => "canoa: trap: foreign exception".to_string(),
+        },
     };
     cn_flush();
     let _ = std::io::stderr().lock().write_all(format!("{line}\n").as_bytes());
@@ -209,9 +213,12 @@ fn http_request(head: &hyper::http::request::Parts, body: Vec<u8>) -> CnRequest 
     };
     let mut entries: Vec<(String, String)> = Vec::new();
     for name in head.headers.keys() {
-        let values = head.headers.get_all(name).iter();
-        let values: Vec<_> = values.map(|value| String::from_utf8_lossy(value.as_bytes())).collect();
-        entries.push((name.as_str().into(), values.join(", ")));
+        let mut text = String::new();
+        for (index, value) in head.headers.get_all(name).iter().enumerate() {
+            text.push_str(if index == 0 { "" } else { ", " });
+            text.push_str(&String::from_utf8_lossy(value.as_bytes()));
+        }
+        entries.push((name.as_str().into(), text));
     }
     entries.sort();
     CnRequest {
@@ -231,9 +238,9 @@ fn http_response(response: CnResponse) -> hyper::Response<CnHttpBody> {
     };
     let mut out = hyper::Response::new(CnHttpBody::from(response.body));
     *out.status_mut() = status;
-    for (name, value) in &response.headers.cn_entries {
+    for (name, value) in response.headers.cn_entries {
         let name = hyper::header::HeaderName::from_bytes(name.as_bytes());
-        let value = hyper::header::HeaderValue::from_bytes(value.as_bytes());
+        let value = hyper::header::HeaderValue::from_maybe_shared(hyper::body::Bytes::from(value));
         let (Ok(name), Ok(value)) = (name, value) else {
             trap("invalid argument");
         };

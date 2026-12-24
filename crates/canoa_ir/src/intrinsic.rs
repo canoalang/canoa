@@ -283,8 +283,10 @@ static JSON_UNKNOWN: IntrinsicInfo = global("json.unknown", &[PLAIN, PLAIN], Eff
 static JSON_QUOTE: IntrinsicInfo = global("json.quote", &[PLAIN], Effect::Pure);
 static JSON_STRINGIFY: IntrinsicInfo = global("json.stringify", &[PLAIN], Effect::Pure);
 static JSON_BASE64: IntrinsicInfo = global("json.base64", &[PLAIN], Effect::Pure);
-static HTTP_HEADERS_CONSTRUCT: IntrinsicInfo =
-    global("http.headers.construct", &[PLAIN], Effect::Pure);
+static HTTP_HEADERS_CONSTRUCT: IntrinsicInfo = IntrinsicInfo {
+    consuming: true,
+    ..global("http.headers.construct", &[PLAIN], Effect::Pure)
+};
 static HTTP_HEADERS_GET: IntrinsicInfo = IntrinsicInfo {
     receiver: true,
     ..global("http.headers.get", &[PLAIN], Effect::Pure)
@@ -384,7 +386,10 @@ static BYTES_FROM: IntrinsicInfo = global("bytes.from", &[PLAIN], Effect::Pure);
 static BYTES_TO_ARRAY: IntrinsicInfo = text("bytes.toArray", &[], Effect::Pure);
 static BYTES_LENGTH: IntrinsicInfo = text("bytes.length", &[], Effect::Pure);
 static BYTES_SLICE: IntrinsicInfo = text("bytes.slice", &[PLAIN, PLAIN], Effect::Pure);
-static STRING_BYTES: IntrinsicInfo = text("string.bytes", &[], Effect::Pure);
+static STRING_BYTES: IntrinsicInfo = IntrinsicInfo {
+    consuming: true,
+    ..text("string.bytes", &[], Effect::Pure)
+};
 static STRING_FROM_UTF8: IntrinsicInfo = global("string.fromUtf8", &[PLAIN], Effect::Pure);
 static STRING_CHARS: IntrinsicInfo = text("string.chars", &[], Effect::Pure);
 static STRING_AT: IntrinsicInfo = text("string.at", &[PLAIN], Effect::Pure);

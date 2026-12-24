@@ -107,6 +107,11 @@ pub fn cn_exit(code: i64) -> ! {
 /// `html.escape(text)` (CD-prelude-35).
 pub fn html_escape(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
+    html_escape_to(&mut out, text);
+    out
+}
+/// Appends the text of `html_escape`.
+pub fn html_escape_to(out: &mut String, text: &str) {
     let mut from = 0;
     for (at, byte) in text.bytes().enumerate() {
         let entity = match byte {
@@ -122,7 +127,6 @@ pub fn html_escape(text: &str) -> String {
         from = at + 1;
     }
     out.push_str(&text[from..]);
-    out
 }
 
 /// `assert(condition, message)` outside a `test` block: the trap `assertion failed`. The message
@@ -492,7 +496,9 @@ pub fn write_float(out: &mut String, x: f64) {
     let exponent = (bits >> 52) as i32;
     let significand = (bits & ((1 << 52) - 1)) | if exponent == 0 { 0 } else { 1 << 52 };
     let after_point = 1075 - exponent.max(1) - significand.trailing_zeros() as i32;
-    if (digits[k - 1] - b'0') % 2 == 1 && after_point <= 25 {
+    // A tie has one digit more after the decimal point than the shortest digits.
+    let tie = after_point <= 25 && (after_point < 1 || after_point == k as i32 - e);
+    if tie && (digits[k - 1] - b'0') % 2 == 1 {
         let mut even = Digits::default();
         let _ = write!(even, "{a:.*e}", k - 1);
         if even.text() != shortest.text() && even.text().parse::<f64>() == Ok(a) {
@@ -2250,6 +2256,11 @@ impl CnShow for CnJsonValue {
 /// A string as JSON text (prelude 17.3).
 pub fn json_quote(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + 2);
+    json_quote_to(&mut out, text);
+    out
+}
+/// Appends the text of `json_quote`.
+pub fn json_quote_to(out: &mut String, text: &str) {
     out.push('"');
     let mut from = 0;
     for (at, byte) in text.bytes().enumerate() {
@@ -2271,7 +2282,6 @@ pub fn json_quote(text: &str) -> String {
     }
     out.push_str(&text[from..]);
     out.push('"');
-    out
 }
 const JSON_BASE64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 /// `Bytes` as JSON text: Base64 with padding.
@@ -2975,7 +2985,12 @@ impl CnJsonLeaf for Vec<u8> {
 pub struct CnHeaders {
     pub cn_entries: Vec<(String, String)>,
 }
-pub fn http_headers(entries: &[(String, String)]) -> CnHeaders {
+pub fn http_headers(entries: Vec<(String, String)>) -> CnHeaders {
+    if entries.len() < 2 {
+        return CnHeaders {
+            cn_entries: entries,
+        };
+    }
     // The places by name, so a long list costs no search for each entry.
     let mut places = std::collections::HashMap::new();
     let mut cn_entries: Vec<(String, String)> = Vec::with_capacity(entries.len());
@@ -2984,8 +2999,8 @@ pub fn http_headers(entries: &[(String, String)]) -> CnHeaders {
             .entry(name.to_ascii_lowercase())
             .or_insert(cn_entries.len());
         match cn_entries.get_mut(place) {
-            Some((_, had)) => value.clone_into(had),
-            None => cn_entries.push((name.clone(), value.clone())),
+            Some((_, had)) => *had = value,
+            None => cn_entries.push((name, value)),
         }
     }
     CnHeaders { cn_entries }

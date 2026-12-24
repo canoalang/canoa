@@ -3348,7 +3348,16 @@ impl<'a> Body<'a> {
         }
     }
 
-    /// The same for a local that function values share.
+    /// `e` reads a whole binding through `cn_get_<name>()`, which gives a copy of its own.
+    fn state_copy(&self, e: &Expr) -> bool {
+        matches!(&e.kind, ExprKind::Use { place: Place { root: Root::State(item), steps }, .. }
+            if steps.is_empty()
+                && self.state_cell(*item)
+                && !self.inside.get()
+                && self.guard.get().is_none_or(|(guarded, _)| guarded != *item))
+    }
+
+    /// `viewed_state` for a local that function values share.
     fn viewed_cell(&self, e: &Expr, want: Want) -> bool {
         matches!(&e.kind, ExprKind::Use { place, how: Use::Read } if matches!(place.root, Root::Local(_))
             && matches!(place.steps[..], [canoa_ir::Step::Cell]))
@@ -3831,6 +3840,9 @@ impl<'a> Body<'a> {
                 Type::Bytes | Type::Array(_) => ("", ".to_vec()"),
                 _ => ("::std::clone::Clone::clone(", ")"),
             };
+        }
+        if matches!(want, Want::Owned | Want::Natural) && self.state_copy(e) {
+            return ("", "");
         }
         if matches!(self.ty(e.ty), Type::Param(_)) {
             return if want == Want::View && !self.is_view(e) {
@@ -5928,6 +5940,10 @@ impl<'a> Body<'a> {
                 return self.expr(w, arg(call, 0), At::Operand, Want::Owned);
             }
             Intrinsic::BytesFrom | Intrinsic::BytesToArray => (".to_vec(", ")"),
+            Intrinsic::StringBytes if arg(call, 0).is_moved() => {
+                self.expr(w, arg(call, 0), At::Operand, Want::Owned);
+                return w.text(".into_bytes()");
+            }
             Intrinsic::BytesLength => {
                 self.expr(w, arg(call, 0), At::Operand, Want::Natural);
                 return w.text(&format!(".len() as {}", self.m.native_type("i64")));
@@ -6508,9 +6524,19 @@ impl<'a> Body<'a> {
                 self.expr(w, arg(call, 2), At::Any, Want::View);
                 w.text(")");
             }
+            Intrinsic::HttpHeadersConstruct => {
+                let entries = arg(call, 0);
+                w.text(&self.rt("http_headers("));
+                if entries.is_moved() || !matches!(entries.kind, ExprKind::Use { .. }) {
+                    self.expr(w, entries, At::Any, Want::Owned);
+                } else {
+                    self.expr(w, entries, At::Operand, Want::View);
+                    w.text(".to_vec()");
+                }
+                w.text(")");
+            }
             canoa_ir::http_intrinsics!() => {
                 w.text(&self.rt(match key {
-                    Intrinsic::HttpHeadersConstruct => "http_headers(",
                     Intrinsic::HttpHeadersGet => "http_get(",
                     Intrinsic::HttpHeadersEq => "http_eq(",
                     Intrinsic::HttpHeadersShow => "http_show(",
@@ -6857,6 +6883,20 @@ impl<'a> Body<'a> {
                 w.text(")");
             }
             Type::String => {
+                if let ExprKind::Call(call) = &e.kind
+                    && let Callee::Intrinsic(key) = call.callee
+                    && let Some(function) = match key {
+                        Intrinsic::JsonQuote => Some("json_quote_to"),
+                        Intrinsic::HtmlEscape => Some("html_escape_to"),
+                        _ => None,
+                    }
+                    // A place holds no writer, so it does not read `out`.
+                    && matches!(arg(call, 0).kind, ExprKind::Use { .. })
+                {
+                    w.text(&format!("{}({}, ", self.rt(function), out.arg()));
+                    self.expr(w, arg(call, 0), At::Any, Want::View);
+                    return w.text(")");
+                }
                 w.text(&format!("{}.push_str(", out.name));
                 self.expr(w, e, At::Any, Want::View);
                 w.text(")");

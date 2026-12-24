@@ -1,0 +1,92 @@
+//! Copies that the Rust text leaves out: a value that moves into the result at its last use, a part of a parameter
+//! that is only read, and a text that goes straight into its buffer (rust.md, sections 5.7, 11 and 13).
+use canoa_base::{Severity, Target};
+use canoa_project::{BuildOptions, EmitOptions, FactsMode, Files, Goal, Request, Workspace};
+
+fn rust(source: &str) -> String {
+    let mut workspace = Workspace::new(1);
+    workspace.set_text(
+        "canoa.json",
+        r#"{"src":"src","targets":{"rust":{}}}"#.into(),
+    );
+    workspace.set_text("src/main.cn", source.into());
+    let built = workspace.snapshot().build(&Request {
+        files: Files::All,
+        goal: Goal::Emit {
+            target: Target::Rust,
+            platform: None,
+            emit: EmitOptions::default(),
+        },
+        options: BuildOptions {
+            debug: true,
+            ownership: true,
+            facts: FactsMode::Inferred,
+            probe: false,
+        },
+    });
+    let errors: Vec<_> = (built.diagnostics.iter())
+        .filter(|(_, diagnostic)| diagnostic.severity == Severity::Error)
+        .collect();
+    assert!(errors.is_empty(), "{errors:?}");
+    (built.outputs.iter())
+        .find(|file| file.path.ends_with("main.cn.rs"))
+        .expect("the module of main")
+        .text
+        .to_string()
+}
+
+#[track_caller]
+fn has(text: &str, part: &str) {
+    assert!(text.contains(part), "`{part}` is not in:\n{text}");
+}
+
+/// Each name of a pattern is a part of the parameter, so the parameter is not stored and no call copies it.
+#[test]
+fn a_pattern_over_a_parameter_reads_its_parts() {
+    let text = rust(
+        "type Card = { title: string, body: string, tags: string[] }\nfn head(card: Card): string {\n  const { title, body } = card\n  return `${title}: ${body}`\n}\nexport fn main() {\n  const card: Card = { title: \"a\", body: \"b\", tags: [] }\n  print(head(card))\n  print(card.title)\n}\n",
+    );
+    has(&text, "fn head(card: &Card) -> String {");
+    has(&text, "let title: &str = &card.title;");
+    has(&text, "head(&card)");
+}
+
+#[test]
+fn the_bytes_of_a_dead_text_are_the_text() {
+    let text = rust(
+        "export fn last(n: int): Bytes {\n  const text = `n${n}`\n  return text.bytes()\n}\nexport fn again(n: int): int {\n  const text = `n${n}`\n  const bytes = text.bytes()\n  print(text)\n  return bytes.length\n}\n",
+    );
+    has(&text, "text.into_bytes()");
+    has(&text, "text.as_bytes().to_vec()");
+}
+
+#[test]
+fn the_entries_of_headers_move_at_their_last_use() {
+    let text = rust(
+        "import * as http from \"std:http\"\nexport fn made(name: string): http.Headers {\n  const entries: [string, string][] = [[name, \"a\"]]\n  return http.Headers(entries)\n}\nexport fn kept(name: string): int {\n  const entries: [string, string][] = [[name, \"a\"]]\n  const headers = http.Headers(entries)\n  return headers.entries().length + entries.length\n}\n",
+    );
+    has(&text, "http_headers(entries)");
+    has(&text, "http_headers((&entries).to_vec())");
+}
+
+/// `cn_get_<name>()` gives a copy of its own.
+#[test]
+fn a_whole_binding_is_copied_once() {
+    let text = rust(
+        "let names: string[] = []\nexport fn add(name: string) {\n  names.push(name)\n}\nexport fn all(): string[] {\n  return names\n}\n",
+    );
+    has(&text, "return cn_get_names();");
+}
+
+#[test]
+fn a_quoted_text_goes_into_the_buffer() {
+    let text = rust(
+        "import * as html from \"std:html\"\nimport * as json from \"std:json\"\nexport type Item = { name: string }\nexport fn row(name: string): string {\n  return `<li>${html.escape(name)}</li>`\n}\nexport fn encoded(item: Item): string {\n  return json.encode(item)\n}\n",
+    );
+    has(&text, "html_escape_to(&mut cn_s1, name)");
+    has(&text, "json_quote_to(cn_a0, &cn_a1.name)");
+    assert!(
+        !text.contains("html_escape(") && !text.contains("json_quote("),
+        "{text}"
+    );
+}
