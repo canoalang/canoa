@@ -1987,6 +1987,28 @@ impl Printer<'_> {
                 };
                 w.text(&format!("{vis}{keyword} {state_name}: {ty} = "));
                 self.stored(w, fx, value, self.ty(cell.ty), class);
+                if cell.is_let && self.options.debug {
+                    // The JVM names keep the accessors away from a function `getHits` and from the accessors of `Hits`.
+                    let name = raw(&cell.name);
+                    w.indented(|w| {
+                        for (kind, param, body) in
+                            [("get", "", "return field"), ("set", "v", "field = v")]
+                        {
+                            w.newline();
+                            w.text(&format!("@JvmName(\"cn_{kind}_{name}\")"));
+                            w.newline();
+                            w.text(&format!("{kind}({param}) {{"));
+                            w.indented(|w| {
+                                w.newline();
+                                w.text("cnThread()");
+                                w.newline();
+                                w.text(body);
+                            });
+                            w.newline();
+                            w.text("}");
+                        }
+                    });
+                }
                 // Canoa code uses its own name, which no local of it hides; native code uses the name of MOD5.
                 let native = camel(&raw(&cell.name));
                 if cell.vis == Vis::Public && cell.owner.is_none() && native != state_name {

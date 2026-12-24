@@ -145,13 +145,17 @@ private fun cells(): Int {
     thread.start()
     thread.join()
     expectEq("initialized read on another thread", otherThread, "trap: wrong thread")
+    val bare = Thread { otherThread = result { cnThread().toString() } }
+    bare.start()
+    bare.join()
+    expectEq("a plain let on another thread", otherThread, "trap: wrong thread")
     val unchecked = CnCell("unchecked", false) { 9L }
     expectEq("unchecked initialization", unchecked.use().value, 9L)
     val uncheckedThread = Thread { otherThread = result { unchecked.use().value.toString() } }
     uncheckedThread.start()
     uncheckedThread.join()
     expectEq("release has no debug thread guard", otherThread, "9")
-    return 9
+    return 10
 }
 
 /** `print` without the start function writes through, and `cnAssert` traps only on false. */

@@ -757,10 +757,12 @@ A plain binding of another module is imported by its name and read and written b
 
 ```kotlin
 var hits: Long = 0L
+    @JvmName("cn_get_hits")
     get() {
         cnThread()
         return field
     }
+    @JvmName("cn_set_hits")
     set(v) {
         cnThread()
         field = v
@@ -771,7 +773,7 @@ private val cn_cell_names = CnCell<MutableList<String>>("names", true) {
 }
 ```
 
-So every use is tested, and the text of a use does not change with the build mode. A plain `const` has no test (CD-execution-22). (CD-kotlin-15)
+So every use is tested, and the text of a use does not change with the build mode. The JVM names keep the accessors apart from a function `getHits` and from the accessors of another `let`, `Hits`. A plain `const` has no test (CD-execution-22). (CD-kotlin-15)
 
 ### 5.8 `extern fn` and `extern type`
 
@@ -2724,11 +2726,11 @@ fun cnFlush() {
     cnWrite(System.out, s.buf, n)
 }
 
-fun cnThread() {
+fun cnThread(debug: Boolean = true) {
     val t = Thread.currentThread()
     val r = CnState.isolate
     if (r.get() === t || r.compareAndSet(null, t)) return
-    cnTrap("wrong thread")
+    if (debug) cnTrap("wrong thread")
 }
 
 fun <T> cnDiscard(x: T) {}
@@ -2794,9 +2796,7 @@ class CnCell<T>(private val label: String, private val debug: Boolean = true, pr
     private val name get() = label.ifEmpty { cnStarting }
 
     fun use(): CnCell<T> {
-        val thread = Thread.currentThread()
-        cnIsolate.compareAndSet(null, thread)
-        if (debug && cnIsolate.get() !== thread) cnTrap("wrong thread")
+        cnThread(debug)
         when (state) {
             2 -> return this
             1 -> cnTrap("$name is used while it is being initialized")

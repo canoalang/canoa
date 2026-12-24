@@ -173,6 +173,13 @@ fun cnDiscard(value: Any?) {}
 /** The thread of the isolate (FFI10): the start function sets it. */
 val cnIsolate = java.util.concurrent.atomic.AtomicReference<Thread?>()
 
+/** A use of module state: the first one sets the thread of the isolate, and in a debug build another thread traps. */
+fun cnThread(debug: Boolean = true) {
+    val thread = Thread.currentThread()
+    if (cnIsolate.get() === thread || cnIsolate.compareAndSet(null, thread)) return
+    if (debug) cnTrap("wrong thread")
+}
+
 /** The most bytes that the buffer of `print` holds (STR7). */
 private const val CN_OUT_MAX = 65536
 
@@ -1105,9 +1112,7 @@ class CnCell<T>(private val label: String, private val debug: Boolean = true, pr
 
     /** One use: runs the initializer at the first use, or traps in the states "running" and "failed". */
     fun use(): CnCell<T> {
-        val thread = Thread.currentThread()
-        cnIsolate.compareAndSet(null, thread)
-        if (debug && cnIsolate.get() !== thread) cnTrap("wrong thread")
+        cnThread(debug)
         when (state) {
             2 -> return this
             1 -> cnTrap("$name is used while it is being initialized")
