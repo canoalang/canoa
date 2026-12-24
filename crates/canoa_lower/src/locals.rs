@@ -532,29 +532,30 @@ impl Changes {
         completes
     }
 }
-fn expr_breaks_to(value: &Expr, label: LabelId) -> bool {
-    if matches!(value.kind, ExprKind::Exit(Exit::Break(Some(target))) if target == label) {
+fn expr_jumps_to(value: &Expr, label: LabelId) -> bool {
+    if matches!(value.kind, ExprKind::Exit(Exit::Break(Some(target)) | Exit::Continue(Some(target))) if target == label)
+    {
         return true;
     }
     if let ExprKind::Match { arms, .. } = &value.kind
         && arms
             .iter()
-            .any(|arm| matches!(&arm.value, ArmValue::Leave(body) if breaks_to(body, label)))
+            .any(|arm| matches!(&arm.value, ArmValue::Leave(body) if jumps_to(body, label)))
     {
         return true;
     }
     crate::never::children(value, true)
         .into_iter()
-        .any(|value| expr_breaks_to(value, label))
+        .any(|value| expr_jumps_to(value, label))
 }
-fn breaks_to(body: &Block, label: LabelId) -> bool {
+fn jumps_to(body: &Block, label: LabelId) -> bool {
     body.stmts.iter().any(|statement| {
-        if matches!(statement.kind, StmtKind::Break(Some(target)) if target == label) {
+        if matches!(statement.kind, StmtKind::Break(Some(target)) | StmtKind::Continue(Some(target)) if target == label) {
             return true;
         }
         if crate::never::statement_values(statement)
             .into_iter()
-            .any(|value| expr_breaks_to(value, label))
+            .any(|value| expr_jumps_to(value, label))
         {
             return true;
         }
@@ -563,15 +564,15 @@ fn breaks_to(body: &Block, label: LabelId) -> bool {
             | StmtKind::Labeled { body, .. }
             | StmtKind::While { body, .. }
             | StmtKind::ForRange { body, .. }
-            | StmtKind::ForEach { body, .. } => breaks_to(body, label),
+            | StmtKind::ForEach { body, .. } => jumps_to(body, label),
             StmtKind::If { then, els, .. } | StmtKind::NativeIf { then, els, .. } => {
-                breaks_to(then, label) || breaks_to(els, label)
+                jumps_to(then, label) || jumps_to(els, label)
             }
             StmtKind::Match { arms, .. } => arms.iter().any(|arm| {
                 arm.guard
                     .as_ref()
-                    .is_some_and(|guard| expr_breaks_to(guard, label))
-                    || breaks_to(&arm.body, label)
+                    .is_some_and(|guard| expr_jumps_to(guard, label))
+                    || jumps_to(&arm.body, label)
             }),
             _ => false,
         }
@@ -605,8 +606,15 @@ fn strip_labels(body: &mut Block, locals: &IdVec<LocalId, Local>) {
             }
             _ => {}
         }
+        if let StmtKind::While { label, body, .. }
+        | StmtKind::ForRange { label, body, .. }
+        | StmtKind::ForEach { label, body, .. } = &mut statement.kind
+            && label.is_some_and(|name| !jumps_to(body, name))
+        {
+            *label = None;
+        }
         if let StmtKind::Labeled { label, body } = &mut statement.kind
-            && !breaks_to(body, *label)
+            && !jumps_to(body, *label)
         {
             let scoped = body.stmts.iter().any(|statement| matches!(statement.kind, StmtKind::Let { local, .. } if matches!(locals[local].name, Name::User(_))));
             if scoped {

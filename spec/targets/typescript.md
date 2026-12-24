@@ -1414,7 +1414,7 @@ Where the place of an assignment with no operator has an `Index`, an `Entry` or 
 | `for (const c of s)`, string | `for (let cn_i<n>: number = 0; cn_i<n> < s.length; ) { const c: number = s.codePointAt(cn_i<n>)!; cn_i<n> += c > 0xffff ? 2 : 1; body }` (`../language/numbers-and-text.md`, section 8.6) |
 | `for (&x of xs)`, element of a record, array, map, set or `TextWriter` type | `for (const x of xs) { body }`: the element is changed in place |
 | `for (&x of xs)`, any other element type | `for (let cn_i<n>: number = 0; cn_i<n> < xs.length; cn_i<n>++) { body }`, where each read of `x` in `body` prints `(xs[cn_i<n>] as T)` and each write prints `xs[cn_i<n>] = e;` (CD-ts-22) |
-| `name: for (...) { ... }`, `break name`, `continue name` | `name: for (...) { ... }`, `break name;`, `continue name;` (the name table of section 3.4 applies) |
+| `name: for (...) { ... }`, `break name`, `continue name` | `name: for (...) { ... }`, `break name;`, `continue name;` (the name table of section 3.4 applies); a label that no jump names is not printed (`../toolchain/ir.md`, section 11.4) |
 | a label made by `legalize` | `cn_l<n>: { ... }` and `break cn_l<n>;` |
 
 1. A range bound that is not a literal and not a local that the loop does not change is a temporary of lowering (`../toolchain/ir.md`, section 10.2), so the printed bounds are evaluated one time.

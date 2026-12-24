@@ -1,0 +1,99 @@
+// A loop label that no jump names is legal and leaves no trace: `unused label` is an error under `-D warnings`.
+type Item = { name: string, tags: string[] }
+
+fn joined(m: Map<string, int>): string {
+  let out = ""
+  outer: for (const k of m.keys()) {
+    out += k
+  }
+  pairs: for (const [k, v] of m) {
+    if (v == 2) { continue }
+    out += `${k}${v}`
+  }
+  return out
+}
+
+fn loops(xs: int[]): int {
+  let sum = 0
+  each: for (const x of xs) { sum += x }
+  count: for (const i of 0..<3) { sum += i }
+  down: for (const i of (0..=6).step(2).reversed()) { sum += i }
+  indexed: for (const [i, x] of xs.entries()) { sum += i * x }
+  whole: while (sum < 60) { sum += 10 }
+  ever: while (true) {
+    if (sum > 90) { break }
+    sum += 10
+  }
+  return sum
+}
+
+fn changed(&xs: Item[]): string {
+  place: for (&x of xs) {
+    letters: for (const c of x.name) {
+      if (c == 'b') { break }
+      x.tags.push("!")
+    }
+  }
+  return `${xs}`
+}
+
+// The inner label is used, the outer one is not.
+fn inner(xs: int[]): int {
+  let sum = 0
+  outer: for (const x of xs) {
+    inner: for (const y of xs) {
+      for (const z of xs) {
+        if (z > y) { continue inner }
+        if (z > x) { break inner }
+        sum += z
+      }
+    }
+  }
+  return sum
+}
+
+// The one jump to the label stands in a branch that is never compiled in, or after a `return`.
+fn dead(xs: int[]): int {
+  let sum = 0
+  outer: for (const x of xs) {
+    for (const y of xs) {
+      if (false) { continue outer }
+      sum += x * y
+    }
+  }
+  return sum
+}
+
+// The same name again, one loop after the other.
+fn again(xs: int[]): int {
+  let sum = 0
+  loop1: for (const x of xs) { sum += x }
+  loop1: for (const x of xs) {
+    for (const y of xs) {
+      if (y == 2) { continue loop1 }
+      sum += y
+    }
+  }
+  return sum
+}
+
+async fn one(n: int): int { return n }
+async fn waits(xs: int[]): int {
+  let sum = 0
+  outer: for (const x of xs) { sum += await one(x) }
+  return sum
+}
+
+export async fn main() {
+  print(joined(Map([["a", 1], ["b", 2]])))
+  print(loops([1, 2, 3]))
+  let items: Item[] = [{ name: "abc", tags: [] }, { name: "b", tags: [] }]
+  print(changed(&items))
+  print(`${inner([1, 2, 3])} ${dead([1, 2, 3])} ${again([1, 2, 3])}`)
+  const f = (n: int) => {
+    let sum = 0
+    in_lambda: for (const i of 0..<n) { sum += i }
+    return sum
+  }
+  print(`${f(4)} ${await waits([1, 2])}`)
+}
