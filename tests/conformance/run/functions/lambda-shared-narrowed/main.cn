@@ -1,0 +1,17 @@
+// A lambda that changes a captured variable after a test inside the lambda changes the variable itself (VAL7).
+type J = { id: string, xs: int[] }
+impl J { fn add(&self, n: int) { self.xs.push(n) } }
+fn a(m: J?): string { let own = m; const f = () => { if (own != null) { own.add(1) } }; f(); return `${own}` }
+fn b(m: J?): string { let own = m; const f = () => { if (own != null) { own.xs.push(1) } }; f(); return `${own}` }
+fn c(m: int[]?): string { let own = m; const f = () => { if (own == null) { return }; own.push(1) }; f(); return `${own}` }
+fn d(m: int[]?): string { let own = m; const f = () => { own?.push(1) }; f(); return `${own}` }
+fn e(m: Map<string, int>?): string { let own = m; const f = () => { if (own != null) { own.set("k", 1) } }; f(); return `${own}` }
+fn g(m: Set<string>?): string { let own = m; const f = () => { if (own != null) { own.add("k") } }; f(); return `${own}` }
+fn h(m: Map<string, int[]>?): string { let own = m; const f = () => { if (own != null) { own.get("k")!.push(3) } }; f(); return `${own}` }
+fn k(m: { x: int[]? }): string { let own = m; const f = () => { if (own.x != null) { own.x.push(3) } }; f(); return `${own}` }
+fn l(m: int[]?): string { let own = m; const f = () => own; if (own != null) { own.push(9) }; return `${own} ${f()}` }
+fn n(m: Result<int[], string>): string { let own = m; const f = () => { if (own is .Ok) { own.value.push(4) } }; f(); return `${own}` }
+export fn main() {
+  print(a({ id: "a", xs: [] })); print(b({ id: "a", xs: [] })); print(c([5])); print(d([1])); print(e(Map([["a", 1]]))); print(g(Set(["z"])));
+  print(h(Map([["k", [1]]]))); print(k({ x: [] })); print(l([1])); print(n(.Ok([1])))
+}

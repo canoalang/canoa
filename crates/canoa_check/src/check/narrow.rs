@@ -748,7 +748,8 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
                     Arg::Mut(place) => Some(*place),
                     _ => None,
                 });
-                let changed = changed.chain(self.changed_receiver(id));
+                let receiver = (self.changed_receiver(id)).or_else(|| self.open_receiver(id));
+                let changed = changed.chain(receiver);
                 writes.extend(changed.map(|place| (spans.exprs[id], place)));
             }
         }
@@ -990,6 +991,28 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
             ) => Some(*receiver),
             _ => None,
         }
+    }
+    /// The receiver of a call that resolves only after narrowing, when a `&self` method has the name of the callee.
+    fn open_receiver(&self, call: ExprId) -> Option<ExprId> {
+        let Expr::Call { callee, .. } = self.check.body.exprs[call] else {
+            return None;
+        };
+        let Expr::Member { receiver, name, .. } = self.check.body.exprs[callee] else {
+            return None;
+        };
+        let name = self.check.name(name);
+        let changes = |sig: &crate::DefSig| {
+            sig.name.as_ref() == name
+                && matches!(
+                    sig.kind,
+                    DefKind::Fn {
+                        receiver: Some(crate::Written::Mut),
+                        ..
+                    }
+                )
+        };
+        (self.check.out.res[callee].is_none() && self.check.sigs.defs.values().any(changes))
+            .then_some(receiver)
     }
     fn call_writes(&self, expression: ExprId) -> Vec<(PathId, bool)> {
         let (callee, args) = match &self.check.body.exprs[expression] {
