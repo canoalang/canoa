@@ -1,0 +1,6 @@
+main.cn:12:22  copy  param-stored  one T  c.x
+main.cn:15:11  copy  param-stored  one T  c.x
+main.cn:34:41  copy  param-stored  one string  (b) => a + b
+main.cn:39:30  copy  param-stored  one string  a
+main.cn:39:42  copy  param-stored  one string  (b) => a + b
+5 copies: param-stored 5

@@ -1,0 +1,41 @@
+// A generic call inside a lambda of an argument: the lambda stands in a record, an array, a tuple, an optional, a
+// conditional or a match arm, and its parameter has the type that the other parts of the argument give.
+type Step<T> = { f: (v: T) => T, x: T }
+type Maybe<T> = { f?: (v: T) => T, x: T }
+type Many<T> = { fs: ((v: T) => T)[], x: T }
+type Pair<T> = { p: [(v: T) => T, T] }
+enum Side { Left, Right }
+
+fn run<T>(c: Step<T>): T { return c.f(c.x) }
+fn maybe<T>(c: Maybe<T>): T {
+  const f = c.f
+  return f == null ? c.x : f(c.x)
+}
+fn many<T>(c: Many<T>): T {
+  let v = c.x
+  for (const f of c.fs) { v = f(v) }
+  return v
+}
+fn pair<T>(c: Pair<T>): T { return c.p[0](c.p[1]) }
+fn to<T, U>(x: T, f: (v: T) => U): U { return f(x) }
+
+fn choose(side: Side): int {
+  return run(match (side) {
+    .Left => ({ f: (a) => a + run({ f: (b) => a * b, x: 10 }), x: 3 }),
+    .Right => ({ f: (a) => a - 1, x: 7 }),
+  })
+}
+fn optional(on: bool): int {
+  return maybe({ f: on ? (a) => a + maybe({ f: (b) => a + b, x: 20 }) : null, x: 1 })
+}
+
+export fn main() {
+  print(run({ f: (a) => a + run({ f: (b) => a + b + run({ f: (c) => a + b + c, x: 100 }), x: 10 }), x: 1 }))
+  print(run({ f: (a) => `${a}${run({ f: (b) => a + b, x: "y" })}`, x: "x" }))
+  print(run({ x: 2, f: (a) => { const w = run({ x: 3, f: (b) => b * b + a }); return w + a } }))
+  print(many({ fs: [(a) => a + 1, (a) => a * many({ fs: [(b) => b + a], x: 1 })], x: 2 }))
+  print(pair({ p: [(a) => a + pair({ p: [(b) => a * b, 4] }), 5] }))
+  print(to(3, (a) => run({ f: (b) => b + to(b, (c) => run({ f: (d) => c + d, x: a })), x: a })))
+  print(to("k", (a) => Map([[a, run({ f: (b) => a + b, x: "v" })]])).get("k") ?? "none")
+  print(`${choose(.Left)} ${choose(.Right)} ${optional(true)} ${optional(false)}`)
+}
