@@ -161,9 +161,10 @@ A Canoa name, a field name, a member name or a part of a module path that is one
 ```text
 as break class continue do else false for fun if in interface is null object
 package return super this throw true try typealias typeof val var when while
+dynamic suspend
 ```
 
-These are the hard keywords of Kotlin 2.2. The soft keywords and the modifier keywords (`by`, `catch`, `data`, `field`, `inline`, `open`, `value`, ...) are legal names in every place where the printer writes a name, so they take no backticks. The entries `init` and `constructor` of an `enum class` are the exception: their declarations take them, because these words start another member there. A positional record construction writes no field name (section 7.10); a named argument of a construction takes the backticks too. kotlinc 2.4.10 compiled `` class Event(var `object`: String, var `when`: Long) ``, `` Event(`when` = 2L, `object` = "o") `` and `` e.`object` = "p" ``.
+The first two lines are the hard keywords of Kotlin 2.2. `dynamic` and `suspend` are soft, but in the place of a type each starts another type, so `x: suspend` is no type (measured with kotlinc 2.4.21). The other soft keywords and the modifier keywords (`by`, `catch`, `data`, `field`, `inline`, `open`, `value`, ...) are legal names in every place where the printer writes a name, so they take no backticks. The entries `init` and `constructor` of an `enum class` are the exception: their declarations take them, because these words start another member there. A positional record construction writes no field name (section 7.10); a named argument of a construction takes the backticks too. kotlinc 2.4.10 compiled `` class Event(var `object`: String, var `when`: Long) ``, `` Event(`when` = 2L, `object` = "o") `` and `` e.`object` = "p" ``.
 
 The name of an import is the exception: kotlinc 2.4.21 accepts `` import app.a.`object` as `object` `` and then does not find `` `object` ``. So a module calls an imported name that is one of these words `cn_u_<name>` (`` import app.a.`object` as cn_u_object ``). (CD-kotlin-39)
 
@@ -416,6 +417,8 @@ enum class Align(@JvmField val raw: String) {
 ```
 
 `all` builds a new list at each read, because an array is not shared (VAL3).
+
+Inside `from` and `all` the variants of an enum named `raw` or `field` stand without the name of the enum: `raw` is the parameter there, and `field` is the value of the property.
 
 An enum with payload is a `sealed interface`. Each variant is a class nested in it, with one `var` property for each payload field (TYP3: `var` payload fields). A variant with no payload is an `object` when the enum has no type parameter, and a class with no property when it has one. Such a class has `override fun equals(other: Any?): Boolean = other is <V><*>` and `override fun hashCode(): Int = <i>`, where `<i>` is the index of the variant, so two of its values are equal, as an `object` is to itself, also as the key of a `Map` or a `Set`. An enum with a type parameter is a sealed interface also when no variant has a payload (a phantom type parameter, `rust.md`, section 5.1, point 5), and a test of its variant is `is <Name>.<V><*>`. A generic enum gives its type parameters to every variant class, with no variance (CD-kotlin-10):
 

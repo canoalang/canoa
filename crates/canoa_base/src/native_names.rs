@@ -46,6 +46,8 @@ pub const SWIFT_STANDARD_NAMES: &[&str] = &[
 pub const SWIFT_RUNTIME_NAMES: &[&str] = &[
     "Android",
     "ArraySlice",
+    "CLOCK_MONOTONIC",
+    "CLOCK_REALTIME",
     "CnResult",
     "CnVoid",
     "Darwin",
@@ -53,6 +55,7 @@ pub const SWIFT_RUNTIME_NAMES: &[&str] = &[
     "IteratorProtocol",
     "Musl",
     "ObjectIdentifier",
+    "Self",
     "Sequence",
     "UTF8",
     "UnsafeBufferPointer",
@@ -62,18 +65,24 @@ pub const SWIFT_RUNTIME_NAMES: &[&str] = &[
     "UnsafeRawBufferPointer",
     "UnsafeRawPointer",
     "_Concurrency",
+    "clock_gettime",
+    "clockid_t",
     "fatalError",
+    "getenv",
     "isKnownUniquelyReferenced",
+    "timespec",
     "withUnsafeMutableBytes",
 ];
 
-/// The hard keywords of Kotlin 2.2. A name that is one of them is written in backticks (MOD5).
+/// The hard keywords of Kotlin 2.2, and the soft ones that start a longer type in the place of a type. A name that is
+/// one of them is written in backticks (MOD5).
 pub const KOTLIN_KEYWORDS: &[&str] = &[
     "as",
     "break",
     "class",
     "continue",
     "do",
+    "dynamic",
     "else",
     "false",
     "for",
@@ -87,6 +96,7 @@ pub const KOTLIN_KEYWORDS: &[&str] = &[
     "package",
     "return",
     "super",
+    "suspend",
     "this",
     "throw",
     "true",

@@ -1044,6 +1044,11 @@ impl Printer<'_> {
         w.indented(|w| {
             if let Some(raw) = raw {
                 let name = spell(&declaration.name);
+                // Here `raw` is the parameter, and `field` is the value of the property (section 5.3).
+                let owner = match name.as_str() {
+                    "raw" | "field" => String::new(),
+                    _ => format!("{name}."),
+                };
                 let raw_type = if raw == canoa_ir::RawKind::String {
                     "String"
                 } else {
@@ -1058,7 +1063,7 @@ impl Printer<'_> {
                         for variant in variants {
                             w.newline();
                             w.text(&format!(
-                                "{} -> {name}.{}",
+                                "{} -> {owner}{}",
                                 literal(variant.raw.as_ref().unwrap()),
                                 spell(&variant.name)
                             ));
@@ -1079,7 +1084,7 @@ impl Printer<'_> {
                         "get() = mutableListOf({})",
                         variants
                             .iter()
-                            .map(|variant| format!("{name}.{}", spell(&variant.name)))
+                            .map(|variant| format!("{owner}{}", spell(&variant.name)))
                             .collect::<Vec<_>>()
                             .join(", ")
                     ));

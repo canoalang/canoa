@@ -1,0 +1,8 @@
+[3, 4] [2, 3] llo
+102 7 0 2 1
+[Low, High] true .
+{ value: 1, next: { value: 2, next: null } } { first: 1, rest: [2] } { from: 1, to: 2 } true
+{ value: { value: { list: [{ list: [] }] } } }
+{ value: { list: [] } }
+{ a: { value: 1 }, b: { value: 2 } } ["1", "2"] 2 [1, 2] 1
+["a", "b"] ["n", "é"]

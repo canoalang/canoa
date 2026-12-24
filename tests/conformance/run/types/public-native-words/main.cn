@@ -1,0 +1,20 @@
+import { abs, any, chars, dynamic, field, i64, later, lines, max, min, Pair, Range, raw, some, sorted, str, suspend, u8, Vec, wrap } from "./words.cn"
+
+export fn main() {
+  const xs = [1, 2, 3, 4]
+  print(`${xs.slice(-2)} ${xs.slice(1, 3)} ${"hello".slice(-3)}`)
+  print(`${max(1, 2)} ${min(1, 2)} ${abs(1)} ${Math.max(1, 2)} ${Math.min(1, 2)}`)
+  print(`${sorted([.High, .Low])} ${i64.Low < i64.High} ${str.Dot.raw}`)
+  const chain: u8 = { value: 1, next: { value: 2, next: null } }
+  const vec: Vec = { first: 1, rest: [2] }
+  const range: Range = { from: 1, to: 2 }
+  print(`${chain} ${vec} ${range} ${chain == chain}`)
+  const empty: any = { list: [] }
+  print(wrap(empty, [empty], (x: some) => ({ list: [x.value] })))
+  const task: suspend = { list: [] }
+  const made: dynamic = later(task, (x) => ({ value: x }))
+  print(made)
+  const pair: Pair = { a: { value: 1 }, b: { value: 2 } }
+  print(`${pair} ${raw.all} ${raw.from("2") ?? .One} ${field.all} ${field.from(3) ?? .One}`)
+  print(`${lines("a\nb")} ${chars("né")}`)
+}

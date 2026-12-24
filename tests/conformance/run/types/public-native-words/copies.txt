@@ -1,0 +1,5 @@
+main.cn:13:22  copy  used-later  one any  empty
+main.cn:13:53  copy  param-stored  one any  x.value
+main.cn:15:54  copy  param-stored  one suspend  x
+words.cn:21:107  copy  param-stored  one any  x
+4 copies: used-later 1, param-stored 3
