@@ -1779,6 +1779,14 @@ impl<'a> Builder<'a, '_> {
                     self.passed(value, &mut effects);
                 }
                 Arg::Value(value) => {
+                    // Rust borrows the place of an `&` argument before a later argument, so what the function keeps
+                    // is a value of its own before the call, and no name of a place that may overlap (row 23).
+                    if !changes.is_empty()
+                        && let Some(local) = stored(value).whole_local()
+                        && !matches!(value.kind, ExprKind::Use { how: Use::Read, .. })
+                    {
+                        self.graph.taken[local.index()] = true;
+                    }
                     if reads {
                         read.push((value, self.graph.choices.len()));
                     }

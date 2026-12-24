@@ -1,0 +1,25 @@
+main.cn:6:40  copy  used-later  one string  name
+main.cn:6:53  copy  used-later  one string  name
+main.cn:10:45  copy  changes-while-viewed  one T  xs[0]
+main.cn:10:60  copy  param-stored  one T  x
+main.cn:10:84  copy  param-stored  one T  x
+main.cn:13:92  copy  param-stored  one V  value
+main.cn:19:41  copy  cannot-move  one string  x.name
+main.cn:21:26  copy  cannot-move  one string?  first.note
+main.cn:23:28  copy  cannot-move  a list of string  tags
+main.cn:26:25  copy  cannot-move  one string  e.name
+main.cn:26:33  copy  cannot-move  one string  e.tags[0]
+main.cn:28:20  copy  changes-while-viewed  one Item  x
+main.cn:30:25  copy  cannot-move  one string  y.name
+main.cn:31:13  copy  cannot-move  one Item  xs[0]
+main.cn:32:23  copy  used-later  one string  own.name
+main.cn:39:71  copy  cannot-move  one string  k
+main.cn:40:45  copy  cannot-move  one string  v.name
+main.cn:41:47  copy  cannot-move  one string  k
+main.cn:42:45  copy  changes-while-viewed  one string  k
+main.cn:42:48  copy  changes-while-viewed  one Item  v
+main.cn:43:41  copy  cannot-move  one string  x
+main.cn:45:19  copy  cannot-move  one string  d
+main.cn:51:47  copy  cannot-move  one string  x.name
+main.cn:53:28  copy  cannot-move  one string  x.name
+24 copies: used-later 3, cannot-move 14, changes-while-viewed 4, param-stored 3

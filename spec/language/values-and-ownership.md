@@ -1235,7 +1235,7 @@ decideStore(n, e, target):
 For each call `c`, in the order of evaluation, the modes come from the facts of a declared function, from C-2 for a `public` function, an `extern fn` and a function value (data read-only, functions kept), and from the marks for a prelude function.
 
 1. **`&` arguments** and the `&self` receiver: section 9.12.
-2. **Owned arguments** (section 4.5, points 4 and 8: an owned parameter, the receiver of a method whose `self` is owned, a `@stored` parameter, a kept parameter of function type, the callee value, the receiver and every argument of `spawn`, a value given to foreign code): `decideStore`.
+2. **Owned arguments** (section 4.5, points 4 and 8: an owned parameter, the receiver of a method whose `self` is owned, a `@stored` parameter, a kept parameter of function type, the callee value, the receiver and every argument of `spawn`, a value given to foreign code): `decideStore`. After an `&` argument of `c`, the store stands before the call, because Rust lends the place first and the argument may name a part of it: `cut(&xs, x.name)` with `const x = xs[0]`, or in a loop over `xs` that leaves (`../toolchain/ir.md`, row 23).
 3. **Read-only arguments**, the receiver of a method whose `self` is read-only, and the callee of a call of a function value:
    - a temporary or a plain value: no mark;
    - else `p = place(a)` and `R` = the nodes after `a` up to and with `c`. The mark is `view` when `stable(p, R)`. Else it is `copy-before(reason)` with the reason of section 9.7; for a value of a handle type it is `share`: a second reference taken before the later arguments, which is not a copy (section 3.1; VAL4, VAL7).
