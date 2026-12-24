@@ -1,3 +1,2 @@
-main.cn:50:31  copy  used-later  each element: (string, int)  scores
 main.cn:51:9  copy  used-later  each element: (string, int)  scores
-2 copies: used-later 2
+1 copy: used-later 1

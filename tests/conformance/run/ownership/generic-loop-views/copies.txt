@@ -1,17 +1,15 @@
-main.cn:8:19  copy  param-stored  each element: K  m
-main.cn:9:19  copy  param-stored  each element: V  m
 main.cn:34:15  copy  param-stored  one V  or
-main.cn:35:37  copy  cannot-move  one V  v
-main.cn:40:37  copy  cannot-move  one V  v
-main.cn:40:40  copy  cannot-move  one K  k
+main.cn:35:37  copy  param-stored  one V  v
+main.cn:40:37  copy  param-stored  one V  v
+main.cn:40:40  copy  param-stored  one K  k
 main.cn:49:13  copy  changes-while-viewed  one T  xs[0]
 main.cn:50:11  copy  param-stored  one T  next
 main.cn:53:37  copy  changes-while-viewed  one T  xs[0]
 main.cn:53:52  copy  cannot-move  one T  xs[1]
-main.cn:56:38  copy  capture  one V  () => string(v)
+main.cn:56:38  copy  param-stored  one V  () => string(v)
 main.cn:60:13  copy  param-stored  one V[]?  m.get(k)
 main.cn:61:18  copy  param-stored  a list of V  m.get(k) ?? [or]
 main.cn:61:31  copy  param-stored  one V  or
 main.cn:61:80  copy  cannot-move  one V  v[0]
 main.cn:61:87  copy  param-stored  one V  or
-16 copies: cannot-move 5, changes-while-viewed 2, param-stored 8, capture 1
+14 copies: cannot-move 2, changes-while-viewed 2, param-stored 10

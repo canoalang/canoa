@@ -15,8 +15,6 @@ main.cn:59:52  copy  cannot-move  one string  k
 main.cn:67:44  copy  cannot-move  one Item  v
 main.cn:72:19  copy  changes-while-viewed  each element: Item  m
 main.cn:80:24  copy  shared-across-call  each element: (string, Item)  state
-main.cn:91:13  copy  cannot-move  a list of int  points
-main.cn:92:13  copy  cannot-move  one string  text
 main.cn:101:42  copy  param-stored  one string  name
 main.cn:101:50  copy  param-stored  one string  name
 main.cn:103:24  copy  shared-across-call  each element: (string, Item)  m
@@ -24,4 +22,4 @@ main.cn:105:40  copy  capture  one string  () => `${k}${v.name}`
 main.cn:105:40  copy  capture  one Item  () => `${k}${v.name}`
 main.cn:126:41  copy  param-stored  one string  k
 main.cn:127:24  copy  shared-across-call  each element: (string, Item)  state
-26 copies: used-later 2, cannot-move 4, changes-while-viewed 2, param-stored 13, shared-across-call 3, capture 2
+24 copies: used-later 2, cannot-move 2, changes-while-viewed 2, param-stored 13, shared-across-call 3, capture 2

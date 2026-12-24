@@ -1,9 +1,11 @@
 main.cn:45:74  copy  param-stored  one string  ys[i]
 main.cn:94:9  copy  param-stored  one string  key
+main.cn:100:37  copy  param-stored  one string  k
 main.cn:105:17  copy  param-stored  each element: (string, int)  m
+main.cn:106:41  copy  param-stored  one string  k
 main.cn:121:21  copy  param-stored  one string  e
 main.cn:130:17  copy  param-stored  one T  x
 main.cn:134:24  copy  param-stored  one T  x
 main.cn:223:13  copy  used-later  a list of int  xs
 main.cn:232:9  copy  used-later  a list of int  xs
-8 copies: used-later 2, param-stored 6
+10 copies: used-later 2, param-stored 8
