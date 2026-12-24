@@ -797,7 +797,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 ### targets/kotlin.md
 
-41 chapter decisions, `CD-kotlin-n`. Full rules: [targets/kotlin.md, "17. Index of the chapter decisions"](targets/kotlin.md#17-index-of-the-chapter-decisions).
+42 chapter decisions, `CD-kotlin-n`. Full rules: [targets/kotlin.md, "17. Index of the chapter decisions"](targets/kotlin.md#17-index-of-the-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -841,6 +841,8 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-kotlin-38 | 15.4 | A temporary whose first value has a list class has that class. |
 | CD-kotlin-39 | 3.4 | A module calls an imported name that is a hard keyword of Kotlin `cn_u_<name>`, by an import with `as` |
 | CD-kotlin-40 | 5.7 | An append to a string of module state writes into a buffer of its cell, and the next read stores the text |
+| CD-kotlin-41 | 5.6, 12.1 | The runtime on disk holds the hidden functions of the plain types when the build unit has a generic `public` function |
+| CD-kotlin-42 | 7.10 | An array literal of 1 to 8 elements fills a list with exact room, one `add` for each element |
 
 ### toolchain/architecture.md
 

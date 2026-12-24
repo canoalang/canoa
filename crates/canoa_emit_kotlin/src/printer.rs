@@ -2941,11 +2941,14 @@ impl Printer<'_> {
                     }
                     return w.text(" }");
                 }
-                if spread {
-                    w.text(&format!(
-                        "mutableListOf<{}>().also {{ cn_items -> ",
-                        self.type_name(self.ty(*element))
-                    ));
+                // `mutableListOf` makes three arrays and a wrapper for one list: a short list takes its values one by one.
+                if spread || (1..=SHORT_LIST).contains(&parts.len()) {
+                    let name = self.type_name(self.ty(*element));
+                    w.text(&if spread {
+                        format!("mutableListOf<{name}>().also {{ cn_items -> ")
+                    } else {
+                        format!("cnListFor<{name}>({}).also {{ cn_items -> ", parts.len())
+                    });
                     for part in parts {
                         w.text(if matches!(part, canoa_ir::ArrayPart::Elem(_)) {
                             "cn_items.add("
@@ -5245,6 +5248,10 @@ impl Printer<'_> {
         }
     }
 }
+
+/// The most elements of a list literal that is filled one by one (section 7.10, rule 3). A longer one is a table: it
+/// keeps the short text.
+const SHORT_LIST: usize = 8;
 
 /// The value of a local, or of a field in one.
 fn of_variable(value: Opd<'_>) -> bool {

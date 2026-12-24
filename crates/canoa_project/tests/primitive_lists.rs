@@ -79,7 +79,7 @@ fn a_top_level_place_takes_the_list_class_and_the_plain_form_keeps_mutable_list(
     has(&plain, "fun fill(ys: MutableList<Long>, n: Long) {");
     has(
         &plain,
-        "val xs: MutableList<Double> = mutableListOf<Double>(cn_t1, cn_t2)",
+        "val xs: MutableList<Double> = cnListFor<Double>(2).also { cn_items -> cn_items.add(cn_t1); cn_items.add(cn_t2); }",
     );
     assert!(
         !plain.contains("CnLongList") && !plain.contains("CnDoubleList"),
@@ -104,7 +104,7 @@ fn a_list_inside_another_type_stays_a_mutable_list() {
     );
     has(
         &speed,
-        "val grid: MutableList<MutableList<Long>> = mutableListOf<MutableList<Long>>(cn_t3, cn_t5)",
+        "val grid: MutableList<MutableList<Long>> = cnListFor<MutableList<Long>>(2).also { cn_items -> cn_items.add(cn_t3); cn_items.add(cn_t5); }",
     );
     has(
         &speed,
@@ -309,4 +309,23 @@ fn a_temporary_that_takes_a_list_class_has_the_class() {
     has(&code, ": CnLongList = xs");
     has(&code, "val x: Long = cn_t");
     assert!(!code.contains(": MutableList<Long> = xs"), "{code}");
+}
+
+/// Kotlin, section 7.10, rule 3: a literal of at most 8 elements makes one list and its array and no garbage; a longer
+/// one is a table.
+#[test]
+fn a_short_list_literal_fills_a_list_of_its_size() {
+    let code = kotlin(
+        &lowered(
+            "export fn main() {\n  const short = [\"a\", \"b\", \"c\", \"d\", \"e\", \"f\", \"g\", \"h\"]\n  \
+             const long = [\"a\", \"b\", \"c\", \"d\", \"e\", \"f\", \"g\", \"h\", \"i\"]\n  \
+             print(short.length + long.length)\n}\n",
+        ),
+        true,
+    );
+    has(
+        &code,
+        "= cnListFor<String>(8).also { cn_items -> cn_items.add(",
+    );
+    has(&code, "= mutableListOf<String>(");
 }

@@ -856,7 +856,7 @@ private typealias Path = java.nio.file.Path
 
 // device.cn:11
 fun greeting(): String {
-    val tags: MutableList<String> = mutableListOf<String>("canoa", "demo")
+    val tags: MutableList<String> = cnListFor<String>(2).also { cn_items -> cn_items.add("canoa"); cn_items.add("demo"); }
     cnFlush()
     val cn_t1: String = deviceName()
     cnFlush()
@@ -2141,7 +2141,7 @@ A template is printed by `../language/numbers-and-text.md`, section 11.1, with t
 | `{ id: 1, name: "a" }` of a record `T` | `Record` | `T(1L, "a", ...)`: every field, positional, in the order of the type (R1-033; row 5 is native, so the fields are evaluated in the written order, which lowering already put in the vector) |
 | an inline record | `Record` of a shape | `CnRec_a_b<A', B'>(a, b)` (PRJ7) |
 | `{ ...base, x: 1 }` | `Record` with `FieldFrom::Spread` | `T(base.a, 1L, base.c)`: each spread field reads the stable `base` |
-| `[a, b]` of an array | `Array` | `mutableListOf<T'>(a, b)` |
+| `[a, b]` of an array | `Array` | `cnListFor<T'>(2).also { cn_items -> cn_items.add(a); cn_items.add(b); }`; with more than 8 elements `mutableListOf<T'>(a, b, ...)` (rule 3) |
 | `[]` | `Array([])` | `ArrayList<T'>()` |
 | `[a, ...xs, b]` | `Array` with `Spread` | `ArrayList<T'>().also { cn_v -> cn_v.add(a); cn_v.addAll(xs); cn_v.add(b) }` |
 | `[a, b]` of a tuple | `Tuple` | `CnTuple2<A', B'>(a, b)` |
@@ -2160,7 +2160,7 @@ A template is printed by `../language/numbers-and-text.md`, section 11.1, with t
 
 1. A record literal with an absent optional field passes `null`; a field with a default passes the default function `cn_default_<Ty>_<field>()`, or the literal of the default (section 5.1).
 2. A spread in an array literal evaluates its array, then stores each element (`../toolchain/ir.md`, section 4.8). `cn_v` is a name of the printed form.
-3. `mutableListOf` returns an `ArrayList` on the JVM and on Android, so every array that Canoa makes keeps the order of insertion and accepts `add` (TGT5).
+3. A literal of 1 to 8 elements takes them one by one into a list that `cnListFor(n)` makes with its exact room: `mutableListOf` makes three arrays and a wrapper for each list. A longer literal is a table, and keeps `mutableListOf` for the size of the text and of the method (CD-kotlin-42). Both return an `ArrayList` on the JVM and on Android, so every array that Canoa makes keeps the order of insertion and accepts `add` (TGT5).
 
 ### 7.11 Calls
 
@@ -2178,7 +2178,7 @@ A template is printed by `../language/numbers-and-text.md`, section 11.1, with t
 | hidden arguments | after the written arguments, in the order of FFI9: `largest(items, { ... }, ::cn_copy_Item)` |
 
 1. **Defaults** (row 8: native on Kotlin). A parameter with a default is printed `x: T' = <default>` exactly when `ParamDefault::native` holds (section 5.5). No `Arg::Default` reaches the printer: `legalize` has dropped the trailing run of left-out arguments and has replaced every other one with the call of its default function (`../toolchain/ir.md`, section 10.2.6, rule 5). So `tag("b")` is printed as it stands, and a left-out argument before a rest list is passed: `open("a.txt", cn_default_open_1(), mutableListOf<String>())`. When `legalize` has dropped a left-out argument of a call, each hidden argument of the call is named: `pad(x, cn_p0_show = ::cnShowInt, cn_p0_inner = ::cnShowInt)` (R5-015). Kotlin then binds it to the hidden parameter, and the default to the left-out one.
-2. **Rest parameters.** The rest parameter is one `MutableList<T'>` (section 5.5). The call passes one list literal: `sum(1, 2, 3)` is `sum(mutableListOf<Long>(1L, 2L, 3L))`; a spread `sum(...xs)` passes `xs`, or the array literal of section 7.10 when it mixes elements and spreads. Kotlin `vararg` is never printed.
+2. **Rest parameters.** The rest parameter is one `MutableList<T'>` (section 5.5). The call passes one list literal: `sum(1, 2, 3)` is `sum(<the literal [1, 2, 3] of section 7.10>)`; a spread `sum(...xs)` passes `xs`, or the array literal of section 7.10 when it mixes elements and spreads. Kotlin `vararg` is never printed.
 3. **Generic calls.** A call of a generic function writes its type arguments only when a type parameter of the callee appears in no parameter type of its head: `emptyBox<Long>()`. Every other call leaves them to Kotlin, which infers them from the arguments: `largest(items, { ... }, ::cn_copy_Item)`. The prelude forms of section 13 write the type arguments that their table shows.
 4. An argument of a function type gets a lambda or a callable reference (section 7.6). After lowering, the argument of a `@called` parameter of the prelude is always a lambda.
 5. A call that is the whole of an `Expr` statement and leaves its value unused is printed as it is: Kotlin reports no unused result. A conversion that prints its operand alone (section 13, rule 6) and `string(x)` with `x: string` are never such a call: lowering makes their statement `Drop(x)` (`../toolchain/ir.md`, section 10.2.2), printed `cnDiscard(x)`, because kotlinc 2.4.10 reports the statement `x` ("expression is unused"). A `Drop` is printed by section 15.8, `cnDiscard(<e>)`, also when its value is a call.
@@ -2384,7 +2384,7 @@ suspend fun main() {
     val cn_t1: Long = id
     val t: CnTask<String> = cnSpawn { load(cn_t1) }
     id = 9L
-    val ts: MutableList<CnTask<String>> = mutableListOf<CnTask<String>>(cnSpawn { load(2L) }, cnSpawn { load(3L) })
+    val ts: MutableList<CnTask<String>> = cnListFor<CnTask<String>>(2).also { cn_items -> cn_items.add(cnSpawn { load(2L) }); cn_items.add(cnSpawn { load(3L) }); }
     cnSpawn { load(-1L) }
     val all: MutableList<String> = cnAll(ts)
     val first: String = cnAwait(t)
@@ -3148,7 +3148,7 @@ A result that would hold more than 2^31 - 1 UTF-16 units throws `OutOfMemoryErro
 | Item | Signature |
 | --- | --- |
 | element and search | `cnArrAt(xs: MutableList<T>, i: Long): T?`; (i) `cnArrIncludes(xs: MutableList<T>, x: T, eq: (T, T) -> Boolean): Boolean`; (i) `cnArrIndexOf(xs: MutableList<T>, x: T, eq: (T, T) -> Boolean): Long?`, `cnArrLastIndexOf` (the same) |
-| making | `cnArrFilled(count: Long, value: T, copy: (T) -> T): MutableList<T>`, `cnListFor(source: List<*>): MutableList<T>` (an empty list with room for one value for each element of `source`, for a list that the loop after it fills with one `push` for each element), `cnArrSlice(xs: MutableList<T>, start: Long, end: Long): MutableList<T>`, `cnArrConcat(xs: MutableList<T>, others: MutableList<MutableList<T>>): MutableList<T>`, `cnArrEntries(xs: MutableList<T>): MutableList<CnTuple2<Long, T>>`, `cnArrToReversed(xs: MutableList<T>): MutableList<T>` |
+| making | `cnArrFilled(count: Long, value: T, copy: (T) -> T): MutableList<T>`, `cnListFor(source: List<*>): MutableList<T>` (an empty list with room for one value for each element of `source`, for a list that the loop after it fills with one `push` for each element), `cnListFor(count: Int): MutableList<T>` (an empty list with room for `count` values, for a short literal: section 7.10, rule 3), `cnArrSlice(xs: MutableList<T>, start: Long, end: Long): MutableList<T>`, `cnArrConcat(xs: MutableList<T>, others: MutableList<MutableList<T>>): MutableList<T>`, `cnArrEntries(xs: MutableList<T>): MutableList<CnTuple2<Long, T>>`, `cnArrToReversed(xs: MutableList<T>): MutableList<T>` |
 | changing | `cnArrSplice(xs: MutableList<T>, start: Long, deleteCount: Long, items: MutableList<T>): MutableList<T>`, `cnArrSwap(xs: MutableList<T>, i: Long, j: Long)` |
 | callbacks | (i) `cnArrFind(xs: MutableList<T>, f: (T, Long) -> Boolean): T?`, `cnArrFindLast` (the same), `cnArrFindIndex(xs: MutableList<T>, f: (T, Long) -> Boolean): Long?`, `cnArrFindLastIndex` (the same), `cnArrFilter(xs: MutableList<T>, f: (T, Long) -> Boolean): MutableList<T>`, `cnArrMap(xs: MutableList<T>, f: (T, Long) -> U): MutableList<U>`, `cnArrFlatMap(xs: MutableList<T>, f: (T, Long) -> MutableList<U>): MutableList<U>`, `cnArrForEach(xs: MutableList<T>, f: (T, Long) -> Unit)`, `cnArrSome(xs: MutableList<T>, f: (T, Long) -> Boolean): Boolean`, `cnArrEvery` (the same), `cnArrCount(xs: MutableList<T>, f: (T, Long) -> Boolean): Long`, `cnArrReduce(xs: MutableList<T>, f: (A, T, Long) -> A, initial: A): A` |
 | order | (i) `cnArrSort(xs: MutableList<T>, crossinline cmp: (T, T) -> Long)`, `cnArrSortBy(xs: MutableList<T>, key: (T) -> K, crossinline cmp: (K, K) -> Long)`, `cnArrToSorted(xs: MutableList<T>, crossinline cmp: (T, T) -> Long): MutableList<T>`, `cnArrMin(xs: MutableList<T>, cmp: (T, T) -> Long): T?`, `cnArrMax` (the same) |
@@ -3521,15 +3521,15 @@ kotlinc 2.4.10 compiled one check file with a call of the form of every row that
 | 148 | `array.at` | `xs.getOrNull(k)` for a literal `k` from 0 to 2^31 - 2, printed as an `Int` literal; else `cnArrAt(xs, i)` | `array` |
 | 149 | `array.first` | `xs.firstOrNull()` |  |
 | 150 | `array.last` | `xs.lastOrNull()` |  |
-| 151 | `array.push` | one value: `xs.add(v)`, and with the speed form on a list class `xs.push(v)`; several values: `xs.addAll(mutableListOf<T'>(a, b))`; a spread array: `xs.addAll(ys)` |  |
+| 151 | `array.push` | one value: `xs.add(v)`, and with the speed form on a list class `xs.push(v)`; several values: `xs.addAll(<the literal [a, b] of section 7.10>)`; a spread array: `xs.addAll(ys)` |  |
 | 152 | `array.pop` | `xs.removeLastOrNull()` |  |
 | 153 | `array.shift` | `xs.removeFirstOrNull()` |  |
-| 154 | `array.unshift` | one value: `xs.add(0, v)`; several values: `xs.addAll(0, mutableListOf<T'>(a, b))` |  |
-| 155 | `array.splice` | `cnArrSplice(xs, start, deleteCount, mutableListOf<T'>(<items>))`; a left-out `deleteCount` is `9007199254740991L` | `array` |
+| 154 | `array.unshift` | one value: `xs.add(0, v)`; several values: `xs.addAll(0, <the literal [a, b] of section 7.10>)` |  |
+| 155 | `array.splice` | `cnArrSplice(xs, start, deleteCount, <the literal of the items>)`; a left-out `deleteCount` is `9007199254740991L` | `array` |
 | 156 | `array.clear` | `xs.clear()` |  |
 | 157 | `array.swap` | `cnArrSwap(xs, i, j)` | `array` |
 | 158 | `array.slice` | `cnArrSlice(xs, a, b)`; a left-out start is `0L`, a left-out end `9007199254740991L`, an end of type `int?` `(b ?: 9007199254740991L)` (CD-kotlin-31) | `array` |
-| 159 | `array.concat` | `cnArrConcat(xs, mutableListOf<MutableList<T'>>(<others>))` | `array` |
+| 159 | `array.concat` | `cnArrConcat(xs, <the literal of the others>)` | `array` |
 | 160 | `array.find` | `cnArrFind(xs, f)` | `array` |
 | 161 | `array.findIndex` | `cnArrFindIndex(xs, f)` | `array` |
 | 162 | `array.findLast` | `cnArrFindLast(xs, f)` | `array` |
@@ -3721,7 +3721,7 @@ import dev.example.app.*
 
 // lists.cn:1
 private fun <T> one(x: T, cn_p0_copy: (T) -> T): MutableList<T> {
-    return mutableListOf<T>(cn_p0_copy(x))
+    return cnListFor<T>(1).also { cn_items -> cn_items.add(cn_p0_copy(x)); }
 }
 
 // lists.cn:5
@@ -3783,7 +3783,7 @@ Both programs print `2 3 2` and end with the status 0. kotlinc 2.4.10 compiled e
 | Source | Plain form | Speed form |
 | --- | --- | --- |
 | `fn one<T>(x: T): T[]` (line 1) | `private fun <T> one(x: T, cn_p0_copy: (T) -> T): MutableList<T>` | the list factory is added: `private fun <T> one(x: T, cn_p0_copy: (T) -> T, cn_p0_list: () -> MutableList<T>): MutableList<T>` |
-| `return [x]` (line 2) | `return mutableListOf<T>(cn_p0_copy(x))` | `return cn_p0_list().also { cn_v -> cn_v.add(cn_p0_copy(x)) }` |
+| `return [x]` (line 2) | `return cnListFor<T>(1).also { cn_items -> cn_items.add(cn_p0_copy(x)); }` | `return cn_p0_list().also { cn_v -> cn_v.add(cn_p0_copy(x)) }` |
 | `let xs = one(1)` (line 6) | `var xs: MutableList<Long> = one(1L, ::cnSame)` | `var xs: CnLongList = CnLongList.of(one(1L, ::cnSame, ::CnLongList))` |
 | `xs.push(2)` (line 7) | `xs.add(2L)` | `xs.push(2L)` |
 | `for (const x of xs)` (line 9) | `for (cn_a in 0 until xs.size) {`, then `val x: Long = xs[cn_a]` | `for (cn_a in 0 until xs.size) {`, then `val x: Long = xs.getAt(cn_a)` |
@@ -4287,7 +4287,7 @@ private fun firstValid(items: MutableList<Item>): Result<String, CnError> {
 
 // shapes.cn:61
 fun main() {
-    var items: MutableList<Item> = mutableListOf<Item>(Item(1L, "disc", Shape.Circle(2.0), ArrayList<String>(), null), Item(2L, "card", Shape.Rect(3.0, 4.5), mutableListOf<String>("flat"), "blue"))
+    var items: MutableList<Item> = cnListFor<Item>(2).also { cn_items -> cn_items.add(Item(1L, "disc", Shape.Circle(2.0), ArrayList<String>(), null)); cn_items.add(Item(2L, "card", Shape.Rect(3.0, 4.5), cnListFor<String>(1).also { cn_items -> cn_items.add("flat"); }, "blue")); }
     rename(items[cnIndex(0L, items.size)], "wheel")
     var byTag: MutableMap<String, Long> = LinkedHashMap<String, Long>()
     for (item in items) {
@@ -4834,6 +4834,7 @@ Each row is a rule that closes a gap of the decisions and the foundation chapter
 | CD-kotlin-39 | A module calls an imported name that is a hard keyword of Kotlin `cn_u_<name>`, by an import with `as`. | kotlinc accepts an alias in backticks and then does not find it; without `as` two imports could have one name. | 3.4 |
 | CD-kotlin-40 | An append to a string of module state writes into a buffer of its cell, and the next read stores the text. | A Kotlin string never changes, so `n` appends to a top-level `let` built the whole text `n` times. | 5.7 |
 | CD-kotlin-41 | The runtime on disk holds the hidden functions of the plain types when the build unit has a generic `public` function, and the text functions give a `String`. | Only a native caller names them, so the rule "written when a module names it" left them out, and no Kotlin host could call such a function by the table of section 5.6. | 5.6, 12.1 |
+| CD-kotlin-42 | An array literal of 1 to 8 elements fills a list with exact room, one `add` for each element; a longer one is `mutableListOf`. | `mutableListOf(a, b)` makes three arrays and a wrapper for one list. The workload json-encode, with one such list in each record, used 1.39 times the memory of the hand-written program, and 1.10 with this form. A runtime function with `vararg` still makes one array more, and gave 1.37. | 7.10 |
 
 ## 18. Problems in the decisions and chapters
 

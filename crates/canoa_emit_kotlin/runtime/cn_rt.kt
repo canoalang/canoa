@@ -84,6 +84,9 @@ fun <T> cnIdx(values: List<T>, index: Int): T = values[cnIndex(index, values.siz
 /** An empty list with the room for one value for each element of `source`. */
 fun <T> cnListFor(source: List<*>): MutableList<T> = ArrayList(source.size)
 
+/** An empty list with the room for `count` values. */
+fun <T> cnListFor(count: Int): MutableList<T> = ArrayList(count)
+
 fun <T> cnArrSwap(values: MutableList<T>, i: Long, j: Long) {
     val first = cnIndex(i, values.size)
     val second = cnIndex(j, values.size)

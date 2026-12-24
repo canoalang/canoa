@@ -337,7 +337,7 @@ private val cn_check_share: (String, List<String>) -> Boolean = ::share
 private fun nowMs(): Long = cnIntIn(System.currentTimeMillis())
 
 fun greeting(): String {
-    val tags: MutableList<String> = mutableListOf("canoa", "demo")
+    val tags: MutableList<String> = cnListFor<String>(2).also { cn_items -> cn_items.add("canoa"); cn_items.add("demo"); }
     if (share(deviceName(), tags)) {
         return StringBuilder(36).append(deviceName()).append(" at ").append(nowMs()).toString()
     }
