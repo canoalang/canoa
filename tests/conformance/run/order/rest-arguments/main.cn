@@ -1,0 +1,22 @@
+// The items of a rest parameter are arguments like all others: they run in the order in which they stand.
+fn loud(name: string, ...items: int[]): int {
+  print(`${name} ${items.length}`)
+  return items.length
+}
+
+fn numbers(count: int): int[] {
+  print(`numbers ${count}`)
+  return Array.filled(count, 1)
+}
+
+async fn later(name: string): int {
+  print(`later ${name}`)
+  return 1
+}
+
+export async fn main() {
+  _ = loud("tr", loud("td1", loud("text1")), loud("td2", loud("text2")))
+  _ = loud("html", loud("head"), loud("body", ...numbers(2).map((n) => loud(`row${n}`))))
+  _ = loud("spread", ...numbers(3))
+  _ = loud("wait", loud("before"), await later("task"), loud("after"))
+}

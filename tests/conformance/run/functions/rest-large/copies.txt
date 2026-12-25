@@ -1,0 +1,3 @@
+main.cn:6:12  copy  used-later  one string  x
+main.cn:12:42  copy  used-later  one string  x
+2 copies: used-later 2
