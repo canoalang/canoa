@@ -2651,8 +2651,7 @@ impl<'a> Printer<'a> {
                 scratch,
             } => self.assign(w, fx, place, *op, value, *mark, *scratch),
             StmtKind::Expr(expr) => {
-                let object = matches!(expr.kind, ExprKind::Record { .. })
-                    || matches!(expr.kind, ExprKind::Variant { ty, .. } if !self.ir.is_plain_enum(ty));
+                let object = self.prints_object(expr);
                 // `tsc` knows that a call of a declared function of type `never` leaves, and no other expression.
                 let declared = matches!(&expr.kind, ExprKind::Call(call)
                     if matches!(call.callee, Callee::Fn(_) | Callee::Intrinsic(Intrinsic::CoreTrap)));
@@ -2776,7 +2775,8 @@ impl<'a> Printer<'a> {
                     self.rt(w, trap);
                     return w.text("();");
                 }
-                let parens = matches!(expr.kind, ExprKind::Lit(Lit::Str(_)));
+                let parens =
+                    matches!(expr.kind, ExprKind::Lit(Lit::Str(_))) || self.prints_object(expr);
                 if parens {
                     w.text("(");
                 }
@@ -2793,6 +2793,15 @@ impl<'a> Printer<'a> {
             StmtKind::NativeIf { .. } => unreachable!("Canoa resolves every condition"),
             StmtKind::Scope(block) => self.block(w, fx, block),
         });
+    }
+
+    /// The text starts with `{`, which starts a block at the start of a statement.
+    fn prints_object(&self, expr: &Expr) -> bool {
+        match expr.kind {
+            ExprKind::Record { .. } => true,
+            ExprKind::Variant { ty, .. } => !self.ir.is_plain_enum(ty),
+            _ => false,
+        }
     }
 
     /// A loop over the code points of a string. The index moves before the body, so a `continue` reads the next one

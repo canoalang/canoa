@@ -4849,9 +4849,18 @@ impl<'a> Body<'a> {
             ExprKind::Await(value) => {
                 let boxed = matches!(value.kind.callee(), Some(Callee::Fn(callee))
                     if self.head(*callee).recursive);
-                w.text(if boxed { "::std::boxed::Box::pin(" } else { "" });
-                self.form(w, value);
-                w.text(if boxed { ").await" } else { ".await" });
+                let waited = |w: &mut CodeWriter, call: &dyn Fn(&mut CodeWriter)| {
+                    w.text(if boxed { "::std::boxed::Box::pin(" } else { "" });
+                    call(w);
+                    w.text(if boxed { ").await" } else { ".await" });
+                };
+                match &value.kind {
+                    // The functions of the result are there after the wait.
+                    ExprKind::Call(call) => self.call_value(w, call, value.ty, |w| {
+                        waited(w, &|w| self.call(w, call, value.ty));
+                    }),
+                    _ => waited(w, &|w| self.form(w, value)),
+                }
             }
             ExprKind::Spawn(value) => {
                 self.m.uses_tasks.set(true);
@@ -4989,22 +4998,9 @@ impl<'a> Body<'a> {
                 w.text(" }");
             }
             ExprKind::Use { place, .. } => w.text(&self.place(place)),
-            ExprKind::Call(call) => match self.generic_result(call, e.ty) {
-                Some((inner, actual, optional)) => {
-                    let name = self.converted(inner);
-                    let value = self.reform(inner, actual, false, name);
-                    if !optional {
-                        w.text(&format!("{{ let {name} = "));
-                    }
-                    self.call(w, call, e.ty);
-                    w.text(&if optional {
-                        format!(".map(|{name}| {value})")
-                    } else {
-                        format!("; {value} }}")
-                    });
-                }
-                None => self.call(w, call, e.ty),
-            },
+            ExprKind::Call(call) => {
+                self.call_value(w, call, e.ty, |w| self.call(w, call, e.ty));
+            }
             ExprKind::Unary { op, operand, .. } => {
                 if *op == UnOp::Neg && self.fixed(operand).is_some_and(Fixed::is_whole) {
                     return self.method_form(w, operand, "wrapping_neg", &[]);
@@ -5434,6 +5430,30 @@ impl<'a> Body<'a> {
         };
         self.other_form(formal, actual)
             .then_some((formal, actual, optional))
+    }
+
+    /// The result of the call that `print` writes, with its functions in the views of the type `ty`.
+    fn call_value(
+        &self,
+        w: &mut CodeWriter,
+        call: &Call,
+        ty: TypeId,
+        print: impl FnOnce(&mut CodeWriter),
+    ) {
+        let Some((inner, actual, optional)) = self.generic_result(call, ty) else {
+            return print(w);
+        };
+        let name = self.converted(inner);
+        let value = self.reform(inner, actual, false, name);
+        if !optional {
+            w.text(&format!("{{ let {name} = "));
+        }
+        print(w);
+        w.text(&if optional {
+            format!(".map(|{name}| {value})")
+        } else {
+            format!("; {value} }}")
+        });
     }
 
     /// The function `cn_f` of the declared type as a function of the type `ty`.

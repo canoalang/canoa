@@ -1,0 +1,28 @@
+// A function type as the type argument of a generic call: the result holds a function.
+fn missing<T>(on: bool): T? { return null }
+fn stopped<T>(): T { trap("no value") }
+async fn later<A, B>(f: (a: A) => B): (a: A) => B { return f }
+async fn same<T>(value: T): T { return value }
+async fn maybe<A, B>(on: bool, f: (a: A) => B): ((a: A) => B)? { return on ? f : null }
+fn text(n: int): string { return `<${n}>` }
+
+fn pick(on: bool): (n: int) => string {
+  return on ? text : stopped()
+}
+
+export async fn main() {
+  const xs = [1, 2]
+  const none: ((n: int) => string)? = missing(true)
+  print(none == null)
+  print(pick(true)(4))
+  print(xs.map(await later(text)))
+  print(xs.map(await later((n: int) => n * 10)))
+  print(xs.map(await same(text)))
+  const found = await maybe(xs.length > 1, text)
+  print(found?.(3))
+  const task = spawn later(text)
+  print((await task)(5))
+  const r: Result<int, string> = .Ok(1)
+  const _unused = r.map(text)
+  print(r.map(await later(text)))
+}
