@@ -448,8 +448,9 @@ fn the_text_of_an_int_has_its_digits() {
         cn_rt::write_int(&mut out, x);
         out
     };
-    assert_eq!(text(0), ">0");
-    assert_eq!(text(-42), ">-42");
+    for x in -120..=120 {
+        assert_eq!(text(x), format!(">{x}"));
+    }
     assert_eq!(text(i64::MIN), ">-9223372036854775808");
 }
 

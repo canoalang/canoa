@@ -447,11 +447,20 @@ pub fn to_fixed_text(x: f64, d: i64) -> String {
 
 // ----- The text of numbers (NUM5; `numbers-and-text.md`, sections 7.1 and 7.2) -----
 
-/// Appends the decimal digits of `x`, with `-` in front of a negative value. No allocation. It stays a call: a writer
-/// that calls itself for each level of a value would hold the buffer of the digits in each one.
+/// Appends the decimal digits of `x`, with `-` in front of a negative value. No allocation. Most numbers of a page have one
+/// or two digits, and for them the buffer costs more than the digits. It stays a call: a writer that calls itself for each
+/// level of a value would hold the buffer of the digits in each one.
 #[inline(never)]
 pub fn write_int(out: &mut String, x: i64) {
-    out.push_str(x.format_into(&mut NumBuffer::new()));
+    let digit = |x: i64| char::from(b'0' + x as u8);
+    match x {
+        0..10 => out.push(digit(x)),
+        10..100 => {
+            out.push(digit(x / 10));
+            out.push(digit(x % 10));
+        }
+        _ => out.push_str(x.format_into(&mut NumBuffer::new())),
+    }
 }
 
 /// Appends the decimal digits of a `u64`, as `write_int`.
