@@ -1,0 +1,12 @@
+export type Hold = { xs: string[], n: int }
+export let held: Hold = { xs: ["h"], n: 0 }
+export fn bump(a: int): int {
+  held.n += 1
+  return a
+}
+export fn touchHeld(): int {
+  held.xs = [...held.xs, "t"]
+  return 0
+}
+export fn through(xs: string[], f: (a: int) => int): int { return inner(f) * 0 + xs.length }
+fn inner(f: (a: int, b: int) => int): int { return f(1, 2) }

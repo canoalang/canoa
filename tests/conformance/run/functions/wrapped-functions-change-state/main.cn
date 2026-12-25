@@ -1,0 +1,78 @@
+// A function value reaches its call through functions with longer types. A call that lends a shared variable has to
+// know what it changes.
+import { bump, Hold, held, through, touchHeld } from "./far"
+
+type One = (a: int) => int
+type Two = (a: int, b: int) => int
+type Three = (a: int, b: int, c: int) => int
+type Box = { f: One, g: Two?, xs: string[] }
+
+let items: string[] = ["a"]
+let maybe: string[]? = ["m"]
+let hook: One = still
+
+fn still(a: int): int { return a }
+fn grow(a: int): int {
+  items.push("g")
+  maybe = null
+  return a
+}
+fn never2(a: int): int { return a + 1 }
+fn last(f: Three): int { return f(1, 2, 3) }
+fn mid(f: Two): int { return last(f) }
+fn a1(xs: string[], f: One): int { return mid(f) * 0 + xs.length }
+fn a2(xs: string[], f: One): int {
+  const g: Two = f
+  const h: Three = g
+  return h(1, 2, 3) * 0 + xs.length
+}
+fn a3(xs: string[], b: Box): int { return mid(b.f) * 0 + (b.g == null ? 0 : last(b.g)) * 0 + xs.length }
+fn a4(xs: string[], fs: One[]): int { return fs.map((f) => mid(f)).length * 0 + xs.length }
+fn a5<T>(xs: T[], f: One): int { return any(f) * 0 + xs.length }
+fn any(f: Two): int { return [1, 2].map(f).length }
+fn a6(xs: string[], f: One): int { return [1].map((x) => mid(f) + x).length * 0 + xs.length }
+fn a7(xs: string[], f: One?): int { return (f == null ? 0 : mid(f)) * 0 + xs.length }
+fn a8(xs: string[], f: One, k: int): int {
+  if (k == 0) { return mid(f) * 0 + xs.length }
+  return a8(xs, f, k - 1)
+}
+fn a9(xs: string[], make: () => One): int { return mid(make()) * 0 + xs.length }
+fn b1(xs: string[]): int { return mid(hook) * 0 + xs.length }
+fn b2(xs: string[]): int { return mid(grow) * 0 + xs.length }
+fn b3(xs: string[]): int { return mid(still) * 0 + xs.length }
+async fn b4(xs: string[], f: async (a: int) => int): int {
+  const g: async (a: int, b: int) => int = f
+  return (await g(1, 2)) * 0 + xs.length
+}
+fn b5(xs: string[]?): int {
+  mid(grow)
+  return xs == null ? -1 : xs.length
+}
+fn b6(xs: string[]): One { return (a) => xs.length }
+
+fn table(): string {
+  let out = ""
+  for (const f of [still, grow, (a: int) => { items.push("l"); return a }]) {
+    out += `${a1(items, f)}${a2(items, f)}${a4(items, [f, f])}${a5(items, f)}${a6(items, f)}${a7(items, f)}${a8(items, f, 2)}${a9(items, () => f)}`
+    out += `${a3(items, { f, g: f2(f), xs: items })} ${items.length};`
+  }
+  return out
+}
+fn f2(f: One): Two { return f }
+
+export async fn main() {
+  print(a1(items, still) + a1(items, grow))
+  print(table())
+  items = ["a"]
+  print(`${b1(items)} ${b2(items)} ${b3(items)} ${items.length}`)
+  hook = grow
+  print(`${b1(items)} ${items.length}`)
+  print(await b4(items, async (a) => grow(a)))
+  print(`${b5(maybe)} ${maybe == null}`)
+  const seen = b6(items)
+  grow(1)
+  print(`${mid(seen)} ${items.length}`)
+  print(`${through(held.xs, bump)} ${through(held.xs, still)} ${through(held.xs, touchHeld)} ${held.xs.length} ${held.n}`)
+  const h: Hold = held
+  print(`${through(h.xs, bump)} ${h.xs.length} ${held.n}`)
+}

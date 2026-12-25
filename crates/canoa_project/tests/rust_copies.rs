@@ -287,3 +287,49 @@ fn a_new_value_moves_into_the_optional_of_an_argument() {
         "(&::std::option::Option::Some(xs[(cn_t1) as usize].clone()));",
     );
 }
+
+/// A function that changes nothing of a shared variable borrows it for the call. One that may change any part of it
+/// gets a copy, because a write of the cell would meet the borrow.
+#[test]
+fn a_call_borrows_the_state_that_it_only_reads() {
+    let text = rust(
+        "type Item = { id: int }\nlet items: Item[] = []\nlet names: string[] = []\nfn count(xs: Item[], ns: string[]): int { return xs.length + ns.length + items.length }\nfn grow(xs: Item[]): int {\n  items.push({ id: xs.length })\n  return xs.length\n}\nexport fn main() {\n  items.push({ id: 1 })\n  names.push(\"a\")\n  print(count(items, names) + grow(items))\n}\n",
+    );
+    has(
+        &text,
+        "{ let cn_value = count(&(*cn_view_items()), &(*cn_view_names())); cn_value }",
+    );
+    has(&text, "= cn_get_items();");
+    let text = rust(
+        "let names: string[]? = null\nfn given<T>(value: T?): bool { return value != null }\nfn list<T>(value: T[]?): int { return value?.length ?? 0 }\nexport fn fill(xs: string[]?) { names = xs }\nexport fn main() {\n  print(given(names))\n  print(list(names))\n}\n",
+    );
+    has(
+        &text,
+        "given::<::std::vec::Vec<String>>(cn_view_names().as_ref())",
+    );
+    has(&text, "list::<String>((*cn_view_names()).as_deref())");
+}
+
+/// An `&` argument and a function value do not change the binding here, and the pass has proved it.
+#[test]
+fn a_call_borrows_the_state_beside_any_argument() {
+    let text = rust(
+        "let items: string[] = []\nfn count(&n: int, xs: string[]) { n += xs.length }\nfn using<T>(xs: T[], f: () => int): int { return xs.length + f() }\nfn push(): int {\n  items.push(\"a\")\n  return 1\n}\nexport fn main() {\n  let n = push()\n  count(&n, items)\n  print(using(items, () => n))\n  print(using(items, push))\n  print(using(items, () => using([1], push)))\n}\n",
+    );
+    has(&text, "count(&mut n, &(*cn_view_items()));");
+    has(&text, "using::<String>(&(*cn_view_items()), &cn_t");
+    assert_eq!(text.matches("*cn_view_items()").count(), 2, "{text}");
+    assert_eq!(text.matches("cn_get_items();").count(), 2, "{text}");
+}
+
+/// The same for a local that a function value changes.
+#[test]
+fn a_call_borrows_the_shared_local_that_it_only_reads() {
+    let text = rust(
+        "type Item = { id: int }\nimpl Item { fn plus(self, xs: string[]): int { return self.id + xs.length } }\nfn size<T>(xs: T[]): int { return xs.length }\nfn given<T>(x: T?): bool { return x != null }\nfn using(xs: string[], f: () => int): int { return xs.length + f() }\nexport fn main() {\n  let own: string[] = []\n  let last: string? = null\n  let item: Item = { id: 1 }\n  const add = () => {\n    own.push(\"a\")\n    last = \"a\"\n    item = { id: 2 }\n    return 1\n  }\n  add()\n  print(size(own))\n  print(given(last))\n  print(item.plus(own))\n  print(using(own, add))\n}\n",
+    );
+    has(&text, "size::<String>(&(*own.borrow()))");
+    has(&text, "given::<String>(last.borrow().as_ref())");
+    has(&text, "item.borrow().plus(&(*own.borrow()))");
+    assert_eq!(text.matches("var_get(&").count(), 1, "{text}");
+}

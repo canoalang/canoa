@@ -48,6 +48,12 @@ extern fn eachRow(xs: Row[], f: (r: Row) => int): int
 extern fn boundary(): string
 extern fn give(m: Map<string, int[]>): Map<string, int[]>
 
+// The host function changes `rows` while this function reads them, so the caller lends it no borrow.
+fn around(xs: Row[]): string {
+  const before = xs.length
+  return `${before} ${readRows(xs, 8)} ${xs.length}`
+}
+
 export fn main() {
   print(readRows(rows, 2))
   print(rows)
@@ -87,4 +93,5 @@ export fn main() {
     gs[0].push(100)
   }
   print(`${index} ${g} ${gs}`)
+  print(`${around(rows)} ${rows.length}`)
 }

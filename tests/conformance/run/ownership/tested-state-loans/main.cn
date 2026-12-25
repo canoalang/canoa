@@ -1,0 +1,118 @@
+// A tested name of a shared variable gives way to the variable, also over a call that changes others; the call that
+// takes it borrows it, or copies the part.
+type Item = { name: string, tags: string[], next: string? }
+enum Form { Empty, Text(value: string, parts: string[]), Num(n: int) }
+
+let item: Item? = { name: "i", tags: ["a"], next: "n" }
+let form: Form = .Text("t", ["p", "q"])
+let other = 0
+let log: string[] = []
+let table: Map<string, Item> = Map([["k", { name: "k", tags: ["m"], next: null }]])
+
+fn touch(): int {
+  other += 1
+  log.push("touch")
+  return other
+}
+fn clear(): int {
+  item = null
+  form = .Empty
+  return 0
+}
+fn size(xs: string[]): int { return xs.length + other }
+fn text(s: string): string { return `<${s}${other}>` }
+fn whole(i: Item): string { return `${i.name}${i.tags}${other}` }
+fn any<T extends Display>(x: T): string { return `[${x}]` }
+fn some<T>(x: T?): bool { return x != null }
+fn wipe(i: Item): string {
+  item = null
+  return i.name
+}
+fn drop(xs: string[]): int {
+  form = .Empty
+  return xs.length
+}
+fn change(xs: string[]): string[] {
+  let ys = xs
+  ys.push("new")
+  return ys
+}
+
+fn read(): string {
+  let out = ""
+  const kept = item
+  if (kept != null) {
+    touch()
+    out += `${kept.name} ${size(kept.tags)} ${whole(kept)} ${any(kept.tags)} ${any(kept)} `
+    touch()
+    out += `${text(kept.name)} ${some(kept.next)} ${change(kept.tags)} ${kept.tags} `
+    if (kept.next != null) {
+      touch()
+      out += `${text(kept.next)} ${any(kept.next)} ${some<string>(kept.next)} ${any<string?>(kept.next)} `
+    }
+  }
+  return out
+}
+fn direct(): string {
+  let out = ""
+  if (item != null) { out += `${item.name} ${size(item.tags)} ` }
+  if (item != null) { out += `${whole(item)} ` }
+  if (item != null) {
+    const n = touch()
+    out += item == null ? "null" : `${n}${any(item.tags)} `
+  }
+  return out
+}
+fn forms(): string {
+  const f = form
+  let out = ""
+  if (f is .Text) {
+    touch()
+    out += `${f.value} ${size(f.parts)} ${text(f.value)} ${any(f.parts)} ${change(f.parts)} `
+    touch()
+    out += match (form) { .Text(v, ps) => `${v}${touch()}${ps}`, _ => "-" }
+  }
+  match (form) {
+    .Text(value, parts) => {
+      touch()
+      out += ` ${value}${size(parts)}${some<string[]>(parts)}`
+    }
+    _ => { out += "none" }
+  }
+  return out
+}
+fn mapped(): string {
+  const found = table.get("k")
+  if (found == null) { return "none" }
+  touch()
+  return `${whole(found)} ${any(found.tags)} ${size(found.tags)}`
+}
+fn cells(): string {
+  let own: Item? = { name: "o", tags: ["z"], next: "y" }
+  let n = 0
+  const step = () => { n += 1; return n }
+  const end = () => { own = null }
+  let out = ""
+  const kept = own
+  if (kept != null) {
+    step()
+    out += `${size(kept.tags)}${whole(kept)}${any(kept.tags)}${step()}`
+    end()
+    out += `${kept.name}${kept.tags}${own == null}`
+  }
+  return out
+}
+
+export fn main() {
+  print(read())
+  print(direct())
+  print(forms())
+  print(mapped())
+  print(cells())
+  const kept = item
+  if (kept != null) { print(wipe(kept) + kept.name + `${kept.tags} ${item == null}`) }
+  const f = form
+  if (f is .Text) { print(`${drop(f.parts)} ${f.value} ${f.parts} ${form is .Empty}`) }
+  clear()
+  print(`${read()}${direct()}${forms()}${log.length}`)
+}

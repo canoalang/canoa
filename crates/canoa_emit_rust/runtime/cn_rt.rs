@@ -1109,8 +1109,8 @@ pub fn var_get<T: Clone>(var: &std::cell::RefCell<T>) -> T {
     var.borrow().clone()
 }
 
-/// Four-state module storage; no borrow crosses user code. The cell of a binding with a pattern has no name:
-/// the name that started last reads it.
+/// Four-state module storage; no borrow lives across code that may write the cell. The cell of a binding with a
+/// pattern has no name: the name that started last reads it.
 pub struct CnCell<T, C = RefCell<T>> {
     name: &'static str,
     state: Cell<u8>,
@@ -1164,7 +1164,7 @@ impl<T: Clone> CnCell<T> {
     pub fn set(&self, value: T) {
         *self.ensure().borrow_mut() = value;
     }
-    /// The value for one read of a part of it.
+    /// The value for one read of a part of it, or for a call that writes nothing of the cell.
     pub fn view(&self) -> std::cell::Ref<'_, T> {
         self.ensure().borrow()
     }

@@ -2,14 +2,15 @@ main.cn:22:10  copy  cannot-move  a list of Row  rows
 main.cn:25:10  copy  cannot-move  a map of string to int[]  index
 main.cn:28:13  copy  param-stored  one Row  r
 main.cn:31:11  copy  param-stored  a map of string to int[]  m
-main.cn:52:18  copy  shared-across-call  a list of Row  rows
-main.cn:54:24  copy  copy-in-out  a list of Row  rows
-main.cn:55:14  copy  copy-in-out  a map of string to int[]  index
-main.cn:58:15  copy  copy-in-out  one string  name
-main.cn:62:13  copy  shared-across-call  a list of Row  rows
-main.cn:63:17  copy  param-stored  one Row  r
-main.cn:64:15  copy  param-stored  one Row  r
-main.cn:79:19  copy  shared-across-call  a list of (int[]) => int  saved
-main.cn:84:18  copy  shared-across-call  a map of string to int[]  index
-main.cn:85:12  copy  used-later  each element: int[]  g
-14 copies: used-later 1, cannot-move 2, param-stored 4, shared-across-call 4, copy-in-out 3
+main.cn:58:18  copy  shared-across-call  a list of Row  rows
+main.cn:60:24  copy  copy-in-out  a list of Row  rows
+main.cn:61:14  copy  copy-in-out  a map of string to int[]  index
+main.cn:64:15  copy  copy-in-out  one string  name
+main.cn:68:13  copy  shared-across-call  a list of Row  rows
+main.cn:69:17  copy  param-stored  one Row  r
+main.cn:70:15  copy  param-stored  one Row  r
+main.cn:85:19  copy  shared-across-call  a list of (int[]) => int  saved
+main.cn:90:18  copy  shared-across-call  a map of string to int[]  index
+main.cn:91:12  copy  used-later  each element: int[]  g
+main.cn:96:19  copy  shared-across-call  a list of Row  rows
+15 copies: used-later 1, cannot-move 2, param-stored 4, shared-across-call 5, copy-in-out 3

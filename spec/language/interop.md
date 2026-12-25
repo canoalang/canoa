@@ -1350,7 +1350,7 @@ Rules:
 4. keep a parameter of function type and call it later, on the thread of the isolate (section 11);
 5. keep, pass and compare a value of an `extern type` (a reference);
 6. return a new value of the native result type;
-7. call `public` Canoa functions, also from inside a host function that Canoa called (a re-entrant call): generated code never holds a borrow of module state across a call (ERR3, point 6; TGT3);
+7. call `public` Canoa functions, also from inside a host function that Canoa called (a re-entrant call): generated code holds a borrow of module state across a call only when nothing that the call runs can write that state, and a call of an `extern fn` can write every state (`values-and-ownership.md`, section 6.2; ERR3, point 6; TGT3);
 8. throw, in an `extern fn` whose Canoa result is `Result<T, Error>` (section 3.7);
 9. in TypeScript, leave out the key of an optional field of a `public` record type, which is `name?: T | undefined` (section 10.1, rule 5; TGT2). The read of the missing key gives `undefined`, which is `null`. `json.encode` of a type that holds such a record type does not take the `JSON.stringify` path (STD3), so a key that Canoa code sets later does not change the text.
 
