@@ -1951,7 +1951,7 @@ impl<'a> File<'a> {
                 .filter(|param| access != "public " && self.consuming(f, param))
                 .map(|param| param.local)
                 .collect();
-            let parts = Default::default();
+            let parts = literals::Parts::of_function(!self.type_params.is_empty());
             let split = literals::split_body(self.ir, &f.body, &f.locals);
             let body = Body {
                 file: *self,

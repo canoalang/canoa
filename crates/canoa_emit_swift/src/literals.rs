@@ -2,11 +2,12 @@
 //! hold the parts of a literal, and faster than the length of one expression.
 
 use std::cell::{Cell, RefCell};
+use std::ops::Range;
 
 use canoa_base::IdVec;
 use canoa_ir::{
-    ArrayPart, Block, CodeWriter, Expr, ExprKind, FileIr, Local, LocalId, OutputFile, fold_data,
-    is_data, walk,
+    ArrayPart, Block, CodeWriter, Expr, ExprKind, FileIr, Local, LocalId, OutputFile, Type, TypeId,
+    fold_data, is_data, walk,
 };
 
 use super::Body;
@@ -22,6 +23,25 @@ pub(super) struct Parts {
     count: Cell<usize>,
     /// The functions that the statement of now needs before it.
     waiting: RefCell<Vec<OutputFile>>,
+    /// A large literal of only literal data has one value for all calls of the body.
+    once: bool,
+    /// The printer stands inside such a literal: Swift computes it outside the main actor.
+    inside: Cell<bool>,
+}
+
+impl Parts {
+    /// The parts of a body that can run many times. A type in a generic function has no static value.
+    pub(super) fn of_function(generic: bool) -> Self {
+        Parts {
+            once: !generic,
+            ..Default::default()
+        }
+    }
+
+    fn next(&self) -> usize {
+        self.count.set(self.count.get() + 1);
+        self.count.get()
+    }
 }
 
 /// The number of values of literal data in `value`.
@@ -94,6 +114,56 @@ impl Body<'_> {
         if runs.len() == 1 {
             return false;
         }
+        if parts.once && !parts.inside.get() && is_data(value) && self.is_sendable(value.ty) {
+            parts.inside.set(true);
+            let mut joined = w.fragment();
+            self.join(&mut joined, parts, value, values, runs);
+            parts.inside.set(false);
+            let name = format!("CnData{}", parts.next());
+            let mut data = w.fragment();
+            data.text(&format!(
+                "enum {name} {{ nonisolated static let all: {} = ",
+                self.type_name(value.ty)
+            ));
+            data.append(&joined.finish("".into()));
+            data.text(" }");
+            parts.waiting.borrow_mut().push(data.finish("".into()));
+            w.text(&format!("{name}.all"));
+        } else {
+            self.join(w, parts, value, values, runs);
+        }
+        true
+    }
+
+    /// Whether Swift knows that a value of the type is `Sendable`. False for a function type, too.
+    fn is_sendable(&self, ty: TypeId) -> bool {
+        let ir = self.file.ir;
+        match &ir.types[ty] {
+            Type::Bool | Type::Int | Type::Float | Type::Fixed(_) | Type::String | Type::Char => {
+                true
+            }
+            Type::Optional(inner) | Type::Array(inner) | Type::Set(inner) => {
+                self.is_sendable(*inner)
+            }
+            Type::Map(key, value) => self.is_sendable(*key) && self.is_sendable(*value),
+            Type::Tuple(parts) | Type::Shape { args: parts, .. } => {
+                parts.iter().all(|&part| self.is_sendable(part))
+            }
+            Type::Named { decl, args } => {
+                !ir.holds_foreign(*decl) && args.iter().all(|&arg| self.is_sendable(arg))
+            }
+            _ => false,
+        }
+    }
+
+    fn join(
+        &self,
+        w: &mut CodeWriter,
+        parts: &Parts,
+        value: &Expr,
+        values: &[ArrayPart],
+        runs: Vec<Range<usize>>,
+    ) {
         w.text("cnSpread([");
         for (index, run) in runs.into_iter().enumerate() {
             if index > 0 {
@@ -109,11 +179,15 @@ impl Body<'_> {
                     self.elements(w, values);
                 });
                 let text = text.finish("".into());
-                let count = parts.count.get() + 1;
-                parts.count.set(count);
+                let count = parts.next();
                 let mut part = w.fragment();
                 part.text(&format!(
-                    "func cn_part_{count}() -> {} {{ ",
+                    "{}func cn_part_{count}() -> {} {{ ",
+                    if parts.inside.get() {
+                        "nonisolated "
+                    } else {
+                        ""
+                    },
                     self.type_name(value.ty)
                 ));
                 part.append(&text);
@@ -125,7 +199,6 @@ impl Body<'_> {
             }
         }
         w.text("])");
-        true
     }
 
     fn elements(&self, w: &mut CodeWriter, values: &[ArrayPart]) {

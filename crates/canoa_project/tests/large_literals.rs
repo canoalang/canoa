@@ -78,3 +78,22 @@ fn a_value_that_runs_code_stays_in_the_body() {
         "{text}"
     );
 }
+
+#[test]
+fn a_table_of_a_function_is_made_one_time() {
+    let numbers = list(256, |n| n.to_string());
+    let table = |head: &str, call: &str| {
+        swift(format!(
+            "fn at{head}: int {{\n  const table = [{numbers}]\n  return table[i]\n}}\nexport fn main() {{ print({call}) }}\n"
+        ))
+    };
+    let text = table("(i: int)", "at(3)");
+    assert!(
+        text.contains("enum CnData5 { nonisolated static let all: [Int] = cnSpread([cn_part_1(), "),
+        "{text}"
+    );
+    assert!(text.contains("let table: [Int] = CnData5.all"), "{text}");
+    // Swift has no static value in a generic function.
+    let text = table("<T>(i: int, x: T)", "at(3, true)");
+    assert!(!text.contains("CnData"), "{text}");
+}
