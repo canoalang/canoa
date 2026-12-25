@@ -1173,7 +1173,9 @@ impl Pass<'_> {
         };
         for step in &place.steps {
             ty = match (step, &self.types[ty]) {
-                (Step::Unwrap { .. }, Type::Optional(inner)) => *inner,
+                (Step::Cell, Type::Cell(inner)) | (Step::Unwrap { .. }, Type::Optional(inner)) => {
+                    *inner
+                }
                 (Step::Index { .. }, Type::Array(inner))
                 | (Step::Entry { .. }, Type::Map(_, inner)) => *inner,
                 (Step::Index { .. }, Type::Bytes) => canoa_ir::byte_type(self.types),
