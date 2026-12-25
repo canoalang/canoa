@@ -1,0 +1,102 @@
+// Each place that gives an expected function type takes a function value with fewer parameters (types 5.1 and 6.2).
+type Two = (a: int, b: int) => int
+type One = (a: int) => int
+type Ops = { f: Two, g: Two?, n: int }
+type Holder<T> = { v: T }
+enum Kind { Pair(first: Two, second: Two), Empty }
+#if (ts) {
+  fn local(f: One): Two { return f }
+} #else {
+  fn local(f: One): Two {
+    const g: Two = f
+    return g
+  }
+}
+
+fn run(f: Two): int { return f(3, 4) }
+fn set(&f: Two, g: One) { f = g }
+fn all(...fs: Two[]): int[] { return fs.map((f) => run(f)) }
+fn found(ok: bool, f: One): Result<One, string> { return ok ? .Ok(f) : .Err("none") }
+fn tried(ok: bool, f: One): Result<int, string> {
+  const g: Two = try found(ok, f)
+  return .Ok(run(g))
+}
+fn wrapped(f: One): Result<Two, string> { return .Ok(f) }
+async fn lazy(f: One): One { return f }
+fn unwrap(f: One?): int { return run(f!) + run(f?.(1) == null ? (a, b) => a : f!) }
+fn early(f: One?): Two {
+  const g = f ?? return (a, b) => b
+  return g
+}
+fn narrowed(f: One?): Two? {
+  if (f != null) { return f }
+  return null
+}
+fn inner(f: One): () => Two { return () => f }
+fn block(f: One): (n: int) => Two {
+  return (n) => {
+    if (n > 0) { return f }
+    return (a, b) => a * b
+  }
+}
+fn loops(fs: One[]): int {
+  let sum = 0
+  let kept: Two[] = []
+  for (const f of fs) {
+    kept.push(f)
+    sum += run(f)
+  }
+  for (const f of kept) { sum += run(f) }
+  let f: Two = fs[0]
+  let i = 0
+  while (i < fs.length) {
+    f = fs[i]
+    i += 1
+  }
+  return sum * 10 + f(1, 1)
+}
+
+export async fn main() {
+  const l = (a: int) => a + 5
+  const k = (a: int) => a * 2
+  let f: Two = l
+  set(&f, k)
+  print(run(f))
+  print(all(l, k, (a, b) => b))
+  let ops: Ops = { f: l, g: null, n: 1 }
+  ops.f = k
+  ops.g = l
+  const more: Ops = { ...ops, f: l }
+  print(`${run(ops.f)} ${run(more.f)}`)
+  let m: Map<string, Two> = Map([["l", l]])
+  m.set("k", k)
+  print(`${run(m.get("l")!)} ${run(m.get("k")!)}`)
+  const t: [Two, int] = [k, 1]
+  print(run(t[0]))
+  const h: Holder<Two> = { v: l }
+  print(run(h.v))
+  const kind: Kind = .Pair(l, k)
+  match (kind) {
+    .Pair(a, b) => print(run(a) + run(b)),
+    .Empty => print("empty"),
+  }
+  print(`${match (tried(true, l)) { .Ok(n) => n, .Err(e) => 0 }} ${match (tried(false, l)) { .Ok(n) => n, .Err(e) => 0 }}`)
+  print(match (wrapped(k)) { .Ok(f) => run(f), .Err(e) => 0 })
+  const waited: Two = await lazy(l)
+  print(run(waited))
+  print(`${unwrap(k)} ${run(early(l))} ${run(early(null))} ${narrowed(null) == null}`)
+  print(`${run(inner(l)())} ${run(block(k)(1))} ${run(block(k)(0))} ${loops([l, k])} ${run(local(k))}`)
+  let maybe: Two? = null
+  maybe ??= l
+  print(run(maybe))
+  const filled: Two[] = Array.filled(2, l)
+  print(filled.map((f) => run(f)))
+  const [x, y]: [Two, Two] = [l, k]
+  print(run(x) * run(y))
+  // The value that stands there keeps its variables.
+  let n = 1
+  const seen = () => n
+  const later: Two = seen
+  n = 9
+  print(run(later))
+}

@@ -371,6 +371,19 @@ impl Module<'_> {
             .unwrap_or_default()
     }
 
+    /// What the native build decides about a made function of an expression.
+    pub(super) fn native_place(
+        &self,
+        body: h::BodyId,
+        span: canoa_base::Span,
+    ) -> Option<i::NativeCond> {
+        let own = match self.branches.at(self.hir, span) {
+            Branch::Native(cond) => Some(cond),
+            _ => None,
+        };
+        super::joined(own, self.branches.bodies.get(&body))
+    }
+
     pub(super) fn finish_lambdas(&mut self) {
         for (body_id, expr) in self.lambda_order.clone() {
             assert_eq!(
@@ -492,16 +505,7 @@ impl Module<'_> {
             };
             self.out.items.push(i::Item {
                 attrs: Vec::new(),
-                cfg: super::joined(
-                    match self
-                        .branches
-                        .at(self.hir, self.hir.index.bodies[body_id].exprs[expr])
-                    {
-                        Branch::Native(cond) => Some(cond),
-                        _ => None,
-                    },
-                    self.branches.bodies.get(&body_id),
-                ),
+                cfg: self.native_place(body_id, self.hir.index.bodies[body_id].exprs[expr]),
                 kind: i::ItemKind::Fn(func),
                 origin,
             });
@@ -739,7 +743,11 @@ impl Function<'_, '_> {
         arity: usize,
         out: &mut Vec<i::Stmt>,
     ) -> Callback {
-        let value = self.expr(expr, out, true);
+        let value = if self.wrapped(expr) {
+            self.own_value(expr, out)
+        } else {
+            self.expr(expr, out, true)
+        };
         let value = self.temp(value, out);
         Callback {
             target: Target::Call(i::Callee::Local(temp_local(&value))),

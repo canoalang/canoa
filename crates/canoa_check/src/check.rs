@@ -2610,11 +2610,11 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         }
         ty
     }
-    /// A function value that takes only the leading parameters of the expected function type
-    /// (types 5.1, rule 3); the call passes just those. A named function also fits the optional type (rule 2 after it).
-    fn shorter_function_value(&self, id: ExprId, ty: TypeId, want: TypeId) -> bool {
+    /// A function value that takes only the leading parameters of the expected function type, or of the one in the
+    /// expected optional type (types 5.1, rule 3, and rule 2 after it); the call passes just those.
+    fn shorter_function_value(&self, ty: TypeId, want: TypeId) -> bool {
         let want = match self.table.values[want] {
-            TypeData::Optional(inner) if matches!(self.out.res[id], Some(Res::Def(_))) => inner,
+            TypeData::Optional(inner) => inner,
             _ => want,
         };
         let (
@@ -2632,10 +2632,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         else {
             return false;
         };
-        (self.called.contains(&id)
-            || self.function_value_name(id)
-                && !matches!(self.out.res[id], Some(Res::Local(local)) if !self.local_lambdas.contains_key(&local)))
-            && is_async == wanted_async
+        is_async == wanted_async
             && params.len() < wanted.len()
             && params
                 .iter()
@@ -2649,7 +2646,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             return found;
         }
         let span = self.spans.exprs[id];
-        if !self.table.fits(ty, want) && !self.shorter_function_value(id, ty, want) {
+        if !self.table.fits(ty, want) && !self.shorter_function_value(ty, want) {
             // The result of a callback can be open until the callback itself gives it.
             let mut open = None;
             if let (

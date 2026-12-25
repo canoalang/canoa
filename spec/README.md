@@ -101,7 +101,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | --- | --- | --- |
 | [language/tour.md](language/tour.md#21-chapter-decisions) | `CD-tour-n` | 4 |
 | [language/grammar.md](language/grammar.md#13-chapter-decisions) | `CD-grammar-n` | 52 |
-| [language/types-and-checking.md](language/types-and-checking.md#18-chapter-decisions) | `CD-types-n` | 83 |
+| [language/types-and-checking.md](language/types-and-checking.md#18-chapter-decisions) | `CD-types-n` | 84 |
 | [language/values-and-ownership.md](language/values-and-ownership.md#16-chapter-decisions) | `CD-ownership-n` | 45 |
 | [language/numbers-and-text.md](language/numbers-and-text.md#15-chapter-decisions) | `CD-numtext-n` | 38 |
 | [language/execution.md](language/execution.md#11-chapter-decisions) | `CD-execution-n` | 64 |
@@ -114,12 +114,12 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | [targets/swift.md](targets/swift.md#17-chapter-decisions) | `CD-swift-n` | 46 |
 | [targets/kotlin.md](targets/kotlin.md#17-index-of-the-chapter-decisions) | `CD-kotlin-n` | 43 |
 | [toolchain/architecture.md](toolchain/architecture.md#21-index-of-the-chapter-decisions) | `CD-architecture-n` | 69 |
-| [toolchain/ir.md](toolchain/ir.md#15-index-of-the-chapter-decisions) | `CD-ir-n` | 51 |
+| [toolchain/ir.md](toolchain/ir.md#15-index-of-the-chapter-decisions) | `CD-ir-n` | 52 |
 | [toolchain/cli-and-projects.md](toolchain/cli-and-projects.md#17-chapter-decisions) | `CD-cli-n` | 53 |
 | [toolchain/editors-and-lsp.md](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems) | `CD-editors-n` | 61 |
 | [toolchain/npm-and-vite.md](toolchain/npm-and-vite.md#14-chapter-decisions) | `CD-npm-n` | 48 |
 | [toolchain/testing.md](toolchain/testing.md#16-chapter-decisions) | `CD-testing-n` | 58 |
-| Total | | 971 |
+| Total | | 973 |
 
 ### language/tour.md
 
@@ -193,7 +193,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 ### language/types-and-checking.md
 
-83 chapter decisions, `CD-types-n`. Full rules: [language/types-and-checking.md, "18. Chapter decisions"](language/types-and-checking.md#18-chapter-decisions).
+84 chapter decisions, `CD-types-n`. Full rules: [language/types-and-checking.md, "18. Chapter decisions"](language/types-and-checking.md#18-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -280,6 +280,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-types-81 | 4.10, 6.4 | A foreign argument whose parameter type holds a type parameter takes the type that the expected type of the call gives to the parameter ... |
 | CD-types-82 | 1.1, 5.2, 5.3 | `Map()` and `Set()` without type arguments are context forms, as `[]` is ... |
 | CD-types-83 | 10.2 | `never` has every capability except `Json`: a `never[]` compares, sorts and prints as an empty array ... |
+| CD-types-84 | 5.1 | The conversion to a function type with more parameters reads the types, not the form of the expression; `F?` does not fit a longer `G?` |
 
 ### language/values-and-ownership.md
 
@@ -926,7 +927,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 ### toolchain/ir.md
 
-51 chapter decisions, `CD-ir-n`. Full rules: [toolchain/ir.md, "15. Index of the chapter decisions"](toolchain/ir.md#15-index-of-the-chapter-decisions).
+52 chapter decisions, `CD-ir-n`. Full rules: [toolchain/ir.md, "15. Index of the chapter decisions"](toolchain/ir.md#15-index-of-the-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -981,6 +982,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-ir-49 | 11.3 | On Rust and Swift, `legalize` puts the statements of a block with 100 or more `Let` statements in scopes, each with every use of the locals it declares |
 | CD-ir-50 | 11.3 | On TypeScript, `legalize` reads the element of `xs[i].f op= v` one time |
 | CD-ir-51 | 11.4 | On TypeScript, the last arm of a labeled `match` has no test when the arms name every variant |
+| CD-ir-52 | 10.2.8 | The wrap of a computed function value is a made function `cn_adapt<n>` that the wraps of one function type share; the value is read into a temporary |
 
 ### toolchain/cli-and-projects.md
 

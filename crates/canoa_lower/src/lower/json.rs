@@ -70,7 +70,7 @@ fn spelled(name: &i::Name) -> &str {
 /// one a function that encodes a value and a function that reads one.
 #[derive(Clone, PartialEq, Default)]
 pub(super) struct Scope {
-    type_params: Vec<i::TypeParam>,
+    pub(super) type_params: Vec<i::TypeParam>,
     codecs: Vec<Codecs>,
 }
 

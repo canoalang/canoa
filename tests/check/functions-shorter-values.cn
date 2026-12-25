@@ -1,0 +1,40 @@
+// A function value with fewer parameters fits a longer function type only when the first parameter types, the result
+// type and the `async` mark are the same (types 5.1, rule 3).
+type Two = (a: int, b: int) => int
+
+fn run(f: Two): int {
+  return f(1, 2)
+}
+fn both<T>(x: T, f: (a: T, b: T) => T): T {
+  return f(x, x)
+}
+fn given(a: (a: int) => int, b: (a: string) => int, c: (a: int) => string, d: async (a: int) => int) {
+  print(run(a))
+  print(run(b)) //~ type-mismatch
+  print(run(c)) //~ type-mismatch
+  print(run(d)) //~ async-mismatch
+  const three: (a: int, b: int) => float = a //~ type-mismatch
+  print(three(1, 2))
+  print(both("x", a)) //~ type-mismatch
+}
+fn inside(f: ((a: int) => int)?, list: ((a: int) => int)[], g: Two) {
+  // No conversion inside a type: an optional function is no function value.
+  const optional: Two? = f //~ type-mismatch
+  print(optional == null)
+  const other: Two = f ?? g //~ type-mismatch
+  print(run(other))
+  const twos: Two[] = list //~ type-mismatch
+  print(twos.length)
+  // A function value never takes more parameters than its place passes.
+  const one: (a: int) => int = g //~ type-mismatch
+  print(one(1))
+  if (f != null) {
+    const found: Two? = f
+    _ = found
+  }
+}
+
+export fn main() {
+  given((a) => a, (a) => 1, (a) => "", async (a) => a)
+  inside(null, [], (a, b) => a)
+}
