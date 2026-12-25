@@ -585,11 +585,16 @@ impl FileIr {
 
     /// Whether TypeScript and Kotlin pass an `&` value of the type by itself (VAL6).
     pub fn passes_itself(&self, ty: TypeId) -> bool {
-        (matches!(
-            self.types[ty],
-            Type::Array(_) | Type::Map(..) | Type::Set(_) | Type::TextWriter
-        ) || self.record_fields(ty).is_some())
-            && self.classes[ty] != TypeClass::Plain
+        let heap = match &self.types[ty] {
+            Type::Array(_)
+            | Type::Map(..)
+            | Type::Set(_)
+            | Type::TextWriter
+            | Type::Shape { .. } => true,
+            Type::Named { decl, .. } => matches!(self.decls[*decl].kind, DeclKind::Record { .. }),
+            _ => false,
+        };
+        heap && self.classes[ty] != TypeClass::Plain
     }
 
     pub fn state_type(&self, item: ItemRef) -> TypeId {
