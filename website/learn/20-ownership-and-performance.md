@@ -204,7 +204,7 @@ The list of reasons is closed. These are all of them:
 | `capture` | a lambda keeps its own value | capture only the part that it needs |
 | `frozen-capture` | a lambda keeps a value that nobody changes any more; only Rust copies | nothing, or the same |
 | `swift-payload` | the payload of a `public` enum changes in place, on Swift | nothing |
-| `boundary` | a value crosses to or from native code | [chapter 26](26-canoa-in-native-apps.md) |
+| `boundary` | a value crosses to or from native code; with `[rust]`, a generic function takes a view of a text or a list, or a value that becomes a new optional | [chapter 26](26-canoa-in-native-apps.md); on Rust, a function with the type `string` takes the value as it is |
 
 The next sections remove the frequent ones.
 

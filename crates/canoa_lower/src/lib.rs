@@ -326,6 +326,25 @@ mod source_tests {
     }
 
     #[test]
+    fn an_argument_that_rust_copies_in_a_loop_says_so() {
+        let options = LowerOptions {
+            ownership: true,
+            ..plain_options()
+        };
+        let ir = from_source_options(
+            "type Rec = { a: int, xs: int[] }; fn some<T>(x: T): bool { return true }; fn each(rs: Rec[], r: Rec): int { let n = 0; for (const x of rs) { if (some<Rec?>(x)) { n += 1 } }; while (some<Rec?>(r) && n < 9) { n += 1 }; if (some<Rec?>(r)) { n += 1 }; return n }; export fn main() { print(each([], { a: 1, xs: [] })) }",
+            &[],
+            &options,
+        );
+        let looped: Vec<_> = (ir.copies.iter())
+            .filter(|site| site.reason == canoa_ir::CopyReason::Boundary)
+            .map(|site| site.in_loop)
+            .collect();
+        assert_eq!(looped, [true, true, false]);
+        assert!(ir.warnings.is_empty(), "{:?}", ir.warnings);
+    }
+
+    #[test]
     fn string_patterns_prepare_as_value_tests() {
         use canoa_ir as i;
         let mut ir = from_source("export fn main() {}");

@@ -1,6 +1,6 @@
 //! The clean-up of step 12 removes copies: with an unused item, an unused local, or code that cannot run. Their
 //! entries in `FileIr::copies` go with them (V8).
-use canoa_base::{FxHashMap, Span};
+use canoa_base::{FxHashMap, Span, Target};
 use canoa_ir::*;
 
 use crate::store_back::origin_span;
@@ -67,11 +67,14 @@ pub(crate) fn drop_lost(ir: &mut FileIr, before: Copies) {
             (left < count).then(|| (at, count - left))
         })
         .collect();
+    // An argument that only Rust copies has no mark, so its entry is not the one of a lost copy around it.
+    let rust = TargetSet(1 << Target::Rust.index());
     // The copy inside another one takes its own entry first.
     lost.sort_by_key(|((span, ty), _)| (span.end - span.start, span.start, *ty));
     for ((span, ty), count) in lost {
         for _ in 0..count {
             let entry = (ir.copies.iter().enumerate())
+                .filter(|(_, entry)| entry.targets != rust)
                 .map(|(index, entry)| (index, origin_span(entry.origin), entry.ty))
                 .filter(|(_, at, of)| {
                     span.start <= at.start && at.end <= span.end && !after.contains_key(&(*at, *of))

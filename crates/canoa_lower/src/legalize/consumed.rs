@@ -470,7 +470,7 @@ fn values_mut(stmt: &mut Stmt) -> Short<&mut Expr> {
     std::iter::once(subject).chain(guards).collect()
 }
 
-fn blocks_mut(stmt: &mut Stmt) -> Short<&mut Block> {
+pub(crate) fn blocks_mut(stmt: &mut Stmt) -> Short<&mut Block> {
     match &mut stmt.kind {
         StmtKind::ForEach { body, .. }
         | StmtKind::ForRange { body, .. }

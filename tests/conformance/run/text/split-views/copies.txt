@@ -1,9 +1,14 @@
-main.cn:21:10  copy  cannot-move  one string  parts[0]
-main.cn:31:18  copy  cannot-move  one string  f[0]
-main.cn:46:10  copy  param-stored  one T  x
-main.cn:75:17  copy  cannot-move  one string  parts[1]
-main.cn:77:28  copy  cannot-move  one string  parts[0]
-main.cn:85:16  copy  used-later  one string  line
-main.cn:86:18  copy  capture  one string  () => `${line}?`
-main.cn:107:17  copy  cannot-move  one string  w
-8 copies: used-later 1, cannot-move 5, param-stored 1, capture 1
+main.cn:22:10  copy  cannot-move  one string  parts[0]
+main.cn:32:18  copy  cannot-move  one string  f[0]
+main.cn:47:10  copy  param-stored  one T  x
+main.cn:61:16  copy  boundary  one string  part  [rust]
+main.cn:65:30  copy  boundary  one string  part  [rust]
+main.cn:69:16  copy  boundary  one string  cells[0]  [rust]
+main.cn:71:20  copy  boundary  one string  parts[0]  [rust]
+main.cn:96:17  copy  cannot-move  one string  parts[1]
+main.cn:98:28  copy  cannot-move  one string  parts[0]
+main.cn:106:16  copy  used-later  one string  line
+main.cn:107:18  copy  capture  one string  () => `${line}?`
+main.cn:109:20  copy  boundary  one string  held  [rust]
+main.cn:128:17  copy  cannot-move  one string  w
+13 copies: used-later 1, cannot-move 5, param-stored 1, capture 1, boundary 5

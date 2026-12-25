@@ -1,0 +1,23 @@
+// Calls that copy the parts of their receiver, in code that the clean-up removes, with an argument in the receiver
+// that only Rust copies.
+type Item = { name: string, tags: string[] }
+
+fn at<T>(x: T): int { return 0 }
+fn b1(ts: Map<string, string[]>[], name: string): string[][] { return ts[at(name)].values() }
+fn b2(ts: Map<string, string[]>[], name: string): [string, string[]][] { return ts[at(name)].entries() }
+fn b3(rows: Item[][], name: string): Item[] { return rows[at(name)].slice(0, 1) }
+fn b4(rows: Item[][], name: string): Item[] { return rows[at(name)].concat(rows[at(name)]) }
+fn b5(rows: Item[][], name: string): Item[] { return rows[at(name)].filter((r) => r.name == name) }
+fn b6(rows: Item[][], name: string): Item[] { return rows[at(name)].toReversed() }
+fn b7(rows: Item[][], name: string): Item[] { return [...rows[at(name)], ...rows[at<string?>(name)]] }
+fn b8(rows: Item[][], name: string): [int, Item][] { return rows[at(name)].entries() }
+fn b9(rows: Item[][], name: string): Item? { return rows[at(name)].at(1) ?? rows[at(name)].first() }
+fn c1(rows: Item[][], name: string): Item? { return rows[at(name)].find((r) => r.name == name) }
+fn c2(ts: Map<string, string[]>[], name: string): string[] { return ts[at(name)].get(name) ?? [] }
+fn c3(rows: Item[][], name: string): Item[] { return rows[at(name)].toSorted((a, b) => compare(a.name, b.name)) }
+fn c4(rows: Item[][], name: string): Item[] { return rows.flatMap((r) => rows[at(name)]) }
+
+export fn main() {
+  const f = (ts: Map<string, string[]>[], name: string) => ts[at(name)].values()
+  print(at("x"))
+}

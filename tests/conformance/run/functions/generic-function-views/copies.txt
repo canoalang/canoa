@@ -5,9 +5,11 @@ main.cn:16:34  copy  param-stored  one T  value
 main.cn:18:72  copy  param-stored  one T  value
 main.cn:20:69  copy  param-stored  one T  value
 main.cn:26:35  copy  param-stored  one string  xs[1]
+main.cn:34:15  copy  boundary  one string  some  [rust]
 main.cn:34:28  copy  param-stored  one string  s
 main.cn:37:31  copy  param-stored  one string?  s
+main.cn:42:17  copy  boundary  one string  some  [rust]
 main.cn:42:30  copy  param-stored  one string  s
 main.cn:48:28  copy  param-stored  one string  b.value
 main.cn:51:32  copy  param-stored  a list of int  xs
-12 copies: param-stored 12
+14 copies: param-stored 12, boundary 2
