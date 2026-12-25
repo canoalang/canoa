@@ -4832,7 +4832,11 @@ impl<'a> Body<'a> {
                 for (index, param) in func.params[taken..].iter().enumerate() {
                     let ty = func.locals[param.local].ty;
                     let view = match self.ty(ty) {
-                        _ if self.m.ir.classes[ty] == canoa_ir::TypeClass::Plain => "",
+                        _ if self.m.ir.classes[ty] == canoa_ir::TypeClass::Plain
+                            && !is_result(self.m.ir, ty) =>
+                        {
+                            ""
+                        }
                         Type::Cell(_) if names_cell(&func.body.stmts, param.local) => {
                             args.push(format!("cn_c{index}.clone()"));
                             continue;
@@ -5455,6 +5459,22 @@ impl<'a> Body<'a> {
                     if let Some(whole) = self.whole_reference(value) {
                         return w.mapped(value.origin, |w| w.text(&whole));
                     }
+                    // The view of these types is the `&T` that the function takes.
+                    if matches!(value.kind, ExprKind::Use { .. })
+                        && self.is_view(value)
+                        && matches!(
+                            self.ty(value.ty),
+                            Type::Param(_)
+                                | Type::Named { .. }
+                                | Type::Shape { .. }
+                                | Type::Tuple(_)
+                                | Type::Map(..)
+                                | Type::Set(_)
+                                | Type::Fn { .. }
+                        )
+                    {
+                        return self.expr(w, value, At::Any, Want::View);
+                    }
                     w.text("&");
                 }
                 self.expected(w, value, At::Any, Want::Owned, bound);
@@ -5606,7 +5626,10 @@ impl<'a> Body<'a> {
         else {
             unreachable!("a function with other views")
         };
-        let plain = |ty: TypeId| self.m.ir.classes[ty] == canoa_ir::TypeClass::Plain;
+        // A `Result` goes by reference also when it is plain.
+        let plain = |ty: TypeId| {
+            self.m.ir.classes[ty] == canoa_ir::TypeClass::Plain && !is_result(self.m.ir, ty)
+        };
         let mut names = Vec::new();
         let mut args = Vec::new();
         for (index, (&formal, &actual)) in formal.iter().zip(actual).enumerate() {
@@ -5666,7 +5689,10 @@ impl<'a> Body<'a> {
         else {
             unreachable!("a function argument")
         };
-        let plain = |ty: TypeId| self.m.ir.classes[ty] == canoa_ir::TypeClass::Plain;
+        // A `Result` goes by reference also when it is plain.
+        let plain = |ty: TypeId| {
+            self.m.ir.classes[ty] == canoa_ir::TypeClass::Plain && !is_result(self.m.ir, ty)
+        };
         let text_or_array =
             |ty: TypeId| matches!(self.ty(ty), Type::String | Type::Bytes | Type::Array(_));
         let mut types = Vec::new();

@@ -1,0 +1,48 @@
+// The payload of an enum value and other parts, given straight to generic functions, native ones too.
+type Problem = { status: int, title: string }
+enum Outcome { None, Own(error: Problem), Text(text: string), Many(list: int[], maybe: string?) }
+
+extern fn same<T>(value: T): T {
+  ts`value`
+  rust`value.clone()`
+  swift`value`
+  kotlin`value`
+}
+fn size<T>(value: T): int { return [value].length }
+fn count<T>(value: T, all: T[]): int { return all.length + size(value) }
+fn plain<T>(value: T): T { return value }
+
+fn show(own: Outcome): string {
+  return match (own) {
+    .None => "none",
+    .Own(error) => `${size<Problem>(error) > 0} ${same<Problem>(error)} ${plain<Problem>(error)} ${count(error, [error, error])}`,
+    .Text(text) => `${size(text) > 0} ${same(text)} ${plain(text)} ${count(text, [text])}`,
+    .Many(list, maybe) => `${size(list) > 0} ${same(list)} ${plain(list)} ${same(maybe)} ${plain(maybe)}`,
+  }
+}
+fn after(own: Outcome): string {
+  if (own is .Own) { return `${size<Problem>(own.error) > 0} ${same<Problem>(own.error)} ${plain<Problem>(own.error)}` }
+  if (own is .Text) { return `${size(own.text) > 0} ${same(own.text)} ${plain(own.text)}` }
+  if (own is .Many) { return `${size(own.list) > 0} ${same(own.list)} ${same(own.maybe)} ${plain(own.maybe)}` }
+  return "-"
+}
+export fn main() {
+  more()
+  const all: Outcome[] = [.None, .Own({ status: 1, title: "a" }), .Text("t"), .Many([1, 2], null), .Many([1, 2], "x")]
+  for (const one of all) {
+    print(show(one))
+    print(after(one))
+  }
+  const found: (Problem?)[] = [{ status: 2, title: "b" }]
+  const optional = found[0]
+  if (optional != null) { print(`${size(optional) > 0} ${same(optional)} ${plain(optional)}`) }
+}
+
+fn inner<T>(x: T, more: T[]): int { return size(x) - size(plain(x)) + count(x, more) }
+fn deep(rec: { own: Problem, all: Problem[] }, map: Map<string, int>): string {
+  const mine = rec.own
+  return `${inner(rec.own, rec.all)} ${inner(mine, [])} ${inner(rec, [])} ${inner(map, [map])} ${plain(map)} ${plain(rec)}`
+}
+export fn more() {
+  print(deep({ own: { status: 1, title: "x" }, all: [] }, Map([["a", 1]])))
+}

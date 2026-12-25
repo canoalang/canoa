@@ -1,0 +1,7 @@
+main.cn:11:37  copy  param-stored  one T  value
+main.cn:13:35  copy  param-stored  one T  value
+main.cn:18:114  copy  param-stored  one Problem  error
+main.cn:18:121  copy  param-stored  one Problem  error
+main.cn:19:83  copy  param-stored  one string  text
+main.cn:44:89  copy  used-later  a map of string to int  map
+6 copies: used-later 1, param-stored 5

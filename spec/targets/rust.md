@@ -1781,6 +1781,7 @@ Each parameter kind with its argument (section 5.5):
 | --- | --- |
 | read-only, plain | `x` |
 | read-only, other | the view of the table above |
+| read-only, of a type parameter `T` | a `&T` of the whole value: `&x`; `x` when the name is that reference already, as the payload of a pattern that is a record, an enum, a tuple, a map, a set, a function value or a value of a type parameter |
 | `&` | `&mut x`; a place of a field `&mut item.tags`; an element `&mut xs[i as usize]` |
 | owned | the store mark: `x` (move) or `x.clone()` (copy; CD-rust-24) |
 | `impl FnMut` from an `Rc<dyn Fn>` value `f` | `&*f` |
