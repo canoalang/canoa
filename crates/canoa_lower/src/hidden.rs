@@ -1,26 +1,29 @@
 //! A name of a TypeScript block belongs to the whole block, also above its declaration and in its own initializer.
 //! So `const name = name` reads itself where the source reads an outer `name`: `for (const xs of xs)`, an arm
 //! `name => ...` of `match (name)`. The inner local gets a made name there; other targets read the outer one.
-use canoa_base::{FxHashMap, FxHashSet, IdVec, Idx};
+//! On those a name hides an outer one from its declaration on. The names of a pattern become one `Let` each, so in
+//! `match (view) { .Pair(view, other) => ... }` the second one reads the subject below the first one.
+use canoa_base::{FxHashMap, FxHashSet, IdVec, Idx, Target};
 use canoa_ir::*;
 
 pub(crate) fn run(ir: &mut FileIr) {
+    let whole = ir.legal_for == Some(Target::Ts);
     for item in &mut ir.items {
         match &mut item.kind {
             ItemKind::Fn(func) | ItemKind::Derived(Derived { func, .. }) => {
-                rename(&func.body, &mut func.locals);
+                rename(whole, &func.body, &mut func.locals);
             }
             ItemKind::State(StateCell {
                 init: StateInit::Lazy(body),
                 locals,
                 ..
-            }) => rename(body, locals),
+            }) => rename(whole, body, locals),
             _ => {}
         }
     }
 }
 
-fn rename(body: &Block, locals: &mut IdVec<LocalId, Local>) {
+fn rename(whole: bool, body: &Block, locals: &mut IdVec<LocalId, Local>) {
     let mut names = FxHashMap::<&str, u32>::default();
     for (_, local) in locals.iter() {
         if let Name::User(name) = &local.name {
@@ -31,6 +34,7 @@ fn rename(body: &Block, locals: &mut IdVec<LocalId, Local>) {
         return;
     }
     let mut pass = Hidden {
+        whole,
         shared: (locals.iter())
             .map(|(_, local)| matches!(&local.name, Name::User(name) if names[&**name] > 1))
             .collect(),
@@ -54,6 +58,8 @@ fn rename(body: &Block, locals: &mut IdVec<LocalId, Local>) {
 type Free = FxHashSet<LocalId>;
 
 struct Hidden<'a> {
+    /// A name belongs to its whole block.
+    whole: bool,
     /// The locals whose name another local of the function has too.
     shared: Vec<bool>,
     locals: &'a IdVec<LocalId, Local>,
@@ -65,12 +71,17 @@ impl Hidden<'_> {
     fn block(&mut self, body: &Block) -> Free {
         let mut free = Free::default();
         let mut own = Vec::new();
-        for statement in &body.stmts {
+        for statement in body.stmts.iter().rev() {
+            if !self.whole
+                && let StmtKind::Let { local, .. } = statement.kind
+            {
+                self.declare(&[local], &mut free);
+            }
             for value in walk::statement_values(statement) {
                 self.expr(value, &mut free);
             }
             match &statement.kind {
-                StmtKind::Let { local, .. } => own.push(*local),
+                StmtKind::Let { local, .. } if self.whole => own.push(*local),
                 StmtKind::Assign { place, .. } => self.place(place, &mut free),
                 StmtKind::Match { subject, arms, .. } => {
                     for arm in arms {
@@ -88,7 +99,7 @@ impl Hidden<'_> {
                     ..
                 } => {
                     let mut inner = self.block(body);
-                    self.expr(value, &mut inner);
+                    self.expr(value, if self.whole { &mut inner } else { &mut free });
                     self.declare(&[*local], &mut inner);
                     free.extend(inner);
                 }
@@ -99,8 +110,9 @@ impl Hidden<'_> {
                     ..
                 } => {
                     let mut inner = self.block(body);
-                    self.expr(&range.from, &mut inner);
-                    self.expr(&range.to, &mut inner);
+                    let bounds = if self.whole { &mut inner } else { &mut free };
+                    self.expr(&range.from, bounds);
+                    self.expr(&range.to, bounds);
                     self.declare(&[*counter], &mut inner);
                     free.extend(inner);
                 }
@@ -119,7 +131,7 @@ impl Hidden<'_> {
     fn arm(&mut self, subject: &Expr, pattern: &Pattern, mut inner: Free, free: &mut Free) {
         let mut own = Vec::new();
         crate::locals::pattern_locals(pattern, &mut |local| own.push(local));
-        self.expr(subject, &mut inner);
+        self.expr(subject, if self.whole { &mut inner } else { free });
         self.declare(&own, &mut inner);
         free.extend(inner);
     }

@@ -1,0 +1,24 @@
+// A lambda without a result whose body is an optional call.
+type Timer = { n: int }
+impl Timer {
+  fn stop(self) {
+    print(`stop ${self.n}`)
+  }
+}
+
+export fn main() {
+  let timer: Timer? = null
+  const start = (n: int) => {
+    timer = { n }
+  }
+  const end: () => void = () => timer?.stop()
+  end()
+  start(1)
+  end()
+  start(2)
+  end()
+  const ends = [() => timer?.stop(), end]
+  for (const one of ends) {
+    one()
+  }
+}

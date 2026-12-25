@@ -1,0 +1,50 @@
+// A pattern that gives a part the name of the matched value: the other parts still come from the matched value.
+enum View { Boundary(inner: View, failed: string), Text(content: string) }
+fn shown(view: View): string {
+  return match (view) {
+    .Boundary(view, failed) => `${shown(view)}|${failed}`,
+    .Text(content) => content,
+  }
+}
+fn wrote(view: View, &out: string) {
+  match (view) {
+    .Boundary(view, failed) => {
+      wrote(view, &out)
+      out += failed
+      wrote(view, &out)
+    }
+    .Text(view) => {
+      out += view
+    }
+  }
+}
+fn kept(view: View): View {
+  match (view) {
+    .Boundary(view, _) => {
+      return kept(view)
+    }
+    _ => {
+      return view
+    }
+  }
+}
+fn swapped(pair: [int, int]): string {
+  return match (pair) {
+    [pair, 0] | [0, pair] => `zero ${pair}`,
+    [pair, other] if (pair > other) => `${other} ${pair}`,
+    [pair, other] => `${pair} ${other}`,
+  }
+}
+
+export fn main() {
+  const view: View = .Boundary(.Boundary(.Text("a"), "b"), "c")
+  print(shown(view))
+  let out = ""
+  wrote(view, &out)
+  print(out)
+  print(shown(kept(view)))
+  print(swapped([4, 0]))
+  print(swapped([0, 5]))
+  print(swapped([7, 6]))
+  print(swapped([8, 9]))
+}

@@ -240,9 +240,7 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
     crate::cleanup::run(&mut ir, caps);
     crate::copy_entries::drop_lost(&mut ir, copies);
     crate::lower::generics::mark_hidden_usage(&mut ir);
-    if caps.target == Target::Ts {
-        crate::hidden::run(&mut ir);
-    }
+    crate::hidden::run(&mut ir);
     if matches!(caps.target, Target::Rust | Target::Swift) {
         crate::scopes::run(&mut ir);
     }
