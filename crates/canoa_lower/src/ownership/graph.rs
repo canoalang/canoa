@@ -347,6 +347,8 @@ pub(super) struct Graph<'a> {
     pub stored_back: FxHashSet<LocalId>,
     /// The nodes of each loop.
     pub spans: Vec<std::ops::Range<NodeId>>,
+    /// [`FileIr::place_changes`].
+    pub place_changes: Vec<canoa_base::Span>,
     /// The loops over a local, by the local.
     pub loops: FxHashMap<LocalId, Over<'a>>,
     /// The locals that hold a listing which lowering makes (`made_listing`), and the variables of the loops over
@@ -440,6 +442,7 @@ impl<'a> Graph<'a> {
                 assigned: FxHashSet::default(),
                 stored_back: FxHashSet::default(),
                 spans: Vec::new(),
+                place_changes: Vec::new(),
                 loops: FxHashMap::default(),
                 listed: FxHashSet::default(),
                 listings: FxHashMap::default(),
@@ -1095,7 +1098,12 @@ impl<'a> Builder<'a, '_> {
                     self.graph.stored_back.insert(local);
                 }
                 let before = self.graph.choices.len();
+                let first = self.graph.nodes.len();
                 let mut held = self.keep(value);
+                if crate::legalize::in_variable(place) && self.changes_variable(first, place.root) {
+                    let span = crate::legalize::span(statement.origin);
+                    self.graph.place_changes.push(span);
+                }
                 if place.steps.is_empty()
                     && let [.., Choice::Store { value: stored, .. }] = self.graph.choices.as_slice()
                     && self.graph.choices.len() == before + 1
@@ -1445,6 +1453,19 @@ impl<'a> Builder<'a, '_> {
         for end in ends {
             self.edge(end, join);
         }
+    }
+
+    /// Whether the code of the nodes from `first` on may change the variable by its name.
+    fn changes_variable(&self, first: NodeId, variable: Root) -> bool {
+        (first..self.graph.nodes.len())
+            .filter_map(|node| self.graph.nodes.effects(node))
+            .any(|effects| {
+                effects.wild
+                    || match variable {
+                        Root::State(state) => effects.writes.contains(&state),
+                        Root::Local(local) => effects.cells.contains(&local),
+                    }
+            })
     }
 
     fn indices(&mut self, place: &'a Place) {

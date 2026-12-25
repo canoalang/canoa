@@ -73,6 +73,7 @@ pub(crate) fn lower(
         copies: Vec::new(),
         copy_fns: Vec::new(),
         proved_by_facts: Default::default(),
+        place_changes: Default::default(),
         foreign_imports: Vec::new(),
         raw: Vec::new(),
         warnings: Vec::new(),

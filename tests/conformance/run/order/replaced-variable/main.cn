@@ -1,0 +1,163 @@
+// `place = value` where the value replaces the variable of the place: the store goes into the new value (VAL12, point 2).
+import { make, Rec, replaceShared, shared } from "./store"
+
+let state = make(1)
+let list = [make(1), make(2)]
+let byName: Map<string, Rec> = Map([["k", make(1)]])
+let maybe: Rec? = make(1)
+
+fn replace(): int {
+  state = make(9)
+  return 7
+}
+
+fn replacePart(): int {
+  state.part = { v: 20, xs: ["part"] }
+  return 8
+}
+
+fn replaceList(): int {
+  list = [make(30), make(31)]
+  return 0
+}
+
+fn replaceMap(): int {
+  byName = Map([["k", make(40)]])
+  return 3
+}
+
+fn replaceMaybe(): int {
+  maybe = make(60)
+  return 4
+}
+
+fn initialize(): int {
+  state = make(70)
+  return 5
+}
+
+const FIRST_USE = initialize()
+
+fn same<T>(value: T): T {
+  state = make(80)
+  return value
+}
+
+fn checked(good: bool): Result<int, string> {
+  state = make(90)
+  return good ? .Ok(1) : .Err("no")
+}
+
+fn tried(good: bool): Result<int, string> {
+  state.n = try checked(good)
+  state.n += try checked(good)
+  return .Ok(state.n)
+}
+
+async fn later(): int {
+  state = make(100)
+  return 6
+}
+
+fn fill(&r: Rec, value: () => int) {
+  r.n = value()
+  r.part.v += value()
+}
+
+fn moduleState() {
+  state.n = replace()
+  print(state)
+  state.n += replace()
+  print(state)
+  state.part.v = replace()
+  print(state)
+  state.part.v -= replace()
+  print(state)
+  state.part.v = replacePart()
+  print(state)
+  state.text = `${replace()}`
+  print(state)
+  state.text += `${replace()}`
+  print(state)
+  state.part.xs = [`${replace()}`, "b"]
+  print(state)
+  state.part.xs.push(`${replace()}`)
+  print(state)
+  state.n = state.n > 0 ? replace() : 1
+  print(state)
+  state.n = match (state.n) { 7 => replace() + 1, _ => 1 }
+  print(state)
+  state.n = [3, 4].map((x) => x + replace()).length
+  print(state)
+  state.n = FIRST_USE
+  print(state)
+  state.text = same("s")
+  print(state)
+}
+
+fn elements() {
+  list[replaceList()].n = replaceList() + 1
+  print(list)
+  list[0].part.v += replaceList()
+  print(list)
+  byName.get("k")!.n = replaceMap()
+  print(byName)
+  byName.get("k")!.part.v += replaceMap()
+  print(byName)
+  maybe!.n = replaceMaybe()
+  print(maybe)
+  maybe!.part.v += replaceMaybe()
+  print(maybe)
+}
+
+fn locals() {
+  let local = make(1)
+  const renew = () => {
+    local = make(2)
+    return 5
+  }
+  local.n = renew()
+  print(local)
+  local.n += renew()
+  print(local)
+  local.part.v *= renew()
+  print(local)
+  const nested = () => {
+    local.part.v = renew()
+    local.part.v += renew()
+    return local.part.v
+  }
+  local.n = nested()
+  print(local)
+}
+
+fn parameters() {
+  let own = make(3)
+  own.n = own.renew()
+  print(own)
+  own.part.v += own.renew()
+  print(own)
+  own.change()
+  print(own)
+  fill(&own, replace)
+  print(own)
+}
+
+export async fn main() {
+  moduleState()
+  elements()
+  locals()
+  parameters()
+  shared.n = replaceShared()
+  print(shared)
+  shared.part.v += replaceShared()
+  print(shared)
+  print(tried(true))
+  print(state)
+  print(tried(false))
+  print(state)
+  state.n = await later()
+  print(state)
+  state.n += await later()
+  print(state)
+}

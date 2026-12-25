@@ -997,6 +997,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-ir-51 | 11.4 | On TypeScript, the last arm of a labeled `match` has no test when the arms name every variant |
 | CD-ir-52 | 10.2.8 | The wrap of a computed function value is a made function `cn_adapt<n>` that the wraps of one function type share; the value is read into a temporary |
 | CD-ir-53 | 10.2 | `for (const [i, x] of xs.entries())` over an array is a loop over `xs` with a counter |
+| CD-ir-62 | 11.4 | On TypeScript and Kotlin the value of `p.f = v` goes into a temporary when `v` may change the variable of `p` |
 
 ### toolchain/cli-and-projects.md
 

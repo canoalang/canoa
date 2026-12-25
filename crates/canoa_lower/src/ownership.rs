@@ -62,6 +62,7 @@ pub(crate) fn run(
         let mut plan = pass.plan;
         let sites = std::mem::take(&mut plan.sites);
         let warnings = std::mem::take(&mut plan.warnings);
+        let place_changes = std::mem::take(&mut plan.place_changes);
         let mut apply = Apply {
             plan,
             states: &states,
@@ -69,6 +70,7 @@ pub(crate) fn run(
             proved: &mut ir.proved_by_facts,
         };
         apply.block(body);
+        ir.place_changes.extend(place_changes);
         forwarded.extend(
             (apply.plan.forwards.into_iter())
                 .filter_map(|(local, place)| Some(((id, local), place?))),
@@ -162,6 +164,8 @@ struct Plan {
     /// The names of an entry of a map that are references in Rust (`LocalRepr::View`).
     borrowed: FxHashSet<LocalId>,
     sites: Vec<CopySite>,
+    /// [`FileIr::place_changes`].
+    place_changes: Vec<canoa_base::Span>,
     /// W2 (section 10.2).
     warnings: Vec<canoa_base::Diagnostic>,
 }
@@ -170,6 +174,7 @@ impl<'a> Pass<'a> {
     fn decide(&mut self, body: &Block) {
         let mut graph = Graph::new(body, self.locals, self.ir, self.table);
         let choices = std::mem::take(&mut graph.choices);
+        self.plan.place_changes = std::mem::take(&mut graph.place_changes);
         let copied: FxHashSet<LocalId> = choices
             .iter()
             .filter_map(|choice| match choice {

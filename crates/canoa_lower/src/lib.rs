@@ -530,7 +530,12 @@ mod source_tests {
             "{:?}",
             typed.diagnostics
         );
-        let facts = solve_facts(&[(FileId(10), &typed.local_facts)], FactsMode::Conservative);
+        let mode = if options.conservative_facts {
+            FactsMode::Conservative
+        } else {
+            FactsMode::Inferred
+        };
+        let facts = solve_facts(&[(FileId(10), &typed.local_facts)], mode);
         let view = facts.view(&typed.local_facts, &[]);
         lower(
             FileId(10),
@@ -1878,6 +1883,42 @@ mod source_tests {
                 }
             }
             assert_eq!(seen, [1, 1]);
+        }
+    }
+    /// Row 26: only a value that may change the variable of the place is held, and only where the target reads the
+    /// object before the value.
+    #[test]
+    fn a_value_that_may_replace_the_variable_of_its_place_is_held() {
+        let ir = from_source_options(
+            "type Rec = { n: int, k: int }; let state: Rec = { n: 1, k: 1 }; let other = 1; fn renew(): int { state = { n: 2, k: 2 }; return 7 }; fn count(): int { other += 1; return state.k }; export fn changed() { state.n = renew() }; export fn kept() { state.n = count() }; export fn main() { changed(); kept(); print(state.n) }",
+            &[],
+            &LowerOptions {
+                ownership: true,
+                conservative_facts: false,
+                ..plain_options()
+            },
+        );
+        for target in Target::ALL {
+            let legal = legalize(&ir, caps(target));
+            let held = |name: &str| {
+                let func = legal
+                    .items
+                    .iter()
+                    .find_map(|item| match &item.kind {
+                        canoa_ir::ItemKind::Fn(func)
+                            if func.name == canoa_ir::Name::User(name.into()) =>
+                        {
+                            Some(func)
+                        }
+                        _ => None,
+                    })
+                    .expect("a function");
+                (func.body.stmts.iter())
+                    .any(|statement| matches!(statement.kind, canoa_ir::StmtKind::Let { .. }))
+            };
+            let reads_first = matches!(target, Target::Ts | Target::Kotlin);
+            assert_eq!(held("changed"), reads_first, "{target:?}");
+            assert!(!held("kept"), "{target:?}");
         }
     }
     #[test]

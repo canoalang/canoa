@@ -1,0 +1,53 @@
+// A payload field of an enum value is assigned in place in a variable that a lambda changes (TYP3, VAL12).
+enum Shape {
+  Dot(n: int, label: string?),
+  Empty,
+}
+
+type Rec = { shape: Shape, n: int }
+
+fn whole() {
+  let shape: Shape = .Dot(1, null)
+  const renew = (n: int) => {
+    shape = .Dot(n, null)
+    return n + 1
+  }
+  if (shape is .Dot) {
+    shape.n = 5
+    shape.label = "a"
+    print(shape)
+  }
+  if (shape is .Dot) {
+    shape.n = renew(10)
+    print(shape)
+  }
+  if (shape is .Dot) {
+    shape.n += renew(20)
+    print(shape)
+  }
+  if (shape is .Dot) {
+    shape.label = `${renew(30)}`
+    print(shape)
+  }
+}
+
+fn field() {
+  let rec: Rec = { shape: .Dot(1, "r"), n: 1 }
+  const renew = (n: int) => {
+    rec = { shape: .Dot(n, "new"), n: n }
+    return n + 1
+  }
+  if (rec.shape is .Dot) {
+    rec.shape.n = renew(2)
+    print(rec)
+  }
+  if (rec.shape is .Dot) {
+    rec.shape.n -= renew(9)
+    print(rec)
+  }
+}
+
+export fn main() {
+  whole()
+  field()
+}

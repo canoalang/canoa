@@ -170,6 +170,7 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
                     decls: &ir.decls,
                     classes: &classes,
                     state_types: &state_types,
+                    place_changes: &ir.place_changes,
                     locals: &mut func.locals,
                     labels: Some(&mut func.labels),
                     loops: Vec::new(),
@@ -202,6 +203,7 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
                         decls: &ir.decls,
                         classes: &classes,
                         state_types: &state_types,
+                        place_changes: &ir.place_changes,
                         locals: &mut state.locals,
                         labels: None,
                         loops: Vec::new(),
@@ -225,6 +227,7 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
                         decls: &ir.decls,
                         classes: &classes,
                         state_types: &state_types,
+                        place_changes: &ir.place_changes,
                         locals: &mut state.locals,
                         labels: Some(&mut state.labels),
                         loops: Vec::new(),
@@ -272,6 +275,7 @@ struct Pass<'a> {
     labels: Option<&'a mut IdVec<LabelId, Name>>,
     loops: Vec<(Option<LabelId>, usize)>,
     block_depth: usize,
+    place_changes: &'a FxHashSet<Span>,
 }
 // A Rust labeled block or Swift switch requires an explicit loop jump target.
 fn block_jump(body: &Block, depth: usize, target: Target) -> bool {
@@ -457,6 +461,33 @@ fn scalar_arms<'a>(
         })
         .collect()
 }
+/// Whether the place is a part of a variable that other code can assign: module state, or a cell.
+pub(crate) fn in_variable(place: &Place) -> bool {
+    match (place.root, place.steps.as_slice()) {
+        (Root::State(_), steps) => !steps.is_empty(),
+        (Root::Local(_), steps) => matches!(steps, [Step::Cell, _, ..]),
+    }
+}
+
+/// Whether the value may run a function of the program or an initializer.
+fn runs_code(value: &Expr, types: &IdVec<TypeId, Type>) -> bool {
+    let mut runs = false;
+    canoa_ir::walk::each_part(value, &mut |part| {
+        runs |= match &part.kind {
+            ExprKind::Call(call) => {
+                !matches!(call.callee, Callee::Intrinsic(_))
+                    || (call.args.iter())
+                        .filter_map(Arg::as_value)
+                        .any(|value| matches!(types[value.ty], Type::Fn { .. }))
+            }
+            ExprKind::Use { place, .. } => matches!(place.root, Root::State(_)),
+            ExprKind::Await(_) | ExprKind::Foreign(_) | ExprKind::ToCanoa(_) => true,
+            _ => false,
+        };
+    });
+    runs
+}
+
 impl Pass<'_> {
     /// The store of a payload of the temporary that holds the operand of `try`: each path reads it once, so after
     /// the ownership pass the payload moves out (section 9.5).
@@ -743,6 +774,14 @@ impl Pass<'_> {
                 } => {
                     self.indices(place, &mut prefix);
                     self.whole_expr(value, &mut prefix);
+                    // Row 26: the object that the store changes is read after the value.
+                    if matches!(self.target, Target::Ts | Target::Kotlin)
+                        && in_variable(place)
+                        && (!self.ownership || self.place_changes.contains(&span(statement.origin)))
+                        && runs_code(value, self.types)
+                    {
+                        *value = self.capture_value(value.clone(), &mut prefix);
+                    }
                     if place
                         .steps
                         .iter()
@@ -1130,7 +1169,9 @@ impl Pass<'_> {
         };
         for step in &place.steps {
             ty = match (step, &self.types[ty]) {
-                (Step::Unwrap { .. }, Type::Optional(inner)) => *inner,
+                (Step::Cell, Type::Cell(inner)) | (Step::Unwrap { .. }, Type::Optional(inner)) => {
+                    *inner
+                }
                 (Step::Index { .. }, Type::Array(inner))
                 | (Step::Entry { .. }, Type::Map(_, inner)) => *inner,
                 (Step::Index { .. }, Type::Bytes) => canoa_ir::byte_type(self.types),

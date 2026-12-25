@@ -267,6 +267,9 @@ pub struct FileIr {
     /// The spans of the uses of module state or of a shared variable that stand for a tested name, after a call that
     /// ends the proof: by the facts of step 4, nothing changes the place between (V5).
     pub proved_by_facts: FxHashSet<Span>,
+    /// The spans of the assignments whose value may change the variable of the place, by the facts of step 4 (row 26 of
+    /// `legalize`).
+    pub place_changes: FxHashSet<Span>,
     /// W1 and W2 of VAL13 and the lints and hints of VAL9 (TOOL2). Never an error.
     pub warnings: Vec<Diagnostic>,
     /// The target that `legalize` prepared this IR for; `None` after step 5.

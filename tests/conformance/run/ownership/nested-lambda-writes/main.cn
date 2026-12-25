@@ -1,0 +1,77 @@
+// A function value inside another one changes a shared variable while a name or a parameter still reads it (VAL12, point 3).
+type Rec = { xs: string[], n: int }
+
+let state: Rec = { xs: ["a"], n: 1 }
+let other: Rec = { xs: ["o"], n: 2 }
+
+impl Rec {
+  fn with(self, run: () => int): string {
+    const first = run()
+    return `${first} ${self.xs}`
+  }
+}
+
+fn call(run: () => int): int {
+  return run()
+}
+
+fn callMaybe(run: (() => int)?): int {
+  return run?.() ?? 0
+}
+
+fn apply<T>(value: T, run: (value: T) => T): T {
+  return run(value)
+}
+
+fn renew(&r: Rec, n: int) {
+  r.xs = ["new"]
+  r.n = n
+}
+
+export fn main() {
+  print(state.with(() => call(() => {
+    renew(&state, 3)
+    return 1
+  })))
+  print(state.with(() => {
+    print(other.with(() => {
+      state.xs.push("b")
+      return 5
+    }))
+    return 2
+  }))
+
+  const viewed = state.xs
+  const direct = () => call(() => {
+    state.xs.push("c")
+    return 3
+  })
+  print(direct())
+  print(viewed)
+
+  const again = state.xs
+  const optional = () => callMaybe(() => {
+    state.xs.push("d")
+    return 4
+  })
+  print(optional())
+  print(again)
+
+  const passed = state.xs
+  const change = () => {
+    state.xs.push("e")
+    return 5
+  }
+  const indirect = () => call(change)
+  print(indirect())
+  print(passed)
+
+  const kept = state.xs
+  const generic = () => apply(1, (x) => {
+    state.xs.push("f")
+    return x + 5
+  })
+  print(generic())
+  print(kept)
+  print(state)
+}

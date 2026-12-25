@@ -1377,7 +1377,7 @@ In the tables, `e`, `a` and `b` stand for printed expressions, `T` for a printed
 
 The value of an assignment is never used: Canoa assignments are statements.
 
-Where the place of an assignment with no operator has an `Index`, an `Entry` or an `Unwrap` step that is not proved and the value is not quiet, row 14 of `legalize` has already hoisted the value into a temporary, so the value runs before the check of the store (VAL12, point 2; `../toolchain/ir.md`, section 11.4, row 14): `xs[i] = f()` prints `const cn_t1: number = f();` then `xs[i] ?? cn_indexTrap(); xs[i] = cn_t1;`. The printer prints the statements that it gets.
+Where the place of an assignment with no operator has an `Index`, an `Entry` or an `Unwrap` step that is not proved and the value is not quiet, row 14 of `legalize` has already hoisted the value into a temporary, so the value runs before the check of the store (VAL12, point 2; `../toolchain/ir.md`, section 11.4, row 14): `xs[i] = f()` prints `const cn_t1: number = f();` then `xs[i] ?? cn_indexTrap(); xs[i] = cn_t1;`. The printer prints the statements that it gets. Row 26 does the same for `p.f = f()` where `f` may give the variable of `p` a new value.
 
 ### 7.3 `if` and `while`
 

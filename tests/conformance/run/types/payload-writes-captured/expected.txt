@@ -1,0 +1,6 @@
+Dot(5, "a")
+Dot(11, null)
+Dot(32, null)
+Dot(30, "31")
+{ shape: Dot(3, "new"), n: 2 }
+{ shape: Dot(-7, "new"), n: 9 }

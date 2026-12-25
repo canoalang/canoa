@@ -316,6 +316,9 @@ pub struct FileIr {
     /// The spans of the uses of module state or of a shared variable that stand for a tested name, after a call that
     /// ends the proof: by the facts of step 4, nothing changes the place between (V5).
     pub proved_by_facts: FxHashSet<Span>,
+    /// The spans of the assignments whose value may change the variable of the place, by the facts of step 4 (row 26 of
+    /// section 11.4).
+    pub place_changes: FxHashSet<Span>,
     /// W1 and W2 of VAL13 and the lints and hints of VAL9 (TOOL2). Never an error.
     pub warnings: Vec<Diagnostic>,
     /// The target that `legalize` prepared this IR for; `None` after step 5.
@@ -1994,7 +1997,7 @@ A `continue` in `body` reaches the test of `c` again, so the last row keeps the 
 | lowering | in each `Spawn`, on every target: the callee when it is a function value (`Callee::Value`), then each argument of the call, the receiver (argument 0) included, in the order of section 4.8. A literal (`ExprKind::Lit`) and a `FnRef` evaluate nothing (section 4.8), and a read of a temporary that another row made reads a value that no later code changes, so these stay in the call. Lowering first replaces each `Arg::Default` of the call, also of an `extern fn` or a `public` function: with `ParamDefault::lit` when it is set, which stays in the call; else with a call of `func`, which is hoisted after the written arguments. When a part that this row hoists lies in a guard, lowering first rewrites the `match` as rule 3 of the flush says (section 10.2.6). The body of a task reads a variable only when the task starts, so after this row it reads only literals, declared functions and temporaries that no code changes. The use of each temporary in the `Spawn` is a store (step 5 of section 9.2), and its initializer is a store of VAL4, which the ownership pass decides. The hidden arguments of TYP13 stay in the call | ASY1, ASY5; VAL4; VAL12 (5); `../language/execution.md`, sections 7.3 and 7.9 |
 | `legalize` | a `match` value, an exit inside an expression, `try` | rows 1, 2 and 6, and rows 3, 9 and 24 for a `match` value on Kotlin and Swift; section 11.4 |
 | `legalize` | the subject of a `match` that becomes a labeled block of `if` statements | rows 3, 9 and 24 |
-| `legalize` | the index and key expressions and the value of an assignment; the old value of a compound assignment | rows 4, 13 and 14 |
+| `legalize` | the index and key expressions and the value of an assignment; the old value of a compound assignment | rows 4, 13, 14 and 26 |
 | `legalize` | the field values of a record literal | row 5 |
 | `legalize` | the result of a call with stored-back `&` arguments, and the index and key expressions of their places | row 7 |
 | `legalize` | the index and key expressions of an `&` argument, and the later arguments that are not quiet | row 15 |
@@ -2651,7 +2654,7 @@ A conversion whose operand already has, on the target, the native type that the 
 
 ### 11.1 The table
 
-A cell says whether the printer of the target prints the form as it stands in the IR. "No" means that `legalize` rewrites the form for that target (section 11.4). Rows 1 to 15 are rows of TGT7; the numbers are those of this chapter. Rows 16 to 25 are the rows of other forms that TGT7 leaves to this section; the note of each row names the decision that it follows (CD-ir-27). Rows 13 to 15 come from the native orders of `../language/values-and-ownership.md`, section 5.2, and from measurements for this chapter.
+A cell says whether the printer of the target prints the form as it stands in the IR. "No" means that `legalize` rewrites the form for that target (section 11.4). Rows 1 to 15 are rows of TGT7; the numbers are those of this chapter. Rows 16 to 25 are the rows of other forms that TGT7 leaves to this section, and row 26 is a row of TGT7 again; the note of each row names the decision that it follows (CD-ir-27). Rows 13 to 15 come from the native orders of `../language/values-and-ownership.md`, section 5.2, and from measurements for this chapter.
 
 | Row | Form | TypeScript | Rust | Swift | Kotlin |
 | --- | --- | --- | --- | --- | --- |
@@ -2680,6 +2683,7 @@ A cell says whether the printer of the target prints the form as it stands in th
 | 23 | a later argument that reads a place overlapping an `&` argument or a `&self` receiver of the same call, or holds an `&` access of such a place | yes | no | yes | yes |
 | 24 | a guard in an arm whose pattern binds a name | no | yes | yes | no |
 | 25 | a `break` without a label in an arm of a `match` statement leaves the loop | yes | yes | no | yes |
+| 26 | the object that `p.f = v` changes read after the value | no | yes | yes | no |
 
 Notes on the rows:
 
@@ -2702,6 +2706,8 @@ Notes on the rows:
 - Row 24 follows SYN3 and SYN6: the bindings of a pattern belong to its guard, and a guard is any `bool` expression. Section 4.7 makes the bindings of an arm before its guard. TypeScript prints a `match` statement as an `if` chain (`../targets/typescript.md`, section 7.5; CD-ts-23). There a guard stands in the test of its arm and runs before the bindings of the arm exist. A guard that reads a binding then reads a name of the scope around the `match`. `tsc` 7.0.2 gives TS2304 ("Cannot find name 'w'") when no such name exists, and with a parameter `w` the output compiles and takes the wrong arm. A guard that changes the matched value then changes a binding that Canoa copies before the guard (`../language/values-and-ownership.md`, section 9.9). With `fn bump(&b: Box): bool`, which adds 10 to `b.n`, `match (b) { { n, tag } if (bump(&b)) => n, _ => 0 }` gives 1 in Canoa and on Swift, and 11 in the chain (R5-047). Kotlin declares no pattern name before a guard condition, so a Kotlin 2.2 guard condition also runs before the bindings: the same sample gives 11 with the guard condition and 1 with the labeled block (kotlinc 2.4.10). A printer does not put the binding expressions into the guard (TGT7). Rust and Swift make the bindings of a pattern before its guard (`if` in a Rust arm, `where` in a Swift `case`).
 
 - Row 25 follows TGT7: the printer makes no label. In Swift an unlabeled `break` in a `case` ends the `switch`, and the loop goes on. swiftc 6.4.2 compiled `for x in xs { switch x { case .a: n = n &+ 1; case .b: break; case .c: n = n &+ 100 } }` with no warning. Over `[.a, .b, .c, .a]` it gave 102, where Canoa gives 1. With `cn_l1: for` and `break cn_l1` it gave 1, with and without `-default-isolation MainActor`. A `continue` in a `case` continues the loop. An unlabeled `break` inside `cn_l1: do { ... }` leaves the loop when no `case` encloses the block, and ends the `switch` when a `case` does (102). TypeScript is yes because it prints a `match` as an `if` chain (`../targets/typescript.md`, CD-ts-23). rustc 1.100.1 (`match`), Kotlin 2.4.10 (`when`) and Node 26.14.0 (the `if` chain) leave the loop. All were measured for R5-064.
+
+- Row 26 is VAL12, point 2: the store comes after the value. JavaScript and the JVM evaluate `state` in `state.n = f()` first and keep the object. When `f` gives `state` a new value, the store goes into the old object and is lost (measured with Node 26.14.0 and Kotlin 2.4: `state` kept the 5 that `f` wrote, where Canoa gives 7). Rust evaluates the value first, and Swift starts the access after the value.
 
 - Row 8 on Swift follows ASY3. swiftc 6.4.2 rejects a native default that calls a `@MainActor` function on a `nonisolated` function and on a `nonisolated static` one ("main actor-isolated default value in a nonisolated context"). It also rejects one on a `nonisolated(nonsending)` function ("main actor-isolated default value in a caller isolation inheriting-isolated context"). It accepts the same default on a `@MainActor` function, and the same call written at the call (measured for R5-065, both isolation modes). The caller of such a function is `MainActor`, because a left-out argument is a call of the default function (`../language/types-and-checking.md`, section 16, point 1).
 
@@ -2737,6 +2743,7 @@ pub struct Caps {
     pub mut_reads_after: bool,           // row 23
     pub bound_guards: bool,              // row 24
     pub break_in_match_arm: bool,        // row 25
+    pub object_after_value: bool,        // row 26
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -2770,7 +2777,7 @@ pub static TS: Caps = Caps {
     store_check_after_value: false, mut_check_after_args: false, cell_reads_in_writes: true,
     copy_in_out: false, template_value: TemplateValue::All, append_forms: false, reads_operand_twice: false,
     code_after_never: true, unused_private_items: false, mut_reads_after: true,
-    bound_guards: false, break_in_match_arm: true,
+    bound_guards: false, break_in_match_arm: true, object_after_value: false,
 };
 
 pub static RUST: Caps = Caps {
@@ -2781,7 +2788,7 @@ pub static RUST: Caps = Caps {
     store_check_after_value: true, mut_check_after_args: false, cell_reads_in_writes: false,
     copy_in_out: false, template_value: TemplateValue::All, append_forms: true, reads_operand_twice: false,
     code_after_never: false, unused_private_items: true, mut_reads_after: false,
-    bound_guards: true, break_in_match_arm: true,
+    bound_guards: true, break_in_match_arm: true, object_after_value: true,
 };
 
 pub static SWIFT: Caps = Caps {
@@ -2792,7 +2799,7 @@ pub static SWIFT: Caps = Caps {
     store_check_after_value: false, mut_check_after_args: true, cell_reads_in_writes: true, copy_in_out: false,
     template_value: TemplateValue::StringAndIntHoles, append_forms: true, reads_operand_twice: false,
     code_after_never: false, unused_private_items: true, mut_reads_after: true,
-    bound_guards: true, break_in_match_arm: false,
+    bound_guards: true, break_in_match_arm: false, object_after_value: true,
 };
 
 pub static KOTLIN: Caps = Caps {
@@ -2803,7 +2810,7 @@ pub static KOTLIN: Caps = Caps {
     store_check_after_value: false, mut_check_after_args: false, cell_reads_in_writes: true,
     copy_in_out: false, template_value: TemplateValue::All, append_forms: true, reads_operand_twice: false,
     code_after_never: true, unused_private_items: true, mut_reads_after: true,
-    bound_guards: false, break_in_match_arm: true,
+    bound_guards: false, break_in_match_arm: true, object_after_value: false,
 };
 
 /// The row of a target.
@@ -2831,7 +2838,7 @@ A unit test asserts that `caps(t).target == t` for each target, and that each fi
 3. Rows 2 and 6: exits and `try` inside expressions.
 4. Row 1: `match` values.
 5. Rows 3, 9 and 24: `match` statements. A `match` value that one of these rows rewrites is first hoisted by the rule of row 1. On TypeScript, step 4 has already hoisted every `match` value. Then row 25 rewrites a `break` without a label in an arm of a `match` statement.
-6. Rows 13, 4, 14, 5, 15, 23 and 16, in this order: the native orders.
+6. Rows 13, 4, 14, 26, 5, 15, 23 and 16, in this order: the native orders.
 7. Row 7: `&` parameters.
 8. Rows 19 and 18: append forms, builders and template values.
 9. Row 20 and the scratch locals of section 9.4.
@@ -3159,6 +3166,20 @@ const cn_t1: int = f()
 xs[i] = cn_t1
 ```
 
+#### Row 26: the object that a store changes
+
+Targets: TypeScript, Kotlin.
+
+Rule: when the place of an `Assign` is a part of a variable that other code can assign (a `State` root with a step, or a step after the `Cell` of a local), and the value may change that variable, hoist the value (section 9.2). The value may change it when it runs a function, a function value or an initializer that may write the variable by the facts of step 4 (MOD7). The ownership pass writes the spans of these assignments into `FileIr::place_changes`; without the pass, each value that runs code of the program is hoisted. A place with an `Index` or an `Unwrap` step has its value in a temporary already. No other name of the variable needs the rule: an `&` parameter whose variable the callee can reach by its name goes in and out through a copy (VAL6). (CD-ir-62)
+
+```text
+// before (`renew` assigns `state`)
+state.n = renew()
+// after
+const cn_t1: int = renew()
+state.n = cn_t1
+```
+
 #### Row 15: the checks of an `&` argument
 
 Targets: TypeScript, Rust, Kotlin.
@@ -3355,6 +3376,7 @@ The validator checks these conditions after `legalize` (section 13, V14). A unit
 | 23 | no argument after an `Arg::Mut` holds an `&` access of a place that overlaps its place; no argument after an `&` argument, a `&self` receiver of an intrinsic or a `&self` receiver with an `Index`, `Entry` or `Unwrap` step reads a place that overlaps its place |
 | 24 | no arm of a `Match` has both a guard and a pattern that binds a name |
 | 25 | no `Break(None)` at any depth of an arm of a `Match` statement that stands inside the loop that the `break` leaves |
+| 26 | no `Assign` to a part of a variable whose value may change the variable |
 
 ## 12. Printers
 
@@ -3728,6 +3750,7 @@ export fn sell(&items: Item[], read at: int?, read k: int): string {
 | CD-ir-51 | On TypeScript, the last arm of a `match` that became a labeled block has no test when the arms name every variant of the enum; the test is always true there; V5 proves the variant by the exclusion of the others. | 11.4 |
 | CD-ir-52 | The wrap of a computed function value is a made function `cn_adapt<n>` that takes the parameters of the value and then the value; the wraps of one function type share it. The value is read into a temporary where it stands, also when it is a `const`, as the captures of a lambda value are. | 10.2.8 |
 | CD-ir-53 | `for (const [i, x] of xs.entries())` over an array is a `ForEach` over `xs` with a counter, on every target. The list of pairs copied every element. The loop reads `xs` one time, before the first round, as a call of `entries()` does. | 10.2 |
+| CD-ir-62 | On TypeScript and Kotlin the value of `p.f = v` goes into a temporary when `v` may change the variable of `p` by the facts of step 4. Every other assignment keeps its value in place. | 11.4 |
 
 ### 15.2 Problems in the decisions
 
