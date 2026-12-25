@@ -38,4 +38,6 @@ export fn main() {
   print(to(3, (a) => run({ f: (b) => b + to(b, (c) => run({ f: (d) => c + d, x: a })), x: a })))
   print(to("k", (a) => Map([[a, run({ f: (b) => a + b, x: "v" })]])).get("k") ?? "none")
   print(`${choose(.Left)} ${choose(.Right)} ${optional(true)} ${optional(false)}`)
+  print(run({ x: 2, f: (a) => a + run({ x: a, f: (b) => b * b }) }))
+  print(many({ x: 1, fs: [(a) => a + run({ x: a, f: (b) => b + a })] }))
 }

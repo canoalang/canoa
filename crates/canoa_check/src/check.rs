@@ -1101,6 +1101,7 @@ impl<'a> Checker<'a> {
             diagnostics: self.diagnostics,
             adapted: None,
         };
+        keep_used_types(&mut result, error);
         result.diagnostics.extend(crate::warnings::module(
             self.file, self.hir, self.sigs, &result,
         ));
@@ -1110,6 +1111,77 @@ impl<'a> Checker<'a> {
         result
     }
 }
+
+/// Drops the types other than `error` that no node names, such as a shape with an unknown part from the first walk of an argument.
+/// The order of the other types stays, so a type comes after its parts.
+fn keep_used_types(types: &mut FileTypes, error: TypeId) {
+    let mut used = vec![false; types.types.len()];
+    used[error.index()] = true;
+    each_type(types, |id| used[id.index()] = true);
+    for index in (0..used.len()).rev() {
+        if used[index] {
+            each_part(&mut types.types[TypeId::new(index)], |part| {
+                used[part.index()] = true;
+            });
+        }
+    }
+    let mut ids = vec![TypeId::new(0); used.len()];
+    let mut kept = IdVec::new();
+    for (index, data) in types.types.iter_mut().enumerate() {
+        if used[index] {
+            each_part(data, |part| *part = ids[part.index()]);
+            ids[index] = kept.push(std::mem::replace(data, TypeData::Error));
+        }
+    }
+    types.types = kept;
+    each_type(types, |id| *id = ids[id.index()]);
+}
+
+/// Every type that a node of the file names.
+fn each_type(types: &mut FileTypes, mut visit: impl FnMut(&mut TypeId)) {
+    types.items.iter_mut().for_each(&mut visit);
+    for body in types.bodies.iter_mut() {
+        body.exprs.iter_mut().for_each(&mut visit);
+        body.uncoerced.iter_mut().for_each(&mut visit);
+        body.pats.iter_mut().for_each(&mut visit);
+        body.locals.iter_mut().for_each(&mut visit);
+        body.match_subjects.values_mut().for_each(&mut visit);
+        body.type_args.values_mut().flatten().for_each(&mut visit);
+        let chains = body.chains.iter_mut().flatten();
+        chains.for_each(|chain| visit(&mut chain.inner));
+    }
+}
+
+fn each_part(data: &mut TypeData, mut visit: impl FnMut(&mut TypeId)) {
+    match data {
+        TypeData::Optional(part) | TypeData::Array(part) | TypeData::Set(part) => visit(part),
+        TypeData::Map(key, value) => {
+            visit(key);
+            visit(value);
+        }
+        TypeData::Tuple(parts) | TypeData::Named(_, parts) => parts.iter_mut().for_each(visit),
+        TypeData::Shape(fields) => fields.iter_mut().for_each(|(_, part)| visit(part)),
+        TypeData::Fn { params, result, .. } => {
+            params.iter_mut().for_each(&mut visit);
+            visit(result);
+        }
+        TypeData::Error
+        | TypeData::Never
+        | TypeData::Void
+        | TypeData::Bool
+        | TypeData::Int
+        | TypeData::Float
+        | TypeData::Fixed(_)
+        | TypeData::Char
+        | TypeData::String
+        | TypeData::Bytes
+        | TypeData::TextWriter
+        | TypeData::Range
+        | TypeData::Param(_)
+        | TypeData::Foreign => {}
+    }
+}
+
 fn empty_body(body: &Body, error: TypeId) -> BodyTypes {
     let count = body.exprs.len();
     let mut blocks = IdVec::new();
@@ -2469,12 +2541,14 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             _ => Vec::new(),
         }
     }
-    /// A `@called` argument that chooses between functions, none of them a lambda that needs a context.
+    /// A `@called` argument that chooses between functions, none of them a lambda.
     fn chosen_callback(&self, id: ExprId) -> bool {
         let choices = self.choices(id);
         self.called.contains(&id)
             && !choices.is_empty()
-            && !choices.iter().any(|&id| self.joins_context(id))
+            && !choices.iter().any(|&id| {
+                matches!(self.body.exprs[id], Expr::Lambda { .. }) || self.joins_context(id)
+            })
     }
     /// The lambdas of a choice give the result that the function type of the call leaves open.
     fn chosen_result(&mut self, id: ExprId, ty: TypeId) -> TypeId {
@@ -2535,8 +2609,12 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         ty
     }
     /// A function value that takes only the leading parameters of the expected function type
-    /// (types 5.1, rule 3); the call passes just those.
+    /// (types 5.1, rule 3); the call passes just those. A named function also fits the optional type (rule 2 after it).
     fn shorter_function_value(&self, id: ExprId, ty: TypeId, want: TypeId) -> bool {
+        let want = match self.table.values[want] {
+            TypeData::Optional(inner) if matches!(self.out.res[id], Some(Res::Def(_))) => inner,
+            _ => want,
+        };
         let (
             TypeData::Fn {
                 params,
@@ -6152,12 +6230,20 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         matches!(&self.body.exprs[id], Expr::Call { callee, args, type_args, .. }
             if args.is_empty() && type_args.is_empty() && self.prelude_name(*callee, &["Map", "Set"]))
     }
-    /// A leading-dot form, a lambda or an empty collection, whose type comes from what stands beside
-    /// it (types 5.3).
+    /// A leading-dot form, a lambda with a parameter without a type, a named generic function or an empty
+    /// collection, whose type comes from what stands beside it (types 1.1 and 5.3).
     fn joins_context(&self, id: ExprId) -> bool {
         match self.body.exprs[id] {
             _ if self.empty_collection(id) => true,
-            Expr::Variant(_) | Expr::Lambda { .. } => true,
+            Expr::Variant(_) => true,
+            Expr::Lambda {
+                ref param_types, ..
+            } => match self.body.adapters.get(&id) {
+                Some((function, _)) => {
+                    !crate::resolve::parameters(&self.sigs.defs[function].kind).is_empty()
+                }
+                None => param_types.iter().any(Option::is_none),
+            },
             Expr::Call { callee, .. } => matches!(self.body.exprs[callee], Expr::Variant(_)),
             _ => false,
         }
