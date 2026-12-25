@@ -6148,7 +6148,12 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                                 "A rest spread must be the last argument.",
                             );
                         }
-                        self.value(*v, rest_array);
+                        // An unknown element type hides the error that the inference found in the spread.
+                        if !checked_arguments.contains_key(v)
+                            || !rest_array.is_some_and(|array| self.holds_error(array))
+                        {
+                            self.value(*v, rest_array);
+                        }
                     }
                     Arg::Mut(v) => {
                         self.value(*v, rest_elem);

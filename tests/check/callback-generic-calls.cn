@@ -52,4 +52,13 @@ export fn main() {
   xs.sortBy(same((x) => Map([[x, x]]))) //~ constraint-not-met
   print(r.mapErr(same((e) => print(e)))) //~ type-mismatch
   print(own(xs, same((x) => x))) //~ cannot-infer
+
+  // An element of a spread keeps its own error when nothing else gives the type parameter.
+  print(xs.map(many(...[made()]))) //~ cannot-infer
+  print(xs.map(many(...[same]))) //~ generic-value-no-type
+  print(xs.map(many(...[null]))) //~ null-no-type
+  print(many(...[never()])) //~ cannot-infer
+  print(many(...[[]])) //~ empty-array-no-type
+  const n: int = many(...[never()])
+  print(n)
 }
