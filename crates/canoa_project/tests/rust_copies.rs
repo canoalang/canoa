@@ -185,3 +185,20 @@ fn the_one_pass_reader_leaves_deep_texts() {
     has(&text, "cn_rt::json_deep_codec(cn_jsonq");
     has(&text, "cn_rt::json_codec(cn_jsonq");
 }
+
+/// The functions of the type that a generic function takes are made one time in a thread, not at each call.
+#[test]
+fn a_codec_of_a_generic_function_is_made_once() {
+    let text = rust(
+        "import * as json from \"std:json\"\nfn read<T extends Json>(text: string): Result<T, json.JsonError> { return json.decode<T>(text) }\nexport fn use(text: string): bool { return read<int[]>(text) is .Ok }\n",
+    );
+    assert_eq!(
+        text.matches("{ static cn_fn: &'static ").count(),
+        2,
+        "{text}"
+    );
+    has(
+        &text,
+        "read::<::std::vec::Vec<i64>>(text, { ::std::thread_local!",
+    );
+}

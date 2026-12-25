@@ -129,7 +129,11 @@ impl Function<'_, '_> {
             .codec_values(&scope, type_params, type_args, origin);
         codecs
             .into_iter()
-            .map(|codec| i::Arg::Value(self.temp(codec, out)))
+            .map(|codec| {
+                // A function of the module needs no name of its own at each call.
+                let fixed = matches!(&codec.kind, i::ExprKind::FnRef(_, held) if held.is_empty());
+                i::Arg::Value(if fixed { codec } else { self.temp(codec, out) })
+            })
             .collect()
     }
 }

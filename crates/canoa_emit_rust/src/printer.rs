@@ -5475,6 +5475,31 @@ impl<'a> Body<'a> {
         }
     }
 
+    /// A function of the module that a generic function takes: the thread makes its function value at the first call
+    /// and keeps it, so a call allocates nothing.
+    fn kept_function(&self, w: &mut CodeWriter, value: &Expr, formal: TypeId) -> bool {
+        let ExprKind::FnRef(item, captures) = &value.kind else {
+            return false;
+        };
+        if !captures.is_empty()
+            || !self.head(*item).type_params.is_empty()
+            || contains_parameter(self.m.ir, value.ty)
+        {
+            return false;
+        }
+        let ty = if self.other_form(formal, value.ty) {
+            self.generic_views(formal, value.ty).2
+        } else {
+            self.type_text(value.ty, false)
+        };
+        w.text(&format!(
+            "{{ ::std::thread_local! {{ static cn_fn: &'static {ty} = ::std::boxed::Box::leak(::std::boxed::Box::new("
+        ));
+        self.generic_argument(w, value, formal, &[], Want::Owned);
+        w.text(")); } cn_fn.with(|cn_f| *cn_f) }");
+        true
+    }
+
     fn generic_argument(
         &self,
         w: &mut CodeWriter,
@@ -5483,6 +5508,9 @@ impl<'a> Body<'a> {
         bindings: &[TypeId],
         want: Want,
     ) {
+        if want == Want::View && self.kept_function(w, value, formal) {
+            return;
+        }
         match self.ty(formal) {
             Type::Param(index) => {
                 let bound = bindings[*index as usize];
