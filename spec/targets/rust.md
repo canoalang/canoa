@@ -270,7 +270,7 @@ A Rust `let` binding, a parameter or a pattern cannot have the name of a `const`
 
 1. A top-level `const` or `let` `x` has the Rust name `UPPER_SNAKE(x)`, in every visibility (CD-rust-3). `limit` gives `LIMIT`.
 2. A module never imports a `const` or a `static` of another module with `use`. A use prints the full path: `crate::canoa::config::LIMIT`, `cn_rt::state(&crate::canoa::config::COUNT)`.
-3. A local, a parameter or a pattern name that is equal to the Rust name of a top-level binding of its own module is an error in a build unit with the Rust target: "`<name>` has the Rust name of the top-level binding `<x>`; rename one of them." (CD-rust-3)
+3. A local, a parameter or a pattern name that is equal to the Rust name of a top-level binding of its own module is an error in a build unit with the Rust target: "`<name>` has the Rust name of the top-level binding `<x>`; rename one of them." (CD-rust-3) The names of a top-level pattern are bindings and no locals, so `const [AA, BB] = pair` is legal.
 
 The made names of a lazy cell (`cn_cell_<x>`, `cn_get_<x>`, section 5.7) hold the Canoa spelling of `x`.
 

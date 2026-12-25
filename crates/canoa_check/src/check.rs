@@ -646,10 +646,14 @@ impl<'a> Checker<'a> {
         for (body, content) in hir.bodies.iter() {
             for (id, local) in content.locals.iter() {
                 let name = hir.names.name(local.name);
-                if let Some(binding) = state.get(name) {
+                let span = hir.index.bodies[body].locals[id];
+                // The names of a top-level pattern are bindings: no printed code has a local for them.
+                if let Some(binding) = state.get(name)
+                    && !bindings.iter().any(|&item| hir.index.items[item] == span)
+                {
                     self.diagnostics.push(crate::diag::diag(
                         "rust-local-name",
-                        hir.index.bodies[body].locals[id],
+                        span,
                         format!(
                             "`{name}` has the Rust name of the top-level binding `{binding}`; rename one of them."
                         ),
