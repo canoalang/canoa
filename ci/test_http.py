@@ -199,8 +199,15 @@ def check_serve(binary, root):
         # A client that leaves does not stop its handler or the server.
         with socket.create_connection(('127.0.0.1', port)) as gone:
             gone.sendall(b'GET /slow HTTP/1.1\r\nhost: a\r\n\r\n')
-        time.sleep(0.5)
-        assert call(port, 'GET', '/count')[::2] == (200, '22')
+        # Its request counts too: 10 before, 10 slow ones, this one, and each look at the count. A loaded machine takes a while.
+        for looks in range(1, 101):
+            counted = call(port, 'GET', '/count')[::2]
+            if counted == (200, str(21 + looks)):
+                break
+            assert counted == (200, str(20 + looks)), (looks, counted)
+            time.sleep(0.1)
+        else:
+            raise AssertionError('the request of the client that left never ran')
         check_limits(port, server.pid)
         assert server.poll() is None, 'the server ended'
     finally:
