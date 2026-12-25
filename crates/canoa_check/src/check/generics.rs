@@ -855,10 +855,10 @@ impl BodyCheck<'_, '_> {
                     continue;
                 }
                 let actual = self.value(value, None);
-                let actual = if matches!(self.table.values[actual], TypeData::Error) {
-                    actual
-                } else {
-                    self.out.uncoerced[value]
+                // On a replay, `actual` can be the error of the last check against the parameter, which this walk repeats.
+                let actual = match self.table.values[self.out.uncoerced[value]] {
+                    TypeData::Void => actual,
+                    _ => self.out.uncoerced[value],
                 };
                 checked_arguments.insert(value, actual);
                 if self.is_foreign(actual) {
@@ -1327,6 +1327,15 @@ mod tests {
     #[test]
     fn a_generic_call_keeps_the_error_of_an_argument_on_each_walk() {
         for (source, name) in [
+            // The type of `p` arrives after the first walk of the call.
+            (
+                "type P = { x: int }; fn both<T>(a: T, b: [int, [T, T]]): int { return 1 }; export fn main() { const p: P = { x: 1 }; print(both(p, [6, [p, p]])) }",
+                "type-mismatch",
+            ),
+            (
+                "enum E { A, B(x: int) }; fn both<T>(a: T, b: T[]): int { return 1 }; export fn main() { const e: E = .A; print(both(e, true)) }",
+                "type-mismatch",
+            ),
             (
                 "fn maybe<T>(f: () => T?): int { return 1 }; export fn main() { print(maybe(() => null)) }",
                 "null-no-type",
