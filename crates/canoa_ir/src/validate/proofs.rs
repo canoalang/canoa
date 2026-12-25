@@ -87,7 +87,8 @@ struct Proofs<'a> {
     locals: &'a IdVec<LocalId, Local>,
     roots: FxHashMap<Root, Path>,
     fields: FxHashMap<(Path, Part), Path>,
-    equivalents: Vec<(Path, Path, Path)>,
+    /// The equal pairs of paths with their token, by the root of each end.
+    equivalents: FxHashMap<Root, Vec<(Path, Path, Path)>>,
     nodes: Vec<Node>,
     present: Vec<Version>,
     values: Vec<Value>,
@@ -111,7 +112,7 @@ impl<'a> Proofs<'a> {
             locals,
             roots: FxHashMap::default(),
             fields: FxHashMap::default(),
-            equivalents: Vec::new(),
+            equivalents: FxHashMap::default(),
             nodes: Vec::new(),
             present: Vec::new(),
             values: vec![
@@ -250,20 +251,38 @@ impl<'a> Proofs<'a> {
         }
     }
     fn equivalence(&mut self, dest: Path, source: Path) {
-        if self.suffix(source, dest).is_some()
-            || self.suffix(dest, source).is_some()
-            || self
-                .equivalents
-                .iter()
-                .any(|&(a, b, _)| a == dest && b == source)
+        if self.within(source, dest)
+            || self.within(dest, source)
+            || (self.fields).contains_key(&(dest, Part::Equivalent(source)))
         {
             return;
         }
+        self.pair(dest, source);
+    }
+    fn pair(&mut self, dest: Path, source: Path) -> Path {
         let token = self.member(dest, Part::Equivalent(source));
         self.nodes[token].shared = [dest, source]
             .into_iter()
             .any(|path| self.nodes[path].shared);
-        self.equivalents.push((dest, source, token));
+        let (a, b) = (self.nodes[dest].root, self.nodes[source].root);
+        for root in std::iter::once(a).chain((b != a).then_some(b)) {
+            let pairs = self.equivalents.entry(root).or_default();
+            pairs.push((dest, source, token));
+        }
+        token
+    }
+    /// The equal pairs with an end under the root of `path`.
+    fn pairs(&self, path: Path) -> &[(Path, Path, Path)] {
+        let pairs = self.equivalents.get(&self.nodes[path].root);
+        pairs.map_or(&[], Vec::as_slice)
+    }
+    fn within(&self, path: Path, ancestor: Path) -> bool {
+        // A part has a higher number than the path that it is a part of.
+        let mut at = Some(path);
+        while let Some(path) = at.filter(|&path| path > ancestor) {
+            at = self.nodes[path].parent;
+        }
+        at == Some(ancestor)
     }
     fn suffix(&self, mut path: Path, ancestor: Path) -> Option<Vec<Part>> {
         let mut suffix = Vec::new();
@@ -279,12 +298,12 @@ impl<'a> Proofs<'a> {
         if keep_root {
             paths.retain(|child| *child != path);
         }
-        paths.extend(self.equivalents.iter().filter_map(|&(a, b, token)| {
+        paths.extend(self.pairs(path).iter().filter_map(|&(a, b, token)| {
             [a, b]
                 .into_iter()
                 .any(|endpoint| {
-                    (self.suffix(endpoint, path).is_some() && (endpoint != path || !keep_root))
-                        || self.suffix(path, endpoint).is_some()
+                    (self.within(endpoint, path) && (endpoint != path || !keep_root))
+                        || self.within(path, endpoint)
                 })
                 .then_some(token)
         }));
@@ -296,7 +315,8 @@ impl<'a> Proofs<'a> {
         let mut at = 0;
         while at < paths.len() {
             let (path, proof) = paths[at];
-            for (a, b, token) in self.equivalents.clone() {
+            for pair in 0..self.pairs(path).len() {
+                let (a, b, token) = self.pairs(path)[pair];
                 if self.present[token] == UNKNOWN {
                     continue;
                 }
@@ -660,12 +680,7 @@ impl<'a> Proofs<'a> {
     }
     /// The equivalence of `dest` and `source` holds from here on.
     fn connect(&mut self, dest: Path, source: Path) {
-        let tokens: Vec<_> = self
-            .equivalents
-            .iter()
-            .filter_map(|&(a, b, token)| (a == dest && b == source).then_some(token))
-            .collect();
-        for token in tokens {
+        if let Some(&token) = self.fields.get(&(dest, Part::Equivalent(source))) {
             self.set(token, PRESENT);
         }
     }
@@ -675,12 +690,9 @@ impl<'a> Proofs<'a> {
             .copied()
             .filter(|path| {
                 Some(self.nodes[*path].root) != exempt
-                    || self.equivalents.iter().any(|&(a, b, token)| {
-                        token == *path
-                            && [a, b]
-                                .into_iter()
-                                .any(|endpoint| Some(self.nodes[endpoint].root) != exempt)
-                    })
+                    // The token of a pair stands under its first end.
+                    || matches!(self.nodes[*path].field, Some(Part::Equivalent(source))
+                        if Some(self.nodes[source].root) != exempt)
             })
             .collect()
     }
@@ -1720,7 +1732,7 @@ mod tests {
     #[should_panic(expected = "V5")]
     fn loop_backedge_invalidates_deferred_snapshot_equivalence() {
         snapshot_case(|proofs, source, dest, value| {
-            let token = proofs.equivalents[0].2;
+            let token = proofs.pairs(source)[0].2;
             let phi = proofs.value(&[PRESENT]);
             proofs.set(token, phi);
             proofs.establish(dest, Some(Part::Variant(0)));
@@ -1732,7 +1744,7 @@ mod tests {
     #[test]
     fn calls_break_shared_snapshot_equivalence() {
         snapshot_case(|proofs, source, dest, _| {
-            let token = proofs.equivalents[0].2;
+            let token = proofs.pairs(source)[0].2;
             proofs.set(token, UNKNOWN);
             proofs.nodes[token].shared = true;
             proofs.set(token, PRESENT);
@@ -1747,11 +1759,9 @@ mod tests {
         snapshot_case(|proofs, source, dest, _| {
             let source_child = proofs.field(source, 0);
             let dest_child = proofs.field(dest, 0);
-            let token = proofs.member(source, Part::Equivalent(dest_child));
-            proofs.equivalents.push((source, dest_child, token));
+            let token = proofs.pair(source, dest_child);
             proofs.set(token, PRESENT);
-            let token = proofs.member(dest, Part::Equivalent(source_child));
-            proofs.equivalents.push((dest, source_child, token));
+            let token = proofs.pair(dest, source_child);
             proofs.set(token, PRESENT);
             let before = proofs.nodes.len();
             let paths = proofs.equivalent_paths(source);
