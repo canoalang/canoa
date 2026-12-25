@@ -102,7 +102,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | [language/tour.md](language/tour.md#21-chapter-decisions) | `CD-tour-n` | 4 |
 | [language/grammar.md](language/grammar.md#13-chapter-decisions) | `CD-grammar-n` | 52 |
 | [language/types-and-checking.md](language/types-and-checking.md#18-chapter-decisions) | `CD-types-n` | 86 |
-| [language/values-and-ownership.md](language/values-and-ownership.md#16-chapter-decisions) | `CD-ownership-n` | 47 |
+| [language/values-and-ownership.md](language/values-and-ownership.md#16-chapter-decisions) | `CD-ownership-n` | 48 |
 | [language/numbers-and-text.md](language/numbers-and-text.md#15-chapter-decisions) | `CD-numtext-n` | 39 |
 | [language/execution.md](language/execution.md#11-chapter-decisions) | `CD-execution-n` | 64 |
 | [language/interop.md](language/interop.md#15-chapter-decisions) | `CD-interop-n` | 52 |
@@ -119,7 +119,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | [toolchain/editors-and-lsp.md](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems) | `CD-editors-n` | 61 |
 | [toolchain/npm-and-vite.md](toolchain/npm-and-vite.md#14-chapter-decisions) | `CD-npm-n` | 48 |
 | [toolchain/testing.md](toolchain/testing.md#16-chapter-decisions) | `CD-testing-n` | 58 |
-| Total | | 988 |
+| Total | | 989 |
 
 ### language/tour.md
 
@@ -286,7 +286,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 ### language/values-and-ownership.md
 
-47 chapter decisions, `CD-ownership-n`. Full rules: [language/values-and-ownership.md, "16. Chapter decisions"](language/values-and-ownership.md#16-chapter-decisions).
+48 chapter decisions, `CD-ownership-n`. Full rules: [language/values-and-ownership.md, "16. Chapter decisions"](language/values-and-ownership.md#16-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -337,6 +337,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-ownership-45 | 10 | W2 and `filter-length` are given for the files of the root package only |
 | CD-ownership-46 | 9.14 | A view of a text or a list that goes to a read-only parameter of a type parameter, and a value that becomes a new optional there, is a copy with the reason `boundary` on Rust only |
 | CD-ownership-47 | 6.3 | A use of a lazy cell, or an access that may trap, stays where a temporary was when the program can see that the pass moves it ... |
+| CD-ownership-48 | 9.12 | Copy in, copy out of a place below a payload field takes the whole enum value ... |
 
 ### language/numbers-and-text.md
 

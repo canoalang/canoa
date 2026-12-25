@@ -629,7 +629,10 @@ impl BodyCheck<'_, '_> {
     fn shared_root(&self, place: ExprId) -> Option<Res> {
         let mut at = place;
         loop {
-            if let Some(Res::Def(def)) = self.out.res[at] {
+            // The call of a map entry, `m.get(k)!`, resolves to the method.
+            if !matches!(self.body.exprs[at], Expr::Call { .. })
+                && let Some(Res::Def(def)) = self.out.res[at]
+            {
                 return Some(Res::Def(def));
             }
             at = match self.body.exprs[at] {

@@ -1,0 +1,70 @@
+// Copy in, copy out of a place below a payload field takes the whole enum value: the callee can give the variable
+// another variant, and the field is then no place to store back (VAL6; values-and-ownership.md, section 9.12, point 2).
+enum Shape { Dot(n: int, items: int[], m: Map<string, int[]>, opt: int[]?), Line(a: string), Empty }
+type Rec = { shape: Shape, opt: Shape?, n: int }
+let shape: Shape = .Dot(1, [3, 1, 2], Map([["a", [5, 4]]]), [7])
+let rec: Rec = { shape: .Dot(1, [3, 1, 2], Map([["a", [5, 4]]]), [7]), opt: .Dot(1, [3, 1, 2], Map([["a", [5, 4]]]), [7]), n: 2 }
+fn turn(x: int): int { shape = .Line("x"); rec = { shape: .Empty, opt: null, n: 9 }; return x }
+fn add(&xs: int[], n: int): int { turn(1); xs.push(n); return xs.length }
+fn bump(&x: int) { turn(1); x += 1 }
+fn reset() { shape = .Dot(1, [3, 1, 2], Map([["a", [5, 4]]]), [7]); rec = { shape: shape, opt: shape, n: 2 } }
+fn early(): int {
+  if (shape is .Dot) { for (&x of shape.items) { x += 10; turn(1); if (x > 10) { return x } } }
+  return 0
+}
+export fn main() {
+  if (shape is .Dot) { bump(&shape.n) }
+  print(shape); reset()
+  if (shape is .Dot) { bump(&shape.items[1]) }
+  print(shape); reset()
+  if (shape is .Dot) { print(add(&shape.items, 8)) }
+  print(shape); reset()
+  if (shape is .Dot) { print(add(&shape.m.get("a")!, 8)) }
+  print(shape); reset()
+  if (shape is .Dot && shape.opt != null) { print(add(&shape.opt, 8)) }
+  print(shape); reset()
+  if (shape is .Dot) { shape.items.sortBy((x) => turn(x)) }
+  print(shape); reset()
+  if (shape is .Dot) { shape.items.sort((a, b) => turn(a) - b) }
+  print(shape); reset()
+  if (shape is .Dot) { shape.m.get("a")!.sortBy((x) => turn(x)) }
+  print(shape); reset()
+  if (shape is .Dot) { for (&x of shape.items) { x += turn(1); if (x == 2) { break } } }
+  print(shape); reset()
+  if (shape is .Dot) { for (&x of shape.m.get("a")!) { x += turn(1) } }
+  print(shape); reset()
+  print(early())
+  print(shape); reset()
+  if (rec.shape is .Dot) { bump(&rec.shape.n) }
+  print(rec); reset()
+  if (rec.opt is .Dot) { bump(&rec.opt.items[0]) }
+  print(rec); reset()
+  if (rec.opt != null && rec.opt is .Dot) { rec.opt.items.sortBy((x) => turn(x)) }
+  print(rec); reset()
+  if (shape is .Dot && shape.items.length > 2) { shape.n = 4; const k = shape.items[0]; shape.items[0] = k + 1 }
+  print(shape)
+  reset()
+  captured()
+}
+
+impl Shape {
+  fn swap(&self, f: () => void) {
+    f()
+    if (self is .Dot) { self.n += 1 }
+  }
+}
+type Holder = { inner: Shape? }
+enum State { On(holder: Holder, shape: Shape), Off }
+
+fn captured() {
+  let own: State = .On({ inner: shape }, shape)
+  const off = () => { own = .Off }
+  if (own is .On) { own.shape.swap(off) }
+  print(own)
+  own = .On({ inner: shape }, shape)
+  if (own is .On) { own.holder.inner?.swap(off) }
+  print(own)
+  own = .On({ inner: shape }, shape)
+  if (own is .On && own.shape is .Dot) { own.shape.items.sortBy((x) => { off(); return x }) }
+  print(own)
+}

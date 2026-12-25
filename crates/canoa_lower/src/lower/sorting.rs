@@ -38,6 +38,7 @@ impl Function<'_, '_> {
         }
         let entries = self.changed_entries(receiver);
         let (mut target, array) = self.changed_array(receiver, out);
+        let whole = self.whole_value(receiver, entries, &mut target, out);
         self.load_entries(entries, out);
         // The function of another kind can read the array that is sorted, and one that changes the `&` place which
         // holds the array puts a whole value back there after the sort.
@@ -73,6 +74,9 @@ impl Function<'_, '_> {
             self.replace(target, work, array, out, origin);
         }
         self.store_entries(entries, out);
+        if let Some(whole) = whole {
+            self.store_copy(whole, out);
+        }
         self.void_marker(want, origin)
     }
 
@@ -378,7 +382,7 @@ impl Function<'_, '_> {
         ));
     }
 
-    fn use_place(&self, place: i::Place, ty: i::TypeId, origin: i::Origin) -> i::Expr {
+    pub(super) fn use_place(&self, place: i::Place, ty: i::TypeId, origin: i::Origin) -> i::Expr {
         i::Expr {
             kind: i::ExprKind::Use {
                 place,

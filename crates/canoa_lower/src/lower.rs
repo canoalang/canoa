@@ -4510,6 +4510,41 @@ impl<'a, 'b> Function<'a, 'b> {
             .is_some_and(|lent| !self.ctx.out.options.ownership || self.ctx.facts.reached(lent))
     }
 
+    /// The copy that goes in and out for a place below a payload field: the whole enum value. The code that runs while
+    /// the place is lent can give the variable another variant, and the payload field is then no place to store back.
+    fn whole_value(
+        &mut self,
+        source: h::ExprId,
+        entries: usize,
+        place: &mut i::Place,
+        out: &mut Vec<i::Stmt>,
+    ) -> Option<LoopCopy> {
+        if !self.copies_in_and_out(source) {
+            return None;
+        }
+        // The outermost map of a map entry stands in the shared variable.
+        let lent = (self.entries.get(entries)).map_or(&*place, |entry| &entry.map);
+        let at = (lent.steps.iter()).position(|step| matches!(step, i::Step::Payload { .. }))?;
+        let mut whole = i::Place {
+            root: lent.root,
+            steps: lent.steps[..at].to_vec(),
+        };
+        let inside = lent.steps[at..].to_vec();
+        let origin = i::Origin::Made(self.spans.exprs[source]);
+        let ty = (self.ctx.out).projected_type(self.root_type(whole.root), &whole.steps);
+        let held = self.temp(self.use_place(whole.clone(), ty, origin), out);
+        let lent = i::Place {
+            root: i::Root::Local(lambda::temp_local(&held)),
+            steps: inside,
+        };
+        match self.entries.get_mut(entries) {
+            Some(entry) => entry.map = lent,
+            None => *place = lent,
+        }
+        store_whole(&mut whole);
+        Some(LoopCopy::Variable { place: whole, held })
+    }
+
     /// An `&` argument (VAL6). A value that the callee can reach by its name, or that lies inside an optional,
     /// goes in and out through a variable of the caller.
     fn mut_argument(
@@ -4525,6 +4560,23 @@ impl<'a, 'b> Function<'a, 'b> {
         } else {
             self.place(source, out)
         };
+        let whole = self.whole_value(source, entries, &mut place, &mut access.before);
+        let copies = whole.is_none() && self.copies_in_and_out(source);
+        let argument = self.lent_argument(source, place, entries, copies, access);
+        if let Some(whole) = whole {
+            self.store_copy(whole, &mut access.after);
+        }
+        argument
+    }
+
+    fn lent_argument(
+        &mut self,
+        source: h::ExprId,
+        mut place: i::Place,
+        entries: usize,
+        copies: bool,
+        access: &mut Access,
+    ) -> i::Arg {
         let root = self.root_type(place.root);
         let mut ty = self.ctx.out.projected_type(root, &place.steps);
         let passed = self.ctx.type_ids[self.typed.exprs[source].index()];
@@ -4532,7 +4584,7 @@ impl<'a, 'b> Function<'a, 'b> {
             push_unwrap(&mut place, self.typed.store_narrowed[source]);
             ty = passed;
         }
-        if !self.copies_in_and_out(source) && self.ctx.out.passes_itself(ty) {
+        if !copies && self.ctx.out.passes_itself(ty) {
             let direct = (self.entries[entries..].iter().rev())
                 .try_fold(place.clone(), |place, entry| {
                     (!entry.loaded).then(|| Self::in_entry(entry, &place))?
@@ -4550,9 +4602,7 @@ impl<'a, 'b> Function<'a, 'b> {
         self.load_entries(entries, &mut access.before);
         let mut written = Vec::new();
         self.store_entries(entries, &mut written);
-        if !self.copies_in_and_out(source)
-            && !matches!(place.steps.last(), Some(i::Step::Unwrap { .. }))
-        {
+        if !copies && !matches!(place.steps.last(), Some(i::Step::Unwrap { .. })) {
             access.after.extend(written);
             return i::Arg::Mut(place, i::MutPass::InPlace);
         }
@@ -8207,7 +8257,7 @@ impl<'a, 'b> Function<'a, 'b> {
         label: Option<Symbol>,
         pat: h::PatId,
         (over, source): (h::ExprId, i::Expr),
-        entries: usize,
+        (entries, whole): (usize, Option<LoopCopy>),
         body: &[h::StmtId],
         out: &mut Vec<i::Stmt>,
         origin: i::Origin,
@@ -8222,6 +8272,8 @@ impl<'a, 'b> Function<'a, 'b> {
         let (source, copy) = if self.entries.len() > entries {
             let entries = self.entries.split_off(entries);
             (source, Some(LoopCopy::Entries(entries)))
+        } else if whole.is_some() {
+            (source, None)
         } else {
             self.copied_source(over, source, out)
         };
@@ -8230,13 +8282,12 @@ impl<'a, 'b> Function<'a, 'b> {
         let before = self.in_loop;
         self.in_loop = true;
         let mut stmts = Vec::new();
-        let copies = self.copied_loops.len();
-        if let Some(copy) = &copy {
-            self.copied_loops
-                .push((self.loop_labels.len() - 1, copy.clone()));
-        }
+        let outer = self.copied_loops.len();
+        let copies: Vec<_> = whole.into_iter().chain(copy).collect();
+        let depth = self.loop_labels.len() - 1;
+        (self.copied_loops).extend(copies.iter().map(|copy| (depth, copy.clone())));
         self.block(body, &mut stmts);
-        self.copied_loops.truncate(copies);
+        self.copied_loops.truncate(outer);
         self.in_loop = before;
         let label_id = self.loop_labels.pop().expect("loop frame").1;
         out.push(stmt(
@@ -8250,7 +8301,7 @@ impl<'a, 'b> Function<'a, 'b> {
             },
             origin,
         ));
-        if let Some(copy) = copy {
+        for copy in copies.into_iter().rev() {
             self.store_copy(copy, out);
         }
     }
@@ -8820,6 +8871,7 @@ impl<'a, 'b> Function<'a, 'b> {
                 in_place,
             } => {
                 let entries = self.entries.len();
+                let mut whole = None;
                 let (from, to, closed, counter) = if let h::Expr::Range { from, to, closed } =
                     self.body.exprs[over]
                 {
@@ -8841,6 +8893,7 @@ impl<'a, 'b> Function<'a, 'b> {
                     let mut source = if in_place {
                         self.payload_copy_sites(over);
                         let mut place = self.place(over, out);
+                        whole = self.whole_value(over, entries, &mut place, out);
                         self.load_entries(entries, out);
                         if self.typed.narrowed[over] {
                             push_unwrap(&mut place, true);
@@ -8961,7 +9014,7 @@ impl<'a, 'b> Function<'a, 'b> {
                         label,
                         pat,
                         (over, source),
-                        entries,
+                        (entries, whole),
                         &body,
                         out,
                         origin,
