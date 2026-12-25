@@ -118,6 +118,12 @@ impl BodyCheck<'_, '_> {
             );
             return self.table.put(TypeData::Error);
         };
+        if self.typing.replay.is_none() {
+            // Each walk of a lambda argument finds the types of the operand again: the types of an earlier walk can
+            // hold a parameter that had no type yet.
+            self.partial_success.remove(&operand);
+            self.partial_error.remove(&operand);
+        }
         self.expect_result_error(operand, expected_error);
         let found = self.expr(operand, None);
         if self.is_foreign(found) {

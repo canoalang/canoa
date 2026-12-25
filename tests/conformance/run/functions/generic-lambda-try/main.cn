@@ -1,0 +1,36 @@
+// A `try` in a lambda that is an argument inside another lambda argument. The call types the outer lambda before
+// it knows `a`, and the operand of `try` takes no type from that first walk: `pick(1, a)` is a `float` here.
+type Step<T> = { f: (v: T) => T, x: T }
+
+fn run<T>(c: Step<T>): T { return c.f(c.x) }
+fn pick<T>(a: T, b: T): T { return b }
+fn ok<T>(x: T): Result<T, string> { return .Ok(x) }
+fn step<T>(c: Step<T>): Result<T, string> { return .Ok(c.f(c.x)) }
+fn even(n: float): Result<float, string> { return n > 3 ? .Err(`big ${n}`) : .Ok(n) }
+fn show<T>(f: (n: int) => Result<string, string>, x: T): string {
+  return match (f(2)) { .Ok(text) => `${text}!`, .Err(text) => `error ${text}` }
+}
+
+export fn main() {
+  print(run({
+    f: (a) => {
+      print(show((n) => {
+        const box = try ok({ v: pick(1, a), n })
+        return .Ok(`${box.v} ${box.n}`)
+      }, 1))
+      return a * 2
+    },
+    x: 1.5,
+  }))
+  print(run({
+    f: (a) => {
+      print(show((n) => {
+        const next = try step({ f: (b) => b + a, x: pick(1, a) })
+        const last = try even(next)
+        return .Ok(`${last} ${n}`)
+      }, "x"))
+      return a + 0.25
+    },
+    x: 2.5,
+  }))
+}
