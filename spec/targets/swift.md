@@ -231,7 +231,7 @@ Two rules of Swift need a made name:
    @MainActor private var cn_u_names: [String] { names }   // a `const` whose cell is lazy
    @MainActor private var cn_u_items: [String] { _read { yield items } _modify { yield &items } }
    ```
-2. **A type parameter that no parameter names.** Swift finds a type argument from the arguments of a call. It rejects a type parameter that only the body names, and it cannot find one that only the result names when nothing around the call gives the type (`gen<int>().length`). So the function takes one more argument for each of them, `_ cn_m0: T.Type`, and a call passes `Int.self`. A public function keeps its parameters; a call of it writes the type of the result, `(gen() as [Int])`.
+2. **A type parameter that no parameter names.** Swift finds a type argument from the arguments of a call. It rejects a type parameter that only the body names, and it cannot find one that only the result names when nothing around the call gives the type (`gen<int>().length`). So the function takes one more argument for each of them, `_ cn_m0: T.Type`, and a call passes `Int.self`, or `(@MainActor (Int) -> Int).self` for a function type (CD-swift-47). A public function keeps its parameters; a call of it writes the type of the result, `(gen() as [Int])`.
 
 ### 3.7 Where the printer writes a declaration name
 
@@ -5047,6 +5047,7 @@ The R5 checks below extend the table above; the rulings record the complete sour
 | CD-swift-44 | A read-only parameter of a function with one call, whose argument is a new value, is `consuming` when a `match` takes it over. | 9 |
 | CD-swift-45 | A `split` whose parts are only read, or become a `String` at most one time each, keeps byte ranges of one copy of the text. | 7.8 |
 | CD-swift-46 | A body with an array literal of more than 192 values, or with more than 192 locals of literal data, holds no literal data in locals. It prints the large literal as a `cnSpread` of local functions of about 64 values each, and a function keeps the result in a static value of a local type. Another body keeps its text. | 7.2 |
+| CD-swift-47 | A function type that a call passes as a type argument stands in parentheses before `.self`, because `.self` without them belongs to the result. | 3.6 |
 
 ## 18. Problems found in decisions and chapters
 

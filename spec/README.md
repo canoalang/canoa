@@ -111,7 +111,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | [language/diagnostics.md](language/diagnostics.md#12-chapter-decisions) | `CD-diagnostics-n` | 36 |
 | [targets/typescript.md](targets/typescript.md#20-index-of-the-chapter-decisions) | `CD-ts-n` | 61 |
 | [targets/rust.md](targets/rust.md#17-chapter-decisions) | `CD-rust-n` | 40 |
-| [targets/swift.md](targets/swift.md#17-chapter-decisions) | `CD-swift-n` | 46 |
+| [targets/swift.md](targets/swift.md#17-chapter-decisions) | `CD-swift-n` | 47 |
 | [targets/kotlin.md](targets/kotlin.md#17-index-of-the-chapter-decisions) | `CD-kotlin-n` | 43 |
 | [toolchain/architecture.md](toolchain/architecture.md#21-index-of-the-chapter-decisions) | `CD-architecture-n` | 69 |
 | [toolchain/ir.md](toolchain/ir.md#15-index-of-the-chapter-decisions) | `CD-ir-n` | 55 |
@@ -119,7 +119,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | [toolchain/editors-and-lsp.md](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems) | `CD-editors-n` | 61 |
 | [toolchain/npm-and-vite.md](toolchain/npm-and-vite.md#14-chapter-decisions) | `CD-npm-n` | 48 |
 | [toolchain/testing.md](toolchain/testing.md#16-chapter-decisions) | `CD-testing-n` | 58 |
-| Total | | 994 |
+| Total | | 995 |
 
 ### language/tour.md
 
@@ -768,7 +768,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 ### targets/swift.md
 
-46 chapter decisions, `CD-swift-n`. Full rules: [targets/swift.md, "17. Chapter decisions"](targets/swift.md#17-chapter-decisions).
+47 chapter decisions, `CD-swift-n`. Full rules: [targets/swift.md, "17. Chapter decisions"](targets/swift.md#17-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -818,6 +818,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-swift-44 | 9 | A read-only parameter of a function with one call, whose argument is a new value, is `consuming` when a `match` takes it over |
 | CD-swift-45 | 7.8 | A `split` whose parts are only read, or become a `String` at most one time each, keeps byte ranges of one copy of the text |
 | CD-swift-46 | 7.2 | A body with an array literal of more than 192 values, or with more than 192 locals of literal data, holds no literal data in locals ... |
+| CD-swift-47 | 3.6 | A function type as a type argument of a call stands in parentheses before `.self` |
 
 ### targets/kotlin.md
 

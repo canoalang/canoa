@@ -6,4 +6,5 @@ main.cn:48:20  copy  param-stored  one T  initial
 main.cn:49:13  copy  param-stored  one T  initial
 main.cn:52:13  copy  cannot-move  one T  past[past.length - 1]
 main.cn:56:20  copy  cannot-move  one T  now
-8 copies: used-later 1, cannot-move 2, param-stored 5
+main.cn:67:17  copy  param-stored  one A  a
+9 copies: used-later 1, cannot-move 2, param-stored 6
