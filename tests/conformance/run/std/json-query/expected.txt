@@ -1,5 +1,5 @@
-Ok({ page: 2, tags: ["a", "b"] })
-Ok({ page: 1, tags: ["e"] })
+Ok({ page: 2, tags: ["a", "b c"] })
+Ok({ page: 1, tags: ["é"] })
 Ok({ page: 3, tags: [] })
 Ok({ a: 4 })
 Ok({ a: 5 })

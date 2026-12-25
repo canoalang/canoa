@@ -370,6 +370,20 @@ fn the_one_pass_json_reader_takes_a_query() {
             (text("null"), None, tags(&[]), Some(false), None),
         ),
         ("tag=a=b&tags=c", (None, None, tags(&["a=b"]), None, None)),
+        (
+            "x=%zz&q=a&x=%C3&=1",
+            (text("a"), None, tags(&[]), None, None),
+        ),
+        (
+            "tag=%C3%a9+%26&tag=%2B%25&q=%00%22&on=true",
+            (
+                text("\0\""),
+                None,
+                tags(&["\u{e9} &", "+%"]),
+                Some(true),
+                None,
+            ),
+        ),
     ] {
         assert_eq!(ask(query), Some(fields), "{query}");
     }
@@ -378,9 +392,17 @@ fn the_one_pass_json_reader_takes_a_query() {
         "q=a&",
         "&q=a",
         "q=a&&id=1",
-        "q=%41",
-        "q=a+b",
+        "q=%4",
+        "q=%4&id=1",
+        "q=%4g",
+        "q=%+1",
+        "q=%%341",
+        "q=%C3",
+        "q=%ED%A0%80",
+        "q=a&q=%41",
         "%71=a",
+        "id=%31",
+        "on=%6fn",
         "q=a&q=b",
         "tag=a&q=b&tag=c",
         "id=",

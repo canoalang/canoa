@@ -3291,10 +3291,12 @@ thread_local! {
 /// Runs `decode`, a generic function that calls `json.decode`, for the query of a URL in the place of a JSON text:
 /// `a=1&b=x` is an object with the fields `a` and `b`. The type says whether a field is a text, a number, a `bool` (`on`
 /// is `true`, as a form sends it) or a list, which takes the fields of its name that stand next to each other. `None` for
-/// all that is not usual: an escape, a name that comes back later, a value in another form than in a JSON text, a number
-/// that `json_direct` leaves to the other reader (with an exponent, a `float` or an `int` of more than 15 digits, a
-/// `float` of `-0`, a whole number with a point), a type with something else than fields and lists of them, and every
-/// error. It is for the Rust text of a package that reads the query in its own way then.
+/// all that is not usual: a name without `=`, an escape outside of a text or a wrong one, a name that comes back later, a
+/// value in another form than in a JSON text, a number that `json_direct` leaves to the other reader (with an exponent,
+/// a `float` or an `int` of more than 15 digits, a `float` of `-0`, a whole number with a point), a type with something
+/// else than fields and lists of them, and every error.
+/// A field that the type does not have is passed without a look at its value, also when it comes back. It is for the Rust
+/// text of a package that reads the query in its own way then.
 ///
 /// The first text that a generic function decodes in `decode` is the query. A `json.decode` of a type that is written in
 /// the program does not count, such as the one of a constant that `decode` is the first to read.
@@ -3524,11 +3526,37 @@ impl<'a, const QUERY: bool> CnJsonDirect<'a, QUERY> {
     /// The text of a query up to `end`, or up to its own end for `&`. `None` when an escape or `&` stands before.
     fn until(&mut self, end: u8) -> Option<&'a str> {
         let rest = &self.text[self.at..];
-        let stop = |byte: u8| byte == end || matches!(byte, b'&' | b'%' | b'+');
-        let length = rest.bytes().position(stop).unwrap_or(rest.len());
+        let stop = |byte: &u8| (*byte == end) | (*byte == b'&') | (*byte == b'%') | (*byte == b'+');
+        // Most values are short. Of a long one 16 bytes are looked at together, as in `json_clean`.
+        let near = rest.as_bytes().iter().take(16).position(stop);
+        let length = near.unwrap_or_else(|| {
+            let (blocks, _) = rest.as_bytes().as_chunks::<16>();
+            let clean =
+                |block: &&[u8; 16]| !block.iter().fold(false, |found, byte| found | stop(byte));
+            let from = blocks.iter().take_while(clean).count() * 16;
+            let tail = &rest.as_bytes()[from..];
+            from + tail.iter().position(stop).unwrap_or(tail.len())
+        });
         self.at += length;
         let found = self.peek().unwrap_or(b'&');
         (found == end).then(|| &rest[..length])
+    }
+    /// The text of a field of a query that starts at `from` and has an escape: `+` is a space, and `%` stands before the
+    /// two digits of a byte. `None` for a wrong escape, and for bytes that are no text.
+    fn coded(&mut self, from: usize) -> Option<String> {
+        let part = self.text[from..].split('&').next()?;
+        self.at = from + part.len();
+        let mut out = Vec::with_capacity(part.len());
+        let mut bytes = part.bytes();
+        while let Some(byte) = bytes.next() {
+            let mut digit = || char::from(bytes.next()?).to_digit(16);
+            out.push(match byte {
+                b'+' => b' ',
+                b'%' => (digit()? << 4 | digit()?) as u8,
+                _ => byte,
+            });
+        }
+        String::from_utf8(out).ok()
     }
     /// The key of the next member of a map, or no key at its end.
     pub fn entry(&mut self) -> Option<Option<String>> {
@@ -3649,7 +3677,9 @@ impl<'a, const QUERY: bool> CnJsonDirect<'a, QUERY> {
     }
     pub fn string(&mut self) -> Option<String> {
         if QUERY {
-            return self.word().map(str::to_owned);
+            let from = self.at;
+            let plain = self.word().map(str::to_owned);
+            return plain.or_else(|| self.coded(from));
         }
         let from = self.at + 1;
         let rest = self.text.as_bytes()[self.at..].strip_prefix(b"\"")?;

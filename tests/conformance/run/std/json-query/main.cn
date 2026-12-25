@@ -27,8 +27,8 @@ fn read<T extends Json>(text: string): Result<T, string> {
 }
 
 export fn main() {
-  print(fromQuery<Page>("page=2&tags=a&tags=b", "{\"page\":2,\"tags\":[\"a\",\"b\"]}", (text) => read<Page>(text)))
-  print(fromQuery<Page>("tags=e", "{\"tags\":[\"e\"]}", (text) => read<Page>(text)))
+  print(fromQuery<Page>("page=2&tags=a&tags=b+c", "{\"page\":2,\"tags\":[\"a\",\"b c\"]}", (text) => read<Page>(text)))
+  print(fromQuery<Page>("tags=%C3%A9", "{\"tags\":[\"\u{e9}\"]}", (text) => read<Page>(text)))
   print(read<Page>("{\"page\":3}"))
   print(json.decode<CN_Q>("{\"a\":4}"))
   print(read<CN_Q>("{\"a\":5}"))
