@@ -1026,9 +1026,11 @@ impl<'a> Checker<'a> {
                     });
             let (no, yes) = (crate::GateId(0), crate::GateId(1));
             let called = &check.out.called_values;
+            // An `&` parameter holds a function value that the body may have stored there.
             let unknown = called.iter().any(|(_, value)| {
                 !value.is_some_and(|callee| {
-                    body.params.iter().any(
+                    body.locals[callee].kind != crate::LocalKind::Param(crate::Written::Mut)
+                        && body.params.iter().any(
                         |param| matches!(body.pats[*param], Pat::Bind(local) if local == callee),
                     )
                 })
