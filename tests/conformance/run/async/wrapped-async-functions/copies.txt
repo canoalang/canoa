@@ -1,0 +1,22 @@
+main.cn:17:16  copy  param-stored  a list of string  tags
+main.cn:18:15  copy  param-stored  one string  t.title
+main.cn:25:19  copy  cannot-move  one string  b
+main.cn:25:32  copy  cannot-move  one string  a
+main.cn:27:36  copy  param-stored  one T  x
+main.cn:28:31  copy  param-stored  one T  x
+main.cn:30:65  copy  param-stored  one T  async (n) => [...list, value]
+main.cn:30:82  copy  param-stored  a list of T  list
+main.cn:30:88  copy  param-stored  one T  value
+main.cn:36:22  copy  used-later  one Todo  t
+main.cn:37:26  copy  used-later  one Todo  t
+main.cn:38:34  copy  used-later  one Todo  t
+main.cn:39:39  copy  used-later  one Todo  t
+main.cn:40:43  copy  used-later  one Todo  t
+main.cn:41:38  copy  used-later  one Todo  t
+main.cn:42:34  copy  used-later  one Todo  t
+main.cn:44:29  copy  used-later  one Todo  t
+main.cn:45:36  copy  used-later  one Todo  t
+main.cn:46:47  copy  param-stored  one string  t.title
+main.cn:51:46  copy  param-stored  a list of int  xs
+main.cn:55:31  copy  cannot-move  each element: string[]  [spawn long(1, "a"), spawn long(2, "b"),...
+21 copies: used-later 9, cannot-move 3, param-stored 9

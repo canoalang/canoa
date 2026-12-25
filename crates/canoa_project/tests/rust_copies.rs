@@ -195,3 +195,27 @@ fn a_loop_over_entries_copies_nothing() {
     assert_eq!(text.matches("wrapping_add").count(), 1, "{text}");
     assert!(!text.contains(".zip("), "{text}");
 }
+
+/// Each call of an async lambda takes a count of a capture that allocates, and the lambda takes its temporary.
+#[test]
+fn an_async_lambda_shares_its_captures() {
+    let text = rust(
+        "export type Item = { id: int, name: string }\nexport fn make(items: Item[], first: Item?, size: int): async () => string {\n  return async () => `${items} ${first} ${size}`\n}\n",
+    );
+    has(&text, "let cn_c0 = ::std::rc::Rc::new(cn_t1);");
+    has(&text, "let cn_c1 = ::std::rc::Rc::new(cn_t2);");
+    has(&text, "let cn_c2 = cn_t3;");
+    has(&text, "(&cn_c0, (*cn_c1).as_ref(), cn_c2).await");
+}
+
+/// A `Slot<int>` is a plain value, also when its declaration can hold a text, so an async lambda holds it as it is.
+#[test]
+fn an_async_lambda_holds_a_plain_value_of_a_generic_type() {
+    let text = rust(
+        "export enum Slot<T> { Full(value: T), Empty }\nexport fn make(slot: Slot<int>, name: Slot<string>): async () => bool { return async () => slot is .Full && name is .Full }\n",
+    );
+    has(
+        &text,
+        "let cn_c0 = cn_t1; let cn_c1 = ::std::rc::Rc::new(cn_t2);",
+    );
+}

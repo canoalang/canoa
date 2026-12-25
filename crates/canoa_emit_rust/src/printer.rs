@@ -1526,6 +1526,26 @@ impl Module<'_> {
     }
     /// Whether a value of `ty` has a `Map` or a `Set` in it: the functions that walk one clone its entries.
     fn holds_map(&self, ty: TypeId) -> bool {
+        self.holds(ty, |ty| matches!(ty, Type::Map(..) | Type::Set(_)))
+    }
+    /// Whether the clone of a value of `ty` allocates; for a type parameter it may.
+    fn clone_allocates(&self, ty: TypeId) -> bool {
+        // `holds` finds the type parameter of a declaration also in a `Slot<int>`, which is plain.
+        self.ir.classes[ty] != canoa_ir::TypeClass::Plain
+            && self.holds(ty, |ty| {
+                matches!(
+                    ty,
+                    Type::String
+                        | Type::Bytes
+                        | Type::Array(_)
+                        | Type::Map(..)
+                        | Type::Set(_)
+                        | Type::Param(_)
+                )
+            })
+    }
+    /// Whether a value of `ty` has a value of a `wanted` type in it.
+    fn holds(&self, ty: TypeId, wanted: impl Fn(&Type) -> bool) -> bool {
         let mut pending = vec![ty];
         let mut seen = FxHashSet::default();
         while let Some(ty) = pending.pop() {
@@ -1533,7 +1553,7 @@ impl Module<'_> {
                 continue;
             }
             match &self.ir.types[ty] {
-                Type::Map(..) | Type::Set(_) => return true,
+                ty if wanted(ty) => return true,
                 Type::Optional(inner) | Type::Array(inner) => pending.push(*inner),
                 Type::Tuple(parts) | Type::Shape { args: parts, .. } => pending.extend(parts),
                 Type::Named { decl, args } => {
@@ -4837,13 +4857,21 @@ impl<'a> Body<'a> {
                     w.text("{ ");
                 }
                 for (index, value) in captures.iter().enumerate() {
-                    let ExprKind::Use { place, .. } = &value.kind else {
+                    let ExprKind::Use { place, how } = &value.kind else {
                         unreachable!("a capture is a local")
                     };
-                    w.text(&format!(
-                        "let cn_c{index} = {}.clone(); ",
-                        self.place_mode(place, false)
-                    ));
+                    let mut held = self.place_mode(place, false);
+                    if *how != Use::Store(StoreMark::Move)
+                        && self.m.ir.classes[value.ty] != canoa_ir::TypeClass::Plain
+                    {
+                        held.push_str(".clone()");
+                    }
+                    // The future of each call holds the captures, so it takes a count and no copy of them.
+                    let held = match *is_async && self.m.clone_allocates(value.ty) {
+                        true => format!("::std::rc::Rc::new({held})"),
+                        false => held,
+                    };
+                    w.text(&format!("let cn_c{index} = {held}; "));
                 }
                 let list: Vec<_> = params
                     .iter()
@@ -4877,6 +4905,8 @@ impl<'a> Body<'a> {
                                 Type::String | Type::Bytes | Type::Array(_)
                             ) {
                                 args.push(format!("cn_c{index}.as_deref()"));
+                            } else if *is_async && self.m.clone_allocates(ty) {
+                                args.push(format!("(*cn_c{index}).as_ref()"));
                             } else {
                                 args.push(format!("cn_c{index}.as_ref()"));
                             }

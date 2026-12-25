@@ -1,0 +1,14 @@
+n [{ id: 2, name: "x" }, { id: 5, name: "y" }] 1 { id: 5, name: "y" } a null 3 2 Map { "k": { id: 2, name: "z" } } 2 1 t. [1, 2]
+n [{ id: 3, name: "x" }, { id: 5, name: "y" }] 1 { id: 5, name: "y" } a null 3 2 Map { "k": { id: 2, name: "z" } } 2 2 t.. [1, 2]
+n [{ id: 4, name: "x" }, { id: 5, name: "y" }] 1 { id: 5, name: "y" } a null 3 2 Map { "k": { id: 2, name: "z" } } 2 3 t... [1, 2]
+n [{ id: 5, name: "x" }, { id: 5, name: "y" }] 1 { id: 5, name: "y" } a null 3 2 Map { "k": { id: 2, name: "z" } } 2 4 t.... [1, 2]
+["v"]
+["l", "v"]
+[2, 3]
+10 10
+a aa
+aa
+b bb
+bb
+Full(3) true false [Full(2), 1] { slot: Empty, more: 2 } true 2 true
+Empty false true [Empty, 0] { slot: Full(5), more: null } false 2 true

@@ -1,0 +1,18 @@
+made 2 ["x", "y", "b"] ["x", "y"] | made 1 ["x", "y", "t"] ["x", "y"]
+named b | named t
+made 4 ["x", "y", "b"] ["x", "y"] | made 3 ["x", "y", "t"] ["x", "y"]
+made 6 ["x", "y", "b"] ["x", "y"] | made 5 ["x", "y", "t"] ["x", "y"]
+named b | named t
+named b | named t
+made 8 ["x", "y", "b"] ["x", "y"] | made 7 ["x", "y", "t"] ["x", "y"]
+made 10 ["x", "y", "b"] ["x", "y"] | made 9 ["x", "y", "t"] ["x", "y"]
+named b | named t
+0 made 11 ["x", "y", "t"] ["x", "y"]
+1 named t
+2 t
+3 none
+gcapturedcaptured
+[1, 1, 2]
+2
+[["l", "v"], ["l", "v"], ["l", "v"]]
+9
