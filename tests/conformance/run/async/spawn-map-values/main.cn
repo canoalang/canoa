@@ -1,0 +1,51 @@
+// A task takes one copy of a value of a map that a loop walks.
+type R = { xs: string[], m: Map<string, int[]> }
+async fn size<T>(xs: T[]): int { return xs.length }
+async fn plain(xs: string[], r: R, n: int, s: string): string { return `${xs} ${r} ${n} ${s}` }
+async fn keep(xs: string[], by: string[]): string[] { let o = xs; o.push(...by); return o }
+async fn grow(xs: string[]): string[] { let o = xs; o.push("g"); return o }
+async fn opt(xs: string[]?, y: R?): string { return `${xs} ${y}` }
+async fn sm<K extends Hashable & Display, V extends Display>(m: Map<K, V>): string { return `${m}` }
+async fn show<T extends Display>(x: T): string { return `${x}` }
+let state: Map<string, string[]> = Map([["s", ["1"]]])
+fn plus(xs: string[]): string[] { let o = xs; o.push("p"); return o }
+export async fn main() {
+  let map: Map<string, string[]> = Map([["k", ["a"]], ["l", []]])
+  const rs: Map<int, R> = Map([[1, { xs: ["r"], m: Map([["q", [1]]]) }]])
+  for (const x of map.values()) {
+    const t = spawn size(x)
+    const u = spawn grow(x)
+    const v = spawn keep(x, x)
+    const w = spawn show(x)
+    const o = spawn opt(x, null)
+    print(`${await t} ${await u} ${await v} ${await w} ${await o} ${x}`)
+  }
+  for (const r of rs.values()) {
+    const t = spawn plain(r.xs, r, 1, "s")
+    const u = spawn sm(r.m)
+    const o = spawn opt(null, r)
+    const q = spawn show(r)
+    print(`${await t} ${await u} ${await o} ${await q}`)
+    for (const i of r.m.values()) { const z = spawn size(i); const zz = spawn show(i); print(await z); print(await zz) }
+  }
+  for (const x of state.values()) {
+    const t = spawn grow(x); const u = spawn size(x)
+    state.set("s", ["2"])
+    print(`${await t} ${await u}`)
+  }
+  for (const [k, x] of map) { const t = spawn size(x); const u = spawn show(k); const w = spawn keep(x, [k]); print(`${await t} ${await u} ${await w}`) }
+  for (const e of map) { const t = spawn size(e[1]); const u = spawn show(e[0]); print(`${await t} ${await u}`) }
+  let kept: string[][] = []
+  for (const x of map.values()) { let c = x; c.push("c"); kept.push(x); kept.push(c); kept.push(plus(x)) }
+  print(kept); print(map)
+  const f = async (x: string[]) => x.length
+  for (const x of map.values()) { const t = spawn f(x); print(await t); const y = x; print(plus(y)); const t2 = spawn size(y); print(await t2) }
+  let ts: Task<int>[] = []
+  for (const x of map.values()) { ts.push(spawn size(x)) }
+  map.set("k", ["n"]); print(map)
+  print(await Task.all(ts))
+  const st: Set<string> = Set(["z"])
+  for (const s of st) { const t = spawn show(s); print(await t) }
+  const mm: Map<string, Map<string, string[]>> = Map([["a", Map([["b", ["c"]]])]])
+  for (const m of mm.values()) { for (const x of m.values()) { const t = spawn size(x); const u = spawn grow(x); print(`${await t} ${await u}`) }; const t = spawn sm(m); print(await t) }
+}

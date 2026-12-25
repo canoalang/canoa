@@ -1301,14 +1301,17 @@ impl<'a> Builder<'a, '_> {
         }
     }
 
-    /// Whether the value is a listing that lowering makes, or the local that holds one.
+    /// Whether the value is a listing that lowering makes, or the local that holds one. The variable of a loop over
+    /// a listing names an entry, and a local with a copy of the entry owns its value.
     fn lists(&self, value: &Expr) -> bool {
         match &value.kind {
             ExprKind::Call(call) => {
                 matches!(call.callee, Callee::Intrinsic(key) if made_listing(key, value.origin))
             }
             ExprKind::Use { place, .. } => {
-                matches!(place.root, Root::Local(local) if place.steps.is_empty() && self.graph.listed.contains(&local))
+                matches!(place.root, Root::Local(local) if place.steps.is_empty()
+                    && self.graph.listed.contains(&local)
+                    && self.locals[local].kind != LocalKind::LoopVar)
             }
             _ => false,
         }

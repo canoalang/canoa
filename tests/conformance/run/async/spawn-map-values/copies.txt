@@ -1,0 +1,50 @@
+main.cn:16:26  copy  cannot-move  a list of string  x
+main.cn:17:26  copy  cannot-move  a list of string  x
+main.cn:18:26  copy  cannot-move  a list of string  x
+main.cn:18:29  copy  cannot-move  a list of string  x
+main.cn:19:26  copy  cannot-move  a list of string  x
+main.cn:20:25  copy  cannot-move  a list of string  x
+main.cn:21:31  copy  cannot-move  a list of string  u
+main.cn:21:42  copy  cannot-move  a list of string  v
+main.cn:21:53  copy  cannot-move  one string  w
+main.cn:21:64  copy  cannot-move  one string  o
+main.cn:24:27  copy  cannot-move  a list of string  r.xs
+main.cn:24:33  copy  cannot-move  one R  r
+main.cn:25:24  copy  cannot-move  a map of string to int[]  r.m
+main.cn:26:31  copy  cannot-move  one R  r
+main.cn:27:26  copy  cannot-move  one R  r
+main.cn:28:20  copy  cannot-move  one string  t
+main.cn:28:31  copy  cannot-move  one string  u
+main.cn:28:42  copy  cannot-move  one string  o
+main.cn:28:53  copy  cannot-move  one string  q
+main.cn:29:58  copy  cannot-move  a list of int  i
+main.cn:29:84  copy  cannot-move  a list of int  i
+main.cn:29:116  copy  cannot-move  one string  zz
+main.cn:31:19  copy  shared-across-call  each element: string[]  state
+main.cn:32:26  copy  cannot-move  a list of string  x
+main.cn:32:51  copy  cannot-move  a list of string  x
+main.cn:34:20  copy  cannot-move  a list of string  t
+main.cn:36:52  copy  cannot-move  a list of string  x
+main.cn:36:77  copy  cannot-move  one string  k
+main.cn:36:102  copy  cannot-move  a list of string  x
+main.cn:36:106  copy  cannot-move  one string  k
+main.cn:36:137  copy  cannot-move  one string  u
+main.cn:36:148  copy  cannot-move  a list of string  w
+main.cn:37:47  copy  cannot-move  a list of string  e[1]
+main.cn:37:75  copy  cannot-move  one string  e[0]
+main.cn:37:108  copy  cannot-move  one string  u
+main.cn:39:43  copy  cannot-move  a list of string  x
+main.cn:39:69  copy  cannot-move  a list of string  x
+main.cn:39:102  copy  cannot-move  a list of string  x
+main.cn:42:53  copy  cannot-move  a list of string  x
+main.cn:42:97  copy  cannot-move  a list of string  y
+main.cn:42:124  copy  cannot-move  a list of string  y
+main.cn:44:54  copy  cannot-move  a list of string  x
+main.cn:48:46  copy  cannot-move  one string  s
+main.cn:48:62  copy  cannot-move  one string  t
+main.cn:50:85  copy  cannot-move  a list of string  x
+main.cn:50:110  copy  cannot-move  a list of string  x
+main.cn:50:140  copy  cannot-move  a list of string  u
+main.cn:50:167  copy  cannot-move  a map of string to string[]  m
+main.cn:50:183  copy  cannot-move  one string  t
+49 copies: cannot-move 48, shared-across-call 1
