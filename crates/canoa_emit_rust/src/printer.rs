@@ -4667,8 +4667,11 @@ impl<'a> Body<'a> {
                 if !is_async && captures.is_empty() && taken == params.len() {
                     return w.text(&format!("::std::rc::Rc::new({name}) as {ty}"));
                 }
-                // Each call lends the captures to the function.
-                w.text("{ ");
+                // Each call lends the captures to the function. Without one, a block is `unused_braces`.
+                let block = !captures.is_empty();
+                if block {
+                    w.text("{ ");
+                }
                 for (index, value) in captures.iter().enumerate() {
                     let ExprKind::Use { place, .. } = &value.kind else {
                         unreachable!("a capture is a local")
@@ -4720,7 +4723,9 @@ impl<'a> Body<'a> {
                     .collect();
                 let call = format!("{name}({})", args.join(", "));
                 w.text(&closure(&list, &call, &held, &ty, *is_async, str::to_owned));
-                w.text(" }");
+                if block {
+                    w.text(" }");
+                }
             }
             ExprKind::Coalesce(left, right) => {
                 let view = e.is_default_view();

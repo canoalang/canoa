@@ -1,0 +1,51 @@
+// A function that returns a function value with no captures: a lambda, one with fewer parameters than its type, an
+// `async` one and a named function; also as a default argument. One with a capture stands beside them.
+type Two = (a: int, b: int) => int
+type Later = async (n: int) => int
+
+async fn add(n: int): int {
+  return n + 1
+}
+
+fn both(): Two {
+  return (a, b) => a + b
+}
+
+fn first(): Two {
+  return (a) => a
+}
+
+fn later(): Later {
+  return async (n) => await add(n) + 1
+}
+
+fn named(): Later {
+  return add
+}
+
+fn bound(k: int): Later {
+  return async (n) => await add(n + k)
+}
+
+fn call(f: Two = (a) => a * 2): int {
+  return f(5, 6)
+}
+
+async fn wait(f: Later = async (n) => n * 3): int {
+  return await f(7)
+}
+
+export async fn main() {
+  print(both()(1, 2))
+  print(first()(1, 2))
+  const f = later()
+  const g = named()
+  const h = bound(10)
+  print(await f(1))
+  print(await g(1))
+  print(await h(1))
+  print(call())
+  print(await wait())
+  const local: Two = (a) => a - 1
+  print(local(3, 4))
+}

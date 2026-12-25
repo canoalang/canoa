@@ -1626,7 +1626,7 @@ The pass gives a loop over a map or a set the kind `View` when nothing can chang
 | `Range` (a value) | `cn_rt::CnRange::new(a', b', closed)`, then `.reversed()` and `.step(n')` in the order written |
 | `Lambda`, a called parameter (`Borrowing`) | `\|x: &T\| -> R { ... }` or `\|x: &T\| e'` |
 | `Lambda`, kept (`Keeping`) | `std::rc::Rc::new(move \|x: &T\| -> R { ... })`; a capture that is a share, a copy or a cell is bound first in a block around the closure (section 9; cells: section 7.5) |
-| `FnRef` | `f` in an `impl FnMut` place; `&mut f` in a `&mut dyn FnMut` place; `std::rc::Rc::new(f)` in an `Rc<dyn Fn>` place; `f::<T>` with type arguments |
+| `FnRef` | `f` in an `impl FnMut` place; `&mut f` in a `&mut dyn FnMut` place; `std::rc::Rc::new(f)` in an `Rc<dyn Fn>` place; `f::<T>` with type arguments. In an `Rc<dyn Fn>` place an `async` function, and one with fewer parameters than the type, stand in a closure. Captures put a block around it, `{ let cn_c0 = x.clone(); <closure> }`; with no capture there is no block, because rustc gives `unused_braces` for one around a single value |
 | `Match` (a value) | `match s' { p => e', ... }` |
 | `Template` | section 7.4 |
 | `Chain` | `xs'.iter()` (`xs'` when `consuming`), then for each step `.filter(\|cn_v\| ...)`, `.map(\|cn_v\| ...)`, `.flat_map(\|cn_v\| ...)`, `Entries` `(0_i64..).zip(...)`; a step whose lambda takes the index works on the pairs. The end: `Collect` `.collect::<Vec<U>>()`; `Reduce` the iterator method of the key (section 13: `.any`, `.all`, `.count`, `.fold`, `.find`, `.position`); `Iterate` the `for` of section 7.1 |
