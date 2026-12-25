@@ -10,8 +10,11 @@ pub(crate) enum Position {
         start: u32,
         end: u32,
     },
-    /// The function of this name.
-    Function(String),
+    /// The function of this name in this class of the JVM.
+    Function {
+        class: String,
+        name: String,
+    },
 }
 pub(crate) struct Message {
     pub file: String,
@@ -114,12 +117,16 @@ fn placed(line: &str) -> Option<(&str, u32, u32, &str, &str)> {
 fn too_large(line: &str) -> Option<Message> {
     let (_, rest) = line.split_once("(compiled from [")?;
     let (file, method) = rest.split_once("]): Method too large: ")?;
-    let (_, method) = method.split(' ').next()?.rsplit_once('.')?;
+    let (class, method) = method.split(' ').next()?.rsplit_once('.')?;
+    let class = class.rsplit('/').next()?.split('$').next()?;
     // The method of a lambda is `<name>$lambda$0`, and a parameter of an unsigned type gives `<name>-<hash>`.
     let name = method.split(['$', '-']).next()?;
     Some(Message {
         file: file.into(),
-        position: Position::Function(name.into()),
+        position: Position::Function {
+            class: class.into(),
+            name: name.into(),
+        },
         severity: Severity::Error,
         text: "This code is too large for Kotlin: a JVM method holds at most 64 KB. Move a part of it into another function.".into(),
         code: None,

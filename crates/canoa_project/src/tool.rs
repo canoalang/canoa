@@ -59,7 +59,7 @@ pub fn map_tool_errors(
         diagnostic.notes.push(format!("Reported by `{name}`."));
         let mut made = false;
         // A large program is no bug of Canoa.
-        let large = matches!(message.position, parse::Position::Function(_));
+        let large = matches!(message.position, parse::Position::Function { .. });
         let place = match file_of(&message.file) {
             ToolFile::Native(path, text) => {
                 diagnostic.span = position(&text, &message.position, tool);
@@ -163,11 +163,26 @@ fn clamp_span(text: &str, span: Span) -> Span {
 }
 fn position(text: &str, position: &parse::Position, tool: Tool) -> Span {
     match *position {
-        parse::Position::Function(ref name) => {
+        parse::Position::Function {
+            ref class,
+            ref name,
+        } => {
+            // A member is indented in the text of its class; an item of the module starts its line.
+            let heads = ["class", "interface", "object"].map(|word| format!("{word} {class}"));
+            let body = heads
+                .iter()
+                .flat_map(|head| text.match_indices(head.as_str()))
+                .map(|(at, found)| at + found.len())
+                .find(|&at| !text[at..].starts_with(|c: char| c.is_alphanumeric() || c == '_'));
+            let from = body.unwrap_or(0);
             let declared = |needle: &str, word: &str| {
-                text.match_indices(needle)
-                    .map(|(at, _)| at)
-                    .find(|&at| text[..at].ends_with(word))
+                text[from..]
+                    .match_indices(needle)
+                    .map(|(at, _)| from + at)
+                    .find(|&at| {
+                        let line = &text[text[..at].rfind('\n').map_or(0, |end| end + 1)..at];
+                        line.ends_with(word) && line.starts_with(' ') == body.is_some()
+                    })
             };
             let at = declared(&format!(" {name}("), "fun")
                 .or_else(|| declared(&format!(" `{name}`("), "fun"))

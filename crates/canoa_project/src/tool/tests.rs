@@ -233,3 +233,50 @@ fn a_kotlin_method_over_the_limit_is_an_error_at_its_function() {
         }
     }
 }
+
+#[test]
+fn a_kotlin_method_over_the_limit_is_found_in_its_class() {
+    let source = "aaaa\nbbbb\ncccc\ndddd\n";
+    let (snapshot, mut built, file) = fixture(source);
+    let mut writer = CodeWriter::new("    ");
+    let span = |line: u32| Span::new(line * 5, line * 5 + 4);
+    let mapped = |w: &mut CodeWriter, line, text: &str| {
+        w.newline();
+        w.mapped(Origin::Source(span(line)), |w| w.text(text));
+    };
+    writer.text("private class A(var x: Long) {");
+    writer.indented(|w| mapped(w, 0, "fun big(): Long { }"));
+    writer.newline();
+    writer.text("}");
+    writer.newline();
+    writer.text("private sealed interface AB<T> {");
+    writer.indented(|w| {
+        mapped(w, 1, "fun big(): Long { }");
+        w.newline();
+        w.text("companion object {");
+        w.indented(|w| mapped(w, 2, "fun <T> make(): AB<T> { }"));
+        w.newline();
+        w.text("}");
+    });
+    writer.newline();
+    writer.text("}");
+    mapped(&mut writer, 3, "private fun big(): Long { }");
+    let output = writer.finish("main.kt".into());
+    built.output_sources.insert(output.path.clone(), file);
+    built.outputs.push(output);
+    for (method, line) in [
+        ("A.big", 0),
+        ("AB.big", 1),
+        ("AB$DefaultImpls.big", 1),
+        ("AB$Companion.make", 2),
+        ("CnFile.big", 3),
+    ] {
+        let output = format!(
+            "e: java.lang.RuntimeException: Error generating class file (compiled from [/x/main.kt]): Method too large: a/b/{method} ()J\n"
+        );
+        let result = map_tool_errors(Tool::Gradle, &output, &snapshot, &built, |_| {
+            ToolFile::Generated("main.kt".into())
+        });
+        assert_eq!(result[0].1.span, span(line), "{method}");
+    }
+}
