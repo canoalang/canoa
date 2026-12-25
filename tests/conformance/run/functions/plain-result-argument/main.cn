@@ -1,0 +1,47 @@
+// A function that takes a `Result` of plain values, given to a generic function: the value goes by reference on Rust.
+// Also a lambda that keeps such a value, and a function in the payload of an enum value.
+type Two = { a: int, b: int }
+type Text = { a: string }
+enum Shape { Dot, At(x: int, y: int) }
+enum Word { None, Of(text: string, two: Two, list: int[], maybe: string?) }
+
+fn each<T>(xs: T[], f: (x: T) => int): int { return xs.map(f).reduce((a, b) => a + b, 0) }
+fn use1(r: Result<float, char>): int { return match (r) { .Ok(_) => 1, .Err(_) => 0 } }
+fn use2(r: Two): int { return r.a }
+fn use3(r: Shape): int { return match (r) { .Dot => 0, .At(x, y) => x + y } }
+fn use4(r: [int, bool]): int { return r[0] }
+fn use5(r: Result<string, char>): int { return match (r) { .Ok(t) => t.count(), .Err(_) => 0 } }
+fn use6(r: Two?): int { return r?.a ?? 9 }
+fn use7(r: Result<float, char>?): int { return r == null ? 0 : 3 }
+fn use8(r: Text): int { return r.a.count() }
+
+enum Work { None, Run(f: (n: int) => int), Two(name: string, f: ((n: int) => int)?) }
+fn same<T>(value: T): T { return value }
+fn some<T>(value: T?): bool { return value != null }
+fn kept(r: Result<float, char>): (() => string) { return () => match (r) { .Ok(v) => `${v}`, .Err(e) => `${e}` } }
+fn run(work: Work): int {
+  if (work is .Run) {
+    const f = same<(n: int) => int>(work.f)
+    return some(work.f) ? f(1) : -1
+  }
+  return match (work) { .Two(name, f) => some(f) ? name.count() + (f ?? ((n) => n))(2) : 0, _ => -2 }
+}
+
+export fn main() {
+  const r1: Result<float, char>[] = [.Ok(1.5), .Err('a')]
+  print(each(r1, use1))
+  print(each([{ a: 1, b: 2 }], use2))
+  const s: Shape[] = [.Dot, .At(1, 2)]
+  print(each(s, use3))
+  const t: [int, bool][] = [[4, true]]
+  print(each(t, use4))
+  const r5: Result<string, char>[] = [.Ok("abc")]
+  print(each(r5, use5))
+  const m: (Two?)[] = [null, { a: 1, b: 2 }]
+  print(each(m, use6))
+  const n: (Result<float, char>?)[] = [null, .Ok(1.0)]
+  print(each(n, use7))
+  print(each([{ a: "ab" }], use8))
+  print(`${kept(.Ok(2.5))()} ${kept(.Err('e'))()}`)
+  print(`${run(.Run((n) => n + 10))} ${run(.Two("two", (n) => n * 10))} ${run(.Two("two", null))} ${run(.None)}`)
+}
