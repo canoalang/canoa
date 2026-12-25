@@ -7005,6 +7005,10 @@ impl<'a> Body<'a> {
             }
             canoa_ir::json_intrinsics!() => {
                 w.text(&self.rt(&match key {
+                    // Only the text of a generic function can be the query of `cn_rt::json_query`.
+                    Intrinsic::JsonParse if !self.func.type_params.is_empty() => {
+                        "json_parse_generic(".into()
+                    }
                     Intrinsic::JsonParse => "json_parse(".into(),
                     Intrinsic::JsonOpen => "json_open(".into(),
                     Intrinsic::JsonItem => "json_item(".into(),

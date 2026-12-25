@@ -175,7 +175,8 @@ fn the_one_pass_reader_leaves_deep_texts() {
         "import * as json from \"std:json\"\nexport type Tree = { name: string, kids: Tree[] }\nexport type Page = { size: Size, tree: Tree? }\nexport type Size = { width: int }\nfn take<T extends Json>(text: string): bool { return json.decode<T>(text) is .Ok }\nexport fn decoded(text: string): bool {\n  return json.decode<Page>(text) is .Ok && take<Tree>(text) && take<Size>(text)\n}\n",
     );
     let reader = |ty: &str| {
-        let head = format!("(cn_p: &mut cn_rt::CnJsonDirect) -> ::std::option::Option<{ty}> {{\n");
+        let head =
+            format!("(cn_p: &mut cn_rt::CnJsonDirect<CnQ>) -> ::std::option::Option<{ty}> {{\n");
         let (_, body) = text.split_once(&head).expect("a one-pass reader");
         body.trim_start().starts_with("cn_p.shallow()?;")
     };

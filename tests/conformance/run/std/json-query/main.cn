@@ -1,0 +1,37 @@
+//! The query of a URL as the text of `json.decode`, for the Rust text of a package (`targets/rust.md`, section 6.4). The
+//! other targets read the same fields from a JSON text. Only the text of the generic function is the query.
+import * as json from "std:json"
+
+type Page = { page: int = 1, tags: string[] = [] }
+type Limits = { most: int }
+// A type that holds itself has other functions around its reader.
+type Reply = { text: string, answer?: Reply }
+// The names of the reader take no name of the program.
+type CN_Q = { a: int }
+
+// `1e2` goes to the second reader. The callback of `fromQuery` is the first that needs this constant.
+const LIMITS = limits("{\"most\":1e2}")
+fn limits(text: string): Limits {
+  return match (json.decode<Limits>(text)) { .Ok(limits) => limits, .Err(_) => ({ most: 0 }) }
+}
+
+extern fn fromQuery<T>(query: string, text: string, read: (text: string) => Result<T, string>): Result<T, string> {
+  ts`(void query, read(text))`
+  rust`cn_rt::json_query(|| read(query)).ok_or("no query".to_owned())`
+  swift`read(text)`
+  kotlin`read(text)`
+}
+fn read<T extends Json>(text: string): Result<T, string> {
+  if (text.count() > LIMITS.most) { return .Err("too long") }
+  return match (json.decode<T>(text)) { .Ok(value) => .Ok(value), .Err(error) => .Err(error.message) }
+}
+
+export fn main() {
+  print(fromQuery<Page>("page=2&tags=a&tags=b", "{\"page\":2,\"tags\":[\"a\",\"b\"]}", (text) => read<Page>(text)))
+  print(fromQuery<Page>("tags=e", "{\"tags\":[\"e\"]}", (text) => read<Page>(text)))
+  print(read<Page>("{\"page\":3}"))
+  print(json.decode<CN_Q>("{\"a\":4}"))
+  print(read<CN_Q>("{\"a\":5}"))
+  print(fromQuery<Reply>("text=a", "{\"text\":\"a\"}", (text) => read<Reply>(text)))
+  print(read<Reply>("{\"text\":\"a\",\"answer\":{\"text\":\"b\"}}"))
+}

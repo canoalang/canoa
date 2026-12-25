@@ -272,6 +272,146 @@ fn the_one_pass_json_reader_looks_one_time_ahead_for_a_kind() {
     assert_eq!(read(r#"{"child":"#, r#","kind":"Node"}"#, 2), None);
 }
 
+/// The reader of a type takes the query of a URL as an object, and gives up on what is not usual there.
+#[test]
+fn the_one_pass_json_reader_takes_a_query() {
+    type Fields = (
+        Option<String>,
+        Option<i64>,
+        Vec<String>,
+        Option<bool>,
+        Option<f64>,
+    );
+    fn list<const Q: bool>(p: &mut cn_rt::CnJsonDirect<Q>) -> Option<Vec<String>> {
+        p.open(b'[')?;
+        let mut all = Vec::new();
+        while p.item()? {
+            all.push(p.string()?);
+        }
+        Some(all)
+    }
+    // As the printer writes it for a record.
+    fn fields<const Q: bool>(p: &mut cn_rt::CnJsonDirect<Q>) -> Option<Fields> {
+        p.open(b'{')?;
+        let (mut next, mut q, mut id, mut tag, mut on, mut at) = (0, None, None, None, None, None);
+        if p.usual("\"q\":") {
+            q = Some(p.string()?);
+        }
+        if p.usual(",\"id\":") {
+            id = Some(p.wide()?);
+        }
+        loop {
+            next = match p.member(next, &["q", "id", "tag", "on", "at"])? {
+                0 if q.is_none() => {
+                    q = Some(p.string()?);
+                    1
+                }
+                1 if id.is_none() => {
+                    id = Some(p.wide()?);
+                    2
+                }
+                2 if tag.is_none() => {
+                    tag = Some(list(p)?);
+                    3
+                }
+                3 if on.is_none() => {
+                    on = Some(p.bool()?);
+                    4
+                }
+                4 if at.is_none() => {
+                    at = Some(p.float()?);
+                    5
+                }
+                5 => {
+                    p.skip()?;
+                    next
+                }
+                cn_rt::JSON_END => break,
+                _ => return None,
+            };
+        }
+        Some((q, id, tag.unwrap_or_default(), on, at))
+    }
+    // The other reader takes any object.
+    let whole = |r: &cn_rt::CnJsonReader, at| match cn_rt::json_open(r, at, -3) {
+        0.. => Ok((None, None, Vec::new(), None, None)),
+        _ => cn_rt::json_error(r),
+    };
+    let codec = cn_rt::json_codec(fields, fields, whole);
+    let decode = |text: &str| codec(&cn_rt::json_parse_generic(text), 0);
+    let ask = |query: &str| cn_rt::json_query(|| decode(query));
+    let text = |text: &str| Some(text.to_owned());
+    let tags = |tags: &[&str]| tags.iter().map(|tag| (*tag).to_owned()).collect::<Vec<_>>();
+    for (query, fields) in [
+        ("", (None, None, tags(&[]), None, None)),
+        (
+            "q=a b&id=9007199254740993&tag=1&tag=&on=on&at=-1.5",
+            (
+                text("a b"),
+                Some(9_007_199_254_740_993),
+                tags(&["1", ""]),
+                Some(true),
+                Some(-1.5),
+            ),
+        ),
+        (
+            "at=0&tag=\"&q=",
+            (text(""), None, tags(&["\""]), None, Some(0.0)),
+        ),
+        (
+            "x=%&on=false&q=null&y=",
+            (text("null"), None, tags(&[]), Some(false), None),
+        ),
+        ("tag=a=b&tags=c", (None, None, tags(&["a=b"]), None, None)),
+    ] {
+        assert_eq!(ask(query), Some(fields), "{query}");
+    }
+    for query in [
+        "q",
+        "q=a&",
+        "&q=a",
+        "q=a&&id=1",
+        "q=%41",
+        "q=a+b",
+        "%71=a",
+        "q=a&q=b",
+        "tag=a&q=b&tag=c",
+        "id=",
+        "id=007",
+        "id=1.5",
+        "id=1 ",
+        "id=\"1\"",
+        "on=1",
+        "on=once",
+        "on=",
+        "at=",
+        "at=1e3",
+        "at=-0",
+        "at=.5",
+        "at=1x",
+        "{}",
+        "{\"q\":\"a\"}",
+        " ",
+    ] {
+        assert_eq!(ask(query), None, "{query}");
+    }
+    // Only the text of `json_query` is a query, also after a trap in front of the reader.
+    assert!(run(|| cn_rt::json_query(|| -> Result<(), ()> { cn_rt::trap("no") })).is_err());
+    assert!(decode("{}").is_ok() && decode("q=a").is_err());
+    // A type that is no object takes no query.
+    let number = cn_rt::json_codec(|p| p.int(), |p| p.int(), |r, _| cn_rt::json_error(r));
+    assert!(cn_rt::json_query(|| number(&cn_rt::json_parse_generic("5"), 0)).is_none());
+    // The text of a function that is not generic is JSON, also in front of the query.
+    let after = || {
+        assert_eq!(cn_rt::json_open(&cn_rt::json_parse("{}"), 0, -3), 0);
+        decode("q=a")
+    };
+    assert_eq!(
+        cn_rt::json_query(after).and_then(|fields| fields.0),
+        text("a")
+    );
+}
+
 #[test]
 fn the_text_of_an_int_has_its_digits() {
     let text = |x: i64| {

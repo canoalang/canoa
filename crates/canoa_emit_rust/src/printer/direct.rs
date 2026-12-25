@@ -235,7 +235,7 @@ impl Body<'_> {
             false => "json_codec",
         };
         let direct = direct_name(reader.number);
-        Some(format!("{}({direct}, {read})", self.rt(codec)))
+        Some(format!("{}({direct}, {direct}, {read})", self.rt(codec)))
     }
 
     pub(super) fn direct_function(&self, w: &mut CodeWriter, ty: TypeId, reader: Direct) {
@@ -249,7 +249,7 @@ impl Body<'_> {
         let body = Body::new(self.m, &func);
         self.m.guard(w);
         w.text(&format!(
-            "fn {}(cn_p: &mut {}) -> ::std::option::Option<{}> {{",
+            "fn {}<const CnQ: bool>(cn_p: &mut {}<CnQ>) -> ::std::option::Option<{}> {{",
             direct_name(reader.number),
             self.rt("CnJsonDirect"),
             self.type_text(ty, false)

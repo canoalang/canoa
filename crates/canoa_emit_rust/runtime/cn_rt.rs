@@ -2553,11 +2553,14 @@ struct JsonPlace {
 /// The parsed text of `json.decode`; it keeps the first error.
 pub struct CnJsonReader<'a> {
     text: &'a str,
+    /// The text is the query of a URL, see `json_query`.
+    query: bool,
     /// The values of the text, none for an invalid one, and whether a key holds an escape. `CnJsonDirect` reads most
     /// texts without them.
     nodes: OnceCell<(Vec<JsonNode>, bool)>,
     places: std::cell::RefCell<Vec<JsonPlace>>,
-    error: std::cell::RefCell<Option<CnJsonError>>,
+    /// In a box, because the reader stays on the stack below all levels of a value.
+    error: OnceCell<Box<CnJsonError>>,
 }
 struct JsonParser<'a> {
     text: &'a str,
@@ -2762,18 +2765,28 @@ impl JsonParser<'_> {
     }
 }
 pub fn json_parse(text: &str) -> CnJsonReader<'_> {
+    json_reader(text, false)
+}
+/// `json_parse` for a generic function: the text is the query of `json_query` when that one waits for its reader.
+pub fn json_parse_generic(text: &str) -> CnJsonReader<'_> {
+    json_reader(text, IS_QUERY.take())
+}
+fn json_reader(text: &str, query: bool) -> CnJsonReader<'_> {
     grow(text.len());
     CnJsonReader {
         text,
+        query,
         nodes: OnceCell::new(),
         places: std::cell::RefCell::new(Vec::new()),
-        error: std::cell::RefCell::new(None),
+        error: OnceCell::new(),
     }
 }
 impl<'a> CnJsonReader<'a> {
     fn parsed(&self) -> &(Vec<JsonNode>, bool) {
         self.nodes.get_or_init(|| {
-            let parsed = self.parser(0).nodes().unwrap_or_default();
+            // The query that `CnJsonDirect` gave back is no JSON, also when it looks like it.
+            let parsed = (!self.query).then(|| self.parser(0).nodes()).flatten();
+            let parsed = parsed.unwrap_or_default();
             let first = parsed.0.first();
             self.places.borrow_mut().push(JsonPlace {
                 node: 0,
@@ -2885,7 +2898,7 @@ impl<'a> CnJsonReader<'a> {
             message: message.into(),
             path: self.path(at),
         };
-        self.error.borrow_mut().get_or_insert(error);
+        self.error.get_or_init(|| Box::new(error));
         None
     }
     fn expected<T>(&self, at: i64, expected: &str) -> Option<T> {
@@ -2974,7 +2987,8 @@ impl<'a> CnJsonReader<'a> {
     }
     #[inline(never)]
     fn first_error(&self) -> CnJsonError {
-        self.error.borrow().clone().unwrap_or_else(|| CnJsonError {
+        let error = self.error.get().map(|error| (**error).clone());
+        error.unwrap_or_else(|| CnJsonError {
             message: "invalid JSON".to_string(),
             path: "$".to_string(),
         })
@@ -3219,7 +3233,9 @@ pub const JSON_END: usize = usize::MAX;
 /// Reads a value in one pass and without a list of the values of the text. Each function gives `None` for all that is
 /// not usual: an invalid text, a wrong type, a repeated member, an escape in a name. Then `CnJsonReader` reads the text
 /// from the start, so it alone decides about those results and about every error.
-pub struct CnJsonDirect<'a> {
+///
+/// With `QUERY` the text is the query of a URL, see `json_query`.
+pub struct CnJsonDirect<'a, const QUERY: bool = false> {
     text: &'a str,
     at: usize,
     depth: usize,
@@ -3227,26 +3243,65 @@ pub struct CnJsonDirect<'a> {
     first: bool,
     /// `tag` passed the text up to here to find a `kind`.
     ahead: usize,
+    /// The field of a query that was read last.
+    name: &'a str,
 }
 pub fn json_direct<T>(text: &str, read: impl Fn(&mut CnJsonDirect) -> Option<T>) -> Option<T> {
+    read_direct(text, read)
+}
+fn read_direct<T, const QUERY: bool>(
+    text: &str,
+    read: impl Fn(&mut CnJsonDirect<QUERY>) -> Option<T>,
+) -> Option<T> {
     let mut direct = CnJsonDirect {
         text,
         at: 0,
         depth: 0,
-        first: false,
+        // The end of an object takes this away. A query is always one.
+        first: QUERY,
         ahead: 0,
+        name: "",
     };
     direct.space();
     let value = read(&mut direct)?;
     direct.space();
-    (direct.at == text.len()).then_some(value)
+    (direct.at == text.len() && !direct.first).then_some(value)
 }
-/// The reader of a type for a generic function: `direct` for a whole text, and `read` for the rest.
+thread_local! {
+    /// The text that a generic function reads next is a query. Its reader takes this away.
+    static IS_QUERY: Cell<bool> = const { Cell::new(false) };
+}
+/// Runs `decode`, a generic function that calls `json.decode`, for the query of a URL in the place of a JSON text:
+/// `a=1&b=x` is an object with the fields `a` and `b`. The type says whether a field is a text, a number, a `bool` (`on`
+/// is `true`, as a form sends it) or a list, which takes the fields of its name that stand next to each other. `None` for
+/// all that is not usual: an escape, a name that comes back later, a value in another form than in a JSON text, a number
+/// that `json_direct` leaves to the other reader (with an exponent, a `float` or an `int` of more than 15 digits, a
+/// `float` of `-0`, a whole number with a point), a type with something else than fields and lists of them, and every
+/// error. It is for the Rust text of a package that reads the query in its own way then.
+///
+/// The first text that a generic function decodes in `decode` is the query. A `json.decode` of a type that is written in
+/// the program does not count, such as the one of a constant that `decode` is the first to read.
+pub fn json_query<T, E>(decode: impl FnOnce() -> Result<T, E>) -> Option<T> {
+    /// Puts the mark back, also when `decode` traps before it reads the text.
+    struct Before(bool);
+    impl Drop for Before {
+        fn drop(&mut self) {
+            IS_QUERY.set(self.0);
+        }
+    }
+    let _before = Before(IS_QUERY.replace(true));
+    decode().ok()
+}
+/// The reader of a type for a generic function: `direct` for a whole text, `query` for a query, and `read` for the rest.
 pub fn json_codec<T>(
     direct: impl Fn(&mut CnJsonDirect) -> Option<T>,
+    query: impl Fn(&mut CnJsonDirect<true>) -> Option<T>,
     read: impl Fn(&CnJsonReader, i64) -> Result<T, CnJsonError>,
 ) -> impl Fn(&CnJsonReader, i64) -> Result<T, CnJsonError> {
     move |r, at| {
+        if r.query {
+            return json_queried(r.text, &query);
+        }
         if at == 0
             && let Some(value) = json_direct(r.text, &direct)
         {
@@ -3264,9 +3319,13 @@ pub fn json_deep<T>(text: &str, read: impl Fn(&mut CnJsonDirect) -> Option<T>) -
 /// `json_codec` for a type whose values have any depth.
 pub fn json_deep_codec<T>(
     direct: impl Fn(&mut CnJsonDirect) -> Option<T>,
+    query: impl Fn(&mut CnJsonDirect<true>) -> Option<T>,
     read: impl Fn(&CnJsonReader, i64) -> Result<T, CnJsonError>,
 ) -> impl Fn(&CnJsonReader, i64) -> Result<T, CnJsonError> {
     move |r, at| {
+        if r.query {
+            return json_queried(r.text, &query);
+        }
         if at == 0
             && let Some(value) = json_deep(r.text, &direct)
         {
@@ -3275,7 +3334,18 @@ pub fn json_deep_codec<T>(
         read(r, at)
     }
 }
-impl<'a> CnJsonDirect<'a> {
+/// The value of a query for a codec. It stays a call, so that the codec holds no place for the value below the levels of
+/// the other reader.
+#[inline(never)]
+fn json_queried<T>(
+    text: &str,
+    query: impl Fn(&mut CnJsonDirect<true>) -> Option<T>,
+) -> Result<T, CnJsonError> {
+    // Nobody sees this error.
+    let (message, path) = Default::default();
+    read_direct(text, query).ok_or(CnJsonError { message, path })
+}
+impl<'a, const QUERY: bool> CnJsonDirect<'a, QUERY> {
     fn peek(&self) -> Option<u8> {
         self.text.as_bytes().get(self.at).copied()
     }
@@ -3285,7 +3355,7 @@ impl<'a> CnJsonDirect<'a> {
         found
     }
     fn space(&mut self) {
-        while let Some(b' ' | b'\t' | b'\n' | b'\r') = self.peek() {
+        while !QUERY && let Some(b' ' | b'\t' | b'\n' | b'\r') = self.peek() {
             self.at += 1;
         }
     }
@@ -3301,7 +3371,13 @@ impl<'a> CnJsonDirect<'a> {
     }
     /// Opens an array or an object with its first byte. `item`, `member` or `entry` closes it.
     pub fn open(&mut self, byte: u8) -> Option<()> {
-        if !self.eat(byte) || self.depth == 512 {
+        // A query is an object of values and of lists.
+        let opens = if QUERY {
+            b"{[".get(self.depth) == Some(&byte)
+        } else {
+            self.eat(byte) && self.depth < 512
+        };
+        if !opens {
             return None;
         }
         self.depth += 1;
@@ -3316,6 +3392,27 @@ impl<'a> CnJsonDirect<'a> {
     fn more(&mut self, end: u8) -> Option<bool> {
         self.space();
         let first = std::mem::replace(&mut self.first, false);
+        if QUERY {
+            // A list goes on while its name does.
+            let rest = &self.text[self.at..];
+            let same = || {
+                rest.strip_prefix('&')?
+                    .strip_prefix(self.name)?
+                    .strip_prefix('=')
+            };
+            let next = match (end, first) {
+                (b']', true) => Some(rest),
+                (b']', false) => same(),
+                (_, true) => Some(rest).filter(|rest| !rest.is_empty()),
+                _ if rest.is_empty() => None,
+                _ => Some(rest.strip_prefix('&')?),
+            };
+            match next {
+                Some(next) => self.at = self.text.len() - next.len(),
+                None => self.depth -= 1,
+            }
+            return Some(next.is_some());
+        }
         if self.eat(end) {
             self.depth -= 1;
             return Some(false);
@@ -3334,7 +3431,7 @@ impl<'a> CnJsonDirect<'a> {
     }
     /// One more element of a tuple.
     pub fn part(&mut self) -> Option<()> {
-        self.item()?.then_some(())
+        (!QUERY && self.item()?).then_some(())
     }
     /// The end of a tuple.
     pub fn end(&mut self) -> Option<()> {
@@ -3351,6 +3448,12 @@ impl<'a> CnJsonDirect<'a> {
     pub fn member(&mut self, next: usize, names: &[&str]) -> Option<usize> {
         if !self.more(b'}')? {
             return Some(JSON_END);
+        }
+        if QUERY {
+            self.name = self.until(b'=')?;
+            self.at += 1;
+            let known = names.iter().position(|known| *known == self.name);
+            return Some(known.unwrap_or(names.len()));
         }
         let rest = self.text.as_bytes()[self.at..].strip_prefix(b"\"")?;
         let found = match names.get(next) {
@@ -3373,6 +3476,25 @@ impl<'a> CnJsonDirect<'a> {
     /// value of the member stands here then.
     #[inline]
     pub fn usual(&mut self, key: &str) -> bool {
+        if QUERY {
+            // `&name=` for `,"name":`, and no `&` for the first field.
+            let comma = usize::from(key.starts_with(','));
+            let rest = &self.text[self.at..];
+            let rest = if comma == 1 {
+                rest.strip_prefix('&')
+            } else {
+                Some(rest)
+            };
+            let name = &key[comma + 1..key.len() - 2];
+            let value = rest.and_then(|rest| rest.strip_prefix(name)?.strip_prefix('='));
+            let Some(value) = value.filter(|_| self.first == (comma == 0)) else {
+                return false;
+            };
+            self.at = self.text.len() - value.len();
+            self.name = &self.text[self.at - 1 - name.len()..self.at - 1];
+            self.first = false;
+            return true;
+        }
         let found = self.first != key.starts_with(',')
             && self.text.as_bytes()[self.at..].starts_with(key.as_bytes());
         if found {
@@ -3382,8 +3504,21 @@ impl<'a> CnJsonDirect<'a> {
         }
         found
     }
+    /// The text of a query up to `end`, or up to its own end for `&`. `None` when an escape or `&` stands before.
+    fn until(&mut self, end: u8) -> Option<&'a str> {
+        let rest = &self.text[self.at..];
+        let stop = |byte: u8| byte == end || matches!(byte, b'&' | b'%' | b'+');
+        let length = rest.bytes().position(stop).unwrap_or(rest.len());
+        self.at += length;
+        let found = self.peek().unwrap_or(b'&');
+        (found == end).then(|| &rest[..length])
+    }
     /// The key of the next member of a map, or no key at its end.
     pub fn entry(&mut self) -> Option<Option<String>> {
+        if QUERY {
+            // Any name is a key, so only a search would find one that comes back.
+            return None;
+        }
         if !self.more(b'}')? {
             return Some(None);
         }
@@ -3393,6 +3528,9 @@ impl<'a> CnJsonDirect<'a> {
     }
     /// The name of the variant of the object that stands here.
     pub fn tag(&mut self) -> Option<&'a str> {
+        if QUERY {
+            return None;
+        }
         let (at, depth) = (self.at, self.depth);
         self.open(b'{')?;
         let tag = loop {
@@ -3428,6 +3566,11 @@ impl<'a> CnJsonDirect<'a> {
     }
     /// Passes a value.
     pub fn skip(&mut self) -> Option<()> {
+        if QUERY {
+            let rest = &self.text[self.at..];
+            self.at += rest.find('&').unwrap_or(rest.len());
+            return Some(());
+        }
         match self.peek()? {
             b'[' => {
                 self.shallow()?;
@@ -3455,12 +3598,16 @@ impl<'a> CnJsonDirect<'a> {
         Some(())
     }
     pub fn null(&mut self) -> bool {
-        let found = self.text.as_bytes()[self.at..].starts_with(b"null");
+        let found = !QUERY && self.text.as_bytes()[self.at..].starts_with(b"null");
         self.at += if found { 4 } else { 0 };
         found
     }
     pub fn bool(&mut self) -> Option<bool> {
         let rest = &self.text.as_bytes()[self.at..];
+        if QUERY && rest.starts_with(b"on") {
+            self.at += 2;
+            return Some(true);
+        }
         let found = rest.starts_with(b"true");
         if !found && !rest.starts_with(b"false") {
             return None;
@@ -3470,6 +3617,9 @@ impl<'a> CnJsonDirect<'a> {
     }
     /// A string without an escape.
     pub fn word(&mut self) -> Option<&'a str> {
+        if QUERY {
+            return self.until(b'&');
+        }
         let text = self.text;
         let from = self.at + 1;
         let rest = text.as_bytes()[self.at..].strip_prefix(b"\"")?;
@@ -3481,6 +3631,9 @@ impl<'a> CnJsonDirect<'a> {
         Some(&text[from..end])
     }
     pub fn string(&mut self) -> Option<String> {
+        if QUERY {
+            return self.word().map(str::to_owned);
+        }
         let from = self.at + 1;
         let rest = self.text.as_bytes()[self.at..].strip_prefix(b"\"")?;
         self.at = from + json_until(rest);
@@ -3545,7 +3698,7 @@ impl<'a> CnJsonDirect<'a> {
     }
     /// An `i64` or a `u64`, which a string can hold.
     pub fn wide<T: TryFrom<i64> + std::str::FromStr>(&mut self) -> Option<T> {
-        if self.peek() != Some(b'"') {
+        if !QUERY && self.peek() != Some(b'"') {
             return self.fixed();
         }
         let text = self.word()?;
@@ -3563,16 +3716,22 @@ impl<'a> CnJsonDirect<'a> {
         let from = self.at;
         // `-0.0` is no whole number.
         if let Some((value, places)) = self.number()
-            && value != 0
+            && (value != 0 || !self.text[from..].starts_with('-'))
         {
             // Both numbers are exact, so the quotient is the nearest `float`.
             return Some(value as f64 / POWERS[places]);
+        }
+        if QUERY {
+            return None;
         }
         self.at = from;
         self.pass(|parser| parser.number().then_some(()))?;
         self.text[from..self.at].parse().ok()
     }
     pub fn value(&mut self) -> Option<CnJsonValue> {
+        if QUERY {
+            return None;
+        }
         Some(match self.peek()? {
             b'n' => {
                 self.null().then_some(())?;
