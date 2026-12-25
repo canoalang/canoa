@@ -486,18 +486,26 @@ fn write_places(out: &mut String, x: u64, places: usize) {
 /// whether it is one. Two decimals of at most 15 digits are never the same `f64`, so one that reads back as `a` is the
 /// shortest text and no tie; the division is the one of a parser.
 fn write_short(out: &mut String, a: f64) -> bool {
-    for (power, most) in [(1e2, 2), (1e6, 6)] {
-        let mut whole = (a * power + 0.5) as i64;
-        if (1..1_000_000_000_000_000).contains(&whole) && whole as f64 / power == a {
-            let mut places = most;
-            while whole % 10 == 0 {
-                (whole, places) = (whole / 10, places - 1);
-            }
-            write_places(out, whole as u64, places);
-            return true;
+    let short = 1..1_000_000_000_000_000;
+    let cents = (a * 1e2 + 0.5) as i64;
+    if short.contains(&cents) && cents as f64 / 1e2 == a {
+        write_uint(out, cents as u64 / 100);
+        out.push('.');
+        out.push(char::from(b'0' + (cents / 10 % 10) as u8));
+        if cents % 10 > 0 {
+            out.push(char::from(b'0' + (cents % 10) as u8));
         }
+        return true;
     }
-    false
+    let (mut whole, mut places) = ((a * 1e6 + 0.5) as i64, 6);
+    if !short.contains(&whole) || whole as f64 / 1e6 != a {
+        return false;
+    }
+    while whole % 10 == 0 {
+        (whole, places) = (whole / 10, places - 1);
+    }
+    write_places(out, whole as u64, places);
+    true
 }
 
 /// `a.toFixed(d)` for a number whose value times `10^d` fits into 128 bits, with a tie rounded up; tells whether it is
@@ -535,7 +543,7 @@ pub fn write_float(out: &mut String, x: f64) {
         out.push_str("Infinity");
         return;
     }
-    if a < 9_007_199_254_740_992.0 && a.fract() == 0.0 {
+    if a < 9_007_199_254_740_992.0 && a as i64 as f64 == a {
         // A whole value below 2^53: rule 6 gives its digits.
         return write_uint(out, a as u64);
     }
@@ -2373,17 +2381,18 @@ impl CnShow for CnJsonValue {
         out.push(')');
     }
 }
-/// The number of bytes before the next quote, backslash or control character, in a text that goes on after it: 8 bytes
-/// at a time, and the lowest marked byte of a word is the first one.
-fn json_until(bytes: &[u8]) -> usize {
+/// Marks the quotes, backslashes and control characters of 8 bytes. The lowest marked byte is the first one of them.
+fn json_special(word: u64) -> u64 {
     const LOW: u64 = u64::MAX / 255;
-    const HIGH: u64 = LOW << 7;
-    let zero = |word: u64| word.wrapping_sub(LOW) & !word & HIGH;
+    let zero = |word: u64| word.wrapping_sub(LOW) & !word;
+    let below = word.wrapping_sub(LOW * 0x20) & !word;
+    (zero(word ^ (LOW * 0x22)) | zero(word ^ (LOW * 0x5C)) | below) & (LOW << 7)
+}
+/// The number of bytes before the next quote, backslash or control character, in a text that goes on after it.
+fn json_until(bytes: &[u8]) -> usize {
     let (words, _) = bytes.as_chunks::<8>();
     for (index, word) in words.iter().enumerate() {
-        let word = u64::from_le_bytes(*word);
-        let below = word.wrapping_sub(LOW * 0x20) & !word & HIGH;
-        let found = zero(word ^ (LOW * 0x22)) | zero(word ^ (LOW * 0x5C)) | below;
+        let found = json_special(u64::from_le_bytes(*word));
         if found != 0 {
             return index * 8 + found.trailing_zeros() as usize / 8;
         }
@@ -2439,23 +2448,37 @@ pub fn json_escape_to(out: &mut String, text: &str) {
 }
 /// The number of bytes at the start that a JSON string holds as they are.
 fn json_plain(bytes: &[u8]) -> usize {
+    if json_short(bytes) {
+        return bytes.len();
+    }
     let mut at = 0;
     while bytes[at..].first_chunk::<16>().is_some_and(json_clean) {
         at += 16;
     }
     let rest = &bytes[at..];
-    // Two blocks that share their middle hold the whole text, or its last 16 bytes.
-    let ends = json_ends::<16>(bytes)
-        .or_else(|| json_ends::<8>(bytes))
-        .or_else(|| json_ends::<4>(bytes));
-    if rest.len() < 16 && ends == Some(true) {
+    // The last 16 bytes are the rest, and some that are known already.
+    if rest.len() < 16 && bytes.last_chunk::<16>().is_some_and(json_clean) {
         return bytes.len();
     }
     let special = |byte: &u8| !json_clean(&[*byte]);
     at + rest.iter().position(special).unwrap_or(rest.len())
 }
-fn json_ends<const N: usize>(bytes: &[u8]) -> Option<bool> {
-    Some(json_clean(bytes.first_chunk::<N>()?) & json_clean(bytes.last_chunk::<N>()?))
+/// Whether this is a text of at most 16 bytes, as most names are, with no byte that needs an escape. Two parts that
+/// share their middle hold all of it.
+fn json_short(bytes: &[u8]) -> bool {
+    let found = if let (Some(first), Some(last)) = (bytes.first_chunk(), bytes.last_chunk()) {
+        if bytes.len() > 16 {
+            return false;
+        }
+        json_special(u64::from_le_bytes(*first)) | json_special(u64::from_le_bytes(*last))
+    } else if let (Some(first), Some(last)) = (bytes.first_chunk(), bytes.last_chunk()) {
+        let (first, last) = (u32::from_le_bytes(*first), u32::from_le_bytes(*last));
+        json_special(u64::from(first) << 32 | u64::from(last))
+    } else {
+        let spaces = u64::from_le_bytes([b' '; 8]);
+        json_special((bytes.iter()).fold(spaces, |word, &byte| word << 8 | u64::from(byte)))
+    };
+    found == 0
 }
 /// Whether no byte needs an escape: without a branch for each one, so that the compiler takes all of them at once.
 fn json_clean<const N: usize>(block: &[u8; N]) -> bool {
