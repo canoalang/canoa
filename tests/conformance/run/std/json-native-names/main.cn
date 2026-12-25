@@ -1,0 +1,57 @@
+// A `public` type has native names for its fields (MOD5). The JSON and the text of a value keep the Canoa names.
+import * as json from "std:json"
+import { Box, Kept, Loose, Mark, Plain, Row, Step, Tree } from "./models"
+
+type Inner = { the_rows: Row[], last_step: Step, pair_of: [Row, int] }
+type Other = { user_name: string, id: int }
+
+fn give<T extends Json>(value: T): string { return json.encode(value) }
+
+fn both<T extends Json & Display>(value: T) {
+  const text = json.encode(value)
+  print(text)
+  print(json.decode<T>(text))
+}
+
+export fn main() {
+  const row: Row = { user_name: "Ana", id: 1 }
+  const inner: Inner = { the_rows: [row], last_step: .Go(3, 1), pair_of: [row, 2] }
+  const text = json.encode(row)
+  print(text)
+  print(json.decode<Row>(text))
+  print(json.encode([row]))
+  print(json.encode<[Row, int]>([row, 2]))
+  print(json.encode<Row?>(row))
+  print(json.encode(Map([["user_name", row]])))
+  print(json.encode({ one_row: row }))
+  print(json.encode(inner))
+  print(json.decode<Inner>(json.encode(inner)))
+  print(give(inner))
+
+  const kept: Kept = { user_name: "Ana" }
+  print(json.decode<Kept>(json.encode(kept)))
+  const loose: Loose = { user_name: "Ana", class: 1 }
+  print(json.decode<Loose>(json.encode(loose)))
+  const steps: Step[] = [.Go(3, 1), .Go(null, 2), .Stop, .Hold(row)]
+  print(json.encode(steps))
+  print(json.decode<Step[]>(json.encode(steps)))
+  const box: Box<Step> = { the_value: .Go(3, 1) }
+  print(json.encode(box))
+  print(json.decode<Box<Step>>(json.encode(box)))
+  const tree: Tree = { tree_name: "a", sub_trees: [{ tree_name: "b", sub_trees: [] }] }
+  print(json.encode(tree))
+  print(json.decode<Tree>(json.encode(tree)))
+
+  const plain: Plain = { userName: "Ana", _x: 1, v_2: 2 }
+  print(json.encode(plain))
+  print(json.encode([Mark.Fast_one, Mark.Slow]))
+  const other: Other = { user_name: "Bo", id: 2 }
+  print(json.encode(other))
+
+  both(row)
+  both(steps)
+  both(box)
+  print(`${row} ${steps} ${box} ${tree}`)
+  print(json.decode<Row>("{\"userName\":\"Ana\",\"id\":1}"))
+  print(json.decode<Step>("{\"kind\":\"Hold\",\"the_row\":{\"user_name\":1}}"))
+}

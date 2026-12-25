@@ -2446,17 +2446,13 @@ impl<'a> Body<'a> {
             }
             sep = true;
             let local = self.local(parameter.local);
-            w.text(&public_name(&local.name));
-            if parameter.mode == ParamMode::Owned
-                && matches!(self.ty(local.ty), Type::String | Type::Bytes)
-            {
-                w.text(".to_owned()");
-            } else if parameter.mode == ParamMode::Owned && self.function_view(local.ty).is_some() {
-                w.text(match self.ty(local.ty) {
-                    Type::Optional(_) => ".cloned()",
-                    _ => ".clone()",
-                });
-            } else if parameter.mode != ParamMode::Mut
+            let name = public_name(&local.name);
+            if parameter.mode == ParamMode::Owned {
+                w.text(&self.owned_parameter(local.ty, &name));
+                continue;
+            }
+            w.text(&name);
+            if parameter.mode != ParamMode::Mut
                 && matches!(self.ty(local.ty), Type::Optional(inner) if *self.ty(*inner) == Type::Int)
             {
                 w.text(&format!(".map({})", self.m.rt("int_in")));
@@ -4424,11 +4420,13 @@ impl<'a> Body<'a> {
     /// The owned value of a parameter with the read-only form of `ty`.
     fn owned_parameter(&self, ty: TypeId, name: &str) -> String {
         match self.ty(ty) {
+            Type::String | Type::Bytes => format!("{name}.to_owned()"),
             Type::Array(_) => format!("{name}.to_vec()"),
-            Type::Optional(inner) if matches!(self.ty(*inner), Type::Array(_)) => {
-                format!("{name}.map(|cn_v| cn_v.to_vec())")
-            }
-            Type::Optional(_) => format!("{name}.cloned()"),
+            Type::Optional(inner) => match self.ty(*inner) {
+                Type::String | Type::Bytes => format!("{name}.map(|cn_v| cn_v.to_owned())"),
+                Type::Array(_) => format!("{name}.map(|cn_v| cn_v.to_vec())"),
+                _ => format!("{name}.cloned()"),
+            },
             _ => format!("{name}.clone()"),
         }
     }

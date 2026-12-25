@@ -1,0 +1,51 @@
+// A method of a `public` type takes over a parameter that it stores. Its native entry has a view, and gives a copy.
+import { more } from "./more"
+
+public type Po = { x: int, tags: string[] }
+public enum Form { Dot(p: Po), Name(s: string), Non }
+public type Rec = { a: string[], b: Po?, c: Map<string, int>, d: string?[], e: [int, string], f: Form, g: Set<int>, h: Bytes, i: int[]? , j: string?, k: Po[], l: Rec[] }
+impl Rec {
+  fn a1(&self, xs: string[]) { self.a = xs }
+  fn a2(&self, xs: string[]) { self.a.push(...xs) }
+  fn b1(&self, xs: Po) { self.b = xs }
+  fn b2(&self, xs: Po?) { self.b = xs }
+  fn c1(&self, xs: Map<string, int>) { self.c = xs }
+  fn d1(&self, xs: string?[]) { self.d = xs }
+  fn e1(&self, xs: [int, string]) { self.e = xs }
+  fn f1(&self, xs: Form) { self.f = xs }
+  fn g1(&self, xs: Set<int>) { self.g = xs }
+  fn h1(&self, xs: Bytes) { self.h = xs }
+  fn i1(&self, xs: int[]?) { self.i = xs }
+  fn i2(&self, xs: int[]) { self.i = xs }
+  fn j1(&self, xs: string?) { self.j = xs }
+  fn j2(&self, xs: string) { self.j = xs }
+  fn k1(&self, ...xs: Po[]) { self.k = xs }
+  fn l1(&self, xs: Rec) { self.l.push(xs) }
+  fn m1(self, xs: string[]): Rec { let r = self; r.a = xs; return r }
+  fn n1(xs: string[], p: Po): Rec { return make(xs, p) }
+}
+public fn make(xs: string[], p: Po): Rec {
+  return { a: xs, b: p, c: Map(), d: [], e: [1, "e"], f: .Dot(p), g: Set(), h: Bytes.from([]), i: null, j: null, k: [p], l: [] }
+}
+public fn addAll(&into: string[], xs: string[], m: string?, n: int?, o: int[]?) { into.push(...xs); if (m != null) { into.push(m) }; if (o != null) { into.push(`${o}${n}`) } }
+public fn first<T>(xs: T[], other: T): T[] { let out = xs; out.push(other); return out }
+public type Gen<T> = { v: T[] , o: T? }
+impl Gen<T> {
+  fn put(&self, xs: T[]) { self.v.push(...xs) }
+  fn set(&self, x: T) { self.v = [x] }
+  fn seto(&self, x: T?) { self.o = x }
+}
+export async fn main() {
+  const p: Po = { x: 1, tags: ["t"] }
+  let r = make(["a"], p)
+  r.a1(["1"]); r.a2(["2"]); r.b1(p); r.b2(null); r.c1(Map([["k", 1]])); r.d1(["d", null]); r.e1([2, "z"]); r.f1(.Name("n"))
+  r.g1(Set([4])); r.h1(Bytes.from([1])); r.i1([1]); r.i2([2]); r.j1("j"); r.j2("jj"); r.k1(p, p); r.l1(r)
+  print(r.m1(["m"]).a); print(Rec.n1(["n"], p).a)
+  print(`${r.a} ${r.b} ${r.c} ${r.d} ${r.e} ${r.f} ${r.g} ${r.h.length} ${r.i} ${r.j} ${r.k} ${r.l.length}`)
+  let out: string[] = []
+  addAll(&out, ["x"], "m", 3, [4]); print(out)
+  print(first(["q"], "w"))
+  let g: Gen<string> = { v: [], o: null }
+  g.put(["g"]); g.set("s"); g.seto(null); print(g)
+  await more()
+}

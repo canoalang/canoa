@@ -923,6 +923,13 @@ fn member_names(ir: &FileIr) -> FxHashSet<String> {
             }
             _ => {}
         }
+        // The access function of a lazy `const` of an `impl`.
+        if let ItemKind::State(cell) = &item.kind
+            && cell.owner.is_some()
+            && matches!(cell.init, StateInit::Lazy(_))
+        {
+            names.insert(format!("cn_get_{}", raw(&cell.name)));
+        }
     }
     for owner in owners {
         match &ir.decls[owner].kind {
@@ -1013,11 +1020,10 @@ impl Printer<'_> {
         for item in &self.ir.items {
             let name = match &item.kind {
                 ItemKind::Fn(func) if func.owner.is_none() => self.fn_name(func),
-                ItemKind::State(cell)
-                    if cell.owner.is_none() && matches!(cell.init, StateInit::Constant(_)) =>
-                {
-                    spell(&cell.name)
-                }
+                ItemKind::State(cell) if cell.owner.is_none() => match cell.init {
+                    StateInit::Constant(_) => spell(&cell.name),
+                    StateInit::Lazy(_) => format!("cn_get_{}", raw(&cell.name)),
+                },
                 _ => continue,
             };
             if self.members.contains(&name) {
@@ -2656,7 +2662,8 @@ impl Printer<'_> {
         {
             format!("{}()", self.unhidden(spell(local)))
         } else {
-            format!("cn_get_{}()", raw(self.state_of(item).1))
+            let name = self.unhidden(format!("cn_get_{}", raw(self.state_of(item).1)));
+            format!("{name}()")
         }
     }
 

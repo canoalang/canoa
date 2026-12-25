@@ -228,6 +228,7 @@ Two rules of Swift need a made name:
    ```swift
    nonisolated private func cn_u_size(_ width: Int, _ height: Int) -> Int { size(width, height) }
    nonisolated private var cn_u_limit: Int { limit }
+   @MainActor private var cn_u_names: [String] { names }   // a `const` whose cell is lazy
    @MainActor private var cn_u_items: [String] { _read { yield items } _modify { yield &items } }
    ```
 2. **A type parameter that no parameter names.** Swift finds a type argument from the arguments of a call. It rejects a type parameter that only the body names, and it cannot find one that only the result names when nothing around the call gives the type (`gen<int>().length`). So the function takes one more argument for each of them, `_ cn_m0: T.Type`, and a call passes `Int.self`. A public function keeps its parameters; a call of it writes the type of the result, `(gen() as [Int])`.

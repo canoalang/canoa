@@ -217,7 +217,7 @@ The printer writes no name of its own (`../toolchain/ir.md`, section 12.5; CD-ir
 
 So the derived copy of `Member` is `cn_copy_Member`, and its function reference is `::cn_copy_Member`. A hidden parameter is `cn_p0_copy`, never a camel-case form (L9). A `data class` `copy()` is shallow, so it is never the derived copy (TGT5).
 
-**A member hides a top-level name.** Inside a class, Kotlin reads `size` as the member when the class has one. So for each top-level function, `const` and `let` whose name is also the name of a field or a method of a type of the file, the file imports the item with another name, `import app.shapes.size as cn_u_size`, and writes `cn_u_size` in every place: an import with another name takes the first name away from the whole file, also for an item of the same package.
+**A member hides a top-level name.** Inside a class, Kotlin reads `size` as the member when the class has one. So for each top-level function, `const` and `let` whose name is also the name of a field or a method of a type of the file, the file imports the item with another name, `import app.shapes.size as cn_u_size`, and writes `cn_u_size` in every place: an import with another name takes the first name away from the whole file, also for an item of the same package. The access function of a lazy cell follows the same rule: the companion object of a type with a lazy `const x` has `cn_get_x`, so the file imports the one of the module, `import app.shapes.cn_get_x as cn_u_cn_get_x`.
 
 The runtime names are camel case: `cnIntAdd`, `CnTrap`, `cnIntIn`, `cnCharIn`, `CnError`, `CnTuple2`. Section 12 lists them all.
 

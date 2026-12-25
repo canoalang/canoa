@@ -1,0 +1,25 @@
+const user_names: string[] = "a,b".split(",")
+let log_text: string = ""
+public const MAX_SIZE = 3
+type Doc = { text: string, n: int }
+let doc: Doc = { text: "d", n: 0 }
+const make_all: (n: int) => string[] = (n) => [...user_names, `${n}`]
+public type Item = { MAX_SIZE: int, log_text: string }
+impl Item {
+  const user_names: string[] = "c,d".split(",")
+  const doc: string[] = ["own"]
+  fn show_all(self): string { log_text += "x"; doc.text += "y"; doc.n += 1; return `${user_names} ${Item.user_names} ${MAX_SIZE} ${self.MAX_SIZE} ${log_text} ${self.log_text} ${doc} ${Item.doc}` }
+  fn make_all(n: int): string[] { return make_all(n) }
+  fn all<T extends Display>(self, x: T): string { return `${x} ${user_names} ${doc.text}` }
+  async fn waits(self): string { const t = spawn later(); doc.text = "new"; doc = { text: doc.text + "!", n: 7 }; return `${await t} ${user_names} ${doc}` }
+}
+type Other = { v: int }
+impl Other { const make_all: string[] = ["m"]
+  const nested: Map<string, string[]> = Map([["a", user_names], ["b", Item.user_names], ["c", Other.make_all]])
+  fn go(self): string { return `${make_all(self.v)} ${Other.make_all} ${Other.nested}` } }
+async fn later(): string { return `${user_names} ${doc}` }
+export async fn more() {
+  const i: Item = { MAX_SIZE: 9, log_text: "f" }
+  print(i.show_all()); print(i.show_all()); print(Item.make_all(4)); print(i.all(1.5)); print(await i.waits())
+  const o: Other = { v: 2 }; print(o.go()); 
+}

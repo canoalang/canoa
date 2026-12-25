@@ -396,10 +396,23 @@ impl<'t> Parser<'t> {
                 | K::Arrow
                 | K::Pipe
                 | K::Amp => {}
+                _ if is_word(kind) && self.type_word_at(i, stack.last().copied()) => {}
                 _ => stack.clear(),
             }
         }
         matching
+    }
+
+    /// Whether the Word `i` stands where a type takes a keyword: as the name of a field, directly in the braces
+    /// `open`, or after the `.` of a type path (section 3.11, case 4, step 1).
+    fn type_word_at(&self, i: usize, open: Option<usize>) -> bool {
+        let field = || match self.kind_at(i + 1) {
+            K::Colon => true,
+            K::Question => self.kind_at(i + 2) == K::Colon,
+            _ => false,
+        };
+        i > 0 && self.kind_at(i - 1) == K::Dot
+            || open.is_some_and(|open| self.kind_at(open) == K::LBrace) && field()
     }
 
     fn finish(mut self) -> (Tokens, Tree, Vec<Diagnostic>) {

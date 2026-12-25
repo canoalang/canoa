@@ -82,8 +82,16 @@ fn wire_shape(ir: &mut i::FileIr, ty: i::TypeId, seen: &mut FxHashSet<i::TypeId>
             }
             ir.materialize_record_fields(ty);
             let declared = &ir.decls[decl];
+            // The object of a `public` type has the native names of its fields (MOD5), and the text the Canoa names.
+            let renamed = |field: &i::FieldDecl| {
+                matches!(&field.name, i::Name::User(name)
+                    if declared.vis == i::Vis::Public
+                        && canoa_base::native_camel_name(name) != *name.as_ref())
+            };
             match &declared.kind {
-                i::DeclKind::Record { .. } => {
+                i::DeclKind::Record {
+                    fields: declared_fields,
+                } => {
                     let Some(fields) = ir.record_fields(ty) else {
                         return false;
                     };
@@ -94,12 +102,19 @@ fn wire_shape(ir: &mut i::FileIr, ty: i::TypeId, seen: &mut FxHashSet<i::TypeId>
                             && (declared.vis == i::Vis::Public
                                 || field.default.is_some_and(|default| !json::is_null(default)))
                     };
-                    if fields.iter().any(optional) {
+                    if fields.iter().any(optional) || declared_fields.iter().any(renamed) {
                         return false;
                     }
                     fields.iter().map(|field| field.ty).collect()
                 }
                 i::DeclKind::Enum { variants, .. } => {
+                    if variants
+                        .iter()
+                        .flat_map(|variant| &variant.fields)
+                        .any(renamed)
+                    {
+                        return false;
+                    }
                     let fields = variants.iter().enumerate().flat_map(|(variant, declared)| {
                         (0..declared.fields.len()).map(move |field| (variant, field))
                     });

@@ -2,6 +2,10 @@ const maxSize = 3
 const MAX_SIZE = 4 //~ rust-name-collision
 const limit = 1
 let hits = 0
+// The names of a pattern are top-level bindings, and no locals.
+const [LEFT, right]: [int, int] = [1, 2]
+const { x: DEEP, y: LAST } = { x: 1, y: [2].map((LEFT) => LEFT) } //~ rust-local-name
+const { RIGHT } = { RIGHT: 3 } //~ rust-name-collision
 fn LIMIT(): int { return 2 } //~ rust-name-collision
 
 fn cap(HITS: int): int { return HITS } //~ rust-local-name
@@ -12,5 +16,5 @@ export fn main() {
   const LIMIT = 5 //~ rust-local-name
   const maxSize = 6
   hits += cap(LIMIT) + maxSize + limit + size()
-  print(hits + MAX_SIZE)
+  print(hits + MAX_SIZE + LEFT + right + DEEP + LAST.length + RIGHT)
 }

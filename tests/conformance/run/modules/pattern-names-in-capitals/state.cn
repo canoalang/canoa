@@ -1,0 +1,2 @@
+export let [MM, NN]: [int, string] = [1, "n"]
+export fn up() { MM += 1; NN = `${NN}${MM}` }

@@ -4,7 +4,7 @@ use std::fmt::Write;
 
 use expect_test::{Expect, expect};
 
-use crate::{NodeId, Parse, SyntaxKind as K, parse};
+use crate::{KEYWORDS, NodeId, Parse, SyntaxKind as K, parse};
 
 /// The tree of `text`: a node per line, indented by its level, with the tokens that belong to it
 /// directly. A name prints bare, every other token in backticks; white space does not print. Then
@@ -3298,5 +3298,33 @@ fn a_fix_of_unfinished_text_has_no_conflicting_edits() {
                 }
             }
         }
+    }
+}
+
+/// Section 3.11, case 4: a keyword is a type token as the name of a field and in a type path, and nowhere else.
+#[test]
+fn keywords_in_type_arguments() {
+    let is_call = |text: &str| {
+        let parse = parse(text);
+        let has = |kind| (0..parse.tree.nodes.len()).any(|at| parse.tree.nodes[at].kind == kind);
+        assert!(parse.errors.is_empty(), "{text}: {:?}", parse.errors);
+        has(K::TypeArgList)
+    };
+    for &(word, ..) in KEYWORDS.iter().filter(|row| row.1 != K::Underscore) {
+        for text in [
+            format!("x = f<{{ {word}: int }}>(y)"),
+            format!("x = a.f<{{ a: int, {word}?: {{ {word}: int }}[] }}, int>(y)"),
+            format!("x = f<ui.{word}>(y)"),
+        ] {
+            assert!(is_call(&text), "{text}");
+        }
+    }
+    for text in [
+        "x = f(c ? a < self : b, d > (e))",
+        "x = a < b.default && c > (d)",
+        "x = f(a < 1, c > (d))",
+        "x = f(a < self, c > (d))",
+    ] {
+        assert!(!is_call(text), "{text}");
     }
 }

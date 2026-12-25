@@ -1,0 +1,8 @@
+main.cn:18:37  copy  used-later  one Row  row
+main.cn:18:75  copy  used-later  one Row  row
+main.cn:22:22  copy  used-later  one Row  row
+main.cn:23:34  copy  used-later  one Row  row
+main.cn:25:40  copy  used-later  one Row  row
+main.cn:26:32  copy  used-later  one Row  row
+main.cn:35:64  copy  used-later  one Row  row
+7 copies: used-later 7

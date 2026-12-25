@@ -1,0 +1,11 @@
+main.cn:5:12  copy  cannot-move  a list of string  BB
+main.cn:6:13  copy  cannot-move  a list of string  XS
+main.cn:7:9  copy  cannot-move  one string  LEFT
+main.cn:7:22  copy  cannot-move  a list of string  RIGHT
+main.cn:8:16  copy  cannot-move  a list of int  LIST
+main.cn:10:14  copy  cannot-move  one string  C_d
+main.cn:13:68  copy  cannot-move  one string  LEFT
+main.cn:18:24  copy  cannot-move  a list of string  BB
+main.cn:18:41  copy  cannot-move  one string  t
+state.cn:1:17  copy  cannot-move  one string  NN
+10 copies: cannot-move 10

@@ -1,0 +1,43 @@
+// Members with the names of lazy module state: a bare name in the `impl` is the state of the module.
+import { WORDS, LIMIT, hits, LEFT, RIGHT, size, Kind, PAIR } from "./lib"
+import { more } from "./more"
+type Held = { count: int, LEFT: string, late: int }
+const NAMES: string[] = "a,b".split(",")
+const FIXED = 7
+const [ONE, TWO]: [int, string[]] = [1, ["t"]]
+let open: int[] = [1]
+let lazy: string[] = "q,r".split(",")
+const late: Map<string, int> = Map([["z", 1]])
+const text = `${NAMES}!`
+enum Color { NAMES, Red(FIXED: int), Blue }
+const make: (n: int) => int = (n) => n + NAMES.length
+async fn soon(): string { return `${NAMES}` }
+impl Held {
+  const NAMES: string[] = "c,d".split(",")
+  const WORDS: string[] = ["w"]
+  const LIMIT = 4
+  const FIXED: string[] = ["f"]
+  const RIGHT = "impl"
+  const PAIR = 2
+  fn make(self): string { return `${make(self.count)} ${NAMES} ${WORDS} ${LIMIT} ${FIXED} ${LEFT} ${RIGHT} ${PAIR} ${late} ${self.late} ${ONE} ${TWO} ${text}` }
+  fn text(self): string { return `${Held.NAMES} ${Held.WORDS} ${Held.LIMIT} ${Held.FIXED} ${Held.RIGHT} ${Held.PAIR} ${self.LEFT}` }
+  fn open(&self) { open.push(self.count); self.count += 1; hits.push("h"); lazy.push(LEFT) }
+  fn hits(self): string { return `${hits} ${open} ${lazy} ${size()}` }
+  fn lazy(self): string[] { const f = () => NAMES; const g = () => { lazy.push("in"); return lazy }; return [...f(), ...g()] }
+  fn size(self): int { return size() + WORDS.length }
+  async fn soon(self): string { const t = spawn soon(); return `${await t} ${NAMES}` }
+  fn Kind(self): Kind { const k: Kind = { a: LIMIT }; return k }
+  fn dflt(self, n: string[] = NAMES): string { return `${n}` }
+  fn TWO(n: int): string[] { return n > 0 ? TWO : Held.NAMES }
+}
+impl Color { fn say(self): string { return match (self) { .NAMES => `${NAMES}`, .Red(v) => `${v} ${FIXED}`, .Blue => `${WORDS}` } } }
+type Box<T> = { v: T, NAMES: int }
+impl Box<T> { fn WORDS(self): string { return `${NAMES} ${WORDS} ${self.NAMES}` } }
+export async fn main() {
+  let h: Held = { count: 1, LEFT: "f", late: 5 }
+  print(`${NAMES} ${Held.NAMES}`)
+  print(h.make()); print(h.text()); h.open(); h.open(); print(h.hits()); print(h.lazy()); print(h.size()); print(await h.soon()); print(h.Kind()); print(h.dflt()); print(Held.TWO(1)); print(Held.TWO(0))
+  print(Color.NAMES.say()); print(Color.Red(3).say()); print(Color.Blue.say())
+  const b: Box<int> = { v: 1, NAMES: 9 }; print(b.WORDS())
+  await more()
+}

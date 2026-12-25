@@ -1,0 +1,20 @@
+// The names of a top-level pattern can be in capitals, the Rust spelling of a top-level binding.
+import { MM, NN, up } from "./state"
+type P = { xs: string[], n: int, deep: [bool, { K_K: int }] }
+fn made(): P { print("made"); return { xs: ["q"], n: 7, deep: [true, { K_K: 9 }] } }
+const [AA, BB]: [int, string[]] = [1, ["f"]]
+const { xs: XS, n: N, deep: [OK, { K_K }] } = made()
+const { LEFT, right: RIGHT } = { LEFT: "l", right: ["r"] }
+let [COUNT, _, LIST]: [int, bool, int[]] = [0, true, []]
+let { a: FLAG } = { a: false }
+const [aa_b, C_d] = [1.5, "d"]
+fn bump() { COUNT += AA; LIST.push(COUNT); FLAG = !FLAG }
+export async fn main() {
+  print(AA); print(BB); print(`${XS} ${N} ${OK} ${K_K}`); print(`${LEFT} ${RIGHT}`)
+  bump(); bump(); print(`${COUNT} ${LIST} ${FLAG}`)
+  const f = (x: int) => x + AA + N
+  print(f(1)); print(`${aa_b} ${C_d}`)
+  up(); print(`${MM} ${NN}`)
+  const t = spawn work(BB); print(await t)
+}
+async fn work(xs: string[]): string { return `${xs}${XS}` }

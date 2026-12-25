@@ -597,6 +597,8 @@ pub fn validate(ir: &FileIr) {
             && span(copy.0).start <= span(r.0).start
             && span(r.0).end <= span(copy.0).end
     };
+    // The narrowest first: the listing of a loop has the source of the whole loop, and takes no entry of its body.
+    loose.sort_by_key(|copy| span(copy.0).end - span(copy.0).start);
     for (origin, ty, reason) in loose {
         let at = (reports.iter()).position(|r| {
             inside((origin, ty), r) && (r.2 == reason || reason == CopyReason::Unproved)

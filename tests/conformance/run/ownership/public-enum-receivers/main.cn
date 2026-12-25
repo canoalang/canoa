@@ -1,0 +1,21 @@
+// A method that changes a whole `public` enum with an `int` inside: the native entry checks the receiver that it is given.
+public type Pt = { x: int }
+public enum Sh { Dot(p: Pt), Num(n: int), Arr(xs: int[]), Opt(o: int?), Non }
+impl Sh {
+  fn put(&self, p: Pt) { self = .Dot(p) }
+  fn num(&self, n: int): int { self = .Num(n); return n }
+  async fn hold(&self, n: int) { self = .Num(n + 1) }
+  fn show(&self): string { const s = `${self}`; self = .Non; return s }
+}
+public enum Tr { Leaf, Br(l: Tr, v: int) }
+impl Tr { fn grow(&self, v: int) { self = .Br(self, v) } }
+public enum Gn<T> { No, One(v: T, n: int) }
+impl Gn<T> { fn set(&self, v: T): int { self = .One(v, 1); return 2 } }
+export async fn main() {
+  let s: Sh = .Non
+  s.put({ x: 1 }); print(s); print(s.num(4)); print(s); await s.hold(3); print(s); print(s.show()); print(s)
+  let t: Tr = .Leaf
+  t.grow(1); t.grow(2); print(t)
+  let g: Gn<string> = .No
+  print(g.set("a")); print(g)
+}
