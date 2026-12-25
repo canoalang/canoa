@@ -264,8 +264,9 @@ impl Module<'_> {
             }
             i::Type::Named { decl, args: own } => {
                 let own: Vec<i::TypeId> = own.clone();
+                // The fields have their answer already, and the arguments can be others, as in `Box<Box<T>>`.
                 if seen.contains(decl) {
-                    return true;
+                    return own.iter().all(|&arg| self.has_text(arg, args, seen));
                 }
                 seen.push(*decl);
                 let fields: Vec<i::TypeId> = match &self.out.decls[*decl].kind {

@@ -822,9 +822,7 @@ pub(crate) fn lower(
         let known = ctx.known_effects();
         forwarded = crate::ownership::run(&mut ctx.out, &known, &take_overs);
     }
-    if options.ownership || !ctx.branches.stmts.is_empty() {
-        crate::locals::note_unused(&mut ctx.out);
-    }
+    crate::locals::note_unused(&mut ctx.out);
     // The text calls of the probe get their hidden arguments with the others.
     if let Some(probes) = &probes {
         ctx.expand_probes(probes, &forwarded);
