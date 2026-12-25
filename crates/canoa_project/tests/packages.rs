@@ -238,3 +238,61 @@ fn missing_sources_and_dependency_module_name_collisions_are_project_errors() {
             .any(|(_, d)| d.code.0 == 5109 && !d.labels.is_empty())
     );
 }
+
+#[test]
+fn performance_hints_of_a_dependency_belong_to_its_own_build() {
+    const HINTS: &str = "type State = { items: int[] }\nexport fn work(xs: int[]): int {\n  let history: State[] = []\n  let state: State = { items: xs }\n  for (const x of xs) {\n    history.push(state)\n    state.items.push(x)\n  }\n  const unused = 1\n  return history.length + xs.filter((x) => x > 1).length\n}\n";
+    let codes = |w: &mut Workspace, goal: Goal| -> Vec<(String, u16)> {
+        let s = w.snapshot();
+        let built = s.build(&request(goal));
+        let list = built.diagnostics.iter();
+        list.map(|(file, d)| (s.path(*file).to_owned(), d.code.0))
+            .collect()
+    };
+    let emit = || Goal::Emit {
+        target: Target::Rust,
+        platform: None,
+        emit: EmitOptions::default(),
+    };
+
+    // The root package has all of its hints, and the dependency has its other warnings only (CD-ownership-45).
+    let mut w = workspace();
+    w.set_text("../shared/src/value.canoa", Arc::from(HINTS));
+    w.set_text(
+        "src/main.cn",
+        Arc::from(format!(
+            "import {{ work }} from \"shared/value\"\n{}export fn main() {{ print(work([1]) + own([2])) }}",
+            HINTS.replace("State", "Own").replace("work", "own")
+        )),
+    );
+    let all = |path: &str| [3102, 9004, 9007].map(|code| (path.to_owned(), code));
+    for goal in [Goal::Copies, emit()] {
+        let mut found = codes(&mut w, goal);
+        found.sort();
+        let mut expected = vec![("../shared/src/value.canoa".to_owned(), 9004)];
+        expected.extend(all("src/main.cn"));
+        assert_eq!(found, expected);
+    }
+
+    // The same file has all of them when its own package is the root.
+    let mut own = Workspace::new(1);
+    own.set_text(
+        "canoa.json",
+        Arc::from(project("").replace("app", "shared")),
+    );
+    own.set_text("src/value.canoa", Arc::from(HINTS));
+    let mut found = codes(&mut own, emit());
+    found.sort();
+    assert_eq!(found, all("src/value.canoa"));
+
+    // An error of the dependency still shows.
+    w.set_text(
+        "../shared/src/value.canoa",
+        Arc::from(HINTS.replace("history.length", "missing")),
+    );
+    assert!(
+        codes(&mut w, emit()).contains(&("../shared/src/value.canoa".to_owned(), 2003)),
+        "{:?}",
+        codes(&mut w, emit())
+    );
+}

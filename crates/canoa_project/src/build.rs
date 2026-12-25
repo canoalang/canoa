@@ -473,6 +473,10 @@ impl Snapshot {
     }
 
     fn finish(&self, mut built: Built) -> Built {
+        // W2 and `filter-length` are for the owner of the code: a dependency gives none (CD-ownership-45).
+        built.diagnostics.retain(|(file, diagnostic)| {
+            !matches!(diagnostic.code.0, 3102 | 9007) || self.package_index(*file) == Some(0)
+        });
         // Syntax diagnostics are cached without a file id. Bind their edits and labels
         // when publishing the build, without changing the cached parse.
         for (file, diagnostic) in &mut built.diagnostics {
