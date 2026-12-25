@@ -511,7 +511,12 @@ mod source_tests {
             "{:?}",
             typed.diagnostics
         );
-        let facts = solve_facts(&[(FileId(10), &typed.local_facts)], FactsMode::Conservative);
+        let mode = if options.conservative_facts {
+            FactsMode::Conservative
+        } else {
+            FactsMode::Inferred
+        };
+        let facts = solve_facts(&[(FileId(10), &typed.local_facts)], mode);
         let view = facts.view(&typed.local_facts, &[]);
         lower(
             FileId(10),
@@ -524,6 +529,62 @@ mod source_tests {
             options,
         )
     }
+    #[test]
+    fn a_first_use_stays_only_where_the_program_can_see_its_order() {
+        use canoa_ir as i;
+        let options = LowerOptions {
+            ownership: true,
+            conservative_facts: false,
+            ..plain_options()
+        };
+        let stays = |init: &str, call: &str| {
+            let source = format!(
+                "let st = [\"a\"]; let n = 1; \
+                 fn quiet(): string[] {{ return [\"q\"] }}; const J = quiet(); \
+                 fn init(): string[] {{ {init}; return [\"z\"] }}; const K = init(); \
+                 fn two(a: string[], b: string[]): int {{ return a.length + b.length }}; \
+                 fn put(&a: string[], b: string[]) {{ a.push(\"p\"); n += b.length }}; \
+                 fn tick(&a: int, b: string[]) {{ a += b.length }}; \
+                 export fn main() {{ {call} }}"
+            );
+            let ir = from_source_options(&source, &[], &options);
+            i::validate(&ir);
+            let main = (ir.items.iter())
+                .find_map(|item| match &item.kind {
+                    i::ItemKind::Fn(func) if func.name == i::Name::User("main".into()) => {
+                        Some(func)
+                    }
+                    _ => None,
+                })
+                .unwrap();
+            main.body.stmts.iter().any(|statement| {
+                matches!(&statement.kind, i::StmtKind::Expr(value) | i::StmtKind::Drop(value)
+                    if matches!(value.kind, i::ExprKind::Use { .. }))
+            })
+        };
+        let (push, add) = ("st.push(\"x\")", "n += 5");
+        let (read, none) = ("assert(st.length > 0)", "const q = 1");
+        for (init, call, expected) in [
+            (push, "print(two(K, J.concat(st)))", true),
+            (add, "print(two(K, J.concat(st)))", false),
+            (none, "print(two(K, J.concat(st)))", false),
+            (push, "put(&st, K)", true),
+            (read, "put(&st, K)", true),
+            (none, "put(&st, K)", false),
+            (add, "tick(&n, K)", true),
+            (push, "tick(&n, K)", false),
+            (push, "print(two(K, J))", false),
+            (
+                "print(\"K\")",
+                "print([st][9].concat(K.concat(J)).length)",
+                true,
+            ),
+            (none, "print([st][9].concat(K.concat(J)).length)", false),
+        ] {
+            assert_eq!(stays(init, call), expected, "{init}: {call}");
+        }
+    }
+
     #[test]
     fn numeric_source_matches_lower_and_prepare_on_all_targets() {
         let ir = from_source(include_str!(

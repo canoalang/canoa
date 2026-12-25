@@ -84,7 +84,7 @@ fn find(types: &IdVec<TypeId, Type>, wanted: &Type) -> Option<TypeId> {
 }
 
 /// The top-level `let`s that the file names, their types, and whether a use of each may run its initializer.
-pub(crate) fn states(ir: &FileIr) -> FxHashMap<ItemRef, (TypeId, bool)> {
+fn states(ir: &FileIr) -> FxHashMap<ItemRef, (TypeId, bool)> {
     let own = ir.items.iter().enumerate().filter_map(|(index, item)| {
         let ItemKind::State(cell) = &item.kind else {
             return None;

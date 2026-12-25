@@ -482,6 +482,14 @@ A call of a function never changes a local `let` of the caller that is not a cel
 
 The first use of a top-level binding runs its initializer (VAL8). So a use of a top-level `const` adds the effects of its initializer to the function that uses it (VAL8, P2-C3). A use of a top-level `let` whose initializer is not constant adds the effects of its initializer too: it runs at the first use in the same way, and the use is a hidden call of VAL8. The solver adds an edge from the using function to the initializer (section 7.4). In the same way, a call that leaves out an argument with a default, and a record literal that leaves out a field with a default, add the effects of the default value, which runs there: each is a hidden call too (VAL8; VAL12, point 5; section 5.1, point 5).
 
+The same holds inside one function body. Where the pass names a place again in place of a temporary that holds it, the access must not pass a point of the evaluation order (VAL12) where the program can see the change. So when the root of the temporary is a lazy cell, or its access may trap, a use of it stays at the place of the temporary in these cases (CD-ownership-66):
+
+1. a later operand that keeps its place reads a variable that the initializer changes: `two(LAZY, st)`, where the initializer of `LAZY` changes `st`;
+2. the call or the store borrows for an `&` argument or a `&self` receiver a variable that the initializer reads or changes, or a place whose own access may trap or run an initializer: `put(&st, LAZY)`. The borrow starts after every argument (VAL12, point 4), so the initializer runs before it;
+3. a later operand that keeps its place is the first use of another binding, and both accesses may do more than give a value (output, input, a trap), or one initializer changes what the other reads or changes: `A.concat(B)`. A trap of the access itself then keeps its place too.
+
+The use that stays reads the cell and copies nothing. A binding with a constant initializer, and an initializer that has no such effect, leaves nothing. No fact tells whether the initializer of a binding of another module writes output or traps, so point 3 counts each such initializer that is not of the form of TYP9, point 4.
+
 ### 6.4 `await`, `spawn` and tasks
 
 - An `await` is a wild point (ASY2). A view of a shared variable never lives across it: the pass copies (VAL8).
@@ -2959,3 +2967,4 @@ The marks of four stores of program 3 show the order. The output stays the same 
 | CD-ownership-43 | An assignment to the whole variable (`x = e`, `x += 1`, `x++`) gives no W3, because it means the same in TypeScript. | 10.3 |
 | CD-ownership-44 | A loop over a map or a set that nothing changes, moves or can reach before the loop ends reads the entries in place; any other loop walks a list of them. A call of `keys()`, `values()` or `entries()` in the head is the same loop. | 9.8 |
 | CD-ownership-45 | W2 and `filter-length` are given for the files of the root package only; a build of the dependency itself gives them. | 10 |
+| CD-ownership-66 | A use of a lazy cell, or an access that may trap, stays where a temporary was when the program can see that the pass moves it to a later point: past a read of what the initializer changes, past the start of an `&` access, or past the first use of another binding. | 6.3 |

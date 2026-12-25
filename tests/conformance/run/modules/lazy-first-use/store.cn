@@ -1,0 +1,9 @@
+export let st: string[] = ["a"]
+export let n = 1
+fn init(): string[] { st.push("x"); n += 5; return ["z"] }
+export const K: string[] = init()
+export let other: string[] = ["a"]
+export const J: string[] = (() => { other.push("x"); return ["z"] })()
+export let count = 1
+export const S: string[] = (() => { count += 5; return ["z"] })()
+export fn named(a: string[], b: string[]): string { return `${a}${b}` }

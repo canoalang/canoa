@@ -1,0 +1,9 @@
+// The access of an `&` argument starts after the first use of a later argument (VAL12), so its trap comes after the
+// initializer.
+fn show(name: string): string[] { print(name); return [name] }
+let rows: string[][] = [["r"]]
+const LAZY = show("LAZY")
+fn put(&a: string[], b: string[]): int { a.push(b[0]); return a.length }
+export fn main() {
+  print(put(&rows[rows.length], LAZY))
+}

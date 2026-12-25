@@ -102,7 +102,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | [language/tour.md](language/tour.md#21-chapter-decisions) | `CD-tour-n` | 4 |
 | [language/grammar.md](language/grammar.md#13-chapter-decisions) | `CD-grammar-n` | 52 |
 | [language/types-and-checking.md](language/types-and-checking.md#18-chapter-decisions) | `CD-types-n` | 84 |
-| [language/values-and-ownership.md](language/values-and-ownership.md#16-chapter-decisions) | `CD-ownership-n` | 45 |
+| [language/values-and-ownership.md](language/values-and-ownership.md#16-chapter-decisions) | `CD-ownership-n` | 46 |
 | [language/numbers-and-text.md](language/numbers-and-text.md#15-chapter-decisions) | `CD-numtext-n` | 38 |
 | [language/execution.md](language/execution.md#11-chapter-decisions) | `CD-execution-n` | 64 |
 | [language/interop.md](language/interop.md#15-chapter-decisions) | `CD-interop-n` | 52 |
@@ -284,7 +284,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 ### language/values-and-ownership.md
 
-45 chapter decisions, `CD-ownership-n`. Full rules: [language/values-and-ownership.md, "16. Chapter decisions"](language/values-and-ownership.md#16-chapter-decisions).
+46 chapter decisions, `CD-ownership-n`. Full rules: [language/values-and-ownership.md, "16. Chapter decisions"](language/values-and-ownership.md#16-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -333,6 +333,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-ownership-43 | 10.3 | An assignment to the whole variable (`x = e`, `x += 1`, `x++`) gives no W3, because it means the same in TypeScript |
 | CD-ownership-44 | 9.8 | A loop over a map or a set that nothing can change before the loop ends reads the entries in place |
 | CD-ownership-45 | 10 | W2 and `filter-length` are given for the files of the root package only |
+| CD-ownership-66 | 6.3 | A use of a lazy cell, or an access that may trap, stays where a temporary was when the program can see that the pass moves it ... |
 
 ### language/numbers-and-text.md
 

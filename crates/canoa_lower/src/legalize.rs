@@ -92,23 +92,7 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
     };
     let types = ir.types.clone();
     let classes = ir.classes.clone();
-    let state_types: FxHashMap<_, _> = ir
-        .items
-        .iter()
-        .enumerate()
-        .filter_map(|(index, item)| {
-            let ItemKind::State(state) = &item.kind else {
-                return None;
-            };
-            Some((ItemRef::Own(ItemId(index as u32)), state.ty))
-        })
-        .chain(ir.others.iter().filter_map(|(id, item)| {
-            let OtherKind::State { ty, .. } = item.kind else {
-                return None;
-            };
-            Some((ItemRef::Other(id), ty))
-        }))
-        .collect();
+    let state_types = crate::ownership::binding_types(&ir);
     if caps.target == Target::Kotlin {
         name_types_beside_members(&mut ir);
         rename_keyword_imports(&mut ir);

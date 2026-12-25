@@ -880,9 +880,14 @@ impl Module<'_> {
                         (facts.unknown, defs.iter().filter_map(named).collect())
                     }
                 };
+                let reads = match &facts.reads {
+                    h::StateSet::All => Default::default(),
+                    h::StateSet::Some(defs) => defs.iter().filter_map(named).collect(),
+                };
                 let effects = crate::ownership::Effects {
                     wild,
                     writes,
+                    reads,
                     ..Default::default()
                 };
                 Some((item, effects))

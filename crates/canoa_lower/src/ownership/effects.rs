@@ -7,6 +7,8 @@ pub(crate) struct Effects {
     /// It may change every shared variable.
     pub wild: bool,
     pub writes: FxHashSet<ItemRef>,
+    /// The top-level bindings that it may read. The nodes of a graph leave them out.
+    pub reads: FxHashSet<ItemRef>,
     /// The cells of the function that it may change.
     pub cells: FxHashSet<LocalId>,
 }
@@ -22,6 +24,10 @@ impl Effects {
         self.wild |= other.wild;
         self.writes.extend(&other.writes);
     }
+    fn include(&mut self, other: &Effects) {
+        self.join(other);
+        self.reads.extend(&other.reads);
+    }
     pub fn is_none(&self) -> bool {
         !self.wild && self.writes.is_empty() && self.cells.is_empty()
     }
@@ -34,6 +40,10 @@ pub(super) struct Table {
     /// For a top-level binding: it is a `let`, and its first use runs its initializer.
     own_states: Vec<(bool, bool)>,
     other_states: IdVec<OtherId, (bool, bool)>,
+    /// The items of the file whose code may write output, read input or trap.
+    acting: Vec<bool>,
+    /// The same for the bindings of other modules. No fact tells it (VAL8), so only a literal form does not act.
+    others_acting: IdVec<OtherId, bool>,
     /// The derived items.
     derived: FxHashSet<ItemRef>,
     /// The names of the functions and top-level bindings, for the explanations of copies.
@@ -49,6 +59,8 @@ impl Table {
             others: IdVec::new(),
             own_states: Vec::new(),
             other_states: IdVec::new(),
+            acting: Vec::new(),
+            others_acting: IdVec::new(),
             derived: FxHashSet::default(),
             names: FxHashMap::default(),
             none: Effects::default(),
@@ -94,12 +106,19 @@ impl Table {
                 (None, _) => Effects::default(),
             };
             table.others.push(effects);
+            (table.others_acting)
+                .push(!matches!(item.kind, OtherKind::State { literal: true, .. }));
             table.other_states.push(match item.kind {
                 OtherKind::State {
                     is_let, constant, ..
                 } => (is_let, !constant),
                 _ => (false, false),
             });
+        }
+        let lazy = (table.own_states.iter()).any(|(_, lazy)| *lazy)
+            || (table.other_states.iter()).any(|(_, (_, lazy))| *lazy);
+        if lazy {
+            table.acting = acting(ir, &table.others_acting);
         }
         let made: Vec<_> = (ir.items.iter().enumerate())
             .filter(|(index, _)| !known.contains_key(&ItemRef::Own(ItemId(*index as u32))))
@@ -168,6 +187,39 @@ impl Table {
         }
     }
 
+    /// Whether a read may run the initializer of a top-level binding.
+    pub fn has_lazy(&self) -> bool {
+        !self.acting.is_empty()
+    }
+
+    /// Whether the first use of a lazy binding may do more than give a value and change variables.
+    pub fn acts(&self, state: ItemRef) -> bool {
+        match state {
+            ItemRef::Own(id) => self.acting[id.index()],
+            ItemRef::Other(id) => self.others_acting[id],
+        }
+    }
+
+    /// Whether the program can see the order of an access and of the first use of `other`: both do more than give a
+    /// value, or one initializer changes what the other reads or changes. `state` is the binding that the access
+    /// names, and `traps` tells that the access may trap.
+    pub fn ordered(&self, state: Option<ItemRef>, traps: bool, other: ItemRef) -> bool {
+        if state == Some(other) || !self.lazy(other) {
+            return false;
+        }
+        let meet = |a: &Effects, b: &Effects| {
+            a.wild
+                || (a.writes.iter())
+                    .any(|state| b.writes.contains(state) || b.reads.contains(state))
+        };
+        let second = self.read(other);
+        traps && self.acts(other)
+            || state.is_some_and(|state| {
+                let first = self.read(state);
+                self.acts(state) && self.acts(other) || meet(first, second) || meet(second, first)
+            })
+    }
+
     fn read_block(&self, block: &Block, effects: &mut Effects) {
         for statement in &block.stmts {
             let place = match &statement.kind {
@@ -208,12 +260,13 @@ impl Table {
         match &value.kind {
             ExprKind::Use { place, .. } => {
                 if let Root::State(state) = place.root {
-                    effects.join(self.read(state));
+                    effects.include(self.read(state));
+                    effects.reads.insert(state);
                 }
             }
             ExprKind::Call(call) => {
                 match call.callee {
-                    Callee::Fn(item) => effects.join(self.call(item)),
+                    Callee::Fn(item) => effects.include(self.call(item)),
                     Callee::Local(_) => effects.wild = true,
                     Callee::Intrinsic(_) | Callee::Hidden { .. } => {}
                 }
@@ -221,6 +274,7 @@ impl Table {
                     match arg {
                         Arg::Mut(place, _) => {
                             if let Root::State(state) = place.root {
+                                effects.include(self.read(state));
                                 effects.writes.insert(state);
                             }
                         }
@@ -247,4 +301,89 @@ impl Table {
             self.read_value(child, effects);
         }
     }
+}
+
+/// For each item, whether its code may write output, read input or trap, by itself or through a call.
+fn acting(ir: &FileIr, others: &IdVec<OtherId, bool>) -> Vec<bool> {
+    let mut acting = vec![false; ir.items.len()];
+    let mut callers = vec![Vec::new(); ir.items.len()];
+    for (index, item) in ir.items.iter().enumerate() {
+        let (ItemKind::Fn(Func { body, .. })
+        | ItemKind::Derived(Derived {
+            func: Func { body, .. },
+            ..
+        })
+        | ItemKind::State(StateCell {
+            init: StateInit::Lazy(body),
+            ..
+        })) = &item.kind
+        else {
+            continue;
+        };
+        let mut acts = assigns_with_a_test(body);
+        let mut uses = |item: ItemRef| match item {
+            ItemRef::Own(id) => {
+                callers[id.index()].push(index);
+                false
+            }
+            ItemRef::Other(id) => others[id],
+        };
+        canoa_ir::walk::each_expr(body, &mut |value| {
+            acts |= match &value.kind {
+                ExprKind::Use { place, .. } => {
+                    matches!(place.root, Root::State(state) if uses(state)) || tested(place)
+                }
+                ExprKind::Call(call) => match call.callee {
+                    Callee::Fn(item) => uses(item),
+                    Callee::Intrinsic(key) => match info(key).effect {
+                        Effect::Pure => false,
+                        Effect::MayTrap => true,
+                        // A change of a variable is in the writes.
+                        Effect::Effect => !call.args.iter().any(|arg| matches!(arg, Arg::Mut(..))),
+                    },
+                    Callee::Hidden { kind, .. } => kind != DerivedKind::Copy,
+                    Callee::Local(_) => true,
+                },
+                ExprKind::FnRef(item, _) => uses(*item),
+                ExprKind::Unary { mark, .. } | ExprKind::Binary { mark, .. } => may_trap(*mark),
+                ExprKind::Unwrap { proved, .. } => !proved,
+                ExprKind::Await(_)
+                | ExprKind::Spawn(_)
+                | ExprKind::Foreign(_)
+                | ExprKind::ToCanoa(_) => true,
+                _ => false,
+            };
+        });
+        acting[index] = acts;
+    }
+    let mut work: Vec<_> = (0..acting.len()).filter(|index| acting[*index]).collect();
+    while let Some(index) = work.pop() {
+        for caller in std::mem::take(&mut callers[index]) {
+            if !std::mem::replace(&mut acting[caller], true) {
+                work.push(caller);
+            }
+        }
+    }
+    acting
+}
+
+fn may_trap(mark: OpMark) -> bool {
+    mark.zero_test || mark.proof == Proof::Checked
+}
+
+fn tested(place: &Place) -> bool {
+    (place.steps.iter()).any(|step| {
+        matches!(
+            step,
+            Step::Index { .. } | Step::Entry { .. } | Step::Unwrap { proved: false }
+        )
+    })
+}
+
+fn assigns_with_a_test(block: &Block) -> bool {
+    block.stmts.iter().any(|statement| {
+        matches!(&statement.kind, StmtKind::Assign { place, op, mark, .. }
+            if tested(place) || op.is_some() && may_trap(*mark))
+            || (canoa_ir::walk::child_blocks(statement).into_iter()).any(assigns_with_a_test)
+    })
 }
