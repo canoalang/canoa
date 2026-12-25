@@ -1,0 +1,60 @@
+// A `public` type of another file, with the names of its fields in camelCase and with defaults, for each reader of a type.
+import * as json from "std:json"
+import { Search, Team } from "./api"
+
+fn shown<T extends Json>(result: Result<T, json.JsonError>): string {
+  return match (result) {
+    .Ok(value) => json.encode(value),
+    .Err(error) => `${error.message} at ${error.path}`,
+  }
+}
+
+fn read<T extends Json>(text: string): Result<T, json.JsonError> {
+  return json.decode<T>(text)
+}
+
+#if (rust) {
+  /// The runtime reads the pairs of a query as a type, for the Rust text of a package.
+  extern fn ofPairs<T>(query: string, read: (text: string) => T?): T? {
+    rust`cn_rt::json_query(|| read(query).ok_or(()))`
+  }
+
+  fn ofQuery<T extends Json>(query: string, _: string): T? {
+    return ofPairs<T>(query, (text) => read<T>(text).ok())
+  }
+} #else {
+  /// The other runtimes read only JSON: the same fields as a text.
+  fn ofQuery<T extends Json>(_: string, text: string): T? {
+    return read<T>(text).ok()
+  }
+}
+
+fn both(query: string, text: string) {
+  print(shown(json.decode<Search>(text)))
+  print(shown(read<Search>(text)))
+  const pairs = ofQuery<Search>(query, text)
+  print(pairs == null ? "no" : json.encode(pairs))
+}
+
+export fn main() {
+  both("userName=ann", "{\"userName\":\"ann\"}")
+  both(
+    "userName=a+b&pageSize=5&sideOf=RightHand&isOpen=true&tagList=x&tagList=y&topScore=1.5&madeAt=9",
+    "{\"userName\":\"a b\",\"pageSize\":5,\"sideOf\":\"RightHand\",\"isOpen\":true,\"tagList\":[\"x\",\"y\"],\"topScore\":1.5,\"madeAt\":9}",
+  )
+  // In another order, and with a field that the type does not have.
+  both(
+    "isOpen=true&page_size=7&userName=ann&pageSize=5",
+    "{ \"isOpen\": true, \"page_size\": 7, \"userName\": \"ann\", \"pageSize\": 5 }",
+  )
+  // The names of native code are no names of the type.
+  both("user_name=ann", "{\"user_name\":\"ann\"}")
+  both("userName=ann&pageSize=x", "{\"userName\":\"ann\",\"pageSize\":\"x\"}")
+  // An escape in a name is for the second reader of a text.
+  print(shown(read<Search>("{\"user\\u004eame\":\"ann\",\"isOpen\":true}")))
+  print(shown(read<Team>("{}")))
+  const team = "{\"teamName\":\"a\",\"firstOne\":{\"userName\":\"b\"},\"allOnes\":[{\"userName\":\"c\",\"isOpen\":true}]}"
+  print(shown(json.decode<Team>(team)))
+  print(shown(read<Team>(team)))
+  print(json.decode<Team>(team))
+}

@@ -1,0 +1,20 @@
+{"userName":"ann","pageSize":20,"sideOf":"LeftHand","isOpen":false,"tagList":[],"madeAt":3}
+{"userName":"ann","pageSize":20,"sideOf":"LeftHand","isOpen":false,"tagList":[],"madeAt":3}
+{"userName":"ann","pageSize":20,"sideOf":"LeftHand","isOpen":false,"tagList":[],"madeAt":3}
+{"userName":"a b","pageSize":5,"sideOf":"RightHand","isOpen":true,"tagList":["x","y"],"topScore":1.5,"madeAt":9}
+{"userName":"a b","pageSize":5,"sideOf":"RightHand","isOpen":true,"tagList":["x","y"],"topScore":1.5,"madeAt":9}
+{"userName":"a b","pageSize":5,"sideOf":"RightHand","isOpen":true,"tagList":["x","y"],"topScore":1.5,"madeAt":9}
+{"userName":"ann","pageSize":5,"sideOf":"LeftHand","isOpen":true,"tagList":[],"madeAt":3}
+{"userName":"ann","pageSize":5,"sideOf":"LeftHand","isOpen":true,"tagList":[],"madeAt":3}
+{"userName":"ann","pageSize":5,"sideOf":"LeftHand","isOpen":true,"tagList":[],"madeAt":3}
+missing field at $.userName
+missing field at $.userName
+no
+expected a number, found a string at $.pageSize
+expected a number, found a string at $.pageSize
+no
+{"userName":"ann","pageSize":20,"sideOf":"LeftHand","isOpen":true,"tagList":[],"madeAt":3}
+{"teamName":"none","allOnes":[]}
+{"teamName":"a","firstOne":{"userName":"b","pageSize":20,"sideOf":"LeftHand","isOpen":false,"tagList":[],"madeAt":3},"allOnes":[{"userName":"c","pageSize":20,"sideOf":"LeftHand","isOpen":true,"tagList":[],"madeAt":3}]}
+{"teamName":"a","firstOne":{"userName":"b","pageSize":20,"sideOf":"LeftHand","isOpen":false,"tagList":[],"madeAt":3},"allOnes":[{"userName":"c","pageSize":20,"sideOf":"LeftHand","isOpen":true,"tagList":[],"madeAt":3}]}
+Ok({ teamName: "a", firstOne: { userName: "b", pageSize: 20, sideOf: LeftHand, isOpen: false, tagList: [], topScore: null, madeAt: 3 }, allOnes: [{ userName: "c", pageSize: 20, sideOf: LeftHand, isOpen: true, tagList: [], topScore: null, madeAt: 3 }] })
