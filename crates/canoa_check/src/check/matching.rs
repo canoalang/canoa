@@ -1685,6 +1685,18 @@ mod tests {
             );
             expect_codes(&source, &[code]);
         }
+        // The order of the branches does not matter (types 5.3).
+        for (left, right) in [
+            ("(n: int) => n", "() => 1"),
+            ("(n: int) => 2.5", "(n: int) => 2"),
+        ] {
+            for (then, otherwise) in [(left, right), (right, left)] {
+                let source = format!(
+                    "export fn f(flag: bool) {{ const result = flag ? {then} : {otherwise}; _ = result }}"
+                );
+                expect_codes(&source, &["branch-types"]);
+            }
+        }
     }
 
     #[test]
