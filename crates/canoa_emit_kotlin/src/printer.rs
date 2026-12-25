@@ -1947,7 +1947,7 @@ impl Printer<'_> {
                 w.newline();
                 w.text(&format!("var {name} = {name}"));
             }
-            match self.split_body(&func.body) {
+            match self.split_body(&func.body, &func.locals) {
                 Some(body) => self.stmts(w, Fx { split: true, ..fx }, &body),
                 None => self.stmts(w, fx, &func.body),
             }
@@ -2030,7 +2030,7 @@ impl Printer<'_> {
                     string_literal(if cell.is_pattern() { "" } else { &name }),
                     self.options.debug
                 ));
-                w.indented(|w| match self.split_body(block) {
+                w.indented(|w| match self.split_body(block, &cell.locals) {
                     Some(body) => self.stmts(w, Fx { split: true, ..fx }, &body),
                     None => self.stmts(w, fx, block),
                 });

@@ -6,6 +6,7 @@ mod copies;
 mod dump;
 mod float_text;
 mod intrinsic;
+mod literal;
 mod map_update;
 mod nodes;
 mod output;
@@ -23,6 +24,7 @@ pub use validate::{validate, validate_pattern};
 
 pub use float_text::{float_literal, float_text};
 pub use intrinsic::*;
+pub use literal::{fold_data, is_data};
 pub use map_update::*;
 pub use nodes::*;
 pub use output::*;
