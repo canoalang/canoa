@@ -287,17 +287,18 @@ function cn_mul(a: number, b: number): number {
 
 /** NUM5 requires the entire decimal text. Normalize negative zero to the one integer zero. */
 export function cn_parseInt(text: string): number | undefined {
+  const length = text.length;
   if (cn_bun) {
     // There a part of `split` is a view of the text, which `charCodeAt` copies and `parseInt` reads in place. `parseInt`
     // also takes white space, a `+` and a tail: the text is the number alone when its length is that of the digits.
     const n = parseInt(text, 10);
-    if (Number.isSafeInteger(n)) {
-      let length = n < 0 ? 2 : 1;
-      for (let p = 10; p <= Math.abs(n); p *= 10) length++;
-      if (length === text.length) return n;
-    }
+    if (!Number.isSafeInteger(n)) return undefined;
+    let digits = n < 0 ? 2 : 1;
+    for (let p = 10; p <= Math.abs(n); p *= 10) digits++;
+    if (digits === length) return n;
+    // With zeros in front: after a `1`, the value shows how many digits `parseInt` took. The scan decides a text with a `-`.
+    if (length <= 15 && n >= 0 && !Object.is(n, -0)) return parseInt("1" + text, 10) === 10 ** length + n ? n : undefined;
   }
-  const length = text.length;
   const start = text.charCodeAt(0) === 45 ? 1 : 0;
   if (start === length) return undefined;
   let n = 0;
