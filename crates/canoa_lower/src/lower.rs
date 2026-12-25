@@ -4352,14 +4352,14 @@ impl<'a, 'b> Function<'a, 'b> {
                             if self.ctx.out.types[v.ty] == i::Type::Never {
                                 return v;
                             }
-                            parts.push(i::ArrayPart::Elem(v));
+                            parts.push(i::ArrayPart::Elem(self.field_value(v, out)));
                         }
                         h::Arg::Spread(id) => {
                             let v = self.expr(id, out, true);
                             if self.ctx.out.types[v.ty] == i::Type::Never {
                                 return v;
                             }
-                            parts.push(i::ArrayPart::Spread(v));
+                            parts.push(i::ArrayPart::Spread(self.field_value(v, out)));
                         }
                         h::Arg::Mut(_) => unreachable!("rest argument has no &"),
                     }

@@ -148,6 +148,29 @@ gunwale
 gunwale
 ```
 
+Arguments run from left to right, and each one is finished before the next one starts. That holds
+for the arguments that the array collects too:
+
+<!-- test: run -->
+```canoa
+fn tag(name: string, ...children: string[]): string {
+  print(`${name}: ${children.length}`)
+  return `<${name}>${children.join("")}</${name}>`
+}
+
+export fn main() {
+  print(tag("tr", tag("td", "a"), tag("td", tag("b", "c"))))
+}
+```
+
+```text
+td: 1
+b: 1
+td: 1
+tr: 2
+<tr><td>a</td><td><b>c</b></td></tr>
+```
+
 ## Parameters that change the caller
 
 A parameter marked `&` changes the variable of the caller, and the call marks it too.

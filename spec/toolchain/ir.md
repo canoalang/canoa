@@ -2241,7 +2241,7 @@ export fn area(read s: Shape): float {
 | `g(x)` where `g` is a function value | `Callee::Value(g)` | TYP6 |
 | `f(&p)` | `Arg::Mut(p, pass)`; the index and key expressions of `p` stay in the argument; `pass` is `CopyInOut` when the root of `p` is a shared root (section 6.2) | VAL6; VAL12 (4); section 11.4, rows 15 and 23 |
 | a call that leaves out parameters with defaults | `Arg::Default { param, func, ty }` for each left-out parameter, at the position of its parameter: after the written arguments, in parameter order, and before the array of a rest parameter, which every call passes | SYN11; VAL12 (5) |
-| `f(1, 2, 3)` with a rest parameter `...xs: int[]` | one `Array` argument `[1, 2, 3]`; a spread argument `...ys` is a `Spread` part of that array | SYN11 |
+| `f(1, 2, 3)` with a rest parameter `...xs: int[]` | one `Array` argument `[1, 2, 3]`; a spread argument `...ys` is a `Spread` part of that array. Each part is a temporary, as in an array literal, so the temporaries of a later argument never run before a call in an earlier one | SYN11; VAL12 (1) |
 | a call of a generic function | `type_args` and the hidden arguments of section 8.5 | TYP13 |
 
 **Default parameters** (SYN11):
