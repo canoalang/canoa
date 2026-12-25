@@ -28,6 +28,9 @@ class CheckTests(unittest.TestCase):
                      'let count = MyRc<i64>::new();'):
             self.assertEqual(gate_steps.counted_references('c0001/main.cn.rs', line), [], line)
         self.assertEqual(gate_steps.counted_references('cn_rt_task.rs', 'state: Rc<CnTaskData<T>>,'), [])
+        for line in ('fn wake(self: std::sync::Arc<Self>) {', 'static MAIN: RefCell<Option<std::sync::Arc<CnMain>>> = x;'):
+            self.assertEqual(gate_steps.counted_references('cn_rt_task.rs', line), [], line)
+        self.assertEqual(gate_steps.counted_references('cn_rt_task.rs', 'other: std::sync::Arc<Other>,'), [1])
 
     def test_every_other_counted_reference_is_a_hit(self):
         for line in ('let a: std::sync::Arc<dyn Fn()> = x;',
@@ -37,7 +40,8 @@ class CheckTests(unittest.TestCase):
                      'fn f(pair: (std::rc::Rc<std::cell::Cell<i64>>, i64)) {',
                      'let pair: (std::rc::Rc<std::cell::Cell<i64>>, i64) = x;',
                      'let f: std::rc::Rc<dyn FnMut()> = x;',
-                     'state: Rc<CnTaskData<T>>,'):
+                     'state: Rc<CnTaskData<T>>,',
+                     'fn wake(self: std::sync::Arc<Self>) {'):
             self.assertEqual(gate_steps.counted_references('c0001/main.cn.rs', 'fn f() {\n' + line), [2], line)
 
     def test_raw_text_of_a_case_is_no_hit(self):

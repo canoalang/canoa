@@ -98,7 +98,7 @@ Generated code and the runtime never use:
 
 1. `unsafe`, `static mut`, raw pointers, `std::mem::transmute`, `#[no_mangle]` and `extern "C"`.
 2. Unstable features (`#![feature]`), build scripts and procedural macros.
-3. Threads, `Mutex` and atomics in module code, and `Arc` anywhere: the output, its runtime included, holds no `Arc` (TGT3, "Reference counts"). The isolate is one thread (FFI10). The runtime uses one `OnceLock` for the thread of the isolate.
+3. Threads, `Mutex` and atomics in module code, and `Arc` anywhere: the output, its runtime included, holds no `Arc` (TGT3, "Reference counts"), except the one waker of the main task (section 10.4; CD-rust-42). The isolate is one thread (FFI10). The runtime uses one `OnceLock` for the thread of the isolate.
 4. `std::collections::HashMap` and `HashSet` for Canoa maps and sets; their order is not the insertion order (TYP7). The runtime uses them nowhere.
 5. `format!`, `println!` and the other formatting macros. Text is built in a `String` with the writers of the runtime (STR4). Two exceptions: the runtime function `write_float` writes `{}`, `{:e}` and `{:.*e}` of `abs(x)` with `write!` to get the shortest digits of a `float` that is no short decimal (section 15.4; `../language/numbers-and-text.md`, section 7.2), and `unreachable!()` with no argument: the IR node `Unreachable` prints `unreachable!();` (section 7.1), and the second destructuring of a consumed `match` ends with `else { unreachable!() };` (section 9). No path reaches these lines, so they never format a message.
 6. `.unwrap()` and `.expect()` on a value that the IR does not prove present. An unproved unwrap prints `cn_rt::unwrap` (section 7.3).
@@ -395,7 +395,7 @@ The **owned form** is the type of a field, a `let`, a result and an owned parame
 | `async (A) => R` | `std::rc::Rc<dyn for<'a> Fn(A'a) -> cn_rt::CnFuture<'a, R'>>`; `std::rc::Rc<dyn Fn(A') -> cn_rt::CnFuture<'static, R'>>` when no parameter form holds a reference (CD-rust-17) | | |
 | a TypeScript foreign value (FFI5a) | none: `legalize` for Rust removes every `ts:` import and every use of it, which stand in `#if ts` branches; a foreign value in the Rust IR is an internal error | | |
 
-`A'` is the read-only form of `A`; `R'` is the owned form of `R`. The parameter of a function value is read-only, so `(item: Item) => float` is `impl FnMut(&Item) -> f64` (VAL4). `impl FnMut` needs `mut` on the parameter name (`mut size: impl FnMut(&T) -> f64`). A parameter that the facts show is only called takes the `impl FnMut` form; in a function with the fact `recursive` it takes `f: &mut dyn FnMut(A') -> R'`, with no `mut`; every other function value takes the `Rc<dyn Fn>` form (TGT3, VAL7). A `public` signature always takes the `Rc<dyn Fn>` form, because it takes every function parameter as kept (MOD2, VAL5). The function types of this table, the cell of a local with `LocalRepr::Cell` (section 7.5), the handle `CnTask` (section 10.2) and a capture of an `async` lambda (section 9, CD-rust-33) are the only `Rc` forms of the Rust output; the output holds no `Arc` (TGT3, "Reference counts"). Module state (section 5.7) and a local with `LocalRepr::StackCell` (section 7.5) hold no `Rc`. The M2 gate checks this (`../toolchain/testing.md`, section 15).
+`A'` is the read-only form of `A`; `R'` is the owned form of `R`. The parameter of a function value is read-only, so `(item: Item) => float` is `impl FnMut(&Item) -> f64` (VAL4). `impl FnMut` needs `mut` on the parameter name (`mut size: impl FnMut(&T) -> f64`). A parameter that the facts show is only called takes the `impl FnMut` form; in a function with the fact `recursive` it takes `f: &mut dyn FnMut(A') -> R'`, with no `mut`; every other function value takes the `Rc<dyn Fn>` form (TGT3, VAL7). A `public` signature always takes the `Rc<dyn Fn>` form, because it takes every function parameter as kept (MOD2, VAL5). The function types of this table, the cell of a local with `LocalRepr::Cell` (section 7.5), the handle `CnTask` (section 10.2) and a capture of an `async` lambda (section 9, CD-rust-33) are the only `Rc` forms of the Rust output; the output holds no `Arc` but the one of CD-rust-42 (TGT3, "Reference counts"). Module state (section 5.7) and a local with `LocalRepr::StackCell` (section 7.5) hold no `Rc`. The M2 gate checks this (`../toolchain/testing.md`, section 15).
 
 **A function type inside a function type.** The parameters and the result of a function type can hold function types, also optional ones, and each of them can name a type parameter of its declaration. A declared `T` takes a `&T`, and the actual `int` takes an `i64`, so a function that goes through such a type gets a closure at each level that turns the views of one form into the other: `(f: (x: T) => U) => U` called with `T = int` gives `|cn_a0| f(&|cn_a1: &i64| cn_a0(*cn_a1))`.
 
@@ -2000,6 +2000,36 @@ pub async fn cn_wait_all() {
     }
 }
 
+/// The waker of the main task, with a mark. tokio tells nobody that something on this thread woke the main task.
+struct CnMain {
+    waker: std::task::Waker,
+    woken: std::sync::atomic::AtomicBool,
+}
+
+impl std::task::Wake for CnMain {
+    fn wake(self: std::sync::Arc<Self>) {
+        self.wake_by_ref();
+    }
+    fn wake_by_ref(self: &std::sync::Arc<Self>) {
+        self.woken.swap(true, std::sync::atomic::Ordering::Release);
+        self.waker.wake_by_ref();
+    }
+}
+
+thread_local! {
+    static MAIN: RefCell<Option<std::sync::Arc<CnMain>>> = const { RefCell::new(None) };
+    /// A task gave its turn away with `sleep(0)`.
+    static GAVE_WAY: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Whether the main task waits for its turn: something woke it, it gave its turn away with `sleep(0)`, or it used up the
+/// budget that tokio gives a task for one turn. A host that works while the runtime waits, for example a driver of
+/// sockets, asks this to know when it has to give the thread back. Rust text gives the turn of the main task away with
+/// `sleep(0)`: nobody sees a `tokio::task::yield_now()` of its own.
+pub fn cn_main_is_woken() -> bool {
+    MAIN.with_borrow(|main| main.as_ref().is_some_and(|main| main.woken.load(std::sync::atomic::Ordering::Acquire)))
+}
+
 /// Steps 5 to 12 of the start function of a program that uses async.
 pub fn cn_main_async(main: impl std::future::Future<Output = i32> + 'static) -> i32 {
     let rt = match tokio::runtime::Builder::new_current_thread()
@@ -2010,7 +2040,7 @@ pub fn cn_main_async(main: impl std::future::Future<Output = i32> + 'static) -> 
         Ok(rt) => rt,
         Err(_) => cn_trap_exit("canoa: trap: foreign exception"),
     };
-    let status = rt.block_on(async {
+    let mut main = std::pin::pin!(async {
         match CnCatch(Box::pin(main)).await {
             Ok(status) => {
                 cn_wait_all().await;
@@ -2019,6 +2049,23 @@ pub fn cn_main_async(main: impl std::future::Future<Output = i32> + 'static) -> 
             Err(line) => cn_trap_exit(&line),
         }
     });
+    let mut own = None;
+    let status = rt.block_on(std::future::poll_fn(|cx| {
+        let own = own.get_or_insert_with(|| {
+            let own = std::sync::Arc::new(CnMain { waker: cx.waker().clone(), woken: Default::default() });
+            MAIN.set(Some(own.clone()));
+            own
+        });
+        // As tokio does it: a wake from another thread is either in the mark or in what this poll reads.
+        own.woken.swap(false, std::sync::atomic::Ordering::AcqRel);
+        GAVE_WAY.set(false);
+        let poll = main.as_mut().poll(&mut std::task::Context::from_waker(&own.clone().into()));
+        // tokio wakes a task that gave way only after the others had their turn, and a host asks before that.
+        if poll.is_pending() && (GAVE_WAY.get() || !tokio::task::coop::has_budget_remaining()) {
+            std::task::Wake::wake_by_ref(own);
+        }
+        poll
+    }));
     cn_end(status)
 }
 ```
@@ -2056,7 +2103,7 @@ An `async fn` is a native `async fn`; its future is not `Send`, and `spawn_local
 
 ### 10.4 The start of a program that uses async
 
-`cn_main` calls `cn_rt::cn_main_async` (section 11.1). It builds a current-thread `LocalRuntime` with `enable_all()` and the park hook `on_thread_park(cn_rt::cn_flush)` (execution.md, section 3.7, flush point 6). Inside `block_on` it runs `main` in `CnCatch`, then `cn_wait_all`, then returns the status to `cn_end`. A trap of the main task calls `cn_trap_exit` (status 70) at once; the other tasks are abandoned (execution.md, section 3.6, step 7).
+`cn_main` calls `cn_rt::cn_main_async` (section 11.1). It builds a current-thread `LocalRuntime` with `enable_all()` and the park hook `on_thread_park(cn_rt::cn_flush)` (execution.md, section 3.7, flush point 6). Inside `block_on` it runs `main` in `CnCatch`, then `cn_wait_all`, then returns the status to `cn_end`. A trap of the main task calls `cn_trap_exit` (status 70) at once; the other tasks are abandoned (execution.md, section 3.6, step 7). The main task has a waker of its own, `CnMain`, which wakes the one of tokio and sets a mark: a host that works while the runtime waits asks `cn_rt::cn_main_is_woken()` whether the main task waits for its turn, because tokio does not show it (CD-rust-42). The main task also waits for its turn after `await time.sleep(0)`, and when it used up the budget that tokio gives a task for one turn. tokio wakes such a task only after all others had their turn, so `cn_main_async` sets the mark itself: `cn_rt::sleep` tells it about the first, `tokio::task::coop::has_budget_remaining()` about the second. Rust text of a package that gives the turn of the main task away calls `cn_rt::sleep(0)`, because a `tokio::task::yield_now()` of its own sets no mark.
 
 A library has no start function. The host runs Canoa `async` functions that spawn inside a `LocalRuntime` or a `LocalSet` on the thread of the isolate. Outside one, `spawn_local` panics, and that panic is a foreign exception (execution.md, section 7.8).
 
@@ -5025,6 +5072,7 @@ All checks ran with rustc 1.100.1 on x86-64 Linux, with `-D warnings`. The build
 | CD-rust-39 | The one-pass reader runs a default that calls a function when the object of that default is the whole text, after all other members have their value. In an instance of a generic type it gives up. | It gave up on each missing member with such a default, and a list (`tags: string[] = []`) and every default of a type of another file are such calls. So the usual text with a part of the members was read two times. The default must not run two times, and after the last object nothing makes the reader give up. In Remo a request with a query of two fields, for a type that also has a list, takes 0.13 µs in the process, before 0.53 µs. | 6.4 |
 | CD-rust-40 | An `async` lambda without captures whose whole body is `await f(a, b)`, where `f` and every argument are parameters of the lambda, calls `f` and returns its future. A plain argument, a result of another type and a body with anything else keep the form with `Box::pin`. | Each function that only hands on made a box and a state machine around a future that was one already; in a chain of them each result moved once more at every level. `f` now runs its first line when the lambda is called and not when its future is polled. No Canoa code can see that: a call of an async function value is awaited or spawned where it stands (ASY1), and an async lambda does nothing before the first poll. | 10.3 |
 | CD-rust-41 | A kept `async` function without captures is `Rc::new(move \|cn_a0: A', cn_a1: B'\| Box::pin(f(cn_a0, cn_a1)))`, with no `async` block around the call. | The block was a second state machine: each result moved through it once more, and the box was larger. Nothing had to live in it. With captures it stays, because it holds them. | 10.3 |
+| CD-rust-42 | The main task of a program that uses async has a waker of its own, `CnMain`, in one `Arc`. It sets a mark and wakes the waker of tokio, and `cn_rt::cn_main_is_woken()` reads the mark. | A host that works on the thread of the isolate while the runtime waits, such as a driver of sockets, has to give the thread back when the main task can go on. tokio does not show that, so the host gave it back too early or too late. The mark is an atomic value in an `Arc` because a safe waker (`std::task::Wake`) has to be `Send` and `Sync`; the other way is `unsafe` code, which the output does not hold. | 10.4 |
 
 ## 18. Problems found in decisions and chapters
 

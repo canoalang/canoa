@@ -158,6 +158,7 @@ pub async fn cn_all<T: Clone>(tasks: &[CnTask<T>]) -> Vec<T> {
 /// `time.sleep(ms)`; a wait of 0 or less is still an await (CD-prelude-32).
 pub async fn sleep(ms: i64) {
     if ms <= 0 {
+        GAVE_WAY.set(true);
         return tokio::task::yield_now().await;
     }
     tokio::time::sleep(std::time::Duration::from_millis(ms as u64)).await;
@@ -175,6 +176,36 @@ pub async fn cn_wait_all() {
     }
 }
 
+/// The waker of the main task, with a mark. tokio tells nobody that something on this thread woke the main task.
+struct CnMain {
+    waker: std::task::Waker,
+    woken: std::sync::atomic::AtomicBool,
+}
+
+impl std::task::Wake for CnMain {
+    fn wake(self: std::sync::Arc<Self>) {
+        self.wake_by_ref();
+    }
+    fn wake_by_ref(self: &std::sync::Arc<Self>) {
+        self.woken.swap(true, std::sync::atomic::Ordering::Release);
+        self.waker.wake_by_ref();
+    }
+}
+
+thread_local! {
+    static MAIN: RefCell<Option<std::sync::Arc<CnMain>>> = const { RefCell::new(None) };
+    /// A task gave its turn away with `sleep(0)`.
+    static GAVE_WAY: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Whether the main task waits for its turn: something woke it, it gave its turn away with `sleep(0)`, or it used up the
+/// budget that tokio gives a task for one turn. A host that works while the runtime waits, for example a driver of
+/// sockets, asks this to know when it has to give the thread back. Rust text gives the turn of the main task away with
+/// `sleep(0)`: nobody sees a `tokio::task::yield_now()` of its own.
+pub fn cn_main_is_woken() -> bool {
+    MAIN.with_borrow(|main| main.as_ref().is_some_and(|main| main.woken.load(std::sync::atomic::Ordering::Acquire)))
+}
+
 /// Steps 5 to 12 of the start function of a program that uses async.
 pub fn cn_main_async(main: impl std::future::Future<Output = i32> + 'static) -> i32 {
     let rt = match tokio::runtime::Builder::new_current_thread()
@@ -185,7 +216,7 @@ pub fn cn_main_async(main: impl std::future::Future<Output = i32> + 'static) -> 
         Ok(rt) => rt,
         Err(_) => cn_trap_exit("canoa: trap: foreign exception"),
     };
-    let status = rt.block_on(async {
+    let mut main = std::pin::pin!(async {
         match CnCatch(Box::pin(main)).await {
             Ok(status) => {
                 cn_wait_all().await;
@@ -194,6 +225,23 @@ pub fn cn_main_async(main: impl std::future::Future<Output = i32> + 'static) -> 
             Err(line) => cn_trap_exit(&line),
         }
     });
+    let mut own = None;
+    let status = rt.block_on(std::future::poll_fn(|cx| {
+        let own = own.get_or_insert_with(|| {
+            let own = std::sync::Arc::new(CnMain { waker: cx.waker().clone(), woken: Default::default() });
+            MAIN.set(Some(own.clone()));
+            own
+        });
+        // As tokio does it: a wake from another thread is either in the mark or in what this poll reads.
+        own.woken.swap(false, std::sync::atomic::Ordering::AcqRel);
+        GAVE_WAY.set(false);
+        let poll = main.as_mut().poll(&mut std::task::Context::from_waker(&own.clone().into()));
+        // tokio wakes a task that gave way only after the others had their turn, and a host asks before that.
+        if poll.is_pending() && (GAVE_WAY.get() || !tokio::task::coop::has_budget_remaining()) {
+            std::task::Wake::wake_by_ref(own);
+        }
+        poll
+    }));
     cn_end(status)
 }
 

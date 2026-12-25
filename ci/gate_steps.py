@@ -180,7 +180,8 @@ def raw_texts(root=Path('tests')):
 
 
 def counted_references(name, text, raw=()):
-    """The lines of a generated Rust file that hold an `Arc<`, or an `Rc<` outside the three forms of TGT3.
+    """The lines of a generated Rust file that hold an `Rc<` outside the three forms of TGT3, or an `Arc<` that is not the
+    waker of the main task (CD-rust-42).
     A hit inside a text of `raw` is the code of the developer."""
     lines = []
     for number, line in enumerate(text.splitlines(), 1):
@@ -192,7 +193,8 @@ def counted_references(name, text, raw=()):
             if not (hit[1] == 'Rc' and (
                     FUNCTION_VALUE.match(after)
                     or CELL_BEFORE.search(before) and CELL_AFTER.match(after)
-                    or name.startswith('cn_rt') and after.startswith('CnTaskData<'))):
+                    or name.startswith('cn_rt') and after.startswith('CnTaskData<'))
+                    or hit[1] == 'Arc' and name.startswith('cn_rt') and after.startswith(('CnMain>', 'Self>'))):
                 lines.append(number)
     return lines
 
@@ -356,7 +358,7 @@ GATES = {
          lambda gate: gate.run('random', RUNNER, '--random', 'tests/random/seeds.txt', *KOTLIN)),
         ('ownership', 'The cases of the ownership lab pass.', lambda gate: gate.cases('ownership', 53)),
         ('index-rule', 'The cases of the index rule pass.', lambda gate: gate.cases('index-rule', 3)),
-        ('reference-counts', 'The generated Rust holds an Rc only in the forms of TGT3, and no Arc.', reference_counts),
+        ('reference-counts', 'The generated Rust holds an Rc and an Arc only in the forms of TGT3.', reference_counts),
         ('benchmarks', 'The ten workloads of M2 are inside their budgets.',
          lambda gate: gate.benchmarks('reducer-in-place', 'reducer-immutable', 'recount', 'state-machine',
                                       'numeric-loop-int', 'numeric-loop-float', 'matmul', 'map-cache', 'derived-list',
