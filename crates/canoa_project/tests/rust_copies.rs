@@ -255,3 +255,19 @@ fn a_part_of_module_state_is_copied_alone() {
     );
     assert!(!text.contains("cn_get_items()["), "{text}");
 }
+
+/// The variable of a loop is a reference to the whole element, which a generic function takes as it is.
+#[test]
+fn an_element_goes_to_a_generic_function_as_it_is() {
+    let text = rust(
+        "fn each<T>(value: T): int { return [value].length }\nfn given<T>(value: T?): int { return value == null ? 0 : 1 }\nfn list<T>(value: T[]?): int { return value?.length ?? 0 }\nexport fn sum(names: string[], rows: int[][], maybe: (string?)[], lists: (int[]?)[]): int {\n  let n = 0\n  for (const name of names) { n += each(name) }\n  for (const row of rows) { n += each(row) }\n  for (const one of maybe) { n += each(one) + given(one) }\n  for (const some of lists) { n += given(some) + list(some) }\n  return n + maybe.map((part) => given(part)).length\n}\n",
+    );
+    has(&text, "each::<String>(&*name)");
+    has(&text, "each::<::std::vec::Vec<i64>>(&*row)");
+    has(&text, "each::<::std::option::Option<String>>(&*one)");
+    has(&text, "given::<String>(one.as_ref())");
+    has(&text, "given::<::std::vec::Vec<i64>>(some.as_ref())");
+    has(&text, "list::<i64>(some.as_deref())");
+    // Only `each` clones: it stores its value.
+    assert_eq!(text.matches("Clone::clone(").count(), 1, "{text}");
+}
