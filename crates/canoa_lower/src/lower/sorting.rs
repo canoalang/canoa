@@ -27,7 +27,10 @@ impl Function<'_, '_> {
             }
             let array = self.convert_and_store(array, actual, true);
             let sorted = self.changed_local(array, out);
-            let (order, after) = self.comparator(function, out);
+            let (order, after) = match self.comparator(function, out) {
+                Ok(comparator) => comparator,
+                Err(never) => return never,
+            };
             self.sort_by(sorted.clone(), order, out, origin);
             out.extend(after);
             let result = self.use_place(sorted, actual, origin);
@@ -54,9 +57,14 @@ impl Function<'_, '_> {
             self.changed_local(value, out)
         };
         if key == "array.sortBy" {
-            self.sort_by_key(work.clone(), array, function, out, origin);
+            if let Err(never) = self.sort_by_key(work.clone(), array, function, out, origin) {
+                return never;
+            }
         } else {
-            let (order, after) = self.comparator(function, out);
+            let (order, after) = match self.comparator(function, out) {
+                Ok(comparator) => comparator,
+                Err(never) => return never,
+            };
             self.sort_by(work.clone(), order, out, origin);
             out.extend(after);
         }
@@ -78,11 +86,11 @@ impl Function<'_, '_> {
         function: h::ExprId,
         out: &mut Vec<i::Stmt>,
         origin: i::Origin,
-    ) {
+    ) -> Result<(), i::Expr> {
         let i::Type::Array(element) = self.ctx.out.types[array] else {
             unreachable!("checked array receiver")
         };
-        let callback = self.callback(function, out);
+        let callback = self.callback(function, out)?;
         let result = self.ctx.types.types[self.typed.uncoerced[function]].clone();
         let h::TypeData::Fn { result, .. } = result else {
             unreachable!("checked key function")
@@ -246,6 +254,7 @@ impl Function<'_, '_> {
             },
             origin,
         ));
+        Ok(())
     }
 
     /// The comparator as a value, and the statements after the sort: they put the value of each cell back in its
@@ -254,7 +263,7 @@ impl Function<'_, '_> {
         &mut self,
         function: h::ExprId,
         out: &mut Vec<i::Stmt>,
-    ) -> (i::Expr, Vec<i::Stmt>) {
+    ) -> Result<(i::Expr, Vec<i::Stmt>), i::Expr> {
         let ty = self.ctx.type_ids[self.typed.exprs[function].index()];
         let mut lent = Vec::new();
         let mut after = Vec::new();
@@ -302,12 +311,15 @@ impl Function<'_, '_> {
             }
         }
         let order = self.expr(function, out, true);
+        if self.ctx.out.types[order.ty] == i::Type::Never {
+            return Err(order);
+        }
         let order = self.temp_as(order, ty, out);
         for (source, local) in lent {
             self.cells.remove(&source);
             self.local_ids[source.index()] = local;
         }
-        (order, after)
+        Ok((order, after))
     }
 
     fn sort_by(

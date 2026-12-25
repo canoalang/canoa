@@ -2653,6 +2653,10 @@ impl<'a> Printer<'a> {
             StmtKind::Expr(expr) => {
                 let object = matches!(expr.kind, ExprKind::Record { .. })
                     || matches!(expr.kind, ExprKind::Variant { ty, .. } if !self.ir.is_plain_enum(ty));
+                // `tsc` follows a call of type `never`, and not an `await` of one.
+                if matches!(expr.kind, ExprKind::Await(_)) && self.ty(expr.ty) == &Type::Never {
+                    w.text("return ");
+                }
                 if object { w.text("("); }
                 self.expr(w, fx, expr);
                 if object { w.text(")"); }

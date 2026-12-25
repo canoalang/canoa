@@ -1,0 +1,143 @@
+// The value of an operand is used, and the operand never gives one: its argument leaves the function.
+type Point = { x: int, y: int }
+type Holder = { xs?: int[] }
+
+fn stop(text: string): never {
+  trap(text)
+}
+
+async fn stopLater(text: string): never {
+  trap(text)
+}
+
+fn number(x: int): int { return x }
+fn maybe(x: int): int? { return x }
+fn point(x: int): Point { return { x, y: x } }
+fn pair(x: int): [int, string] { return [x, "p"] }
+fn list(x: int): int[] { return [x] }
+fn result(x: int): Result<int, string> { return .Ok(x) }
+fn text(x: int): string { return `${x}` }
+fn adder(x: int): (y: int) => int { return (y) => x + y }
+async fn later(x: int): int { return x }
+
+fn sum(ok: bool): int {
+  if (ok) { return 1 }
+  return number(stop("sum")) + 1
+}
+
+fn minus(ok: bool): int {
+  if (ok) { return 2 }
+  return -stop("minus")
+}
+
+fn orElse(ok: bool): int {
+  if (ok) { return 3 }
+  return maybe(trap("orElse")) ?? 1
+}
+
+fn field(ok: bool): int {
+  if (ok) { return 4 }
+  return point(stop("field")).x
+}
+
+fn element(ok: bool): string {
+  if (ok) { return "5" }
+  return pair(stop("element"))[1]
+}
+
+fn destructured(ok: bool) {
+  if (ok) { print(6); return }
+  const { x: _, y: _ } = point(stop("destructured"))
+}
+
+fn matched(ok: bool): int {
+  if (ok) { return 7 }
+  return match (result(stop("matched"))) {
+    .Ok(value) => value,
+    .Err(e) => e.count(),
+  }
+}
+
+fn tried(ok: bool): Result<int, string> {
+  if (ok) { return .Ok(8) }
+  return .Ok((try result(stop("tried"))) + 1)
+}
+
+fn looped(ok: bool) {
+  if (ok) { print(9); return }
+  for (const _ of list(stop("looped"))) {}
+}
+
+fn mapped(ok: bool): int[] {
+  if (ok) { return [10] }
+  return list(1).map(adder(stop("mapped")))
+}
+
+fn sorted(holder: Holder, ok: bool): int {
+  let own = holder
+  if (ok) { return 11 }
+  own.xs?.sort(stop("sorted"))
+  own.xs?.push(1)
+  return own.xs?.length ?? 0
+}
+
+fn joined(ok: bool): string {
+  if (ok) { return "12" }
+  return `${text(stop("joined")).count()} ${text(1)}`
+}
+
+fn compared(ok: bool): bool {
+  if (ok) { return true }
+  return number(stop("compared")) > 2 && ok
+}
+
+fn largest(ok: bool): int {
+  if (ok) { return 14 }
+  return Math.max(stop("largest"), 1)
+}
+
+fn added(&total: int, ok: bool) {
+  if (ok) { return }
+  total += number(stop("added"))
+}
+
+async fn waited(ok: bool): int {
+  if (ok) { return 16 }
+  return await later(await stopLater("waited")) + 1
+}
+
+async fn ended(ok: bool): int {
+  if (ok) { return 19 }
+  await stopLater("ended")
+}
+
+async fn chosen(ok: bool): int {
+  const x = ok ? 20 : await stopLater("chosen")
+  return x
+}
+
+async fn started(ok: bool): int {
+  if (ok) { return 17 }
+  return await spawn later(stop("started"))
+}
+
+export async fn main() {
+  const ok = [1].length == 1
+  print([sum(ok), minus(ok), orElse(ok), field(ok)])
+  print(element(ok))
+  destructured(ok)
+  print(matched(ok))
+  looped(ok)
+  print(tried(ok))
+  print(mapped(ok))
+  print(sorted({ xs: [1] }, ok))
+  print(joined(ok))
+  print(compared(ok))
+  let total = 15
+  added(&total, ok)
+  print([largest(ok), total, await waited(ok), await started(ok)])
+  const f = (go: bool) => go ? 18 : number(stop("lambda")) * 2
+  print(f(ok))
+  print(await ended(ok))
+  print(await chosen(ok))
+}

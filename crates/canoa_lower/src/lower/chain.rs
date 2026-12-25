@@ -65,19 +65,20 @@ impl Function<'_, '_> {
         (!steps.is_empty() && loud <= usize::from(!stops)).then_some(Chain { source, steps })
     }
 
-    /// The callbacks of the steps, read in their order, and the element of each step.
+    /// The callbacks of the steps, read in their order, and the element of each step. The error is a callback
+    /// that never completes.
     pub(super) fn links(
         &mut self,
         chain: &Chain,
         out: &mut Vec<i::Stmt>,
         origin: i::Origin,
-    ) -> Links {
+    ) -> Result<Links, i::Expr> {
         let source = self.array_element(chain.source);
         let mut element = self.element_local(source, i::LocalKind::LoopVar, origin);
         let first = Some(element);
         let mut links = Vec::new();
         for &(step, call, callback) in &chain.steps {
-            let callback = self.callback(callback, out);
+            let callback = self.callback(callback, out)?;
             if step != Step::Filter {
                 let kind = match step {
                     Step::Map => i::LocalKind::Temp,
@@ -87,7 +88,7 @@ impl Function<'_, '_> {
             }
             links.push((step, callback, element));
         }
-        Links { first, links }
+        Ok(Links { first, links })
     }
 
     /// The loop over `array` that runs the steps of `links` for each element, then `body` for the element
@@ -152,7 +153,10 @@ impl Function<'_, '_> {
             return array;
         }
         let array = self.temp(array, out);
-        let links = self.links(&chain, out, origin);
+        let links = match self.links(&chain, out, origin) {
+            Ok(links) => links,
+            Err(never) => return never,
+        };
         let int = self.primitive(i::Type::Int);
         let count = self.element_local(int, i::LocalKind::Temp, origin);
         self.locals[count].changed = true;

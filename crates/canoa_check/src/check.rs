@@ -4877,10 +4877,9 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 return error;
             }
             match self.table.values[*ty] {
-                TypeData::Fixed(_) => {}
-                TypeData::Int => {}
+                TypeData::Fixed(_) | TypeData::Int | TypeData::Never => {}
                 TypeData::Float => result = TypeData::Float,
-                TypeData::Error | TypeData::Never => return error,
+                TypeData::Error => return error,
                 _ => {
                     let message = format!(
                         "`Math.{word}` takes numbers, and this value is a `{}`.",

@@ -125,7 +125,14 @@ fn first<'a>(
     before: &mut Vec<&'a Expr>,
 ) -> Option<&'a Expr> {
     let start = before.len();
-    for child in children(value, false) {
+    // The type of an async call is the one that its `await` gives: the call itself completes.
+    let parts = match &value.kind {
+        ExprKind::Await(call) | ExprKind::Spawn(call) if matches!(call.kind, ExprKind::Call(_)) => {
+            call
+        }
+        _ => value,
+    };
+    for child in children(parts, false) {
         if let Some(never) = first(child, types, before) {
             return Some(never);
         }

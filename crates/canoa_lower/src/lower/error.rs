@@ -85,7 +85,10 @@ impl Function<'_, '_> {
             return receiver;
         }
         let receiver = self.temp(receiver, out);
-        let callback = self.callback(*callback, out);
+        let callback = match self.callback(*callback, out) {
+            Ok(callback) => callback,
+            Err(never) => return never,
+        };
         let changed = u32::from(error);
         let i::Type::Named { args, .. } = &self.ctx.out.types[actual] else {
             unreachable!("checked result type")
