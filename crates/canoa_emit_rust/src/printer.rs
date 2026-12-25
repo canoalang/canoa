@@ -2802,13 +2802,12 @@ impl<'a> Body<'a> {
 
     /// `m.set(k, E[m.get(k)])` with one key is one lookup (row 193, TGT3). An update stays a read and a write when
     /// its bindings read an alias, which may name the map that the entry holds, and when its key is a string
-    /// parameter or alias, which may be a `&str` and not the `&String` that the entry takes.
+    /// alias, which may name a text of the map.
     fn map_update(&self, stmts: &[Stmt]) -> Option<canoa_ir::MapUpdate> {
         let update = canoa_ir::map_update(stmts, &self.func.locals, &self.m.ir.types)?;
         let values = &stmts[update.start + 1..update.end];
         let text_view = matches!(self.ty(self.local(update.key).ty), Type::String)
-            && (self.aliases.contains(&update.key)
-                || (self.func.params.iter()).any(|param| param.local == update.key));
+            && self.aliases.contains(&update.key);
         // A name of the update itself reads the entry, which ends before the write.
         let inner = |local: &LocalId| {
             stmts[update.start..update.end].iter().any(
@@ -2837,10 +2836,22 @@ impl<'a> Body<'a> {
         w.indented(|w| {
             w.newline();
             w.text(&format!(
-                "let mut cn_e = {}.entry(&({}));",
-                self.place_mode(map, true),
-                self.local_name(update.key)
+                "let mut cn_e = {}.entry(",
+                self.place_mode(map, true)
             ));
+            let key = Expr {
+                kind: ExprKind::Use {
+                    place: Place {
+                        root: Root::Local(update.key),
+                        steps: Vec::new(),
+                    },
+                    how: Use::Read,
+                },
+                ty: self.local(update.key).ty,
+                origin: stmts[update.end].origin,
+            };
+            self.map_key(w, &key);
+            w.text(");");
             w.newline();
             let view = self.aliases.contains(&update.got);
             let mut got = match view {
@@ -4585,10 +4596,10 @@ impl<'a> Body<'a> {
                 w.text("(");
                 self.raw.set(true);
                 self.expr(w, map, At::Any, Want::View);
-                w.text(").view(&(");
+                w.text(").view(");
                 self.raw.set(false);
-                self.expr(w, arg(call, 1), At::Any, Want::Owned);
-                w.text("))");
+                self.map_key(w, arg(call, 1));
+                w.text(")");
                 if let Type::Map(_, value) = self.ty(map.ty)
                     && matches!(self.ty(*value), Type::Optional(_))
                 {
@@ -4598,6 +4609,18 @@ impl<'a> Body<'a> {
             }
             _ => unreachable!("a lookup in a map"),
         });
+    }
+
+    /// The key of a lookup, which a map only reads: a view of it, when that is a reference to the key or to its text.
+    fn map_key(&self, w: &mut CodeWriter, key: &Expr) {
+        if self.m.ir.classes[key.ty] != canoa_ir::TypeClass::Plain
+            && !matches!(self.ty(key.ty), Type::Optional(_))
+        {
+            return self.expr(w, key, At::Any, Want::View);
+        }
+        w.text("&(");
+        self.expr(w, key, At::Any, Want::Owned);
+        w.text(")");
     }
 
     fn plain_expr(&self, w: &mut CodeWriter, e: &Expr, at: At, want: Want) {
@@ -6623,9 +6646,9 @@ impl<'a> Body<'a> {
             Intrinsic::MapGet => {
                 w.text("(");
                 self.expr(w, arg(call, 0), At::Any, Want::View);
-                w.text(").get(&(");
-                self.expr(w, arg(call, 1), At::Any, Want::Owned);
-                w.text("))");
+                w.text(").get(");
+                self.map_key(w, arg(call, 1));
+                w.text(")");
                 let Type::Map(_, val_ty) = self.ty(arg(call, 0).ty) else {
                     unreachable!()
                 };
@@ -6636,9 +6659,9 @@ impl<'a> Body<'a> {
             Intrinsic::MapHas | Intrinsic::SetHas => {
                 w.text("(");
                 self.expr(w, arg(call, 0), At::Any, Want::View);
-                w.text(").has(&(");
-                self.expr(w, arg(call, 1), At::Any, Want::Owned);
-                w.text("))");
+                w.text(").has(");
+                self.map_key(w, arg(call, 1));
+                w.text(")");
             }
             Intrinsic::MapSet => {
                 let Arg::Mut(place, _) = &call.args[0] else {
@@ -6664,9 +6687,9 @@ impl<'a> Body<'a> {
                     unreachable!()
                 };
                 w.text(&self.place_mode(place, true));
-                w.text(".delete(&(");
-                self.expr(w, arg(call, 1), At::Any, Want::Owned);
-                w.text("))");
+                w.text(".delete(");
+                self.map_key(w, arg(call, 1));
+                w.text(")");
             }
             Intrinsic::TextwriterConstruct if self.encodes() => {
                 w.text(&self.rt("json_buffer(&cn_size)"))

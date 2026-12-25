@@ -2284,7 +2284,7 @@ The rule of `error_in` (`../language/interop.md`, section 3.7, rule 5): take `st
 
 The sort functions use `sort_by` of the standard library, which is stable. A comparator that traps unwinds out of `sort_by`; Rust then leaves the vector as a permutation of its elements (R1-064), and the trap goes on.
 
-**`map`**: `pub struct CnMap<K, V>` with the fields `entries: Vec<Option<(u64, K, V)>>`, `table: Vec<u32>`, `live: usize`, `hasher: std::hash::RandomState`; `#[derive(Clone)]`; `impl<K: Hash + Eq, V: PartialEq> PartialEq` (the order is ignored, TYP7). Methods for `K: std::hash::Hash + Eq`:
+**`map`**: `pub struct CnMap<K, V>` with the fields `entries: Vec<Option<MapEntry<K, V>>>` (the key, the value and the hash), `table: Vec<u32>`, `first: usize` (only holes stand before it), `live: usize`, `hasher: std::hash::RandomState`; `#[derive(Clone)]`; `impl<K: Hash + Eq, V: PartialEq> PartialEq` (the order is ignored, TYP7). Methods for `K: std::hash::Hash + Eq`:
 
 | Method | Signature |
 | --- | --- |
@@ -2300,7 +2300,7 @@ The sort functions use `sort_by` of the standard library, which is stable. A com
 | `iter`, `iter_keys`, `iter_values` | `fn iter(&self) -> CnEntries<'_, K, V>`, whose items are `&(K, V)`; the other two give one side. The iterators have no `Drop`, so a round that leaves the loop can change the map |
 | `entries`, `keys`, `values` | `fn entries(&self) -> Vec<(K, V)>`: a list of copies |
 
-`CnEntry` has `fn get(&self) -> Option<&V>` and `fn set(&mut self, value: V)`; the key is cloned only when it is new. The map keeps the entries in insertion order in `entries`, with a hole for a removed entry, and an open-address table of positions; growth packs the holes (TGT3).
+`CnEntry` has `fn get(&self) -> Option<&V>` and `fn set(&mut self, value: V)`; the key is cloned only when it is new. The map keeps the entries in insertion order in `entries`, with a hole for a removed entry, and an open-address table of positions. Growth packs the holes, and so does `delete` when half of more than 8 places are holes, so a loop walks no more holes than entries (TGT3). A map gets its table with its ninth entry: before that it has no hashes, and a lookup compares the keys. The key of a lookup is borrowed: a `&str` for a `String`, so no lookup makes a text (CD-rust-36). The hasher has random keys, because a client of a server can choose the keys of a map.
 
 **`set`**: `pub struct CnSet<T> { map: CnMap<T, ()> }` with `new`, `from_values(values: Vec<T>)`, `len`, `has`, `add(&mut self, value: T)`, `remove`, `clear`, `iter`, and `PartialEq` with the order ignored.
 
@@ -5011,6 +5011,7 @@ All checks ran with rustc 1.100.1 on x86-64 Linux, with `-D warnings`. The build
 | CD-rust-33 | A capture of an async lambda whose copy allocates stands in an `Rc`, and each call clones the handle; a capture that the body stores is copied there. | The future of each call must own what it reads (section 10.3), and a clone of a text or a list for each call is a cost that no list shows. No code can change a capture that the lambda keeps, so the handle is never visible (TGT3). | 9 |
 | CD-rust-34 | A copy of a part of a cell that only fields and indices reach clones the part inside a block that ends the borrow. | The copy of the whole value for one element made a loop over the state quadratic, and `check --copies` named only the part. | 7.5 |
 | CD-rust-35 | An argument that a declared function only reads borrows its cell, of the module or of a local, until the call ends, when the pass gave it no copy mark; an `&` argument or a function value beside it does not matter. | The pass proves already that the function changes nothing of the whole binding. The printer copied the value at each call, and `check --copies` said `0 copies`. | 7.5 |
+| CD-rust-36 | A lookup in a map or a set borrows its key, and a map of 8 entries or fewer has no table and compares the keys. | A lookup with a `string` parameter made a `String` each time. The maps of a web server (headers, cookies, the members of a JSON object) are small: a JSON text of three small objects becomes a `json.Value` 2.1 times faster, a map of 2000 numbers is built 5.7 times faster than with a `HashMap` of lists. | 12.2 |
 | CD-rust-37 | The function that makes the JSON text of a type asks for a buffer of the size of its last text in the thread and an eighth more. The quotes of a text are one constant text with the names and commas next to them. | A buffer that grows by doubling copies the text at each step, and texts of one type often have nearly the same size. The price is one number for each such function and thread. | 6.4, 7.4 |
 
 ## 18. Problems found in decisions and chapters

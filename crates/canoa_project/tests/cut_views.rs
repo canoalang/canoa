@@ -164,9 +164,6 @@ fn a_cut_of_a_text_that_changes_or_a_key_is_a_string() {
     );
     in_order(
         function(&text, "looked"),
-        &[
-            "let key = cn_rt::str_trim(line).to_string();",
-            ".get(&(key))",
-        ],
+        &["let key = cn_rt::str_trim(line).to_string();", ".get(&key)"],
     );
 }
