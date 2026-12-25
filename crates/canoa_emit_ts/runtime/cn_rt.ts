@@ -288,9 +288,14 @@ function cn_mul(a: number, b: number): number {
 /** NUM5 requires the entire decimal text. Normalize negative zero to the one integer zero. */
 export function cn_parseInt(text: string): number | undefined {
   if (cn_bun) {
-    // There a part of `split` is a view of the text: `charCodeAt` copies it first, and a regular expression does not.
-    const n = /^-?[0-9]+$/.test(text) ? Number(text) : NaN;
-    return Number.isSafeInteger(n) ? n + 0 : undefined;
+    // There a part of `split` is a view of the text, which `charCodeAt` copies and `parseInt` reads in place. `parseInt`
+    // also takes white space, a `+` and a tail: the text is the number alone when its length is that of the digits.
+    const n = parseInt(text, 10);
+    if (Number.isSafeInteger(n)) {
+      let length = n < 0 ? 2 : 1;
+      for (let p = 10; p <= Math.abs(n); p *= 10) length++;
+      if (length === text.length) return n;
+    }
   }
   const length = text.length;
   const start = text.charCodeAt(0) === 45 ? 1 : 0;
@@ -382,7 +387,10 @@ export function cn_start(keepAlive: boolean): void {
 }
 
 export function cn_args(): string[] {
-  return cn_underMain && !cn_testing && cn_process !== undefined ? cn_process.argv.slice(2).map((a) => a.toWellFormed()) : [];
+  if (!cn_underMain || cn_testing || cn_process === undefined) return [];
+  const args = cn_process.argv.slice(2);
+  for (let i = 0; i < args.length; i++) args[i] = args[i]!.toWellFormed();
+  return args;
 }
 
 export function cn_end(status: number): void {
@@ -743,7 +751,7 @@ export function cn_failTestEqual(actual: string, expected: string, line: number)
 }
 function cn_testTrap(error: unknown): never {
   const test = cn_currentTest;
-  if (test !== undefined) cn_print("FAILED " + test.name + ": " + cn_line(error).replace(/^canoa: /, "").replaceAll("\n", "\\n") + " at " + test.file + ":" + test.line);
+  if (test !== undefined) cn_print("FAILED " + test.name + ": " + cn_line(error).replace("canoa: ", "").replaceAll("\n", "\\n") + " at " + test.file + ":" + test.line);
   return cn_fail(error);
 }
 export async function cn_runTests(tests: readonly CnTest[]): Promise<void> {

@@ -124,6 +124,11 @@ export fn main() {
     "−12",
     "-٠",
     "-000",
+    "1e2",
+    "-12e2",
+    "+1000",
+    "9".repeat(400),
+    "0".repeat(400),
   ]
   for (const text of inputs) {
     print(int.parse(text))

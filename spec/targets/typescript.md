@@ -1773,6 +1773,7 @@ Under Vite and under the Bun loader the specifier is `./main.cn`. The scratch ho
 6. **`RtOp::Flush`** prints the statement `if (cn_outSize !== 0) cn_flush();` before the statement of each `extern fn` call (`../toolchain/ir.md`, section 7.4; STR7; lead decision L2). `cn_outSize` is an exported live binding of the runtime. With an empty buffer the statement is one length test. (CD-ts-33)
 7. The flush points of `../language/execution.md`, section 3.7 are: the microtask of rule 4; before a trap line (`cn_mainTrap`, `cn_lost`, the test trap); `cn_exit`; the `exit` handler of the process; the end of the test program; each `print` on a terminal (by rule 3); each `RtOp::Flush`.
 8. **On Bun** (the global `Bun` exists) the buffer is one string and the write is `console.log(text)`. `node:fs` takes 3.5 MB of memory there and `node:tty` 2.4 MB, so a program that only prints loads neither. The buffer holds fewer than 21,845 UTF-16 units, and a unit is at most 3 bytes, so the bound of rule 4 holds; a text of 21,845 units or more is written at once, after the flush. `console.log` of Bun with one text writes it as it is (a `%` has no meaning), writes to the descriptor before it returns, waits for a full pipe, and ignores an error. A trap line and the other lines of standard error use `fs.writeSync(2, bytes)` of rule 5. (CD-ts-60)
+9. **The memory of a start on Bun.** Each part of the engine that a program uses for the first time brings in pages of the program file of Bun, 64 KB at a time, and they count as memory of the process. The first regular expression takes 0.3 MB of a small program, and part of it already when the engine reads the text of a function that is never called. So the runtime items that most programs use (the start, `print`, `int.parse`, the traps) hold no regular expression.
 
 The flush before a wait and the write on `EAGAIN` were run as prototypes on Bun 1.4 and Node 26.14.0 (section 19.5): a line printed before `await cn_sleep(300)` reached a pipe 300 ms before the next line, and 2,020,000 bytes written to a non-blocking pipe with a slow reader arrived complete and in order after 690 to 695 (Bun) and 632 to 633 (Node) `EAGAIN` waits in two runs.
 
@@ -2094,7 +2095,10 @@ export function cn_start(keepAlive: boolean): void {
   }
 }
 export function cn_args(): string[] {
-  return cn_server && cn_underMain && !cn_testing ? cn_g.process.argv.slice(2).map((a: string): string => a.toWellFormed()) : [];
+  if (!cn_server || !cn_underMain || cn_testing) return [];
+  const args = cn_g.process.argv.slice(2);
+  for (let i = 0; i < args.length; i++) args[i] = args[i]!.toWellFormed();
+  return args;
 }
 export function cn_end(status: number): void {
   if (status < 0 || status > 255) cn_convTrap();
