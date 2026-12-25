@@ -1700,6 +1700,7 @@ A template as a value prints a block with the buffer `cn_s<n>` of the IR (`Scrat
    - `T?` where `T` is a number, `bool`, `char` or `string`: `match e { Some(cn_v) => <the hole of cn_v>, None => out.push_str("null") }`.
    - A call of a Canoa `fn` that returns `string`: its append form `cn_f_into(out, args)` (rule 6). `x.toFixed(d)`: `cn_rt::to_fixed(out, x, d)`.
    - Any other `Display` value: `cn_show_<T>_into(out, x)` for a named or numbered type, with `x` in the read-only form of section 4.1, and `cn_rt::CnShow::cn_show(x, out)` for a type parameter (section 5.6).
+   - A chain of `replaceAll` calls runs in one pass when the arguments of each call are two literals, the first is one ASCII character and the second holds no `$`: `cn_rt::replace_signs_to(out, s, [b'<', b'>'], ["&lt;", "&gt;"])` for a place `s`, and `cn_rt::replace_signs(s, ...)` as a value, for two different characters or more. Each character has the text that the whole chain makes of it, so `s.replaceAll("<", "&lt;").replaceAll("&", "&amp;")` has `[b'<', b'&'], ["&amp;lt;", "&amp;"]`. A chain may stand in two statements that follow each other, `const a = s.replaceAll(...)` and one with `a.replaceAll(...)`, when nothing else names `a` and the joined chain has at most 32 calls. The text of one character has a limit of 256 bytes, because replacements that hold signs of later calls can double it at each step: the call that passes the limit and the calls after it stay as they are (CD-rust-45).
    - The text of an enum without payload: `out.push_str(cn_show_<T>(x))`, with `x` in the read-only form of section 4.1. Its text and its inner text are functions that return a `&'static str`, and a temporary of the compiler for such a text is a `&str`. A `const` of the program, as in ``const name = `${tag}` ``, is a `String` like every other text (CD-rust-44).
    - A `string` or `char` inside another value is quoted: `cn_rt::write_quoted(out, s)`, `cn_rt::write_quoted_char(out, c)` (`RtOp::Quote`).
    - A `Cond` part `c ? a : b` (the inner text of an optional, `../toolchain/ir.md`, section 8.3.3) whose results are both string literals prints `out.push_str(if c' { "a" } else { "b" })` (`cn_show_8`). Any other `Cond` part prints the statement `if c' { <the parts of a> } else { <the parts of b> }` (the `note` field of `cn_show_Item`).
@@ -2321,7 +2322,7 @@ Each name is `cn_rt::<name>`. Functions marked (i) carry `#[inline(always)]`.
 | quoting | `write_quoted(out: &mut String, s: &str)`, `write_quoted_char(out: &mut String, c: char)` |
 | order | `str_compare(a: &str, b: &str) -> i64` |
 | positions | `str_count(s: &str) -> i64`, `str_at(s: &str, i: i64) -> Option<char>`, `str_slice(s: &str, a: i64, b: i64) -> &str`, `str_slice_from(s: &str, a: i64) -> &str`, `str_index_of(s: &str, t: &str) -> Option<i64>`, `str_last_index_of` |
-| functions | `str_split(s: &str, t: &str) -> Vec<String>`, `str_split_view<'a, 'b>(s: &'a str, t: &'b str) -> std::str::Split<'a, &'b str>` (both trap `invalid argument` when `t` is empty), `str_trim(s: &str) -> &str`, `str_trim_start`, `str_trim_end`, `str_replace_all(s: &str, t: &str, r: &str) -> String`, `str_pad_start(s: &str, n: i64, f: &str) -> String`, `str_pad_end`, `str_repeat(s: &str, n: i64) -> String` |
+| functions | `str_split(s: &str, t: &str) -> Vec<String>`, `str_split_view<'a, 'b>(s: &'a str, t: &'b str) -> std::str::Split<'a, &'b str>` (both trap `invalid argument` when `t` is empty), `str_trim(s: &str) -> &str`, `str_trim_start`, `str_trim_end`, `str_replace_all(s: &str, t: &str, r: &str) -> String`, `str_pad_start(s: &str, n: i64, f: &str) -> String`, `str_pad_end`, `str_repeat(s: &str, n: i64) -> String`, `replace_signs<const N: usize>(s: &str, signs: [u8; N], new: [&str; N]) -> String`, `replace_signs_to(out: &mut String, s, signs, new)` |
 | `join` | `pub trait CnText { fn write_text(&self, out: &mut String); }` for the `Joinable` types; `join<T: CnText>(xs: &[T], sep: &str) -> String` |
 | `Bytes` | `bytes_slice(b: &[u8], a: i64, e: i64) -> Vec<u8>` |
 
@@ -2452,7 +2453,7 @@ The names of a printed closure are made names with the reserved prefix (`cn_v`, 
 | 23 | `type.Bytes` | `Vec<u8>` (`&[u8]` read-only) |
 | 24 | `bytes.from` | the argument with its store mark: `xs` (move) or `xs.to_vec()` (copy) |
 | 25 | `bytes.toArray` | `b.to_vec()`; `b` when consumed |
-| 26 | `bytes.length` | `b.len() as i64` |
+| 26 | `bytes.length` | `b.len() as i64`; `s.len() as i64` for `s.bytes().length`, which makes no list |
 | 27 | `bytes.slice` | `cn_rt::bytes_slice(&b, a, e)`; a left-out start is `0i64` and a left-out end is `9007199254740991i64`; an end `e` of type `int?` is `e.unwrap_or(9007199254740991i64)` (`../language/numbers-and-text.md`, section 12) |
 | 28 | `type.Range` | `cn_rt::CnRange` |
 | 29 | `range.reversed` | `r.reversed()`; in a `for` head `(a..b).rev()` |
@@ -5099,6 +5100,7 @@ All checks ran with rustc 1.100.1 on x86-64 Linux, with `-D warnings`. The build
 | CD-rust-42 | The main task of a program that uses async has a waker of its own, `CnMain`, in one `Arc`. It sets a mark and wakes the waker of tokio, and `cn_rt::cn_main_is_woken()` reads the mark. | A host that works on the thread of the isolate while the runtime waits, such as a driver of sockets, has to give the thread back when the main task can go on. tokio does not show that, so the host gave it back too early or too late. The mark is an atomic value in an `Arc` because a safe waker (`std::task::Wake`) has to be `Send` and `Sync`; the other way is `unsafe` code, which the output does not hold. | 10.4 |
 | CD-rust-43 | A temporary that one read-only argument names stands on the stack: a written list of at most 32 elements is an array, and the digits of an `int` stand in a `NumBuffer`. A list that a loop fills with one element in each round has its room before the loop. `#[inline(always)]` stands before a function that only forwards one call, and `cn_flush` asks one flag. | A function that takes a slice or a `&str` cannot see who holds it, so the `Vec` and the `String` of the argument were an allocation each that nothing needed. A small native function was one call and one borrow of the runtime state for one line of Rust. | 5.5 |
 | CD-rust-44 | The text and the inner text of an enum without payload are a `&'static str`. | Each `${tag}` made a `String` of a text that the program holds already. | 7.4 |
+| CD-rust-45 | A chain of `replaceAll` calls that each replace one ASCII character by a constant text is one pass over the text, eight bytes at a time. | Each call made a text of its own. This is how a program escapes HTML without a function of the compiler. `html.escape` uses the same function. | 7.4 |
 
 ## 18. Problems found in decisions and chapters
 

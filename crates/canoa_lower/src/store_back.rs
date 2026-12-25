@@ -307,7 +307,7 @@ fn completes(body: &Block) -> bool {
 }
 
 /// Visits the block and every block inside it, inner blocks first.
-fn blocks(body: &mut Block, visit: &mut impl FnMut(&mut Block)) {
+pub(crate) fn blocks(body: &mut Block, visit: &mut impl FnMut(&mut Block)) {
     for statement in &mut body.stmts {
         for value in crate::never::statement_values_mut(statement) {
             crate::never::expr_blocks_mut(value, &mut |body| blocks(body, visit));

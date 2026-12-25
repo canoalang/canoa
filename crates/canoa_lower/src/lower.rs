@@ -3815,7 +3815,7 @@ impl<'a, 'b> Function<'a, 'b> {
             if self.ctx.out.types[receiver.ty] == i::Type::Never {
                 return receiver;
             }
-            let receiver = if simple(&receiver) || stable_read(&receiver) {
+            let receiver = if simple(&receiver) || stable_read(&receiver) || text_bytes(&receiver) {
                 receiver
             } else {
                 self.temp(receiver, out)
@@ -6521,6 +6521,17 @@ impl<'a, 'b> Function<'a, 'b> {
     }
 
     fn display_value(&mut self, value: i::Expr, _out: &mut Vec<i::Stmt>) -> i::Expr {
+        // `float(n)` of an `int` has the text of `n`.
+        if let i::ExprKind::Call(call) = &value.kind
+            && matches!(
+                call.callee,
+                i::Callee::Intrinsic(i::Intrinsic::FloatConstruct)
+            )
+            && let [i::Arg::Value(whole)] = &call.args[..]
+            && self.ctx.out.types[whole.ty] == i::Type::Int
+        {
+            return whole.clone();
+        }
         if matches!(
             self.ctx.out.types[value.ty],
             i::Type::Bool
@@ -9152,6 +9163,11 @@ pub(super) fn stable_read(expr: &i::Expr) -> bool {
 fn writer_text(expr: &i::Expr) -> bool {
     matches!(&expr.kind, i::ExprKind::Call(call)
         if matches!(call.callee, i::Callee::Intrinsic(i::Intrinsic::TextwriterToString)))
+}
+/// `s.bytes()`. Its length takes it with no temporary: a target can count the bytes of `s`.
+fn text_bytes(expr: &i::Expr) -> bool {
+    matches!(&expr.kind, i::ExprKind::Call(call)
+        if matches!(call.callee, i::Callee::Intrinsic(i::Intrinsic::StringBytes)))
 }
 /// `html.escape(x)` of a read that can wait for the statement that follows it.
 fn stable_escape(expr: &i::Expr) -> bool {

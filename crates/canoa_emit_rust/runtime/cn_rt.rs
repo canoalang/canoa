@@ -113,21 +113,12 @@ pub fn html_escape(text: &str) -> String {
 }
 /// Appends the text of `html_escape`.
 pub fn html_escape_to(out: &mut String, text: &str) {
-    let mut from = 0;
-    for (at, byte) in text.bytes().enumerate() {
-        let entity = match byte {
-            b'&' => "&amp;",
-            b'<' => "&lt;",
-            b'>' => "&gt;",
-            b'"' => "&quot;",
-            b'\'' => "&#39;",
-            _ => continue,
-        };
-        out.push_str(&text[from..at]);
-        out.push_str(entity);
-        from = at + 1;
-    }
-    out.push_str(&text[from..]);
+    replace_signs_to(
+        out,
+        text,
+        *b"&<>\"'",
+        ["&amp;", "&lt;", "&gt;", "&quot;", "&#39;"],
+    );
 }
 
 /// `assert(condition, message)` outside a `test` block: the trap `assertion failed`. The message
@@ -895,6 +886,46 @@ pub fn str_trim_start(s: &str) -> &str {
 
 pub fn str_trim_end(s: &str) -> &str {
     s.trim_end_matches(is_space)
+}
+
+/// The text with `new[n]` in the place of each ASCII character `signs[n]`.
+pub fn replace_signs<const N: usize>(text: &str, signs: [u8; N], new: [&str; N]) -> String {
+    let mut out = String::with_capacity(text.len());
+    replace_signs_to(&mut out, text, signs, new);
+    out
+}
+/// Appends the text of `replace_signs`. It looks at 8 bytes at a time: most texts have no such character.
+#[inline]
+pub fn replace_signs_to<const N: usize>(
+    out: &mut String,
+    text: &str,
+    signs: [u8; N],
+    new: [&str; N],
+) {
+    const LOW: u64 = 0x7f7f_7f7f_7f7f_7f7f;
+    let mut from = 0;
+    let mut put = |at: usize| {
+        if let Some(index) = signs.iter().position(|sign| *sign == text.as_bytes()[at]) {
+            out.push_str(&text[from..at]);
+            out.push_str(new[index]);
+            from = at + 1;
+        }
+    };
+    let (words, rest) = text.as_bytes().as_chunks::<8>();
+    for (index, word) in words.iter().enumerate() {
+        let word = u64::from_le_bytes(*word);
+        // The high bit of each byte that is one of the characters.
+        let mut found = signs.iter().fold(0, |found, sign| {
+            let other = word ^ u64::from_le_bytes([*sign; 8]);
+            found | !(((other & LOW) + LOW) | other | LOW)
+        });
+        while found != 0 {
+            put(index * 8 + found.trailing_zeros() as usize / 8);
+            found &= found - 1;
+        }
+    }
+    (words.len() * 8..words.len() * 8 + rest.len()).for_each(put);
+    out.push_str(&text[from..]);
 }
 
 /// `s.replaceAll(t, r)`: `r` is read with the four patterns of `$` (numbers-and-text, section 10.7).

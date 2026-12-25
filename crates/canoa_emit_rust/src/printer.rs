@@ -423,6 +423,66 @@ fn float_literal(x: f64) -> String {
     canoa_ir::float_literal(x) + "f64"
 }
 
+/// The bytes that one character may become in `replaced_signs`. Calls that replace the texts of each other double it each time.
+const MADE_TEXT_LIMIT: usize = 256;
+
+/// `text.replaceAll("<", "&lt;").replaceAll(…)` with one ASCII character in each first text: what the whole chain makes of
+/// each of these characters, so that one pass over the text is enough. `None` when such a text passes the limit.
+fn replaced_signs(call: &Call) -> Option<(&Expr, Vec<(char, String)>)> {
+    let mut steps = Vec::new();
+    let mut call = call;
+    let text = loop {
+        let [Arg::Value(text), Arg::Value(from), Arg::Value(to)] = &call.args[..] else {
+            break None;
+        };
+        let (
+            Callee::Intrinsic(Intrinsic::StringReplaceAll),
+            ExprKind::Lit(Lit::Str(from)),
+            ExprKind::Lit(Lit::Str(to)),
+        ) = (&call.callee, &from.kind, &to.kind)
+        else {
+            break None;
+        };
+        let [sign] = from.as_bytes() else { break None };
+        // `$` stands for a part of the text.
+        if !sign.is_ascii() || to.contains('$') {
+            break None;
+        }
+        steps.push((char::from(*sign), &**to));
+        match &text.kind {
+            ExprKind::Call(inner)
+                if matches!(inner.callee, Callee::Intrinsic(Intrinsic::StringReplaceAll)) =>
+            {
+                call = inner;
+            }
+            _ => break Some(text),
+        }
+    }?;
+    steps.reverse();
+    let mut signs: Vec<(char, String)> = Vec::new();
+    for (sign, _) in &steps {
+        if signs.iter().all(|(other, _)| other != sign) {
+            let made = steps
+                .iter()
+                .try_fold(sign.to_string(), |text, (from, to)| {
+                    let count = text.matches(*from).count();
+                    let grown = text.len() - count + count * to.len();
+                    (grown <= MADE_TEXT_LIMIT).then(|| text.replace(*from, to))
+                })?;
+            signs.push((*sign, made));
+        }
+    }
+    Some((text, signs))
+}
+/// The signs and their new texts, as the two arrays of `replace_signs`.
+fn sign_arrays(signs: &[(char, String)]) -> String {
+    let bytes: Vec<_> = (signs.iter())
+        .map(|(sign, _)| format!("b'{}'", (*sign as u8).escape_ascii()))
+        .collect();
+    let texts: Vec<_> = signs.iter().map(|(_, text)| string_literal(text)).collect();
+    format!("[{}], [{}]", bytes.join(", "), texts.join(", "))
+}
+
 /// A string literal from its scalars (section 8.3). `rustc` rejects a bidirectional control as
 /// text, so those are escapes too.
 pub(crate) fn string_literal(text: &str) -> String {
@@ -6660,8 +6720,25 @@ impl<'a> Body<'a> {
                 self.expr(w, arg(call, 0), At::Operand, Want::Owned);
                 return w.text(".into_bytes()");
             }
+            Intrinsic::StringReplaceAll
+                if let Some((text, signs)) = replaced_signs(call)
+                    && signs.len() > 1 =>
+            {
+                w.text(&self.rt("replace_signs("));
+                self.expr(w, text, At::Any, Want::View);
+                return w.text(&format!(", {})", sign_arrays(&signs)));
+            }
             Intrinsic::BytesLength => {
-                self.expr(w, arg(call, 0), At::Operand, Want::Natural);
+                // The number of bytes of a text needs no list of them.
+                let bytes = match &arg(call, 0).kind {
+                    ExprKind::Call(inner)
+                        if matches!(inner.callee, Callee::Intrinsic(Intrinsic::StringBytes)) =>
+                    {
+                        arg(inner, 0)
+                    }
+                    _ => arg(call, 0),
+                };
+                self.expr(w, bytes, At::Operand, Want::Natural);
                 return w.text(&format!(".len() as {}", self.m.native_type("i64")));
             }
             Intrinsic::BytesSlice => ("bytes_slice(", ")"),
@@ -7625,6 +7702,14 @@ impl<'a> Body<'a> {
                     w.text(&format!("{}({}, ", self.rt(function), out.arg()));
                     self.expr(w, arg(call, 0), At::Any, Want::View);
                     return w.text(")");
+                }
+                if let ExprKind::Call(call) = &e.kind
+                    && let Some((text, signs)) = replaced_signs(call)
+                    && matches!(text.kind, ExprKind::Use { .. })
+                {
+                    w.text(&format!("{}({}, ", self.rt("replace_signs_to"), out.arg()));
+                    self.expr(w, text, At::Any, Want::View);
+                    return w.text(&format!(", {})", sign_arrays(&signs)));
                 }
                 w.text(&format!("{}.push_str(", out.name));
                 self.expr(w, e, At::Any, Want::View);

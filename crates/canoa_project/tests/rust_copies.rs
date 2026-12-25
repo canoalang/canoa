@@ -60,6 +60,72 @@ fn the_bytes_of_a_dead_text_are_the_text() {
     has(&text, "text.as_bytes().to_vec()");
 }
 
+/// The length of the bytes makes no list of them.
+#[test]
+fn the_bytes_of_a_text_are_counted_in_place() {
+    let text = rust(
+        "type Doc = { name: string, note: string? }\nfn size(s: string): int {\n  return s.bytes().length\n}\nfn both(doc: Doc): int {\n  return doc.name.trim().bytes().length + (doc.note?.bytes().length ?? 0)\n}\nfn made(s: string): int {\n  return `${s}!`.bytes().length\n}\nexport fn main() {\n  print(size(\"a\") + both({ name: \"b\", note: null }) + made(\"c\") + \"d\".bytes().length)\n}\n",
+    );
+    has(&text, "return s.len() as i64;");
+    for list in ["as_bytes", "into_bytes", "to_vec"] {
+        assert!(!text.contains(list), "`{list}` is in:\n{text}");
+    }
+}
+
+/// The text that a chain of `replaceAll` makes of one character has a limit, so the printed program stays small.
+#[test]
+fn a_chain_of_replacements_that_grows_keeps_its_calls() {
+    let chain = |calls: &[(char, String)]| {
+        let calls: String = (calls.iter())
+            .map(|(sign, text)| format!(".replaceAll(\"{sign}\", \"{text}\")"))
+            .collect();
+        rust(&format!(
+            "fn grown(s: string): string {{\n  return s{calls}\n}}\nfn shown(s: string): string {{\n  let out = \"<\"\n  out += s{calls}\n  return out\n}}\nexport fn main() {{\n  print(grown(\"-\") + shown(\"-\"))\n}}\n"
+        ))
+    };
+    let same = |count: usize| vec![('a', "aa".to_string()); count];
+    let next = |count: u8| {
+        (b'a'..b'a' + count)
+            .map(|sign| (char::from(sign), char::from(sign + 1).to_string().repeat(2)))
+            .collect::<Vec<_>>()
+    };
+    let long = vec![('a', "b".repeat(200)), ('b', "c".repeat(200))];
+    has(&chain(&next(7)), "cn_rt::replace_signs(");
+    has(&chain(&same(7)), "cn_rt::replace_signs_to(");
+    for calls in [long, next(25), same(60)] {
+        let text = chain(&calls);
+        has(&text, "cn_rt::str_replace_all(");
+        assert!(text.len() < 20_000, "{} bytes", text.len());
+    }
+}
+
+/// Statements have no limit of depth, so a chain that is joined from them has one.
+#[test]
+fn a_long_row_of_replacements_is_no_deep_expression() {
+    let rows: String = (1..100)
+        .map(|n| format!("  const v{n} = v{}.replaceAll(\"ab\", \"ba\")\n", n - 1))
+        .collect();
+    let text = rust(&format!(
+        "fn turned(s: string): string {{\n  const v0 = s.replaceAll(\"ab\", \"ba\")\n{rows}  return v99\n}}\nexport fn main() {{\n  print(turned(\"ab\"))\n}}\n"
+    ));
+    let deepest = (text.lines())
+        .map(|line| line.matches("str_replace_all(").count())
+        .max();
+    assert_eq!(deepest, Some(32), "in:\n{text}");
+}
+
+/// `float(n)` of an `int` has the text of `n`.
+#[test]
+fn the_text_of_a_converted_int_is_that_of_the_int() {
+    let text = rust(
+        "fn shown(n: int): string {\n  return `${float(n)};${float(n * 2)}` + string(float(n))\n}\nexport fn main() {\n  const n = 3\n  print(float(n))\n  print(float(7))\n  print(shown(n))\n}\n",
+    );
+    has(&text, "cn_rt::write_int(cn_o, 7i64 as i64)");
+    for float in ["f64", "write_float"] {
+        assert!(!text.contains(float), "`{float}` is in:\n{text}");
+    }
+}
+
 #[test]
 fn the_entries_of_headers_move_at_their_last_use() {
     let text = rust(

@@ -1,0 +1,6 @@
+0
+Item 1 &lt; 2 &amp; &quot;é&quot; &#39;x&#39; &gt;&gt; &amp;&amp;&amp;&amp;&amp;&amp;&amp;&amp;&amp; 12345678&lt;
+onéonétwo/nthréé/fourÿéééééééééééé
+12
+12 outer.
+&amp;lt;&amp;
