@@ -1,0 +1,51 @@
+// Callbacks of the prelude: a function value that arrives after an `await`, and a choice between function values with
+// different parameter counts (types 5.1, rule 3).
+type One = (x: int) => int
+type Two = (x: int, i: int) => int
+type Texts = { one: (x: int) => string, two?: (x: int, i: int) => string }
+
+fn odd(x: int): bool { return x % 2 == 1 }
+fn later(x: int, i: int): bool { return i > 0 }
+fn all(): bool { return true }
+fn down(a: int, b: int): int { return b - a }
+fn same(a: int): int { return 0 }
+async fn one(f: One): One { return f }
+async fn two(f: Two): Two { return f }
+async fn keep<T>(f: T): T { return f }
+async fn arrays(f: (x: int) => int[]): (x: int) => int[] { return f }
+
+fn filtered(xs: int[], k: int): int[] {
+  return xs.filter(match (k) { 0 => all, 1 => odd, _ => later })
+}
+fn nested(xs: int[], a: bool, b: bool): bool[] {
+  return xs.map(a ? later : b ? odd : all)
+}
+
+export async fn main() {
+  const xs = [3, 1, 2]
+  const add = (x: int) => x + 5
+  const times = (x: int, i: int) => x * i
+  print(`${xs.map(await one(add))} ${xs.map(await two(times))} ${xs.map(await keep(times))}`)
+  print(xs.flatMap(await arrays((x) => [x, x])))
+  print(xs.reduce(await one(add), 0))
+  let ys = [3, 1, 2]
+  ys.sortBy(await one((x) => -x))
+  print(ys)
+  const r: Result<int, string> = .Ok(1)
+  print(match (r.map(await one(add))) { .Ok(n) => n, .Err(e) => 0 })
+  const on = xs.length > 2
+  print(xs.map(on ? await one(add) : (x) => x))
+  print(xs.map(on ? await two(times) : (x, i) => x))
+  print(xs.map(on ? await one(add) : await two(times)))
+
+  print(`${xs.filter(on ? odd : later)} ${xs.filter(on ? later : odd)}`)
+  print([0, 1, 2].map((k) => filtered(xs, k)))
+  print(`${nested(xs, true, true)} ${nested(xs, false, true)} ${nested(xs, false, false)}`)
+  const texts: Texts = { one: (x) => `<${x}>` }
+  const long: Texts = { ...texts, two: (x, i) => `${x}-${i}` }
+  print(`${xs.map(texts.two ?? texts.one)} ${xs.map(long.two ?? texts.one)}`)
+  const list = [add]
+  print(xs.map(on ? list[0] : times))
+  print(xs.map(on ? times : list[0]))
+  print(`${xs.toSorted(on ? down : same)} ${xs.toSorted(on ? same : down)}`)
+}

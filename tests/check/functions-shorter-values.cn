@@ -34,7 +34,25 @@ fn inside(f: ((a: int) => int)?, list: ((a: int) => int)[], g: Two) {
   }
 }
 
-export fn main() {
+fn odd(x: int): bool { return x % 2 == 1 }
+fn later(x: int, i: int): bool { return i > 0 }
+fn text(x: int): string { return `${x}` }
+async fn given2(f: (x: int) => int): (x: int) => int { return f }
+
+// Callbacks of the prelude: the longer function type of a choice takes the shorter one, and only where a call gives the type.
+async fn callbacks(xs: int[], on: bool, f: ((x: int) => bool)?, g: (x: int) => int) {
+  print(xs.filter(on ? later : odd))
+  print(xs.map(on ? later : text)) //~ branch-types
+  print(xs.filter(f ?? later)) //~ branch-types
+  const chosen = on ? later : odd //~ branch-types
+  print(xs.filter(chosen))
+  print(xs.map(await given2(g)))
+  print(xs.filter(await given2(g))) //~ type-mismatch
+  print(["a"].map(await given2(g))) //~ type-mismatch
+}
+
+export async fn main() {
   given((a) => a, (a) => 1, (a) => "", async (a) => a)
   inside(null, [], (a, b) => a)
+  await callbacks([1], true, null, (x) => x)
 }

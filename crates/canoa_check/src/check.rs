@@ -2096,7 +2096,15 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         let expr = self.body.exprs[id].clone();
         let wanted = expected;
         // A choice of functions has its own type; the call drops the arguments that it does not take.
-        let expected = expected.filter(|_| !self.chosen_callback(id));
+        let chosen = self.chosen_callback(id);
+        if chosen {
+            for choice in self.choices(id) {
+                if !self.choices(choice).is_empty() {
+                    self.called.insert(choice);
+                }
+            }
+        }
+        let expected = expected.filter(|_| !chosen);
         // A foreign place gives its type only to the literals that TypeScript types.
         let expected = expected.filter(|ty| {
             !self.is_foreign(*ty)
@@ -2553,8 +2561,22 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             })
     }
     /// The join of two choices. Where the call leaves the result of the function open, `chosen_result` compares the
-    /// results: a second walk finds it known in one choice and still open in the other.
-    fn joined_choices(&mut self, a: TypeId, b: TypeId, expected: Option<TypeId>) -> Option<TypeId> {
+    /// results: a second walk finds it known in one choice and still open in the other. The choices of a `@called`
+    /// argument have no expected type (`chosen_callback`): the longer function type takes the shorter one.
+    fn joined_choices(
+        &mut self,
+        id: ExprId,
+        a: TypeId,
+        b: TypeId,
+        expected: Option<TypeId>,
+    ) -> Option<TypeId> {
+        if expected.is_none() && self.called.contains(&id) {
+            for (short, long) in [(a, b), (b, a)] {
+                if self.shorter_function_value(short, long) {
+                    return Some(long);
+                }
+            }
+        }
         let kind = |ty: TypeId| &self.table.values[ty];
         let open = expected.filter(|&ty| {
             matches!(kind(ty), TypeData::Fn { result, .. } if matches!(kind(*result), TypeData::Error))
@@ -2651,6 +2673,26 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 .all(|(own, want)| own == want)
             && (result == wanted_result
                 || matches!(self.table.values[*wanted_result], TypeData::Error))
+    }
+    /// A function value that fits an expected function type whose result is still open.
+    fn leaves_result_open(&self, ty: TypeId, want: TypeId) -> bool {
+        let kind = |ty: TypeId| &self.table.values[ty];
+        let (
+            TypeData::Fn {
+                params, is_async, ..
+            },
+            TypeData::Fn {
+                params: wanted,
+                result,
+                is_async: wanted_async,
+            },
+        ) = (kind(ty), kind(want))
+        else {
+            return false;
+        };
+        matches!(kind(*result), TypeData::Error)
+            && is_async == wanted_async
+            && wanted.starts_with(params)
     }
     fn coerce(&mut self, id: ExprId, ty: TypeId, want: TypeId) -> TypeId {
         if let Some(found) = self.foreign_coercion(id, ty, want) {
@@ -6360,9 +6402,12 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             let context = self.joined_context(right, a);
             (a, self.value(right, context))
         };
-        if let Some(common) = self.joined_choices(a, b, expected)
-            && self.table.fits(a, common)
-            && self.table.fits(b, common)
+        let fits = |this: &Self, ty: TypeId, common: TypeId| {
+            this.table.fits(ty, common) || this.shorter_function_value(ty, common)
+        };
+        if let Some(common) = self.joined_choices(id, a, b, expected)
+            && fits(self, a, common)
+            && fits(self, b, common)
         {
             for (expr, ty) in [(left, a), (right, b)] {
                 if !matches!(self.table.values[common], TypeData::Error)
@@ -6458,9 +6503,13 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         if let Some(expected) = expected {
             return expected;
         }
-        if let Some(joined) = self.table.join(base, right_ty)
-            && self.table.fits(right_ty, joined)
-        {
+        let joined = if self.called.contains(&id) && self.shorter_function_value(right_ty, base) {
+            Some(base)
+        } else {
+            let joined = self.table.join(base, right_ty);
+            joined.filter(|&joined| self.table.fits(right_ty, joined))
+        };
+        if let Some(joined) = joined {
             if !matches!(
                 self.table.values[right_ty],
                 TypeData::Never | TypeData::Error
