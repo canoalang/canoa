@@ -1,0 +1,8 @@
+public type Row = { user_name: string, id: int, type: string = "t" }
+public type Plain = { userName: string, _x: int, v_2: int }
+public type Kept = { user_name: string = "none" }
+public type Loose = { user_name: string?, class: int }
+public type Box<T> = { the_value: T }
+public type Tree = { tree_name: string, sub_trees: Tree[] }
+public enum Step { Go(from_day: int?, id: int), Stop, Hold(the_row: Row) }
+public enum Mark: string { Fast_one = "fast_one", Slow = "slow_one" }

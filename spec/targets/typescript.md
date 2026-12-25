@@ -1048,9 +1048,9 @@ export function cn_show_Shape(x: Shape): string {
 
 | Path | When (STD3; lead decision L11) | Printed `json.encode(x)` |
 | --- | --- | --- |
-| `Stringify` | the type, with its type arguments put in, holds no type parameter of the enclosing declaration, no `Map`, `Set`, `i64`, `u64`, `char`, `Bytes`, `Error`, `Headers` or `json.Value`, no field of an optional type with a default other than `null`, and no `public` record type with an optional field (a TypeScript host may leave out its key, `../language/interop.md`, section 9.5, May 9) | `JSON.stringify(x)`; for a type `T?` at the top, `(JSON.stringify(x) ?? "null")` |
+| `Stringify` | the type, with its type arguments put in, holds no type parameter of the enclosing declaration, no `Map`, `Set`, `i64`, `u64`, `char`, `Bytes`, `Error`, `Headers` or `json.Value`, no field of an optional type with a default other than `null`, no `public` record type with an optional field (a TypeScript host may leave out its key, `../language/interop.md`, section 9.5, May 9), and no `public` type with a field whose native name is not its Canoa name (MOD5: the object of `user_name` has the key `userName`) | `JSON.stringify(x)`; for a type `T?` at the top, `(JSON.stringify(x) ?? "null")` |
 | `Text` | the type holds a type parameter of the enclosing declaration, a `Map`, `Headers` or `json.Value` | `cn_jsonText(x, cn_jsonw_T)` |
-| `Value` | every other type: it holds a `Set`, `i64`, `u64`, `char`, `Bytes`, `Error`, a field of an optional type with a default other than `null` or a `public` record type with an optional field, and none of the `Text` cases | `cn_jsonValue(x, cn_jsonw_T)` |
+| `Value` | every other type: it holds a `Set`, `i64`, `u64`, `char`, `Bytes`, `Error`, a field of an optional type with a default other than `null`, a `public` record type with an optional field or a `public` type with a field whose native name is not its Canoa name, and none of the `Text` cases | `cn_jsonValue(x, cn_jsonw_T)` |
 
 `json.decode<T>(text)` prints `cn_jsonDecode(text, cn_jsonr_T, deep)`, where `deep` is `true` when the type holds itself or `json.Value` (the depth test of STD3, rule 6), and `false` otherwise. It gives a `CnResult<T, CnJsonError>` (section 12.10). (CD-ts-19)
 

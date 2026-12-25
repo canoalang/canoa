@@ -1,0 +1,30 @@
+{"user_name":"Ana","id":1,"type":"t"}
+Ok({ user_name: "Ana", id: 1, type: "t" })
+[{"user_name":"Ana","id":1,"type":"t"}]
+[{"user_name":"Ana","id":1,"type":"t"},2]
+{"user_name":"Ana","id":1,"type":"t"}
+{"user_name":{"user_name":"Ana","id":1,"type":"t"}}
+{"one_row":{"user_name":"Ana","id":1,"type":"t"}}
+{"the_rows":[{"user_name":"Ana","id":1,"type":"t"}],"last_step":{"kind":"Go","from_day":3,"id":1},"pair_of":[{"user_name":"Ana","id":1,"type":"t"},2]}
+Ok({ the_rows: [{ user_name: "Ana", id: 1, type: "t" }], last_step: Go(3, 1), pair_of: [{ user_name: "Ana", id: 1, type: "t" }, 2] })
+{"the_rows":[{"user_name":"Ana","id":1,"type":"t"}],"last_step":{"kind":"Go","from_day":3,"id":1},"pair_of":[{"user_name":"Ana","id":1,"type":"t"},2]}
+Ok({ user_name: "Ana" })
+Ok({ user_name: "Ana", class: 1 })
+[{"kind":"Go","from_day":3,"id":1},{"kind":"Go","id":2},{"kind":"Stop"},{"kind":"Hold","the_row":{"user_name":"Ana","id":1,"type":"t"}}]
+Ok([Go(3, 1), Go(null, 2), Stop, Hold({ user_name: "Ana", id: 1, type: "t" })])
+{"the_value":{"kind":"Go","from_day":3,"id":1}}
+Ok({ the_value: Go(3, 1) })
+{"tree_name":"a","sub_trees":[{"tree_name":"b","sub_trees":[]}]}
+Ok({ tree_name: "a", sub_trees: [{ tree_name: "b", sub_trees: [] }] })
+{"userName":"Ana","_x":1,"v_2":2}
+["fast_one","slow_one"]
+{"user_name":"Bo","id":2}
+{"user_name":"Ana","id":1,"type":"t"}
+Ok({ user_name: "Ana", id: 1, type: "t" })
+[{"kind":"Go","from_day":3,"id":1},{"kind":"Go","id":2},{"kind":"Stop"},{"kind":"Hold","the_row":{"user_name":"Ana","id":1,"type":"t"}}]
+Ok([Go(3, 1), Go(null, 2), Stop, Hold({ user_name: "Ana", id: 1, type: "t" })])
+{"the_value":{"kind":"Go","from_day":3,"id":1}}
+Ok({ the_value: Go(3, 1) })
+{ user_name: "Ana", id: 1, type: "t" } [Go(3, 1), Go(null, 2), Stop, Hold({ user_name: "Ana", id: 1, type: "t" })] { the_value: Go(3, 1) } { tree_name: "a", sub_trees: [{ tree_name: "b", sub_trees: [] }] }
+Err({ message: "missing field", path: "$.user_name" })
+Err({ message: "expected a string, found a number", path: "$.the_row.user_name" })

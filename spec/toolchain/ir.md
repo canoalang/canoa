@@ -1859,7 +1859,7 @@ The order of the checks and the text of each error are those of `../language/pre
 
 | `TsJson` | When | The TypeScript text of `json.encode(x)` |
 | --- | --- | --- |
-| `Stringify` | the type holds no type parameter of the enclosing declaration, and its memory shape is its wire shape: it holds no `Map`, `Set`, `i64`, `u64`, `char`, `Bytes`, `Error`, `Headers`, `json.Value`, field of an optional type with a default other than `null`, or `public` record type with an optional field (STD3) | `JSON.stringify(x)` |
+| `Stringify` | the type holds no type parameter of the enclosing declaration, and its memory shape is its wire shape: it holds no `Map`, `Set`, `i64`, `u64`, `char`, `Bytes`, `Error`, `Headers`, `json.Value`, field of an optional type with a default other than `null`, `public` record type with an optional field, or `public` type with a field whose native name is not its Canoa name (MOD5) (STD3) | `JSON.stringify(x)` |
 | `Text` | the type holds a type parameter of the enclosing declaration, a `Map`, `Headers` or `json.Value` | the derived writer with the text writer of the runtime |
 | `Value` | every other type | the derived writer with a value writer of the runtime, which builds a plain value; then `JSON.stringify` of that value |
 
