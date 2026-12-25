@@ -7,17 +7,10 @@ use canoa_ir::*;
 pub(crate) use consumed::{Seen, walk_names};
 
 /// The fields of a `public` type have their native names (MOD5). The text and the codec of a value hold the Canoa
-/// names already.
-fn native_fields(kind: &mut DeclKind, target: Target) {
-    let fields: Vec<_> = match kind {
-        DeclKind::Record { fields } => fields.iter_mut().collect(),
-        DeclKind::Enum { variants, .. } => variants
-            .iter_mut()
-            .flat_map(|variant| &mut variant.fields)
-            .collect(),
-        DeclKind::Opaque | DeclKind::Foreign { .. } | DeclKind::Alias(_) => return,
-    };
-    for field in fields {
+/// names already, and the one-pass reader of Rust takes them from `source_fields`.
+fn native_fields(declaration: &mut TypeDecl, target: Target) {
+    for field in declaration.kind.fields_mut() {
+        declaration.source_fields.push(field.name.clone());
         if let Name::User(name) = &mut field.name {
             *name = canoa_base::native_member_name(name, target).into();
         }
@@ -126,7 +119,7 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
     for index in 0..ir.decls.len() {
         let declaration = &mut ir.decls[DeclId(index as u32)];
         if declaration.vis == Vis::Public {
-            native_fields(&mut declaration.kind, caps.target);
+            native_fields(declaration, caps.target);
         }
         declaration.native.rust_clone = caps.target == Target::Rust;
         let plain_enum = matches!(&declaration.kind, DeclKind::Enum { variants, .. } if variants.iter().all(|variant| variant.fields.is_empty()));

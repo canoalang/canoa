@@ -468,6 +468,7 @@ fn generic_record_declarations_scope_their_own_binders() {
                 indirect: false,
             }],
         },
+        source_fields: Vec::new(),
         native: Default::default(),
     });
     ir.items.push(canoa_ir::Item {
@@ -590,6 +591,7 @@ fn generic_enum_declarations_keep_all_binders_on_partial_and_empty_variants() {
             raw: None,
             swift_moved_case: false,
         },
+        source_fields: Vec::new(),
         native: Default::default(),
     });
     ir.items.push(canoa_ir::Item {
@@ -645,6 +647,7 @@ fn canonical_result_uses_the_runtime_and_user_spelling_remains_an_enum() {
             raw: None,
             swift_moved_case: false,
         },
+        source_fields: Vec::new(),
         native: Default::default(),
     });
     let result = ir.types.push(canoa_ir::Type::Named {

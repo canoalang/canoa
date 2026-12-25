@@ -1,0 +1,5 @@
+main.cn:16:26  copy  param-stored  one T  x
+main.cn:20:79  copy  param-stored  one T  x
+main.cn:20:89  copy  param-stored  one T  x
+main.cn:20:102  copy  param-stored  one Box<T>  b
+4 copies: param-stored 4

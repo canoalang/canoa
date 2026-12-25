@@ -110,7 +110,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | [language/typescript-forms.md](language/typescript-forms.md#22-chapter-decisions) | `CD-tsforms-n` | 29 |
 | [language/diagnostics.md](language/diagnostics.md#12-chapter-decisions) | `CD-diagnostics-n` | 36 |
 | [targets/typescript.md](targets/typescript.md#20-index-of-the-chapter-decisions) | `CD-ts-n` | 61 |
-| [targets/rust.md](targets/rust.md#17-chapter-decisions) | `CD-rust-n` | 31 |
+| [targets/rust.md](targets/rust.md#17-chapter-decisions) | `CD-rust-n` | 32 |
 | [targets/swift.md](targets/swift.md#17-chapter-decisions) | `CD-swift-n` | 46 |
 | [targets/kotlin.md](targets/kotlin.md#17-index-of-the-chapter-decisions) | `CD-kotlin-n` | 43 |
 | [toolchain/architecture.md](toolchain/architecture.md#21-index-of-the-chapter-decisions) | `CD-architecture-n` | 69 |
@@ -119,7 +119,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | [toolchain/editors-and-lsp.md](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems) | `CD-editors-n` | 61 |
 | [toolchain/npm-and-vite.md](toolchain/npm-and-vite.md#14-chapter-decisions) | `CD-npm-n` | 48 |
 | [toolchain/testing.md](toolchain/testing.md#16-chapter-decisions) | `CD-testing-n` | 58 |
-| Total | | 976 |
+| Total | | 977 |
 
 ### language/tour.md
 
@@ -715,7 +715,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 ### targets/rust.md
 
-31 chapter decisions, `CD-rust-n`. Full rules: [targets/rust.md, "17. Chapter decisions"](targets/rust.md#17-chapter-decisions).
+32 chapter decisions, `CD-rust-n`. Full rules: [targets/rust.md, "17. Chapter decisions"](targets/rust.md#17-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -749,6 +749,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-rust-28 | 4.1 | A list, a map, a tuple, an optional or an unnamed record of functions over a type parameter is built again where it enters or leaves a generic declaration; an `&` place and a named generic type with such a function are the error `rust-generic-function` |
 | CD-rust-29 | 5.7 | A top-level `let` that is a list of plain elements, whose every use is one access, stands in its thread-local as a `cn_rt::CnList` ... |
 | CD-rust-30 | 5.4, 5.7 | A lazy `const`, of the module or of an `impl`, is read through its static reference in every place that takes a view |
+| CD-rust-31 | 6.4 | `json.decode` reads a text in one pass; for everything unusual the reader with the list of nodes decides from the start |
 | CD-rust-37 | 6.4, 7.4 | The JSON text of a type goes into one buffer of the size of its last text, and the quotes join the constant text next to them |
 
 ### targets/swift.md

@@ -565,6 +565,9 @@ pub struct TypeDecl {
     pub vis: Vis,
     pub type_params: Vec<Name>,
     pub kind: DeclKind,
+    /// The names in the source of the fields of `kind`, those of each variant in turn, when `legalize` gave the
+    /// fields of a `public` type their native names (MOD5). The one-pass reader of Rust writes them.
+    pub source_fields: Vec<Name>,
     /// The capabilities of TYP7 that the type has.
     pub caps: CapSet,
     /// The type has a function of an `impl` whose name in small letters is `clone` (MOD5). The Rust printer then
@@ -3442,7 +3445,7 @@ On Rust an expression of type `never` whose Rust type is `Infallible` prints `ma
 The printer derives no name: it decides no name and no number (TGT7; CD-ir-1). Every name that it writes is one of these:
 
 1. A `Name` of the IR. MOD5 converts a `Name::User` by the name table of the target. The target tables spell the made names below and keep each number.
-2. A fixed spelling whose inputs are data of the IR: the hidden parameters of TYP13, the names of inline record types, the start function, the body of a `public` function, the check lines and wrappers of host functions, the check function of an `EntryCheck` item, the hidden case `cnMoved`, the storage and the access function of a lazy cell, the access function of an exported name of a pattern over a lazy cell, and on TypeScript the function through which another module writes an exported top-level `let` (`../language/execution.md`, section 4.7; CD-execution-21); and the names that a printed form adds in its own scope (TGT7): `cn_v` and `cn_o` (`../language/numbers-and-text.md`, sections 1.1, 11.1 and 13.2), and `CnV`, `cn_v`, `cn_e`, `cn_k`, `cn_a`, `cn_a<i>` and `cn_f<i>` (`../language/interop.md`, sections 3.4 and 6.4, and the wrappers of section 9.4), and `cn_0`, `cn_1`, ..., the parameters of the Swift check function (`../language/interop.md`, section 3.4; CD-interop-4), and `cn_v`, `cn_a0` and `cn_a1`, the parameters of the arrow function or lambda of a hidden argument (section 8.5, rule 4).
+2. A fixed spelling whose inputs are data of the IR: the hidden parameters of TYP13, the names of inline record types, the start function, the body of a `public` function, the check lines and wrappers of host functions, the check function of an `EntryCheck` item, the hidden case `cnMoved`, the one-pass JSON reader of Rust, the storage and the access function of a lazy cell, the access function of an exported name of a pattern over a lazy cell, and on TypeScript the function through which another module writes an exported top-level `let` (`../language/execution.md`, section 4.7; CD-execution-21); and the names that a printed form adds in its own scope (TGT7): `cn_v` and `cn_o` (`../language/numbers-and-text.md`, sections 1.1, 11.1 and 13.2), and `CnV`, `cn_v`, `cn_e`, `cn_k`, `cn_a`, `cn_a<i>` and `cn_f<i>` (`../language/interop.md`, sections 3.4 and 6.4, and the wrappers of section 9.4), and `cn_0`, `cn_1`, ..., the parameters of the Swift check function (`../language/interop.md`, section 3.4; CD-interop-4), and `cn_v`, `cn_a0` and `cn_a1`, the parameters of the arrow function or lambda of a hidden argument (section 8.5, rule 4).
 
 Lowering and `legalize` decide which made names exist and their numbers (section 9.4). The canonical spellings, which the text form uses and which the target tables convert (CD-ir-32):
 
@@ -3472,6 +3475,7 @@ Lowering and `legalize` decide which made names exist and their numbers (section
 | the check function of a type that holds itself (TypeScript, Swift, Rust) | `cn_in<n>` (`../language/interop.md`, section 9.4, rule 6) | `ItemKind::EntryCheck`: the number |
 | on Swift and Kotlin, a top-level name that a member of a type of the module hides | `cn_u_<name>` (`../targets/swift.md` and `../targets/kotlin.md`, section 3.6) | the names of the members of `decls` |
 | on Swift, the argument for a type parameter that only the body of a function names | `cn_m<i>` (`../targets/swift.md`, section 3.6) | the position in `Func::type_params` |
+| on Rust, the one-pass reader next to a JSON reader | `cn_jsonq<n>` (`../targets/rust.md`, section 6.4) | the item of the reader `cn_jsonr<n>`: its number and its type |
 | the hidden case of TGT4 | `cnMoved` | `swift_moved_case` |
 | a name that a printed form adds in its own scope | `cn_v`, `cn_o`, `cn_e`, `cn_k`, `cn_a`, `cn_a<i>`, `cn_f<i>`, `CnV`, `cn_size` on Rust, and `cn_0`, `cn_1`, ... of the Swift check function | the chapter of the form |
 

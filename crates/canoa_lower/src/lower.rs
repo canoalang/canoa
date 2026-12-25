@@ -799,6 +799,7 @@ pub(crate) fn lower(
             source: ctx.out.source.file.clone(),
             vis: i::Vis::Public,
             kind: i::DeclKind::Alias(ty),
+            source_fields: Vec::new(),
             native: i::NativeDerives::default(),
         });
         ctx.decl_order.push(def);
@@ -2148,6 +2149,7 @@ cfg: None,
             } else {
                 i::DeclKind::Record { fields: Vec::new() }
             },
+            source_fields: Vec::new(),
             native: i::NativeDerives::default(),
         });
         if def.file != self.file

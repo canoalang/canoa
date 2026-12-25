@@ -1,0 +1,34 @@
+// JSON of applied records and enums that nothing else uses, of public types, and through generic functions whose
+// function values have fewer parameters.
+import * as json from "std:json"
+
+type Box<T> = { value: T, list: T[] }
+type Pair<A, B> = { a: A, b: Box<B> }
+public enum Slot<T> { Empty, Full(value: T, n: int) }
+public type Shown = { id: int, type: string, tags: Set<string>, by: Map<string, Slot<int>> }
+type Rec = { name: string, in: string? }
+
+fn encode<T extends Json>(x: T, f: (x: T, n: int) => T): string { return json.encode(f(x, 1)) }
+fn decode<T extends Json>(s: string, f: (x: T, n: int) => string): string {
+  return match (json.decode<T>(s)) { .Ok(x) => f(x, 2), .Err(e) => "error" }
+}
+fn turn<T extends Json & Display>(x: T): string {
+  const same = (x: T) => x
+  const text = (x: T) => `<${x}>`
+  const whole: (x: Box<T>) => string = (b) => `[${b}]`
+  const s = encode(x, same)
+  return `${s} ${decode<T>(s, text)} ${decode<Box<T>>(encode<Box<T>>({ value: x, list: [x] }, (b) => b), whole)}`
+}
+
+export fn main() {
+  print(turn(1) + turn("q\"") + turn([1.5]))
+  print(turn<Pair<int, Rec>>({ a: 1, b: { value: { name: "n", in: null }, list: [{ name: "m", in: "i" }] } }))
+  print(turn<Slot<Rec>>(.Full({ name: "f", in: null }, 3)))
+  print(json.encode<Pair<Slot<string>, int[]>>({ a: .Full("s", 1), b: { value: [1], list: [[2]] } }))
+  const shown: Shown = { id: 1, type: "t", tags: Set(["b", "a"]), by: Map([["k", Slot.Full(4, 5)], ["e", .Empty]]) }
+  print(turn(shown))
+  print(decode<Shown>("{\"by\":{\"k\":{\"kind\":\"Full\",\"n\":1,\"value\":2}},\"type\":\"x\",\"id\":7,\"tags\":[\"z\"]}", (s) => `${s}`))
+  print(decode<Box<Box<int>>>("{\"value\":{\"value\":1,\"list\":[]},\"list\":[]}", (b) => `${b.value.value}`))
+  print(decode<Rec[]>("[{\"name\":\"a\"},{\"in\":\"b\",\"name\":\"c\"}]", (r) => `${r}`))
+  print(decode<Rec[]>("[{\"name\":1}]", () => "no"))
+}

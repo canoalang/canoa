@@ -245,6 +245,33 @@ fn json_text_escapes_the_same_bytes_at_every_place() {
     }
 }
 
+/// `kind` after the payload makes a level pass the levels below it. When one of those needs the same, the value goes to
+/// the other reader: the time would grow with the depth.
+#[test]
+fn the_one_pass_json_reader_looks_one_time_ahead_for_a_kind() {
+    fn tree(p: &mut cn_rt::CnJsonDirect) -> Option<usize> {
+        let leaf = p.tag()? == "Leaf";
+        p.open(b'{')?;
+        let mut depth = 0;
+        loop {
+            match p.member(0, &["kind", "child"])? {
+                0 | 2 => p.skip()?,
+                1 if leaf => return None,
+                1 => depth = 1 + tree(p)?,
+                _ => return Some(depth),
+            }
+        }
+    }
+    let leaf = format!(r#"{{"kind":"Leaf","text":"{}"}}"#, "a".repeat(4_000));
+    let read = |open: &str, close: &str, levels: usize| {
+        let text = format!("{}{leaf}{}", open.repeat(levels), close.repeat(levels));
+        cn_rt::json_direct(&text, tree)
+    };
+    assert_eq!(read(r#"{"kind":"Node","child":"#, "}", 400), Some(400));
+    assert_eq!(read(r#"{"child":"#, r#","kind":"Node"}"#, 1), Some(1));
+    assert_eq!(read(r#"{"child":"#, r#","kind":"Node"}"#, 2), None);
+}
+
 #[test]
 fn the_text_of_an_int_has_its_digits() {
     let text = |x: i64| {

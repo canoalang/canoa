@@ -146,3 +146,23 @@ fn a_const_is_read_in_place() {
         "{text}"
     );
 }
+
+/// The one-pass reader leaves a missing member to the other reader when that is an error, or a default runs code.
+#[test]
+fn a_text_is_decoded_in_one_pass() {
+    let text = rust(
+        "import * as json from \"std:json\"\nlet count = 0\nfn next(): int {\n  count += 1\n  return count\n}\nexport type Item = { id: int = next(), size: int = 2, name: string, note: string? }\nexport fn decoded(text: string): bool {\n  return json.decode<Item[]>(text) is .Ok\n}\n",
+    );
+    has(&text, "cn_rt::json_direct(cn_a0, cn_jsonq");
+    has(&text, r#"if cn_p.usual("\"id\":") { cn_t1 ="#);
+    has(&text, r#"if cn_p.usual(",\"size\":") { cn_t2 ="#);
+    has(&text, "let cn_t1 = cn_t1?;");
+    has(&text, "::std::option::Option::None => 2i64 };");
+    has(&text, "let cn_t3 = cn_t3?;");
+    has(&text, "let cn_t4 = cn_t4.unwrap_or_default();");
+    // A `public` field has another name in Rust, and the text has the name of the source.
+    let text = rust(
+        "import * as json from \"std:json\"\npublic type User = { firstName: string }\nexport fn decoded(text: string): bool { return json.decode<User>(text) is .Ok }\n",
+    );
+    has(&text, r#"if cn_p.usual("\"firstName\":") { cn_t1 ="#);
+}

@@ -275,6 +275,7 @@ mod tests {
                     })
                     .collect(),
             },
+            source_fields: Vec::new(),
             native: Default::default(),
         })
     }
@@ -294,6 +295,7 @@ mod tests {
                 raw: None,
                 swift_moved_case: false,
             },
+            source_fields: Vec::new(),
             native: Default::default(),
         });
         let empty = ir.types.push(Type::Named {
@@ -437,6 +439,7 @@ mod enum_tests {
             module: "main".into(),
             source: "main.cn".into(),
             vis: Vis::Private,
+            source_fields: Vec::new(),
             native: Default::default(),
             kind: DeclKind::Enum {
                 raw: None,

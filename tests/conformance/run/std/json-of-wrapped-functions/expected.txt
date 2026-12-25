@@ -1,0 +1,9 @@
+1 <1> [{ value: 1, list: [1] }]"q\"" <q"> [{ value: "q\"", list: ["q\""] }][1.5] <[1.5]> [{ value: [1.5], list: [[1.5]] }]
+{"a":1,"b":{"value":{"name":"n"},"list":[{"name":"m","in":"i"}]}} <{ a: 1, b: { value: { name: "n", in: null }, list: [{ name: "m", in: "i" }] } }> [{ value: { a: 1, b: { value: { name: "n", in: null }, list: [{ name: "m", in: "i" }] } }, list: [{ a: 1, b: { value: { name: "n", in: null }, list: [{ name: "m", in: "i" }] } }] }]
+{"kind":"Full","value":{"name":"f"},"n":3} <Full({ name: "f", in: null }, 3)> [{ value: Full({ name: "f", in: null }, 3), list: [Full({ name: "f", in: null }, 3)] }]
+{"a":{"kind":"Full","value":"s","n":1},"b":{"value":[1],"list":[[2]]}}
+{"id":1,"type":"t","tags":["b","a"],"by":{"k":{"kind":"Full","value":4,"n":5},"e":{"kind":"Empty"}}} <{ id: 1, type: "t", tags: Set ["b", "a"], by: Map { "k": Full(4, 5), "e": Empty } }> [{ value: { id: 1, type: "t", tags: Set ["b", "a"], by: Map { "k": Full(4, 5), "e": Empty } }, list: [{ id: 1, type: "t", tags: Set ["b", "a"], by: Map { "k": Full(4, 5), "e": Empty } }] }]
+{ id: 7, type: "x", tags: Set ["z"], by: Map { "k": Full(2, 1) } }
+1
+[{ name: "a", in: null }, { name: "c", in: "b" }]
+error

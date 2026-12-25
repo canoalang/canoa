@@ -8,7 +8,7 @@
 
 use core::fmt::NumBuffer;
 use std::any::Any;
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::fmt::Write as _;
 use std::io::{IsTerminal, Write};
 use std::panic::{self, AssertUnwindSafe, PanicHookInfo};
@@ -1111,7 +1111,7 @@ pub fn var_get<T: Clone>(var: &std::cell::RefCell<T>) -> T {
 pub struct CnCell<T, C = RefCell<T>> {
     name: &'static str,
     state: Cell<u8>,
-    value: std::cell::OnceCell<C>,
+    value: OnceCell<C>,
     init: fn() -> T,
 }
 impl<T, C: From<T>> CnCell<T, C> {
@@ -1119,7 +1119,7 @@ impl<T, C: From<T>> CnCell<T, C> {
         Self {
             name,
             state: Cell::new(0),
-            value: std::cell::OnceCell::new(),
+            value: OnceCell::new(),
             init,
         }
     }
@@ -2305,6 +2305,24 @@ impl CnShow for CnJsonValue {
         out.push(')');
     }
 }
+/// The number of bytes before the next quote, backslash or control character, in a text that goes on after it: 8 bytes
+/// at a time, and the lowest marked byte of a word is the first one.
+fn json_until(bytes: &[u8]) -> usize {
+    const LOW: u64 = u64::MAX / 255;
+    const HIGH: u64 = LOW << 7;
+    let zero = |word: u64| word.wrapping_sub(LOW) & !word & HIGH;
+    let (words, _) = bytes.as_chunks::<8>();
+    for (index, word) in words.iter().enumerate() {
+        let word = u64::from_le_bytes(*word);
+        let below = word.wrapping_sub(LOW * 0x20) & !word & HIGH;
+        let found = zero(word ^ (LOW * 0x22)) | zero(word ^ (LOW * 0x5C)) | below;
+        if found != 0 {
+            return index * 8 + found.trailing_zeros() as usize / 8;
+        }
+    }
+    let from = words.len() * 8;
+    from + json_plain(&bytes[from..])
+}
 /// The buffer of a function that makes JSON text, with the size that `json_sized` kept of its last text.
 pub fn json_buffer(size: &'static std::thread::LocalKey<Cell<usize>>) -> String {
     String::with_capacity(size.get())
@@ -2444,10 +2462,9 @@ struct JsonPlace {
 /// The parsed text of `json.decode`; it keeps the first error.
 pub struct CnJsonReader<'a> {
     text: &'a str,
-    /// Empty for an invalid text.
-    nodes: Vec<JsonNode>,
-    /// Whether a key holds an escape.
-    escaped: bool,
+    /// The values of the text, none for an invalid one, and whether a key holds an escape. `CnJsonDirect` reads most
+    /// texts without them.
+    nodes: OnceCell<(Vec<JsonNode>, bool)>,
     places: std::cell::RefCell<Vec<JsonPlace>>,
     error: std::cell::RefCell<Option<CnJsonError>>,
 }
@@ -2500,12 +2517,10 @@ impl JsonParser<'_> {
     /// The part of a string without an escape from here on.
     fn plain(&mut self) -> &str {
         let from = self.at;
-        while self
-            .peek()
-            .is_some_and(|b| b >= b' ' && b != b'"' && b != b'\\')
-        {
-            self.at += 1;
-        }
+        let rest = &self.text.as_bytes()[from..];
+        // Most strings are short, and a block that holds their end does not tell where it is.
+        let end = rest.iter().take(16).position(|byte| !json_clean(&[*byte]));
+        self.at += end.unwrap_or_else(|| json_plain(rest));
         &self.text[from..self.at]
     }
     /// Passes a string after its first quote, and tells whether it holds an escape.
@@ -2520,13 +2535,7 @@ impl JsonParser<'_> {
                 return None;
             }
             escaped = true;
-            let escape = self.peek()?;
-            self.at += 1;
-            match escape {
-                b'"' | b'\\' | b'/' | b'b' | b'f' | b'n' | b'r' | b't' => {}
-                b'u' => _ = self.unit()?,
-                _ => return None,
-            }
+            self.escape()?;
         }
     }
     /// Passes the key of a member and the colon after it.
@@ -2542,6 +2551,38 @@ impl JsonParser<'_> {
         self.space();
         Some(escaped)
     }
+    /// The character of an escape after its backslash; half of a surrogate pair has none.
+    fn escape(&mut self) -> Option<Option<char>> {
+        let escape = self.peek()?;
+        self.at += 1;
+        Some(Some(match escape {
+            b'"' | b'\\' | b'/' => escape as char,
+            b'b' => '\u{8}',
+            b'f' => '\u{c}',
+            b'n' => '\n',
+            b'r' => '\r',
+            b't' => '\t',
+            b'u' => {
+                let mut unit = self.unit()?;
+                if (0xD800..0xDC00).contains(&unit) {
+                    let after = self.at;
+                    let low = if self.eat(b'\\') && self.eat(b'u') {
+                        self.unit()
+                    } else {
+                        None
+                    };
+                    match low {
+                        Some(low @ 0xDC00..=0xDFFF) => {
+                            unit = 0x10000 + ((unit - 0xD800) << 10) + (low - 0xDC00);
+                        }
+                        _ => self.at = after,
+                    }
+                }
+                return Some(char::from_u32(unit));
+            }
+            _ => return None,
+        }))
+    }
     /// The text of a valid string after its first quote, and whether it holds half of a surrogate pair.
     fn string(&mut self) -> (String, bool) {
         let (mut out, mut half) = (String::new(), false);
@@ -2550,37 +2591,9 @@ impl JsonParser<'_> {
             if !self.eat(b'\\') {
                 return (out, half);
             }
-            let escape = self.peek().unwrap_or(b'"');
-            self.at += 1;
-            out.push(match escape {
-                b'b' => '\u{8}',
-                b'f' => '\u{c}',
-                b'n' => '\n',
-                b'r' => '\r',
-                b't' => '\t',
-                b'u' => {
-                    let mut unit = self.unit().unwrap_or(0);
-                    if (0xD800..0xDC00).contains(&unit) {
-                        let after = self.at;
-                        let low = if self.eat(b'\\') && self.eat(b'u') {
-                            self.unit()
-                        } else {
-                            None
-                        };
-                        match low {
-                            Some(low @ 0xDC00..=0xDFFF) => {
-                                unit = 0x10000 + ((unit - 0xD800) << 10) + (low - 0xDC00);
-                            }
-                            _ => self.at = after,
-                        }
-                    }
-                    char::from_u32(unit).unwrap_or_else(|| {
-                        half = true;
-                        '\u{FFFD}'
-                    })
-                }
-                _ => escape as char,
-            });
+            let found = self.escape().flatten();
+            half |= found.is_none();
+            out.push(found.unwrap_or('\u{FFFD}'));
         }
     }
     /// Reads the whole text without recursion, so no depth is a problem; tells also whether a key holds an escape.
@@ -2659,25 +2672,34 @@ impl JsonParser<'_> {
 }
 pub fn json_parse(text: &str) -> CnJsonReader<'_> {
     grow(text.len());
-    let (nodes, escaped) = JsonParser { text, at: 0 }.nodes().unwrap_or_default();
-    let root = JsonPlace {
-        node: 0,
-        from: nodes
-            .first()
-            .map_or(0, |node| (node.from & !JSON_MARK) as usize),
-        index: 0,
-        next: (0, 1),
-        entries: None,
-    };
     CnJsonReader {
         text,
-        nodes,
-        escaped,
-        places: std::cell::RefCell::new(vec![root]),
+        nodes: OnceCell::new(),
+        places: std::cell::RefCell::new(Vec::new()),
         error: std::cell::RefCell::new(None),
     }
 }
 impl<'a> CnJsonReader<'a> {
+    fn parsed(&self) -> &(Vec<JsonNode>, bool) {
+        self.nodes.get_or_init(|| {
+            let parsed = self.parser(0).nodes().unwrap_or_default();
+            let first = parsed.0.first();
+            self.places.borrow_mut().push(JsonPlace {
+                node: 0,
+                from: first.map_or(0, |node| (node.from & !JSON_MARK) as usize),
+                index: 0,
+                next: (0, 1),
+                entries: None,
+            });
+            parsed
+        })
+    }
+    fn nodes(&self) -> &[JsonNode] {
+        &self.parsed().0
+    }
+    fn escaped(&self) -> bool {
+        self.parsed().1
+    }
     fn parser(&self, at: usize) -> JsonParser<'a> {
         JsonParser {
             text: self.text,
@@ -2686,14 +2708,14 @@ impl<'a> CnJsonReader<'a> {
     }
     /// The node after this one and its parts.
     fn after(&self, node: usize) -> usize {
-        if self.nodes[node].from & JSON_MARK == 0 {
+        if self.nodes()[node].from & JSON_MARK == 0 {
             node + 1
         } else {
-            self.nodes[node].next as usize
+            self.nodes()[node].next as usize
         }
     }
     fn parts(&self, node: usize) -> impl Iterator<Item = usize> {
-        let (mut part, end) = (node + 1, self.nodes[node].next as usize);
+        let (mut part, end) = (node + 1, self.nodes()[node].next as usize);
         std::iter::from_fn(move || {
             let found = part;
             (found < end).then(|| {
@@ -2703,7 +2725,7 @@ impl<'a> CnJsonReader<'a> {
         })
     }
     fn from(&self, node: usize) -> usize {
-        (self.nodes[node].from & !JSON_MARK) as usize
+        (self.nodes()[node].from & !JSON_MARK) as usize
     }
     /// The key of a member, and whether it holds half of a surrogate pair.
     fn key(&self, node: usize) -> (String, bool) {
@@ -2732,7 +2754,7 @@ impl<'a> CnJsonReader<'a> {
     }
     /// 0 `null`, 1 a boolean, 2 a number, 3 a string, 4 an array, 5 an object, -1 an invalid text.
     fn kind(&self, at: i64) -> i64 {
-        if self.nodes.is_empty() {
+        if self.nodes().is_empty() {
             return -1;
         }
         match self.text.as_bytes()[self.places.borrow()[at as usize].from] {
@@ -2747,7 +2769,7 @@ impl<'a> CnJsonReader<'a> {
     /// The text of a value that is not an array or an object, and whether it holds an escape.
     fn leaf(&self, at: i64) -> (&'a str, bool) {
         let place = &self.places.borrow()[at as usize];
-        let next = self.nodes[place.node].next;
+        let next = self.nodes()[place.node].next;
         (
             &self.text[place.from..(next & !JSON_MARK) as usize],
             next & JSON_MARK != 0,
@@ -2876,13 +2898,7 @@ impl<'a> CnJsonReader<'a> {
                 }
             }
         }
-        members.sort_by_key(|(key, _)| {
-            let number = key
-                .parse::<u32>()
-                .ok()
-                .filter(|n| *n != u32::MAX && n.to_string() == *key);
-            (number.is_none(), number)
-        });
+        json_order(&mut members);
         members.into_iter().map(|(_, part)| part).collect()
     }
 }
@@ -2899,7 +2915,7 @@ pub fn json_open(r: &CnJsonReader, at: i64, expected: i64) -> i64 {
             return r.expected(at, name);
         }
         let node = r.places.borrow()[at as usize].node;
-        if expected == -2 && r.escaped && r.parts(node).any(|part| r.key(part).1) {
+        if expected == -2 && r.escaped() && r.parts(node).any(|part| r.key(part).1) {
             return r.fail(at, "half of a surrogate pair");
         }
         if at >= 512 {
@@ -2949,7 +2965,7 @@ pub fn json_key(r: &CnJsonReader, _at: i64, part: i64) -> String {
 pub fn json_field(r: &CnJsonReader, at: i64, name: &str) -> i64 {
     let at = at as usize;
     let node = r.places.borrow()[at].node;
-    if r.escaped {
+    if r.escaped() {
         let named = |part: &usize| r.key(*part) == (name.to_string(), false);
         return match r.parts(node).filter(named).last() {
             Some(part) => r.member(at, part, 0),
@@ -3070,6 +3086,394 @@ impl CnJsonLeaf for char {
 impl CnJsonLeaf for Vec<u8> {
     fn cn_json(r: &CnJsonReader, at: i64) -> Option<Self> {
         json_bytes(&r.string(at)?).or_else(|| r.fail(at, "invalid Base64"))
+    }
+}
+
+// ----- json.decode in one pass -----
+
+/// Puts the members of an object in the order of a decoded map: first the whole numbers, as JavaScript does.
+fn json_order<T>(members: &mut [(String, T)]) {
+    fn number(key: &str) -> Option<u32> {
+        let number: u32 = key.parse().ok()?;
+        (number != u32::MAX && number.to_string() == *key).then_some(number)
+    }
+    if members.iter().any(|(key, _)| number(key).is_some()) {
+        members.sort_by_key(|(key, _)| {
+            let number = number(key);
+            (number.is_none(), number)
+        });
+    }
+}
+/// The map of the members that a reader read; the last value of a key wins.
+pub fn json_map<T>(mut members: Vec<(String, T)>) -> CnMap<String, T> {
+    json_order(&mut members);
+    CnMap::from_entries(members)
+}
+/// `CnJsonDirect::member` found the end of the object.
+pub const JSON_END: usize = usize::MAX;
+/// Reads a value in one pass and without a list of the values of the text. Each function gives `None` for all that is
+/// not usual: an invalid text, a wrong type, a repeated member, an escape in a name. Then `CnJsonReader` reads the text
+/// from the start, so it alone decides about those results and about every error.
+pub struct CnJsonDirect<'a> {
+    text: &'a str,
+    at: usize,
+    depth: usize,
+    /// No part of the array or the object that opened last was read.
+    first: bool,
+    /// `tag` passed the text up to here to find a `kind`.
+    ahead: usize,
+}
+pub fn json_direct<T>(text: &str, read: impl Fn(&mut CnJsonDirect) -> Option<T>) -> Option<T> {
+    let mut direct = CnJsonDirect {
+        text,
+        at: 0,
+        depth: 0,
+        first: false,
+        ahead: 0,
+    };
+    direct.space();
+    let value = read(&mut direct)?;
+    direct.space();
+    (direct.at == text.len()).then_some(value)
+}
+/// The reader of a type for a generic function: `direct` for a whole text, and `read` for the rest.
+pub fn json_codec<T>(
+    direct: impl Fn(&mut CnJsonDirect) -> Option<T>,
+    read: impl Fn(&CnJsonReader, i64) -> Result<T, CnJsonError>,
+) -> impl Fn(&CnJsonReader, i64) -> Result<T, CnJsonError> {
+    move |r, at| {
+        if at == 0
+            && let Some(value) = json_direct(r.text, &direct)
+        {
+            return Ok(value);
+        }
+        read(r, at)
+    }
+}
+impl<'a> CnJsonDirect<'a> {
+    fn peek(&self) -> Option<u8> {
+        self.text.as_bytes().get(self.at).copied()
+    }
+    fn eat(&mut self, byte: u8) -> bool {
+        let found = self.peek() == Some(byte);
+        self.at += usize::from(found);
+        found
+    }
+    fn space(&mut self) {
+        while let Some(b' ' | b'\t' | b'\n' | b'\r') = self.peek() {
+            self.at += 1;
+        }
+    }
+    /// The function of the other reader that passes a part of the text.
+    fn pass<T>(&mut self, part: impl Fn(&mut JsonParser<'a>) -> Option<T>) -> Option<T> {
+        let mut parser = JsonParser {
+            text: self.text,
+            at: self.at,
+        };
+        let passed = part(&mut parser);
+        self.at = parser.at;
+        passed
+    }
+    /// Opens an array or an object with its first byte. `item`, `member` or `entry` closes it.
+    pub fn open(&mut self, byte: u8) -> Option<()> {
+        if !self.eat(byte) || self.depth == 512 {
+            return None;
+        }
+        self.depth += 1;
+        self.first = true;
+        Some(())
+    }
+    fn more(&mut self, end: u8) -> Option<bool> {
+        self.space();
+        let first = std::mem::replace(&mut self.first, false);
+        if self.eat(end) {
+            self.depth -= 1;
+            return Some(false);
+        }
+        if !first {
+            if !self.eat(b',') {
+                return None;
+            }
+            self.space();
+        }
+        Some(true)
+    }
+    /// Whether the array has one more element, which stands here then.
+    pub fn item(&mut self) -> Option<bool> {
+        self.more(b']')
+    }
+    /// One more element of a tuple.
+    pub fn part(&mut self) -> Option<()> {
+        self.item()?.then_some(())
+    }
+    /// The end of a tuple.
+    pub fn end(&mut self) -> Option<()> {
+        (!self.item()?).then_some(())
+    }
+    fn colon(&mut self) -> Option<()> {
+        self.space();
+        let found = self.eat(b':');
+        self.space();
+        found.then_some(())
+    }
+    /// The place in `names` of the next member of the object, `names.len()` for another name, or `JSON_END`. The value
+    /// of the member stands here then. Members often have the order of the type, so `next` is the place to try first.
+    pub fn member(&mut self, next: usize, names: &[&str]) -> Option<usize> {
+        if !self.more(b'}')? {
+            return Some(JSON_END);
+        }
+        let rest = self.text.as_bytes()[self.at..].strip_prefix(b"\"")?;
+        let found = match names.get(next) {
+            Some(name)
+                if rest.get(name.len()) == Some(&b'"') && rest.starts_with(name.as_bytes()) =>
+            {
+                self.at += name.len() + 2;
+                next
+            }
+            _ => {
+                let name = self.word()?;
+                let known = names.iter().position(|known| *known == name);
+                known.unwrap_or(names.len())
+            }
+        };
+        self.colon()?;
+        Some(found)
+    }
+    /// Whether the text goes on with `key`: a name with its quotes and its colon, and a comma after another member. The
+    /// value of the member stands here then.
+    #[inline]
+    pub fn usual(&mut self, key: &str) -> bool {
+        let found = self.first != key.starts_with(',')
+            && self.text.as_bytes()[self.at..].starts_with(key.as_bytes());
+        if found {
+            self.at += key.len();
+            self.first = false;
+            self.space();
+        }
+        found
+    }
+    /// The key of the next member of a map, or no key at its end.
+    pub fn entry(&mut self) -> Option<Option<String>> {
+        if !self.more(b'}')? {
+            return Some(None);
+        }
+        let key = self.string()?;
+        self.colon()?;
+        Some(Some(key))
+    }
+    /// The name of the variant of the object that stands here.
+    pub fn tag(&mut self) -> Option<&'a str> {
+        let (at, depth) = (self.at, self.depth);
+        self.open(b'{')?;
+        let tag = loop {
+            match self.member(0, &["kind"])? {
+                0 => break self.word()?,
+                JSON_END => return None,
+                // A second look at the same part: the time would grow with the depth.
+                _ if at < self.ahead => return None,
+                _ => self.leap()?,
+            }
+        };
+        self.ahead = self.ahead.max(self.at);
+        (self.at, self.depth) = (at, depth);
+        Some(tag)
+    }
+    /// Goes to the end of a value that the reader comes back to, so nothing tests its parts here.
+    fn leap(&mut self) -> Option<()> {
+        let mut open = 0;
+        loop {
+            match self.peek()? {
+                b',' | b']' | b'}' if open == 0 => return Some(()),
+                b']' | b'}' => open -= 1,
+                b'[' | b'{' => open += 1,
+                b'"' => {
+                    self.at += 1;
+                    self.pass(JsonParser::skip)?;
+                    continue;
+                }
+                _ => {}
+            }
+            self.at += 1;
+        }
+    }
+    /// Passes a value.
+    pub fn skip(&mut self) -> Option<()> {
+        match self.peek()? {
+            b'[' => {
+                self.open(b'[')?;
+                while self.item()? {
+                    self.skip()?;
+                }
+            }
+            b'{' => {
+                self.open(b'{')?;
+                while self.more(b'}')? {
+                    self.pass(JsonParser::key)?;
+                    self.skip()?;
+                }
+            }
+            b'"' => {
+                self.at += 1;
+                self.pass(JsonParser::skip)?;
+            }
+            b'n' => return self.null().then_some(()),
+            b't' | b'f' => _ = self.bool()?,
+            _ => return self.pass(|parser| parser.number().then_some(())),
+        }
+        Some(())
+    }
+    pub fn null(&mut self) -> bool {
+        let found = self.text.as_bytes()[self.at..].starts_with(b"null");
+        self.at += if found { 4 } else { 0 };
+        found
+    }
+    pub fn bool(&mut self) -> Option<bool> {
+        let rest = &self.text.as_bytes()[self.at..];
+        let found = rest.starts_with(b"true");
+        if !found && !rest.starts_with(b"false") {
+            return None;
+        }
+        self.at += if found { 4 } else { 5 };
+        Some(found)
+    }
+    /// A string without an escape.
+    pub fn word(&mut self) -> Option<&'a str> {
+        let text = self.text;
+        let from = self.at + 1;
+        let rest = text.as_bytes()[self.at..].strip_prefix(b"\"")?;
+        let end = from + json_until(rest);
+        if text.as_bytes().get(end) != Some(&b'"') {
+            return None;
+        }
+        self.at = end + 1;
+        Some(&text[from..end])
+    }
+    pub fn string(&mut self) -> Option<String> {
+        let from = self.at + 1;
+        let rest = self.text.as_bytes()[self.at..].strip_prefix(b"\"")?;
+        self.at = from + json_until(rest);
+        let plain = &self.text[from..self.at];
+        if self.eat(b'"') {
+            return Some(plain.to_owned());
+        }
+        let mut out = String::with_capacity(plain.len() + 16);
+        out.push_str(plain);
+        while !self.eat(b'"') {
+            if !self.eat(b'\\') {
+                return None;
+            }
+            out.push(self.pass(JsonParser::escape)??);
+            let from = self.at;
+            self.at += json_until(&self.text.as_bytes()[from..]);
+            out.push_str(&self.text[from..self.at]);
+        }
+        Some(out)
+    }
+    pub fn char(&mut self) -> Option<char> {
+        let text = self.string()?;
+        let mut scalars = text.chars();
+        scalars.next().filter(|_| scalars.next().is_none())
+    }
+    pub fn bytes(&mut self) -> Option<Vec<u8>> {
+        json_bytes(&self.string()?)
+    }
+    /// A number of at most 15 digits, as a whole number and the count of its digits after the point.
+    fn number(&mut self) -> Option<(i64, usize)> {
+        let bytes = &self.text.as_bytes()[self.at..];
+        let minus = bytes.first() == Some(&b'-');
+        let from = usize::from(minus);
+        let (mut at, mut value, mut point) = (from, 0_i64, None);
+        loop {
+            match bytes.get(at) {
+                Some(digit @ b'0'..=b'9') => {
+                    value = value.wrapping_mul(10).wrapping_add(i64::from(digit - b'0'));
+                }
+                Some(b'.') if point.is_none() => point = Some(at),
+                Some(b'.' | b'e' | b'E') => return None,
+                _ => break,
+            }
+            at += 1;
+        }
+        let whole = point.unwrap_or(at) - from;
+        let places = point.map_or(0, |point| at - point - 1);
+        let zero = whole > 1 && bytes[from] == b'0';
+        if whole == 0 || point.is_some() && places == 0 || zero || whole + places > 15 {
+            return None;
+        }
+        self.at += at;
+        Some((if minus { -value } else { value }, places))
+    }
+    /// A whole number of any type of whole numbers.
+    pub fn fixed<T: TryFrom<i64>>(&mut self) -> Option<T> {
+        let (value, places) = self.number()?;
+        T::try_from(value).ok().filter(|_| places == 0)
+    }
+    pub fn int(&mut self) -> Option<i64> {
+        self.fixed()
+    }
+    /// An `i64` or a `u64`, which a string can hold.
+    pub fn wide<T: TryFrom<i64> + std::str::FromStr>(&mut self) -> Option<T> {
+        if self.peek() != Some(b'"') {
+            return self.fixed();
+        }
+        let text = self.word()?;
+        let digits = text.strip_prefix('-').unwrap_or(text);
+        let zero = digits.len() > 1 && digits.starts_with('0');
+        if zero || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+            return None;
+        }
+        text.parse().ok()
+    }
+    pub fn float(&mut self) -> Option<f64> {
+        const POWERS: [f64; 16] = [
+            1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15,
+        ];
+        let from = self.at;
+        // `-0.0` is no whole number.
+        if let Some((value, places)) = self.number()
+            && value != 0
+        {
+            // Both numbers are exact, so the quotient is the nearest `float`.
+            return Some(value as f64 / POWERS[places]);
+        }
+        self.at = from;
+        self.pass(|parser| parser.number().then_some(()))?;
+        self.text[from..self.at].parse().ok()
+    }
+    pub fn value(&mut self) -> Option<CnJsonValue> {
+        Some(match self.peek()? {
+            b'n' => {
+                self.null().then_some(())?;
+                CnJsonValue::Null
+            }
+            b't' | b'f' => CnJsonValue::Bool {
+                value: self.bool()?,
+            },
+            b'"' => CnJsonValue::String {
+                value: self.string()?,
+            },
+            b'[' => {
+                self.open(b'[')?;
+                let mut items = Vec::new();
+                while self.item()? {
+                    items.push(self.value()?);
+                }
+                CnJsonValue::Array { items }
+            }
+            b'{' => {
+                self.open(b'{')?;
+                let mut members = Vec::new();
+                while let Some(key) = self.entry()? {
+                    members.push((key, self.value()?));
+                }
+                CnJsonValue::Object {
+                    fields: json_map(members),
+                }
+            }
+            _ => CnJsonValue::Number {
+                value: self.float()?,
+            },
+        })
     }
 }
 

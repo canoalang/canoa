@@ -1,0 +1,147 @@
+// Texts with the members in the order of the type and with no spaces, and texts next to them that a quick reader has
+// to leave to the full one: every result and every error is the same.
+import * as json from "std:json"
+
+let made = 0
+fn stamp(): string { made += 1; return `s${made}` }
+
+enum Color { Red, Green }
+enum Level: int { Low = -1, High = 10 }
+enum Shape { Dot, Line(from: string, to: string?), Node(left: Shape[], size: float) }
+type Point = { x: float, y: float }
+type Row = { id: int, name: string, note: string?, point: Point, tags: string[], open: bool }
+type Loose = { id: string = stamp(), limit: int? = 5, list: int[] = [], color: Color = .Green, name: string }
+type Wide = { a: i64, b: u64, c: i8, d: f32, e: char, f: Bytes }
+type Held = { map: Map<string, int>, pairs: Map<int, string>, set: Set<string>, two: [int, bool], any: json.Value }
+type Tree = { kids: Tree[] }
+
+fn row(text: string) {
+  print(match (json.decode<Row>(text)) { .Ok(value) => json.encode(value), .Err(error) => `${error.message} at ${error.path}` })
+}
+fn loose(text: string) {
+  print(match (json.decode<Loose>(text)) { .Ok(value) => json.encode(value), .Err(error) => `${error.message} at ${error.path}` })
+}
+fn wide(text: string) {
+  print(match (json.decode<Wide>(text)) { .Ok(value) => json.encode(value), .Err(error) => `${error.message} at ${error.path}` })
+}
+fn held(text: string) {
+  print(match (json.decode<Held>(text)) { .Ok(value) => json.encode(value), .Err(error) => `${error.message} at ${error.path}` })
+}
+fn shape(text: string) {
+  print(match (json.decode<Shape>(text)) { .Ok(value) => json.encode(value), .Err(error) => `${error.message} at ${error.path}` })
+}
+fn floats(text: string) {
+  print(match (json.decode<float[]>(text)) { .Ok(value) => `${value}`, .Err(error) => `${error.message} at ${error.path}` })
+}
+fn ints(text: string) {
+  print(match (json.decode<int[]>(text)) { .Ok(value) => `${value}`, .Err(error) => `${error.message} at ${error.path}` })
+}
+fn enums(text: string) {
+  print(match (json.decode<[Color, Level]>(text)) { .Ok(value) => json.encode(value), .Err(error) => `${error.message} at ${error.path}` })
+}
+fn take<T extends Json>(text: string): string {
+  return match (json.decode<T>(text)) { .Ok(value) => json.encode(value), .Err(error) => `${error.message} at ${error.path}` }
+}
+fn nested(depth: int): string { return `${"{\"kids\":[".repeat(depth)}${"]}".repeat(depth)}` }
+
+export fn main() {
+  row("{\"id\":1,\"name\":\"a\",\"note\":\"n\",\"point\":{\"x\":1.5,\"y\":-2},\"tags\":[\"t\",\"u\"],\"open\":true}")
+  row("{\"id\":1,\"name\":\"a\",\"point\":{\"x\":1.5,\"y\":-2},\"tags\":[],\"open\":false}")
+  row(" { \"id\" : 1 , \"name\" : \"a\" , \"point\" : { \"x\" : 1.5 , \"y\" : -2 } , \"tags\" : [ \"t\" , \"u\" ] , \"open\" : true } \n")
+  row("{\"open\":true,\"tags\":[],\"point\":{\"y\":2,\"x\":1},\"note\":null,\"name\":\"a\",\"id\":1}")
+  row("{\"id\":1,\"name\":\"a\",\"more\":{\"a\":[1,{\"b\":null}],\"id\":7},\"point\":{\"x\":1,\"y\":2},\"tags\":[],\"open\":true,\"last\":\"\\n\"}")
+  row("{\"id\":1,\"id\":2,\"name\":3,\"name\":\"b\",\"point\":{\"x\":1,\"y\":2,\"y\":3},\"tags\":[],\"open\":true}")
+  row("{\"\\u0069d\":1,\"name\":\"\\\"q\\\" \\\\ \\/ \\u00e9 \\ud83d\\ude00\",\"point\":{\"x\":1,\"y\":2},\"tags\":[\"\\t\"],\"open\":true}")
+  row("{\"id\":1,\"name\":\"\\ud83d\",\"point\":{\"x\":1,\"y\":2},\"tags\":[],\"open\":true}")
+  row("{\"name\":\"a\",\"point\":{\"x\":1,\"y\":2},\"tags\":[],\"open\":true}")
+  row("{\"id\":\"1\",\"name\":\"a\",\"point\":{\"x\":1,\"y\":2},\"tags\":[],\"open\":true}")
+  row("{\"id\":1,\"name\":\"a\",\"point\":{\"x\":1},\"tags\":[],\"open\":true}")
+  row("{\"id\":1,\"name\":\"a\",\"point\":{\"x\":1,\"y\":2},\"tags\":[\"a\",2],\"open\":true}")
+  row("{,\"name\":\"a\",\"id\":1,\"point\":{\"x\":1,\"y\":2},\"tags\":[],\"open\":true}")
+  row("{\"id\":1,\"name\":\"a\",\"point\":{\"x\":1,\"y\":2},\"tags\":[],\"open\":true,}")
+  row("{\"id\":1\"name\":\"a\",\"point\":{\"x\":1,\"y\":2},\"tags\":[],\"open\":true}")
+  row("{\"id\":1,\"name\":\"a\",\"point\":{\"x\":1,\"y\":2},\"tags\":[],\"open\":true} x")
+  row("{\"id\":1,\"name\":\"a\",\"point\":{\"x\":1,\"y\":2},\"tags\":[],\"open\":true")
+  row("{\"id\":1,\"name\":\"a\nb\",\"point\":{\"x\":1,\"y\":2},\"tags\":[],\"open\":true}")
+  row("")
+  row("null")
+
+  loose("{\"id\":\"i\",\"limit\":1,\"list\":[1],\"color\":\"Red\",\"name\":\"a\"}")
+  loose("{\"name\":\"a\"}")
+  loose("{\"name\":\"a\",\"limit\":null}")
+  loose("{\"limit\":2,\"name\":4}")
+  loose("{\"name\":\"a\",\"color\":\"Blue\"}")
+  loose("{\"id\":\"i\"}")
+  loose("{\"id\":\"i\",\"name\":\"b\"}")
+  print(made)
+
+  wide("{\"a\":\"-9223372036854775808\",\"b\":\"18446744073709551615\",\"c\":-128,\"d\":0.1,\"e\":\"é\",\"f\":\"YWI=\"}")
+  wide("{\"a\":12,\"b\":1e3,\"c\":127,\"d\":3,\"e\":\"\\u00e9\",\"f\":\"\"}")
+  wide("{\"a\":\"012\",\"b\":1,\"c\":1,\"d\":1,\"e\":\"a\",\"f\":\"\"}")
+  wide("{\"a\":1,\"b\":-1,\"c\":1,\"d\":1,\"e\":\"a\",\"f\":\"\"}")
+  wide("{\"a\":1,\"b\":1,\"c\":128,\"d\":1,\"e\":\"a\",\"f\":\"\"}")
+  wide("{\"a\":1,\"b\":1,\"c\":1,\"d\":1,\"e\":\"ab\",\"f\":\"\"}")
+  wide("{\"a\":1,\"b\":1,\"c\":1,\"d\":1,\"e\":\"a\",\"f\":\"YR==\"}")
+
+  held("{\"map\":{\"b\":1,\"10\":2,\"2\":3,\"a\":4},\"pairs\":[[2,\"b\"],[1,\"a\"],[2,\"c\"]],\"set\":[\"x\",\"y\",\"x\"],\"two\":[1,true],\"any\":{\"z\":[1,null,\"s\"],\"1\":true}}")
+  held("{\"map\":{\"b\":\"x\",\"01\":2,\"b\":3},\"pairs\":[],\"set\":[],\"two\":[1,true],\"any\":-0.5}")
+  held("{\"map\":{},\"pairs\":[[1]],\"set\":[],\"two\":[1,true],\"any\":1}")
+  held("{\"map\":{},\"pairs\":[],\"set\":[],\"two\":[1,true,2],\"any\":1}")
+  held("{\"map\":{\"\\ud800\":1},\"pairs\":[],\"set\":[],\"two\":[1,true],\"any\":1}")
+  held("{\"map\":{\"a\\\"b\":\"1\"},\"pairs\":[],\"set\":[],\"two\":[1,true],\"any\":1}")
+
+  shape("{\"kind\":\"Dot\"}")
+  shape("{\"kind\":\"Line\",\"from\":\"a\",\"to\":\"b\"}")
+  shape("{\"from\":\"a\",\"kind\":\"Line\"}")
+  shape("{\"kind\":\"Node\",\"left\":[{\"kind\":\"Dot\"},{\"size\":1,\"left\":[],\"kind\":\"Node\"}],\"size\":0.5}")
+  shape("{\"kind\": \"Node\", \"left\": [{\"kind\": \"Line\", \"from\": \"a\", \"to\": null}], \"size\": 2}")
+  print(json.decode<Shape>(`${"{\"left\":[".repeat(200)}${"],\"size\":1,\"kind\":\"Node\"}".repeat(200)}`) is .Ok)
+  shape("{\"kind\":\"Dot\",\"kind\":\"Line\",\"from\":\"a\"}")
+  shape("{\"kind\":\"\\u0044ot\",\"x\":1}")
+  shape("{\"kind\":\"Box\"}")
+  shape("{\"kind\":1}")
+  shape("{\"from\":\"a\"}")
+  shape("\"Dot\"")
+
+  floats("[0,-0,1.5,-0.25,1e3,1E-2,100000000000000000000,0.1,123456.789,0.000001,5e-324,123456789012345678]")
+  floats("[1.]")
+  floats("[.5]")
+  floats("[01]")
+  floats("[-]")
+  floats("[1 2]")
+  ints("[1.0,1e2,-0,9007199254740991,123456789012345]")
+  ints("[1.5]")
+  ints("[9007199254740992]")
+  enums("[\"Red\",-1]")
+  enums("[\"Red\",10.0]")
+  enums("[\"Blue\",10]")
+  enums("[\"Red\",3]")
+
+  print(take<Row>("{\"id\":1,\"name\":\"a\",\"point\":{\"x\":1.5,\"y\":-2},\"tags\":[],\"open\":false}"))
+  print(take<Row[]>("[{\"id\":true}]"))
+  print(take<Point?>("null"))
+  print(take<Map<string, Point>>("{\"a\":{\"y\":2,\"x\":1}}"))
+  print(take<json.Value>("{\"b\":[1,2.50,{}],\"a\":\"\\u0061\"}"))
+  print(json.decode<Tree>(nested(256)) is .Ok)
+  print(match (json.decode<Tree>(nested(257))) { .Ok(_) => "ok", .Err(error) => error.message })
+
+  print(take<Account>("{\"firstName\":\"Ann\",\"loginCount\":7,\"lastSeen\":{\"kind\":\"Between\",\"fromDay\":1,\"toDay\":2},\"isOpen\":true}"))
+  print(take<Account>("{\"isOpen\":true,\"lastSeen\":{\"toDay\":2,\"kind\":\"Between\"},\"loginCount\":7,\"firstName\":\"Ann\"}"))
+  print(take<Account>("{\"first_name\":\"Ann\",\"login_count\":7,\"lastSeen\":{\"kind\":\"Between\",\"from_day\":1},\"isOpen\":true}"))
+  print(take<Account>("{\"firstName\":\"Ann\",\"loginCount\":\"x\",\"lastSeen\":{\"kind\":\"Unknown\"},\"isOpen\":true}"))
+  print(take<Account>("{\"firstName\":\"Ann\",\"lastSeen\":{\"kind\":\"Between\",\"toDay\":\"x\"},\"isOpen\":true}"))
+  print(take<Account>("{\"firstName\":\"Ann\",\"lastSeen\":{\"kind\":\"Unknown\"},\"is_open\":true}"))
+  // The names of the Rust fields alone: a text with one name of the source too is left to the full reader.
+  print(take<Login>("{\"first_name\":\"Ann\",\"login_count\":7,\"is_open\":true}"))
+  print(take<Login>("{\"firstName\":\"Ann\",\"loginCount\":7,\"isOpen\":true}"))
+  print(take<Login[]>("[{\"is_open\":true},{\"isOpen\":false,\"login_count\":7}]"))
+  print(take<Seen>("{\"kind\":\"Between\",\"from_day\":1,\"to_day\":2}"))
+  print(take<Seen>("{\"kind\":\"Between\",\"fromDay\":1,\"to_day\":2}"))
+  print(take<Group<string>>("{\"allMembers\":[\"a\"],\"bestOne\":\"b\"}"))
+}
+
+// The fields of a `public` type have other names in Rust, and the text has the names of the source.
+public enum Seen { Unknown, Between(fromDay: int?, toDay: int?) }
+public type Account = { firstName: string?, loginCount: int = 1, lastSeen: Seen, isOpen: bool }
+public type Login = { firstName: string?, loginCount: int = 1, isOpen: bool? }
+public type Group<T> = { allMembers: T[] = [], bestOne: T? }

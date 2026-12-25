@@ -1244,6 +1244,7 @@ mod patterns {
             source: "src/main.cn".into(),
             vis: Vis::Private,
             kind,
+            source_fields: Vec::new(),
             native: NativeDerives::default(),
         });
         let ty = ir.types.push(Type::Named {
@@ -1919,6 +1920,7 @@ mod matches {
                     indirect: false,
                 }],
             },
+            source_fields: Vec::new(),
             native: NativeDerives::default(),
         });
         let record = ir.types.push(Type::Named {
@@ -2281,6 +2283,7 @@ fn canonical_error_is_opaque_shared_and_intrinsics_keep_exact_types() {
         module: "main".into(),
         source: "main.cn".into(),
         vis: Vis::Private,
+        source_fields: Vec::new(),
         native: Default::default(),
         kind: DeclKind::Opaque,
     });
