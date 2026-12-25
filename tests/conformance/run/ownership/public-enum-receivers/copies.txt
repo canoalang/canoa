@@ -1,0 +1,3 @@
+main.cn:11:47  copy  cannot-move  one Tr  self
+main.cn:13:53  copy  param-stored  one T  v
+2 copies: cannot-move 1, param-stored 1

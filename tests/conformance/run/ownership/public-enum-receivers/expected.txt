@@ -1,0 +1,9 @@
+Dot({ x: 1 })
+4
+Num(4)
+Num(4)
+Num(4)
+Non
+Br(Br(Leaf, 1), 2)
+2
+One("a", 1)

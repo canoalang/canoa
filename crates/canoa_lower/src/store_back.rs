@@ -224,6 +224,14 @@ fn returns(
         let param = std::mem::replace(&mut func.locals[receiver], variable);
         let param = func.locals.push(param);
         func.params[0].local = param;
+        // The checks of the native entry read the receiver that the native code gives.
+        walk_block(&mut func.entry.checks, &mut |value| {
+            if let ExprKind::Use { place, .. } = &mut value.kind
+                && place.root == Root::Local(receiver)
+            {
+                place.root = Root::Local(param);
+            }
+        });
         func.body.stmts.insert(
             0,
             statement(
