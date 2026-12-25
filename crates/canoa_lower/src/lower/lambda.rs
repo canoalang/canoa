@@ -690,20 +690,27 @@ impl Function<'_, '_> {
     }
 
     /// The target of a `@called` argument (VAL7). Its value and the captures of a lambda
-    /// written there are read once, before the operation calls it.
-    pub(super) fn callback(&mut self, expr: h::ExprId, out: &mut Vec<i::Stmt>) -> Callback {
+    /// written there are read once, before the operation calls it. The error is an argument that never
+    /// completes: the operation does not start.
+    pub(super) fn callback(
+        &mut self,
+        expr: h::ExprId,
+        out: &mut Vec<i::Stmt>,
+    ) -> Result<Callback, i::Expr> {
         let mut own = &self.ctx.types.types[self.typed.uncoerced[expr]];
         let foreign = *own == h::TypeData::Foreign;
         // The branches of a choice take the type of the place.
         if !matches!(own, h::TypeData::Fn { .. }) {
             own = &self.ctx.types.types[self.typed.exprs[expr]];
         }
-        let h::TypeData::Fn { params, .. } = own else {
-            unreachable!("checked callback")
+        let params = match own {
+            h::TypeData::Fn { params, .. } => params,
+            h::TypeData::Never => return Err(self.expr(expr, out, false)),
+            _ => unreachable!("checked callback"),
         };
         let arity = params.len();
         if foreign || self.typed.lambda_values.contains(&expr) {
-            return self.callback_value(expr, arity, out);
+            return Ok(self.callback_value(expr, arity, out));
         }
         if let Some(lambda) = self.lambda_callee(expr) {
             if lambda == expr {
@@ -713,11 +720,11 @@ impl Function<'_, '_> {
             let h::Expr::Lambda { params, .. } = &self.body.exprs[lambda] else {
                 unreachable!("lambda declaration")
             };
-            return Callback {
+            return Ok(Callback {
                 target: self.lambda_target(lambda),
                 arity: params.len(),
                 captured: self.lambda_captures[&lambda].clone(),
-            };
+            });
         }
         let callee = match (&self.body.exprs[expr], self.typed.res[expr]) {
             (h::Expr::Name(_), Some(h::Res::Local(local))) => i::Callee::Local(self.local(local)),
@@ -727,13 +734,13 @@ impl Function<'_, '_> {
                 i::Callee::Fn(self.ctx.item(def))
             }
             // A field, an element, a call or a choice gives the function.
-            _ => return self.callback_value(expr, arity, out),
+            _ => return Ok(self.callback_value(expr, arity, out)),
         };
-        Callback {
+        Ok(Callback {
             target: Target::Call(callee),
             arity,
             captured: Vec::new(),
-        }
+        })
     }
 
     /// The target of a `@called` argument that is computed: a name for its value.
@@ -875,7 +882,8 @@ impl Function<'_, '_> {
             }
             self.bind_pattern(param, value, &mut stmts, origin);
         }
-        let mut completes = true;
+        // The value of a block comes from its `return`.
+        let mut completes = !matches!(self.body.exprs[body], h::Expr::Block(_));
         let mut direct = None;
         if let h::Expr::Block(statements) = &self.body.exprs[body] {
             self.block(statements, &mut stmts);
@@ -1155,6 +1163,33 @@ mod tests {
         i::validate(&ir);
         for target in canoa_base::Target::ALL {
             i::validate(&crate::legalize(&ir, crate::caps(target)));
+        }
+    }
+
+    #[test]
+    fn operands_that_never_complete_validate_on_four_targets() {
+        for statement in [
+            "_ = -trap(\"\")",
+            "_ = trap(\"\")[0]",
+            "_ = [0.5].map((x) => Math.max(trap(\"\"), x))",
+            "_ = xs.filter(same(trap(\"\")))",
+            "_ = number(trap(\"\")) ?? xs.at(number(trap(\"\")))",
+            "const { n } = record(trap(\"\"))",
+            "_ = match (record(trap(\"\"))) { { n } => n }",
+            "for (const _ of xs.concat(trap(\"\"))) {}",
+            "if (on) { _ = spawn later(trap(\"\")) }; const t = spawn later(2); print(await t)",
+            "let o: int[]? = xs; const f = () => print(`${o}`); if (on) { o?.sort(trap(\"\")) }; o?.push(1); f()",
+        ] {
+            let ir = crate::source_tests::from_source(&format!(
+                "export type R = {{ n: int }}; export fn same<T>(f: T): T {{ return f }}; \
+                 export fn number(x: int): int {{ return x }}; export fn record(n: int): R {{ return {{ n }} }}; \
+                 export async fn later(x: int): int {{ return x }}; export async fn work(xs: int[], on: bool) {{ {statement} }}; \
+                 export async fn main() {{ await work([1], true) }}"
+            ));
+            i::validate(&ir);
+            for target in canoa_base::Target::ALL {
+                i::validate(&crate::legalize(&ir, crate::caps(target)));
+            }
         }
     }
 

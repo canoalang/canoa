@@ -1,0 +1,2 @@
+main.cn:8:34  copy  copy-in-out  a list of int  xs?.sortBy((x) => -x)
+1 copy: copy-in-out 1

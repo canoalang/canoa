@@ -1,0 +1,64 @@
+// A generic call as the callback of a method whose result is open (types 6.4, step 7).
+fn same<T>(value: T): T {
+  return value
+}
+
+fn never<T>(): T {
+  trap("no value")
+}
+
+fn made<U>(): (x: int) => U {
+  trap("no function")
+}
+
+fn own<T, U>(xs: T[], f: (value: T) => U): U[] {
+  return xs.map(f)
+}
+
+fn many<T>(...values: T[]): T {
+  return values[0]
+}
+
+fn stops(xs: int[]) {
+  print(xs.map(trap("no function"))) //~ cannot-infer
+}
+
+export fn main() {
+  let xs = [3, 1, 2]
+  const maybe = xs.length > 5 ? xs : null
+  const r: Result<int, string> = .Ok(1)
+  print(xs.map(same((x, i) => x * i)))
+  print(maybe?.map(same((x) => `${x}`)))
+  print(xs.flatMap(same((x) => [x, x])))
+  print(r.map(same((x) => x / 2)))
+  print(r.mapErr(same((e) => e.count())))
+  xs.sortBy(same((x) => -x))
+  print(xs.filter(same((x) => x > 1)))
+  print(xs.map<int?>(same((x) => null)))
+  print(xs.some(maybe == null ? same((x) => x > 1) : same((x) => x < 1)))
+  print(xs.map(maybe == null ? same((x) => x + 1) : (x, i) => i))
+  print(xs.map(never<(x: int) => string>()))
+
+  print(xs.map(maybe == null ? same((x) => 1) : same((x) => "a"))) //~ branch-types
+  print(xs.map(same((x, i, all) => x))) //~ lambda-parameter-count
+  print(xs.map(same((x) => x.name))) //~ unknown-member
+  print(xs.map(same((x) => null))) //~ null-no-type
+  print(xs.map(same(same((x) => x)))) //~ cannot-infer
+  print(xs.map(made())) //~ cannot-infer
+  print(xs.map(never())) //~ cannot-infer
+  print(xs.map(many((x, i, all) => x))) //~ lambda-parameter-count
+  print(xs.flatMap(same((x) => x))) //~ type-mismatch
+  print(xs.flatMap(same((x) => print(x)))) //~ type-mismatch
+  xs.sortBy(same((x) => Map([[x, x]]))) //~ constraint-not-met
+  print(r.mapErr(same((e) => print(e)))) //~ type-mismatch
+  print(own(xs, same((x) => x))) //~ cannot-infer
+
+  // An element of a spread keeps its own error when nothing else gives the type parameter.
+  print(xs.map(many(...[made()]))) //~ cannot-infer
+  print(xs.map(many(...[same]))) //~ generic-value-no-type
+  print(xs.map(many(...[null]))) //~ null-no-type
+  print(many(...[never()])) //~ cannot-infer
+  print(many(...[[]])) //~ empty-array-no-type
+  const n: int = many(...[never()])
+  print(n)
+}

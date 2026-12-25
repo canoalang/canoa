@@ -250,6 +250,7 @@ pub(crate) fn lower(
     let mut ctx = Module {
         file,
         branches,
+        diverged: false,
         hir,
         types,
         sigs,
@@ -812,7 +813,7 @@ pub(crate) fn lower(
     }
     // A kept branch that leaves ends its block: a dropped one may be all that proves the rest
     // (ir, section 3.2, rule 5).
-    if !ctx.branches.stmts.is_empty() {
+    if !ctx.branches.stmts.is_empty() || ctx.diverged {
         crate::locals::trim(&mut ctx.out);
     }
     ctx.out.warnings = h::lost_writes(hir, types, sigs, facts);
@@ -1160,6 +1161,8 @@ struct Kept {
 struct Module<'a> {
     file: FileId,
     branches: BranchMap,
+    /// A temporary, a condition or a match subject never completes, so no code after it runs.
+    diverged: bool,
     hir: &'a h::FileHir,
     types: &'a h::FileTypes,
     sigs: &'a h::Signatures,
@@ -3280,6 +3283,7 @@ impl<'a, 'b> Function<'a, 'b> {
         out: &mut Vec<i::Stmt>,
     ) -> i::Expr {
         self.temps += 1;
+        self.ctx.diverged |= self.ctx.out.types[init.ty] == i::Type::Never;
         let origin = i::Origin::Made(origin_span(init.origin));
         let local = self.locals.push(i::Local {
             name: i::Name::Temp {
@@ -3360,7 +3364,10 @@ impl<'a, 'b> Function<'a, 'b> {
         }
         if self.typed.chains[id].is_some() {
             let ty = self.ctx.type_ids[self.typed.exprs[id].index()];
-            let value = self.chain_expr(id, out).expect("a value chain");
+            let Some(value) = self.chain_expr(id, out) else {
+                // A chain without a value is the body of a lambda without a result.
+                return self.void_marker(ty, i::Origin::Source(self.spans.exprs[id]));
+            };
             if self.ctx.out.types[ty] == i::Type::Foreign {
                 let value = self.store(value);
                 return self.given(value);
@@ -3740,6 +3747,9 @@ impl<'a, 'b> Function<'a, 'b> {
             store,
         } = target;
         let receiver = self.expr(receiver, out, false);
+        if self.ctx.out.types[receiver.ty] == i::Type::Never {
+            return receiver;
+        }
         let element = match self.ctx.out.types[receiver.ty] {
             i::Type::Array(element) => Some(element),
             i::Type::Bytes => Some(self.ctx.out.byte_type()),
@@ -4625,7 +4635,8 @@ impl<'a, 'b> Function<'a, 'b> {
         let rhs = if logical {
             self.condition_value(right, &mut right_prefix)
         } else {
-            self.expr(right, &mut right_prefix, op == h::BinOp::Coalesce)
+            let rhs = self.expr(right, &mut right_prefix, op == h::BinOp::Coalesce);
+            self.match_statement_value(rhs, ty, &mut right_prefix)
         };
         let kind = if op == h::BinOp::Coalesce {
             let i::Type::Optional(inner) = self.ctx.out.types[lhs.ty] else {
@@ -4829,7 +4840,20 @@ impl<'a, 'b> Function<'a, 'b> {
         };
         let foreign = |ty: i::TypeId| self.ctx.out.types[ty] == i::Type::Foreign;
         match (foreign(original), foreign(ty)) {
-            (false, false) => self.target_expr(id, target, out),
+            (false, false) => {
+                let value = self.target_expr(id, target, out);
+                // An argument that never completes gives `never` in place of the call. The value keeps the checked
+                // type, so no operation on it needs a rule for this, and `trim` drops what follows.
+                let kind = |ty: i::TypeId| &self.ctx.out.types[ty];
+                if *kind(value.ty) == i::Type::Never && *kind(ty) != i::Type::Never {
+                    let void = *kind(ty) == i::Type::Void;
+                    self.ctx.diverged = true;
+                    if !void && !self.spawned.contains(&id) {
+                        return self.temp_as(value, ty, out);
+                    }
+                }
+                value
+            }
             // A Canoa value given to TypeScript code is a store (interop, section 6.5).
             (false, true) => {
                 let target = ExprTarget {
@@ -4934,11 +4958,18 @@ impl<'a, 'b> Function<'a, 'b> {
                 };
                 return self.waited_value(wait, ty, store, out);
             }
-            h::Expr::Await(operand) => return self.expr(operand, out, store),
+            h::Expr::Await(operand) => {
+                // The operand has the awaited type; a join or an operator converts the `await`.
+                let value = self.expr(operand, out, store);
+                return self.convert_and_store(value, ty, store);
+            }
             h::Expr::Spawn(operand) => {
                 self.spawned.insert(operand);
                 let value = self.expr(operand, out, false);
-                if !matches!(value.kind, i::ExprKind::Call(_)) {
+                // An argument that never completes starts no task.
+                let left = self.ctx.out.types[value.ty] == i::Type::Never
+                    && self.ctx.types.types[self.typed.exprs[operand]] != h::TypeData::Never;
+                if left || !matches!(value.kind, i::ExprKind::Call(_)) {
                     return value;
                 }
                 self.ctx.out.spawns = true;
@@ -4951,6 +4982,9 @@ impl<'a, 'b> Function<'a, 'b> {
             }
             h::Expr::Try(operand) => {
                 let value = self.expr(operand, out, true);
+                if self.ctx.out.types[value.ty] == i::Type::Never {
+                    return value;
+                }
                 let mut value = self.convert_error(value, out, origin);
                 if self.inline.is_some() {
                     let held = self.return_error(value, out, origin);
@@ -5069,15 +5103,14 @@ impl<'a, 'b> Function<'a, 'b> {
             }
             h::Expr::Unary(op, value) => {
                 let operand = self.expr(value, out, false);
+                if self.ctx.out.types[operand.ty] == i::Type::Never {
+                    return operand;
+                }
                 if let i::ExprKind::Lit(i::Lit::Int(v)) = operand.kind
                     && op == h::UnOp::Neg
                     && !matches!(self.ctx.out.types[operand.ty], i::Type::Fixed(_))
                 {
-                    return i::Expr {
-                        kind: i::ExprKind::Lit(i::Lit::Int(-v)),
-                        ty,
-                        origin,
-                    };
+                    return self.finish_plain(i::ExprKind::Lit(i::Lit::Int(-v)), target);
                 }
                 if let i::ExprKind::Lit(i::Lit::Float(v)) = operand.kind
                     && op == h::UnOp::Neg
@@ -5106,13 +5139,15 @@ impl<'a, 'b> Function<'a, 'b> {
                 // An escaped text stays in the template, so that a printer can write it with no text in between.
                 // It gets its temporary when a later hole has a statement of its own.
                 let mut escaped = Vec::new();
-                let mut parts: Vec<_> = parts
-                    .into_iter()
-                    .enumerate()
-                    .map(|(index, part)| match part {
+                let mut lowered = Vec::new();
+                for (index, part) in parts.into_iter().enumerate() {
+                    lowered.push(match part {
                         h::TemplatePart::Text(s) => i::TemplatePart::Text(s),
                         h::TemplatePart::Value(id) => {
                             let expr = self.expr(id, out, false);
+                            if self.ctx.out.types[expr.ty] == i::Type::Never {
+                                return expr;
+                            }
                             let expr = self.display_value(expr, out);
                             i::TemplatePart::Hole(if simple(&expr) {
                                 expr
@@ -5123,8 +5158,9 @@ impl<'a, 'b> Function<'a, 'b> {
                                 self.temp(expr, out)
                             })
                         }
-                    })
-                    .collect();
+                    });
+                }
+                let mut parts = lowered;
                 let end = out.len();
                 for (index, at) in escaped.into_iter().rev().filter(|&(_, at)| at < end) {
                     let i::TemplatePart::Hole(hole) = &mut parts[index] else {
@@ -5149,11 +5185,13 @@ impl<'a, 'b> Function<'a, 'b> {
                 otherwise,
             } => {
                 let cond = self.source_condition(cond);
-                // Each branch stores its value in the temporary of the result.
+                // Each branch stores its value in the temporary of the result, whose type can be wider.
                 let mut a = Vec::new();
                 let then = self.expr(then, &mut a, true);
+                let then = self.convert_and_store(then, ty, false);
                 let mut b = Vec::new();
                 let els = self.expr(otherwise, &mut b, true);
+                let els = self.convert_and_store(els, ty, false);
                 let (value, then, els) =
                     self.conditional_parts((then, a), (els, b), out, origin, ty);
                 self.condition_branch(cond, then, els, out, origin);
@@ -5251,7 +5289,10 @@ impl<'a, 'b> Function<'a, 'b> {
             let h::Arg::Value(cb_expr) = args[0] else {
                 unreachable!("checked forEach callback");
             };
-            let callback = self.callback(cb_expr, out);
+            let callback = match self.callback(cb_expr, out) {
+                Ok(callback) => callback,
+                Err(never) => return never,
+            };
             let receiver_expr = self.callback_receiver(&callback, receiver_expr, out);
             let receiver_expr = self.typed_source(receiver_expr, out);
             let (over, elem_ty, call_args_from) = match self.ctx.out.types[receiver_expr.ty] {
@@ -5461,11 +5502,17 @@ impl<'a, 'b> Function<'a, 'b> {
         // The operation walks the value of the receiver at the call.
         let array = self.temp(array, out);
         let links = match &chain {
-            Some(chain) => self.links(chain, out, origin),
+            Some(chain) => match self.links(chain, out, origin) {
+                Ok(links) => links,
+                Err(never) => return never,
+            },
             None => chain::Links::default(),
         };
         let element = links.last().map_or(element, |last| self.locals[last].ty);
-        let callback = self.callback(cb_expr, out);
+        let callback = match self.callback(cb_expr, out) {
+            Ok(callback) => callback,
+            Err(never) => return never,
+        };
         let int = self.primitive(i::Type::Int);
         let boolean = self.primitive(i::Type::Bool);
         let new_local = |this: &mut Self, ty: i::TypeId, kind: i::LocalKind, changed: bool| {
@@ -6599,8 +6646,26 @@ impl<'a, 'b> Function<'a, 'b> {
             i::Block { stmts: b },
         )
     }
+    /// A match that never completes is a statement (ir 11.5): an operand that may not run needs it in its branch.
+    fn match_statement_value(
+        &mut self,
+        value: i::Expr,
+        ty: i::TypeId,
+        out: &mut Vec<i::Stmt>,
+    ) -> i::Expr {
+        if self.ctx.out.types[value.ty] == i::Type::Never
+            && matches!(value.kind, i::ExprKind::Match { .. })
+        {
+            self.temp_as(value, ty, out)
+        } else {
+            value
+        }
+    }
     fn condition_value(&mut self, id: h::ExprId, out: &mut Vec<i::Stmt>) -> i::Expr {
         let value = self.expr(id, out, false);
+        self.ctx.diverged |= self.ctx.out.types[value.ty] == i::Type::Never;
+        let boolean = self.primitive(i::Type::Bool);
+        let value = self.match_statement_value(value, boolean, out);
         if self.is_foreign(id) {
             self.truth(value, false)
         } else {
@@ -8545,7 +8610,9 @@ impl<'a, 'b> Function<'a, 'b> {
                     None
                 };
                 let mut value = self.expr(value, out, true);
-                if let Some(op) = op {
+                if let Some(op) = op
+                    && self.ctx.out.types[value.ty] != i::Type::Never
+                {
                     let lhs = old.expect("compound assignment has its old value");
                     let ty = lhs.ty;
                     let zero = fixed_divisor(&self.ctx.out.types[ty], &value);

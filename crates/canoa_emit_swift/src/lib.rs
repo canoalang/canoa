@@ -3942,7 +3942,15 @@ impl<'a> Body<'a> {
                 let f = self.file.func_of(item);
                 let generic = !f.type_params.is_empty();
                 let metatypes: Vec<_> = (self.file.metatypes(f))
-                    .map(|(index, _)| format!("{}.self", self.type_name(call.type_args[index])))
+                    .map(|(index, _)| {
+                        let ty = call.type_args[index];
+                        let name = self.type_name(ty);
+                        if matches!(self.ty(ty), Type::Fn { .. }) {
+                            format!("({name}).self")
+                        } else {
+                            format!("{name}.self")
+                        }
+                    })
                     .collect();
                 // A public function keeps its parameters, so the call gives the type of its result.
                 let given = metatypes.is_empty()

@@ -1,0 +1,61 @@
+// A lambda inside a generic call stands at a callback of the prelude. The type parameter takes the type of the
+// callback, and the lambda gives its open result (types 6.4, step C).
+type Item = { name: string, rank: int }
+
+fn same<T>(value: T): T {
+  return value
+}
+
+fn either<T>(first: bool, a: T, b: T): T {
+  return first ? a : b
+}
+
+fn after<A, B, C>(f: (a: A) => B, g: (b: B) => C): (a: A) => C {
+  return (a) => g(f(a))
+}
+
+fn half(n: int): Result<int, string> {
+  if (n % 2 != 0) { return .Err(`odd ${n}`) }
+  return .Ok(n.div(2))
+}
+
+fn quarter(n: int): Result<float, int> {
+  const once = half(n).mapErr(same((e) => e.count()))
+  return .Ok(try once.map(same((v) => v / 2)))
+}
+
+async fn later(n: int): string {
+  return `later ${n}`
+}
+
+export async fn main() {
+  const xs = [3, 1, 2]
+  const maybe: int[]? = xs.length > 2 ? xs : null
+  const offset = 10
+  print(xs.map(same((x, i) => x * i)))
+  print(xs.map(same((x) => `#${x + offset}`)))
+  print(xs.map(either(xs.length > 5, (x) => x + 1, (x) => x - 1)))
+  print(xs.map(same((x) => x > 1 ? 0.5 : x)))
+  print(maybe?.map(same((x) => [x, x])))
+  print(xs.flatMap(same((x) => x == 1 ? [] : [x, -x])))
+  print(xs.filter(same((x) => x != 1)))
+  print(xs.map(after((x: int) => x * 2, (y) => `${y}!`)))
+  print(xs.reduce(same((total, x) => total + x), 0.5))
+
+  const items: Item[] = [{ name: "b", rank: 2 }, { name: "a", rank: 2 }, { name: "c", rank: 1 }]
+  const byRank = items.toSorted(same((a, b) => a.rank - b.rank))
+  print(byRank.map(same(({ name }) => name)))
+  let sorted = items
+  sorted.sortBy(same((item) => item.name))
+  print(sorted.map((item) => item.name))
+
+  const seen = Map([["a", 1], ["b", 2]])
+  seen.forEach(same((value, key) => print(`${key}=${value}`)))
+  Set([4, 5]).forEach(same((value) => print(value)))
+
+  print(half(8).map(same((v) => `half ${v}`)))
+  print(half(7).map(same((v) => `half ${v}`)))
+  print(quarter(6))
+  print(quarter(5))
+  print(await later(xs.map(same((x) => x * x))[0]))
+}

@@ -5,6 +5,7 @@ impl Function<'_, '_> {
     fn match_subject(&mut self, id: h::ExprId, on: h::ExprId, out: &mut Vec<i::Stmt>) -> i::Expr {
         let expected = self.ctx.type_ids[self.typed.match_subjects[&id].index()];
         let mut value = self.expr(on, out, false);
+        self.ctx.diverged |= self.ctx.out.types[value.ty] == i::Type::Never;
         // Reading a known-present path normally unwraps it. A match tests the
         // declared path type, so retain its outer optional for null patterns.
         if value.ty != expected
@@ -230,6 +231,9 @@ impl Function<'_, '_> {
             } else {
                 let value = self.expr(arm.body, &mut body, true);
                 split |= !body.is_empty();
+                // A match that never completes is a statement (ir 11.5).
+                split |= self.ctx.out.types[value.ty] == i::Type::Never
+                    && matches!(value.kind, i::ExprKind::Match { .. });
                 i::ArmValue::Expr(value)
             };
             completes.push(self.ctx.types.types[self.typed.exprs[arm.body]] != h::TypeData::Never);

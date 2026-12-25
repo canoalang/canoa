@@ -1,0 +1,8 @@
+main.cn:6:10  copy  param-stored  one T  value
+main.cn:10:18  copy  param-stored  one T  a
+main.cn:10:22  copy  param-stored  one T  b
+main.cn:33:41  copy  used-later  a list of int  xs
+main.cn:46:18  copy  used-later  a list of Item  items
+main.cn:47:39  copy  param-stored  one string  name
+main.cn:49:32  copy  param-stored  one string  item.name
+7 copies: used-later 2, param-stored 5

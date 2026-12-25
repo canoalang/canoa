@@ -1,0 +1,32 @@
+// A match that never completes stands where an operand may not run (ir 11.5).
+fn stop(text: string): never {
+  trap(text)
+}
+
+fn both(n: int): bool {
+  return n > 5 && match (n) { 6 => stop("six"), _ => trap("both") }
+}
+
+fn either(n: int): bool {
+  return n < 5 || !match (n) { 6 => stop("six"), _ => trap("either") }
+}
+
+fn orElse(value: int?): int {
+  return value ?? match (value == null) { true => stop("null"), false => trap("orElse") }
+}
+
+fn guarded(n: int): string {
+  return match (n) {
+    3 if (n > 5 && match (n) { 6 => stop("six"), _ => trap("guard") }) => "three",
+    _ => "other",
+  }
+}
+
+export fn main() {
+  const n = [1, 2, 3].length
+  print([both(n), either(n)])
+  print(orElse(n))
+  print(guarded(n))
+  if (n < 5 || match (n) { 6 => stop("six"), _ => trap("if") }) { print("if") }
+  print([1, 2].filter((x) => x < 2 || x == 2 || match (x) { 3 => stop("three"), _ => trap("filter") }))
+}
