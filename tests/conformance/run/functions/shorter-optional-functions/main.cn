@@ -1,0 +1,36 @@
+// A function with fewer parameters goes to an optional function type with more (types 5.1: rule 3, then rule 2).
+type Row = { f?: (a: int, b: int) => int, n: int }
+type Cell<T> = { f: ((a: T, b: T) => T)?, x: T }
+enum Step { Add, Zero, None, By(k: int) }
+impl Step { fn tenfold(a: int): int { return a * 10 } }
+
+fn inc(a: int): int { return a + 1 }
+fn answer(): int { return 42 }
+fn mark(a: string): string { return a + "!" }
+fn note(a: int) { print(`note ${a}`) }
+fn call(f?: (a: int, b: int) => int): int { return f == null ? -1 : f(3, 4) }
+fn both<T>(x: T, f?: (a: T, b: T) => T): T { return f == null ? x : f(x, x) }
+fn tell(f?: (a: int, b: string) => void) { if (f != null) { f(5, "b") } }
+fn cell<T>(c: Cell<T>): T { return both(c.x, c.f) }
+fn pick(s: Step): ((a: int, b: int) => int)? {
+  return match (s) { .Add => inc, .Zero => answer, .None => null, .By(k) => (a) => a + k }
+}
+
+export fn main() {
+  print(`${call(inc)} ${call(answer)} ${call(Step.tenfold)} ${call()}`)
+  print(`${both(1, inc)} ${both("a", mark)}`)
+  tell(note)
+  const steps: Step[] = [.Add, .Zero, .None, .By(6)]
+  for (const s of steps) {
+    const row: Row = { n: 1, f: s is .Add ? inc : s is .Zero ? answer : null }
+    print(`${call(pick(s))} ${call(row.f)} ${cell({ x: 7, f: s is .None ? null : inc })}`)
+  }
+  let last: (((a: int, b: int) => int)?)[] = [inc, null, answer]
+  last.push(inc)
+  last[1] = Step.tenfold
+  print(last.map((f) => call(f)))
+  let f = pick(.None)
+  print(call(f))
+  f = inc
+  print(call(f))
+}

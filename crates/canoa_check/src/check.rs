@@ -2609,8 +2609,12 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         ty
     }
     /// A function value that takes only the leading parameters of the expected function type
-    /// (types 5.1, rule 3); the call passes just those.
+    /// (types 5.1, rule 3); the call passes just those. A named function also fits the optional type (rule 2 after it).
     fn shorter_function_value(&self, id: ExprId, ty: TypeId, want: TypeId) -> bool {
+        let want = match self.table.values[want] {
+            TypeData::Optional(inner) if matches!(self.out.res[id], Some(Res::Def(_))) => inner,
+            _ => want,
+        };
         let (
             TypeData::Fn {
                 params,
