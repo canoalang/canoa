@@ -1,0 +1,43 @@
+// The same with function values, results, maps in lists, enums and an async method.
+public type Pt = { x: int, tags: string[] }
+public enum Sh { Dot(p: Pt), Many(s: string[], n: int), Non }
+impl Sh {
+  fn put(&self, p: Pt) { self = .Dot(p) }
+  fn many(&self, s: string[], n: int) { self = .Many(s, n) }
+}
+public type Act = { act: (x: int) => int, all: ((s: string) => string)[], maybe: (() => string)?, res: Result<Pt, Error>, u: u8[], m: Map<string, Pt[]>, t: Map<string, Pt>[] }
+impl Act {
+  fn f1(&self, act: (x: int) => int) { self.act = act }
+  fn f2(&self, all: ((s: string) => string)[]) { self.all = all }
+  fn f3(&self, maybe: (() => string)?) { self.maybe = maybe }
+  fn f4(&self, res: Result<Pt, Error>) { self.res = res }
+  fn f6(&self, u: u8[]) { self.u = u }
+  fn f7(&self, m: Map<string, Pt[]>) { self.m = m }
+  fn f8(&self, t: Map<string, Pt>[]) { self.t = t }
+  async fn f9(&self, t: Map<string, Pt>[], u: u8[]) { self.t = t; self.u = u }
+}
+public fn put(&x: string[], y: string[]) { x = y }
+public fn swap(&x: Pt?, y: Pt?) { x = y }
+public async fn later(&x: Pt[], y: Pt[], z: Pt?) { x = y; if (z != null) { x.push(z) } }
+public fn vals<T>(&x: T[], y: T[], z: T?) { x = y; if (z != null) { x.push(z) } }
+public fn valo<T>(&x: T?, z: T?) { x = z }
+public fn boxed<K extends Hashable, V>(&x: Map<K, V>, z: Map<K, V>) { x = z }
+let kept: string[] = []
+let keptp: Pt? = null
+public fn keep(y: string[], p: Pt?) { kept = y; keptp = p }
+export async fn more() {
+  const p: Pt = { x: 1, tags: ["t"] }
+  let s: Sh = .Non
+  s.put(p); print(s); s.many(["a"], 3); print(s)
+  let a: Act = { act: (x) => x, all: [], maybe: null, res: .Ok(p), u: [], m: Map(), t: [] }
+  a.f1((x) => x + 1); a.f2([(s) => s + "!"]); a.f3(() => "mm"); a.f4(.Err(Error("e"))); a.f6([1, 2]); a.f7(Map([["q", [p]]])); a.f8([Map([["z", p]])])
+  print(`${a.act(1)} ${a.all[0]("s")} ${a.maybe == null} ${a.res} ${a.u} ${a.m} ${a.t}`)
+  await a.f9([], [9]); print(`${a.t} ${a.u}`)
+  let x = ["1"]; put(&x, ["2"]); print(x)
+  let q: Pt? = null; swap(&q, p); print(q)
+  let ps: Pt[] = []; await later(&ps, [p], p); print(ps)
+  vals(&x, ["3"], "4"); print(x)
+  let o: string? = null; valo(&o, "k"); print(o)
+  let m: Map<string, int> = Map(); boxed(&m, Map([["k", 1]])); print(m)
+  keep(["k"], p); print(`${kept} ${keptp}`)
+}

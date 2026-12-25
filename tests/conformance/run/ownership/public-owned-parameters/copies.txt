@@ -1,0 +1,30 @@
+main.cn:28:15  copy  param-stored  a list of string  xs
+main.cn:28:22  copy  param-stored  one Po  p
+main.cn:28:63  copy  param-stored  one Po  p
+main.cn:28:118  copy  param-stored  one Po  p
+main.cn:30:96  copy  param-stored  a list of string  xs
+main.cn:30:128  copy  param-stored  one string  m
+main.cn:31:56  copy  param-stored  a list of T  xs
+main.cn:31:69  copy  param-stored  one T  other
+main.cn:35:35  copy  param-stored  one T  x
+main.cn:41:34  copy  used-later  one Po  p
+main.cn:42:92  copy  used-later  one Po  p
+main.cn:42:95  copy  used-later  one Po  p
+main.cn:42:104  copy  changes-while-viewed  one Rec  r
+main.cn:43:9  copy  used-later  one Rec  r
+more.cn:19:48  copy  param-stored  a list of string  y
+more.cn:20:39  copy  param-stored  one Pt?  y
+more.cn:21:56  copy  param-stored  a list of Pt  y
+more.cn:21:83  copy  param-stored  one Pt  z
+more.cn:22:49  copy  param-stored  a list of T  y
+more.cn:22:76  copy  param-stored  one T  z
+more.cn:23:40  copy  param-stored  one T?  z
+more.cn:24:75  copy  param-stored  a map of K to V  z
+more.cn:27:46  copy  param-stored  a list of string  y
+more.cn:27:57  copy  param-stored  one Pt?  p
+more.cn:31:9  copy  used-later  one Pt  p
+more.cn:32:64  copy  used-later  one Pt  p
+more.cn:33:120  copy  used-later  one Pt  p
+more.cn:33:145  copy  used-later  one Pt  p
+more.cn:38:40  copy  used-later  one Pt  p
+29 copies: used-later 9, changes-while-viewed 1, param-stored 19

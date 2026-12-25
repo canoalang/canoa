@@ -1,0 +1,17 @@
+["m"]
+["n"]
+["1", "2"] null Map { "k": 1 } ["d", null] [2, "z"] Name("n") Set [4] 1 [2] jj [{ x: 1, tags: ["t"] }, { x: 1, tags: ["t"] }] 1
+["x", "m", "[4]3"]
+["q", "w"]
+{ v: ["s"], o: null }
+Dot({ x: 1, tags: ["t"] })
+Many(["a"], 3)
+2 s! false Err(Error: e) [1, 2] Map { "q": [{ x: 1, tags: ["t"] }] } [Map { "z": { x: 1, tags: ["t"] } }]
+[] [9]
+["2"]
+{ x: 1, tags: ["t"] }
+[{ x: 1, tags: ["t"] }, { x: 1, tags: ["t"] }]
+["3", "4"]
+k
+Map { "k": 1 }
+["k"] { x: 1, tags: ["t"] }
