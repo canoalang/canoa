@@ -5578,8 +5578,8 @@ impl<'a> Body<'a> {
                         w.text("&");
                         return self.expected(w, &own_value(value), At::Any, Want::Owned, bound);
                     }
-                    if let Some(whole) = self.whole_reference(value) {
-                        return w.mapped(value.origin, |w| w.text(&whole));
+                    if let Some((again, whole)) = self.whole_reference(value) {
+                        return w.mapped(value.origin, |w| w.text(&format!("{again}{whole}")));
                     }
                     // The view of these types is the `&T` that the function takes.
                     if matches!(value.kind, ExprKind::Use { .. })
@@ -5633,7 +5633,7 @@ impl<'a> Body<'a> {
                             Type::String | Type::Bytes | Type::Array(_)
                         )
                     {
-                        if let Some(whole) = whole {
+                        if let Some((_, whole)) = whole {
                             return w
                                 .mapped(value.origin, |w| w.text(&format!("{whole}.as_ref()")));
                         }
@@ -5683,17 +5683,22 @@ impl<'a> Body<'a> {
         }
     }
 
-    /// The text of a reference to the whole value that a binding holds.
-    fn whole_reference(&self, value: &Expr) -> Option<String> {
-        let ExprKind::Use { place, .. } = &value.kind else {
-            return None;
-        };
-        match (place.root, &place.steps[..]) {
-            (Root::State(item), []) if self.lazy_view(item) => {
-                Some(format!("{}()", self.state_accessor(item, "get")))
-            }
-            _ => None,
+    /// The text of a reference to the whole value that a binding or an element of a loop holds, and what stands before
+    /// it where a `&T` stands.
+    fn whole_reference(&self, value: &Expr) -> Option<(&'static str, String)> {
+        if let ExprKind::Use { place, .. } = &value.kind
+            && let (Root::State(item), []) = (place.root, &place.steps[..])
+            && self.lazy_view(item)
+        {
+            return Some(("", format!("{}()", self.state_accessor(item, "get"))));
         }
+        let local = value.whole_local()?;
+        (self.element_views.contains(&local)
+            && matches!(
+                self.ty(value.ty),
+                Type::String | Type::Bytes | Type::Array(_) | Type::Optional(_)
+            ))
+        .then(|| ("&*", self.local_name(local)))
     }
 
     /// The declared and the actual type of a call's result whose functions take a `&T`, when the caller passes the
