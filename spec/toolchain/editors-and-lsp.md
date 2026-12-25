@@ -214,7 +214,7 @@ Each feature is a function of `canoa_ide` on one snapshot (`architecture.md`, se
 1. Search `FileHir::index.occurrences` (sorted by span; `architecture.md`, section 7.2) for the occurrence `O` whose span holds `o`; when none holds it, the occurrence whose span ends at `o`. With none, the result is none.
 2. By the role of `O`:
    - `Decl`: the thing that `O` declares: the item whose name has the span of `O`, else the local whose span in `BodySpans::locals` is the span of `O`, else the field, the variant or the payload field whose name has that span.
-   - `Ref`, `Member`, `ShorthandField`: in the body whose span holds `O`, the expression with the smallest span that holds the span of `O` and has a `res` (`BodyTypes::res`). `Res::Local` gives the local, `Res::Def` the declaration, `Res::Field` and `Res::Variant` the field and the variant, `Res::Module` the module, `Res::Foreign` a foreign value. A shorthand field `{ title }` gives the local `title`.
+   - `Ref`, `Member`, `ShorthandField`: in the body whose span holds `O`, the expression with the smallest span that holds the span of `O` and has a `res` (`BodyTypes::res`). `Res::Local` gives the local, `Res::Def` the declaration, `Res::Field` and `Res::Variant` the field and the variant, `Res::Module` the module, `Res::Foreign` a foreign value. A shorthand field `{ title }` gives the local `title`. In a record literal that lists variants, the name of an entry gives its variant.
    - `ImportName`, `ImportAlias`: the declaration that the import target of the import exports under the imported name; for a module alias, the module; for a foreign module (FFI4), a foreign value.
    - an occurrence in a type: the lookup of the name in the type space (`../language/types-and-checking.md`, sections 3.1 and 3.2), from the item that holds it: its type parameters, the module scope, the prelude scope. A primitive type name gives the primitive type.
 3. When step 2 finds nothing, the result is none.
@@ -415,6 +415,8 @@ References, rename and semantic tokens read one index of names: for each entry o
 - The type parameters after `impl` are the type parameters of the type: an `impl` writes the same names.
 - An inline record type has no declaration. A field of it is the field with that name of each equal type, and of each instance of a generic type that it goes through, in the whole build unit.
 - An import alias and the exported name are one name with two texts.
+- A quoted entry name `"id"` of a record literal that lists variants (`../language/types-and-checking.md`, section 5.5) is the variant `id`: its place is the text inside the quotes. A quoted name that no variant has is text, not a name.
+- A value that takes a marked variant (section 5.4 there) keeps its own name; the variant is not written, so it has no place.
 - A shorthand `{ a }`, in a value or in a pattern, holds two names in one span: the field and the value.
 
 **References.** `textDocument/references` answers the places of the name at the position in every file of the build unit, in the order of the paths and the places. `context.includeDeclaration: false` leaves out the declaration. On a shorthand it answers the places of both names. A member of a foreign value has no references. `textDocument/documentHighlight` answers the same places in the file of the request, with no kind. When other root packages of the server hold the file (section 2.2, rule 6), their places are added, each place once.

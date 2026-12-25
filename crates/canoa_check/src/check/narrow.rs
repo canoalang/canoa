@@ -1574,6 +1574,9 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
         }
     }
     fn is_call(&self, expression: ExprId) -> bool {
+        if self.check.body.made.contains(&expression) {
+            return false;
+        }
         if matches!(
             self.check.body.exprs[expression],
             Expr::Call { .. } | Expr::New { .. } | Expr::Await(_)
@@ -1998,7 +2001,9 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
                 for arg in &args {
                     self.expr(arg_expr(arg));
                 }
-                if !self.check.pure_local_lambda(callee) {
+                if !self.check.pure_local_lambda(callee)
+                    && !self.check.body.made.contains(&expression)
+                {
                     self.call_effects(expression);
                 }
                 self.mark(expression);

@@ -133,6 +133,9 @@ export async fn main() {
   print(n)
 }
 
+// The right side of `&&` can be a foreign value, also where the place takes `null`.
+export fn both(on: bool): bool? { return on && lib.box.v }
+
 // Reading a member may run a getter that calls Canoa code, so a fact about a top-level `let` ends there.
 let current: string? = "a"
 fn facts() {

@@ -1,0 +1,20 @@
+age
+age
+yes1 | null | 3 | null
+age
+yes7
+a | yes1 | null | no | b | 1 | null | c
+age
+age
+live null | live #3
+nothing yes1 nothing x
+nothing
+{p1, color red, x-y=1, p2, color blue, hover(p1 color red x-y=1)}
+1 | 2 | 3
+said a
+said b
+said c
+said d
+said e
+said late
+a | b | b | 1 | {p1, color red, x-y=1, hover(color c)} | d | d | live late | e

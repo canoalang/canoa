@@ -5,6 +5,7 @@ enum Child { from Words(text: string?), from Number(n: float), from Live(text: (
 enum Twice { from A(value: string), from B(value: string?) } //~ from-variant
 enum Two { from Pair(one: int, two: int), from None } //~ from-variant from-variant
 enum Named: string { from One = "one" } //~ from-variant
+enum Both<T> { from A(value: T), from B(value: T?) } //~ from-variant
 enum Pick<T> { from Fixed(value: T), from Live(value: () => T) }
 enum Plain { Words(text: string) }
 enum Rule { from Limit(n: float), from Not(rule: Rule) }
@@ -17,6 +18,9 @@ fn draw(...children: Child[]) { _ = children }
 fn pick(value: Pick<() => int>) { _ = value }
 fn plain(value: Plain) { _ = value }
 fn use(item: Item) { _ = item }
+fn twice(value: Twice) { _ = value }
+fn items(...items: Item[]) { _ = items }
+fn wrap<T>(value: T): Pick<T> { return value } //~ type-mismatch
 fn rule(value: Rule) { _ = value }
 fn chain(value: Chain<int>) { _ = value }
 fn deep(value: Deep) { _ = value }
@@ -28,7 +32,8 @@ export fn main() {
   const todo: Todo = { title: "a" }
   const words = ["a", "b"]
   draw("a", 1, 1.5, null, `${1}`, () => "b", () => 2, ["c"], words, words.first(), todo.title, .Same("d"))
-  draw(...words, ...words) //~ spread-argument
+  draw(...words, 1, ...words, "z")
+  draw(...["a", null], words.first())
   draw(...words.map((word) => word == "a" ? 1 : word))
   draw(todo) //~ type-mismatch
   draw(true) //~ type-mismatch
@@ -43,8 +48,16 @@ export fn main() {
   use(stop)
   use(none)
   use(name) //~ type-mismatch
+  draw(words.map((word) => todo)) //~ type-mismatch
+  draw('x') //~ type-mismatch
+  draw(true && "a") //~ not-bool
   const all: Child[] = words //~ type-mismatch
   _ = all
+  twice("a")
+  items(words) //~ type-mismatch
+  items(...words)
+  items(...words.map((word) => todo)) //~ type-mismatch
+  logic(true, "a")
   const rules: Rule[] = [1, .Not(1)]
   rule(rules.at(0)) //~ type-mismatch
   const last: Chain<string> = .End("a")
@@ -54,4 +67,15 @@ export fn main() {
   deep(one) //~ type-mismatch
   draw(count) //~ type-mismatch
   use(count) //~ type-mismatch
+}
+
+// `&&` gives a `bool`. One error where the place takes `null`.
+fn logic(on: bool, word: string): bool? {
+  const a: string? = on && word //~ not-bool
+  const b: int? = on && 1 //~ not-bool
+  const c: Text? = on && .Number(1) //~ not-bool
+  const d: string? = on && trap("stop") //~ type-mismatch
+  draw(on && word, on ? word : null) //~ not-bool
+  const all = [a == null, b == null, c == null, d == null]
+  return on && all.length == 4
 }

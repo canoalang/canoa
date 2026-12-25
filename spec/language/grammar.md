@@ -945,7 +945,7 @@ The rules encode the precedence of section 6. The rules below add what EBNF cann
 
 **Arguments** (VAL6, SYN11).
 
-6. `&` before an argument covers the whole argument expression; the checker requires a place (`amp-missing`, `amp-not-expected`). `...` before an argument is a spread; the checker requires it last, for a rest parameter (`types-and-checking.md`, CD-types-35).
+6. `&` before an argument covers the whole argument expression; the checker requires a place (`amp-missing`, `amp-not-expected`). `...` before an argument is a spread; the checker requires a rest parameter (`types-and-checking.md`, CD-types-35).
 
 **Array and record literals** (SYN1, TYP2, TYP5).
 

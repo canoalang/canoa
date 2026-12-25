@@ -1,0 +1,14 @@
+idle idle idle idle
+null a 1
+s 3 p 1 2 2
+idle l 4 2 a 0
+p 1
+Some(1) Some("t")
+a b idle x 1 m
+a b t t idle idle a b
+m idle z a b
+<a> <b> <a!> <b!> a b <a> <b> <a> <b>
+1 b idle idle
+[Some(1), None, None, None, None, Some(1), Some(2)] [Some(1), None, None] a a b b
+u 1 2 b l a b
+Hello Ada Ada

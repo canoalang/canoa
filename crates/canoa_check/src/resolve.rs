@@ -9,8 +9,8 @@ pub(crate) use display::displayable;
 mod visibility;
 pub use generic_records::substitute_ty;
 pub(crate) use generic_records::{
-    application_errors, argument_count, argument_errors, invalid_void_type, parameters, parts,
-    shared_json, shared_json_message,
+    application_errors, argument_count, argument_errors, invalid_void_type, named_parameters,
+    parameters, parts, shared_json, shared_json_message,
 };
 
 use canoa_base::{CfgExpr, CfgSet, Configs, Diagnostic, FileId, FxHashMap, Span, Target};

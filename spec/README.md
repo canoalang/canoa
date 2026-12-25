@@ -232,7 +232,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-types-32 | 5.2 | `null` with no expected type is the error `null-no-type` |
 | CD-types-33 | 5.2, 6.7 | An array literal builds only an array or a tuple ... |
 | CD-types-34 | 5.3 | One join rule types the elements of an array literal, the branches of `? :` ... |
-| CD-types-35 | 6.4 | A spread argument stands only last, for a rest parameter |
+| CD-types-35 | 6.4 | A spread argument stands only for a rest parameter, at any place among its arguments |
 | CD-types-36 | 6.4 | Generic inference is the algorithm of section 6.4: tight and loose candidates ... |
 | CD-types-37 | 6.5 | A lambda whose expected result type is `void` has a body that is legal as a ... |
 | CD-types-38 | 6.6 | An operand `null` of `==` or `!=` makes a test of `null`; the other operand must be optional, foreign or `{error}`, else it is the error `never-null`, or `optional-of-type-parameter` on a type parameter that ... |

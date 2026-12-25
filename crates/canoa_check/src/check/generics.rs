@@ -2,11 +2,12 @@
 use super::*;
 
 #[derive(Clone, Copy)]
-struct Candidate {
-    ty: TypeId,
+pub(super) struct Candidate {
+    pub ty: TypeId,
     span: Span,
     tight: bool,
-    expected: bool,
+    /// The expected type of the call gives it, and no argument.
+    pub expected: bool,
 }
 
 /// The prelude methods whose type argument is the result of the callback.
@@ -947,10 +948,11 @@ impl BodyCheck<'_, '_> {
             if let Some(expected) = expected {
                 let actual_error_candidates =
                     conversion_error_slot.map(|slot| (slot, candidates[slot].clone()));
-                // A variant takes the enum of an expected optional (types, section 3.8).
+                // A variant and an array take the type of an expected optional (types, sections 3.8 and 6.4).
                 let inner = match self.table.values[expected] {
                     TypeData::Optional(inner)
-                        if matches!(self.out.res[callee], Some(Res::Variant(..))) =>
+                        if matches!(self.out.res[callee], Some(Res::Variant(..)))
+                            || matches!(self.table.values[result], TypeData::Array(_)) =>
                     {
                         inner
                     }
@@ -967,6 +969,7 @@ impl BodyCheck<'_, '_> {
                 if let Some((slot, actual)) = actual_error_candidates {
                     candidates[slot] = actual;
                 }
+                self.settle_marked(call, (result, inner), (args, &params), &mut candidates);
             }
             let mut open = vec![None; type_params.len()];
             if open_part {

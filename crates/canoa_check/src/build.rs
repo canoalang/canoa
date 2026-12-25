@@ -2730,6 +2730,7 @@ impl<'a> Builder<'a> {
             pattern: None,
             parenthesized: b.parenthesized,
             adapters: Default::default(),
+            made: Default::default(),
             params: b.params,
             exprs: b.exprs,
             stmts: b.stmts,

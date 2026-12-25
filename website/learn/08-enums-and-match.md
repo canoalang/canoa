@@ -549,6 +549,12 @@ always written. The kind of the value gives the variant, so two marked variants 
 take the same kind: a second `from Tag(name: string)` is an error at the enum. An operator converts nothing:
 write `part == .Words("user")`, because `part == "user"` is an error.
 
+A value that can be `null` works too when a variant takes `null`, as `from Words(text: string?)` does.
+Then `on ? name : null` gives the name or nothing. `on && name` does not: `&&` gives a `bool`.
+
+A list needs `...` in front of it, and each element becomes a variant: with `const names = ["a", "b"]`,
+`log(...names)` is `log("a", "b")`. Where a list of the enum is expected, write `[...names]`.
+
 ## A record literal that lists variants
 
 When a list of an enum is expected, a record literal gives the list. Each entry names a variant:
@@ -578,6 +584,9 @@ Header("x-key", "abc")
 
 Only the options that you write exist, in the order in which you write them. A quoted name goes to
 the variant with the mark `from` that takes a name and a value.
+
+A spread puts another list of the same type in front, between or behind the entries:
+`{ ...defaults, timeout: 900 }`. The list then holds both, and the function that reads it decides which one counts.
 
 ## State machines
 

@@ -1,0 +1,47 @@
+//! Optional values, spreads and leading dots where an enum has marked variants (types, sections 5.4, 5.5 and 6.4).
+enum When { Yes(n: int), No }
+enum Text { from Words(text: string?), from Number(n: float) }
+enum Css { p(value: int), color(value: string), hover(style: Css[]), from Named(name: string, value: string) }
+enum Mod { from Choice(when: When), from Words(text: string?), from Number(n: float), from Live(text: () => Text), from Attributes(list: Css[]) }
+fn one(css: Css): string {
+  return match (css) { .p(v) => `p${v}`, .color(v) => `color ${v}`, .hover(s) => `hover(${s.map((x) => one(x)).join(" ")})`, .Named(n, v) => `${n}=${v}` }
+}
+fn text(t: Text): string { return match (t) { .Words(x) => x ?? "null", .Number(n) => `#${n}` } }
+fn show(m: Mod): string {
+  return match (m) {
+    .Choice(.Yes(n)) => `yes${n}`,
+    .Choice(.No) => "no",
+    .Words(t) => t ?? "null",
+    .Number(n) => `${n}`,
+    .Live(t) => `live ${text(t())}`,
+    .Attributes(list) => `{${list.map((x) => one(x)).join(", ")}}`,
+  }
+}
+fn div(...mods: Mod[]) { print(mods.map((m) => show(m)).join(" | ")) }
+fn age(on: bool): int? { print("age"); return on ? 3 : null }
+fn yes(on: bool): When? { return on ? .Yes(1) : null }
+fn pick<T>(on: bool, a: T, b: T): T { return on ? a : b }
+fn said(name: string): string { print(`said ${name}`); return name }
+fn two(name: string): string[] { return [said(name), name] }
+fn maybe(m: Mod?): string { return m == null ? "nothing" : show(m) }
+
+export fn main() {
+  // optional values
+  div(yes(true), yes(false), age(true), age(false))
+  const badge = age(true) != null ? When.Yes(7) : null
+  div(badge)
+  const list: When?[] = [.Yes(1), null, .No]
+  const ages: int?[] = [1, null]
+  div("a", ...list, "b", ...ages, "c")
+  div(() => age(false), () => age(true))
+  print([maybe(yes(false)), maybe(yes(true)), maybe(null), maybe("x")].join(" "))
+  const none: string? = null
+  print(maybe(none))
+  // spreads in entries, a declared name in quotes
+  const base: Css[] = { p: 1, color: "red", "x-y": "1" }
+  div({ ...base, p: 2, "color": "blue", hover: { ...base } })
+  // the enum of a dot that only the place gives
+  div(pick(true, .Number(1), .Choice(.No)), [1, 2].reduce((sum, n) => .Number(n), .Words(null)), [1, 2].reduce((sum, n) => sum + n, 0))
+  // the arguments run in their order, with spreads between them
+  div(said("a"), ...two("b"), 1, { ...base, hover: { color: said("c") } }, ...two("d"), () => said("late"), said("e"))
+}

@@ -1,0 +1,8 @@
+main.cn:9:60  copy  param-stored  one string?  x
+main.cn:14:18  copy  param-stored  one string?  t
+main.cn:23:51  copy  param-stored  one T  a
+main.cn:23:55  copy  param-stored  one T  b
+main.cn:25:47  copy  used-later  one string  name
+main.cn:42:12  copy  used-later  a list of Css  base
+main.cn:42:53  copy  used-later  a list of Css  base
+7 copies: used-later 3, param-stored 4

@@ -1118,7 +1118,7 @@ impl BodyCheck<'_, '_> {
                         self.spans.pats[arm.pat].start
                     });
                     let end = self
-                        .pattern_separator(body_end, next, canoa_syntax::SyntaxKind::Comma)
+                        .find_token(body_end, next, canoa_syntax::SyntaxKind::Comma)
                         .map_or(body_end, |comma| comma.end);
                     self.unreachable_pattern(
                         self.spans.pats[arm.pat],
@@ -1178,7 +1178,7 @@ impl BodyCheck<'_, '_> {
             self.diagnostics.suppressed = suppressed;
         }
     }
-    fn pattern_separator(
+    pub(super) fn find_token(
         &self,
         start: u32,
         end: u32,
@@ -1221,13 +1221,13 @@ impl BodyCheck<'_, '_> {
                         let removal = if index > 0 {
                             let before = self.spans.pats[parts[index - 1].0].end;
                             let separator = self
-                                .pattern_separator(before, at.start, canoa_syntax::SyntaxKind::Pipe)
+                                .find_token(before, at.start, canoa_syntax::SyntaxKind::Pipe)
                                 .map_or(at.start, |pipe| pipe.start);
                             Span::new(separator, at.end)
                         } else {
                             let after = self.spans.pats[parts[index + 1].0].start;
                             let end = self
-                                .pattern_separator(at.end, after, canoa_syntax::SyntaxKind::Pipe)
+                                .find_token(at.end, after, canoa_syntax::SyntaxKind::Pipe)
                                 .map_or(at.end, |pipe| pipe.end);
                             Span::new(at.start, end)
                         };

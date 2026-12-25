@@ -120,7 +120,7 @@ export fn main() {
 ## Rest parameters
 
 The last parameter can collect any number of arguments in an array. Spread an array to pass
-its elements.
+its elements, alone or between other arguments: `longest("bow", ...parts, "keel")`.
 
 <!-- test: run -->
 ```canoa

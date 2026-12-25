@@ -1,0 +1,23 @@
+main.cn:11:35  copy  param-stored  one T?  xs.at(0)
+main.cn:12:30  copy  param-stored  one T  x
+main.cn:13:51  copy  param-stored  one T  a
+main.cn:13:55  copy  param-stored  one T  b
+main.cn:15:34  copy  param-stored  one T  x
+main.cn:15:37  copy  param-stored  one T  x
+main.cn:16:41  copy  param-stored  one T  x
+main.cn:20:63  copy  param-stored  one T  b
+main.cn:20:67  copy  param-stored  one T  a
+main.cn:21:36  copy  param-stored  one T  x
+main.cn:27:21  copy  param-stored  one string  text
+main.cn:49:58  copy  capture  a list of string  () => names.length
+main.cn:49:103  copy  cannot-move  one string  names.at(7)
+main.cn:56:23  copy  cannot-move  one string  names
+main.cn:58:92  copy  cannot-move  one string  names
+main.cn:60:40  copy  param-stored  one string  row
+main.cn:61:17  copy  cannot-move  one string  names.map(row)
+main.cn:62:55  copy  cannot-move  one string  name
+main.cn:62:108  copy  param-stored  one string  name
+main.cn:68:16  copy  cannot-move  one string  names
+main.cn:74:46  copy  cannot-move  one string  current.name
+main.cn:74:60  copy  cannot-move  one string  current.name
+22 copies: cannot-move 8, param-stored 13, capture 1

@@ -9,17 +9,21 @@ fn style(style: Css[]) { _ = style }
 export fn main() {
   const id = "a"
   const size = { width: 1 }
+  const base: Css[] = { color: "red" }
   draw({ id, onClick: (x) => print(x), "data-id": "1", style: { color: "red", hover: { width: 2 } } })
   draw([.id("a"), .Named("data-id", "1")])
   draw({ onclick: () => {} }) //~ unknown-variant
   draw({ popover: "a" }) //~ unknown-variant
   draw({ id: 1 }) //~ type-mismatch
   draw({ id: "a", id: "b" }) //~ duplicate-field
-  draw({ "id": "a" }) //~ quoted-field
+  draw({ "id": "a" })
+  draw({ "id": 1 }) //~ type-mismatch
   draw({ "data-id": 1 }) //~ type-mismatch
-  style({ "color": "red" }) //~ quoted-field
+  style({ "color": "red" })
   style({ "data-id": "red" }) //~ quoted-field
   style({ none: 1 }) //~ variant-args
   style({ edge: 1 }) //~ variant-args
-  style({ ...size }) //~ spread-not-record
+  style({ ...base, color: "blue", ...base })
+  style({ ...size }) //~ type-mismatch
+  draw({ hoover: { width: 1 } }) //~ unknown-variant
 }

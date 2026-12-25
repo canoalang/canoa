@@ -140,6 +140,17 @@ pub struct Taken {
     pub variant: u32,
     /// The expression is a spread, and the variant takes each element.
     pub spread: bool,
+    /// The spread array can be `null`: the left side of `xs ?? []`.
+    pub optional: bool,
+    /// What takes `null` when the variant does not, for a value of the type `T?`.
+    pub null: Option<TakenNull>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TakenNull {
+    /// The place itself: it takes `E?`.
+    Place,
+    Variant(u32),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -1717,6 +1728,8 @@ struct BodyCheck<'a, 'b> {
     plain_stores: canoa_base::FxHashSet<ExprId>,
     /// The operands of `...` where a list is expected.
     spreads: canoa_base::FxHashSet<ExprId>,
+    /// The values that could be a spread: the elements of a list and the arguments of a rest parameter.
+    parts: canoa_base::FxHashSet<ExprId>,
     discarded: canoa_base::FxHashSet<ExprId>,
     result: TypeId,
     written_result: bool,
@@ -1836,6 +1849,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             lambda_returns: FxHashMap::default(),
             regex_callees: regex::call_callees(hir, body, spans),
             spreads: Default::default(),
+            parts: Default::default(),
             plain_stores: body
                 .stmts
                 .iter()
@@ -2307,6 +2321,15 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                         self.table.put(TypeData::Error)
                     }
                 }
+            }
+            Expr::Binary(BinOp::And, left, right)
+                if let Some(wanted) = wanted.filter(|&ty| {
+                    // In a `bool?` the result of `&&` is what the program wants.
+                    let inner = self.nonoptional(ty);
+                    self.takes_null(ty) && !matches!(self.table.values[inner], TypeData::Bool)
+                }) =>
+            {
+                self.value_or_nothing(id, (left, right), wanted)
             }
             Expr::Binary(op, left, right) => self.binary(op, left, right, id, expected),
             Expr::Force(value) => {
@@ -5880,7 +5903,9 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         if intrinsic == Some("array.reduce") && args.len() == 2 {
             let start = arg_expr(&args[1]);
             let literal = collections::numeric_literal(self.body, start).is_some();
-            let expected = expected.filter(|_| literal || self.generic_context_form(start));
+            let expected = expected.filter(|&ty| {
+                literal && !self.takes_values(ty) || self.generic_context_form(start)
+            });
             let whole = expected;
             let wanted = self.callback_type(type_args, id, expected, |_| whole);
             let found = self.value(start, wanted);
@@ -5921,6 +5946,9 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         if matches!(intrinsic, Some("array.map" | "array.flatMap")) && args.len() == 1 {
             let argument = arg_expr(&args[0]);
             let flat = intrinsic == Some("array.flatMap");
+            let expected = expected
+                .filter(|&ty| !self.spreads.contains(&id) || self.enum_reaches(argument, ty, flat));
+            let expected = expected.map(|ty| self.nonoptional(ty));
             let wanted = self.callback_type(type_args, id, expected, |ty| match ty {
                 TypeData::Array(element) => Some(*element),
                 _ => None,
@@ -6008,6 +6036,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 }
                 match argument {
                     Arg::Value(value) => {
+                        self.parts.insert(value);
                         self.value(value, Some(element));
                     }
                     Arg::Spread(value) => {
@@ -6018,6 +6047,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                                 "A rest spread must be the last argument.",
                             );
                         }
+                        self.spreads.insert(value);
                         self.value(value, Some(array));
                     }
                     Arg::Mut(value) => {
@@ -6196,12 +6226,12 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             TypeData::Array(elem) => elem,
             _ => self.table.put(TypeData::Error),
         });
-        let count = args.len();
         for (n, arg) in args.iter().enumerate() {
             let value = arg_expr(arg);
             if has_rest && n >= fixed_len {
                 match arg {
                     Arg::Value(v) => {
+                        self.parts.insert(*v);
                         if let Some(&found) = checked_arguments.get(v) {
                             let converted =
                                 rest_elem.map_or(found, |want| self.coerce(*v, found, want));
@@ -6211,13 +6241,6 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                         }
                     }
                     Arg::Spread(v) => {
-                        if n + 1 != count {
-                            self.error(
-                                "spread-argument",
-                                self.spans.exprs[*v],
-                                "A rest spread must be the last argument.",
-                            );
-                        }
                         self.spreads.insert(*v);
                         // An unknown element type hides the error that the inference found in the spread.
                         if !checked_arguments.contains_key(v)
@@ -7061,6 +7084,57 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         self.diagnostics.push(diagnostic);
         true
     }
+    /// `on && value` where the place takes a value or `null`: one error, which shows `on ? value : null`.
+    fn value_or_nothing(
+        &mut self,
+        id: ExprId,
+        (left, right): (ExprId, ExprId),
+        wanted: TypeId,
+    ) -> TypeId {
+        let error = self.table.put(TypeData::Error);
+        let on = self.value(left, None);
+        let context = self.generic_context_form(right).then_some(wanted);
+        let value = self.value(right, context);
+        if self.bool(left, on) || [on, value].contains(&error) {
+            return error;
+        }
+        if matches!(
+            self.table.values[value],
+            TypeData::Bool | TypeData::Never | TypeData::Foreign
+        ) {
+            return self.table.put(TypeData::Bool);
+        }
+        if matches!(self.body.exprs[right], Expr::Lit(Lit::Null)) {
+            let message = "`&&` takes two `bool` values, and `null` is not one.";
+            self.error("not-bool", self.spans.exprs[id], message);
+            return error;
+        }
+        if !self.fits_place(value, wanted) {
+            self.bool(right, value);
+            return error;
+        }
+        let span = self.spans.exprs[id];
+        let after = self.spans.exprs[left].end;
+        let operator = self.find_token(after, span.end, canoa_syntax::SyntaxKind::Amp2);
+        let operator = operator.expect("the operator of the expression");
+        let before = self
+            .source(Span::new(span.start, operator.start))
+            .trim_end();
+        let after = self.source(Span::new(operator.end, span.end)).trim_start();
+        let write = format!("{before} ? {after} : null");
+        let shown = if write.contains('\n') {
+            "on ? value : null"
+        } else {
+            &write
+        };
+        let message = format!("`&&` gives a `bool`. Write `{shown}`.");
+        let mut diagnostic = diag("not-bool", span, message);
+        let title = format!("Write `{shown}`");
+        (diagnostic.fixes).push(fix(self.file, title, false, vec![(span, write)]));
+        self.diagnostics.push(diagnostic);
+        error
+    }
+
     /// Whether the expression has the error `not-bool`.
     fn bool(&mut self, id: ExprId, ty: TypeId) -> bool {
         let bad = !matches!(
@@ -7531,7 +7605,12 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                         self.error("division-gives-float", self.spans.stmts[id], "`/` gives a `float`. Write `n.div(2)` (toward zero) or `Math.floor(n / 2)` (down).");
                     }
                     let shift = matches!(op, BinOp::Shl | BinOp::Shr);
-                    let got = self.value(value, (!shift).then_some(ty));
+                    // An enum has no operator, so a value takes no variant here and the error shows its own type.
+                    let own = shift
+                        || self.takes_values(ty)
+                            && (!self.generic_context_form(value)
+                                || collections::numeric_literal(self.body, value).is_some());
+                    let got = self.value(value, (!own).then_some(ty));
                     let bits = shift || matches!(op, BinOp::BitAnd | BinOp::BitOr | BinOp::BitXor);
                     if bits
                         && !matches!(self.table.values[got], TypeData::Error)

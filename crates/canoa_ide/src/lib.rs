@@ -1,5 +1,5 @@
 //! Pure editor features over compiler results. No filesystem or protocol types.
-use canoa_base::{Diagnostic, FileId, Span, TextEdit};
+use canoa_base::{Diagnostic, FileId, Idx, Span, TextEdit};
 use canoa_check::{
     BodyId, DeclIndex, DefId, DefKind, FileHir, FileTypes, ItemId, ItemKind, LocalId, Res, Role,
     Signatures, TypeParamTy, Vis,
@@ -547,12 +547,21 @@ fn declared(ctx: &Ctx, span: Span) -> Option<Target> {
 fn referred(ctx: &Ctx, span: Span) -> Option<Target> {
     let file = ctx.file;
     let mut best: Option<(u32, BodyId, Res)> = None;
-    for (body, spans) in file.hir.index.bodies.iter() {
+    let checked = file.types.hir(&file.hir);
+    for (body, spans) in checked.index.bodies.iter() {
         let res = &file.types.bodies[body].res;
+        let nodes = &checked.bodies[body];
+        let written = file.hir.index.bodies[body].exprs.len();
         for (expr, outer) in spans.exprs.iter() {
+            // Of the nodes that no text writes, only the variant of an entry stands for a name: `id` in `{ id: "a" }`.
+            if expr.index() >= written
+                && !matches!(nodes.exprs[expr], canoa_check::Expr::Variant(_))
+            {
+                continue;
+            }
             if outer.start <= span.start
                 && span.end <= outer.end
-                && let Some(found) = res[expr]
+                && let Some(found) = res[nodes.as_written(expr)]
                 && best.is_none_or(|(len, ..)| outer.len() < len)
             {
                 best = Some((outer.len(), body, found));
@@ -1698,6 +1707,55 @@ mod source_tests {
         );
         assert_eq!(markdown("(add(lim"), "```canoa\nconst limit: int\n```");
         assert_eq!(markdown("print(rat"), "```canoa\nlet ratio: float\n```");
+    }
+
+    #[test]
+    fn a_value_that_takes_a_variant_keeps_its_own_target() {
+        let source = r#"type User = { name: string, tags: string[] }
+enum Css { hover(style: Css[]), width(value: int) }
+enum Part { from Words(text: string?), from Live(run: () => string), from Style(style: Css[]) }
+fn log(...parts: Part[]): int { return parts.length }
+fn now(): string { return "" }
+fn row(name: string): string { return name }
+export fn main() {
+  const user: User = { name: "Ada", tags: [] }
+  const maybe: string? = null
+  print(log(user.name, maybe, now, ...user.tags, ...user.tags.map(row), { "hover": { width: 1 } }))
+}
+"#;
+        let (snapshot, built) = build(source);
+        let file = main(&snapshot, &built);
+        assert!(built.diagnostics.is_empty(), "{:?}", built.diagnostics);
+        for (needle, head, declared) in [
+            ("log(us", "const user: User", "const "),
+            ("log(user.na", "User.name: string", "type User = { "),
+            (
+                ", may",
+                "const maybe: string?",
+                "User = { name: \"Ada\", tags: [] }\n  const ",
+            ),
+            (", no", "fn now(): string", "return parts.length }\nfn "),
+            (", ...us", "const user: User", "const "),
+            (
+                ", ...user.ta",
+                "User.tags: string[]",
+                "type User = { name: string, ",
+            ),
+            (
+                ".map(ro",
+                "fn row(name: string): string",
+                "return \"\" }\nfn ",
+            ),
+            ("{ \"hov", "Css.hover(style: Css[])", "enum Css { "),
+            ("{ wid", "Css.width(value: int)", "hover(style: Css[]), "),
+        ] {
+            let at = after(source, needle);
+            let hover = hover(&snapshot, &built, file, at).expect(needle).markdown;
+            assert_eq!(hover, format!("```canoa\n{head}\n```"), "{needle}");
+            let found = definition(&snapshot, &built, file, at);
+            assert_eq!(found.len(), 1, "{needle}");
+            assert_eq!(found[0].1.start, after(source, declared), "{needle}");
+        }
     }
 
     #[test]

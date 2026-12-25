@@ -111,6 +111,9 @@ fn subject(
     let standard = || Err(format!("`{text}` belongs to Canoa and cannot be renamed."));
     let alias = match &name {
         Name::Primitive(_) | Name::EnumMember(..) => return standard(),
+        Name::ForeignMember if text.starts_with('"') => {
+            return Err(format!("{text} is a text, and no variant has this name."));
+        }
         Name::ForeignMember => {
             return Err(format!(
                 "`{text}` belongs to a foreign module and cannot be renamed here."
@@ -959,5 +962,36 @@ fn work(): int { const size = 2; steps += size; return steps }
                 "{needle}"
             );
         }
+    }
+
+    #[test]
+    fn a_rename_of_a_variant_changes_its_quoted_entries() {
+        let main = r#"enum Attribute { id(value: string), from Named(name: string, value: string) }
+fn show(list: Attribute[]) { for (const one of list) { print(one is .id) } }
+export fn main() {
+  show({ "id": "a", "data-id": "b" })
+  show({ id: "c" })
+}
+"#;
+        let mut workspace = project(&[("src/main.cn", main)]);
+        let renamed = [
+            "enum Attribute { key(value: string), from Named(name: string, value: string) }",
+            "fn show(list: Attribute[]) { for (const one of list) { print(one is .key) } }",
+            r#"show({ "key": "a", "data-id": "b" })"#,
+            r#"show({ key: "c" })"#,
+        ];
+        for needle in ["{ id", r#"{ "id"#, "show({ id"] {
+            let changed = lines(&mut workspace, "src/main.cn", needle, "key");
+            assert_eq!(changed.unwrap(), renamed, "{needle}");
+        }
+        let changed = lines(&mut workspace, "src/main.cn", r#""data-id"#, "key");
+        let reason = r#""data-id" is a text, and no variant has this name."#;
+        assert_eq!(changed, Err(reason.to_owned()));
+        // The new name must not take an entry that was data.
+        let other = main.replace(r#", "data-id": "b" })"#, " })\n  show({ \"key\": \"b\" })");
+        workspace.set_text("src/main.cn", other.into());
+        let changed = lines(&mut workspace, "src/main.cn", "{ id", "key");
+        let reason = r#"`key` at `src/main.cn:5` would get another meaning."#;
+        assert_eq!(changed, Err(reason.to_owned()));
     }
 }

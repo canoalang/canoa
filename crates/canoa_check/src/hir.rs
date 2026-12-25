@@ -193,6 +193,9 @@ pub struct Body {
     /// The lambdas that stand for a named function used as a value, each with the function and the node that
     /// names it (`adapters.rs`).
     pub adapters: canoa_base::FxHashMap<ExprId, (crate::DefId, ExprId)>,
+    /// The nodes that no text writes: they make the variants that values take (`from_variants.rs`), and run no code
+    /// of the program.
+    pub made: FxHashSet<ExprId>,
 }
 
 impl FileHir {
@@ -217,6 +220,22 @@ impl FileHir {
 }
 
 impl Body {
+    /// The expression that the text writes where `expr` stands: the value that a variant takes, or the name of the
+    /// function for which a lambda stands.
+    pub fn as_written(&self, mut expr: ExprId) -> ExprId {
+        while self.made.contains(&expr) {
+            expr = match &self.exprs[expr] {
+                Expr::Match { on, .. } => *on,
+                Expr::Call { callee, args, .. } => match (&self.exprs[*callee], &args[..]) {
+                    (Expr::Member { receiver, .. }, _) => *receiver,
+                    (_, [Arg::Value(value)]) => *value,
+                    _ => break,
+                },
+                _ => break,
+            };
+        }
+        self.adapters.get(&expr).map_or(expr, |(_, callee)| *callee)
+    }
     pub fn postfix_input(&self, id: ExprId) -> Option<(ExprId, bool)> {
         match self.exprs[id] {
             Expr::Member {

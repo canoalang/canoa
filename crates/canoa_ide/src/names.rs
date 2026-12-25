@@ -200,16 +200,24 @@ pub(crate) fn names(snapshot: &Snapshot, built: &Built, file: &FileResult) -> Ve
     indexer.nodes();
     let (found, impls) = (indexer.found, indexer.impls);
     (hir.index.occurrences.iter())
-        .map(|occurrence| Entry {
-            span: occurrence.span,
-            role: if impls.contains(&occurrence.span) {
-                Role::Ref
-            } else {
-                occurrence.role
-            },
-            name: found
-                .get(&(occurrence.span, Slot::of(occurrence.role)))
-                .cloned(),
+        .map(|occurrence| {
+            let mut span = occurrence.span;
+            let name = found.get(&(span, Slot::of(occurrence.role))).cloned();
+            // The quotes around the name of a variant are no part of the name.
+            if matches!(name, Some(Name::Variant(..)))
+                && hir.text[span.start as usize..].starts_with('"')
+            {
+                span = Span::new(span.start + 1, span.end - 1);
+            }
+            Entry {
+                span,
+                role: if impls.contains(&occurrence.span) {
+                    Role::Ref
+                } else {
+                    occurrence.role
+                },
+                name,
+            }
         })
         .collect()
 }
@@ -632,6 +640,12 @@ impl Indexer<'_> {
             _ => None,
         }
     }
+    /// Whether the variant takes the entries whose quoted name is no variant: it has a field for that name.
+    fn takes_quoted(&self, def: DefId, variant: u32) -> bool {
+        matches!(&self.sigs.defs[&def].kind, DefKind::Enum { variants, .. }
+            if variants[variant as usize].fields.len() == 2)
+    }
+
     fn enum_of(&self, ty: canoa_check::TypeId) -> Option<DefId> {
         match type_tree(&self.file.types.types, ty) {
             Ty::Named(def, _) => Some(self.first(def)),
@@ -720,11 +734,17 @@ impl Indexer<'_> {
                     self.put(at_end(name), Slot::Member, meaning);
                 }
                 Expr::Variant(name) => {
+                    let meaning = meaning();
                     if self.text(span).starts_with('"') {
-                        // The quoted name of an entry is data, and no rename changes it.
-                        self.put(span, Slot::Member, Some(Name::ForeignMember));
+                        // The quoted name of an entry is that variant, or data that no rename changes.
+                        let meaning = match meaning {
+                            Some(Name::Variant(def, at)) if self.takes_quoted(def, at) => {
+                                Some(Name::ForeignMember)
+                            }
+                            meaning => meaning,
+                        };
+                        self.put(span, Slot::Member, meaning);
                     } else {
-                        let meaning = meaning();
                         self.put(at_end(hir.names.name(*name)), Slot::Member, meaning);
                     }
                 }

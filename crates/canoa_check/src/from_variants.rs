@@ -4,15 +4,15 @@
 //! The checker decides which variant takes a value; `written` then writes that variant into a copy of the HIR,
 //! as a person would write it: `"a"` becomes `.Words("a")`. So the facts, the lowering and the targets have one form.
 
-use canoa_base::{FxHashMap, IdVec, Span};
+use canoa_base::{FxHashMap, IdVec, Span, Symbol};
 
 use crate::diag::{diag, label};
 use crate::hir::field_span;
 use crate::resolve::{SigError, SigPlace};
 use crate::{
-    Arg, ArrayPart, Body, BodySpans, BodyTypes, DeclIndex, DeclPart, DefId, DefKind, Expr, ExprId,
-    FieldTy, FileHir, Lit, Local, LocalKind, Pat, RecordPart, ResolveInput, Signatures, Ty,
-    VariantTy, Written,
+    Arg, Arm, ArrayPart, BinOp, Body, BodySpans, BodyTypes, DeclIndex, DeclPart, DefId, DefKind,
+    Expr, ExprId, FieldTy, FileHir, Lit, Local, LocalKind, Pat, PatId, RecordPart, ResolveInput,
+    Signatures, TakenNull, Ty, TypeParamTy, VariantTy, Written,
 };
 
 /// What the form of an expression shows, and what its type shows. No two marked variants of an enum share one.
@@ -33,7 +33,7 @@ pub(crate) enum Kind {
 }
 
 impl Kind {
-    fn text(self, sigs: &Signatures) -> String {
+    pub(crate) fn text(self, sigs: &Signatures) -> String {
         match self {
             Kind::Null => "`null`".into(),
             Kind::Bool => "a `bool`".into(),
@@ -89,6 +89,29 @@ pub(crate) fn kinds(ty: &Ty, sigs: &Signatures) -> Vec<Kind> {
     vec![one]
 }
 
+/// What two payload fields both take, whatever the type arguments are: a kind, or the values of a type parameter.
+pub(crate) fn both_take(
+    a: &Ty,
+    b: &Ty,
+    parameters: &[TypeParamTy],
+    sigs: &Signatures,
+) -> Option<String> {
+    let others = kinds(b, sigs);
+    if let Some(kind) = kinds(a, sigs).iter().find(|kind| others.contains(kind)) {
+        return Some(kind.text(sigs));
+    }
+    let parameter = |ty: &Ty| match ty {
+        Ty::Param(at) => Some(*at),
+        Ty::Optional(inner) => match **inner {
+            Ty::Param(at) => Some(at),
+            _ => None,
+        },
+        _ => None,
+    };
+    let at = parameter(a).filter(|_| parameter(a) == parameter(b))?;
+    Some(format!("a `{}`", parameters[at as usize].name))
+}
+
 impl VariantTy {
     /// The one field of a marked variant that takes a value.
     pub(crate) fn taker(&self) -> Option<&FieldTy> {
@@ -115,30 +138,33 @@ pub(crate) fn validate(files: &[ResolveInput<'_>], sigs: &mut Signatures) {
                 file: input.file,
                 decl: DeclIndex(index as u32),
             };
-            if let Some(DefKind::Enum { raw, variants, .. }) =
+            if let Some(kind @ DefKind::Enum { variants, .. }) =
                 sigs.defs.get(&def).map(|sig| &sig.kind)
                 && variants.iter().any(|variant| variant.from)
             {
-                marks(def, raw.is_some(), variants, sigs, &mut found);
+                marks(def, kind, sigs, &mut found);
             }
         }
     }
     sigs.errors.extend(found);
 }
 
-fn marks(
-    def: DefId,
-    raw: bool,
-    variants: &[VariantTy],
-    sigs: &Signatures,
-    out: &mut Vec<SigError>,
-) {
-    let mut taken: Vec<(Kind, usize)> = Vec::new();
+fn marks(def: DefId, kind: &DefKind, sigs: &Signatures, out: &mut Vec<SigError>) {
+    let DefKind::Enum {
+        raw,
+        variants,
+        type_params,
+        ..
+    } = kind
+    else {
+        unreachable!("an enum with marks")
+    };
+    let mut taken: Vec<(&FieldTy, usize)> = Vec::new();
     let mut open: Option<usize> = None;
     for (index, variant) in variants.iter().enumerate().filter(|(_, v)| v.from) {
         let name = &variant.name;
         let mut first = None;
-        let message = if raw {
+        let message = if raw.is_some() {
             Some("An enum with raw values has no `from` variant.".to_string())
         } else if variant.open_entry().is_some() {
             first = open.replace(index);
@@ -147,18 +173,19 @@ fn marks(
                 format!("`{other}` and `{name}` both take the entries with a quoted name.")
             })
         } else if let Some(field) = variant.taker() {
-            let shown = kinds(&field.ty, sigs);
-            let clash = (shown.iter())
-                .find_map(|kind| Some((*kind, taken.iter().find(|(other, _)| other == kind)?.1)));
-            taken.extend(shown.iter().map(|&kind| (kind, index)));
-            if let Some((kind, other)) = clash {
+            let clash = taken.iter().find_map(|&(other, at)| {
+                Some((at, both_take(&field.ty, &other.ty, type_params, sigs)?))
+            });
+            taken.push((field, index));
+            if let Some((other, what)) = clash {
                 first = Some(other);
                 Some(format!(
-                    "`{}` and `{name}` both take {}. Remove one `from`; its variant is then written.",
+                    "`{}` and `{name}` both take {what}. Remove one `from`; its variant is then written.",
                     variants[other].name,
-                    kind.text(sigs)
                 ))
-            } else if shown.is_empty() && !matches!(field.ty, Ty::Param(_) | Ty::Error) {
+            } else if kinds(&field.ty, sigs).is_empty()
+                && !matches!(field.ty, Ty::Param(_) | Ty::Error)
+            {
                 Some(format!(
                     "`from {name}` takes no value that a program can write."
                 ))
@@ -219,17 +246,21 @@ pub(crate) fn written(
             };
             let record = spans.exprs[expr];
             let items = parts.into_iter().map(|part| {
-                let RecordPart::Field {
-                    name,
-                    value,
-                    quoted,
-                } = part
-                else {
-                    unreachable!("a spread in the entries is an error")
+                let (name, value, quoted) = match part {
+                    RecordPart::Field {
+                        name,
+                        value,
+                        quoted,
+                    } => (name, value, quoted),
+                    RecordPart::Spread(list) => return ArrayPart::Spread(list),
+                    RecordPart::Shorthand(_) => {
+                        unreachable!("the HIR builder gives a shorthand its name expression")
+                    }
                 };
                 let span = spans.exprs[value];
                 let key = field_span(&hir.index.occurrences, record, span);
-                if !quoted {
+                let declared = |name: &str| (variants(def, sigs).iter()).any(|v| &*v.name == name);
+                if !quoted || declared(hir.names.name(name)) {
                     return ArrayPart::Item(construct(body, spans, (span, key), name, vec![value]));
                 }
                 let text = Lit::Str(hir.names.name(name).into());
@@ -255,37 +286,101 @@ pub(crate) fn written(
             if let Some(adapter) = body.adapters.remove(&expr) {
                 body.adapters.insert(value, adapter);
             }
+            // `x`, or `x == null ? .None(null) : .Some(x)` when another variant takes `null`.
+            let null = taken.null.map(|null| match null {
+                TakenNull::Place => None,
+                TakenNull::Variant(at) => {
+                    let name = &variants(taken.owner, sigs)[at as usize].name;
+                    Some(hir.names.intern(name))
+                }
+            });
+            let names = (hir.names.intern("x"), hir.names.intern("map"));
             body.exprs[expr] = if taken.spread {
-                let item = hir.names.intern("x");
-                let local = body.locals.push(Local {
-                    name: item,
-                    kind: LocalKind::Param(Written::Plain),
-                });
-                spans.locals.push(start);
-                spans.local_keywords.push(None);
-                let param = body.pats.push(Pat::Bind(local));
-                spans.pats.push(start);
-                let item = node(body, spans, span, Expr::Name(item));
+                let (param, item) = binding(
+                    body,
+                    spans,
+                    start,
+                    names.0,
+                    LocalKind::Param(Written::Plain),
+                );
                 let lambda = Expr::Lambda {
                     params: vec![param],
                     param_types: vec![None],
                     result: None,
-                    body: construct(body, spans, (start, start), name, vec![item]),
+                    body: chosen(body, spans, (span, start), name, null, item),
                     is_async: false,
                 };
                 let lambda = node(body, spans, start, lambda);
                 let member = Expr::Member {
                     receiver: value,
-                    name: hir.names.intern("map"),
-                    optional: false,
+                    name: names.1,
+                    optional: taken.optional,
                 };
                 call(node(body, spans, start, member), vec![lambda])
+            } else if null.is_some() {
+                let (pat, item) = binding(body, spans, span, names.0, LocalKind::Bind);
+                let arm = Arm {
+                    pat,
+                    guard: None,
+                    body: chosen(body, spans, (span, start), name, null, item),
+                };
+                Expr::Match {
+                    on: value,
+                    arms: vec![arm],
+                }
             } else {
                 call(node(body, spans, start, Expr::Variant(name)), vec![value])
             };
+            body.made.insert(expr);
         }
     }
     Some(hir)
+}
+
+/// A new local with its pattern, and the name that reads it.
+fn binding(
+    body: &mut Body,
+    spans: &mut BodySpans,
+    at: Span,
+    name: Symbol,
+    kind: LocalKind,
+) -> (PatId, Expr) {
+    let local = body.locals.push(Local { name, kind });
+    spans.locals.push(at);
+    spans.local_keywords.push(None);
+    let pat = body.pats.push(Pat::Bind(local));
+    spans.pats.push(at);
+    (pat, Expr::Name(name))
+}
+
+/// `.name(item)`, after a test of `null` when something else takes it: `Some(None)` is the place itself.
+/// The item shows as the whole value, `span`; the nodes that no text writes stand at `at`.
+fn chosen(
+    body: &mut Body,
+    spans: &mut BodySpans,
+    (span, at): (Span, Span),
+    name: Symbol,
+    null: Option<Option<Symbol>>,
+    item: Expr,
+) -> ExprId {
+    let value = node(body, spans, span, item.clone());
+    let made = construct(body, spans, (at, at), name, vec![value]);
+    let Some(null) = null else {
+        return made;
+    };
+    let mut nothing = node(body, spans, at, Expr::Lit(Lit::Null));
+    if let Some(taker) = null {
+        nothing = construct(body, spans, (at, at), taker, vec![nothing]);
+    }
+    let item = node(body, spans, at, item);
+    let literal = node(body, spans, at, Expr::Lit(Lit::Null));
+    let cond = node(body, spans, at, Expr::Binary(BinOp::Eq, item, literal));
+    let choice = Expr::Cond {
+        cond,
+        then: nothing,
+        otherwise: made,
+    };
+    node(body, spans, at, choice)
 }
 
 fn node(body: &mut Body, spans: &mut BodySpans, span: Span, value: Expr) -> ExprId {
@@ -307,11 +402,13 @@ fn construct(
     body: &mut Body,
     spans: &mut BodySpans,
     (span, key): (Span, Span),
-    name: canoa_base::Symbol,
+    name: Symbol,
     args: Vec<ExprId>,
 ) -> ExprId {
     let callee = node(body, spans, key, Expr::Variant(name));
-    node(body, spans, span, call(callee, args))
+    let made = node(body, spans, span, call(callee, args));
+    body.made.insert(made);
+    made
 }
 
 /// The name that a person most likely wanted: the same letters in another case, or at most two letters away.

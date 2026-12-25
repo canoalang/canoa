@@ -577,7 +577,7 @@ impl BodyCheck<'_, '_> {
                 || matches!(self.table.values[*wanted_result], TypeData::Void)
                 || error(wanted_result)
                 || error(own_result));
-        if !fits {
+        if !fits && !(self.out.taken.contains_key(&id) && self.lambda_advice(id, own, target)) {
             let message = format!(
                 "Expected `{}`, found `{}`.",
                 self.shown(target),
