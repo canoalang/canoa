@@ -1,0 +1,53 @@
+// A part of an enum that moves out in a generic function, where the enum holds a value of `T` in place or behind a
+// reference. The enum is built in the function (`targets/swift.md`, 9.1).
+enum Maybe<T> { none, some(value: T) }
+enum Either<A, B> { left(a: A), right(b: B), both(a: A, b: B) }
+type Pair<T> = { x: T, y: Maybe<T> }
+fn open<T>(m: Maybe<T>, d: T): T {
+  const local = m
+  return match (local) { .some(v) => v, .none => d }
+}
+fn made<T>(x: T, d: T): T {
+  const local: Maybe<Maybe<T>> = .some(.some(x))
+  return match (local) { .some(.some(v)) => v, _ => d }
+}
+fn arr<T>(x: T): T[] {
+  const local: Maybe<T[]> = .some([x, x])
+  return match (local) { .some(v) => v, .none => [] }
+}
+fn pairOf<T>(x: T): Pair<T> {
+  const local: Either<Pair<T>, int> = .left({ x: x, y: .some(x) })
+  return match (local) { .left(p) => p, .right(_) => ({ x: x, y: .none }), .both(p, _) => p }
+}
+fn opt<T>(x: T): T? {
+  const local: Either<T?, T[]> = .both(x, [x])
+  return match (local) { .left(p) => p, .right(b) => b.at(0), .both(p, _) => p }
+}
+fn fnv<T>(x: T): T {
+  const local: Maybe<() => T> = .some(() => x)
+  return match (local) { .some(f) => f(), .none => x }
+}
+fn tup<T>(x: T): [T, int] {
+  const local: Maybe<[T, int]> = .some([x, 4])
+  return match (local) { .some(f) => f, .none => [x, 0] }
+}
+fn mp<T>(x: T): Map<string, T> {
+  const local: Maybe<Map<string, T>> = .some(Map([["k", x]]))
+  return match (local) { .some(f) => f, .none => Map([]) }
+}
+fn plain(): string[] {
+  const local: Maybe<string[]> = .some(["p"])
+  return match (local) { .some(v) => v, .none => [] }
+}
+export fn main() {
+  print(open(.some(3), 4))
+  print(open(.none, "d"))
+  print(made(["a"], ["b"]))
+  print(arr("s"))
+  print(pairOf(["l"]))
+  print(opt(5))
+  print(fnv("f"))
+  print(tup("t"))
+  print(mp(6).get("k"))
+  print(plain())
+}
