@@ -80,7 +80,9 @@ export async fn main() {
     .Pair(a, b) => print(run(a) + run(b)),
     .Empty => print("empty"),
   }
-  print(`${match (tried(true, l)) { .Ok(n) => n, .Err(e) => 0 }} ${match (tried(false, l)) { .Ok(n) => n, .Err(e) => 0 }}`)
+  const good = match (tried(true, l)) { .Ok(n) => n, .Err(e) => 0 }
+  const bad = match (tried(false, l)) { .Ok(n) => n, .Err(e) => 0 }
+  print(`${good} ${bad}`)
   print(match (wrapped(k)) { .Ok(f) => run(f), .Err(e) => 0 })
   const waited: Two = await lazy(l)
   print(run(waited))
