@@ -2406,7 +2406,7 @@ Standard output is `item 1 2 9`, standard error is `canoa: trap: bad input` (the
 2. `CnSup` holds the scope, `live` and the wait of `cnWaitAll`.
 3. `cnSpawn(start)` adds 1 to `live` and calls `async(start = CoroutineStart.DEFAULT)` in the scope. The body is in a `try`/`catch` of `Throwable`: a `CancellationException` passes on, a `VirtualMachineError` is a limit (`cnLimit`), and every other `Throwable` ends the task with its trap line (`cnTrapLine`). `runBlocking` queues the body, so it starts after the current task reaches its next suspension (ASY5).
 4. `cnFinish` stores the outcome, subtracts 1 from `live`, writes an unobserved trap (no waiter) to standard error after a flush and sets `CnState.unobserved`, wakes the waiters and wakes `cnWaitAll` when `live` is 0. In a test program an unobserved trap ends the test as `FAILED` (`../language/execution.md`, section 8.5).
-5. `cnAwait` and `cnAll` add their waiters first, wait for `done`, and raise the kept trap again as a `CnTrap` with the same line.
+5. `cnAwait` and `cnAll` add their waiters first, wait for `done`, and raise the kept trap again as a `CnTrap` with the same line. When native code cancels the coroutine of a wait, `cnDrop` takes it out of `waiters`, and `cnLost` writes a trap that no wait gets then (CD-execution-64).
 6. `cnRunAsync(body)` runs `runBlocking`, makes the scope `CoroutineScope(coroutineContext + SupervisorJob(coroutineContext[Job]))`, sets the flush hook, runs the body, then completes and joins the supervisor job.
 7. **The flush hook** (`../language/execution.md`, section 3.7; note 9). Inside `cnRunAsync`, `CnState.flushHook` is `{ launch { cnFlush() } }`. `cnPrint` calls it when its bytes go into an empty buffer and standard output is not a terminal. The `launch` queues the flush in the scope of `runBlocking`, so the buffer is empty before the isolate waits. The supervisor does not count the flush. A program that prints `a`, sleeps 1.5 s and prints `b`, with standard output into a pipe, gave `a` after 0.06 s and `b` after 1.56 s; with the hook set to `null`, both lines came after 1.56 s (kotlinc 2.4.10, kotlinx.coroutines 1.10.2).
 8. **The library case.** The native entry of each `public async fn` calls `cnLibEnter()` first. Under the start function the scope exists already, and the call returns at once. Without the start function, the first call makes the scope `CoroutineScope(SupervisorJob() + d)`, where `d` is the dispatcher of the caller, or `Dispatchers.Main` when the caller has none or runs on a `MainCoroutineDispatcher`; `Dispatchers.Main` queues, and `Dispatchers.Main.immediate` is never used (`../language/execution.md`, section 7.8). A `spawn` before any such call uses `Dispatchers.Main`: on Android that is the main thread, and on the JVM it needs a module that provides a main dispatcher (not verified here). A limit in a task of a library goes to the uncaught-exception handler of the thread and is thrown again (`cnLimit`; `../language/execution.md`, section 5.6).
@@ -2945,19 +2945,36 @@ fun <T> cnFinish(t: CnTask<T>, v: T?, line: String?) {
     t.line = line
     t.running = false
     CnSup.live -= 1
-    if (line != null && t.waiters == 0) {
-        if (CnState.testing) cnDie(CnTrap(line))
-        cnFlush()
-        cnErrLine(line)
-        CnState.unobserved = true
-    }
+    cnLost(t)
     t.done.complete(Unit)
     if (CnSup.live == 0) CnSup.idle?.complete(Unit)
 }
 
+/** Writes the trap of `t` when it has no waiter. The log then counts as one, so a trap is written one time. */
+fun cnLost(t: CnTask<*>) {
+    val line = t.line
+    if (line == null || t.waiters > 0) return
+    t.waiters = 1
+    if (CnState.testing) cnDie(CnTrap(line))
+    cnFlush()
+    cnErrLine(line)
+    CnState.unobserved = true
+}
+
+/** Takes a wait that native code cancelled out of the count of `t`. */
+fun cnDrop(t: CnTask<*>) {
+    t.waiters -= 1
+    cnLost(t)
+}
+
 suspend fun <T> cnAwait(t: CnTask<T>): T {
     t.waiters += 1
-    if (t.running) t.done.await()
+    try {
+        if (t.running) t.done.await()
+    } catch (e: CancellationException) {
+        cnDrop(t)
+        throw e
+    }
     val line = t.line
     if (line != null) throw CnTrap(line)
     return t.value as T
@@ -2965,8 +2982,13 @@ suspend fun <T> cnAwait(t: CnTask<T>): T {
 
 suspend fun <T> cnAll(ts: MutableList<CnTask<T>>): MutableList<T> {
     for (t in ts) t.waiters += 1
-    for (t in ts) {
-        if (t.running) t.done.await()
+    try {
+        for (t in ts) {
+            if (t.running) t.done.await()
+        }
+    } catch (e: CancellationException) {
+        for (t in ts) cnDrop(t)
+        throw e
     }
     for (t in ts) {
         val line = t.line

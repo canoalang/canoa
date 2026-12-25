@@ -1888,39 +1888,65 @@ pub fn cn_spawn<T: 'static>(body: impl std::future::Future<Output = T> + 'static
 }
 
 fn finish<T>(task: &CnTask<T>, r: Result<T, String>) {
-    let unobserved = match r {
-        Ok(v) => {
-            *task.0.outcome.borrow_mut() = CnOutcome::Value(v);
-            None
-        }
-        Err(line) => {
-            let out = if task.0.waiters.get() == 0 { Some(line.clone()) } else { None };
-            *task.0.outcome.borrow_mut() = CnOutcome::Trap(line);
-            out
-        }
+    *task.0.outcome.borrow_mut() = match r {
+        Ok(v) => CnOutcome::Value(v),
+        Err(line) => CnOutcome::Trap(line),
     };
     LIVE.with(|l| l.set(l.get() - 1));
-    if let Some(line) = unobserved {
-        cn_flush();
-        let mut bytes = line.into_bytes();
-        bytes.push(b'\n');
-        write_stderr(&bytes);
-        CN.with(|s| s.unobserved.set(true));
-    }
+    unobserved(task);
     task.0.done.notify_waiters();
     if LIVE.with(|l| l.get()) == 0 {
         ALL.with(|a| a.notify_waiters());
     }
 }
 
+/// Writes the trap of `task` when it has no waiter. The log then counts as one, so a trap is written one time.
+fn unobserved<T>(task: &CnTask<T>) {
+    let line = match &*task.0.outcome.borrow() {
+        CnOutcome::Trap(line) if task.0.waiters.get() == 0 => line.clone(),
+        _ => return,
+    };
+    task.0.waiters.set(1);
+    cn_flush();
+    let mut bytes = line.into_bytes();
+    bytes.push(b'\n');
+    write_stderr(&bytes);
+    CN.with(|s| s.unobserved.set(true));
+}
+
+/// One waiter of each task. Native code can drop the future of a wait: the waiters then leave the count. A wait that
+/// gets a trap forgets this value, so the trap stays observed.
+struct CnWait<'a, T>(&'a [CnTask<T>]);
+
+impl<'a, T> CnWait<'a, T> {
+    fn new(tasks: &'a [CnTask<T>]) -> Self {
+        for t in tasks {
+            t.0.waiters.set(t.0.waiters.get() + 1);
+        }
+        CnWait(tasks)
+    }
+}
+
+impl<T> Drop for CnWait<'_, T> {
+    fn drop(&mut self) {
+        for t in self.0 {
+            t.0.waiters.set(t.0.waiters.get() - 1);
+            unobserved(t);
+        }
+    }
+}
+
 /// `await t`: the clone is the one copy of the result (execution.md, section 7.4).
 pub async fn cn_await<T: Clone>(task: &CnTask<T>) -> T {
-    task.0.waiters.set(task.0.waiters.get() + 1);
+    let waiter = CnWait::new(std::slice::from_ref(task));
     loop {
         let wait = task.0.done.notified();
         match &*task.0.outcome.borrow() {
             CnOutcome::Value(v) => return v.clone(),
-            CnOutcome::Trap(line) => std::panic::panic_any(CnTrap { line: line.clone() }),
+            CnOutcome::Trap(line) => {
+                std::mem::forget(waiter);
+                std::panic::panic_any(CnTrap { line: line.clone() })
+            }
             CnOutcome::Running => {}
         }
         wait.await;
@@ -1929,9 +1955,7 @@ pub async fn cn_await<T: Clone>(task: &CnTask<T>) -> T {
 
 /// `await Task.all(ts)`.
 pub async fn cn_all<T: Clone>(tasks: &[CnTask<T>]) -> Vec<T> {
-    for t in tasks {
-        t.0.waiters.set(t.0.waiters.get() + 1);
-    }
+    let waiter = CnWait::new(tasks);
     for t in tasks {
         loop {
             let wait = t.0.done.notified();
@@ -1941,6 +1965,7 @@ pub async fn cn_all<T: Clone>(tasks: &[CnTask<T>]) -> Vec<T> {
             wait.await;
         }
     }
+    std::mem::forget(waiter);
     let mut out = Vec::with_capacity(tasks.len());
     for t in tasks {
         match &*t.0.outcome.borrow() {
@@ -1992,10 +2017,11 @@ pub fn cn_main_async(main: impl std::future::Future<Output = i32> + 'static) -> 
 | `live` | the thread-local `LIVE` |
 | `unobserved`, `under_main`, `testing` | fields of the thread-local state `CN` of the part `core` |
 | a task: `outcome`, `waiters` | `CnTaskData::outcome` (`RefCell<CnOutcome<T>>`), `CnTaskData::waiters` (`Cell<u32>`) |
+| a dropped wait (CD-execution-64) | `CnWait`, a local of `cn_await` and `cn_all`: `new` adds the waiters, and `drop` takes them out and calls `unobserved` |
 | wake the waiters | `Notify::notify_waiters()`. A waiter makes its `Notified` future before it reads the outcome, and tokio wakes a `Notified` that exists before the call, so no wake is lost |
 | `cn_wait_all` | waits on the leaked `Notify` `ALL` until `LIVE` is 0 |
 | the boundary of a task | `CnCatch`: `catch_unwind` around each `poll` of the body |
-| `testing` in `finish` | in a test program (`canoa test`) the runtime also holds the part `test`, and in `finish` the body of `if let Some(line) = unobserved { ... }` becomes the `else` branch of `if CN.with(\|s\| s.testing.get()) { cn_test_trap(line) } else { ... }` (execution.md, section 8.5); a program holds this line only in the conformance name space (section 12.1, rule 4; CD-rust-13) |
+| `testing` in `finish` | in a test program (`canoa test`) the runtime also holds the part `test`, and in `unobserved` the lines after `waiters.set(1)` become the `else` branch of `if CN.with(\|s\| s.testing.get()) { cn_test_trap(line) } else { ... }` (execution.md, section 8.5); a program holds this line only in the conformance name space (section 12.1, rule 4; CD-rust-13) |
 
 `CnTask<T>` is a handle: copies share one task (`Store(Share)` prints `t.clone()`). `await` clones the value, which is the one copy of execution.md, section 7.4 (note 12). `T: Clone` holds for every Rust type of section 4.
 

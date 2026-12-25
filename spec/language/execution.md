@@ -1107,7 +1107,7 @@ Output on every target: `[1, 4, 9]\n`, in argument order, although the tasks end
 
 ### 7.5 A task that traps
 
-A trap in a spawned task ends that task, and the task keeps the trap (ERR3, point 2). A task is **awaited** when an `await` of it, or a `Task.all` that holds it, has started and waits for it (ERR3, point 2). Nothing can stop such a wait in 0.1, so a wait that has started lasts until the task ends.
+A trap in a spawned task ends that task, and the task keeps the trap (ERR3, point 2). A task is **awaited** when an `await` of it, or a `Task.all` that holds it, has started and waits for it (ERR3, point 2). Nothing in Canoa can stop such a wait in 0.1, so a wait that has started lasts until the task ends; native code can drop one (section 7.8, CD-execution-64).
 
 When a spawned task ends with a trap, the supervisor runs these steps at that moment (C-14; ERR3, point 2).
 
@@ -1158,6 +1158,8 @@ Every target needs a supervisor in its runtime (ERR3, point 2). This section giv
 
 **Data.** For the isolate: `live`, the number of spawned tasks that have not ended; `unobserved`, a flag that is true after an unobserved trap; `under_main`, the flag of section 3.6, step 1; `testing`, true in a test program. For each task: `outcome`, one of "running", "value `v`" and "trap with the line `l`"; `waiters`, the number of waits that have started.
 
+**A dropped wait.** Nothing in Canoa ends a wait before its task ends (ASY4), but native code can: on Rust, `tokio::time::timeout` drops the future of a wait that is late, and on Kotlin, `withTimeoutOrNull` or the end of a scope of the host cancels its coroutine. A dropped wait leaves `waiters`. When no wait is left, a trap of the task is unobserved: step 3 of `finish` writes it when the task traps later. When the task had trapped before the drop (`Task.all` still waited for another task), the drop does that step. The trap of a task is written one time. A promise of TypeScript cannot be dropped, so its wait goes on and counts. (CD-execution-64)
+
 **`cn_spawn(start) -> Task<T>`**
 
 1. Make a task with the outcome "running" and 0 waiters.
@@ -1196,9 +1198,9 @@ What each target needs to meet the contract (CD-execution-39):
 | Target | Form |
 | --- | --- |
 | TypeScript | A task is a record of the promise and `waiters`. `cn_spawn` makes the promise with `Promise.resolve().then(start)`, so the body starts in a microtask (ASY5), and attaches its rejection handler at once, which runs `finish`, so the platform never reports the rejection as unhandled (ASY5). `cn_await` adds the waiter before it awaits the promise; the handler that `cn_spawn` attached runs before the continuation of any waiter, so step 3 of `finish` sees every waiter. A limit that rejects the promise is never stopped: under the start function on a server platform it ends the process; without the start function, and in a browser, the handler throws it again outside the task with `queueMicrotask` (section 5.6). The timer of section 3.8 keeps the process alive while an `async` `main` runs or a task is live (ASY6). |
-| Rust | `cn_spawn` calls `tokio::task::spawn_local` with a future of the runtime that polls the body inside `catch_unwind` and then runs `finish`. A task is an `Rc` of the outcome (a `RefCell`), `waiters` (a `Cell`) and a `tokio::sync::Notify`. Under the start function the tasks run on its `LocalRuntime`. In a library the host must run Canoa async functions that spawn inside a `LocalRuntime` or a `LocalSet` on the thread of the isolate; outside one, `spawn_local` panics, and that panic is a foreign exception. |
+| Rust | `cn_spawn` calls `tokio::task::spawn_local` with a future of the runtime that polls the body inside `catch_unwind` and then runs `finish`. A task is an `Rc` of the outcome (a `RefCell`), `waiters` (a `Cell`) and a `tokio::sync::Notify`. A wait holds a value whose `Drop` takes it out of `waiters` (CD-execution-64). Under the start function the tasks run on its `LocalRuntime`. In a library the host must run Canoa async functions that spawn inside a `LocalRuntime` or a `LocalSet` on the thread of the isolate; outside one, `spawn_local` panics, and that panic is a foreign exception. |
 | Swift | `cnSpawn` makes `Task { @MainActor in ... }` (ASY5) and keeps it in the set of live tasks of the runtime, which `cnMain` awaits (ASY6). The value of a task is kept in a `@MainActor` field of the runtime task object, so `T` need not be `Sendable`. A trap never reaches `finish`: it stops the process. |
-| Kotlin | `cnSpawn` calls `async` with `CoroutineStart.DEFAULT` in the supervisor scope (ASY5). Under the start function the scope is `CoroutineScope(coroutineContext + SupervisorJob(parent))` inside `runBlocking`, whose event loop always queues the body. In a library the scope has a `SupervisorJob` with no parent and the dispatcher of the caller; when that dispatcher is a `MainCoroutineDispatcher`, the runtime uses `Dispatchers.Main`, which queues, and never `Dispatchers.Main.immediate`, which would run the body in place. The body is wrapped in a `try`/`catch` of `Throwable` that passes a `CancellationException` on, handles a `VirtualMachineError` as a limit (section 5.6), and else runs `finish` with the trap. |
+| Kotlin | `cnSpawn` calls `async` with `CoroutineStart.DEFAULT` in the supervisor scope (ASY5). Under the start function the scope is `CoroutineScope(coroutineContext + SupervisorJob(parent))` inside `runBlocking`, whose event loop always queues the body. In a library the scope has a `SupervisorJob` with no parent and the dispatcher of the caller; when that dispatcher is a `MainCoroutineDispatcher`, the runtime uses `Dispatchers.Main`, which queues, and never `Dispatchers.Main.immediate`, which would run the body in place. The body is wrapped in a `try`/`catch` of `Throwable` that passes a `CancellationException` on, handles a `VirtualMachineError` as a limit (section 5.6), and else runs `finish` with the trap. A wait catches its `CancellationException`, leaves `waiters` and throws it again (CD-execution-64). |
 
 A prototype of this contract was built and run on the four targets (TypeScript on Bun 1.x, Rust with tokio 1.54.1 `LocalRuntime`, Swift 6 on Linux, Kotlin on the JVM with kotlinx.coroutines); its results are the results of section 9.
 
@@ -1586,5 +1588,6 @@ These rules are chapter decisions: the decisions do not fix them, and this chapt
 | CD-execution-61 | The native writes of standard output and of a trap line on each target; `EAGAIN` on TypeScript. | 3.7 |
 | CD-execution-62 | A top-level binding with a pattern is one cell, `cn_state_<first>`. Over a plain cell each name is a plain binding with its part; over a lazy cell a name holds no value of its own, and each use runs the table of the cell. | 4.1, 4.7 |
 | CD-execution-63 | Ratified (ERR3, point 3): a limit is never stopped: the limits of TypeScript (`cn_isLimit`) and Kotlin, and what a boundary does with them. | 5.6 |
+| CD-execution-64 | A wait that native code drops (a future of Rust, a cancelled coroutine of Kotlin) leaves `waiters`; when no wait is left, a trap of the task is unobserved, also one from before the drop. | 7.8 |
 
 **Points for the design lead.** None is open. The design lead has ruled on every point that this list held, and the sections above follow the rulings.
