@@ -74,6 +74,12 @@ export fn main() {
   loose("{\"id\":\"i\"}")
   loose("{\"id\":\"i\",\"name\":\"b\"}")
   print(made)
+  // A default runs one time, also when something after its object does not fit.
+  loose("{\"name\":\"a\"} x")
+  print(take<Loose?>("{\"name\":\"a\"} "))
+  print(take<Loose[]>("[{\"name\":\"a\"},{\"name\":\"b\",\"list\":[2]}]"))
+  print(take<Loose[]>("[{\"name\":\"a\"},{\"name\":1}]"))
+  print(made)
 
   wide("{\"a\":\"-9223372036854775808\",\"b\":\"18446744073709551615\",\"c\":-128,\"d\":0.1,\"e\":\"é\",\"f\":\"YWI=\"}")
   wide("{\"a\":12,\"b\":1e3,\"c\":127,\"d\":3,\"e\":\"\\u00e9\",\"f\":\"\"}")

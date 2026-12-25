@@ -10,7 +10,7 @@ export type Post = {
   id: int = 0, title: string = "", author: string = "", email: string = "", avatar: string = "", body: string = "",
   summary: string = "", slug: string = "", lang: string = "", theme: string = "", color: string = "", icon: string = "",
   link: string = "", image: string = "", caption: string = "", source: string = "", license: string = "",
-  place: string = "", country: string = "", city: string = "", street: string = "", quoted: Post?
+  place: string = "", country: string = "", city: string = "", street: string = "", tags: string[] = [], quoted: Post?
 }
 fn take<T extends Json>(text: string): Result<T, json.JsonError> { return json.decode<T>(text) }
 export fn levels(text: string, generic: bool): int {

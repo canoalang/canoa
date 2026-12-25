@@ -1,7 +1,9 @@
 //! The one-pass reader of `json.decode` for a type (targets/rust.md, section 6.4, rule 2). It reads the members in any
 //! order and gives `None` for all that is not usual; the reader of the IR decides then.
 use canoa_base::{FxHashMap, FxHashSet};
-use canoa_ir::{FieldDefault, LocalKind, LocalRepr, RecordField, StoreMark, TempPrefix, Use};
+use canoa_ir::{
+    Call, FieldDefault, LocalKind, LocalRepr, OpMark, RecordField, StoreMark, TempPrefix, Use,
+};
 
 use super::*;
 
@@ -185,10 +187,12 @@ struct Member<'a> {
 }
 
 enum Missing<'a> {
-    /// The other reader decides: an error, or a default that runs code of the program.
+    /// The other reader decides.
     GiveUp,
     Null,
     Value(&'a Expr),
+    /// The call of a default that runs code of the program. It must not run two times.
+    Run(Box<Expr>),
 }
 
 impl Body<'_> {
@@ -455,6 +459,8 @@ impl Body<'_> {
 
     /// What a missing field gives.
     fn missing<'b>(&self, holder: TypeId, field: &RecordField<'b>) -> Missing<'b> {
+        // The type of another default can hold a type parameter of the holder.
+        let known = matches!(self.ty(holder), Type::Named { args, .. } if args.is_empty());
         match field.default {
             Some(FieldDefault::Constant(value))
                 if matches!(value.kind, ExprKind::Lit(Lit::Null)) =>
@@ -462,8 +468,6 @@ impl Body<'_> {
                 Missing::Null
             }
             Some(FieldDefault::Constant(value)) => {
-                // The type of another constant can hold a type parameter of the holder.
-                let known = matches!(self.ty(holder), Type::Named { args, .. } if args.is_empty());
                 let simple = match &value.kind {
                     ExprKind::Lit(_) => true,
                     ExprKind::Array(parts) => known && parts.is_empty(),
@@ -476,6 +480,24 @@ impl Body<'_> {
                     Missing::GiveUp
                 }
             }
+            Some(FieldDefault::Hidden(default)) if known => Missing::Run(Box::new(Expr {
+                kind: ExprKind::call(Call {
+                    callee: Callee::Fn(*default),
+                    type_args: Vec::new(),
+                    args: Vec::new(),
+                    hidden: Vec::new(),
+                    mark: OpMark {
+                        proof: Proof::NoCheck,
+                        zero_test: false,
+                        non_negative: false,
+                        in_index: false,
+                    },
+                    fit_test: false,
+                    scratch: Default::default(),
+                }),
+                ty: field.ty,
+                origin: Origin::Made(Default::default()),
+            })),
             Some(FieldDefault::Hidden(_)) => Missing::GiveUp,
             None if matches!(self.ty(field.ty), Type::Optional(_)) => Missing::Null,
             None => Missing::GiveUp,
@@ -560,20 +582,28 @@ impl Body<'_> {
             line(w, "};");
         });
         line(w, "}");
-        for (index, member) in members.iter().enumerate() {
+        // After a default that runs, nothing may give up.
+        let runs = |member: &Member| matches!(member.default, Missing::Run(_));
+        let (last, before): (Vec<_>, Vec<_>) =
+            (members.iter().enumerate()).partition(|(_, member)| runs(member));
+        for (index, member) in before.into_iter().chain(last) {
             let local = format!("cn_t{}", first + index + 1);
-            match member.default {
-                Missing::GiveUp => line(w, &format!("let {local} = {local}?;")),
-                Missing::Null => line(w, &format!("let {local} = {local}.unwrap_or_default();")),
-                Missing::Value(value) => {
-                    line(
-                        w,
-                        &format!("let {local} = match {local} {{ {SOME}(cn_v) => cn_v, {NONE} => "),
-                    );
-                    self.expected(w, value, At::Any, Want::Owned, member.ty);
-                    w.text(" };");
+            let (value, open, close) = match &member.default {
+                Missing::GiveUp => {
+                    line(w, &format!("let {local} = {local}?;"));
+                    continue;
                 }
-            }
+                Missing::Null => {
+                    line(w, &format!("let {local} = {local}.unwrap_or_default();"));
+                    continue;
+                }
+                Missing::Value(value) => (*value, "", ""),
+                Missing::Run(call) => (&**call, "{ cn_p.whole()?; ", " }"),
+            };
+            let given = format!("{SOME}(cn_v) => cn_v, {NONE} => {open}");
+            line(w, &format!("let {local} = match {local} {{ {given}"));
+            self.expected(w, value, At::Any, Want::Owned, member.ty);
+            w.text(&format!("{close} }};"));
         }
     }
 

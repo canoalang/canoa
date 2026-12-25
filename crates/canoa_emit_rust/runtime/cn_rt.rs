@@ -3541,6 +3541,12 @@ impl<'a, const QUERY: bool> CnJsonDirect<'a, QUERY> {
         let found = self.peek().unwrap_or(b'&');
         (found == end).then(|| &rest[..length])
     }
+    /// Whether the object that ended here is the whole text: then no other part of it makes the reader give up, and a
+    /// default may run code of the program, because it runs one time.
+    pub fn whole(&mut self) -> Option<()> {
+        self.space();
+        (self.depth == 0 && self.at == self.text.len()).then_some(())
+    }
     /// The text of a field of a query that starts at `from` and has an escape: `+` is a space, and `%` stands before the
     /// two digits of a byte. `None` for a wrong escape, and for bytes that are no text.
     fn coded(&mut self, from: usize) -> Option<String> {

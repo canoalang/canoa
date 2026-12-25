@@ -147,7 +147,8 @@ fn a_const_is_read_in_place() {
     );
 }
 
-/// The one-pass reader leaves a missing member to the other reader when that is an error, or a default runs code.
+/// The one-pass reader leaves a missing member to the other reader when that is an error. A default that runs code comes
+/// last, and only when nothing can make this reader give up after it.
 #[test]
 fn a_text_is_decoded_in_one_pass() {
     let text = rust(
@@ -156,10 +157,13 @@ fn a_text_is_decoded_in_one_pass() {
     has(&text, "cn_rt::json_direct(cn_a0, cn_jsonq");
     has(&text, r#"if cn_p.usual("\"id\":") { cn_t1 ="#);
     has(&text, r#"if cn_p.usual(",\"size\":") { cn_t2 ="#);
-    has(&text, "let cn_t1 = cn_t1?;");
     has(&text, "::std::option::Option::None => 2i64 };");
     has(&text, "let cn_t3 = cn_t3?;");
-    has(&text, "let cn_t4 = cn_t4.unwrap_or_default();");
+    has(
+        &text,
+        "let cn_t4 = cn_t4.unwrap_or_default();\n    let cn_t1 = match cn_t1 {",
+    );
+    has(&text, "None => { cn_p.whole()?; cn_default_Item_id() } };");
     assert!(!text.contains("cn_p.shallow()"), "{text}");
     // A `public` field has another name in Rust, and the text has the name of the source.
     let text = rust(

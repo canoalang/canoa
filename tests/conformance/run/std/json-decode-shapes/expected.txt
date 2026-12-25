@@ -26,6 +26,11 @@ unknown variant "Blue" at $.color
 missing field at $.name
 {"id":"i","limit":5,"list":[],"color":"Green","name":"b"}
 4
+invalid JSON at $
+{"id":"s5","limit":5,"list":[],"color":"Green","name":"a"}
+[{"id":"s6","limit":5,"list":[],"color":"Green","name":"a"},{"id":"s7","limit":5,"list":[2],"color":"Green","name":"b"}]
+expected a string, found a number at $[1].name
+9
 {"a":"-9223372036854775808","b":"18446744073709551615","c":-128,"d":0.10000000149011612,"e":"é","f":"YWI="}
 {"a":"12","b":"1000","c":127,"d":3,"e":"é","f":""}
 invalid digits at $.a
