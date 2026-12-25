@@ -1,0 +1,5 @@
+main.cn:11:48  copy  param-stored  one T  x
+main.cn:17:49  copy  param-stored  one T  x
+main.cn:17:66  copy  param-stored  one T  y
+main.cn:20:10  copy  param-stored  one T  y
+4 copies: param-stored 4

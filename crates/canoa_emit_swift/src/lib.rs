@@ -1905,6 +1905,19 @@ impl<'a> File<'a> {
             })
     }
 
+    /// Whether a value of the type can hold a value of a type parameter in place. Swift 6.4 takes no getter of a
+    /// `consume` of such an enum (swift 9.1).
+    fn unknown_size(&self, ty: TypeId) -> bool {
+        match self.ty(ty) {
+            Type::Param(_) => true,
+            Type::Optional(inner) => self.unknown_size(*inner),
+            Type::Tuple(parts)
+            | Type::Named { args: parts, .. }
+            | Type::Shape { args: parts, .. } => parts.iter().any(|part| self.unknown_size(*part)),
+            _ => false,
+        }
+    }
+
     fn contains_parameter(&self, ty: TypeId, index: u32) -> bool {
         match self.ty(ty) {
             Type::Param(found) => *found == index,
@@ -3326,7 +3339,10 @@ impl<'a> Body<'a> {
                                     self.consuming.contains(&id)
                                         || self.taken.borrow().contains(&id)
                                 }
-                                Some(step) => matches!(step, canoa_ir::Step::Payload { .. }),
+                                Some(step) => {
+                                    matches!(step, canoa_ir::Step::Payload { .. })
+                                        && !self.file.unknown_size(self.locals[id].ty)
+                                }
                             } =>
                     {
                         let root = self.local(id);
