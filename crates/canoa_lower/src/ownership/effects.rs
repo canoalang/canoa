@@ -11,6 +11,14 @@ pub(crate) struct Effects {
     pub cells: FxHashSet<LocalId>,
 }
 
+fn holds_function(ir: &FileIr, ty: TypeId) -> bool {
+    match ir.types[ty] {
+        Type::Fn { .. } => true,
+        Type::Optional(inner) => holds_function(ir, inner),
+        _ => false,
+    }
+}
+
 impl Effects {
     pub fn wild() -> Self {
         Self {
@@ -118,7 +126,7 @@ impl Table {
             let mut grown = false;
             for (index, body) in &made {
                 let mut effects = table.own[*index].clone();
-                table.read_block(body, &mut effects);
+                table.read_block(ir, body, &mut FxHashMap::default(), &mut effects);
                 grown |= effects != table.own[*index];
                 table.own[*index] = effects;
             }
@@ -168,7 +176,38 @@ impl Table {
         }
     }
 
-    fn read_block(&self, block: &Block, effects: &mut Effects) {
+    /// Adds the effects of the function that an argument holds, and gives its captures. `functions` has the locals that
+    /// hold one: lowering puts a lambda written at a call into a temporary.
+    pub fn passed<'a>(
+        &self,
+        ir: &FileIr,
+        value: &'a Expr,
+        functions: &FxHashMap<LocalId, &'a Expr>,
+        effects: &mut Effects,
+    ) -> &'a [Expr] {
+        if !holds_function(ir, value.ty) {
+            return &[];
+        }
+        let source =
+            (value.whole_local()).map_or(Some(value), |local| functions.get(&local).copied());
+        match source.map(|source| &source.kind) {
+            Some(ExprKind::FnRef(item, captures)) => {
+                effects.join(self.call(*item));
+                return captures;
+            }
+            Some(ExprKind::Lit(Lit::Null)) => {}
+            _ => effects.wild = true,
+        }
+        &[]
+    }
+
+    fn read_block<'a>(
+        &self,
+        ir: &FileIr,
+        block: &'a Block,
+        functions: &mut FxHashMap<LocalId, &'a Expr>,
+        effects: &mut Effects,
+    ) {
         for statement in &block.stmts {
             let place = match &statement.kind {
                 StmtKind::Assign { place, .. } => Some(place),
@@ -190,21 +229,35 @@ impl Table {
             {
                 effects.writes.insert(*state);
             }
+            if let StmtKind::Let {
+                local,
+                init: Some(init),
+            } = &statement.kind
+                && let ExprKind::FnRef(..) = init.kind
+            {
+                functions.insert(*local, init);
+            }
             for value in crate::never::statement_values(statement) {
-                self.read_value(value, effects);
+                self.read_value(ir, value, functions, effects);
             }
             if let StmtKind::Match { arms, .. } = &statement.kind {
                 for guard in arms.iter().filter_map(|arm| arm.guard.as_ref()) {
-                    self.read_value(guard, effects);
+                    self.read_value(ir, guard, functions, effects);
                 }
             }
             for body in crate::never::child_blocks(statement) {
-                self.read_block(body, effects);
+                self.read_block(ir, body, functions, effects);
             }
         }
     }
 
-    fn read_value(&self, value: &Expr, effects: &mut Effects) {
+    fn read_value<'a>(
+        &self,
+        ir: &FileIr,
+        value: &'a Expr,
+        functions: &mut FxHashMap<LocalId, &'a Expr>,
+        effects: &mut Effects,
+    ) {
         match &value.kind {
             ExprKind::Use { place, .. } => {
                 if let Root::State(state) = place.root {
@@ -224,11 +277,9 @@ impl Table {
                                 effects.writes.insert(state);
                             }
                         }
-                        // A call of a prelude function may call it here.
+                        // The effects of the callee do not have what its function argument does.
                         Arg::Value(value) => {
-                            effects.wild |= matches!(value.kind, ExprKind::Use { .. })
-                                && matches!(call.callee, Callee::Intrinsic(key)
-                                    if info(key).params.iter().any(|param| param.called));
+                            self.passed(ir, value, functions, effects);
                         }
                     }
                 }
@@ -237,14 +288,14 @@ impl Table {
             ExprKind::Match { arms, .. } => {
                 for arm in arms {
                     if let ArmValue::Leave(body) = &arm.value {
-                        self.read_block(body, effects);
+                        self.read_block(ir, body, functions, effects);
                     }
                 }
             }
             _ => {}
         }
         for child in crate::never::children(value, true) {
-            self.read_value(child, effects);
+            self.read_value(ir, child, functions, effects);
         }
     }
 }

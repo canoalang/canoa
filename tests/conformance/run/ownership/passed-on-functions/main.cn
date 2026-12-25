@@ -1,0 +1,68 @@
+// A lambda that passes a function on may run it, so it may change what that function changes, and a call that reads the
+// variable and takes the lambda gets a copy.
+let items: string[] = ["a"]
+type Hold = { f: () => int }
+
+fn apply(xs: string[], f: () => int): int {
+  const before = xs.length
+  return before * 100 + f() * 10 + xs.length
+}
+fn hold(xs: string[], h: Hold): int { return apply(xs, h.f) }
+fn maybe(xs: string[], f: (() => int)?): int { return f == null ? xs.length : apply(xs, f) }
+fn push(): int {
+  items.push("push")
+  return 1
+}
+fn maker(): () => int { return () => push() }
+
+fn shared() {
+  const add = () => {
+    items.push("add")
+    return 1
+  }
+  print(apply(items, () => apply([], add)))
+  print(apply(items, () => apply([], () => push())))
+  print(apply(items, () => apply([], push)))
+  print(apply(items, () => apply([], maker())))
+  print(apply(items, () => maybe([], add)))
+  print(apply(items, () => hold([], { f: add })))
+  print(apply(items, () => [1, 2].map((n) => apply([], () => push() + n)).length))
+  print(apply(items, () => { const again = () => apply([], add); return again() }))
+  print(items)
+}
+
+fn local() {
+  let own = ["a"]
+  const add = () => {
+    own.push("add")
+    return 1
+  }
+  print(add())
+  print(apply(own, () => apply([], add)))
+  print(apply(own, () => apply([], () => {
+    own.push("inner")
+    return 1
+  })))
+  print(maybe(own, () => maybe([], add)))
+  print(own)
+}
+
+// The same calls get no copy when the functions change nothing or another variable, and null is no function.
+let calls = 0
+fn count(): int {
+  calls += 1
+  return 1
+}
+fn lent() {
+  print(apply(items, () => apply([], () => items.length)))
+  print(apply(items, () => [3, 1].toSorted((a, b) => a - b)[0]))
+  print(apply(items, () => apply([], () => apply([], count))))
+  print(apply(items, () => maybe([], null)))
+  print(maybe(items, null))
+}
+
+export fn main() {
+  shared()
+  local()
+  lent()
+}

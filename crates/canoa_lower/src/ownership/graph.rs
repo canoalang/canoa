@@ -1461,31 +1461,8 @@ impl<'a> Builder<'a, '_> {
 
     /// The effects of the function value in `value` when a call runs it.
     fn passed(&self, value: &Expr, effects: &mut Effects) {
-        if !self.holds_function(value.ty) {
-            return;
-        }
-        let source = match &value.kind {
-            ExprKind::Use { place, .. } if place.steps.is_empty() => match place.root {
-                Root::Local(local) => self.functions.get(&local).copied(),
-                Root::State(_) => None,
-            },
-            ExprKind::FnRef(..) => Some(value),
-            _ => None,
-        };
-        match source.map(|source| &source.kind) {
-            Some(ExprKind::FnRef(item, captures)) => {
-                effects.join(self.table.call(*item));
-                self.cells(captures, effects);
-            }
-            _ => effects.wild = true,
-        }
-    }
-    fn holds_function(&self, ty: TypeId) -> bool {
-        match self.ir.types[ty] {
-            Type::Fn { .. } => true,
-            Type::Optional(inner) => self.holds_function(inner),
-            _ => false,
-        }
+        let captures = (self.table).passed(self.ir, value, &self.functions, effects);
+        self.cells(captures, effects);
     }
     /// A function may change each cell that it gets.
     fn cells<'e>(&self, values: impl IntoIterator<Item = &'e Expr>, effects: &mut Effects) {
