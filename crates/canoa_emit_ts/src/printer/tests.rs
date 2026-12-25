@@ -81,6 +81,7 @@ fn file(module: &str, others: Vec<OtherItem>, imports: Vec<Import>, items: Vec<I
         items,
         copies: Vec::new(),
         copy_fns: Vec::new(),
+        proved_by_facts: Default::default(),
         warnings: Vec::new(),
         legal_for: Some(Target::Ts),
     }

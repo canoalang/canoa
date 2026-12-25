@@ -813,18 +813,12 @@ impl<'a> Graph<'a> {
         called.map(|&at| (CopyReason::SharedAcrossCall, at))
     }
 
-    /// Whether a use of the binding rests on a test of it, and a node ends such a proof while the binding is live.
+    /// Whether a node ends what a test proves for shared variables while the binding is live.
     pub fn proof_ends(&self, local: LocalId, declared: NodeId) -> bool {
-        let tested = |path: &Path| {
-            path.root == Root::Local(local)
-                && (path.segs.iter()).any(|seg| matches!(seg, Seg::Unwrap(true) | Seg::Payload(..)))
-        };
-        (self.mentions(Root::Local(local)).iter())
-            .any(|&at| self.nodes.get(at).reads.iter().any(tested))
-            && (self.range(local, declared).iter()).any(|live| {
-                let first = self.ending.partition_point(|&at| at < live.nodes.start);
-                (self.ending.get(first)).is_some_and(|at| live.nodes.contains(at))
-            })
+        (self.range(local, declared).iter()).any(|live| {
+            let first = self.ending.partition_point(|&at| at < live.nodes.start);
+            (self.ending.get(first)).is_some_and(|at| live.nodes.contains(at))
+        })
     }
 
     /// Why the entries of the map at `map` may change in place over `range`, with the node that changes them. A call

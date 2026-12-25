@@ -911,6 +911,12 @@ impl<'a> Proofs<'a> {
         }
         self.depth -= 1;
     }
+    /// Whether the use stands for a tested name of a shared variable that keeps its value by the facts.
+    fn by_facts(&self, path: Path, origin: Origin) -> bool {
+        let (Origin::Source(span) | Origin::Made(span) | Origin::Raw(span) | Origin::Host(span)) =
+            origin;
+        self.nodes[path].shared && self.ir.proved_by_facts.contains(&span)
+    }
     fn place(&mut self, place: &Place, origin: Origin, indices: bool) -> Path {
         if let Root::State(reference) = place.root
             && self.runs_code(reference)
@@ -920,6 +926,7 @@ impl<'a> Proofs<'a> {
         let mut path = self.root(place.root);
         let mut tracked = true;
         let mut ty = self.root_type(place.root);
+        let by_facts = self.by_facts(path, origin);
         for step in &place.steps {
             match step {
                 Step::Field(field) | Step::Elem(field) => {
@@ -928,7 +935,9 @@ impl<'a> Proofs<'a> {
                     }
                 }
                 Step::Payload { variant, field } => {
-                    self.require_variant(tracked.then_some(path), ty, *variant, origin);
+                    if !by_facts {
+                        self.require_variant(tracked.then_some(path), ty, *variant, origin);
+                    }
                     path = self.member(path, Part::Payload(*variant, *field));
                 }
                 Step::Index { index, .. } | Step::Entry { key: index } => {
@@ -937,10 +946,10 @@ impl<'a> Proofs<'a> {
                     }
                     tracked = false;
                 }
-                Step::Unwrap { proved: true } => {
+                Step::Unwrap { proved: true } if !by_facts => {
                     self.require_present(tracked.then_some(path), origin)
                 }
-                Step::Unwrap { proved: false } | Step::Cell => {}
+                Step::Unwrap { .. } | Step::Cell => {}
             }
             ty = self.ir.projected_type(ty, std::slice::from_ref(step));
         }
@@ -1283,7 +1292,14 @@ impl<'a> Proofs<'a> {
             }
             ExprKind::Unwrap { operand, proved } => {
                 self.expr(operand);
-                if *proved {
+                let by_facts = match &operand.kind {
+                    ExprKind::Use { place, .. } => {
+                        let root = self.root(place.root);
+                        self.by_facts(root, operand.origin)
+                    }
+                    _ => false,
+                };
+                if *proved && !by_facts {
                     let path = self.stable(operand);
                     self.require_present(path, expr.origin);
                 }

@@ -108,6 +108,7 @@ impl Module {
                 items: Vec::new(),
                 copies: Vec::new(),
                 copy_fns: Vec::new(),
+                proved_by_facts: Default::default(),
                 warnings: Vec::new(),
                 legal_for: Some(Target::Rust),
             },

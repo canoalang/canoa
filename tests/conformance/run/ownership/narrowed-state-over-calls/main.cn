@@ -63,6 +63,37 @@ fn kept() {
   }
 }
 
+// A second test, of the first name, ends no proof of the other name.
+fn again() {
+  const one = best
+  const other = one
+  if (other != null) {
+    if (one != null) {
+      step()
+    }
+    const count = other.count()
+    print(count)
+  }
+}
+
+// A list behind a shared variable: no copy, because `step` does not change it.
+fn list(rounds: int): int {
+  let held: int[]? = [1, 2, 3]
+  const clear = () => {
+    held = null
+  }
+  let sum = 0
+  for (const i of 0..<rounds) {
+    const now = held
+    if (now != null) {
+      step()
+      sum += now[i % now.length]
+    }
+  }
+  clear()
+  return sum + (held ?? []).length
+}
+
 export fn main() {
   show(1)
   loop()
@@ -71,4 +102,6 @@ export fn main() {
   marks.push(9)
   kept()
   print(best ?? "none")
+  again()
+  print(list(4))
 }

@@ -7,3 +7,5 @@ none
 ada { x: 1 } 2
 ada
 new
+3
+7

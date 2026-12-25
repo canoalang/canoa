@@ -264,6 +264,9 @@ pub struct FileIr {
     /// Every copy that step 5 left, with its reason (VAL9).
     pub copies: Vec<CopySite>,
     pub copy_fns: Vec<CopyFn>,
+    /// The spans of the uses of module state or of a shared variable that stand for a tested name, after a call that
+    /// ends the proof: by the facts of step 4, nothing changes the place between (V5).
+    pub proved_by_facts: FxHashSet<Span>,
     /// W1 and W2 of VAL13 and the lints and hints of VAL9 (TOOL2). Never an error.
     pub warnings: Vec<Diagnostic>,
     /// The target that `legalize` prepared this IR for; `None` after step 5.
