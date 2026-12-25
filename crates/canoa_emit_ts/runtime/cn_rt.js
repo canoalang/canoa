@@ -241,12 +241,22 @@ function cn_mul(a, b) {
 }
 /** NUM5 requires the entire decimal text. Normalize negative zero to the one integer zero. */
 export function cn_parseInt(text) {
-    if (cn_bun) {
-        // There a part of `split` is a view of the text: `charCodeAt` copies it first, and a regular expression does not.
-        const n = /^-?[0-9]+$/.test(text) ? Number(text) : NaN;
-        return Number.isSafeInteger(n) ? n + 0 : undefined;
-    }
     const length = text.length;
+    if (cn_bun) {
+        // There a part of `split` is a view of the text, which `charCodeAt` copies and `parseInt` reads in place. `parseInt`
+        // also takes white space, a `+` and a tail: the text is the number alone when its length is that of the digits.
+        const n = parseInt(text, 10);
+        if (!Number.isSafeInteger(n))
+            return undefined;
+        let digits = n < 0 ? 2 : 1;
+        for (let p = 10; p <= Math.abs(n); p *= 10)
+            digits++;
+        if (digits === length)
+            return n;
+        // With zeros in front: after a `1`, the value shows how many digits `parseInt` took. The scan decides a text with a `-`.
+        if (length <= 15 && n >= 0 && !Object.is(n, -0))
+            return parseInt("1" + text, 10) === 10 ** length + n ? n : undefined;
+    }
     const start = text.charCodeAt(0) === 45 ? 1 : 0;
     if (start === length)
         return undefined;
@@ -337,7 +347,12 @@ export function cn_start(keepAlive) {
     }
 }
 export function cn_args() {
-    return cn_underMain && !cn_testing && cn_process !== undefined ? cn_process.argv.slice(2).map((a) => a.toWellFormed()) : [];
+    if (!cn_underMain || cn_testing || cn_process === undefined)
+        return [];
+    const args = cn_process.argv.slice(2);
+    for (let i = 0; i < args.length; i++)
+        args[i] = args[i].toWellFormed();
+    return args;
 }
 export function cn_end(status) {
     if (status < 0 || status > 255)
@@ -706,7 +721,7 @@ export function cn_failTestEqual(actual, expected, line) {
 function cn_testTrap(error) {
     const test = cn_currentTest;
     if (test !== undefined)
-        cn_print("FAILED " + test.name + ": " + cn_line(error).replace(/^canoa: /, "").replaceAll("\n", "\\n") + " at " + test.file + ":" + test.line);
+        cn_print("FAILED " + test.name + ": " + cn_line(error).replace("canoa: ", "").replaceAll("\n", "\\n") + " at " + test.file + ":" + test.line);
     return cn_fail(error);
 }
 export async function cn_runTests(tests) {
