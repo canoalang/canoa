@@ -140,7 +140,7 @@ Lab L3, the first task of M5 (A3), confirms it or moves the server to the templa
 
 **Question.** How does Rust print an `async` lambda that captures a value? CD-rust-12 gives a nested `fn`, because a closure with no expected type cannot name the lifetime of its argument in its result. But a nested `fn` cannot hold a capture.
 
-**Proposal.** A closure with an expected type. `let cn_v: Rc<dyn for<'cn_a> Fn(&'cn_a str) -> CnFuture<'cn_a, R>> = Rc::new(move |a: &str| { let c = c.clone(); Box::pin(async move { f(a, &c).await }) });` takes the lifetimes from the written type, and each call owns its copy of the captures. The compiler prints this form for every `async` function value, with captures or not (`async/lambda`, `async/function-generic`).
+**Proposal.** A closure with an expected type. `let cn_v: Rc<dyn for<'cn_a> Fn(&'cn_a str) -> CnFuture<'cn_a, R>> = Rc::new(move |a: &str| { let c = c.clone(); Box::pin(async move { f(a, &c).await }) });` takes the lifetimes from the written type, and each call owns its copy of the captures. The compiler prints this form for every `async` function value with captures (`async/lambda`, `async/function-generic`). Without captures nothing has to live around the call, so the box holds its future alone (CD-rust-41), and a lambda that only hands on returns the future of its call with no box (CD-rust-40).
 
 ## O19 — The budget of the TypeScript stage on TypeScript 6.0
 

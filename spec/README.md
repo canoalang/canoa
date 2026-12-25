@@ -110,7 +110,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | [language/typescript-forms.md](language/typescript-forms.md#22-chapter-decisions) | `CD-tsforms-n` | 29 |
 | [language/diagnostics.md](language/diagnostics.md#12-chapter-decisions) | `CD-diagnostics-n` | 36 |
 | [targets/typescript.md](targets/typescript.md#20-index-of-the-chapter-decisions) | `CD-ts-n` | 61 |
-| [targets/rust.md](targets/rust.md#17-chapter-decisions) | `CD-rust-n` | 40 |
+| [targets/rust.md](targets/rust.md#17-chapter-decisions) | `CD-rust-n` | 41 |
 | [targets/swift.md](targets/swift.md#17-chapter-decisions) | `CD-swift-n` | 47 |
 | [targets/kotlin.md](targets/kotlin.md#17-index-of-the-chapter-decisions) | `CD-kotlin-n` | 43 |
 | [toolchain/architecture.md](toolchain/architecture.md#21-index-of-the-chapter-decisions) | `CD-architecture-n` | 69 |
@@ -119,7 +119,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | [toolchain/editors-and-lsp.md](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems) | `CD-editors-n` | 61 |
 | [toolchain/npm-and-vite.md](toolchain/npm-and-vite.md#14-chapter-decisions) | `CD-npm-n` | 48 |
 | [toolchain/testing.md](toolchain/testing.md#16-chapter-decisions) | `CD-testing-n` | 58 |
-| Total | | 995 |
+| Total | | 996 |
 
 ### language/tour.md
 
@@ -721,7 +721,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 ### targets/rust.md
 
-40 chapter decisions, `CD-rust-n`. Full rules: [targets/rust.md, "17. Chapter decisions"](targets/rust.md#17-chapter-decisions).
+41 chapter decisions, `CD-rust-n`. Full rules: [targets/rust.md, "17. Chapter decisions"](targets/rust.md#17-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -736,7 +736,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-rust-9 | 3.7, 5.10 | A test is `cn_test_<index>`, the made name `Test { index }` of `../toolchain/ir.md`, section 12.5; the test program is `<out>/cn_test.rs` with `pub fn cn_test_main` and `cn_rt::cn_test_run` |
 | CD-rust-10 | 6.4 | A type argument for a `Json` constraint that is or holds `i64` or `Bytes` is the error `json-type-argument` with the Rust target (TYP7). It holds one as an element, a key or a value, ... |
 | CD-rust-11 | 10.1 | The printer of the entry module reads `EmitOptions::uses_async` (ASY6) |
-| CD-rust-12 | 10.3 | A kept `async` function value is `Rc::new(cn_f<i>)` with a nested generic-lifetime `fn` that returns `cn_rt::CnFuture<'a, R>`; with no reference parameter the `fn` has no lifetime parameter and returns `cn_rt::CnFuture<'static, R>` |
+| CD-rust-12 | 10.3 | Withdrawn: the form is the closure with a written type of O18, because a nested `fn` cannot hold a capture |
 | CD-rust-13 | 10.2, 11.2 | In a test build, `finish` calls `cn_test_trap` for an unobserved trap, and the panic hook under `panic = "abort"` calls it for a trap; a program never holds these lines |
 | CD-rust-14 | 3.1 | A module file and a folder with the same name share one `mod`; a name of the type name space named like a child module is an error; a child module named like a ... |
 | CD-rust-15 | 5.7 | A lazy `const` holds `T` in `CnLazy<T>`, with no `Cell` or `RefCell` |
@@ -765,6 +765,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-rust-38 | 6.4 | The one-pass reader of a type also reads the query of a URL, for a package that asks for it |
 | CD-rust-39 | 6.4 | A default that calls a function runs in the one-pass reader when its object is the whole text |
 | CD-rust-40 | 10.3 | An `async` lambda that only awaits a call of one of its parameters returns the future of that call |
+| CD-rust-41 | 10.3 | The box of an `async` function value without captures holds the future of the call alone |
 
 ### targets/swift.md
 

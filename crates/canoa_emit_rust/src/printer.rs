@@ -4941,13 +4941,21 @@ impl<'a> Body<'a> {
                 if !is_async && captures.is_empty() && taken == params.len() {
                     return w.text(&format!("::std::rc::Rc::new({name}) as {ty}"));
                 }
-                if *is_async
-                    && captures.is_empty()
-                    && let Some(call) = self.handed_on(*item)
-                {
+                // Without captures nothing has to live around the future of the call, so it goes into the box as it is.
+                if *is_async && captures.is_empty() {
+                    let name_of = |index| match index < taken {
+                        true => format!("cn_a{index}"),
+                        false => "_".into(),
+                    };
                     let list: Vec<_> = (params.iter().enumerate())
-                        .map(|(index, ty)| format!("cn_a{index}: {}", self.type_text(*ty, true)))
+                        .map(|(index, ty)| {
+                            format!("{}: {}", name_of(index), self.type_text(*ty, true))
+                        })
                         .collect();
+                    let call = self.handed_on(*item).unwrap_or_else(|| {
+                        let args: Vec<_> = (0..taken).map(name_of).collect();
+                        format!("::std::boxed::Box::pin({name}({}))", args.join(", "))
+                    });
                     return w.text(&format!(
                         "{{ let cn_v: {ty} = ::std::rc::Rc::new(move |{}| {call}); cn_v }}",
                         list.join(", ")
