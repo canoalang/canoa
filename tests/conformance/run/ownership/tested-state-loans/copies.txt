@@ -1,0 +1,15 @@
+main.cn:29:10  copy  param-stored  one string  i.name
+main.cn:48:60  copy  cannot-move  a list of string  kept.tags
+main.cn:51:40  copy  boundary  one string  kept.next  [rust]
+main.cn:51:67  copy  boundary  one string  kept.next  [rust]
+main.cn:51:94  copy  boundary  one string  kept.next  [rust]
+main.cn:71:64  copy  boundary  a list of string  f.parts  [rust]
+main.cn:71:83  copy  cannot-move  a list of string  f.parts
+main.cn:73:33  copy  cannot-move  one string  v
+main.cn:73:36  copy  cannot-move  a list of string  ps
+main.cn:76:11  copy  cannot-move  one string  value
+main.cn:76:18  copy  cannot-move  a list of string  parts
+main.cn:96:16  copy  shared-across-call  one Item?  own
+main.cn:112:16  copy  shared-across-call  one Item?  item
+main.cn:114:13  copy  shared-across-call  one Form  form
+14 copies: cannot-move 6, param-stored 1, shared-across-call 3, boundary 4

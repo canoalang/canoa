@@ -1,0 +1,16 @@
+export let routes: string[] = ["/a", "/b"]
+export let hits: int[] = [0, 0]
+export const NAMES: string[] = ["n", "m"]
+export let started: string[] = first()
+export let order: string[] = []
+
+fn first(): string[] {
+  order.push("started")
+  return ["s"]
+}
+export fn find(list: string[], path: string): int { return list.findIndex((item) => item == path) ?? -1 }
+export fn both(a: int[], b: string[]): int { return a.length * 10 + b.length + hits.length }
+export fn add(list: string[]): int {
+  routes.push("/c")
+  return list.length
+}

@@ -1,0 +1,8 @@
+i 2 i["a"]1 [["a"]] [{ name: "i", tags: ["a"], next: "n" }] <i2> true ["a", "new"] ["a"] <n3> [n] true [n] 
+i 4 i["a"]3 4[["a"]] 
+t 7 <t5> [["p", "q"]] ["p", "q", "new"] t7["p", "q"] t10true
+k["m"]9 [["m"]] 10
+10o["z"]9[["z"]]2o["z"]true
+ii["a"] true
+2 t ["p", "q"] true
+none9

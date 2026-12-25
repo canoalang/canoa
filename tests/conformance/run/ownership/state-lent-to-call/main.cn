@@ -1,0 +1,150 @@
+// A function that changes nothing of a shared variable borrows it for the call; a function that may change any part of
+// it takes a copy.
+import { NAMES, add, both, find, hits, order, routes, started } from "./state"
+
+type Item = { id: int, name: string }
+type Store = { items: Item[], name: string, log: string[], last: Item? }
+
+let store: Store = { items: [{ id: 1, name: "one" }, { id: 2, name: "two" }], name: "s", log: [], last: null }
+let map: Map<string, Item> = Map([["k", { id: 7, name: "k" }]])
+let text = "text"
+let count = 0
+let maybe: Item? = null
+
+impl Item {
+  fn label(self): string { return `${self.id}${self.name}${store.items.length}` }
+  fn renamed(self): string {
+    store.name = "changed by a method"
+    store.items[0].name = "renamed"
+    return self.name
+  }
+}
+
+fn total(items: Item[]): int { return items.map((item) => item.id).reduce((a, b) => a + b, 0) + store.items.length + text.count() }
+fn otherPart(items: Item[]): string {
+  store.name = `${store.name}!`
+  store.log.push("part")
+  return `${items.length}${store.name}`
+}
+fn down(items: Item[], n: int): int {
+  if (n == 0) { return items.length }
+  return down(store.items, n - 1) + down(items, 0)
+}
+fn deep(items: Item[]): int { return indirect() + items.length }
+fn indirect(): int {
+  store.items = []
+  return 1
+}
+fn show<T extends Display>(value: T): string { return `<${value}>` }
+fn each<T>(values: T[], more: T): int { return [...values, more].length }
+fn two(items: Item[], names: string[], n: int): string { return `${items.length} ${names.length} ${n} ${count}` }
+fn next(): int {
+  count += 1
+  store.items.push({ id: count, name: "next" })
+  return count
+}
+fn call(items: Item[], work: (n: int) => int): int { return items.length * 10 + work(items.length) }
+fn name(item: Item?): string { return item?.name ?? "none" }
+fn write(items: Item[]) { print(items.length) }
+fn local(): string {
+  let own: string[][] = [["a"]]
+  let size = 0
+  const change = () => {
+    own.push(["b"])
+    size += 1
+  }
+  change()
+  const before = find(own[0], "a")
+  change()
+  const run = (list: string[]) => {
+    change()
+    return list.length + own.length
+  }
+  return `${before} ${both([size], own[1])} ${run(own[0])} ${each(own, ["z"])} ${own.length}`
+}
+fn change(&n: int, items: Item[]): int {
+  n += items.length
+  return n + items.length
+}
+fn grow(&all: Item[], items: Item[]): int {
+  all.push({ id: 0, name: "grown" })
+  return all.length * 10 + items.length
+}
+fn using<T>(items: T[], work: (n: int) => int): int { return items.length * 10 + work(items.length) }
+fn shared(): string {
+  let own: Item[] = [{ id: 1, name: "own" }]
+  let last: Item? = null
+  let words = ["w"]
+  let n = 0
+  const add = () => {
+    n += 1
+    own.push({ id: n, name: "added" })
+    last = own[0]
+    return n
+  }
+  add()
+  const reads = `${size(own)} ${given(last)} ${listed(last)} ${size(words)} ${last?.label() ?? ""} ${own[1].label()}`
+  const both = `${change(&n, own)} ${change(&n, store.items)} ${using(own, (k) => k + words.length)} ${n}`
+  const copies = `${using(own, (k) => k + add())} ${grow(&own, own)} ${two(own, words, add())} ${own.length}`
+  words.push(copies)
+  return `${reads} | ${both} | ${copies} | ${size(words)}`
+}
+fn size<T>(items: T[]): int { return items.length }
+async fn later(items: Item[]): int {
+  store.items.push({ id: 5, name: "later" })
+  return items.length
+}
+
+export async fn main() {
+  store.items[0].id += 0
+  map.set("l", { id: 8, name: "l" })
+  text = `${text}.`
+  maybe = { id: 3, name: "three" }
+  print(total(store.items))
+  print(otherPart(store.items))
+  print(down(store.items, 3))
+  print(`${show(store.items)} ${show(text)} ${show(maybe)} ${show(store.last)} ${show(map)}`)
+  print(each(store.items, store.items[0]))
+  print(two(store.items, NAMES, count) + two(store.items, store.log, store.items.length))
+  print(two(store.items, store.log, next()))
+  print(two(store.items, [text], [1, 2].map((n) => n + count).reduce((a, b) => a + b, 0)))
+  print(call(store.items, (n) => next() + n))
+  print(call(store.items, (n) => {
+    store.log.push("lambda")
+    return n
+  }))
+  print(name(maybe) + name(store.last) + name(map.get("k")) + name(store.items.at(1)))
+  print(store.items[1].label() + store.items[0].renamed() + store.items[0].label())
+  write(store.items)
+  if (total(store.items) > 2 && find(routes, "/b") == 1) { print(find(routes, routes[1])) }
+  print(add(routes) + find(routes, "/c"))
+  print(both(hits, started) + both(hits, order))
+  print(order)
+  while (both(hits, routes) < 30) { hits.push(find(routes, "/a")) }
+  print(hits)
+  print(local())
+  print(await later(store.items))
+  print(deep(store.items) + store.items.length)
+  print(`${given(names)} ${list(names)} ${given(maybe)} ${given(store.last)} ${listed(names)}`)
+  names = null
+  print(`${given(names)} ${list(names)}`)
+  print(shared())
+  let n = 1
+  print(`${change(&n, store.items)} ${change(&count, store.items)} ${grow(&store.items, store.items)}`)
+  print(`${using(store.items, (k) => k + n)} ${using(store.log, (k) => k + store.log.length)} ${using(store.log, readLog)}`)
+  print(`${using(store.log, writeLog)} ${using(store.log, (k) => writeLog(k))} ${store.log.length}`)
+}
+
+fn readLog(n: int): int { return n + store.log.length }
+fn writeLog(n: int): int {
+  store.log.push("written")
+  return n
+}
+
+let names: string[]? = ["a", "b"]
+fn given<T>(value: T?): bool { return value != null && total([]) >= 0 }
+fn list<T>(value: T[]?): int { return value?.length ?? -1 }
+fn listed<T>(value: T?): bool {
+  names = null
+  return value != null
+}

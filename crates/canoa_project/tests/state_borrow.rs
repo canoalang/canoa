@@ -1,5 +1,6 @@
 //! A part of a top-level `let` is read through the borrow of its cell when the statement runs no user code
-//! (rust.md, section 7.5, rule 2), and as a copy of the part otherwise (rule 1).
+//! (rust.md, section 7.5, rule 2) or gives it to a function that changes nothing of it (rule 7), and as a copy of
+//! the part otherwise (rule 1).
 use canoa_base::{Severity, Target};
 use canoa_project::{BuildOptions, EmitOptions, FactsMode, Files, Goal, Request, Workspace};
 
@@ -41,7 +42,7 @@ fn a_part_of_state_is_borrowed_only_where_no_user_code_runs() {
         "{text}"
     );
     assert!(
-        text.contains("count(&{ let cn_value = (*cn_view_store()).items.clone(); cn_value })"),
+        text.contains("{ let cn_value = count(&(*cn_view_store()).items); cn_value }"),
         "{text}"
     );
 }

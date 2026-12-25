@@ -1,0 +1,22 @@
+far.cn:8:17  copy  cannot-move  a list of string  held.xs
+main.cn:56:18  copy  shared-across-call  a list of string  items
+main.cn:56:33  copy  shared-across-call  a list of string  items
+main.cn:56:48  copy  shared-across-call  a list of string  items
+main.cn:56:68  copy  shared-across-call  a list of string  items
+main.cn:56:83  copy  shared-across-call  a list of string  items
+main.cn:56:98  copy  shared-across-call  a list of string  items
+main.cn:56:113  copy  shared-across-call  a list of string  items
+main.cn:56:131  copy  shared-across-call  a list of string  items
+main.cn:57:18  copy  shared-across-call  a list of string  items
+main.cn:57:44  copy  cannot-move  a list of string  items
+main.cn:64:31  copy  shared-across-call  a list of string  items
+main.cn:67:15  copy  shared-across-call  a list of string  items
+main.cn:67:28  copy  shared-across-call  a list of string  items
+main.cn:69:15  copy  shared-across-call  a list of string  items
+main.cn:70:18  copy  shared-across-call  a list of string  items
+main.cn:71:15  copy  shared-across-call  one string[]?  maybe
+main.cn:72:19  copy  cannot-move  a list of string  items
+main.cn:75:20  copy  shared-across-call  a list of string  held.xs
+main.cn:75:73  copy  shared-across-call  a list of string  held.xs
+main.cn:76:19  copy  shared-across-call  one Hold  held
+21 copies: cannot-move 3, shared-across-call 18

@@ -3308,7 +3308,9 @@ impl<'a> Body<'a> {
             || matches!(place.root, Root::State(item) if self.state_cell(item))
         {
             w.text("{ let cn_v = ");
-            let before = self.borrows.replace(runs_no_code(value, &mut None));
+            let mut state = None;
+            let mut one = |item| *state.get_or_insert(item) == item;
+            let before = self.borrows.replace(runs_no_code(value, &mut one));
             if let Some(op) = op {
                 let read = Expr {
                     kind: ExprKind::Use {
@@ -3529,36 +3531,40 @@ impl<'a> Body<'a> {
             && !self.views_state(place)
     }
 
-    /// The binding, when `e` reads its whole value where a view is enough: `size` of a map, or a lookup in it
-    /// (rule 2 of section 7.5).
-    fn viewed_state(&self, e: &Expr, want: Want) -> Option<ItemRef> {
-        match &e.kind {
-            ExprKind::Use {
-                place:
-                    Place {
-                        root: Root::State(item),
-                        steps,
-                    },
-                how: Use::Read,
-            } if steps.is_empty()
-                && matches!(want, Want::View | Want::AsStr)
-                && (self.borrows.get()
-                    || self
-                        .guard
-                        .get()
-                        .is_some_and(|(guarded, _)| guarded == *item))
-                && self.state_cell(*item)
-                && self.m.ir.classes[e.ty] != canoa_ir::TypeClass::Plain =>
-            {
-                Some(*item)
+    /// The borrow of a cell, when `e` reads its whole value where a view is enough: `size` of a map, or a lookup in it
+    /// (rule 2 of section 7.5). A binding of the module and a local that function values share have a cell.
+    fn viewed_cell(&self, e: &Expr, want: Want) -> Option<String> {
+        let ExprKind::Use {
+            place,
+            how: Use::Read,
+        } = &e.kind
+        else {
+            return None;
+        };
+        if !matches!(want, Want::View | Want::AsStr)
+            || self.m.ir.classes[e.ty] == canoa_ir::TypeClass::Plain
+        {
+            return None;
+        }
+        match (place.root, &place.steps[..]) {
+            (Root::State(item), []) if self.state_cell(item) => match self.guard.get() {
+                Some((guarded, local)) if guarded == item => Some(guard_name(local)),
+                _ => {
+                    (self.borrows.get()).then(|| format!("{}()", self.state_accessor(item, "view")))
+                }
+            },
+            (Root::Local(local), [canoa_ir::Step::Cell]) => {
+                (self.borrows.get()).then(|| format!("{}.borrow()", self.local_name(local)))
             }
             _ => None,
         }
     }
 
-    /// `e` reads a whole binding through `cn_get_<name>()`, or a part of it, which gives a copy of its own.
+    /// `e` reads a whole binding through `cn_get_<name>()`, a whole shared local through `var_get`, or a part of one of
+    /// them, which gives a copy of its own.
     fn state_copy(&self, e: &Expr) -> bool {
-        matches!(&e.kind, ExprKind::Use { place, .. } if self.copies_part(place))
+        matches!(&e.kind, ExprKind::Use { place, .. } if self.copies_part(place)
+            || matches!((place.root, &place.steps[..]), (Root::Local(_), [canoa_ir::Step::Cell])))
             || matches!(&e.kind, ExprKind::Use { place: Place { root: Root::State(item), steps }, .. }
             if steps.is_empty()
                 && self.state_cell(*item)
@@ -3566,22 +3572,10 @@ impl<'a> Body<'a> {
                 && self.guard.get().is_none_or(|(guarded, _)| guarded != *item))
     }
 
-    /// `viewed_state` for a local that function values share.
-    fn viewed_cell(&self, e: &Expr, want: Want) -> bool {
-        matches!(&e.kind, ExprKind::Use { place, how: Use::Read } if matches!(place.root, Root::Local(_))
-            && matches!(place.steps[..], [canoa_ir::Step::Cell]))
-            && matches!(want, Want::View | Want::AsStr)
-            && self.borrows.get()
-            && self.m.ir.classes[e.ty] != canoa_ir::TypeClass::Plain
-    }
-
-    /// A value that its context does not take: a binding gives the borrow of its cell, not a copy.
+    /// A value that its context does not take: a cell gives its borrow, not a copy.
     fn unowned(&self, w: &mut CodeWriter, e: &Expr, at: At) {
-        match self.viewed_state(e, Want::View) {
-            Some(item) => {
-                let view = self.state_accessor(item, "view");
-                w.mapped(e.origin, |w| w.text(&format!("{view}()")));
-            }
+        match self.viewed_cell(e, Want::View) {
+            Some(view) => w.mapped(e.origin, |w| w.text(&view)),
             None => self.expr(w, e, at, Want::Natural),
         }
     }
@@ -4641,23 +4635,8 @@ impl<'a> Body<'a> {
                     w.text(&format!("({text})"));
                 }
                 Some((text, _)) => w.text(&text),
-                None if self.viewed_cell(e, want) => {
-                    let ExprKind::Use { place, .. } = &e.kind else {
-                        unreachable!("a cell")
-                    };
-                    let root = Place {
-                        root: place.root,
-                        steps: Vec::new(),
-                    };
-                    w.text(&format!("(*{}.borrow())", self.place_mode(&root, false)));
-                }
-                None => match self.viewed_state(e, want) {
-                    Some(item) => w.text(&match self.guard.get() {
-                        Some((guarded, local)) if guarded == item => {
-                            format!("(*{})", guard_name(local))
-                        }
-                        _ => format!("(*{}())", self.state_accessor(item, "view")),
-                    }),
+                None => match self.viewed_cell(e, want) {
+                    Some(view) => w.text(&format!("(*{view})")),
                     None => self.form(w, e),
                 },
             }
@@ -5209,22 +5188,14 @@ impl<'a> Body<'a> {
                 w.text(" }");
             }
             ExprKind::Use { place, .. } => w.text(&self.place(place)),
-            ExprKind::Call(call) => match self.generic_result(call, e.ty) {
-                Some((inner, actual, optional)) => {
-                    let name = self.converted(inner);
-                    let value = self.reform(inner, actual, false, name);
-                    if !optional {
-                        w.text(&format!("{{ let {name} = "));
-                    }
-                    self.call(w, call, e.ty);
-                    w.text(&if optional {
-                        format!(".map(|{name}| {value})")
-                    } else {
-                        format!("; {value} }}")
-                    });
-                }
-                None => self.call(w, call, e.ty),
-            },
+            ExprKind::Call(call) if (0..call.args.len()).any(|index| self.lends(call, index)) => {
+                let ends = matches!(self.ty(e.ty), Type::Void | Type::Never);
+                // The block ends the borrow before other code of the statement runs.
+                w.text(if ends { "" } else { "{ let cn_value = " });
+                self.called(w, call, e.ty);
+                w.text(if ends { "" } else { "; cn_value }" });
+            }
+            ExprKind::Call(call) => self.called(w, call, e.ty),
             ExprKind::Unary { op, operand, .. } => {
                 if *op == UnOp::Neg && self.fixed(operand).is_some_and(Fixed::is_whole) {
                     return self.method_form(w, operand, "wrapping_neg", &[]);
@@ -5692,6 +5663,9 @@ impl<'a> Body<'a> {
         {
             return Some(("", format!("{}()", self.state_accessor(item, "get"))));
         }
+        if let Some(view) = self.viewed_cell(value, Want::View) {
+            return Some(("&*", view));
+        }
         let local = value.whole_local()?;
         (self.element_views.contains(&local)
             && matches!(
@@ -5699,6 +5673,48 @@ impl<'a> Body<'a> {
                 Type::String | Type::Bytes | Type::Array(_) | Type::Optional(_)
             ))
         .then(|| ("&*", self.local_name(local)))
+    }
+
+    /// Whether the call borrows the cell that the argument at `index` reads until it ends (section 7.5, rule 7). The
+    /// pass proved for `Use::Read` that neither the function nor a later argument changes anything of the cell.
+    fn lends(&self, call: &Call, index: usize) -> bool {
+        let Callee::Fn(item) = call.callee else {
+            return false;
+        };
+        let head = self.head(item);
+        self.m.ir.options.ownership
+            && !head.is_async
+            && (head.params.get(index)).is_some_and(|param| param.mode == ParamMode::Read)
+            && matches!(&call.args[index], Arg::Value(Expr {
+                kind: ExprKind::Use { place, how: Use::Read },
+                ty,
+                ..
+            }) if self.m.ir.classes[*ty] != canoa_ir::TypeClass::Plain
+                && match place.root {
+                    Root::State(item) => self.state_cell(item),
+                    Root::Local(_) => {
+                        matches!(place.steps.first(), Some(canoa_ir::Step::Cell))
+                    }
+                })
+    }
+
+    fn called(&self, w: &mut CodeWriter, call: &Call, ty: TypeId) {
+        match self.generic_result(call, ty) {
+            Some((inner, actual, optional)) => {
+                let name = self.converted(inner);
+                let value = self.reform(inner, actual, false, name);
+                if !optional {
+                    w.text(&format!("{{ let {name} = "));
+                }
+                self.call(w, call, ty);
+                w.text(&if optional {
+                    format!(".map(|{name}| {value})")
+                } else {
+                    format!("; {value} }}")
+                });
+            }
+            None => self.call(w, call, ty),
+        }
     }
 
     /// The declared and the actual type of a call's result whose functions take a `&T`, when the caller passes the
@@ -5953,12 +5969,13 @@ impl<'a> Body<'a> {
                     if head.method && !PRELUDE_METHODS.contains(&body_name(head).as_str()) {
                         match &call.args[0] {
                             Arg::Value(receiver) => {
-                                let want = if head.params[0].mode == ParamMode::Owned {
-                                    Want::Owned
+                                if head.params[0].mode == ParamMode::Owned {
+                                    self.expr(w, receiver, At::Operand, Want::Owned);
                                 } else {
-                                    Want::Natural
-                                };
-                                self.expr(w, receiver, At::Operand, want);
+                                    let before = self.borrows.replace(self.lends(call, 0));
+                                    self.unowned(w, receiver, At::Operand);
+                                    self.borrows.set(before);
+                                }
                             }
                             Arg::Mut(place, _) => w.text(&self.place_mode(place, true)),
                         }
@@ -6043,11 +6060,13 @@ impl<'a> Body<'a> {
                         Some(ParamMode::Owned | ParamMode::Mut) | None => Want::Owned,
                     };
                     let ty = head.locals[head.params[i].local].ty;
+                    let before = self.borrows.replace(self.lends(call, i));
                     if !call.type_args.is_empty() && contains_parameter(self.m.ir, ty) {
                         self.generic_argument(w, value, ty, &call.type_args, want);
                     } else {
                         self.expected(w, value, At::Any, want, ty);
                     }
+                    self.borrows.set(before);
                 }
                 w.text(")");
             }
@@ -7511,10 +7530,11 @@ fn may_borrow(stmt: &Stmt) -> bool {
         _ => false,
     };
     let mut state = None;
+    let mut one = |item| *state.get_or_insert(item) == item;
     scope
         && canoa_ir::walk::statement_values(stmt)
             .into_iter()
-            .all(|value| runs_no_code(value, &mut state))
+            .all(|value| runs_no_code(value, &mut one))
 }
 
 /// A literal or a local: reading it runs no code.
@@ -7522,8 +7542,8 @@ fn quiet(value: &Expr) -> bool {
     matches!(value.kind, ExprKind::Lit(_)) || value.whole_local().is_some()
 }
 
-/// Whether `value` runs no user code and reads no top-level binding other than `state`.
-fn runs_no_code(value: &Expr, state: &mut Option<ItemRef>) -> bool {
+/// Whether `value` runs no user code and `reads` accepts each top-level binding that it reads.
+fn runs_no_code(value: &Expr, reads: &mut dyn FnMut(ItemRef) -> bool) -> bool {
     let here = match &value.kind {
         ExprKind::Await(_)
         | ExprKind::Spawn(_)
@@ -7540,14 +7560,14 @@ fn runs_no_code(value: &Expr, state: &mut Option<ItemRef>) -> bool {
                 && call.args.iter().all(|arg| matches!(arg, Arg::Value(_)))
         }
         ExprKind::Use { place, .. } => match place.root {
-            Root::State(item) => *state.get_or_insert(item) == item,
+            Root::State(item) => reads(item),
             Root::Local(_) => true,
         },
         _ => true,
     };
     here && canoa_ir::walk::children(value, true)
         .into_iter()
-        .all(|child| runs_no_code(child, state))
+        .all(|child| runs_no_code(child, reads))
 }
 
 /// Whether `stmts` assign a local that they do not declare. A loop may move such a local when it assigns it

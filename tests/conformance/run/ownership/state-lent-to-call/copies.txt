@@ -1,0 +1,26 @@
+main.cn:19:12  copy  param-stored  one string  self.name
+main.cn:39:60  copy  param-stored  one T  more
+main.cn:47:39  copy  param-stored  one string  item?.name
+main.cn:63:51  copy  shared-across-call  a list of string  own[0]
+main.cn:63:67  copy  cannot-move  a list of string[]  own
+main.cn:82:12  copy  cannot-move  one Item  own[0]
+main.cn:88:27  copy  shared-across-call  a list of Item  own
+main.cn:88:64  copy  changes-while-viewed  a list of Item  own
+main.cn:88:76  copy  shared-across-call  a list of Item  own
+main.cn:89:14  copy  used-later  one string  copies
+main.cn:104:19  copy  shared-across-call  a list of Item  store.items
+main.cn:107:14  copy  cannot-move  a list of Item  store.items
+main.cn:109:13  copy  shared-across-call  a list of Item  store.items
+main.cn:109:26  copy  shared-across-call  a list of string  store.log
+main.cn:110:27  copy  cannot-move  one string  text
+main.cn:111:14  copy  shared-across-call  a list of Item  store.items
+main.cn:112:14  copy  shared-across-call  a list of Item  store.items
+main.cn:117:34  copy  shared-across-call  one Item  store.items[0]
+main.cn:120:13  copy  shared-across-call  a list of string  routes
+main.cn:126:21  copy  shared-across-call  a list of Item  store.items
+main.cn:127:14  copy  shared-across-call  a list of Item  store.items
+main.cn:128:87  copy  shared-across-call  one string[]?  names
+main.cn:133:89  copy  changes-while-viewed  a list of Item  store.items
+main.cn:135:18  copy  shared-across-call  a list of string  store.log
+main.cn:135:48  copy  shared-across-call  a list of string  store.log
+25 copies: used-later 1, cannot-move 4, changes-while-viewed 2, param-stored 3, shared-across-call 15
