@@ -1,0 +1,144 @@
+// Function values with fewer parameters in async functions, generic functions, lambdas, defaults, module state and
+// callbacks of the prelude (types 5.1, rule 3).
+type Todo = { title: string, tags: string[] }
+type Job = async (id: int, tries: int) => string
+type Box<T> = { items: T[], pick?: (a: T, b: T) => T }
+type Conf = { f: (a: int, b: int) => int = make(3) }
+
+const early = (a: string, b: int) => `${a}${b}`
+let hook: (a: string, b: int, c: bool) => string = early
+const table: ((a: int, b: int) => int)[] = [make(1), make(2)]
+
+fn make(by: int): (a: int) => int { return (a) => a * 10 + by }
+async fn load(id: int): string { return `load ${id}` }
+async fn job(f: Job): string { return await f(1, 2) }
+async fn passes(f: async (id: int) => string): string {
+  const g: Job = f
+  const a = spawn g(5, 6)
+  const b = await job(f)
+  return `${await a}, ${b}`
+}
+async fn names(f: async (t: Todo) => Todo, g: async (s: string) => string): string {
+  const h: async (t: Todo, n: int) => Todo = f
+  const i: async (s: string, t: Todo?) => string = g
+  const kept = await h({ title: "a", tags: [] }, 1)
+  const task = spawn i(kept.title, null)
+  return `${kept.title} ${await task} ${await i("z", kept)}`
+}
+async fn tick(f: async (n: int, last: bool) => void) { await f(1, false); await f(2, true) }
+
+fn title(t: Todo): string { return t.title + "." }
+fn show(f: (t: Todo, n: int) => string): string { return f({ title: "t", tags: ["x"] }, 1) }
+fn rename(f: (t: Todo) => Todo, t: Todo): Todo {
+  const g: (t: Todo, n: int) => Todo = f
+  let u = g(t, 1)
+  u.title += "!"
+  u.tags.push("new")
+  return u
+}
+fn last<T>(xs: T[], f: (a: T, b: T) => T, start: T): T {
+  let r = start
+  for (const x of xs) { r = f(x, r) }
+  return r
+}
+fn keep<T extends Comparable & Display>(xs: T[], start: T): string {
+  const same = (a: T) => a
+  const f: (a: T, b: T) => T = same
+  const text = (a: T) => `<${a}>`
+  const g: (a: T, b: T) => string = text
+  return `${last(xs, same, start)} ${last(xs, f, start)} ${g(start, start)}`
+}
+impl Box<T> {
+  fn first(self, other: (a: T) => T): T {
+    const f: (a: T, b: T) => T = self.pick ?? other
+    return last(self.items, f, self.items[0])
+  }
+}
+fn deep(f: (a: int) => int): (a: int) => int {
+  return (a) => {
+    const g: (a: int, b: int) => int = f
+    const h = (x: int) => {
+      let k: ((a: int, b: int, c: int) => int)? = null
+      if (x > 0) { k = g }
+      return k == null ? 0 : k(x, 1, 2)
+    }
+    return h(a) + g(a, 0)
+  }
+}
+fn like<T>(): (a: T) => T { return (a) => a }
+fn whole<T>(x: T, f: (a: T, b: T) => T = like()): T { return f(x, x) }
+type Part<T> = { x: T, f: (a: T, b: T) => T = like() }
+fn two<K, V extends Comparable>(k: K, v: V, f: (k: K) => V, g: (v: V) => K): V {
+  const h: (k: K, v: V) => V = f
+  const i: (v: V, k: K) => K = g
+  return h(i(v, k), v)
+}
+fn chosen(fs: ((n: int) => string)[], on: bool, k: int): string[] {
+  const a = [1].map(on ? fs[0] : match (k) { 0 => (n) => "z", 1 => fs[1], _ => trap("no") })
+  const b = [2].map(match (k) { 0 => on ? fs[0] : (n, i) => `${n + i}`, _ => (n: int) => "q" })
+  return a.concat(b)
+}
+fn void2(f: (a: int, b: int) => void) { f(1, 2) }
+fn fallback(f: (a: int, b: int) => int = make(4)): int { return f(1, 2) }
+fn numbers(f: (a: float) => float): float {
+  const g: (a: float, b: int) => float = f
+  return g(9.0, 1)
+}
+
+export async fn main() {
+  const late = async (id: int) => `late ${id}`
+  const jobs: Job[] = [load, late]
+  for (const f of jobs) { print(await f(7, 8)) }
+  print(await passes(late))
+  print(await passes(load))
+  const say = async (n: int) => { print(`tick ${n}`) }
+  await tick(say)
+  const same2 = async (t: Todo) => t
+  print(await names(same2, async (s) => s + s))
+
+  print(hook("a", 1, true))
+  const shout = (a: string) => a + "!"
+  hook = shout
+  print(hook("b", 2, false))
+  print(table.map((f) => f(1, 2)))
+
+  const name = title
+  print(show(name))
+  const t: Todo = { title: "one", tags: ["a"] }
+  const same = (t: Todo) => t
+  const u = rename(same, t)
+  print(`${t.title} ${t.tags.length} ${u.title} ${u.tags.length}`)
+
+  print(keep(["a", "b"], "c"))
+  print(keep([1, 2], 3))
+  const id = (s: string) => s + s
+  const box: Box<string> = { items: ["p", "q"] }
+  const full: Box<string> = { items: ["p", "q"], pick: id }
+  print(`${box.first(id)} ${full.first((s) => s)}`)
+  print(deep(make(5))(2))
+  print(fallback() + fallback(make(6)))
+  const conf: Conf = {}
+  print(conf.f(1, 1))
+  const part: Part<string> = { x: "x" }
+  print(`${whole(4)} ${whole("w")} ${part.f("y", part.x)} ${two("k", 3, (k) => 7, (v) => "m")}`)
+  const say2 = (a: int) => { print(`void ${a}`) }
+  void2(say2)
+  const root = Math.sqrt
+  print(numbers(root))
+
+  // Callbacks of the prelude.
+  const fs = [make(7), make(8)]
+  const xs = [1, 2, 3]
+  const on = xs.length > 2
+  print(xs.map(fs[0]))
+  print(xs.map(on ? fs[0] : fs[1]))
+  print(xs.map(on ? make(9) : (x, i) => x + i))
+  print(xs.map(fs[0]).map(make(1)))
+  const angle = (n: int) => `<${n}>`
+  const round = (n: int) => `(${n})`
+  print(`${chosen([angle, round], true, 0)} ${chosen([angle, round], false, 0)} ${chosen([angle, round], false, 1)}`)
+  const small = (x: int) => x < 3
+  print(xs.filter(small))
+  print(xs.reduce(small(1) ? (a: int, x: int) => a + x : (a: int, x: int) => a, 0))
+  print([3, 1, 2].toSorted((a, b) => a - b))
+}

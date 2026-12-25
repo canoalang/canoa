@@ -19,6 +19,7 @@ mod result;
 mod sorting;
 pub(crate) mod stringify;
 mod testing;
+mod wraps;
 
 use canoa_base::{FileId, FxHashMap, IdVec, Idx, Span, Symbol};
 use canoa_check as h;
@@ -257,6 +258,7 @@ pub(crate) fn lower(
         lambda_items,
         lambda_order,
         raw_from: Vec::new(),
+        wraps: Vec::new(),
         raw_from_base: 0,
         fn_bodies: FxHashMap::default(),
         format_fns: FxHashMap::default(),
@@ -767,6 +769,7 @@ pub(crate) fn lower(
             origin: i::Origin::Made(hir.index.items[*id]),
         });
     }
+    ctx.finish_wraps();
     ctx.finish_json();
     crate::cleanup::isolate_lambdas(&mut ctx.out);
     // The probe reads the liveness of the plain form, so both builds of TEST7 probe the same bindings.
@@ -1164,6 +1167,8 @@ struct Module<'a> {
     lambda_items: FxHashMap<(h::BodyId, h::ExprId), i::ItemId>,
     lambda_order: Vec<(h::BodyId, h::ExprId)>,
     raw_from: Vec<(h::DefId, i::Func, i::Origin)>,
+    /// The functions of the wraps of TYP6 (`wraps.rs`), in the order of their items.
+    wraps: Vec<wraps::Wrap>,
     raw_from_base: u32,
     /// The body of each function of the file, for the take-over fix (`owned.rs`).
     fn_bodies: FxHashMap<h::DefId, h::BodyId>,
@@ -3344,6 +3349,10 @@ impl<'a, 'b> Function<'a, 'b> {
     fn expr(&mut self, id: h::ExprId, out: &mut Vec<i::Stmt>, store: bool) -> i::Expr {
         if let Some(value) = self.chain_inputs.get(&id).cloned() {
             return if store { self.store(value) } else { value };
+        }
+        if self.wrapped(id) {
+            let value = self.own_value(id, out);
+            return self.wrap(value, id, out);
         }
         if self.typed.chains[id].is_some() {
             let ty = self.ctx.type_ids[self.typed.exprs[id].index()];

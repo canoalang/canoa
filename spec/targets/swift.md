@@ -341,13 +341,14 @@ Canoa has no optional of an optional: `(T?)?` is `T?` (TYP4). Swift has one. The
 
 ### 4.4 Function types and isolation
 
-A function type takes one of four forms. `A'` and `R'` are the forms of the parameter and result types.
+A function type takes one of five forms. `A'` and `R'` are the forms of the parameter and result types.
 
 | Place | Swift |
 | --- | --- |
 | a parameter that the body only calls (only-called, `Borrowing`) | `(A') -> R'` (not escaping, no isolation word) |
 | a parameter that the body keeps (stores, captures in a kept lambda, returns), and every function-typed parameter of a `public` function (its native entry and its body `cn_b_<name>`), of an `extern fn` and of a function type | `@escaping @MainActor (A') -> R'` |
 | a field, a local, an array element, a type argument, a result | `@MainActor (A') -> R'` |
+| an `&` parameter | `inout @MainActor (A') -> R'`, with no `@escaping`, which Swift refuses after `inout` |
 | an `async` function type | `@MainActor (A') async -> R'`, with `@escaping` as above |
 
 The mark `FnType::kept` chooses between the first two rows (`../toolchain/ir.md`, section 12.4); a `public` function, an `extern fn` and a function value always take a function-typed parameter as kept (TGT4, ASY3). So a function type that takes a function prints `@MainActor (@escaping @MainActor (Int) -> Int) -> Int`. A `@MainActor` function type is `Sendable` (Swift 6 makes a global-actor function type `@Sendable`; `../language/execution.md`, section 4.7), so a record that holds one stays `Sendable`. An only-called parameter has no isolation word, so a free function can take it and call it (the sample `largest`, section 15).

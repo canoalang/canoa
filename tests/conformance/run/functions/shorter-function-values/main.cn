@@ -1,0 +1,85 @@
+// A function value that is not a lambda, with fewer parameters than its place passes (types 5.1, rule 3).
+type Two = (a: int, b: int) => int
+type Row = { f: (a: int, b: int) => int, g?: (a: int, b: int) => int }
+type Held = { f: (a: int) => int }
+type Cell<T> = { f: (a: T, b: T) => T, x: T }
+enum Step { Go(f: (a: int, b: int) => int), Stop }
+
+let calls = 0
+const plus = (a: int) => a + 100
+
+fn inc(a: int): int { return a + 1 }
+fn run(f: (a: int, b: int) => int): int { return f(3, 4) }
+fn maybe(f?: (a: int, b: int) => int): int { return f == null ? -1 : f(3, 4) }
+fn both<T>(x: T, f: (a: T, b: T) => T): T { return f(x, x) }
+fn cell<T>(c: Cell<T>): T { return both(c.x, c.f) }
+fn made(by: int): (a: int) => int {
+  calls += 1
+  print(`made ${by}`)
+  return (a) => a + by
+}
+fn mark(s: string): int { print(`mark ${s}`); return 1 }
+fn order(a: int, f: (a: int, b: int) => int, b: int): int { return a + f(1, 2) + b }
+
+// A parameter, returned and passed on.
+fn longer(f: (a: int) => int): (a: int, b: int) => int { return f }
+fn passed(f: (a: int) => int): int { return run(f) + maybe(f) + run(longer(f)) }
+fn generic<T>(x: T, f: (a: T) => T): T { return both(x, f) }
+fn wide<T>(f: (a: T) => T): (a: T, b: int) => T { return f }
+fn none(f: () => int): int { return run(f) }
+
+fn choose(on: bool, f: (a: int) => int, g: (a: int) => int): int {
+  const a = on ? f : g
+  let b = f
+  if (!on) { b = g }
+  const c = match (on) { true => f, false => (a: int) => a * 7 }
+  return run(on ? f : g) * 1000000 + run(a) * 10000 + run(b) * 100 + run(c)
+}
+fn coalesce(f: ((a: int, b: int) => int)?, g: (a: int) => int): int { return run(f ?? g) + maybe(f ?? g) }
+fn arms(s: Step, g: (a: int) => int): int {
+  const f: (a: int, b: int) => int = match (s) { .Go(f) => f, .Stop => g }
+  return f(10, 20)
+}
+
+export fn main() {
+  const l = (a: int) => a + 5
+  const f: (a: int, b: int) => int = l
+  print(`${f(1, 2)} ${run(l)} ${maybe(l)} ${run(plus)} ${maybe(plus)}`)
+  let v = (a: int) => a + 6
+  const kept: Two = v
+  v = inc
+  print(`${kept(1, 2)} ${run(v)} ${maybe(v)}`)
+  print(`${passed(l)} ${none(() => 9)} ${choose(true, l, inc)} ${choose(false, l, inc)}`)
+  print(`${coalesce(null, l)} ${coalesce((a, b) => a * b, l)}`)
+
+  const held: Held = { f: l }
+  const row: Row = { f: held.f, g: held.f }
+  print(`${row.f(1, 1)} ${maybe(row.g)} ${run(held.f)}`)
+  const list = [l, inc]
+  let twos: Two[] = [l, list[1], (a, b) => a - b]
+  twos.push(list[0])
+  twos[1] = v
+  print(twos.map((f) => f(20, 10)))
+  let last: Two? = null
+  print(maybe(last))
+  last = list[1]
+  print(maybe(last))
+  print(`${arms(.Go(l), inc)} ${arms(.Stop, inc)}`)
+
+  // The value is evaluated one time, in its place.
+  const once: Two = made(30)
+  print(`${once(1, 0)} ${once(2, 0)} ${calls}`)
+  print(order(mark("a"), made(40), mark("b")))
+  print(run(calls > 100 ? made(1) : made(2)))
+
+  print(`${both(2, l)} ${generic(2, l)} ${generic("s", (s) => s + "!")} ${wide((s: string) => s + "?")("w", 1)}`)
+  print(`${cell({ f: l, x: 1 })}`)
+
+  // A variable that the function value shares.
+  let n = 0
+  const add = (a: int) => { n += a }
+  const more: (a: int, b: int) => void = add
+  more(3, 1)
+  more(4, 1)
+  print(n)
+}

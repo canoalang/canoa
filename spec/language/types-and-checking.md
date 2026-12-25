@@ -592,6 +592,8 @@ Where a value of type `A` is found and a type `B` is expected, the checker conve
 
 Rule 2 can follow rule 1, 3 or 4. Rule 3 can follow rule 4: `xs.forEach(show)` with `fn show<T extends Display>(x: T)` is legal, because section 10.6 pairs only the parameters of the generic function (section 6.4, step 4). No other two rules chain (TYP8). So an `int` where a `float?` is expected becomes a `float`, then a `float?`; and a function value with one parameter where `((a: int, b: int) => bool)?` is expected gets the second parameter, then becomes an optional. Rule 5 converts a foreign value to the expected Canoa type in one step, also to an optional type (`interop.md`, section 6.4). Rule 6 applies only to the operand of `try`. Rule 1 also applies to the receiver of a `float` method (section 3.7) and to an operand of an operator whose other operand is a `float` (section 6.6). The literals `null` and number literals are not converted: they take a type (section 5.2).
 
+Rule 3 reads only the found type and the expected type, never the form of the expression: a local, a parameter, a field, an element, a call, `x!`, and each branch of `? :`, `match` and the right operand of `??` with an expected type can be the value. A value of an optional type `F?` is not a function value, so `F?` does not fit `G?` where `G` has more parameters: test it first (`if (f != null)`), or write a lambda. (CD-types-84)
+
 Lowering writes rule 3 for a value that is not a lambda as a wrap, on every target (TYP6; `../toolchain/ir.md`, section 10.2.8).
 
 No other conversion exists (TYP8). In particular:
@@ -1929,4 +1931,5 @@ These rules are chapter decisions: the decisions do not fix them, and this chapt
 | CD-types-81 | A foreign argument whose parameter type holds a type parameter takes the type that the expected type of the call gives to the parameter; a type that only another argument gives does not count, because no Canoa type is written then. | 4.10, 6.4 |
 | CD-types-82 | `Map()` and `Set()` without type arguments are context forms, as `[]` is: they take their type from an optional `Map` or `Set`, from the payload of a variant and from a join. So `groups.get(k) ?? Map()` and `r.tags = Set()` with `tags?: Set<string>` need no type arguments. | 1.1, 5.2, 5.3 |
 | CD-types-83 | `never` has the capabilities `Equatable`, `Hashable`, `Comparable` and `Display`, and not `Json`: a `never[]` compares, sorts and prints as an empty array, and `never` can be a key type. | 10.2 |
+| CD-types-84 | The conversion to a function type with more parameters reads the types, not the form of the expression. A value of the type `F?` is not a function value: `F?` does not fit `G?` where `G` has more parameters, because no conversion exists inside a type. | 5.1 |
 

@@ -1,0 +1,36 @@
+// An `&` parameter of a function type: the call changes the variable, the field or the element of the caller (VAL6).
+type Op = (a: int) => int
+type Row = { f: Op, g: Op? }
+
+fn swap(&a: Op, &b: Op) {
+  const kept = a
+  a = b
+  b = kept
+}
+fn twice(&f: Op) {
+  const g = f
+  f = (a) => g(g(a))
+}
+fn clear(&f: Op?): bool {
+  const had = f != null
+  f = null
+  return had
+}
+fn put(&f: Op, by: int): int {
+  f = (a) => a - by
+  return f(0)
+}
+
+export fn main() {
+  let f: Op = (a) => a + 1
+  let g: Op = (a) => a * 3
+  swap(&f, &g)
+  print(`${f(5)} ${g(5)}`)
+  let row: Row = { f, g }
+  twice(&row.f)
+  let list = [f, g]
+  twice(&list[1])
+  print(`${row.f(5)} ${list[1](5)} ${f(5)}`)
+  print(`${clear(&row.g)} ${clear(&row.g)}`)
+  print(`${put(&f, 4)} ${f(5)}`)
+}

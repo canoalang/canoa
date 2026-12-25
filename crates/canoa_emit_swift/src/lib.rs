@@ -1795,7 +1795,11 @@ impl<'a> File<'a> {
                 format!(
                     "_ {}: {consuming}{}",
                     swift_name(&plain_name(&local.name)),
-                    self.parameter_type(local.ty)
+                    match p.mode {
+                        // `inout @escaping` is an error: an `inout` function always escapes.
+                        ParamMode::Mut => self.type_name(local.ty),
+                        _ => self.parameter_type(local.ty),
+                    }
                 )
             })
             .chain(

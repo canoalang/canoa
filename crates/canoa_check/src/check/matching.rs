@@ -385,7 +385,7 @@ impl BodyCheck<'_, '_> {
                     "This arm computes a value and drops it.",
                 );
             }
-            result = match self.table.join(result, value) {
+            result = match self.joined_choices(id, result, value, expected) {
                 Some(joined) => joined,
                 None if statement => self.table.put(TypeData::Void),
                 None => {

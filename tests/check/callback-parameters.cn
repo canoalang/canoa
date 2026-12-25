@@ -16,7 +16,9 @@ export fn main() {
   const result: Result<string, int> = .Ok("a")
   print(result.map(text)) //~ type-mismatch
   print([1].map(words.length == 1 ? (n) => "y" : (n) => 1)) //~ branch-types
-  print([1].map(words.length == 1 ? codec.write : (n) => "y")) //~ type-mismatch
+  print([1].map(words.length == 1 ? codec.write : (n) => "y"))
+  print(words.map(words.length == 1 ? codec.write : (n) => "y")) //~ type-mismatch
+  print([1].map(words.length == 1 ? codec.write : (n) => 1)) //~ branch-types
   print(words.filter(words.length == 1 ? codec.write : text)) //~ type-mismatch
   print([1].map(words.length == 1 ? codec.write : text))
 }

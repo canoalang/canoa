@@ -1,0 +1,80 @@
+// Function values with fewer parameters that come from native code, go to native code, or come from the prelude
+// (types 5.1, rule 3).
+type Pair = { k: string, f: (n: int, by: int) => string }
+
+extern fn half(n: int): int {
+  ts`Math.trunc(n / 2)`
+  rust`n / 2`
+  swift`n / 2`
+  kotlin`n / 2`
+}
+extern fn given(f: (a: int, b: string) => int): int {
+  ts`f(5, "b")`
+  rust`f(5, "b")`
+  swift`f(5, "b")`
+  kotlin`f(5, "b")`
+}
+extern fn back(work: async (n: u8) => u8): async (n: u8) => u8 {
+  ts`work`
+  rust`work.clone()`
+  swift`work`
+  kotlin`work`
+}
+
+public fn pass(f: (n: u8) => u8): (n: u8, by: u8) => u8 { return f }
+public fn opt(f?: (n: u8) => u8): ((n: u8, by: u8) => u8)? {
+  if (f == null) { return null }
+  return f
+}
+
+fn call(f: (a: int, b: int) => int): int { return f(9, 1) }
+fn by(a: float, f: (a: float, b: float, c: float) => float): float { return f(a, 2.0, 3.0) }
+fn texts<T extends Json & Display>(x: T, f: (x: T, n: int) => string): string { return f(x, 1) }
+fn shown<T extends Json & Display>(x: T): string {
+  const f = (x: T) => `[${x}]`
+  const g: (x: T, n: int) => string = f
+  return texts(x, f) + texts(x, g)
+}
+
+export async fn main() {
+  print(call(half))
+  const h = half
+  print(call(h))
+  const five = (a: int) => a * 5
+  print(given(five))
+  const next = back(async (n) => n + 1)
+  const more: async (n: u8, m: u8) => u8 = next
+  print(await more(1, 2))
+  const up = (n: u8) => n + 1
+  print(pass(up)(7, 1))
+  const o = opt(up)
+  print(o == null ? 0 : o(8, 1))
+
+  const root = Math.sqrt
+  const abs: (a: float) => float = Math.abs
+  print(by(-1.0, abs) + by(9.0, root) + by(4.0, Math.sqrt))
+  print(shown(3) + shown("x"))
+
+  // Callbacks that the prelude only calls.
+  const pair: Pair = { k: "k", f: (n, by) => `${n + by}` }
+  const m: Map<string, int> = Map([["a", 1], ["b", 2]])
+  const key = (k: int) => { print(k) }
+  m.forEach(key)
+  const words = ["bb", "a"]
+  const size = [(w: string) => w.count()]
+  print(words.toSorted().map(size[0]))
+  let sorted = ["ccc", "a", "bb"]
+  sorted.sortBy(size[0])
+  print(sorted)
+  const r: Result<int, string> = .Ok(2)
+  print(match (r.map([five][0])) { .Ok(n) => n, .Err(e) => 0 })
+  print([1, 2].map(pair.f))
+  const count = () => 1
+  print([4, 5].map(count))
+  print([4, 5].some([() => true][0]))
+}
+
+test "a function value in a test" {
+  const f = (a: int) => a
+  assertEqual(call(f), 9)
+}

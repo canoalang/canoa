@@ -102,6 +102,12 @@ impl BodyCheck<'_, '_> {
                 })))
         });
         let ty = self.expr(operand, expected);
+        // A callback of the prelude leaves the result of its type open: the function that arrives gives it.
+        let own = self.out.uncoerced[operand];
+        if expected.is_some_and(|want| self.leaves_result_open(own, want)) {
+            self.out.exprs[operand] = own;
+            return own;
+        }
         match &self.table.values[ty] {
             TypeData::Named(def, arguments)
                 if self.sigs.prelude_task == Some(*def) && !self.is_async_call(operand) =>
