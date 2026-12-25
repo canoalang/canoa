@@ -1101,6 +1101,7 @@ impl<'a> Checker<'a> {
             diagnostics: self.diagnostics,
             adapted: None,
         };
+        keep_used_types(&mut result, error);
         result.diagnostics.extend(crate::warnings::module(
             self.file, self.hir, self.sigs, &result,
         ));
@@ -1110,6 +1111,77 @@ impl<'a> Checker<'a> {
         result
     }
 }
+
+/// Drops the types other than `error` that no node names, such as a shape with an unknown part from the first walk of an argument.
+/// The order of the other types stays, so a type comes after its parts.
+fn keep_used_types(types: &mut FileTypes, error: TypeId) {
+    let mut used = vec![false; types.types.len()];
+    used[error.index()] = true;
+    each_type(types, |id| used[id.index()] = true);
+    for index in (0..used.len()).rev() {
+        if used[index] {
+            each_part(&mut types.types[TypeId::new(index)], |part| {
+                used[part.index()] = true;
+            });
+        }
+    }
+    let mut ids = vec![TypeId::new(0); used.len()];
+    let mut kept = IdVec::new();
+    for (index, data) in types.types.iter_mut().enumerate() {
+        if used[index] {
+            each_part(data, |part| *part = ids[part.index()]);
+            ids[index] = kept.push(std::mem::replace(data, TypeData::Error));
+        }
+    }
+    types.types = kept;
+    each_type(types, |id| *id = ids[id.index()]);
+}
+
+/// Every type that a node of the file names.
+fn each_type(types: &mut FileTypes, mut visit: impl FnMut(&mut TypeId)) {
+    types.items.iter_mut().for_each(&mut visit);
+    for body in types.bodies.iter_mut() {
+        body.exprs.iter_mut().for_each(&mut visit);
+        body.uncoerced.iter_mut().for_each(&mut visit);
+        body.pats.iter_mut().for_each(&mut visit);
+        body.locals.iter_mut().for_each(&mut visit);
+        body.match_subjects.values_mut().for_each(&mut visit);
+        body.type_args.values_mut().flatten().for_each(&mut visit);
+        let chains = body.chains.iter_mut().flatten();
+        chains.for_each(|chain| visit(&mut chain.inner));
+    }
+}
+
+fn each_part(data: &mut TypeData, mut visit: impl FnMut(&mut TypeId)) {
+    match data {
+        TypeData::Optional(part) | TypeData::Array(part) | TypeData::Set(part) => visit(part),
+        TypeData::Map(key, value) => {
+            visit(key);
+            visit(value);
+        }
+        TypeData::Tuple(parts) | TypeData::Named(_, parts) => parts.iter_mut().for_each(visit),
+        TypeData::Shape(fields) => fields.iter_mut().for_each(|(_, part)| visit(part)),
+        TypeData::Fn { params, result, .. } => {
+            params.iter_mut().for_each(&mut visit);
+            visit(result);
+        }
+        TypeData::Error
+        | TypeData::Never
+        | TypeData::Void
+        | TypeData::Bool
+        | TypeData::Int
+        | TypeData::Float
+        | TypeData::Fixed(_)
+        | TypeData::Char
+        | TypeData::String
+        | TypeData::Bytes
+        | TypeData::TextWriter
+        | TypeData::Range
+        | TypeData::Param(_)
+        | TypeData::Foreign => {}
+    }
+}
+
 fn empty_body(body: &Body, error: TypeId) -> BodyTypes {
     let count = body.exprs.len();
     let mut blocks = IdVec::new();

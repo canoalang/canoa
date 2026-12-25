@@ -265,3 +265,20 @@ fn a_compound_field_reads_its_element_once_and_the_last_arm_has_no_test() {
     assert!(!apply.contains("\"Skip\""), "{apply}");
     assert_eq!(both.matches("cn_indexTrap()").count(), 2, "{both}");
 }
+
+/// The checker walks the lambda of an argument once before it knows the type parameters. No shape that only this
+/// walk gives reaches the output: an unused `cn_copy_<n>` of Kotlin named `Unit` for the unknown type.
+#[test]
+fn a_shape_of_an_unknown_type_has_no_copy_function() {
+    let source = "type Step<T> = { f: (v: T) => T, x: T }\n\
+         fn run<T>(c: Step<T>): T { return c.f(c.x) }\n\
+         export fn main() { print(run({ x: 2, f: (a) => a + run({ x: a, f: (b) => b * b }) })) }\n";
+    let built = build(
+        Target::Kotlin,
+        EmitOptions::default(),
+        &[("src/main.cn", source)],
+    );
+    for file in &built.outputs {
+        assert!(!file.text.contains("<Unit"), "{}", file.text);
+    }
+}

@@ -54,6 +54,9 @@ impl<I: Idx, T> IdVec<I, T> {
     pub fn is_empty(&self) -> bool {
         self.items.is_empty()
     }
+    pub fn iter_mut(&mut self) -> std::slice::IterMut<'_, T> {
+        self.items.iter_mut()
+    }
     pub fn iter(&self) -> impl Iterator<Item = (I, &T)> {
         self.items
             .iter()
