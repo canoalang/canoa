@@ -1,5 +1,3 @@
 main.cn:69:14  copy  cannot-move  one string[]?  m
-main.cn:69:27  copy  cannot-move  a list of string  KEY2
-main.cn:73:20  copy  cannot-move  a list of string  LATER
 main.cn:73:27  copy  shared-across-call  a list of string  lateState
-4 copies: cannot-move 3, shared-across-call 1
+2 copies: cannot-move 1, shared-across-call 1
