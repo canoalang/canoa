@@ -1,0 +1,7 @@
+export const WORDS: string[] = "x,y".split(",")
+export const LIMIT = 3
+export let hits: string[] = []
+export const [LEFT, RIGHT]: [string, int[]] = ["l", [1]]
+export fn size(): int { return WORDS.length }
+export type Kind = { a: int }
+export const PAIR: [int, string] = [1, "p"]

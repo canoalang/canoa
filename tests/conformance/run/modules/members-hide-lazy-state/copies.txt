@@ -1,0 +1,17 @@
+lib.cn:4:15  copy  cannot-move  one string  LEFT
+lib.cn:4:21  copy  cannot-move  a list of int  RIGHT
+main.cn:7:13  copy  cannot-move  a list of string  TWO
+main.cn:22:93  copy  cannot-move  one string  LEFT
+main.cn:24:86  copy  cannot-move  one string  LEFT
+main.cn:26:45  copy  cannot-move  a list of string  NAMES
+main.cn:26:94  copy  cannot-move  a list of string  lazy
+main.cn:28:73  copy  cannot-move  one string  t
+main.cn:30:31  copy  cannot-move  a list of string  NAMES
+main.cn:31:45  copy  cannot-move  a list of string  TWO
+main.cn:31:51  copy  cannot-move  a list of string  Held.NAMES
+more.cn:6:51  copy  cannot-move  a list of string  user_names
+more.cn:14:131  copy  cannot-move  one string  t
+more.cn:18:52  copy  cannot-move  a list of string  user_names
+more.cn:18:71  copy  cannot-move  a list of string  Item.user_names
+more.cn:18:95  copy  cannot-move  a list of string  Other.make_all
+16 copies: cannot-move 16

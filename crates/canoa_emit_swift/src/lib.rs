@@ -551,8 +551,13 @@ impl<'a> File<'a> {
                 .collect();
             w.text(&format!("{name}({}) }}", args.join(", ")));
         };
-        let state = |w: &mut CodeWriter, name: &str, is_let: bool, ty: TypeId| {
-            let isolation = if is_let { "@MainActor" } else { "nonisolated" };
+        // The cell of a lazy `const` lives on the main actor.
+        let state = |w: &mut CodeWriter, name: &str, is_let: bool, lazy: bool, ty: TypeId| {
+            let isolation = if is_let || lazy {
+                "@MainActor"
+            } else {
+                "nonisolated"
+            };
             let body = if is_let {
                 format!("_read {{ yield {name} }} _modify {{ yield &{name} }}")
             } else {
@@ -604,7 +609,10 @@ impl<'a> File<'a> {
             start(w, item.cfg.as_ref());
             match &item.kind {
                 ItemKind::Fn(f) => function(w, f, &name),
-                ItemKind::State(cell) => state(w, &name, cell.is_let, cell.ty),
+                ItemKind::State(cell) => {
+                    let lazy = matches!(cell.init, StateInit::Lazy(_));
+                    state(w, &name, cell.is_let, lazy, cell.ty);
+                }
                 _ => unreachable!("a named item"),
             }
             if item.cfg.is_some() {
@@ -629,7 +637,12 @@ impl<'a> File<'a> {
             start(w, other.cfg.as_ref());
             match &other.kind {
                 OtherKind::Fn(f) => function(w, f, &name),
-                OtherKind::State { is_let, ty, .. } => state(w, &name, *is_let, *ty),
+                OtherKind::State {
+                    is_let,
+                    constant,
+                    ty,
+                    ..
+                } => state(w, &name, *is_let, !constant, *ty),
                 OtherKind::Derived(_) => unreachable!("a named item"),
             }
             if other.cfg.is_some() {
