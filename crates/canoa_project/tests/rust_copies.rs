@@ -392,3 +392,14 @@ fn a_part_in_a_box_is_copied_where_a_name_holds_it() {
         0
     );
 }
+
+/// A lambda that only hands on returns the future of the call. One that does more has a future of its own (CD-rust-40).
+#[test]
+fn a_lambda_that_hands_on_makes_no_future() {
+    let text = rust(
+        "export type Req = { path: string }\nexport type Step = async (r: Req) => string\nexport type Around = async (r: Req, n: int, next: Step) => string\nexport type Maybe = async (f: async () => string) => string?\nconst plain: Around = async (r, _, next) => await next(r)\nconst other: Around = async (r, _, next) => await next({ path: r.path })\nconst after: Around = async (r, _, next) => {\n  const text = await next(r)\n  return `${text}!`\n}\nconst wider: Maybe = async (f) => await f()\nexport fn all(): Around[] { return [plain, other, after] }\nexport fn maybe(): Maybe { return wider }\n",
+    );
+    has(&text, "| cn_a2(cn_a0)); cn_v }");
+    let boxes = text.matches("::std::boxed::Box::pin(async move {").count();
+    assert_eq!(boxes, 3, "{text}");
+}

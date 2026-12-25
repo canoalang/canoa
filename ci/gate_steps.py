@@ -162,7 +162,7 @@ def copies(_):
 
 
 REFERENCE = re.compile(r'(?<![A-Za-z0-9_])(Rc|Arc)<')
-FUNCTION_VALUE = re.compile(r"dyn (for<'a> )?((::)?std::ops::)?Fn\(")
+FUNCTION_VALUE = re.compile(r"dyn (for<'a+> )?((::)?std::ops::)?Fn\(")
 # A local: a `let`, or a parameter of a function head, which binds the clone that a capture passes.
 CELL_BEFORE = re.compile(r'(?<![A-Za-z0-9_])(let (mut )?|fn [A-Za-z0-9_]+[^(]*\((.*, )?)'
                          r'(r#)?[A-Za-z_][A-Za-z0-9_]*: (::)?std::rc::$')

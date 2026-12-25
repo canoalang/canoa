@@ -1,0 +1,9 @@
+main.cn:13:13  copy  param-stored  a list of async (Request, int, async (Request) => string) => string  async (r) => await one(r, all.length, ne...
+main.cn:27:38  copy  param-stored  one string  r.path
+main.cn:30:57  copy  param-stored  a list of string  { ...r, path: `${r.path}/part` }
+main.cn:49:43  copy  param-stored  one string?  t
+main.cn:50:45  copy  param-stored  one string?  t
+main.cn:58:12  copy  param-stored  one string  r.path
+main.cn:63:15  copy  cannot-move  one string  second
+main.cn:64:15  copy  cannot-move  one string  first
+8 copies: cannot-move 2, param-stored 6

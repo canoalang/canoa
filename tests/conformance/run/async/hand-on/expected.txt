@@ -1,0 +1,26 @@
+start /a
+end /a
+[/a x+y]
+/a
+start /a/part
+end /a/part
+[/a/part x+y]
+start /a
+end /a
+start /a
+end /a
+[/a x+y][/a x+y]
+start /a/part
+end /a/part
+[/a/part x+y]
+21
+none
+some
+8
+nothing
+wide
+spawned
+start /first
+start /second
+/second
+/first

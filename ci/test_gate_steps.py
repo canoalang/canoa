@@ -19,6 +19,7 @@ class CheckTests(unittest.TestCase):
     def test_the_three_forms_of_a_counted_reference_pass(self):
         for line in ('pub keep: std::rc::Rc<dyn Fn(i64) -> i64>,',
                      "let f: ::std::rc::Rc<dyn for<'a> Fn(&'a str) -> String> = x;",
+                     "let f: std::rc::Rc<dyn for<'aa> Fn(&'aa std::rc::Rc<dyn for<'a> Fn(&'a str)>)> = x;",
                      'run: std::rc::Rc<dyn ::std::ops::Fn()>,',
                      'let total: std::rc::Rc<std::cell::Cell<i64>> = x;',
                      'let mut r#loop: ::std::rc::Rc<::std::cell::RefCell<Vec<i64>>> = x;',

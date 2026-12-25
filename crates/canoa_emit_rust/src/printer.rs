@@ -4941,6 +4941,18 @@ impl<'a> Body<'a> {
                 if !is_async && captures.is_empty() && taken == params.len() {
                     return w.text(&format!("::std::rc::Rc::new({name}) as {ty}"));
                 }
+                if *is_async
+                    && captures.is_empty()
+                    && let Some(call) = self.handed_on(*item)
+                {
+                    let list: Vec<_> = (params.iter().enumerate())
+                        .map(|(index, ty)| format!("cn_a{index}: {}", self.type_text(*ty, true)))
+                        .collect();
+                    return w.text(&format!(
+                        "{{ let cn_v: {ty} = ::std::rc::Rc::new(move |{}| {call}); cn_v }}",
+                        list.join(", ")
+                    ));
+                }
                 // Each call lends the captures to the function. Without one, a block is `unused_braces`.
                 let block = !captures.is_empty();
                 if block {
@@ -6207,6 +6219,65 @@ impl<'a> Body<'a> {
             return spell(local);
         }
         body_name(self.head(item))
+    }
+
+    /// The call to which an `async` function only hands on, as in `async (_, next) => await next()`: a call of one of its
+    /// parameters with others of them as they came. The future of that call can stand for its own (CD-rust-40).
+    fn handed_on(&self, item: ItemRef) -> Option<String> {
+        let func = self.head(item);
+        // The local that a value reads, and how.
+        let read = |value: &Expr| match &value.kind {
+            ExprKind::Use { place, how } if place.steps.is_empty() => match place.root {
+                Root::Local(local) => Some((local, *how)),
+                Root::State(_) => None,
+            },
+            _ => None,
+        };
+        // A parameter `_` is a local that the body drops.
+        let kinds: Vec<_> = (func.body.stmts.iter().map(|stmt| &stmt.kind))
+            .filter(|kind| !matches!(kind, StmtKind::Drop(value) if read(value).is_some()))
+            .collect();
+        let value = match kinds.as_slice() {
+            [StmtKind::Return(Some(value))] => value,
+            [
+                StmtKind::Let {
+                    local,
+                    init: Some(value),
+                },
+                StmtKind::Return(Some(last)),
+            ] if read(last).is_some_and(|(last, _)| last == *local) => value,
+            _ => return None,
+        };
+        let ExprKind::Await(call) = &value.kind else {
+            return None;
+        };
+        let ExprKind::Call(call) = &call.kind else {
+            return None;
+        };
+        let Callee::Local(callee) = call.callee else {
+            return None;
+        };
+        let Type::Fn { params, result, .. } = self.ty(func.locals[callee].ty) else {
+            return None;
+        };
+        let name = |local| {
+            let index = (func.params.iter()).position(|param| param.local == local)?;
+            Some(format!("cn_a{index}"))
+        };
+        let args: Option<Vec<_>> = (call.args.iter().zip(params))
+            .map(|(arg, ty)| match arg {
+                Arg::Value(value) if value.ty == *ty => match read(value)? {
+                    (local, Use::Read | Use::Store(StoreMark::Plain)) => name(local),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect();
+        (*result == func.result && call.args.len() == params.len()).then_some(format!(
+            "{}({})",
+            name(callee)?,
+            args?.join(", ")
+        ))
     }
 
     fn head(&self, item: ItemRef) -> &Func {

@@ -1,0 +1,67 @@
+// An async lambda that only hands on a call of one of its parameters: Rust gives the future of that call back.
+import * as time from "std:time"
+
+type Request = { path: string, tags: string[] }
+type Step = async (r: Request) => string
+type Around = async (r: Request, depth: int, next: Step) => string
+
+/// Lays the functions around a step, the first one outside.
+fn around(all: Around[], step: Step): Step {
+  let inner = step
+  for (const one of all.toReversed()) {
+    const next = inner
+    inner = async (r) => await one(r, all.length, next)
+  }
+  return inner
+}
+
+export async fn main() {
+  const whole: Around = async (r, _, next) => await next(r)
+  const swapped: async (
+    a: string,
+    b: string,
+    f: async (a: string, b: string) => string,
+  ) => string = async (a, b, f) => await f(b, a)
+  const optional: async (t: string?, f: async (t: string?) => string) => string = async (t, f) =>
+    await f(t)
+  const fewer: Around = async (r) => r.path
+
+  // These do more than to hand on.
+  const part: Around = async (r, _, next) => await next({ ...r, path: `${r.path}/part` })
+  const number: async (n: int, f: async (n: int) => int) => int = async (n, f) => await f(n)
+  const nothing: async (f: async () => void) => void = async (f) => await f()
+  const wider: async (f: async () => string) => string? = async (f) => await f()
+  const twice: Around = async (r, _, next) => await next(r) + await next(r)
+
+  const step: Step = async (r) => {
+    print(`start ${r.path}`)
+    await time.sleep(1)
+    print(`end ${r.path}`)
+    return `[${r.path} ${r.tags.join("+")}]`
+  }
+  const request: Request = { path: "/a", tags: ["x", "y"] }
+  print(await whole(request, 1, step))
+  print(await fewer(request, 1, step))
+  print(await part(request, 1, step))
+  print(await twice(request, 1, step))
+  print(await around([whole, part, whole, whole], step)(request))
+  print(await swapped("1", "2", async (a, b) => `${a}${b}`))
+  print(await optional(null, async (t) => t ?? "none"))
+  print(await optional("some", async (t) => t ?? "none"))
+  print(string(await number(4, async (n) => n * 2)))
+  await nothing(async () => print("nothing"))
+  print(await wider(async () => "wide") ?? "null")
+
+  // A task starts at the next wait of this one, also through a function that hands on.
+  const quick: Step = async (r) => {
+    print(`start ${r.path}`)
+    return r.path
+  }
+  const first = spawn whole({ path: "/first", tags: [] }, 1, quick)
+  const second = spawn whole({ path: "/second", tags: [] }, 1, quick)
+  print("spawned")
+  print(await second)
+  print(await first)
+
+  print(await whole({ path: "/trap", tags: [] }, 1, async (r) => trap(`no ${r.path}`)))
+}
