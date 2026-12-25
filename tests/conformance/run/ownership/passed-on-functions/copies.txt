@@ -1,0 +1,12 @@
+main.cn:23:15  copy  shared-across-call  a list of string  items
+main.cn:24:15  copy  shared-across-call  a list of string  items
+main.cn:25:15  copy  shared-across-call  a list of string  items
+main.cn:26:15  copy  shared-across-call  a list of string  items
+main.cn:27:15  copy  shared-across-call  a list of string  items
+main.cn:28:15  copy  shared-across-call  a list of string  items
+main.cn:29:15  copy  shared-across-call  a list of string  items
+main.cn:30:15  copy  shared-across-call  a list of string  items
+main.cn:41:15  copy  shared-across-call  a list of string  own
+main.cn:42:15  copy  shared-across-call  a list of string  own
+main.cn:46:15  copy  shared-across-call  a list of string  own
+11 copies: shared-across-call 11
