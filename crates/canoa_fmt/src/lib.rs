@@ -50,12 +50,22 @@ impl Formatter<'_> {
         }
         let (start, end) = self.bounds(part);
         if last {
-            (start..end).rev().find(|&t| {
-                !trivia(self.parse.tokens.kind(t)) && self.parse.tokens.kind(t) != K::Semicolon
-            })
+            (start..end)
+                .rev()
+                .find(|&t| match self.parse.tokens.kind(t) {
+                    // Only the `;` of an empty statement after a label is printed.
+                    K::Semicolon => self
+                        .before(t)
+                        .is_some_and(|t| self.parse.tokens.kind(t) == K::Colon),
+                    kind => !trivia(kind),
+                })
         } else {
             (start..end).find(|&t| !trivia(self.parse.tokens.kind(t)))
         }
+    }
+    /// The token before `end` that is no white space and no comment.
+    fn before(&self, end: u32) -> Option<u32> {
+        (0..end).rev().find(|&t| !trivia(self.parse.tokens.kind(t)))
     }
     fn parts(&self, id: NodeId) -> Vec<Part> {
         let node = self.parse.tree.node(id);
@@ -200,11 +210,10 @@ impl Formatter<'_> {
                         text.push_str(self.token(next));
                     }
                     tail.push(Doc::text(format!(" {text}")));
-                    let line_end = text == ">"
-                        && flattened
-                            .get(index + 1)
-                            .and_then(|&next| self.edge(next, false))
-                            .is_some_and(|open| self.parts_a_call(token, open, K::BinaryExpr));
+                    let line_end = flattened
+                        .get(index + 1)
+                        .and_then(|&next| self.edge(next, false))
+                        .is_some_and(|open| self.parts_a_call(open, K::BinaryExpr));
                     tail.push(if line_end {
                         Doc::hardline()
                     } else {
@@ -223,29 +232,55 @@ impl Formatter<'_> {
     }
     /// Whether only the line end between the operator `>` and the `(` keeps `a < b > (c)` from being
     /// a call with type arguments (grammar section 3.11, case 4). A comment can stand before `open`.
-    fn parts_a_call(&self, before: u32, open: u32, parent: K) -> bool {
+    fn parts_a_call(&self, open: u32, parent: K) -> bool {
         let kind = |t: &u32| self.parse.tokens.kind(*t);
         if parent != K::BinaryExpr || kind(&open) != K::LParen {
             return false;
         }
-        let greater = (0..=before).rev().find(|t| !trivia(kind(t)));
-        let Some(greater) = greater.filter(|t| kind(t) == K::Gt) else {
+        let Some(greater) = self.before(open).filter(|t| kind(t) == K::Gt) else {
             return false;
         };
         if !(greater..open).any(|t| kind(&t) == K::Newline) {
             return false;
         }
-        let mut depth = 0;
+        let mut closing = vec![K::Gt];
         for t in (0..greater).rev() {
-            match kind(&t) {
-                K::RParen | K::RBrack | K::RBrace => depth += 1,
-                K::LParen | K::LBrack | K::LBrace if depth == 0 => return false,
-                K::LParen | K::LBrack | K::LBrace => depth -= 1,
-                K::Lt if depth == 0 => return true,
-                _ => {}
+            let kind = kind(&t);
+            match kind {
+                K::Gt | K::RParen | K::RBrack | K::RBrace => closing.push(kind),
+                K::Lt | K::LParen | K::LBrack | K::LBrace => {
+                    let close = self.close_for(kind, K::TypeArgList);
+                    if closing.pop() != close {
+                        return false;
+                    }
+                    if closing.is_empty() {
+                        return self.before(t).is_some_and(|name| self.ends_a_name(name));
+                    }
+                }
+                // The type tokens of that section.
+                K::Ident
+                | K::AsyncKw
+                | K::NullKw
+                | K::StringLit
+                | K::Dot
+                | K::Comma
+                | K::Colon
+                | K::Question
+                | K::Question2
+                | K::Arrow
+                | K::Pipe
+                | K::Amp => {}
+                _ if trivia(kind) => {}
+                _ => return false,
             }
         }
         false
+    }
+    /// Whether `token` ends a name or the word of a member access, which type arguments can follow.
+    fn ends_a_name(&self, token: u32) -> bool {
+        self.parse.tree.nodes.iter().any(|node| {
+            matches!(node.kind, K::NameExpr | K::MemberExpr) && node.token_end == token + 1
+        })
     }
     fn binary_parts(&self, id: NodeId, level: u8, out: &mut Vec<Part>) {
         if self.parse.tree.node(id).kind != K::BinaryExpr || self.binary_level(id) != level {
@@ -263,7 +298,8 @@ impl Formatter<'_> {
         }
     }
     fn chain(&self, id: NodeId) -> Option<Doc> {
-        let mut suffixes = Vec::new();
+        // The parts first and their layout after it: a dropped layout would double the work at each nested call.
+        let mut calls = Vec::new();
         let mut head = id;
         loop {
             let parts = self.parts(head);
@@ -289,17 +325,23 @@ impl Formatter<'_> {
             {
                 return None;
             }
-            suffixes.push(Doc::seq(vec![
-                Doc::softline(),
-                self.sequence(&member_parts[1..], K::MemberExpr),
-                self.sequence(&parts[1..], K::CallExpr),
-            ]));
             head = *operand;
+            calls.push((member_parts, parts));
         }
-        if suffixes.len() < 2 {
+        if calls.len() < 2 {
             return None;
         }
-        suffixes.reverse();
+        let suffixes = calls
+            .iter()
+            .rev()
+            .map(|(member, call)| {
+                Doc::seq(vec![
+                    Doc::softline(),
+                    self.sequence(&member[1..], K::MemberExpr),
+                    self.sequence(&call[1..], K::CallExpr),
+                ])
+            })
+            .collect();
         Some(Doc::seq(vec![self.node(head), Doc::seq(suffixes).indent()]).group())
     }
     fn sequence(&self, parts: &[Part], parent: K) -> Doc {
@@ -579,7 +621,7 @@ impl Formatter<'_> {
                 vec![Doc::text(if gap.is_empty() { " " } else { gap })]
             };
         }
-        if self.parts_a_call(at, bt, parent) {
+        if self.parts_a_call(bt, parent) {
             return vec![Doc::hardline()];
         }
         if comment(ka) {
@@ -1155,7 +1197,14 @@ fn weekly(user: User, project: Project, day: int, includeDone: bool): string {
 
     #[test]
     fn nested_calls_take_linear_time() {
-        for (open, close) in [("f((x) => {", "})"), ("f([", "])"), ("f(`${", "}`)")] {
+        for (open, close) in [
+            ("f((x) => {", "})"),
+            ("f([", "])"),
+            ("f(`${", "}`)"),
+            ("a.f(", ")"),
+            ("a.f((x) => {", "})"),
+            ("a /* c */ .g().f(", ")"),
+        ] {
             formatted(&format!(
                 "fn f(){{{}1{}}}",
                 open.repeat(40),
@@ -1181,12 +1230,33 @@ fn weekly(user: User, project: Project, day: int, includeDone: bool): string {
                 "fn f(){const x=a<b> /* c */\n(c)}",
                 "fn f() {\n  const x =\n    a < b > /* c */\n    (c)\n}\n",
             ),
+            (
+                "fn f(){const x=a<b<c>>\n(d)}",
+                "fn f() {\n  const x =\n    a <\n      b <\n      c >>\n        (d)\n}\n",
+            ),
+            // Here it does not, so the line end goes: no list of types stands between a name and the `(`.
+            (
+                "fn f(){const x=a<b\nconst y=c>\n(d)}",
+                "fn f() {\n  const x = a < b\n  const y = c > (d)\n}\n",
+            ),
+            (
+                "fn f(){const x=a<1&&b>\n(c)}",
+                "fn f() {\n  const x = a < 1 && b > (c)\n}\n",
+            ),
+            (
+                "fn f(){const x=a[0]<b>\n(c)\nconst y=.A<b>\n(c)}",
+                "fn f() {\n  const x = a[0] < b > (c)\n  const y = .A < b > (c)\n}\n",
+            ),
             ("fn f(x:int? ?){}", "fn f(x: int? ?) {}\n"),
             ("fn f(x:int??){}", "fn f(x: int??) {}\n"),
             // The empty statement of a label is no loop.
             (
                 "fn f(){a:;while(b){}}",
                 "fn f() {\n  a:;\n  while (b) {}\n}\n",
+            ),
+            (
+                "fn f(){a:;// c\n;b()\nd:// e\n;/* g */`h`}",
+                "fn f() {\n  a:; // c\n  b()\n  d: // e\n  ;\n  /* g */ `h`\n}\n",
             ),
             // The `;` goes away, so the comment stands between the statements at once.
             (
