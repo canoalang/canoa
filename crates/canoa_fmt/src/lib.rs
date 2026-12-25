@@ -72,7 +72,12 @@ impl Formatter<'_> {
         parts.extend((cursor..node.token_end).map(Part::Token));
         parts
             .into_iter()
-            .filter(|&part| !matches!(self.kind(part), K::Whitespace | K::Newline | K::EmptyStmt))
+            .filter(|&part| match self.kind(part) {
+                K::Whitespace | K::Newline => false,
+                // Without the `;`, the label would name the next statement.
+                K::EmptyStmt => node.kind == K::LabeledStmt,
+                _ => true,
+            })
             .collect()
     }
     fn part(&self, part: Part) -> Doc {
@@ -195,7 +200,16 @@ impl Formatter<'_> {
                         text.push_str(self.token(next));
                     }
                     tail.push(Doc::text(format!(" {text}")));
-                    tail.push(Doc::line());
+                    let line_end = text == ">"
+                        && flattened
+                            .get(index + 1)
+                            .and_then(|&next| self.edge(next, false))
+                            .is_some_and(|open| self.parts_a_call(token, open, K::BinaryExpr));
+                    tail.push(if line_end {
+                        Doc::hardline()
+                    } else {
+                        Doc::line()
+                    });
                 }
             } else if docs.is_empty() {
                 docs.push(self.part(part));
@@ -206,6 +220,32 @@ impl Formatter<'_> {
         }
         docs.push(Doc::seq(tail).indent());
         Doc::seq(docs).group()
+    }
+    /// Whether only the line end between the operator `>` and the `(` keeps `a < b > (c)` from being
+    /// a call with type arguments (grammar section 3.11, case 4). A comment can stand before `open`.
+    fn parts_a_call(&self, before: u32, open: u32, parent: K) -> bool {
+        let kind = |t: &u32| self.parse.tokens.kind(*t);
+        if parent != K::BinaryExpr || kind(&open) != K::LParen {
+            return false;
+        }
+        let greater = (0..=before).rev().find(|t| !trivia(kind(t)));
+        let Some(greater) = greater.filter(|t| kind(t) == K::Gt) else {
+            return false;
+        };
+        if !(greater..open).any(|t| kind(&t) == K::Newline) {
+            return false;
+        }
+        let mut depth = 0;
+        for t in (0..greater).rev() {
+            match kind(&t) {
+                K::RParen | K::RBrack | K::RBrace => depth += 1,
+                K::LParen | K::LBrack | K::LBrace if depth == 0 => return false,
+                K::LParen | K::LBrack | K::LBrace => depth -= 1,
+                K::Lt if depth == 0 => return true,
+                _ => {}
+            }
+        }
+        false
     }
     fn binary_parts(&self, id: NodeId, level: u8, out: &mut Vec<Part>) {
         if self.parse.tree.node(id).kind != K::BinaryExpr || self.binary_level(id) != level {
@@ -263,6 +303,9 @@ impl Formatter<'_> {
         Some(Doc::seq(vec![self.node(head), Doc::seq(suffixes).indent()]).group())
     }
     fn sequence(&self, parts: &[Part], parent: K) -> Doc {
+        let last = parts
+            .iter()
+            .rposition(|&part| !comment(self.kind(part)) && self.kind(part) != K::Semicolon);
         let mut docs = Vec::new();
         let mut previous = None;
         let mut code = 0;
@@ -281,14 +324,22 @@ impl Formatter<'_> {
                 let token = self.bounds(part).0;
                 let next = (token + 1..self.parse.tokens.len())
                     .find(|&t| !trivia(self.parse.tokens.kind(t)));
-                if next.is_some_and(|t| continuation(self.parse.tokens.kind(t))) {
+                if parent == K::EmptyStmt
+                    || next.is_some_and(|t| continuation(self.parse.tokens.kind(t)))
+                {
                     docs.push(Doc::text(";"));
                 }
                 index += 1;
                 continue;
             }
             if let Some(prev) = previous {
-                docs.extend(self.separator(prev, part, parent));
+                // Without the `;`, a comment before it stands between the statements.
+                let place = if entry(parent) && last.is_some_and(|last| index > last) {
+                    K::Block
+                } else {
+                    parent
+                };
+                docs.extend(self.separator(prev, part, place));
             }
             if let Some(close) = self.close_for(kind, parent) {
                 let mut depth = 0;
@@ -409,28 +460,9 @@ impl Formatter<'_> {
             return Doc::seq(prefix);
         }
         let braces = self.kind(open) == K::LBrace;
-        let list = matches!(
-            parent,
-            K::ArgList
-                | K::ParamList
-                | K::TypeParamList
-                | K::TypeArgList
-                | K::ArrayExpr
-                | K::TupleType
-                | K::TuplePattern
-                | K::VariantPattern
-                | K::Variant
-                | K::FnType
-                | K::RecordExpr
-                | K::RecordType
-                | K::RecordPattern
-                | K::EnumDecl
-                | K::ImportDecl
-                | K::ExportFromDecl
-                | K::Mark
-        );
         let pad = || if braces { Doc::line() } else { Doc::softline() };
-        let inner = self.list_sequence(parts, parent, list);
+        let docs: Vec<_> = parts.iter().map(|&part| self.part(part)).collect();
+        let inner = self.list_sequence(parts, &docs, parent, list(parent));
         let normal = Doc::seq(vec![
             Doc::seq(prefix),
             Doc::seq(vec![pad(), inner]).indent(),
@@ -438,41 +470,38 @@ impl Formatter<'_> {
             self.part(close),
         ])
         .group();
-        let significant: Vec<_> = parts
+        if parent != K::ArgList || commented || parts.iter().any(|&part| comment(self.kind(part))) {
+            return normal;
+        }
+        let mut arguments = parts
             .iter()
-            .copied()
-            .filter(|&part| !comment(self.kind(part)) && self.kind(part) != K::Comma)
-            .collect();
-        let huggable = parent == K::ArgList
-            && !commented
-            && !parts.iter().any(|&part| comment(self.kind(part)))
-            && significant
-                .iter()
-                .filter(|&&part| self.huggable(part))
-                .count()
-                == 1
-            && significant.last().is_some_and(|&part| self.huggable(part));
-        let Some((&last, leading)) = significant.split_last().filter(|_| huggable) else {
+            .zip(docs)
+            .filter(|&(&part, _)| self.kind(part) != K::Comma);
+        let Some((&last, last_doc)) = arguments.next_back() else {
             return normal;
         };
-        let leading: Vec<_> = leading.iter().map(|&part| self.part(part)).collect();
-        if !leading.iter().all(Doc::can_be_flat) {
+        let leading: Vec<_> = arguments.collect();
+        if !self.huggable(last, &last_doc)
+            || leading
+                .iter()
+                .any(|(part, doc)| self.huggable(**part, doc) || !doc.can_be_flat())
+        {
             return normal;
         }
         let leading = leading
             .into_iter()
-            .flat_map(|part| [part.flat(), Doc::text(", ")])
+            .flat_map(|(_, doc)| [doc.flat(), Doc::text(", ")])
             .collect();
         Doc::seq(vec![
             self.part(open),
             Doc::seq(leading),
-            self.part(last),
+            last_doc,
             self.part(close),
         ])
         .group()
         .choice(normal)
     }
-    fn list_sequence(&self, parts: &[Part], parent: K, trailing: bool) -> Doc {
+    fn list_sequence(&self, parts: &[Part], built: &[Doc], parent: K, trailing: bool) -> Doc {
         let last = parts
             .iter()
             .rposition(|&part| !comment(self.kind(part)) && self.kind(part) != K::Comma);
@@ -489,7 +518,7 @@ impl Formatter<'_> {
                     docs.extend(self.separator(prev, part, parent));
                 }
             }
-            docs.push(self.part(part));
+            docs.push(built[index].clone());
             if trailing && Some(index) == last {
                 docs.push(Doc::comma());
             }
@@ -500,16 +529,14 @@ impl Formatter<'_> {
         }
         Doc::seq(docs)
     }
-    fn huggable(&self, part: Part) -> bool {
+    fn huggable(&self, part: Part, doc: &Doc) -> bool {
         let Part::Node(id) = part else {
             return false;
         };
         match self.kind(part) {
             K::RecordExpr | K::ArrayExpr | K::MatchExpr => true,
-            K::TemplateExpr => {
-                let (start, end) = self.bounds(part);
-                (start..end).any(|t| self.token(t).contains('\n'))
-            }
+            // The layout decides, not the lines of the source: a hole can gain or lose line ends.
+            K::TemplateExpr => !doc.can_be_flat(),
             K::LambdaExpr => self
                 .parse
                 .tree
@@ -538,7 +565,9 @@ impl Formatter<'_> {
             // A comment before the next entry of the line goes with that entry to a new line.
             let leads =
                 container && matches!(a, Part::Node(_)) && entry(ka) && self.leads_entry(bt);
-            let own = kb == K::DocComment || leads || gap.contains('\n');
+            // Inside an expression a new line can end the statement, so a doc comment stays on its line.
+            let doc = kb == K::DocComment && (container || list(parent));
+            let own = doc || leads || gap.contains('\n');
             return if own {
                 if blank {
                     vec![Doc::hardline(), Doc::hardline()]
@@ -550,11 +579,15 @@ impl Formatter<'_> {
                 vec![Doc::text(if gap.is_empty() { " " } else { gap })]
             };
         }
+        if self.parts_a_call(at, bt, parent) {
+            return vec![Doc::hardline()];
+        }
         if comment(ka) {
             let own = self.own_comment(at);
             // The line end after a block comment also ends the statement before it.
             if (own || container) && gap.contains('\n')
-                || matches!(ka, K::LineComment | K::DocComment)
+                || ka == K::LineComment
+                || ka == K::DocComment && (container || list(parent))
                 || self.token(at).contains('\n')
             {
                 return if blank {
@@ -651,7 +684,11 @@ impl Formatter<'_> {
         if right == K::Question2 && parent == K::OptionalType
             || right == K::Question && matches!(parent, K::OptionalType | K::FieldDecl | K::Param)
         {
-            return Vec::new();
+            return if self.merges(at, bt) {
+                vec![Doc::text(" ")]
+            } else {
+                Vec::new()
+            };
         }
         if (right == K::LParen
             && matches!(
@@ -719,6 +756,28 @@ fn trivia(kind: K) -> bool {
     matches!(
         kind,
         K::Whitespace | K::Newline | K::LineComment | K::BlockComment | K::DocComment
+    )
+}
+/// Whether `parent` holds a list, which ends with a comma when it is broken.
+fn list(parent: K) -> bool {
+    matches!(
+        parent,
+        K::ArgList
+            | K::ParamList
+            | K::TypeParamList
+            | K::TypeArgList
+            | K::ArrayExpr
+            | K::TupleType
+            | K::TuplePattern
+            | K::VariantPattern
+            | K::Variant
+            | K::FnType
+            | K::RecordExpr
+            | K::RecordType
+            | K::RecordPattern
+            | K::EnumDecl
+            | K::ImportDecl
+            | K::ExportFromDecl
     )
 }
 fn comment(kind: K) -> bool {
@@ -1066,6 +1125,81 @@ fn weekly(user: User, project: Project, day: int, includeDone: bool): string {
                 formatted(&format!("fn f() {{ {input} }}")),
                 format!("fn f() {{\n  {expected}\n}}\n")
             );
+        }
+    }
+
+    #[test]
+    fn the_layout_of_a_template_decides_whether_the_call_hugs_it() {
+        let one = "match (a) { .Ok(n) => n, .Err(e) => 0 }";
+        let broken = "match (a) {\n    .Ok(n) => n,\n    .Err(e) => 0\n  }";
+        assert_eq!(
+            formatted(&format!("fn f() {{ print(`${{{one}}} ${{{one}}}`) }}")),
+            format!("fn f() {{\n  print(`${{{broken}}} ${{{broken}}}`)\n}}\n")
+        );
+        assert_eq!(
+            formatted("fn f(){show(1,`${g(\n1)}`)}"),
+            "fn f() {\n  show(1, `${g(1)}`)\n}\n"
+        );
+        for hole in [
+            "xs.map((x) => { return x })",
+            "`${match (a) { _ => 1 }}`",
+            "g(1, // c\n2)",
+            "{ a: match (a) { _ => { print(`${b}`) } } }",
+            "[1, await g((x) => { h(`${x}`) })]",
+            "a ? match (a) { _ => 1 } : 2",
+        ] {
+            formatted(&format!("fn f(){{print(`${{{hole}}} ${{{hole}}}`)}}"));
+            formatted(&format!("fn f(){{print(a, h(`x ${{{hole}}}`), b)}}"));
+        }
+    }
+
+    #[test]
+    fn nested_calls_take_linear_time() {
+        for (open, close) in [("f((x) => {", "})"), ("f([", "])"), ("f(`${", "}`)")] {
+            formatted(&format!(
+                "fn f(){{{}1{}}}",
+                open.repeat(40),
+                close.repeat(40)
+            ));
+        }
+    }
+
+    #[test]
+    fn a_line_end_or_a_space_that_the_grammar_needs_stays() {
+        for (input, expected) in [
+            // A postfix cannot start a line, so a doc comment before it stays on the line.
+            (
+                "fn f(){print(xs/** d */[0])\nconst n=(a as T)/** d */!}",
+                "fn f() {\n  print(xs /** d */ [0])\n  const n = (a as T) /** d */ !\n}\n",
+            ),
+            // The line end keeps `a < b > (c)` from being a call with type arguments.
+            (
+                "fn f(){const x=a<b>\n(c)}",
+                "fn f() {\n  const x =\n    a <\n      b >\n      (c)\n}\n",
+            ),
+            (
+                "fn f(){const x=a<b> /* c */\n(c)}",
+                "fn f() {\n  const x =\n    a < b > /* c */\n    (c)\n}\n",
+            ),
+            ("fn f(x:int? ?){}", "fn f(x: int? ?) {}\n"),
+            ("fn f(x:int??){}", "fn f(x: int??) {}\n"),
+            // The empty statement of a label is no loop.
+            (
+                "fn f(){a:;while(b){}}",
+                "fn f() {\n  a:;\n  while (b) {}\n}\n",
+            ),
+            // The `;` goes away, so the comment stands between the statements at once.
+            (
+                "fn f(){g()/** d */;h()}",
+                "fn f() {\n  g()\n  /** d */\n  h()\n}\n",
+            ),
+            // The argument list of a mark takes no comma at its end.
+            (
+                "@intrinsic(\n// c\n\"a\") fn f()",
+                "@intrinsic(\n  // c\n  \"a\"\n)\nfn f()\n",
+            ),
+        ] {
+            assert_eq!(formatted(input), expected);
         }
     }
 
