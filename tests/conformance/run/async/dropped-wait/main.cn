@@ -1,0 +1,19 @@
+// Native code drops a wait: the task has no waiter then, so its later trap is unobserved (Rust and Kotlin
+// only: no code can end the wait for a promise of TypeScript, and on Swift a trap stops the process).
+import * as time from "std:time"
+
+async fn fails(): int {
+  await time.sleep(20)
+  trap("nobody waits")
+}
+
+extern async fn within(ms: int, work: async () => int): int? {
+  rust`tokio::time::timeout(std::time::Duration::from_millis(ms as u64), work()).await.ok()`
+  kotlin`kotlinx.coroutines.withTimeoutOrNull(ms) { work() }`
+}
+
+export async fn main() {
+  const task = spawn fails()
+  const value = await within(1, async () => await task)
+  print(value == null)
+}

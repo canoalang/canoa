@@ -1,0 +1,24 @@
+// Native code drops a wait of `Task.all` after one of its tasks trapped: no wait gets that trap, so it is unobserved
+// (Rust and Kotlin only: see `dropped-wait`).
+import * as time from "std:time"
+
+async fn slow(): int {
+  await time.sleep(40)
+  print("slow done")
+  return 1
+}
+
+async fn fails(): int {
+  trap("nobody waits")
+}
+
+extern async fn within(ms: int, work: async () => int): int? {
+  rust`tokio::time::timeout(std::time::Duration::from_millis(ms as u64), work()).await.ok()`
+  kotlin`kotlinx.coroutines.withTimeoutOrNull(ms) { work() }`
+}
+
+export async fn main() {
+  const tasks = [spawn slow(), spawn fails()]
+  const value = await within(10, async () => (await Task.all(tasks)).length)
+  print(value == null)
+}

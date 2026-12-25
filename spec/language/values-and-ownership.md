@@ -1345,6 +1345,8 @@ In each input a node changes a bounded number of roots, and each range holds a b
 
 Step 5 reports the diagnostics of this section (TOOL2). They come with tier 2 (TOOL7). They are never errors, and a build with them succeeds. Plain `canoa check` does not report them. `canoa build`, `canoa check --copies` and the language server at tier 2 report them. W1 and W2 are warnings, W3 is a hint, and `filter-length` is a lint (VAL9, VAL13). A TEST2 mark names each of them by its name or by its code: `//~ W1`, `//~ W2`, `//~ W3`, `//~ filter-length` (`diagnostics.md`, section 6.6). The names W1, W2 and W3 come from VAL13. The name `filter-length` is a chapter decision; `diagnostics.md` gives the numeric codes. (CD-ownership-23) W1 and W2 read facts. They are not given in a body that reaches an error, and W1, point 2, is not given when the body of `k` reaches an error (MOD7). W3 and `filter-length` read no fact.
 
+**A dependency.** W2 and `filter-length` name a cost, and only the owner of the code can remove it. So a build gives them for the files of the root package only (PRJ4). A build of the dependency itself, where it is the root package, gives them all. Every other warning and every error of a dependency is given. `canoa check --copies` lists the copies of every file (section 11.1). (CD-ownership-45)
+
 ### 10.1 W1: a write by name is lost
 
 **Rule.** An `&` argument, a `&self` receiver or a `for (&x of P)` loop has the mark `copy-in-out` (sections 9.8 and 9.12), and the compiler can see a use of the variable by its name during the call. It sees one when one of these holds:
@@ -2956,3 +2958,4 @@ The marks of four stores of program 3 show the order. The output stays the same 
 | CD-ownership-42 | The range of a `const` alias of a place whose root is a top-level `let`, and of a view of a place that starts at such an alias, runs to the end of the statement of its block that holds its last use; Rust ends the guard of the alias there (rust.md, CD-rust-25). The owner adopted alternative (a) of conflict C12 on 2026-12-21. | 6.5, 9.8 |
 | CD-ownership-43 | An assignment to the whole variable (`x = e`, `x += 1`, `x++`) gives no W3, because it means the same in TypeScript. | 10.3 |
 | CD-ownership-44 | A loop over a map or a set that nothing changes, moves or can reach before the loop ends reads the entries in place; any other loop walks a list of them. A call of `keys()`, `values()` or `entries()` in the head is the same loop. | 9.8 |
+| CD-ownership-45 | W2 and `filter-length` are given for the files of the root package only; a build of the dependency itself gives them. | 10 |

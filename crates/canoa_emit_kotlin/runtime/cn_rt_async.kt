@@ -56,19 +56,36 @@ fun <T> cnFinish(t: CnTask<T>, v: T?, line: String?) {
     t.line = line
     t.running = false
     CnSup.live -= 1
-    if (line != null && t.waiters == 0) {
-        if (cnCurrentTest != null) cnStop(CnTrap(line))
-        cnFlush()
-        cnWriteErr(line)
-        cnUnobserved = true
-    }
+    cnLost(t)
     t.done.complete(Unit)
     if (CnSup.live == 0) CnSup.idle?.complete(Unit)
 }
 
+/** Writes the trap of `t` when it has no waiter. The log then counts as one, so a trap is written one time. */
+fun cnLost(t: CnTask<*>) {
+    val line = t.line
+    if (line == null || t.waiters > 0) return
+    t.waiters = 1
+    if (cnCurrentTest != null) cnStop(CnTrap(line))
+    cnFlush()
+    cnWriteErr(line)
+    cnUnobserved = true
+}
+
+/** Takes a wait that native code cancelled out of the count of `t`. */
+fun cnDrop(t: CnTask<*>) {
+    t.waiters -= 1
+    cnLost(t)
+}
+
 suspend fun <T> cnAwait(t: CnTask<T>): T {
     t.waiters += 1
-    if (t.running) t.done.await()
+    try {
+        if (t.running) t.done.await()
+    } catch (e: CancellationException) {
+        cnDrop(t)
+        throw e
+    }
     val line = t.line
     if (line != null) throw CnTrap(line)
     return t.value as T
@@ -76,8 +93,13 @@ suspend fun <T> cnAwait(t: CnTask<T>): T {
 
 suspend fun <T> cnAll(ts: MutableList<CnTask<T>>): MutableList<T> {
     for (t in ts) t.waiters += 1
-    for (t in ts) {
-        if (t.running) t.done.await()
+    try {
+        for (t in ts) {
+            if (t.running) t.done.await()
+        }
+    } catch (e: CancellationException) {
+        for (t in ts) cnDrop(t)
+        throw e
     }
     for (t in ts) {
         val line = t.line

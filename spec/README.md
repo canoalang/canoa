@@ -102,9 +102,9 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | [language/tour.md](language/tour.md#21-chapter-decisions) | `CD-tour-n` | 4 |
 | [language/grammar.md](language/grammar.md#13-chapter-decisions) | `CD-grammar-n` | 52 |
 | [language/types-and-checking.md](language/types-and-checking.md#18-chapter-decisions) | `CD-types-n` | 83 |
-| [language/values-and-ownership.md](language/values-and-ownership.md#16-chapter-decisions) | `CD-ownership-n` | 44 |
+| [language/values-and-ownership.md](language/values-and-ownership.md#16-chapter-decisions) | `CD-ownership-n` | 45 |
 | [language/numbers-and-text.md](language/numbers-and-text.md#15-chapter-decisions) | `CD-numtext-n` | 38 |
-| [language/execution.md](language/execution.md#11-chapter-decisions) | `CD-execution-n` | 63 |
+| [language/execution.md](language/execution.md#11-chapter-decisions) | `CD-execution-n` | 64 |
 | [language/interop.md](language/interop.md#15-chapter-decisions) | `CD-interop-n` | 52 |
 | [language/prelude-and-std.md](language/prelude-and-std.md#21-index-of-the-chapter-decisions) | `CD-prelude-n` | 49 |
 | [language/typescript-forms.md](language/typescript-forms.md#22-chapter-decisions) | `CD-tsforms-n` | 29 |
@@ -119,7 +119,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | [toolchain/editors-and-lsp.md](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems) | `CD-editors-n` | 61 |
 | [toolchain/npm-and-vite.md](toolchain/npm-and-vite.md#14-chapter-decisions) | `CD-npm-n` | 48 |
 | [toolchain/testing.md](toolchain/testing.md#16-chapter-decisions) | `CD-testing-n` | 58 |
-| Total | | 968 |
+| Total | | 970 |
 
 ### language/tour.md
 
@@ -283,7 +283,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 ### language/values-and-ownership.md
 
-44 chapter decisions, `CD-ownership-n`. Full rules: [language/values-and-ownership.md, "16. Chapter decisions"](language/values-and-ownership.md#16-chapter-decisions).
+45 chapter decisions, `CD-ownership-n`. Full rules: [language/values-and-ownership.md, "16. Chapter decisions"](language/values-and-ownership.md#16-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -331,6 +331,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-ownership-42 | 6.5, 9.8 | The range of a `const` alias of a top-level `let` runs to the end of the statement that holds its last use |
 | CD-ownership-43 | 10.3 | An assignment to the whole variable (`x = e`, `x += 1`, `x++`) gives no W3, because it means the same in TypeScript |
 | CD-ownership-44 | 9.8 | A loop over a map or a set that nothing can change before the loop ends reads the entries in place |
+| CD-ownership-45 | 10 | W2 and `filter-length` are given for the files of the root package only |
 
 ### language/numbers-and-text.md
 
@@ -379,7 +380,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 ### language/execution.md
 
-63 chapter decisions, `CD-execution-n`. Full rules: [language/execution.md, "11. Chapter decisions"](language/execution.md#11-chapter-decisions).
+64 chapter decisions, `CD-execution-n`. Full rules: [language/execution.md, "11. Chapter decisions"](language/execution.md#11-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -446,6 +447,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-execution-61 | 3.7 | The native writes of standard output and of a trap line on each target ... |
 | CD-execution-62 | 4.1, 4.7 | A top-level binding with a pattern is one cell, `cn_state_<first>`. Over a plain cell each name is a plain binding with its part; over a lazy cell a name holds no value of its ... |
 | CD-execution-63 | 5.6 | Ratified (ERR3, point 3). A limit is never stopped ... |
+| CD-execution-64 | 7.8 | A wait that native code drops leaves `waiters` ... |
 
 ### language/interop.md
 

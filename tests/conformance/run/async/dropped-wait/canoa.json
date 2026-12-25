@@ -1,0 +1,7 @@
+{
+  "src": ".",
+  "targets": {
+    "rust": {},
+    "kotlin": { "package": "conformance", "platform": "jvm" }
+  }
+}
