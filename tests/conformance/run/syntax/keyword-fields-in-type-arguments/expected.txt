@@ -1,0 +1,21 @@
+Ok({ as: 0, async: 1, await: 2, break: 3, const: 4, continue: 5, else: 6, enum: 7, export: 8 })
+Ok({ as: "x", async: null, await: null, break: null })
+Ok({ extends: 0, extern: 1, false: 2, fn: 3, for: 4, if: 5, impl: 6, import: 7, is: 8 })
+Ok({ extends: "x", extern: null, false: null, fn: null })
+Ok({ let: 0, match: 1, new: 2, null: 3, public: 4, return: 5, self: 6, spawn: 7, true: 8 })
+Ok({ let: "x", match: null, new: null, null: null })
+Ok({ try: 0, while: 1, from: 2, of: 3, type: 4, test: 5, ts: 6, rust: 7, swift: 8 })
+Ok({ try: "x", while: null, from: null, of: null })
+Ok({ kotlin: 0, class: 1, defer: 2, interface: 3, readonly: 4, worker: 5, case: 6, catch: 7, debugger: 8 })
+Ok({ kotlin: "x", class: null, defer: null, interface: null })
+Ok({ default: 0, delete: 1, do: 2, finally: 3, function: 4, implements: 5, in: 6, instanceof: 7, package: 8 })
+Ok({ default: "x", delete: null, do: null, finally: null })
+Ok({ private: 0, protected: 1, static: 2, super: 3, switch: 4, this: 5, throw: 6, typeof: 7, var: 8 })
+Ok({ private: "x", protected: null, static: null, super: null })
+Ok({ with: 0, yield: 1 })
+Ok({ with: "x", yield: null })
+Ok([{ a: [{ class: 3 }], b: null, this: Map { "k": { null: 1 } } }])
+true true
+true
+{ default: 1, in: null }
+{ default: 1 }

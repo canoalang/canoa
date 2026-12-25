@@ -431,7 +431,7 @@ The parser reads a `>` and the `>` and `=` tokens that follow it at once as one 
 1. Before it parses, the parser computes the table of type-argument matches in one pass over the significant tokens. It keeps a stack, empty at the start, and reads each token in order:
    - `<`, `(`, `[` or `{`: push it.
    - `>`, `)`, `]` or `}`: when the top of the stack is its opening token (`<` for `>`), pop it, and when it is a `<`, record that this `>` matches it. Otherwise empty the stack.
-   - a **type token**: an `IDENT`, `async`, `null`, a `STRING_LIT`, `.`, `,`, `:`, `?`, `??`, `=>`, `|` or `&`: no change.
+   - a **type token**: an `IDENT`, `async`, `null`, a `STRING_LIT`, `.`, `,`, `:`, `?`, `??`, `=>`, `|` or `&`: no change. A keyword is a type token too where a type takes any Word (section 3.4, rule 5): directly inside `{ }` as the name of a field, when a `:`, or a `?` and a `:`, follows it, and after a `.` (section 5.5, `TypePath`). So `json.decode<{ default: int }>(text)` is a call.
    - any other token: empty the stack.
 2. A `<` that follows a Name or the Word of a member access starts type arguments when it has a match, the token after the match is `(`, and that `(` can start an argument list: in a line-sensitive place, `nl` of that `(` is false (section 4).
 3. Otherwise the `<` is the operator "less than".
