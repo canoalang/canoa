@@ -1,0 +1,28 @@
+// Functions, lambdas and choices of functions that nothing uses. Each one copies a value, and the clean-up of the
+// generated code removes the copy with the function (`toolchain/ir.md`, 11.3, step 12).
+type Words = { all: string[] }
+
+fn id<T>(x: T): T {
+  return x
+}
+
+fn twice<T>(x: T): T {
+  const first = x
+  return first
+}
+
+fn copied(words: Words): string[] {
+  return words.all
+}
+
+fn chosen(first: bool): int {
+  const f: (x: string[]) => string[] = first ? id : twice
+  return 1
+}
+
+export fn main() {
+  const words: Words = { all: ["a", "b"] }
+  const all = () => words.all
+  const both = () => [id(words.all), twice(words.all)]
+  print(words.all.length + chosen(true))
+}
