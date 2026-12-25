@@ -4680,7 +4680,9 @@ impl<'a> Body<'a> {
                     return w.text(&format!("::std::rc::Rc::new({name}) as {ty}"));
                 }
                 // Each call lends the captures to the function.
-                w.text("{ ");
+                if !captures.is_empty() {
+                    w.text("{ ");
+                }
                 for (index, value) in captures.iter().enumerate() {
                     let ExprKind::Use { place, .. } = &value.kind else {
                         unreachable!("a capture is a local")
@@ -4732,7 +4734,9 @@ impl<'a> Body<'a> {
                     .collect();
                 let call = format!("{name}({})", args.join(", "));
                 w.text(&closure(&list, &call, &held, &ty, *is_async, str::to_owned));
-                w.text(" }");
+                if !captures.is_empty() {
+                    w.text(" }");
+                }
             }
             ExprKind::Coalesce(left, right) => {
                 let view = e.is_default_view();
