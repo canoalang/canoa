@@ -153,6 +153,14 @@ impl Function<'_, '_> {
         }
         let array = self.temp(array, out);
         let links = self.links(&chain, out, origin);
+        let count = self.counting(out, origin);
+        let body = vec![self.step(count, i::BinOp::Add, origin)];
+        self.chain_walk(array, links, body, out, origin);
+        self.read(count, origin)
+    }
+
+    /// A new local that starts at 0 and that `step` changes.
+    pub(super) fn counting(&mut self, out: &mut Vec<i::Stmt>, origin: i::Origin) -> i::LocalId {
         let int = self.primitive(i::Type::Int);
         let count = self.element_local(int, i::LocalKind::Temp, origin);
         self.locals[count].changed = true;
@@ -164,9 +172,7 @@ impl Function<'_, '_> {
             },
             origin,
         ));
-        let body = vec![self.step(count, i::BinOp::Add, origin)];
-        self.chain_walk(array, links, body, out, origin);
-        self.read(count, origin)
+        count
     }
 
     /// A step of a chain: `filter`, `map` or `flatMap` of an array with a lambda of one parameter written

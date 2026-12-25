@@ -1,0 +1,6 @@
+main.cn:9:24  copy  changes-while-viewed  a list of string  own
+main.cn:17:24  copy  changes-while-viewed  a list of string  shared
+main.cn:18:18  copy  cannot-move  a list of string  shared
+main.cn:45:15  copy  param-stored  one Item  x
+main.cn:53:49  copy  param-stored  one string  () => `${x}${i}`
+5 copies: cannot-move 1, changes-while-viewed 2, param-stored 2

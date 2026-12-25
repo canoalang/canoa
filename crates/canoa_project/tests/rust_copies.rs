@@ -183,3 +183,15 @@ fn a_codec_of_a_generic_function_is_made_once() {
         "read::<::std::vec::Vec<i64>>(text, { ::std::thread_local!",
     );
 }
+
+/// A loop over `xs.entries()` counts: it makes no list of pairs and copies no element.
+#[test]
+fn a_loop_over_entries_copies_nothing() {
+    let text = rust(
+        "export type Item = { id: int, name: string }\nexport fn sum(xs: Item[]): int {\n  let n = 0\n  for (const [i, x] of xs.entries()) { n += i * x.id }\n  return n\n}\nexport fn only(xs: Item[]): int {\n  let n = 0\n  for (const [_, x] of xs.entries()) { n += x.id }\n  return n\n}\n",
+    );
+    has(&text, "for x in xs.iter() {");
+    has(&text, "cn_t1 = cn_t1.wrapping_add(1i64);");
+    assert_eq!(text.matches("wrapping_add").count(), 1, "{text}");
+    assert!(!text.contains(".zip("), "{text}");
+}

@@ -1,0 +1,3 @@
+main.cn:14:28  copy  param-stored  one T  x
+main.cn:34:24  copy  changes-while-viewed  a list of string  live
+2 copies: changes-while-viewed 1, param-stored 1

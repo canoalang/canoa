@@ -1,0 +1,44 @@
+// A loop over the entries of a list of function values, of literal data and of a lazy `const`.
+type Two = (a: int, b: int) => int
+type Rule = { name: string, test: ((a: int) => bool)?, parts: string[] }
+
+const RULES: Rule[] = [{ name: "a", test: odd, parts: ["1", "2"] }, { name: "b", test: null, parts: [] }]
+const PAIRS: [string, (a: int) => int][] = [["d", double], ["n", (a) => -a]]
+let state: (a: int) => int = double
+let live: string[] = ["x", "y"]
+
+fn odd(a: int): bool { return a % 2 == 1 }
+fn double(a: int): int { return a * 2 }
+fn all(): int { return 5 }
+fn call(f: Two, i: int): int { return f(i, 1) }
+fn id<T>(x: T): T { return x }
+fn first<T>(xs: T[], f: (x: T, i: int) => bool): int {
+  for (const [i, x] of xs.entries()) { if (f(x, i)) { return i } }
+  return -1
+}
+
+export fn main() {
+  const fs = [double, (a: int) => a + 1]
+  for (const [i, f] of fs.entries()) {
+    print(`${call(f, i)} ${id<Two>(f)(i, 0)} ${[1, 2].map(f)}`)
+  }
+  const longs: Two[] = [fs[0], fs[1], all]
+  for (const [i, f] of longs.entries()) { print(call(f, i)) }
+  for (const [i, rule] of RULES.entries()) {
+    const short = rule.test
+    let test: ((a: int, b: int) => bool)? = null
+    if (short != null) { test = short }
+    print(`${i} ${rule.name} ${rule.parts} ${test == null ? false : test(i + 1, 0)} ${id<string?>(rule.name)} ${id<string[]?>(rule.parts)}`)
+  }
+  for (const [i, [name, f]] of PAIRS.entries()) { print(`${name}${call(f, i + 1)}${id(name)}`) }
+  for (const [i, x] of live.entries()) {
+    if (i == 0) { live.push("z") }
+    state = i == 0 ? double : (a) => a - 1
+    print(`${x}${call(state, i + 2)}${live.length}`)
+  }
+  for (const [_, n] of [3, 4, 5].entries()) { print(n) }
+  for (const [i, _] of [["p"], ["q", "r"]].entries()) { print(i) }
+  const at = first(["a", "bb", "c"], (x) => x.count() == 2)
+  const size = (x: string) => x.count() == 1
+  print(`${at} ${first(["aa", "b"], size)} ${first([1, 2], odd)}`)
+}
