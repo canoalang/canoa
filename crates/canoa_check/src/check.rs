@@ -1963,6 +1963,11 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
     fn name(&self, s: Symbol) -> &str {
         self.hir.names.name(s)
     }
+    fn payload_needs_narrowing(word: &str, variant: &str, place: &str) -> String {
+        format!(
+            "`{word}` is a field of `.{variant}`, and `{place}` can be another variant. Test it first: `if ({place} is .{variant}) {{ ... }}`, or use `match`."
+        )
+    }
     fn text(&self, id: ExprId) -> String {
         match &self.body.exprs[id] {
             Expr::Name(s) => self.name(*s).into(),
@@ -4510,7 +4515,9 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                         self.out.res[id] = Some(Res::Payload(def, variant as u32, field as u32));
                         let q = &self.hir.text[self.spans.exprs[receiver].start as usize
                             ..self.spans.exprs[receiver].end as usize];
-                        self.error("payload-needs-narrowing", self.spans.exprs[id], format!("`{word}` is a field of `.{}`, and `{q}` can be another variant. Test it first: `if ({q} is .{}) {{ ... }}`, or use `match`.", variants[variant].name, variants[variant].name));
+                        let message =
+                            Self::payload_needs_narrowing(&word, &variants[variant].name, q);
+                        self.error("payload-needs-narrowing", self.spans.exprs[id], message);
                         return self.table.put(TypeData::Error);
                     }
                 }

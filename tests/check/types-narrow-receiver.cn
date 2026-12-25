@@ -1,0 +1,73 @@
+// A `&self` receiver ends the facts of its path also below a value that a test narrows, where only typing finds the
+// method (TYP9, point 3; types-and-checking.md, section 8.4). A method of the same name without `&self` ends nothing.
+export enum Sub { A(k: int), B }
+impl Sub {
+  fn turn(&self) { self = .B }
+  fn show(self): int { return 1 }
+}
+export type Box = { sub: Sub, n: int? }
+impl Box {
+  fn set(&self) {
+    self.sub = .B
+    self.n = null
+  }
+  fn turn(self): int { return 1 }
+  fn show(&self) { self.n = null }
+}
+export enum Shape { Dot(n: int, sub: Sub, box: Box, subs: Map<string, Sub>), Empty }
+let state: Shape = .Empty
+
+export fn local(input: Shape, xs: int[]) {
+  let s = input
+  if (s is .Dot && s.sub is .A) {
+    _ = s.sub.show()
+    s.sub.k = 1
+    s.sub.turn()
+    s.sub.k = 2 //~ payload-needs-narrowing
+  }
+  if (s is .Dot && s.box.sub is .A) {
+    _ = s.box.turn()
+    s.box.sub.k = 1
+    s.box.set()
+    s.box.sub.k = 2 //~ payload-needs-narrowing
+  }
+  if (s is .Dot && s.sub is .A) {
+    xs.forEach((x) => {
+      if (s is .Dot) { s.sub.turn() }
+    })
+    s.sub.k = 2 //~ payload-needs-narrowing
+  }
+  if (s is .Dot && s.sub is .A) {
+    for (const x of xs) {
+      s.sub.k += x //~ payload-needs-narrowing
+      s.sub.turn()
+    }
+  }
+  if (s is .Dot && s.box.n != null) {
+    print(s.box.n + 1)
+    s.box.set()
+    print(s.box.n + 1) //~ optional-operand
+  }
+  print(s)
+}
+
+export fn optional(input: Box?) {
+  let box = input
+  if (box != null && box.n != null) {
+    box.set()
+    print(box.sub)
+    print(box.n + 1) //~ optional-operand
+  }
+}
+
+export fn entry() {
+  if (state is .Dot) {
+    state.subs.get("a")!.turn()
+  }
+  if (state is .Dot) {
+    if (state.subs.get("a")! is .A) {
+      state.n = 1 //~ payload-needs-narrowing
+    }
+  }
+}
+export fn main() {}

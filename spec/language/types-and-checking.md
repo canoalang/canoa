@@ -949,7 +949,12 @@ A place **can change** when its root can change (a `let`, an `&` parameter, `&se
    - `self` in a `self` method: "Write `&self` to change `self`." (SYN12)
    - a pattern binding: "A pattern binding is read-only." (TYP3)
 3. An assignment through `find`, `first`, `last` or `at` is the error X6, decided in step 3 (section 14.3). An assignment to a part of a tuple (`pair[0] = x`) is the error `tuple-part-assignment`: a tuple is replaced as a whole (TYP3). An assignment through `?.` is `assign-through-optional-chain` (SYN15).
-4. A payload field of a place that is narrowed to one variant can be assigned (TYP3). The variant changes only when the whole value is assigned.
+4. A payload field of a place that is narrowed to one variant can be assigned (TYP3). The variant changes only when the whole value is assigned. The fact must hold where the access starts, not only at the name of the place (CD-types-86). By VAL12 the access starts after all code of the statement that runs first:
+   - `p.f = e` and `p.f ??= e`: after the indexes and keys in the place and after `e`. `p.f op= e`: the read after the indexes, and the store after `e`. `p.f++`: after the indexes;
+   - `&p.f` as an argument, and `p.f` as the receiver of a `&self` method: after all arguments;
+   - `for (&x of p.f)`: after the indexes and keys in the place.
+
+   A call, an `await` or a lambda in that code can end the fact (section 8.4), and then the access is `payload-needs-narrowing`, as it is when the same call stands in a statement before it. The rule holds for each payload step of a longer place: `p.f.g`, `p.f[i]`, `p.f.get(k)!`. The note of section 8.8 says to put the value in a `const` before the test. An optional is different: `r.x!`, and a store through `r.x` that a test narrowed from `null`, have a check at the access. All targets stop there with `null value` (ERR2), so such an access needs no fact and stays legal. A payload field has no such check, and ERR2 has no trap for it.
 5. `e` is checked against the declared type of `p`, not its narrowed type.
 
 ```canoa
@@ -958,6 +963,24 @@ export type Todo = { title: string, done: bool }
 export fn finish(todos: Todo[]) {
   const first = todos[0]
   first.done = true          // error: assign-to-read-only
+}
+
+enum Shape { Dot(n: int), Empty }
+let shape: Shape = .Dot(1)
+
+fn renew(): int {
+  shape = .Empty
+  return 2
+}
+
+export fn change() {
+  if (shape is .Dot) {
+    shape.n = renew()        // error: payload-needs-narrowing; `renew` runs before the store
+  }
+  const n = renew()
+  if (shape is .Dot) {
+    shape.n = n
+  }
 }
 ```
 
@@ -1018,6 +1041,8 @@ Narrowing runs on the control-flow graph of the body (section 14). It uses these
 - **call nodes**: each call written with parentheses, each `new` and each `await`. Every other operation on a foreign value that can run TypeScript code is a call node too: a member access (also `?.`), indexing, an assignment to a member or an index, and a conversion to a Canoa value (section 4.10, point 4). Such an operation can run a getter, a setter or a `Proxy` trap, and that code can call a Canoa lambda (FFI5a, point 11; TYP9, point 4). Two hidden calls of VAL8 run code that the text does not show, so they are call nodes too; the third, an argument with a default that a call leaves out, stands inside a call node already (TYP9, point 4):
   - a use of a top-level binding, unless its initializer **runs no code**: it is built only from the literals of section 12.6, point 1, and `null`, with operators, array and tuple literals, and variants written with a leading dot (SYN5). Step 1 sees this form without name resolution: a name, a call and a record literal are not part of it. The first use of the binding runs its initializer (VAL8; `execution.md`, section 4.3). So a use of a binding declared `let todos: Todo[] = []` or `let filter: Filter = .All` ends no fact, and a use of a binding declared `let cache = Map<string, int>()`, or of a binding whose initializer holds a record literal, is a call node. The summary and the HIR show whether an initializer runs no code (section 13.1);
   - a record literal that leaves out a field with a default: the literal runs the hidden function of the default (SYN11, VAL12);
+
+  The `m.get(k)` of a step `m.get(k)!` in the place of a write node is a lookup and not a call node: it runs no code of the program. (CD-types-86)
 - **lambda nodes**: the point where a lambda is written;
 - the entry node and the joins.
 
@@ -1113,6 +1138,7 @@ export fn count(c: bool) {
 A use that needs a narrowed type and does not have it gives `optional-member`, `optional-operand`, `optional-compare`, `payload-needs-narrowing` or `type-mismatch`. The diagnostic adds a note when a fact held at a test and ended before the use:
 
 - a call node on a shared root (TYP9, point 4; section 8.2): "`current` can change in the call to `log`. Take a `const` first: `const user = current ?? return`". For a use of a top-level binding the note says "when `table` is first used, its initializer runs and can change `current`"; for a record literal, "the default of the field `<name>` runs here"; for an operation on a foreign value, "`current` can change in the read of `el.width`", "in the assignment to `el.textContent`" or "in the conversion of `raw`". The gate of step M5 has a `check` case for this kind: a fact of a top-level `let` that ends at the read of a foreign member (ROAD, step M5; TYP9, point 4);
+- a payload field whose fact ends in the code that runs before the access (section 7.2, rule 4): "`shape` can change in the call to `renew`, which runs before this access. Put its value in a `const` first, and then test `shape` again.";
 - a write: "The test on line 4 ends at the assignment on line 6.";
 - a lambda: "A test of `cur` outside the lambda does not hold inside it, because `cur` can change. Test it inside the lambda, or take a `const` first."
 
@@ -1690,7 +1716,7 @@ The codes of these diagnostics are in `diagnostics.md`. The column "Step" names 
 | `duplicate-member` | 2 | "`<type>` has two members named `<name>`." For two `#if` branches: "`<type>.<name>` is declared twice on target `<target>` with platform `<platform>`." | — | 3.7, 4.4, 4.5, 12.3 |
 | `unknown-member` | 3 | "`<type>` has no member `<name>`.", or the message of the row of SYN14 | the fix of that row | 3.7 |
 | `optional-member` | 3 | "`<q>` can be `null`. Write `<q>?.<name>`, or test `<q> != null` first.", with the note of section 8.8 | — | 3.7, 6.6, 8.8 |
-| `payload-needs-narrowing` | 3 | "`<name>` is a field of `.<V>`, and `<q>` can be another variant. Test it first: `if (<q> is .<V>) { ... }`, or use `match`." | — | 3.7 |
+| `payload-needs-narrowing` | 3 | "`<name>` is a field of `.<V>`, and `<q>` can be another variant. Test it first: `if (<q> is .<V>) { ... }`, or use `match`." | — | 3.7, 7.2 |
 | `method-without-call` | 3 | "`<name>` is a method. Call it, or write a lambda: `(x) => x.<name>()`." | write the lambda | 3.7 |
 | `static-called-as-method` | 3 | "`<name>` is a static function. Call it as `<T>.<name>(...)`." | write `<T>.<name>(<q>, ...)` when the first parameter has the type of `<q>`, else `<T>.<name>(...)` | 3.7 |
 | `function-called-as-method` | 3 | "`<name>` is a function, not a method. Call it as `<name>(<q>)`." | write `<name>(<q>, ...)` | 3.7 |
@@ -1934,4 +1960,5 @@ These rules are chapter decisions: the decisions do not fix them, and this chapt
 | CD-types-83 | `never` has the capabilities `Equatable`, `Hashable`, `Comparable` and `Display`, and not `Json`: a `never[]` compares, sorts and prints as an empty array, and `never` can be a key type. | 10.2 |
 | CD-types-84 | The conversion to a function type with more parameters reads the types, not the form of the expression. A value of the type `F?` is not a function value: `F?` does not fit `G?` where `G` has more parameters, because no conversion exists inside a type. | 5.1 |
 | CD-types-85 | The function type of a prelude callback flows into a generic call that stands there, also while its result is open: a lambda argument for the type parameter takes it and gives the result (TYP8). A type parameter that nothing gives is `cannot-infer`. The parameter of a function of the program keeps the plain rule: its own open type parameters give no expected type to a call. | 6.4 |
+| CD-types-86 | A payload field is assigned, passed with `&` or changed by a `&self` method only when the fact of its variant holds where the access starts (VAL12): after the value, the indexes and the other arguments. A call, a lambda or an `await` there ends the fact as it does in a statement before. A lookup `m.get(k)!` that is a step of the place ends none. An optional needs no such rule, because its access has a check that traps. | 7.2, 8.2, 8.8 |
 

@@ -1,0 +1,144 @@
+// The access of a payload field starts after the value, the indexes and the other arguments (VAL12), and needs the
+// fact of the test there (types-and-checking.md, section 7.2, rule 4).
+type Item = { size: int, tag: string? }
+impl Item {
+  fn grow(&self, by: int) { self.size += by }
+}
+enum Inner { One(k: int), Two }
+enum Shape {
+  Dot(n: int, label: string?, items: int[], rows: Item[], item: Item, inner: Inner, byName: Map<string, int>),
+  Line(a: string),
+  Empty,
+}
+type Rec = { shape: Shape, n: int }
+
+fn dot(): Shape {
+  return .Dot(1, null, [1, 2], [], { size: 1, tag: null }, .One(1), Map())
+}
+
+let shape: Shape = .Empty
+let rec: Rec = { shape: .Empty, n: 0 }
+let table = Map<string, int>()
+
+fn renew(n: int): int {
+  shape = .Line("x")
+  rec = { shape: .Empty, n: 1 }
+  return n + 1
+}
+fn other(n: int): int { return n + 1 }
+fn put(&n: int, by: int) { n += by }
+async fn later(): int { return 1 }
+
+export fn values() {
+  if (shape is .Dot) {
+    shape.n = renew(10) //~ payload-needs-narrowing
+  }
+  if (shape is .Dot) {
+    shape.n += renew(10) //~ payload-needs-narrowing
+  }
+  if (shape is .Dot) {
+    shape.label ??= `${renew(1)}` //~ payload-needs-narrowing
+  }
+  if (shape is .Dot) {
+    shape.n = table.size //~ payload-needs-narrowing
+  }
+  if (rec.shape is .Dot) {
+    rec.shape.n = renew(1) //~ payload-needs-narrowing
+  }
+  if (shape is .Dot && shape.inner is .One) {
+    shape.inner.k = renew(1) //~ payload-needs-narrowing
+  }
+  if (shape is .Dot) {
+    shape.item.size = renew(1) //~ payload-needs-narrowing
+  }
+}
+
+export fn indexes() {
+  if (shape is .Dot) {
+    shape.items[renew(0)] = 1 //~ payload-needs-narrowing
+  }
+  if (shape is .Dot) {
+    shape.items[renew(0)]++ //~ payload-needs-narrowing
+  }
+  if (shape is .Dot) {
+    shape.rows[renew(0)].tag ??= "a" //~ payload-needs-narrowing
+  }
+  if (shape is .Dot) {
+    shape.byName.get(`${renew(0)}`)! = 1 //~ payload-needs-narrowing
+  }
+}
+
+export fn accesses() {
+  if (shape is .Dot) {
+    put(&shape.n, renew(1)) //~ payload-needs-narrowing
+  }
+  if (shape is .Dot) {
+    put(&shape.items[renew(1)], 2) //~ payload-needs-narrowing
+  }
+  if (shape is .Dot) {
+    shape.items.push(renew(1)) //~ payload-needs-narrowing
+  }
+  if (shape is .Dot) {
+    shape.item.grow(renew(1)) //~ payload-needs-narrowing
+  }
+  if (shape is .Dot) {
+    shape.rows[0].grow(renew(1)) //~ payload-needs-narrowing
+  }
+  if (shape is .Dot) {
+    for (&x of shape.items) { x = renew(x) }
+  }
+}
+
+export async fn waits() {
+  if (shape is .Dot) {
+    shape.n = await later() //~ payload-needs-narrowing
+  }
+  let own = dot()
+  if (own is .Dot) {
+    own.n = await later()
+  }
+  print(own)
+}
+
+export fn captured() {
+  let own = dot()
+  const change = (n: int) => {
+    own = .Empty
+    return n
+  }
+  if (own is .Dot) {
+    own.n = change(1) //~ payload-needs-narrowing
+  }
+  if (own is .Dot) {
+    own.n = [1].map((x) => { own = .Empty; return x })[0] //~ payload-needs-narrowing
+  }
+  print(own)
+}
+
+export fn legal() {
+  let own = dot()
+  if (own is .Dot) {
+    own.n = 5
+    own.n = other(1)
+    own.n += renew(1)
+    own.items[other(0)] = renew(1)
+    own.items.push(renew(1))
+    own.item.grow(renew(1))
+    put(&own.n, renew(1))
+  }
+  print(own)
+  if (shape is .Dot) {
+    shape.n = 5
+    shape.n += 1
+    shape.label = null
+    shape.items[0]++
+    shape.byName.get("a")! = 3
+    shape.byName.get("a")! += shape.n
+    shape.items.push(shape.n)
+  }
+  const n = renew(10)
+  if (shape is .Dot) {
+    shape.n = n
+  }
+}
+export fn main() {}

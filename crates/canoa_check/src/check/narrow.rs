@@ -104,6 +104,20 @@ enum Rule {
     Write(ExprId, Version),
     /// As `All`, where the facts of a version end.
     Ended(Version, Cause),
+    /// The version, up to a call whose method only typing can find.
+    Open(Version, Open),
+}
+/// A call of a method on a narrowed value: before typing it has no declaration. Until it has one, the facts hold.
+#[derive(Clone, Copy)]
+enum Open {
+    /// A `&self` method ends the facts of its receiver; `whole` for the receiver itself, which stays a value.
+    Receiver { callee: ExprId, whole: bool },
+    /// `m.get(k)!` as a step of a place is a lookup and no call node (section 8.2). `outer` is the callee
+    /// whose `&self` receiver the place is.
+    Entry {
+        callee: ExprId,
+        outer: Option<ExprId>,
+    },
 }
 impl Rule {
     fn is_all(&self) -> bool {
@@ -134,6 +148,15 @@ struct ControlShape {
     writes: Vec<Option<BlockId>>,
     completes: bool,
 }
+/// A member of a place, and the facts of the value before it where the access of the place starts.
+struct PayloadAccess {
+    place: ExprId,
+    member: ExprId,
+    version: Version,
+    receiver: ExprId,
+    /// The callee, when the place is the receiver of a method.
+    receiver_of: Option<ExprId>,
+}
 /// Type checking and flow propagation have separate sparse work lists. Each
 /// queues only the actual users of an input that changed.
 pub(super) struct Flow {
@@ -142,6 +165,7 @@ pub(super) struct Flow {
     values: Vec<Value>,
     reads: Vec<Option<Version>>,
     store_reads: Vec<Option<Version>>,
+    payload_accesses: Vec<PayloadAccess>,
     type_users: Vec<Few<Version>>,
     pending: std::collections::VecDeque<Version>,
     queued: Vec<bool>,
@@ -201,6 +225,16 @@ impl Flow {
             }
             Rule::Restrict(input, _) => self.values[*input].users.push(id),
             Rule::Write(expr, _) => self.type_users[expr.index()].push(id),
+            &Rule::Open(input, open) => {
+                self.values[input].users.push(id);
+                let (callee, outer) = match open {
+                    Open::Receiver { callee, .. } => (callee, None),
+                    Open::Entry { callee, outer } => (callee, outer),
+                };
+                for callee in std::iter::once(callee).chain(outer) {
+                    self.type_users[callee.index()].push(id);
+                }
+            }
             Rule::All | Rule::Ended(..) => {}
         }
         self.values.push(Value {
@@ -250,7 +284,12 @@ impl Flow {
             self.enqueue(self.type_users[expression.index()][i]);
         }
     }
-    fn propagate(&mut self, typed: &BodyTypes, types: &IdVec<TypeId, TypeData>) -> Vec<ExprId> {
+    fn propagate(
+        &mut self,
+        typed: &BodyTypes,
+        types: &IdVec<TypeId, TypeData>,
+        sigs: &Signatures,
+    ) -> Vec<ExprId> {
         let mut reads = Vec::new();
         while let Some(id) = self.pending.pop_front() {
             self.queued[id] = false;
@@ -266,6 +305,32 @@ impl Flow {
                     result
                 }
                 Rule::Restrict(input, mask) => self.values[*input].cases.intersect(mask),
+                &Rule::Open(input, open) => {
+                    let before = &self.values[input].cases;
+                    let method = |callee: ExprId| match typed.res[callee] {
+                        Some(Res::Def(def)) => Some(&sigs.defs[&def].kind),
+                        _ => None,
+                    };
+                    match open {
+                        Open::Receiver { callee, whole } => {
+                            match method(callee).is_some_and(replaces) {
+                                true if whole && !before.has_null() => all.without(0),
+                                true => all.clone(),
+                                false => before.clone(),
+                            }
+                        }
+                        Open::Entry { callee, outer } => {
+                            let lookup = method(callee).is_none_or(|kind| {
+                                matches!(kind, DefKind::Fn { intrinsic: Some(key), .. } if key.as_ref() == "map.get")
+                            });
+                            let place = outer.and_then(method).is_none_or(changes_receiver);
+                            match lookup && place {
+                                true => before.clone(),
+                                false => all.clone(),
+                            }
+                        }
+                    }
+                }
                 Rule::Write(..) if !self.writes_started => continue,
                 // Section 8.3, rule 4: the type of the value says whether it can be `null`, and nothing else.
                 Rule::Write(expr, _) => {
@@ -318,7 +383,7 @@ impl Flow {
                             users[input].push(id);
                         }
                     }
-                    Rule::Restrict(input, _) => users[*input].push(id),
+                    Rule::Restrict(input, _) | Rule::Open(input, _) => users[*input].push(id),
                     _ => {}
                 }
             }
@@ -345,7 +410,7 @@ impl Flow {
                         users[input].push(id);
                     }
                 }
-                Rule::Restrict(input, _) => users[*input].push(id),
+                Rule::Restrict(input, _) | Rule::Open(input, _) => users[*input].push(id),
                 Rule::Write(expr, prior)
                     if matches!(
                         types[typed.uncoerced[*expr]],
@@ -370,11 +435,56 @@ impl Flow {
                 .count(),
         )
     }
+    /// The first member of each place whose value can be another variant where the access starts.
+    fn ended_accesses(&self, out: &BodyTypes, sigs: &Signatures) -> Vec<(ExprId, Version)> {
+        let mut found: FxHashMap<ExprId, (ExprId, Version)> = FxHashMap::default();
+        for access in &self.payload_accesses {
+            let Some(Res::Payload(_, variant, _)) = out.res[access.member] else {
+                continue;
+            };
+            if access.receiver_of.is_some_and(|callee| {
+                !matches!(out.res[callee], Some(Res::Def(def)) if changes_receiver(&sigs.defs[&def].kind))
+            }) {
+                continue;
+            }
+            let only = |cases: &Cases| {
+                let value = &self.values[access.version];
+                (0..=self.paths[value.path].variants.len().max(1))
+                    .all(|bit| !cases.has(bit) || bit == variant as usize + 1)
+            };
+            let receiver = match self.reads[access.receiver.index()] {
+                Some(read) => only(&self.values[read].cases),
+                None => false,
+            };
+            if receiver && !only(&self.values[access.version].cases) {
+                found.insert(access.place, (access.member, access.version));
+            }
+        }
+        let mut found: Vec<_> = found.into_values().collect();
+        found.sort_unstable();
+        found
+    }
     fn non_null(&self, expression: ExprId) -> bool {
         !self.storage[expression.index()]
             && self.reads[expression.index()]
                 .is_some_and(|value| !self.values[value].cases.has_null())
     }
+}
+
+/// A `&self` method.
+fn changes_receiver(kind: &DefKind) -> bool {
+    matches!(
+        kind,
+        DefKind::Fn {
+            receiver: Some(crate::Written::Mut),
+            ..
+        }
+    )
+}
+/// A `&self` method that can give its receiver a new value. A method of an array changes only what the array holds.
+fn replaces(kind: &DefKind) -> bool {
+    changes_receiver(kind)
+        && !matches!(kind, DefKind::Fn { intrinsic: Some(key), .. } if key.starts_with("array."))
 }
 
 #[derive(Clone)]
@@ -415,6 +525,8 @@ struct Builder<'a, 'b, 'c> {
     loops: Vec<Loop>,
     effects: FxHashMap<StmtId, LoopEffect>,
     hidden_calls: FxHashSet<Span>,
+    /// Each `m.get(k)` that is a step of a place, with the callee of the method whose receiver the place is.
+    entries: FxHashMap<ExprId, Option<ExprId>>,
     current: BlockId,
     expected: Option<ControlShape>,
     next_block: usize,
@@ -445,6 +557,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
         Self {
             check,
             hidden_calls,
+            entries: FxHashMap::default(),
             current: entry,
             expected,
             next_block: 1,
@@ -455,6 +568,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
                 values: Vec::new(),
                 reads: vec![None; body.exprs.len()],
                 store_reads: vec![None; body.exprs.len()],
+                payload_accesses: Vec::new(),
                 type_users: Few::lists(body.exprs.len()),
                 pending: std::collections::VecDeque::new(),
                 queued: Vec::new(),
@@ -533,6 +647,53 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
             {
                 self.flow.store_reads[expression.index()] = Some(self.environment[path]);
             }
+        }
+    }
+    /// The value that holds the part that `expression` names, when `expression` is a step of a place.
+    fn place_step(&self, expression: ExprId) -> Option<ExprId> {
+        match self.check.body.exprs[expression] {
+            Expr::Member { receiver, .. } | Expr::Index { receiver, .. } => Some(receiver),
+            Expr::Force(value) => match self.check.body.exprs[value] {
+                Expr::Call { callee, .. } => match self.check.body.exprs[callee] {
+                    Expr::Member { receiver, name, .. } if self.check.name(name) == "get" => {
+                        Some(receiver)
+                    }
+                    _ => None,
+                },
+                _ => Some(value),
+            },
+            _ => None,
+        }
+    }
+    fn find_entries(&mut self, mut place: ExprId, outer: Option<ExprId>) {
+        while let Some(next) = self.place_step(place) {
+            if let Expr::Force(value) = self.check.body.exprs[place]
+                && matches!(self.check.body.exprs[value], Expr::Call { .. })
+            {
+                self.entries.insert(value, outer);
+            }
+            place = next;
+        }
+    }
+    /// The access of a place starts here: after its indexes, the value and the other arguments (VAL12).
+    fn start_access(&mut self, place: ExprId, receiver_of: Option<ExprId>) {
+        let mut step = place;
+        while self.live
+            && let Some(receiver) = self.place_step(step)
+        {
+            if matches!(self.check.body.exprs[step], Expr::Member { .. })
+                && let Some(path) = self.expression_paths[receiver.index()]
+                && self.flow.paths[path].tracked
+            {
+                self.flow.payload_accesses.push(PayloadAccess {
+                    place,
+                    member: step,
+                    version: self.environment[path],
+                    receiver,
+                    receiver_of,
+                });
+            }
+            step = receiver;
         }
     }
     fn access(&mut self, access: Access) {
@@ -789,20 +950,39 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
                     self.discover_binding(*pat, ty.is_some());
                 }
                 Stmt::Assign { place, op, .. } => {
+                    self.find_entries(*place, None);
                     if let Some(path) = self.write_paths[place.index()] {
                         self.track(path);
                     }
                     self.flow.storage[place.index()] = op.is_none() || *op == Some(BinOp::Coalesce);
                 }
                 Stmt::Step { place, .. } => {
+                    self.find_entries(*place, None);
                     if let Some(path) = self.write_paths[place.index()] {
                         self.track(path);
                     }
                 }
+                Stmt::For {
+                    over,
+                    in_place: true,
+                    ..
+                } => self.find_entries(*over, None),
                 _ => {}
             }
         }
         for (_, expression) in self.check.body.exprs.iter() {
+            if let Expr::Call { args, .. } | Expr::New { args, .. } = expression {
+                for arg in args {
+                    if let Arg::Mut(place) = arg {
+                        self.find_entries(*place, None);
+                    }
+                }
+            }
+            if let Expr::Call { callee, .. } = expression
+                && let Expr::Member { receiver, .. } = self.check.body.exprs[*callee]
+            {
+                self.find_entries(receiver, Some(*callee));
+            }
             match expression {
                 Expr::Binary(BinOp::Eq | BinOp::Ne, a, b) => {
                     let value = if matches!(self.check.body.exprs[*a], Expr::Lit(Lit::Null)) {
@@ -978,17 +1158,10 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
         let Some(Res::Def(def)) = self.check.out.res[callee] else {
             return None;
         };
-        match (
-            &self.check.sigs.defs[&def].kind,
-            &self.check.body.exprs[callee],
-        ) {
-            (
-                DefKind::Fn {
-                    receiver: Some(crate::Written::Mut),
-                    ..
-                },
-                Expr::Member { receiver, .. },
-            ) => Some(*receiver),
+        match self.check.body.exprs[callee] {
+            Expr::Member { receiver, .. } if changes_receiver(&self.check.sigs.defs[&def].kind) => {
+                Some(receiver)
+            }
             _ => None,
         }
     }
@@ -1001,18 +1174,36 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
             return None;
         };
         let name = self.check.name(name);
-        let changes = |sig: &crate::DefSig| {
-            sig.name.as_ref() == name
-                && matches!(
-                    sig.kind,
-                    DefKind::Fn {
-                        receiver: Some(crate::Written::Mut),
-                        ..
-                    }
-                )
-        };
+        let changes =
+            |sig: &crate::DefSig| sig.name.as_ref() == name && changes_receiver(&sig.kind);
         (self.check.out.res[callee].is_none() && self.check.sigs.defs.values().any(changes))
             .then_some(receiver)
+    }
+    /// The path of the receiver of a call that has no declaration yet, with its callee.
+    fn open_write(&self, call: ExprId) -> Option<(PathId, ExprId)> {
+        let Expr::Call { callee, .. } = self.check.body.exprs[call] else {
+            return None;
+        };
+        let Expr::Member { receiver, .. } = self.check.body.exprs[callee] else {
+            return None;
+        };
+        let path = self.write_paths[receiver.index()]?;
+        self.check.out.res[callee]
+            .is_none()
+            .then_some((path, callee))
+    }
+    /// Ends the facts below the receiver when the call turns out to be one of a `&self` method.
+    fn write_open(&mut self, path: PathId, callee: ExprId) {
+        for index in 0..self.flow.paths[path].descendants.len() {
+            let child = self.flow.paths[path].descendants[index];
+            let before = self.environment[child];
+            if self.live && !self.flow.values[before].rule.is_all() {
+                let whole = child == path;
+                let rule = Rule::Open(before, Open::Receiver { callee, whole });
+                let version = self.flow.value(child, rule);
+                self.set(child, version);
+            }
+        }
     }
     fn call_writes(&self, expression: ExprId) -> Vec<(PathId, bool)> {
         let (callee, args) = match &self.check.body.exprs[expression] {
@@ -1032,9 +1223,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
             && let Some(Res::Def(def)) = self.check.out.res[callee]
             && let Some(path) = self.write_paths[receiver.index()]
         {
-            let replaces = !matches!(&self.check.sigs.defs[&def].kind,
-                DefKind::Fn { intrinsic: Some(key), .. } if key.starts_with("array."));
-            paths.push((path, replaces));
+            paths.push((path, replaces(&self.check.sigs.defs[&def].kind)));
         }
         paths
     }
@@ -1045,8 +1234,14 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
         };
         for arg in args {
             if let Arg::Mut(value) = arg {
+                self.start_access(*value, None);
                 self.mark_write(*value);
             }
+        }
+        if let Expr::Call { callee, .. } = self.check.body.exprs[expression]
+            && let Expr::Member { receiver, .. } = self.check.body.exprs[callee]
+        {
+            self.start_access(receiver, Some(callee));
         }
         if let Some(place) = self.changed_receiver(expression) {
             self.access(Access::Receiver {
@@ -1066,6 +1261,9 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
                 }
             }
         }
+        if let Some((path, callee)) = self.open_write(expression) {
+            self.write_open(path, callee);
+        }
         self.call(None, expression);
     }
     fn discover_effects(&mut self, expression: ExprId, loops: &mut Vec<StmtId>) {
@@ -1082,6 +1280,9 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
                             }
                         }
                     }
+                }
+                if let Some((path, _)) = self.open_write(expression) {
+                    self.effects_write(path, loops);
                 }
                 if self.is_call(expression) {
                     for &id in loops.iter().rev() {
@@ -1317,6 +1518,17 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
             .copied()
             .filter(|path| Some(self.flow.paths[*path].root) != exempt)
             .collect();
+        if let Some(&outer) = self.entries.get(&expression)
+            && let Expr::Call { callee, .. } = self.check.body.exprs[expression]
+        {
+            for path in paths {
+                let before = self.environment[path];
+                let rule = Rule::Open(before, Open::Entry { callee, outer });
+                let version = self.flow.value(path, rule);
+                self.set(path, version);
+            }
+            return;
+        }
         for path in paths {
             self.kill_at(path, Cause::Call(expression));
         }
@@ -1791,8 +2003,11 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
                 // Writes in this lambda and nested lambdas end outer facts here.
                 let mut written = Vec::new();
                 self.lambda_writes(body, cutoff, &mut written);
-                for path in written {
-                    self.kill(path);
+                for (path, open) in written {
+                    match open {
+                        Some(callee) => self.write_open(path, callee),
+                        None => self.kill(path),
+                    }
                 }
             }
             _ => {
@@ -1885,28 +2100,43 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
             ),
         }
     }
-    fn lambda_writes(&self, expression: ExprId, cutoff: u32, writes: &mut Vec<PathId>) {
+    fn lambda_writes(
+        &self,
+        expression: ExprId,
+        cutoff: u32,
+        writes: &mut Vec<(PathId, Option<ExprId>)>,
+    ) {
         if let Expr::Block(statements) = &self.check.body.exprs[expression] {
             self.lambda_block_writes(statements, cutoff, writes);
         } else {
             for (path, _) in self.call_writes(expression) {
                 if self.visible(path, cutoff) {
-                    writes.push(path);
+                    writes.push((path, None));
                 }
+            }
+            if let Some((path, callee)) = self.open_write(expression)
+                && self.visible(path, cutoff)
+            {
+                writes.push((path, Some(callee)));
             }
             for child in expression_children(&self.check.body.exprs[expression]) {
                 self.lambda_writes(child, cutoff, writes);
             }
         }
     }
-    fn lambda_block_writes(&self, statements: &[StmtId], cutoff: u32, writes: &mut Vec<PathId>) {
+    fn lambda_block_writes(
+        &self,
+        statements: &[StmtId],
+        cutoff: u32,
+        writes: &mut Vec<(PathId, Option<ExprId>)>,
+    ) {
         for &statement in statements {
             match &self.check.body.stmts[statement] {
                 Stmt::Assign { place, value, .. } => {
                     if let Some(path) = self.write_paths[place.index()]
                         && self.visible(path, cutoff)
                     {
-                        writes.push(path);
+                        writes.push((path, None));
                     }
                     self.lambda_writes(*place, cutoff, writes);
                     self.lambda_writes(*value, cutoff, writes);
@@ -1915,7 +2145,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
                     if let Some(path) = self.write_paths[place.index()]
                         && self.visible(path, cutoff)
                     {
-                        writes.push(path);
+                        writes.push((path, None));
                     }
                 }
                 Stmt::Expr(value) | Stmt::Drop(value) | Stmt::Bind { init: value, .. } => {
@@ -1946,7 +2176,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
                         && let Some(path) = self.write_paths[over.index()]
                         && self.visible(path, cutoff)
                     {
-                        writes.push(path);
+                        writes.push((path, None));
                     }
                     self.lambda_writes(*over, cutoff, writes);
                     self.lambda_block_writes(body, cutoff, writes);
@@ -2090,10 +2320,14 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
             }
             Stmt::Assign { place, op, value } => {
                 self.expr(place);
+                if op.is_some() {
+                    self.start_access(place, None);
+                }
                 if op == Some(BinOp::Coalesce) {
                     let parts = self.coalesce_branches(place);
                     let missing = self.branch(&parts.no, u32::MAX, |this| {
                         this.expr(value);
+                        this.start_access(place, None);
                         this.mark_store(place);
                         this.mark_write(place);
                         this.access(Access::Assign {
@@ -2116,6 +2350,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
                     self.call(None, place);
                 } else {
                     self.expr(value);
+                    self.start_access(place, None);
                     self.mark_store(place);
                     self.mark_write(place);
                     self.access(Access::Assign {
@@ -2133,6 +2368,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
             }
             Stmt::Step { place, .. } => {
                 self.expr(place);
+                self.start_access(place, None);
                 self.mark_store(place);
                 self.mark_write(place);
                 self.access(Access::Assign {
@@ -2172,6 +2408,9 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
                 ..
             } => {
                 self.expr(over);
+                if in_place {
+                    self.start_access(over, None);
+                }
                 if in_place && let Some(path) = self.write_paths[over.index()] {
                     self.kill(path);
                 }
@@ -2326,7 +2565,7 @@ impl BodyCheck<'_, '_> {
             .take()
             .expect("control graph precedes expression typing");
         let mut flow = Builder::with_control(self, Some(control)).build();
-        flow.propagate(&self.out, &self.table.values);
+        flow.propagate(&self.out, &self.table.values, self.sigs);
         self.unreachable = flow.unreachable.iter().flatten().copied().collect();
         self.unreachable.sort_by_key(|span| span.start);
         for slot in 0..self.typing.contexts.len() {
@@ -2356,11 +2595,11 @@ impl BodyCheck<'_, '_> {
         self.settle_types();
         self.flow.as_mut().expect("flow graph").start_writes();
         loop {
-            let reads = self
-                .flow
-                .as_mut()
-                .expect("flow graph")
-                .propagate(&self.out, &self.table.values);
+            let reads = self.flow.as_mut().expect("flow graph").propagate(
+                &self.out,
+                &self.table.values,
+                self.sigs,
+            );
             for expression in reads {
                 self.typing.enqueue(expression.index());
                 self.typing.changed(expression.index());
@@ -2390,6 +2629,7 @@ impl BodyCheck<'_, '_> {
             }
         }
         self.add_flow_notes();
+        self.check_payload_accesses();
         if matches!(self.body.exprs[self.body.root], Expr::Block(_)) {
             let completes = self.flow.as_ref().expect("flow graph").completes;
             let ty = self.table.put(if completes {
@@ -2519,6 +2759,51 @@ impl BodyCheck<'_, '_> {
                 .expect("live diagnostic")
                 .notes
                 .push(note);
+        }
+    }
+    /// A payload field changes only while its value holds the variant of the test. The value, an index and the
+    /// other arguments run before the access and can end that fact (section 7.2, rule 4).
+    fn check_payload_accesses(&mut self) {
+        let flow = self.flow.as_ref().expect("settled flow graph");
+        let accesses = flow.ended_accesses(&self.out, self.sigs);
+        if accesses.is_empty() {
+            return;
+        }
+        let ended = flow.ended_facts(&self.out, &self.table.values);
+        let accesses: Vec<_> = accesses
+            .into_iter()
+            .map(|(member, version)| (member, ended[version]))
+            .collect();
+        for (member, ended) in accesses {
+            let Expr::Member { receiver, name, .. } = self.body.exprs[member] else {
+                unreachable!("a member of a place")
+            };
+            let Some(Res::Payload(def, variant, _)) = self.out.res[member] else {
+                unreachable!("a payload field")
+            };
+            let DefKind::Enum { variants, .. } = &self.sigs.defs[&def].kind else {
+                unreachable!("an enum")
+            };
+            let variant = variants[variant as usize].name.clone();
+            let place = self.text(receiver).to_string();
+            let source = match ended {
+                Some((_, Cause::Call(call))) => match self.body.exprs[call] {
+                    Expr::Call { callee, .. } | Expr::New { class: callee, .. } => {
+                        format!("in the call to `{}`", self.text(callee))
+                    }
+                    Expr::Await(_) => "in the `await`".into(),
+                    Expr::Record(_) => {
+                        "in the default of a field that the literal leaves out".into()
+                    }
+                    Expr::Name(_) | Expr::Member { .. } => format!("in `{}`", self.text(call)),
+                    _ => "in the code".into(),
+                },
+                _ => "in the code".into(),
+            };
+            let message = Self::payload_needs_narrowing(self.name(name), &variant, &place);
+            let mut error = diag("payload-needs-narrowing", self.spans.exprs[member], message);
+            error.notes.push(format!("`{place}` can change {source}, which runs before this access. Put its value in a `const` first, and then test `{place}` again."));
+            self.diagnostics.push(error);
         }
     }
     pub(super) fn finish_flow_graph(&mut self) {
@@ -2651,9 +2936,9 @@ mod tests {
             );
             checker.out = original;
             let mut flow = Builder::new(&checker).build();
-            flow.propagate(&checker.out, &checker.table.values);
+            flow.propagate(&checker.out, &checker.table.values, checker.sigs);
             flow.start_writes();
-            flow.propagate(&checker.out, &checker.table.values);
+            flow.propagate(&checker.out, &checker.table.values, checker.sigs);
             assert_eq!(
                 flow.non_null(read.unwrap()),
                 !mutating,

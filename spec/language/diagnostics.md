@@ -894,7 +894,7 @@ Narrowing, patterns and `match`:
 | Code | Name | Severity | Step | Defined in |
 | --- | --- | --- | --- | --- |
 | CN2401 | `optional-member` | error | 3 | types 3.7, 6.6, 8.8 |
-| CN2402 | `payload-needs-narrowing` | error | 3 | types 3.7, 8.8 |
+| CN2402 | `payload-needs-narrowing` | error | 3 | types 3.7, 7.2, 8.8 |
 | CN2403 | `array-pattern` | error | 3 | types 9.1 |
 | CN2404 | `alternative-bindings` | error | 3 | types 9.1 |
 | CN2405 | `pattern-type` | error | 3 | types 9.1 |

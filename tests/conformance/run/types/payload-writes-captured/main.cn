@@ -1,4 +1,5 @@
-// A payload field of an enum value is assigned in place in a variable that a lambda changes (TYP3, VAL12).
+// A payload field of an enum value is assigned in place in a variable that a lambda changes (TYP3, VAL12). A value that
+// can change the variable stands in a `const` before the test (types-and-checking.md, section 7.2, rule 4).
 enum Shape {
   Dot(n: int, label: string?),
   Empty,
@@ -17,16 +18,11 @@ fn whole() {
     shape.label = "a"
     print(shape)
   }
+  const n = renew(10)
   if (shape is .Dot) {
-    shape.n = renew(10)
-    print(shape)
-  }
-  if (shape is .Dot) {
-    shape.n += renew(20)
-    print(shape)
-  }
-  if (shape is .Dot) {
-    shape.label = `${renew(30)}`
+    shape.n = n
+    shape.n += shape.n
+    shape.label ??= `${shape.n}`
     print(shape)
   }
 }
@@ -37,12 +33,11 @@ fn field() {
     rec = { shape: .Dot(n, "new"), n: n }
     return n + 1
   }
+  const n = renew(2)
   if (rec.shape is .Dot) {
-    rec.shape.n = renew(2)
-    print(rec)
-  }
-  if (rec.shape is .Dot) {
-    rec.shape.n -= renew(9)
+    rec.shape.n = n
+    rec.shape.n -= 9
+    rec.shape.n++
     print(rec)
   }
 }
