@@ -574,7 +574,7 @@ export fn setTitle(text: string) {
 
 **`void`** is the result type of a function that writes no result type or writes `: void` (TYP8). It stands in three places only: as the result type of a function or a function type, as the `T` of `Task<T>`, and as the `T` of `Result<T, E>`. Anywhere else it is the error `void-value`: the type of a binding, a parameter, a field, an element, another type argument, also one that inference finds (`xs.map((x) => print(x))` gives `void[]`, and the fix writes `forEach`). A parameter or a payload field of type `void` takes no argument: `.Ok()` builds the `.Ok` of a `Result<void, E>`, and the patterns `.Ok` and `.Ok(_)` match it. `await` of a `Task<void>` and `try` of a `Result<void, E>` are statements. (CD-types-29)
 
-**`never`** is the type of an expression that does not end normally: a call of a function whose result type is `never` (`trap`, `process.exit`), and `return`, `break` and `continue` as the right operand of `??` (ERR1). `never` fits every type. A function with the result type `never` ends on no path (section 11.4). The control-flow graph has no normal edge after `return`, `break`, `continue` and a call whose callee is a named function with the declared result type `never` (section 14.2, CD-types-76), so code after them is not reachable. (CD-types-30)
+**`never`** is the type of an expression that does not end normally: a call of a function whose result type is `never` (`trap`, `process.exit`), and `return`, `break` and `continue` as the right operand of `??` (ERR1). `never` fits every type. A function with the result type `never` ends on no path (section 11.4). The control-flow graph has no normal edge after `return`, `break`, `continue` and a call whose callee is a named function with the declared result type `never` (section 14.2, CD-types-76), so code after them is not reachable. The call of a `spawn` has that edge: only the task never returns. (CD-types-30)
 
 ## 5. Implicit conversions and literals
 
@@ -1673,7 +1673,8 @@ The nodes follow the order of evaluation of VAL12: the operands of an expression
 | a loop head | edges into the body and out of the loop; incoming edges from the entry of the loop, from the end of the body and from each `continue` |
 | `return`, `break`, `continue` | one edge to the exit, to the node after the loop, or to the loop head |
 | `try e` | an edge for `.Ok`, and an edge to the exit for `.Err` |
-| a call whose callee is a name that resolves to a function declaration with the declared result type `never`: `f(...)`, `T.f(...)`, `m.f(...)`, a prelude function such as `trap` | no normal edge (CD-types-76) |
+| a call whose callee is a name that resolves to a function declaration with the declared result type `never`: `f(...)`, `T.f(...)`, `m.f(...)`, a prelude function such as `trap`; `await f(...)` of an async one | no normal edge (CD-types-76) |
+| `spawn f(...)` of such a function | the normal edge: only the task never returns |
 | `#if` | one edge into each branch, labeled with its configuration set |
 
 A method call and a call of a function value do not cut the graph, also when their result type is `never`, because their callee is known only after typing. Such a call still has the type `never`, and `return q.fail()` ends the path. (CD-types-76)
@@ -1960,7 +1961,7 @@ These rules are chapter decisions: the decisions do not fix them, and this chapt
 | CD-types-27 | Withdrawn: an `extern type` has no type parameters by CD-interop-10. | 4.10 |
 | CD-types-28 | `{foreign}` is never a part of another type; a literal outside a foreign argument position that would hold a foreign value with no expected type is `foreign-needs-type`. | 4.10 |
 | CD-types-29 | `void` stands only as a result type, in `Task<void>` and in `Result<void, E>`; a `void` payload takes no argument. | 4.11 |
-| CD-types-30 | `never` fits every type; code after `return`, `break`, `continue` and a call of a named `never` function is not reachable (CD-types-76). | 4.11 |
+| CD-types-30 | `never` fits every type; code after `return`, `break`, `continue` and a call of a named `never` function is not reachable, except after a `spawn` of it (CD-types-76). | 4.11 |
 | CD-types-31 | Ratified: now TYP8. | 5.1 |
 | CD-types-32 | `null` with no expected type is the error `null-no-type`. | 5.2 |
 | CD-types-33 | An array literal builds only an array or a tuple, and a spread in it is an array; an expected `Set` or `Map` is the error `array-for-collection`. | 5.2, 6.7 |
@@ -2006,7 +2007,7 @@ These rules are chapter decisions: the decisions do not fix them, and this chapt
 | CD-types-73 | In a binary operator, a number literal with `.` or an exponent whose other operand is an `int` takes `float`, and the `int` converts. | 6.6 |
 | CD-types-74 | A write through `p!` does not end the narrowing facts of `p`. | 8.4 |
 | CD-types-75 | Ratified: now TYP9, point 4, with the hidden calls of VAL8. | 8.2, 8.4, 13.1 |
-| CD-types-76 | The control-flow graph reads no type: it cuts the normal edge after `return`, `break`, `continue` and a call whose callee is a name of a function declaration with the declared result type `never`, and never after a method call or a call of a function value. | 4.11, 11.4, 14.2 |
+| CD-types-76 | The control-flow graph reads no type: it cuts the normal edge after `return`, `break`, `continue` and a call whose callee is a name of a function declaration with the declared result type `never`, and never after a method call, a call of a function value or the call of a `spawn`. | 4.11, 11.4, 14.2 |
 | CD-types-77 | Ratified: now MOD1. | 3.5 |
 | CD-types-78 | Ratified: now TYP9. | 8.5 |
 | CD-types-79 | `self` and `&self` stand only as the first parameter of a function of an `impl`; elsewhere they are the error `self-position`. | 11.1 |

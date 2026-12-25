@@ -1,0 +1,70 @@
+//! The code after the `spawn` of a function that never returns runs, and the proofs of that code know its values. An
+//! argument that never returns stands in front of the task, so nothing after it runs.
+import * as process from "std:process"
+import * as time from "std:time"
+
+type Clock = { step: int }
+impl Clock {
+  async fn run(self): never {
+    while (true) { await time.sleep(60000 * self.step) }
+  }
+  async fn ring(step: int): never {
+    while (true) { await time.sleep(60000 * step) }
+  }
+}
+async fn tick(step: int): never {
+  while (true) { await time.sleep(60000 * step) }
+}
+async fn show(n: int): int {
+  print(n)
+  return n
+}
+fn end(text: string): never {
+  print(text)
+  process.exit(0)
+}
+
+async fn wide(on: bool): int {
+  let limit = 1
+  if (on) {
+    spawn tick(1)
+    limit = 3000000000
+  }
+  return limit * 3
+}
+async fn wideMethod(clock: Clock, on: bool): int {
+  let limit = 1
+  if (on) {
+    spawn clock.run()
+    limit = 3000000000
+  }
+  return limit * 3
+}
+async fn wideLoop(xs: int[]): int {
+  let size = 0
+  let ready = false
+  while (!ready) {
+    spawn Clock.ring(1)
+    size = 2
+    ready = true
+  }
+  let sum = 0
+  for (const i of size..<3) { sum += xs[i] * 3000000000 }
+  return sum
+}
+async fn last(on: bool): int {
+  if (on) { spawn Clock.ring(end("ring")) } else { return 1 }
+}
+async fn only(on: bool): int {
+  if (!on) { return 2 }
+  spawn tick(end("tick"))
+}
+
+export async fn main() {
+  print(await wide(true))
+  print(await wideMethod({ step: 1 }, true))
+  print(await wideLoop([1, 2, 3]))
+  print(await last(false) + await only(false))
+  if (await show(4) == 4) { spawn show(end("end")) }
+  print("never")
+}

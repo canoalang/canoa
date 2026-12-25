@@ -1,0 +1,2 @@
+main.cn:38:11  copy  param-stored  one Clock  clock
+1 copy: param-stored 1

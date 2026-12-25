@@ -1039,7 +1039,7 @@ impl Function<'_, '_> {
             ty: result,
             origin,
         };
-        if self.spawned.contains(&id) {
+        if self.spawned.remove(&id) {
             self.spawned_call(&mut value, out);
             return value;
         }

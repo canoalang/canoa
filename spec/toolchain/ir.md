@@ -3334,7 +3334,7 @@ Targets: Rust, Swift.
 3. A statement `s` that holds an expression `n` of type `never` outside every conditional part becomes: `Drop(q)` for each expression `q` of `before(n, s)` that is not quiet, in order, then `Expr(n)`. The rest of `s` is removed.
 4. When one branch of a `NativeIf` does not complete and the other completes, the statements after the `NativeIf` in its block move to the end of the branch that completes.
 
-Rules 1 to 3 are the forms that `../language/types-and-checking.md`, section 15, leaves to this chapter. Rule 4 is the form of TEST2 for code after a branch of `#if` that does not complete (CD-ir-41).
+In rule 3, the call of an `Await` or a `Spawn` is not `n`: the `Await` is (`await stop()`), and a `Spawn` completes. Rules 1 to 3 are the forms that `../language/types-and-checking.md`, section 15, leaves to this chapter. Rule 4 is the form of TEST2 for code after a branch of `#if` that does not complete (CD-ir-41).
 
 ```text
 // before

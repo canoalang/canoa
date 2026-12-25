@@ -1,0 +1,31 @@
+//! An async function with the result `never`: the `await` of it leaves, and the `spawn` of it goes on.
+import * as time from "std:time"
+
+async fn idle(): never {
+  while (true) { await time.sleep(60000) }
+}
+async fn stop(name: string): never {
+  print(name)
+  await time.sleep(0)
+  trap("stopped")
+}
+async fn pick(on: bool): int {
+  if (on) { return 1 }
+  await stop("pick")
+}
+async fn drop(on: bool): int {
+  if (on) { return 2 }
+  _ = await stop("drop")
+}
+fn name(): string {
+  print("name")
+  return "main"
+}
+
+export async fn main() {
+  const task = spawn idle()
+  print("after spawn")
+  print(await pick(true) + await drop(true))
+  _ = task
+  await stop(name())
+}

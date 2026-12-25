@@ -602,11 +602,13 @@ impl<'a> Flow<'a> {
                     self.block_index(0);
                 }
             }
-            ExprKind::Try(operand)
-            | ExprKind::Await(operand)
-            | ExprKind::Spawn(operand)
-            | ExprKind::ToCanoa(operand) => {
+            ExprKind::Try(operand) | ExprKind::Await(operand) | ExprKind::ToCanoa(operand) => {
                 self.value(operand);
+                self.block_index(0);
+            }
+            // Only the task runs the call, so the code after `spawn stop()` runs.
+            ExprKind::Spawn(call) => {
+                self.kind(call);
                 self.block_index(0);
             }
             ExprKind::Foreign(op) => {

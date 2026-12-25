@@ -4452,7 +4452,7 @@ impl<'a, 'b> Function<'a, 'b> {
         };
         // The wait is a statement of its own, so it never stands in a closure that a printer writes.
         let waits = matches!(sig.kind, h::DefKind::Fn { is_async: true, .. });
-        if self.spawned.contains(&id) {
+        if self.spawned.remove(&id) {
             self.spawned_call(&mut value, out);
             return value;
         }
@@ -5022,10 +5022,9 @@ impl<'a, 'b> Function<'a, 'b> {
             h::Expr::Spawn(operand) => {
                 self.spawned.insert(operand);
                 let value = self.expr(operand, out, false);
-                // An argument that never completes starts no task.
-                let left = self.ctx.out.types[value.ty] == i::Type::Never
-                    && self.ctx.types.types[self.typed.exprs[operand]] != h::TypeData::Never;
-                if left || !matches!(value.kind, i::ExprKind::Call(_)) {
+                // An argument that never completes stands in the place of the call and starts no task.
+                if self.spawned.remove(&operand) || !matches!(value.kind, i::ExprKind::Call(_)) {
+                    self.ctx.diverged |= self.ctx.out.types[value.ty] == i::Type::Never;
                     return value;
                 }
                 self.ctx.out.spawns = true;
