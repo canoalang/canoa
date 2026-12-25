@@ -34,6 +34,8 @@ pub(super) struct Table {
     /// For a top-level binding: it is a `let`, and its first use runs its initializer.
     own_states: Vec<(bool, bool)>,
     other_states: IdVec<OtherId, (bool, bool)>,
+    /// The derived items.
+    derived: FxHashSet<ItemRef>,
     /// The names of the functions and top-level bindings, for the explanations of copies.
     names: FxHashMap<ItemRef, String>,
     none: Effects,
@@ -47,6 +49,7 @@ impl Table {
             others: IdVec::new(),
             own_states: Vec::new(),
             other_states: IdVec::new(),
+            derived: FxHashSet::default(),
             names: FxHashMap::default(),
             none: Effects::default(),
         };
@@ -58,6 +61,9 @@ impl Table {
             };
             if let Some(Name::User(name)) = name {
                 (table.names).insert(ItemRef::Own(ItemId(index as u32)), name.to_string());
+            }
+            if matches!(item.kind, ItemKind::Derived(_)) {
+                (table.derived).insert(ItemRef::Own(ItemId(index as u32)));
             }
             let known = known.get(&ItemRef::Own(ItemId(index as u32)));
             table.own.push(known.cloned().unwrap_or_default());
@@ -74,6 +80,9 @@ impl Table {
             };
             if let Some(Name::User(name)) = item.local_name.as_ref().or(name) {
                 table.names.insert(ItemRef::Other(id), name.to_string());
+            }
+            if matches!(item.kind, OtherKind::Derived(_)) {
+                table.derived.insert(ItemRef::Other(id));
             }
             let effects = match (known.get(&ItemRef::Other(id)), &item.kind) {
                 (Some(known), _) => known.clone(),
@@ -128,6 +137,10 @@ impl Table {
             ItemRef::Own(id) => &self.own[id.index()],
             ItemRef::Other(id) => &self.others[id],
         }
+    }
+
+    pub fn derived(&self, item: ItemRef) -> bool {
+        self.derived.contains(&item)
     }
 
     fn state(&self, state: ItemRef) -> (bool, bool) {

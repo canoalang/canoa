@@ -1909,6 +1909,18 @@ impl<'a> File<'a> {
             })
     }
 
+    /// Whether a value of the type can hold a value of a type parameter in place.
+    fn unknown_size(&self, ty: TypeId) -> bool {
+        match self.ty(ty) {
+            Type::Param(_) => true,
+            Type::Optional(inner) => self.unknown_size(*inner),
+            Type::Tuple(parts)
+            | Type::Named { args: parts, .. }
+            | Type::Shape { args: parts, .. } => parts.iter().any(|part| self.unknown_size(*part)),
+            _ => false,
+        }
+    }
+
     fn contains_parameter(&self, ty: TypeId, index: u32) -> bool {
         match self.ty(ty) {
             Type::Param(found) => *found == index,
@@ -2359,6 +2371,15 @@ fn unwraps(body: &Block, local: LocalId) -> bool {
                 && matches!(place.steps.first(), Some(canoa_ir::Step::Unwrap { .. })));
     });
     found
+}
+
+/// Whether the text of the value builds a variant with a payload in the place that takes it.
+fn builds_variant(value: &Expr) -> bool {
+    match &value.kind {
+        ExprKind::Variant { payload, .. } => !payload.is_empty(),
+        ExprKind::Cond { then, els, .. } => builds_variant(then) || builds_variant(els),
+        _ => false,
+    }
 }
 
 fn is_writer(local: &Local) -> bool {
@@ -2888,6 +2909,13 @@ impl<'a> Body<'a> {
         match init {
             Some(init) if local.unused => {
                 w.text("_ = ");
+                self.expr(w, init);
+            }
+            // Swift 6.4 takes no `consume` of a local whose declaration builds such an enum in place (swift 9.1).
+            Some(init) if builds_variant(init) && self.file.unknown_size(local.ty) => {
+                w.text(&format!("{binding} {name}: {ty}"));
+                w.newline();
+                w.text(&format!("{name} = "));
                 self.expr(w, init);
             }
             Some(init) => {

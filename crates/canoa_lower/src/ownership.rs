@@ -65,6 +65,7 @@ pub(crate) fn run(
             plan,
             states: &states,
             locals,
+            proved: &mut ir.proved_by_facts,
         };
         apply.block(body);
         forwarded.extend(
@@ -139,6 +140,9 @@ struct Plan {
     stores: FxHashMap<*const Expr, (StoreMark, Option<Path>)>,
     /// The temporaries that give way to their place, which is known once their statement is reached.
     forwards: FxHashMap<LocalId, Option<Place>>,
+    /// The names that give way to a shared variable after the end of its proof (V5): the facts show that it keeps its
+    /// value.
+    by_facts: FxHashSet<LocalId>,
     /// The forwarded temporaries whose statement stays as a use of the lazy cell that they read.
     firsts: FxHashSet<LocalId>,
     /// The names that are references in Rust, with their first value when the place can stand for the name.
@@ -508,6 +512,11 @@ impl<'a> Pass<'a> {
                     View::Forward | View::Append => {
                         self.plan.forwards.insert(local, None);
                         let root = place(init).root;
+                        if matches!(kind, Kind::Shared(_)) && graph.proof_ends(local, declared)
+                            || matches!(root, Root::Local(root) if self.plan.by_facts.contains(&root))
+                        {
+                            self.plan.by_facts.insert(local);
+                        }
                         let from = match root {
                             Root::Local(root) => self.forwarded.get(&root).copied(),
                             Root::State(_) => None,
@@ -1327,6 +1336,8 @@ struct Apply<'a> {
     plan: Plan,
     states: &'a FxHashMap<ItemRef, (TypeId, bool)>,
     locals: &'a mut IdVec<LocalId, Local>,
+    /// [`FileIr::proved_by_facts`].
+    proved: &'a mut FxHashSet<canoa_base::Span>,
 }
 
 impl Apply<'_> {
@@ -1498,6 +1509,9 @@ impl Apply<'_> {
                         place.root = from.root;
                         place.steps = from.steps().expect("a move has no index");
                     }
+                }
+                if matches!(place.root, Root::Local(local) if self.plan.by_facts.contains(&local)) {
+                    self.proved.insert(crate::legalize::span(value.origin));
                 }
                 self.place(place);
             }

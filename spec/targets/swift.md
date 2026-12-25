@@ -1838,7 +1838,7 @@ A user name `Swift` is in L1, so it is written `cn_Swift`, also as a type parame
 
 | Mark | Swift text |
 | --- | --- |
-| store: `move` | the value: `let b: Item = a`. At the last use of an owned local in a store into an owned place, `consume a` when the printer moves out of a local that the next statements do not read again in the same scope |
+| store: `move` | the value: `let b: Item = a`. At the last use of an owned local in a store into an owned place, `consume a` when the printer moves out of a local that the next statements do not read again in the same scope. A part of the payload of an enum moves out as `(consume a).cnGet_...`. swiftc 6.4.2 refuses each `consume` of a local ("applied to value that the compiler does not support") when its declaration builds the enum in place and the enum can hold a value of a type parameter in place, such as `let a: Maybe<T> = .some(value: x)`. So the declaration of such a local, also with a `?:` that builds one, has two statements: `let a: Maybe<T>`, then `a = .some(value: x)` |
 | store: `alias(place)`, `share` | the value |
 | store: `copy(reason, targets)` | the value, for every reason; the copy happens on the first write (copy on write). Reason `swift-payload`: section 9.3 |
 | a read-only argument or receiver: `view`, `copy-before(reason)`, `share` | the value; a Swift parameter borrows by default |

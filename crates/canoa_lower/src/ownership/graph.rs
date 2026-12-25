@@ -334,6 +334,9 @@ pub(super) struct Graph<'a> {
     pub at: Vec<u32>,
     /// What each call node runs.
     pub ran: FxHashMap<NodeId, Ran>,
+    /// The nodes that end what a test proves for module state and shared variables (V5), in order: a call, or a use of a
+    /// lazy cell.
+    ending: Vec<NodeId>,
     /// The call node that gets each `&` temporary.
     pub lent: FxHashMap<LocalId, NodeId>,
     /// The node that still reads each local while it borrows another place to change it.
@@ -431,6 +434,7 @@ impl<'a> Graph<'a> {
                 depth: Vec::new(),
                 at: Vec::new(),
                 ran: FxHashMap::default(),
+                ending: Vec::new(),
                 lent: FxHashMap::default(),
                 until: FxHashMap::default(),
                 assigned: FxHashSet::default(),
@@ -807,6 +811,14 @@ impl<'a> Graph<'a> {
                 })
         });
         called.map(|&at| (CopyReason::SharedAcrossCall, at))
+    }
+
+    /// Whether a node ends what a test proves for shared variables while the binding is live.
+    pub fn proof_ends(&self, local: LocalId, declared: NodeId) -> bool {
+        (self.range(local, declared).iter()).any(|live| {
+            let first = self.ending.partition_point(|&at| at < live.nodes.start);
+            (self.ending.get(first)).is_some_and(|at| live.nodes.contains(at))
+        })
     }
 
     /// Why the entries of the map at `map` may change in place over `range`, with the node that changes them. A call
@@ -1509,6 +1521,9 @@ impl<'a> Builder<'a, '_> {
                     acts,
                     ..Node::default()
                 });
+                if matches!(place.root, Root::State(state) if self.table.lazy(state)) {
+                    self.graph.ending.push(node);
+                }
                 let kept = self.kept == Some(std::ptr::from_ref(value))
                     && self.ir.classes[value.ty] != TypeClass::Plain
                     && !matches!(self.ir.types[value.ty], Type::Cell(_));
@@ -1855,6 +1870,9 @@ impl<'a> Builder<'a, '_> {
             ..Node::default()
         });
         self.graph.ran.insert(node, ran);
+        if (self.ir).ends_proofs(call, |item| self.table.derived(item)) {
+            self.graph.ending.push(node);
+        }
         self.graph
             .until
             .extend(until.into_iter().map(|local| (local, node)));

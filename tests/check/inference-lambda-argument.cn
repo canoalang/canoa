@@ -19,6 +19,12 @@ fn ok<T>(x: T): Result<T, string> {
 fn both<T>(f: (v: int) => Result<int, string>, x: T): T {
   return x
 }
+fn maybe<T>(f: () => T?): int {
+  return 1
+}
+fn later<T, U>(f: () => ((a: U) => U)?, x: T?): int {
+  return 1
+}
 
 export fn main() {
   _ = to(1, (a) => ({ v: [], w: a })) //~ empty-array-no-type
@@ -38,6 +44,9 @@ export fn main() {
     _ = try step({ f: (b) => b, x: (z) => a }) //~ lambda-parameter-type lambda-parameter-type
     return .Ok(a)
   }, 1)
+  _ = maybe(() => null) //~ null-no-type
+  _ = maybe(() => ({ xs: [], n: 1 })) //~ empty-array-no-type
+  _ = later(() => null, null) //~ null-no-type
   // The type comes from the place of the call.
   const typed: { v: int[], w: int } = to(1, (a) => ({ v: [], w: a }))
   print(typed)

@@ -442,7 +442,7 @@ fn calls(ir: &mut FileIr, heads: &Heads, body: &mut Block, locals: &mut IdVec<Lo
     });
 }
 
-fn origin_span(origin: Origin) -> canoa_base::Span {
+pub(crate) fn origin_span(origin: Origin) -> canoa_base::Span {
     match origin {
         Origin::Source(span) | Origin::Made(span) | Origin::Raw(span) | Origin::Host(span) => span,
     }

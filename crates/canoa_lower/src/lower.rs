@@ -72,6 +72,7 @@ pub(crate) fn lower(
         items: Vec::new(),
         copies: Vec::new(),
         copy_fns: Vec::new(),
+        proved_by_facts: Default::default(),
         foreign_imports: Vec::new(),
         raw: Vec::new(),
         warnings: Vec::new(),
@@ -825,9 +826,7 @@ pub(crate) fn lower(
         let known = ctx.known_effects();
         forwarded = crate::ownership::run(&mut ctx.out, &known, &take_overs);
     }
-    if options.ownership || !ctx.branches.stmts.is_empty() {
-        crate::locals::note_unused(&mut ctx.out);
-    }
+    crate::locals::note_unused(&mut ctx.out);
     // The text calls of the probe get their hidden arguments with the others.
     if let Some(probes) = &probes {
         ctx.expand_probes(probes, &forwarded);
@@ -2847,6 +2846,7 @@ cfg: None,
                     is_let: matches!(sig.kind, h::DefKind::Let(_)),
                     constant: matches!(sig.kind, h::DefKind::Const(_))
                         && self.facts.constants.contains(&def),
+                    literal: self.sigs.initializers_run_no_code.contains(&def),
                     owner: owner_decl,
                 }
             }

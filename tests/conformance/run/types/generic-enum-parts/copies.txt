@@ -1,0 +1,17 @@
+main.cn:8:50  copy  param-stored  one T  d
+main.cn:11:46  copy  param-stored  one T  x
+main.cn:12:53  copy  param-stored  one T  d
+main.cn:15:36  copy  param-stored  one T  x
+main.cn:15:39  copy  param-stored  one T  x
+main.cn:19:50  copy  param-stored  one T  x
+main.cn:19:62  copy  param-stored  one T  x
+main.cn:20:60  copy  param-stored  one T  x
+main.cn:23:40  copy  param-stored  one T  x
+main.cn:23:44  copy  param-stored  one T  x
+main.cn:27:39  copy  param-stored  one T  () => x
+main.cn:27:45  copy  param-stored  one T  x
+main.cn:28:52  copy  param-stored  one T  x
+main.cn:31:41  copy  param-stored  one T  x
+main.cn:32:51  copy  param-stored  one T  x
+main.cn:35:57  copy  param-stored  one T  x
+16 copies: param-stored 16

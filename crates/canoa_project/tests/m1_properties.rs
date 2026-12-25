@@ -11,7 +11,8 @@ use canoa_base::Target;
 use canoa_ir::validate;
 use canoa_lower::{LowerConfig, caps, legalize};
 use canoa_project::{
-    BuildOptions, Built, EmitOptions, FactsMode, Files, Goal, Request, Workspace, diagnostics_json,
+    BuildOptions, Built, EmitOptions, FactsMode, Files, Goal, Request, Snapshot, Workspace,
+    diagnostics_json,
 };
 use canoa_syntax::{SyntaxKind, lex};
 
@@ -23,6 +24,10 @@ fn repository() -> PathBuf {
 }
 
 fn sources(dir: &Path) -> Vec<PathBuf> {
+    files(dir, &["cn", "canoa"])
+}
+
+fn files(dir: &Path, extensions: &[&str]) -> Vec<PathBuf> {
     let mut files = Vec::new();
     let mut pending = vec![dir.to_path_buf()];
     while let Some(dir) = pending.pop() {
@@ -39,7 +44,8 @@ fn sources(dir: &Path) -> Vec<PathBuf> {
                 {
                     pending.push(path);
                 }
-            } else if kind.is_file() && path.extension().is_some_and(|e| e == "cn" || e == "canoa")
+            } else if kind.is_file()
+                && (path.extension()).is_some_and(|e| extensions.iter().any(|x| e == *x))
             {
                 files.push(path);
             }
@@ -209,17 +215,53 @@ fn twenty_seeded_mutants_of_every_source_survive_the_check_pipeline() {
     }
 }
 
+/// What the validator refuses in the IR of the program, plain and legalized for each target. A program with an
+/// error has no IR, and only a program that must build needs one.
+fn invalid_ir(snapshot: &Snapshot, options: BuildOptions, must_build: bool) -> Vec<String> {
+    let plain = snapshot.build(&Request {
+        options,
+        ..request(Goal::Copies)
+    });
+    let mut found: Vec<_> = (plain.diagnostics.iter())
+        .filter(|(_, d)| d.code.0 < 1000)
+        .map(|(_, d)| d.message.clone())
+        .collect();
+    if must_build && plain.irs.is_empty() {
+        found.push(format!("no IR: {:?}", plain.diagnostics));
+    }
+    let mut check = |file, stage: &str, valid: &dyn Fn()| {
+        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(valid)).is_err() {
+            let path = snapshot.path(file);
+            found.push(format!("{path}: the {stage} is not valid with {options:?}"));
+        }
+    };
+    for (file, configs, ir) in &plain.irs {
+        check(*file, "plain IR", &|| validate(ir));
+        // Every configuration without a native condition shares one IR, which every target takes.
+        let native = configs
+            .iter()
+            .all(|config| matches!(config.target, Target::Rust | Target::Swift));
+        let has =
+            |configs: &[LowerConfig], target| configs.iter().any(|config| config.target == target);
+        for target in snapshot.project().targets.iter().map(|c| c.target) {
+            let another =
+                (plain.irs.iter()).any(|(other, configs, _)| other == file && has(configs, target));
+            if has(configs, target) || !native && !another {
+                check(*file, &format!("IR for {target:?}"), &|| {
+                    validate(&legalize(ir, caps(target)))
+                });
+            }
+        }
+    }
+    found
+}
+
 struct Record {
     diagnostics: String,
     outputs: Vec<(Box<str>, String)>,
 }
 
-fn build(
-    files: &[(String, Vec<u8>)],
-    threads: usize,
-    reverse: bool,
-    context: &str,
-) -> BTreeMap<Target, Record> {
+fn build(files: &[(String, Vec<u8>)], threads: usize, reverse: bool) -> BTreeMap<Target, Record> {
     let mut workspace = Workspace::new(threads);
     let order: Vec<_> = if reverse {
         files.iter().rev().collect()
@@ -230,43 +272,6 @@ fn build(
         set_bytes(&mut workspace, path, bytes);
     }
     let snapshot = workspace.snapshot();
-    if threads == 1 && !reverse {
-        let plain = snapshot.build(&request(Goal::Copies));
-        no_internal_errors(&plain, "plain IR corpus");
-        assert!(
-            !plain.irs.is_empty(),
-            "run case produced no plain IR: {:?}",
-            plain.diagnostics
-        );
-        for (file, configs, ir) in &plain.irs {
-            let plain_result = std::panic::catch_unwind(|| validate(ir));
-            assert!(
-                plain_result.is_ok(),
-                "{context}, {}: invalid plain IR",
-                snapshot.path(*file)
-            );
-            // Every configuration without a native condition shares one IR, which every target takes.
-            let native = configs
-                .iter()
-                .all(|config| matches!(config.target, Target::Rust | Target::Swift));
-            let has = |configs: &[LowerConfig], target| {
-                configs.iter().any(|config| config.target == target)
-            };
-            for target in snapshot.project().targets.iter().map(|c| c.target) {
-                let another = (plain.irs.iter())
-                    .any(|(other, configs, _)| other == file && has(configs, target));
-                if !has(configs, target) && (native || another) {
-                    continue;
-                }
-                let result = std::panic::catch_unwind(|| validate(&legalize(ir, caps(target))));
-                assert!(
-                    result.is_ok(),
-                    "{context}, {}, {target:?}: invalid legalized IR",
-                    snapshot.path(*file)
-                );
-            }
-        }
-    }
     snapshot
         .project()
         .targets
@@ -340,74 +345,79 @@ fn compare(expected: &BTreeMap<Target, Record>, actual: &BTreeMap<Target, Record
     }
 }
 
+/// The sources of each run case, by the folder `<area>/<name>`. A case of the area `tests` has no `main`.
+fn run_cases(root: &Path) -> BTreeMap<PathBuf, Vec<PathBuf>> {
+    let mut cases = BTreeMap::<_, Vec<_>>::new();
+    for path in sources(root) {
+        let inside = path.strip_prefix(root).expect("source below the root");
+        let case = root.join(inside.iter().take(2).collect::<PathBuf>());
+        cases.entry(case).or_default().push(path);
+    }
+    cases
+}
+
+/// The manifest, the sources and the manifests of the packages of the project in the folder.
+fn inputs<'a>(
+    case: &Path,
+    sources: impl IntoIterator<Item = &'a PathBuf>,
+) -> Vec<(String, Vec<u8>)> {
+    let config = case.join("canoa.json");
+    let config = if config.is_file() {
+        std::fs::read(config).expect("read case manifest")
+    } else {
+        PROJECT.as_bytes().to_vec()
+    };
+    let mut inputs = vec![("canoa.json".to_string(), config)];
+    for file in sources {
+        inputs.push((
+            relative(file, case),
+            std::fs::read(file).expect("read case source"),
+        ));
+    }
+    // Package fixtures include manifests in addition to Canoa source slots.
+    let mut discovery = Workspace::new(1);
+    set_bytes(&mut discovery, "canoa.json", &inputs[0].1);
+    let mut visited = BTreeSet::from(["canoa.json".to_string()]);
+    loop {
+        let snapshot = discovery.snapshot();
+        let pending: Vec<_> = snapshot
+            .project()
+            .pending_manifests
+            .iter()
+            .filter(|path| !visited.contains(path.as_ref()))
+            .map(|path| path.to_string())
+            .collect();
+        if pending.is_empty() {
+            break;
+        }
+        for path in pending {
+            visited.insert(path.clone());
+            let bytes = std::fs::read(case.join(&path)).expect("read dependency manifest");
+            set_bytes(&mut discovery, &path, &bytes);
+            inputs.push((path, bytes));
+        }
+    }
+    inputs
+}
+
 #[test]
 fn every_run_case_is_deterministic_across_threads_and_installation_order() {
     let root = repository().join("tests/conformance/run");
-    let files = sources(&root);
-    // A case is the folder `<area>/<name>`. A case of the area `tests` has no `main`.
-    let cases: BTreeSet<_> = files
-        .iter()
-        .map(|path| {
-            let inside = path.strip_prefix(&root).expect("source below the root");
-            root.join(inside.iter().take(2).collect::<PathBuf>())
-        })
-        .collect();
+    let cases = run_cases(&root);
     assert!(!cases.is_empty(), "run corpus is missing");
     let threads = std::thread::available_parallelism()
         .expect("available threads")
         .get();
-    for case in &cases {
-        let config = case.join("canoa.json");
-        let config = if config.is_file() {
-            std::fs::read(config).expect("read case manifest")
-        } else {
-            PROJECT.as_bytes().to_vec()
-        };
-        let mut inputs = vec![("canoa.json".to_string(), config)];
-        for file in &files {
-            let owner = file
-                .ancestors()
-                .find(|parent| cases.contains(*parent))
-                .expect("case owns source");
-            if owner == case {
-                inputs.push((
-                    relative(file, case),
-                    std::fs::read(file).expect("read case source"),
-                ));
-            }
-        }
-        // Package fixtures include manifests in addition to Canoa source slots.
-        let mut discovery = Workspace::new(1);
-        set_bytes(&mut discovery, "canoa.json", &inputs[0].1);
-        let mut visited = BTreeSet::from(["canoa.json".to_string()]);
-        loop {
-            let snapshot = discovery.snapshot();
-            let pending: Vec<_> = snapshot
-                .project()
-                .pending_manifests
-                .iter()
-                .filter(|path| !visited.contains(path.as_ref()))
-                .map(|path| path.to_string())
-                .collect();
-            if pending.is_empty() {
-                break;
-            }
-            for path in pending {
-                visited.insert(path.clone());
-                let bytes = std::fs::read(case.join(&path)).expect("read dependency manifest");
-                set_bytes(&mut discovery, &path, &bytes);
-                inputs.push((path, bytes));
-            }
-        }
-        let case_name = relative(case, &root);
-        let baseline = build(&inputs, 1, false, &case_name);
+    for (case, files) in &cases {
+        let inputs = inputs(case, files);
+        let baseline = build(&inputs, 1, false);
         assert!(
             !baseline.is_empty(),
             "{}: no configured targets",
             case.display()
         );
         for (count, reverse) in [(threads, false), (1, true), (threads, true)] {
-            let actual = build(&inputs, count, reverse, &case_name);
+            let actual = build(&inputs, count, reverse);
             let context = format!(
                 "{}, threads {count}, reverse {reverse}",
                 relative(case, &root)
@@ -415,4 +425,76 @@ fn every_run_case_is_deterministic_across_threads_and_installation_order() {
             compare(&baseline, &actual, &context);
         }
     }
+}
+
+/// The programs of the documents: the text of each block of code with the word `canoa`.
+fn blocks(dir: &Path) -> Vec<(String, Vec<u8>)> {
+    let mut found = Vec::new();
+    for path in files(dir, &["md"]) {
+        let text = std::fs::read_to_string(&path).expect("read document");
+        for (index, part) in text.split("\n```canoa").enumerate().skip(1) {
+            let (_, code) = part.split_once('\n').unwrap_or_default();
+            let code = code.split("\n```").next().unwrap_or_default();
+            let name = format!("{} block {index}", relative(&path, dir));
+            found.push((name, format!("{code}\n").into_bytes()));
+        }
+    }
+    found
+}
+
+/// The validator runs on the IR of each program of the repository, with the ownership pass and without it, with the
+/// probe, and with the conservative facts (ir 13).
+#[test]
+fn every_program_of_the_repository_has_valid_ir() {
+    let root = repository();
+    let mut programs: Vec<_> = run_cases(&root.join("tests/conformance/run"))
+        .iter()
+        .map(|(case, files)| (relative(case, &root), inputs(case, files)))
+        .collect();
+    let cases = programs.len();
+    for dir in ["examples", "benchmarks"] {
+        for manifest in files(&root.join(dir), &["json"]) {
+            if manifest.ends_with("canoa.json") {
+                let project = manifest.parent().expect("a folder");
+                programs.push((relative(project, &root), inputs(project, &sources(project))));
+            }
+        }
+    }
+    let alone = |(name, text)| (name, vec![("main.cn".to_string(), text)]);
+    programs.extend(sources(&root.join("tests/check")).iter().map(|path| {
+        alone((
+            relative(path, &root),
+            std::fs::read(path).expect("read source"),
+        ))
+    }));
+    for dir in ["website", "spec"] {
+        programs.extend(blocks(&root.join(dir)).into_iter().map(alone));
+    }
+    let mut found = Vec::new();
+    for (index, (name, files)) in programs.iter().enumerate() {
+        let mut workspace = Workspace::new(1);
+        workspace.set_text("canoa.json", Arc::from(PROJECT));
+        for (path, bytes) in files {
+            set_bytes(&mut workspace, path, bytes);
+        }
+        let snapshot = workspace.snapshot();
+        for (ownership, facts, probe) in [
+            (true, FactsMode::Inferred, false),
+            (false, FactsMode::Inferred, false),
+            (true, FactsMode::Conservative, false),
+            (true, FactsMode::Inferred, true),
+        ] {
+            let options = BuildOptions {
+                debug: true,
+                ownership,
+                facts,
+                probe,
+            };
+            found.extend(
+                (invalid_ir(&snapshot, options, index < cases).iter())
+                    .map(|error| format!("{name}, {error}")),
+            );
+        }
+    }
+    assert!(found.is_empty(), "{}", found.join("\n"));
 }

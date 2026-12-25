@@ -855,10 +855,10 @@ impl BodyCheck<'_, '_> {
                     continue;
                 }
                 let actual = self.value(value, None);
-                let actual = if matches!(self.table.values[actual], TypeData::Error) {
-                    actual
-                } else {
-                    self.out.uncoerced[value]
+                // On a replay, `actual` can be the error of the last check against the parameter, which this walk repeats.
+                let actual = match self.table.values[self.out.uncoerced[value]] {
+                    TypeData::Void => actual,
+                    _ => self.out.uncoerced[value],
                 };
                 checked_arguments.insert(value, actual);
                 if self.is_foreign(actual) {
@@ -946,6 +946,13 @@ impl BodyCheck<'_, '_> {
                 self.typing.first_pass = true;
                 let actual = self.value(value, context);
                 self.typing.first_pass = in_first_pass;
+                // The same rule as for the arguments above.
+                let written = self.out.uncoerced[value];
+                let actual = match (&self.table.values[actual], &self.table.values[written]) {
+                    (TypeData::Error, TypeData::Void) => actual,
+                    (TypeData::Error, _) => written,
+                    _ => actual,
+                };
                 first_contexts.insert(value, context);
                 checked_arguments.insert(value, actual);
                 self.infer_argument(
@@ -1235,9 +1242,8 @@ impl BodyCheck<'_, '_> {
                         self.value(value, context);
                     }
                 } else if let Some(&context) = first_contexts.get(&value) {
-                    // The same rule as for a record: the lambda has this type already, with an `{error}` in it.
-                    let kept =
-                        inner.filter(|&ty| ty == self.out.uncoerced[value] && self.holds_error(ty));
+                    // The same rule as for a record: a part of the type that nothing gave has its own diagnostic.
+                    let kept = inner.filter(|&ty| self.holds_error(ty));
                     if in_first_pass {
                         self.typing.left_out += 1;
                     } else if context == inner || kept.is_some() {
@@ -1322,6 +1328,37 @@ mod tests {
                 "{source}: {:?}",
                 typed.diagnostics
             );
+        }
+    }
+
+    #[test]
+    fn a_generic_call_keeps_the_error_of_an_argument_on_each_walk() {
+        for (source, name) in [
+            // The type of `p` arrives after the first walk of the call.
+            (
+                "type P = { x: int }; fn both<T>(a: T, b: [int, [T, T]]): int { return 1 }; export fn main() { const p: P = { x: 1 }; print(both(p, [6, [p, p]])) }",
+                "type-mismatch",
+            ),
+            (
+                "enum E { A, B(x: int) }; fn both<T>(a: T, b: T[]): int { return 1 }; export fn main() { const e: E = .A; print(both(e, true)) }",
+                "type-mismatch",
+            ),
+            (
+                "type B<T> = { v: T }; fn box<T, U>(a: T, b: B<[bool, U]>): int { return 1 }; export fn main() { const c: int = 1; print(box(c, { v: [false, true] })) }",
+                "cannot-infer",
+            ),
+            (
+                "fn maybe<T>(f: () => T?): int { return 1 }; export fn main() { print(maybe(() => null)) }",
+                "null-no-type",
+            ),
+            (
+                "fn maybe<T>(f: () => T?): int { return 1 }; export fn main() { print(maybe(() => ({ xs: [], n: 1 }))) }",
+                "empty-array-no-type",
+            ),
+        ] {
+            let (_, _, typed) = checked(source);
+            let codes: Vec<_> = typed.diagnostics.iter().map(|d| d.code).collect();
+            assert_eq!(codes, [crate::diag::row(name).0], "{source}");
         }
     }
 

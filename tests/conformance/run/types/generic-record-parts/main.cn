@@ -1,0 +1,23 @@
+// A generic record whose applied field types no other place of the program names (types-and-checking 10.1).
+type Stack<T> = { items: T[] }
+
+impl Stack<T> {
+  fn empty(): Stack<T> {
+    return { items: [] }
+  }
+
+  fn push(&self, item: T) {
+    self.items.push(item)
+  }
+
+  fn peek(self): T? {
+    return self.items.last()
+  }
+}
+
+export fn main() {
+  let stack: Stack<string> = Stack.empty()
+  stack.push("a")
+  stack.push("b")
+  print(stack.peek() ?? "-")
+}

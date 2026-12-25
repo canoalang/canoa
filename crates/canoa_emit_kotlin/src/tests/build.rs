@@ -598,6 +598,7 @@ pub(crate) fn other_state(
             ty,
             is_let,
             constant,
+            literal: constant,
             owner: None,
         },
     }
@@ -682,6 +683,7 @@ pub(crate) fn module_with(path: &str, others: Vec<OtherItem>, items: Vec<ItemKin
         items,
         copies: Vec::new(),
         copy_fns: Vec::new(),
+        proved_by_facts: Default::default(),
         warnings: Vec::new(),
         legal_for: Some(Target::Kotlin),
     }

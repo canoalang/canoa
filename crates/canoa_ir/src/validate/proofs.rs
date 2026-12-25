@@ -54,8 +54,36 @@ struct Loop {
     breaks: Vec<Exit>,
     phis: Vec<(Path, Version)>,
 }
+fn ends_proofs(ir: &FileIr, call: &Call) -> bool {
+    ir.ends_proofs(call, |item| match item {
+        ItemRef::Own(id) => matches!(ir.items[id.index()].kind, ItemKind::Derived(_)),
+        ItemRef::Other(id) => matches!(ir.others[id].kind, OtherKind::Derived(_)),
+    })
+}
+/// Whether the item is a binding whose initializer can run code of the program (TYP9, point 4).
+fn active(ir: &FileIr, item: &Item) -> bool {
+    let ItemKind::State(StateCell {
+        init: StateInit::Lazy(body),
+        ..
+    }) = &item.kind
+    else {
+        return false;
+    };
+    let mut found = false;
+    walk::each_expr(body, &mut |value| {
+        found |= match &value.kind {
+            ExprKind::Call(call) => ends_proofs(ir, call),
+            ExprKind::Use { place, .. } => matches!(place.root, Root::State(_)),
+            ExprKind::Await(_) | ExprKind::Foreign(_) | ExprKind::ToCanoa(_) => true,
+            _ => false,
+        }
+    });
+    found
+}
 struct Proofs<'a> {
     ir: &'a FileIr,
+    /// For each item: it is a binding whose first use can run code of the program.
+    active: &'a [bool],
     locals: &'a IdVec<LocalId, Local>,
     roots: FxHashMap<Root, Path>,
     fields: FxHashMap<(Path, Part), Path>,
@@ -79,6 +107,7 @@ impl<'a> Proofs<'a> {
     fn new(ir: &'a FileIr, locals: &'a IdVec<LocalId, Local>) -> Self {
         Self {
             ir,
+            active: &[],
             locals,
             roots: FxHashMap::default(),
             fields: FxHashMap::default(),
@@ -112,16 +141,26 @@ impl<'a> Proofs<'a> {
             loops: Vec::new(),
         }
     }
-    fn state(&self, reference: ItemRef) -> (bool, bool) {
+    fn is_let(&self, reference: ItemRef) -> bool {
         match reference {
             ItemRef::Own(id) => match &self.ir.items[id.index()].kind {
-                ItemKind::State(cell) => (cell.is_let, matches!(cell.init, StateInit::Constant(_))),
+                ItemKind::State(cell) => cell.is_let,
                 _ => unreachable!("V3 checked the state reference"),
             },
             ItemRef::Other(id) => match self.ir.others[id].kind {
+                OtherKind::State { is_let, .. } => is_let,
+                _ => unreachable!("V3 checked the state reference"),
+            },
+        }
+    }
+    /// Whether the first use of the binding can run code of the program (TYP9, point 4).
+    fn runs_code(&self, reference: ItemRef) -> bool {
+        match reference {
+            ItemRef::Own(id) => self.active.get(id.index()).copied().unwrap_or(true),
+            ItemRef::Other(id) => match self.ir.others[id].kind {
                 OtherKind::State {
-                    is_let, constant, ..
-                } => (is_let, constant),
+                    constant, literal, ..
+                } => !constant && !literal,
                 _ => unreachable!("V3 checked the state reference"),
             },
         }
@@ -131,7 +170,7 @@ impl<'a> Proofs<'a> {
             return path;
         }
         let shared = match root {
-            Root::State(reference) => self.state(reference).0,
+            Root::State(reference) => self.is_let(reference),
             Root::Local(_) => matches!(self.ir.types[self.root_type(root)], Type::Cell(_)),
         };
         let path = self.nodes.len();
@@ -279,20 +318,13 @@ impl<'a> Proofs<'a> {
         }
         paths
     }
-    fn establish(&mut self, path: Path, part: Option<Part>, version: Version) {
+    /// Adds what a test or a pattern proves in a branch. The facts that stood before stay: where they contradict the
+    /// new one, the branch never runs.
+    fn establish(&mut self, path: Path, part: Option<Part>) {
         for (other, equivalent) in self.equivalent_paths(path) {
             let target = part.map_or(other, |part| self.member(other, part));
-            let proof = if version == UNKNOWN {
-                UNKNOWN
-            } else if (version, equivalent) == (PRESENT, PRESENT) {
-                PRESENT
-            } else {
-                self.value(&[version, equivalent])
-            };
-            // A condition on a snapshot gives no negative information about
-            // a path whose equivalence is conditional; retain existing facts.
-            if other == path || version != UNKNOWN {
-                self.set(target, proof);
+            if self.present[target] != PRESENT {
+                self.set(target, equivalent);
             }
         }
     }
@@ -503,16 +535,12 @@ impl<'a> Proofs<'a> {
     }
     fn variant_facts(&mut self, path: Path, ty: TypeId, variant: u32) {
         for other in 0..self.ir.enum_variants(ty).expect("enum").len() as u32 {
-            self.establish(
-                path,
-                Some(Part::Variant(other)),
-                if other == variant { PRESENT } else { UNKNOWN },
-            );
-            self.establish(
-                path,
-                Some(Part::NotVariant(other)),
-                if other == variant { UNKNOWN } else { PRESENT },
-            );
+            let part = if other == variant {
+                Part::Variant(other)
+            } else {
+                Part::NotVariant(other)
+            };
+            self.establish(path, Some(part));
         }
     }
     fn require_present(&mut self, path: Option<Path>, origin: Origin) {
@@ -746,7 +774,7 @@ impl<'a> Proofs<'a> {
         if let ExprKind::Use { place, .. } = &expr.kind {
             self.path(place);
             if let Root::State(reference) = place.root
-                && !self.state(reference).1
+                && self.runs_code(reference)
             {
                 self.effect_call(Some(place.root));
             }
@@ -758,7 +786,9 @@ impl<'a> Proofs<'a> {
                     self.effect_write(path, false);
                 }
             }
-            self.effect_call(None);
+            if ends_proofs(self.ir, call) {
+                self.effect_call(None);
+            }
         }
         for child in children(expr) {
             self.discover_expr(child);
@@ -881,15 +911,22 @@ impl<'a> Proofs<'a> {
         }
         self.depth -= 1;
     }
+    /// Whether the use stands for a tested name of a shared variable that keeps its value by the facts.
+    fn by_facts(&self, path: Path, origin: Origin) -> bool {
+        let (Origin::Source(span) | Origin::Made(span) | Origin::Raw(span) | Origin::Host(span)) =
+            origin;
+        self.nodes[path].shared && self.ir.proved_by_facts.contains(&span)
+    }
     fn place(&mut self, place: &Place, origin: Origin, indices: bool) -> Path {
         if let Root::State(reference) = place.root
-            && !self.state(reference).1
+            && self.runs_code(reference)
         {
             self.call(Some(place.root));
         }
         let mut path = self.root(place.root);
         let mut tracked = true;
         let mut ty = self.root_type(place.root);
+        let by_facts = self.by_facts(path, origin);
         for step in &place.steps {
             match step {
                 Step::Field(field) | Step::Elem(field) => {
@@ -898,7 +935,9 @@ impl<'a> Proofs<'a> {
                     }
                 }
                 Step::Payload { variant, field } => {
-                    self.require_variant(tracked.then_some(path), ty, *variant, origin);
+                    if !by_facts {
+                        self.require_variant(tracked.then_some(path), ty, *variant, origin);
+                    }
                     path = self.member(path, Part::Payload(*variant, *field));
                 }
                 Step::Index { index, .. } | Step::Entry { key: index } => {
@@ -907,10 +946,10 @@ impl<'a> Proofs<'a> {
                     }
                     tracked = false;
                 }
-                Step::Unwrap { proved: true } => {
+                Step::Unwrap { proved: true } if !by_facts => {
                     self.require_present(tracked.then_some(path), origin)
                 }
-                Step::Unwrap { proved: false } | Step::Cell => {}
+                Step::Unwrap { .. } | Step::Cell => {}
             }
             ty = self.ir.projected_type(ty, std::slice::from_ref(step));
         }
@@ -978,8 +1017,7 @@ impl<'a> Proofs<'a> {
                 });
                 let no = self.branch(&start, |this| {
                     if let Some(path) = path {
-                        this.establish(path, Some(Part::Variant(*variant)), UNKNOWN);
-                        this.establish(path, Some(Part::NotVariant(*variant)), PRESENT);
+                        this.establish(path, Some(Part::NotVariant(*variant)));
                     }
                 });
                 Branches { yes, no }
@@ -1016,14 +1054,18 @@ impl<'a> Proofs<'a> {
         // The branch for null never runs where the place is present.
         let present = path.is_some_and(|path| self.present[path] == PRESENT);
         let yes = self.branch(&start, |this| {
-            if let Some(path) = path {
-                this.establish(path, None, if non_null { PRESENT } else { UNKNOWN });
+            if let Some(path) = path
+                && non_null
+            {
+                this.establish(path, None);
             }
             this.live &= non_null || !present;
         });
         let no = self.branch(&start, |this| {
-            if let Some(path) = path {
-                this.establish(path, None, if non_null { UNKNOWN } else { PRESENT });
+            if let Some(path) = path
+                && !non_null
+            {
+                this.establish(path, None);
             }
             this.live &= !non_null || !present;
         });
@@ -1039,7 +1081,7 @@ impl<'a> Proofs<'a> {
             Pattern::Wild | Pattern::Bind { .. } | Pattern::Null | Pattern::Or(_)
         ) && let Some(path) = path
         {
-            self.establish(path, None, PRESENT);
+            self.establish(path, None);
         }
         match pattern {
             Pattern::Bind { local, .. } => {
@@ -1119,7 +1161,7 @@ impl<'a> Proofs<'a> {
             return true;
         }
         if let ExprKind::Call(call) = &guard.kind
-            && (matches!(root, Root::State(reference) if self.state(reference).0)
+            && (matches!(root, Root::State(reference) if self.is_let(reference))
                 || call
                     .args
                     .iter()
@@ -1135,7 +1177,7 @@ impl<'a> Proofs<'a> {
                 },
             ..
         } = guard.kind
-            && !self.state(reference).1
+            && self.runs_code(reference)
             && matches!(root, Root::State(_))
         {
             return true;
@@ -1188,7 +1230,7 @@ impl<'a> Proofs<'a> {
             if Self::matches_null(pattern)
                 && let Some(path) = stable
             {
-                self.establish(path, None, PRESENT);
+                self.establish(path, None);
             }
             if Self::matches_anything(pattern) {
                 self.live = false;
@@ -1250,7 +1292,14 @@ impl<'a> Proofs<'a> {
             }
             ExprKind::Unwrap { operand, proved } => {
                 self.expr(operand);
-                if *proved {
+                let by_facts = match &operand.kind {
+                    ExprKind::Use { place, .. } => {
+                        let root = self.root(place.root);
+                        self.by_facts(root, operand.origin)
+                    }
+                    _ => false,
+                };
+                if *proved && !by_facts {
                     let path = self.stable(operand);
                     self.require_present(path, expr.origin);
                 }
@@ -1298,7 +1347,9 @@ impl<'a> Proofs<'a> {
                         self.kill(path, true);
                     }
                 }
-                self.call(None);
+                if ends_proofs(self.ir, call) {
+                    self.call(None);
+                }
             }
             ExprKind::Exit(exit) => {
                 if let crate::Exit::Return(Some(value)) = exit {
@@ -1530,16 +1581,19 @@ fn children(expr: &Expr) -> Vec<&Expr> {
     }
 }
 pub(super) fn validate(ir: &FileIr) {
+    let active: Vec<_> = ir.items.iter().map(|item| active(ir, item)).collect();
     for item in &ir.items {
         match &item.kind {
             ItemKind::Fn(func) | ItemKind::Derived(Derived { func, .. }) => {
                 let mut proofs = Proofs::new(ir, &func.locals);
+                proofs.active = &active;
                 proofs.discover(&func.body);
                 proofs.block(&func.body);
                 proofs.finish();
             }
             ItemKind::State(cell) => {
                 let mut proofs = Proofs::new(ir, &cell.locals);
+                proofs.active = &active;
                 match &cell.init {
                     StateInit::Constant(value) => {
                         proofs.discover_expr(value);
@@ -1598,7 +1652,7 @@ mod tests {
     #[test]
     fn snapshot_test_refines_unchanged_original() {
         snapshot_case(|proofs, source, dest, value| {
-            proofs.establish(dest, Some(Part::Variant(0)), PRESENT);
+            proofs.establish(dest, Some(Part::Variant(0)));
             finish_checked(proofs, source, value.origin);
         });
     }
@@ -1607,7 +1661,7 @@ mod tests {
         for original in [false, true] {
             snapshot_case(|proofs, source, dest, _| {
                 proofs.kill(if original { source } else { dest }, false);
-                proofs.establish(dest, Some(Part::Variant(0)), PRESENT);
+                proofs.establish(dest, Some(Part::Variant(0)));
                 let tag = proofs.member(source, Part::Variant(0));
                 assert_eq!(proofs.present[tag], UNKNOWN);
             });
@@ -1621,9 +1675,22 @@ mod tests {
         done.finish();
     }
     #[test]
+    fn a_second_test_keeps_the_proof_of_the_first_one() {
+        snapshot_case(|proofs, source, _, value| {
+            // The proof rests on another one, as after a test of an equal name.
+            let first = proofs.value(&[PRESENT]);
+            proofs.set(source, first);
+            let parts = proofs.null_branches(Some(source), true);
+            proofs.merge(&[parts.yes, parts.no]);
+            proofs.require_present(Some(source), value.origin);
+            proofs.establish(source, Some(Part::Variant(0)));
+            finish_checked(proofs, source, value.origin);
+        });
+    }
+    #[test]
     fn a_null_test_of_a_present_place_has_a_dead_null_branch() {
         snapshot_case(|proofs, source, _, value| {
-            proofs.establish(source, None, PRESENT);
+            proofs.establish(source, None);
             // `x != null && …` after `x` is known present: the `no` side of `x != null` never runs.
             let parts = proofs.null_branches(Some(source), true);
             assert!(parts.yes.live && !parts.no.live);
@@ -1645,7 +1712,7 @@ mod tests {
             let unchanged = proofs.branch(&start, |_| {});
             let changed = proofs.branch(&start, |this| this.kill(source, false));
             proofs.merge(&[unchanged, changed]);
-            proofs.establish(dest, Some(Part::Variant(0)), PRESENT);
+            proofs.establish(dest, Some(Part::Variant(0)));
             finish_checked(proofs, source, value.origin);
         });
     }
@@ -1656,7 +1723,7 @@ mod tests {
             let token = proofs.equivalents[0].2;
             let phi = proofs.value(&[PRESENT]);
             proofs.set(token, phi);
-            proofs.establish(dest, Some(Part::Variant(0)), PRESENT);
+            proofs.establish(dest, Some(Part::Variant(0)));
             // The backedge may replace either endpoint after the first test.
             proofs.values[UNKNOWN].users.push(phi);
             finish_checked(proofs, source, value.origin);
@@ -1670,7 +1737,7 @@ mod tests {
             proofs.nodes[token].shared = true;
             proofs.set(token, PRESENT);
             proofs.call(None);
-            proofs.establish(dest, Some(Part::Variant(0)), PRESENT);
+            proofs.establish(dest, Some(Part::Variant(0)));
             let tag = proofs.member(source, Part::Variant(0));
             assert_eq!(proofs.present[tag], UNKNOWN);
         });

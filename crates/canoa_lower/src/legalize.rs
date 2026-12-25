@@ -249,8 +249,10 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
         }
     }
     ir.legal_for = Some(caps.target);
+    let copies = crate::copy_entries::note(&ir);
     crate::locals::run(&mut ir, !caps.code_after_never || input.options.tests);
     crate::cleanup::run(&mut ir, caps);
+    crate::copy_entries::drop_lost(&mut ir, copies);
     crate::lower::generics::mark_hidden_usage(&mut ir);
     if caps.target == Target::Ts {
         crate::hidden::run(&mut ir);

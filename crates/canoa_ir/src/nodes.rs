@@ -264,6 +264,9 @@ pub struct FileIr {
     /// Every copy that step 5 left, with its reason (VAL9).
     pub copies: Vec<CopySite>,
     pub copy_fns: Vec<CopyFn>,
+    /// The spans of the uses of module state or of a shared variable that stand for a tested name, after a call that
+    /// ends the proof: by the facts of step 4, nothing changes the place between (V5).
+    pub proved_by_facts: FxHashSet<Span>,
     /// W1 and W2 of VAL13 and the lints and hints of VAL9 (TOOL2). Never an error.
     pub warnings: Vec<Diagnostic>,
     /// The target that `legalize` prepared this IR for; `None` after step 5.
@@ -583,13 +586,43 @@ impl FileIr {
             .is_some_and(|variants| variants.iter().all(|variant| variant.fields.is_empty()))
     }
 
+    /// Whether the call counts as one for the narrowing of module state and shared variables (TYP9, point 4): it can
+    /// run code of the program, or acts outside its arguments. A derived item and the probe of a test do not count.
+    pub fn ends_proofs(&self, call: &Call, derived: impl Fn(ItemRef) -> bool) -> bool {
+        match call.callee {
+            Callee::Fn(item) => !derived(item),
+            Callee::Hidden { .. }
+            | Callee::Intrinsic(Intrinsic::CoreProbe | Intrinsic::CoreProbeOn) => false,
+            Callee::Local(_) => true,
+            Callee::Intrinsic(key) => {
+                let takes_function = |arg: &Arg| {
+                    arg.as_value().is_some_and(|value| {
+                        let ty = match self.types[value.ty] {
+                            Type::Optional(inner) => inner,
+                            _ => value.ty,
+                        };
+                        matches!(self.types[ty], Type::Fn { .. })
+                    })
+                };
+                call.args.iter().any(takes_function)
+                    || crate::info(key).effect == crate::Effect::Effect
+                        && !call.args.iter().any(|arg| matches!(arg, Arg::Mut(..)))
+            }
+        }
+    }
+
     /// Whether TypeScript and Kotlin pass an `&` value of the type by itself (VAL6).
     pub fn passes_itself(&self, ty: TypeId) -> bool {
-        (matches!(
-            self.types[ty],
-            Type::Array(_) | Type::Map(..) | Type::Set(_) | Type::TextWriter
-        ) || self.record_fields(ty).is_some())
-            && self.classes[ty] != TypeClass::Plain
+        let heap = match &self.types[ty] {
+            Type::Array(_)
+            | Type::Map(..)
+            | Type::Set(_)
+            | Type::TextWriter
+            | Type::Shape { .. } => true,
+            Type::Named { decl, .. } => matches!(self.decls[*decl].kind, DeclKind::Record { .. }),
+            _ => false,
+        };
+        heap && self.classes[ty] != TypeClass::Plain
     }
 
     pub fn state_type(&self, item: ItemRef) -> TypeId {
@@ -987,13 +1020,15 @@ pub enum OtherKind {
     /// only, and the body is empty.
     Fn(Func),
     Derived(Derived),
-    /// A top-level `const` or `let`; `constant` when it is a plain binding (VAL8).
+    /// A top-level `const` or `let`; `constant` when it is a plain binding (VAL8), and `literal` when its
+    /// initializer has the form that runs no code (TYP9, point 4).
     State {
         name: Name,
         vis: Vis,
         ty: TypeId,
         is_let: bool,
         constant: bool,
+        literal: bool,
         owner: Option<DeclId>,
     },
 }

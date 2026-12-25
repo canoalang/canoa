@@ -5,6 +5,7 @@ mod api;
 mod builders;
 mod caps;
 mod cleanup;
+mod copy_entries;
 mod hidden;
 mod intervals;
 mod legalize;

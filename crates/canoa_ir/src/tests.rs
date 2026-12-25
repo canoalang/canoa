@@ -126,6 +126,7 @@ pub(crate) fn sample() -> FileIr {
         ],
         copies: Vec::new(),
         copy_fns: Vec::new(),
+        proved_by_facts: Default::default(),
         warnings: Vec::new(),
         foreign_imports: Vec::new(),
         raw: Vec::new(),

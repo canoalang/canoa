@@ -108,6 +108,7 @@ impl Module {
                 items: Vec::new(),
                 copies: Vec::new(),
                 copy_fns: Vec::new(),
+                proved_by_facts: Default::default(),
                 warnings: Vec::new(),
                 legal_for: Some(Target::Rust),
             },
@@ -2807,6 +2808,7 @@ fn aligned_forms() -> Vec<FileIr> {
             ty: INT,
             is_let: false,
             constant: true,
+            literal: true,
             owner: None,
         },
     });

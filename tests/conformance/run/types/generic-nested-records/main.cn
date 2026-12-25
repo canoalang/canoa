@@ -1,0 +1,28 @@
+// A generic record inside itself. It holds a `T`, so it has a text only where `T` has one (`toolchain/ir.md`, 10.1:
+// the probe of a binding needs its text).
+type Box<T> = { value: T }
+
+enum Tree<T> {
+  leaf(value: T),
+  pair(left: Tree<T>, right: Tree<T>),
+}
+
+fn unbox<T>(x: T): T {
+  const outer: Box<Box<T>> = { value: { value: x } }
+  const inner = outer.value
+  return inner.value
+}
+
+fn first<T>(x: T, y: T): T {
+  const tree: Tree<Tree<T>> = .pair(.leaf(.leaf(x)), .leaf(.leaf(y)))
+  return match (tree) {
+    .pair(.leaf(.leaf(found)), _) => found,
+    _ => y,
+  }
+}
+
+export fn main() {
+  const box: Box<Box<int>> = { value: { value: 5 } }
+  print(unbox(7) + box.value.value)
+  print(first("a", "b"))
+}

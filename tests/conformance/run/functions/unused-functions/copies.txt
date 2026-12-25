@@ -1,0 +1,7 @@
+main.cn:6:10  copy  param-stored  one T  x
+main.cn:11:10  copy  param-stored  one T  first
+main.cn:15:10  copy  param-stored  a list of string  words.all
+main.cn:25:15  copy  capture  one Words  () => words.all
+main.cn:25:21  copy  param-stored  a list of string  words.all
+main.cn:26:16  copy  capture  one Words  () => [id(words.all), twice(words.all)]
+6 copies: param-stored 4, capture 2
