@@ -684,8 +684,9 @@ impl Formatter<'_> {
         {
             return Vec::new();
         }
+        // The parts of one operator; the `=` after a type is a token of its own.
         if left == K::Gt
-            && matches!(right, K::Gt | K::Eq)
+            && (right == K::Gt || right == K::Eq && matches!(a, Part::Token(_)))
             && self.parse.tokens.span(at).end == self.parse.tokens.span(bt).start
         {
             return Vec::new();
@@ -1271,6 +1272,14 @@ fn weekly(user: User, project: Project, day: int, includeDone: bool): string {
         ] {
             assert_eq!(formatted(input), expected);
         }
+    }
+
+    #[test]
+    fn a_space_stands_between_a_type_and_the_equals_sign() {
+        assert_eq!(
+            formatted("type A<T>= T[]\nconst m:Map<string,Set<int>>= Map()\nfn f(){x>>=y>= 1}"),
+            "type A<T> = T[]\nconst m: Map<string, Set<int>> = Map()\nfn f() {\n  x >>= y >= 1\n}\n"
+        );
     }
 
     #[test]
