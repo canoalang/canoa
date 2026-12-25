@@ -1992,6 +1992,42 @@ mod source_tests {
             assert!(!held("kept"), "{target:?}");
         }
     }
+    /// Rows 14 and 26: the ownership pass names a place again in the value of a store, and the value still runs first.
+    #[test]
+    fn a_forwarded_value_that_the_store_can_see_is_held() {
+        for (store, held) in [
+            // The initializer changes the variable, or writes output before the check of the place.
+            ("st[0] = K[0]", true),
+            ("xs[0] = J[0]", true),
+            ("st[0] = J[0]", true),
+            // The two checks trap with different texts.
+            ("xs[0] = none!", true),
+            ("none![0] = xs[0]", true),
+            // The program cannot see the order.
+            ("xs[0] = Q[0]", false),
+            ("xs[0] = xs[1]", false),
+            ("rec.a = J", false),
+            ("rec.a = rec.b", false),
+        ] {
+            let source = format!(
+                "type Rec = {{ a: string[], b: string[] }}; let st = [\"a\"]; \
+                 fn change(): string[] {{ st = [\"b\"]; return [\"k\"] }}; const K = change(); \
+                 fn write(): string[] {{ print(\"j\"); return [\"j\"] }}; const J = write(); \
+                 fn quiet(): string[] {{ return [\"q\"] }}; const Q = quiet(); \
+                 fn f(&xs: string[], &none: NONE, &rec: Rec) {{ {store} }}; \
+                 export fn main() {{ let xs = [\"x\"]; let none: NONE = null; \
+                 let rec: Rec = {{ a: [], b: [] }}; f(&xs, &none, &rec); print(`${{xs}}${{none}}${{rec}}${{st}}`) }}"
+            )
+            .replace("NONE", if store.starts_with("none") { "string[]?" } else { "string?" });
+            let options = LowerOptions {
+                ownership: true,
+                conservative_facts: false,
+                ..plain_options()
+            };
+            let ir = from_source_options(&source, &[], &options);
+            assert_eq!(!ir.place_changes.is_empty(), held, "{store}");
+        }
+    }
     #[test]
     fn source_lowers_and_validates_on_four_targets() {
         for source in [

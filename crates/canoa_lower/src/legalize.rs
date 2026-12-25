@@ -758,11 +758,13 @@ impl Pass<'_> {
                 } => {
                     self.indices(place, &mut prefix);
                     self.whole_expr(value, &mut prefix);
-                    // Row 26: the object that the store changes is read after the value.
+                    // Rows 14 and 26: the object that the store changes, and its checks, come after the value.
                     if matches!(self.target, Target::Ts | Target::Kotlin)
-                        && in_variable(place)
-                        && (!self.ownership || self.place_changes.contains(&span(statement.origin)))
-                        && runs_code(value, self.types)
+                        && if self.ownership {
+                            self.place_changes.contains(&span(statement.origin))
+                        } else {
+                            in_variable(place) && runs_code(value, self.types)
+                        }
                     {
                         *value = self.capture_value(value.clone(), &mut prefix);
                     }

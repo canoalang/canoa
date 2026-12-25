@@ -1,0 +1,2 @@
+main.cn:14:14  copy  cannot-move  a list of string  VALUE
+1 copy: cannot-move 1

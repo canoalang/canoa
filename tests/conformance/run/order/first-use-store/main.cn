@@ -1,0 +1,78 @@
+// `place = NAME`, where the first use of `NAME` runs an initializer that replaces the variable of the place: the value
+// runs first, and the store goes into the new value (VAL12, point 2).
+type Rec = { xs: string[], q: string[]?, s: string }
+
+let list = ["a"]
+let rec: Rec = { xs: ["r"], q: null, s: "s" }
+let lists = [["l"]]
+
+fn renew(name: string): string[] {
+  list = ["new", name]
+  rec = { xs: ["new", name], q: ["new"], s: name }
+  lists = [["new"], [name]]
+  return [`from ${name}`]
+}
+
+const ELEMENT = renew("element")
+const LONGER = renew("longer")
+const FIELD = renew("field")
+const PART = renew("part")
+const UNWRAPPED = renew("unwrapped")
+const WHOLE = renew("whole")
+const DEEP = renew("deep")
+const CAPTURED = renew("captured")
+const NAMED = renew("named")
+
+fn element(): void {
+  list[0] = ELEMENT[0]
+  print(`${list}`)
+}
+
+fn longer(): void {
+  list = ["one"]
+  // The index is in range only after the initializer.
+  list[1] = LONGER[0]
+  print(`${list}`)
+}
+
+fn fields(): void {
+  rec.xs = FIELD
+  print(`${rec}`)
+  rec.xs[0] = PART[0]
+  print(`${rec}`)
+  rec.q = null
+  rec.q![0] = UNWRAPPED[0]
+  print(`${rec}`)
+}
+
+fn elements(): void {
+  lists = []
+  lists[1] = WHOLE
+  print(`${lists}`)
+  lists = []
+  lists[1][0] = DEEP[0]
+  print(`${lists}`)
+}
+
+fn captured(): void {
+  const store = () => {
+    list[0] = CAPTURED[0]
+  }
+  store()
+  print(`${list}`)
+}
+
+fn named(): void {
+  const value = NAMED[0]
+  list[0] = value
+  print(`${list}`)
+}
+
+export fn main() {
+  element()
+  longer()
+  fields()
+  elements()
+  captured()
+  named()
+}

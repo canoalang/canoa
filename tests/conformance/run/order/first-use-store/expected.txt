@@ -1,0 +1,9 @@
+["from element", "element"]
+["new", "from longer"]
+{ xs: ["from field"], q: ["new"], s: "field" }
+{ xs: ["from part", "part"], q: ["new"], s: "part" }
+{ xs: ["new", "unwrapped"], q: ["from unwrapped"], s: "unwrapped" }
+[["new"], ["from whole"]]
+[["new"], ["from deep"]]
+["from captured", "captured"]
+["from named", "named"]

@@ -267,7 +267,9 @@ impl<'a> Pass<'a> {
                 } => self.listed(&mut graph, call, node, variable, walk),
             }
         }
+        let placed = self.placed.clone();
         self.first_uses(&graph);
+        self.late_values(&graph, &placed);
         // An entry that moved out of its name is a value of its own.
         for (local, declared, path) in std::mem::take(&mut self.dying) {
             let consumed = graph.loops.contains_key(&local);
@@ -302,6 +304,42 @@ impl<'a> Pass<'a> {
             {
                 self.plan.firsts.insert(local, whole);
                 moved[node..=declared].fill(false);
+            }
+        }
+    }
+
+    /// The stores that read a forwarded value after the object of their place, where the program can see that.
+    fn late_values(&mut self, graph: &Graph<'_>, placed: &[(LocalId, NodeId, NodeId)]) {
+        let names: FxHashMap<_, _> = (placed.iter())
+            .map(|(local, node, declared)| (*local, *node..*declared + 1))
+            .collect();
+        for store in &graph.stores {
+            let mut ranges = vec![store.value.clone()];
+            while let Some(range) = ranges.pop() {
+                for path in graph.reads_of(range) {
+                    let Root::Local(local) = path.root else {
+                        continue;
+                    };
+                    let Some(range) = names.get(&local) else {
+                        continue;
+                    };
+                    let ran = self.plan.firsts.get(&local);
+                    let late = ran.is_none()
+                        && graph.changes_variable(range.clone(), store.place.root)
+                        || ran != Some(&true)
+                            && !store.compound
+                            && graph.reads_of(range.clone()).any(|path| {
+                                store.place.traps_apart(path)
+                                    || ran.is_none()
+                                        && store.place.may_trap()
+                                        && matches!(path.root, Root::State(state)
+                                            if self.table.lazy(state) && self.table.acts(state))
+                            });
+                    if late {
+                        self.plan.place_changes.push(store.span);
+                    }
+                    ranges.push(range.clone());
+                }
             }
         }
     }

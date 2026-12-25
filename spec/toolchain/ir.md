@@ -316,7 +316,9 @@ pub struct FileIr {
     /// The spans of the uses of module state or of a shared variable that stand for a tested name, after a call that
     /// ends the proof: by the facts of step 4, nothing changes the place between (V5).
     pub proved_by_facts: FxHashSet<Span>,
-    /// The spans of the assignments whose value may change the variable of the place, by the facts of step 4 (row 26 of
+    /// The spans of the assignments whose value has to run before the target reads the object of the place, where the
+    /// ownership pass can tell: the value may change the variable of the place, by the facts of step 4, or the pass
+    /// names the place of the value again and the program can see the order (rows 14 and 26 of
     /// section 11.4).
     pub place_changes: FxHashSet<Span>,
     /// W1 and W2 of VAL13 and the lints and hints of VAL9 (TOOL2). Never an error.
@@ -3170,7 +3172,15 @@ xs[i] = cn_t1
 
 Targets: TypeScript, Kotlin.
 
-Rule: when the place of an `Assign` is a part of a variable that other code can assign (a `State` root with a step, or a step after the `Cell` of a local), and the value may change that variable, hoist the value (section 9.2). The value may change it when it runs a function, a function value or an initializer that may write the variable by the facts of step 4 (MOD7). The ownership pass writes the spans of these assignments into `FileIr::place_changes`; without the pass, each value that runs code of the program is hoisted. A place with an `Index` or an `Unwrap` step has its value in a temporary already. No other name of the variable needs the rule: an `&` parameter whose variable the callee can reach by its name goes in and out through a copy (VAL6). (CD-ir-54)
+Rule: when the place of an `Assign` is a part of a variable that other code can assign (a `State` root with a step, or a step after the `Cell` of a local), and the value may change that variable, hoist the value (section 9.2). The value may change it when it runs a function, a function value or an initializer that may write the variable by the facts of step 4 (MOD7). The ownership pass writes the spans of these assignments into `FileIr::place_changes`; without the pass, each value that runs code of the program is hoisted. No other name of the variable needs the rule: an `&` parameter whose variable the callee can reach by its name goes in and out through a copy (VAL6). (CD-ir-54)
+
+The value of a store is often the use of a temporary: lowering makes it for a place with an `Index`, an `Entry` or an `Unwrap` step (row 14). The ownership pass can put the place of the temporary back into the store (a forwarded view, `../language/values-and-ownership.md`, section 9.8), and then `st[0] = K[0]` reads `st` before the first use of `K` again. So the pass also writes the span into `place_changes` when the program can see that order: (CD-ir-55)
+
+- the initializer of a lazy binding that the value uses may change the variable of the place;
+- the place has a check that may trap, and that initializer may write output, read input or trap;
+- the place and the value both have a check that may trap, and the two traps have different texts (`xs[9] = none!`).
+
+In every other case the value stays in the store, with no temporary.
 
 ```text
 // before (`renew` assigns `state`)
@@ -3751,6 +3761,7 @@ export fn sell(&items: Item[], read at: int?, read k: int): string {
 | CD-ir-52 | The wrap of a computed function value is a made function `cn_adapt<n>` that takes the parameters of the value and then the value; the wraps of one function type share it. The value is read into a temporary where it stands, also when it is a `const`, as the captures of a lambda value are. | 10.2.8 |
 | CD-ir-53 | `for (const [i, x] of xs.entries())` over an array is a `ForEach` over `xs` with a counter, on every target. The list of pairs copied every element. The loop reads `xs` one time, before the first round, as a call of `entries()` does. | 10.2 |
 | CD-ir-54 | On TypeScript and Kotlin the value of `p.f = v` goes into a temporary when `v` may change the variable of `p` by the facts of step 4. Every other assignment keeps its value in place. | 11.4 |
+| CD-ir-55 | On TypeScript and Kotlin a value that the ownership pass puts back into a store goes into a temporary when the program can see that it runs after the object or the checks of the place: a first use whose initializer changes the variable or acts before a check, or two checks that trap with different texts. | 11.4 |
 
 ### 15.2 Problems in the decisions
 

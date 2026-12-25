@@ -1,0 +1,14 @@
+main.cn:10:18  copy  used-later  one string  name
+main.cn:11:23  copy  used-later  one string  name
+main.cn:11:45  copy  used-later  one string  name
+main.cn:12:22  copy  used-later  one string  name
+main.cn:27:13  copy  cannot-move  one string  ELEMENT[0]
+main.cn:34:13  copy  cannot-move  one string  LONGER[0]
+main.cn:39:12  copy  cannot-move  a list of string  FIELD
+main.cn:41:15  copy  cannot-move  one string  PART[0]
+main.cn:44:15  copy  cannot-move  one string  UNWRAPPED[0]
+main.cn:50:14  copy  cannot-move  a list of string  WHOLE
+main.cn:53:17  copy  cannot-move  one string  DEEP[0]
+main.cn:59:15  copy  cannot-move  one string  CAPTURED[0]
+main.cn:67:13  copy  cannot-move  one string  value
+13 copies: used-later 4, cannot-move 9

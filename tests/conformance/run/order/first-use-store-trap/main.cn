@@ -1,0 +1,15 @@
+// The checks of the place run after the first use of the value, so the initializer writes its line before the trap
+// (VAL12, point 2).
+let lists = [["l"]]
+
+fn make(): string[] {
+  print("initializer")
+  return ["j"]
+}
+
+const VALUE = make()
+
+export fn main() {
+  print("start")
+  lists[7] = VALUE
+}

@@ -115,6 +115,11 @@ impl Path {
     pub fn may_trap(&self) -> bool {
         (self.segs.iter()).any(|seg| matches!(seg, Seg::Index | Seg::Unwrap(false)))
     }
+    /// Whether the program can see which of the two places is read first: both may trap, with different texts.
+    pub fn traps_apart(&self, other: &Path) -> bool {
+        let unwraps = |path: &Path| path.segs.contains(&Seg::Unwrap(false));
+        self.may_trap() && other.may_trap() && (unwraps(self) || unwraps(other))
+    }
     pub fn has_index(&self) -> bool {
         self.segs.contains(&Seg::Index)
     }
@@ -327,6 +332,13 @@ pub(super) struct Over<'a> {
     pub variable: LocalId,
 }
 
+pub(super) struct PartStore {
+    pub span: canoa_base::Span,
+    pub place: Path,
+    pub compound: bool,
+    pub value: std::ops::Range<NodeId>,
+}
+
 pub(super) struct Graph<'a> {
     pub nodes: Nodes,
     runs: Vec<Run>,
@@ -353,6 +365,8 @@ pub(super) struct Graph<'a> {
     pub spans: Vec<std::ops::Range<NodeId>>,
     /// [`FileIr::place_changes`].
     pub place_changes: Vec<canoa_base::Span>,
+    /// Each assignment to a part of a variable: its place, whether the place is also read, and the nodes of its value.
+    pub stores: Vec<PartStore>,
     /// The loops over a local, by the local.
     pub loops: FxHashMap<LocalId, Over<'a>>,
     /// The locals that hold a listing which lowering makes (`made_listing`), and the variables of the loops over
@@ -447,6 +461,7 @@ impl<'a> Graph<'a> {
                 stored_back: FxHashSet::default(),
                 spans: Vec::new(),
                 place_changes: Vec::new(),
+                stores: Vec::new(),
                 loops: FxHashMap::default(),
                 listed: FxHashSet::default(),
                 listings: FxHashMap::default(),
@@ -881,6 +896,22 @@ impl<'a> Graph<'a> {
             })
     }
 
+    /// Whether the code of the nodes may change the variable by its name.
+    pub fn changes_variable(&self, nodes: std::ops::Range<NodeId>, variable: Root) -> bool {
+        (nodes.filter_map(|node| self.nodes.effects(node))).any(|effects| {
+            effects.wild
+                || match variable {
+                    Root::State(state) => effects.writes.contains(&state),
+                    Root::Local(local) => effects.cells.contains(&local),
+                }
+        })
+    }
+
+    /// The places that the nodes read.
+    pub fn reads_of(&self, nodes: std::ops::Range<NodeId>) -> impl Iterator<Item = &Path> {
+        nodes.flat_map(|node| self.nodes.get(node).reads)
+    }
+
     /// Whether the program can see that the access of the forwarded name `local` moves from `declared` to its uses
     /// (VAL12): a node between them reads what the initializer of the lazy cell changes, or runs another initializer.
     /// The call or the store that borrows its place before it reads `local` counts too. `Some(true)` when the order
@@ -1161,8 +1192,11 @@ impl<'a> Builder<'a, '_> {
                 let before = self.graph.choices.len();
                 let first = self.graph.nodes.len();
                 let mut held = self.keep(value);
-                if crate::legalize::in_variable(place) && self.changes_variable(first, place.root) {
-                    let span = crate::legalize::span(statement.origin);
+                let span = crate::legalize::span(statement.origin);
+                let end = self.graph.nodes.len();
+                if crate::legalize::in_variable(place)
+                    && (self.graph).changes_variable(first..end, place.root)
+                {
                     self.graph.place_changes.push(span);
                 }
                 if place.steps.is_empty()
@@ -1190,6 +1224,14 @@ impl<'a> Builder<'a, '_> {
                     }
                 };
                 let node = self.node(node);
+                if !place.steps.is_empty() {
+                    self.graph.stores.push(PartStore {
+                        span,
+                        place: Path::of(place),
+                        compound: op.is_some(),
+                        value: first..node + 1,
+                    });
+                }
                 let keys = self.keys(place);
                 (self.graph.until).extend(keys.into_iter().map(|local| (local, node)));
             }
@@ -1514,19 +1556,6 @@ impl<'a> Builder<'a, '_> {
         for end in ends {
             self.edge(end, join);
         }
-    }
-
-    /// Whether the code of the nodes from `first` on may change the variable by its name.
-    fn changes_variable(&self, first: NodeId, variable: Root) -> bool {
-        (first..self.graph.nodes.len())
-            .filter_map(|node| self.graph.nodes.effects(node))
-            .any(|effects| {
-                effects.wild
-                    || match variable {
-                        Root::State(state) => effects.writes.contains(&state),
-                        Root::Local(local) => effects.cells.contains(&local),
-                    }
-            })
     }
 
     fn indices(&mut self, place: &'a Place) {
