@@ -8,7 +8,5 @@ main.cn:30:21  copy  cannot-move  a list of int  last
 main.cn:30:30  copy  cannot-move  a list of int[]  inner
 main.cn:31:131  copy  cannot-move  a list of int  xs
 main.cn:31:157  copy  cannot-move  one int[]?  y
-main.cn:35:26  copy  cannot-move  each element: Rec  DATA
-main.cn:40:26  copy  cannot-move  each element: int[][]  DEEP
 main.cn:50:13  copy  cannot-move  one Rec  PICK
-13 copies: cannot-move 12, param-stored 1
+11 copies: cannot-move 10, param-stored 1

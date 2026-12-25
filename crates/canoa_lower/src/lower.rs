@@ -8049,10 +8049,12 @@ impl<'a, 'b> Function<'a, 'b> {
             false,
         ))
     }
+    /// `index` is the name of the index in `for (const [i, x] of xs.entries())`: a counter gives it, so the loop
+    /// makes no list of the pairs.
     fn array_each(
         &mut self,
         label: Option<Symbol>,
-        pat: h::PatId,
+        (index, pat): (Option<h::PatId>, h::PatId),
         source: i::Expr,
         body: &[h::StmtId],
         out: &mut Vec<i::Stmt>,
@@ -8098,11 +8100,16 @@ impl<'a, 'b> Function<'a, 'b> {
                 origin: i::Origin::Made(origin_span(origin)),
             })
         };
+        let counter = index.map(|index| (index, self.counting(out, origin)));
         let label_id = self.label(label);
         self.loop_labels.push((label, label_id));
         let before = self.in_loop;
         self.in_loop = true;
         let mut stmts = Vec::new();
+        if let Some((index, count)) = counter {
+            self.bind_pattern(index, self.read(count, origin), &mut stmts, origin);
+            stmts.push(self.step(count, i::BinOp::Add, origin));
+        }
         if !matches!(self.body.pats[pat], h::Pat::Bind(_)) {
             self.bind_pattern(pat, self.read(binding, origin), &mut stmts, origin);
         }
@@ -8756,7 +8763,7 @@ impl<'a, 'b> Function<'a, 'b> {
                     };
                     (from, to, closed, counter)
                 } else {
-                    let source = if in_place {
+                    let mut source = if in_place {
                         self.payload_copy_sites(over);
                         let mut place = self.place(over, out);
                         self.load_entries(entries, out);
@@ -8805,6 +8812,21 @@ impl<'a, 'b> Function<'a, 'b> {
                         return;
                     }
                     if !in_place {
+                        // `xs.entries()` in the head walks `xs`.
+                        if let h::Pat::Tuple(parts) = &self.body.pats[pat]
+                            && let [index, element] = parts[..]
+                            && let i::ExprKind::Call(call) = &mut source.kind
+                            && matches!(
+                                call.callee,
+                                i::Callee::Intrinsic(i::Intrinsic::ArrayEntries)
+                            )
+                            && let Some(i::Arg::Value(list)) = call.args.pop()
+                        {
+                            let index =
+                                (!matches!(self.body.pats[index], h::Pat::Wild)).then_some(index);
+                            self.array_each(label, (index, element), list, &body, out, origin);
+                            return;
+                        }
                         // `m.entries()` in the head walks the entries as `m` does.
                         let (source, listing) = match source.kind {
                             i::ExprKind::Call(mut call) if matches!(call.callee, i::Callee::Intrinsic(key) if i::is_listing(key)) =>
@@ -8857,7 +8879,7 @@ impl<'a, 'b> Function<'a, 'b> {
                             }
                             _ => source,
                         };
-                        self.array_each(label, pat, source, &body, out, origin);
+                        self.array_each(label, (None, pat), source, &body, out, origin);
                         return;
                     }
                     self.mutable_array_each(

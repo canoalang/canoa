@@ -22,7 +22,6 @@ main.cn:59:14  copy  capture  one Rec  (x) => x + alias.list.length + head.list.
 main.cn:59:14  copy  capture  a list of int  (x) => x + alias.list.length + head.list...
 main.cn:68:18  copy  capture  one string  (x) => x + from.count()
 main.cn:75:29  copy  param-stored  one string  x.name
-main.cn:82:28  copy  cannot-move  each element: string[]  deep
 main.cn:84:41  copy  cannot-move  a list of string  inner
 main.cn:87:29  copy  capture  one Rec  (x) => x + r.list.length
 main.cn:89:9  copy  cannot-move  a list of string  NAMES
@@ -39,4 +38,4 @@ store.cn:13:15  copy  cannot-move  one string  left
 store.cn:13:21  copy  cannot-move  a list of string  right
 store.cn:19:25  copy  cannot-move  one string?  Held.ONE.note
 store.cn:21:29  copy  cannot-move  one string  Held.WORD
-41 copies: cannot-move 29, param-stored 5, capture 7
+40 copies: cannot-move 28, param-stored 5, capture 7

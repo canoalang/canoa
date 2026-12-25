@@ -2154,7 +2154,7 @@ export fn label(): string {
 | --- | --- | --- |
 | `for (const x of xs)` | `ForEach { binding: One(x), over: xs, kind: Consume }`: the plain form of section 6.2, point 1, where `over` is the temporary itself, or, for a place whose type is neither plain nor a handle, a `Use` of it with `Store(Copy(Unproved))` (a snapshot, point 4). The pass sets `View`, or keeps `Consume` with an `over` that moves or copies with its reason | SYN7, VAL4 |
 | `for (const [k, v] of m)` | `ForEach { binding: KeyValue(k, v), over: m }` | SYN7 |
-| `for (const [i, x] of xs.entries())` | `ForEach { binding: IndexElem(i, x), over: xs }` | SYN7, STD1 rule 6 |
+| `for (const [i, x] of xs.entries())` | `ForEach { binding: IndexElem(i, x), over: xs }`. The compiler gives `ForEach { binding: One(x), over: xs }` today, with a counter before the loop that the body reads into `i` and steps first: no list of pairs, and no copy of an element (CD-ir-53) | SYN7, STD1 rule 6 |
 | `for (&x of xs)` | `ForEach { binding: One(x), over: xs, kind: Mut(pass) }`; `pass` as for an `&` argument (section 6.2) | VAL6 |
 | `for (const c of s)` where `s` is a `string` | `ForEach { binding: One(c), over: s }`: the code points in order | SYN7; `../language/numbers-and-text.md`, section 8.6 |
 | `for (const i of a..<b)`, `a..=b`, with `.reversed()` and `.step(s)` | `ForRange { counter: i, range }`. A bound or a step that is not a literal and not a local that the loop does not change is hoisted before the loop | SYN7; VAL12 (1) |
@@ -3716,6 +3716,7 @@ export fn sell(&items: Item[], read at: int?, read k: int): string {
 | CD-ir-50 | On TypeScript, `legalize` reads the element of `xs[i].f op= v` one time for the old value and for the store, when no other code runs between them; a second read repeats the bounds test, and a shorter function stays below the size that V8 inlines. | 11.3 |
 | CD-ir-51 | On TypeScript, the last arm of a `match` that became a labeled block has no test when the arms name every variant of the enum; the test is always true there; V5 proves the variant by the exclusion of the others. | 11.4 |
 | CD-ir-52 | The wrap of a computed function value is a made function `cn_adapt<n>` that takes the parameters of the value and then the value; the wraps of one function type share it. The value is read into a temporary where it stands, also when it is a `const`, as the captures of a lambda value are. | 10.2.8 |
+| CD-ir-53 | `for (const [i, x] of xs.entries())` over an array is a `ForEach` over `xs` with a counter, on every target. The list of pairs copied every element. The loop reads `xs` one time, before the first round, as a call of `entries()` does. | 10.2 |
 
 ### 15.2 Problems in the decisions
 

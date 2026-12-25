@@ -1,0 +1,75 @@
+// `for (const [i, x] of xs.entries())` counts and makes no list of the pairs: the loop still walks the list as it was.
+type Item = { id: int, tags: string[] }
+
+let shared: string[] = ["s", "t"]
+const FIXED: Item[] = [{ id: 1, tags: ["a"] }, { id: 2, tags: [] }]
+
+fn changed(xs: string[]): string[] {
+  let own = xs
+  for (const [i, x] of own.entries()) {
+    if (i < 2) { own.push(`${x}${i}`) }
+    own[0] = `${own.length}`
+  }
+  return own
+}
+fn module(): string[] {
+  let seen: string[] = []
+  for (const [i, x] of shared.entries()) {
+    shared = [...shared, `${i}`]
+    seen.push(`${x}${shared.length}`)
+  }
+  return seen
+}
+fn jumps(xs: int[]): string {
+  let out = ""
+  outer: for (const [i, x] of xs.entries()) {
+    if (x == 1) { continue }
+    for (const [j, y] of xs.entries()) {
+      if (y > x) { continue outer }
+      if (j == 3) { break outer }
+      out = `${out}${i}${j} `
+    }
+  }
+  return out
+}
+fn parts(xs: [string, int][]): string {
+  let out = ""
+  for (const [i, [name, size]] of xs.entries()) { out = `${out}${i}${name}${size} ` }
+  for (const [_, x] of xs.entries()) { out = `${out}${x[0]}` }
+  for (const [i, _] of xs.entries()) { out = `${out}${i}` }
+  return out
+}
+fn kept(xs: Item[]): Item[] {
+  let out: Item[] = []
+  for (const [i, x] of xs.entries()) {
+    let own = x
+    own.id += i
+    out.push(own)
+  }
+  return out
+}
+fn late(xs: string[]): (() => string)[] {
+  let out: (() => string)[] = []
+  for (const [i, x] of xs.entries()) { out.push(() => `${x}${i}`) }
+  return out
+}
+fn each<T>(xs: T[], f: (x: T, i: int) => void) {
+  for (const [i, x] of xs.entries()) { f(x, i) }
+}
+fn made(): string[] { return ["m", "n"] }
+
+export fn main() {
+  print(changed(["a", "b", "c"]))
+  print(changed([]))
+  print(module())
+  print(module())
+  print(jumps([3, 1, 2, 0, 5]))
+  print(parts([["a", 1], ["b", 2]]))
+  print(kept(FIXED))
+  print(FIXED)
+  print(late(["x", "y"]).map((f) => f()))
+  each(FIXED, (x, i) => { print(`${i} ${x}`) })
+  for (const [i, x] of made().entries()) { print(`${i}${x}`) }
+  for (const [i, x] of FIXED[0].tags.entries()) { print(`${i}${x}`) }
+  for (const pair of made().entries()) { print(pair) }
+}
