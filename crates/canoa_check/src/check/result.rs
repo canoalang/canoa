@@ -79,10 +79,8 @@ impl BodyCheck<'_, '_> {
                 }
             }
         }
-        if matches!(
-            self.table.values[success],
-            TypeData::Never | TypeData::Error
-        ) {
+        // A part without a type has its own diagnostic, and an expected `{error}` would remove it.
+        if matches!(self.table.values[success], TypeData::Never) || self.holds_error(success) {
             return;
         }
         let previous = self.partial_success.get(&partial.group).copied();

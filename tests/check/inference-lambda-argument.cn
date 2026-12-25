@@ -1,0 +1,44 @@
+// A part without a type of its own is the error of that part, also in the body of a lambda that is an
+// argument of a generic call: the call types the lambda more than once, and no walk hides the error
+// (types-and-checking 6.4, step 7).
+
+type Step<T> = { f: (v: T) => T, x: T }
+
+fn run<T>(c: Step<T>): T {
+  return c.f(c.x)
+}
+fn to<T, U>(x: T, f: (v: T) => U): U {
+  return f(x)
+}
+fn step<T>(c: Step<T>): Result<T, string> {
+  return .Ok(c.x)
+}
+fn ok<T>(x: T): Result<T, string> {
+  return .Ok(x)
+}
+fn both<T>(f: (v: int) => Result<int, string>, x: T): T {
+  return x
+}
+
+export fn main() {
+  _ = to(1, (a) => ({ v: [], w: a })) //~ empty-array-no-type
+  _ = to(1, (a) => ({ v: null, w: a })) //~ null-no-type
+  _ = to(1, (a) => (z) => a) //~ lambda-parameter-type
+  _ = to(1, (a) => [(z) => a]) //~ lambda-parameter-type
+  _ = to(1, (a) => {
+    return ok({ v: [], w: a }) //~ empty-array-no-type
+  })
+  _ = to(1, (a) => run({ f: (b: (z: int) => int) => b, x: (z) => a }))
+  _ = both((a) => {
+    _ = try ok({ v: [], w: a }) //~ empty-array-no-type
+    return .Ok(a)
+  }, 1)
+  _ = both((a) => {
+    _ = try step({ f: (b: int) => b, x: a })
+    _ = try step({ f: (b) => b, x: (z) => a }) //~ lambda-parameter-type lambda-parameter-type
+    return .Ok(a)
+  }, 1)
+  // The type comes from the place of the call.
+  const typed: { v: int[], w: int } = to(1, (a) => ({ v: [], w: a }))
+  print(typed)
+}

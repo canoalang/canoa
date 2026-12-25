@@ -661,7 +661,7 @@ impl BodyCheck<'_, '_> {
         }
     }
 
-    fn holds_error(&self, ty: TypeId) -> bool {
+    pub(super) fn holds_error(&self, ty: TypeId) -> bool {
         let ty = self.table.signature(ty);
         let mut pending = vec![&ty];
         while let Some(ty) = pending.pop() {
@@ -1213,7 +1213,11 @@ impl BodyCheck<'_, '_> {
         }
         if let TypeData::Fn { params, .. } = self.table.values[instantiated].clone() {
             let params = self.argument_types(&params, has_rest, args);
-            for (index, value) in args.iter().map(arg_expr).enumerate() {
+            for (index, argument) in args.iter().enumerate() {
+                // An argument with `&` or `...` gets its last walk where the call reports its form.
+                let Arg::Value(value) = *argument else {
+                    continue;
+                };
                 let expected = params.get(index).copied();
                 let inner = expected.map(|ty| match self.table.values[ty] {
                     TypeData::Optional(inner) => inner,
@@ -1230,15 +1234,18 @@ impl BodyCheck<'_, '_> {
                     } else if let Some(&context) = first_contexts.get(&value) {
                         self.value(value, context);
                     }
-                } else if let Some(&context) = first_contexts.get(&value)
-                    && (in_first_pass || context == inner)
-                {
+                } else if let Some(&context) = first_contexts.get(&value) {
+                    // The same rule as for a record: the lambda has this type already, with an `{error}` in it.
+                    let kept =
+                        inner.filter(|&ty| ty == self.out.uncoerced[value] && self.holds_error(ty));
                     if in_first_pass {
                         self.typing.left_out += 1;
-                    } else {
+                    } else if context == inner || kept.is_some() {
                         self.value(value, context);
+                    } else {
+                        continue;
                     }
-                    checked_arguments.insert(value, self.out.exprs[value]);
+                    checked_arguments.insert(value, kept.unwrap_or(self.out.exprs[value]));
                 }
             }
         }
@@ -1657,6 +1664,8 @@ mod tests {
                 ", x: 1 }, { f: (r) => 1.5, x: 1 })",
             ),
             ("run({ f: (q#) => q# + ", "missing", ", x: 1 })"),
+            // The wrong `&` has an error, and its argument has no more walks for it.
+            ("run(&{ f: (q#) => q# + ", "1", ", x: 1 })"),
             // The lambda gets a type with a result only after its first pass.
             ("to(1, (q#) => run({ f: (r) => r + ", "1", ", x: q# }))"),
             (
