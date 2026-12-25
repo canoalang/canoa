@@ -427,11 +427,14 @@ impl BodyCheck<'_, '_> {
     /// Types the lambda arguments in rounds: a round types each lambda whose parameter types are
     /// known, and its result type may bind a variable that another lambda needs (types 6.4, step 7).
     /// Returns whether a lambda has an error of its own. `contexts` gets the expected type of each typed lambda.
+    /// `open` has the function type, with an open result, that the expected type gives to a type parameter: a
+    /// lambda for the parameter takes it and gives the result.
     fn infer_lambdas(
         &mut self,
         args: &[Arg],
         params: &[TypeId],
         owner_args: &[TypeId],
+        open: &[Option<TypeId>],
         candidates: &mut [Vec<Candidate>],
         contexts: &mut FxHashMap<ExprId, Option<TypeId>>,
     ) -> bool {
@@ -439,15 +442,21 @@ impl BodyCheck<'_, '_> {
         let mut pending: Vec<_> = args
             .iter()
             .zip(params)
-            .filter_map(|(arg, &pattern)| {
+            .filter_map(|(arg, &whole)| {
                 let value = arg_expr(arg);
-                let pattern = match self.table.values[pattern] {
+                let mut pattern = match self.table.values[whole] {
                     TypeData::Optional(inner) => inner,
-                    _ => pattern,
+                    _ => whole,
                 };
+                if let TypeData::Param(index) = self.table.values[pattern]
+                    && let Some(&Some(open)) = open.get(index as usize)
+                    && candidates[index as usize].is_empty()
+                {
+                    pattern = open;
+                }
                 (matches!(self.body.exprs[value], Expr::Lambda { .. })
                     && matches!(self.table.values[pattern], TypeData::Fn { .. }))
-                .then_some((value, pattern))
+                .then_some((value, pattern, whole))
             })
             .collect();
         loop {
@@ -457,7 +466,7 @@ impl BodyCheck<'_, '_> {
             }
             let before = pending.len();
             let mut waiting = Vec::new();
-            for (value, pattern) in std::mem::take(&mut pending) {
+            for (value, pattern, whole) in std::mem::take(&mut pending) {
                 let (
                     TypeData::Fn {
                         params,
@@ -477,7 +486,7 @@ impl BodyCheck<'_, '_> {
                         || !self.unbound_type(param, &bindings)
                 });
                 if !known {
-                    waiting.push((value, pattern));
+                    waiting.push((value, pattern, whole));
                     continue;
                 }
                 let error = self.table.put(TypeData::Error);
@@ -504,11 +513,12 @@ impl BodyCheck<'_, '_> {
                 self.typing.first_pass = in_first_pass;
                 contexts.insert(value, Some(context));
                 let span = self.spans.exprs[value];
+                let lambda = self.out.uncoerced[value];
                 if let TypeData::Fn {
                     params: own,
                     result: found,
                     ..
-                } = self.table.values[self.out.uncoerced[value]].clone()
+                } = self.table.values[lambda].clone()
                 {
                     for ((&param, &own), written) in params.iter().zip(own.iter()).zip(&param_types)
                     {
@@ -517,9 +527,16 @@ impl BodyCheck<'_, '_> {
                         }
                     }
                     self.infer_argument(result, found, candidates, span, false, false);
+                    if !matches!(self.table.values[whole], TypeData::Fn { .. }) {
+                        self.infer_argument(whole, lambda, candidates, span, false, false);
+                    }
                     failed |= matches!(self.table.values[found], TypeData::Error);
                 } else {
-                    debug_assert!(matches!(self.table.values[actual], TypeData::Error));
+                    // On a replay, `actual` is what the call gave the lambda last.
+                    debug_assert!(
+                        self.typing.replay.is_some()
+                            || matches!(self.table.values[actual], TypeData::Error)
+                    );
                     failed = true;
                 }
             }
@@ -528,7 +545,7 @@ impl BodyCheck<'_, '_> {
                 break;
             }
         }
-        for (value, _) in pending {
+        for (value, ..) in pending {
             failed = true;
             let Expr::Lambda {
                 ref params,
@@ -635,29 +652,76 @@ impl BodyCheck<'_, '_> {
         if let Some(&written) = written.first() {
             return Some(self.local_type(written));
         }
+        let partial = self.typing.contexts[call.index()].partial_result;
         expected
             .and_then(|expected| pick(&self.table.values[expected]))
             .filter(|&ty| !matches!(self.table.values[ty], TypeData::Error))
+            // The value of the partial `Result` of a `try` is not known.
+            .filter(|&ty| partial.is_none() || !self.holds_error(ty))
     }
 
-    /// The type of a callback with the result that its type argument gives.
-    pub(super) fn callback_with_result(
+    /// Types the callback of a method of `CALLBACK_METHODS` and gives its result: `known`, the one that the type
+    /// argument gives, or the one of the callback itself, which keeps its own type.
+    pub(super) fn callback_result(
         &mut self,
+        argument: ExprId,
         callback: TypeId,
-        result: Option<TypeId>,
+        known: Option<TypeId>,
+        call: ExprId,
+        expected: Option<TypeId>,
     ) -> TypeId {
-        match (self.table.values[callback].clone(), result) {
-            (
-                TypeData::Fn {
-                    params, is_async, ..
-                },
-                Some(result),
-            ) => self.table.put(TypeData::Fn {
-                params,
-                result,
-                is_async,
+        let TypeData::Fn {
+            params,
+            result,
+            is_async,
+        } = self.table.values[callback].clone()
+        else {
+            unreachable!("the type of a callback")
+        };
+        // A type with an error of its own gives no second one. The value of the partial `Result` of a `try` is only
+        // not known.
+        let partial = self.typing.contexts[call.index()].partial_result;
+        let failed = expected
+            .filter(|_| partial.is_none())
+            .iter()
+            .chain(&params)
+            .any(|&ty| self.holds_error(ty));
+        if known.is_none() && !failed {
+            self.leave_result_open(argument);
+        }
+        let wanted = self.table.put(TypeData::Fn {
+            params,
+            result: known.unwrap_or(result),
+            is_async,
+        });
+        self.value(argument, Some(wanted));
+        let own = self.out.uncoerced[argument];
+        self.out.exprs[argument] = own;
+        match self.table.values[own] {
+            TypeData::Fn { result, .. } => result,
+            TypeData::Never => known.unwrap_or_else(|| {
+                if !failed {
+                    self.error(
+                        "cannot-infer",
+                        self.spans.exprs[call],
+                        "Cannot infer the result of the callback. Write the type arguments explicitly.",
+                    );
+                }
+                self.table.put(TypeData::Error)
             }),
-            _ => callback,
+            _ => self.table.put(TypeData::Error),
+        }
+    }
+
+    /// A choice and an `await` give their expected type to the values that they choose from or wait for.
+    fn leave_result_open(&mut self, argument: ExprId) {
+        let mut pending = vec![argument];
+        while let Some(id) = pending.pop() {
+            self.open_results.insert(id);
+            pending.extend(self.choices(id));
+            if let Expr::Await(call) = self.body.exprs[id] {
+                pending.push(call);
+            }
         }
     }
 
@@ -677,10 +741,11 @@ impl BodyCheck<'_, '_> {
     /// argument left as a `T`, and a spread as the `T[]`.
     fn argument_types(&self, params: &[TypeId], has_rest: bool, args: &[Arg]) -> Vec<TypeId> {
         let mut types = params.to_vec();
-        if has_rest
-            && let Some(array) = types.pop()
-            && let TypeData::Array(element) = self.table.values[array]
-        {
+        if has_rest && let Some(array) = types.pop() {
+            let element = match self.table.values[array] {
+                TypeData::Array(element) => element,
+                _ => array,
+            };
             let fixed = types.len();
             types.extend(args.iter().skip(fixed).map(|arg| match arg {
                 Arg::Spread(_) => array,
@@ -813,6 +878,11 @@ impl BodyCheck<'_, '_> {
         // The expected type of each argument that has a first pass.
         let mut first_contexts = FxHashMap::default();
         let in_first_pass = self.typing.first_pass;
+        let open_result = self.open_results.contains(&call);
+        // The expected type has an open part: the result of a callback, or the value of the `Result` of a `try`.
+        let open_part = self.typing.contexts[call.index()]
+            .partial_result
+            .map_or(open_result, |partial| !self.holds_error(partial.error));
         if explicit {
             let expected_count = bindings.len().saturating_sub(owner_k);
             if expected_count == 0 {
@@ -896,6 +966,14 @@ impl BodyCheck<'_, '_> {
                 );
                 if let Some((slot, actual)) = actual_error_candidates {
                     candidates[slot] = actual;
+                }
+            }
+            let mut open = vec![None; type_params.len()];
+            if open_part {
+                for (slot, open) in candidates.iter_mut().zip(&mut open) {
+                    let index = (slot.iter())
+                        .position(|found| found.expected && self.holds_error(found.ty));
+                    *open = index.map(|index| slot.remove(index).ty);
                 }
             }
             // A TypeScript value takes the type that the expected type gives to its parameter.
@@ -1002,6 +1080,7 @@ impl BodyCheck<'_, '_> {
                 args,
                 &params,
                 &owner_args,
+                &open,
                 &mut candidates,
                 &mut first_contexts,
             );
@@ -1068,6 +1147,7 @@ impl BodyCheck<'_, '_> {
         // The value of the partial `Result` of a `try` is only not known.
         let partial = self.typing.contexts[call.index()].partial_result;
         let expected_error = partial.map_or(expected, |partial| Some(partial.error));
+        let expected_error = expected_error.filter(|_| !open_result);
         let wrong_type = self.holds_error(ty)
             || expected_error.is_some_and(|expected| self.holds_error(expected));
         let arguments: Vec<_> = bindings
@@ -1463,6 +1543,45 @@ mod tests {
                 .iter()
                 .any(|diagnostic| diagnostic.code == canoa_base::Code(2501))
         );
+    }
+
+    #[test]
+    fn a_generic_call_as_a_callback_gives_the_open_result() {
+        let start = "fn same<T>(f: T): T { return f }; fn make<U>(): (x: int) => U { trap(\"\") }; \
+            fn none<T>(): T { trap(\"\") }; fn parsed(): Result<int, string> { return .Ok(1) }; \
+            fn work(on: bool): Result<int, string> { let xs = [1]; ";
+        for (call, result) in [
+            ("xs.map(same((x, i) => x * i))", Some(TypeData::Int)),
+            ("xs.flatMap(same((x) => [x / 2]))", Some(TypeData::Float)),
+            (
+                "xs.map(on ? same((x) => x * 0.5) : same((x) => 0.5))",
+                Some(TypeData::Float),
+            ),
+            ("xs.map(make())", None),
+            ("xs.map(none())", None),
+            ("xs.map(on ? make() : none())", None),
+            ("xs.map(same(make()))", None),
+            ("xs.map(same((x) => y))", None),
+            ("xs.map(same((x) => x.none))", None),
+            ("xs.map(same((x) => none()))", None),
+            ("xs.map(same())", None),
+            ("xs.map(await same((x) => x))", None),
+            ("xs.sortBy(same((x) => none()))", None),
+            ("try parsed().map(same((v) => none()))", None),
+            ("try parsed().mapErr(make())", None),
+        ] {
+            let (hir, _, typed) = checked(&format!("{start} const ys = {call}; return .Ok(1) }}"));
+            let failed = !hir.diagnostics.is_empty()
+                || (typed.diagnostics.iter())
+                    .any(|found| found.severity == canoa_base::Severity::Error);
+            assert_eq!(failed, result.is_none(), "{call}: {:?}", typed.diagnostics);
+            if let Some(result) = result {
+                let found = typed.types.iter().any(|(_, ty)| {
+                    matches!(ty, TypeData::Array(element) if typed.types[*element] == result)
+                });
+                assert!(found, "{call}");
+            }
+        }
     }
 
     #[test]

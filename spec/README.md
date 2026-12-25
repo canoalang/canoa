@@ -281,6 +281,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-types-82 | 1.1, 5.2, 5.3 | `Map()` and `Set()` without type arguments are context forms, as `[]` is ... |
 | CD-types-83 | 10.2 | `never` has every capability except `Json`: a `never[]` compares, sorts and prints as an empty array ... |
 | CD-types-84 | 5.1 | The conversion to a function type with more parameters reads the types, not the form of the expression; `F?` does not fit a longer `G?` |
+| CD-types-85 | 6.4 | The function type of a prelude callback flows into a generic call that stands there, also while its result is open ... |
 
 ### language/values-and-ownership.md
 

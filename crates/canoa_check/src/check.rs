@@ -1667,6 +1667,8 @@ struct BodyCheck<'a, 'b> {
     accesses: Vec<loops::Accesses>,
     /// Arguments of the prelude parameters declared `@called` (VAL7).
     called: canoa_base::FxHashSet<ExprId>,
+    /// The callbacks, and the values that they choose from or wait for, whose result the call leaves open.
+    open_results: canoa_base::FxHashSet<ExprId>,
     /// The comparators: the sort of the target calls them, so each is a value.
     comparators: canoa_base::FxHashSet<ExprId>,
     /// The result type that each `return` and `try` of a lambda leaves with.
@@ -1791,6 +1793,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             local_lambdas,
             accesses: Vec::new(),
             called: canoa_base::FxHashSet::default(),
+            open_results: canoa_base::FxHashSet::default(),
             comparators: canoa_base::FxHashSet::default(),
             lambda_exits: FxHashMap::default(),
             waited: Default::default(),
@@ -2551,13 +2554,16 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             _ => Vec::new(),
         }
     }
-    /// A `@called` argument that chooses between functions, none of them a lambda.
+    /// A `@called` argument that chooses between functions, none of them a lambda or a call that takes one.
     fn chosen_callback(&self, id: ExprId) -> bool {
         let choices = self.choices(id);
         self.called.contains(&id)
             && !choices.is_empty()
             && !choices.iter().any(|&id| {
-                matches!(self.body.exprs[id], Expr::Lambda { .. }) || self.joins_context(id)
+                let lambda = |id| matches!(self.body.exprs[id], Expr::Lambda { .. });
+                lambda(id)
+                    || matches!(&self.body.exprs[id], Expr::Call { args, .. } if args.iter().any(|arg| lambda(arg_expr(arg))))
+                    || self.joins_context(id)
             })
     }
     /// The join of two choices. Where the call leaves the result of the function open, `chosen_result` compares the
@@ -5783,14 +5789,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 }
                 _ => None,
             });
-            let wanted = self.callback_with_result(params[0], wanted);
-            self.value(argument, Some(wanted));
-            // The callback keeps its own type: its result is the new type argument.
-            self.out.exprs[argument] = self.out.uncoerced[argument];
-            let mapped = match self.table.values[self.out.uncoerced[argument]] {
-                TypeData::Fn { result, .. } => result,
-                _ => self.table.put(TypeData::Error),
-            };
+            let mapped = self.callback_result(argument, params[0], wanted, id, expected);
             self.callee = outer_callee;
             let TypeData::Named(def, mut arguments) = self.table.values[result].clone() else {
                 return result;
@@ -5835,14 +5834,8 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         if intrinsic == Some("array.sortBy") && args.len() == 1 {
             let argument = arg_expr(&args[0]);
             let wanted = self.callback_type(type_args, id, None, |_| None);
-            let wanted = self.callback_with_result(params[0], wanted);
-            self.value(argument, Some(wanted));
-            // The callback keeps its own type: its result is the type of the key.
-            self.out.exprs[argument] = self.out.uncoerced[argument];
-            if let TypeData::Fn { result: key, .. } =
-                self.table.values[self.out.uncoerced[argument]]
-                && let Some(reason) = self.ordering_problem(key)
-            {
+            let key = self.callback_result(argument, params[0], wanted, id, None);
+            if let Some(reason) = self.ordering_problem(key) {
                 self.error(
                     "constraint-not-met",
                     self.spans.exprs[argument],
@@ -5867,14 +5860,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 Some(element) if flat => Some(self.table.put(TypeData::Array(element))),
                 wanted => wanted,
             };
-            let wanted = self.callback_with_result(params[0], wanted);
-            self.value(argument, Some(wanted));
-            // The callback keeps its own type: its result is the element type of the array.
-            self.out.exprs[argument] = self.out.uncoerced[argument];
-            let mapped = match self.table.values[self.out.uncoerced[argument]] {
-                TypeData::Fn { result, .. } => result,
-                _ => self.table.put(TypeData::Error),
-            };
+            let mapped = self.callback_result(argument, params[0], wanted, id, expected);
             self.callee = outer_callee;
             if !flat && matches!(self.table.values[mapped], TypeData::Void) {
                 let mut diagnostic = diag(
@@ -5891,7 +5877,8 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 ));
                 self.diagnostics.push(diagnostic);
             }
-            return if matches!(self.table.values[mapped], TypeData::Error | TypeData::Void) {
+            let void = matches!(self.table.values[mapped], TypeData::Void);
+            return if matches!(self.table.values[mapped], TypeData::Error) || void && !flat {
                 self.table.put(TypeData::Error)
             } else if flat {
                 if matches!(self.table.values[mapped], TypeData::Array(_)) {
