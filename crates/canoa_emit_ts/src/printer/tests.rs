@@ -680,7 +680,7 @@ fn int_forms() -> Case {
     program(
         "int_forms",
         vec![func_item(main, 1), func_item(forms, 5)],
-        "4\n10\n-21\n4\n10\n-21\n-21\n49\n-7\n-2.3333333333333335\n-2\n-2\n3\n3\n1\n1\n-1\n49\nfalse\ntrue\nfalse\n\
+        "4\n10\n-21\n4\n10\n-21\n-21\n49\n-7\n-2.3333333333333335\n-2\n-2\n3\n3\n1\n1\n1\n-1\n49\nfalse\ntrue\nfalse\n\
          -9007199254740991\n9007199254740991\n2\n0\n-2\n3\n-24\n4\n4\n5\n3\n-9\n-1\n",
     )
 }
