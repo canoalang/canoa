@@ -1800,6 +1800,16 @@ impl CnHashKey for char {
 
 impl CnHashKey for String {
     fn cn_hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.as_str().cn_hash(state);
+    }
+    fn cn_key_eq(&self, other: &Self) -> bool {
+        self == other
+    }
+}
+
+/// The key of a lookup in a map of texts.
+impl CnHashKey for str {
+    fn cn_hash<H: std::hash::Hasher>(&self, state: &mut H) {
         std::hash::Hash::hash(self, state);
     }
     fn cn_key_eq(&self, other: &Self) -> bool {
@@ -1896,105 +1906,145 @@ tuple_hash_key!(A 0, B 1, C 2, D 3, E 4);
 tuple_hash_key!(A 0, B 1, C 2, D 3, E 4, F 5);
 
 #[derive(Clone, Debug)]
-struct MapSlot<K, V> {
+struct MapEntry<K, V> {
     entry: (K, V),
-    prev: Option<usize>,
-    next: Option<usize>,
+    /// Only a map with a table has it.
     hash: u64,
 }
 
+/// A map of so many entries at most has no table: a lookup compares the keys, which costs less than a hash.
+const MAP_SCAN: usize = 8;
+
+/// A map in the order of its entries: the list of them, with a hole for each removed one, and an open table of their
+/// positions (TGT3).
 #[derive(Clone, Debug)]
 pub struct CnMap<K, V> {
-    buckets: std::collections::HashMap<u64, Vec<usize>>,
-    slots: Vec<Option<MapSlot<K, V>>>,
-    free: Vec<usize>,
-    head: Option<usize>,
-    tail: Option<usize>,
-    len: usize,
+    entries: Vec<Option<MapEntry<K, V>>>,
+    /// The position of an entry plus 1, or 0. At least half of the places are free.
+    table: Vec<u32>,
+    /// Only holes stand before it, so a map that gives its first entry and removes it walks no hole twice.
+    first: usize,
+    live: usize,
+    hasher: std::hash::RandomState,
 }
 
 impl<K: CnHashKey, V> CnMap<K, V> {
     pub fn new() -> Self {
         Self {
-            buckets: std::collections::HashMap::new(),
-            slots: Vec::new(),
-            free: Vec::new(),
-            head: None,
-            tail: None,
-            len: 0,
+            entries: Vec::new(),
+            table: Vec::new(),
+            first: 0,
+            live: 0,
+            hasher: std::hash::RandomState::new(),
         }
     }
 
     pub fn from_entries(entries: Vec<(K, V)>) -> Self {
         let mut map = Self::new();
+        map.entries.reserve(entries.len());
         for (k, v) in entries {
             map.set(k, v);
         }
         map
     }
 
-    fn key_hash(key: &K) -> u64 {
-        use std::hash::Hasher;
-        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    fn hash<Q: CnHashKey + ?Sized>(&self, key: &Q) -> u64 {
+        use std::hash::{BuildHasher, Hasher};
+        let mut hasher = self.hasher.build_hasher();
         key.cn_hash(&mut hasher);
         hasher.finish()
     }
 
-    fn find_slot(&self, key: &K, hash: u64) -> Option<usize> {
-        let bucket = self.buckets.get(&hash)?;
-        for &idx in bucket {
-            if let Some(slot) = &self.slots[idx]
-                && slot.entry.0.cn_key_eq(key)
-            {
-                return Some(idx);
-            }
+    /// The hash of the key, which a map without a table does not need, and the position of its entry.
+    fn find<Q>(&self, key: &Q) -> (u64, Option<usize>)
+    where
+        K: std::borrow::Borrow<Q>,
+        Q: CnHashKey + ?Sized,
+    {
+        let is = |slot: &Option<MapEntry<K, V>>, hash| {
+            (slot.as_ref()).is_some_and(|found| {
+                found.hash == hash
+                    && std::borrow::Borrow::<Q>::borrow(&found.entry.0).cn_key_eq(key)
+            })
+        };
+        if self.table.is_empty() {
+            let place = self.entries[self.first..]
+                .iter()
+                .position(|slot| is(slot, 0));
+            return (0, place.map(|place| place + self.first));
         }
-        None
+        let hash = self.hash(key);
+        let mask = self.table.len() - 1;
+        let mut place = hash as usize & mask;
+        loop {
+            let Some(at) = (self.table[place] as usize).checked_sub(1) else {
+                return (hash, None);
+            };
+            if is(&self.entries[at], hash) {
+                return (hash, Some(at));
+            }
+            place = (place + 1) & mask;
+        }
     }
 
     pub fn size(&self) -> i64 {
-        self.len as i64
+        self.live as i64
     }
 
-    pub fn has(&self, key: &K) -> bool {
-        let hash = Self::key_hash(key);
-        self.find_slot(key, hash).is_some()
-    }
-
-    pub fn get(&self, key: &K) -> Option<V>
+    pub fn has<Q>(&self, key: &Q) -> bool
     where
+        K: std::borrow::Borrow<Q>,
+        Q: CnHashKey + ?Sized,
+    {
+        self.find(key).1.is_some()
+    }
+
+    pub fn get<Q>(&self, key: &Q) -> Option<V>
+    where
+        K: std::borrow::Borrow<Q>,
+        Q: CnHashKey + ?Sized,
         V: Clone,
     {
         self.view(key).cloned()
     }
 
     /// `m.get(k)` where a reference is enough (VAL4).
-    pub fn view(&self, key: &K) -> Option<&V> {
-        let idx = self.find_slot(key, Self::key_hash(key))?;
-        self.slots[idx].as_ref().map(|slot| &slot.entry.1)
+    pub fn view<Q>(&self, key: &Q) -> Option<&V>
+    where
+        K: std::borrow::Borrow<Q>,
+        Q: CnHashKey + ?Sized,
+    {
+        let slot = self.entries[self.find(key).1?].as_ref()?;
+        Some(&slot.entry.1)
     }
 
     /// `m.get(k)!` as a place that changes (TYP5).
-    pub fn get_mut(&mut self, key: &K) -> Option<&mut V> {
-        let idx = self.find_slot(key, Self::key_hash(key))?;
-        self.slots[idx].as_mut().map(|slot| &mut slot.entry.1)
+    pub fn get_mut<Q>(&mut self, key: &Q) -> Option<&mut V>
+    where
+        K: std::borrow::Borrow<Q>,
+        Q: CnHashKey + ?Sized,
+    {
+        let at = self.find(key).1?;
+        self.entries[at].as_mut().map(|slot| &mut slot.entry.1)
     }
 
     pub fn set(&mut self, key: K, value: V) {
-        let hash = Self::key_hash(&key);
-        if let Some(idx) = self.find_slot(&key, hash) {
-            if let Some(slot) = &mut self.slots[idx] {
-                slot.entry.1 = value;
+        let (hash, found) = self.find(&key);
+        match found.and_then(|at| self.entries[at].as_mut()) {
+            Some(slot) => slot.entry.1 = value,
+            None => {
+                self.push(key, value, hash);
             }
-            return;
         }
-        self.insert(key, value, hash);
     }
 
     /// `m.set(k, E[m.get(k)])`: one lookup for the read and the write (TGT3).
-    pub fn entry<'a, 'q>(&'a mut self, key: &'q K) -> CnEntry<'a, 'q, K, V> {
-        let hash = Self::key_hash(key);
-        let found = self.find_slot(key, hash);
+    pub fn entry<'a, 'q, Q>(&'a mut self, key: &'q Q) -> CnEntry<'a, 'q, K, V, Q>
+    where
+        K: std::borrow::Borrow<Q>,
+        Q: CnHashKey + ?Sized,
+    {
+        let (hash, found) = self.find(key);
         CnEntry {
             map: self,
             key,
@@ -2004,107 +2054,122 @@ impl<K: CnHashKey, V> CnMap<K, V> {
     }
 
     /// A key that the map does not hold, with its value, at the end of the order.
-    fn insert(&mut self, key: K, value: V, hash: u64) {
+    fn push(&mut self, key: K, value: V, mut hash: u64) -> usize {
         // A new entry grows the map: its size stays at most 2^31 - 1 (TYP5).
-        grow(self.len + 1);
-        let prev = self.tail;
-        let slot = MapSlot {
-            entry: (key, value),
-            prev,
-            next: None,
-            hash,
-        };
-        let idx = if let Some(free_idx) = self.free.pop() {
-            self.slots[free_idx] = Some(slot);
-            free_idx
-        } else {
-            let new_idx = self.slots.len();
-            self.slots.push(Some(slot));
-            new_idx
-        };
-        if let Some(prev_idx) = prev {
-            if let Some(prev_slot) = &mut self.slots[prev_idx] {
-                prev_slot.next = Some(idx);
-            }
-        } else {
-            self.head = Some(idx);
+        grow(self.live + 1);
+        if self.entries.len() >= MAP_SCAN.max(self.table.len() / 2) {
+            self.rebuild();
+            hash = if self.table.is_empty() {
+                0
+            } else {
+                self.hash(&key)
+            };
         }
-        self.tail = Some(idx);
-        self.buckets.entry(hash).or_default().push(idx);
-        self.len += 1;
+        let at = self.entries.len();
+        self.entries.push(Some(MapEntry {
+            entry: (key, value),
+            hash,
+        }));
+        if !self.table.is_empty() {
+            Self::place(&mut self.table, hash, at);
+        }
+        self.live += 1;
+        at
     }
 
-    pub fn delete(&mut self, key: &K) -> bool {
-        let hash = Self::key_hash(key);
-        let Some(idx) = self.find_slot(key, hash) else {
+    /// Removes the holes and makes a table for twice as many entries at least.
+    fn rebuild(&mut self) {
+        self.entries.retain(Option::is_some);
+        self.first = 0;
+        let hashed = !self.table.is_empty();
+        self.table.clear();
+        let scan = self.live < MAP_SCAN;
+        if !scan {
+            self.table
+                .resize((self.live + 1).next_power_of_two() * 4, 0);
+        }
+        let mut entries = std::mem::take(&mut self.entries);
+        for (at, slot) in entries.iter_mut().flatten().enumerate() {
+            if scan {
+                slot.hash = 0;
+                continue;
+            }
+            if !hashed {
+                slot.hash = self.hash(&slot.entry.0);
+            }
+            Self::place(&mut self.table, slot.hash, at);
+        }
+        self.entries = entries;
+    }
+
+    fn place(table: &mut [u32], hash: u64, at: usize) {
+        let mask = table.len() - 1;
+        let mut place = hash as usize & mask;
+        while table[place] != 0 {
+            place = (place + 1) & mask;
+        }
+        table[place] = at as u32 + 1;
+    }
+
+    pub fn delete<Q>(&mut self, key: &Q) -> bool
+    where
+        K: std::borrow::Borrow<Q>,
+        Q: CnHashKey + ?Sized,
+    {
+        let Some(at) = self.find(key).1 else {
             return false;
         };
-        if let Some(bucket) = self.buckets.get_mut(&hash) {
-            bucket.retain(|&i| i != idx);
-            if bucket.is_empty() {
-                self.buckets.remove(&hash);
-            }
+        self.entries[at] = None;
+        self.live -= 1;
+        while self.entries.get(self.first).is_some_and(Option::is_none) {
+            self.first += 1;
         }
-        let slot = self.slots[idx].take().unwrap();
-        match slot.prev {
-            Some(prev_idx) => {
-                if let Some(prev_slot) = &mut self.slots[prev_idx] {
-                    prev_slot.next = slot.next;
-                }
-            }
-            None => self.head = slot.next,
+        // A loop over the map walks no more holes than entries, whatever was removed.
+        if self.entries.len() > MAP_SCAN && self.entries.len() >= self.live * 2 {
+            self.rebuild();
         }
-        match slot.next {
-            Some(next_idx) => {
-                if let Some(next_slot) = &mut self.slots[next_idx] {
-                    next_slot.prev = slot.prev;
-                }
-            }
-            None => self.tail = slot.prev,
-        }
-        self.free.push(idx);
-        self.len -= 1;
         true
     }
 
     pub fn clear(&mut self) {
-        self.buckets.clear();
-        self.slots.clear();
-        self.free.clear();
-        self.head = None;
-        self.tail = None;
-        self.len = 0;
+        self.entries.clear();
+        self.table.clear();
+        self.first = 0;
+        self.live = 0;
     }
 }
 
 /// The place of one key in a map, found once for its read and its write.
-pub struct CnEntry<'a, 'q, K, V> {
+pub struct CnEntry<'a, 'q, K, V, Q: ?Sized> {
     map: &'a mut CnMap<K, V>,
-    key: &'q K,
+    key: &'q Q,
     hash: u64,
     found: Option<usize>,
 }
 
-impl<K: CnHashKey + Clone, V: Clone> CnEntry<'_, '_, K, V> {
+impl<K, V, Q> CnEntry<'_, '_, K, V, Q>
+where
+    K: CnHashKey + std::borrow::Borrow<Q>,
+    Q: std::borrow::ToOwned<Owned = K> + ?Sized,
+{
     /// The value of the key before the write.
-    pub fn get(&self) -> Option<V> {
+    pub fn get(&self) -> Option<V>
+    where
+        V: Clone,
+    {
         self.view().cloned()
     }
 
     pub fn view(&self) -> Option<&V> {
-        let slot = self.map.slots[self.found?].as_ref()?;
+        let slot = self.map.entries[self.found?].as_ref()?;
         Some(&slot.entry.1)
     }
 
     /// Stores the value; clones the key only when it is new.
     pub fn set(&mut self, value: V) {
-        match self.found {
-            Some(idx) => {
-                if let Some(slot) = &mut self.map.slots[idx] {
-                    slot.entry.1 = value;
-                }
-            }
-            None => self.map.insert(self.key.clone(), value, self.hash),
+        match self.found.and_then(|at| self.map.entries[at].as_mut()) {
+            Some(slot) => slot.entry.1 = value,
+            None => self.found = Some(self.map.push(self.key.to_owned(), value, self.hash)),
         }
     }
 }
@@ -2112,16 +2177,14 @@ impl<K: CnHashKey + Clone, V: Clone> CnEntry<'_, '_, K, V> {
 /// The entries of a map in their order, for a loop that nothing in its body changes. It has no `Drop`, so a round
 /// that leaves the loop can change the map.
 pub struct CnEntries<'a, K, V> {
-    slots: &'a [Option<MapSlot<K, V>>],
-    next: Option<usize>,
+    entries: std::slice::Iter<'a, Option<MapEntry<K, V>>>,
 }
 
 impl<'a, K, V> Iterator for CnEntries<'a, K, V> {
     type Item = &'a (K, V);
 
     fn next(&mut self) -> Option<Self::Item> {
-        let slot = self.slots[self.next?].as_ref()?;
-        self.next = slot.next;
+        let slot = self.entries.find_map(Option::as_ref)?;
         Some(&slot.entry)
     }
 }
@@ -2132,8 +2195,7 @@ pub type CnParts<'a, K, V, T> = std::iter::Map<CnEntries<'a, K, V>, fn(&(K, V)) 
 impl<K, V> CnMap<K, V> {
     pub fn iter(&self) -> CnEntries<'_, K, V> {
         CnEntries {
-            slots: &self.slots,
-            next: self.head,
+            entries: self.entries[self.first..].iter(),
         }
     }
 
@@ -2146,7 +2208,7 @@ impl<K, V> CnMap<K, V> {
     }
 
     fn list<'a, T: Clone + 'a>(&self, parts: impl Iterator<Item = &'a T>) -> Vec<T> {
-        let mut out = Vec::with_capacity(self.len);
+        let mut out = Vec::with_capacity(self.live);
         out.extend(parts.cloned());
         out
     }
@@ -2190,7 +2252,11 @@ impl<T: CnHashKey> CnSet<T> {
         self.inner.size()
     }
 
-    pub fn has(&self, value: &T) -> bool {
+    pub fn has<Q>(&self, value: &Q) -> bool
+    where
+        T: std::borrow::Borrow<Q>,
+        Q: CnHashKey + ?Sized,
+    {
         self.inner.has(value)
     }
 
@@ -2198,7 +2264,11 @@ impl<T: CnHashKey> CnSet<T> {
         self.inner.set(value, ());
     }
 
-    pub fn delete(&mut self, value: &T) -> bool {
+    pub fn delete<Q>(&mut self, value: &Q) -> bool
+    where
+        T: std::borrow::Borrow<Q>,
+        Q: CnHashKey + ?Sized,
+    {
         self.inner.delete(value)
     }
 
@@ -2222,27 +2292,22 @@ impl<T: Clone> CnSet<T> {
 /// The order of the entries does not count (TYP7).
 impl<K: CnHashKey, V: PartialEq> PartialEq for CnMap<K, V> {
     fn eq(&self, other: &Self) -> bool {
-        self.len == other.len
-            && self.slots.iter().flatten().all(|slot| {
-                other
-                    .find_slot(&slot.entry.0, slot.hash)
-                    .and_then(|index| other.slots[index].as_ref())
-                    .is_some_and(|found| found.entry.1 == slot.entry.1)
-            })
+        self.live == other.live
+            && self
+                .iter()
+                .all(|(key, value)| other.view(key).is_some_and(|found| found == value))
     }
 }
 impl<K: CnShow, V: CnShow> CnShow for CnMap<K, V> {
     fn cn_show(&self, out: &mut String) {
         out.push_str("Map {");
-        let mut next = self.head;
-        while let Some(slot) = next.and_then(|index| self.slots[index].as_ref()) {
-            out.push_str(if slot.prev.is_some() { ", " } else { " " });
-            slot.entry.0.cn_inner(out);
+        for (index, (key, value)) in self.iter().enumerate() {
+            out.push_str(if index > 0 { ", " } else { " " });
+            key.cn_inner(out);
             out.push_str(": ");
-            slot.entry.1.cn_inner(out);
-            next = slot.next;
+            value.cn_inner(out);
         }
-        out.push_str(if self.head.is_some() { " }" } else { "}" });
+        out.push_str(if self.live > 0 { " }" } else { "}" });
     }
 }
 impl<T: CnHashKey> PartialEq for CnSet<T> {

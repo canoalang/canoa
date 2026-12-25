@@ -1,0 +1,15 @@
+3000 6 6: wrong 0, size 4, removed 731, copy Map { "z": 1 }
+3000 12 6: wrong 0, size 9, removed 725, copy Map { "z": 1 }
+3000 40 5: wrong 0, size 18, removed 745, copy Map { "z": 1 }
+3000 300 7: wrong 0, size 209, removed 558, copy Map { "z": 1 }
+2000 400 10: wrong 0, size 395, removed 0, copy Map { "z": 1 }
+3 1225 50
+100 499500 1000
+337 true true false
+110 true true false
+9 true true false
+50000
+34
+r false true Map { Red: "r" }
+textnone
+Set ["s1", "s3", "s5", "s7", "s9", "s0"] true false

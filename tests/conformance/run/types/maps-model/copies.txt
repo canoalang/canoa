@@ -1,0 +1,8 @@
+main.cn:22:10  copy  param-stored  each element: string  map
+main.cn:36:15  copy  used-later  one string  key
+main.cn:48:14  copy  used-later  a map of string to int  map
+main.cn:109:42  copy  param-stored  one string  word
+main.cn:110:16  copy  used-later  one string  word
+main.cn:114:62  copy  used-later  one string  word
+main.cn:116:75  copy  param-stored  one string?  map.get(key)
+7 copies: used-later 4, param-stored 3

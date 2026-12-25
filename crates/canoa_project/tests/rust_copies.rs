@@ -314,3 +314,15 @@ fn a_call_borrows_the_shared_local_that_it_only_reads() {
     has(&text, "item.borrow().plus(&(*own.borrow()))");
     assert_eq!(text.matches("var_get(&").count(), 1, "{text}");
 }
+
+/// A lookup only reads its key, so a text goes as the view that stands there.
+#[test]
+fn a_lookup_in_a_map_makes_no_key() {
+    let text = rust(
+        "export fn find(map: Map<string, int>, set: Set<string>, key: string): int { return set.has(key) ? map.get(key) ?? 0 : 1 }\nexport fn drop(&map: Map<string, int>, key: string): bool { return map.delete(key) }\nexport fn count(&map: Map<string, int>, key: string) { map.set(key, (map.get(key) ?? 0) + 1) }\n",
+    );
+    has(&text, ".has(key)");
+    has(&text, ".get(key)");
+    has(&text, ".delete(key)");
+    has(&text, ".entry(&key)");
+}
