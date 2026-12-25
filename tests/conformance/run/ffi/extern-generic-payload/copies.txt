@@ -2,6 +2,22 @@ main.cn:11:37  copy  param-stored  one T  value
 main.cn:13:35  copy  param-stored  one T  value
 main.cn:18:114  copy  param-stored  one Problem  error
 main.cn:18:121  copy  param-stored  one Problem  error
+main.cn:19:28  copy  boundary  one string  text  [rust]
+main.cn:19:46  copy  boundary  one string  text  [rust]
+main.cn:19:61  copy  boundary  one string  text  [rust]
+main.cn:19:76  copy  boundary  one string  text  [rust]
 main.cn:19:83  copy  param-stored  one string  text
+main.cn:20:35  copy  boundary  a list of int  list  [rust]
+main.cn:20:53  copy  boundary  a list of int  list  [rust]
+main.cn:20:68  copy  boundary  a list of int  list  [rust]
+main.cn:20:82  copy  boundary  one string?  maybe  [rust]
+main.cn:20:98  copy  boundary  one string?  maybe  [rust]
+main.cn:25:38  copy  boundary  one string  own.text  [rust]
+main.cn:25:60  copy  boundary  one string  own.text  [rust]
+main.cn:25:79  copy  boundary  one string  own.text  [rust]
+main.cn:26:38  copy  boundary  a list of int  own.list  [rust]
+main.cn:26:60  copy  boundary  a list of int  own.list  [rust]
+main.cn:26:78  copy  boundary  one string?  own.maybe  [rust]
+main.cn:26:98  copy  boundary  one string?  own.maybe  [rust]
 main.cn:44:89  copy  used-later  a map of string to int  map
-6 copies: used-later 1, param-stored 5
+22 copies: used-later 1, param-stored 5, boundary 16

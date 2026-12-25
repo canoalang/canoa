@@ -252,3 +252,19 @@ fn an_element_goes_to_a_generic_function_as_it_is() {
     // Only `each` clones: it stores its value.
     assert_eq!(text.matches("Clone::clone(").count(), 1, "{text}");
 }
+
+/// The new optional of an argument takes a new value as it is, and a copy of a value that something else holds.
+#[test]
+fn a_new_value_moves_into_the_optional_of_an_argument() {
+    let text = rust(
+        "fn same<T>(value: T): T { return value }\nfn made(): string { return \"a\" }\nexport fn fresh(): string? { return same<string?>(made()) }\nexport fn held(xs: string[]): string? { return same<string?>(xs[0]) }\n",
+    );
+    has(
+        &text,
+        "same::<::std::option::Option<String>>(&::std::option::Option::Some(cn_t1));",
+    );
+    has(
+        &text,
+        "(&::std::option::Option::Some(xs[(cn_t1) as usize].clone()));",
+    );
+}

@@ -1,6 +1,7 @@
 // The view form of `split` (rust.md row 131, swift.md row 128): the parts of a `split` that a `for`, an index or
 // `length` reads stay views of the text; a part that is stored, returned, captured or used as a key becomes a
-// string of its own, and a list that escapes as a whole keeps the plain form.
+// string of its own, and a list that escapes as a whole keeps the plain form. A generic function takes a string, so
+// Rust makes one of each part that goes to it, and `check --copies` names each of them.
 type Entry = { name: string, score: int }
 
 fn shape(text: string, sep: string): string {
@@ -48,6 +49,26 @@ fn same<T>(x: T): T {
 
 fn shout(s: string): string {
   return `${s}!`
+}
+
+fn tag<T extends Display>(x: T): string {
+  return `<${x}>`
+}
+
+fn tags(text: string): string {
+  let out = ""
+  for (const part of text.split(",")) {
+    out += tag(part)
+  }
+  const parts = text.split(",")
+  for (const part of parts) {
+    out += shout(part) + tag(part)
+  }
+  for (const line of text.split(";")) {
+    const cells = line.split(",")
+    out += tag(cells[0]) + tag(cells.length)
+  }
+  return out + tag(parts[0])
 }
 
 export fn main() {
@@ -120,4 +141,5 @@ export fn main() {
   print(entry("ann;7").name)
   print(entry("bob;x").score)
   print(rounds("u;;v"))
+  print(tags("a,b;,c"))
 }

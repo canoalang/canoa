@@ -1,3 +1,6 @@
 main.cn:14:28  copy  param-stored  one T  x
+main.cn:31:99  copy  boundary  one string  rule.name  [rust]
+main.cn:31:127  copy  boundary  a list of string  rule.parts  [rust]
+main.cn:33:87  copy  boundary  one string  name  [rust]
 main.cn:34:24  copy  changes-while-viewed  a list of string  live
-2 copies: changes-while-viewed 1, param-stored 1
+5 copies: changes-while-viewed 1, param-stored 1, boundary 3

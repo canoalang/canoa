@@ -1,1 +1,3 @@
-0 copies
+library.canoa:24:15  copy  boundary  a list of T  value  [rust]
+main.cn:47:9  copy  boundary  one string  present  [rust]
+2 copies: boundary 2

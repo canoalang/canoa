@@ -4,7 +4,7 @@ mod matching;
 use crate::Caps;
 use canoa_base::{FxHashMap, FxHashSet, IdVec, Span, Target};
 use canoa_ir::*;
-pub(crate) use consumed::{Seen, walk_names};
+pub(crate) use consumed::{Seen, blocks_mut, walk_names};
 
 /// The fields of a `public` type have their native names (MOD5). The text and the codec of a value hold the Canoa
 /// names already, and the one-pass reader of Rust takes them from `source_fields`.
@@ -75,6 +75,9 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
     let mut ir = input.clone();
     crate::builders::run(&mut ir, caps.target);
     crate::lower::native_checks::run(&mut ir, caps.target);
+    if caps.target == Target::Rust && ir.options.ownership {
+        crate::ownership::whole::move_new_values(&mut ir);
+    }
     if caps.target == Target::Ts {
         crate::lower::stringify::run(&mut ir);
     }

@@ -5,6 +5,7 @@ main.cn:26:12  copy  cannot-move  one Item  items[1]
 main.cn:29:34  copy  param-stored  one T  value
 main.cn:32:10  copy  param-stored  one string?  note
 main.cn:46:21  copy  shared-across-call  a list of string  own[1]
+main.cn:48:73  copy  boundary  one string  own[0][0]  [rust]
 main.cn:52:13  copy  shared-across-call  one string  words[0]
 main.cn:53:13  copy  shared-across-call  one string  words[place]
 main.cn:55:16  copy  shared-across-call  one Item  items[0]
@@ -18,4 +19,4 @@ main.cn:65:20  copy  cannot-move  one string  words[1]
 main.cn:68:16  copy  cannot-move  one Item  items[first()]
 main.cn:68:16  copy  shared-across-call  a list of Item  items
 main.cn:68:32  copy  shared-across-call  one string  items[0].name
-20 copies: used-later 3, cannot-move 3, param-stored 2, shared-across-call 12
+21 copies: used-later 3, cannot-move 3, param-stored 2, shared-across-call 12, boundary 1

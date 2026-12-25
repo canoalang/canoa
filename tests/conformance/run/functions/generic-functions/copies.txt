@@ -3,6 +3,8 @@ library.canoa:8:10  copy  param-stored  one T  value
 library.canoa:24:18  copy  param-stored  one T  value
 library.canoa:28:11  copy  param-stored  one T  value
 library.canoa:28:18  copy  param-stored  one T  value
+library.canoa:36:15  copy  boundary  a list of T  left  [rust]
+library.canoa:36:21  copy  boundary  a list of T  right  [rust]
 library.canoa:60:27  copy  param-stored  one T  value
 library.canoa:64:27  copy  param-stored  one T  value
 main.cn:21:23  copy  used-later  a list of User  users
@@ -15,4 +17,4 @@ main.cn:37:27  copy  used-later  one User  initial
 main.cn:38:36  copy  used-later  one User  initial
 main.cn:38:47  copy  used-later  one User  initial
 main.cn:39:20  copy  used-later  one User  initial
-17 copies: used-later 10, param-stored 7
+19 copies: used-later 10, param-stored 7, boundary 2

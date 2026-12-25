@@ -826,6 +826,8 @@ pub(crate) fn lower(
     if options.ownership {
         let known = ctx.known_effects();
         forwarded = crate::ownership::run(&mut ctx.out, &known, &take_overs);
+        let sites = crate::ownership::whole::arguments(&ctx.out);
+        ctx.out.copies.extend(sites);
     }
     crate::locals::note_unused(&mut ctx.out);
     // The text calls of the probe get their hidden arguments with the others.

@@ -1,3 +1,4 @@
 main.cn:19:10  copy  param-stored  one T  value
 main.cn:39:10  copy  param-stored  one T  x
-2 copies: param-stored 2
+main.cn:63:47  copy  boundary  one string  pair  [rust]
+3 copies: param-stored 2, boundary 1

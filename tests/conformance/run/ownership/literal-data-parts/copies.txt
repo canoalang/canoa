@@ -6,7 +6,8 @@ main.cn:28:14  copy  cannot-move  one int[]?  y
 main.cn:30:17  copy  cannot-move  a list of int  xs
 main.cn:30:21  copy  cannot-move  a list of int  last
 main.cn:30:30  copy  cannot-move  a list of int[]  inner
+main.cn:31:120  copy  boundary  a list of int  xs  [rust]
 main.cn:31:131  copy  cannot-move  a list of int  xs
 main.cn:31:157  copy  cannot-move  one int[]?  y
 main.cn:50:13  copy  cannot-move  one Rec  PICK
-11 copies: cannot-move 10, param-stored 1
+12 copies: cannot-move 10, param-stored 1, boundary 1
