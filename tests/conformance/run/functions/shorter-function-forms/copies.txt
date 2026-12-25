@@ -1,8 +1,11 @@
 main.cn:19:19  copy  cannot-move  one string  a
-main.cn:33:11  copy  param-stored  one T  start
-main.cn:38:26  copy  param-stored  one T  a
-main.cn:61:43  copy  param-stored  one T  a
-main.cn:89:9  copy  cannot-move  a list of (int, int) => int  table
-main.cn:94:29  copy  param-stored  one Todo  t
-main.cn:103:47  copy  param-stored  one string  s
-7 copies: cannot-move 2, param-stored 5
+main.cn:25:24  copy  used-later  one string  kept.title
+main.cn:26:33  copy  cannot-move  one string  task
+main.cn:40:11  copy  param-stored  one T  start
+main.cn:45:26  copy  param-stored  one T  a
+main.cn:68:43  copy  param-stored  one T  a
+main.cn:96:36  copy  param-stored  one Todo  t
+main.cn:103:9  copy  cannot-move  a list of (int, int) => int  table
+main.cn:108:29  copy  param-stored  one Todo  t
+main.cn:117:47  copy  param-stored  one string  s
+10 copies: used-later 1, cannot-move 3, param-stored 6

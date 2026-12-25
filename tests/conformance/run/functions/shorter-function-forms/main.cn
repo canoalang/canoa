@@ -18,6 +18,13 @@ async fn passes(f: async (id: int) => string): string {
   const b = await job(f)
   return `${await a}, ${b}`
 }
+async fn names(f: async (t: Todo) => Todo, g: async (s: string) => string): string {
+  const h: async (t: Todo, n: int) => Todo = f
+  const i: async (s: string, t: Todo?) => string = g
+  const kept = await h({ title: "a", tags: [] }, 1)
+  const task = spawn i(kept.title, null)
+  return `${kept.title} ${await task} ${await i("z", kept)}`
+}
 async fn tick(f: async (n: int, last: bool) => void) { await f(1, false); await f(2, true) }
 
 fn title(t: Todo): string { return t.title + "." }
@@ -66,6 +73,11 @@ fn two<K, V extends Comparable>(k: K, v: V, f: (k: K) => V, g: (v: V) => K): V {
   const i: (v: V, k: K) => K = g
   return h(i(v, k), v)
 }
+fn chosen(fs: ((n: int) => string)[], on: bool, k: int): string[] {
+  const a = [1].map(on ? fs[0] : match (k) { 0 => (n) => "z", 1 => fs[1], _ => trap("no") })
+  const b = [2].map(match (k) { 0 => on ? fs[0] : (n, i) => `${n + i}`, _ => (n: int) => "q" })
+  return a.concat(b)
+}
 fn void2(f: (a: int, b: int) => void) { f(1, 2) }
 fn fallback(f: (a: int, b: int) => int = make(4)): int { return f(1, 2) }
 fn numbers(f: (a: float) => float): float {
@@ -81,6 +93,8 @@ export async fn main() {
   print(await passes(load))
   const say = async (n: int) => { print(`tick ${n}`) }
   await tick(say)
+  const same2 = async (t: Todo) => t
+  print(await names(same2, async (s) => s + s))
 
   print(hook("a", 1, true))
   const shout = (a: string) => a + "!"
@@ -120,6 +134,9 @@ export async fn main() {
   print(xs.map(on ? fs[0] : fs[1]))
   print(xs.map(on ? make(9) : (x, i) => x + i))
   print(xs.map(fs[0]).map(make(1)))
+  const angle = (n: int) => `<${n}>`
+  const round = (n: int) => `(${n})`
+  print(`${chosen([angle, round], true, 0)} ${chosen([angle, round], false, 0)} ${chosen([angle, round], false, 1)}`)
   const small = (x: int) => x < 3
   print(xs.filter(small))
   print(xs.reduce(small(1) ? (a: int, x: int) => a + x : (a: int, x: int) => a, 0))

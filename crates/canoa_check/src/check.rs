@@ -2552,6 +2552,17 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 matches!(self.body.exprs[id], Expr::Lambda { .. }) || self.joins_context(id)
             })
     }
+    /// The join of two choices. Where the call leaves the result of the function open, `chosen_result` compares the
+    /// results: a second walk finds it known in one choice and still open in the other.
+    fn joined_choices(&mut self, a: TypeId, b: TypeId, expected: Option<TypeId>) -> Option<TypeId> {
+        let kind = |ty: TypeId| &self.table.values[ty];
+        let open = expected.filter(|&ty| {
+            matches!(kind(ty), TypeData::Fn { result, .. } if matches!(kind(*result), TypeData::Error))
+                && [a, b].iter().any(|&ty| matches!(kind(ty), TypeData::Fn { .. }))
+                && [a, b].iter().all(|&ty| matches!(kind(ty), TypeData::Fn { .. } | TypeData::Never))
+        });
+        open.or_else(|| self.table.join(a, b))
+    }
     /// The lambdas of a choice give the result that the function type of the call leaves open.
     fn chosen_result(&mut self, id: ExprId, ty: TypeId) -> TypeId {
         let TypeData::Fn {
@@ -6349,7 +6360,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             let context = self.joined_context(right, a);
             (a, self.value(right, context))
         };
-        if let Some(common) = self.table.join(a, b)
+        if let Some(common) = self.joined_choices(a, b, expected)
             && self.table.fits(a, common)
             && self.table.fits(b, common)
         {
