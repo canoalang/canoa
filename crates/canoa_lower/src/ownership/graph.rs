@@ -19,6 +19,8 @@ pub(super) enum Seg {
     /// Each element that a prelude call walks: an element access for overlap, and a part of the receiver for
     /// the reason of a store (section 7.7).
     Each,
+    /// One of some parts: what a name in the alternatives of a pattern has when each one binds another part.
+    Either,
     Cell,
 }
 
@@ -63,13 +65,14 @@ impl Path {
         self.segs.extend(segs);
         self
     }
-    /// The path up to and with its first element access. An unwrap names the same storage.
+    /// The path up to and with its first element access, or up to a part that is one of some. An unwrap names the
+    /// same storage.
     fn cut(&self) -> impl Iterator<Item = Seg> {
-        let end = self
-            .segs
-            .iter()
-            .position(|seg| seg.is_index())
-            .map_or(self.segs.len(), |at| at + 1);
+        let end = (self.segs.iter())
+            .position(|seg| seg.is_index() || *seg == Seg::Either)
+            .map_or(self.segs.len(), |at| {
+                at + usize::from(self.segs[at].is_index())
+            });
         self.segs[..end]
             .iter()
             .filter(|seg| !matches!(seg, Seg::Unwrap(_) | Seg::Cell))
@@ -131,7 +134,7 @@ impl Path {
                     Seg::Elem(index) => Step::Elem(index),
                     Seg::Unwrap(proved) => Step::Unwrap { proved },
                     Seg::Cell => Step::Cell,
-                    Seg::Index | Seg::Each => return None,
+                    Seg::Index | Seg::Each | Seg::Either => return None,
                 })
             })
             .collect()
@@ -139,7 +142,7 @@ impl Path {
     /// An assignment of this place gives the whole of `other` a new value.
     pub fn covers(&self, other: &Path) -> bool {
         self.root == other.root
-            && !self.segs.iter().any(|seg| seg.is_index())
+            && !(self.segs.iter()).any(|seg| seg.is_index() || *seg == Seg::Either)
             && self.cut().count() <= other.cut().count()
             && self.cut().zip(other.cut()).all(|(a, b)| a == b)
     }
@@ -153,7 +156,7 @@ impl Path {
         self.may_trap() && other.may_trap() && (unwraps(self) || unwraps(other))
     }
     pub fn has_index(&self) -> bool {
-        self.segs.contains(&Seg::Index)
+        (self.segs.iter()).any(|seg| matches!(seg, Seg::Index | Seg::Either))
     }
     /// The path with its last element access as an element of a prelude call.
     pub fn each(mut self) -> Self {
@@ -2088,11 +2091,14 @@ pub(super) fn bindings(pattern: &Pattern, path: &mut Vec<Seg>, out: &mut Vec<(Lo
     };
     match pattern {
         Pattern::Bind { local, .. } => {
-            // One name in two alternatives has the part that the two paths share.
+            // One name in two alternatives has one of the parts of what the two paths share.
             match out.iter_mut().find(|(found, _)| found == local) {
                 Some((_, found)) => {
                     let common = found.iter().zip(&*path).take_while(|(a, b)| a == b).count();
-                    found.truncate(common);
+                    if common < found.len().max(path.len()) {
+                        found.truncate(common);
+                        found.push(Seg::Either);
+                    }
                 }
                 None => out.push((*local, path.clone())),
             }

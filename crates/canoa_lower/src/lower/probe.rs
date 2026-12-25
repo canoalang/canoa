@@ -805,6 +805,8 @@ fn binds(pattern: &i::Pattern) -> Vec<i::LocalId> {
             }
             | i::Pattern::Tuple(parts) => stack.extend(parts),
             i::Pattern::Record(fields) => stack.extend(fields.iter().map(|(_, part)| part)),
+            // Each alternative binds the same names.
+            i::Pattern::Or(parts) => stack.extend(parts.first()),
             _ => {}
         }
     }
