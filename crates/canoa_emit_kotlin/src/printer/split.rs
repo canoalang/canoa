@@ -3,11 +3,11 @@
 
 use std::cell::RefCell;
 
-use canoa_base::{FxHashMap, FxHashSet, Short};
+use canoa_base::{Fixed, FxHashMap, FxHashSet, Short};
 use canoa_ir::{
     Arg, ArmValue, ArrayPart, Block, Call, Callee, CodeWriter, Expr, ExprKind, Intrinsic, LabelId,
-    LocalId, LocalKind, Origin, OutputFile, Pattern, Place, Root, Step, Stmt, StmtKind, TypeId,
-    walk,
+    LocalId, LocalKind, Origin, OutputFile, Pattern, Place, Root, Step, Stmt, StmtKind, Type,
+    TypeId, walk,
 };
 
 use super::{Fx, INDENT, Printer};
@@ -21,6 +21,8 @@ const PART: usize = 6_000;
 const LEAST: usize = 500;
 /// The estimated bytes that keep and restore one local around an `await`.
 const KEPT: usize = 16;
+/// The estimated bytes that an operation on `u8` or `u16` adds: Kotlin widens each value and cuts the result.
+const NARROW: usize = 12;
 /// The most locals that a part takes: a JVM method has at most 255 parameters, and a `Long` counts as two.
 const TAKEN: usize = 100;
 
@@ -80,7 +82,14 @@ impl Uses {
         let labels = self.labels.len();
         match &stmt.kind {
             StmtKind::Let { local, .. } => self.bound.push(*local),
-            StmtKind::Assign { place, .. } => self.place(place, true),
+            StmtKind::Assign {
+                place, op, value, ..
+            } => {
+                self.place(place, true);
+                if op.is_some() && narrow(printer, value.ty) {
+                    self.weight += NARROW;
+                }
+            }
             StmtKind::ForRange { counter, label, .. } => {
                 self.bound.push(*counter);
                 self.enter(*label);
@@ -186,6 +195,7 @@ impl Uses {
                 self.waits += 1;
             }
             ExprKind::Spawn(_) => self.weight += 40,
+            ExprKind::Binary { lhs, .. } if narrow(printer, lhs.ty) => self.weight += 10 + NARROW,
             _ => self.weight += 10,
         }
         for part in walk::children(value, true) {
@@ -212,6 +222,10 @@ impl Uses {
             }
         }
     }
+}
+
+fn narrow(printer: &Printer<'_>, ty: TypeId) -> bool {
+    matches!(printer.ty(ty), Type::Fixed(Fixed::U8 | Fixed::U16))
 }
 
 /// The name of a function that every Kotlin object has: inside an object it names the member.
@@ -300,7 +314,7 @@ impl Printer<'_> {
                         held.insert(*local, value.clone());
                     }
                 }
-                StmtKind::Return(Some(value)) => {
+                StmtKind::Return(Some(value)) | StmtKind::Assign { value, .. } => {
                     self.put_back(value, &mut held, &mut used);
                 }
                 StmtKind::Scope(body)
@@ -332,7 +346,7 @@ impl Printer<'_> {
         used: &mut FxHashSet<LocalId>,
     ) -> bool {
         if let Some(local) = value.whole_local() {
-            let float = |ty: TypeId| self.is(ty, &canoa_ir::Type::Float);
+            let float = |ty: TypeId| self.is(ty, &Type::Float);
             if (held.get(&local)).is_none_or(|data| float(data.ty) != float(value.ty)) {
                 return false;
             }
