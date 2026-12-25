@@ -5147,11 +5147,13 @@ impl<'a, 'b> Function<'a, 'b> {
                 otherwise,
             } => {
                 let cond = self.source_condition(cond);
-                // Each branch stores its value in the temporary of the result.
+                // Each branch stores its value in the temporary of the result, whose type can be wider.
                 let mut a = Vec::new();
                 let then = self.expr(then, &mut a, true);
+                let then = self.convert_and_store(then, ty, false);
                 let mut b = Vec::new();
                 let els = self.expr(otherwise, &mut b, true);
+                let els = self.convert_and_store(els, ty, false);
                 let (value, then, els) =
                     self.conditional_parts((then, a), (els, b), out, origin, ty);
                 self.condition_branch(cond, then, els, out, origin);
