@@ -36,6 +36,8 @@ pub(super) struct Table {
     other_states: IdVec<OtherId, (bool, bool)>,
     /// The derived items.
     derived: FxHashSet<ItemRef>,
+    /// The types of a function value, also of an optional one.
+    pub functions: FxHashSet<TypeId>,
     /// The names of the functions and top-level bindings, for the explanations of copies.
     names: FxHashMap<ItemRef, String>,
     none: Effects,
@@ -50,6 +52,16 @@ impl Table {
             own_states: Vec::new(),
             other_states: IdVec::new(),
             derived: FxHashSet::default(),
+            functions: (ir.types.iter())
+                .filter(|(_, ty)| {
+                    let mut ty = *ty;
+                    while let Type::Optional(inner) = ty {
+                        ty = &ir.types[*inner];
+                    }
+                    matches!(ty, Type::Fn { .. })
+                })
+                .map(|(id, _)| id)
+                .collect(),
             names: FxHashMap::default(),
             none: Effects::default(),
         };
@@ -224,12 +236,15 @@ impl Table {
                                 effects.writes.insert(state);
                             }
                         }
-                        // A call of a prelude function may call it here.
-                        Arg::Value(value) => {
-                            effects.wild |= matches!(value.kind, ExprKind::Use { .. })
-                                && matches!(call.callee, Callee::Intrinsic(key)
-                                    if info(key).params.iter().any(|param| param.called));
-                        }
+                        // The function that gets a function value may call it here.
+                        Arg::Value(value) => match (&value.kind, &call.callee) {
+                            (ExprKind::FnRef(item, _), _) => effects.join(self.call(*item)),
+                            (_, Callee::Intrinsic(key)) => {
+                                effects.wild |= matches!(value.kind, ExprKind::Use { .. })
+                                    && info(*key).params.iter().any(|param| param.called);
+                            }
+                            _ => effects.wild |= self.functions.contains(&value.ty),
+                        },
                     }
                 }
             }

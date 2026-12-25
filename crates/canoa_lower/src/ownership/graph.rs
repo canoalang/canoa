@@ -1482,7 +1482,7 @@ impl<'a> Builder<'a, '_> {
 
     /// The effects of the function value in `value` when a call runs it.
     fn passed(&self, value: &Expr, effects: &mut Effects) {
-        if !self.holds_function(value.ty) {
+        if !self.table.functions.contains(&value.ty) {
             return;
         }
         let source = match &value.kind {
@@ -1499,13 +1499,6 @@ impl<'a> Builder<'a, '_> {
                 self.cells(captures, effects);
             }
             _ => effects.wild = true,
-        }
-    }
-    fn holds_function(&self, ty: TypeId) -> bool {
-        match self.ir.types[ty] {
-            Type::Fn { .. } => true,
-            Type::Optional(inner) => self.holds_function(inner),
-            _ => false,
         }
     }
     /// A function may change each cell that it gets.
