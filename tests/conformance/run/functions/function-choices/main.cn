@@ -1,0 +1,58 @@
+// A choice between functions: a lambda with written types and a named function have a type of their own, and a
+// lambda without them takes it from the others, in any order. The choice then goes to an optional place.
+enum E { A, B, C(k: int) }
+impl E { fn far(q: int): int { return q + 30 } }
+type Row = { f?: (q: int) => int, n: int }
+type Cell<T> = { f?: (q: T) => T, x: T }
+
+fn by(x: int, f: ((q: int) => int)?): int { return f == null ? x : f(x) }
+fn any<T>(x: T, f?: (q: T) => T): T { return f == null ? x : f(x) }
+fn row(r: Row): int { return by(r.n, r.f) }
+fn cell<T>(c: Cell<T>): T { return any(c.x, c.f) }
+fn twice(q: int): int { return q * 2 }
+fn none(): ((q: int) => int)? { return null }
+fn other(e: E): E { return e is .A ? .B : .A }
+
+fn arms(e: E): int {
+  const z = [10, 20]
+  const written = any(1, match (e) { .A => (q: int) => q, .B => (q) => q + z.length, .C(k) => (q: int) => q + k + z[0] })
+  const empty = any(1, match (e) { .A => null, .B => (q) => q + 7, .C(k) => (q: int) => q + k })
+  const named = any(1, match (e) { .A => twice, .B => E.far, .C(k) => (q) => q + k })
+  const statics = any(1, match (e) { .A => E.far, .B => E.far, .C(k) => E.far })
+  const nested = any(1, match (e) { .A => match (other(e)) { .A => null, _ => (q: int) => q + 4 }, _ => (q) => q })
+  return (((written * 100 + empty) * 100 + named) * 100 + statics) * 100 + nested
+}
+fn branches(e: E): int {
+  const a = any(1, e is .A ? (q: int) => q + 1 : (q: int) => q + 2)
+  const b = any(1, e is .A ? (q) => q + 3 : E.far)
+  const c = any(1, none() ?? ((q: int) => q + 4))
+  const d = by(1, none() ?? match (e) { .A => twice, .B => (q) => q + 5, .C(k) => (q) => q + k })
+  return ((a * 100 + b) * 100 + c) * 100 + d
+}
+fn places(e: E): int {
+  const zero = match (e) { .A => () => 1, .B => () => 2, .C(k) => () => k }
+  const a = row({ n: 1, f: match (e) { .A => (q: int) => q, .B => null, .C(k) => twice } })
+  const b = cell({ x: 1, f: match (e) { .A => (q: int) => q + 6, .B => (q) => q + 7, .C(k) => twice } })
+  let list: (((q: int) => int)?)[] = [twice, null]
+  list.push(match (e) { .A => (q: int) => q, .B => (q) => q + 3, .C(k) => null })
+  let sum = zero()
+  for (const f of list) { sum = sum * 10 + by(2, f) }
+  return (sum * 10 + a) * 10 + b
+}
+fn given(e: E): (q: int) => int {
+  const inner = (e: E) => {
+    if (e is .A) { return (q: int) => q + 8 }
+    return (q: int) => q + 9
+  }
+  return match (e) { .A => inner(e), .B => inner(e), .C(k) => (q) => q + k }
+}
+fn called(e: E): int[] {
+  return [1, 2].map(match (e) { .A => (x: int) => x + 1, .B => (x) => x * 2, .C(k) => (x) => x + k })
+}
+
+export fn main() {
+  const es: E[] = [.A, .B, .C(5)]
+  for (const e of es) {
+    print(`${arms(e)} ${branches(e)} ${places(e)} ${given(e)(1)} ${called(e)}`)
+  }
+}

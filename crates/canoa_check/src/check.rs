@@ -2541,12 +2541,14 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             _ => Vec::new(),
         }
     }
-    /// A `@called` argument that chooses between functions, none of them a lambda that needs a context.
+    /// A `@called` argument that chooses between functions, none of them a lambda.
     fn chosen_callback(&self, id: ExprId) -> bool {
         let choices = self.choices(id);
         self.called.contains(&id)
             && !choices.is_empty()
-            && !choices.iter().any(|&id| self.joins_context(id))
+            && !choices.iter().any(|&id| {
+                matches!(self.body.exprs[id], Expr::Lambda { .. }) || self.joins_context(id)
+            })
     }
     /// The lambdas of a choice give the result that the function type of the call leaves open.
     fn chosen_result(&mut self, id: ExprId, ty: TypeId) -> TypeId {
@@ -6224,12 +6226,20 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         matches!(&self.body.exprs[id], Expr::Call { callee, args, type_args, .. }
             if args.is_empty() && type_args.is_empty() && self.prelude_name(*callee, &["Map", "Set"]))
     }
-    /// A leading-dot form, a lambda or an empty collection, whose type comes from what stands beside
-    /// it (types 5.3).
+    /// A leading-dot form, a lambda with a parameter without a type, a named generic function or an empty
+    /// collection, whose type comes from what stands beside it (types 1.1 and 5.3).
     fn joins_context(&self, id: ExprId) -> bool {
         match self.body.exprs[id] {
             _ if self.empty_collection(id) => true,
-            Expr::Variant(_) | Expr::Lambda { .. } => true,
+            Expr::Variant(_) => true,
+            Expr::Lambda {
+                ref param_types, ..
+            } => match self.body.adapters.get(&id) {
+                Some((function, _)) => {
+                    !crate::resolve::parameters(&self.sigs.defs[function].kind).is_empty()
+                }
+                None => param_types.iter().any(Option::is_none),
+            },
             Expr::Call { callee, .. } => matches!(self.body.exprs[callee], Expr::Variant(_)),
             _ => false,
         }

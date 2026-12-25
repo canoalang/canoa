@@ -1642,6 +1642,51 @@ mod tests {
         );
     }
 
+    /// Types 1.1: a lambda whose parameters all have a written type is a standalone form, and so is a named
+    /// function. Arms of only such forms have a type.
+    #[test]
+    fn typed_lambdas_and_named_functions_are_standalone_arms() {
+        for arms in [
+            "true => (n: int) => n, false => (n: int) => n + 1,",
+            "true => (n) => n, false => (n: int) => n + 1,",
+            "true => null, false => (n: int) => n + 1,",
+            "true => short, false => short,",
+            "true => (n) => n, false => short,",
+        ] {
+            let source = format!(
+                "fn short(n: int, by: int = 1): int {{ return n + by }}; export fn f(flag: bool) {{ const result = match (flag) {{ {arms} }}; _ = result }}"
+            );
+            expect_codes(&source, &[]);
+            let (hir, _, typed) = checked(&source);
+            for (body, content) in hir.bodies.iter() {
+                for (local, data) in content.locals.iter() {
+                    if hir.names.name(data.name) == "result" {
+                        let ty = &typed.types[typed.bodies[body].locals[local]];
+                        assert!(
+                            matches!(ty, TypeData::Fn { .. } | TypeData::Optional(_)),
+                            "{arms} {ty:?}"
+                        );
+                    }
+                }
+            }
+        }
+        for (arms, code) in [
+            (
+                "true => (n) => n, false => (n) => n + 1,",
+                "lambda-parameter-type",
+            ),
+            (
+                "true => (n: int) => n, false => (n: string) => n,",
+                "branch-types",
+            ),
+        ] {
+            let source = format!(
+                "export fn f(flag: bool) {{ const result = match (flag) {{ {arms} }}; _ = result }}"
+            );
+            expect_codes(&source, &[code]);
+        }
+    }
+
     #[test]
     fn guards_cannot_reapply_snapshot_facts_to_a_changed_subject() {
         expect_codes(
