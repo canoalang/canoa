@@ -97,3 +97,16 @@ fn a_table_of_a_function_is_made_one_time() {
     let text = table("<T>(i: int, x: T)", "at(3, true)");
     assert!(!text.contains("CnData"), "{text}");
 }
+
+#[test]
+fn many_small_lists_hold_no_local_for_each_value() {
+    let fields = list(10, |n| format!("f{n}: string[]"));
+    let lists = list(10, |n| {
+        format!("f{n}: [{}]", list(30, |m| format!("\"w{m}\"")))
+    });
+    let text = swift(format!(
+        "type Words = {{ {fields} }}\nconst words: Words = {{ {lists} }}\nexport fn main() {{ print(words.f3.length) }}\n"
+    ));
+    assert!(!text.contains(": String = \"w"), "{text}");
+    assert!(!text.contains("cn_part_"), "{text}");
+}

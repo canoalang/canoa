@@ -54,8 +54,12 @@ fn data_parts(value: &mut Expr) -> Short<&mut Expr> {
 }
 
 /// Puts the literal data that lowering holds in a local back at its one use, inside other literal data or as the value
-/// of a statement.
-pub fn fold_data(body: &mut Block, locals: &IdVec<LocalId, Local>, types: &IdVec<TypeId, Type>) {
+/// of a statement. The result is the number of these locals.
+pub fn fold_data(
+    body: &mut Block,
+    locals: &IdVec<LocalId, Local>,
+    types: &IdVec<TypeId, Type>,
+) -> usize {
     let mut named = FxHashMap::default();
     walk::each_expr(body, &mut |value| {
         let mut name = |place: &Place| {
@@ -88,6 +92,7 @@ pub fn fold_data(body: &mut Block, locals: &IdVec<LocalId, Local>, types: &IdVec
         used: FxHashSet::default(),
     };
     fold.block(body, &mut FxHashMap::default());
+    fold.used.len()
 }
 
 struct Fold<'a> {

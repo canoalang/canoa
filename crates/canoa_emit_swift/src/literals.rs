@@ -52,7 +52,8 @@ fn weight(value: &Expr) -> usize {
         .fold(usize::from(own), |sum, part| sum + weight(part))
 }
 
-/// The body to print in parts, when it has a large literal: each value of the literal stands at its place.
+/// The body to print in parts, when it has a large literal or many values of literals in locals: each value of a literal
+/// stands at its place.
 pub(super) fn split_body(
     ir: &FileIr,
     body: &Block,
@@ -64,8 +65,7 @@ pub(super) fn split_body(
         return None;
     }
     let mut body = body.clone();
-    fold_data(&mut body, locals, &ir.types);
-    let mut large = false;
+    let mut large = fold_data(&mut body, locals, &ir.types) > LARGE;
     walk::each_expr(&body, &mut |value| {
         large = large || matches!(value.kind, ExprKind::Array(_)) && weight(value) > LARGE;
     });
