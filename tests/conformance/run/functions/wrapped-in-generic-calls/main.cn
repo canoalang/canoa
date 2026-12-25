@@ -1,0 +1,66 @@
+// A function value with fewer parameters goes to a generic function, which takes a reference to it.
+type Two = (a: int, b: string) => string
+type Row = { f: (a: int) => string, g: ((a: int) => string)? }
+
+fn one(a: int): string { return `one ${a}` }
+fn none(): string { return "none" }
+impl Row { fn named(a: int): string { return `named ${a}` } }
+
+fn id<T>(x: T): T { return x }
+fn both<T>(x: T, y: T): T[] { return [x, y] }
+fn opt<T>(x: T?): bool { return x != null }
+fn run<T>(x: T, f: (x: T, n: int, s: string) => string): string { return f(x, 1, "s") }
+fn each<T>(xs: T[], f: ((x: T, i: int) => string)?): string {
+  let text = ""
+  for (const [i, x] of xs.entries()) { text += f == null ? "-" : f(x, i) }
+  return text
+}
+fn hold<T>(xs: T[]): int { return xs.length }
+
+let hook: Two = one
+const fixed: Two = none
+const list: Two[] = [one, none, Row.named]
+const maker: (a: int) => string = make("m")
+
+fn make(p: string): (a: int) => string { return (a) => `${p}${a}` }
+
+fn places(f: (a: int) => string, row: Row, fs: ((a: int) => string)[]): string {
+  let text = ""
+  for (const n of 0..<3) {
+    text += id<Two>(one)(n, "x")
+    text += id<Two>(f)(n, "x")
+    text += id<Two>(row.f)(n, "x")
+    text += id<Two>(fs[0])(n, "x")
+    text += id<Two>(maker)(n, "x")
+    text += id<Two>(make("q"))(n, "x") + ";"
+  }
+  const o = id<Two?>(f)
+  const p = id<Two?>(one)
+  const q = id<Two?>(row.f)
+  text += o == null ? "null" : o(7, "o")
+  text += p == null ? "null" : p(8, "p")
+  text += q == null ? "null" : q(9, "q")
+  text += `${opt<Two>(f)} ${opt<Two>(one)} ${opt<Two>(id(row.g ?? f))} ${opt<Two>(null)}`
+  return text
+}
+fn picks(f: (a: int) => string, on: bool): string {
+  const all = both<Two>(on ? f : one, on ? one : f)
+  const more: Two[] = [...both<Two>(f, none), id<Two>(maker)]
+  return all.map((g) => g(1, "z")).join(",") + more.map((g) => g(2, "y")).join(",")
+}
+
+export fn main() {
+  const by = make("by")
+  print(places(by, { f: by, g: null }, [by]))
+  print(places(one, { f: one, g: one }, [none]))
+  print(picks(by, true) + picks(by, false))
+  print(`${hook(1, "h")} ${fixed(2, "f")} ${list.map((g) => g(3, "l"))}`)
+  hook = by
+  print(`${hook(1, "h")} ${id(hook)(4, "h")} ${id(fixed)(5, "f")} ${id<Two>(list[2])(6, "l")}`)
+  const short = (x: int) => `<${x}>`
+  const words = (x: string) => `(${x})`
+  print(run(1, short) + run("w", words) + run(2, none) + run([1, 2], none))
+  print(each([1, 2], short) + each(["a", "b"], words) + each([3], one) + each([4], null) + each([5], none))
+  print(hold<Two>([one, by, none]) + hold<Two?>([null, by]))
+  for (const n of 0..<2) { print(run(n, one) + run(n, short)) }
+}

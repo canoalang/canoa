@@ -3477,7 +3477,7 @@ Lowering and `legalize` decide which made names exist and their numbers (section
 | on Swift, the argument for a type parameter that only the body of a function names | `cn_m<i>` (`../targets/swift.md`, section 3.6) | the position in `Func::type_params` |
 | on Rust, the one-pass reader next to a JSON reader | `cn_jsonq<n>` (`../targets/rust.md`, section 6.4) | the item of the reader `cn_jsonr<n>`: its number and its type |
 | the hidden case of TGT4 | `cnMoved` | `swift_moved_case` |
-| a name that a printed form adds in its own scope | `cn_v`, `cn_o`, `cn_e`, `cn_k`, `cn_a`, `cn_a<i>`, `cn_f<i>`, `CnV`, `cn_size` on Rust, and `cn_0`, `cn_1`, ... of the Swift check function | the chapter of the form |
+| a name that a printed form adds in its own scope | `cn_v`, `cn_o`, `cn_e`, `cn_k`, `cn_a`, `cn_a<i>`, `cn_f<i>`, `CnV`, `cn_size` and `cn_fn` on Rust, and `cn_0`, `cn_1`, ... of the Swift check function | the chapter of the form |
 
 Swift adds the module path to the name of a test, because all its files share one name space (`../targets/swift.md`, sections 3.5 and 3.6).
 
