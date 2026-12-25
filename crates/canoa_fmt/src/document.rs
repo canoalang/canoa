@@ -1,5 +1,7 @@
 //! The document algebra and 100-scalar printer of grammar section 10.2.
 
+use std::rc::Rc;
+
 #[derive(Clone)]
 pub(crate) enum Kind {
     Text(String),
@@ -8,13 +10,14 @@ pub(crate) enum Kind {
     Break(&'static str),
     Hardline,
     IfBroken(&'static str),
-    Sequence(Vec<Doc>),
-    Indent(Box<Doc>),
-    Group(Box<Doc>),
-    Flat(Box<Doc>),
-    Choice(Box<Doc>, Box<Doc>),
+    Sequence(Rc<[Doc]>),
+    Indent(Rc<Doc>),
+    Group(Rc<Doc>),
+    Flat(Rc<Doc>),
+    Choice(Rc<Doc>, Rc<Doc>),
 }
 
+/// A clone shares the parts, so a layout with two choices does not double its parts.
 #[derive(Clone)]
 pub(crate) struct Doc {
     pub kind: Kind,
@@ -84,14 +87,14 @@ impl Doc {
             }
         }
         Self {
-            kind: Kind::Sequence(docs),
+            kind: Kind::Sequence(docs.into()),
             width,
             first,
         }
     }
     pub fn must_break() -> Self {
         Self {
-            kind: Kind::Sequence(Vec::new()),
+            kind: Kind::Sequence(Rc::new([])),
             width: None,
             first: 0,
         }
@@ -100,7 +103,7 @@ impl Doc {
         Self {
             width: self.width,
             first: self.first,
-            kind: Kind::Choice(Box::new(self), Box::new(fallback)),
+            kind: Kind::Choice(Rc::new(self), Rc::new(fallback)),
         }
     }
     /// Whether the text holds no line end that always prints.
@@ -135,7 +138,7 @@ impl Doc {
             }
             Kind::Sequence(docs) => {
                 let mut column = column;
-                for doc in docs {
+                for doc in docs.iter() {
                     let (next, end) = doc.first_line(column, broken);
                     if end {
                         return (next, true);
@@ -150,21 +153,21 @@ impl Doc {
         Self {
             width: self.width,
             first: self.first,
-            kind: Kind::Indent(Box::new(self)),
+            kind: Kind::Indent(Rc::new(self)),
         }
     }
     pub fn group(self) -> Self {
         Self {
             width: self.width,
             first: self.first,
-            kind: Kind::Group(Box::new(self)),
+            kind: Kind::Group(Rc::new(self)),
         }
     }
     pub fn flat(self) -> Self {
         Self {
             width: self.width,
             first: self.first,
-            kind: Kind::Flat(Box::new(self)),
+            kind: Kind::Flat(Rc::new(self)),
         }
     }
 }

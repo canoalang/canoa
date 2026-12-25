@@ -8,6 +8,7 @@ use canoa_check::{
     BodyTypes, Cfg, CfgBlock, FileHir, FileTypes, LocalFacts, SourceIndex, Summary, TypeData,
     lower_hir,
 };
+use canoa_ir::FileIr;
 use canoa_syntax::{Node, Parse, SyntaxKind, Tokens, Tree, parse};
 
 /// The version of the compiler: the manifest of PRJ6 and the note of CN0001 name it.
@@ -35,6 +36,15 @@ pub(crate) fn catch<T>(step: u8, run: impl FnOnce() -> T) -> Result<T, Diagnosti
             )
         }
     })
+}
+
+/// The end of step 5 and of `legalize` (`ir.md`, section 13): a compiler with debug assertions checks the
+/// IR, inside the `catch` of the step, so a broken IR gives CN0001 and never an output.
+pub(crate) fn validated(ir: FileIr) -> FileIr {
+    if cfg!(debug_assertions) {
+        canoa_ir::validate(&ir);
+    }
+    ir
 }
 
 /// Step 1 of one file, with the fallbacks of section 16: a `Parse` with one `ErrorToken` inside one

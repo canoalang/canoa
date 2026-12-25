@@ -3496,7 +3496,17 @@ An `extern` declaration that is not `public` comes only from `ApiDecls::One`. `p
 
 ## 13. The validator
 
-`canoa_ir::validate(ir: &FileIr)` checks the invariants of the IR. It runs at the end of step 5 and at the end of `legalize`, in every build. Each check is one walk of the IR, so its cost grows linearly with the size of the IR (CD-ir-34). A failed check is a panic with the number of the check and the origin of the node. The client catches the panic and reports CN0001 (`architecture.md`, section 16). A program error is never found here: steps 1 to 3 found every one (G6).
+`canoa_ir::validate(ir: &FileIr)` checks the invariants of the IR. It runs at the end of step 5 and at the end of `legalize`, in every compiler that is built with debug assertions; a release compiler does not run it (CD-ir-34). It does not run on the IR of `lower_api` (section 12.7), which holds heads with no body. A failed check is a panic with the number of the check and the origin of the node. `canoa_project` calls the validator inside the catch of the step, so the client reports CN0001 and writes no output (`architecture.md`, section 16). A program error is never found here: steps 1 to 3 found every one (G6).
+
+A release compiler leaves the validator out because of its cost. Both runs together, as a part of the processor time of a cold build of one target (one thread, median of 5 or 9 rounds, a loaded machine):
+
+| Program | Both runs | Both runs without V5 |
+| --- | --- | --- |
+| the generated project of `testing.md`, section 12.6 (100,000 lines) | 17% to 20% | 4.3% to 5.4% |
+| the same project after an edit of one function body of the module of 2,000 lines | 8% to 17% | 3.1% to 6.2% |
+| `examples/shared` (284 lines) | 10% to 13% | 4.6% to 5.9% |
+
+The limit for a check that finds only bugs of the compiler is 3%, and even without its most expensive check the validator is above it. The tests take its place: a test of `canoa_project` runs the validator on the IR of every program of the repository, in the normal mode, without the ownership pass, with conservative facts and with the probe.
 
 | Check | What holds | When |
 | --- | --- | --- |
@@ -3698,7 +3708,7 @@ export fn sell(&items: Item[], read at: int?, read k: int): string {
 | CD-ir-31 | The holder of row 7 has the type parameters of its function, and its declaration is in every file that declares or calls the function. | 11.4 |
 | CD-ir-32 | The canonical spellings of made names, with `cn_p<i>_<kind>` for the hidden parameters of TYP13. | 12.5 |
 | CD-ir-33 | `print_api` prints the IR of `lower_api` after `legalize` for its target. | 12.7 |
-| CD-ir-34 | The validator runs at the end of step 5 and at the end of `legalize` in every build, in linear time. | 13 |
+| CD-ir-34 | The validator runs at the end of step 5 and at the end of `legalize` in each compiler with debug assertions, and in the tests; a release compiler does not run it, because both runs cost 10% to 20% of a cold build. | 13 |
 | CD-ir-35 | A top-level binding with a pattern is one private cell `cn_state_<first>` and one `State` item with `StateInit::Part` for each name; a part is plain or lazy as its cell is. | 4.3, 10.2.11 |
 | CD-ir-36 | `FileIr::others` holds the heads of the items of other modules that the nodes name, written from `Signatures` and the facts; `ItemRef::Other` and the Canoa imports point into it. | 2, 4.2, 11.3 |
 | CD-ir-37 | With `options.probe` on, lowering inserts the alias probe after the ownership pass: one `$Probe` call after each statement that completes, for each live local whose type has a text; the liveness is computed also when the pass does not run. | 3.3, 7.4, 10.1 |

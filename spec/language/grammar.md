@@ -1547,8 +1547,8 @@ The message is "This is nested deeper than 256 levels. Split it with a `const` o
 | white space at the end of a line | none, except inside the text of a string, a template, raw text and attribute text |
 | byte order mark | none |
 | blank lines | as written, at most one in a row; none at the start of the file, after a `{` and before a `}` |
-| `;` | removed, except before a statement that starts with a token of the continuation set (section 4.2, rule 2), where its removal would join two statements |
-| comma at the end of a list | present when the list is broken over lines; absent when it is on one line |
+| `;` | removed, except before a statement that starts with a token of the continuation set (section 4.2, rule 2), where its removal would join two statements, and after a label, where the next statement would take the label |
+| comma at the end of a list | present when the list is broken over lines; absent when it is on one line, and always absent after the argument of a mark |
 | comma after a block arm | removed (section 4.4, rule 3) |
 | parentheses | as written: the formatter adds none and removes none |
 | literals | as written: numbers, strings, `char` literals and the text of templates; a CR LF in the text of a template or after a `\` becomes LF, which keeps the value (section 3.7) |
@@ -1581,7 +1581,7 @@ The printer reads the document from the start and keeps the current column. (CD-
 
 **Lists.** A list of section 5.1, `L(X)`, is `group(open, indent(pad, x1, ",", line, x2, ..., xn, ifBroken(",")), pad, close)`. `pad` is a `softline` for `( )`, `[ ]` and `< >`, and a `line` for `{ }`, so a flat list in braces has a space inside: `{ id: 1, done: false }`. An empty list is `()`, `[]` or `{}`. Broken, each element stands on its own line, one level deeper, with a comma after it.
 
-**Hugging.** An argument list is **huggable** when its last argument is a `LambdaExpr` with a `Block` body, a `RecordExpr`, an `ArrayExpr`, a `MatchExpr` or a `TemplateExpr` whose text holds a line end, and no other argument is one of these. The printer takes the first of these layouts that fits (CD-grammar-41):
+**Hugging.** An argument list is **huggable** when its last argument is a `LambdaExpr` with a `Block` body, a `RecordExpr`, an `ArrayExpr`, a `MatchExpr` or a `TemplateExpr` that prints with a line end (in its text or inside a hole), and no other argument is one of these. The printed form decides, not the lines of the source, so the layout is the same at the next run. The printer takes the first of these layouts that fits (CD-grammar-41):
 
 1. the whole list flat;
 2. hugged: the arguments before the last one flat on the line of `(`, then the last argument, which breaks by its own rules, then `)` right after its end; this layout fits when the text from the start of the line to the end of the first line of the last argument fits;
@@ -1610,7 +1610,7 @@ So `todos.forEach((t) => {` keeps the lambda on the line of the call, and the `}
 
 | Construct | Layout |
 | --- | --- |
-| binary operators | a chain of operators of one level is one group: `group(e1, indent(" op", line, e2, " op", line, e3, ...))`. Broken, each operator ends its line, so the next line continues the statement (SYN2) |
+| binary operators | a chain of operators of one level is one group: `group(e1, indent(" op", line, e2, " op", line, e3, ...))`. Broken, each operator ends its line, so the next line continues the statement (SYN2). A line end of the source between `>` and `(` stays when, without it, the operators `<` and `>` would read as the type arguments of a call (section 3.11, case 4) |
 | conditional | `group(c, indent(line, "? ", a, line, ": ", b))`; broken, the lines that start with `?` and `:` continue the statement (SYN2) |
 | member chain | an expression with two or more member calls (`.name(...)`, `?.name(...)`) is `group(head, indent(softline, ".a(...)", softline, ".b(...)", ...))`; broken, each member call starts a line with its dot (SYN2). The head is the operand with the postfixes before the first member call |
 | call, `new` | the callee, the type arguments, then the argument list with hugging |
@@ -1641,7 +1641,7 @@ So `return .Ok(x)`, `c ? .A : .B`, `self.done`, `map.delete(key)`, `async (x) =>
 3. **A trailing comment** follows a token on the same line. It stays after that token, on its line, with the white space before it as written; when there is none, one space.
 4. A line comment ends its line, and a comment on its own line has a line of its own. So a group that holds a line comment, or a comment of any kind on its own line, is broken. A block comment inside a line (rule 5) breaks its group only when it holds a line end (section 10.2).
 5. A block comment inside a line stays between the same two tokens, with one space before it and one after it; no space stands after an opening bracket and before a closing bracket or a `,`.
-6. A doc comment is a comment on its own line. Blank lines around comments follow section 10.1.
+6. A doc comment between the entries of a module, a block, an `impl` or a `match`, or between the elements of a list, is a comment on its own line. Inside an expression a new line can end the statement (section 4.2), so there a doc comment follows the rules of a block comment. Blank lines around comments follow section 10.1.
 
 (CD-grammar-42)
 
