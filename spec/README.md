@@ -710,6 +710,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-ts-58 | 3.6 | The order of a generated file: the header line, the imports, the re-exports, the raw blocks, the items, `cn_check`, the export lines of the name table and of the ERR5 wrappers (`export { cn_x_<name> as <name> };`) ... |
 | CD-ts-59 | 5.7 | An import alias of another module's host-form extern keeps the native export name on the left and the local alias on the right; a Result wrapper is imported from the declaring module |
 | CD-ts-60 | 11.1, 11.3 | On Bun `print` writes with `console.log`, and the terminal test is `isTTY(1)` of `process.binding("tty_wrap")` |
+| CD-ts-61 | 5.5, 12.1 | The runtime on disk holds `cn_id`, `cn_eqPlain` and the other hidden functions of the plain types when the build unit has a generic `public` function ... |
 
 ### targets/rust.md
 
@@ -798,6 +799,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-swift-43 | 5.7 | A small function that uses module state, and the one call of a function with an `&` parameter, print `@inline(__always)` ... |
 | CD-swift-44 | 9 | A read-only parameter of a function with one call, whose argument is a new value, is `consuming` when a `match` takes it over |
 | CD-swift-45 | 7.8 | A `split` whose parts are only read, or become a `String` at most one time each, keeps byte ranges of one copy of the text |
+| CD-swift-46 | 7.2 | A body with an array literal of more than 192 values, or with more than 192 locals of literal data, holds no literal data in locals ... |
 
 ### targets/kotlin.md
 
