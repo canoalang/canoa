@@ -21,7 +21,7 @@ pub(crate) fn run(
     take_overs: &FxHashMap<(ItemId, LocalId), TakeOver>,
 ) -> FxHashMap<(ItemId, LocalId), Place> {
     let table = Table::new(ir, known);
-    let states = crate::builders::states(ir);
+    let states = binding_types(ir);
     let mut forwarded = FxHashMap::default();
     let mut items = std::mem::take(&mut ir.items);
     for (index, item) in items.iter_mut().enumerate() {
@@ -55,6 +55,7 @@ pub(crate) fn run(
             forwarded: FxHashMap::default(),
             moved: FxHashSet::default(),
             stored: FxHashSet::default(),
+            placed: Vec::new(),
             dying: Vec::new(),
             plan: Plan::default(),
         };
@@ -83,6 +84,21 @@ pub(crate) fn run(
     }
     ir.items = items;
     forwarded
+}
+
+/// The types of the top-level bindings that the file names.
+pub(crate) fn binding_types(ir: &FileIr) -> FxHashMap<ItemRef, TypeId> {
+    let own = ir.items.iter().enumerate().filter_map(|(index, item)| {
+        let ItemKind::State(cell) = &item.kind else {
+            return None;
+        };
+        Some((ItemRef::Own(ItemId(index as u32)), cell.ty))
+    });
+    let others = ir.others.iter().filter_map(|(id, item)| match item.kind {
+        OtherKind::State { ty, .. } => Some((ItemRef::Other(id), ty)),
+        _ => None,
+    });
+    own.chain(others).collect()
 }
 
 /// The kind of a root (section 1.1).
@@ -115,6 +131,8 @@ struct Pass<'a> {
     moved: FxHashSet<LocalId>,
     /// The locals with a part that a store takes, also through another name of it.
     stored: FxHashSet<LocalId>,
+    /// The forwarded names, each with the nodes that evaluate and declare it.
+    placed: Vec<(LocalId, NodeId, NodeId)>,
     /// The names of an entry of a map that nothing reads again, each with the node that declares it.
     dying: Vec<(LocalId, NodeId, Path)>,
     plan: Plan,
@@ -146,8 +164,9 @@ struct Plan {
     /// The names that give way to a shared variable after the end of its proof (V5): the facts show that it keeps its
     /// value.
     by_facts: FxHashSet<LocalId>,
-    /// The forwarded temporaries whose statement stays as a use of the lazy cell that they read.
-    firsts: FxHashSet<LocalId>,
+    /// The forwarded temporaries whose statement stays as a use of the lazy cell that they read, and whether the use
+    /// is the whole access when that may trap.
+    firsts: FxHashMap<LocalId, bool>,
     /// The names that are references in Rust, with their first value when the place can stand for the name.
     aliases: FxHashMap<LocalId, Option<*const Expr>>,
     /// The forwarded temporaries whose place has an element access.
@@ -248,6 +267,7 @@ impl<'a> Pass<'a> {
                 } => self.listed(&mut graph, call, node, variable, walk),
             }
         }
+        self.first_uses(&graph);
         // An entry that moved out of its name is a value of its own.
         for (local, declared, path) in std::mem::take(&mut self.dying) {
             let consumed = graph.loops.contains_key(&local);
@@ -258,6 +278,30 @@ impl<'a> Pass<'a> {
                 && (graph.unstable(&path, Shared::No, &graph.range(local, declared))).is_none()
             {
                 self.plan.borrowed.insert(local);
+            }
+        }
+    }
+
+    /// The forwarded names that keep a use where the name was, so that an initializer or a trap keeps its place.
+    fn first_uses(&mut self, graph: &Graph<'_>) {
+        if !self.table.has_lazy() {
+            return;
+        }
+        let mut moved = vec![false; graph.nodes.len()];
+        for (local, node, declared) in &self.placed {
+            if !self.plan.firsts.contains_key(local) {
+                moved[*node..=*declared].fill(true);
+            }
+        }
+        // The last name first: a use that stays holds the ones before it.
+        let mut placed = std::mem::take(&mut self.placed);
+        placed.sort_unstable_by_key(|(.., declared)| std::cmp::Reverse(*declared));
+        for (local, node, declared) in placed {
+            if !self.plan.firsts.contains_key(&local)
+                && let Some(whole) = graph.crosses(local, declared, &moved, self.table)
+            {
+                self.plan.firsts.insert(local, whole);
+                moved[node..=declared].fill(false);
             }
         }
     }
@@ -517,6 +561,7 @@ impl<'a> Pass<'a> {
                 match view {
                     View::Forward | View::Append => {
                         self.plan.forwards.insert(local, None);
+                        self.placed.push((local, node, declared));
                         let root = place(init).root;
                         if matches!(kind, Kind::Shared(_)) && graph.proof_ends(local, declared)
                             || matches!(root, Root::Local(root) if self.plan.by_facts.contains(&root))
@@ -529,18 +574,14 @@ impl<'a> Pass<'a> {
                         };
                         self.forwarded.insert(local, from.unwrap_or(root));
                         if let View::Append = view {
-                            self.plan.firsts.insert(local);
+                            self.plan.firsts.insert(local, false);
                         }
                         if self.accesses(&Path::of(place(init))) > 0 {
                             self.plan.indexed.insert(local);
                         }
                     }
                     View::Alias => {
-                        let plain = self.locals[local].ty == init.ty
-                            && !path
-                                .segs
-                                .iter()
-                                .any(|seg| matches!(seg, Seg::Index | Seg::Unwrap(false)));
+                        let plain = self.locals[local].ty == init.ty && !path.may_trap();
                         let init_node = plain.then_some(std::ptr::from_ref(init));
                         self.plan.aliases.insert(local, init_node);
                         self.mark(graph, init, node, path.clone(), (StoreMark::Alias, None));
@@ -683,10 +724,7 @@ impl<'a> Pass<'a> {
             return None;
         }
         // The read may trap or run an initializer, so it keeps its place in the order.
-        let traps = path
-            .segs
-            .iter()
-            .any(|seg| matches!(seg, Seg::Index | Seg::Unwrap(false)));
+        let traps = path.may_trap();
         let lazy = matches!(path.root, Root::State(state) if self.table.lazy(state));
         let ordered = traps || lazy;
         let same = self.locals[local].ty == init.ty;
@@ -1341,7 +1379,7 @@ fn place(value: &Expr) -> &Place {
 
 struct Apply<'a> {
     plan: Plan,
-    states: &'a FxHashMap<ItemRef, (TypeId, bool)>,
+    states: &'a FxHashMap<ItemRef, TypeId>,
     locals: &'a mut IdVec<LocalId, Local>,
     /// [`FileIr::proved_by_facts`].
     proved: &'a mut FxHashSet<canoa_base::Span>,
@@ -1365,16 +1403,20 @@ impl Apply<'_> {
             if let StmtKind::Let { local, init } = &mut statement.kind
                 && self.plan.forwards.contains_key(local)
             {
-                if self.plan.firsts.contains(local)
+                if let Some(whole) = self.plan.firsts.get(local)
                     && let Some(mut value) = init.take()
                     && let ExprKind::Use { place, how } = &mut value.kind
-                    && let Root::State(item) = place.root
                 {
-                    place.steps.clear();
                     *how = Use::Read;
-                    value.ty = self.states[&item].0;
-                    statement.kind = StmtKind::Expr(value);
-                    stmts.push(statement);
+                    if *whole && Path::of(place).may_trap() {
+                        statement.kind = StmtKind::Drop(value);
+                        stmts.push(statement);
+                    } else if let Root::State(item) = place.root {
+                        place.steps.clear();
+                        value.ty = self.states[&item];
+                        statement.kind = StmtKind::Expr(value);
+                        stmts.push(statement);
+                    }
                 }
                 continue;
             }

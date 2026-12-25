@@ -101,8 +101,8 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | --- | --- | --- |
 | [language/tour.md](language/tour.md#21-chapter-decisions) | `CD-tour-n` | 4 |
 | [language/grammar.md](language/grammar.md#13-chapter-decisions) | `CD-grammar-n` | 52 |
-| [language/types-and-checking.md](language/types-and-checking.md#18-chapter-decisions) | `CD-types-n` | 84 |
-| [language/values-and-ownership.md](language/values-and-ownership.md#16-chapter-decisions) | `CD-ownership-n` | 46 |
+| [language/types-and-checking.md](language/types-and-checking.md#18-chapter-decisions) | `CD-types-n` | 85 |
+| [language/values-and-ownership.md](language/values-and-ownership.md#16-chapter-decisions) | `CD-ownership-n` | 47 |
 | [language/numbers-and-text.md](language/numbers-and-text.md#15-chapter-decisions) | `CD-numtext-n` | 39 |
 | [language/execution.md](language/execution.md#11-chapter-decisions) | `CD-execution-n` | 64 |
 | [language/interop.md](language/interop.md#15-chapter-decisions) | `CD-interop-n` | 52 |
@@ -114,12 +114,12 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | [targets/swift.md](targets/swift.md#17-chapter-decisions) | `CD-swift-n` | 46 |
 | [targets/kotlin.md](targets/kotlin.md#17-index-of-the-chapter-decisions) | `CD-kotlin-n` | 43 |
 | [toolchain/architecture.md](toolchain/architecture.md#21-index-of-the-chapter-decisions) | `CD-architecture-n` | 69 |
-| [toolchain/ir.md](toolchain/ir.md#15-index-of-the-chapter-decisions) | `CD-ir-n` | 53 |
+| [toolchain/ir.md](toolchain/ir.md#15-index-of-the-chapter-decisions) | `CD-ir-n` | 54 |
 | [toolchain/cli-and-projects.md](toolchain/cli-and-projects.md#17-chapter-decisions) | `CD-cli-n` | 53 |
 | [toolchain/editors-and-lsp.md](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems) | `CD-editors-n` | 61 |
 | [toolchain/npm-and-vite.md](toolchain/npm-and-vite.md#14-chapter-decisions) | `CD-npm-n` | 48 |
 | [toolchain/testing.md](toolchain/testing.md#16-chapter-decisions) | `CD-testing-n` | 58 |
-| Total | | 984 |
+| Total | | 987 |
 
 ### language/tour.md
 
@@ -193,7 +193,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 ### language/types-and-checking.md
 
-84 chapter decisions, `CD-types-n`. Full rules: [language/types-and-checking.md, "18. Chapter decisions"](language/types-and-checking.md#18-chapter-decisions).
+85 chapter decisions, `CD-types-n`. Full rules: [language/types-and-checking.md, "18. Chapter decisions"](language/types-and-checking.md#18-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -285,7 +285,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 ### language/values-and-ownership.md
 
-46 chapter decisions, `CD-ownership-n`. Full rules: [language/values-and-ownership.md, "16. Chapter decisions"](language/values-and-ownership.md#16-chapter-decisions).
+47 chapter decisions, `CD-ownership-n`. Full rules: [language/values-and-ownership.md, "16. Chapter decisions"](language/values-and-ownership.md#16-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -335,6 +335,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-ownership-44 | 9.8 | A loop over a map or a set that nothing can change before the loop ends reads the entries in place |
 | CD-ownership-45 | 10 | W2 and `filter-length` are given for the files of the root package only |
 | CD-ownership-46 | 9.14 | A view of a text or a list that goes to a read-only parameter of a type parameter, and a value that becomes a new optional there, is a copy with the reason `boundary` on Rust only |
+| CD-ownership-47 | 6.3 | A use of a lazy cell, or an access that may trap, stays where a temporary was when the program can see that the pass moves it ... |
 
 ### language/numbers-and-text.md
 
@@ -940,7 +941,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 ### toolchain/ir.md
 
-53 chapter decisions, `CD-ir-n`. Full rules: [toolchain/ir.md, "15. Index of the chapter decisions"](toolchain/ir.md#15-index-of-the-chapter-decisions).
+54 chapter decisions, `CD-ir-n`. Full rules: [toolchain/ir.md, "15. Index of the chapter decisions"](toolchain/ir.md#15-index-of-the-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -997,7 +998,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-ir-51 | 11.4 | On TypeScript, the last arm of a labeled `match` has no test when the arms name every variant |
 | CD-ir-52 | 10.2.8 | The wrap of a computed function value is a made function `cn_adapt<n>` that the wraps of one function type share; the value is read into a temporary |
 | CD-ir-53 | 10.2 | `for (const [i, x] of xs.entries())` over an array is a loop over `xs` with a counter |
-| CD-ir-62 | 11.4 | On TypeScript and Kotlin the value of `p.f = v` goes into a temporary when `v` may change the variable of `p` |
+| CD-ir-54 | 11.4 | On TypeScript and Kotlin the value of `p.f = v` goes into a temporary when `v` may change the variable of `p` |
 
 ### toolchain/cli-and-projects.md
 

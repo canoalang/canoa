@@ -1,0 +1,13 @@
+// The initializer of a `const` of another module changes the state of that module at its first use (VAL8, VAL12).
+import { st, n, K, other, J, S, named } from "./store"
+import * as store from "./store"
+fn put(&a: string[], b: string[]): int { a.push("p"); return a.length * 10 + b.length }
+fn tick(&a: int, b: string[]): int { a += b.length - 1; return a }
+export fn main() {
+  print(named(K, st))
+  print(n)
+  print(put(&store.other, J))
+  print(other)
+  print(tick(&store.count, S))
+  print(store.count)
+}

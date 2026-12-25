@@ -1,0 +1,18 @@
+// Two first uses in one call run their initializers from left to right (VAL12), and a trap of the first access comes
+// before the second initializer.
+fn show(name: string, items: string[]): string[] { print(name); return items }
+const A = show("A", ["a"])
+const B = show("B", ["b"])
+let C: string[] = show("C", ["c"])
+const D = show("D", ["d"])
+const E: string[][] = [show("E", ["e"])]
+const F = show("F", ["f"])
+fn put(&a: string[], b: string[]): int { a.push(b[0]); return a.length }
+fn first(a: string[], b: string[]): string { return `${a}${b}` }
+fn at(): int { return A.length + 4 }
+export fn main() {
+  print(A.concat(B))
+  print(put(&C, D))
+  print(C)
+  print(first(E[at()], F.concat(A)))
+}

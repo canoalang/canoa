@@ -3170,7 +3170,7 @@ xs[i] = cn_t1
 
 Targets: TypeScript, Kotlin.
 
-Rule: when the place of an `Assign` is a part of a variable that other code can assign (a `State` root with a step, or a step after the `Cell` of a local), and the value may change that variable, hoist the value (section 9.2). The value may change it when it runs a function, a function value or an initializer that may write the variable by the facts of step 4 (MOD7). The ownership pass writes the spans of these assignments into `FileIr::place_changes`; without the pass, each value that runs code of the program is hoisted. A place with an `Index` or an `Unwrap` step has its value in a temporary already. No other name of the variable needs the rule: an `&` parameter whose variable the callee can reach by its name goes in and out through a copy (VAL6). (CD-ir-62)
+Rule: when the place of an `Assign` is a part of a variable that other code can assign (a `State` root with a step, or a step after the `Cell` of a local), and the value may change that variable, hoist the value (section 9.2). The value may change it when it runs a function, a function value or an initializer that may write the variable by the facts of step 4 (MOD7). The ownership pass writes the spans of these assignments into `FileIr::place_changes`; without the pass, each value that runs code of the program is hoisted. A place with an `Index` or an `Unwrap` step has its value in a temporary already. No other name of the variable needs the rule: an `&` parameter whose variable the callee can reach by its name goes in and out through a copy (VAL6). (CD-ir-54)
 
 ```text
 // before (`renew` assigns `state`)
@@ -3750,7 +3750,7 @@ export fn sell(&items: Item[], read at: int?, read k: int): string {
 | CD-ir-51 | On TypeScript, the last arm of a `match` that became a labeled block has no test when the arms name every variant of the enum; the test is always true there; V5 proves the variant by the exclusion of the others. | 11.4 |
 | CD-ir-52 | The wrap of a computed function value is a made function `cn_adapt<n>` that takes the parameters of the value and then the value; the wraps of one function type share it. The value is read into a temporary where it stands, also when it is a `const`, as the captures of a lambda value are. | 10.2.8 |
 | CD-ir-53 | `for (const [i, x] of xs.entries())` over an array is a `ForEach` over `xs` with a counter, on every target. The list of pairs copied every element. The loop reads `xs` one time, before the first round, as a call of `entries()` does. | 10.2 |
-| CD-ir-62 | On TypeScript and Kotlin the value of `p.f = v` goes into a temporary when `v` may change the variable of `p` by the facts of step 4. Every other assignment keeps its value in place. | 11.4 |
+| CD-ir-54 | On TypeScript and Kotlin the value of `p.f = v` goes into a temporary when `v` may change the variable of `p` by the facts of step 4. Every other assignment keeps its value in place. | 11.4 |
 
 ### 15.2 Problems in the decisions
 

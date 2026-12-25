@@ -111,6 +111,10 @@ impl Path {
             && self.cut().count() <= other.cut().count()
             && self.cut().zip(other.cut()).all(|(a, b)| a == b)
     }
+    /// Whether a read of the place may trap.
+    pub fn may_trap(&self) -> bool {
+        (self.segs.iter()).any(|seg| matches!(seg, Seg::Index | Seg::Unwrap(false)))
+    }
     pub fn has_index(&self) -> bool {
         self.segs.contains(&Seg::Index)
     }
@@ -186,7 +190,7 @@ struct NodeView<'g> {
 }
 
 impl Nodes {
-    fn len(&self) -> usize {
+    pub fn len(&self) -> usize {
         self.ends.len()
     }
     fn push(&mut self, node: Node) -> NodeId {
@@ -876,6 +880,63 @@ impl<'a> Graph<'a> {
                     && node.assigns.is_empty()
             })
     }
+
+    /// Whether the program can see that the access of the forwarded name `local` moves from `declared` to its uses
+    /// (VAL12): a node between them reads what the initializer of the lazy cell changes, or runs another initializer.
+    /// The call or the store that borrows its place before it reads `local` counts too. `Some(true)` when the order
+    /// against another initializer matters, so a trap of the access itself has to stay. `moved` has the nodes that
+    /// move too.
+    pub fn crosses(
+        &self,
+        local: LocalId,
+        declared: NodeId,
+        moved: &[bool],
+        table: &Table,
+    ) -> Option<bool> {
+        let source = self.resolve(&Path::local(local));
+        let traps = source.may_trap();
+        let state = match source.root {
+            Root::State(state) if table.lazy(state) => Some(state),
+            _ => None,
+        };
+        if state.is_none() && !traps {
+            return None;
+        }
+        let nothing = Effects::default();
+        let first = state.map_or(&nothing, |state| table.read(state));
+        let meets = |path: &Path, borrowed: bool| {
+            let path = self.resolve(path);
+            let (touched, runs) = match path.root {
+                Root::State(other) => (
+                    first.wild && table.is_let(other)
+                        || first.writes.contains(&other)
+                        || borrowed && first.reads.contains(&other),
+                    table.ordered(state, traps, other),
+                ),
+                Root::Local(_) => (first.wild && path.segs.contains(&Seg::Cell), false),
+            };
+            (touched || runs).then_some(runs)
+        };
+        let last = self.mentions(Root::Local(local)).last().copied()?;
+        let crossed = (declared + 1..last)
+            .filter(|at| !moved[*at])
+            .flat_map(|at| {
+                let node = self.nodes.get(at);
+                node.reads.iter().chain(node.assigns)
+            })
+            .filter_map(|path| meets(path, false));
+        let borrows = (self.until.get(&local).into_iter())
+            .flat_map(|&at| {
+                let node = self.nodes.get(at);
+                node.changes.iter().chain(node.assigns)
+            })
+            .filter_map(|path| {
+                // The access may trap, and it starts after the initializer.
+                let after = || path.may_trap() && state.is_some_and(|state| table.acts(state));
+                meets(path, true).or_else(|| after().then_some(false))
+            });
+        crossed.chain(borrows).reduce(|a, b| a || b)
+    }
 }
 
 /// How code outside the function text reaches a variable that can change.
@@ -1512,10 +1573,7 @@ impl<'a> Builder<'a, '_> {
                     Root::State(state) => effects.join(self.table.read(state)),
                     Root::Local(local) => self.graph.reads[local.index()] += 1,
                 }
-                let acts = path
-                    .segs
-                    .iter()
-                    .any(|seg| matches!(seg, Seg::Index | Seg::Unwrap(false)));
+                let acts = path.may_trap();
                 let node = self.node(Node {
                     uses: vec![path.clone()],
                     effects,
@@ -1828,8 +1886,10 @@ impl<'a> Builder<'a, '_> {
                     self.indices(place);
                     until.extend(self.keys(place));
                     changes.push(Path::of(place));
-                    if let Root::Local(local) = place.root {
-                        lent.push(local);
+                    match place.root {
+                        Root::Local(local) => lent.push(local),
+                        // The access starts after every argument, and with it the initializer (VAL12, point 4).
+                        Root::State(state) => effects.join(self.table.read(state)),
                     }
                 }
             }

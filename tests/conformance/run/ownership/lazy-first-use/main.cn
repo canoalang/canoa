@@ -1,0 +1,78 @@
+// The first use of a lazy top-level binding is a hidden call of its initializer (VAL8). It runs at its place in the
+// order of evaluation, before the later reads and before the access of an `&` argument starts (VAL12).
+let st: string[] = ["a"]
+fn initLazy(): string[] { st.push("x"); return ["z"] }
+const LAZY = initLazy()
+fn two(a: string[], b: string[]): string { return `${a}${b}` }
+
+let st2: string[] = ["a"]
+const LATE = (() => { st2.push("x"); return ["z"] })()
+fn put(&a: string[], b: string[]): int { a.push("p"); return a.length * 10 + b.length }
+
+let st3: string[] = ["a"]
+let reads = 0
+const SEEN = (() => { reads = st3.length; return ["z"] })()
+
+let n = 1
+const STEP = (() => { n += 5; return ["z"] })()
+fn tick(&a: int, b: string[]): int { a += b.length - 1; return a }
+
+let laz: { xs: int[] } = { xs: [1] }
+type Base = { k: int }
+impl Base {
+  fn both(self, xs: int[]): string { return `${self.k}${xs}` }
+  fn grow(&self, xs: string[]) { self.k += xs.length }
+}
+const KR: Base = (() => { laz.xs.push(2); const made: Base = { k: 10 }; return made })()
+let kept: Base = { k: 1 }
+const GROW = (() => { kept.k += 5; return ["g"] })()
+
+type Impl = { k: int }
+let implState: string[] = ["a"]
+fn initImpl(): string[] { implState.push("x"); return ["c"] }
+impl Impl { const ITEMS: string[] = initImpl() }
+
+let m: Map<string, string[]> = Map([["z", ["m"]]])
+const KEY = (() => { m.get("z")!.push("x"); return ["z"] })()
+const KEY2 = (() => { m.get("z")!.push("y"); return ["z"] })()
+
+let genState: string[] = ["a"]
+const GEN = (() => { genState.push("x"); return ["z"] })()
+fn pair<A extends Display, B extends Display>(a: A, b: B): string { return `${a}/${b}` }
+
+let innerState: string[] = ["a"]
+const INNER = (() => { innerState.push("x"); return ["z"] })()
+fn inside(): string { return two(INNER, innerState) }
+
+let lateState: string[] = ["a"]
+const LATER = (() => { lateState.push("x"); return ["z"] })()
+async fn wait(a: string[], b: string[]): string { return two(a, b) }
+
+let hook: () => void = () => {}
+const HOOKED = (() => { hook(); return ["H"] })()
+
+export async fn main() {
+  print(two(LAZY, st))
+  print(two(LAZY, st))
+  print(put(&st2, LATE))
+  print(st2)
+  print(put(&st3, SEEN))
+  print(reads)
+  print(tick(&n, STEP))
+  print(n)
+  print(KR.both(laz.xs))
+  kept.grow(GROW)
+  print(kept.k)
+  print(two(Impl.ITEMS, implState))
+  m.get(KEY[0])!.push("p")
+  print(m)
+  print(put(&m.get("z")!, KEY2))
+  print(m)
+  print(pair(GEN, genState))
+  print(inside())
+  print(await wait(LATER, lateState))
+  let q = ["q"]
+  hook = () => { q = ["s", "s"] }
+  print(put(&q, HOOKED))
+  print(q)
+}
