@@ -130,6 +130,8 @@ jobs:
           done
           CANOA_LOOP_VIEW_OUT="$RUNNER_TEMP/array-loop-views" \
             python3 ci/record.py array-loop-views -- cargo test -p canoa_project --test loop_views -- --test-threads=1
+          CANOA_JSON_DEPTH_OUT="$RUNNER_TEMP/json-depth" \
+            python3 ci/record.py json-depth -- cargo test -p canoa_project --test json_depth -- --test-threads=1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
@@ -221,6 +223,8 @@ jobs:
           done
           CANOA_LOOP_VIEW_OUT="$RUNNER_TEMP/array-loop-views" \
             python3 ci/record.py array-loop-views -- cargo test -p canoa_project --test loop_views -- --test-threads=1
+          CANOA_JSON_DEPTH_OUT="$RUNNER_TEMP/json-depth" \
+            python3 ci/record.py json-depth -- cargo test -p canoa_project --test json_depth -- --test-threads=1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:

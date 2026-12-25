@@ -1126,6 +1126,8 @@ pub struct TypeDecl {
     pub source: Box<str>,
     pub vis: Vis,
     pub kind: DeclKind,
+    /// The names in the source of the fields of `kind.fields()`, when `legalize` gave these their native names.
+    pub source_fields: Vec<Name>,
     pub native: NativeDerives,
 }
 

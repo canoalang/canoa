@@ -1208,6 +1208,7 @@ fn unused_parameters() -> Vec<FileIr> {
             source: "src/unused_parameters.cn".into(),
             vis: Vis::Private,
             kind,
+            source_fields: Vec::new(),
             native,
         });
         m.ir.items.push(Item {
@@ -2902,6 +2903,7 @@ fn generic_record_declarations_scope_their_own_binders() {
                 indirect: false,
             }],
         },
+        source_fields: Vec::new(),
         native: Default::default(),
     });
     ir.items.push(canoa_ir::Item {
@@ -2950,6 +2952,7 @@ fn imported_comparator_aliases_reach_every_ordering_callback() {
                 indirect: false,
             }],
         },
+        source_fields: Vec::new(),
         native: canoa_ir::NativeDerives {
             rust_clone: true,
             rust_partial_eq: true,
@@ -3079,6 +3082,7 @@ fn generic_enum_declarations_keep_all_binders_on_partial_and_empty_variants() {
             raw: None,
             swift_moved_case: false,
         },
+        source_fields: Vec::new(),
         native: Default::default(),
     });
     ir.items.push(canoa_ir::Item {
@@ -3133,6 +3137,7 @@ fn canonical_result_uses_the_runtime_and_user_spelling_remains_an_enum() {
             raw: None,
             swift_moved_case: false,
         },
+        source_fields: Vec::new(),
         native: Default::default(),
     });
     let result = ir.types.push(canoa_ir::Type::Named {

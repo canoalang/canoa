@@ -48,6 +48,7 @@ fn enumeration(
             raw: None,
             swift_moved_case,
         },
+        source_fields: Vec::new(),
         native: i::NativeDerives::default(),
     });
     let ty = ir.types.push(i::Type::Named {

@@ -1,0 +1,85 @@
+{"id":1,"name":"a","note":"n","point":{"x":1.5,"y":-2},"tags":["t","u"],"open":true}
+{"id":1,"name":"a","point":{"x":1.5,"y":-2},"tags":[],"open":false}
+{"id":1,"name":"a","point":{"x":1.5,"y":-2},"tags":["t","u"],"open":true}
+{"id":1,"name":"a","point":{"x":1,"y":2},"tags":[],"open":true}
+{"id":1,"name":"a","point":{"x":1,"y":2},"tags":[],"open":true}
+{"id":2,"name":"b","point":{"x":1,"y":3},"tags":[],"open":true}
+{"id":1,"name":"\"q\" \\ / é 😀","point":{"x":1,"y":2},"tags":["\t"],"open":true}
+half of a surrogate pair at $.name
+missing field at $.id
+expected a number, found a string at $.id
+missing field at $.point.y
+expected a string, found a number at $.tags[1]
+invalid JSON at $
+invalid JSON at $
+invalid JSON at $
+invalid JSON at $
+invalid JSON at $
+invalid JSON at $
+invalid JSON at $
+expected an object, found null at $
+{"id":"i","limit":1,"list":[1],"color":"Red","name":"a"}
+{"id":"s1","limit":5,"list":[],"color":"Green","name":"a"}
+{"id":"s2","limit":null,"list":[],"color":"Green","name":"a"}
+expected a string, found a number at $.name
+unknown variant "Blue" at $.color
+missing field at $.name
+{"id":"i","limit":5,"list":[],"color":"Green","name":"b"}
+4
+{"a":"-9223372036854775808","b":"18446744073709551615","c":-128,"d":0.10000000149011612,"e":"é","f":"YWI="}
+{"a":"12","b":"1000","c":127,"d":3,"e":"é","f":""}
+invalid digits at $.a
+out of range for u64 at $.b
+out of range for i8 at $.c
+expected one character at $.e
+invalid Base64 at $.f
+{"map":{"2":3,"10":2,"b":1,"a":4},"pairs":[[2,"c"],[1,"a"]],"set":["x","y"],"two":[1,true],"any":{"1":true,"z":[1,null,"s"]}}
+{"map":{"b":3,"01":2},"pairs":[],"set":[],"two":[1,true],"any":-0.5}
+expected 2 elements, found 1 at $.pairs[0]
+expected 2 elements, found 3 at $.two
+half of a surrogate pair at $.map
+expected a number, found a string at $.map["a\"b"]
+{"kind":"Dot"}
+{"kind":"Line","from":"a","to":"b"}
+{"kind":"Line","from":"a"}
+{"kind":"Node","left":[{"kind":"Dot"},{"kind":"Node","left":[],"size":1}],"size":0.5}
+{"kind":"Node","left":[{"kind":"Line","from":"a"}],"size":2}
+true
+{"kind":"Line","from":"a"}
+{"kind":"Dot"}
+unknown variant "Box" at $.kind
+expected a string, found a number at $.kind
+missing field at $.kind
+expected an object, found a string at $
+[0, 0, 1.5, -0.25, 1000, 0.01, 100000000000000000000, 0.1, 123456.789, 0.000001, 5e-324, 123456789012345680]
+invalid JSON at $
+invalid JSON at $
+invalid JSON at $
+invalid JSON at $
+invalid JSON at $
+[1, 100, 0, 9007199254740991, 123456789012345]
+not a whole number at $[0]
+out of range for int at $[0]
+["Red",-1]
+["Red",10]
+unknown variant "Blue" at $[0]
+unknown variant 3 at $[1]
+{"id":1,"name":"a","point":{"x":1.5,"y":-2},"tags":[],"open":false}
+expected a number, found a boolean at $[0].id
+null
+{"a":{"x":1,"y":2}}
+{"b":[1,2.5,{}],"a":"a"}
+true
+nesting deeper than 512
+{"firstName":"Ann","loginCount":7,"lastSeen":{"kind":"Between","fromDay":1,"toDay":2},"isOpen":true}
+{"firstName":"Ann","loginCount":7,"lastSeen":{"kind":"Between","toDay":2},"isOpen":true}
+{"loginCount":1,"lastSeen":{"kind":"Between"},"isOpen":true}
+expected a number, found a string at $.loginCount
+expected a number, found a string at $.lastSeen.toDay
+missing field at $.isOpen
+{"loginCount":1}
+{"firstName":"Ann","loginCount":7,"isOpen":true}
+[{"loginCount":1},{"loginCount":1,"isOpen":false}]
+{"kind":"Between"}
+{"kind":"Between","fromDay":1}
+{"allMembers":["a"],"bestOne":"b"}

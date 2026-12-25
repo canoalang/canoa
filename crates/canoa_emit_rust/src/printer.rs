@@ -3,10 +3,12 @@
 //! MOD3 (`language/execution.md`, section 3.5). It derives nothing: every name, mark and scratch
 //! local comes from the IR.
 
+mod direct;
+
 use std::cell::{Cell, RefCell};
 use std::fmt::Write as _;
 
-use canoa_base::{CfgExpr, CfgName, Fixed, FxHashSet, Idx, Platform, Target};
+use canoa_base::{CfgExpr, CfgName, Fixed, FxHashMap, FxHashSet, Idx, Platform, Target};
 use canoa_ir::{
     Arg, ArmValue, AssignOp, BinOp, Block, Call, Callee, CodeWriter, EmitOptions, Expr, ExprKind,
     FileIr, Func, Import, ImportName, Intrinsic, Item, ItemKind, ItemRef, JsonFn, LabelId, Lit,
@@ -34,7 +36,9 @@ pub(crate) fn print_module(
     let borrowed = RefCell::default();
     let keys = ir.key_parameters();
     let phantoms = ir.phantom_parameters();
+    let direct = direct::direct_readers(ir);
     let module = Module {
+        direct: &direct,
         keys: &keys,
         phantoms: &phantoms,
         ir,
@@ -129,7 +133,9 @@ fn head(
     let options = EmitOptions::default();
     let keys = ir.key_parameters();
     let phantoms = ir.phantom_parameters();
+    let direct = FxHashMap::default();
     let module = Module {
+        direct: &direct,
         keys: &keys,
         phantoms: &phantoms,
         ir,
@@ -456,6 +462,8 @@ struct Module<'a> {
     keys: &'a [FxHashSet<u32>],
     /// The phantom type parameters of each declaration (`FileIr::phantom_parameters`).
     phantoms: &'a [Vec<bool>],
+    /// The types that `json.decode` reads in one pass.
+    direct: &'a FxHashMap<TypeId, direct::Direct>,
     shadowed_types: FxHashSet<&'a str>,
 }
 
@@ -2280,6 +2288,18 @@ impl<'a> Body<'a> {
         w.text(" ");
         if self.func.calls_native() {
             self.native_body(w);
+        } else if let Some(first) = self.direct_decoder() {
+            w.text("{");
+            w.indented(|w| {
+                w.newline();
+                w.text(&first);
+                for stmt in &self.func.body.stmts {
+                    w.newline();
+                    w.mapped(stmt.origin, |w| self.stmt(w, stmt));
+                }
+            });
+            w.newline();
+            w.text("}");
         } else if self.encodes() {
             w.text("{");
             w.indented(|w| {
@@ -2294,6 +2314,10 @@ impl<'a> Body<'a> {
             w.text("}");
         } else {
             self.block(w, &self.func.body);
+        }
+        if let Some((ty, reader)) = self.direct_reader() {
+            w.newline();
+            self.direct_function(w, ty, reader);
         }
     }
 
@@ -4798,6 +4822,9 @@ impl<'a> Body<'a> {
                 };
                 let ty = self.type_text(e.ty, false);
                 let taken = self.head(*item).params.len() - captures.len();
+                if let Some(codec) = self.direct_codec(*item, &name) {
+                    name = codec;
+                }
                 if !is_async && captures.is_empty() && taken == params.len() {
                     return w.text(&format!("::std::rc::Rc::new({name}) as {ty}"));
                 }
@@ -4999,6 +5026,15 @@ impl<'a> Body<'a> {
                 variant,
                 payload,
             } => {
+                // The runtime gives an error of a JSON reader as a `Result`: one value less on the stack of each level.
+                if let [error] = payload.as_slice()
+                    && let ExprKind::Call(call) = &error.kind
+                    && let Callee::Intrinsic(
+                        Intrinsic::JsonError | Intrinsic::JsonMissing | Intrinsic::JsonUnknown,
+                    ) = call.callee
+                {
+                    return self.expr(w, error, At::Any, Want::Owned);
+                }
                 w.text(&format!(
                     "{}::{}",
                     self.enum_path(*ty),

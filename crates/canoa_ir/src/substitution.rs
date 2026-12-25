@@ -168,6 +168,7 @@ mod tests {
                     indirect: false,
                 }],
             },
+            source_fields: Vec::new(),
             native: Default::default(),
         });
         let concrete = ir.types.push(Type::Named {

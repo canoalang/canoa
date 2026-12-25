@@ -262,6 +262,7 @@ impl Api<'_> {
             source,
             vis: crate::lower::visibility(signature.vis),
             kind: i::DeclKind::Record { fields: Vec::new() },
+            source_fields: Vec::new(),
             native: i::NativeDerives::default(),
         });
         self.decls.insert(def, id);
