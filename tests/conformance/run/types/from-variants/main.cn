@@ -1,0 +1,104 @@
+//! Values that take a variant with the mark `from`, and record literals that are lists of variants.
+import * as json from "std:json"
+
+enum Text { from Words(text: string?), from Number(n: float) }
+enum Value<T> { from Fixed(value: T), from Live(value: () => T) }
+enum Css { color(value: string), width(value: int), hover(style: Css[]) }
+enum Attribute {
+  id(value: Value<string?>),
+  disabled(value: Value<bool>),
+  style(style: Css[]),
+  onClick(run: (x: int) => int),
+  from Named(name: string, value: Text),
+}
+enum Node { Element(markup: string) }
+enum Child {
+  from Part(node: Node),
+  from Words(text: string?),
+  from Number(n: float),
+  from Live(text: () => Text),
+  from Attributes(list: Attribute[]),
+  Comment(text: string),
+}
+type Box = { child: Child, maybe: Child? }
+enum Action { from Run(run: (x: int, y: int) => string), from Say(text: string) }
+type Page = { title: Text = "none", parts: Text[] = ["a", 1], count: int }
+
+fn words(text: Text): string {
+  return match (text) { .Words(text) => text ?? "-", .Number(n) => `${n}` }
+}
+fn read<T>(value: Value<T>): T {
+  return match (value) { .Fixed(value) => value, .Live(value) => value() }
+}
+fn css(style: Css[]): string {
+  return style.map((one) => match (one) {
+    .color(value) => `color:${value};`,
+    .width(value) => `width:${value};`,
+    .hover(style) => `hover{${css(style)}}`,
+  }).join("")
+}
+fn attribute(one: Attribute): string {
+  return match (one) {
+    .id(value) => ` id=${read(value) ?? "-"}`,
+    .disabled(value) => read(value) ? " disabled" : "",
+    .style(style) => ` style=${css(style)}`,
+    .onClick(run) => ` click=${run(-3)}`,
+    .Named(name, value) => ` ${name}=${words(value)}`,
+  }
+}
+fn child(one: Child): string {
+  return match (one) {
+    .Part(node) => match (node) { .Element(markup) => markup },
+    .Words(text) => text ?? "",
+    .Number(n) => `${n}`,
+    .Live(text) => words(text()),
+    .Attributes(list) => `[${list.map((one) => attribute(one)).join("")} ]`,
+    .Comment(text) => `!${text}`,
+  }
+}
+fn element(tag: string, ...children: Child[]): Node {
+  return .Element(`<${tag}>${children.map((one) => child(one)).join("|")}</${tag}>`)
+}
+fn show(node: Node) { print(child(node)) }
+fn named(n: int): Child {
+  if (n == 0) { return null }
+  return n > 9 ? "many" : n
+}
+fn act(action: Action): string {
+  return match (action) { .Run(run) => run(1, 2), .Say(text) => text }
+}
+fn fixed(): string { return "fixed" }
+fn page(text: string): string {
+  return match (json.decode<Page>(text)) { .Ok(page) => json.encode(page), .Err(error) => error.message }
+}
+fn loud(name: string): string { print(`make ${name}`); return name }
+
+export fn main() {
+  const name = "Ada"
+  const missing: string? = null
+  const count = 2
+  const rows = ["x", "y"].map((text) => element("li", text))
+  show(element("a", name, missing, count, 1.5, -1, null, `${name}!`, () => name, () => count, () => missing))
+  show(element("b", { id: "a", "data-id": count, disabled: true }, { id: () => name, "data-x": null, disabled: count > 5 }))
+  show(element("c", { style: { color: "red", hover: { width: 1, hover: {} } }, onClick: Math.abs }, { onClick: (x) => x * 2 }))
+  show(element("d", ...rows))
+  show(element("e", ...["p", "q"]))
+  show(element("f", ...rows.map((row) => count > 1 ? row : "none")))
+  show(element("g", count > 1 ? "some" : 0, match (count) { 1 => "one", 2 => element("two"), _ => null }, .Comment("c"), named(0), named(3), named(12)))
+  const box: Box = { child: "in a field", maybe: null }
+  const other: Box = { child: 7, maybe: element("h") }
+  let list: Child[] = [name, count, element("i"), ...rows]
+  list.push("pushed")
+  list[0] = 0
+  print(`${child(box.child)} ${box.maybe is .Part} ${child(other.child)} ${list.length} ${child(list[0])} ${child(list[5])}`)
+  if (other.maybe is .Part) { show(other.maybe.node) }
+  const table = Map<string, Child>([["k", "v"], ["n", 4]])
+  print(`${table.get("k") is .Words} ${table.get("n") is .Number}`)
+  show(element(loud("j"), loud("first"), { id: loud("second"), "data-z": loud("third") }, loud("fourth")))
+  // A function value with fewer parameters.
+  const first: (x: int) => string = (x) => `first ${x}`
+  print([act(fixed), act(first), act((x, y) => `${x + y}`), act("said")].join(" "))
+  // The default of a field.
+  print(page("{\"count\":1}"))
+  print(page("{\"count\":2,\"title\":{\"kind\":\"Number\",\"n\":3}}"))
+}

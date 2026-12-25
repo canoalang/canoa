@@ -929,8 +929,13 @@ impl Parser<'_> {
             self.push_node(key, K::ErrorNode);
             self.expect(K::Colon, OPERAND);
             self.expr();
-        } else if self.nth(1) == K::Colon || kind == K::StringLit {
-            self.field_name();
+        } else if kind == K::StringLit {
+            // Step 3 knows whether the expected type takes a name that is a string (section 5.8, rule 8).
+            self.bump();
+            self.expect(K::Colon, OPERAND);
+            self.expr();
+        } else if self.nth(1) == K::Colon {
+            self.member_word();
             self.expect(K::Colon, OPERAND);
             self.expr();
         } else if kind == K::Ident || is_later(kind) {

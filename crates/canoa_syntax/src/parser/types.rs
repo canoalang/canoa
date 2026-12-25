@@ -802,7 +802,7 @@ pub(super) fn ts_modifier_message(word: &str, name: &str) -> String {
 }
 
 /// A Word other than `_`: the text of a quoted field that the fix of `quoted-field` unquotes.
-fn is_plain_word(text: &str) -> bool {
+pub fn is_plain_word(text: &str) -> bool {
     let mut chars = text.chars();
     let first = chars
         .next()

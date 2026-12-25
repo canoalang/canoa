@@ -131,6 +131,8 @@ pub(crate) fn error_types(hir: &FileHir, panic: Diagnostic) -> FileTypes {
             variant_tests: Default::default(),
             narrowed_variants: Default::default(),
             pattern_fields: Default::default(),
+            taken: Default::default(),
+            entries: Default::default(),
             locals: filled(body.locals.len(), error),
             type_args: Default::default(),
             lambda_values: Default::default(),

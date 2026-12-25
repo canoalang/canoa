@@ -1,0 +1,338 @@
+//! The variants with the mark `from`, and the record literal that stands for a list of variants
+//! (`language/types-and-checking.md`, sections 5.4 and 5.5).
+//!
+//! The checker decides which variant takes a value; `written` then writes that variant into a copy of the HIR,
+//! as a person would write it: `"a"` becomes `.Words("a")`. So the facts, the lowering and the targets have one form.
+
+use canoa_base::{FxHashMap, IdVec, Span};
+
+use crate::diag::{diag, label};
+use crate::hir::field_span;
+use crate::resolve::{SigError, SigPlace};
+use crate::{
+    Arg, ArrayPart, Body, BodySpans, BodyTypes, DeclIndex, DeclPart, DefId, DefKind, Expr, ExprId,
+    FieldTy, FileHir, Lit, Local, LocalKind, Pat, RecordPart, ResolveInput, Signatures, Ty,
+    VariantTy, Written,
+};
+
+/// What the form of an expression shows, and what its type shows. No two marked variants of an enum share one.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Kind {
+    Null,
+    Bool,
+    Number,
+    Char,
+    String,
+    Bytes,
+    Function,
+    Record,
+    List,
+    Map,
+    Set,
+    Named(DefId),
+}
+
+impl Kind {
+    fn text(self, sigs: &Signatures) -> String {
+        match self {
+            Kind::Null => "`null`".into(),
+            Kind::Bool => "a `bool`".into(),
+            Kind::Number => "a number".into(),
+            Kind::Char => "a `char`".into(),
+            Kind::String => "a `string`".into(),
+            Kind::Bytes => "`Bytes`".into(),
+            Kind::Function => "a function".into(),
+            Kind::Record => "a record".into(),
+            Kind::List => "a list".into(),
+            Kind::Map => "a `Map`".into(),
+            Kind::Set => "a `Set`".into(),
+            Kind::Named(def) => format!("a `{}`", sigs.defs[&def].name),
+        }
+    }
+}
+
+/// The kinds of the values that a place of this type takes. A type parameter shows none.
+pub(crate) fn kinds(ty: &Ty, sigs: &Signatures) -> Vec<Kind> {
+    let one = match ty {
+        Ty::Optional(inner) => {
+            let mut all = kinds(inner, sigs);
+            all.push(Kind::Null);
+            return all;
+        }
+        // A record literal stands for a list of variants.
+        Ty::Array(inner) if matches!(&**inner, Ty::Named(def, _) if matches!(sigs.defs[def].kind, DefKind::Enum { .. })) =>
+        {
+            return vec![Kind::List, Kind::Record];
+        }
+        Ty::Bool => Kind::Bool,
+        Ty::Int | Ty::Float | Ty::Fixed(_) => Kind::Number,
+        Ty::Char => Kind::Char,
+        Ty::String => Kind::String,
+        Ty::Bytes => Kind::Bytes,
+        Ty::Fn { .. } => Kind::Function,
+        Ty::Shape(_) => Kind::Record,
+        Ty::Array(_) | Ty::Tuple(_) => Kind::List,
+        Ty::Map(..) => Kind::Map,
+        Ty::Set(_) => Kind::Set,
+        Ty::Named(def, _) => match sigs.defs[def].kind {
+            DefKind::Record { .. } => Kind::Record,
+            _ => Kind::Named(*def),
+        },
+        Ty::Error
+        | Ty::Never
+        | Ty::Void
+        | Ty::Param(_)
+        | Ty::Foreign
+        | Ty::TextWriter
+        | Ty::Range => return Vec::new(),
+    };
+    vec![one]
+}
+
+impl VariantTy {
+    /// The one field of a marked variant that takes a value.
+    pub(crate) fn taker(&self) -> Option<&FieldTy> {
+        match &self.fields[..] {
+            [field] if self.from => Some(field),
+            _ => None,
+        }
+    }
+    /// The value field of the marked variant that takes the entries with a quoted name.
+    pub fn open_entry(&self) -> Option<&FieldTy> {
+        match &self.fields[..] {
+            [name, value] if self.from && name.ty == Ty::String => Some(value),
+            _ => None,
+        }
+    }
+}
+
+/// The errors of the marks of every enum.
+pub(crate) fn validate(files: &[ResolveInput<'_>], sigs: &mut Signatures) {
+    let mut found = Vec::new();
+    for input in files {
+        for index in 0..input.summary.decls.len() {
+            let def = DefId {
+                file: input.file,
+                decl: DeclIndex(index as u32),
+            };
+            if let Some(DefKind::Enum { raw, variants, .. }) =
+                sigs.defs.get(&def).map(|sig| &sig.kind)
+                && variants.iter().any(|variant| variant.from)
+            {
+                marks(def, raw.is_some(), variants, sigs, &mut found);
+            }
+        }
+    }
+    sigs.errors.extend(found);
+}
+
+fn marks(
+    def: DefId,
+    raw: bool,
+    variants: &[VariantTy],
+    sigs: &Signatures,
+    out: &mut Vec<SigError>,
+) {
+    let mut taken: Vec<(Kind, usize)> = Vec::new();
+    let mut open: Option<usize> = None;
+    for (index, variant) in variants.iter().enumerate().filter(|(_, v)| v.from) {
+        let name = &variant.name;
+        let mut first = None;
+        let message = if raw {
+            Some("An enum with raw values has no `from` variant.".to_string())
+        } else if variant.open_entry().is_some() {
+            first = open.replace(index);
+            first.map(|first| {
+                let other = &variants[first].name;
+                format!("`{other}` and `{name}` both take the entries with a quoted name.")
+            })
+        } else if let Some(field) = variant.taker() {
+            let shown = kinds(&field.ty, sigs);
+            let clash = (shown.iter())
+                .find_map(|kind| Some((*kind, taken.iter().find(|(other, _)| other == kind)?.1)));
+            taken.extend(shown.iter().map(|&kind| (kind, index)));
+            if let Some((kind, other)) = clash {
+                first = Some(other);
+                Some(format!(
+                    "`{}` and `{name}` both take {}. Remove one `from`; its variant is then written.",
+                    variants[other].name,
+                    kind.text(sigs)
+                ))
+            } else if shown.is_empty() && !matches!(field.ty, Ty::Param(_) | Ty::Error) {
+                Some(format!(
+                    "`from {name}` takes no value that a program can write."
+                ))
+            } else {
+                None
+            }
+        } else {
+            Some(format!(
+                "`from {name}` takes one value, so it has one payload field, or a name of type `string` and a value."
+            ))
+        };
+        let Some(message) = message else { continue };
+        let mut diagnostic = diag("from-variant", Span::default(), message);
+        if first.is_some() {
+            diagnostic
+                .labels
+                .push(label(def.file, Span::default(), "The other variant."));
+        }
+        let place = |index: usize| SigPlace::Decl(def, DeclPart::Variant(index as u32));
+        out.push(SigError {
+            diagnostic,
+            at: place(index),
+            label_at: first.map(place).into_iter().collect(),
+            edit_at: Vec::new(),
+        });
+    }
+}
+
+fn variants(def: DefId, sigs: &Signatures) -> &[VariantTy] {
+    match &sigs.defs[&def].kind {
+        DefKind::Enum { variants, .. } => variants,
+        _ => unreachable!("the owner of a variant is an enum"),
+    }
+}
+
+fn sorted<T: Copy>(found: &FxHashMap<ExprId, T>) -> Vec<(ExprId, T)> {
+    let mut list: Vec<_> = found.iter().map(|(&id, &item)| (id, item)).collect();
+    list.sort_unstable_by_key(|(id, _)| *id);
+    list
+}
+
+/// The HIR of the file with the variants that its values take, or `None` when no value takes one.
+pub(crate) fn written(
+    file: &FileHir,
+    sigs: &Signatures,
+    types: &IdVec<crate::BodyId, BodyTypes>,
+) -> Option<FileHir> {
+    if (types.iter()).all(|(_, body)| body.taken.is_empty() && body.entries.is_empty()) {
+        return None;
+    }
+    let mut hir = file.clone();
+    for (id, types) in types.iter() {
+        let body = &mut hir.bodies[id];
+        let spans = &mut hir.index.bodies[id];
+        for (expr, def) in sorted(&types.entries) {
+            let Expr::Record(parts) = body.exprs[expr].clone() else {
+                unreachable!("the entries of a record literal")
+            };
+            let record = spans.exprs[expr];
+            let items = parts.into_iter().map(|part| {
+                let RecordPart::Field {
+                    name,
+                    value,
+                    quoted,
+                } = part
+                else {
+                    unreachable!("a spread in the entries is an error")
+                };
+                let span = spans.exprs[value];
+                let key = field_span(&hir.index.occurrences, record, span);
+                if !quoted {
+                    return ArrayPart::Item(construct(body, spans, (span, key), name, vec![value]));
+                }
+                let text = Lit::Str(hir.names.name(name).into());
+                let text = node(body, spans, key, Expr::Lit(text));
+                let open = variants(def, sigs)
+                    .iter()
+                    .find(|variant| variant.open_entry().is_some());
+                let open = hir
+                    .names
+                    .intern(&open.expect("a variant for the name").name);
+                ArrayPart::Item(construct(body, spans, (span, key), open, vec![text, value]))
+            });
+            body.exprs[expr] = Expr::Array(items.collect());
+        }
+        for (expr, taken) in sorted(&types.taken) {
+            let name = &variants(taken.owner, sigs)[taken.variant as usize].name;
+            let name = hir.names.intern(name);
+            // The nodes that no text writes stand at the start of the value.
+            let span = spans.exprs[expr];
+            let start = Span::new(span.start, span.start);
+            let value = body.exprs[expr].clone();
+            let value = node(body, spans, span, value);
+            if let Some(adapter) = body.adapters.remove(&expr) {
+                body.adapters.insert(value, adapter);
+            }
+            body.exprs[expr] = if taken.spread {
+                let item = hir.names.intern("x");
+                let local = body.locals.push(Local {
+                    name: item,
+                    kind: LocalKind::Param(Written::Plain),
+                });
+                spans.locals.push(start);
+                spans.local_keywords.push(None);
+                let param = body.pats.push(Pat::Bind(local));
+                spans.pats.push(start);
+                let item = node(body, spans, span, Expr::Name(item));
+                let lambda = Expr::Lambda {
+                    params: vec![param],
+                    param_types: vec![None],
+                    result: None,
+                    body: construct(body, spans, (start, start), name, vec![item]),
+                    is_async: false,
+                };
+                let lambda = node(body, spans, start, lambda);
+                let member = Expr::Member {
+                    receiver: value,
+                    name: hir.names.intern("map"),
+                    optional: false,
+                };
+                call(node(body, spans, start, member), vec![lambda])
+            } else {
+                call(node(body, spans, start, Expr::Variant(name)), vec![value])
+            };
+        }
+    }
+    Some(hir)
+}
+
+fn node(body: &mut Body, spans: &mut BodySpans, span: Span, value: Expr) -> ExprId {
+    spans.exprs.push(span);
+    body.exprs.push(value)
+}
+
+fn call(callee: ExprId, args: Vec<ExprId>) -> Expr {
+    Expr::Call {
+        callee,
+        type_args: Vec::new(),
+        args: args.into_iter().map(Arg::Value).collect(),
+        optional: false,
+    }
+}
+
+/// The call `.name(args)`; `key` is the place that names the variant.
+fn construct(
+    body: &mut Body,
+    spans: &mut BodySpans,
+    (span, key): (Span, Span),
+    name: canoa_base::Symbol,
+    args: Vec<ExprId>,
+) -> ExprId {
+    let callee = node(body, spans, key, Expr::Variant(name));
+    node(body, spans, span, call(callee, args))
+}
+
+/// The name that a person most likely wanted: the same letters in another case, or at most two letters away.
+pub(crate) fn nearest<'a>(name: &str, names: impl Iterator<Item = &'a str>) -> Option<&'a str> {
+    let lower = name.to_lowercase();
+    names
+        .map(|other| (distance(&lower, &other.to_lowercase()), other))
+        .filter(|(distance, _)| *distance <= 2 && *distance < name.len().div_ceil(2))
+        .min_by_key(|(distance, _)| *distance)
+        .map(|(_, other)| other)
+}
+
+fn distance(a: &str, b: &str) -> usize {
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, x) in a.bytes().enumerate() {
+        let mut corner = row[0];
+        row[0] = i + 1;
+        for (j, y) in b.bytes().enumerate() {
+            let next = (corner + usize::from(x != y)).min(row[j].min(row[j + 1]) + 1);
+            corner = std::mem::replace(&mut row[j + 1], next);
+        }
+    }
+    row[b.len()]
+}

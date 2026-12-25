@@ -645,7 +645,7 @@ impl Indexer<'_> {
 
     fn body(&mut self, id: BodyId) {
         let file = self.file;
-        let (hir, types) = (&file.hir, &file.types);
+        let (hir, types) = (file.types.hir(&file.hir), &file.types);
         let (body, spans) = (&hir.bodies[id], &hir.index.bodies[id]);
         let types = &types.bodies[id];
         let tree = |ty| type_tree(&file.types.types, ty);
@@ -720,8 +720,13 @@ impl Indexer<'_> {
                     self.put(at_end(name), Slot::Member, meaning);
                 }
                 Expr::Variant(name) => {
-                    let meaning = meaning();
-                    self.put(at_end(hir.names.name(*name)), Slot::Member, meaning);
+                    if self.text(span).starts_with('"') {
+                        // The quoted name of an entry is data, and no rename changes it.
+                        self.put(span, Slot::Member, Some(Name::ForeignMember));
+                    } else {
+                        let meaning = meaning();
+                        self.put(at_end(hir.names.name(*name)), Slot::Member, meaning);
+                    }
                 }
                 Expr::Is { value, variant } => {
                     let meaning = (types.variant_tests.get(&expr)).and_then(|variant| {

@@ -1717,6 +1717,7 @@ impl<'a> Builder<'a> {
             if self.kind(variant) != K::Variant {
                 continue;
             }
+            let from = self.token(variant, K::FromKw).is_some();
             let (name, _) = self.decl_name(variant);
             let mut fields = Vec::new();
             for field in self.syn.children(variant) {
@@ -1785,7 +1786,12 @@ impl<'a> Builder<'a> {
                     _ => None,
                 }
             });
-            variants.push(Variant { name, fields, raw });
+            variants.push(Variant {
+                name,
+                from,
+                fields,
+                raw,
+            });
         }
         let has_raw = raw.is_some() || raw_nodes.iter().any(|(_, written)| *written);
         if has_raw {
@@ -1902,6 +1908,7 @@ impl<'a> Builder<'a> {
             .iter()
             .map(|variant| VariantText {
                 name: self.names.name(variant.name).into(),
+                from: variant.from,
                 fields: variant
                     .fields
                     .iter()
@@ -3741,7 +3748,12 @@ impl<'a> Builder<'a> {
                     let Some(token) = token else {
                         continue;
                     };
-                    let name = self.sym(token);
+                    let quoted = self.syn.tok(token) == K::StringLit;
+                    let name = if quoted {
+                        self.names.intern(&string_value(self.syn.tok_text(token)))
+                    } else {
+                        self.sym(token)
+                    };
                     let at = self.syn.tok_span(token);
                     self.occ(at, Role::Member);
                     let value = if self.token(entry, K::Colon).is_some() {
@@ -3750,7 +3762,11 @@ impl<'a> Builder<'a> {
                         self.occ(at, Role::Ref);
                         b.expr(Expr::Name(name), at)
                     };
-                    parts.push(RecordPart::Field { name, value });
+                    parts.push(RecordPart::Field {
+                        name,
+                        value,
+                        quoted,
+                    });
                 }
                 Expr::Record(parts)
             }

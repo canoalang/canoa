@@ -172,7 +172,7 @@ A keyword belongs to one of four classes (SYN4; CD-grammar-6):
 
 1. **Reserved words** are the words that Canoa 0.1 uses. Each is lexed with its own kind (`FN_KW`) and is never a Name. `is` and `as` are reserved, unlike in TypeScript, because a line that starts with them continues the line above (section 4.3); as identifiers they would make that rule depend on the meaning of a name.
 2. **Contextual words** are lexed as `IDENT`. The parser reads a contextual word as a keyword only in its place, and then stores the token with its keyword kind (section 8.1):
-   - `from`: after the clause of an `import` and after the list of a re-export;
+   - `from`: after the clause of an `import` and after the list of a re-export; before the name of a variant in an `enum` (`from Words(text: string)`), where `from` with no word after it is a variant with that name (CD-grammar-53);
    - `of`: in the head of a `for`, after the binding;
    - `type`: at the start of an item (after its attributes, marks, visibility and `extern`) when the next token is on the same line and is an identifier, a word reserved for later or a TypeScript word (rules 3 and 4 then report that word); also after `import` when the next token is `{` or `*`, and after `export` when the next token is `{` (the TS forms `import type` and `export type`);
    - `test`: at the start of an item when the next token is a `STRING_LIT` on the same line;
@@ -679,7 +679,7 @@ ParamTarget    = Name | "_" | RecordPattern | TuplePattern ;
 
 TypeDecl       = [ Visibility ] "type" Name [ TypeParams ] [ "=" Type ] ;
 EnumDecl       = [ Visibility ] "enum" Name [ TypeParams ] [ ":" Type ] "{" L(Variant) "}" ;
-Variant        = Name [ "(" L(PayloadField) ")" ] [ "=" Expr ] ;
+Variant        = [ "from" ] Name [ "(" L(PayloadField) ")" ] [ "=" Expr ] ;
 PayloadField   = Word ":" Type ;
 ImplDecl       = "impl" Name [ TypeParams ] "{" { ImplItem } "}" ;
 ImplItem       = { Attribute } ( FnDecl | ConstDecl | IfDirective ) ;
@@ -924,7 +924,7 @@ TemplateExpr = BACKTICK { TEMPLATE_TEXT | HOLE_START Expr HOLE_END } BACKTICK ;
 ArrayExpr    = "[" L(Elem) "]" ;
 Elem         = [ "..." ] Expr ;
 RecordExpr   = "{" L(RecordField) "}" ;
-RecordField  = Word ":" Expr | Name | "..." Expr ;
+RecordField  = ( Word | STRING_LIT ) ":" Expr | Name | "..." Expr ;   (* STRING_LIT: rule 8 *)
 NewExpr      = "new" TypePath [ TypeArgs ] Args ;
 MatchExpr    = "match" "(" Expr ")" "{" { MatchArm } "}" ;
 MatchArm     = Pattern [ "if" "(" Expr ")" ] "=>" ( Block [ "," ] | Expr [ "," ] ) ;
@@ -950,7 +950,7 @@ The rules encode the precedence of section 6. The rules below add what EBNF cann
 **Array and record literals** (SYN1, TYP2, TYP5).
 
 7. `[a, b]` is one node, `ArrayExpr`. Whether it is an array or a tuple is a rule of the checker: the expected type decides, and `[a, b]` as the subject of a `match` is a tuple (SYN6, TYP5).
-8. A `{` where an operand is expected starts a record literal. `{ title }` is short for `{ title: title }` (SYN1). `...e` spreads a record. A field name is a Word other than `_` (section 3.4, rule 5). A `STRING_LIT` as a field name is the error `quoted-field`; when its text is a Word other than `_`, the fix removes the quotes (safe). A computed name `[k]: v` is the error `computed-field`: "A record has fixed fields. For keys known at run time use a `Map`."
+8. A `{` where an operand is expected starts a record literal. `{ title }` is short for `{ title: title }` (SYN1). `...e` spreads a record. A field name is a Word other than `_` (section 3.4, rule 5). A `STRING_LIT` as a field name is the error `quoted-field`; when its text is a Word other than `_`, the fix removes the quotes (safe). The parser reports it in a record type. In a record literal the parser reads the `STRING_LIT`, and the checker reports it, because an open list of variants takes such a name (`types-and-checking.md`, section 5.5; CD-grammar-53). A computed name `[k]: v` is the error `computed-field`: "A record has fixed fields. For keys known at run time use a `Map`."
 
 **Templates.**
 
@@ -1202,7 +1202,7 @@ The table gives every node kind with its children in order. In the column "Child
 | `Param` | `Mark`* `&`? `...`? (`self` \| Pattern)? `?`? (`:` Type)? (`=` Expr)? | 5.4 |
 | `TypeDecl` | Attr* Vis? `type` `IDENT` `TypeParamList`? (`=` Type)? | 5.4 |
 | `EnumDecl` | Attr* Vis? `enum` `IDENT` `TypeParamList`? (`:` Type)? `{` `Variant`,* `}` | 5.4 |
-| `Variant` | `IDENT` (`(` `PayloadField`,* `)`)? (`=` Expr)? | 5.4 |
+| `Variant` | `from`? `IDENT` (`(` `PayloadField`,* `)`)? (`=` Expr)? | 5.4 |
 | `PayloadField` | Word `:` Type | 5.4 |
 | `ImplDecl` | `impl` `IDENT` `TypeParamList`? `{` (`FnDecl` \| `ConstDecl` \| `IfDirective`)* `}` | 5.4 |
 | `ConstDecl` | Attr* Vis? `const` Pattern (`:` Type)? (`=` Expr)? | 5.4, 5.7 |
@@ -1277,7 +1277,7 @@ Body is a `Block`, or a statement with the row `ts-no-braces`. AssignOp is one t
 | `ParenExpr` | `(` Expr `)` | 5.8 |
 | `ArrayExpr` | `[` (Expr \| `SpreadExpr`),* `]` | 5.8 |
 | `RecordExpr` | `{` (`RecordField` \| `SpreadExpr`),* `}` | 5.8 |
-| `RecordField` | Word `:` Expr \| `IDENT` | 5.8 |
+| `RecordField` | (Word \| `STRING_LIT`) `:` Expr \| `IDENT` | 5.8 |
 | `SpreadExpr` | `...` Expr | 5.8 |
 | `AmpExpr` | `&` Expr | 3.11 |
 | `MatchExpr` | `match` `(` Expr `)` `{` `MatchArm`* `}` | 5.8 |
@@ -1883,3 +1883,4 @@ A row whose rule starts with "Follows from" names the decision that now fixes th
 | CD-grammar-50 | `type Name` followed on its line by `{` is the parser error `type-without-eq`, not a row of SYN14. The parser builds a `TypeDecl` with the `RecordType`, and the fix inserts `= ` (safe). | 5.4, 9.4 |
 | CD-grammar-51 | An identifier `r` or `b` followed at once by `"` is one `STRING_LIT` with the lexer error `string-prefix`. An escape in its text gives no error, and the checker gives the token the error type. As with CD-grammar-46, no legal program changes its meaning. | 3.6 |
 | CD-grammar-52 | The Name `where` after a `fn` signature on its line is the parser error `where-clause`, and `where` after the expression that follows `of` in the head of a `for` is the parser error `for-where`; neither is a row of SYN14. The parser puts `where` and the tokens after it into one `ErrorNode`, up to the first `{` (in a `fn`) or the `)` of the head (in a `for`), or up to a sync token. | 5.4, 5.7 |
+| CD-grammar-53 | `from` directly before the name of a variant is the mark of CD-types-87. The contextual word is a keyword there only when a word follows it, so `from` and `from(x: int)` are still variants with the name `from`, and no legal program changes its meaning. A `STRING_LIT` as the name of a field in a record literal is read by the parser, and the checker decides whether it is `quoted-field`. | 3.4, 5.4, 5.8 |

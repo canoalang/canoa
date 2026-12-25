@@ -27,6 +27,7 @@ mod rust_functions;
 #[cfg(test)]
 mod state;
 mod stores;
+mod taken;
 pub use stores::Lent;
 mod tests_blocks;
 
@@ -110,6 +111,11 @@ pub struct BodyTypes {
     pub narrowed_variants: FxHashMap<ExprId, u32>,
     /// Record pattern fields in written order, resolved to declaration indices.
     pub pattern_fields: FxHashMap<PatId, Vec<u32>>,
+    /// The expressions that a `from` variant takes (SYN5). `from_variants.rs` writes the variants into the HIR,
+    /// so the tables after step 3 hold none.
+    pub taken: FxHashMap<ExprId, Taken>,
+    /// The record literals that stand for a list of variants, each with its enum.
+    pub entries: FxHashMap<ExprId, DefId>,
     /// The declared match subject type, before flow narrowing of its read.
     pub match_subjects: FxHashMap<ExprId, TypeId>,
     pub locals: IdVec<LocalId, TypeId>,
@@ -126,6 +132,14 @@ pub struct BodyTypes {
     pub cfg: Cfg,
     /// The places that a call or a loop lends while other code may reach their variable.
     pub lent: Vec<Lent>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Taken {
+    pub owner: DefId,
+    pub variant: u32,
+    /// The expression is a spread, and the variant takes each element.
+    pub spread: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -180,14 +194,17 @@ pub enum EventKind {
 
 /// Step 3. Reads the HIR of its own file and the signatures; never another body, never a fact (G11).
 pub fn check(file: FileId, hir: &FileHir, signatures: &Signatures, configs: &Configs) -> FileTypes {
-    match crate::adapters::adapted(file, hir, signatures) {
-        Some(adapted) => {
-            let mut types = check_hir(file, &adapted, signatures, configs);
-            types.adapted = Some(Arc::new(adapted));
-            types
-        }
-        None => check_hir(file, hir, signatures, configs),
+    let mut adapted = crate::adapters::adapted(file, hir, signatures);
+    let hir = adapted.as_ref().unwrap_or(hir);
+    let mut types = check_hir(file, hir, signatures, configs);
+    let failed =
+        (types.diagnostics.iter()).any(|error| error.severity == canoa_base::Severity::Error);
+    if !failed && let Some(hir) = crate::from_variants::written(hir, signatures, &types.bodies) {
+        types = check_hir(file, &hir, signatures, configs);
+        adapted = Some(hir);
     }
+    types.adapted = adapted.map(Arc::new);
+    types
 }
 
 fn check_hir(file: FileId, hir: &FileHir, signatures: &Signatures, configs: &Configs) -> FileTypes {
@@ -278,6 +295,8 @@ use canoa_base::{FxHashMap, Idx, Span, Symbol};
 struct Table {
     values: IdVec<TypeId, TypeData>,
     ids: FxHashMap<TypeData, TypeId>,
+    /// The marked variants of each enum that a value met.
+    marks: FxHashMap<TypeId, Option<std::rc::Rc<[taken::Mark]>>>,
 }
 /// A type as a declaration writes it.
 pub(crate) fn type_text(ty: &Ty, parameters: &[crate::TypeParamTy], sigs: &Signatures) -> String {
@@ -1209,6 +1228,8 @@ fn empty_body(body: &Body, error: TypeId) -> BodyTypes {
         variant_tests: FxHashMap::default(),
         narrowed_variants: FxHashMap::default(),
         pattern_fields: FxHashMap::default(),
+        taken: FxHashMap::default(),
+        entries: FxHashMap::default(),
         locals: IdVec::filled(body.locals.len(), error),
         lambda_values: canoa_base::FxHashSet::default(),
         shared: canoa_base::FxHashSet::default(),
@@ -1694,6 +1715,8 @@ struct BodyCheck<'a, 'b> {
     lambda_returns: FxHashMap<ExprId, Vec<(ExprId, bool)>>,
     regex_callees: canoa_base::FxHashSet<ExprId>,
     plain_stores: canoa_base::FxHashSet<ExprId>,
+    /// The operands of `...` where a list is expected.
+    spreads: canoa_base::FxHashSet<ExprId>,
     discarded: canoa_base::FxHashSet<ExprId>,
     result: TypeId,
     written_result: bool,
@@ -1812,6 +1835,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             lambda: None,
             lambda_returns: FxHashMap::default(),
             regex_callees: regex::call_callees(hir, body, spans),
+            spreads: Default::default(),
             plain_stores: body
                 .stmts
                 .iter()
@@ -2122,7 +2146,11 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         let span = self.spans.exprs[id];
         self.out.chains[id] = None;
         let expr = self.body.exprs[id].clone();
-        let wanted = expected;
+        let taken::Context {
+            expected,
+            wanted,
+            made,
+        } = self.context(id, expected);
         // A choice of functions has its own type; the call drops the arguments that it does not take.
         let chosen = self.chosen_callback(id);
         if chosen {
@@ -2178,7 +2206,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             Expr::Lit(lit) => self.literal(lit, id, expected),
             Expr::Name(name) => self.lookup(name, id, expected),
             Expr::Variant(name) => self.contextual_variant(name, id, expected),
-            Expr::Record(parts) if self.foreign_place(expected) => self.foreign_object(&parts),
+            Expr::Record(parts) if self.foreign_place(expected) => self.foreign_object(id, &parts),
             Expr::Array(parts) if self.foreign_place(expected) => self.foreign_array(&parts),
             Expr::New {
                 class,
@@ -2186,7 +2214,10 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 args,
             } => self.new_type(id, class, &args, &type_args),
             Expr::As { value, ty } => self.as_type(id, value, ty),
-            Expr::Record(parts) => self.record(parts, id, expected),
+            Expr::Record(parts) => match self.entry_enum(expected) {
+                Some((list, def)) => self.entries(&parts, id, list, def),
+                None => self.record(parts, id, expected),
+            },
             Expr::Array(parts) => self.collection_literal(parts, id, expected),
             Expr::Lambda {
                 params,
@@ -2565,6 +2596,10 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         } else {
             ty
         };
+        let result = match made {
+            Some(made) if !matches!(self.table.values[result], TypeData::Error) => made,
+            _ => result,
+        };
         self.out.exprs[id] = result;
         self.typing.results[id.index()] = Some(result);
         result
@@ -2730,6 +2765,13 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         if let Some(found) = self.foreign_coercion(id, ty, want) {
             return found;
         }
+        if let Some(found) = self.taken_value(id, ty, want) {
+            return found;
+        }
+        self.convert(id, ty, want)
+    }
+    /// The conversions of a Canoa value but the one to an enum, which never follows itself (types 5.1).
+    fn convert(&mut self, id: ExprId, ty: TypeId, want: TypeId) -> TypeId {
         let span = self.spans.exprs[id];
         if !self.table.fits(ty, want) && !self.shorter_function_value(ty, want) {
             // The result of a callback can be open until the callback itself gives it.
@@ -3482,7 +3524,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                     let fields: Option<Vec<_>> = parts
                         .iter()
                         .map(|part| {
-                            let crate::RecordPart::Field { name, value } = part else {
+                            let crate::RecordPart::Field { name, value, .. } = part else {
                                 return None;
                             };
                             let value = self.spans.exprs[*value];
@@ -3563,6 +3605,11 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         }
     }
 
+    fn field_span(&self, record: ExprId, value: ExprId) -> Span {
+        let spans = &self.spans.exprs;
+        crate::hir::field_span(&self.hir.index.occurrences, spans[record], spans[value])
+    }
+
     fn record(
         &mut self,
         parts: Vec<crate::RecordPart>,
@@ -3625,21 +3672,16 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         let mut inferred = Vec::new();
         for part in parts {
             match part {
-                RecordPart::Field { name, value } => {
+                RecordPart::Field {
+                    name,
+                    value,
+                    quoted,
+                } => {
                     let name = self.name(name).to_string();
-                    let occurrences = &self.hir.index.occurrences;
-                    let at = occurrences
-                        .partition_point(|occ| occ.span.start < self.spans.exprs[value].start);
-                    let shorthand = occurrences.get(at).filter(|occ| {
-                        occ.role == crate::Role::Member && occ.span == self.spans.exprs[value]
-                    });
-                    let span = shorthand
-                        .or_else(|| at.checked_sub(1).and_then(|at| occurrences.get(at)))
-                        .filter(|occ| {
-                            occ.role == crate::Role::Member
-                                && self.spans.exprs[id].start <= occ.span.start
-                        })
-                        .map_or(self.spans.exprs[value], |occ| occ.span);
+                    let span = self.field_span(id, value);
+                    if quoted {
+                        self.quoted_field(span, &name);
+                    }
                     if !written.insert(name.clone()) {
                         self.error(
                             "duplicate-field",
@@ -6176,6 +6218,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                                 "A rest spread must be the last argument.",
                             );
                         }
+                        self.spreads.insert(*v);
                         // An unknown element type hides the error that the inference found in the spread.
                         if !checked_arguments.contains_key(v)
                             || !rest_array.is_some_and(|array| self.holds_error(array))

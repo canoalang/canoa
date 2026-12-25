@@ -691,7 +691,7 @@ The errors of the parser (`grammar.md`, section 11.2):
 | CN1131 | `misplaced-declaration` | error | 1 | grammar 5.7 |
 | CN1132 | `for-where` | error | 1 | grammar 5.7 |
 | CN1133 | `paren-list` | error | 1 | grammar 5.8 |
-| CN1134 | `quoted-field` | error | 1 | grammar 5.8 |
+| CN1134 | `quoted-field` | error | 1, 3 | grammar 5.8; types 5.5 |
 | CN1135 | `computed-field` | error | 1 | grammar 5.8 |
 | CN1136 | `lambda-place` | error | 1 | grammar 5.8 |
 | CN1137 | `exit-place` | error | 1 | grammar 5.8 |
@@ -822,6 +822,8 @@ Types, literals, implicit conversions, numbers and strings:
 | CN2131 | `always-traps` | warning | 3 | here 7.2 |
 | CN2132 | `growing-type-arguments` | error | 2, 3 | types 4.4, 10.1 (CD-types-80) |
 | CN2133 | `inline-record-default` | error | 1 | types 4.4 (CD-types-22) |
+| CN2134 | `from-variant` | error | 2 | types 5.4, 5.5 (CD-types-87) |
+| CN2135 | `variant-ambiguous` | error | 3 | types 5.4 (CD-types-87) |
 
 Modules, files, imports, exports, visibility and the entry module:
 
@@ -1219,7 +1221,7 @@ A reader who starts from a decision finds its diagnostics here.
 | Area | Codes |
 | --- | --- |
 | syntax errors and the nesting limit (SYN, TOOL6) | CN1001 to CN1141 (`nesting-too-deep` is CN1140) |
-| names and types (TYP, MOD5) | CN2001 to CN2130, CN2133, CN2301 to CN2343 |
+| names and types (TYP, MOD5) | CN2001 to CN2130, CN2133 to CN2135, CN2301 to CN2343 |
 | narrowing (TYP9) | CN2401, CN2402, CN2316, CN2320, CN2121 |
 | `match` (SYN6, TYP10) | CN2403 to CN2409 |
 | generics and capabilities (TYP7, TYP13) | CN2101, CN2102, CN2111, CN2112, CN2132, CN2306, CN2308, CN2501, CN2502, CN2504, CN2505 |

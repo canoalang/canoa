@@ -7910,7 +7910,7 @@ impl<'a, 'b> Function<'a, 'b> {
         let mut fields = Vec::new();
         for (part_index, part) in parts.into_iter().enumerate() {
             match part {
-                h::RecordPart::Field { name, value } => {
+                h::RecordPart::Field { name, value, .. } => {
                     let index = ids[self.ctx.hir.names.name(name)];
                     let value = self.expr(value, out, true);
                     let value = self.field_value(value, out);

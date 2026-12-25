@@ -143,7 +143,9 @@ fn first_word(parse: &Parse, id: NodeId) -> Option<u32> {
     let marks = marks(parse, id);
     tokens_of(parse, id).find(|token| {
         let kind = parse.tokens.kind(*token);
-        !is_trivia(kind) && kind != K::AttributeText && !marks.iter().any(|m| m.contains(token))
+        !is_trivia(kind)
+            && !matches!(kind, K::AttributeText | K::FromKw)
+            && !marks.iter().any(|m| m.contains(token))
     })
 }
 /// The doc comment of the node of a declaration, a field or a variant (`grammar.md`, section 2.4, rule 6):

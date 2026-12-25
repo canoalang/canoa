@@ -1495,9 +1495,6 @@ fn arguments_arrays_and_records() {
                     LiteralExpr `3`
                   `}`
             paren-list 122..123: Parentheses hold one expression. A tuple is written `[a, b]`.
-            quoted-field 139..146: A field name is a name, not a string.
-              safe fix Remove the quotes: 139..146 "title"
-            quoted-field 151..163: A field name is a name, not a string.
             computed-field 168..169: A record has fixed fields. For keys known at run time use a `Map`.
             underscore-place 176..177: `_` stands in a pattern, and before `=` to drop a value.
         "#]],

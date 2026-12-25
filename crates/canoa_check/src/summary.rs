@@ -149,6 +149,7 @@ pub struct FieldText {
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct VariantText {
     pub name: Box<str>,
+    pub from: bool,
     pub fields: Vec<FieldText>,
     pub raw: Option<Lit>,
 }

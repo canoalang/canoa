@@ -7,6 +7,8 @@ mod items;
 mod ts_fixes;
 mod types;
 
+pub use types::is_plain_word;
+
 #[cfg(test)]
 mod tests;
 

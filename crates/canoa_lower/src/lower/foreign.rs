@@ -134,7 +134,9 @@ impl Function<'_, '_> {
                 let (names, parts) = parts
                     .iter()
                     .map(|part| match part {
-                        h::RecordPart::Field { name: field, value } => (Some(name(*field)), *value),
+                        h::RecordPart::Field {
+                            name: field, value, ..
+                        } => (Some(name(*field)), *value),
                         h::RecordPart::Spread(value) => (None, *value),
                         h::RecordPart::Shorthand(_) => {
                             unreachable!("the HIR builder gives a shorthand its name expression")

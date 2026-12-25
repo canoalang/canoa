@@ -87,6 +87,8 @@ A variant is written `Shape.Circle(2.0)` anywhere, or `.Circle(2.0)` wherever th
 - A bare `Circle(2.0)` is an error with the fix.
 - `?.` is always optional access: `cond ? .A : .B` takes the space.
 
+**The mark `from`:** a variant with the mark takes a value without its name: with `enum Text { from Words(text: string), from Number(n: float) }`, `"a"` where a `Text` is expected is `.Words("a")` (TYP8; CD-types-87). A record literal where a list of an enum is expected lists its variants: `{ id: "a" }` is `[.id("a")]` (CD-types-88). In every other place the variant is written.
+
 **Raw values:** `enum Align: string { Left = "left", Right = "right" }` (`string` or `int`; every variant has a value; no two are equal).
 
 - `Align.from(raw)` gives `Align?`.

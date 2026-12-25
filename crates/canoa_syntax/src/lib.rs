@@ -10,5 +10,6 @@ mod view;
 
 pub use diag::THIS_FILE;
 pub use kind::{KEYWORDS, OPERATORS, SyntaxKind, WordClass};
+pub use parser::is_plain_word;
 pub use tree::{ChildrenRev, MAX_DEPTH, Node, NodeId, Parse, Tokens, Tree, lex, parse};
 pub use view::*;

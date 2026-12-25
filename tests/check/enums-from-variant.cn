@@ -1,0 +1,57 @@
+//! A value takes the variant with the mark `from` that its kind shows (types, section 5.4).
+type Todo = { title: string }
+enum Text { from Words(text: string?), from Number(n: float) }
+enum Child { from Words(text: string?), from Number(n: float), from Live(text: () => Text), from Tags(tags: string[]), Same(text: string) }
+enum Twice { from A(value: string), from B(value: string?) } //~ from-variant
+enum Two { from Pair(one: int, two: int), from None } //~ from-variant from-variant
+enum Named: string { from One = "one" } //~ from-variant
+enum Pick<T> { from Fixed(value: T), from Live(value: () => T) }
+enum Plain { Words(text: string) }
+enum Rule { from Limit(n: float), from Not(rule: Rule) }
+enum Chain<T> { from Link(rest: Chain<T>), End(value: T) }
+enum Opt<T> { from Some(value: T), None }
+enum Deep { from Held(value: Opt<Opt<int>>), Nothing }
+enum Item { from Click(run: (x: int, y: int) => void), from Name(name: string) }
+
+fn draw(...children: Child[]) { _ = children }
+fn pick(value: Pick<() => int>) { _ = value }
+fn plain(value: Plain) { _ = value }
+fn use(item: Item) { _ = item }
+fn rule(value: Rule) { _ = value }
+fn chain(value: Chain<int>) { _ = value }
+fn deep(value: Deep) { _ = value }
+fn stop() {}
+fn count(): int { return 1 }
+fn name(): string { return "x" }
+
+export fn main() {
+  const todo: Todo = { title: "a" }
+  const words = ["a", "b"]
+  draw("a", 1, 1.5, null, `${1}`, () => "b", () => 2, ["c"], words, words.first(), todo.title, .Same("d"))
+  draw(...words, ...words) //~ spread-argument
+  draw(...words.map((word) => word == "a" ? 1 : word))
+  draw(todo) //~ type-mismatch
+  draw(true) //~ type-mismatch
+  draw({ title: "a" }) //~ type-mismatch
+  draw(name) //~ type-mismatch
+  draw(() => todo) //~ type-mismatch
+  draw(() => name())
+  pick(() => 3) //~ variant-ambiguous
+  pick(.Fixed(() => 3))
+  plain("a") //~ type-mismatch
+  const none: () => void = stop
+  use(stop)
+  use(none)
+  use(name) //~ type-mismatch
+  const all: Child[] = words //~ type-mismatch
+  _ = all
+  const rules: Rule[] = [1, .Not(1)]
+  rule(rules.at(0)) //~ type-mismatch
+  const last: Chain<string> = .End("a")
+  chain(last) //~ type-mismatch
+  chain(.End("a")) //~ type-mismatch
+  const one: Opt<int> = 1
+  deep(one) //~ type-mismatch
+  draw(count) //~ type-mismatch
+  use(count) //~ type-mismatch
+}

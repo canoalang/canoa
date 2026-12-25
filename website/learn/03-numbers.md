@@ -53,8 +53,8 @@ export fn main() {
 
 `2.0` prints as `2`: the text of a `float` with no fraction has no `.0`.
 
-An `int` becomes a `float` where a `float` is expected. No other conversion happens on its
-own.
+An `int` becomes a `float` where a `float` is expected. No other number and no text
+converts by itself.
 
 <!-- test: run -->
 ```canoa

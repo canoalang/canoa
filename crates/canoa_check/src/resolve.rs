@@ -548,6 +548,8 @@ pub struct FieldTy {
 #[derive(Clone, PartialEq, Debug)]
 pub struct VariantTy {
     pub name: Box<str>,
+    /// The mark `from`: the variant takes its value without its name (SYN5).
+    pub from: bool,
     pub fields: Vec<FieldTy>,
     pub raw: Option<Lit>,
 }
@@ -990,6 +992,7 @@ pub fn resolve(files: &[ResolveInput<'_>], configs: &Configs) -> Signatures {
     visibility::swift_names(files, configs, &mut sigs);
     visibility::rust_names(files, configs, &mut sigs);
     mark_indirect(&mut sigs, &order);
+    crate::from_variants::validate(files, &mut sigs);
     configurations::choices(configs, choices, &mut sigs);
     sigs
 }
@@ -2646,6 +2649,7 @@ impl Types<'_> {
                         }
                         VariantTy {
                             name: variant.name.clone(),
+                            from: variant.from,
                             fields: self.field_types(
                                 def,
                                 &variant.fields,

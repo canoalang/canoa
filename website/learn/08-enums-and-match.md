@@ -21,6 +21,8 @@ uses an enum.
 - [Raw values](#raw-values)
 - [Enums that contain themselves](#enums-that-contain-themselves)
 - [Generic enums](#generic-enums)
+- [Values that become a variant](#values-that-become-a-variant)
+- [A record literal that lists variants](#a-record-literal-that-lists-variants)
 - [State machines](#state-machines)
 - [Make wrong states impossible](#make-wrong-states-impossible)
 - [Exercises](#exercises)
@@ -504,6 +506,78 @@ loading...
 loaded [1, 2]
 failed: offline
 ```
+
+## Values that become a variant
+
+Some functions take many arguments of different kinds, as the parts of a page or of a log line.
+Write `from` before a variant, and a value of its kind becomes that variant without the name:
+
+<!-- test: run -->
+```canoa
+enum Part {
+  from Words(text: string),
+  from Number(value: float),
+  from Late(read: () => string),
+  Secret(text: string),
+}
+
+fn text(part: Part): string {
+  return match (part) {
+    .Words(text) => text,
+    .Number(value) => `${value}`,
+    .Late(read) => read(),
+    .Secret(_) => "***",
+  }
+}
+
+fn log(...parts: Part[]) {
+  print(parts.map((part) => text(part)).join(" "))
+}
+
+export fn main() {
+  const name = "Ada"
+  log("user", name, 3, () => name.toUpperCase(), .Secret("key"))
+}
+```
+
+```text
+user Ada 3 ADA ***
+```
+
+`"user"` is `.Words("user")`, and the lambda is `.Late(...)`. `Secret` has no mark, so its name is
+always written. The kind of the value gives the variant, so two marked variants of an enum cannot
+take the same kind: a second `from Tag(name: string)` is an error at the enum. An operator converts nothing:
+write `part == .Words("user")`, because `part == "user"` is an error.
+
+## A record literal that lists variants
+
+When a list of an enum is expected, a record literal gives the list. Each entry names a variant:
+
+<!-- test: run -->
+```canoa
+enum Option { retries(count: int), timeout(ms: int), from Header(name: string, value: string) }
+
+fn connect(options: Option[]) {
+  for (const option of options) {
+    print(option)
+  }
+}
+
+export fn main() {
+  connect({ timeout: 500, "x-key": "abc" })
+  connect([.timeout(500), .Header("x-key", "abc")])
+}
+```
+
+```text
+timeout(500)
+Header("x-key", "abc")
+timeout(500)
+Header("x-key", "abc")
+```
+
+Only the options that you write exist, in the order in which you write them. A quoted name goes to
+the variant with the mark `from` that takes a name and a value.
 
 ## State machines
 

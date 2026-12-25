@@ -147,6 +147,8 @@ pub struct Field {
 #[derive(Clone, Debug)]
 pub struct Variant {
     pub name: Symbol,
+    /// The mark `from`: the variant takes its value without its name (SYN5).
+    pub from: bool,
     pub fields: Vec<Field>,
     pub raw: Option<Lit>,
 }
@@ -350,7 +352,12 @@ pub enum Arg {
 
 #[derive(Clone, Debug)]
 pub enum RecordPart {
-    Field { name: Symbol, value: ExprId },
+    /// `quoted`: the name is a string, `"data-id": 3`.
+    Field {
+        name: Symbol,
+        value: ExprId,
+        quoted: bool,
+    },
     Shorthand(Symbol),
     Spread(ExprId),
 }
@@ -528,6 +535,18 @@ pub struct BodySpans {
     pub locals: IdVec<LocalId, Span>,
     /// The actual declaration token for a local binding; parameters and loop variables have none.
     pub local_keywords: IdVec<LocalId, Option<Span>>,
+}
+
+/// The place of the name of a field in a record literal: before its value, or the value itself in a shorthand.
+pub(crate) fn field_span(occurrences: &[Occurrence], record: Span, value: Span) -> Span {
+    let at = occurrences.partition_point(|occ| occ.span.start < value.start);
+    let shorthand = occurrences
+        .get(at)
+        .filter(|occ| occ.role == Role::Member && occ.span == value);
+    shorthand
+        .or_else(|| at.checked_sub(1).and_then(|at| occurrences.get(at)))
+        .filter(|occ| occ.role == Role::Member && record.start <= occ.span.start)
+        .map_or(value, |occ| occ.span)
 }
 
 #[derive(Clone, Debug)]

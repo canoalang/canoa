@@ -264,7 +264,7 @@ Each feature is a function of `canoa_ide` on one snapshot (`architecture.md`, se
 4. The value of an assignment `p = e`: the type of `p`.
 5. An operand of `==` or `!=`: the type of the other operand.
 6. A pattern of a `match` arm: the type of the matched value. The right side of `is`: the type of its left operand.
-7. A field of a record literal: the type of that field of the record type of the literal.
+7. A field of a record literal: the type of that field of the record type of the literal. An entry of a record literal that lists variants (`../language/types-and-checking.md`, section 5.5): the type of the payload field that takes the value.
 8. A default value of a parameter or a field: the type of the parameter or the field.
 9. An element of an array literal whose type is `T[]`: `T`.
 

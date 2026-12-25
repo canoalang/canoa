@@ -414,7 +414,8 @@ export enum Tree<T> { Leaf(value: T), Node(left: Tree<T>, right: Tree<T>) }
 3. A raw-value enum (SYN5) writes `: string` or `: int` after its name. Every variant has a raw value; the raw value is a string literal with no hole, or an `int` literal with an optional `-`; no two raw values are equal; the variants have no payload; the enum has no type parameter. Each violation is the error `raw-value-enum`. (CD-types-23) Its members are `E.from(raw)` of type `E?`, `e.raw` of the raw type, and `E.all` of type `E[]` in declaration order (SYN5).
 4. A variant with a payload is built with one argument for each payload field, by position: `Shape.Circle(2.0)`, `.Rect(1.0, 2.0)`. A variant without a payload is written without parentheses: `Shape.Empty`, `.Empty`. A wrong number of arguments, `()` after a variant without a payload, and a variant with a payload written without arguments are the error `variant-args`. The one exception is a payload field of type `void` (section 4.11).
 5. Payload fields are read by name after narrowing to one variant (section 3.7) and can change in place on a place that can change (TYP3; section 7).
-6. Enums can be generic. `Result<T, E>` is the prelude enum `{ Ok(value: T), Err(error: E) }` (TYP3).
+6. A variant with the mark `from` takes a value without its name: `from Words(text: string)`. Section 5.4 gives the conversion and the errors of the mark. (CD-types-87)
+7. Enums can be generic. `Result<T, E>` is the prelude enum `{ Ok(value: T), Err(error: E) }` (TYP3).
 
 ### 4.6 Optional
 
@@ -589,8 +590,9 @@ Where a value of type `A` is found and a type `B` is expected, the checker conve
 | 4 | a named generic function | a function type, by instantiation (section 10.6) | TYP13 |
 | 5 | a foreign value | a Canoa type, where section 4.10, point 4 allows it | FFI5a |
 | 6 | an error value whose type is `Display` | the prelude `Error`, only in `try` (`execution.md`, section 6.1) | ERR1 |
+| 7 | a value of a kind that a variant with the mark `from` takes | the enum of that variant (section 5.4) | SYN5, TYP8 |
 
-Rule 2 can follow rule 1, 3 or 4. Rule 3 can follow rule 4: `xs.forEach(show)` with `fn show<T extends Display>(x: T)` is legal, because section 10.6 pairs only the parameters of the generic function (section 6.4, step 4). No other two rules chain (TYP8). So an `int` where a `float?` is expected becomes a `float`, then a `float?`; and a function value with one parameter where `((a: int, b: int) => bool)?` is expected gets the second parameter, then becomes an optional. Rule 5 converts a foreign value to the expected Canoa type in one step, also to an optional type (`interop.md`, section 6.4). Rule 6 applies only to the operand of `try`. Rule 1 also applies to the receiver of a `float` method (section 3.7) and to an operand of an operator whose other operand is a `float` (section 6.6). The literals `null` and number literals are not converted: they take a type (section 5.2).
+Rule 2 can follow rule 1, 3 or 4. Rule 3 can follow rule 4: `xs.forEach(show)` with `fn show<T extends Display>(x: T)` is legal, because section 10.6 pairs only the parameters of the generic function (section 6.4, step 4). No other two rules chain (TYP8). So an `int` where a `float?` is expected becomes a `float`, then a `float?`; and a function value with one parameter where `((a: int, b: int) => bool)?` is expected gets the second parameter, then becomes an optional. Rule 5 converts a foreign value to the expected Canoa type in one step, also to an optional type (`interop.md`, section 6.4). Rule 6 applies only to the operand of `try`. Rule 7 applies the other rules to the payload field, makes the variant, and can be followed by rule 2; it never follows another rule 7, so a value goes into one enum and not into an enum inside an enum. It converts no operand of an operator (section 6.6). Rule 1 also applies to the receiver of a `float` method (section 3.7) and to an operand of an operator whose other operand is a `float` (section 6.6). The literals `null` and number literals are not converted: they take a type (section 5.2).
 
 Rule 3 reads only the found type and the expected type, never the form of the expression: a local, a parameter, a field, an element, a call, `x!`, and each branch of `? :`, `match` and the right operand of `??` with an expected type can be the value. A value of an optional type `F?` is not a function value, so `F?` does not fit `G?` where `G` has more parameters: test it first (`if (f != null)`), or write a lambda. (CD-types-84)
 
@@ -603,7 +605,7 @@ No other conversion exists (TYP8). In particular:
 - no conversion between `char` and `string` (SYN10), and no number to `string` (SYN8);
 - no value to `bool` (SYN17);
 - no inline record to a named record, and no reorder of fields (TYP2, TYP8);
-- no value to an enum variant or to a raw-value enum (SYN5, TYP8).
+- no value to a raw-value enum, and no value to an enum without the mark `from` of rule 7 (SYN5, TYP8).
 
 Where `A` does not fit `B`, the error is `type-mismatch`, or one of these errors with its own message and fix:
 
@@ -666,6 +668,56 @@ The **join** gives one type to several expressions that must have one type. The 
 8. Check each context form against `J`. The result is `J`. Each standalone form converts to `J` (section 5.1).
 
 When the join fails, the error is `branch-types` ("The branches give `int` and `string`"), except for an array literal, which is a tuple then (section 6.7). The trial of step 7 makes this choice before any diagnostic: `[1, "a"]` is the tuple `[int, string]` with no error, and `c ? "a" : null` is a `string?`.
+
+### 5.4 A value takes a variant with the mark `from`
+
+```canoa
+enum Text { from Words(text: string?), from Number(n: float) }
+enum Child {
+  from Part(view: View),
+  from Words(text: string?),
+  from Number(n: float),
+  from Live(text: () => Text),
+  Comment(text: string),
+}
+fn page(name: string, done: bool, rows: View[]): View {
+  return div("Total: ", 3, () => name, span("y"), done ? "yes" : null, .Comment("c"), ...rows)
+}
+```
+
+Here `div` is a `fn div(...children: Child[]): View`, and `View` is a foreign type or an enum.
+
+The mark stands in the declaration of the enum. Where the enum is expected (section 6.2), a value takes the marked variant of its **kind**, and the checker writes the variant: `"Total: "` is `.Words("Total: ")`, `() => name` is `.Live(() => .Words(name))`, and `...rows` with `rows: View[]` is `...rows.map((x) => .Part(x))`. A variant without the mark, here `Comment`, is always written.
+
+1. **The kinds** are: `null`; `bool`; number (`int`, `float` and the fixed-width types are one kind); `char`; `string`; `Bytes`; function (all function types are one kind); record (all record types, named and inline, are one kind); list (arrays and tuples); `Map`; `Set`; each enum; each foreign type. A payload field of the type `T?` takes the kinds of `T` and `null`. A field of the type `E[]`, where `E` is an enum, takes lists and records (section 5.5). A type parameter has no kind.
+2. **The declaration.** A marked variant has one payload field, or the form of section 5.5, point 4. No two marked variants of an enum take one kind. An enum with raw values has no mark. Each violation is the error `from-variant`, at the variant. So the kind of a value alone gives the variant. A new marked variant takes only values that were errors before, and it never changes the variant of a value in a program that compiled. In a generic enum it can make a value an error (point 6), and it never changes one in silence.
+3. **The expression.** The form of a literal, a template, a lambda, `[...]`, `{...}`, `Map()` and `Set()` shows its kind. The payload field of the variant of that kind is then its expected type: the parameters and the result of a lambda come from the field, and an error inside the lambda is reported inside it. `.V` and `.V(...)` belong to the enum itself. The branches of `? :` and the arms of a `match` are each checked against the enum. Every other expression is checked with no expected type, and the kind of its type gives the variant. Its value then fits the payload field by section 5.1, or it is an error. An expression is checked one time, and no step tries a variant.
+4. A spread `...xs` where `E[]` is expected, and `xs` is a `T[]` with another `T`: each element takes the variant of the kind of `T`. An array literal, and a method call with a lambda such as `xs.map((x) => ...)`, see the expected type `E[]` instead, so the lambda can give values of more than one kind. Without the spread, `T[]` does not fit `E[]` (no conversion inside a type).
+5. The literal `null` where `E?` is expected is `null`, also when a variant of `E` takes `null`.
+6. **No variant** takes the value: the error `type-mismatch`, which lists the types that the enum takes: "`Child` takes `View`, `string?`, `float` or `() => Text`, found `Todo`." No conversion exists inside a function type, so a function without parameters whose result needs one is an error, and the error shows the lambda when the lambda is right: "Expected `() => Text`, found `() => string`. Write a lambda: `() => name()`." **More than one** variant: only a generic enum can have this, when a type argument gives a second variant the same kind, as `Value<() => int>` does with `enum Value<T> { from Fixed(value: T), from Live(value: () => T) }`. It is the error `variant-ambiguous`, and the program writes the variant.
+7. Inference does not look through the conversion: a type parameter that only the payload of a marked variant names is found from the other arguments or is written.
+
+Lowering, the facts and the targets see the written variant, so the conversion is one constructor on every target, and it runs no code of the user. (CD-types-87)
+
+### 5.5 A record literal that lists variants
+
+```canoa
+enum Css { color(value: string), padding(value: string), hover(style: Css[]) }
+enum Attribute { id(value: string), onClick(run: () => void), style(style: Css[]), from Named(name: string, value: string) }
+
+const attributes: Attribute[] = {
+  id: "a",
+  onClick: () => {},
+  "data-id": "7",
+  style: { color: "red", hover: { color: "blue" } },
+}
+```
+
+1. A record literal where `E[]` is expected, and `E` is an enum, is the list of its entries in the written order. The entry `name: e` is `.name(e)`, and `name` alone is `.name(name)`. The literal above is `[.id("a"), .onClick(() => {}), .Named("data-id", "7"), .style([.color("red"), .hover([.color("blue")])])]`. So a type with many names, of which a value gives a few, costs only what is given.
+2. Each entry names a variant of `E` with one payload field, and its value is checked against that field. An unknown name is the error `unknown-variant`, which names the nearest variant: "`Attribute` has no variant `onclick`. Did you mean `onClick`?" With no near name, and with the variant of point 4, it shows the quoted name. A variant with no payload field or with more than one is the error `variant-args`.
+3. A name is written one time (`duplicate-field`), and there is no spread (`spread-not-record`): a list is joined as a list, `[...base, .id("a")]`.
+4. An entry with a quoted name, `"data-id": e`, is the marked variant with two payload fields, of which the first is a `string`: `.Named("data-id", e)`. An enum has at most one such variant (`from-variant`). Without one, the entry is the error `quoted-field`, and so is a quoted name that is the name of a variant, because that entry has its own type.
+5. The rule needs no mark on the other variants, because their names are written. (CD-types-88)
 
 ## 6. Inference
 
@@ -801,6 +853,7 @@ Step 4 types each argument one time, and step 8 does not type it again: a check 
 2. When one operand is a context form, type the other first, with type `A`. Then type the context form with the expected type `A`: `x == .Empty` works when `x` is a `Shape?` (section 3.8). A number literal with `.` or an exponent whose other operand is an `int` takes `float` instead, and rule 1 of section 5.1 converts the `int` operand: `n + 0.5` is a `float`. (CD-types-73) A number literal whose other operand has a type `A` that is not a number type, not the optional of a number type and not `{error}` is typed with no expected type. It takes its own type by section 5.2, point 4, and the operator checks the pair. So `"Total: " + 5` is `string-plus`, and `f + 1` with a foreign `f` is `foreign-needs-type` (section 4.10, point 6). When `prio` has an `int` raw-value enum type, `prio + 1`, `prio < 2` and `prio == 1.5` are `operator-types`. The one exception is an `int` literal, with or without a unary `-`, that is an operand of `==` or `!=` whose other operand has a raw-value enum type or its optional. The paragraph "Equality" checks it against that enum type (R5-009). An operand `null` of `==` or `!=` does not follow this rule: it makes the test of `null` of the paragraph "Equality" below.
 3. When both are context forms, number literals take the types of section 5.2, point 4. The expected type of the whole operation does not reach them: `200 + 100` is an `int`, so `const x: u8 = 200 + 100` is an error. Any other pair is the error of its form (`null == null` is `null-no-type`, `.A == .B` is `variant-no-type`).
 4. The count of a shift is typed alone, with no expected type: a literal count is an `int` (NUM3).
+5. An operand takes no variant with the mark `from` (rule 7 of section 5.1): with `t: Text` of section 5.4, `t == "a"` is the error `operator-types`, and `t == .Words("a")` compares. Only a context form that is not a number literal takes one, because step 2 gives it the type `A`: `t == Map()`, where a variant of `A` takes a `Map`.
 
 **Arithmetic** (`+`, `-`, `*`, `/`, `%`, `**`; NUM1 to NUM3, SYN8):
 
@@ -853,6 +906,7 @@ Unary `-` takes a number type and keeps it; `-2 ** 2` and `-x ** 2` are the row 
 
 **A record literal** `{ entries }` has entries `name: e`, `name` (short for `name: name`, SYN1) and `...s`. Let `D` be the expected type without its outer `?`.
 
+0. **`D` is an array of an enum**: section 5.5. A quoted name in every other record literal is the error `quoted-field`.
 1. **`D` is a record type** (named or inline):
    1. Each written field is a field of `D` (else `unknown-field`), written one time (else `duplicate-field`).
    2. Each spread `...s` has a record type `S` (else `spread-not-record`). It gives each field of `D` that `S` has, by name; the field type of `S` must fit the field type of `D`. The fields of `S` that `D` lacks are not copied: this is the explicit conversion between two records. (TYP2)
@@ -1737,6 +1791,8 @@ The codes of these diagnostics are in `diagnostics.md`. The column "Step" names 
 | `nested-optional` | 2, 3 | "`<type>` is already optional, and an optional holds one `null`." | remove one `?`; safe, and none when the type does not end with `?`, as an alias or `(int?)` | 4.2, 4.4, 4.6 |
 | `growing-type-arguments` | 2, 3 | For a type: "`<name>` contains itself with larger type arguments each time, so the list of its types has no end. Use its type parameters as they are." For a function: "This call comes back to its function with larger type arguments each time, so the list of its types has no end. Pass the type parameters as they are." | — | 4.4, 10.1 |
 | `inline-record-default` | 1 | "An inline record type has no default values. Declare a named record: `type Name = { ... }`." | — | 4.4 |
+| `from-variant` | 2 | "`<A>` and `<B>` both take `<kind>`. Remove one `from`; its variant is then written.", "`from <A>` takes one value, so it has one payload field, or a name of type `string` and a value.", "`from <A>` takes no value that a program can write.", "`<A>` and `<B>` both take the entries with a quoted name." or "An enum with raw values has no `from` variant." | — | 5.4, 5.5 |
+| `variant-ambiguous` | 3 | "`.<A>` and `.<B>` of `<enum>` both take this value. Write the variant." | — | 5.4 |
 | `tuple-size` | 2, 3 | "A tuple has two to six elements; this one has `<n>`." | for more than six, a record; for one, an array | 4.2, 6.7 |
 | `function-type-names` | 2, 3 | "A function type names its parameters: `(x: int) => int`." | add the names | 4.2 |
 | `field-order` | 3 | "The fields are in another order. Write `<type>`." | reorder the fields | 4.3 |
@@ -1961,4 +2017,6 @@ These rules are chapter decisions: the decisions do not fix them, and this chapt
 | CD-types-84 | The conversion to a function type with more parameters reads the types, not the form of the expression. A value of the type `F?` is not a function value: `F?` does not fit `G?` where `G` has more parameters, because no conversion exists inside a type. | 5.1 |
 | CD-types-85 | The function type of a prelude callback flows into a generic call that stands there, also while its result is open: a lambda argument for the type parameter takes it and gives the result (TYP8). A type parameter that nothing gives is `cannot-infer`. The parameter of a function of the program keeps the plain rule: its own open type parameters give no expected type to a call. | 6.4 |
 | CD-types-86 | A payload field is assigned, passed with `&` or changed by a `&self` method only when the fact of its variant holds where the access starts (VAL12): after the value, the indexes and the other arguments. A call, a lambda or an `await` there ends the fact as it does in a statement before. A lookup `m.get(k)!` that is a step of the place ends none. An optional needs no such rule, because its access has a check that traps. | 7.2, 8.2, 8.8 |
+| CD-types-87 | A variant can have the mark `from`: `enum Child { from Words(text: string?), from Number(n: float), from Live(text: () => Text), Comment(text: string) }`. Where the enum is expected, a value without a variant takes the marked variant of its kind, and the checker writes the variant (`"a"` is `.Words("a")`). The kinds are `null`, `bool`, number, `char`, `string`, `Bytes`, function, record, list, `Map`, `Set`, and each enum and foreign type by itself. No two marked variants of an enum take one kind (`from-variant`, at the declaration), so a new variant never changes in silence the variant that a value takes. One step only, and never inside a type; a spread converts each element. **Why:** the POC did this for every enum and by the one payload type that fitted (NS 42), so the reader could not see it in the declaration, a new variant changed or broke calls elsewhere, and the order with the other conversions was not given. The mark, the kinds and the place in the list of section 5.1 answer the three points. A function whose arguments are of several kinds, as a builder of a page, of a query or of a log line, needs one constructor for each argument without it. | 4.5, 5.1, 5.4 |
+| CD-types-88 | A record literal where `E[]` is expected, and `E` is an enum, is the list of the variants that its entries name, in the written order: `{ id: "a" }` is `[.id("a")]`. An entry with a quoted name is the marked variant with the payload fields `(name: string, value: V)`; without one it stays the error `quoted-field`. **Why:** a type with many optional names (the attributes of an element, a style, the options of a client) as a record holds every absent field in memory, loses the order, and cannot be listed without reflection; as a list of variants it needs the name of the variant two times (`.id`, brackets) and has no form for `"data-id"`. | 5.5, 6.7 |
 

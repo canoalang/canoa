@@ -1,0 +1,25 @@
+//! A record literal is a list of variants where a list of an enum is expected (types, section 5.5).
+enum Css { color(value: string), width(value: int), hover(style: Css[]), none, edge(width: int, color: string) }
+enum Attribute { id(value: string), onClick(run: (x: int) => void), style(style: Css[]), from Named(name: string, value: string) }
+enum Twice { from One(name: string, value: string), from Two(name: string, value: int) } //~ from-variant
+
+fn draw(attributes: Attribute[]) { _ = attributes }
+fn style(style: Css[]) { _ = style }
+
+export fn main() {
+  const id = "a"
+  const size = { width: 1 }
+  draw({ id, onClick: (x) => print(x), "data-id": "1", style: { color: "red", hover: { width: 2 } } })
+  draw([.id("a"), .Named("data-id", "1")])
+  draw({ onclick: () => {} }) //~ unknown-variant
+  draw({ popover: "a" }) //~ unknown-variant
+  draw({ id: 1 }) //~ type-mismatch
+  draw({ id: "a", id: "b" }) //~ duplicate-field
+  draw({ "id": "a" }) //~ quoted-field
+  draw({ "data-id": 1 }) //~ type-mismatch
+  style({ "color": "red" }) //~ quoted-field
+  style({ "data-id": "red" }) //~ quoted-field
+  style({ none: 1 }) //~ variant-args
+  style({ edge: 1 }) //~ variant-args
+  style({ ...size }) //~ spread-not-record
+}

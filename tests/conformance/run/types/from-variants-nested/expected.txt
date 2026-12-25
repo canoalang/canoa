@@ -1,0 +1,4 @@
+small false true
+large true false
+middle true false
+Next(Stop)

@@ -22,6 +22,7 @@ impl BodyCheck<'_, '_> {
                             self.value(value, Some(element));
                         }
                         ArrayPart::Spread(value) => {
+                            self.spreads.insert(value);
                             self.value(value, Some(array));
                         }
                     }

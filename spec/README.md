@@ -100,8 +100,8 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | Chapter | Key | Chapter decisions |
 | --- | --- | --- |
 | [language/tour.md](language/tour.md#21-chapter-decisions) | `CD-tour-n` | 4 |
-| [language/grammar.md](language/grammar.md#13-chapter-decisions) | `CD-grammar-n` | 52 |
-| [language/types-and-checking.md](language/types-and-checking.md#18-chapter-decisions) | `CD-types-n` | 86 |
+| [language/grammar.md](language/grammar.md#13-chapter-decisions) | `CD-grammar-n` | 53 |
+| [language/types-and-checking.md](language/types-and-checking.md#18-chapter-decisions) | `CD-types-n` | 88 |
 | [language/values-and-ownership.md](language/values-and-ownership.md#16-chapter-decisions) | `CD-ownership-n` | 49 |
 | [language/numbers-and-text.md](language/numbers-and-text.md#15-chapter-decisions) | `CD-numtext-n` | 39 |
 | [language/execution.md](language/execution.md#11-chapter-decisions) | `CD-execution-n` | 64 |
@@ -119,7 +119,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | [toolchain/editors-and-lsp.md](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems) | `CD-editors-n` | 61 |
 | [toolchain/npm-and-vite.md](toolchain/npm-and-vite.md#14-chapter-decisions) | `CD-npm-n` | 48 |
 | [toolchain/testing.md](toolchain/testing.md#16-chapter-decisions) | `CD-testing-n` | 58 |
-| Total | | 997 |
+| Total | | 1000 |
 
 ### language/tour.md
 
@@ -134,7 +134,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 ### language/grammar.md
 
-52 chapter decisions, `CD-grammar-n`. Full rules: [language/grammar.md, "13. Chapter decisions"](language/grammar.md#13-chapter-decisions).
+53 chapter decisions, `CD-grammar-n`. Full rules: [language/grammar.md, "13. Chapter decisions"](language/grammar.md#13-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -190,10 +190,11 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-grammar-50 | 5.4, 9.4 | `type Name` followed on its line by `{` is the parser error `type-without-eq` ... |
 | CD-grammar-51 | 3.6 | An identifier `r` or `b` followed at once by `"` is one `STRING_LIT` ... |
 | CD-grammar-52 | 5.4, 5.7 | The Name `where` after a `fn` signature on its line is the parser error `where-clause`, and `where` after the expression that follows `of` in the head of a `for` is the parser error `for-where`; ... |
+| CD-grammar-53 | 3.4, 5.4, 5.8 | `from` directly before the name of a variant is the mark of CD-types-87; the checker judges the quoted name of a field in a record literal |
 
 ### language/types-and-checking.md
 
-86 chapter decisions, `CD-types-n`. Full rules: [language/types-and-checking.md, "18. Chapter decisions"](language/types-and-checking.md#18-chapter-decisions).
+88 chapter decisions, `CD-types-n`. Full rules: [language/types-and-checking.md, "18. Chapter decisions"](language/types-and-checking.md#18-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -283,6 +284,8 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-types-84 | 5.1 | The conversion to a function type with more parameters reads the types, not the form of the expression; `F?` does not fit a longer `G?` |
 | CD-types-85 | 6.4 | The function type of a prelude callback flows into a generic call that stands there, also while its result is open ... |
 | CD-types-86 | 7.2, 8.2, 8.8 | A payload field changes only when the fact of its variant holds where the access starts: after the value, the indexes and the other arguments ... |
+| CD-types-87 | 4.5, 5.1, 5.4 | A variant with the mark `from` takes a value of its kind without its name; no two marked variants of an enum take one kind ... |
+| CD-types-88 | 5.5, 6.7 | A record literal where `E[]` is expected, and `E` is an enum, lists the variants that its entries name; an open list takes quoted names ... |
 
 ### language/values-and-ownership.md
 
