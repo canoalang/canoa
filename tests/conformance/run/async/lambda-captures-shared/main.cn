@@ -1,0 +1,68 @@
+// The captures of an async lambda live as long as the futures of its calls, and no call sees a change of another one.
+type Item = { id: int, name: string }
+type Hold = { run: (x: int) => int }
+
+fn generic<T>(value: T, list: T[], maybe: T?): async (n: int) => T[] {
+  return async (n: int) => {
+    if (n == 0) { return [value] }
+    return [...list, maybe ?? value]
+  }
+}
+fn make(name: string, xs: Item[], item: Item, a: string?, b: Item?, c: int?, map: Map<string, Item>, h: Hold, shared: int[]): async () => string {
+  let count = 0
+  let text = "t"
+  return async () => {
+    count += 1
+    text = `${text}.`
+    let mine = xs
+    mine.push(item)
+    mine[0].id += count
+    let own = map
+    own.set("own", item)
+    return `${name} ${mine} ${xs.length} ${item} ${a ?? "-"} ${b} ${c} ${own.size} ${map} ${h.run(1)} ${count} ${text} ${shared}`
+  }
+}
+fn plain(xs: Item[]): () => int {
+  return () => {
+    let mine = xs
+    mine[0].id += 1
+    return mine[0].id
+  }
+}
+fn many(names: string[]): (async () => string)[] {
+  let out: (async () => string)[] = []
+  for (const name of names) {
+    const again = `${name}${name}`
+    out.push(async () => `${name} ${again}`)
+    out.push(async () => again)
+  }
+  return out
+}
+export async fn main() {
+  let xs: Item[] = [{ id: 1, name: "x" }]
+  const f = make("n", xs, { id: 5, name: "y" }, "a", null, 3, Map([["k", { id: 2, name: "z" }]]), { run: (x) => x + 1 }, [1, 2])
+  xs[0].id = 9
+  print(await f())
+  print(await f())
+  const both = await Task.all([spawn f(), spawn f()])
+  print(both[0])
+  print(both[1])
+  const g = generic("v", ["l"], null)
+  print(await g(0))
+  print(await g(1))
+  print(await generic(1, [2], 3)(1))
+  const p = plain(xs)
+  print(`${p()} ${p()}`)
+  for (const one of many(["a", "b"])) { print(await one()) }
+  print(await small(.Full(3), .Ok(1), [.Full(2), 1], { slot: .Empty, more: 2 }, .Full(.Err(4)))())
+  print(await small(.Empty, null, [.Empty, 0], { slot: .Full(5), more: null }, .Empty)())
+}
+
+// The value of a generic type can be as plain as a number, also when its declaration can hold a text.
+enum Slot<T> { Full(value: T), Empty }
+type Two<T> = { slot: Slot<T>, more: T? }
+
+fn small(slot: Slot<int>, result: Result<int, int>?, pair: [Slot<int>, int], two: Two<int>, deep: Slot<Result<int, int>>): async () => string {
+  const row: [Result<int, int>, int] = [.Ok(1), 2]
+  return async () => `${slot} ${slot is .Full} ${result == null} ${pair} ${two} ${deep is .Full} ${row[1]} ${row[0] is .Ok}`
+}

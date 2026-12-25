@@ -1,0 +1,16 @@
+main.cn:6:10  copy  param-stored  one T  async (n: int) => { if (n == 0) { return...
+main.cn:7:27  copy  param-stored  one T  value
+main.cn:8:16  copy  param-stored  a list of T  list
+main.cn:8:22  copy  param-stored  one T?  maybe
+main.cn:8:31  copy  param-stored  one T  value
+main.cn:17:16  copy  param-stored  a list of Item  xs
+main.cn:18:15  copy  param-stored  one Item  item
+main.cn:20:15  copy  param-stored  a map of string to Item  map
+main.cn:21:20  copy  param-stored  one Item  item
+main.cn:27:16  copy  param-stored  a list of Item  xs
+main.cn:36:14  copy  param-stored  one string  async () => `${name} ${again}`
+main.cn:36:14  copy  capture  one string  async () => `${name} ${again}`
+main.cn:37:26  copy  param-stored  one string  again
+main.cn:43:23  copy  used-later  a list of Item  xs
+main.cn:47:31  copy  cannot-move  each element: string  [spawn f(), spawn f()]
+15 copies: used-later 1, cannot-move 1, param-stored 12, capture 1

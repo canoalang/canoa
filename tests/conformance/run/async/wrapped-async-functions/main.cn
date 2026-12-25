@@ -1,0 +1,58 @@
+// The wrap of an async function value: its captures live as long as the futures of its calls.
+type Todo = { title: string, tags: string[] }
+type Job = async (t: Todo, n: int, more: string) => string
+type Short = async (t: Todo) => string
+type Hold = { job: Job, other: Job? }
+
+let calls = 0
+
+async fn named(t: Todo): string {
+  calls += 1
+  return `named ${t.title}`
+}
+fn make(name: string, tags: string[]): Short {
+  let n = 0
+  return async (t) => {
+    n += 1
+    let mine = tags
+    mine.push(t.title)
+    return `${name} ${n} ${mine} ${tags}`
+  }
+}
+async fn run(job: Job, t: Todo): string {
+  const a = spawn job(t, 1, "a")
+  const b = spawn job({ title: "b", tags: [] }, 2, "b")
+  return `${await b} | ${await a}`
+}
+async fn same<T>(x: T): T { return x }
+fn plain<T>(x: T): T { return x }
+async fn generic<T>(x: T, f: async (x: T, n: int) => T): T { return await f(await f(x, 1), 2) }
+fn wrap<T>(value: T, list: T[]): async (n: int) => T[] { return async (n) => [...list, value] }
+async fn list<T>(f: async (n: int, s: string) => T[]): int { return (await f(1, "s")).length }
+
+export async fn main() {
+  const t: Todo = { title: "t", tags: ["g"] }
+  const f = make("made", ["x", "y"])
+  print(await run(f, t))
+  print(await run(named, t))
+  print(await run(await same(f), t))
+  print(await run(await same<Job>(f), t))
+  print(await run(await same<Job>(named), t))
+  print(await run(plain<Job>(named), t))
+  print(await run(plain<Job>(f), t))
+  const hold: Hold = { job: f, other: named }
+  print(await run(hold.job, t))
+  print(await run(hold.other ?? f, t))
+  const jobs: Job[] = [f, named, async (t) => t.title, async () => "none"]
+  for (const [i, job] of jobs.entries()) { print(`${i} ${await job(t, i, "s")}`) }
+  const text = "captured"
+  const inner = async (s: string) => `${s}${text}`
+  print(await generic("g", inner))
+  print(await generic([1], async (xs) => [...xs, xs.length]))
+  const w = wrap("v", ["l"])
+  print(await list(w))
+  const long: async (n: int, s: string) => string[] = w
+  const both = await Task.all([spawn long(1, "a"), spawn long(2, "b"), spawn w(3)])
+  print(both)
+  print(calls)
+}
