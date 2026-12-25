@@ -13,7 +13,7 @@ use canoa_ir::{
 use canoa_lower::{LowerConfig, branches, caps, legalize, lower};
 use canoa_syntax::Parse;
 
-use crate::internal::{catch, declaration_error, error_types};
+use crate::internal::{catch, declaration_error, error_types, validated};
 use crate::json::map_file;
 use crate::workspace::{CheckKey, FactsKey, IrKey, OutKey, ROOT, Slot, Solved, module_path};
 use crate::{Snapshot, TargetConfig, target_name};
@@ -358,10 +358,10 @@ impl Snapshot {
                 target,
                 emit: emit.clone(),
             };
-            lowered.slot.out.get(&key, || {
-                catch(6, || legalize(&lowered.ir, caps(target)))
-                    .and_then(|legal| catch(6, || emit_module(target, &legal, &emit)))
-            })
+            lowered
+                .slot
+                .out
+                .get(&key, || step6(&lowered.ir, target, &emit))
         });
         let mut modules = Vec::new();
         for (lowered, output) in irs.iter().zip(&printed) {
@@ -688,7 +688,7 @@ impl Snapshot {
         for (configs, key) in groups {
             let ir = slot.ir.get(&key, || {
                 let lowered = || {
-                    lower(
+                    validated(lower(
                         file,
                         &module,
                         types.hir(&slot.hir),
@@ -697,7 +697,7 @@ impl Snapshot {
                         &key.facts,
                         &key.branches,
                         &key.options,
-                    )
+                    ))
                 };
                 catch(5, lowered).map(|mut ir| {
                     // spec gap: `lower` gets no workspace path, and the header line of PRJ6 and the
@@ -835,6 +835,11 @@ fn project_files(target: Target, modules: &[ModuleMeta], options: &EmitOptions) 
         Target::Swift => canoa_emit_swift::project_files(modules, options),
         Target::Kotlin => canoa_emit_kotlin::project_files(modules, options),
     }
+}
+
+fn step6(ir: &FileIr, target: Target, emit: &EmitOptions) -> Result<Output, Diagnostic> {
+    let legal = catch(6, || validated(legalize(ir, caps(target))))?;
+    catch(6, || emit_module(target, &legal, emit))
 }
 
 #[cfg(test)]
@@ -1045,6 +1050,54 @@ mod tests {
                 built.diagnostics
             );
             assert!(!built.outputs.is_empty(), "{target:?}: matching must emit");
+        }
+    }
+
+    #[test]
+    #[cfg(debug_assertions)]
+    fn a_broken_ir_gives_cn0001_and_no_output() {
+        let mut workspace = Workspace::new(1);
+        workspace.set_text(
+            "canoa.json",
+            Arc::from(r#"{"targets":{"ts":{"platform":"node"},"rust":{},"swift":{"module":"AppCore"},"kotlin":{"platform":"jvm","package":"dev.app"}}}"#),
+        );
+        let source = "export fn f(n: int) { const x = n + 1\nprint(x) }";
+        workspace.set_text("src/main.cn", Arc::from(source));
+        let built = workspace.snapshot().build(&request(Goal::Copies));
+        let good = &built.irs[0].2;
+        // Without its declaration, the printers would write a name that does not exist.
+        let mut broken = FileIr::clone(good);
+        let function = broken
+            .items
+            .iter_mut()
+            .find_map(|item| match &mut item.kind {
+                canoa_ir::ItemKind::Fn(function) => Some(function),
+                _ => None,
+            });
+        function.expect("the function").body.stmts.remove(0);
+        let error = catch(5, || validated(broken.clone())).expect_err("step 5");
+        assert_eq!(error.code, Code(1));
+        assert!(
+            error
+                .message
+                .starts_with("The compiler failed in step 5: V4"),
+            "{}",
+            error.message
+        );
+        for target in Target::ALL {
+            let emit = EmitOptions::default();
+            assert!(step6(good, target, &emit).is_ok(), "{target:?}");
+            let error = step6(&broken, target, &emit)
+                .map(|_| ())
+                .expect_err("step 6");
+            assert_eq!(error.code, Code(1), "{target:?}");
+            assert!(
+                error
+                    .message
+                    .starts_with("The compiler failed in step 6: V4"),
+                "{}",
+                error.message
+            );
         }
     }
 
