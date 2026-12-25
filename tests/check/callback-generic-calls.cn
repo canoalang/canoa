@@ -49,7 +49,7 @@ export fn main() {
   print(xs.map(many((x, i, all) => x))) //~ lambda-parameter-count
   print(xs.flatMap(same((x) => x))) //~ type-mismatch
   print(xs.flatMap(same((x) => print(x)))) //~ type-mismatch
-  xs.sortBy(same((x) => ({ x }))) //~ constraint-not-met
+  xs.sortBy(same((x) => Map([[x, x]]))) //~ constraint-not-met
   print(r.mapErr(same((e) => print(e)))) //~ type-mismatch
   print(own(xs, same((x) => x))) //~ cannot-infer
 }
