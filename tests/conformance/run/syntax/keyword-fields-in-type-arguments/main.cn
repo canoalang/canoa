@@ -25,6 +25,7 @@ export fn main() {
   const a = 1
   const c = 3
   print(two(a < q.default, c > 2))
+  print(two(a < q.default, c > (2)))
   print(a < q.default && c > (2))
   print(id<{
     default: int,
