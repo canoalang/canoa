@@ -1,0 +1,2635 @@
+fn twice(x: int): int { return x * 2 }
+
+/// A body with early returns, a jump out of a loop, and a run that changes one local.
+fn checks(limit: int): int {
+  let bad = 0
+  const base = 3
+  if (twice(0 + base) != 0) { bad += 1
+    print(`case 0: ${twice(0 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(1 + base) != 8) { bad += 1
+    print(`case 1: ${twice(1 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(2 + base) != 10) { bad += 1
+    print(`case 2: ${twice(2 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(3 + base) != 12) { bad += 1
+    print(`case 3: ${twice(3 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(4 + base) != 14) { bad += 1
+    print(`case 4: ${twice(4 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(5 + base) != 16) { bad += 1
+    print(`case 5: ${twice(5 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(6 + base) != 18) { bad += 1
+    print(`case 6: ${twice(6 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(7 + base) != 20) { bad += 1
+    print(`case 7: ${twice(7 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(8 + base) != 22) { bad += 1
+    print(`case 8: ${twice(8 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(9 + base) != 24) { bad += 1
+    print(`case 9: ${twice(9 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(10 + base) != 26) { bad += 1
+    print(`case 10: ${twice(10 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(11 + base) != 28) { bad += 1
+    print(`case 11: ${twice(11 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(12 + base) != 30) { bad += 1
+    print(`case 12: ${twice(12 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(13 + base) != 32) { bad += 1
+    print(`case 13: ${twice(13 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(14 + base) != 34) { bad += 1
+    print(`case 14: ${twice(14 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(15 + base) != 36) { bad += 1
+    print(`case 15: ${twice(15 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(16 + base) != 38) { bad += 1
+    print(`case 16: ${twice(16 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(17 + base) != 40) { bad += 1
+    print(`case 17: ${twice(17 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(18 + base) != 42) { bad += 1
+    print(`case 18: ${twice(18 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(19 + base) != 44) { bad += 1
+    print(`case 19: ${twice(19 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(20 + base) != 46) { bad += 1
+    print(`case 20: ${twice(20 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(21 + base) != 48) { bad += 1
+    print(`case 21: ${twice(21 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(22 + base) != 50) { bad += 1
+    print(`case 22: ${twice(22 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(23 + base) != 52) { bad += 1
+    print(`case 23: ${twice(23 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(24 + base) != 54) { bad += 1
+    print(`case 24: ${twice(24 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(25 + base) != 56) { bad += 1
+    print(`case 25: ${twice(25 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(26 + base) != 58) { bad += 1
+    print(`case 26: ${twice(26 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(27 + base) != 60) { bad += 1
+    print(`case 27: ${twice(27 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(28 + base) != 62) { bad += 1
+    print(`case 28: ${twice(28 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(29 + base) != 64) { bad += 1
+    print(`case 29: ${twice(29 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(30 + base) != 66) { bad += 1
+    print(`case 30: ${twice(30 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(31 + base) != 68) { bad += 1
+    print(`case 31: ${twice(31 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(32 + base) != 70) { bad += 1
+    print(`case 32: ${twice(32 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(33 + base) != 72) { bad += 1
+    print(`case 33: ${twice(33 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(34 + base) != 74) { bad += 1
+    print(`case 34: ${twice(34 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(35 + base) != 76) { bad += 1
+    print(`case 35: ${twice(35 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(36 + base) != 78) { bad += 1
+    print(`case 36: ${twice(36 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(37 + base) != 80) { bad += 1
+    print(`case 37: ${twice(37 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(38 + base) != 82) { bad += 1
+    print(`case 38: ${twice(38 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(39 + base) != 84) { bad += 1
+    print(`case 39: ${twice(39 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(40 + base) != 86) { bad += 1
+    print(`case 40: ${twice(40 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(41 + base) != 88) { bad += 1
+    print(`case 41: ${twice(41 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(42 + base) != 90) { bad += 1
+    print(`case 42: ${twice(42 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(43 + base) != 92) { bad += 1
+    print(`case 43: ${twice(43 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(44 + base) != 94) { bad += 1
+    print(`case 44: ${twice(44 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(45 + base) != 96) { bad += 1
+    print(`case 45: ${twice(45 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(46 + base) != 98) { bad += 1
+    print(`case 46: ${twice(46 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(47 + base) != 100) { bad += 1
+    print(`case 47: ${twice(47 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(48 + base) != 102) { bad += 1
+    print(`case 48: ${twice(48 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(49 + base) != 104) { bad += 1
+    print(`case 49: ${twice(49 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(50 + base) != 106) { bad += 1
+    print(`case 50: ${twice(50 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(51 + base) != 108) { bad += 1
+    print(`case 51: ${twice(51 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(52 + base) != 110) { bad += 1
+    print(`case 52: ${twice(52 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(53 + base) != 112) { bad += 1
+    print(`case 53: ${twice(53 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(54 + base) != 114) { bad += 1
+    print(`case 54: ${twice(54 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(55 + base) != 116) { bad += 1
+    print(`case 55: ${twice(55 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(56 + base) != 118) { bad += 1
+    print(`case 56: ${twice(56 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(57 + base) != 120) { bad += 1
+    print(`case 57: ${twice(57 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(58 + base) != 122) { bad += 1
+    print(`case 58: ${twice(58 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(59 + base) != 124) { bad += 1
+    print(`case 59: ${twice(59 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(60 + base) != 126) { bad += 1
+    print(`case 60: ${twice(60 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(61 + base) != 128) { bad += 1
+    print(`case 61: ${twice(61 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(62 + base) != 130) { bad += 1
+    print(`case 62: ${twice(62 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(63 + base) != 132) { bad += 1
+    print(`case 63: ${twice(63 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(64 + base) != 134) { bad += 1
+    print(`case 64: ${twice(64 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(65 + base) != 136) { bad += 1
+    print(`case 65: ${twice(65 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(66 + base) != 138) { bad += 1
+    print(`case 66: ${twice(66 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(67 + base) != 140) { bad += 1
+    print(`case 67: ${twice(67 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(68 + base) != 142) { bad += 1
+    print(`case 68: ${twice(68 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(69 + base) != 144) { bad += 1
+    print(`case 69: ${twice(69 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(70 + base) != 146) { bad += 1
+    print(`case 70: ${twice(70 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(71 + base) != 148) { bad += 1
+    print(`case 71: ${twice(71 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(72 + base) != 150) { bad += 1
+    print(`case 72: ${twice(72 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(73 + base) != 152) { bad += 1
+    print(`case 73: ${twice(73 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(74 + base) != 154) { bad += 1
+    print(`case 74: ${twice(74 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(75 + base) != 156) { bad += 1
+    print(`case 75: ${twice(75 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(76 + base) != 158) { bad += 1
+    print(`case 76: ${twice(76 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(77 + base) != 160) { bad += 1
+    print(`case 77: ${twice(77 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(78 + base) != 162) { bad += 1
+    print(`case 78: ${twice(78 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(79 + base) != 164) { bad += 1
+    print(`case 79: ${twice(79 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(80 + base) != 166) { bad += 1
+    print(`case 80: ${twice(80 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(81 + base) != 168) { bad += 1
+    print(`case 81: ${twice(81 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(82 + base) != 170) { bad += 1
+    print(`case 82: ${twice(82 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(83 + base) != 172) { bad += 1
+    print(`case 83: ${twice(83 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(84 + base) != 174) { bad += 1
+    print(`case 84: ${twice(84 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(85 + base) != 176) { bad += 1
+    print(`case 85: ${twice(85 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(86 + base) != 178) { bad += 1
+    print(`case 86: ${twice(86 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(87 + base) != 180) { bad += 1
+    print(`case 87: ${twice(87 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(88 + base) != 182) { bad += 1
+    print(`case 88: ${twice(88 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(89 + base) != 184) { bad += 1
+    print(`case 89: ${twice(89 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(90 + base) != 186) { bad += 1
+    print(`case 90: ${twice(90 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(91 + base) != 188) { bad += 1
+    print(`case 91: ${twice(91 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(92 + base) != 190) { bad += 1
+    print(`case 92: ${twice(92 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(93 + base) != 192) { bad += 1
+    print(`case 93: ${twice(93 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(94 + base) != 194) { bad += 1
+    print(`case 94: ${twice(94 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(95 + base) != 196) { bad += 1
+    print(`case 95: ${twice(95 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(96 + base) != 198) { bad += 1
+    print(`case 96: ${twice(96 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(97 + base) != 200) { bad += 1
+    print(`case 97: ${twice(97 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(98 + base) != 202) { bad += 1
+    print(`case 98: ${twice(98 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(99 + base) != 204) { bad += 1
+    print(`case 99: ${twice(99 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(100 + base) != 0) { bad += 1
+    print(`case 100: ${twice(100 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(101 + base) != 208) { bad += 1
+    print(`case 101: ${twice(101 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(102 + base) != 210) { bad += 1
+    print(`case 102: ${twice(102 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(103 + base) != 212) { bad += 1
+    print(`case 103: ${twice(103 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(104 + base) != 214) { bad += 1
+    print(`case 104: ${twice(104 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(105 + base) != 216) { bad += 1
+    print(`case 105: ${twice(105 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(106 + base) != 218) { bad += 1
+    print(`case 106: ${twice(106 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(107 + base) != 220) { bad += 1
+    print(`case 107: ${twice(107 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(108 + base) != 222) { bad += 1
+    print(`case 108: ${twice(108 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(109 + base) != 224) { bad += 1
+    print(`case 109: ${twice(109 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(110 + base) != 226) { bad += 1
+    print(`case 110: ${twice(110 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(111 + base) != 228) { bad += 1
+    print(`case 111: ${twice(111 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(112 + base) != 230) { bad += 1
+    print(`case 112: ${twice(112 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(113 + base) != 232) { bad += 1
+    print(`case 113: ${twice(113 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(114 + base) != 234) { bad += 1
+    print(`case 114: ${twice(114 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(115 + base) != 236) { bad += 1
+    print(`case 115: ${twice(115 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(116 + base) != 238) { bad += 1
+    print(`case 116: ${twice(116 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(117 + base) != 240) { bad += 1
+    print(`case 117: ${twice(117 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(118 + base) != 242) { bad += 1
+    print(`case 118: ${twice(118 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(119 + base) != 244) { bad += 1
+    print(`case 119: ${twice(119 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(120 + base) != 246) { bad += 1
+    print(`case 120: ${twice(120 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(121 + base) != 248) { bad += 1
+    print(`case 121: ${twice(121 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(122 + base) != 250) { bad += 1
+    print(`case 122: ${twice(122 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(123 + base) != 252) { bad += 1
+    print(`case 123: ${twice(123 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(124 + base) != 254) { bad += 1
+    print(`case 124: ${twice(124 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(125 + base) != 256) { bad += 1
+    print(`case 125: ${twice(125 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(126 + base) != 258) { bad += 1
+    print(`case 126: ${twice(126 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(127 + base) != 260) { bad += 1
+    print(`case 127: ${twice(127 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(128 + base) != 262) { bad += 1
+    print(`case 128: ${twice(128 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(129 + base) != 264) { bad += 1
+    print(`case 129: ${twice(129 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(130 + base) != 266) { bad += 1
+    print(`case 130: ${twice(130 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(131 + base) != 268) { bad += 1
+    print(`case 131: ${twice(131 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(132 + base) != 270) { bad += 1
+    print(`case 132: ${twice(132 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(133 + base) != 272) { bad += 1
+    print(`case 133: ${twice(133 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(134 + base) != 274) { bad += 1
+    print(`case 134: ${twice(134 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(135 + base) != 276) { bad += 1
+    print(`case 135: ${twice(135 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(136 + base) != 278) { bad += 1
+    print(`case 136: ${twice(136 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(137 + base) != 280) { bad += 1
+    print(`case 137: ${twice(137 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(138 + base) != 282) { bad += 1
+    print(`case 138: ${twice(138 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(139 + base) != 284) { bad += 1
+    print(`case 139: ${twice(139 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(140 + base) != 286) { bad += 1
+    print(`case 140: ${twice(140 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(141 + base) != 288) { bad += 1
+    print(`case 141: ${twice(141 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(142 + base) != 290) { bad += 1
+    print(`case 142: ${twice(142 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(143 + base) != 292) { bad += 1
+    print(`case 143: ${twice(143 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(144 + base) != 294) { bad += 1
+    print(`case 144: ${twice(144 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(145 + base) != 296) { bad += 1
+    print(`case 145: ${twice(145 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(146 + base) != 298) { bad += 1
+    print(`case 146: ${twice(146 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(147 + base) != 300) { bad += 1
+    print(`case 147: ${twice(147 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(148 + base) != 302) { bad += 1
+    print(`case 148: ${twice(148 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (twice(149 + base) != 304) { bad += 1
+    print(`case 149: ${twice(149 + base)} ${base} ${limit} ${twice(bad)} ${bad} ${twice(base)}`) }
+  if (bad > limit) { return -bad }
+  const v0 = twice(0)
+  if (v0 % 97 == 0) { print(`v0 ${v0} ${base} ${twice(v0)} ${v0 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v1 = twice(1)
+  if (v1 % 97 == 0) { print(`v1 ${v1} ${base} ${twice(v1)} ${v1 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v2 = twice(2)
+  if (v2 % 97 == 0) { print(`v2 ${v2} ${base} ${twice(v2)} ${v2 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v3 = twice(3)
+  if (v3 % 97 == 0) { print(`v3 ${v3} ${base} ${twice(v3)} ${v3 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v4 = twice(4)
+  if (v4 % 97 == 0) { print(`v4 ${v4} ${base} ${twice(v4)} ${v4 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v5 = twice(5)
+  if (v5 % 97 == 0) { print(`v5 ${v5} ${base} ${twice(v5)} ${v5 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v6 = twice(6)
+  if (v6 % 97 == 0) { print(`v6 ${v6} ${base} ${twice(v6)} ${v6 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v7 = twice(7)
+  if (v7 % 97 == 0) { print(`v7 ${v7} ${base} ${twice(v7)} ${v7 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v8 = twice(8)
+  if (v8 % 97 == 0) { print(`v8 ${v8} ${base} ${twice(v8)} ${v8 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v9 = twice(9)
+  if (v9 % 97 == 0) { print(`v9 ${v9} ${base} ${twice(v9)} ${v9 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v10 = twice(10)
+  if (v10 % 97 == 0) { print(`v10 ${v10} ${base} ${twice(v10)} ${v10 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v11 = twice(11)
+  if (v11 % 97 == 0) { print(`v11 ${v11} ${base} ${twice(v11)} ${v11 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v12 = twice(12)
+  if (v12 % 97 == 0) { print(`v12 ${v12} ${base} ${twice(v12)} ${v12 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v13 = twice(13)
+  if (v13 % 97 == 0) { print(`v13 ${v13} ${base} ${twice(v13)} ${v13 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v14 = twice(14)
+  if (v14 % 97 == 0) { print(`v14 ${v14} ${base} ${twice(v14)} ${v14 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v15 = twice(15)
+  if (v15 % 97 == 0) { print(`v15 ${v15} ${base} ${twice(v15)} ${v15 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v16 = twice(16)
+  if (v16 % 97 == 0) { print(`v16 ${v16} ${base} ${twice(v16)} ${v16 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v17 = twice(17)
+  if (v17 % 97 == 0) { print(`v17 ${v17} ${base} ${twice(v17)} ${v17 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v18 = twice(18)
+  if (v18 % 97 == 0) { print(`v18 ${v18} ${base} ${twice(v18)} ${v18 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v19 = twice(19)
+  if (v19 % 97 == 0) { print(`v19 ${v19} ${base} ${twice(v19)} ${v19 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v20 = twice(20)
+  if (v20 % 97 == 0) { print(`v20 ${v20} ${base} ${twice(v20)} ${v20 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v21 = twice(21)
+  if (v21 % 97 == 0) { print(`v21 ${v21} ${base} ${twice(v21)} ${v21 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v22 = twice(22)
+  if (v22 % 97 == 0) { print(`v22 ${v22} ${base} ${twice(v22)} ${v22 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v23 = twice(23)
+  if (v23 % 97 == 0) { print(`v23 ${v23} ${base} ${twice(v23)} ${v23 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v24 = twice(24)
+  if (v24 % 97 == 0) { print(`v24 ${v24} ${base} ${twice(v24)} ${v24 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v25 = twice(25)
+  if (v25 % 97 == 0) { print(`v25 ${v25} ${base} ${twice(v25)} ${v25 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v26 = twice(26)
+  if (v26 % 97 == 0) { print(`v26 ${v26} ${base} ${twice(v26)} ${v26 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v27 = twice(27)
+  if (v27 % 97 == 0) { print(`v27 ${v27} ${base} ${twice(v27)} ${v27 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v28 = twice(28)
+  if (v28 % 97 == 0) { print(`v28 ${v28} ${base} ${twice(v28)} ${v28 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v29 = twice(29)
+  if (v29 % 97 == 0) { print(`v29 ${v29} ${base} ${twice(v29)} ${v29 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v30 = twice(30)
+  if (v30 % 97 == 0) { print(`v30 ${v30} ${base} ${twice(v30)} ${v30 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v31 = twice(31)
+  if (v31 % 97 == 0) { print(`v31 ${v31} ${base} ${twice(v31)} ${v31 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v32 = twice(32)
+  if (v32 % 97 == 0) { print(`v32 ${v32} ${base} ${twice(v32)} ${v32 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v33 = twice(33)
+  if (v33 % 97 == 0) { print(`v33 ${v33} ${base} ${twice(v33)} ${v33 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v34 = twice(34)
+  if (v34 % 97 == 0) { print(`v34 ${v34} ${base} ${twice(v34)} ${v34 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v35 = twice(35)
+  if (v35 % 97 == 0) { print(`v35 ${v35} ${base} ${twice(v35)} ${v35 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v36 = twice(36)
+  if (v36 % 97 == 0) { print(`v36 ${v36} ${base} ${twice(v36)} ${v36 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v37 = twice(37)
+  if (v37 % 97 == 0) { print(`v37 ${v37} ${base} ${twice(v37)} ${v37 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v38 = twice(38)
+  if (v38 % 97 == 0) { print(`v38 ${v38} ${base} ${twice(v38)} ${v38 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v39 = twice(39)
+  if (v39 % 97 == 0) { print(`v39 ${v39} ${base} ${twice(v39)} ${v39 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v40 = twice(40)
+  if (v40 % 97 == 0) { print(`v40 ${v40} ${base} ${twice(v40)} ${v40 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v41 = twice(41)
+  if (v41 % 97 == 0) { print(`v41 ${v41} ${base} ${twice(v41)} ${v41 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v42 = twice(42)
+  if (v42 % 97 == 0) { print(`v42 ${v42} ${base} ${twice(v42)} ${v42 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v43 = twice(43)
+  if (v43 % 97 == 0) { print(`v43 ${v43} ${base} ${twice(v43)} ${v43 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v44 = twice(44)
+  if (v44 % 97 == 0) { print(`v44 ${v44} ${base} ${twice(v44)} ${v44 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v45 = twice(45)
+  if (v45 % 97 == 0) { print(`v45 ${v45} ${base} ${twice(v45)} ${v45 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v46 = twice(46)
+  if (v46 % 97 == 0) { print(`v46 ${v46} ${base} ${twice(v46)} ${v46 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v47 = twice(47)
+  if (v47 % 97 == 0) { print(`v47 ${v47} ${base} ${twice(v47)} ${v47 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v48 = twice(48)
+  if (v48 % 97 == 0) { print(`v48 ${v48} ${base} ${twice(v48)} ${v48 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v49 = twice(49)
+  if (v49 % 97 == 0) { print(`v49 ${v49} ${base} ${twice(v49)} ${v49 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v50 = twice(50)
+  if (v50 % 97 == 0) { print(`v50 ${v50} ${base} ${twice(v50)} ${v50 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v51 = twice(51)
+  if (v51 % 97 == 0) { print(`v51 ${v51} ${base} ${twice(v51)} ${v51 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v52 = twice(52)
+  if (v52 % 97 == 0) { print(`v52 ${v52} ${base} ${twice(v52)} ${v52 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v53 = twice(53)
+  if (v53 % 97 == 0) { print(`v53 ${v53} ${base} ${twice(v53)} ${v53 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v54 = twice(54)
+  if (v54 % 97 == 0) { print(`v54 ${v54} ${base} ${twice(v54)} ${v54 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v55 = twice(55)
+  if (v55 % 97 == 0) { print(`v55 ${v55} ${base} ${twice(v55)} ${v55 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v56 = twice(56)
+  if (v56 % 97 == 0) { print(`v56 ${v56} ${base} ${twice(v56)} ${v56 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v57 = twice(57)
+  if (v57 % 97 == 0) { print(`v57 ${v57} ${base} ${twice(v57)} ${v57 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v58 = twice(58)
+  if (v58 % 97 == 0) { print(`v58 ${v58} ${base} ${twice(v58)} ${v58 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v59 = twice(59)
+  if (v59 % 97 == 0) { print(`v59 ${v59} ${base} ${twice(v59)} ${v59 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v60 = twice(60)
+  if (v60 % 97 == 0) { print(`v60 ${v60} ${base} ${twice(v60)} ${v60 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v61 = twice(61)
+  if (v61 % 97 == 0) { print(`v61 ${v61} ${base} ${twice(v61)} ${v61 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v62 = twice(62)
+  if (v62 % 97 == 0) { print(`v62 ${v62} ${base} ${twice(v62)} ${v62 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v63 = twice(63)
+  if (v63 % 97 == 0) { print(`v63 ${v63} ${base} ${twice(v63)} ${v63 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v64 = twice(64)
+  if (v64 % 97 == 0) { print(`v64 ${v64} ${base} ${twice(v64)} ${v64 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v65 = twice(65)
+  if (v65 % 97 == 0) { print(`v65 ${v65} ${base} ${twice(v65)} ${v65 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v66 = twice(66)
+  if (v66 % 97 == 0) { print(`v66 ${v66} ${base} ${twice(v66)} ${v66 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v67 = twice(67)
+  if (v67 % 97 == 0) { print(`v67 ${v67} ${base} ${twice(v67)} ${v67 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v68 = twice(68)
+  if (v68 % 97 == 0) { print(`v68 ${v68} ${base} ${twice(v68)} ${v68 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v69 = twice(69)
+  if (v69 % 97 == 0) { print(`v69 ${v69} ${base} ${twice(v69)} ${v69 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v70 = twice(70)
+  if (v70 % 97 == 0) { print(`v70 ${v70} ${base} ${twice(v70)} ${v70 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v71 = twice(71)
+  if (v71 % 97 == 0) { print(`v71 ${v71} ${base} ${twice(v71)} ${v71 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v72 = twice(72)
+  if (v72 % 97 == 0) { print(`v72 ${v72} ${base} ${twice(v72)} ${v72 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v73 = twice(73)
+  if (v73 % 97 == 0) { print(`v73 ${v73} ${base} ${twice(v73)} ${v73 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v74 = twice(74)
+  if (v74 % 97 == 0) { print(`v74 ${v74} ${base} ${twice(v74)} ${v74 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v75 = twice(75)
+  if (v75 % 97 == 0) { print(`v75 ${v75} ${base} ${twice(v75)} ${v75 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v76 = twice(76)
+  if (v76 % 97 == 0) { print(`v76 ${v76} ${base} ${twice(v76)} ${v76 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v77 = twice(77)
+  if (v77 % 97 == 0) { print(`v77 ${v77} ${base} ${twice(v77)} ${v77 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v78 = twice(78)
+  if (v78 % 97 == 0) { print(`v78 ${v78} ${base} ${twice(v78)} ${v78 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v79 = twice(79)
+  if (v79 % 97 == 0) { print(`v79 ${v79} ${base} ${twice(v79)} ${v79 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v80 = twice(80)
+  if (v80 % 97 == 0) { print(`v80 ${v80} ${base} ${twice(v80)} ${v80 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v81 = twice(81)
+  if (v81 % 97 == 0) { print(`v81 ${v81} ${base} ${twice(v81)} ${v81 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v82 = twice(82)
+  if (v82 % 97 == 0) { print(`v82 ${v82} ${base} ${twice(v82)} ${v82 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v83 = twice(83)
+  if (v83 % 97 == 0) { print(`v83 ${v83} ${base} ${twice(v83)} ${v83 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v84 = twice(84)
+  if (v84 % 97 == 0) { print(`v84 ${v84} ${base} ${twice(v84)} ${v84 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v85 = twice(85)
+  if (v85 % 97 == 0) { print(`v85 ${v85} ${base} ${twice(v85)} ${v85 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v86 = twice(86)
+  if (v86 % 97 == 0) { print(`v86 ${v86} ${base} ${twice(v86)} ${v86 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v87 = twice(87)
+  if (v87 % 97 == 0) { print(`v87 ${v87} ${base} ${twice(v87)} ${v87 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v88 = twice(88)
+  if (v88 % 97 == 0) { print(`v88 ${v88} ${base} ${twice(v88)} ${v88 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v89 = twice(89)
+  if (v89 % 97 == 0) { print(`v89 ${v89} ${base} ${twice(v89)} ${v89 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v90 = twice(90)
+  if (v90 % 97 == 0) { print(`v90 ${v90} ${base} ${twice(v90)} ${v90 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v91 = twice(91)
+  if (v91 % 97 == 0) { print(`v91 ${v91} ${base} ${twice(v91)} ${v91 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v92 = twice(92)
+  if (v92 % 97 == 0) { print(`v92 ${v92} ${base} ${twice(v92)} ${v92 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v93 = twice(93)
+  if (v93 % 97 == 0) { print(`v93 ${v93} ${base} ${twice(v93)} ${v93 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v94 = twice(94)
+  if (v94 % 97 == 0) { print(`v94 ${v94} ${base} ${twice(v94)} ${v94 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v95 = twice(95)
+  if (v95 % 97 == 0) { print(`v95 ${v95} ${base} ${twice(v95)} ${v95 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v96 = twice(96)
+  if (v96 % 97 == 0) { print(`v96 ${v96} ${base} ${twice(v96)} ${v96 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v97 = twice(97)
+  if (v97 % 97 == 0) { print(`v97 ${v97} ${base} ${twice(v97)} ${v97 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v98 = twice(98)
+  if (v98 % 97 == 0) { print(`v98 ${v98} ${base} ${twice(v98)} ${v98 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v99 = twice(99)
+  if (v99 % 97 == 0) { print(`v99 ${v99} ${base} ${twice(v99)} ${v99 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v100 = twice(100)
+  if (v100 % 97 == 0) { print(`v100 ${v100} ${base} ${twice(v100)} ${v100 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v101 = twice(101)
+  if (v101 % 97 == 0) { print(`v101 ${v101} ${base} ${twice(v101)} ${v101 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v102 = twice(102)
+  if (v102 % 97 == 0) { print(`v102 ${v102} ${base} ${twice(v102)} ${v102 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v103 = twice(103)
+  if (v103 % 97 == 0) { print(`v103 ${v103} ${base} ${twice(v103)} ${v103 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v104 = twice(104)
+  if (v104 % 97 == 0) { print(`v104 ${v104} ${base} ${twice(v104)} ${v104 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v105 = twice(105)
+  if (v105 % 97 == 0) { print(`v105 ${v105} ${base} ${twice(v105)} ${v105 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v106 = twice(106)
+  if (v106 % 97 == 0) { print(`v106 ${v106} ${base} ${twice(v106)} ${v106 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v107 = twice(107)
+  if (v107 % 97 == 0) { print(`v107 ${v107} ${base} ${twice(v107)} ${v107 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v108 = twice(108)
+  if (v108 % 97 == 0) { print(`v108 ${v108} ${base} ${twice(v108)} ${v108 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v109 = twice(109)
+  if (v109 % 97 == 0) { print(`v109 ${v109} ${base} ${twice(v109)} ${v109 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v110 = twice(110)
+  if (v110 % 97 == 0) { print(`v110 ${v110} ${base} ${twice(v110)} ${v110 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v111 = twice(111)
+  if (v111 % 97 == 0) { print(`v111 ${v111} ${base} ${twice(v111)} ${v111 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v112 = twice(112)
+  if (v112 % 97 == 0) { print(`v112 ${v112} ${base} ${twice(v112)} ${v112 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v113 = twice(113)
+  if (v113 % 97 == 0) { print(`v113 ${v113} ${base} ${twice(v113)} ${v113 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v114 = twice(114)
+  if (v114 % 97 == 0) { print(`v114 ${v114} ${base} ${twice(v114)} ${v114 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v115 = twice(115)
+  if (v115 % 97 == 0) { print(`v115 ${v115} ${base} ${twice(v115)} ${v115 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v116 = twice(116)
+  if (v116 % 97 == 0) { print(`v116 ${v116} ${base} ${twice(v116)} ${v116 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v117 = twice(117)
+  if (v117 % 97 == 0) { print(`v117 ${v117} ${base} ${twice(v117)} ${v117 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v118 = twice(118)
+  if (v118 % 97 == 0) { print(`v118 ${v118} ${base} ${twice(v118)} ${v118 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v119 = twice(119)
+  if (v119 % 97 == 0) { print(`v119 ${v119} ${base} ${twice(v119)} ${v119 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v120 = twice(120)
+  if (v120 % 97 == 0) { print(`v120 ${v120} ${base} ${twice(v120)} ${v120 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v121 = twice(121)
+  if (v121 % 97 == 0) { print(`v121 ${v121} ${base} ${twice(v121)} ${v121 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v122 = twice(122)
+  if (v122 % 97 == 0) { print(`v122 ${v122} ${base} ${twice(v122)} ${v122 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v123 = twice(123)
+  if (v123 % 97 == 0) { print(`v123 ${v123} ${base} ${twice(v123)} ${v123 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v124 = twice(124)
+  if (v124 % 97 == 0) { print(`v124 ${v124} ${base} ${twice(v124)} ${v124 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v125 = twice(125)
+  if (v125 % 97 == 0) { print(`v125 ${v125} ${base} ${twice(v125)} ${v125 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v126 = twice(126)
+  if (v126 % 97 == 0) { print(`v126 ${v126} ${base} ${twice(v126)} ${v126 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v127 = twice(127)
+  if (v127 % 97 == 0) { print(`v127 ${v127} ${base} ${twice(v127)} ${v127 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v128 = twice(128)
+  if (v128 % 97 == 0) { print(`v128 ${v128} ${base} ${twice(v128)} ${v128 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v129 = twice(129)
+  if (v129 % 97 == 0) { print(`v129 ${v129} ${base} ${twice(v129)} ${v129 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v130 = twice(130)
+  if (v130 % 97 == 0) { print(`v130 ${v130} ${base} ${twice(v130)} ${v130 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v131 = twice(131)
+  if (v131 % 97 == 0) { print(`v131 ${v131} ${base} ${twice(v131)} ${v131 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v132 = twice(132)
+  if (v132 % 97 == 0) { print(`v132 ${v132} ${base} ${twice(v132)} ${v132 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v133 = twice(133)
+  if (v133 % 97 == 0) { print(`v133 ${v133} ${base} ${twice(v133)} ${v133 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v134 = twice(134)
+  if (v134 % 97 == 0) { print(`v134 ${v134} ${base} ${twice(v134)} ${v134 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v135 = twice(135)
+  if (v135 % 97 == 0) { print(`v135 ${v135} ${base} ${twice(v135)} ${v135 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v136 = twice(136)
+  if (v136 % 97 == 0) { print(`v136 ${v136} ${base} ${twice(v136)} ${v136 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v137 = twice(137)
+  if (v137 % 97 == 0) { print(`v137 ${v137} ${base} ${twice(v137)} ${v137 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v138 = twice(138)
+  if (v138 % 97 == 0) { print(`v138 ${v138} ${base} ${twice(v138)} ${v138 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v139 = twice(139)
+  if (v139 % 97 == 0) { print(`v139 ${v139} ${base} ${twice(v139)} ${v139 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v140 = twice(140)
+  if (v140 % 97 == 0) { print(`v140 ${v140} ${base} ${twice(v140)} ${v140 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v141 = twice(141)
+  if (v141 % 97 == 0) { print(`v141 ${v141} ${base} ${twice(v141)} ${v141 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v142 = twice(142)
+  if (v142 % 97 == 0) { print(`v142 ${v142} ${base} ${twice(v142)} ${v142 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v143 = twice(143)
+  if (v143 % 97 == 0) { print(`v143 ${v143} ${base} ${twice(v143)} ${v143 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v144 = twice(144)
+  if (v144 % 97 == 0) { print(`v144 ${v144} ${base} ${twice(v144)} ${v144 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v145 = twice(145)
+  if (v145 % 97 == 0) { print(`v145 ${v145} ${base} ${twice(v145)} ${v145 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v146 = twice(146)
+  if (v146 % 97 == 0) { print(`v146 ${v146} ${base} ${twice(v146)} ${v146 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v147 = twice(147)
+  if (v147 % 97 == 0) { print(`v147 ${v147} ${base} ${twice(v147)} ${v147 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v148 = twice(148)
+  if (v148 % 97 == 0) { print(`v148 ${v148} ${base} ${twice(v148)} ${v148 + base} ${bad} ${limit} ${twice(limit)}`) }
+  const v149 = twice(149)
+  if (v149 % 97 == 0) { print(`v149 ${v149} ${base} ${twice(v149)} ${v149 + base} ${bad} ${limit} ${twice(limit)}`) }
+  return bad
+}
+
+fn lists(&out: int[], &text: string) {
+  let seen: Map<string, int> = Map()
+  out.push(out.length + 0)
+  text += `a${out[0]} ${seen.size} ${twice(0)} ${out.length}`
+  seen.set("s0", out[0])
+  out.push(out.length + 1)
+  text += `b${out[1]} ${seen.size} ${twice(1)} ${out.length}`
+  seen.set("s1", out[1])
+  out.push(out.length + 2)
+  text += `c${out[2]} ${seen.size} ${twice(2)} ${out.length}`
+  seen.set("s2", out[2])
+  out.push(out.length + 3)
+  text += `d${out[3]} ${seen.size} ${twice(3)} ${out.length}`
+  seen.set("s3", out[3])
+  out.push(out.length + 4)
+  text += `e${out[4]} ${seen.size} ${twice(4)} ${out.length}`
+  seen.set("s4", out[4])
+  out.push(out.length + 5)
+  text += `f${out[5]} ${seen.size} ${twice(5)} ${out.length}`
+  seen.set("s5", out[5])
+  out.push(out.length + 6)
+  text += `g${out[6]} ${seen.size} ${twice(6)} ${out.length}`
+  seen.set("s6", out[6])
+  out.push(out.length + 7)
+  text += `h${out[7]} ${seen.size} ${twice(7)} ${out.length}`
+  seen.set("s7", out[7])
+  out.push(out.length + 8)
+  text += `i${out[8]} ${seen.size} ${twice(8)} ${out.length}`
+  seen.set("s8", out[8])
+  out.push(out.length + 9)
+  text += `j${out[9]} ${seen.size} ${twice(9)} ${out.length}`
+  seen.set("s9", out[9])
+  out.push(out.length + 10)
+  text += `k${out[10]} ${seen.size} ${twice(10)} ${out.length}`
+  seen.set("s10", out[10])
+  out.push(out.length + 11)
+  text += `l${out[11]} ${seen.size} ${twice(11)} ${out.length}`
+  seen.set("s11", out[11])
+  out.push(out.length + 12)
+  text += `m${out[12]} ${seen.size} ${twice(12)} ${out.length}`
+  seen.set("s12", out[12])
+  out.push(out.length + 13)
+  text += `n${out[13]} ${seen.size} ${twice(13)} ${out.length}`
+  seen.set("s13", out[13])
+  out.push(out.length + 14)
+  text += `o${out[14]} ${seen.size} ${twice(14)} ${out.length}`
+  seen.set("s14", out[14])
+  out.push(out.length + 15)
+  text += `p${out[15]} ${seen.size} ${twice(15)} ${out.length}`
+  seen.set("s15", out[15])
+  out.push(out.length + 16)
+  text += `q${out[16]} ${seen.size} ${twice(16)} ${out.length}`
+  seen.set("s16", out[16])
+  out.push(out.length + 17)
+  text += `r${out[17]} ${seen.size} ${twice(17)} ${out.length}`
+  seen.set("s17", out[17])
+  out.push(out.length + 18)
+  text += `s${out[18]} ${seen.size} ${twice(18)} ${out.length}`
+  seen.set("s18", out[18])
+  out.push(out.length + 19)
+  text += `t${out[19]} ${seen.size} ${twice(19)} ${out.length}`
+  seen.set("s19", out[19])
+  out.push(out.length + 20)
+  text += `u${out[20]} ${seen.size} ${twice(20)} ${out.length}`
+  seen.set("s20", out[20])
+  out.push(out.length + 21)
+  text += `v${out[21]} ${seen.size} ${twice(21)} ${out.length}`
+  seen.set("s21", out[21])
+  out.push(out.length + 22)
+  text += `w${out[22]} ${seen.size} ${twice(22)} ${out.length}`
+  seen.set("s22", out[22])
+  out.push(out.length + 23)
+  text += `x${out[23]} ${seen.size} ${twice(23)} ${out.length}`
+  seen.set("s23", out[23])
+  out.push(out.length + 24)
+  text += `y${out[24]} ${seen.size} ${twice(24)} ${out.length}`
+  seen.set("s24", out[24])
+  out.push(out.length + 25)
+  text += `z${out[25]} ${seen.size} ${twice(25)} ${out.length}`
+  seen.set("s25", out[25])
+  out.push(out.length + 26)
+  text += `a${out[26]} ${seen.size} ${twice(26)} ${out.length}`
+  seen.set("s26", out[26])
+  out.push(out.length + 27)
+  text += `b${out[27]} ${seen.size} ${twice(27)} ${out.length}`
+  seen.set("s27", out[27])
+  out.push(out.length + 28)
+  text += `c${out[28]} ${seen.size} ${twice(28)} ${out.length}`
+  seen.set("s28", out[28])
+  out.push(out.length + 29)
+  text += `d${out[29]} ${seen.size} ${twice(29)} ${out.length}`
+  seen.set("s29", out[29])
+  out.push(out.length + 30)
+  text += `e${out[30]} ${seen.size} ${twice(30)} ${out.length}`
+  seen.set("s30", out[30])
+  out.push(out.length + 31)
+  text += `f${out[31]} ${seen.size} ${twice(31)} ${out.length}`
+  seen.set("s31", out[31])
+  out.push(out.length + 32)
+  text += `g${out[32]} ${seen.size} ${twice(32)} ${out.length}`
+  seen.set("s32", out[32])
+  out.push(out.length + 33)
+  text += `h${out[33]} ${seen.size} ${twice(33)} ${out.length}`
+  seen.set("s33", out[33])
+  out.push(out.length + 34)
+  text += `i${out[34]} ${seen.size} ${twice(34)} ${out.length}`
+  seen.set("s34", out[34])
+  out.push(out.length + 35)
+  text += `j${out[35]} ${seen.size} ${twice(35)} ${out.length}`
+  seen.set("s35", out[35])
+  out.push(out.length + 36)
+  text += `k${out[36]} ${seen.size} ${twice(36)} ${out.length}`
+  seen.set("s36", out[36])
+  out.push(out.length + 37)
+  text += `l${out[37]} ${seen.size} ${twice(37)} ${out.length}`
+  seen.set("s37", out[37])
+  out.push(out.length + 38)
+  text += `m${out[38]} ${seen.size} ${twice(38)} ${out.length}`
+  seen.set("s38", out[38])
+  out.push(out.length + 39)
+  text += `n${out[39]} ${seen.size} ${twice(39)} ${out.length}`
+  seen.set("s39", out[39])
+  out.push(out.length + 40)
+  text += `o${out[40]} ${seen.size} ${twice(40)} ${out.length}`
+  seen.set("s40", out[40])
+  out.push(out.length + 41)
+  text += `p${out[41]} ${seen.size} ${twice(41)} ${out.length}`
+  seen.set("s41", out[41])
+  out.push(out.length + 42)
+  text += `q${out[42]} ${seen.size} ${twice(42)} ${out.length}`
+  seen.set("s42", out[42])
+  out.push(out.length + 43)
+  text += `r${out[43]} ${seen.size} ${twice(43)} ${out.length}`
+  seen.set("s43", out[43])
+  out.push(out.length + 44)
+  text += `s${out[44]} ${seen.size} ${twice(44)} ${out.length}`
+  seen.set("s44", out[44])
+  out.push(out.length + 45)
+  text += `t${out[45]} ${seen.size} ${twice(45)} ${out.length}`
+  seen.set("s45", out[45])
+  out.push(out.length + 46)
+  text += `u${out[46]} ${seen.size} ${twice(46)} ${out.length}`
+  seen.set("s46", out[46])
+  out.push(out.length + 47)
+  text += `v${out[47]} ${seen.size} ${twice(47)} ${out.length}`
+  seen.set("s47", out[47])
+  out.push(out.length + 48)
+  text += `w${out[48]} ${seen.size} ${twice(48)} ${out.length}`
+  seen.set("s48", out[48])
+  out.push(out.length + 49)
+  text += `x${out[49]} ${seen.size} ${twice(49)} ${out.length}`
+  seen.set("s49", out[49])
+  out.push(out.length + 50)
+  text += `y${out[50]} ${seen.size} ${twice(50)} ${out.length}`
+  seen.set("s0", out[50])
+  out.push(out.length + 51)
+  text += `z${out[51]} ${seen.size} ${twice(51)} ${out.length}`
+  seen.set("s1", out[51])
+  out.push(out.length + 52)
+  text += `a${out[52]} ${seen.size} ${twice(52)} ${out.length}`
+  seen.set("s2", out[52])
+  out.push(out.length + 53)
+  text += `b${out[53]} ${seen.size} ${twice(53)} ${out.length}`
+  seen.set("s3", out[53])
+  out.push(out.length + 54)
+  text += `c${out[54]} ${seen.size} ${twice(54)} ${out.length}`
+  seen.set("s4", out[54])
+  out.push(out.length + 55)
+  text += `d${out[55]} ${seen.size} ${twice(55)} ${out.length}`
+  seen.set("s5", out[55])
+  out.push(out.length + 56)
+  text += `e${out[56]} ${seen.size} ${twice(56)} ${out.length}`
+  seen.set("s6", out[56])
+  out.push(out.length + 57)
+  text += `f${out[57]} ${seen.size} ${twice(57)} ${out.length}`
+  seen.set("s7", out[57])
+  out.push(out.length + 58)
+  text += `g${out[58]} ${seen.size} ${twice(58)} ${out.length}`
+  seen.set("s8", out[58])
+  out.push(out.length + 59)
+  text += `h${out[59]} ${seen.size} ${twice(59)} ${out.length}`
+  seen.set("s9", out[59])
+  out.push(out.length + 60)
+  text += `i${out[60]} ${seen.size} ${twice(60)} ${out.length}`
+  seen.set("s10", out[60])
+  out.push(out.length + 61)
+  text += `j${out[61]} ${seen.size} ${twice(61)} ${out.length}`
+  seen.set("s11", out[61])
+  out.push(out.length + 62)
+  text += `k${out[62]} ${seen.size} ${twice(62)} ${out.length}`
+  seen.set("s12", out[62])
+  out.push(out.length + 63)
+  text += `l${out[63]} ${seen.size} ${twice(63)} ${out.length}`
+  seen.set("s13", out[63])
+  out.push(out.length + 64)
+  text += `m${out[64]} ${seen.size} ${twice(64)} ${out.length}`
+  seen.set("s14", out[64])
+  out.push(out.length + 65)
+  text += `n${out[65]} ${seen.size} ${twice(65)} ${out.length}`
+  seen.set("s15", out[65])
+  out.push(out.length + 66)
+  text += `o${out[66]} ${seen.size} ${twice(66)} ${out.length}`
+  seen.set("s16", out[66])
+  out.push(out.length + 67)
+  text += `p${out[67]} ${seen.size} ${twice(67)} ${out.length}`
+  seen.set("s17", out[67])
+  out.push(out.length + 68)
+  text += `q${out[68]} ${seen.size} ${twice(68)} ${out.length}`
+  seen.set("s18", out[68])
+  out.push(out.length + 69)
+  text += `r${out[69]} ${seen.size} ${twice(69)} ${out.length}`
+  seen.set("s19", out[69])
+  out.push(out.length + 70)
+  text += `s${out[70]} ${seen.size} ${twice(70)} ${out.length}`
+  seen.set("s20", out[70])
+  out.push(out.length + 71)
+  text += `t${out[71]} ${seen.size} ${twice(71)} ${out.length}`
+  seen.set("s21", out[71])
+  out.push(out.length + 72)
+  text += `u${out[72]} ${seen.size} ${twice(72)} ${out.length}`
+  seen.set("s22", out[72])
+  out.push(out.length + 73)
+  text += `v${out[73]} ${seen.size} ${twice(73)} ${out.length}`
+  seen.set("s23", out[73])
+  out.push(out.length + 74)
+  text += `w${out[74]} ${seen.size} ${twice(74)} ${out.length}`
+  seen.set("s24", out[74])
+  out.push(out.length + 75)
+  text += `x${out[75]} ${seen.size} ${twice(75)} ${out.length}`
+  seen.set("s25", out[75])
+  out.push(out.length + 76)
+  text += `y${out[76]} ${seen.size} ${twice(76)} ${out.length}`
+  seen.set("s26", out[76])
+  out.push(out.length + 77)
+  text += `z${out[77]} ${seen.size} ${twice(77)} ${out.length}`
+  seen.set("s27", out[77])
+  out.push(out.length + 78)
+  text += `a${out[78]} ${seen.size} ${twice(78)} ${out.length}`
+  seen.set("s28", out[78])
+  out.push(out.length + 79)
+  text += `b${out[79]} ${seen.size} ${twice(79)} ${out.length}`
+  seen.set("s29", out[79])
+  out.push(out.length + 80)
+  text += `c${out[80]} ${seen.size} ${twice(80)} ${out.length}`
+  seen.set("s30", out[80])
+  out.push(out.length + 81)
+  text += `d${out[81]} ${seen.size} ${twice(81)} ${out.length}`
+  seen.set("s31", out[81])
+  out.push(out.length + 82)
+  text += `e${out[82]} ${seen.size} ${twice(82)} ${out.length}`
+  seen.set("s32", out[82])
+  out.push(out.length + 83)
+  text += `f${out[83]} ${seen.size} ${twice(83)} ${out.length}`
+  seen.set("s33", out[83])
+  out.push(out.length + 84)
+  text += `g${out[84]} ${seen.size} ${twice(84)} ${out.length}`
+  seen.set("s34", out[84])
+  out.push(out.length + 85)
+  text += `h${out[85]} ${seen.size} ${twice(85)} ${out.length}`
+  seen.set("s35", out[85])
+  out.push(out.length + 86)
+  text += `i${out[86]} ${seen.size} ${twice(86)} ${out.length}`
+  seen.set("s36", out[86])
+  out.push(out.length + 87)
+  text += `j${out[87]} ${seen.size} ${twice(87)} ${out.length}`
+  seen.set("s37", out[87])
+  out.push(out.length + 88)
+  text += `k${out[88]} ${seen.size} ${twice(88)} ${out.length}`
+  seen.set("s38", out[88])
+  out.push(out.length + 89)
+  text += `l${out[89]} ${seen.size} ${twice(89)} ${out.length}`
+  seen.set("s39", out[89])
+  out.push(out.length + 90)
+  text += `m${out[90]} ${seen.size} ${twice(90)} ${out.length}`
+  seen.set("s40", out[90])
+  out.push(out.length + 91)
+  text += `n${out[91]} ${seen.size} ${twice(91)} ${out.length}`
+  seen.set("s41", out[91])
+  out.push(out.length + 92)
+  text += `o${out[92]} ${seen.size} ${twice(92)} ${out.length}`
+  seen.set("s42", out[92])
+  out.push(out.length + 93)
+  text += `p${out[93]} ${seen.size} ${twice(93)} ${out.length}`
+  seen.set("s43", out[93])
+  out.push(out.length + 94)
+  text += `q${out[94]} ${seen.size} ${twice(94)} ${out.length}`
+  seen.set("s44", out[94])
+  out.push(out.length + 95)
+  text += `r${out[95]} ${seen.size} ${twice(95)} ${out.length}`
+  seen.set("s45", out[95])
+  out.push(out.length + 96)
+  text += `s${out[96]} ${seen.size} ${twice(96)} ${out.length}`
+  seen.set("s46", out[96])
+  out.push(out.length + 97)
+  text += `t${out[97]} ${seen.size} ${twice(97)} ${out.length}`
+  seen.set("s47", out[97])
+  out.push(out.length + 98)
+  text += `u${out[98]} ${seen.size} ${twice(98)} ${out.length}`
+  seen.set("s48", out[98])
+  out.push(out.length + 99)
+  text += `v${out[99]} ${seen.size} ${twice(99)} ${out.length}`
+  seen.set("s49", out[99])
+  out.push(out.length + 100)
+  text += `w${out[100]} ${seen.size} ${twice(100)} ${out.length}`
+  seen.set("s0", out[100])
+  out.push(out.length + 101)
+  text += `x${out[101]} ${seen.size} ${twice(101)} ${out.length}`
+  seen.set("s1", out[101])
+  out.push(out.length + 102)
+  text += `y${out[102]} ${seen.size} ${twice(102)} ${out.length}`
+  seen.set("s2", out[102])
+  out.push(out.length + 103)
+  text += `z${out[103]} ${seen.size} ${twice(103)} ${out.length}`
+  seen.set("s3", out[103])
+  out.push(out.length + 104)
+  text += `a${out[104]} ${seen.size} ${twice(104)} ${out.length}`
+  seen.set("s4", out[104])
+  out.push(out.length + 105)
+  text += `b${out[105]} ${seen.size} ${twice(105)} ${out.length}`
+  seen.set("s5", out[105])
+  out.push(out.length + 106)
+  text += `c${out[106]} ${seen.size} ${twice(106)} ${out.length}`
+  seen.set("s6", out[106])
+  out.push(out.length + 107)
+  text += `d${out[107]} ${seen.size} ${twice(107)} ${out.length}`
+  seen.set("s7", out[107])
+  out.push(out.length + 108)
+  text += `e${out[108]} ${seen.size} ${twice(108)} ${out.length}`
+  seen.set("s8", out[108])
+  out.push(out.length + 109)
+  text += `f${out[109]} ${seen.size} ${twice(109)} ${out.length}`
+  seen.set("s9", out[109])
+  out.push(out.length + 110)
+  text += `g${out[110]} ${seen.size} ${twice(110)} ${out.length}`
+  seen.set("s10", out[110])
+  out.push(out.length + 111)
+  text += `h${out[111]} ${seen.size} ${twice(111)} ${out.length}`
+  seen.set("s11", out[111])
+  out.push(out.length + 112)
+  text += `i${out[112]} ${seen.size} ${twice(112)} ${out.length}`
+  seen.set("s12", out[112])
+  out.push(out.length + 113)
+  text += `j${out[113]} ${seen.size} ${twice(113)} ${out.length}`
+  seen.set("s13", out[113])
+  out.push(out.length + 114)
+  text += `k${out[114]} ${seen.size} ${twice(114)} ${out.length}`
+  seen.set("s14", out[114])
+  out.push(out.length + 115)
+  text += `l${out[115]} ${seen.size} ${twice(115)} ${out.length}`
+  seen.set("s15", out[115])
+  out.push(out.length + 116)
+  text += `m${out[116]} ${seen.size} ${twice(116)} ${out.length}`
+  seen.set("s16", out[116])
+  out.push(out.length + 117)
+  text += `n${out[117]} ${seen.size} ${twice(117)} ${out.length}`
+  seen.set("s17", out[117])
+  out.push(out.length + 118)
+  text += `o${out[118]} ${seen.size} ${twice(118)} ${out.length}`
+  seen.set("s18", out[118])
+  out.push(out.length + 119)
+  text += `p${out[119]} ${seen.size} ${twice(119)} ${out.length}`
+  seen.set("s19", out[119])
+  out.push(out.length + 120)
+  text += `q${out[120]} ${seen.size} ${twice(120)} ${out.length}`
+  seen.set("s20", out[120])
+  out.push(out.length + 121)
+  text += `r${out[121]} ${seen.size} ${twice(121)} ${out.length}`
+  seen.set("s21", out[121])
+  out.push(out.length + 122)
+  text += `s${out[122]} ${seen.size} ${twice(122)} ${out.length}`
+  seen.set("s22", out[122])
+  out.push(out.length + 123)
+  text += `t${out[123]} ${seen.size} ${twice(123)} ${out.length}`
+  seen.set("s23", out[123])
+  out.push(out.length + 124)
+  text += `u${out[124]} ${seen.size} ${twice(124)} ${out.length}`
+  seen.set("s24", out[124])
+  out.push(out.length + 125)
+  text += `v${out[125]} ${seen.size} ${twice(125)} ${out.length}`
+  seen.set("s25", out[125])
+  out.push(out.length + 126)
+  text += `w${out[126]} ${seen.size} ${twice(126)} ${out.length}`
+  seen.set("s26", out[126])
+  out.push(out.length + 127)
+  text += `x${out[127]} ${seen.size} ${twice(127)} ${out.length}`
+  seen.set("s27", out[127])
+  out.push(out.length + 128)
+  text += `y${out[128]} ${seen.size} ${twice(128)} ${out.length}`
+  seen.set("s28", out[128])
+  out.push(out.length + 129)
+  text += `z${out[129]} ${seen.size} ${twice(129)} ${out.length}`
+  seen.set("s29", out[129])
+  out.push(out.length + 130)
+  text += `a${out[130]} ${seen.size} ${twice(130)} ${out.length}`
+  seen.set("s30", out[130])
+  out.push(out.length + 131)
+  text += `b${out[131]} ${seen.size} ${twice(131)} ${out.length}`
+  seen.set("s31", out[131])
+  out.push(out.length + 132)
+  text += `c${out[132]} ${seen.size} ${twice(132)} ${out.length}`
+  seen.set("s32", out[132])
+  out.push(out.length + 133)
+  text += `d${out[133]} ${seen.size} ${twice(133)} ${out.length}`
+  seen.set("s33", out[133])
+  out.push(out.length + 134)
+  text += `e${out[134]} ${seen.size} ${twice(134)} ${out.length}`
+  seen.set("s34", out[134])
+  out.push(out.length + 135)
+  text += `f${out[135]} ${seen.size} ${twice(135)} ${out.length}`
+  seen.set("s35", out[135])
+  out.push(out.length + 136)
+  text += `g${out[136]} ${seen.size} ${twice(136)} ${out.length}`
+  seen.set("s36", out[136])
+  out.push(out.length + 137)
+  text += `h${out[137]} ${seen.size} ${twice(137)} ${out.length}`
+  seen.set("s37", out[137])
+  out.push(out.length + 138)
+  text += `i${out[138]} ${seen.size} ${twice(138)} ${out.length}`
+  seen.set("s38", out[138])
+  out.push(out.length + 139)
+  text += `j${out[139]} ${seen.size} ${twice(139)} ${out.length}`
+  seen.set("s39", out[139])
+  out.push(out.length + 140)
+  text += `k${out[140]} ${seen.size} ${twice(140)} ${out.length}`
+  seen.set("s40", out[140])
+  out.push(out.length + 141)
+  text += `l${out[141]} ${seen.size} ${twice(141)} ${out.length}`
+  seen.set("s41", out[141])
+  out.push(out.length + 142)
+  text += `m${out[142]} ${seen.size} ${twice(142)} ${out.length}`
+  seen.set("s42", out[142])
+  out.push(out.length + 143)
+  text += `n${out[143]} ${seen.size} ${twice(143)} ${out.length}`
+  seen.set("s43", out[143])
+  out.push(out.length + 144)
+  text += `o${out[144]} ${seen.size} ${twice(144)} ${out.length}`
+  seen.set("s44", out[144])
+  out.push(out.length + 145)
+  text += `p${out[145]} ${seen.size} ${twice(145)} ${out.length}`
+  seen.set("s45", out[145])
+  out.push(out.length + 146)
+  text += `q${out[146]} ${seen.size} ${twice(146)} ${out.length}`
+  seen.set("s46", out[146])
+  out.push(out.length + 147)
+  text += `r${out[147]} ${seen.size} ${twice(147)} ${out.length}`
+  seen.set("s47", out[147])
+  out.push(out.length + 148)
+  text += `s${out[148]} ${seen.size} ${twice(148)} ${out.length}`
+  seen.set("s48", out[148])
+  out.push(out.length + 149)
+  text += `t${out[149]} ${seen.size} ${twice(149)} ${out.length}`
+  seen.set("s49", out[149])
+  out.push(out.length + 150)
+  text += `u${out[150]} ${seen.size} ${twice(150)} ${out.length}`
+  seen.set("s0", out[150])
+  out.push(out.length + 151)
+  text += `v${out[151]} ${seen.size} ${twice(151)} ${out.length}`
+  seen.set("s1", out[151])
+  out.push(out.length + 152)
+  text += `w${out[152]} ${seen.size} ${twice(152)} ${out.length}`
+  seen.set("s2", out[152])
+  out.push(out.length + 153)
+  text += `x${out[153]} ${seen.size} ${twice(153)} ${out.length}`
+  seen.set("s3", out[153])
+  out.push(out.length + 154)
+  text += `y${out[154]} ${seen.size} ${twice(154)} ${out.length}`
+  seen.set("s4", out[154])
+  out.push(out.length + 155)
+  text += `z${out[155]} ${seen.size} ${twice(155)} ${out.length}`
+  seen.set("s5", out[155])
+  out.push(out.length + 156)
+  text += `a${out[156]} ${seen.size} ${twice(156)} ${out.length}`
+  seen.set("s6", out[156])
+  out.push(out.length + 157)
+  text += `b${out[157]} ${seen.size} ${twice(157)} ${out.length}`
+  seen.set("s7", out[157])
+  out.push(out.length + 158)
+  text += `c${out[158]} ${seen.size} ${twice(158)} ${out.length}`
+  seen.set("s8", out[158])
+  out.push(out.length + 159)
+  text += `d${out[159]} ${seen.size} ${twice(159)} ${out.length}`
+  seen.set("s9", out[159])
+  out.push(out.length + 160)
+  text += `e${out[160]} ${seen.size} ${twice(160)} ${out.length}`
+  seen.set("s10", out[160])
+  out.push(out.length + 161)
+  text += `f${out[161]} ${seen.size} ${twice(161)} ${out.length}`
+  seen.set("s11", out[161])
+  out.push(out.length + 162)
+  text += `g${out[162]} ${seen.size} ${twice(162)} ${out.length}`
+  seen.set("s12", out[162])
+  out.push(out.length + 163)
+  text += `h${out[163]} ${seen.size} ${twice(163)} ${out.length}`
+  seen.set("s13", out[163])
+  out.push(out.length + 164)
+  text += `i${out[164]} ${seen.size} ${twice(164)} ${out.length}`
+  seen.set("s14", out[164])
+  out.push(out.length + 165)
+  text += `j${out[165]} ${seen.size} ${twice(165)} ${out.length}`
+  seen.set("s15", out[165])
+  out.push(out.length + 166)
+  text += `k${out[166]} ${seen.size} ${twice(166)} ${out.length}`
+  seen.set("s16", out[166])
+  out.push(out.length + 167)
+  text += `l${out[167]} ${seen.size} ${twice(167)} ${out.length}`
+  seen.set("s17", out[167])
+  out.push(out.length + 168)
+  text += `m${out[168]} ${seen.size} ${twice(168)} ${out.length}`
+  seen.set("s18", out[168])
+  out.push(out.length + 169)
+  text += `n${out[169]} ${seen.size} ${twice(169)} ${out.length}`
+  seen.set("s19", out[169])
+  out.push(out.length + 170)
+  text += `o${out[170]} ${seen.size} ${twice(170)} ${out.length}`
+  seen.set("s20", out[170])
+  out.push(out.length + 171)
+  text += `p${out[171]} ${seen.size} ${twice(171)} ${out.length}`
+  seen.set("s21", out[171])
+  out.push(out.length + 172)
+  text += `q${out[172]} ${seen.size} ${twice(172)} ${out.length}`
+  seen.set("s22", out[172])
+  out.push(out.length + 173)
+  text += `r${out[173]} ${seen.size} ${twice(173)} ${out.length}`
+  seen.set("s23", out[173])
+  out.push(out.length + 174)
+  text += `s${out[174]} ${seen.size} ${twice(174)} ${out.length}`
+  seen.set("s24", out[174])
+  out.push(out.length + 175)
+  text += `t${out[175]} ${seen.size} ${twice(175)} ${out.length}`
+  seen.set("s25", out[175])
+  out.push(out.length + 176)
+  text += `u${out[176]} ${seen.size} ${twice(176)} ${out.length}`
+  seen.set("s26", out[176])
+  out.push(out.length + 177)
+  text += `v${out[177]} ${seen.size} ${twice(177)} ${out.length}`
+  seen.set("s27", out[177])
+  out.push(out.length + 178)
+  text += `w${out[178]} ${seen.size} ${twice(178)} ${out.length}`
+  seen.set("s28", out[178])
+  out.push(out.length + 179)
+  text += `x${out[179]} ${seen.size} ${twice(179)} ${out.length}`
+  seen.set("s29", out[179])
+  out.push(out.length + 180)
+  text += `y${out[180]} ${seen.size} ${twice(180)} ${out.length}`
+  seen.set("s30", out[180])
+  out.push(out.length + 181)
+  text += `z${out[181]} ${seen.size} ${twice(181)} ${out.length}`
+  seen.set("s31", out[181])
+  out.push(out.length + 182)
+  text += `a${out[182]} ${seen.size} ${twice(182)} ${out.length}`
+  seen.set("s32", out[182])
+  out.push(out.length + 183)
+  text += `b${out[183]} ${seen.size} ${twice(183)} ${out.length}`
+  seen.set("s33", out[183])
+  out.push(out.length + 184)
+  text += `c${out[184]} ${seen.size} ${twice(184)} ${out.length}`
+  seen.set("s34", out[184])
+  out.push(out.length + 185)
+  text += `d${out[185]} ${seen.size} ${twice(185)} ${out.length}`
+  seen.set("s35", out[185])
+  out.push(out.length + 186)
+  text += `e${out[186]} ${seen.size} ${twice(186)} ${out.length}`
+  seen.set("s36", out[186])
+  out.push(out.length + 187)
+  text += `f${out[187]} ${seen.size} ${twice(187)} ${out.length}`
+  seen.set("s37", out[187])
+  out.push(out.length + 188)
+  text += `g${out[188]} ${seen.size} ${twice(188)} ${out.length}`
+  seen.set("s38", out[188])
+  out.push(out.length + 189)
+  text += `h${out[189]} ${seen.size} ${twice(189)} ${out.length}`
+  seen.set("s39", out[189])
+  out.push(out.length + 190)
+  text += `i${out[190]} ${seen.size} ${twice(190)} ${out.length}`
+  seen.set("s40", out[190])
+  out.push(out.length + 191)
+  text += `j${out[191]} ${seen.size} ${twice(191)} ${out.length}`
+  seen.set("s41", out[191])
+  out.push(out.length + 192)
+  text += `k${out[192]} ${seen.size} ${twice(192)} ${out.length}`
+  seen.set("s42", out[192])
+  out.push(out.length + 193)
+  text += `l${out[193]} ${seen.size} ${twice(193)} ${out.length}`
+  seen.set("s43", out[193])
+  out.push(out.length + 194)
+  text += `m${out[194]} ${seen.size} ${twice(194)} ${out.length}`
+  seen.set("s44", out[194])
+  out.push(out.length + 195)
+  text += `n${out[195]} ${seen.size} ${twice(195)} ${out.length}`
+  seen.set("s45", out[195])
+  out.push(out.length + 196)
+  text += `o${out[196]} ${seen.size} ${twice(196)} ${out.length}`
+  seen.set("s46", out[196])
+  out.push(out.length + 197)
+  text += `p${out[197]} ${seen.size} ${twice(197)} ${out.length}`
+  seen.set("s47", out[197])
+  out.push(out.length + 198)
+  text += `q${out[198]} ${seen.size} ${twice(198)} ${out.length}`
+  seen.set("s48", out[198])
+  out.push(out.length + 199)
+  text += `r${out[199]} ${seen.size} ${twice(199)} ${out.length}`
+  seen.set("s49", out[199])
+  out.push(out.length + 200)
+  text += `s${out[200]} ${seen.size} ${twice(200)} ${out.length}`
+  seen.set("s0", out[200])
+  out.push(out.length + 201)
+  text += `t${out[201]} ${seen.size} ${twice(201)} ${out.length}`
+  seen.set("s1", out[201])
+  out.push(out.length + 202)
+  text += `u${out[202]} ${seen.size} ${twice(202)} ${out.length}`
+  seen.set("s2", out[202])
+  out.push(out.length + 203)
+  text += `v${out[203]} ${seen.size} ${twice(203)} ${out.length}`
+  seen.set("s3", out[203])
+  out.push(out.length + 204)
+  text += `w${out[204]} ${seen.size} ${twice(204)} ${out.length}`
+  seen.set("s4", out[204])
+  out.push(out.length + 205)
+  text += `x${out[205]} ${seen.size} ${twice(205)} ${out.length}`
+  seen.set("s5", out[205])
+  out.push(out.length + 206)
+  text += `y${out[206]} ${seen.size} ${twice(206)} ${out.length}`
+  seen.set("s6", out[206])
+  out.push(out.length + 207)
+  text += `z${out[207]} ${seen.size} ${twice(207)} ${out.length}`
+  seen.set("s7", out[207])
+  out.push(out.length + 208)
+  text += `a${out[208]} ${seen.size} ${twice(208)} ${out.length}`
+  seen.set("s8", out[208])
+  out.push(out.length + 209)
+  text += `b${out[209]} ${seen.size} ${twice(209)} ${out.length}`
+  seen.set("s9", out[209])
+  out.push(out.length + 210)
+  text += `c${out[210]} ${seen.size} ${twice(210)} ${out.length}`
+  seen.set("s10", out[210])
+  out.push(out.length + 211)
+  text += `d${out[211]} ${seen.size} ${twice(211)} ${out.length}`
+  seen.set("s11", out[211])
+  out.push(out.length + 212)
+  text += `e${out[212]} ${seen.size} ${twice(212)} ${out.length}`
+  seen.set("s12", out[212])
+  out.push(out.length + 213)
+  text += `f${out[213]} ${seen.size} ${twice(213)} ${out.length}`
+  seen.set("s13", out[213])
+  out.push(out.length + 214)
+  text += `g${out[214]} ${seen.size} ${twice(214)} ${out.length}`
+  seen.set("s14", out[214])
+  out.push(out.length + 215)
+  text += `h${out[215]} ${seen.size} ${twice(215)} ${out.length}`
+  seen.set("s15", out[215])
+  out.push(out.length + 216)
+  text += `i${out[216]} ${seen.size} ${twice(216)} ${out.length}`
+  seen.set("s16", out[216])
+  out.push(out.length + 217)
+  text += `j${out[217]} ${seen.size} ${twice(217)} ${out.length}`
+  seen.set("s17", out[217])
+  out.push(out.length + 218)
+  text += `k${out[218]} ${seen.size} ${twice(218)} ${out.length}`
+  seen.set("s18", out[218])
+  out.push(out.length + 219)
+  text += `l${out[219]} ${seen.size} ${twice(219)} ${out.length}`
+  seen.set("s19", out[219])
+  out.push(out.length + 220)
+  text += `m${out[220]} ${seen.size} ${twice(220)} ${out.length}`
+  seen.set("s20", out[220])
+  out.push(out.length + 221)
+  text += `n${out[221]} ${seen.size} ${twice(221)} ${out.length}`
+  seen.set("s21", out[221])
+  out.push(out.length + 222)
+  text += `o${out[222]} ${seen.size} ${twice(222)} ${out.length}`
+  seen.set("s22", out[222])
+  out.push(out.length + 223)
+  text += `p${out[223]} ${seen.size} ${twice(223)} ${out.length}`
+  seen.set("s23", out[223])
+  out.push(out.length + 224)
+  text += `q${out[224]} ${seen.size} ${twice(224)} ${out.length}`
+  seen.set("s24", out[224])
+  out.push(out.length + 225)
+  text += `r${out[225]} ${seen.size} ${twice(225)} ${out.length}`
+  seen.set("s25", out[225])
+  out.push(out.length + 226)
+  text += `s${out[226]} ${seen.size} ${twice(226)} ${out.length}`
+  seen.set("s26", out[226])
+  out.push(out.length + 227)
+  text += `t${out[227]} ${seen.size} ${twice(227)} ${out.length}`
+  seen.set("s27", out[227])
+  out.push(out.length + 228)
+  text += `u${out[228]} ${seen.size} ${twice(228)} ${out.length}`
+  seen.set("s28", out[228])
+  out.push(out.length + 229)
+  text += `v${out[229]} ${seen.size} ${twice(229)} ${out.length}`
+  seen.set("s29", out[229])
+  out.push(out.length + 230)
+  text += `w${out[230]} ${seen.size} ${twice(230)} ${out.length}`
+  seen.set("s30", out[230])
+  out.push(out.length + 231)
+  text += `x${out[231]} ${seen.size} ${twice(231)} ${out.length}`
+  seen.set("s31", out[231])
+  out.push(out.length + 232)
+  text += `y${out[232]} ${seen.size} ${twice(232)} ${out.length}`
+  seen.set("s32", out[232])
+  out.push(out.length + 233)
+  text += `z${out[233]} ${seen.size} ${twice(233)} ${out.length}`
+  seen.set("s33", out[233])
+  out.push(out.length + 234)
+  text += `a${out[234]} ${seen.size} ${twice(234)} ${out.length}`
+  seen.set("s34", out[234])
+  out.push(out.length + 235)
+  text += `b${out[235]} ${seen.size} ${twice(235)} ${out.length}`
+  seen.set("s35", out[235])
+  out.push(out.length + 236)
+  text += `c${out[236]} ${seen.size} ${twice(236)} ${out.length}`
+  seen.set("s36", out[236])
+  out.push(out.length + 237)
+  text += `d${out[237]} ${seen.size} ${twice(237)} ${out.length}`
+  seen.set("s37", out[237])
+  out.push(out.length + 238)
+  text += `e${out[238]} ${seen.size} ${twice(238)} ${out.length}`
+  seen.set("s38", out[238])
+  out.push(out.length + 239)
+  text += `f${out[239]} ${seen.size} ${twice(239)} ${out.length}`
+  seen.set("s39", out[239])
+  out.push(out.length + 240)
+  text += `g${out[240]} ${seen.size} ${twice(240)} ${out.length}`
+  seen.set("s40", out[240])
+  out.push(out.length + 241)
+  text += `h${out[241]} ${seen.size} ${twice(241)} ${out.length}`
+  seen.set("s41", out[241])
+  out.push(out.length + 242)
+  text += `i${out[242]} ${seen.size} ${twice(242)} ${out.length}`
+  seen.set("s42", out[242])
+  out.push(out.length + 243)
+  text += `j${out[243]} ${seen.size} ${twice(243)} ${out.length}`
+  seen.set("s43", out[243])
+  out.push(out.length + 244)
+  text += `k${out[244]} ${seen.size} ${twice(244)} ${out.length}`
+  seen.set("s44", out[244])
+  out.push(out.length + 245)
+  text += `l${out[245]} ${seen.size} ${twice(245)} ${out.length}`
+  seen.set("s45", out[245])
+  out.push(out.length + 246)
+  text += `m${out[246]} ${seen.size} ${twice(246)} ${out.length}`
+  seen.set("s46", out[246])
+  out.push(out.length + 247)
+  text += `n${out[247]} ${seen.size} ${twice(247)} ${out.length}`
+  seen.set("s47", out[247])
+  out.push(out.length + 248)
+  text += `o${out[248]} ${seen.size} ${twice(248)} ${out.length}`
+  seen.set("s48", out[248])
+  out.push(out.length + 249)
+  text += `p${out[249]} ${seen.size} ${twice(249)} ${out.length}`
+  seen.set("s49", out[249])
+  out.push(out.length + 250)
+  text += `q${out[250]} ${seen.size} ${twice(250)} ${out.length}`
+  seen.set("s0", out[250])
+  out.push(out.length + 251)
+  text += `r${out[251]} ${seen.size} ${twice(251)} ${out.length}`
+  seen.set("s1", out[251])
+  out.push(out.length + 252)
+  text += `s${out[252]} ${seen.size} ${twice(252)} ${out.length}`
+  seen.set("s2", out[252])
+  out.push(out.length + 253)
+  text += `t${out[253]} ${seen.size} ${twice(253)} ${out.length}`
+  seen.set("s3", out[253])
+  out.push(out.length + 254)
+  text += `u${out[254]} ${seen.size} ${twice(254)} ${out.length}`
+  seen.set("s4", out[254])
+  out.push(out.length + 255)
+  text += `v${out[255]} ${seen.size} ${twice(255)} ${out.length}`
+  seen.set("s5", out[255])
+  out.push(out.length + 256)
+  text += `w${out[256]} ${seen.size} ${twice(256)} ${out.length}`
+  seen.set("s6", out[256])
+  out.push(out.length + 257)
+  text += `x${out[257]} ${seen.size} ${twice(257)} ${out.length}`
+  seen.set("s7", out[257])
+  out.push(out.length + 258)
+  text += `y${out[258]} ${seen.size} ${twice(258)} ${out.length}`
+  seen.set("s8", out[258])
+  out.push(out.length + 259)
+  text += `z${out[259]} ${seen.size} ${twice(259)} ${out.length}`
+  seen.set("s9", out[259])
+  out.push(out.length + 260)
+  text += `a${out[260]} ${seen.size} ${twice(260)} ${out.length}`
+  seen.set("s10", out[260])
+  out.push(out.length + 261)
+  text += `b${out[261]} ${seen.size} ${twice(261)} ${out.length}`
+  seen.set("s11", out[261])
+  out.push(out.length + 262)
+  text += `c${out[262]} ${seen.size} ${twice(262)} ${out.length}`
+  seen.set("s12", out[262])
+  out.push(out.length + 263)
+  text += `d${out[263]} ${seen.size} ${twice(263)} ${out.length}`
+  seen.set("s13", out[263])
+  out.push(out.length + 264)
+  text += `e${out[264]} ${seen.size} ${twice(264)} ${out.length}`
+  seen.set("s14", out[264])
+  out.push(out.length + 265)
+  text += `f${out[265]} ${seen.size} ${twice(265)} ${out.length}`
+  seen.set("s15", out[265])
+  out.push(out.length + 266)
+  text += `g${out[266]} ${seen.size} ${twice(266)} ${out.length}`
+  seen.set("s16", out[266])
+  out.push(out.length + 267)
+  text += `h${out[267]} ${seen.size} ${twice(267)} ${out.length}`
+  seen.set("s17", out[267])
+  out.push(out.length + 268)
+  text += `i${out[268]} ${seen.size} ${twice(268)} ${out.length}`
+  seen.set("s18", out[268])
+  out.push(out.length + 269)
+  text += `j${out[269]} ${seen.size} ${twice(269)} ${out.length}`
+  seen.set("s19", out[269])
+  out.push(out.length + 270)
+  text += `k${out[270]} ${seen.size} ${twice(270)} ${out.length}`
+  seen.set("s20", out[270])
+  out.push(out.length + 271)
+  text += `l${out[271]} ${seen.size} ${twice(271)} ${out.length}`
+  seen.set("s21", out[271])
+  out.push(out.length + 272)
+  text += `m${out[272]} ${seen.size} ${twice(272)} ${out.length}`
+  seen.set("s22", out[272])
+  out.push(out.length + 273)
+  text += `n${out[273]} ${seen.size} ${twice(273)} ${out.length}`
+  seen.set("s23", out[273])
+  out.push(out.length + 274)
+  text += `o${out[274]} ${seen.size} ${twice(274)} ${out.length}`
+  seen.set("s24", out[274])
+  out.push(out.length + 275)
+  text += `p${out[275]} ${seen.size} ${twice(275)} ${out.length}`
+  seen.set("s25", out[275])
+  out.push(out.length + 276)
+  text += `q${out[276]} ${seen.size} ${twice(276)} ${out.length}`
+  seen.set("s26", out[276])
+  out.push(out.length + 277)
+  text += `r${out[277]} ${seen.size} ${twice(277)} ${out.length}`
+  seen.set("s27", out[277])
+  out.push(out.length + 278)
+  text += `s${out[278]} ${seen.size} ${twice(278)} ${out.length}`
+  seen.set("s28", out[278])
+  out.push(out.length + 279)
+  text += `t${out[279]} ${seen.size} ${twice(279)} ${out.length}`
+  seen.set("s29", out[279])
+  out.push(out.length + 280)
+  text += `u${out[280]} ${seen.size} ${twice(280)} ${out.length}`
+  seen.set("s30", out[280])
+  out.push(out.length + 281)
+  text += `v${out[281]} ${seen.size} ${twice(281)} ${out.length}`
+  seen.set("s31", out[281])
+  out.push(out.length + 282)
+  text += `w${out[282]} ${seen.size} ${twice(282)} ${out.length}`
+  seen.set("s32", out[282])
+  out.push(out.length + 283)
+  text += `x${out[283]} ${seen.size} ${twice(283)} ${out.length}`
+  seen.set("s33", out[283])
+  out.push(out.length + 284)
+  text += `y${out[284]} ${seen.size} ${twice(284)} ${out.length}`
+  seen.set("s34", out[284])
+  out.push(out.length + 285)
+  text += `z${out[285]} ${seen.size} ${twice(285)} ${out.length}`
+  seen.set("s35", out[285])
+  out.push(out.length + 286)
+  text += `a${out[286]} ${seen.size} ${twice(286)} ${out.length}`
+  seen.set("s36", out[286])
+  out.push(out.length + 287)
+  text += `b${out[287]} ${seen.size} ${twice(287)} ${out.length}`
+  seen.set("s37", out[287])
+  out.push(out.length + 288)
+  text += `c${out[288]} ${seen.size} ${twice(288)} ${out.length}`
+  seen.set("s38", out[288])
+  out.push(out.length + 289)
+  text += `d${out[289]} ${seen.size} ${twice(289)} ${out.length}`
+  seen.set("s39", out[289])
+  out.push(out.length + 290)
+  text += `e${out[290]} ${seen.size} ${twice(290)} ${out.length}`
+  seen.set("s40", out[290])
+  out.push(out.length + 291)
+  text += `f${out[291]} ${seen.size} ${twice(291)} ${out.length}`
+  seen.set("s41", out[291])
+  out.push(out.length + 292)
+  text += `g${out[292]} ${seen.size} ${twice(292)} ${out.length}`
+  seen.set("s42", out[292])
+  out.push(out.length + 293)
+  text += `h${out[293]} ${seen.size} ${twice(293)} ${out.length}`
+  seen.set("s43", out[293])
+  out.push(out.length + 294)
+  text += `i${out[294]} ${seen.size} ${twice(294)} ${out.length}`
+  seen.set("s44", out[294])
+  out.push(out.length + 295)
+  text += `j${out[295]} ${seen.size} ${twice(295)} ${out.length}`
+  seen.set("s45", out[295])
+  out.push(out.length + 296)
+  text += `k${out[296]} ${seen.size} ${twice(296)} ${out.length}`
+  seen.set("s46", out[296])
+  out.push(out.length + 297)
+  text += `l${out[297]} ${seen.size} ${twice(297)} ${out.length}`
+  seen.set("s47", out[297])
+  out.push(out.length + 298)
+  text += `m${out[298]} ${seen.size} ${twice(298)} ${out.length}`
+  seen.set("s48", out[298])
+  out.push(out.length + 299)
+  text += `n${out[299]} ${seen.size} ${twice(299)} ${out.length}`
+  seen.set("s49", out[299])
+  print(`${seen.size} ${seen.get("s49")}`)
+}
+
+fn loops(xs: int[]): int {
+  let found = 0
+  for (const x of xs) {
+    if (x == 0) { continue }
+    print(`x ${x} 0`)
+    if (x == 1) { continue }
+    print(`x ${x} 1`)
+    if (x == 2) { continue }
+    print(`x ${x} 2`)
+    for (const y of xs) {
+      if (y > 0) { break }
+      print(`y ${y} 0`)
+    }
+    found += x * 0
+    for (const y of xs) {
+      if (y > 1) { break }
+      print(`y ${y} 1`)
+    }
+    found += x * 1
+    if (x > 100) {
+      print(`big ${x + 0}`)
+      print(`big ${x + 1}`)
+      print(`big ${x + 2}`)
+      print(`big ${x + 3}`)
+      print(`big ${x + 4}`)
+      print(`big ${x + 5}`)
+      print(`big ${x + 6}`)
+      print(`big ${x + 7}`)
+      print(`big ${x + 8}`)
+      print(`big ${x + 9}`)
+      print(`big ${x + 10}`)
+      print(`big ${x + 11}`)
+      print(`big ${x + 12}`)
+      print(`big ${x + 13}`)
+      print(`big ${x + 14}`)
+      print(`big ${x + 15}`)
+      print(`big ${x + 16}`)
+      print(`big ${x + 17}`)
+      print(`big ${x + 18}`)
+      print(`big ${x + 19}`)
+      print(`big ${x + 20}`)
+      print(`big ${x + 21}`)
+      print(`big ${x + 22}`)
+      print(`big ${x + 23}`)
+      print(`big ${x + 24}`)
+      print(`big ${x + 25}`)
+      print(`big ${x + 26}`)
+      print(`big ${x + 27}`)
+      print(`big ${x + 28}`)
+      print(`big ${x + 29}`)
+      print(`big ${x + 30}`)
+      print(`big ${x + 31}`)
+      print(`big ${x + 32}`)
+      print(`big ${x + 33}`)
+      print(`big ${x + 34}`)
+      print(`big ${x + 35}`)
+      print(`big ${x + 36}`)
+      print(`big ${x + 37}`)
+      print(`big ${x + 38}`)
+      print(`big ${x + 39}`)
+      print(`big ${x + 40}`)
+      print(`big ${x + 41}`)
+      print(`big ${x + 42}`)
+      print(`big ${x + 43}`)
+      print(`big ${x + 44}`)
+      print(`big ${x + 45}`)
+      print(`big ${x + 46}`)
+      print(`big ${x + 47}`)
+      print(`big ${x + 48}`)
+      print(`big ${x + 49}`)
+      print(`big ${x + 50}`)
+      print(`big ${x + 51}`)
+      print(`big ${x + 52}`)
+      print(`big ${x + 53}`)
+      print(`big ${x + 54}`)
+      print(`big ${x + 55}`)
+      print(`big ${x + 56}`)
+      print(`big ${x + 57}`)
+      print(`big ${x + 58}`)
+      print(`big ${x + 59}`)
+      print(`big ${x + 60}`)
+      print(`big ${x + 61}`)
+      print(`big ${x + 62}`)
+      print(`big ${x + 63}`)
+      print(`big ${x + 64}`)
+      print(`big ${x + 65}`)
+      print(`big ${x + 66}`)
+      print(`big ${x + 67}`)
+      print(`big ${x + 68}`)
+      print(`big ${x + 69}`)
+      print(`big ${x + 70}`)
+      print(`big ${x + 71}`)
+      print(`big ${x + 72}`)
+      print(`big ${x + 73}`)
+      print(`big ${x + 74}`)
+      print(`big ${x + 75}`)
+      print(`big ${x + 76}`)
+      print(`big ${x + 77}`)
+      print(`big ${x + 78}`)
+      print(`big ${x + 79}`)
+      print(`big ${x + 80}`)
+      print(`big ${x + 81}`)
+      print(`big ${x + 82}`)
+      print(`big ${x + 83}`)
+      print(`big ${x + 84}`)
+      print(`big ${x + 85}`)
+      print(`big ${x + 86}`)
+      print(`big ${x + 87}`)
+      print(`big ${x + 88}`)
+      print(`big ${x + 89}`)
+      print(`big ${x + 90}`)
+      print(`big ${x + 91}`)
+      print(`big ${x + 92}`)
+      print(`big ${x + 93}`)
+      print(`big ${x + 94}`)
+      print(`big ${x + 95}`)
+      print(`big ${x + 96}`)
+      print(`big ${x + 97}`)
+      print(`big ${x + 98}`)
+      print(`big ${x + 99}`)
+      print(`big ${x + 100}`)
+      print(`big ${x + 101}`)
+      print(`big ${x + 102}`)
+      print(`big ${x + 103}`)
+      print(`big ${x + 104}`)
+      print(`big ${x + 105}`)
+      print(`big ${x + 106}`)
+      print(`big ${x + 107}`)
+      print(`big ${x + 108}`)
+      print(`big ${x + 109}`)
+      print(`big ${x + 110}`)
+      print(`big ${x + 111}`)
+      print(`big ${x + 112}`)
+      print(`big ${x + 113}`)
+      print(`big ${x + 114}`)
+      print(`big ${x + 115}`)
+      print(`big ${x + 116}`)
+      print(`big ${x + 117}`)
+      print(`big ${x + 118}`)
+      print(`big ${x + 119}`)
+      print(`big ${x + 120}`)
+      print(`big ${x + 121}`)
+      print(`big ${x + 122}`)
+      print(`big ${x + 123}`)
+      print(`big ${x + 124}`)
+      print(`big ${x + 125}`)
+      print(`big ${x + 126}`)
+      print(`big ${x + 127}`)
+      print(`big ${x + 128}`)
+      print(`big ${x + 129}`)
+      print(`big ${x + 130}`)
+      print(`big ${x + 131}`)
+      print(`big ${x + 132}`)
+      print(`big ${x + 133}`)
+      print(`big ${x + 134}`)
+      print(`big ${x + 135}`)
+      print(`big ${x + 136}`)
+      print(`big ${x + 137}`)
+      print(`big ${x + 138}`)
+      print(`big ${x + 139}`)
+      print(`big ${x + 140}`)
+      print(`big ${x + 141}`)
+      print(`big ${x + 142}`)
+      print(`big ${x + 143}`)
+      print(`big ${x + 144}`)
+      print(`big ${x + 145}`)
+      print(`big ${x + 146}`)
+      print(`big ${x + 147}`)
+      print(`big ${x + 148}`)
+      print(`big ${x + 149}`)
+      print(`big ${x + 150}`)
+      print(`big ${x + 151}`)
+      print(`big ${x + 152}`)
+      print(`big ${x + 153}`)
+      print(`big ${x + 154}`)
+      print(`big ${x + 155}`)
+      print(`big ${x + 156}`)
+      print(`big ${x + 157}`)
+      print(`big ${x + 158}`)
+      print(`big ${x + 159}`)
+      print(`big ${x + 160}`)
+      print(`big ${x + 161}`)
+      print(`big ${x + 162}`)
+      print(`big ${x + 163}`)
+      print(`big ${x + 164}`)
+      print(`big ${x + 165}`)
+      print(`big ${x + 166}`)
+      print(`big ${x + 167}`)
+      print(`big ${x + 168}`)
+      print(`big ${x + 169}`)
+      print(`big ${x + 170}`)
+      print(`big ${x + 171}`)
+      print(`big ${x + 172}`)
+      print(`big ${x + 173}`)
+      print(`big ${x + 174}`)
+      print(`big ${x + 175}`)
+      print(`big ${x + 176}`)
+      print(`big ${x + 177}`)
+      print(`big ${x + 178}`)
+      print(`big ${x + 179}`)
+      print(`big ${x + 180}`)
+      print(`big ${x + 181}`)
+      print(`big ${x + 182}`)
+      print(`big ${x + 183}`)
+      print(`big ${x + 184}`)
+      print(`big ${x + 185}`)
+      print(`big ${x + 186}`)
+      print(`big ${x + 187}`)
+      print(`big ${x + 188}`)
+      print(`big ${x + 189}`)
+      print(`big ${x + 190}`)
+      print(`big ${x + 191}`)
+      print(`big ${x + 192}`)
+      print(`big ${x + 193}`)
+      print(`big ${x + 194}`)
+      print(`big ${x + 195}`)
+      print(`big ${x + 196}`)
+      print(`big ${x + 197}`)
+      print(`big ${x + 198}`)
+      print(`big ${x + 199}`)
+      print(`big ${x + 200}`)
+      print(`big ${x + 201}`)
+      print(`big ${x + 202}`)
+      print(`big ${x + 203}`)
+      print(`big ${x + 204}`)
+      print(`big ${x + 205}`)
+      print(`big ${x + 206}`)
+      print(`big ${x + 207}`)
+      print(`big ${x + 208}`)
+      print(`big ${x + 209}`)
+      print(`big ${x + 210}`)
+      print(`big ${x + 211}`)
+      print(`big ${x + 212}`)
+      print(`big ${x + 213}`)
+      print(`big ${x + 214}`)
+      print(`big ${x + 215}`)
+      print(`big ${x + 216}`)
+      print(`big ${x + 217}`)
+      print(`big ${x + 218}`)
+      print(`big ${x + 219}`)
+      print(`big ${x + 220}`)
+      print(`big ${x + 221}`)
+      print(`big ${x + 222}`)
+      print(`big ${x + 223}`)
+      print(`big ${x + 224}`)
+      print(`big ${x + 225}`)
+      print(`big ${x + 226}`)
+      print(`big ${x + 227}`)
+      print(`big ${x + 228}`)
+      print(`big ${x + 229}`)
+      print(`big ${x + 230}`)
+      print(`big ${x + 231}`)
+      print(`big ${x + 232}`)
+      print(`big ${x + 233}`)
+      print(`big ${x + 234}`)
+      print(`big ${x + 235}`)
+      print(`big ${x + 236}`)
+      print(`big ${x + 237}`)
+      print(`big ${x + 238}`)
+      print(`big ${x + 239}`)
+      print(`big ${x + 240}`)
+      print(`big ${x + 241}`)
+      print(`big ${x + 242}`)
+      print(`big ${x + 243}`)
+      print(`big ${x + 244}`)
+      print(`big ${x + 245}`)
+      print(`big ${x + 246}`)
+      print(`big ${x + 247}`)
+      print(`big ${x + 248}`)
+      print(`big ${x + 249}`)
+      print(`big ${x + 250}`)
+      print(`big ${x + 251}`)
+      print(`big ${x + 252}`)
+      print(`big ${x + 253}`)
+      print(`big ${x + 254}`)
+      print(`big ${x + 255}`)
+      print(`big ${x + 256}`)
+      print(`big ${x + 257}`)
+      print(`big ${x + 258}`)
+      print(`big ${x + 259}`)
+      print(`big ${x + 260}`)
+      print(`big ${x + 261}`)
+      print(`big ${x + 262}`)
+      print(`big ${x + 263}`)
+      print(`big ${x + 264}`)
+      print(`big ${x + 265}`)
+      print(`big ${x + 266}`)
+      print(`big ${x + 267}`)
+      print(`big ${x + 268}`)
+      print(`big ${x + 269}`)
+      print(`big ${x + 270}`)
+      print(`big ${x + 271}`)
+      print(`big ${x + 272}`)
+      print(`big ${x + 273}`)
+      print(`big ${x + 274}`)
+      print(`big ${x + 275}`)
+      print(`big ${x + 276}`)
+      print(`big ${x + 277}`)
+      print(`big ${x + 278}`)
+      print(`big ${x + 279}`)
+      print(`big ${x + 280}`)
+      print(`big ${x + 281}`)
+      print(`big ${x + 282}`)
+      print(`big ${x + 283}`)
+      print(`big ${x + 284}`)
+      print(`big ${x + 285}`)
+      print(`big ${x + 286}`)
+      print(`big ${x + 287}`)
+      print(`big ${x + 288}`)
+      print(`big ${x + 289}`)
+      print(`big ${x + 290}`)
+      print(`big ${x + 291}`)
+      print(`big ${x + 292}`)
+      print(`big ${x + 293}`)
+      print(`big ${x + 294}`)
+      print(`big ${x + 295}`)
+      print(`big ${x + 296}`)
+      print(`big ${x + 297}`)
+      print(`big ${x + 298}`)
+      print(`big ${x + 299}`)
+      print(`big ${x + 300}`)
+      print(`big ${x + 301}`)
+      print(`big ${x + 302}`)
+      print(`big ${x + 303}`)
+      print(`big ${x + 304}`)
+      print(`big ${x + 305}`)
+      print(`big ${x + 306}`)
+      print(`big ${x + 307}`)
+      print(`big ${x + 308}`)
+      print(`big ${x + 309}`)
+      print(`big ${x + 310}`)
+      print(`big ${x + 311}`)
+      print(`big ${x + 312}`)
+      print(`big ${x + 313}`)
+      print(`big ${x + 314}`)
+      print(`big ${x + 315}`)
+      print(`big ${x + 316}`)
+      print(`big ${x + 317}`)
+      print(`big ${x + 318}`)
+      print(`big ${x + 319}`)
+      print(`big ${x + 320}`)
+      print(`big ${x + 321}`)
+      print(`big ${x + 322}`)
+      print(`big ${x + 323}`)
+      print(`big ${x + 324}`)
+      print(`big ${x + 325}`)
+      print(`big ${x + 326}`)
+      print(`big ${x + 327}`)
+      print(`big ${x + 328}`)
+      print(`big ${x + 329}`)
+      print(`big ${x + 330}`)
+      print(`big ${x + 331}`)
+      print(`big ${x + 332}`)
+      print(`big ${x + 333}`)
+      print(`big ${x + 334}`)
+      print(`big ${x + 335}`)
+      print(`big ${x + 336}`)
+      print(`big ${x + 337}`)
+      print(`big ${x + 338}`)
+      print(`big ${x + 339}`)
+      print(`big ${x + 340}`)
+      print(`big ${x + 341}`)
+      print(`big ${x + 342}`)
+      print(`big ${x + 343}`)
+      print(`big ${x + 344}`)
+      print(`big ${x + 345}`)
+      print(`big ${x + 346}`)
+      print(`big ${x + 347}`)
+      print(`big ${x + 348}`)
+      print(`big ${x + 349}`)
+      print(`big ${x + 350}`)
+      print(`big ${x + 351}`)
+      print(`big ${x + 352}`)
+      print(`big ${x + 353}`)
+      print(`big ${x + 354}`)
+      print(`big ${x + 355}`)
+      print(`big ${x + 356}`)
+      print(`big ${x + 357}`)
+      print(`big ${x + 358}`)
+      print(`big ${x + 359}`)
+      print(`big ${x + 360}`)
+      print(`big ${x + 361}`)
+      print(`big ${x + 362}`)
+      print(`big ${x + 363}`)
+      print(`big ${x + 364}`)
+      print(`big ${x + 365}`)
+      print(`big ${x + 366}`)
+      print(`big ${x + 367}`)
+      print(`big ${x + 368}`)
+      print(`big ${x + 369}`)
+      print(`big ${x + 370}`)
+      print(`big ${x + 371}`)
+      print(`big ${x + 372}`)
+      print(`big ${x + 373}`)
+      print(`big ${x + 374}`)
+      print(`big ${x + 375}`)
+      print(`big ${x + 376}`)
+      print(`big ${x + 377}`)
+      print(`big ${x + 378}`)
+      print(`big ${x + 379}`)
+      print(`big ${x + 380}`)
+      print(`big ${x + 381}`)
+      print(`big ${x + 382}`)
+      print(`big ${x + 383}`)
+      print(`big ${x + 384}`)
+      print(`big ${x + 385}`)
+      print(`big ${x + 386}`)
+      print(`big ${x + 387}`)
+      print(`big ${x + 388}`)
+      print(`big ${x + 389}`)
+      print(`big ${x + 390}`)
+      print(`big ${x + 391}`)
+      print(`big ${x + 392}`)
+      print(`big ${x + 393}`)
+      print(`big ${x + 394}`)
+      print(`big ${x + 395}`)
+      print(`big ${x + 396}`)
+      print(`big ${x + 397}`)
+      print(`big ${x + 398}`)
+      print(`big ${x + 399}`)
+      print(`big ${x + 400}`)
+      print(`big ${x + 401}`)
+      print(`big ${x + 402}`)
+      print(`big ${x + 403}`)
+      print(`big ${x + 404}`)
+      print(`big ${x + 405}`)
+      print(`big ${x + 406}`)
+      print(`big ${x + 407}`)
+      print(`big ${x + 408}`)
+      print(`big ${x + 409}`)
+      print(`big ${x + 410}`)
+      print(`big ${x + 411}`)
+      print(`big ${x + 412}`)
+      print(`big ${x + 413}`)
+      print(`big ${x + 414}`)
+      print(`big ${x + 415}`)
+      print(`big ${x + 416}`)
+      print(`big ${x + 417}`)
+      print(`big ${x + 418}`)
+      print(`big ${x + 419}`)
+      print(`big ${x + 420}`)
+      print(`big ${x + 421}`)
+      print(`big ${x + 422}`)
+      print(`big ${x + 423}`)
+      print(`big ${x + 424}`)
+      print(`big ${x + 425}`)
+      print(`big ${x + 426}`)
+      print(`big ${x + 427}`)
+      print(`big ${x + 428}`)
+      print(`big ${x + 429}`)
+      print(`big ${x + 430}`)
+      print(`big ${x + 431}`)
+      print(`big ${x + 432}`)
+      print(`big ${x + 433}`)
+      print(`big ${x + 434}`)
+      print(`big ${x + 435}`)
+      print(`big ${x + 436}`)
+      print(`big ${x + 437}`)
+      print(`big ${x + 438}`)
+      print(`big ${x + 439}`)
+      print(`big ${x + 440}`)
+      print(`big ${x + 441}`)
+      print(`big ${x + 442}`)
+      print(`big ${x + 443}`)
+      print(`big ${x + 444}`)
+      print(`big ${x + 445}`)
+      print(`big ${x + 446}`)
+      print(`big ${x + 447}`)
+      print(`big ${x + 448}`)
+      print(`big ${x + 449}`)
+      print(`big ${x + 450}`)
+      print(`big ${x + 451}`)
+      print(`big ${x + 452}`)
+      print(`big ${x + 453}`)
+      print(`big ${x + 454}`)
+      print(`big ${x + 455}`)
+      print(`big ${x + 456}`)
+      print(`big ${x + 457}`)
+      print(`big ${x + 458}`)
+      print(`big ${x + 459}`)
+      print(`big ${x + 460}`)
+      print(`big ${x + 461}`)
+      print(`big ${x + 462}`)
+      print(`big ${x + 463}`)
+      print(`big ${x + 464}`)
+      print(`big ${x + 465}`)
+      print(`big ${x + 466}`)
+      print(`big ${x + 467}`)
+      print(`big ${x + 468}`)
+      print(`big ${x + 469}`)
+      print(`big ${x + 470}`)
+      print(`big ${x + 471}`)
+      print(`big ${x + 472}`)
+      print(`big ${x + 473}`)
+      print(`big ${x + 474}`)
+      print(`big ${x + 475}`)
+      print(`big ${x + 476}`)
+      print(`big ${x + 477}`)
+      print(`big ${x + 478}`)
+      print(`big ${x + 479}`)
+      print(`big ${x + 480}`)
+      print(`big ${x + 481}`)
+      print(`big ${x + 482}`)
+      print(`big ${x + 483}`)
+      print(`big ${x + 484}`)
+      print(`big ${x + 485}`)
+      print(`big ${x + 486}`)
+      print(`big ${x + 487}`)
+      print(`big ${x + 488}`)
+      print(`big ${x + 489}`)
+      print(`big ${x + 490}`)
+      print(`big ${x + 491}`)
+      print(`big ${x + 492}`)
+      print(`big ${x + 493}`)
+      print(`big ${x + 494}`)
+      print(`big ${x + 495}`)
+      print(`big ${x + 496}`)
+      print(`big ${x + 497}`)
+      print(`big ${x + 498}`)
+      print(`big ${x + 499}`)
+      print(`big ${x + 500}`)
+      print(`big ${x + 501}`)
+      print(`big ${x + 502}`)
+      print(`big ${x + 503}`)
+      print(`big ${x + 504}`)
+      print(`big ${x + 505}`)
+      print(`big ${x + 506}`)
+      print(`big ${x + 507}`)
+      print(`big ${x + 508}`)
+      print(`big ${x + 509}`)
+      print(`big ${x + 510}`)
+      print(`big ${x + 511}`)
+      print(`big ${x + 512}`)
+      print(`big ${x + 513}`)
+      print(`big ${x + 514}`)
+      print(`big ${x + 515}`)
+      print(`big ${x + 516}`)
+      print(`big ${x + 517}`)
+      print(`big ${x + 518}`)
+      print(`big ${x + 519}`)
+      return found
+    }
+  }
+  return found
+}
+
+export fn main() {
+  print(checks(1))
+  print(checks(5))
+  let out: int[] = []
+  let text = ""
+  lists(&out, &text)
+  print(`${out.length} ${out[299]} ${text.count()}`)
+  print(loops([0, 1]))
+  print(loops([5, 200, 300]))
+  const start = 40
+  print(`line 0 ${start + 0}`)
+  print(`line 1 ${start + 1}`)
+  print(`line 2 ${start + 2}`)
+  print(`line 3 ${start + 3}`)
+  print(`line 4 ${start + 4}`)
+  print(`line 5 ${start + 5}`)
+  print(`line 6 ${start + 6}`)
+  print(`line 7 ${start + 7}`)
+  print(`line 8 ${start + 8}`)
+  print(`line 9 ${start + 9}`)
+  print(`line 10 ${start + 10}`)
+  print(`line 11 ${start + 11}`)
+  print(`line 12 ${start + 12}`)
+  print(`line 13 ${start + 13}`)
+  print(`line 14 ${start + 14}`)
+  print(`line 15 ${start + 15}`)
+  print(`line 16 ${start + 16}`)
+  print(`line 17 ${start + 17}`)
+  print(`line 18 ${start + 18}`)
+  print(`line 19 ${start + 19}`)
+  print(`line 20 ${start + 20}`)
+  print(`line 21 ${start + 21}`)
+  print(`line 22 ${start + 22}`)
+  print(`line 23 ${start + 23}`)
+  print(`line 24 ${start + 24}`)
+  print(`line 25 ${start + 25}`)
+  print(`line 26 ${start + 26}`)
+  print(`line 27 ${start + 27}`)
+  print(`line 28 ${start + 28}`)
+  print(`line 29 ${start + 29}`)
+  print(`line 30 ${start + 30}`)
+  print(`line 31 ${start + 31}`)
+  print(`line 32 ${start + 32}`)
+  print(`line 33 ${start + 33}`)
+  print(`line 34 ${start + 34}`)
+  print(`line 35 ${start + 35}`)
+  print(`line 36 ${start + 36}`)
+  print(`line 37 ${start + 37}`)
+  print(`line 38 ${start + 38}`)
+  print(`line 39 ${start + 39}`)
+  print(`line 40 ${start + 40}`)
+  print(`line 41 ${start + 41}`)
+  print(`line 42 ${start + 42}`)
+  print(`line 43 ${start + 43}`)
+  print(`line 44 ${start + 44}`)
+  print(`line 45 ${start + 45}`)
+  print(`line 46 ${start + 46}`)
+  print(`line 47 ${start + 47}`)
+  print(`line 48 ${start + 48}`)
+  print(`line 49 ${start + 49}`)
+  print(`line 50 ${start + 50}`)
+  print(`line 51 ${start + 51}`)
+  print(`line 52 ${start + 52}`)
+  print(`line 53 ${start + 53}`)
+  print(`line 54 ${start + 54}`)
+  print(`line 55 ${start + 55}`)
+  print(`line 56 ${start + 56}`)
+  print(`line 57 ${start + 57}`)
+  print(`line 58 ${start + 58}`)
+  print(`line 59 ${start + 59}`)
+  print(`line 60 ${start + 60}`)
+  print(`line 61 ${start + 61}`)
+  print(`line 62 ${start + 62}`)
+  print(`line 63 ${start + 63}`)
+  print(`line 64 ${start + 64}`)
+  print(`line 65 ${start + 65}`)
+  print(`line 66 ${start + 66}`)
+  print(`line 67 ${start + 67}`)
+  print(`line 68 ${start + 68}`)
+  print(`line 69 ${start + 69}`)
+  print(`line 70 ${start + 70}`)
+  print(`line 71 ${start + 71}`)
+  print(`line 72 ${start + 72}`)
+  print(`line 73 ${start + 73}`)
+  print(`line 74 ${start + 74}`)
+  print(`line 75 ${start + 75}`)
+  print(`line 76 ${start + 76}`)
+  print(`line 77 ${start + 77}`)
+  print(`line 78 ${start + 78}`)
+  print(`line 79 ${start + 79}`)
+  print(`line 80 ${start + 80}`)
+  print(`line 81 ${start + 81}`)
+  print(`line 82 ${start + 82}`)
+  print(`line 83 ${start + 83}`)
+  print(`line 84 ${start + 84}`)
+  print(`line 85 ${start + 85}`)
+  print(`line 86 ${start + 86}`)
+  print(`line 87 ${start + 87}`)
+  print(`line 88 ${start + 88}`)
+  print(`line 89 ${start + 89}`)
+  print(`line 90 ${start + 90}`)
+  print(`line 91 ${start + 91}`)
+  print(`line 92 ${start + 92}`)
+  print(`line 93 ${start + 93}`)
+  print(`line 94 ${start + 94}`)
+  print(`line 95 ${start + 95}`)
+  print(`line 96 ${start + 96}`)
+  print(`line 97 ${start + 97}`)
+  print(`line 98 ${start + 98}`)
+  print(`line 99 ${start + 99}`)
+  print(`line 100 ${start + 100}`)
+  print(`line 101 ${start + 101}`)
+  print(`line 102 ${start + 102}`)
+  print(`line 103 ${start + 103}`)
+  print(`line 104 ${start + 104}`)
+  print(`line 105 ${start + 105}`)
+  print(`line 106 ${start + 106}`)
+  print(`line 107 ${start + 107}`)
+  print(`line 108 ${start + 108}`)
+  print(`line 109 ${start + 109}`)
+  print(`line 110 ${start + 110}`)
+  print(`line 111 ${start + 111}`)
+  print(`line 112 ${start + 112}`)
+  print(`line 113 ${start + 113}`)
+  print(`line 114 ${start + 114}`)
+  print(`line 115 ${start + 115}`)
+  print(`line 116 ${start + 116}`)
+  print(`line 117 ${start + 117}`)
+  print(`line 118 ${start + 118}`)
+  print(`line 119 ${start + 119}`)
+  print(`line 120 ${start + 120}`)
+  print(`line 121 ${start + 121}`)
+  print(`line 122 ${start + 122}`)
+  print(`line 123 ${start + 123}`)
+  print(`line 124 ${start + 124}`)
+  print(`line 125 ${start + 125}`)
+  print(`line 126 ${start + 126}`)
+  print(`line 127 ${start + 127}`)
+  print(`line 128 ${start + 128}`)
+  print(`line 129 ${start + 129}`)
+  print(`line 130 ${start + 130}`)
+  print(`line 131 ${start + 131}`)
+  print(`line 132 ${start + 132}`)
+  print(`line 133 ${start + 133}`)
+  print(`line 134 ${start + 134}`)
+  print(`line 135 ${start + 135}`)
+  print(`line 136 ${start + 136}`)
+  print(`line 137 ${start + 137}`)
+  print(`line 138 ${start + 138}`)
+  print(`line 139 ${start + 139}`)
+  print(`line 140 ${start + 140}`)
+  print(`line 141 ${start + 141}`)
+  print(`line 142 ${start + 142}`)
+  print(`line 143 ${start + 143}`)
+  print(`line 144 ${start + 144}`)
+  print(`line 145 ${start + 145}`)
+  print(`line 146 ${start + 146}`)
+  print(`line 147 ${start + 147}`)
+  print(`line 148 ${start + 148}`)
+  print(`line 149 ${start + 149}`)
+  print(`line 150 ${start + 150}`)
+  print(`line 151 ${start + 151}`)
+  print(`line 152 ${start + 152}`)
+  print(`line 153 ${start + 153}`)
+  print(`line 154 ${start + 154}`)
+  print(`line 155 ${start + 155}`)
+  print(`line 156 ${start + 156}`)
+  print(`line 157 ${start + 157}`)
+  print(`line 158 ${start + 158}`)
+  print(`line 159 ${start + 159}`)
+  print(`line 160 ${start + 160}`)
+  print(`line 161 ${start + 161}`)
+  print(`line 162 ${start + 162}`)
+  print(`line 163 ${start + 163}`)
+  print(`line 164 ${start + 164}`)
+  print(`line 165 ${start + 165}`)
+  print(`line 166 ${start + 166}`)
+  print(`line 167 ${start + 167}`)
+  print(`line 168 ${start + 168}`)
+  print(`line 169 ${start + 169}`)
+  print(`line 170 ${start + 170}`)
+  print(`line 171 ${start + 171}`)
+  print(`line 172 ${start + 172}`)
+  print(`line 173 ${start + 173}`)
+  print(`line 174 ${start + 174}`)
+  print(`line 175 ${start + 175}`)
+  print(`line 176 ${start + 176}`)
+  print(`line 177 ${start + 177}`)
+  print(`line 178 ${start + 178}`)
+  print(`line 179 ${start + 179}`)
+  print(`line 180 ${start + 180}`)
+  print(`line 181 ${start + 181}`)
+  print(`line 182 ${start + 182}`)
+  print(`line 183 ${start + 183}`)
+  print(`line 184 ${start + 184}`)
+  print(`line 185 ${start + 185}`)
+  print(`line 186 ${start + 186}`)
+  print(`line 187 ${start + 187}`)
+  print(`line 188 ${start + 188}`)
+  print(`line 189 ${start + 189}`)
+  print(`line 190 ${start + 190}`)
+  print(`line 191 ${start + 191}`)
+  print(`line 192 ${start + 192}`)
+  print(`line 193 ${start + 193}`)
+  print(`line 194 ${start + 194}`)
+  print(`line 195 ${start + 195}`)
+  print(`line 196 ${start + 196}`)
+  print(`line 197 ${start + 197}`)
+  print(`line 198 ${start + 198}`)
+  print(`line 199 ${start + 199}`)
+  print(`line 200 ${start + 200}`)
+  print(`line 201 ${start + 201}`)
+  print(`line 202 ${start + 202}`)
+  print(`line 203 ${start + 203}`)
+  print(`line 204 ${start + 204}`)
+  print(`line 205 ${start + 205}`)
+  print(`line 206 ${start + 206}`)
+  print(`line 207 ${start + 207}`)
+  print(`line 208 ${start + 208}`)
+  print(`line 209 ${start + 209}`)
+  print(`line 210 ${start + 210}`)
+  print(`line 211 ${start + 211}`)
+  print(`line 212 ${start + 212}`)
+  print(`line 213 ${start + 213}`)
+  print(`line 214 ${start + 214}`)
+  print(`line 215 ${start + 215}`)
+  print(`line 216 ${start + 216}`)
+  print(`line 217 ${start + 217}`)
+  print(`line 218 ${start + 218}`)
+  print(`line 219 ${start + 219}`)
+  print(`line 220 ${start + 220}`)
+  print(`line 221 ${start + 221}`)
+  print(`line 222 ${start + 222}`)
+  print(`line 223 ${start + 223}`)
+  print(`line 224 ${start + 224}`)
+  print(`line 225 ${start + 225}`)
+  print(`line 226 ${start + 226}`)
+  print(`line 227 ${start + 227}`)
+  print(`line 228 ${start + 228}`)
+  print(`line 229 ${start + 229}`)
+  print(`line 230 ${start + 230}`)
+  print(`line 231 ${start + 231}`)
+  print(`line 232 ${start + 232}`)
+  print(`line 233 ${start + 233}`)
+  print(`line 234 ${start + 234}`)
+  print(`line 235 ${start + 235}`)
+  print(`line 236 ${start + 236}`)
+  print(`line 237 ${start + 237}`)
+  print(`line 238 ${start + 238}`)
+  print(`line 239 ${start + 239}`)
+  print(`line 240 ${start + 240}`)
+  print(`line 241 ${start + 241}`)
+  print(`line 242 ${start + 242}`)
+  print(`line 243 ${start + 243}`)
+  print(`line 244 ${start + 244}`)
+  print(`line 245 ${start + 245}`)
+  print(`line 246 ${start + 246}`)
+  print(`line 247 ${start + 247}`)
+  print(`line 248 ${start + 248}`)
+  print(`line 249 ${start + 249}`)
+  print(`line 250 ${start + 250}`)
+  print(`line 251 ${start + 251}`)
+  print(`line 252 ${start + 252}`)
+  print(`line 253 ${start + 253}`)
+  print(`line 254 ${start + 254}`)
+  print(`line 255 ${start + 255}`)
+  print(`line 256 ${start + 256}`)
+  print(`line 257 ${start + 257}`)
+  print(`line 258 ${start + 258}`)
+  print(`line 259 ${start + 259}`)
+  print(`line 260 ${start + 260}`)
+  print(`line 261 ${start + 261}`)
+  print(`line 262 ${start + 262}`)
+  print(`line 263 ${start + 263}`)
+  print(`line 264 ${start + 264}`)
+  print(`line 265 ${start + 265}`)
+  print(`line 266 ${start + 266}`)
+  print(`line 267 ${start + 267}`)
+  print(`line 268 ${start + 268}`)
+  print(`line 269 ${start + 269}`)
+  print(`line 270 ${start + 270}`)
+  print(`line 271 ${start + 271}`)
+  print(`line 272 ${start + 272}`)
+  print(`line 273 ${start + 273}`)
+  print(`line 274 ${start + 274}`)
+  print(`line 275 ${start + 275}`)
+  print(`line 276 ${start + 276}`)
+  print(`line 277 ${start + 277}`)
+  print(`line 278 ${start + 278}`)
+  print(`line 279 ${start + 279}`)
+  print(`line 280 ${start + 280}`)
+  print(`line 281 ${start + 281}`)
+  print(`line 282 ${start + 282}`)
+  print(`line 283 ${start + 283}`)
+  print(`line 284 ${start + 284}`)
+  print(`line 285 ${start + 285}`)
+  print(`line 286 ${start + 286}`)
+  print(`line 287 ${start + 287}`)
+  print(`line 288 ${start + 288}`)
+  print(`line 289 ${start + 289}`)
+  print(`line 290 ${start + 290}`)
+  print(`line 291 ${start + 291}`)
+  print(`line 292 ${start + 292}`)
+  print(`line 293 ${start + 293}`)
+  print(`line 294 ${start + 294}`)
+  print(`line 295 ${start + 295}`)
+  print(`line 296 ${start + 296}`)
+  print(`line 297 ${start + 297}`)
+  print(`line 298 ${start + 298}`)
+  print(`line 299 ${start + 299}`)
+  print(`line 300 ${start + 300}`)
+  print(`line 301 ${start + 301}`)
+  print(`line 302 ${start + 302}`)
+  print(`line 303 ${start + 303}`)
+  print(`line 304 ${start + 304}`)
+  print(`line 305 ${start + 305}`)
+  print(`line 306 ${start + 306}`)
+  print(`line 307 ${start + 307}`)
+  print(`line 308 ${start + 308}`)
+  print(`line 309 ${start + 309}`)
+  print(`line 310 ${start + 310}`)
+  print(`line 311 ${start + 311}`)
+  print(`line 312 ${start + 312}`)
+  print(`line 313 ${start + 313}`)
+  print(`line 314 ${start + 314}`)
+  print(`line 315 ${start + 315}`)
+  print(`line 316 ${start + 316}`)
+  print(`line 317 ${start + 317}`)
+  print(`line 318 ${start + 318}`)
+  print(`line 319 ${start + 319}`)
+  print(`line 320 ${start + 320}`)
+  print(`line 321 ${start + 321}`)
+  print(`line 322 ${start + 322}`)
+  print(`line 323 ${start + 323}`)
+  print(`line 324 ${start + 324}`)
+  print(`line 325 ${start + 325}`)
+  print(`line 326 ${start + 326}`)
+  print(`line 327 ${start + 327}`)
+  print(`line 328 ${start + 328}`)
+  print(`line 329 ${start + 329}`)
+  print(`line 330 ${start + 330}`)
+  print(`line 331 ${start + 331}`)
+  print(`line 332 ${start + 332}`)
+  print(`line 333 ${start + 333}`)
+  print(`line 334 ${start + 334}`)
+  print(`line 335 ${start + 335}`)
+  print(`line 336 ${start + 336}`)
+  print(`line 337 ${start + 337}`)
+  print(`line 338 ${start + 338}`)
+  print(`line 339 ${start + 339}`)
+  print(`line 340 ${start + 340}`)
+  print(`line 341 ${start + 341}`)
+  print(`line 342 ${start + 342}`)
+  print(`line 343 ${start + 343}`)
+  print(`line 344 ${start + 344}`)
+  print(`line 345 ${start + 345}`)
+  print(`line 346 ${start + 346}`)
+  print(`line 347 ${start + 347}`)
+  print(`line 348 ${start + 348}`)
+  print(`line 349 ${start + 349}`)
+  print(`line 350 ${start + 350}`)
+  print(`line 351 ${start + 351}`)
+  print(`line 352 ${start + 352}`)
+  print(`line 353 ${start + 353}`)
+  print(`line 354 ${start + 354}`)
+  print(`line 355 ${start + 355}`)
+  print(`line 356 ${start + 356}`)
+  print(`line 357 ${start + 357}`)
+  print(`line 358 ${start + 358}`)
+  print(`line 359 ${start + 359}`)
+  print(`line 360 ${start + 360}`)
+  print(`line 361 ${start + 361}`)
+  print(`line 362 ${start + 362}`)
+  print(`line 363 ${start + 363}`)
+  print(`line 364 ${start + 364}`)
+  print(`line 365 ${start + 365}`)
+  print(`line 366 ${start + 366}`)
+  print(`line 367 ${start + 367}`)
+  print(`line 368 ${start + 368}`)
+  print(`line 369 ${start + 369}`)
+  print(`line 370 ${start + 370}`)
+  print(`line 371 ${start + 371}`)
+  print(`line 372 ${start + 372}`)
+  print(`line 373 ${start + 373}`)
+  print(`line 374 ${start + 374}`)
+  print(`line 375 ${start + 375}`)
+  print(`line 376 ${start + 376}`)
+  print(`line 377 ${start + 377}`)
+  print(`line 378 ${start + 378}`)
+  print(`line 379 ${start + 379}`)
+  print(`line 380 ${start + 380}`)
+  print(`line 381 ${start + 381}`)
+  print(`line 382 ${start + 382}`)
+  print(`line 383 ${start + 383}`)
+  print(`line 384 ${start + 384}`)
+  print(`line 385 ${start + 385}`)
+  print(`line 386 ${start + 386}`)
+  print(`line 387 ${start + 387}`)
+  print(`line 388 ${start + 388}`)
+  print(`line 389 ${start + 389}`)
+  print(`line 390 ${start + 390}`)
+  print(`line 391 ${start + 391}`)
+  print(`line 392 ${start + 392}`)
+  print(`line 393 ${start + 393}`)
+  print(`line 394 ${start + 394}`)
+  print(`line 395 ${start + 395}`)
+  print(`line 396 ${start + 396}`)
+  print(`line 397 ${start + 397}`)
+  print(`line 398 ${start + 398}`)
+  print(`line 399 ${start + 399}`)
+  print(`line 400 ${start + 400}`)
+  print(`line 401 ${start + 401}`)
+  print(`line 402 ${start + 402}`)
+  print(`line 403 ${start + 403}`)
+  print(`line 404 ${start + 404}`)
+  print(`line 405 ${start + 405}`)
+  print(`line 406 ${start + 406}`)
+  print(`line 407 ${start + 407}`)
+  print(`line 408 ${start + 408}`)
+  print(`line 409 ${start + 409}`)
+  print(`line 410 ${start + 410}`)
+  print(`line 411 ${start + 411}`)
+  print(`line 412 ${start + 412}`)
+  print(`line 413 ${start + 413}`)
+  print(`line 414 ${start + 414}`)
+  print(`line 415 ${start + 415}`)
+  print(`line 416 ${start + 416}`)
+  print(`line 417 ${start + 417}`)
+  print(`line 418 ${start + 418}`)
+  print(`line 419 ${start + 419}`)
+  print(`line 420 ${start + 420}`)
+  print(`line 421 ${start + 421}`)
+  print(`line 422 ${start + 422}`)
+  print(`line 423 ${start + 423}`)
+  print(`line 424 ${start + 424}`)
+  print(`line 425 ${start + 425}`)
+  print(`line 426 ${start + 426}`)
+  print(`line 427 ${start + 427}`)
+  print(`line 428 ${start + 428}`)
+  print(`line 429 ${start + 429}`)
+  print(`line 430 ${start + 430}`)
+  print(`line 431 ${start + 431}`)
+  print(`line 432 ${start + 432}`)
+  print(`line 433 ${start + 433}`)
+  print(`line 434 ${start + 434}`)
+  print(`line 435 ${start + 435}`)
+  print(`line 436 ${start + 436}`)
+  print(`line 437 ${start + 437}`)
+  print(`line 438 ${start + 438}`)
+  print(`line 439 ${start + 439}`)
+  print(`line 440 ${start + 440}`)
+  print(`line 441 ${start + 441}`)
+  print(`line 442 ${start + 442}`)
+  print(`line 443 ${start + 443}`)
+  print(`line 444 ${start + 444}`)
+  print(`line 445 ${start + 445}`)
+  print(`line 446 ${start + 446}`)
+  print(`line 447 ${start + 447}`)
+  print(`line 448 ${start + 448}`)
+  print(`line 449 ${start + 449}`)
+  print(`line 450 ${start + 450}`)
+  print(`line 451 ${start + 451}`)
+  print(`line 452 ${start + 452}`)
+  print(`line 453 ${start + 453}`)
+  print(`line 454 ${start + 454}`)
+  print(`line 455 ${start + 455}`)
+  print(`line 456 ${start + 456}`)
+  print(`line 457 ${start + 457}`)
+  print(`line 458 ${start + 458}`)
+  print(`line 459 ${start + 459}`)
+  print(`line 460 ${start + 460}`)
+  print(`line 461 ${start + 461}`)
+  print(`line 462 ${start + 462}`)
+  print(`line 463 ${start + 463}`)
+  print(`line 464 ${start + 464}`)
+  print(`line 465 ${start + 465}`)
+  print(`line 466 ${start + 466}`)
+  print(`line 467 ${start + 467}`)
+  print(`line 468 ${start + 468}`)
+  print(`line 469 ${start + 469}`)
+  print(`line 470 ${start + 470}`)
+  print(`line 471 ${start + 471}`)
+  print(`line 472 ${start + 472}`)
+  print(`line 473 ${start + 473}`)
+  print(`line 474 ${start + 474}`)
+  print(`line 475 ${start + 475}`)
+  print(`line 476 ${start + 476}`)
+  print(`line 477 ${start + 477}`)
+  print(`line 478 ${start + 478}`)
+  print(`line 479 ${start + 479}`)
+  print(`line 480 ${start + 480}`)
+  print(`line 481 ${start + 481}`)
+  print(`line 482 ${start + 482}`)
+  print(`line 483 ${start + 483}`)
+  print(`line 484 ${start + 484}`)
+  print(`line 485 ${start + 485}`)
+  print(`line 486 ${start + 486}`)
+  print(`line 487 ${start + 487}`)
+  print(`line 488 ${start + 488}`)
+  print(`line 489 ${start + 489}`)
+  print(`line 490 ${start + 490}`)
+  print(`line 491 ${start + 491}`)
+  print(`line 492 ${start + 492}`)
+  print(`line 493 ${start + 493}`)
+  print(`line 494 ${start + 494}`)
+  print(`line 495 ${start + 495}`)
+  print(`line 496 ${start + 496}`)
+  print(`line 497 ${start + 497}`)
+  print(`line 498 ${start + 498}`)
+  print(`line 499 ${start + 499}`)
+  print(`line 500 ${start + 500}`)
+  print(`line 501 ${start + 501}`)
+  print(`line 502 ${start + 502}`)
+  print(`line 503 ${start + 503}`)
+  print(`line 504 ${start + 504}`)
+  print(`line 505 ${start + 505}`)
+  print(`line 506 ${start + 506}`)
+  print(`line 507 ${start + 507}`)
+  print(`line 508 ${start + 508}`)
+  print(`line 509 ${start + 509}`)
+  print(`line 510 ${start + 510}`)
+  print(`line 511 ${start + 511}`)
+  print(`line 512 ${start + 512}`)
+  print(`line 513 ${start + 513}`)
+  print(`line 514 ${start + 514}`)
+  print(`line 515 ${start + 515}`)
+  print(`line 516 ${start + 516}`)
+  print(`line 517 ${start + 517}`)
+  print(`line 518 ${start + 518}`)
+  print(`line 519 ${start + 519}`)
+  print(`line 520 ${start + 520}`)
+  print(`line 521 ${start + 521}`)
+  print(`line 522 ${start + 522}`)
+  print(`line 523 ${start + 523}`)
+  print(`line 524 ${start + 524}`)
+  print(`line 525 ${start + 525}`)
+  print(`line 526 ${start + 526}`)
+  print(`line 527 ${start + 527}`)
+  print(`line 528 ${start + 528}`)
+  print(`line 529 ${start + 529}`)
+  print(`line 530 ${start + 530}`)
+  print(`line 531 ${start + 531}`)
+  print(`line 532 ${start + 532}`)
+  print(`line 533 ${start + 533}`)
+  print(`line 534 ${start + 534}`)
+  print(`line 535 ${start + 535}`)
+  print(`line 536 ${start + 536}`)
+  print(`line 537 ${start + 537}`)
+  print(`line 538 ${start + 538}`)
+  print(`line 539 ${start + 539}`)
+  print(`line 540 ${start + 540}`)
+  print(`line 541 ${start + 541}`)
+  print(`line 542 ${start + 542}`)
+  print(`line 543 ${start + 543}`)
+  print(`line 544 ${start + 544}`)
+  print(`line 545 ${start + 545}`)
+  print(`line 546 ${start + 546}`)
+  print(`line 547 ${start + 547}`)
+  print(`line 548 ${start + 548}`)
+  print(`line 549 ${start + 549}`)
+  print(`line 550 ${start + 550}`)
+  print(`line 551 ${start + 551}`)
+  print(`line 552 ${start + 552}`)
+  print(`line 553 ${start + 553}`)
+  print(`line 554 ${start + 554}`)
+  print(`line 555 ${start + 555}`)
+  print(`line 556 ${start + 556}`)
+  print(`line 557 ${start + 557}`)
+  print(`line 558 ${start + 558}`)
+  print(`line 559 ${start + 559}`)
+  let a = 1
+  a += start
+  print(a)
+}

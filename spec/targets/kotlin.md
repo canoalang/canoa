@@ -206,6 +206,7 @@ The printer writes no name of its own (`../toolchain/ir.md`, section 12.5; CD-ir
 | a pattern parameter, a pattern cell, a conversion | `cn_arg<index>`, `cn_state_<first>`, `cn_from<n>` |
 | a hidden parameter | `cn_p<i>_<k>`, with `k` in `copy`, `eq`, `cmp`, `show`, `inner`, `jsonw`, `jsonr`, `list`; `i` counts from 0 |
 | the start function | `cnMain` (MOD3); the start function of a test program is `cnTestMain` (PRJ7) |
+| a part of a body over the limit of a JVM method, and its object | `cn_part_<n>`, `CnPart<m>` (section 5.5) |
 | the function of a `test` block, `Test { index }` of `../toolchain/ir.md`, section 12.5 | `cn_test_<index>` (CD-kotlin-7) |
 | the body of a `public` function | `cn_b_<name>` |
 | a lazy cell and its access | `cn_cell_<x>`, `cn_get_<x>` |
@@ -614,6 +615,35 @@ fun bump(n: Long): Long {
 kotlinc 2.4.10 reports no warning for `var n = n`, also with no `@Suppress`; the name `NAME_SHADOWING` stays in the list of section 15.7 for the checkers that report it. The form needs no new name, so row 7 of `../toolchain/ir.md`, section 11.4, needs no change for it (CD-ir-1).
 
 In an `inline fun`, each inline parameter (`../toolchain/ir.md`, section 4.5, rule 6) is `crossinline`, and every other parameter of a function type or of a nullable function type, hidden parameters included, is `noinline` (section 15.6, CD-kotlin-33).
+
+**A body over the limit of a JVM method** (CD-kotlin-43). A JVM method holds at most 65535 bytes of code, and kotlinc stops with "Method too large" above it. A table of 400 rows of 8 numbers passes the limit, and so does a body of 600 `print` calls with holes. An `async` body passes it with 70 calls of `await`, because each `await` keeps and restores every local of the body. The other targets have no such limit. So the printer estimates the code of the body of each function and of each lazy cell from its IR. At an estimate of 60000 bytes or less it prints the body as every other section says. Above it, the printer moves parts of the body to functions of their own, of about 6000 estimated bytes each (HotSpot compiles no method of more than 8000 bytes):
+
+```kotlin
+private fun squares(): MutableList<MutableList<Long>> {
+    return cnListFor<MutableList<Long>>(5000).also { cn_items -> CnPart1.cn_part_1(cn_items); CnPart1.cn_part_2(cn_items); ... }
+}
+
+fun main() {
+    var bad: Long = 0L
+    val base: Long = 3L
+    bad = CnPart2.cn_part_90(base, bad)
+    ...
+}
+
+private object CnPart1 {
+    fun cn_part_1(cn_items: MutableList<MutableList<Long>>) {
+        cn_items.add(CnLongList.lit(0L, 1L, 4L, 9L, 16L, 25L, 36L, 49L))
+        ...
+    }
+}
+```
+
+1. **Literal data.** A temporary that holds literal data (a literal, a function value with no capture, or an array, a tuple, a record, a variant, a map or a set of such values) goes back to its one use, when this use is in other literal data, in the first value of a local or in a `return` of the same block. Such a value has no effect and reads no name, so the time when it is made cannot be seen. Then each long array literal of the body, at any depth, makes its list, and each part puts some of the values into the list, in their order.
+2. **Runs of statements.** A run of statements of one block goes to one part when no statement leaves the run (`return`, or a `break` or `continue` of a loop around the run), none names `self`, the counter of a range loop around it or a function `equals`, `hashCode` or `toString` (every Kotlin object has members of these names), and no later statement names a local that the run declares. The part takes the locals that the run reads, 100 at most. When the run assigns one local of the body, the part gives its new value back. A run that assigns two such locals is cut before the second one. A part with an `await` is a `suspend fun`. The last statement of a block stays, because the block can end there. A long block inside a statement that stays is split in the same way.
+3. **Places.** The functions `cn_part_<n>` count from 1 in the module. They stand after the items of the module in the objects `private object CnPart<m>`, with at most 60000 estimated bytes in each: a JVM class holds at most 65535 constants, and a table of 5000 rows of 8 different numbers has more.
+4. **What stays.** A function with type parameters is not split. A body can also stay too large after the split: a run of assignments to several locals, a method that names `self` in every statement, a `match` with thousands of arms. Then kotlinc refuses the program, and Canoa reports `target-text-error` at the function, with a message that names the limit (`../language/diagnostics.md`, section 7.10, rule 2). The objects do not lift the limits of the class of the module itself: about 2400 lazy cells with 8 numbers each fill its constants.
+
+Measured with kotlinc 2.4.21 on a loaded machine: a table of 5000 rows of 8 numbers compiles in 15 s, 5000 records in 21 s, 5000 `print` calls in 15 s and 400 calls of `await` in 15 s. Before the split, 200 calls of `await` ran for more than 250 s and then failed.
 
 ### 5.6 Generic functions and hidden parameters
 
@@ -4835,6 +4865,7 @@ Each row is a rule that closes a gap of the decisions and the foundation chapter
 | CD-kotlin-40 | An append to a string of module state writes into a buffer of its cell, and the next read stores the text. | A Kotlin string never changes, so `n` appends to a top-level `let` built the whole text `n` times. | 5.7 |
 | CD-kotlin-41 | The runtime on disk holds the hidden functions of the plain types when the build unit has a generic `public` function, and the text functions give a `String`. | Only a native caller names them, so the rule "written when a module names it" left them out, and no Kotlin host could call such a function by the table of section 5.6. | 5.6, 12.1 |
 | CD-kotlin-42 | An array literal of 1 to 8 elements fills a list with exact room, one `add` for each element; a longer one is `mutableListOf`. | `mutableListOf(a, b)` makes three arrays and a wrapper for one list. The workload json-encode, with one such list in each record, used 1.39 times the memory of the hand-written program, and 1.10 with this form. A runtime function with `vararg` still makes one array more, and gave 1.37. | 7.10 |
+| CD-kotlin-43 | A body of more than 60000 estimated bytes of code is printed in parts: its long array literals and its runs of statements go to functions of private objects after the items. A smaller body keeps its text. | A JVM method holds at most 65535 bytes, and the other targets accept such a program. | 5.5 |
 
 ## 18. Problems in the decisions and chapters
 

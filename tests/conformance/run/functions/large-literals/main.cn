@@ -1,0 +1,27 @@
+import { squares } from "./numbers.cn"
+import { cities } from "./cities.cn"
+import { book } from "./book.cn"
+
+// The code of each table passes the 64 KB of a JVM method.
+export fn main() {
+  const table = squares
+  let sum = 0
+  for (const row of table) {
+    for (const x of row) { sum += x }
+  }
+  print(`${table.length} ${sum} ${table[119]}`)
+
+  // A second call makes a new list.
+  let changed = cities()
+  changed[0].name = "changed"
+  changed[0].counts.push(7)
+  changed.push(changed[1])
+  print(`${changed[0]} ${changed.length} ${cities().length}`)
+  for (const at of [0, 1, 2, 3, 10, 29]) { print(cities()[at]) }
+
+  const read = book()
+  for (const [name, pages] of read.pages) { print(`${name} ${pages.length} ${pages[0]} ${pages[999]}`) }
+  let size = 0.0
+  for (const x of read.sizes) { size += x }
+  print(`${read.title} ${read.words.size} ${read.marks.count((m) => m)} ${size}`)
+}

@@ -112,14 +112,14 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | [targets/typescript.md](targets/typescript.md#20-index-of-the-chapter-decisions) | `CD-ts-n` | 61 |
 | [targets/rust.md](targets/rust.md#17-chapter-decisions) | `CD-rust-n` | 29 |
 | [targets/swift.md](targets/swift.md#17-chapter-decisions) | `CD-swift-n` | 45 |
-| [targets/kotlin.md](targets/kotlin.md#17-index-of-the-chapter-decisions) | `CD-kotlin-n` | 42 |
+| [targets/kotlin.md](targets/kotlin.md#17-index-of-the-chapter-decisions) | `CD-kotlin-n` | 43 |
 | [toolchain/architecture.md](toolchain/architecture.md#21-index-of-the-chapter-decisions) | `CD-architecture-n` | 69 |
 | [toolchain/ir.md](toolchain/ir.md#15-index-of-the-chapter-decisions) | `CD-ir-n` | 51 |
 | [toolchain/cli-and-projects.md](toolchain/cli-and-projects.md#17-chapter-decisions) | `CD-cli-n` | 53 |
 | [toolchain/editors-and-lsp.md](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems) | `CD-editors-n` | 61 |
 | [toolchain/npm-and-vite.md](toolchain/npm-and-vite.md#14-chapter-decisions) | `CD-npm-n` | 48 |
 | [toolchain/testing.md](toolchain/testing.md#16-chapter-decisions) | `CD-testing-n` | 58 |
-| Total | | 967 |
+| Total | | 968 |
 
 ### language/tour.md
 
@@ -798,7 +798,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 ### targets/kotlin.md
 
-42 chapter decisions, `CD-kotlin-n`. Full rules: [targets/kotlin.md, "17. Index of the chapter decisions"](targets/kotlin.md#17-index-of-the-chapter-decisions).
+43 chapter decisions, `CD-kotlin-n`. Full rules: [targets/kotlin.md, "17. Index of the chapter decisions"](targets/kotlin.md#17-index-of-the-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -844,6 +844,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-kotlin-40 | 5.7 | An append to a string of module state writes into a buffer of its cell, and the next read stores the text |
 | CD-kotlin-41 | 5.6, 12.1 | The runtime on disk holds the hidden functions of the plain types when the build unit has a generic `public` function |
 | CD-kotlin-42 | 7.10 | An array literal of 1 to 8 elements fills a list with exact room, one `add` for each element |
+| CD-kotlin-43 | 5.5 | A body over the limit of a JVM method is printed in parts, in functions of private objects |
 
 ### toolchain/architecture.md
 
