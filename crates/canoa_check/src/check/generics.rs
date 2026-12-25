@@ -1235,9 +1235,8 @@ impl BodyCheck<'_, '_> {
                         self.value(value, context);
                     }
                 } else if let Some(&context) = first_contexts.get(&value) {
-                    // The same rule as for a record: the lambda has this type already, with an `{error}` in it.
-                    let kept =
-                        inner.filter(|&ty| ty == self.out.uncoerced[value] && self.holds_error(ty));
+                    // The same rule as for a record: a part of the type that nothing gave has its own diagnostic.
+                    let kept = inner.filter(|&ty| self.holds_error(ty));
                     if in_first_pass {
                         self.typing.left_out += 1;
                     } else if context == inner || kept.is_some() {
@@ -1322,6 +1321,24 @@ mod tests {
                 "{source}: {:?}",
                 typed.diagnostics
             );
+        }
+    }
+
+    #[test]
+    fn a_generic_call_keeps_the_error_of_an_argument_on_each_walk() {
+        for (source, name) in [
+            (
+                "fn maybe<T>(f: () => T?): int { return 1 }; export fn main() { print(maybe(() => null)) }",
+                "null-no-type",
+            ),
+            (
+                "fn maybe<T>(f: () => T?): int { return 1 }; export fn main() { print(maybe(() => ({ xs: [], n: 1 }))) }",
+                "empty-array-no-type",
+            ),
+        ] {
+            let (_, _, typed) = checked(source);
+            let codes: Vec<_> = typed.diagnostics.iter().map(|d| d.code).collect();
+            assert_eq!(codes, [crate::diag::row(name).0], "{source}");
         }
     }
 
