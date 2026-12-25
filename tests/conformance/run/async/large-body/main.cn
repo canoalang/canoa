@@ -1,0 +1,287 @@
+async fn next(x: int): int { return x + 1 }
+
+/// Each `await` keeps every local of the body.
+export async fn main() {
+  let sum = 0
+  const a0 = await next(0)
+  sum += a0
+  print(`${await next(a0)} ${sum}`)
+  const a1 = await next(1)
+  sum += a1
+  print(`${await next(a1)} ${sum}`)
+  const a2 = await next(2)
+  sum += a2
+  print(`${await next(a2)} ${sum}`)
+  const a3 = await next(3)
+  sum += a3
+  print(`${await next(a3)} ${sum}`)
+  const a4 = await next(4)
+  sum += a4
+  print(`${await next(a4)} ${sum}`)
+  const a5 = await next(5)
+  sum += a5
+  print(`${await next(a5)} ${sum}`)
+  const a6 = await next(6)
+  sum += a6
+  print(`${await next(a6)} ${sum}`)
+  const a7 = await next(7)
+  sum += a7
+  print(`${await next(a7)} ${sum}`)
+  const a8 = await next(8)
+  sum += a8
+  print(`${await next(a8)} ${sum}`)
+  const a9 = await next(9)
+  sum += a9
+  print(`${await next(a9)} ${sum}`)
+  const a10 = await next(10)
+  sum += a10
+  print(`${await next(a10)} ${sum}`)
+  const a11 = await next(11)
+  sum += a11
+  print(`${await next(a11)} ${sum}`)
+  const a12 = await next(12)
+  sum += a12
+  print(`${await next(a12)} ${sum}`)
+  const a13 = await next(13)
+  sum += a13
+  print(`${await next(a13)} ${sum}`)
+  const a14 = await next(14)
+  sum += a14
+  print(`${await next(a14)} ${sum}`)
+  const a15 = await next(15)
+  sum += a15
+  print(`${await next(a15)} ${sum}`)
+  const a16 = await next(16)
+  sum += a16
+  print(`${await next(a16)} ${sum}`)
+  const a17 = await next(17)
+  sum += a17
+  print(`${await next(a17)} ${sum}`)
+  const a18 = await next(18)
+  sum += a18
+  print(`${await next(a18)} ${sum}`)
+  const a19 = await next(19)
+  sum += a19
+  print(`${await next(a19)} ${sum}`)
+  const a20 = await next(20)
+  sum += a20
+  print(`${await next(a20)} ${sum}`)
+  const a21 = await next(21)
+  sum += a21
+  print(`${await next(a21)} ${sum}`)
+  const a22 = await next(22)
+  sum += a22
+  print(`${await next(a22)} ${sum}`)
+  const a23 = await next(23)
+  sum += a23
+  print(`${await next(a23)} ${sum}`)
+  const a24 = await next(24)
+  sum += a24
+  print(`${await next(a24)} ${sum}`)
+  const a25 = await next(25)
+  sum += a25
+  print(`${await next(a25)} ${sum}`)
+  const a26 = await next(26)
+  sum += a26
+  print(`${await next(a26)} ${sum}`)
+  const a27 = await next(27)
+  sum += a27
+  print(`${await next(a27)} ${sum}`)
+  const a28 = await next(28)
+  sum += a28
+  print(`${await next(a28)} ${sum}`)
+  const a29 = await next(29)
+  sum += a29
+  print(`${await next(a29)} ${sum}`)
+  const a30 = await next(30)
+  sum += a30
+  print(`${await next(a30)} ${sum}`)
+  const a31 = await next(31)
+  sum += a31
+  print(`${await next(a31)} ${sum}`)
+  const a32 = await next(32)
+  sum += a32
+  print(`${await next(a32)} ${sum}`)
+  const a33 = await next(33)
+  sum += a33
+  print(`${await next(a33)} ${sum}`)
+  const a34 = await next(34)
+  sum += a34
+  print(`${await next(a34)} ${sum}`)
+  const a35 = await next(35)
+  sum += a35
+  print(`${await next(a35)} ${sum}`)
+  const a36 = await next(36)
+  sum += a36
+  print(`${await next(a36)} ${sum}`)
+  const a37 = await next(37)
+  sum += a37
+  print(`${await next(a37)} ${sum}`)
+  const a38 = await next(38)
+  sum += a38
+  print(`${await next(a38)} ${sum}`)
+  const a39 = await next(39)
+  sum += a39
+  print(`${await next(a39)} ${sum}`)
+  const a40 = await next(40)
+  sum += a40
+  print(`${await next(a40)} ${sum}`)
+  const a41 = await next(41)
+  sum += a41
+  print(`${await next(a41)} ${sum}`)
+  const a42 = await next(42)
+  sum += a42
+  print(`${await next(a42)} ${sum}`)
+  const a43 = await next(43)
+  sum += a43
+  print(`${await next(a43)} ${sum}`)
+  const a44 = await next(44)
+  sum += a44
+  print(`${await next(a44)} ${sum}`)
+  const a45 = await next(45)
+  sum += a45
+  print(`${await next(a45)} ${sum}`)
+  const a46 = await next(46)
+  sum += a46
+  print(`${await next(a46)} ${sum}`)
+  const a47 = await next(47)
+  sum += a47
+  print(`${await next(a47)} ${sum}`)
+  const a48 = await next(48)
+  sum += a48
+  print(`${await next(a48)} ${sum}`)
+  const a49 = await next(49)
+  sum += a49
+  print(`${await next(a49)} ${sum}`)
+  const a50 = await next(50)
+  sum += a50
+  print(`${await next(a50)} ${sum}`)
+  const a51 = await next(51)
+  sum += a51
+  print(`${await next(a51)} ${sum}`)
+  const a52 = await next(52)
+  sum += a52
+  print(`${await next(a52)} ${sum}`)
+  const a53 = await next(53)
+  sum += a53
+  print(`${await next(a53)} ${sum}`)
+  const a54 = await next(54)
+  sum += a54
+  print(`${await next(a54)} ${sum}`)
+  const a55 = await next(55)
+  sum += a55
+  print(`${await next(a55)} ${sum}`)
+  const a56 = await next(56)
+  sum += a56
+  print(`${await next(a56)} ${sum}`)
+  const a57 = await next(57)
+  sum += a57
+  print(`${await next(a57)} ${sum}`)
+  const a58 = await next(58)
+  sum += a58
+  print(`${await next(a58)} ${sum}`)
+  const a59 = await next(59)
+  sum += a59
+  print(`${await next(a59)} ${sum}`)
+  const a60 = await next(60)
+  sum += a60
+  print(`${await next(a60)} ${sum}`)
+  const a61 = await next(61)
+  sum += a61
+  print(`${await next(a61)} ${sum}`)
+  const a62 = await next(62)
+  sum += a62
+  print(`${await next(a62)} ${sum}`)
+  const a63 = await next(63)
+  sum += a63
+  print(`${await next(a63)} ${sum}`)
+  const a64 = await next(64)
+  sum += a64
+  print(`${await next(a64)} ${sum}`)
+  const a65 = await next(65)
+  sum += a65
+  print(`${await next(a65)} ${sum}`)
+  const a66 = await next(66)
+  sum += a66
+  print(`${await next(a66)} ${sum}`)
+  const a67 = await next(67)
+  sum += a67
+  print(`${await next(a67)} ${sum}`)
+  const a68 = await next(68)
+  sum += a68
+  print(`${await next(a68)} ${sum}`)
+  const a69 = await next(69)
+  sum += a69
+  print(`${await next(a69)} ${sum}`)
+  const a70 = await next(70)
+  sum += a70
+  print(`${await next(a70)} ${sum}`)
+  const a71 = await next(71)
+  sum += a71
+  print(`${await next(a71)} ${sum}`)
+  const a72 = await next(72)
+  sum += a72
+  print(`${await next(a72)} ${sum}`)
+  const a73 = await next(73)
+  sum += a73
+  print(`${await next(a73)} ${sum}`)
+  const a74 = await next(74)
+  sum += a74
+  print(`${await next(a74)} ${sum}`)
+  const a75 = await next(75)
+  sum += a75
+  print(`${await next(a75)} ${sum}`)
+  const a76 = await next(76)
+  sum += a76
+  print(`${await next(a76)} ${sum}`)
+  const a77 = await next(77)
+  sum += a77
+  print(`${await next(a77)} ${sum}`)
+  const a78 = await next(78)
+  sum += a78
+  print(`${await next(a78)} ${sum}`)
+  const a79 = await next(79)
+  sum += a79
+  print(`${await next(a79)} ${sum}`)
+  const t0 = spawn next(0 + sum)
+  print(await t0)
+  const t1 = spawn next(1 + sum)
+  print(await t1)
+  const t2 = spawn next(2 + sum)
+  print(await t2)
+  const t3 = spawn next(3 + sum)
+  print(await t3)
+  const t4 = spawn next(4 + sum)
+  print(await t4)
+  const t5 = spawn next(5 + sum)
+  print(await t5)
+  const t6 = spawn next(6 + sum)
+  print(await t6)
+  const t7 = spawn next(7 + sum)
+  print(await t7)
+  const t8 = spawn next(8 + sum)
+  print(await t8)
+  const t9 = spawn next(9 + sum)
+  print(await t9)
+  const t10 = spawn next(10 + sum)
+  print(await t10)
+  const t11 = spawn next(11 + sum)
+  print(await t11)
+  const t12 = spawn next(12 + sum)
+  print(await t12)
+  const t13 = spawn next(13 + sum)
+  print(await t13)
+  const t14 = spawn next(14 + sum)
+  print(await t14)
+  const t15 = spawn next(15 + sum)
+  print(await t15)
+  const t16 = spawn next(16 + sum)
+  print(await t16)
+  const t17 = spawn next(17 + sum)
+  print(await t17)
+  const t18 = spawn next(18 + sum)
+  print(await t18)
+  const t19 = spawn next(19 + sum)
+  print(await t19)
+  print(sum)
+}

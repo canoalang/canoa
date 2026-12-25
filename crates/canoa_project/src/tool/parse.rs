@@ -2,8 +2,19 @@ use super::Tool;
 use canoa_base::Severity;
 
 pub(crate) enum Position {
-    Line { line: u32, column: u32 },
-    Bytes { start: u32, end: u32 },
+    Line {
+        line: u32,
+        column: u32,
+    },
+    Bytes {
+        start: u32,
+        end: u32,
+    },
+    /// The function of this name in this class of the JVM.
+    Function {
+        class: String,
+        name: String,
+    },
 }
 pub(crate) struct Message {
     pub file: String,
@@ -17,7 +28,11 @@ pub(crate) struct Message {
 pub(super) fn messages(tool: Tool, output: &str) -> Vec<Message> {
     let mut result: Vec<Message> = Vec::new();
     for line in output.lines() {
-        if tool == Tool::Cargo {
+        if matches!(tool, Tool::Gradle | Tool::Kotlinc)
+            && let Some(message) = too_large(line)
+        {
+            result.push(message);
+        } else if tool == Tool::Cargo {
             if let Some(message) = crate::json::rustc_message(line) {
                 result.push(message);
             }
@@ -96,6 +111,27 @@ fn placed(line: &str) -> Option<(&str, u32, u32, &str, &str)> {
         }
     }
     None
+}
+/// The failure of kotlinc on a function over the limit of a JVM method. It has no position: `(compiled from [<path>]):
+/// Method too large: <class>.<method> <descriptor>`.
+fn too_large(line: &str) -> Option<Message> {
+    let (_, rest) = line.split_once("(compiled from [")?;
+    let (file, method) = rest.split_once("]): Method too large: ")?;
+    let (class, method) = method.split(' ').next()?.rsplit_once('.')?;
+    let class = class.rsplit('/').next()?.split('$').next()?;
+    // The method of a lambda is `<name>$lambda$0`, and a parameter of an unsigned type gives `<name>-<hash>`.
+    let name = method.split(['$', '-']).next()?;
+    Some(Message {
+        file: file.into(),
+        position: Position::Function {
+            class: class.into(),
+            name: name.into(),
+        },
+        severity: Severity::Error,
+        text: "This code is too large for Kotlin: a JVM method holds at most 64 KB. Move a part of it into another function.".into(),
+        code: None,
+        notes: Vec::new(),
+    })
 }
 fn kotlin(line: &str) -> Option<Message> {
     let (severity, body) = if let Some(body) = line.strip_prefix("e: ") {

@@ -188,3 +188,95 @@ fn warnings_in_made_code_remain_warnings_with_a_bug_note() {
     assert_eq!(result[0].1.severity, Severity::Warning);
     assert!(result[0].1.notes.last().unwrap().contains("bug of Canoa"));
 }
+
+#[test]
+fn a_kotlin_method_over_the_limit_is_an_error_at_its_function() {
+    let source = "fn big(): int { return 1 }\nexport const all = [big()]\n";
+    let (snapshot, mut built, file) = fixture(source);
+    let mut writer = CodeWriter::new("");
+    writer.text("// generated");
+    for (start, end, text) in [
+        (0, 26, "fun first(): Long = cnEntry { big() }"),
+        (0, 26, "private fun big(): Long { return 1L }"),
+        (27, 52, "private val cn_cell_all = CnCell<CnLongList>() {}"),
+    ] {
+        writer.newline();
+        writer.mapped(Origin::Source(Span::new(start, end)), |w| w.text(text));
+    }
+    let output = writer.finish("main.kt".into());
+    built.output_sources.insert(output.path.clone(), file);
+    built.outputs.push(output);
+    for (method, span) in [
+        ("big ()J", Span::new(0, 26)),
+        ("big-abc (I)J", Span::new(0, 26)),
+        ("cn_cell_all$lambda$0 ()LCnLongList;", Span::new(27, 52)),
+        ("<clinit> ()V", Span::default()),
+    ] {
+        for start in ["e", "exception"] {
+            let output = format!(
+                "{start}: java.lang.RuntimeException: Error generating class file a/CnFile.class (compiled from [/x y/main.kt]): Method too large: a/CnFile.{method}\n\tat org.jetbrains\n"
+            );
+            let result = map_tool_errors(Tool::Gradle, &output, &snapshot, &built, |path| {
+                assert_eq!(path, "/x y/main.kt");
+                ToolFile::Generated("main.kt".into())
+            });
+            assert_eq!(result.len(), 1);
+            let (place, diagnostic) = &result[0];
+            assert_eq!(*place, ToolPlace::File(file));
+            assert_eq!((diagnostic.code, diagnostic.span), (Code(4601), span));
+            assert!(
+                diagnostic
+                    .message
+                    .starts_with("This code is too large for Kotlin")
+            );
+            assert_eq!(diagnostic.notes, ["Reported by `kotlinc`."]);
+        }
+    }
+}
+
+#[test]
+fn a_kotlin_method_over_the_limit_is_found_in_its_class() {
+    let source = "aaaa\nbbbb\ncccc\ndddd\n";
+    let (snapshot, mut built, file) = fixture(source);
+    let mut writer = CodeWriter::new("    ");
+    let span = |line: u32| Span::new(line * 5, line * 5 + 4);
+    let mapped = |w: &mut CodeWriter, line, text: &str| {
+        w.newline();
+        w.mapped(Origin::Source(span(line)), |w| w.text(text));
+    };
+    writer.text("private class A(var x: Long) {");
+    writer.indented(|w| mapped(w, 0, "fun big(): Long { }"));
+    writer.newline();
+    writer.text("}");
+    writer.newline();
+    writer.text("private sealed interface AB<T> {");
+    writer.indented(|w| {
+        mapped(w, 1, "fun big(): Long { }");
+        w.newline();
+        w.text("companion object {");
+        w.indented(|w| mapped(w, 2, "fun <T> make(): AB<T> { }"));
+        w.newline();
+        w.text("}");
+    });
+    writer.newline();
+    writer.text("}");
+    mapped(&mut writer, 3, "private fun big(): Long { }");
+    let output = writer.finish("main.kt".into());
+    built.output_sources.insert(output.path.clone(), file);
+    built.outputs.push(output);
+    for (method, line) in [
+        ("A.big", 0),
+        ("AB.big", 1),
+        ("AB$DefaultImpls.big", 1),
+        ("AB$Companion.make", 2),
+        ("CnFile.big", 3),
+    ] {
+        let output = format!(
+            "e: java.lang.RuntimeException: Error generating class file (compiled from [/x/main.kt]): Method too large: a/b/{method} ()J\n"
+        );
+        let result = map_tool_errors(Tool::Gradle, &output, &snapshot, &built, |_| {
+            ToolFile::Generated("main.kt".into())
+        });
+        assert_eq!(result[0].1.span, span(line), "{method}");
+    }
+}

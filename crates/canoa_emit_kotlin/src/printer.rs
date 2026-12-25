@@ -2,6 +2,8 @@
 //! `language/numbers-and-text.md`, sections 2.4, 6, 8, 11 and 13, and of `language/execution.md`,
 //! sections 3.5 and 4.7.
 
+mod split;
+
 use std::cell::{Cell, RefCell};
 
 use canoa_base::{Fixed, FxHashSet, IdVec, Idx, Span, Target};
@@ -15,6 +17,7 @@ use canoa_ir::{
 use crate::float_text::float_literal;
 use crate::names::{base, camel, file_path, package, raw, spell, string_literal};
 use crate::{ASYNC, CELL, ENTRY, FLOAT, HTTP, INT, JSON, LIST, STR};
+use split::{Parts, print_parts};
 
 /// One level of indentation.
 pub(crate) const INDENT: &str = "    ";
@@ -25,12 +28,14 @@ pub(crate) const SUPPRESS: &str = "@file:Suppress(\"UNCHECKED_CAST\", \"USELESS_
 pub(crate) fn print_module(ir: &FileIr, options: &EmitOptions) -> (OutputFile, u128) {
     let needs = Cell::new(0);
     let members = member_names(ir);
+    let parts = RefCell::default();
     let printer = Printer {
         ir,
         options,
         needs: &needs,
         type_params: &[],
         members: &members,
+        parts: &parts,
     };
     let mut w = CodeWriter::new(INDENT);
     w.text(&header_line(&ir.source.file));
@@ -90,6 +95,7 @@ pub(crate) fn print_module(ir: &FileIr, options: &EmitOptions) -> (OutputFile, u
             ItemKind::Main(main) => printer.main(w, main),
         });
     }
+    print_parts(&mut w, &parts);
     w.newline();
     if ir.decls.iter().any(|(_, declaration)| {
         matches!(
@@ -147,6 +153,7 @@ pub(crate) fn extern_head(ir: &FileIr, func: &Func) -> String {
         needs: &Cell::default(),
         type_params: &func.type_params,
         members: &FxHashSet::default(),
+        parts: &RefCell::default(),
     };
     printer.function_head(func)
 }
@@ -863,6 +870,8 @@ struct Fx<'a> {
     result_class: Option<&'static str>,
     /// The temporaries whose first value has a list class, noted at their `Let`.
     class_temps: &'a RefCell<Vec<LocalId>>,
+    /// The body passes the limit of a JVM method, so its parts go to functions of their own (section 5.5).
+    split: bool,
 }
 
 struct Printer<'a> {
@@ -872,6 +881,7 @@ struct Printer<'a> {
     type_params: &'a [canoa_ir::TypeParam],
     /// The names of [`member_names`].
     members: &'a FxHashSet<String>,
+    parts: &'a RefCell<Parts>,
 }
 
 fn unhidden(name: &str) -> String {
@@ -1071,6 +1081,7 @@ impl Printer<'_> {
             needs: self.needs,
             type_params: &declaration.type_params,
             members: self.members,
+            parts: self.parts,
         };
         scope.type_declaration_scoped(w, id);
     }
@@ -1453,6 +1464,7 @@ impl Printer<'_> {
             needs: self.needs,
             type_params: &func.type_params,
             members: self.members,
+            parts: self.parts,
         };
         scope.func_scoped(w, func);
     }
@@ -1782,6 +1794,7 @@ impl Printer<'_> {
                 lists: false,
                 result_class: None,
                 class_temps: &RefCell::default(),
+                split: false,
             };
             for stmt in &func.entry.checks.stmts {
                 self.stmt(w, entry, stmt, None);
@@ -1909,6 +1922,7 @@ impl Printer<'_> {
             lists: takes_lists(self.ir, func),
             result_class: result_class(self.ir, func),
             class_temps: &RefCell::default(),
+            split: false,
         };
         if func.calls_native() {
             return self.native_body(w, fx, func);
@@ -1933,7 +1947,10 @@ impl Printer<'_> {
                 w.newline();
                 w.text(&format!("var {name} = {name}"));
             }
-            self.stmts(w, fx, &func.body);
+            match self.split_body(&func.body) {
+                Some(body) => self.stmts(w, Fx { split: true, ..fx }, &body),
+                None => self.stmts(w, fx, &func.body),
+            }
         });
         w.newline();
         w.text("}");
@@ -1952,6 +1969,7 @@ impl Printer<'_> {
             lists: self.ir.options.primitive_lists,
             result_class: class,
             class_temps: &RefCell::default(),
+            split: false,
         };
         let ty = class.map_or_else(|| self.type_name(self.ty(cell.ty)), String::from);
         let vis = if cell.owner.is_some() {
@@ -2012,7 +2030,10 @@ impl Printer<'_> {
                     string_literal(if cell.is_pattern() { "" } else { &name }),
                     self.options.debug
                 ));
-                w.indented(|w| self.stmts(w, fx, block));
+                w.indented(|w| match self.split_body(block) {
+                    Some(body) => self.stmts(w, Fx { split: true, ..fx }, &body),
+                    None => self.stmts(w, fx, block),
+                });
                 w.newline();
                 w.text("}");
                 w.newline();
@@ -2048,6 +2069,9 @@ impl Printer<'_> {
     // ----- Statements -----
 
     fn stmts(&self, w: &mut CodeWriter, fx: Fx<'_>, block: &Block) {
+        if fx.split {
+            return self.split_stmts(w, fx, block);
+        }
         for (at, stmt) in block.stmts.iter().enumerate() {
             w.newline();
             let size = canoa_ir::walk::filled_from(&block.stmts[at..], &self.ir.types);
@@ -2901,6 +2925,9 @@ impl Printer<'_> {
                 let Type::Array(element) = self.ty(expr.ty) else {
                     unreachable!()
                 };
+                if self.split_array(w, fx, expr, *element) {
+                    return;
+                }
                 let spread = parts
                     .iter()
                     .any(|part| matches!(part, canoa_ir::ArrayPart::Spread(_)));
