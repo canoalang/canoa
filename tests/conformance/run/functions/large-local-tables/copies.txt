@@ -1,0 +1,8 @@
+main.cn:12:12  copy  cannot-move  one K  ks[i]
+main.cn:17:13  copy  changes-while-viewed  a list of int  t
+main.cn:27:2447  copy  param-stored  one T  x
+main.cn:28:1637  copy  cannot-move  one string?  t[i]
+main.cn:41:12  copy  cannot-move  one string  words.a[119]
+main.cn:43:9  copy  used-later  one Pt  p
+main.cn:43:30  copy  used-later  one Pt  p
+7 copies: used-later 2, cannot-move 3, changes-while-viewed 1, param-stored 1

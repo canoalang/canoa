@@ -3,9 +3,9 @@
 
 use std::cell::RefCell;
 
-use canoa_base::{Fixed, FxHashMap, FxHashSet, Short};
+use canoa_base::{Fixed, FxHashMap, FxHashSet, IdVec};
 use canoa_ir::{
-    Arg, ArmValue, ArrayPart, Block, Call, Callee, CodeWriter, Expr, ExprKind, Intrinsic, LabelId,
+    Arg, ArmValue, ArrayPart, Block, Call, Callee, CodeWriter, Expr, ExprKind, LabelId, Local,
     LocalId, LocalKind, Origin, OutputFile, Pattern, Place, Root, Step, Stmt, StmtKind, Type,
     TypeId, walk,
 };
@@ -233,44 +233,6 @@ fn of_any(name: &str) -> bool {
     matches!(name, "equals" | "hashCode" | "toString")
 }
 
-/// The parts of a value of literal data; `None` for another value. The value has no effect and reads no name.
-fn data_parts(value: &mut Expr) -> Option<Short<&mut Expr>> {
-    Some(match &mut value.kind {
-        ExprKind::Lit(_) => Short::default(),
-        ExprKind::FnRef(_, captures) if captures.is_empty() => Short::default(),
-        ExprKind::Array(parts) => (parts.iter_mut())
-            .map(|part| match part {
-                ArrayPart::Elem(value) | ArrayPart::Spread(value) => value,
-            })
-            .collect(),
-        ExprKind::Tuple(parts) | ExprKind::Variant { payload: parts, .. } => {
-            parts.iter_mut().collect()
-        }
-        ExprKind::Record { fields, .. } => {
-            fields.iter_mut().map(|field| &mut field.value).collect()
-        }
-        ExprKind::Call(call)
-            if matches!(
-                call.callee,
-                Callee::Intrinsic(
-                    Intrinsic::MapConstruct
-                        | Intrinsic::MapConstructEntries
-                        | Intrinsic::SetConstruct
-                        | Intrinsic::SetConstructValues
-                )
-            ) =>
-        {
-            (call.args.iter_mut())
-                .filter_map(|arg| match arg {
-                    Arg::Value(value) => Some(value),
-                    Arg::Mut(..) => None,
-                })
-                .collect()
-        }
-        _ => return None,
-    })
-}
-
 impl Printer<'_> {
     fn uses(&self, value: &Expr) -> Uses {
         let mut uses = Uses::default();
@@ -279,7 +241,7 @@ impl Printer<'_> {
     }
 
     /// The body to print in parts, when its code passes the limit of a JVM method.
-    pub(super) fn split_body(&self, body: &Block) -> Option<Block> {
+    pub(super) fn split_body(&self, body: &Block, locals: &IdVec<LocalId, Local>) -> Option<Block> {
         if !self.type_params.is_empty() {
             return None;
         }
@@ -288,80 +250,9 @@ impl Printer<'_> {
         if uses.weight <= METHOD {
             return None;
         }
-        let mut named = FxHashMap::default();
-        for local in uses.named {
-            *named.entry(local).or_insert(0) += 1;
-        }
-        let once = (named.into_iter())
-            .filter_map(|(local, count)| (count == 1).then_some(local))
-            .collect();
         let mut body = body.clone();
-        self.fold(&mut body, &once);
+        canoa_ir::fold_data(&mut body, locals, &self.ir.types);
         Some(body)
-    }
-
-    /// Puts the literal data that lowering holds in a temporary back at its one use, inside other literal data.
-    fn fold(&self, block: &mut Block, once: &FxHashSet<LocalId>) {
-        let mut held: FxHashMap<LocalId, Expr> = FxHashMap::default();
-        let mut used = FxHashSet::default();
-        for stmt in &mut block.stmts {
-            match &mut stmt.kind {
-                StmtKind::Let {
-                    local,
-                    init: Some(value),
-                } => {
-                    if self.put_back(value, &mut held, &mut used) && once.contains(local) {
-                        held.insert(*local, value.clone());
-                    }
-                }
-                StmtKind::Return(Some(value)) | StmtKind::Assign { value, .. } => {
-                    self.put_back(value, &mut held, &mut used);
-                }
-                StmtKind::Scope(body)
-                | StmtKind::Labeled { body, .. }
-                | StmtKind::While { body, .. }
-                | StmtKind::ForRange { body, .. }
-                | StmtKind::ForEach { body, .. } => self.fold(body, once),
-                StmtKind::If { then, els, .. } => {
-                    self.fold(then, once);
-                    self.fold(els, once);
-                }
-                StmtKind::Match { arms, .. } => {
-                    arms.iter_mut()
-                        .for_each(|arm| self.fold(&mut arm.body, once));
-                }
-                _ => {}
-            }
-        }
-        block.stmts.retain(
-            |stmt| !matches!(&stmt.kind, StmtKind::Let { local, .. } if used.contains(local)),
-        );
-    }
-
-    /// Whether `value` is literal data after the temporaries of `held` are back in it.
-    fn put_back(
-        &self,
-        value: &mut Expr,
-        held: &mut FxHashMap<LocalId, Expr>,
-        used: &mut FxHashSet<LocalId>,
-    ) -> bool {
-        if let Some(local) = value.whole_local() {
-            let float = |ty: TypeId| self.is(ty, &Type::Float);
-            if (held.get(&local)).is_none_or(|data| float(data.ty) != float(value.ty)) {
-                return false;
-            }
-            *value = held.remove(&local).expect("a held value");
-            used.insert(local);
-            return true;
-        }
-        let Some(parts) = data_parts(value) else {
-            return false;
-        };
-        let mut data = true;
-        for part in parts {
-            data &= self.put_back(part, held, used);
-        }
-        data
     }
 
     /// Prints the block with its runs of statements in parts.

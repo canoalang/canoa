@@ -1,0 +1,25 @@
+170 85
+{ name: null, at: { lat: 0.5, lon: -0.25 }, tags: [], kind: Sea, open: false, sizes: [0, 0.5], note: "n0" }
+{ name: "c1", at: { lat: 1.5, lon: -1.25 }, tags: ["t0"], kind: Hill(1), open: true, sizes: [1, 0.5], note: null }
+{ name: "c2", at: { lat: 2.5, lon: -2.25 }, tags: ["t0", "t1"], kind: Road(2, 4), open: false, sizes: [2, 0.5], note: null }
+{ name: "c5", at: { lat: 5.5, lon: -5.25 }, tags: ["t0", "t1"], kind: Road(5, null), open: true, sizes: [5, 0.5], note: "n5" }
+{ name: "c6", at: { lat: 6.5, lon: -6.25 }, tags: [], kind: Sea, open: false, sizes: [6, 0.5], note: null }
+{ name: null, at: { lat: 7.5, lon: -7.25 }, tags: ["t0"], kind: Hill(7), open: true, sizes: [7, 0.5], note: null }
+{ name: null, at: { lat: 168.5, lon: -168.25 }, tags: [], kind: Sea, open: false, sizes: [168, 0.5], note: null }
+{ name: "c169", at: { lat: 169.5, lon: -169.25 }, tags: ["t0"], kind: Hill(169), open: true, sizes: [169, 0.5], note: null }
+changed ["t0", "new"] null ["t0"]
+1000 w0 w63 w64 w999
+3890
+800 true false
+["s195", "s196", "s197", "s198", "s199", "s200", "s201", "s202", "s203", "s204"]
+250 [250, 62500] [299, 89401] [50, 2500]
+["k0", "k1", "k2"]
+301 35 o298 last
+m0 [1, "p0"]
+m119 [358, "p119"]
+["x"] 260 9
+call 70
+call 71
+call 300
+402 ["a68", "a69", "<call 70>", "<call 71>", "a72", "a73"] ["a148", "a149", "base", "a151"] ["a198", "a199", "m1", "m2", "a201", "a202"] ["a297", "a298", "a299", "<call 300>", "a301", "a302"] ["a398", "m1", "m2"]
+27130

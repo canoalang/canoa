@@ -1575,6 +1575,39 @@ Notes on the text:
 
 **Parentheses.** The forms of section 8 that start with `(` keep their parentheses only as an operand of an operator or as a receiver: `n = (n &+ 1)` is written with them because the rows of `../language/numbers-and-text.md`, section 6 give them, and Swift accepts them.
 
+**Large literals** (CD-swift-46). Lowering holds each value of a literal in a local, and swiftc 6.4.2 needs time that grows with the cube of the number of these locals: without optimization all of it goes to one mandatory pass, `MandatoryARCOpts`. One long expression has no such locals, but the memory and the time of its type check grow faster than its length: an array of 1000 records took more than 9 GB. So a body of a function or of a lazy cell is printed in another form when it holds an array literal of more than 192 values (the array itself and the values inside its values count too), or more than 192 locals that rule 1 puts back:
+
+```swift
+@MainActor private let cn_cell_words: CnCell<CnSet<String>> = CnCell("words",  {
+    func cn_part_1() -> [String] { return ["w0", "w1", ...] }
+    func cn_part_2() -> [String] { return ["w64", "w65", ...] }
+    ...
+    return CnSet(values: cnSpread([cn_part_1(), cn_part_2(), ...]))
+})
+```
+
+1. **Literal data.** A local that holds literal data (a literal, a function value with no capture, or an array, a tuple, a record, a variant, a map or a set of such values) goes back to its one use, when this use is in other literal data, in the first value of a local, in an assignment or in a `return` of the same block or of a `Scope` in it. Such a value has no effect and reads no name, so the time when it is made cannot be seen. Every other value stays in its local, so the calls run in their order. The Kotlin printer uses the same step (`kotlin.md`, section 5.5).
+2. **Parts.** Each array literal of the body with more than 192 values, at any depth, is a `cnSpread` of parts of at least 64 values each, in their order; the last part, and a part before a spread, can be shorter. A part that is all literal data is a local function `cn_part_<n>` before the statement; the functions count from 1 in the body. A local function needs no isolation word and no name of the module, and it can stand in an `#if`, in a method and in a generic function. A part with another value is an array literal in the list. A shorter literal, as the ten lists of one record, is not in parts.
+3. **One value for all calls.** A function can run many times, and `swiftc -O` makes a static array of a literal of numbers, but not of a `cnSpread`. So a large array literal of a function that is all literal data is the static value of a local type before the statement: `enum CnData5 { nonisolated static let all: [Int] = cnSpread([cn_part_1(), ...]) }`, and `CnData5.all` stands at its place; its parts are `nonisolated func`. The number comes from the count of the parts. The value is a copy-on-write array, so a change of the copy never reaches the next call. This form needs a function with no type parameter (Swift has no static stored value in a generic context) and a type that holds no function, no foreign value and no task. Every other literal is joined at each call. Measured with `-O`, 20000000 reads of a table of 256 numbers in the function: 0.06 s as one literal, 2.3 s with a join at each call, 0.07 s with the static value; 2000000 reads of 200 strings: 1.6, 3.6 and 0.06 s.
+4. **What stays.** A body with no such literal and no such number of locals keeps its text. A literal of thousands of calls keeps one local for each call.
+
+Measured on one module with one constant (user seconds of `swift-frontend -c -Onone`, before and after):
+
+| Constant | before | after |
+| --- | --- | --- |
+| 50, 100, 170 records with 9 to 12 values each | 4.0, 26, 120 | 0.6, 0.7, 0.7 |
+| 1000 records | | 2.1 |
+| 200, 400, 1000 strings in an array | 0.8, 12, 230 | 0.2, 0.2, 0.3 |
+| 5000 strings in an array | stopped at 236 | 0.9 |
+| 1000, 5000 strings in a set | stopped at 297, | 0.4, 0.9 |
+| 400, 5000 entries of a map | 106, | 0.6, 3.5 |
+| 1000 rows of 3 numbers | 206 | 1.2 |
+| 5000 rows of 3 numbers | stopped at 229 | 3.8 |
+| a record of 10 lists of 100 strings | stopped at 119 | 0.4 |
+| a function with 8 lists of 100 strings | 29 | 0.3 |
+
+With `-O` the runtime takes about 19 s of each run, and the same constants took: 170 records 34 and 21, 1000 strings 20 and 20, 1000 rows 128 and 14.
+
 ### 7.3 Loops and ranges
 
 | Canoa | Swift |
@@ -5011,6 +5044,7 @@ The R5 checks below extend the table above; the rulings record the complete sour
 | CD-swift-43 | A small function that uses module state, and the one call of a function with an `&` parameter, print `@inline(__always)`, so that one exclusivity check or one test of the owner of a list covers a loop. | 5.7 |
 | CD-swift-44 | A read-only parameter of a function with one call, whose argument is a new value, is `consuming` when a `match` takes it over. | 9 |
 | CD-swift-45 | A `split` whose parts are only read, or become a `String` at most one time each, keeps byte ranges of one copy of the text. | 7.8 |
+| CD-swift-46 | A body with an array literal of more than 192 values, or with more than 192 locals of literal data, holds no literal data in locals. It prints the large literal as a `cnSpread` of local functions of about 64 values each, and a function keeps the result in a static value of a local type. Another body keeps its text. | 7.2 |
 
 ## 18. Problems found in decisions and chapters
 
