@@ -683,6 +683,31 @@ impl Module<'_> {
         scope.item_kind(w, item);
     }
 
+    /// Whether the function gives the text of an enum without payload: a name that is known.
+    fn gives_names(&self, derived: &canoa_ir::Derived) -> bool {
+        use canoa_ir::{DeclKind, DerivedKind};
+        matches!(derived.kind, DerivedKind::Show | DerivedKind::Inner)
+            && matches!(&self.ir.types[derived.of], Type::Named { decl, .. }
+                if matches!(&self.ir.decls[*decl].kind, DeclKind::Enum { variants, raw: None, .. }
+                    if variants.iter().all(|variant| variant.fields.is_empty())))
+    }
+    /// The value is one of the texts that the program holds: the name of a variant, or one of two literals.
+    fn is_name(&self, value: &Expr) -> bool {
+        match &value.kind {
+            ExprKind::Cond { then, els, .. } => {
+                ([then, els].iter()).all(|value| matches!(value.kind, ExprKind::Lit(Lit::Str(_))))
+            }
+            ExprKind::Call(call) => match call.callee {
+                Callee::Fn(ItemRef::Own(id)) => matches!(&self.ir.items[id.index()].kind,
+                    ItemKind::Derived(derived) if self.gives_names(derived)),
+                Callee::Fn(ItemRef::Other(id)) => matches!(&self.ir.others[id].kind,
+                    OtherKind::Derived(derived) if self.gives_names(derived)),
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+
     fn item_kind(&self, w: &mut CodeWriter, item: &Item) {
         match &item.kind {
             ItemKind::Fn(func) | ItemKind::Derived(canoa_ir::Derived { func, .. }) => {
@@ -691,7 +716,9 @@ impl Module<'_> {
                     type_params: &func.type_params,
                     ..*self
                 };
-                let body = Body::new(&scope, func);
+                let mut body = Body::new(&scope, func);
+                body.names =
+                    matches!(&item.kind, ItemKind::Derived(derived) if self.gives_names(derived));
                 // Attributes of the source can say the opposite.
                 if item.attrs.is_empty() && body.forwards() {
                     w.text("#[inline(always)]");
@@ -2155,6 +2182,8 @@ struct Body<'a> {
     inside: Cell<bool>,
     /// The temporaries that only one read-only argument names: the function sees a slice or a `&str`.
     lone_arguments: FxHashSet<LocalId>,
+    /// The function gives the known name of a variant (`Module::gives_names`).
+    names: bool,
 }
 
 impl<'a> Body<'a> {
@@ -2184,6 +2213,12 @@ impl<'a> Body<'a> {
                         value,
                         ..
                     } if value.is_alias() => {
+                        aliases.insert(*local);
+                    }
+                    StmtKind::Let {
+                        local,
+                        init: Some(value),
+                    } if m.is_name(value) && !func.locals[*local].changed => {
                         aliases.insert(*local);
                     }
                     StmtKind::ForEach {
@@ -2223,6 +2258,7 @@ impl<'a> Body<'a> {
             parts: FxHashMap::default(),
             inside: Cell::new(false),
             lone_arguments: lone_arguments(func),
+            names: false,
         };
         // A value whose functions take other views is built again, so it is no reference (section 4.1).
         for (local, value) in entries {
@@ -2799,7 +2835,11 @@ impl<'a> Body<'a> {
             ));
         } else if !matches!(self.ty(func.result), Type::Void) {
             w.text(" -> ");
-            w.text(&self.type_text(func.result, false));
+            if self.names {
+                w.text(&format!("&'static {}", self.m.native_type("str")));
+            } else {
+                w.text(&self.type_text(func.result, false));
+            }
         }
         let owner_bounds: Vec<_> = func.type_params[..owner_k]
             .iter()
@@ -3159,6 +3199,7 @@ impl<'a> Body<'a> {
                     Some(init) => {
                         // The uses of these values may leave a type argument open.
                         if init.is_alias()
+                            || self.m.is_name(init) && self.aliases.contains(id)
                             || local.repr == canoa_ir::LocalRepr::View && self.aliases.contains(id)
                         {
                             w.text(": ");
@@ -3342,7 +3383,20 @@ impl<'a> Body<'a> {
                 w.text("return");
                 if let Some(value) = value {
                     w.text(" ");
-                    self.expected(w, value, At::Any, Want::Owned, self.func.result);
+                    match &value.kind {
+                        ExprKind::Template(template) if self.names => {
+                            let text = |part: &TemplatePart| match part {
+                                TemplatePart::Text(text) => text.to_string(),
+                                TemplatePart::Hole(_) => unreachable!("the name of a variant"),
+                            };
+                            let name: String = template.parts.iter().map(text).collect();
+                            w.text(&string_literal(&name));
+                        }
+                        _ => {
+                            let want = if self.names { Want::View } else { Want::Owned };
+                            self.expected(w, value, At::Any, want, self.func.result);
+                        }
+                    }
                 }
                 w.text(";");
             }
@@ -4168,6 +4222,7 @@ impl<'a> Body<'a> {
                 Intrinsic::ErrorName | Intrinsic::ErrorMessage
             ))
         ) || self.splits.cut(e)
+            || self.m.is_name(e)
         {
             return true;
         }
