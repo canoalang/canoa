@@ -1,0 +1,6 @@
+RECEIVER
+B
+["a", "B"]
+PLACE
+D
+["c", "D"]

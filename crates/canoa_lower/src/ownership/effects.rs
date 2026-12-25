@@ -320,7 +320,6 @@ fn acting(ir: &FileIr, others: &IdVec<OtherId, bool>) -> Vec<bool> {
         else {
             continue;
         };
-        let mut acts = assigns_with_a_test(body);
         let mut uses = |item: ItemRef| match item {
             ItemRef::Own(id) => {
                 callers[id.index()].push(index);
@@ -328,22 +327,33 @@ fn acting(ir: &FileIr, others: &IdVec<OtherId, bool>) -> Vec<bool> {
             }
             ItemRef::Other(id) => others[id],
         };
+        let mut acts = assigns(body, &mut uses);
         canoa_ir::walk::each_expr(body, &mut |value| {
             acts |= match &value.kind {
-                ExprKind::Use { place, .. } => {
-                    matches!(place.root, Root::State(state) if uses(state)) || tested(place)
+                ExprKind::Use { place, .. } => accesses(place, &mut uses),
+                ExprKind::Call(call) => {
+                    let mut changed = false;
+                    let mut accessed = false;
+                    for arg in &call.args {
+                        if let Arg::Mut(place, _) = arg {
+                            changed = true;
+                            accessed |= accesses(place, &mut uses);
+                        }
+                    }
+                    let called = match call.callee {
+                        Callee::Fn(item) => uses(item),
+                        Callee::Intrinsic(Intrinsic::ArraySwap) => true,
+                        Callee::Intrinsic(key) => match info(key).effect {
+                            Effect::Pure => false,
+                            Effect::MayTrap => true,
+                            // A change of a variable is in the writes.
+                            Effect::Effect => !changed,
+                        },
+                        Callee::Hidden { kind, .. } => kind != DerivedKind::Copy,
+                        Callee::Local(_) => true,
+                    };
+                    accessed || called
                 }
-                ExprKind::Call(call) => match call.callee {
-                    Callee::Fn(item) => uses(item),
-                    Callee::Intrinsic(key) => match info(key).effect {
-                        Effect::Pure => false,
-                        Effect::MayTrap => true,
-                        // A change of a variable is in the writes.
-                        Effect::Effect => !call.args.iter().any(|arg| matches!(arg, Arg::Mut(..))),
-                    },
-                    Callee::Hidden { kind, .. } => kind != DerivedKind::Copy,
-                    Callee::Local(_) => true,
-                },
                 ExprKind::FnRef(item, _) => uses(*item),
                 ExprKind::Unary { mark, .. } | ExprKind::Binary { mark, .. } => may_trap(*mark),
                 ExprKind::Unwrap { proved, .. } => !proved,
@@ -371,19 +381,30 @@ fn may_trap(mark: OpMark) -> bool {
     mark.zero_test || mark.proof == Proof::Checked
 }
 
-fn tested(place: &Place) -> bool {
-    (place.steps.iter()).any(|step| {
-        matches!(
-            step,
-            Step::Index { .. } | Step::Entry { .. } | Step::Unwrap { proved: false }
-        )
-    })
+/// Whether an access of the place acts: it may trap, or it is a use of a binding that `uses` counts.
+fn accesses(place: &Place, uses: &mut dyn FnMut(ItemRef) -> bool) -> bool {
+    matches!(place.root, Root::State(state) if uses(state))
+        || (place.steps.iter()).any(|step| {
+            matches!(
+                step,
+                Step::Index { .. } | Step::Entry { .. } | Step::Unwrap { proved: false }
+            )
+        })
 }
 
-fn assigns_with_a_test(block: &Block) -> bool {
-    block.stmts.iter().any(|statement| {
-        matches!(&statement.kind, StmtKind::Assign { place, op, mark, .. }
-            if tested(place) || op.is_some() && may_trap(*mark))
-            || (canoa_ir::walk::child_blocks(statement).into_iter()).any(assigns_with_a_test)
-    })
+/// Whether an assignment of the block does an access that acts, or an operation that may trap.
+fn assigns(block: &Block, uses: &mut dyn FnMut(ItemRef) -> bool) -> bool {
+    let mut acts = false;
+    for statement in &block.stmts {
+        if let StmtKind::Assign {
+            place, op, mark, ..
+        } = &statement.kind
+        {
+            acts |= accesses(place, uses) || op.is_some() && may_trap(*mark);
+        }
+        for child in canoa_ir::walk::child_blocks(statement) {
+            acts |= assigns(child, uses);
+        }
+    }
+    acts
 }

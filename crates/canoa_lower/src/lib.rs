@@ -580,6 +580,21 @@ mod source_tests {
                 true,
             ),
             (none, "print([st][9].concat(K.concat(J)).length)", false),
+            (
+                "let l = [\"l\"]; l.swap(0, 9); const q = l.length",
+                "print([st][9].concat(K.concat(J)).length)",
+                true,
+            ),
+            (
+                "let l = [[\"l\"]]; l[9].push(\"q\"); const q = l.length",
+                "print([st][9].concat(K.concat(J)).length)",
+                true,
+            ),
+            (
+                "let l = [\"l\"]; l.push(\"q\"); const q = l.length",
+                "print([st][9].concat(K.concat(J)).length)",
+                false,
+            ),
         ] {
             assert_eq!(stays(init, call), expected, "{init}: {call}");
         }

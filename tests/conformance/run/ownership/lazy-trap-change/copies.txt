@@ -1,0 +1,7 @@
+main.cn:15:9  copy  cannot-move  each element: string  A
+main.cn:15:18  copy  cannot-move  a list of string  B
+main.cn:16:9  copy  cannot-move  each element: string  C
+main.cn:16:18  copy  cannot-move  a list of string  D
+main.cn:17:9  copy  cannot-move  each element: string  E
+main.cn:17:18  copy  cannot-move  a list of string  F
+6 copies: cannot-move 6

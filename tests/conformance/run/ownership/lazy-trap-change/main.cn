@@ -1,0 +1,18 @@
+// An initializer that only changes values can still act: the place of an `&` access or of an assignment is the first
+// use of another binding, or the change traps (VAL8, VAL12).
+type Count = { n: int }
+fn show(name: string): string[] { print(name); return [name] }
+fn count(name: string): Count { print(name); return { n: 1 } }
+let RECEIVER = show("RECEIVER")
+const A = (() => { RECEIVER.push("x"); return ["a"] })()
+const B = show("B")
+let PLACE = count("PLACE")
+const C = (() => { PLACE.n = 2; return ["c"] })()
+const D = show("D")
+const E = (() => { let items = ["i"]; items.swap(0, 9); return items })()
+const F = show("F")
+export fn main() {
+  print(A.concat(B))
+  print(C.concat(D))
+  print(E.concat(F))
+}
