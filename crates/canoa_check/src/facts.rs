@@ -427,7 +427,7 @@ pub fn lost_writes(
                     let mut at = user.clone();
                     let mut labels = Vec::new();
                     for witness in chain {
-                        let message = match witness.callee.and_then(&name) {
+                        let message = match witness.callee.and_then(name) {
                             Some(callee) => {
                                 let message = format!("{at} uses {callee}");
                                 at = callee;
