@@ -691,7 +691,13 @@ impl Module<'_> {
                     type_params: &func.type_params,
                     ..*self
                 };
-                Body::new(&scope, func).func(w)
+                let body = Body::new(&scope, func);
+                // Attributes of the source can say the opposite.
+                if item.attrs.is_empty() && body.forwards() {
+                    w.text("#[inline(always)]");
+                    w.newline();
+                }
+                body.func(w)
             }
             ItemKind::Type(id) => self.type_declaration(w, *id),
             ItemKind::State(cell) => {
@@ -2147,6 +2153,8 @@ struct Body<'a> {
     parts: FxHashMap<LocalId, Vec<parts::Parts>>,
     /// The place printed now stands inside an access of its cell, whose closure names the content `cn_c`.
     inside: Cell<bool>,
+    /// The temporaries that only one read-only argument names: the function sees a slice or a `&str`.
+    lone_arguments: FxHashSet<LocalId>,
 }
 
 impl<'a> Body<'a> {
@@ -2214,6 +2222,7 @@ impl<'a> Body<'a> {
             raw: Cell::new(false),
             parts: FxHashMap::default(),
             inside: Cell::new(false),
+            lone_arguments: lone_arguments(func),
         };
         // A value whose functions take other views is built again, so it is no reference (section 4.1).
         for (local, value) in entries {
@@ -2493,6 +2502,42 @@ impl<'a> Body<'a> {
             }
             _ => None,
         }
+    }
+
+    /// Whether the function is only another name for one call: a native text of one line, or a `return` of a call with
+    /// parameters and literals. Then a caller sees that call, and what is constant in it.
+    fn forwards(&self) -> bool {
+        if self.func.is_async || !self.func.type_params.is_empty() {
+            return false;
+        }
+        if self.func.calls_native() {
+            return (self.func.inline_text(Target::Rust))
+                .is_some_and(|text| text.text.len() <= 80 && !text.text.contains(['\n', '{']));
+        }
+        let [
+            Stmt {
+                kind:
+                    StmtKind::Return(Some(Expr {
+                        kind: ExprKind::Call(call),
+                        ..
+                    })),
+                ..
+            },
+        ] = self.func.body.stmts.as_slice()
+        else {
+            return false;
+        };
+        matches!(call.callee, Callee::Fn(_))
+            && call.args.iter().all(|arg| {
+                arg.as_value().is_some_and(|value| match &value.kind {
+                    ExprKind::Lit(_) => true,
+                    ExprKind::Use { place, .. } => {
+                        place.steps.is_empty()
+                            && matches!(place.root, Root::Local(local) if self.local(local).kind == canoa_ir::LocalKind::Param)
+                    }
+                    _ => false,
+                })
+            })
     }
 
     /// The body of an `extern fn`: the flush of `print` (STR7), then the native expression or the call of the
@@ -2783,7 +2828,9 @@ impl<'a> Body<'a> {
                     guards.push((held_to(&block.stmts, index, local, &self.aliases), local));
                 }
                 w.newline();
-                if self.collect_map(w, &block.stmts[index..]) {
+                if self.sized_map(w, &block.stmts[index..]) {
+                    index += 1;
+                } else if self.collect_map(w, &block.stmts[index..]) {
                     index += 2;
                 } else if let Some(update) = self.map_update(&block.stmts[index..]) {
                     w.mapped(block.stmts[index + update.end].origin, |w| {
@@ -2887,6 +2934,38 @@ impl<'a> Body<'a> {
         w.text("}");
     }
 
+    /// `let v = []` before a loop over a list that adds one element at the end of each round: `v` gets its room at once.
+    fn sized_map(&self, w: &mut CodeWriter, stmts: &[Stmt]) -> bool {
+        let [first, second, ..] = stmts else {
+            return false;
+        };
+        let (StmtKind::Let { local: result, .. }, StmtKind::ForEach { kind, .. }) =
+            (&first.kind, &second.kind)
+        else {
+            return false;
+        };
+        let local = self.local(*result);
+        let Some(over) = canoa_ir::walk::filled_from(stmts, &self.m.ir.types)
+            .filter(|_| *kind != canoa_ir::LoopKind::Consume)
+        else {
+            return false;
+        };
+        let Type::Array(element) = self.ty(local.ty) else {
+            return false;
+        };
+        w.mapped(first.origin, |w| {
+            w.text(if local.changed { "let mut " } else { "let " });
+            w.mapped(local.origin, |w| w.text(&spell_local(&local.name)));
+            w.text(&format!(
+                " = ::std::vec::Vec::<{}>::with_capacity((",
+                self.type_text(*element, false)
+            ));
+            self.expr(w, over, At::Operand, Want::View);
+            w.text(").len());");
+        });
+        true
+    }
+
     /// `let v = []` and a loop that moves each element of an owned list into one push on `v` print as
     /// `let v: Vec<T> = xs.into_iter().map(|x| { ...; e }).collect();`, the form of a consuming chain
     /// (section 9, consuming forms): the list reuses its memory when the element types match. Only a body
@@ -2988,6 +3067,48 @@ impl<'a> Body<'a> {
         true
     }
 
+    /// The number whose digits are all of the text of a temporary that a function only reads: they stand on the stack.
+    fn digits<'e>(&self, id: LocalId, init: &'e Expr) -> Option<&'e Expr> {
+        let ExprKind::Template(template) = &init.kind else {
+            return None;
+        };
+        match template.parts.as_slice() {
+            [TemplatePart::Hole(number)]
+                if self.is_int(number) && self.lone_arguments.contains(&id) =>
+            {
+                Some(number)
+            }
+            _ => None,
+        }
+    }
+
+    /// Writes a short list that a function only reads as an array on the stack.
+    fn on_stack(&self, w: &mut CodeWriter, init: &Expr) -> bool {
+        const LONGEST: usize = 32;
+        match (&init.kind, self.ty(init.ty)) {
+            (ExprKind::Array(parts), Type::Array(element))
+                if !parts.is_empty()
+                    && parts.len() <= LONGEST
+                    && (parts.iter()).all(|part| matches!(part, canoa_ir::ArrayPart::Elem(_))) =>
+            {
+                w.text(&format!(
+                    ": [{}; {}] = [",
+                    self.type_text(*element, false),
+                    parts.len()
+                ));
+                for (index, part) in parts.iter().enumerate() {
+                    if index > 0 {
+                        w.text(", ");
+                    }
+                    self.expected(w, part.value(), At::Any, Want::Owned, *element);
+                }
+                w.text("];");
+                true
+            }
+            _ => false,
+        }
+    }
+
     fn stmt(&self, w: &mut CodeWriter, stmt: &Stmt) {
         let before = self.borrows.replace(may_borrow(stmt));
         self.stmt_text(w, stmt);
@@ -3021,6 +3142,17 @@ impl<'a> Body<'a> {
                     ));
                     w.newline();
                 }
+                if let Some(number) = init.as_ref().and_then(|init| self.digits(*id, init)) {
+                    let buffer = format!("cn_n{}", id.index());
+                    w.text(&format!(
+                        "let mut {buffer} = ::core::fmt::NumBuffer::new();"
+                    ));
+                    w.newline();
+                    w.text(&format!("let {} = (", spell_local(&local.name)));
+                    self.cast(w, number, "i64");
+                    w.text(&format!(").format_into(&mut {buffer});"));
+                    return;
+                }
                 w.text(if local.changed { "let mut " } else { "let " });
                 w.mapped(local.origin, |w| w.text(&spell_local(&local.name)));
                 match init {
@@ -3042,6 +3174,9 @@ impl<'a> Body<'a> {
                             w.text(" = ");
                             self.split_view(w, init, !iterator);
                             w.text(";");
+                            return;
+                        }
+                        if self.lone_arguments.contains(id) && self.on_stack(w, init) {
                             return;
                         }
                         if init.leaves_type_open() {
@@ -7560,6 +7695,46 @@ fn names_cell(stmts: &[Stmt], local: LocalId) -> bool {
                 .into_iter()
                 .any(|block| names_cell(&block.stmts, local))
     })
+}
+
+/// The temporaries that a function names one time, as a read-only argument of a function that is not generic. The type
+/// of an argument of a generic function would follow the form of the temporary.
+fn lone_arguments(func: &Func) -> FxHashSet<LocalId> {
+    let mut lent = Vec::new();
+    let mut named: FxHashMap<LocalId, u32> = FxHashMap::default();
+    canoa_ir::walk::each_expr(&func.body, &mut |value| match &value.kind {
+        ExprKind::Use { place, .. } => {
+            if let Root::Local(local) = place.root {
+                *named.entry(local).or_default() += 1;
+            }
+        }
+        ExprKind::Call(call)
+            if matches!(call.callee, Callee::Fn(_)) && call.type_args.is_empty() =>
+        {
+            lent.extend(
+                call.args
+                    .iter()
+                    .filter_map(|arg| match &arg.as_value()?.kind {
+                        ExprKind::Use {
+                            place:
+                                Place {
+                                    root: Root::Local(local),
+                                    steps,
+                                },
+                            how: Use::Read,
+                        } if steps.is_empty()
+                            && func.locals[*local].kind == canoa_ir::LocalKind::Temp
+                            && !func.locals[*local].changed =>
+                        {
+                            Some(*local)
+                        }
+                        _ => None,
+                    }),
+            );
+        }
+        _ => {}
+    });
+    lent.into_iter().filter(|local| named[local] == 1).collect()
 }
 
 /// The place that the reference in a local with the value `init` starts at.

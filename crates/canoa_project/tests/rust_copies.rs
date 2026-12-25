@@ -414,3 +414,61 @@ fn a_lambda_without_captures_makes_one_future() {
     let around = text.matches("::std::boxed::Box::pin(async move {").count();
     assert_eq!(around, 1, "{text}");
 }
+
+/// CD-rust-43: the function of the argument sees a slice or a `&str`, not who holds it.
+#[test]
+fn a_temporary_for_one_argument_stands_on_the_stack() {
+    let text = rust(
+        "fn total(parts: string[]): int {\n  let sum = 0\n  for (const part of parts) { sum += part.count() }\n  return sum\n}\nfn shown<T extends Display>(items: T[]): string {\n  return `${items}`\n}\nfn shout(text: string): string {\n  return `${text}!${text}`\n}\nexport fn listed(a: string): int {\n  return total([a, \"b\"]) + total([])\n}\nexport fn generic(n: int): string {\n  return shown([n, 2])\n}\nexport fn digits(n: int): string {\n  return shout(`${n}`)\n}\nexport fn stored(n: int): string {\n  const text = `${n}`\n  return shout(text) + text\n}\n",
+    );
+    has(&text, ": [String; 2] = [");
+    has(&text, "= ::std::vec::Vec::<String>::new();");
+    assert!(!text.contains("[i64; 2]"), "{text}");
+    has(&text, "::core::fmt::NumBuffer::new();");
+    assert_eq!(text.matches("NumBuffer").count(), 1, "{text}");
+}
+
+#[test]
+fn a_list_of_more_than_32_elements_stays_a_list() {
+    let list = |count: usize| vec!["1"; count].join(", ");
+    let text = rust(&format!(
+        "fn total(items: int[]): int {{\n  return items.reduce((sum, item) => sum + item, 0)\n}}\nexport fn short(): int {{\n  return total([{}])\n}}\nexport fn long(): int {{\n  return total([{}])\n}}\n",
+        list(32),
+        list(33)
+    ));
+    has(&text, ": [i64; 32] = [");
+    assert!(!text.contains("[i64; 33]"), "{text}");
+}
+
+#[test]
+fn a_list_that_a_loop_fills_has_its_room_at_once() {
+    let text = rust(
+        "export fn doubled(items: int[]): int[] {\n  let out: int[] = []\n  for (const item of items) { out.push(item * 2) }\n  return out\n}\nexport fn some(items: int[]): int[] {\n  let out: int[] = []\n  for (const item of items) {\n    if (item > 1) { out.push(item) }\n  }\n  return out\n}\nexport fn before(items: int[]): int[] {\n  let out: int[] = []\n  for (const item of items) {\n    if (item < 0) { break }\n    out.push(item)\n  }\n  return out\n}\n",
+    );
+    has(&text, "::with_capacity((items).len())");
+    assert_eq!(text.matches("with_capacity").count(), 1, "{text}");
+}
+
+#[test]
+fn a_function_that_only_forwards_is_inline() {
+    let text = rust(
+        "extern fn width(text: string): int { rust`text.len() as i64` }\nfn total(parts: string[], start: int): int {\n  let sum = start\n  for (const part of parts) { sum += part.count() }\n  return sum\n}\nexport fn size(parts: string[]): int {\n  return total(parts, 0)\n}\nexport fn more(parts: string[]): int {\n  return total(parts, 0) + 1\n}\nexport fn wide(): int {\n  return width(\"abc\")\n}\n",
+    );
+    for (name, inline) in [
+        ("width", true),
+        ("total", false),
+        ("size", true),
+        ("more", false),
+        ("wide", true),
+    ] {
+        let at = text.find(&format!("fn {name}(")).expect("the function");
+        let head = text[..at]
+            .trim_end_matches("pub ")
+            .trim_end_matches("pub(crate) ");
+        assert_eq!(
+            head.ends_with("#[inline(always)]\n"),
+            inline,
+            "{name}: {text}"
+        );
+    }
+}

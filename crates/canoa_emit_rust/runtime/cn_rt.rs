@@ -688,13 +688,26 @@ fn write_stdout(bytes: &[u8]) {
     let _ = stdout.flush();
 }
 
+thread_local! {
+    /// Whether `CnState::out` holds lines. Each `extern fn` asks for it.
+    static WAITING: Cell<bool> = const { Cell::new(false) };
+}
+
+#[inline(always)]
 pub fn cn_flush() {
+    if WAITING.get() {
+        write_waiting();
+    }
+}
+
+#[cold]
+#[inline(never)]
+fn write_waiting() {
+    WAITING.set(false);
     CN.with(|s| {
         let mut out = s.out.borrow_mut();
-        if !out.is_empty() {
-            write_stdout(&out);
-            out.clear();
-        }
+        write_stdout(&out);
+        out.clear();
     });
 }
 
@@ -714,6 +727,7 @@ pub fn print(text: impl FnOnce(&mut String)) {
             write_stdout(line.as_bytes());
         } else {
             s.out.borrow_mut().extend_from_slice(line.as_bytes());
+            WAITING.set(true);
         }
     });
 }

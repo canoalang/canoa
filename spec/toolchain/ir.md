@@ -1695,7 +1695,7 @@ pub enum JsonOp {
 | `Quote` (no first argument: `x` is argument 0) | | `string` | `x` in double quotes with the escapes of STR7; a `char` as a string of one scalar | `Pure` |
 | `Builtin(kind)` | the arguments of the derived function; for `Result<T, E>` also the hidden arguments of `Call::hidden` | as the derived function | the runtime form of the derived function | `Pure`; `Effect` for `JsonWrite` and `JsonRead` |
 | `Probe` (no first argument) | `func: string`, `line: int`, `name: string`, `text: string` | `void` | writes the line `canoa: probe: <func>:<line> <name> = <text>` to standard error (CD-ir-37) | `Effect` |
-| `Flush` (no argument) | | `void` | writes out the bytes of `print` that the runtime holds, when it holds any; with an empty buffer it is one length test (STR7; `../language/execution.md`, section 3.7, flush point 6; CD-ir-43) | `Effect` |
+| `Flush` (no argument) | | `void` | writes out the bytes of `print` that the runtime holds, when it holds any; with an empty buffer it is one test (STR7; `../language/execution.md`, section 3.7, flush point 6; CD-ir-43) | `Effect` |
 | `WriteNull`, `WriteBool`, `WriteWhole`, `WriteWholeText`, `WriteFloat`, `WriteChar`, `WriteString` | the value | `void` | writes one value: `WriteWhole` a number without fraction (`int`, `i8` to `u32`), `WriteWholeText` a string of decimal digits (`i64`, `u64`), `WriteFloat` a number by NUM5 or `null` for a NaN and the infinities | `Effect` |
 | `BeginObject`, `EndObject`, `BeginArray`, `EndArray` | | `void` | writes `{`, `}`, `[`, `]`; the writer writes each `,` | `Effect` |
 | `Key` | `name: string` | `void` | writes the key and `:` | `Effect` |
