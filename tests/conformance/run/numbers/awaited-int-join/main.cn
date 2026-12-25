@@ -1,0 +1,28 @@
+// An awaited `int` converts where a join or an operator needs a `float` (types 5.1 and 5.3), and so does `-(1)`.
+type Size = { w: float }
+
+async fn count(n: int): int { return n }
+
+async fn half(n: int): Result<float, string> {
+  if (n < 0) { return .Err("negative") }
+  return .Ok(await count(n))
+}
+
+export async fn main() {
+  const n = [1, 2, 3].length
+  const x = 0.5
+  print(await count(n) + 0.5)
+  print(x * await count(n))
+  print(await count(n) > 2.5)
+  print([0.5, await count(n)].map((v) => v / 2))
+  print(Math.max(0.5, await count(n)) / 2)
+  const chosen = n > 5 ? x : await count(n)
+  print(chosen / 2)
+  const size: Size = { w: await count(n) }
+  print(size.w / 2)
+  print((await half(n)).map((v) => v / 2))
+  print(await half(-1))
+  const task = spawn count(n)
+  print(await task / 2 + 0.5)
+  print((n > 5 ? x : -(1)) / 2)
+}

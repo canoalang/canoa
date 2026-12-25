@@ -3360,7 +3360,10 @@ impl<'a, 'b> Function<'a, 'b> {
         }
         if self.typed.chains[id].is_some() {
             let ty = self.ctx.type_ids[self.typed.exprs[id].index()];
-            let value = self.chain_expr(id, out).expect("a value chain");
+            let Some(value) = self.chain_expr(id, out) else {
+                // A chain without a value is the body of a lambda without a result.
+                return self.void_marker(ty, i::Origin::Source(self.spans.exprs[id]));
+            };
             if self.ctx.out.types[ty] == i::Type::Foreign {
                 let value = self.store(value);
                 return self.given(value);
@@ -4630,7 +4633,8 @@ impl<'a, 'b> Function<'a, 'b> {
         let rhs = if logical {
             self.condition_value(right, &mut right_prefix)
         } else {
-            self.expr(right, &mut right_prefix, op == h::BinOp::Coalesce)
+            let rhs = self.expr(right, &mut right_prefix, op == h::BinOp::Coalesce);
+            self.match_statement_value(rhs, ty, &mut right_prefix)
         };
         let kind = if op == h::BinOp::Coalesce {
             let i::Type::Optional(inner) = self.ctx.out.types[lhs.ty] else {
@@ -4952,7 +4956,11 @@ impl<'a, 'b> Function<'a, 'b> {
                 };
                 return self.waited_value(wait, ty, store, out);
             }
-            h::Expr::Await(operand) => return self.expr(operand, out, store),
+            h::Expr::Await(operand) => {
+                // The operand has the awaited type; a join or an operator converts the `await`.
+                let value = self.expr(operand, out, store);
+                return self.convert_and_store(value, ty, store);
+            }
             h::Expr::Spawn(operand) => {
                 self.spawned.insert(operand);
                 let value = self.expr(operand, out, false);
@@ -5100,11 +5108,7 @@ impl<'a, 'b> Function<'a, 'b> {
                     && op == h::UnOp::Neg
                     && !matches!(self.ctx.out.types[operand.ty], i::Type::Fixed(_))
                 {
-                    return i::Expr {
-                        kind: i::ExprKind::Lit(i::Lit::Int(-v)),
-                        ty,
-                        origin,
-                    };
+                    return self.finish_plain(i::ExprKind::Lit(i::Lit::Int(-v)), target);
                 }
                 if let i::ExprKind::Lit(i::Lit::Float(v)) = operand.kind
                     && op == h::UnOp::Neg
@@ -6640,9 +6644,26 @@ impl<'a, 'b> Function<'a, 'b> {
             i::Block { stmts: b },
         )
     }
+    /// A match that never completes is a statement (ir 11.5): an operand that may not run needs it in its branch.
+    fn match_statement_value(
+        &mut self,
+        value: i::Expr,
+        ty: i::TypeId,
+        out: &mut Vec<i::Stmt>,
+    ) -> i::Expr {
+        if self.ctx.out.types[value.ty] == i::Type::Never
+            && matches!(value.kind, i::ExprKind::Match { .. })
+        {
+            self.temp_as(value, ty, out)
+        } else {
+            value
+        }
+    }
     fn condition_value(&mut self, id: h::ExprId, out: &mut Vec<i::Stmt>) -> i::Expr {
         let value = self.expr(id, out, false);
         self.ctx.diverged |= self.ctx.out.types[value.ty] == i::Type::Never;
+        let boolean = self.primitive(i::Type::Bool);
+        let value = self.match_statement_value(value, boolean, out);
         if self.is_foreign(id) {
             self.truth(value, false)
         } else {
