@@ -2653,8 +2653,10 @@ impl<'a> Printer<'a> {
             StmtKind::Expr(expr) => {
                 let object = matches!(expr.kind, ExprKind::Record { .. })
                     || matches!(expr.kind, ExprKind::Variant { ty, .. } if !self.ir.is_plain_enum(ty));
-                // `tsc` follows a call of type `never`, and not an `await` of one.
-                if matches!(expr.kind, ExprKind::Await(_)) && self.ty(expr.ty) == &Type::Never {
+                // `tsc` knows that a call of a declared function of type `never` leaves, and no other expression.
+                let declared = matches!(&expr.kind, ExprKind::Call(call)
+                    if matches!(call.callee, Callee::Fn(_) | Callee::Intrinsic(Intrinsic::CoreTrap)));
+                if !declared && self.ty(expr.ty) == &Type::Never {
                     w.text("return ");
                 }
                 if object { w.text("("); }

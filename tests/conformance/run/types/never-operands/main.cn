@@ -101,6 +101,36 @@ fn added(&total: int, ok: bool) {
   total += number(stop("added"))
 }
 
+type Exit = { run: () => never }
+
+fn called(ok: bool, run: () => never): int {
+  if (ok) { return 21 }
+  return number(run()) + 1
+}
+
+fn fieldCall(ok: bool, exits: Exit[]): int {
+  if (ok) { return 22 }
+  return -number(exits[0].run())
+}
+
+fn first(ok: bool, none: never[]): int {
+  if (ok) { return 23 }
+  return number(none[0]) + 1
+}
+
+fn inLoop(xs: int[], exit: Exit): int {
+  let total = 0
+  for (const x of xs) {
+    if (x > 9) { total += number(exit.run()) }
+    total += x
+  }
+  return total
+}
+
+fn inLambda(xs: int[], exit: Exit): int[] {
+  return xs.map((x) => x < 9 ? x : number(exit.run()) + 1)
+}
+
 async fn waited(ok: bool): int {
   if (ok) { return 16 }
   return await later(await stopLater("waited")) + 1
@@ -140,4 +170,7 @@ export async fn main() {
   print(f(ok))
   print(await ended(ok))
   print(await chosen(ok))
+  const exit: Exit = { run: () => trap("exit") }
+  print([called(ok, exit.run), fieldCall(ok, [exit]), first(ok, []), inLoop([7, 8, 9], exit)])
+  print(inLambda([1, 2], exit))
 }
