@@ -1,0 +1,25 @@
+export type Part = { v: int, xs: string[] }
+export type Rec = { part: Part, n: int, text: string }
+
+export fn make(n: int): Rec {
+  return { part: { v: n, xs: [`${n}`] }, n: n, text: `t${n}` }
+}
+
+export let shared: Rec = make(1)
+
+export fn replaceShared(): int {
+  shared = make(50)
+  return 7
+}
+
+impl Rec {
+  fn renew(&self): int {
+    self = make(110)
+    return 2
+  }
+
+  fn change(&self) {
+    self.n = self.renew()
+    self.part.v += self.renew()
+  }
+}

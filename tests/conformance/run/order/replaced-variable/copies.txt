@@ -1,0 +1,3 @@
+main.cn:43:10  copy  param-stored  one T  value
+main.cn:80:3  copy  shared-across-call  one string  state.text
+2 copies: param-stored 1, shared-across-call 1

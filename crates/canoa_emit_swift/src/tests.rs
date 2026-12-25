@@ -95,6 +95,7 @@ impl Module {
                 copies: Vec::new(),
                 copy_fns: Vec::new(),
                 proved_by_facts: Default::default(),
+                place_changes: Default::default(),
                 warnings: Vec::new(),
                 legal_for: Some(Target::Swift),
             },

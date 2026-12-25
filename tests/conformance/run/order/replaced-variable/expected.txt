@@ -1,0 +1,36 @@
+{ part: { v: 9, xs: ["9"] }, n: 7, text: "t9" }
+{ part: { v: 9, xs: ["9"] }, n: 14, text: "t9" }
+{ part: { v: 7, xs: ["9"] }, n: 9, text: "t9" }
+{ part: { v: 0, xs: ["9"] }, n: 9, text: "t9" }
+{ part: { v: 8, xs: ["part"] }, n: 9, text: "t9" }
+{ part: { v: 9, xs: ["9"] }, n: 9, text: "7" }
+{ part: { v: 9, xs: ["9"] }, n: 9, text: "77" }
+{ part: { v: 9, xs: ["7", "b"] }, n: 9, text: "t9" }
+{ part: { v: 9, xs: ["9", "7"] }, n: 9, text: "t9" }
+{ part: { v: 9, xs: ["9"] }, n: 7, text: "t9" }
+{ part: { v: 9, xs: ["9"] }, n: 8, text: "t9" }
+{ part: { v: 9, xs: ["9"] }, n: 2, text: "t9" }
+{ part: { v: 70, xs: ["70"] }, n: 5, text: "t70" }
+{ part: { v: 80, xs: ["80"] }, n: 80, text: "s" }
+[{ part: { v: 30, xs: ["30"] }, n: 1, text: "t30" }, { part: { v: 31, xs: ["31"] }, n: 31, text: "t31" }]
+[{ part: { v: 30, xs: ["30"] }, n: 30, text: "t30" }, { part: { v: 31, xs: ["31"] }, n: 31, text: "t31" }]
+Map { "k": { part: { v: 40, xs: ["40"] }, n: 3, text: "t40" } }
+Map { "k": { part: { v: 43, xs: ["40"] }, n: 40, text: "t40" } }
+{ part: { v: 60, xs: ["60"] }, n: 4, text: "t60" }
+{ part: { v: 64, xs: ["60"] }, n: 60, text: "t60" }
+{ part: { v: 2, xs: ["2"] }, n: 5, text: "t2" }
+{ part: { v: 2, xs: ["2"] }, n: 10, text: "t2" }
+{ part: { v: 10, xs: ["2"] }, n: 2, text: "t2" }
+{ part: { v: 10, xs: ["2"] }, n: 10, text: "t2" }
+{ part: { v: 110, xs: ["110"] }, n: 2, text: "t110" }
+{ part: { v: 112, xs: ["110"] }, n: 110, text: "t110" }
+{ part: { v: 112, xs: ["110"] }, n: 110, text: "t110" }
+{ part: { v: 119, xs: ["110"] }, n: 7, text: "t110" }
+{ part: { v: 50, xs: ["50"] }, n: 7, text: "t50" }
+{ part: { v: 57, xs: ["50"] }, n: 50, text: "t50" }
+Ok(2)
+{ part: { v: 90, xs: ["90"] }, n: 2, text: "t90" }
+Err("no")
+{ part: { v: 90, xs: ["90"] }, n: 90, text: "t90" }
+{ part: { v: 100, xs: ["100"] }, n: 6, text: "t100" }
+{ part: { v: 100, xs: ["100"] }, n: 12, text: "t100" }
