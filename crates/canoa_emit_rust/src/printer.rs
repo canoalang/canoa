@@ -4428,7 +4428,7 @@ impl<'a> Body<'a> {
                         | ExprKind::Try(_)
                         | ExprKind::Await(_)
                         | ExprKind::Spawn(_)
-                ) || matches!(e.kind.callee(), Some(Callee::Fn(_))));
+                ) || matches!(e.kind.callee(), Some(Callee::Fn(_) | Callee::Local(_))));
             if never_match {
                 w.text("match ");
             }

@@ -1,0 +1,15 @@
+// A function value whose result is `never`, called by a lambda and where more parameters are expected.
+type Stop = (code: int) => never
+type Longer = (code: int, text: string) => never
+
+fn stop(code: int): never { trap(`stop ${code}`) }
+fn next(): Stop { return (code) => stop(code + 1) }
+
+export fn main() {
+  const first = next()
+  const second: Stop = (code) => first(code * 10)
+  const longer: Longer[] = [first, second, stop]
+  print(longer.length)
+  if (longer.length == 3) { longer[1](4, "x") }
+  print("not here")
+}
