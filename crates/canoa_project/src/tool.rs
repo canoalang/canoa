@@ -58,6 +58,8 @@ pub fn map_tool_errors(
         };
         diagnostic.notes.push(format!("Reported by `{name}`."));
         let mut made = false;
+        // A large program is no bug of Canoa.
+        let large = matches!(message.position, parse::Position::Function(_));
         let place = match file_of(&message.file) {
             ToolFile::Native(path, text) => {
                 diagnostic.span = position(&text, &message.position, tool);
@@ -110,10 +112,10 @@ pub fn map_tool_errors(
                             );
                             diagnostic.notes.push(native.clone());
                         }
-                        MapKind::Made => made = true,
+                        MapKind::Made => made = !large,
                     }
                 } else {
-                    made = true;
+                    made = !large;
                 }
                 if made && message.severity == Severity::Error {
                     diagnostic.code = Code(2);
@@ -161,6 +163,19 @@ fn clamp_span(text: &str, span: Span) -> Span {
 }
 fn position(text: &str, position: &parse::Position, tool: Tool) -> Span {
     match *position {
+        parse::Position::Function(ref name) => {
+            let declared = |needle: &str, word: &str| {
+                text.match_indices(needle)
+                    .map(|(at, _)| at)
+                    .find(|&at| text[..at].ends_with(word))
+            };
+            let at = declared(&format!(" {name}("), "fun")
+                .or_else(|| declared(&format!(" `{name}`("), "fun"))
+                .or_else(|| declared(&format!(" {name}("), ">"))
+                .or_else(|| declared(&format!(" {name} = "), "val"))
+                .map_or(0, |at| at as u32 + 1);
+            Span::new(at, at)
+        }
         parse::Position::Bytes { start, end } => clamp_span(text, Span::new(start, end.max(start))),
         parse::Position::Line { line, column } => {
             let encoding = if tool == Tool::Swift {
