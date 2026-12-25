@@ -4184,16 +4184,14 @@ impl<'a, 'b> Function<'a, 'b> {
                 origin,
             )));
         }
-        let has_receiver = operation.map_or_else(
-            || {
-                matches!(
-                    &sig.kind,
-                    h::DefKind::Fn {
-                        receiver: Some(_),
-                        ..
-                    }
-                )
-            },
+        let has_receiver = operation.map_or(
+            matches!(
+                &sig.kind,
+                h::DefKind::Fn {
+                    receiver: Some(_),
+                    ..
+                }
+            ),
             |op| i::info(op).receiver,
         );
         if let h::Expr::Member { receiver, .. } = self.body.exprs[callee]
