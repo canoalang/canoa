@@ -3464,8 +3464,6 @@ impl<'a> Body<'a> {
         let Root::State(item) = place.root else {
             return None;
         };
-        let quiet =
-            |value: &Expr| matches!(value.kind, ExprKind::Lit(_)) || value.whole_local().is_some();
         if !self.m.in_place(item)
             || !place.indices().all(quiet)
             || !others.iter().copied().all(quiet)
@@ -3484,13 +3482,48 @@ impl<'a> Body<'a> {
         {
             return text;
         }
+        let copied = self.copies_part(place);
+        let before = self.borrows.replace(copied || self.borrows.get());
         let text = self.place_mode(place, false);
+        self.borrows.set(before);
         // The block ends the borrow before other code of the statement runs.
-        if self.views_state(place) {
+        if copied {
+            format!("{{ let cn_value = {text}.clone(); cn_value }}")
+        } else if self.views_state(place) {
             format!("{{ let cn_value = {text}; cn_value }}")
         } else {
             text
         }
+    }
+
+    /// A part of a state value in a statement that may hold no borrow: the part is copied under a short borrow, not
+    /// the whole value. No code of the program runs during the borrow.
+    fn copies_part(&self, place: &Place) -> bool {
+        let steps = match place.root {
+            Root::State(item)
+                if self.state_cell(item)
+                    && !self.inside.get()
+                    && self.guard.get().is_none_or(|(guarded, _)| guarded != item) =>
+            {
+                &place.steps[..]
+            }
+            Root::Local(_) if matches!(place.steps.first(), Some(canoa_ir::Step::Cell)) => {
+                &place.steps[1..]
+            }
+            _ => return false,
+        };
+        !self.borrows.get()
+            && !steps.is_empty()
+            && steps.iter().all(|step| {
+                matches!(
+                    step,
+                    canoa_ir::Step::Field(_)
+                        | canoa_ir::Step::Elem(_)
+                        | canoa_ir::Step::Index { .. }
+                )
+            })
+            && place.indices().all(quiet)
+            && !self.views_state(place)
     }
 
     /// The binding, when `e` reads its whole value where a view is enough: `size` of a map, or a lookup in it
@@ -3520,9 +3553,10 @@ impl<'a> Body<'a> {
         }
     }
 
-    /// `e` reads a whole binding through `cn_get_<name>()`, which gives a copy of its own.
+    /// `e` reads a whole binding through `cn_get_<name>()`, or a part of it, which gives a copy of its own.
     fn state_copy(&self, e: &Expr) -> bool {
-        matches!(&e.kind, ExprKind::Use { place: Place { root: Root::State(item), steps }, .. }
+        matches!(&e.kind, ExprKind::Use { place, .. } if self.copies_part(place))
+            || matches!(&e.kind, ExprKind::Use { place: Place { root: Root::State(item), steps }, .. }
             if steps.is_empty()
                 && self.state_cell(*item)
                 && !self.inside.get()
@@ -7482,6 +7516,11 @@ fn may_borrow(stmt: &Stmt) -> bool {
         && canoa_ir::walk::statement_values(stmt)
             .into_iter()
             .all(|value| runs_no_code(value, &mut state))
+}
+
+/// A literal or a local: reading it runs no code.
+fn quiet(value: &Expr) -> bool {
+    matches!(value.kind, ExprKind::Lit(_)) || value.whole_local().is_some()
 }
 
 /// Whether `value` runs no user code and reads no top-level binding other than `state`.

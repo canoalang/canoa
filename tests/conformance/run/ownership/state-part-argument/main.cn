@@ -1,0 +1,69 @@
+// A part of a shared variable goes to a function that can change the variable: the function sees the part as it was, and
+// only the part is copied.
+type Item = { id: int, name: string, tags: string[], note: string? }
+
+let words: string[] = ["a", "b"]
+let items: Item[] = [{ id: 1, name: "x", tags: ["t"], note: null }, { id: 2, name: "y", tags: [], note: "n" }]
+let pair: [string, int[]] = ["p", [1]]
+let grid: int[][] = [[1, 2], [3]]
+let place = 0
+
+fn add(word: string): int {
+  words.push(`${word}!`)
+  words[0] = "new"
+  return word.count() + words.length
+}
+fn rename(item: Item, name: string): string {
+  items[0].name = `${items[0].name}${name}`
+  items.push({ ...item, id: 9 })
+  return `${item} ${name} ${items.length}`
+}
+fn grow(row: int[]): int {
+  grid[0].push(row.length)
+  return row.length + grid[0].length
+}
+fn first(): int {
+  items = [items[1]]
+  return 0
+}
+fn hold<T>(value: T): T { return value }
+fn text(note: string?): string {
+  items = []
+  return note ?? "none"
+}
+async fn wait(name: string): string {
+  words = []
+  return name
+}
+fn shared(): string {
+  let own = [["a"], ["b", "c"]]
+  const change = () => { own.push(["d"]) }
+  const read = (row: string[]) => {
+    own[1].push("e")
+    return row.length
+  }
+  change()
+  const size = read(own[1])
+  change()
+  return `${size} ${own.length} ${own[1].length} ${hold(own[1])} ${hold(own[0][0])}`
+}
+
+export async fn main() {
+  print(add(words[0]))
+  print(add(words[place]))
+  print(words)
+  print(rename(items[0], items[1].name))
+  print(rename(items[place], items[0].tags[0]))
+  print(items[0].name)
+  print(grow(grid[0]))
+  print(grow(grid[grid.length - 1]))
+  print(hold(pair[0]))
+  print(hold(pair[1]))
+  print(hold(items[1].tags))
+  print(hold(items[1]))
+  print(text(items[1].note))
+  print(await wait(words[1]))
+  print(shared())
+  items = [{ id: 1, name: "x", tags: [], note: null }, { id: 2, name: "y", tags: [], note: "n" }]
+  print(rename(items[first()], items[0].name))
+}
