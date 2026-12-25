@@ -7,6 +7,7 @@
 //! `-default-isolation MainActor` (TEST3).
 
 mod inline;
+mod literals;
 mod text;
 
 #[cfg(test)]
@@ -1098,6 +1099,8 @@ impl<'a> File<'a> {
                     "@MainActor private static let {storage}: CnCell<{ty}> = CnCell({}, ",
                     string_literal(&plain_name(&cell.name))
                 ));
+                let parts = Default::default();
+                let split = literals::split_body(self.ir, block, &cell.locals);
                 let body = Body {
                     file: *self,
                     locals: &cell.locals,
@@ -1109,8 +1112,9 @@ impl<'a> File<'a> {
                     taken: &Default::default(),
                     ranges: &Default::default(),
                     late: false,
+                    parts: split.as_ref().map(|_| &parts),
                 };
-                body.block(w, block);
+                body.block(w, split.as_ref().unwrap_or(block));
                 w.text(")");
                 w.newline();
                 w.text(&format!(
@@ -1135,6 +1139,7 @@ impl<'a> File<'a> {
                     taken: &Default::default(),
                     ranges: &Default::default(),
                     late: false,
+                    parts: None,
                 };
                 body.expr(w, init);
             }
@@ -1946,6 +1951,8 @@ impl<'a> File<'a> {
                 .filter(|param| access != "public " && self.consuming(f, param))
                 .map(|param| param.local)
                 .collect();
+            let parts = Default::default();
+            let split = literals::split_body(self.ir, &f.body, &f.locals);
             let body = Body {
                 file: *self,
                 locals: &f.locals,
@@ -1957,6 +1964,7 @@ impl<'a> File<'a> {
                 taken: &Default::default(),
                 ranges: &canoa_ir::split_ranges(&f.body, &f.locals),
                 late: false,
+                parts: split.as_ref().map(|_| &parts),
             };
             if f.calls_native() {
                 return self.native_body(w, f, &body);
@@ -1982,7 +1990,7 @@ impl<'a> File<'a> {
                         w.text(&format!("var {name} = {name}"));
                     }
                 }
-                body.stmts(w, &f.body);
+                body.stmts(w, split.as_ref().unwrap_or(&f.body));
             });
             w.newline();
             w.text("}");
@@ -2098,6 +2106,7 @@ impl<'a> File<'a> {
                 taken: &Default::default(),
                 ranges: &Default::default(),
                 late: false,
+                parts: None,
             };
             let converted = |p: &canoa_ir::Param| {
                 let local = &f.locals[p.local];
@@ -2202,6 +2211,8 @@ impl<'a> File<'a> {
                     "@MainActor private let {storage}: CnCell<{ty}> = CnCell({}, ",
                     string_literal(&label)
                 ));
+                let parts = Default::default();
+                let split = literals::split_body(self.ir, block, &cell.locals);
                 let body = Body {
                     file: *self,
                     locals: &cell.locals,
@@ -2213,8 +2224,9 @@ impl<'a> File<'a> {
                     taken: &Default::default(),
                     ranges: &Default::default(),
                     late: false,
+                    parts: split.as_ref().map(|_| &parts),
                 };
-                body.block(w, block);
+                body.block(w, split.as_ref().unwrap_or(block));
                 w.text(")");
                 w.newline();
                 let access = match cell.vis {
@@ -2266,6 +2278,7 @@ impl<'a> File<'a> {
                         taken: &Default::default(),
                         ranges: &Default::default(),
                         late: false,
+                        parts: None,
                     };
                     body.expr(w, init);
                 }
@@ -2425,6 +2438,8 @@ struct Body<'a> {
     ranges: &'a canoa_ir::SplitRanges,
     /// The value stands at the right of `??`: Swift makes a closure of it, which cannot end a parameter.
     late: bool,
+    /// The functions of the parts of large literals, when the body has such a literal.
+    parts: Option<&'a literals::Parts>,
 }
 
 impl<'a> Body<'a> {
@@ -2595,12 +2610,14 @@ impl<'a> Body<'a> {
                 canoa_ir::map_update(&block.stmts[i..], self.locals, &self.file.ir.types)
             {
                 w.mapped(block.stmts[i + window.end].origin, |w| {
-                    self.print_set_with(w, &block.stmts[i..], &window)
+                    self.with_parts(w, |w| self.print_set_with(w, &block.stmts[i..], &window))
                 });
                 i += window.end + 1;
                 continue;
             }
-            w.mapped(stmt.origin, |w| self.stmt(w, stmt, block.stmts.get(i + 1)));
+            self.with_parts(w, |w| {
+                w.mapped(stmt.origin, |w| self.stmt(w, stmt, block.stmts.get(i + 1)))
+            });
             if let StmtKind::Let { local, .. } = stmt.kind
                 && let Some(size) =
                     canoa_ir::walk::filled_from(&block.stmts[i..], &self.file.ir.types)
@@ -3153,6 +3170,7 @@ impl<'a> Body<'a> {
                     w.text(")");
                 }
             }
+            ExprKind::Array(_) if self.array_in_parts(w, e) => {}
             ExprKind::Array(parts) => {
                 let spread = parts
                     .iter()

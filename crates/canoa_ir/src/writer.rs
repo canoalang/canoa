@@ -29,6 +29,13 @@ impl CodeWriter {
             depth: 0,
         }
     }
+    /// A writer for a fragment that [`CodeWriter::append`] puts at the current level.
+    pub fn fragment(&self) -> CodeWriter {
+        CodeWriter {
+            depth: self.depth,
+            ..CodeWriter::new(self.unit)
+        }
+    }
     /// Text as it is. Raw target text goes through here byte for byte, line ends included.
     pub fn text(&mut self, s: &str) {
         self.text.push_str(s);
