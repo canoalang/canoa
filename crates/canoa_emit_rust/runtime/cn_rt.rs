@@ -2398,7 +2398,8 @@ fn json_until(bytes: &[u8]) -> usize {
         }
     }
     let from = words.len() * 8;
-    from + json_plain(&bytes[from..])
+    let special = |byte: &u8| !json_clean(&[*byte]);
+    from + (bytes[from..].iter().position(special)).unwrap_or(bytes.len() - from)
 }
 /// The buffer of a function that makes JSON text, with the size that `json_sized` kept of its last text.
 pub fn json_buffer(size: &'static std::thread::LocalKey<Cell<usize>>) -> String {
@@ -2426,13 +2427,11 @@ pub fn json_quote_to(out: &mut String, text: &str) {
 }
 /// Appends the text of `json_quote` without its quotes.
 pub fn json_escape_to(out: &mut String, text: &str) {
+    const NEAR: usize = 32;
     let mut rest = text;
-    loop {
-        let at = json_plain(rest.as_bytes());
+    let mut at = json_plain(rest.as_bytes());
+    while let Some(&byte) = rest.as_bytes().get(at) {
         out.push_str(&rest[..at]);
-        let Some(&byte) = rest.as_bytes().get(at) else {
-            return;
-        };
         rest = &rest[at + 1..];
         match byte {
             b'"' => out.push_str("\\\""),
@@ -2444,14 +2443,33 @@ pub fn json_escape_to(out: &mut String, text: &str) {
             13 => out.push_str("\\r"),
             _ => _ = write!(out, "\\u{byte:04x}"),
         }
+        // Where one escape is, the next one is often near, and this search has its place at once. A far one needs blocks.
+        let near = &rest.as_bytes()[..rest.len().min(NEAR)];
+        at = json_until(near);
+        if at == NEAR {
+            at += json_plain(&rest.as_bytes()[NEAR..]);
+        }
     }
+    out.push_str(rest);
 }
 /// The number of bytes at the start that a JSON string holds as they are.
+#[inline(always)]
 fn json_plain(bytes: &[u8]) -> usize {
     if json_short(bytes) {
         return bytes.len();
     }
+    // A text of up to 32 bytes in two parts that share their middle.
+    if bytes.len() <= 32
+        && let (Some(first), Some(last)) = (bytes.first_chunk::<16>(), bytes.last_chunk::<16>())
+        && json_clean(first)
+        && json_clean(last)
+    {
+        return bytes.len();
+    }
     let mut at = 0;
+    while bytes[at..].first_chunk::<64>().is_some_and(json_clean) {
+        at += 64;
+    }
     while bytes[at..].first_chunk::<16>().is_some_and(json_clean) {
         at += 16;
     }
@@ -2460,8 +2478,7 @@ fn json_plain(bytes: &[u8]) -> usize {
     if rest.len() < 16 && bytes.last_chunk::<16>().is_some_and(json_clean) {
         return bytes.len();
     }
-    let special = |byte: &u8| !json_clean(&[*byte]);
-    at + rest.iter().position(special).unwrap_or(rest.len())
+    at + json_until(rest)
 }
 /// Whether this is a text of at most 16 bytes, as most names are, with no byte that needs an escape. Two parts that
 /// share their middle hold all of it.

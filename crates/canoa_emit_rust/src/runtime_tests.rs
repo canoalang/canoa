@@ -237,11 +237,18 @@ fn json_text_escapes_the_same_bytes_at_every_place() {
     for length in 0..40 {
         for at in 0..=length {
             for found in ('\0'..='\u{ff}').chain(['\u{2028}', '\u{1f600}']) {
-                let text = format!("{}{found}{}", "a".repeat(at), "b".repeat(length - at));
+                let (before, after) = ("a".repeat(at), "b".repeat(length - at));
+                let text = format!("{before}{found}{after}{found}");
                 let expected: String = text.chars().map(escaped).collect();
                 assert_eq!(cn_rt::json_quote(&text), format!("\"{expected}\""));
             }
         }
+    }
+    // The search has steps of 16 and 64 bytes, and starts with 32 bytes after an escape.
+    for length in 40..200 {
+        let text = format!("\"{}\n{}", "a".repeat(length), "b".repeat(length));
+        let expected: String = text.chars().map(escaped).collect();
+        assert_eq!(cn_rt::json_quote(&text), format!("\"{expected}\""));
     }
 }
 
