@@ -54,8 +54,36 @@ struct Loop {
     breaks: Vec<Exit>,
     phis: Vec<(Path, Version)>,
 }
+fn ends_proofs(ir: &FileIr, call: &Call) -> bool {
+    ir.ends_proofs(call, |item| match item {
+        ItemRef::Own(id) => matches!(ir.items[id.index()].kind, ItemKind::Derived(_)),
+        ItemRef::Other(id) => matches!(ir.others[id].kind, OtherKind::Derived(_)),
+    })
+}
+/// Whether the item is a binding whose initializer can run code of the program (TYP9, point 4).
+fn active(ir: &FileIr, item: &Item) -> bool {
+    let ItemKind::State(StateCell {
+        init: StateInit::Lazy(body),
+        ..
+    }) = &item.kind
+    else {
+        return false;
+    };
+    let mut found = false;
+    walk::each_expr(body, &mut |value| {
+        found |= match &value.kind {
+            ExprKind::Call(call) => ends_proofs(ir, call),
+            ExprKind::Use { place, .. } => matches!(place.root, Root::State(_)),
+            ExprKind::Await(_) | ExprKind::Foreign(_) | ExprKind::ToCanoa(_) => true,
+            _ => false,
+        }
+    });
+    found
+}
 struct Proofs<'a> {
     ir: &'a FileIr,
+    /// For each item: it is a binding whose first use can run code of the program.
+    active: &'a [bool],
     locals: &'a IdVec<LocalId, Local>,
     roots: FxHashMap<Root, Path>,
     fields: FxHashMap<(Path, Part), Path>,
@@ -79,6 +107,7 @@ impl<'a> Proofs<'a> {
     fn new(ir: &'a FileIr, locals: &'a IdVec<LocalId, Local>) -> Self {
         Self {
             ir,
+            active: &[],
             locals,
             roots: FxHashMap::default(),
             fields: FxHashMap::default(),
@@ -112,16 +141,26 @@ impl<'a> Proofs<'a> {
             loops: Vec::new(),
         }
     }
-    fn state(&self, reference: ItemRef) -> (bool, bool) {
+    fn is_let(&self, reference: ItemRef) -> bool {
         match reference {
             ItemRef::Own(id) => match &self.ir.items[id.index()].kind {
-                ItemKind::State(cell) => (cell.is_let, matches!(cell.init, StateInit::Constant(_))),
+                ItemKind::State(cell) => cell.is_let,
                 _ => unreachable!("V3 checked the state reference"),
             },
             ItemRef::Other(id) => match self.ir.others[id].kind {
+                OtherKind::State { is_let, .. } => is_let,
+                _ => unreachable!("V3 checked the state reference"),
+            },
+        }
+    }
+    /// Whether the first use of the binding can run code of the program (TYP9, point 4).
+    fn runs_code(&self, reference: ItemRef) -> bool {
+        match reference {
+            ItemRef::Own(id) => self.active.get(id.index()).copied().unwrap_or(true),
+            ItemRef::Other(id) => match self.ir.others[id].kind {
                 OtherKind::State {
-                    is_let, constant, ..
-                } => (is_let, constant),
+                    constant, literal, ..
+                } => !constant && !literal,
                 _ => unreachable!("V3 checked the state reference"),
             },
         }
@@ -131,7 +170,7 @@ impl<'a> Proofs<'a> {
             return path;
         }
         let shared = match root {
-            Root::State(reference) => self.state(reference).0,
+            Root::State(reference) => self.is_let(reference),
             Root::Local(_) => matches!(self.ir.types[self.root_type(root)], Type::Cell(_)),
         };
         let path = self.nodes.len();
@@ -746,7 +785,7 @@ impl<'a> Proofs<'a> {
         if let ExprKind::Use { place, .. } = &expr.kind {
             self.path(place);
             if let Root::State(reference) = place.root
-                && !self.state(reference).1
+                && self.runs_code(reference)
             {
                 self.effect_call(Some(place.root));
             }
@@ -758,7 +797,9 @@ impl<'a> Proofs<'a> {
                     self.effect_write(path, false);
                 }
             }
-            self.effect_call(None);
+            if ends_proofs(self.ir, call) {
+                self.effect_call(None);
+            }
         }
         for child in children(expr) {
             self.discover_expr(child);
@@ -883,7 +924,7 @@ impl<'a> Proofs<'a> {
     }
     fn place(&mut self, place: &Place, origin: Origin, indices: bool) -> Path {
         if let Root::State(reference) = place.root
-            && !self.state(reference).1
+            && self.runs_code(reference)
         {
             self.call(Some(place.root));
         }
@@ -1119,7 +1160,7 @@ impl<'a> Proofs<'a> {
             return true;
         }
         if let ExprKind::Call(call) = &guard.kind
-            && (matches!(root, Root::State(reference) if self.state(reference).0)
+            && (matches!(root, Root::State(reference) if self.is_let(reference))
                 || call
                     .args
                     .iter()
@@ -1135,7 +1176,7 @@ impl<'a> Proofs<'a> {
                 },
             ..
         } = guard.kind
-            && !self.state(reference).1
+            && self.runs_code(reference)
             && matches!(root, Root::State(_))
         {
             return true;
@@ -1298,7 +1339,9 @@ impl<'a> Proofs<'a> {
                         self.kill(path, true);
                     }
                 }
-                self.call(None);
+                if ends_proofs(self.ir, call) {
+                    self.call(None);
+                }
             }
             ExprKind::Exit(exit) => {
                 if let crate::Exit::Return(Some(value)) = exit {
@@ -1530,16 +1573,19 @@ fn children(expr: &Expr) -> Vec<&Expr> {
     }
 }
 pub(super) fn validate(ir: &FileIr) {
+    let active: Vec<_> = ir.items.iter().map(|item| active(ir, item)).collect();
     for item in &ir.items {
         match &item.kind {
             ItemKind::Fn(func) | ItemKind::Derived(Derived { func, .. }) => {
                 let mut proofs = Proofs::new(ir, &func.locals);
+                proofs.active = &active;
                 proofs.discover(&func.body);
                 proofs.block(&func.body);
                 proofs.finish();
             }
             ItemKind::State(cell) => {
                 let mut proofs = Proofs::new(ir, &cell.locals);
+                proofs.active = &active;
                 match &cell.init {
                     StateInit::Constant(value) => {
                         proofs.discover_expr(value);

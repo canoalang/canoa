@@ -1,0 +1,3 @@
+main.cn:34:16  copy  cannot-move  one string?  local
+main.cn:59:18  copy  shared-across-call  one string?  best
+2 copies: cannot-move 1, shared-across-call 1

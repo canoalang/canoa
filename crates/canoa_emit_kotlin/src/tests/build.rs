@@ -598,6 +598,7 @@ pub(crate) fn other_state(
             ty,
             is_let,
             constant,
+            literal: constant,
             owner: None,
         },
     }

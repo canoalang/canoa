@@ -687,7 +687,7 @@ impl<'a> Pass<'a> {
         {
             return Some(View::Append);
         }
-        let forward = if !same {
+        let forward = if !same || shared && graph.proof_ends(local, declared) {
             false
         } else if ordered {
             temporary

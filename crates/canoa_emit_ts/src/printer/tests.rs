@@ -1264,6 +1264,7 @@ fn modules() -> Case {
             ty,
             is_let: false,
             constant,
+            literal: constant,
             owner: None,
         })
     };

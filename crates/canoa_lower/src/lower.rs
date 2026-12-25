@@ -2842,6 +2842,7 @@ cfg: None,
                     is_let: matches!(sig.kind, h::DefKind::Let(_)),
                     constant: matches!(sig.kind, h::DefKind::Const(_))
                         && self.facts.constants.contains(&def),
+                    literal: self.sigs.initializers_run_no_code.contains(&def),
                     owner: owner_decl,
                 }
             }

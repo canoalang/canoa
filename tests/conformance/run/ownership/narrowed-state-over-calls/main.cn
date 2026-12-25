@@ -1,0 +1,74 @@
+// A name of module state, or of a variable that a function shares, that a test narrows. The code between the test
+// and the use changes other state, and the test still holds for the name (`toolchain/ir.md`, 13, V5).
+let best: string? = "ada"
+let steps = 0
+
+fn step() {
+  steps += 1
+}
+
+fn show(points: int) {
+  const leader = best
+  if (leader != null) {
+    step()
+    print(`${leader} ${leader.count() + points}`)
+  }
+}
+
+fn loop() {
+  const leader = best
+  if (leader == null) {
+    return
+  }
+  while (steps < 4) {
+    step()
+    print(`${steps} ${leader}`)
+  }
+}
+
+fn shared() {
+  let local: string? = "local"
+  const clear = () => {
+    local = null
+  }
+  const held = local
+  if (held != null) {
+    step()
+    print(held.count())
+  }
+  clear()
+  print(local ?? "none")
+}
+
+// The state itself keeps its test over a use of a list of literals and over the text of a record, which run no code.
+let marks = [7, 8]
+type Point = { x: int }
+
+fn direct(p: Point) {
+  if (best != null) {
+    const text = `${p} ${marks.length}`
+    print(`${best} ${text}`)
+  }
+}
+
+// The name keeps the old value when the code changes the state itself.
+fn reset() {
+  best = "new"
+}
+fn kept() {
+  const leader = best
+  if (leader != null) {
+    reset()
+    print(leader)
+  }
+}
+
+export fn main() {
+  show(1)
+  loop()
+  shared()
+  direct({ x: 1 })
+  marks.push(9)
+  kept()
+  print(best ?? "none")
+}

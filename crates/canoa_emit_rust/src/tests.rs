@@ -2807,6 +2807,7 @@ fn aligned_forms() -> Vec<FileIr> {
             ty: INT,
             is_let: false,
             constant: true,
+            literal: true,
             owner: None,
         },
     });
