@@ -110,7 +110,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | [language/typescript-forms.md](language/typescript-forms.md#22-chapter-decisions) | `CD-tsforms-n` | 29 |
 | [language/diagnostics.md](language/diagnostics.md#12-chapter-decisions) | `CD-diagnostics-n` | 36 |
 | [targets/typescript.md](targets/typescript.md#20-index-of-the-chapter-decisions) | `CD-ts-n` | 61 |
-| [targets/rust.md](targets/rust.md#17-chapter-decisions) | `CD-rust-n` | 34 |
+| [targets/rust.md](targets/rust.md#17-chapter-decisions) | `CD-rust-n` | 35 |
 | [targets/swift.md](targets/swift.md#17-chapter-decisions) | `CD-swift-n` | 46 |
 | [targets/kotlin.md](targets/kotlin.md#17-index-of-the-chapter-decisions) | `CD-kotlin-n` | 43 |
 | [toolchain/architecture.md](toolchain/architecture.md#21-index-of-the-chapter-decisions) | `CD-architecture-n` | 69 |
@@ -119,7 +119,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | [toolchain/editors-and-lsp.md](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems) | `CD-editors-n` | 61 |
 | [toolchain/npm-and-vite.md](toolchain/npm-and-vite.md#14-chapter-decisions) | `CD-npm-n` | 48 |
 | [toolchain/testing.md](toolchain/testing.md#16-chapter-decisions) | `CD-testing-n` | 58 |
-| Total | | 980 |
+| Total | | 981 |
 
 ### language/tour.md
 
@@ -715,7 +715,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 ### targets/rust.md
 
-34 chapter decisions, `CD-rust-n`. Full rules: [targets/rust.md, "17. Chapter decisions"](targets/rust.md#17-chapter-decisions).
+35 chapter decisions, `CD-rust-n`. Full rules: [targets/rust.md, "17. Chapter decisions"](targets/rust.md#17-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -752,6 +752,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-rust-31 | 6.4 | `json.decode` reads a text in one pass; for everything unusual the reader with the list of nodes decides from the start |
 | CD-rust-32 | 7.2 | A function without captures that goes to a generic function is made one time in a thread and kept |
 | CD-rust-33 | 9 | A capture of an async lambda whose copy allocates stands in an `Rc`, and each call clones the handle |
+| CD-rust-34 | 7.5 | A copy of a part of a cell clones the part alone, inside a block that ends the borrow |
 | CD-rust-37 | 6.4, 7.4 | The JSON text of a type goes into one buffer of the size of its last text, and the quotes join the constant text next to them |
 
 ### targets/swift.md

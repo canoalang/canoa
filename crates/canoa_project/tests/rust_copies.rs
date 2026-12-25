@@ -219,3 +219,20 @@ fn an_async_lambda_holds_a_plain_value_of_a_generic_type() {
         "let cn_c0 = cn_t1; let cn_c1 = ::std::rc::Rc::new(cn_t2);",
     );
 }
+
+/// A call may change the variable, so its argument is a copy: of the part, and not of the whole list.
+#[test]
+fn a_part_of_module_state_is_copied_alone() {
+    let text = rust(
+        "export type Item = { id: int, name: string }\nlet items: Item[] = []\nexport fn add(item: Item): int {\n  items.push(item)\n  return items.length\n}\nexport fn again(i: int): int { return add(items[i]) }\nexport fn name(i: int): int { return size(items[i].name) }\nfn size(name: string): int {\n  items = []\n  return name.count()\n}\n",
+    );
+    has(
+        &text,
+        "{ let cn_value = (*cn_view_items())[(cn_t1) as usize].clone(); cn_value }",
+    );
+    has(
+        &text,
+        "let cn_t2 = (*cn_view_items())[(cn_t1) as usize].name.clone();",
+    );
+    assert!(!text.contains("cn_get_items()["), "{text}");
+}
