@@ -10,6 +10,13 @@ fn pair<T>(x: T, both: [int, [T, T]]): T {
 fn items<T>(x: T, all: T[]): T {
   return x
 }
+type Box<T> = { v: T, all: T[] }
+fn boxed<T, U>(x: T, box: Box<[bool, U]>): T {
+  return x
+}
+fn lists<T, U>(all: [U, U][], x: T): T {
+  return x
+}
 
 export fn main() {
   const p: Point = { x: 1 }
@@ -18,6 +25,8 @@ export fn main() {
   _ = pair(k, [6, [k, k]]) //~ type-mismatch
   _ = items(p, k) //~ type-mismatch
   _ = pair(k, p) //~ type-mismatch
+  _ = boxed(k, { v: [false, true], all: [[false, false]] }) //~ cannot-infer
+  _ = lists([[{ x: 3 }, { x: 0 }]], k) //~ cannot-infer
   const both: [int, [Kind, Kind]] = [6, [k, k]]
   print(pair(k, both) == items(k, [k, .b(2)]))
 }

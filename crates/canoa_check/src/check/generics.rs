@@ -946,6 +946,13 @@ impl BodyCheck<'_, '_> {
                 self.typing.first_pass = true;
                 let actual = self.value(value, context);
                 self.typing.first_pass = in_first_pass;
+                // The same rule as for the arguments above.
+                let written = self.out.uncoerced[value];
+                let actual = match (&self.table.values[actual], &self.table.values[written]) {
+                    (TypeData::Error, TypeData::Void) => actual,
+                    (TypeData::Error, _) => written,
+                    _ => actual,
+                };
                 first_contexts.insert(value, context);
                 checked_arguments.insert(value, actual);
                 self.infer_argument(
@@ -1335,6 +1342,10 @@ mod tests {
             (
                 "enum E { A, B(x: int) }; fn both<T>(a: T, b: T[]): int { return 1 }; export fn main() { const e: E = .A; print(both(e, true)) }",
                 "type-mismatch",
+            ),
+            (
+                "type B<T> = { v: T }; fn box<T, U>(a: T, b: B<[bool, U]>): int { return 1 }; export fn main() { const c: int = 1; print(box(c, { v: [false, true] })) }",
+                "cannot-infer",
             ),
             (
                 "fn maybe<T>(f: () => T?): int { return 1 }; export fn main() { print(maybe(() => null)) }",
