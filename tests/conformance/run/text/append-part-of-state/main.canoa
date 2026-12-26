@@ -1,0 +1,50 @@
+// `p = p + part` on module state: the part of a parameter or of the state itself is read before the state changes.
+type Note = { out: string, name: string, inner: Inner, tags: string[], hint: string? }
+type Inner = { text: string }
+
+let note: Note = { out: "o", name: "n", inner: { text: "t" }, tags: ["x"], hint: "h" }
+let log = "l"
+let end = "."
+
+fn field() {
+  note.out = note.out + note.name
+}
+fn parts() {
+  note.out = note.out + note.inner.text + note.tags[0] + "!"
+}
+fn optional() {
+  note.out = note.out + (note.hint ?? "none")
+}
+fn element(texts: string[], at: int) {
+  log = log + texts[at]
+  log = log + texts[at] + end
+}
+fn whole() {
+  log = log + log
+  log = log + end
+}
+fn lent(other: Note, up: bool) {
+  log = log + other.name
+  log = log + other.inner.text
+  log = log + (up ? other.name : other.out)
+}
+fn found(texts: Map<string, string>) {
+  log = log + (texts.get("k") ?? "")
+}
+
+export fn main() {
+  field()
+  print(note)
+  parts()
+  optional()
+  print(note)
+  element(["1", "2"], 1)
+  print(log)
+  whole()
+  print(log)
+  lent(note, true)
+  lent(note, false)
+  print(log)
+  found(Map([["k", "v"]]))
+  print(log)
+}

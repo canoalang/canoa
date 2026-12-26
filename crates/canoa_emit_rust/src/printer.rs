@@ -3294,7 +3294,14 @@ impl<'a> Body<'a> {
                             true => Want::View,
                             false => Want::Owned,
                         };
-                        self.expected(w, init, At::Any, want, local.ty);
+                        // The text for an append to module state: a read of a part is no value of its own.
+                        let part = matches!(&init.kind, ExprKind::Use { place, how: Use::Read }
+                            if !place.steps.is_empty());
+                        if part && want == Want::Owned {
+                            self.expected(w, &own_value(init), At::Any, want, local.ty);
+                        } else {
+                            self.expected(w, init, At::Any, want, local.ty);
+                        }
                     }
                     None => {
                         w.text(": ");

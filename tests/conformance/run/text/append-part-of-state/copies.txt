@@ -1,0 +1,3 @@
+main.canoa:29:21  copy  param-stored  one string  other.name
+main.canoa:29:34  copy  param-stored  one string  other.out
+2 copies: param-stored 2
