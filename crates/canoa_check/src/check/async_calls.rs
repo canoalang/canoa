@@ -12,7 +12,9 @@ enum Place {
 impl BodyCheck<'_, '_> {
     /// The lambda around a place; a node that is typed again stands in no lambda that is open.
     fn lambda_around(&self, place: Span) -> Option<ExprId> {
-        self.typing.replay?;
+        if self.typing.replay.is_none() && !self.typing.again {
+            return None;
+        }
         let lambdas = self.body.exprs.iter().filter(|(id, expr)| {
             let span = self.spans.exprs[*id];
             matches!(expr, Expr::Lambda { .. })
