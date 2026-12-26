@@ -201,6 +201,161 @@ exports.run = async () => {
     'export fn main() { const changed: int = "wrong"; print(changed) }\n');
   assert.ok(await vscode.workspace.applyEdit(broken));
   await diagnostics;
+  await project(folder, extension);
   if (process.env.CANOA_TEST_RESULT) fs.writeFileSync(process.env.CANOA_TEST_RESULT, 'passed');
   console.log('Canoa extension host: imported types, generic inference, native hover, unsaved completion, restart, formatting and diagnostics passed');
 };
+
+/** Asks until `probe` gives a value. */
+async function until(what, probe) {
+  for (let end = Date.now() + 15000; Date.now() < end;) {
+    const value = await probe();
+    if (value) return value;
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  throw new Error(`No ${what} after 15 seconds`);
+}
+
+/** The features that see a whole project, on the project `second`: its files `shapes`, `uses` and `checks` and on `canoa.json`. */
+async function project(folder, extension) {
+  const at = name => vscode.Uri.joinPath(folder.uri, 'second', name);
+  const text = async uri => (await vscode.workspace.openTextDocument(uri)).getText();
+  const errors = uri => vscode.languages.getDiagnostics(uri).filter(item => item.severity === vscode.DiagnosticSeverity.Error);
+
+  // A file that no editor shows has its errors in the Problems view.
+  const uses = at('src/uses.cn');
+  await until('diagnostic of a closed file', () => errors(uses).length === 1);
+
+  // The quick fix of a missing name writes its import.
+  const document = await vscode.workspace.openTextDocument(uses);
+  const name = document.positionAt(document.getText().indexOf('Shape'));
+  const fixes = await vscode.commands.executeCommand('vscode.executeCodeActionProvider', uses, new vscode.Range(name, name), 'quickfix');
+  const fix = fixes.find(action => action.title === 'Import `Shape` from "./shapes"');
+  assert.ok(fix?.isPreferred, JSON.stringify(fixes));
+  assert.ok(await vscode.workspace.applyEdit(fix.edit));
+  assert.ok(document.getText().startsWith('import { Shape } from "./shapes"\n'), document.getText());
+  await document.save();
+  await until('clean file', () => errors(uses).length === 0);
+
+  // Navigation and folding.
+  const shape = document.positionAt(document.getText().lastIndexOf('shape'));
+  const types = await vscode.commands.executeCommand('vscode.executeTypeDefinitionProvider', uses, shape);
+  assert.deepEqual(types.map(place => path.basename((place.uri ?? place.targetUri).fsPath)), ['shapes.cn']);
+  const folds = await vscode.commands.executeCommand('vscode.executeFoldingRangeProvider', uses);
+  assert.ok(folds.length === 1 && folds[0].start === 2, JSON.stringify(folds));
+  const [selection] = await vscode.commands.executeCommand('vscode.executeSelectionRangeProvider', uses, [shape]);
+  assert.ok(selection.parent?.parent, JSON.stringify(selection));
+  const symbols = await vscode.commands.executeCommand('vscode.executeWorkspaceSymbolProvider', 'Shape');
+  assert.ok(symbols.some(symbol => symbol.name === 'Shape'), JSON.stringify(symbols));
+
+  // A file that moves takes its imports with it.
+  const move = new vscode.WorkspaceEdit();
+  move.renameFile(at('src/shapes.cn'), at('src/geometry/shapes.cn'));
+  assert.ok(await vscode.workspace.applyEdit(move));
+  await until('import of the moved file', async () => (await text(uses)).startsWith('import { Shape } from "./geometry/shapes"\n'));
+  assert.ok(document.isDirty, 'A moved import waits for a save');
+  assert.ok(await document.save(), 'The file of the moved import must be saved');
+  const saved = fs.readFileSync(uses.fsPath, 'utf8');
+  assert.ok(saved.includes('./geometry/shapes'), saved + '\n---\n' + document.getText() + document.isDirty);
+
+  // The run button, the tasks and the commands.
+  const main = at('src/main.cn');
+  const program = await vscode.workspace.openTextDocument(main);
+  const whole = new vscode.Range(new vscode.Position(0, 0), program.positionAt(program.getText().length));
+  const edit = new vscode.WorkspaceEdit();
+  edit.replace(main, whole, '/*\nexport fn main() {} */\nexport fn main() { print("started") }\n');
+  assert.ok(await vscode.workspace.applyEdit(edit));
+  await program.save();
+  const lenses = await vscode.commands.executeCommand('vscode.executeCodeLensProvider', main, 10);
+  assert.ok(lenses.length === 1 && lenses[0].range.start.line === 2 && lenses[0].command.command === 'canoa.run', JSON.stringify(lenses));
+  const tasks = await vscode.tasks.fetchTasks({ type: 'canoa' });
+  assert.deepEqual([...new Set(tasks.map(task => task.name.split(' ')[0]))].sort(), ['build', 'check', 'fmt', 'run', 'test', 'watch'], JSON.stringify(tasks.map(task => task.name)));
+  const commands = await vscode.commands.getCommands(true);
+  for (const command of extension.packageJSON.contributes.commands) assert.ok(commands.includes(command.command), command.command);
+  await vscode.window.showTextDocument(program);
+  const ended = new Promise(resolve => {
+    const listener = vscode.tasks.onDidEndTaskProcess(event => {
+      if (event.execution.task.name === 'check') { listener.dispose(); resolve(event.exitCode); }
+    });
+  });
+  await vscode.commands.executeCommand('canoa.check');
+  if (await ended !== 0) {
+    const { spawnSync } = require('node:child_process');
+    const { stdout, stderr } = spawnSync(process.env.CANOA_TEST_BINARY, ['check'], { cwd: at('.').fsPath, encoding: 'utf8' });
+    assert.fail(`Check Project must pass:\n${stdout}${stderr}`);
+  }
+
+  // The Test Explorer lists the tests and shows their results.
+  const { controller, profile, refresh } = extension.exports.tests;
+  await until('test item', async () => { await refresh(); return controller.items.size === 1; });
+  const [[, file]] = [...controller.items];
+  assert.deepEqual([...file.children].map(([, item]) => item.label), ['adds', 'fails']);
+  const results = [];
+  const create = controller.createTestRun;
+  controller.createTestRun = request => {
+    const run = create.call(controller, request);
+    return { enqueued() {}, started() {}, appendOutput: text => results.push(['output', text]), end: () => run.end(),
+      passed: item => results.push(['passed', item.label]), skipped: item => results.push(['skipped', item.label]),
+      failed: (item, message) => results.push(['failed', item.label, message.message, message.location?.range.start.line]),
+      errored: (item, message) => results.push(['errored', item.label, message.message]) };
+  };
+  const run = include => profile.runHandler(new vscode.TestRunRequest(include), new vscode.CancellationTokenSource().token);
+  await run();
+  assert.deepEqual(results.filter(([kind]) => kind !== 'output'),
+    [['passed', 'adds'], ['failed', 'fails', 'wrong sum', 4]], JSON.stringify(results));
+  assert.ok(results.some(([kind, text]) => kind === 'output' && text.includes('from the test')), JSON.stringify(results));
+  // One test runs alone, at its line after an edit that is not saved, and a file runs all its tests.
+  results.length = 0;
+  const above = new vscode.WorkspaceEdit();
+  above.insert(file.uri, new vscode.Position(0, 0), '\n\n');
+  assert.ok(await vscode.workspace.applyEdit(above));
+  await run([file.children.get('adds')]);
+  assert.deepEqual(results.filter(([kind]) => kind !== 'output'), [['passed', 'adds']], JSON.stringify(results));
+  assert.ok(!results.some(([kind, text]) => kind === 'output' && text.includes('wrong sum')), JSON.stringify(results));
+  results.length = 0;
+  await run([file]);
+  assert.deepEqual(results.map(([kind]) => kind).filter(kind => kind !== 'output'), ['passed', 'failed'], JSON.stringify(results));
+  // A test that an edit removes just before the run is skipped, and the others run.
+  results.length = 0;
+  const removal = new vscode.WorkspaceEdit();
+  const { range } = file.children.get('fails');
+  const stale = [...file.children].map(([, item]) => item);
+  const checks = await vscode.workspace.openTextDocument(file.uri);
+  removal.delete(file.uri, new vscode.Range(range.start.line, 0, checks.lineCount, 0));
+  const removed = checks.getText(new vscode.Range(range.start.line, 0, checks.lineCount, 0));
+  const place = new vscode.Position(range.start.line, 0);
+  assert.ok(await vscode.workspace.applyEdit(removal));
+  await run(stale);
+  assert.deepEqual(results.filter(([kind]) => kind !== 'output'), [['skipped', 'fails'], ['passed', 'adds']], JSON.stringify(results));
+  const back = new vscode.WorkspaceEdit();
+  // With the test comes one with a name that is taken: an error, and no broken run.
+  back.insert(file.uri, place, `${removed}\ntest "adds" {}\n`);
+  assert.ok(await vscode.workspace.applyEdit(back));
+  results.length = 0;
+  await refresh();
+  await run([file.children.get('fails')]);
+  assert.ok(results.some(([kind, , text]) => kind === 'errored' && text.includes('CN2624')), JSON.stringify(results));
+  const single = new vscode.WorkspaceEdit();
+  single.delete(file.uri, new vscode.Range(checks.lineCount - 2, 0, checks.lineCount, 0));
+  assert.ok(await vscode.workspace.applyEdit(single));
+  await refresh();
+  // A project with an error runs no test and says why.
+  results.length = 0;
+  const bad = new vscode.WorkspaceEdit();
+  bad.insert(main, new vscode.Position(0, 0), 'const wrong: int = ""\n');
+  assert.ok(await vscode.workspace.applyEdit(bad));
+  await run();
+  const errored = results.filter(([kind]) => kind === 'errored');
+  assert.ok(errored.length === 2 && errored[0][2].includes('CN2121'), JSON.stringify(results));
+
+  // canoa.json has the diagnostics of the server; an unnamed file has those of the parser.
+  const config = at('canoa.json');
+  const manifest = await vscode.workspace.openTextDocument(config);
+  assert.equal(manifest.languageId, 'jsonc');
+  const wrong = new vscode.WorkspaceEdit();
+  wrong.insert(config, new vscode.Position(0, 1), '"sorce": "x",');
+  assert.ok(await vscode.workspace.applyEdit(wrong));
+  await until('diagnostic of canoa.json', () => vscode.languages.getDiagnostics(config).some(item => item.source === 'canoa'));
+  const unnamed = await vscode.workspace.openTextDocument({ language: 'canoa', content: 'fn broken( {\n' });
+  await until('diagnostic of an unnamed file', () => errors(unnamed.uri).length > 0);
+}

@@ -23,6 +23,7 @@ use canoa_base::{FileId, ids};
 pub use check::*;
 pub use diag::copy_in_loop;
 pub use facts::*;
+pub use from_variants::name_distance;
 pub use hir::*;
 pub use local_facts::*;
 pub use prelude::declaration_files;

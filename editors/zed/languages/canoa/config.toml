@@ -1,15 +1,22 @@
 name = "Canoa"
 grammar = "canoa"
 path_suffixes = ["cn", "canoa"]
+modeline_aliases = ["cn"]
 line_comments = ["// "]
-block_comment = { start = "/* ", prefix = "", end = " */", tab_size = 0 }
+block_comment = { start = "/*", prefix = "* ", end = "*/", tab_size = 1 }
+documentation_comment = { start = "/**", prefix = "* ", end = "*/", tab_size = 1 }
 tab_size = 2
 hard_tabs = false
+autoclose_before = ";:.,=}])>"
+# `#if` and `@rust` are one word for the suggestions; a name holds only letters, digits and `_`, the default.
+completion_query_characters = ["#", "@"]
 brackets = [
   { start = "{", end = "}", close = true, newline = true },
   { start = "[", end = "]", close = true, newline = true },
   { start = "(", end = ")", close = true, newline = true },
+  { start = "<", end = ">", close = false, newline = true, not_in = ["string", "comment"] },
   { start = "\"", end = "\"", close = true, newline = false, not_in = ["string", "comment"] },
   { start = "'", end = "'", close = true, newline = false, not_in = ["string", "comment"] },
   { start = "`", end = "`", close = true, newline = false, not_in = ["string", "comment"] },
+  { start = "/*", end = " */", close = true, newline = false, not_in = ["string", "comment"] },
 ]

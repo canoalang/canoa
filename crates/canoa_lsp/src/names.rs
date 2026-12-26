@@ -37,6 +37,14 @@ impl Client {
         };
         capabilities["semanticTokensProvider"] = json!({"legend":{"tokenTypes":canoa_ide::TOKEN_TYPES,"tokenModifiers":canoa_ide::TOKEN_MODIFIERS},"full":true});
         capabilities["inlayHintProvider"] = json!(true);
+        capabilities["typeDefinitionProvider"] = json!(true);
+        capabilities["foldingRangeProvider"] = json!(true);
+        capabilities["selectionRangeProvider"] = json!(true);
+        capabilities["workspaceSymbolProvider"] = json!(true);
+        // A folder that moves takes its modules with it, and a module can import a file of TypeScript.
+        capabilities["workspace"] = json!({"fileOperations":{"willRename":{"filters":[
+            {"scheme":"file","pattern":{"glob":"**/*.{cn,canoa,ts,tsx,mts,cts,js,jsx,mjs,cjs}","matches":"file"}},
+            {"scheme":"file","pattern":{"glob":"**","matches":"folder"}}]}}});
     }
 }
 
@@ -149,6 +157,18 @@ impl Server {
         }))
     }
 
+    /// The `WorkspaceEdit` with the edits of each path, in the form that the client knows.
+    pub(crate) fn workspace_edit(
+        &self,
+        files: impl Iterator<Item = (String, Vec<Value>)>,
+    ) -> Value {
+        if self.client.document_changes {
+            json!({"documentChanges":files.map(|(path, edits)| json!({"textDocument":{"uri":self.uri(&path),"version":self.open.get(&path)},"edits":edits})).collect::<Vec<_>>()})
+        } else {
+            json!({"changes":files.map(|(path, edits)| (self.uri(&path), json!(edits))).collect::<serde_json::Map<_, _>>()})
+        }
+    }
+
     /// The `WorkspaceEdit` of a rename whose edits keep the meaning of the program.
     pub(crate) fn rename(
         &self,
@@ -181,13 +201,9 @@ impl Server {
                 .iter()
                 .map(|edit| json!({"range":span_range(file, edit.span, self.encoding),"newText":edit.text}))
                 .collect();
-            (self.uri(path), self.open.get(path), edits)
+            (path.to_owned(), edits)
         });
-        Ok(if self.client.document_changes {
-            json!({"documentChanges":files.map(|(uri, version, edits)| json!({"textDocument":{"uri":uri,"version":version},"edits":edits})).collect::<Vec<_>>()})
-        } else {
-            json!({"changes":files.map(|(uri, _, edits)| (uri, json!(edits))).collect::<serde_json::Map<_, _>>()})
-        })
+        Ok(self.workspace_edit(files))
     }
 
     pub(crate) fn semantic_tokens(

@@ -3,55 +3,112 @@
     "prefix": "fn",
     "body": [
       "fn ${1:name}(${2}): ${3:int} {",
-      "  ${0}",
+      "  $0",
       "}"
     ],
-    "description": "Declare a function"
+    "description": "function"
+  },
+  "Exported function": {
+    "prefix": "efn",
+    "body": [
+      "export fn ${1:name}(${2}): ${3:int} {",
+      "  $0",
+      "}"
+    ],
+    "description": "exported function"
   },
   "Main": {
     "prefix": "main",
     "body": [
-      "fn main(): int {",
-      "  ${0}",
-      "  return 0",
+      "export fn main() {",
+      "  $0",
       "}"
     ],
-    "description": "Program entry point"
+    "description": "where the program starts"
   },
-  "Type alias": {
+  "Record type": {
     "prefix": "type",
     "body": [
-      "type ${1:Name} = {",
-      "  ${0}",
-      "}"
+      "type ${1:Name} = { ${2:field}: ${3:int} }"
     ],
-    "description": "Declare a record type"
+    "description": "record type"
   },
-  "For of": {
-    "prefix": "for",
+  "Enum": {
+    "prefix": "enum",
     "body": [
-      "for (const ${1:item} of ${2:items}) {",
-      "  ${0}",
+      "enum ${1:Name} { ${2:First}, ${3:Second} }"
+    ],
+    "description": "enum"
+  },
+  "Impl": {
+    "prefix": "impl",
+    "body": [
+      "impl ${1:Name} {",
+      "  fn ${2:name}(self): ${3:int} {",
+      "    $0",
+      "  }",
       "}"
     ],
-    "description": "Iterate a collection"
+    "description": "impl block"
+  },
+  "Test": {
+    "prefix": "test",
+    "body": [
+      "test \"${1:name}\" {",
+      "  $0",
+      "}"
+    ],
+    "description": "test"
+  },
+  "Match": {
+    "prefix": "match",
+    "body": [
+      "match (${1:value}) {",
+      "  ${2:.First} => ${3:0},",
+      "  $0",
+      "}"
+    ],
+    "description": "match"
   },
   "If": {
     "prefix": "if",
     "body": [
       "if (${1:condition}) {",
-      "  ${0}",
+      "  $0",
       "}"
     ],
-    "description": "Conditional block"
+    "description": "condition"
   },
-  "Test": {
-    "prefix": "test",
+  "For of": {
+    "prefix": "for",
     "body": [
-      "test \"${1:description}\" {",
-      "  ${0}",
+      "for (const ${1:item} of ${2:items}) {",
+      "  $0",
       "}"
     ],
-    "description": "Declare a test"
+    "description": "loop over a list"
+  },
+  "Import": {
+    "prefix": "import",
+    "body": [
+      "import { $2 } from \"${1:./module}\""
+    ],
+    "description": "named import"
+  },
+  "Extern function": {
+    "prefix": "extern",
+    "body": [
+      "extern fn ${1:name}(${2}): ${3:int} { ts`${4:0}` }"
+    ],
+    "description": "extern function with TypeScript text"
+  },
+  "Target condition": {
+    "prefix": "#if",
+    "body": [
+      "#if (${1:browser}) {",
+      "  $0",
+      "}"
+    ],
+    "description": "target condition"
   }
 }

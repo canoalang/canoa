@@ -34,9 +34,22 @@ impl Server {
         };
         if passes("quickfix") {
             let converted = self.file_diagnostics(&snapshot, &built, file);
-            for (diagnostic, fix) in
-                canoa_ide::code_actions(&built.diagnostics, file, Span::new(start, end))
-            {
+            let selected = Span::new(start, end);
+            let mut fixes: Vec<_> = canoa_ide::code_actions(&built.diagnostics, file, selected)
+                .into_iter()
+                .map(|(diagnostic, fix)| (diagnostic, fix.clone(), fix.safe))
+                .collect();
+            if let Some(result) = built.files.iter().find(|result| result.file == file) {
+                for (_, diagnostic) in built.diagnostics.iter().filter(|(id, diagnostic)| {
+                    *id == file && diagnostic.span.start <= end && start <= diagnostic.span.end
+                }) {
+                    let found =
+                        canoa_ide::missing_name_fixes(&snapshot, &built, result, diagnostic);
+                    let only = found.len() == 1;
+                    fixes.extend(found.into_iter().map(|fix| (diagnostic, fix, only)));
+                }
+            }
+            for (diagnostic, fix, preferred) in fixes {
                 let mut changes: BTreeMap<String, Vec<Value>> = BTreeMap::new();
                 for edit in &fix.edits {
                     changes.entry(self.uri(snapshot.path(edit.file))).or_default().push(json!({"range":range(&snapshot.text(edit.file),edit.span,self.encoding),"newText":edit.text}));
@@ -51,7 +64,7 @@ impl Server {
                     })
                     .cloned()
                     .collect();
-                actions.push(json!({"title":fix.title,"kind":"quickfix","diagnostics":diagnostics,"isPreferred":fix.safe,"edit":{"changes":changes}}));
+                actions.push(json!({"title":fix.title,"kind":"quickfix","diagnostics":diagnostics,"isPreferred":preferred,"edit":{"changes":changes}}));
             }
         }
         if passes("source.fixAll.canoa")

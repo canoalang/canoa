@@ -255,7 +255,7 @@ fn a_panic_in_a_tier_2_job() {
               }
             ],
             "kind": "full",
-            "resultId": "1"
+            "resultId": "1:1"
           }
         }"#]].assert_eq(&format!(
         "{opened}\n{refresh}\n{}\n{}",

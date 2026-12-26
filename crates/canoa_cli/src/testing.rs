@@ -1,6 +1,8 @@
 //! Build test programs, restart stopped runs, and compare their observable results.
 use super::*;
-use canoa_project::{CliTestTarget, DIFFERENCES, TestCase, TestResult, add_result, run_tests};
+use canoa_project::{
+    CliTestTarget, DIFFERENCES, TestCase, TestPlace, TestResult, add_result, run_tests,
+};
 
 pub(super) fn run(args: &Args, cwd: &Path) -> Out {
     let mut report = Report::default();
@@ -11,7 +13,12 @@ pub(super) fn run(args: &Args, cwd: &Path) -> Out {
 }
 
 fn prepare(args: &Args, cwd: &Path, report: &mut Report) -> Result<(), Failure> {
-    let Command::Test { target, debug } = args.command else {
+    let Command::Test {
+        target,
+        debug,
+        ref files,
+    } = args.command
+    else {
         unreachable!()
     };
     let clock = Stopwatch::start();
@@ -23,6 +30,7 @@ fn prepare(args: &Args, cwd: &Path, report: &mut Report) -> Result<(), Failure> 
     if has_errors(report) {
         return Ok(());
     }
+    let places = places(files, &root, cwd, &snapshot)?;
     let targets = if let Some(target) = target {
         vec![target]
     } else {
@@ -43,9 +51,26 @@ fn prepare(args: &Args, cwd: &Path, report: &mut Report) -> Result<(), Failure> 
         facts: args.facts,
         probe: false,
     };
+    let empty = (places.iter().zip(files)).find(|(place, _)| !snapshot.has_test(**place));
+    if let Some((_, operand)) = empty {
+        // An error in the file can hide its tests: then the error is the answer.
+        let checked = snapshot.build(&Request {
+            files: Files::All,
+            goal: Goal::Check,
+            options,
+        });
+        add_diagnostics(report, &checked.diagnostics);
+        if has_errors(report) {
+            return Ok(());
+        }
+        return Err(Failure {
+            kind: "usage",
+            message: format!("`{}` has no test.", operand.display()),
+        });
+    }
     let mut plans = Vec::new();
     for target in targets {
-        let plan = match snapshot.test_plan(target, canoa_host::system_platform(), debug) {
+        let plan = match snapshot.test_plan(target, canoa_host::system_platform(), debug, &places) {
             Ok(plan) => plan,
             Err(error) => {
                 report
@@ -85,6 +110,12 @@ fn prepare(args: &Args, cwd: &Path, report: &mut Report) -> Result<(), Failure> 
                 platform: Some(plan.scratch.platform),
                 emit: EmitOptions {
                     tests: true,
+                    chosen_tests: (!places.is_empty()).then(|| {
+                        let tests = plan.tests.iter();
+                        tests
+                            .map(|test| (snapshot.path(test.file).into(), test.name.clone()))
+                            .collect()
+                    }),
                     check_layout: target == Target::Ts,
                     ..EmitOptions::default()
                 },
@@ -183,6 +214,41 @@ fn prepare(args: &Args, cwd: &Path, report: &mut Report) -> Result<(), Failure> 
         report.timings.push(("run".into(), clock.elapsed()));
     }
     Ok(())
+}
+/// The place of each operand: a source file of the root package, or one with `:<line>`.
+fn places(
+    operands: &[PathBuf],
+    root: &Path,
+    cwd: &Path,
+    snapshot: &Snapshot,
+) -> Result<Vec<TestPlace>, Failure> {
+    let find = |path: &Path| {
+        let path = workspace_path(root, &normalize(&cwd.join(path)));
+        let file = snapshot.file(&path)?;
+        (snapshot.package_index(file) == Some(0) && snapshot.source_files().contains(&file))
+            .then_some(file)
+    };
+    let place = |operand: &PathBuf| {
+        if let Some(file) = find(operand) {
+            return Some(TestPlace { file, line: None });
+        }
+        let (path, line) = operand.to_str()?.rsplit_once(':')?;
+        Some(TestPlace {
+            file: find(Path::new(path))?,
+            line: Some(line.parse().ok()?),
+        })
+    };
+    (operands.iter())
+        .map(|operand| {
+            place(operand).ok_or_else(|| Failure {
+                kind: "usage",
+                message: format!(
+                    "`{}` must be a .cn or .canoa source file of the root package, or one with `:<line>`.",
+                    operand.display()
+                ),
+            })
+        })
+        .collect()
 }
 fn has_errors(report: &Report) -> bool {
     report
@@ -340,6 +406,7 @@ mod tests {
                 module: "lib/checks".into(),
                 source: "lib/checks.cn".into(),
                 line: 2,
+                last_line: 2,
             },
             targets,
         }

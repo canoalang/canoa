@@ -74,6 +74,7 @@ A project can hold several packages: the template `workspace` of PRJ3 puts sever
 1. **The owner of a file.** For a path `p`, walk from the folder of `p` up to the root of the file system. The first folder that holds a file `canoa.json` is the folder of the owner of `p`. With no such folder, `p` has no owner.
 2. **The workspace folders.** The client gives them in `initialize`: the list `workspaceFolders`, else the one folder `rootUri`, else none.
 3. **Workspaces at the start.** For each workspace folder that holds a file `canoa.json` directly, in the order of the list, the server makes the workspace of that root package (rule 5). This is the start of `architecture.md`, section 13.4, point 1.
+   **The packages inside a folder.** At the first `workspace/symbol`, `workspace/diagnostic` or `workspace/willRenameFiles`, the server also makes the workspace of each package inside a workspace folder: the nearest folders first, at most 32 root packages in all, without the folders `node_modules`, `target`, `dist`, `build` and those whose name starts with a dot, and after at most 10,000 folders. A `canoa.json` that the client reports as created is looked at in the same way at the next such request. A package whose `canoa.json` is gone takes no part in these answers. (CD-editors-66)
 4. **Workspaces made later.** On `didOpen` of a source file whose owner has no workspace yet, the server makes the workspace of the owner (rule 5) before it handles the text. A workspace lives until the server ends.
 5. **Making a workspace.** `Workspace::new(threads)` (`architecture.md`, section 12.2). Read the root `canoa.json` with `canoa_host` and call `set_text` with it. Take a snapshot; for each dependency package of the project model whose `canoa.json` has no slot, read it and call `set_text`; repeat until no new package appears. Then call `find_sources` on the source folder of each package (`architecture.md`, section 13.1, rule 3), call `set_missing_folders` with the `Package::source` of each folder of `Sources::missing`, and call `set_text` for each file that is not open, or `set_not_utf8` when the file is not UTF-8. For each open document whose path is in the build unit, call `set_text` with the text of the document. Workspace paths are relative to the folder of the root `canoa.json` (`architecture.md`, section 1).
    **Discovery again.** After a `canoa.json` of a workspace gets a new text (a sync event of section 2.4), the server does the discovery of this rule again for that workspace: it reads each package of the new project model that has no slot, then the sources of every source folder of the model, and it calls `set_missing_folders` again. It calls `set_text` for each file that the workspace does not hold yet, and `remove` for each `canoa.json` and source file that the model no longer reaches. So the workspace always holds exactly the files of this rule. (CD-editors-52)
@@ -181,10 +182,11 @@ The server answers `initialize` with these capabilities and no others (CD-editor
 | --- | --- | --- |
 | `positionEncoding` | `"utf-8"` or `"utf-16"` | section 2.7 |
 | `textDocumentSync` | `{ openClose: true, change: 1, save: { includeText: false } }` (1 is Full) | section 2.4 |
-| `diagnosticProvider` | `{ identifier: "canoa", interFileDependencies: true, workspaceDiagnostics: false }` | section 2.6 |
+| `diagnosticProvider` | `{ identifier: "canoa", interFileDependencies: true, workspaceDiagnostics: true }` | sections 2.6 and 3.2 |
 | `completionProvider` | `{ triggerCharacters: [".", "\""], resolveProvider: true }` | section 3.3 |
 | `hoverProvider` | `true` | section 3.4 |
 | `definitionProvider` | `true` | section 3.5 |
+| `typeDefinitionProvider` | `true` | section 3.14 |
 | `signatureHelpProvider` | `{ triggerCharacters: ["(", ","], retriggerCharacters: [")"] }` | section 3.6 |
 | `referencesProvider` | `true` | section 3.10 |
 | `documentHighlightProvider` | `true` | section 3.10 |
@@ -192,12 +194,16 @@ The server answers `initialize` with these capabilities and no others (CD-editor
 | `semanticTokensProvider` | `{ legend, full: true }` | section 3.11 |
 | `inlayHintProvider` | `true` | section 3.12 |
 | `documentSymbolProvider` | `true` | section 3.7 |
+| `workspaceSymbolProvider` | `true` | section 3.16 |
+| `foldingRangeProvider` | `true` | section 3.15 |
+| `selectionRangeProvider` | `true` | section 3.15 |
+| `workspace.fileOperations.willRename` | the files `**/*.{cn,canoa}` and those of TypeScript and JavaScript, and every folder | section 3.17 |
 | `documentFormattingProvider` | `true` | section 3.8 |
 | `codeActionProvider` | `{ codeActionKinds: ["quickfix", "source.fixAll.canoa"] }` | section 3.9 |
 
 `serverInfo` is `{ name: "canoa", version: <the version of the binary> }`. The server reads from the capabilities of the client only `general.positionEncodings`, `textDocument.diagnostic`, `workspace.diagnostics.refreshSupport`, `workspace.didChangeWatchedFiles.dynamicRegistration`, `textDocument.rename.prepareSupport`, `workspace.workspaceEdit.documentChanges`, `workspace.inlayHint.refreshSupport` and `workspace.semanticTokens.refreshSupport`. It sends no snippet, so it does not read `snippetSupport`.
 
-The requests that the server serves in 0.1 are therefore: `initialize`, `shutdown`, `textDocument/diagnostic`, `textDocument/completion`, `completionItem/resolve`, `textDocument/hover`, `textDocument/definition`, `textDocument/signatureHelp`, `textDocument/references`, `textDocument/documentHighlight`, `textDocument/prepareRename`, `textDocument/rename`, `textDocument/semanticTokens/full`, `textDocument/inlayHint`, `textDocument/documentSymbol`, `textDocument/formatting` and `textDocument/codeAction`. The notifications it reads are `initialized`, `exit`, `$/cancelRequest`, the four of `textDocument` sync and `workspace/didChangeWatchedFiles`. It sends the requests `client/registerCapability`, `workspace/diagnostic/refresh`, `workspace/inlayHint/refresh` and `workspace/semanticTokens/refresh`, and the notification `window/showMessage`.
+The requests that the server serves in 0.1 are therefore: `initialize`, `shutdown`, `textDocument/diagnostic`, `textDocument/completion`, `completionItem/resolve`, `textDocument/hover`, `textDocument/definition`, `textDocument/typeDefinition`, `textDocument/signatureHelp`, `textDocument/references`, `textDocument/documentHighlight`, `textDocument/prepareRename`, `textDocument/rename`, `textDocument/semanticTokens/full`, `textDocument/inlayHint`, `textDocument/documentSymbol`, `textDocument/foldingRange`, `textDocument/selectionRange`, `textDocument/formatting`, `textDocument/codeAction`, `workspace/symbol`, `workspace/diagnostic` and `workspace/willRenameFiles`. The notifications it reads are `initialized`, `exit`, `$/cancelRequest`, the four of `textDocument` sync and `workspace/didChangeWatchedFiles`. It sends the requests `client/registerCapability`, `workspace/diagnostic/refresh`, `workspace/inlayHint/refresh` and `workspace/semanticTokens/refresh`, and the notification `window/showMessage`.
 
 `architecture.md` assumes two tiers and these requests; it assumes no other request.
 
@@ -226,6 +232,8 @@ Each feature is a function of `canoa_ide` on one snapshot (`architecture.md`, se
 ### 3.2 Diagnostics
 
 `textDocument/diagnostic` returns the report of section 2.6, rule 3. The work is `canoa_ide::diagnostics(s, file, Tier::One)` on the snapshot of the pull, plus the kept results of tier 2 and stage B. A pull for a loose file returns the errors of `canoa_syntax::parse` of its text. A pull for a document that is not open returns the empty report.
+
+`workspace/diagnostic` returns the same report for each file of each root package (section 2.2) that has a diagnostic, open or not, and for each file that `previousResultIds` names. A file with the result id that the client has is `unchanged`, and a file that is gone gets an empty full report. A file in the build unit of several root packages has the diagnostics of its owner. Tier 2 and stage B run as in section 2.6, so a file that is not open can have them only from stage B. The result ids of two root packages are never equal. VS Code sends this request again and again, so an answer with no change reads only what the last build kept. (CD-editors-67)
 
 ### 3.3 Completion
 
@@ -404,6 +412,7 @@ A loose file is formatted by the same rules from `canoa_syntax::parse` of its te
 **The filter.** The request can carry `context.only`, a list of kinds. A kind `k` passes an entry `e` of the list when `k` equals `e` or starts with `e` followed by `.` (LSP 3.17), so `source.fixAll.canoa` passes `source`, `source.fixAll` and `source.fixAll.canoa`, and `quickfix` passes `quickfix`. With no `only`, every kind passes. VS Code sends `only: ["source.fixAll.canoa"]` for the `codeActionsOnSave` of section 6.2.
 
 1. **Quick fixes**, when the kind `quickfix` passes. `canoa_ide::code_actions(s, file, span)` with the span of the range of the request gives the fixes of the tier-1 diagnostics whose primary span meets the range (two spans `[a, b)` and `[c, d)` meet when `a <= d` and `c <= b`), and the server adds the fixes of the diagnostics of the current tier-2 result of the file (section 2.6, rule 5) whose span meets it. Each fix is one action: `title` is the title of the fix, `kind` is `quickfix`, `diagnostics` is the one diagnostic of the fix, `isPreferred` is true for a safe fix, and `edit` is a `WorkspaceEdit` with `changes` for each file of its edits. Every fix is offered, safe or not (`../language/diagnostics.md`, section 4.1, rule 7). The fixes of the rows of SYN14 are among them.
+   **A missing name.** A diagnostic that says that a name, a type, a member, a variant or a field does not exist gets fixes from the completion list at its place (section 3.3): "Import `x` from "./a"" for each module that exports exactly this name, else "Change to `x`" for at most three names that are near it: the same letters in another case, or at most two letters added, dropped, changed or swapped. `isPreferred` is true when there is only one. They are not safe fixes, so "fix all" never applies them. (CD-editors-68)
 2. **Fix all**, when the kind `source.fixAll.canoa` passes. The server adds the action `source.fixAll.canoa` with the title "Apply all safe fixes" when the tier-1 diagnostics of the file have at least one safe fix. Its `edit` comes from the rounds of `../language/typescript-forms.md`, section 2.7, steps 2 to 6, on this one file, in memory: the server makes a copy of the workspace with `Workspace::fork`, applies the edits of each round to the text of the file with `set_text` on the copy, and takes a snapshot of the copy for the next round. A fix with an edit in another file is skipped. At the end it drops the copy and answers one `TextEdit` from the first text to the last, made as in section 3.8, rule 2. The workspace of the server never changes. (CD-editors-24)
 3. A loose file has no code actions.
 
@@ -479,6 +488,26 @@ The hints have no setting in Canoa: the editor turns them on and off.
 ### 3.13 Features after 0.1 [next]
 
 Pushed diagnostics for clients without pull (section 2.6), and completion of the names of a foreign module in import braces (section 3.3, row 3).
+
+### 3.14 Go to type definition
+
+`textDocument/typeDefinition` answers the places of the declarations that the type of the name at the position names. An optional, an array, a map and the other types of the prelude give the types inside them, and a function gives those of its result: for `users: Map<string, User>` the place is `User`. A type name gives its own declaration. A type with no declaration in the project, such as `int`, gives the empty list. (CD-editors-69)
+
+### 3.15 Folding and selection
+
+Both read the tree only, so they work in a file with an error and in a loose file. (CD-editors-70)
+
+`textDocument/foldingRange` folds what is between two brackets on different lines, up to the line before the closing bracket; raw text of several lines; a list of imports (kind `imports`); a comment of several lines and a run of `//` lines (kind `comment`); and what is between `// #region` and `// #endregion` (kind `region`).
+
+`textDocument/selectionRange` answers for each position the word, then each larger node of the tree that holds it, up to the file.
+
+### 3.16 Symbols of the project
+
+`workspace/symbol` answers the symbols of section 3.7 of every file of every root package whose name has the letters of the query in their order, in any case; the empty query gives all. Names that start with the query come first, then the order is by name and by path, and a root package gives at most 1,000, or all when the query starts with `test "`. `containerName` is the module, or the declaration that holds the symbol. The name of a test is `test "<name>"`. (CD-editors-71)
+
+### 3.17 Files that move
+
+`workspace/willRenameFiles` answers a `WorkspaceEdit` that keeps every import: the relative imports and re-exports of a file that moves, and each import that names it, in every root package that holds one of the two files, also through the name of a package. A folder moves all files below it. A specifier that was written with its extension keeps it, and a specifier whose meaning does not change is not touched. An import of a native file by its relative path (`ts:./x`, `../language/interop.md`, section 5.1) follows both the module and the native file. A module that moves into another package gets no edits, because its package has to declare the dependency. The edits use the old URIs, because the client applies them before the move. (CD-editors-72)
 
 ## 4. The TypeScript engine [0.1, step M7]
 
@@ -761,6 +790,7 @@ The extension is a thin client: the TextMate grammar `source.canoa`, snippets, t
 | `editors/vscode/syntaxes/canoa.tmLanguage.json` | the TextMate grammar (section 6.5); its keyword and operator lists are generated (section 9) |
 | `editors/vscode/snippets/canoa.json` | the snippets (section 6.7) |
 | `editors/vscode/schemas/canoa.schema.json` | the JSON schema of `canoa.json` (section 6.8) |
+| `editors/vscode/features.cjs`, `project.cjs` | the commands, the tasks and the Test Explorer (section 6.11) |
 | `editors/vscode/test/grammar.test.mjs` and `editors/vscode/test/fixtures/` | the grammar tests (section 6.9) |
 | `editors/vscode/test/extension/` and `editors/vscode/.vscode-test.mjs` | the extension tests (section 6.9) |
 | `editors/vscode/images/icon.png` | the icon, a PNG of 256 by 256 pixels (`vsce` refuses SVG) |
@@ -973,7 +1003,8 @@ In this file `raw.cn`, the first raw text has the canonical shape and gets `meta
   "onEnterRules": [
     { "beforeText": "^\\s*/\\*\\*(?!/)([^\\*]|\\*(?!/))*$", "afterText": "^\\s*\\*/$", "action": { "indent": "indentOutdent", "appendText": " * " } },
     { "beforeText": "^\\s*/\\*\\*(?!/)([^\\*]|\\*(?!/))*$", "action": { "indent": "none", "appendText": " * " } },
-    { "beforeText": "^(\\t|[ ])*[ ]\\*([ ]([^\\*]|\\*(?!/))*)?$", "action": { "indent": "none", "appendText": "* " } }
+    { "beforeText": "^(\\t|[ ])*[ ]\\*([ ]([^\\*]|\\*(?!/))*)?$", "action": { "indent": "none", "appendText": "* " } },
+    { "beforeText": "^(\\t|[ ])*[ ]\\*/\\s*$", "action": { "indent": "none", "removeText": 1 } }
   ]
 }
 ```
@@ -992,6 +1023,8 @@ The indentation is the format of `../language/grammar.md`, section 10.1: two spa
 | `enum` | enum | `enum ${1:Name} { ${2:First}, ${3:Second} }` |
 | `impl` | impl block | `impl ${1:Name} {` / `  fn ${2:name}(self): ${3:int} {` / `    $0` / `  }` / `}` |
 | `test` | test | `test "${1:name}" {` / `  $0` / `}` |
+| `main` | where the program starts | `export fn main() {` / `  $0` / `}` |
+| `if` | condition | `if (${1:condition}) {` / `  $0` / `}` |
 | `match` | match | `match (${1:value}) {` / `  ${2:.First} => ${3:0},` / `  $0` / `}` |
 | `for` | loop over a list | `for (const ${1:item} of ${2:items}) {` / `  $0` / `}` |
 | `import` | named import | `import { $2 } from "${1:./module}"` |
@@ -1021,6 +1054,17 @@ A test of `canoa_project` reads `editors/vscode/schemas/canoa.schema.json` and c
 3. **The version.** The extension has the version of the release of `canoa` that it comes with, `major.minor.patch`. The Marketplace takes no pre-release tag in a version, so a pre-release of `canoa` makes no release of the extension. (CD-editors-40)
 4. **Publishing** runs in the release workflow of GitHub Actions, with `permissions: { contents: read, id-token: write }`, from M4 on: `npx @vscode/vsce publish --oidc --skip-duplicate --packagePath dist/canoa.vsix` to the Visual Studio Marketplace, and `npx ovsx publish --trusted-publishing --skip-duplicate --packagePath dist/canoa.vsix` to Open VSX, under the publisher and namespace `canoalang`. Both use trusted publishing; no token is stored.
 
+### 6.11 Commands, tasks and tests
+
+`features.cjs` adds what the protocol has no request for. Everything runs the binary of section 6.3, and only in a trusted workspace. (CD-editors-73)
+
+1. **The project** of a command is the folder of the `canoa.json` that owns the active file, else the only one of the workspace, else the one that the person picks.
+2. **Commands**: `canoa.run`, `canoa.test`, `canoa.check` and `canoa.build` save all files and run the command as a task in the terminal. `canoa.showOutput` shows the output channel. A file with an `export fn main` has the code lens "Run" above it and the button in the title of the editor. The setting `canoa.target` names the target of `run` and `test`; the default is the first target of `canoa.json`.
+3. **Tasks** of the type `canoa` for `check`, `build`, `test`, `run`, `watch` and `fmt` of each project. The problem matcher `$canoa` reads the human form of the diagnostics. The tasks of the extension do not use it, because the server already reports them; it is for the tasks of a person. The paths of `canoa` start at the folder of `canoa.json`, so a task for a project in a subfolder gives its own `fileLocation`.
+4. **The Test Explorer** holds a file for each module with tests and an item for each test, from `workspace/symbol` (section 3.16). A run calls `canoa test --message-format json` one time for each project, for one target ("Run") or for all ("Run on every target"), and gives each item its result, its output and the line of its failure. A run of some tests saves the files, reads the lines of the tests again, and passes `<file>:<line>` for each test, or `<file>` when it has all tests of a file (`cli-and-projects.md`, section 4.8). A test that an edit removed, or that the target does not have, is skipped. With an error in the project no test runs, and each wanted item has the error as its message.
+5. **The status item** of a Canoa file shows the version of the server, or why it stopped, with "Restart".
+6. **Activation** also comes from a `canoa.json` in the workspace (`workspaceContains`), so that the tests and the diagnostics of the project are there before a Canoa file opens. This changes section 6.2, rule 3.
+
 ## 7. The Zed extension
 
 The Zed extension comes at M6, after the syntax is frozen (TOOL8, ROAD). It is Rust compiled to WebAssembly, with its own Cargo workspace (TOOL8). Zed builds it with `cargo build --target wasm32-wasip2` inside its folder.
@@ -1040,6 +1084,10 @@ The Zed extension comes at M6, after the syntax is frozen (TOOL8, ROAD). It is R
 | `editors/zed/languages/canoa/outline.scm` | the outline |
 | `editors/zed/languages/canoa/injections.scm` | the languages of raw text and attribute text |
 | `editors/zed/languages/canoa/overrides.scm` | the scopes `string` and `comment` that `not_in` of the brackets names (section 7.4) |
+| `editors/zed/languages/canoa/textobjects.scm` | the text objects of Vim mode |
+| `editors/zed/languages/canoa/runnables.scm` | the run buttons |
+| `editors/zed/languages/canoa/tasks.json` | the tasks, with the tags of `runnables.scm` |
+| `editors/zed/snippets/canoa.json` | the snippets of section 6.7 |
 | `editors/zed/LICENSE` | the license of the repository; Zed requires it in the folder of the extension |
 | `editors/zed/README.md` | what the extension does and how it finds the binary |
 
@@ -1216,6 +1264,8 @@ brackets = [
 
 Both suffixes map to the one language `Canoa`, whose documents the server gets with the language id `canoa` (section 7.2, rule 4; ID2, ID3, TOOL8). The brackets with `not_in` need the scopes of `overrides.scm` (section 7.5). `tab_size` is the two spaces of the format (`../language/grammar.md`, section 10.1).
 
+The config also has `block_comment` and `documentation_comment`, so that Enter inside `/** */` continues the comment; the pair `/*`, ` */`; the pair `<`, `>` with `close = false`; `autoclose_before = ";:.,=}])>"`; and `completion_query_characters = ["#", "@"]` for `#if` and `@rust`.
+
 References and rename need no entry. Zed shows semantic tokens and inlay hints only when the person sets `semantic_tokens` and `inlay_hints.enabled`, which are off by default, and an extension cannot set them. `editors/README.md` gives the settings. The legend of section 3.11 holds standard names only, so the extension has no `semantic_token_rules.json`.
 
 ### 7.5 The queries
@@ -1338,6 +1388,8 @@ A `const` or a `let` is an item at the top level, in an `impl` and in a branch o
 
 Zed finds the injected language by its name, so the content of a `kotlin` raw text has colors only when a Kotlin extension is installed. `overrides.scm` is in 0.1, because the brackets of section 7.4 need it; the queries `textobjects.scm` and `runnables.scm` are [next]. (CD-editors-43)
 
+**Run buttons and tasks.** `injections.scm` takes the tag of the raw text as the name of the language: Zed finds a language by its name or by a file suffix, so `ts`, `rust`, `swift` and `kotlin` need no table. `runnables.scm` puts `canoa-main` on a top-level `export fn main` and `canoa-test` on each `test`. `tasks.json` runs `canoa run`, `test`, `check`, `build` and `fmt` after a save of all files, in `$ZED_DIRNAME`, because the command looks for `canoa.json` upwards. A task cannot ask the extension for a binary, so each one runs a line of `sh` with the order of section 6.3: `CANOA_BINARY`, then `node_modules/.bin/canoa` in the folder or above it, then `canoa` on `PATH`. Zed joins the arguments of a task without quotes, so the file writes the quotes itself. On Windows this needs an `sh` on `PATH`; without one, tasks with the same tags in `.zed/tasks.json` replace them. The button of a test runs `canoa test $ZED_FILENAME:$ZED_ROW`, so it runs that test alone. (CD-editors-74)
+
 ### 7.6 Release
 
 The extension is published by a pull request to `zed-industries/extensions`. The pull request adds the repository as a submodule over HTTPS, `git submodule add https://github.com/canoalang/canoa.git extensions/canoa`, at a commit of a branch, adds this entry to `extensions.toml`, and runs `pnpm sort-extensions`:
@@ -1354,6 +1406,8 @@ The key and `version` are the `id` and the `version` of `extension.toml` at that
 ## 8. The tree-sitter grammar
 
 The grammar comes at M6, written one time, after the syntax is frozen (TOOL8, R2-011). It is the full grammar: for text with no syntax error it builds the nodes of the parser of `canoa_syntax` (TOOL6), expressions included, with the names and the fields of `../language/grammar.md`, section 8.4. Text with a syntax error can parse with an `ERROR` node or a `MISSING` node of tree-sitter (TOOL8).
+
+**The structural grammar.** Until the full grammar comes, the repository ships a structural one. It has the names of this section for declarations (`fn_decl`, `type_decl`, `enum_decl`, `impl_decl`, `test_decl`, `const_decl`, `let_decl`, `if_directive`, with the field `name`), for raw text and for attribute text. Everything else is a flat list of tokens and brackets. Every part of a declaration after its first word is optional, and line ends have no meaning, so unfinished code keeps the declarations around it. `const_decl` and `let_decl` stand only at the top level, in an `impl` and in a branch of an `#if` there. The scanner reads `type` as a keyword only before a name on its line, and `test` only before a string on its line. A string with no end stops at the end of its line. (CD-editors-75)
 
 ### 8.1 The files
 
@@ -1485,6 +1539,7 @@ The same job runs `tree-sitter test` (section 8.4) and the grammar tests of VS C
 | The process, the loop, sync, snapshots, cancelled requests and later changes, the two tiers, positions, capabilities (section 2) | [0.1] | M4 |
 | The first set of features (sections 3.1 to 3.9) | [0.1] | M4 |
 | The second set of features: references, rename, semantic tokens, inlay hints (sections 3.10 to 3.12) | [0.1] | after M4 |
+| The features of a whole project and of navigation (sections 3.14 to 3.17) | [0.1] | after M4 |
 | The scenes in memory and the session of the gate of M4 (section 5) | [0.1] | M4 |
 | The VS Code extension (section 6) | [0.1] | M4 |
 | The tree-sitter grammar and the generated lists of `grammar.js` and `highlights.scm` (sections 8 and 9) | [0.1] | M6 |
@@ -1493,7 +1548,6 @@ The same job runs `tree-sitter test` (section 8.4) and the grammar tests of VS C
 | The TypeScript engine when lab L4 fails or M7 is not done at the release (section 4.1, rule 3) | [next] | |
 | Pushed diagnostics for clients without pull (section 2.6) | [next] | |
 | Completion of the names of a foreign module in import braces (section 3.3, row 3) | [next] | |
-| The Zed queries `textobjects.scm` and `runnables.scm` (section 7.5) | [next] | |
 | Bindings of the tree-sitter grammar for other programs, and a WebAssembly build of it for the site (section 8.1) | [later] | |
 
 ## 12. Chapter decisions and problems
@@ -1544,7 +1598,7 @@ The same job runs `tree-sitter test` (section 8.4) and the grammar tests of VS C
 | CD-editors-40 | The extensions take the version of the release of `canoa`; a pre-release makes no release of them. | 6.10 |
 | CD-editors-41 | The Zed extension declares one capability, `process:exec` of any command with the one argument `--exe-path`, and downloads no file; when the run is refused, it starts the file on `PATH` as it is. | 7.2 |
 | CD-editors-42 | The lookup of the binary in Zed: `CANOA_BINARY`; the platform package at four places under the root of the worktree, with the message of `cli-and-projects.md`, section 9 and the words "or set CANOA_BINARY" when `node_modules/canoa` is there without it; `PATH`, through `canoa --exe-path`. | 7.3 |
-| CD-editors-43 | The injections of Zed name the languages `typescript`, `rust`, `swift`, `kotlin`; `overrides.scm` is in 0.1; `textobjects.scm` and `runnables.scm` are [next]. | 7.5 |
+| CD-editors-43 | The injections of Zed take the tag of the raw text as the name of the language; `overrides.scm`, `textobjects.scm`, `runnables.scm` and `tasks.json` are in 0.1. | 7.5 |
 | CD-editors-44 | The tree-sitter folder has no bindings in 0.1. | 8.1 |
 | CD-editors-45 | The rules of `grammar.js`: names, children, fields (with the Words that carry `name`), statement ends, words as names, precedence, `>`, the one conflict, no rule for errors. | 8.2 |
 | CD-editors-46 | The algorithm of the external scanner. | 8.3 |
@@ -1567,6 +1621,16 @@ The same job runs `tree-sitter test` (section 8.4) and the grammar tests of VS C
 | CD-editors-63 | Completion at a place with no name yet reads a copy of the text with a temporary name there. | 3.3 |
 | CD-editors-64 | The items whose value fits the expected type come first; no name that the file has is left out for its type. | 3.3 |
 | CD-editors-65 | Completion offers the names that other modules export, and the `std` name spaces, and adds their import; at most 100, chosen by the word and the expected type. | 3.3 |
+| CD-editors-66 | The packages inside a workspace folder have a workspace from the first question about a whole project; at most 32, the nearest first. | 2.2 |
+| CD-editors-67 | `workspace/diagnostic` reports every file with a diagnostic, also one that is not open, from the workspace of its owner. | 3.2 |
+| CD-editors-68 | A name that does not exist has the quick fixes of its import, else of at most three near names; none is a safe fix. | 3.9 |
+| CD-editors-69 | Go to type definition gives the declarations inside optionals, collections and results. | 3.14 |
+| CD-editors-70 | Folding and selection read the tree only. | 3.15 |
+| CD-editors-71 | Symbols of the project match the letters of the query in their order; at most 1,000 for each root package. | 3.16 |
+| CD-editors-72 | A file or a folder that moves keeps every import, in every root package. | 3.17 |
+| CD-editors-73 | The VS Code extension has commands, tasks, a code lens on `main`, a Test Explorer that reads `canoa test --message-format json`, and a status item; a `canoa.json` in the workspace activates it. | 6.11 |
+| CD-editors-74 | The tasks of Zed run in `$ZED_DIRNAME` through `sh`, with the compiler of the project before the one on `PATH`, and a test button runs one test; `.zed/tasks.json` with the same tag replaces them. | 7.5 |
+| CD-editors-75 | A structural grammar ships before the full one and uses its names where it has the same node. | 8 |
 
 ### 12.2 Problems in the decisions and the foundation chapters
 

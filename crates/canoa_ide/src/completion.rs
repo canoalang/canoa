@@ -391,7 +391,8 @@ pub fn completion(snapshot: &Snapshot, built: &Built, file: &FileResult, at: u32
         list.items.sort_by_key(other);
     }
     // The heads come from the repaired text.
-    list.items.retain(|item| item.label != MISSING);
+    // After `_` the name of `repair` is longer.
+    list.items.retain(|item| !item.label.contains(MISSING));
     for text in (list.items.iter_mut()).flat_map(|item| [&mut item.detail, &mut item.ty]) {
         if let Some(text) = text.as_mut().filter(|text| text.contains(MISSING)) {
             *text = text.replace(MISSING, "").trim_end().into();
@@ -768,10 +769,7 @@ fn not_imported(
         if list.typed.is_empty() {
             return !values || fit(item);
         }
-        let mut letters = item.label.chars().flat_map(char::to_lowercase);
-        typed
-            .chars()
-            .all(|typed| letters.any(|letter| letter == typed))
+        crate::matches_word(&item.label, &typed)
     });
     found.sort_by_cached_key(|item| {
         let start = item.label.to_lowercase().starts_with(&typed);
@@ -890,25 +888,11 @@ fn specifier(ctx: &Ctx, target: FileId) -> Option<String> {
         return None;
     }
     let source = snapshot.package_index(file);
-    let folder: Vec<_> = (snapshot.path(file).rsplit_once('/'))
-        .map_or("", |(folder, _)| folder)
-        .split('/')
-        .filter(|part| !part.is_empty())
-        .collect();
     let path = snapshot.path(target);
     let path = (path.strip_suffix(".cn")).or_else(|| path.strip_suffix(".canoa"))?;
     let package = snapshot.package_index(target);
     if package == source {
-        let to: Vec<_> = path.split('/').collect();
-        let common = folder.iter().zip(&to).take_while(|(a, b)| a == b).count();
-        let mut parts = vec![".."; folder.len() - common];
-        parts.extend_from_slice(&to[common..]);
-        let relative = parts.join("/");
-        return Some(if relative.starts_with('.') {
-            relative
-        } else {
-            format!("./{relative}")
-        });
+        return Some(crate::moves::relative_module(snapshot.path(file), path));
     }
     let project = snapshot.project();
     let (from, to) = (source?, package?);

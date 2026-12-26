@@ -1,4 +1,5 @@
-(braces "{" @open "}" @close)
-(brackets "[" @open "]" @close)
-(parens "(" @open ")" @close)
+("{" @open "}" @close)
+("[" @open "]" @close)
+("(" @open ")" @close)
+(type_params "<" @open ">" @close)
 (interpolation "${" @open "}" @close)

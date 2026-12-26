@@ -61,6 +61,9 @@ def scenario(editor, binary, extension, npm, session=False):
             text = log.read_text(encoding='utf-8', errors='replace') if log.exists() else ''
             if 'Failed to start language server "canoa"' in text or 'Failed to load extension: canoa' in text:
                 raise RuntimeError(f'Zed rejected the adapter; inspect {log}')
+            # Zed only logs a bad query: it drops the language, or ignores the capture that it does not know.
+            if 'failed to load language Canoa' in text or re.search(r'in Canoa \w+ TreeSitter query', text):
+                raise RuntimeError(f'Zed rejected a query of the language; inspect {log}')
             if session:
                 sent = (root / 'in.log').read_text(encoding='utf-8') if (root / 'in.log').exists() else ''
                 answers = (root / 'out.log').read_text(encoding='utf-8') if (root / 'out.log').exists() else ''

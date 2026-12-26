@@ -249,7 +249,7 @@ fn print_cases(
             }
             let tests = if testing {
                 let system = canoa_host::system_platform();
-                let plan = snapshot.test_plan(target, system, options.debug);
+                let plan = snapshot.test_plan(target, system, options.debug, &[]);
                 plan.map_err(|error| format!("no test plan: {error:?}"))?
                     .tests
             } else {

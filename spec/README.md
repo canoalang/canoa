@@ -115,11 +115,11 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | [targets/kotlin.md](targets/kotlin.md#17-index-of-the-chapter-decisions) | `CD-kotlin-n` | 44 |
 | [toolchain/architecture.md](toolchain/architecture.md#21-index-of-the-chapter-decisions) | `CD-architecture-n` | 69 |
 | [toolchain/ir.md](toolchain/ir.md#15-index-of-the-chapter-decisions) | `CD-ir-n` | 56 |
-| [toolchain/cli-and-projects.md](toolchain/cli-and-projects.md#17-chapter-decisions) | `CD-cli-n` | 53 |
-| [toolchain/editors-and-lsp.md](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems) | `CD-editors-n` | 65 |
+| [toolchain/cli-and-projects.md](toolchain/cli-and-projects.md#17-chapter-decisions) | `CD-cli-n` | 54 |
+| [toolchain/editors-and-lsp.md](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems) | `CD-editors-n` | 75 |
 | [toolchain/npm-and-vite.md](toolchain/npm-and-vite.md#14-chapter-decisions) | `CD-npm-n` | 48 |
 | [toolchain/testing.md](toolchain/testing.md#16-chapter-decisions) | `CD-testing-n` | 58 |
-| Total | | 1006 |
+| Total | | 1017 |
 
 ### language/tour.md
 
@@ -1017,7 +1017,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 ### toolchain/cli-and-projects.md
 
-53 chapter decisions, `CD-cli-n`. Full rules: [toolchain/cli-and-projects.md, "17. Chapter decisions"](toolchain/cli-and-projects.md#17-chapter-decisions).
+54 chapter decisions, `CD-cli-n`. Full rules: [toolchain/cli-and-projects.md, "17. Chapter decisions"](toolchain/cli-and-projects.md#17-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -1074,10 +1074,11 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-cli-54 | 13 | `hosts/swiftpm` commits its generated folder, and CI checks that `canoa build` changes nothing in it |
 | CD-cli-55 | 5.10 | The client gives the workspace the source folders that `find_sources` did not find (`Workspace::set_missing_folders`). The list starts empty, so a client that reads no folder gets no `source-folder-missing` |
 | CD-cli-56 | 3.5 | A command whose standard output fails, for a reason other than a closed pipe, says so on standard error and exits with 2 |
+| CD-cli-57 | 4.8 | `canoa test <file>[:<line>]...` runs the tests of files or the test at a line, and builds only the modules that they need |
 
 ### toolchain/editors-and-lsp.md
 
-65 chapter decisions, `CD-editors-n`. Full rules: [toolchain/editors-and-lsp.md, "12. Chapter decisions and problems"](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems).
+75 chapter decisions, `CD-editors-n`. Full rules: [toolchain/editors-and-lsp.md, "12. Chapter decisions and problems"](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -1123,7 +1124,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-editors-40 | 6.10 | The extensions take the version of the release of `canoa` ... |
 | CD-editors-41 | 7.2 | The Zed extension declares one capability, `process:exec` of any command with the one argument `--exe-path`, and downloads no file; when the run is refused, it starts the file on `PATH` as it is |
 | CD-editors-42 | 7.3 | The lookup of the binary in Zed: `CANOA_BINARY`; the platform package at four places under the root of the worktree, with the message of `cli-and-projects.md`, section 9 and the words "or set CANOA_BINARY" when ... |
-| CD-editors-43 | 7.5 | The injections of Zed name the languages `typescript`, `rust`, `swift`, `kotlin`; `overrides.scm` is in 0.1 ... |
+| CD-editors-43 | 7.5 | The injections of Zed take the tag of the raw text as the name of the language; `overrides.scm`, `textobjects.scm`, `runnables.scm` and `tasks.json` are in 0.1. |
 | CD-editors-44 | 8.1 | The tree-sitter folder has no bindings in 0.1 |
 | CD-editors-45 | 8.2 | The rules of `grammar.js`: names, children, fields (with the Words that carry `name`), statement ends, words as names, precedence, `>`, the one conflict, no rule for errors |
 | CD-editors-46 | 8.3 | The algorithm of the external scanner |
@@ -1146,6 +1147,16 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-editors-63 | 3.3 | Completion at a place with no name yet reads a copy of the text with a temporary name there |
 | CD-editors-64 | 3.3 | The items whose value fits the expected type come first; no name that the file has is left out for its type |
 | CD-editors-65 | 3.3 | Completion offers the names that other modules export, and the `std` name spaces, and adds their import ... |
+| CD-editors-66 | 2.2 | The packages inside a workspace folder have a workspace from the first question about a whole project; at most 32, the nearest first. |
+| CD-editors-67 | 3.2 | `workspace/diagnostic` reports every file with a diagnostic, also one that is not open, from the workspace of its owner. |
+| CD-editors-68 | 3.9 | A name that does not exist has the quick fixes of its import, else of at most three near names; none is a safe fix. |
+| CD-editors-69 | 3.14 | Go to type definition gives the declarations inside optionals, collections and results. |
+| CD-editors-70 | 3.15 | Folding and selection read the tree only. |
+| CD-editors-71 | 3.16 | Symbols of the project match the letters of the query in their order; at most 1,000 for each root package. |
+| CD-editors-72 | 3.17 | A file or a folder that moves keeps every import, in every root package. |
+| CD-editors-73 | 6.11 | The VS Code extension has commands, tasks, a code lens on `main`, a Test Explorer that reads `canoa test --message-format json`, and a status item; a `canoa.json` in the workspace activates it. |
+| CD-editors-74 | 7.5 | The tasks of Zed run in `$ZED_DIRNAME` with `canoa` from `PATH`; `.zed/tasks.json` with the same tag replaces them. |
+| CD-editors-75 | 8 | A structural grammar ships before the full one and uses its names where it has the same node. |
 
 ### toolchain/npm-and-vite.md
 

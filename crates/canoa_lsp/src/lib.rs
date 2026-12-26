@@ -4,6 +4,7 @@ mod engine;
 mod foreign;
 mod jobs;
 mod names;
+mod project;
 mod service;
 mod session;
 pub use service::run as run_service;
@@ -46,6 +47,8 @@ pub struct Server {
     copies: Vec<canoa_project::CopyEntry>,
     stage_b: Option<TierDiagnostics>,
     diagnostic_results: BTreeMap<String, (u64, Value)>,
+    /// What the result ids of this root start with, so that no two roots give the same id.
+    pub(crate) result_prefix: String,
     project_message: Option<String>,
     /// The foreign place of the last request, until the session takes it (section 4.6).
     place: Option<foreign::Place>,
@@ -73,6 +76,7 @@ impl Default for Server {
             copies: Vec::new(),
             stage_b: None,
             diagnostic_results: BTreeMap::new(),
+            result_prefix: String::new(),
             project_message: None,
             place: None,
             exit: None,
@@ -194,7 +198,7 @@ impl Server {
                 == true;
             self.initialized = true;
             self.client = names::Client::new(&p["capabilities"]);
-            let mut capabilities = json!({"positionEncoding":if self.encoding==Encoding::Utf8 {"utf-8"} else {"utf-16"},"textDocumentSync":{"openClose":true,"change":1,"save":{"includeText":false}},"completionProvider":{"triggerCharacters":[".","\""],"resolveProvider":true},"diagnosticProvider":{"identifier":"canoa","interFileDependencies":true,"workspaceDiagnostics":false},"signatureHelpProvider":{"triggerCharacters":["(",","],"retriggerCharacters":[")"]},"documentSymbolProvider":true,"codeActionProvider":{"codeActionKinds":["quickfix","source.fixAll.canoa"]},"hoverProvider":true,"definitionProvider":true,"documentFormattingProvider":true});
+            let mut capabilities = json!({"positionEncoding":if self.encoding==Encoding::Utf8 {"utf-8"} else {"utf-16"},"textDocumentSync":{"openClose":true,"change":1,"save":{"includeText":false}},"completionProvider":{"triggerCharacters":[".","\""],"resolveProvider":true},"diagnosticProvider":{"identifier":"canoa","interFileDependencies":true,"workspaceDiagnostics":true},"signatureHelpProvider":{"triggerCharacters":["(",","],"retriggerCharacters":[")"]},"documentSymbolProvider":true,"codeActionProvider":{"codeActionKinds":["quickfix","source.fixAll.canoa"]},"hoverProvider":true,"definitionProvider":true,"documentFormattingProvider":true});
             self.client.provide(&mut capabilities);
             return vec![response(
                 json!({"capabilities":capabilities,"serverInfo":{"name":"canoa","version":env!("CARGO_PKG_VERSION")}}),
@@ -362,6 +366,9 @@ impl Server {
                 | "textDocument/rename"
                 | "textDocument/semanticTokens/full"
                 | "textDocument/inlayHint"
+                | "textDocument/typeDefinition"
+                | "textDocument/foldingRange"
+                | "textDocument/selectionRange"
         ) {
             return if id.is_some() {
                 vec![error(-32601, "Method not found")]
@@ -383,21 +390,8 @@ impl Server {
         let text = snapshot.text(file);
         if method == "textDocument/diagnostic" {
             let built = build(&snapshot);
-            let items = self.file_diagnostics(&snapshot, &built, file);
-            let state = self
-                .diagnostic_results
-                .entry(path.clone())
-                .or_insert((0, Value::Null));
-            if state.1 != items {
-                state.0 += 1;
-                state.1 = items.clone();
-            }
-            let result_id = state.0.to_string();
-            return vec![response(if p["previousResultId"] == result_id {
-                json!({"kind":"unchanged","resultId":result_id})
-            } else {
-                json!({"kind":"full","resultId":result_id,"items":items})
-            })];
+            let report = self.diagnostic_report(&snapshot, &built, file, &p["previousResultId"]);
+            return vec![response(report)];
         }
         if method == "textDocument/codeAction" {
             return vec![response(self.code_actions(&path, file, p))];
@@ -426,6 +420,45 @@ impl Server {
                     })
                     .unwrap_or_else(|| json!([])),
             )];
+        }
+        if method == "textDocument/foldingRange" {
+            let folds = (snapshot.parse(file)).map(|parse| canoa_ide::folds(&parse, &text));
+            let folds = folds.unwrap_or_default().into_iter().map(|fold| {
+                let mut value = json!({"startLine":fold.first,"endLine":fold.last});
+                if let Some(kind) = fold.kind {
+                    value["kind"] = json!(match kind {
+                        canoa_ide::FoldKind::Comment => "comment",
+                        canoa_ide::FoldKind::Imports => "imports",
+                        canoa_ide::FoldKind::Region => "region",
+                    });
+                }
+                value
+            });
+            return vec![response(folds.collect())];
+        }
+        if method == "textDocument/selectionRange" {
+            let Some(parse) = snapshot.parse(file) else {
+                return vec![response(Value::Null)];
+            };
+            let mut answer = Vec::new();
+            for position in p["positions"].as_array().into_iter().flatten() {
+                let Some(at) = offset(&text, position, self.encoding) else {
+                    return vec![error(-32602, "Invalid document position")];
+                };
+                let mut spans = canoa_ide::selections(&parse, at);
+                if spans.is_empty() {
+                    spans.push(Span::new(at, at));
+                }
+                let outer = spans.into_iter().rev().fold(Value::Null, |outer, span| {
+                    let mut value = json!({"range":range(&text,span,self.encoding)});
+                    if !outer.is_null() {
+                        value["parent"] = outer;
+                    }
+                    value
+                });
+                answer.push(outer);
+            }
+            return vec![response(json!(answer))];
         }
         if matches!(
             method,
@@ -539,8 +572,13 @@ impl Server {
                 json!({"signatures":[signature],"activeSignature":0,"activeParameter":help.active})
             }).unwrap_or(Value::Null),
             "textDocument/hover" => canoa_ide::hover(&snapshot, &built, result, offset).map(|hover|json!({"contents":{"kind":"markdown","value":hover.markdown},"range":range(&text,hover.span,self.encoding)})).unwrap_or(Value::Null),
-            "textDocument/definition" => {
-                let locations: Vec<_> = canoa_ide::definition(&snapshot, &built, result, offset).into_iter().map(|(file, span)| json!({"uri":self.uri(snapshot.path(file)),"range":range(&snapshot.text(file),span,self.encoding)})).collect();
+            "textDocument/definition" | "textDocument/typeDefinition" => {
+                let found = if method == "textDocument/definition" {
+                    canoa_ide::definition(&snapshot, &built, result, offset)
+                } else {
+                    canoa_ide::type_definition(&snapshot, &built, result, offset)
+                };
+                let locations: Vec<_> = found.into_iter().map(|(file, span)| json!({"uri":self.uri(snapshot.path(file)),"range":range(&snapshot.text(file),span,self.encoding)})).collect();
                 if locations.is_empty() { Value::Null } else { json!(locations) }
             }
             "textDocument/references" => self.references(&snapshot, &built, result, offset, p["context"]["includeDeclaration"] != false),
@@ -705,6 +743,8 @@ fn empty_result(method: &str) -> Value {
         | "textDocument/codeAction"
         | "textDocument/references"
         | "textDocument/documentHighlight"
+        | "textDocument/foldingRange"
+        | "textDocument/selectionRange"
         | "textDocument/inlayHint" => json!([]),
         "textDocument/semanticTokens/full" => json!({"data":[]}),
         "textDocument/diagnostic" => json!({"kind":"full","items":[]}),

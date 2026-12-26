@@ -1,4 +1,3 @@
-(braces) @indent
-(brackets) @indent
-(parens) @indent
-["}" "]" ")"] @end
+(_ "{" "}" @end) @indent
+(_ "[" "]" @end) @indent
+(_ "(" ")" @end) @indent

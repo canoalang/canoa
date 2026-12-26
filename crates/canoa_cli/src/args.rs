@@ -59,6 +59,7 @@ Options of run:
   -- <args>...                    Pass the remaining arguments to the program
 
 Options of test:
+  <file>[:<line>]...              Run the tests of these files, or the test at that line (default: all)
   --target ts|rust|swift|kotlin   Test one target (default: all)
   --debug | --release             Build in debug mode (the default) or release mode
   --ownership on|off              Ownership optimizations (default: on)
@@ -93,6 +94,7 @@ pub(crate) fn help(command: &str) -> String {
         "new" => "<dir> --template <name> [options]",
         "run" => "[options] [-- <args>...]",
         "check" | "fmt" | "fix" => "[options] [<file>...]",
+        "test" => "[options] [<file>[:<line>]...]",
         _ => "[options]",
     };
     let section = |title: &str| {
@@ -118,6 +120,8 @@ pub(crate) enum Command {
     Test {
         target: Option<Target>,
         debug: bool,
+        /// Files, each with an optional `:<line>`.
+        files: Vec<PathBuf>,
     },
     Run {
         target: Option<Target>,
@@ -194,6 +198,7 @@ pub(crate) fn parse(args: Vec<OsString>) -> Result<Option<Args>, lexopt::Error> 
         Some("test") => Command::Test {
             target: None,
             debug: true,
+            files: Vec::new(),
         },
         Some("run") => Command::Run {
             target: None,
@@ -374,7 +379,10 @@ pub(crate) fn parse(args: Vec<OsString>) -> Result<Option<Args>, lexopt::Error> 
                 }
             }
             Value(value) => {
-                if let Command::Fix { files } | Command::Format { files, .. } = &mut command {
+                if let Command::Fix { files }
+                | Command::Format { files, .. }
+                | Command::Test { files, .. } = &mut command
+                {
                     files.push(value.into());
                 } else if command == Command::Check {
                     check_files.push(value.into());
@@ -768,7 +776,8 @@ mod test_command_tests {
             args.command,
             Command::Test {
                 target: Some(Target::Swift),
-                debug: false
+                debug: false,
+                files: Vec::new(),
             }
         );
         assert!(!args.ownership);
@@ -778,15 +787,14 @@ mod test_command_tests {
             parse(arguments(&["test"])).unwrap().unwrap().command,
             Command::Test {
                 target: None,
-                debug: true
+                debug: true,
+                files: Vec::new(),
             }
         );
     }
     #[test]
     fn tests_reject_program_arguments_and_unrelated_flags() {
         for words in [
-            vec!["test", "argument"],
-            vec!["test", "--", "argument"],
             vec!["test", "--out-dir", "out"],
             vec!["test", "--compile"],
             vec!["test", "--debug", "--release"],

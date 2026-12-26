@@ -18,6 +18,13 @@ def run(binary, code):
         (root / 'src/main.cn').write_text(
             'import { User, greet, identity, greeting, wrap, wrapEvent, wrapResult } from "./api"; fn extract(value: Result<User, string>): Result<User, string> { const unwrapped = try value; print(unwrapped.name); return .Ok(unwrapped) }; export fn main() { '
             'const user: User = { name: "A", age: 1 }; print(user.name); print(greet(user, "!")); const copied = identity(user); print(copied.name); print(identity(user).name); const boxed = wrap(user); print(boxed.value.name); const event = wrapEvent(user); if (event is .Value) { print(event.value.name) }; const result = wrapResult(user); if (result is .Ok) { print(result.value.name) }; print(greeting("Ada")) }\n', encoding='utf-8')
+        # A second project of the folder, for the features that see a whole project.
+        (root / 'second/src').mkdir(parents=True)
+        (root / 'second/canoa.json').write_text('{"src":"src","targets":{"ts":{"platform":"node"}}}', encoding='utf-8')
+        (root / 'second/src/main.cn').write_text('export fn main() {}\n', encoding='utf-8')
+        (root / 'second/src/shapes.cn').write_text('export type Shape = { side: int }\n', encoding='utf-8')
+        (root / 'second/src/uses.cn').write_text('export fn area(shape: Shape): int {\n  return shape.side * shape.side\n}\n', encoding='utf-8')
+        (root / 'second/src/checks.cn').write_text('test "adds" { print("from the test") }\n\ntest "fails" {\n  const sum = 1 + 1\n  assert(sum == 3, "wrong sum")\n}\n', encoding='utf-8')
         command = [code, '--wait', '--new-window', '--disable-gpu', '--no-sandbox',
                    '--disable-workspace-trust', '--disable-extensions',
                    '--user-data-dir', str(root / 'user-data'),
@@ -30,8 +37,8 @@ def run(binary, code):
             command = [xvfb, '-a', *command]
         result = subprocess.run(command, env=dict(os.environ, CANOA_TEST_BINARY=str(binary.resolve()),
                                              CANOA_TEST_RESULT=str(root / 'host-result')),
-                                capture_output=True, text=True, timeout=90)
-        expected = 'Canoa extension host: imported types, generic inference, native hover, unsaved completion, references, rename, semantic tokens, inlay hints, restart, formatting and diagnostics passed'
+                                capture_output=True, text=True, timeout=180)
+        expected = 'Canoa extension host: imported types, generic inference, native hover, unsaved completion, references, rename, semantic tokens, inlay hints, restart, formatting, diagnostics, project features, tasks and Test Explorer passed'
         passed = (root / 'host-result').is_file() and (root / 'host-result').read_text() == 'passed'
         if result.returncode != 0 or not passed:
             raise SystemExit(f'VS Code host checks failed ({result.returncode}):\n'

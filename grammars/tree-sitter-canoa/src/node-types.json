@@ -1,18 +1,18 @@
 [
   {
-    "type": "attribute_parens",
+    "type": "attribute_text",
     "named": true,
     "fields": {},
     "children": {
       "multiple": true,
-      "required": false,
+      "required": true,
       "types": [
         {
-          "type": "attribute_parens",
+          "type": "attribute_content",
           "named": true
         },
         {
-          "type": "attribute_text",
+          "type": "attribute_tag",
           "named": true
         }
       ]
@@ -36,6 +36,10 @@
           "named": true
         },
         {
+          "type": "attribute_text",
+          "named": true
+        },
+        {
           "type": "boolean",
           "named": true
         },
@@ -52,7 +56,23 @@
           "named": true
         },
         {
+          "type": "const_decl",
+          "named": true
+        },
+        {
           "type": "delimiter",
+          "named": true
+        },
+        {
+          "type": "dot",
+          "named": true
+        },
+        {
+          "type": "enum_decl",
+          "named": true
+        },
+        {
+          "type": "fn_decl",
           "named": true
         },
         {
@@ -60,7 +80,23 @@
           "named": true
         },
         {
+          "type": "if_directive",
+          "named": true
+        },
+        {
+          "type": "impl_decl",
+          "named": true
+        },
+        {
           "type": "keyword",
+          "named": true
+        },
+        {
+          "type": "let_decl",
+          "named": true
+        },
+        {
+          "type": "modifier",
           "named": true
         },
         {
@@ -80,6 +116,10 @@
           "named": true
         },
         {
+          "type": "property",
+          "named": true
+        },
+        {
           "type": "raw_text",
           "named": true
         },
@@ -88,11 +128,15 @@
           "named": true
         },
         {
-          "type": "target_attribute",
+          "type": "template",
           "named": true
         },
         {
-          "type": "template",
+          "type": "test_decl",
+          "named": true
+        },
+        {
+          "type": "type_decl",
           "named": true
         }
       ]
@@ -111,6 +155,10 @@
           "named": true
         },
         {
+          "type": "attribute_text",
+          "named": true
+        },
+        {
           "type": "boolean",
           "named": true
         },
@@ -131,11 +179,31 @@
           "named": true
         },
         {
+          "type": "dot",
+          "named": true
+        },
+        {
+          "type": "enum_decl",
+          "named": true
+        },
+        {
+          "type": "fn_decl",
+          "named": true
+        },
+        {
           "type": "identifier",
           "named": true
         },
         {
+          "type": "impl_decl",
+          "named": true
+        },
+        {
           "type": "keyword",
+          "named": true
+        },
+        {
+          "type": "modifier",
           "named": true
         },
         {
@@ -155,6 +223,10 @@
           "named": true
         },
         {
+          "type": "property",
+          "named": true
+        },
+        {
           "type": "raw_text",
           "named": true
         },
@@ -163,11 +235,15 @@
           "named": true
         },
         {
-          "type": "target_attribute",
+          "type": "template",
           "named": true
         },
         {
-          "type": "template",
+          "type": "test_decl",
+          "named": true
+        },
+        {
+          "type": "type_decl",
           "named": true
         }
       ]
@@ -189,9 +265,342 @@
     }
   },
   {
+    "type": "const_decl",
+    "named": true,
+    "fields": {
+      "name": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "braces",
+            "named": true
+          },
+          {
+            "type": "brackets",
+            "named": true
+          },
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "boolean",
+          "named": true
+        },
+        {
+          "type": "braces",
+          "named": true
+        },
+        {
+          "type": "brackets",
+          "named": true
+        },
+        {
+          "type": "character",
+          "named": true
+        },
+        {
+          "type": "delimiter",
+          "named": true
+        },
+        {
+          "type": "dot",
+          "named": true
+        },
+        {
+          "type": "identifier",
+          "named": true
+        },
+        {
+          "type": "keyword",
+          "named": true
+        },
+        {
+          "type": "modifier",
+          "named": true
+        },
+        {
+          "type": "null",
+          "named": true
+        },
+        {
+          "type": "number",
+          "named": true
+        },
+        {
+          "type": "operator",
+          "named": true
+        },
+        {
+          "type": "parens",
+          "named": true
+        },
+        {
+          "type": "property",
+          "named": true
+        },
+        {
+          "type": "string",
+          "named": true
+        },
+        {
+          "type": "template",
+          "named": true
+        },
+        {
+          "type": "type_params",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "delimiter",
     "named": true,
     "fields": {}
+  },
+  {
+    "type": "dot",
+    "named": true,
+    "fields": {}
+  },
+  {
+    "type": "enum_decl",
+    "named": true,
+    "fields": {
+      "body": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "braces",
+            "named": true
+          }
+        ]
+      },
+      "name": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "boolean",
+          "named": true
+        },
+        {
+          "type": "braces",
+          "named": true
+        },
+        {
+          "type": "brackets",
+          "named": true
+        },
+        {
+          "type": "dot",
+          "named": true
+        },
+        {
+          "type": "identifier",
+          "named": true
+        },
+        {
+          "type": "modifier",
+          "named": true
+        },
+        {
+          "type": "null",
+          "named": true
+        },
+        {
+          "type": "number",
+          "named": true
+        },
+        {
+          "type": "parens",
+          "named": true
+        },
+        {
+          "type": "property",
+          "named": true
+        },
+        {
+          "type": "string",
+          "named": true
+        },
+        {
+          "type": "type_params",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "fn_decl",
+    "named": true,
+    "fields": {
+      "body": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "braces",
+            "named": true
+          }
+        ]
+      },
+      "name": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "parameters": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "parens",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "boolean",
+          "named": true
+        },
+        {
+          "type": "braces",
+          "named": true
+        },
+        {
+          "type": "brackets",
+          "named": true
+        },
+        {
+          "type": "dot",
+          "named": true
+        },
+        {
+          "type": "identifier",
+          "named": true
+        },
+        {
+          "type": "modifier",
+          "named": true
+        },
+        {
+          "type": "null",
+          "named": true
+        },
+        {
+          "type": "number",
+          "named": true
+        },
+        {
+          "type": "parens",
+          "named": true
+        },
+        {
+          "type": "property",
+          "named": true
+        },
+        {
+          "type": "string",
+          "named": true
+        },
+        {
+          "type": "type_params",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "identifier",
+    "named": true,
+    "fields": {}
+  },
+  {
+    "type": "if_directive",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "braces",
+          "named": true
+        },
+        {
+          "type": "parens",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "impl_decl",
+    "named": true,
+    "fields": {
+      "body": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "braces",
+            "named": true
+          }
+        ]
+      },
+      "name": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": false,
+      "required": false,
+      "types": [
+        {
+          "type": "type_params",
+          "named": true
+        }
+      ]
+    }
   },
   {
     "type": "interpolation",
@@ -203,6 +612,10 @@
       "types": [
         {
           "type": "attribute",
+          "named": true
+        },
+        {
+          "type": "attribute_text",
           "named": true
         },
         {
@@ -226,11 +639,31 @@
           "named": true
         },
         {
+          "type": "dot",
+          "named": true
+        },
+        {
+          "type": "enum_decl",
+          "named": true
+        },
+        {
+          "type": "fn_decl",
+          "named": true
+        },
+        {
           "type": "identifier",
           "named": true
         },
         {
+          "type": "impl_decl",
+          "named": true
+        },
+        {
           "type": "keyword",
+          "named": true
+        },
+        {
+          "type": "modifier",
           "named": true
         },
         {
@@ -250,6 +683,10 @@
           "named": true
         },
         {
+          "type": "property",
+          "named": true
+        },
+        {
           "type": "raw_text",
           "named": true
         },
@@ -258,11 +695,15 @@
           "named": true
         },
         {
-          "type": "target_attribute",
+          "type": "template",
           "named": true
         },
         {
-          "type": "template",
+          "type": "test_decl",
+          "named": true
+        },
+        {
+          "type": "type_decl",
           "named": true
         }
       ]
@@ -270,6 +711,109 @@
   },
   {
     "type": "keyword",
+    "named": true,
+    "fields": {}
+  },
+  {
+    "type": "let_decl",
+    "named": true,
+    "fields": {
+      "name": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "braces",
+            "named": true
+          },
+          {
+            "type": "brackets",
+            "named": true
+          },
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "boolean",
+          "named": true
+        },
+        {
+          "type": "braces",
+          "named": true
+        },
+        {
+          "type": "brackets",
+          "named": true
+        },
+        {
+          "type": "character",
+          "named": true
+        },
+        {
+          "type": "delimiter",
+          "named": true
+        },
+        {
+          "type": "dot",
+          "named": true
+        },
+        {
+          "type": "identifier",
+          "named": true
+        },
+        {
+          "type": "keyword",
+          "named": true
+        },
+        {
+          "type": "modifier",
+          "named": true
+        },
+        {
+          "type": "null",
+          "named": true
+        },
+        {
+          "type": "number",
+          "named": true
+        },
+        {
+          "type": "operator",
+          "named": true
+        },
+        {
+          "type": "parens",
+          "named": true
+        },
+        {
+          "type": "property",
+          "named": true
+        },
+        {
+          "type": "string",
+          "named": true
+        },
+        {
+          "type": "template",
+          "named": true
+        },
+        {
+          "type": "type_params",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "modifier",
     "named": true,
     "fields": {}
   },
@@ -291,6 +835,10 @@
           "named": true
         },
         {
+          "type": "attribute_text",
+          "named": true
+        },
+        {
           "type": "boolean",
           "named": true
         },
@@ -311,11 +859,31 @@
           "named": true
         },
         {
+          "type": "dot",
+          "named": true
+        },
+        {
+          "type": "enum_decl",
+          "named": true
+        },
+        {
+          "type": "fn_decl",
+          "named": true
+        },
+        {
           "type": "identifier",
           "named": true
         },
         {
+          "type": "impl_decl",
+          "named": true
+        },
+        {
           "type": "keyword",
+          "named": true
+        },
+        {
+          "type": "modifier",
           "named": true
         },
         {
@@ -335,6 +903,10 @@
           "named": true
         },
         {
+          "type": "property",
+          "named": true
+        },
+        {
           "type": "raw_text",
           "named": true
         },
@@ -343,11 +915,38 @@
           "named": true
         },
         {
-          "type": "target_attribute",
+          "type": "template",
           "named": true
         },
         {
-          "type": "template",
+          "type": "test_decl",
+          "named": true
+        },
+        {
+          "type": "type_decl",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "raw_text",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "raw_content",
+          "named": true
+        },
+        {
+          "type": "raw_fence",
+          "named": true
+        },
+        {
+          "type": "raw_tag",
           "named": true
         }
       ]
@@ -367,6 +966,10 @@
           "named": true
         },
         {
+          "type": "attribute_text",
+          "named": true
+        },
+        {
           "type": "boolean",
           "named": true
         },
@@ -383,7 +986,23 @@
           "named": true
         },
         {
+          "type": "const_decl",
+          "named": true
+        },
+        {
           "type": "delimiter",
+          "named": true
+        },
+        {
+          "type": "dot",
+          "named": true
+        },
+        {
+          "type": "enum_decl",
+          "named": true
+        },
+        {
+          "type": "fn_decl",
           "named": true
         },
         {
@@ -391,7 +1010,23 @@
           "named": true
         },
         {
+          "type": "if_directive",
+          "named": true
+        },
+        {
+          "type": "impl_decl",
+          "named": true
+        },
+        {
           "type": "keyword",
+          "named": true
+        },
+        {
+          "type": "let_decl",
+          "named": true
+        },
+        {
+          "type": "modifier",
           "named": true
         },
         {
@@ -411,6 +1046,10 @@
           "named": true
         },
         {
+          "type": "property",
+          "named": true
+        },
+        {
           "type": "raw_text",
           "named": true
         },
@@ -419,11 +1058,15 @@
           "named": true
         },
         {
-          "type": "target_attribute",
+          "type": "template",
           "named": true
         },
         {
-          "type": "template",
+          "type": "test_decl",
+          "named": true
+        },
+        {
+          "type": "type_decl",
           "named": true
         }
       ]
@@ -439,29 +1082,6 @@
       "types": [
         {
           "type": "escape",
-          "named": true
-        }
-      ]
-    }
-  },
-  {
-    "type": "target_attribute",
-    "named": true,
-    "fields": {},
-    "children": {
-      "multiple": true,
-      "required": true,
-      "types": [
-        {
-          "type": "attribute_parens",
-          "named": true
-        },
-        {
-          "type": "attribute_tag",
-          "named": true
-        },
-        {
-          "type": "attribute_text",
           "named": true
         }
       ]
@@ -491,6 +1111,172 @@
     }
   },
   {
+    "type": "template_content",
+    "named": true,
+    "fields": {}
+  },
+  {
+    "type": "test_decl",
+    "named": true,
+    "fields": {
+      "body": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "braces",
+            "named": true
+          }
+        ]
+      },
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "string",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "type_decl",
+    "named": true,
+    "fields": {
+      "body": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "braces",
+            "named": true
+          }
+        ]
+      },
+      "name": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "boolean",
+          "named": true
+        },
+        {
+          "type": "braces",
+          "named": true
+        },
+        {
+          "type": "brackets",
+          "named": true
+        },
+        {
+          "type": "dot",
+          "named": true
+        },
+        {
+          "type": "identifier",
+          "named": true
+        },
+        {
+          "type": "modifier",
+          "named": true
+        },
+        {
+          "type": "null",
+          "named": true
+        },
+        {
+          "type": "number",
+          "named": true
+        },
+        {
+          "type": "parens",
+          "named": true
+        },
+        {
+          "type": "property",
+          "named": true
+        },
+        {
+          "type": "string",
+          "named": true
+        },
+        {
+          "type": "type_params",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "type_params",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "boolean",
+          "named": true
+        },
+        {
+          "type": "braces",
+          "named": true
+        },
+        {
+          "type": "brackets",
+          "named": true
+        },
+        {
+          "type": "dot",
+          "named": true
+        },
+        {
+          "type": "identifier",
+          "named": true
+        },
+        {
+          "type": "null",
+          "named": true
+        },
+        {
+          "type": "number",
+          "named": true
+        },
+        {
+          "type": "parens",
+          "named": true
+        },
+        {
+          "type": "property",
+          "named": true
+        },
+        {
+          "type": "string",
+          "named": true
+        },
+        {
+          "type": "type_params",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "!",
     "named": false
   },
@@ -512,6 +1298,10 @@
   },
   {
     "type": "#if",
+    "named": false
+  },
+  {
+    "type": "$",
     "named": false
   },
   {
@@ -687,6 +1477,10 @@
     "named": false
   },
   {
+    "type": "@",
+    "named": false
+  },
+  {
     "type": "[",
     "named": false
   },
@@ -723,11 +1517,11 @@
     "named": true
   },
   {
-    "type": "attribute_tag",
+    "type": "attribute_content",
     "named": true
   },
   {
-    "type": "attribute_text",
+    "type": "attribute_tag",
     "named": true
   },
   {
@@ -788,14 +1582,6 @@
     "named": false
   },
   {
-    "type": "from",
-    "named": false
-  },
-  {
-    "type": "identifier",
-    "named": true
-  },
-  {
     "type": "if",
     "named": false
   },
@@ -832,15 +1618,23 @@
     "named": true
   },
   {
-    "type": "of",
-    "named": false
+    "type": "property",
+    "named": true
   },
   {
     "type": "public",
     "named": false
   },
   {
-    "type": "raw_text",
+    "type": "raw_content",
+    "named": true
+  },
+  {
+    "type": "raw_fence",
+    "named": true
+  },
+  {
+    "type": "raw_tag",
     "named": true
   },
   {
@@ -854,10 +1648,6 @@
   {
     "type": "spawn",
     "named": false
-  },
-  {
-    "type": "template_content",
-    "named": true
   },
   {
     "type": "test",

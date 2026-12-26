@@ -25,6 +25,9 @@ pub(crate) struct Session {
     loose_announced: BTreeSet<String>,
     documents: BTreeMap<String, String>,
     initialization: Option<Value>,
+    /// The workspace folders, until the packages inside them have a root.
+    unsearched: Vec<PathBuf>,
+    folders: Vec<PathBuf>,
     ready: bool,
     pub manual_idle: bool,
     stage_queue: VecDeque<String>,
@@ -40,6 +43,8 @@ impl Session {
             loose_announced: BTreeSet::new(),
             documents: BTreeMap::new(),
             initialization: None,
+            unsearched: Vec::new(),
+            folders: Vec::new(),
             ready: false,
             manual_idle: false,
             stage_queue: VecDeque::new(),
@@ -120,6 +125,8 @@ impl Session {
                 });
             for uri in folders {
                 if let Some(path) = file_path(&uri) {
+                    self.unsearched.push(path.clone());
+                    self.folders.push(path.clone());
                     match canoa_host::path_exists(&path.join("canoa.json")) {
                         Ok(true) => self.add_root(uri, false)?,
                         Ok(false) => {}
@@ -169,6 +176,9 @@ impl Session {
                     | "textDocument/rename"
                     | "textDocument/semanticTokens/full"
                     | "textDocument/inlayHint"
+                    | "textDocument/typeDefinition"
+                    | "textDocument/foldingRange"
+                    | "textDocument/selectionRange"
             )
         {
             return Ok((self.control.handle(input), None));
@@ -177,7 +187,28 @@ impl Session {
             for root in self.roots.values_mut() {
                 refresh(root)?;
             }
+            // A new package has a root from here on.
+            for change in input["params"]["changes"].as_array().into_iter().flatten() {
+                let manifest = change["uri"].as_str().and_then(file_path);
+                if change["type"] == 1
+                    && let Some(folder) = manifest.as_deref().and_then(Path::parent)
+                    && manifest
+                        .as_ref()
+                        .is_some_and(|path| path.ends_with("canoa.json"))
+                    && self.folders.iter().any(|root| {
+                        folder.strip_prefix(root).is_ok_and(|inner| {
+                            !inner.iter().any(|name| skipped(&name.to_string_lossy()))
+                        })
+                    })
+                {
+                    self.unsearched.push(folder.to_owned());
+                }
+            }
             return Ok((Vec::new(), None));
+        }
+        if let Some(result) = self.project_answer(method, &input["params"])? {
+            let answer = json!({"jsonrpc":"2.0","id":input["id"],"result":result});
+            return Ok((vec![answer], None));
         }
         let uri = input["params"]["textDocument"]["uri"]
             .as_str()
@@ -333,6 +364,117 @@ impl Session {
         let messages = self.control.handle(input);
         Ok((messages, self.control.exit))
     }
+    /// The answer of a request about all projects that the client has open.
+    fn project_answer(&mut self, method: &str, params: &Value) -> Result<Option<Value>, String> {
+        if !matches!(
+            method,
+            "workspace/symbol" | "workspace/diagnostic" | "workspace/willRenameFiles"
+        ) {
+            return Ok(None);
+        }
+        for folder in std::mem::take(&mut self.unsearched) {
+            for package in inner_packages(&folder) {
+                let uri = file_uri(&package);
+                if self.order.len() < PACKAGES && !self.roots.contains_key(&uri) {
+                    self.add_root(uri, false)?;
+                }
+            }
+        }
+        for root in self.roots.values_mut() {
+            if root.watch.as_mut().is_some_and(|watch| watch.has_changes()) {
+                refresh(root)?;
+                root.edited = canoa_host::Stopwatch::start();
+                root.dirty = true;
+            }
+        }
+        let keys = self.order.iter();
+        let keys: Vec<_> = keys
+            .filter(|key| {
+                let server = &self.roots[*key].server;
+                // A package that is gone has no diagnostics; its root is used again when it comes back.
+                !server.loose
+                    && (server.open.contains_key("canoa.json")
+                        || file_path(key).is_some_and(|folder| {
+                            canoa_host::path_exists(&folder.join("canoa.json")).unwrap_or(true)
+                        }))
+            })
+            .cloned()
+            .collect();
+        Ok(Some(match method {
+            "workspace/symbol" => {
+                let query = params["query"].as_str().unwrap_or_default();
+                let mut found: Vec<Value> = Vec::new();
+                let mut seen = std::collections::HashSet::new();
+                for key in keys {
+                    let server = &mut self
+                        .roots
+                        .get_mut(&key)
+                        .expect("root order is indexed")
+                        .server;
+                    let symbols = server.workspace_symbols(query);
+                    found.extend(
+                        (symbols.into_iter())
+                            .filter(|symbol| seen.insert(symbol["location"].to_string())),
+                    );
+                }
+                json!(found)
+            }
+            "workspace/diagnostic" => {
+                let previous: std::collections::HashMap<_, _> = params["previousResultIds"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|id| Some((id["uri"].as_str()?.to_owned(), id["value"].clone())))
+                    .collect();
+                let mut seen = std::collections::HashSet::new();
+                let mut items = Vec::new();
+                // A package that several others use has the diagnostics of its own root.
+                for own in [true, false] {
+                    for key in &keys {
+                        let root = self.roots.get_mut(key).expect("root order is indexed");
+                        items.extend(root.server.workspace_diagnostics(&previous, &mut seen, own));
+                    }
+                }
+                // A file that is gone has no diagnostics.
+                for uri in previous.keys().filter(|uri| !seen.contains(*uri)) {
+                    items.push(json!({"kind":"full","uri":uri,"version":null,"items":[]}));
+                }
+                json!({"items":items})
+            }
+            _ => {
+                let files: Vec<_> = params["files"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|file| {
+                        let uri = |key: &str| {
+                            let uri = file[key].as_str()?;
+                            Some(file_path(uri).map_or(uri.to_owned(), |path| file_uri(&path)))
+                        };
+                        Some((uri("oldUri")?, uri("newUri")?))
+                    })
+                    .collect();
+                let mut messages = Vec::new();
+                for key in keys {
+                    let server = &mut self
+                        .roots
+                        .get_mut(&key)
+                        .expect("root order is indexed")
+                        .server;
+                    let edit = server.move_files(&files);
+                    let answer = vec![json!({"result":edit})];
+                    if messages.is_empty() {
+                        messages = answer;
+                    } else {
+                        crate::names::merge(&mut messages, answer);
+                    }
+                }
+                messages
+                    .pop()
+                    .map_or(Value::Null, |message| message["result"].clone())
+            }
+        }))
+    }
     fn idle(&mut self, force: bool) -> Result<(Vec<Value>, Option<u8>), String> {
         if !self.control.initialized || self.control.shutdown {
             return Ok((Vec::new(), None));
@@ -456,6 +598,9 @@ impl Session {
         let mut server = Server::default();
         server.handle(init);
         server.loose = loose;
+        if !self.order.is_empty() {
+            server.result_prefix = format!("{}:", self.order.len());
+        }
         let mut root = Root {
             server,
             watch: None,
@@ -504,6 +649,41 @@ fn refresh(root: &mut Root) -> Result<(), String> {
         }
     }
     Ok(())
+}
+/// The most packages that have a root because they are in a workspace folder.
+const PACKAGES: usize = 32;
+
+/// Whether a folder belongs to a tool.
+fn skipped(name: &str) -> bool {
+    name.starts_with('.') || matches!(name, "node_modules" | "target" | "dist" | "build")
+}
+
+/// The folders with a `canoa.json` in `folder`, the nearest first. The search skips the folders of tools and stops after
+/// 10,000 folders, for the editor of a person who opens the home folder.
+fn inner_packages(folder: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    let mut queue = VecDeque::from([folder.to_owned()]);
+    let mut visited = 0;
+    while let Some(folder) = queue.pop_front() {
+        visited += 1;
+        if visited > 10_000 || found.len() >= PACKAGES {
+            break;
+        }
+        for (path, directory) in canoa_host::folder_entries(&folder)
+            .ok()
+            .flatten()
+            .into_iter()
+            .flatten()
+        {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            if !directory && name == "canoa.json" {
+                found.push(folder.clone());
+            } else if directory && !skipped(&name) {
+                queue.push_back(path);
+            }
+        }
+    }
+    found
 }
 fn owner(uri: &str) -> Option<String> {
     let path = file_path(uri)?;

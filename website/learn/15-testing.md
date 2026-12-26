@@ -50,6 +50,8 @@ ok a slug has no space around it
 ```sh
 canoa test                   # on every target of canoa.json
 canoa test --target ts       # on one target, for a quick answer
+canoa test src/price.cn      # only the tests of one file
+canoa test src/price.cn:12   # only the test at line 12
 ```
 
 A result that differs between two targets is a failure of its own: the report shows one line
