@@ -1,6 +1,6 @@
 # Implementation status
 
-## Candidate for 0.1 (2026-12-22)
+## Candidate for 0.1 (2026-12-26)
 
 Canoa is ready to use from this repository: `cargo install --path crates/canoa_cli --locked` installs the compiler,
 and [the course](website/learn/README.md) teaches the language in 34 chapters. This section is no sign-off and no
@@ -12,18 +12,23 @@ the path of a release build of `canoa`.
 
 | Item | Command | Result |
 | --- | --- | --- |
-| Unit and property tests | `cargo test --workspace --no-fail-fast` | 1,204 passed, 0 failed, 22 ignored |
+| Unit and property tests | `cargo test --workspace --no-fail-fast` | 1,360 passed, 23 ignored. Two of them check for `target` as an ordinary folder and ran again with one. One test of `canoa_host` had no free file watch on this computer (below) |
 | Lints and format | `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --check` | clean |
-| Check cases | `canoa_conformance --case check` | 681 passed |
-| Run cases on four targets | `canoa_conformance --case conformance/run --mode <mode>`, for `normal`, `ownership-off`, `facts-conservative`, `probe` and `probe-off` | 628 passed in each mode, 0 failed, 2 skipped (names that Swift cannot hold, MOD5) |
-| Diagnostic codes | `ci/diagnostic-coverage.py --results <json>`, `ci/test_error_examples.py` | no code of 0.1 lacks a case or a page; 390 examples in 195 pages |
-| The course and the guides | `ci/test_guides.py --target ts --target rust --target swift --target kotlin` | 680 blocks checked, 490 programs run on four targets, 142 shell sessions |
-| Command line, services, editor | the 26 scripts of the Linux CI job | all pass |
+| Check cases | `canoa_conformance --case check` | 721 passed |
+| Run cases on four targets | `canoa_conformance --case conformance/run --mode <mode>`, for `normal`, `ownership-off`, `facts-conservative`, `probe` and `probe-off` | 826 passed in each mode, 0 failed, 3 skipped on Swift (two with names that Swift cannot hold, MOD5, and one that reads the state after a trap, ERR3) |
+| Diagnostic codes | `ci/diagnostic-coverage.py --results <json>`, `ci/test_error_examples.py` | no code of 0.1 lacks a case or a page; 402 examples in 201 pages |
+| The course and the guides | `ci/test_guides.py --target ts --target rust --target swift --target kotlin` | 686 blocks checked, 494 programs run on four targets, 142 shell sessions |
+| Command line, services, editor | the scripts of the Linux CI job | all pass (see the file watches below); `client.cjs`, `binary.cjs` and `project.cjs` of `editors/tests` pass too. The four tests that need VS Code, Zed, the tree-sitter tool or a TextMate module did not run here, and no CI job runs them |
 | Example projects | `ci/examples.sh` | 11 of 11; the TypeScript, Swift and Kotlin clients each give 27 replies equal to `examples/shared/contract.txt` |
 | npm packages, six platforms | `.github/workflows/packages.yml` ([run 51044588271](https://github.com/canoalang/canoa/actions/runs/51044588271)) | on Linux, macOS and Windows, x64 and arm64, npm chooses the package of the machine from a local registry; `npm create canoa` and `canoa check` pass; a missing package and a wrong version stop with status 2 |
-| The four targets on Linux, macOS and Windows, and WebAssembly | `.github/workflows/ci.yml` ([run 51059230496](https://github.com/canoalang/canoa/actions/runs/51059230496), commit `6d07b35`) | all jobs pass |
-| The Swift example and an app on macOS | `.github/workflows/xcode.yml` ([run 51059230494](https://github.com/canoalang/canoa/actions/runs/51059230494), commit `6d07b35`) | Xcode 27.2 builds the app of `canoa new --ios`, also after a change of a body, of a signature and of the package |
+| The four targets on Linux, macOS and Windows, and WebAssembly | `.github/workflows/ci.yml` ([run 51992115082](https://github.com/canoalang/canoa/actions/runs/51992115082), commit `044a178`) | all jobs pass |
+| The Swift example and an app on macOS | `.github/workflows/xcode.yml` ([run 51516833464](https://github.com/canoalang/canoa/actions/runs/51516833464), commit `1fda50d`) | Xcode 27.2 builds the app of `canoa new --ios`, also after a change of a body, of a signature and of the package |
 | Speed and memory | the five commands of [RESULTS.md](benchmarks/RESULTS.md) | 84 of 85 ratios inside their limits, every limit of the compiler, L3 inside 1.2, the load test up to 1.26; no gate evidence |
+
+**The file watches.** Another program held all file watches of the computer during the last run. So one test of `canoa_host`
+and the scripts `test_watch.py`, `test_packages.py` and `test_typescript_cli.py` could not run on the last merge. They passed
+on the commit before it (`6fef21c`), which differs in the editors, the language server and `canoa test`. `ownership-off`,
+`facts-conservative`, `probe` and `probe-off` also ran on that commit; `normal` ran on both.
 
 **What is not done, and who can do it.** The numbers are the task cards of
 [TASKS.md](docs/implementation/TASKS.md); 59 of 66 are closed.
@@ -80,6 +85,10 @@ version is a new version with the exact pins of `spec/toolchain/npm-and-vite.md`
 - `id(() => k)()`, a call of the result of a generic call with a lambda, needs the type argument (CN2308).
 - `canoa check` takes time that grows with the square of the number of lambdas in one function: 400 take 0.1 s, and 1,600
   take 1.5 s.
+- `canoa check` also takes time that grows with the square of the depth of generic calls nested through `.map` or
+  `Map([[...]])`: 20 functions of depth 20 take 0.1 and 0.24 s.
+- Below a `try`, the first of several record literals gives the type: `try (q ? .Ok({ v: f }) : .Ok({ v: d }))` with
+  `f: float` and `d: int` is accepted, and the reverse order is `type-mismatch`.
 - Swift 6.2 is the oldest version that the documents name, and no job runs it: CI and this check use a newer one.
 
 ## Local M2 work (2026-12-20)
