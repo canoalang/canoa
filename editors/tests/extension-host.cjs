@@ -307,7 +307,7 @@ async function project(folder, extension) {
   // One test runs alone, at its line after an edit that is not saved, and a file runs all its tests.
   results.length = 0;
   const above = new vscode.WorkspaceEdit();
-  above.insert(main, new vscode.Position(0, 0), '\n\n');
+  above.insert(file.uri, new vscode.Position(0, 0), '\n\n');
   assert.ok(await vscode.workspace.applyEdit(above));
   await run([file.children.get('adds')]);
   assert.deepEqual(results.filter(([kind]) => kind !== 'output'), [['passed', 'adds']], JSON.stringify(results));
@@ -315,6 +315,30 @@ async function project(folder, extension) {
   results.length = 0;
   await run([file]);
   assert.deepEqual(results.map(([kind]) => kind).filter(kind => kind !== 'output'), ['passed', 'failed'], JSON.stringify(results));
+  // A test that an edit removes just before the run is skipped, and the others run.
+  results.length = 0;
+  const removal = new vscode.WorkspaceEdit();
+  const { range } = file.children.get('fails');
+  const stale = [...file.children].map(([, item]) => item);
+  const checks = await vscode.workspace.openTextDocument(file.uri);
+  removal.delete(file.uri, new vscode.Range(range.start.line, 0, checks.lineCount, 0));
+  const removed = checks.getText(new vscode.Range(range.start.line, 0, checks.lineCount, 0));
+  const place = new vscode.Position(range.start.line, 0);
+  assert.ok(await vscode.workspace.applyEdit(removal));
+  await run(stale);
+  assert.deepEqual(results.filter(([kind]) => kind !== 'output'), [['skipped', 'fails'], ['passed', 'adds']], JSON.stringify(results));
+  const back = new vscode.WorkspaceEdit();
+  // With the test comes one with a name that is taken: an error, and no broken run.
+  back.insert(file.uri, place, `${removed}\ntest "adds" {}\n`);
+  assert.ok(await vscode.workspace.applyEdit(back));
+  results.length = 0;
+  await refresh();
+  await run([file.children.get('fails')]);
+  assert.ok(results.some(([kind, , text]) => kind === 'errored' && text.includes('CN2624')), JSON.stringify(results));
+  const single = new vscode.WorkspaceEdit();
+  single.delete(file.uri, new vscode.Range(checks.lineCount - 2, 0, checks.lineCount, 0));
+  assert.ok(await vscode.workspace.applyEdit(single));
+  await refresh();
   // A project with an error runs no test and says why.
   results.length = 0;
   const bad = new vscode.WorkspaceEdit();

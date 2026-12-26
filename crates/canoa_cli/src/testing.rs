@@ -51,9 +51,24 @@ fn prepare(args: &Args, cwd: &Path, report: &mut Report) -> Result<(), Failure> 
         facts: args.facts,
         probe: false,
     };
+    let empty = (places.iter().zip(files)).find(|(place, _)| !snapshot.has_test(**place));
+    if let Some((_, operand)) = empty {
+        // An error in the file can hide its tests: then the error is the answer.
+        let checked = snapshot.build(&Request {
+            files: Files::All,
+            goal: Goal::Check,
+            options,
+        });
+        add_diagnostics(report, &checked.diagnostics);
+        if has_errors(report) {
+            return Ok(());
+        }
+        return Err(Failure {
+            kind: "usage",
+            message: format!("`{}` has no test.", operand.display()),
+        });
+    }
     let mut plans = Vec::new();
-    let mut planned = false;
-    let mut unused: Vec<_> = places.iter().zip(files).collect();
     for target in targets {
         let plan = match snapshot.test_plan(target, canoa_host::system_platform(), debug, &places) {
             Ok(plan) => plan,
@@ -64,8 +79,6 @@ fn prepare(args: &Args, cwd: &Path, report: &mut Report) -> Result<(), Failure> 
                 continue;
             }
         };
-        planned = true;
-        unused.retain(|(place, _)| !plan.tests.iter().any(|test| place.holds(test)));
         let mut runnable = Vec::new();
         for (index, case) in plan.tests.iter().enumerate() {
             let excluded = (plan.excluded.iter()).any(|exclusion| exclusion.test == index);
@@ -88,24 +101,6 @@ fn prepare(args: &Args, cwd: &Path, report: &mut Report) -> Result<(), Failure> 
         }
         plans.push((target, plan, runnable));
     }
-    // A target without a plan has its own failure, and it says nothing about the operands.
-    if let Some((_, operand)) = unused.first().filter(|_| planned) {
-        report.tests.clear();
-        // An error in the file can hide its tests: then the error is the answer.
-        let checked = snapshot.build(&Request {
-            files: Files::All,
-            goal: Goal::Check,
-            options,
-        });
-        add_diagnostics(report, &checked.diagnostics);
-        if has_errors(report) {
-            return Ok(());
-        }
-        return Err(Failure {
-            kind: "usage",
-            message: format!("`{}` has no test.", operand.display()),
-        });
-    }
     for (target, plan, runnable) in plans {
         let clock = Stopwatch::start();
         let built = snapshot.build(&Request {
@@ -118,7 +113,7 @@ fn prepare(args: &Args, cwd: &Path, report: &mut Report) -> Result<(), Failure> 
                     chosen_tests: (!places.is_empty()).then(|| {
                         let tests = plan.tests.iter();
                         tests
-                            .map(|test| (snapshot.path(test.file).into(), test.index))
+                            .map(|test| (snapshot.path(test.file).into(), test.name.clone()))
                             .collect()
                     }),
                     check_layout: target == Target::Ts,
@@ -411,6 +406,7 @@ mod tests {
                 module: "lib/checks".into(),
                 source: "lib/checks.cn".into(),
                 line: 2,
+                last_line: 2,
             },
             targets,
         }

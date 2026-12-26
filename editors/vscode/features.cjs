@@ -76,7 +76,7 @@ function register(context, { find, getClient, output }) {
       return;
     }
     try {
-      await vscode.workspace.saveAll(false);
+      await saveAll();
       return await vscode.tasks.executeTask(task(find(folder), folder, definitionOf(folder, command)));
     } catch (error) {
       void vscode.window.showErrorMessage(error.message);
@@ -144,6 +144,10 @@ function register(context, { find, getClient, output }) {
   return { showState, refreshTests: tests.refresh, tests };
 }
 
+/** Saves every changed file. The function of VS Code leaves out a file that an edit changed and no tab shows. */
+const saveAll = () => Promise.all(vscode.workspace.textDocuments
+  .filter(document => document.isDirty && !document.isUntitled).map(document => document.save()));
+
 /** The Test Explorer: the tests come from the symbols of the server and the results from `canoa test`. */
 function registerTests({ add, find, getClient }) {
   const controller = vscode.tests.createTestController('canoa', 'Canoa');
@@ -172,7 +176,9 @@ function registerTests({ add, find, getClient }) {
       const file = controller.items.get(id) ?? controller.createTestItem(id, vscode.workspace.asRelativePath(uri), uri);
       known.set(file, { folder });
       tests.sort((a, b) => a.range.start.compareTo(b.range.start));
-      file.children.replace(tests.map(({ name, range }) => {
+      // Two tests with one name are an error of the program, and the tree takes one item for an id.
+      const names = new Map(tests.map(test => [test.name, test]));
+      file.children.replace([...names.values()].map(({ name, range }) => {
         const item = file.children.get(name) ?? controller.createTestItem(name, name, uri);
         item.range = range;
         known.set(item, { folder, name, module: moduleOf(folder, uri.fsPath) });
@@ -197,13 +203,16 @@ function registerTests({ add, find, getClient }) {
     };
     if (request.include) request.include.forEach(collect); else controller.items.forEach(collect);
     try {
-      await vscode.workspace.saveAll(false);
+      await saveAll();
       const some = request.include || excluded.size;
       // The lines of the tests, after the last edit.
       if (some) await refresh();
       for (const [folder, items] of wanted) {
         if (token.isCancellationRequested) break;
-        await runFolder(run, folder, items, some ? placesOf(folder, items) : [], everyTarget, token);
+        // An edit can have removed a test since the request.
+        const live = items.filter(item => item.parent.children.get(item.id) === item && controller.items.get(item.parent.id) === item.parent);
+        items.filter(item => !live.includes(item)).forEach(item => run.skipped(item));
+        if (live.length) await runFolder(run, folder, live, some ? placesOf(folder, live) : [], everyTarget, token);
       }
     } finally {
       run.end();
@@ -226,7 +235,7 @@ function registerTests({ add, find, getClient }) {
     const print = (text, item) => run.appendOutput(text.replace(/\r?\n/g, '\r\n'), undefined, item);
     const failures = [];
     const onLine = line => {
-      if (line.type === 'diagnostic' && line.severity === 'error') failures.push(line.rendered ?? line.message);
+      if (line.type === 'failure' || line.type === 'diagnostic' && line.severity === 'error') failures.push(line.rendered ?? line.message);
       if (line.type !== 'test') {
         if (line.rendered) print(line.rendered);
         return;

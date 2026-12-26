@@ -1,6 +1,7 @@
 //! Pure test selection (MOD4; execution, section 8).
+use crate::workspace::Slot;
 use crate::{Platform, ScratchError, ScratchPlan, Snapshot, Target};
-use canoa_base::{Configuration, FileId, FxHashSet};
+use canoa_base::{CfgExpr, Configuration, FileId, FxHashSet};
 use canoa_check::{ImportTarget, ItemKind};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TestCase {
@@ -36,6 +37,52 @@ impl TestPlace {
     }
 }
 impl Snapshot {
+    /// The tests of a file in source order, on whatever target they are, each with its condition.
+    fn test_cases<'a>(
+        &'a self,
+        file: FileId,
+        slot: &'a Slot,
+    ) -> impl Iterator<Item = (TestCase, &'a CfgExpr)> {
+        let module = self.module(file, slot);
+        let path = self.path(file);
+        let source = path
+            .strip_prefix(self.project().packages[0].source.as_ref())
+            .unwrap_or(path)
+            .trim_start_matches('/');
+        let line = |at| {
+            let starts = slot.hir.lines.starts();
+            starts.partition_point(|&start| start <= at) as u32
+        };
+        let mut index = 0;
+        slot.hir.items.iter().filter_map(move |(id, item)| {
+            let ItemKind::Test { name, .. } = &item.kind else {
+                return None;
+            };
+            let span = slot.hir.index.items[id];
+            let case = TestCase {
+                file,
+                index,
+                name: name.clone(),
+                module: module.clone(),
+                source: source.into(),
+                line: line(span.start),
+                last_line: line(span.end),
+            };
+            index += 1;
+            Some((case, &item.cfg))
+        })
+    }
+
+    /// Whether a place holds a test, on whatever target.
+    pub fn has_test(&self, place: TestPlace) -> bool {
+        (self.unit_slots().into_iter())
+            .filter(|(file, _)| *file == place.file)
+            .any(|(file, slot)| {
+                self.test_cases(file, slot)
+                    .any(|(case, _)| place.holds(&case))
+            })
+    }
+
     /// The tests of a target and the modules that they need; with places in `only`, no other test.
     pub fn test_plan(
         &self,
@@ -95,41 +142,10 @@ impl Snapshot {
                 .into_iter()
                 .find_map(|f| self.scratch_host_cause(f, configuration));
             let before = tests.len();
-            let module = self.module(root, slot);
-            let source = self
-                .path(root)
-                .strip_prefix(self.project().packages[0].source.as_ref())
-                .unwrap_or(self.path(root))
-                .trim_start_matches('/');
-            for (index, (id, item)) in slot
-                .hir
-                .items
-                .iter()
-                .filter(|(_, i)| matches!(i.kind, ItemKind::Test { .. }))
-                .enumerate()
-            {
-                let ItemKind::Test { name, .. } = &item.kind else {
-                    unreachable!()
-                };
-                if !configuration.eval(&item.cfg) {
+            for (case, cfg) in self.test_cases(root, slot) {
+                if !configuration.eval(cfg) {
                     continue;
                 }
-                let span = slot.hir.index.items[id];
-                let line = |at| {
-                    slot.hir
-                        .lines
-                        .starts()
-                        .partition_point(|&start| start <= at) as u32
-                };
-                let case = TestCase {
-                    file: root,
-                    index: index as u32,
-                    name: name.clone(),
-                    module: module.clone(),
-                    source: source.into(),
-                    line: line(span.start),
-                    last_line: line(span.end),
-                };
                 if !only.is_empty() && !only.iter().any(|place| place.holds(&case)) {
                     continue;
                 }
@@ -392,7 +408,7 @@ mod tests {
         ws.set_text("src/used.cn", "export fn one(): int { return 1 }".into());
         ws.set_text(
             "src/a.cn",
-            "import { one } from \"./used\"\ntest \"first\" {\n  assert(true)\n}\n\ntest \"second\" { assertEqual(one(), 1) }\n".into(),
+            "import { one } from \"./used\"; #if (rust) { test \"rusty\" { assert(true) } }\ntest \"first\" {\n  assert(true)\n}\n\ntest \"second\" { assertEqual(one(), 1) }\n".into(),
         );
         ws.set_text("src/b.cn", "test \"other\" { assert(true) }".into());
         let snapshot = ws.snapshot();
@@ -414,6 +430,16 @@ mod tests {
         assert_eq!(chosen(Some(2)), format!(r#"["first"] {modules}"#));
         assert_eq!(chosen(Some(4)), format!(r#"["first"] {modules}"#));
         assert_eq!(chosen(Some(5)), "[] []");
+        // The test of another target is a test, and no test of this one.
+        assert_eq!(chosen(Some(1)), "[] []");
+        assert!(snapshot.has_test(TestPlace {
+            file,
+            line: Some(1)
+        }));
+        assert!(!snapshot.has_test(TestPlace {
+            file,
+            line: Some(5)
+        }));
         assert_eq!(chosen(Some(6)), format!(r#"["second"] {modules}"#));
 
         // The entry file lists only the chosen test, whose module still holds both.
@@ -424,7 +450,7 @@ mod tests {
                 platform: Some(Platform::Node),
                 emit: EmitOptions {
                     tests: true,
-                    chosen_tests: Some([("src/a.cn".into(), 1)].into()),
+                    chosen_tests: Some([("src/a.cn".into(), "second".into())].into()),
                     ..Default::default()
                 },
             },

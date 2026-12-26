@@ -399,7 +399,7 @@ impl Snapshot {
                 for meta in &mut metas {
                     let ModuleMeta { source, tests, .. } = meta;
                     tests.retain(|test| {
-                        (chosen.iter()).any(|(file, index)| file == source && *index == test.index)
+                        (chosen.iter()).any(|(file, name)| file == source && *name == test.name)
                     });
                 }
             }
