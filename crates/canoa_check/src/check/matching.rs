@@ -274,6 +274,7 @@ impl BodyCheck<'_, '_> {
             .collect();
         let mut inferred_context = None;
         let mut result = self.table.put(TypeData::Never);
+        let mut values = Vec::new();
         for arm in order {
             self.scopes.push();
             let (pattern, bindings) = self.check_pattern(arm.pat, ty);
@@ -397,6 +398,7 @@ impl BodyCheck<'_, '_> {
                     "This arm computes a value and drops it.",
                 );
             }
+            values.push((arm.body, value));
             result = match self.joined_choices(id, result, value, expected) {
                 Some(joined) => joined,
                 None if statement => self.table.put(TypeData::Void),
@@ -418,6 +420,18 @@ impl BodyCheck<'_, '_> {
                 self.table.put(TypeData::Void)
             }
         } else {
+            // An `int?` joins a `float` to `float?`, but it does not convert to it.
+            let unfit = values.iter().find(|&&(_, ty)| {
+                infer && !self.table.fits(ty, result) && !self.shorter_function_value(ty, result)
+            });
+            if let Some(&(arm, _)) = unfit {
+                self.error(
+                    "branch-types",
+                    self.spans.exprs[arm],
+                    "The match arms have no common result type.",
+                );
+                result = self.table.put(TypeData::Error);
+            }
             if !matches!(self.table.values[result], TypeData::Error | TypeData::Never) {
                 for arm in arms {
                     if !matches!(
@@ -1666,7 +1680,7 @@ mod tests {
         );
         expect_codes(
             "export fn f(flag: bool, n: int?, x: float) { const result = match (flag) { true => n, false => x, }; _ = result }",
-            &[],
+            &["branch-types"],
         );
     }
 
