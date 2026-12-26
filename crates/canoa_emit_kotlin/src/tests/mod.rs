@@ -1,7 +1,7 @@
 //! The tests of the printer, from IR values made by hand: snapshots of the samples, the span map, the module
 //! records, the project files and the recorded API. `target` compiles and runs the samples.
 
-mod build;
+pub(crate) mod build;
 mod samples;
 mod target;
 

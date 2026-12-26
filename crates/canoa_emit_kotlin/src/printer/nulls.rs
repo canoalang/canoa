@@ -1,5 +1,6 @@
 //! The variables that Kotlin knows to be `null` where the code unwraps them (`targets/kotlin.md`, section 7.7).
 
+use canoa_base::FxHashMap;
 use canoa_ir::{
     Arg, ArmValue, BinOp, Block, Expr, ExprKind, LabelId, Lit, LocalId, Pattern, Place, Root, Step,
     Stmt, StmtKind, UnOp, walk,
@@ -10,12 +11,67 @@ use canoa_ir::{
 /// It follows the smart casts of Kotlin and may name a root too many, which costs a cast that does nothing.
 pub(super) fn known_null(body: &Block) -> Vec<Root> {
     let mut nulls = Nulls::default();
-    nulls.block(body, Some(Vec::new()));
+    nulls.block(body, Some(Set::default()));
     nulls.found
 }
 
+/// A set of places, by their numbers in `Nulls::places`.
+#[derive(Clone, Default)]
+struct Set(Vec<u64>);
+
+impl Set {
+    fn has(&self, id: usize) -> bool {
+        (self.0.get(id / 64)).is_some_and(|word| word & (1 << (id % 64)) != 0)
+    }
+
+    /// Whether `id` is new in the set.
+    fn insert(&mut self, id: usize) -> bool {
+        let new = !self.has(id);
+        if self.0.len() <= id / 64 {
+            self.0.resize(id / 64 + 1, 0);
+        }
+        self.0[id / 64] |= 1 << (id % 64);
+        new
+    }
+
+    fn remove(&mut self, id: usize) {
+        if let Some(word) = self.0.get_mut(id / 64) {
+            *word &= !(1 << (id % 64));
+        }
+    }
+
+    fn all(&self) -> impl Iterator<Item = usize> {
+        (self.0.iter().enumerate()).flat_map(|(index, &word)| {
+            let rest = std::iter::successors(Some(word), |word| Some(word & word.wrapping_sub(1)));
+            (rest.take_while(|word| *word != 0))
+                .map(move |word| index * 64 + word.trailing_zeros() as usize)
+        })
+    }
+
+    fn with(mut self, other: &Self) -> Self {
+        if self.0.len() < other.0.len() {
+            self.0.resize(other.0.len(), 0);
+        }
+        self.0.iter_mut().zip(&other.0).for_each(|(a, b)| *a |= b);
+        self
+    }
+
+    fn both(mut self, other: &Self) -> Self {
+        self.0.truncate(other.0.len());
+        self.0.iter_mut().zip(&other.0).for_each(|(a, b)| *a &= b);
+        self
+    }
+}
+
 /// The places that are `null` here; `None` where no execution comes.
-type State<'a> = Option<Vec<Known<'a>>>;
+type State = Option<Set>;
+
+/// The places that a test proves `null`.
+#[derive(Clone, Default)]
+struct Facts {
+    yes: Set,
+    no: Set,
+}
 
 #[derive(Clone, Copy)]
 struct Known<'a> {
@@ -57,23 +113,11 @@ impl<'a> Known<'a> {
             && self.steps.len() <= other.steps.len()
             && (self.steps.iter().zip(other.steps)).all(|(a, b)| a.same_part(b))
     }
-
-    fn same(&self, other: &Self) -> bool {
-        self.steps.len() == other.steps.len() && self.starts(other)
-    }
 }
 
-fn has(known: &[Known<'_>], place: &Known<'_>) -> bool {
-    known.iter().any(|item| item.same(place))
-}
-
-fn both<'a>(a: Vec<Known<'a>>, b: &[Known<'a>]) -> Vec<Known<'a>> {
-    a.into_iter().filter(|item| has(b, item)).collect()
-}
-
-fn join<'a>(a: State<'a>, b: State<'a>) -> State<'a> {
+fn join(a: State, b: State) -> State {
     match (a, b) {
-        (Some(a), Some(b)) => Some(both(a, &b)),
+        (Some(a), Some(b)) => Some(a.both(&b)),
         (a, b) => a.or(b),
     }
 }
@@ -81,16 +125,19 @@ fn join<'a>(a: State<'a>, b: State<'a>) -> State<'a> {
 #[derive(Default)]
 struct Nulls<'a> {
     found: Vec<Root>,
-    /// Each constant local that has the value of a place.
-    names: Vec<(LocalId, Known<'a>)>,
-    /// Each constant local that has the result of a test.
-    tests: Vec<(LocalId, &'a Expr)>,
+    places: Vec<Known<'a>>,
+    /// The numbers of the places of each root.
+    of_root: FxHashMap<Root, Vec<usize>>,
+    /// For each place, the places that hold the same value: a local, and the place that its `Let` read.
+    links: Vec<Vec<usize>>,
+    /// What each local with the result of a test proves.
+    tests: FxHashMap<LocalId, Facts>,
     /// The states at the breaks; no label is the loop around the break.
-    breaks: Vec<(Option<LabelId>, State<'a>)>,
+    breaks: Vec<(Option<LabelId>, State)>,
 }
 
 impl<'a> Nulls<'a> {
-    fn block(&mut self, block: &'a Block, state: State<'a>) -> State<'a> {
+    fn block(&mut self, block: &'a Block, state: State) -> State {
         block.stmts.iter().fold(state, |state, stmt| {
             // Code that no execution reaches keeps nothing.
             let mut known = state?;
@@ -102,16 +149,18 @@ impl<'a> Nulls<'a> {
     }
 
     /// Whether the next statement can run.
-    fn stmt(&mut self, stmt: &'a Stmt, known: &mut Vec<Known<'a>>) -> bool {
+    fn stmt(&mut self, stmt: &'a Stmt, known: &mut Set) -> bool {
         let after = match &stmt.kind {
             StmtKind::Let {
                 local,
                 init: Some(value),
             } => {
                 if let Some(place) = Known::read(value) {
-                    self.names.push((*local, place));
-                    if has(known, &place) {
-                        known.push(Known::local(*local));
+                    let (place, local) = (self.id(place), self.id(Known::local(*local)));
+                    self.links[place].push(local);
+                    self.links[local].push(place);
+                    if known.has(place) {
+                        known.insert(local);
                     }
                 } else if matches!(
                     value.kind,
@@ -120,7 +169,8 @@ impl<'a> Nulls<'a> {
                         | ExprKind::And(..)
                         | ExprKind::Or(..)
                 ) {
-                    self.tests.push((*local, value));
+                    let facts = self.facts(value);
+                    self.tests.insert(*local, facts);
                 }
                 return true;
             }
@@ -128,10 +178,10 @@ impl<'a> Nulls<'a> {
                 self.place(place, known);
                 let place = Known::of(place);
                 let null = matches!(value.kind, ExprKind::Lit(Lit::Null))
-                    || Known::read(value).is_some_and(|value| has(known, &value));
+                    || Known::read(value).is_some_and(|value| known.has(self.id(value)));
                 self.change(place, known);
                 if null {
-                    known.push(place);
+                    known.insert(self.id(place));
                 }
                 return true;
             }
@@ -200,9 +250,9 @@ impl<'a> Nulls<'a> {
     fn broken(
         &mut self,
         start: usize,
-        after: State<'a>,
+        after: State,
         own: impl Fn(Option<LabelId>) -> bool,
-    ) -> State<'a> {
+    ) -> State {
         let (own, outer) = (self.breaks.drain(start..)).partition::<Vec<_>, _>(|(to, _)| own(*to));
         self.breaks.extend(outer);
         own.into_iter()
@@ -210,13 +260,14 @@ impl<'a> Nulls<'a> {
     }
 
     /// The state in an arm of a match on `subject`.
-    fn arm(&self, subject: &'a Expr, pattern: &'a Pattern, known: &[Known<'a>]) -> Vec<Known<'a>> {
-        let mut state = known.to_vec();
+    fn arm(&mut self, subject: &'a Expr, pattern: &'a Pattern, known: &Set) -> Set {
+        let mut state = known.clone();
         if let Some(place) = Known::read(subject) {
+            let place = self.id(place);
             match pattern {
                 Pattern::Null => self.add(place, &mut state),
-                Pattern::Bind { local, .. } if has(known, &place) => {
-                    state.push(Known::local(*local));
+                Pattern::Bind { local, .. } if known.has(place) => {
+                    state.insert(self.id(Known::local(*local)));
                 }
                 _ => {}
             }
@@ -225,17 +276,21 @@ impl<'a> Nulls<'a> {
     }
 
     /// Takes away what the new value of `place` changes.
-    fn change(&mut self, place: Known<'a>, known: &mut Vec<Known<'a>>) {
-        known.retain(|item| !place.starts(item));
-        self.names.retain(|(local, value)| {
-            !place.starts(value) && !(place.steps.is_empty() && place.root == Root::Local(*local))
-        });
+    fn change(&mut self, place: Known<'a>, known: &mut Set) {
+        for &id in self.of_root.get(&place.root).into_iter().flatten() {
+            if place.starts(&self.places[id]) {
+                known.remove(id);
+                for other in std::mem::take(&mut self.links[id]) {
+                    self.links[other].retain(|link| *link != id);
+                }
+            }
+        }
         if let Root::Local(changed) = place.root {
-            self.tests.retain(|(local, _)| *local != changed);
+            self.tests.remove(&changed);
         }
     }
 
-    fn changes(&mut self, body: &'a Block, known: &mut Vec<Known<'a>>) {
+    fn changes(&mut self, body: &'a Block, known: &mut Set) {
         for stmt in &body.stmts {
             if let StmtKind::Assign { place, .. } = &stmt.kind {
                 self.change(Known::of(place), known);
@@ -246,76 +301,102 @@ impl<'a> Nulls<'a> {
         }
     }
 
+    fn id(&mut self, place: Known<'a>) -> usize {
+        let same = |id: &&usize| {
+            let other = &self.places[**id];
+            other.steps.len() == place.steps.len() && other.starts(&place)
+        };
+        let found = (self.of_root.get(&place.root)).and_then(|ids| ids.iter().find(same).copied());
+        found.unwrap_or_else(|| {
+            let id = self.places.len();
+            self.places.push(place);
+            self.links.push(Vec::new());
+            self.of_root.entry(place.root).or_default().push(id);
+            id
+        })
+    }
+
     /// Adds `place` and each name of the same value.
-    fn add(&self, place: Known<'a>, known: &mut Vec<Known<'a>>) {
-        if has(known, &place) {
-            return;
-        }
-        known.push(place);
-        for (local, value) in &self.names {
-            if value.same(&place) {
-                self.add(Known::local(*local), known);
-            } else if Known::local(*local).same(&place) {
-                self.add(*value, known);
+    fn add(&self, place: usize, known: &mut Set) {
+        let mut pending = vec![place];
+        while let Some(place) = pending.pop() {
+            if known.insert(place) {
+                pending.extend(&self.links[place]);
             }
         }
     }
 
     /// The state after `cond` gave `truth`.
-    fn when(&self, cond: &'a Expr, truth: bool, known: &[Known<'a>]) -> Vec<Known<'a>> {
-        let mut state = known.to_vec();
+    fn when(&mut self, cond: &'a Expr, truth: bool, known: &Set) -> Set {
+        let facts = self.facts(cond);
+        let mut state = known.clone();
+        for place in if truth { &facts.yes } else { &facts.no }.all() {
+            self.add(place, &mut state);
+        }
+        state
+    }
+
+    fn facts(&mut self, cond: &'a Expr) -> Facts {
+        let mut facts = Facts::default();
         match &cond.kind {
-            ExprKind::Binary { op, lhs, rhs, .. }
-                if *op == if truth { BinOp::Eq } else { BinOp::Ne } =>
-            {
+            ExprKind::Binary { op, lhs, rhs, .. } if matches!(op, BinOp::Eq | BinOp::Ne) => {
                 let null = |value: &Expr| matches!(value.kind, ExprKind::Lit(Lit::Null));
                 let value = if null(rhs) {
                     lhs
                 } else if null(lhs) {
                     rhs
                 } else {
-                    return state;
+                    return facts;
                 };
                 if let Some(place) = Known::read(value) {
-                    self.add(place, &mut state);
+                    let place = self.id(place);
+                    let side = match op {
+                        BinOp::Eq => &mut facts.yes,
+                        _ => &mut facts.no,
+                    };
+                    self.add(place, side);
                 }
             }
             ExprKind::Unary {
                 op: UnOp::Not,
                 operand,
                 ..
-            } => return self.when(operand, !truth, known),
-            ExprKind::And(lhs, rhs) | ExprKind::Or(lhs, rhs) => {
-                let all = matches!(cond.kind, ExprKind::And(..));
-                let second = self.when(lhs, all, known);
-                let second = self.when(rhs, truth, &second);
-                if all == truth {
-                    return second;
-                }
-                return both(self.when(lhs, truth, known), &second);
+            } => {
+                let Facts { yes, no } = self.facts(operand);
+                return Facts { yes: no, no: yes };
+            }
+            ExprKind::And(lhs, rhs) => {
+                let (lhs, rhs) = (self.facts(lhs), self.facts(rhs));
+                facts.no = lhs.yes.clone().with(&rhs.no).both(&lhs.no);
+                facts.yes = lhs.yes.with(&rhs.yes);
+            }
+            ExprKind::Or(lhs, rhs) => {
+                let (lhs, rhs) = (self.facts(lhs), self.facts(rhs));
+                facts.yes = lhs.no.clone().with(&rhs.yes).both(&lhs.yes);
+                facts.no = lhs.no.with(&rhs.no);
             }
             ExprKind::Use { .. } => {
                 if let Some(Known {
                     root: Root::Local(local),
                     steps: [],
                 }) = Known::read(cond)
-                    && let Some((_, test)) = self.tests.iter().find(|(test, _)| *test == local)
+                    && let Some(test) = self.tests.get(&local)
                 {
-                    return self.when(test, truth, known);
+                    return test.clone();
                 }
             }
             _ => {}
         }
-        state
+        facts
     }
 
-    fn find(&mut self, place: Known<'a>, known: &[Known<'a>]) {
-        if has(known, &place) && !self.found.contains(&place.root) {
+    fn find(&mut self, place: Known<'a>, known: &Set) {
+        if known.has(self.id(place)) && !self.found.contains(&place.root) {
             self.found.push(place.root);
         }
     }
 
-    fn place(&mut self, place: &'a Place, known: &[Known<'a>]) {
+    fn place(&mut self, place: &'a Place, known: &Set) {
         for (index, step) in place.steps.iter().enumerate() {
             if matches!(step, Step::Unwrap { .. }) {
                 let value = Known {
@@ -327,7 +408,7 @@ impl<'a> Nulls<'a> {
         }
     }
 
-    fn expr(&mut self, value: &'a Expr, known: &[Known<'a>]) {
+    fn expr(&mut self, value: &'a Expr, known: &Set) {
         match &value.kind {
             ExprKind::Use { place, .. } => self.place(place, known),
             ExprKind::Unwrap { operand, .. } => {
@@ -357,8 +438,9 @@ impl<'a> Nulls<'a> {
             }
             ExprKind::Coalesce(lhs, rhs) => {
                 self.expr(lhs, known);
-                let mut state = known.to_vec();
+                let mut state = known.clone();
                 if let Some(place) = Known::read(lhs) {
+                    let place = self.id(place);
                     self.add(place, &mut state);
                 }
                 return self.expr(rhs, &state);
@@ -384,5 +466,45 @@ impl<'a> Nulls<'a> {
         for child in walk::children(value, true) {
             self.expr(child, known);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tests::build::{BOOL, Body, INT, and, at, bin, block, if_else, let_init, or, run};
+
+    /// Each of 64 names of a test uses the one before it two times. One walk for each use never ends.
+    #[test]
+    fn a_chain_of_tests_is_read_one_time() {
+        let mut body = Body::default();
+        let (p, q) = (body.param("p", INT), body.param("q", INT));
+        let node = |kind| Expr {
+            kind,
+            ty: INT,
+            origin: at(),
+        };
+        let is_null = |place| bin(BinOp::Eq, place, node(ExprKind::Lit(Lit::Null)));
+        let mut last = body.val("t0", BOOL);
+        let mut stmts = vec![let_init(last, is_null(body.get(p)))];
+        for index in 1..64 {
+            let next = body.val(&format!("t{index}"), BOOL);
+            let first = and(body.get(last), is_null(body.get(q)));
+            let second = and(body.get(last), is_null(body.get(p)));
+            stmts.push(let_init(next, or(first, second)));
+            last = next;
+        }
+        let unwrap = |local| {
+            run(node(ExprKind::Unwrap {
+                operand: Box::new(body.get(local)),
+                proved: false,
+            }))
+        };
+        stmts.push(if_else(
+            body.get(last),
+            vec![unwrap(p), unwrap(q)],
+            vec![unwrap(q)],
+        ));
+        assert_eq!(known_null(&block(stmts)), [Root::Local(p)]);
     }
 }
