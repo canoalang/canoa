@@ -5123,6 +5123,12 @@ impl<'a> Body<'a> {
                 w.text(")");
             }
             ExprKind::Await(value) => {
+                // The parts stay borrowed until the wait ends.
+                let parts = self.call_parts(value);
+                if let Some(parts) = parts {
+                    w.text("{ ");
+                    self.borrow_parts(w, parts, |w| w.text(" "));
+                }
                 let boxed = matches!(value.kind.callee(), Some(Callee::Fn(callee))
                     if self.head(*callee).recursive);
                 let waited = |w: &mut CodeWriter, call: &dyn Fn(&mut CodeWriter)| {
@@ -5137,6 +5143,7 @@ impl<'a> Body<'a> {
                     }),
                     _ => waited(w, &|w| self.form(w, value)),
                 }
+                w.text(if parts.is_some() { " }" } else { "" });
             }
             ExprKind::Spawn(value) => {
                 self.m.uses_tasks.set(true);

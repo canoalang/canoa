@@ -13,5 +13,5 @@ main.cn:114:30  copy  changes-while-viewed  a list of int  books[0].page!.lines
 main.cn:115:22  copy  changes-while-viewed  a list of int  map.get("m")!.page!.lines
 main.cn:116:8  copy  cannot-move  one Book?  map
 main.cn:134:25  copy  cannot-move  one T  one
-main.cn:164:16  copy  used-later  one Book  book
+main.cn:172:16  copy  used-later  one Book  book
 16 copies: used-later 1, cannot-move 3, changes-while-viewed 9, param-stored 1, copy-in-out 2

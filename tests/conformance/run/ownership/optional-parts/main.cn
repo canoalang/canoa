@@ -134,7 +134,15 @@ fn fill<T>(&holder: Holder<T>) {
     holder.pair!.last = one
   }
 }
+async fn both(&total: int, &width: int, lines: int[]): int {
+  total += lines.length
+  width += total
+  return width
+}
 async fn waits(&book: Book) {
+  const width = await both(&book.page!.total, &book.page!.first!.width, book.page!.lines)
+  await both(&book.page!.total, &book.page!.first!.width, book.page!.lines)
+  print(width)
   await later(&book.page!.total, book.page!.lines)
   for (const line of book.page!.lines) {
     await later(&book.page!.total, book.page!.lines)
