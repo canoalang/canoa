@@ -230,7 +230,22 @@ impl BodyCheck<'_, '_> {
             .replace("<E>", &self.shown(expected))
             .replace("<call>", &short(whole, "call"))
     }
-    pub(super) fn dropped_result(&mut self, id: ExprId) {
+    /// The words and the fix that drop the value of a statement on purpose. An arm of a `match` needs a block for it.
+    pub(super) fn discard(&self, id: ExprId, arm: bool) -> (String, canoa_base::Fix) {
+        let whole = self.spans.whole(id);
+        let at = |place, text: &str| (Span::new(place, place), text.to_owned());
+        let text = self.source(whole);
+        let (words, title, edits) = if arm {
+            let words = format!("{{ _ = {text} }}");
+            let edits = vec![at(whole.start, "{ _ = "), at(whole.end, " }")];
+            (words, "Drop the result in a block", edits)
+        } else {
+            let edits = vec![at(whole.start, "_ = ")];
+            (format!("_ = {text}"), "Insert `_ = `", edits)
+        };
+        (words, fix(self.file, title, false, edits))
+    }
+    pub(super) fn dropped_result(&mut self, id: ExprId, arm: bool) {
         let span = self.spans.exprs[id];
         let text = self.source(span);
         let mut diagnostic = diag(
@@ -244,12 +259,12 @@ impl BodyCheck<'_, '_> {
                 "Handle both variants",
                 format!("match ({text}) {{ .Ok(_) => {{}}, .Err(_) => {{}} }}"),
             ),
-            ("Discard the result explicitly", format!("_ = {text}")),
         ] {
             diagnostic
                 .fixes
                 .push(fix(self.file, title, false, vec![(span, replacement)]));
         }
+        diagnostic.fixes.push(self.discard(id, arm).1);
         self.diagnostics.push(diagnostic);
     }
 }

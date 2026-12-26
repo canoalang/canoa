@@ -271,7 +271,7 @@ impl BodyCheck<'_, '_> {
     }
 
     /// `spawn f(x)` as a statement, when the task can fail.
-    pub(super) fn dropped_task(&mut self, id: ExprId, ty: TypeId) {
+    pub(super) fn dropped_task(&mut self, id: ExprId, ty: TypeId, arm: bool) {
         let Expr::Spawn(call) = self.body.exprs[id] else {
             return;
         };
@@ -281,22 +281,16 @@ impl BodyCheck<'_, '_> {
         if self.result_arguments(arguments[0]).is_none() {
             return;
         }
-        let span = self.spans.exprs[id];
+        let (words, discard) = self.discard(id, arm);
         let mut diagnostic = diag(
             "dropped-result",
-            span,
+            self.spans.exprs[id],
             format!(
-                "The task of `{}` can fail, and nobody awaits it. Await the task, or drop it on purpose: `_ = {}`.",
+                "The task of `{}` can fail, and nobody awaits it. Await the task, or drop it on purpose: `{words}`.",
                 self.source(self.spans.exprs[call]),
-                self.source(span)
             ),
         );
-        diagnostic.fixes.push(fix(
-            self.file,
-            "Discard the result explicitly",
-            false,
-            vec![(Span::new(span.start, span.start), "_ = ".into())],
-        ));
+        diagnostic.fixes.push(discard);
         self.diagnostics.push(diagnostic);
     }
 

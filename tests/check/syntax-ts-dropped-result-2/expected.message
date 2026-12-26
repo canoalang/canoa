@@ -1,0 +1,1 @@
+`await save(todo)` can fail and its result is dropped. Write `try await save(todo)`, handle it with `match`, or drop it on purpose in a block: `{ _ = await save(todo) }`.

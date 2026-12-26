@@ -155,6 +155,7 @@ struct BodyB {
     locals: IdVec<LocalId, Local>,
     local_spans: IdVec<LocalId, Span>,
     local_keywords: IdVec<LocalId, Option<Span>>,
+    parens: canoa_base::FxHashMap<ExprId, Span>,
 }
 
 impl BodyB {
@@ -2723,6 +2724,7 @@ impl<'a> Builder<'a> {
             pats: b.pat_spans,
             locals: b.local_spans,
             local_keywords: b.local_keywords,
+            parens: b.parens,
         });
         let mut body = Body {
             initializer_runs_no_code: false,
@@ -3663,6 +3665,7 @@ impl<'a> Builder<'a> {
             K::ParenExpr => {
                 let value = self.expr_child(b, node);
                 b.parenthesized.insert(value);
+                b.parens.insert(value, self.span(node));
                 return value;
             }
             K::PrefixExpr => return self.prefix(b, node),

@@ -1311,7 +1311,7 @@ Arm `i` is reachable when `U(P, (pi))` is true, where `P` holds the patterns of 
 
 A `match` that is not an expression statement is a value (SYN6). Each expression arm is checked against the expected type; without one, the type is the `join` of the expression arms (section 5.3). A block arm must leave: its end is not reachable (it ends with `return`, `break`, `continue`, or a call of a `never` function such as `trap`; section 14.2); otherwise it is the error `arm-must-leave` (SYN6).
 
-A `match` that is an expression statement drops the values of its arms. Each expression arm must then be legal as a statement (section 11.6): `.B => total + 1` is the error `dropped-value`, and `.B => log("b")` and `.B => { count++ }` are legal. `count++` is a statement, so `.B => count++` is the row `ts-pre-increment` of SYN14, which the parser reports (`grammar.md`, section 9.4). (CD-types-58)
+A `match` that is an expression statement drops the values of its arms. Each expression arm must then be legal as a statement (section 11.6): `.B => total + 1` is the error `dropped-value`, and `.B => log("b")`, `.B => await save()` and `.B => { count++ }` are legal. `count++` is a statement, so `.B => count++` is the row `ts-pre-increment` of SYN14, which the parser reports (`grammar.md`, section 9.4). (CD-types-58)
 
 ## 10. Generics and capabilities
 
@@ -1500,7 +1500,7 @@ export fn findName(users: User[], id: int): string {
 An expression statement is legal when its expression is a call (of a function, a method, a function value, a `construct`, a foreign value; also `new` on a foreign value), `await e`, `spawn e` or `try e` (SYN16). An assignment, `++` and `--` are statements of their own (section 7).
 
 1. Any other expression statement is the error `dropped-value`: "This line computes a value and drops it." When the line starts with `+`, `-`, `(` or `[`, the message adds "To continue the line above, end that line with the operator" (SYN2).
-2. A call, `await` or `try` statement whose value is a `Result`, and a `spawn` statement whose task gives a `Result`, is the error `dropped-result` (SYN16, ERR1; `execution.md`, section 6.4). For a call, `await` or `try` statement the message is "`json.decode` can fail and its result is dropped. Write `try json.decode(...)`, handle it with `match`, or drop it on purpose: `_ = json.decode(...)`.", and its three fixes write `try`, a `match` and `_ =`. For `spawn` the message is "The task of `<call>` can fail, and nobody awaits it. Await the task, or drop it on purpose: `_ = spawn <call>`.", and the one fix writes `_ =`.
+2. A call, `await` or `try` statement whose value is a `Result`, and a `spawn` statement whose task gives a `Result`, is the error `dropped-result` (SYN16, ERR1; `execution.md`, section 6.4). For a call, `await` or `try` statement the message is "`json.decode` can fail and its result is dropped. Write `try json.decode(...)`, handle it with `match`, or drop it on purpose: `_ = json.decode(...)`.", and its three fixes write `try`, a `match` and `_ =`. For `spawn` the message is "The task of `<call>` can fail, and nobody awaits it. Await the task, or drop it on purpose: `_ = spawn <call>`.", and the one fix writes `_ =`. In an arm of a `match` statement, the message and the fix write a block: `{ _ = <call> }`.
 3. Any other value of a call statement is dropped with no diagnostic. `_ = e` drops any value on purpose (SYN16).
 
 ```canoa

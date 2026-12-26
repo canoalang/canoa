@@ -1,7 +1,8 @@
 //! Step 1: the HIR of one file (architecture, section 7.2).
 
 use canoa_base::{
-    CfgExpr, Diagnostic, FileId, FxHashSet, IdVec, Interner, LineIndex, Span, Symbol, Target,
+    CfgExpr, Diagnostic, FileId, FxHashMap, FxHashSet, IdVec, Interner, LineIndex, Span, Symbol,
+    Target,
 };
 use canoa_syntax::Parse;
 
@@ -554,6 +555,15 @@ pub struct BodySpans {
     pub locals: IdVec<LocalId, Span>,
     /// The actual declaration token for a local binding; parameters and loop variables have none.
     pub local_keywords: IdVec<LocalId, Option<Span>>,
+    /// The outermost parentheses around an expression.
+    pub parens: FxHashMap<ExprId, Span>,
+}
+
+impl BodySpans {
+    /// The place of an expression with the parentheses around it.
+    pub fn whole(&self, id: ExprId) -> Span {
+        self.parens.get(&id).copied().unwrap_or(self.exprs[id])
+    }
 }
 
 /// The place of the name of a field in a record literal: before its value, or the value itself in a shorthand.

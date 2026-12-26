@@ -367,11 +367,23 @@ impl BodyCheck<'_, '_> {
                 self.error("arm-must-leave", self.spans.exprs[arm.body], "A block arm of a match value must leave with `return`, `break`, `continue` or a `never` call.");
                 value = self.table.put(TypeData::Error);
             }
+            if statement && !block {
+                if matches!(self.body.exprs[arm.body], Expr::Await(_) | Expr::Try(_))
+                    && self.result_arguments(value).is_some()
+                {
+                    self.dropped_result(arm.body, true);
+                }
+                self.dropped_task(arm.body, value, true);
+            }
             if statement
                 && !block
                 && !matches!(
                     self.body.exprs[arm.body],
                     Expr::Call { .. }
+                        | Expr::New { .. }
+                        | Expr::Await(_)
+                        | Expr::Spawn(_)
+                        | Expr::Try(_)
                         | Expr::Match { .. }
                         | Expr::Return(_)
                         | Expr::Break(_)
@@ -1592,6 +1604,21 @@ mod tests {
             "export fn f(v: bool) { match (v) { true => 1, false => print(2), } }",
             &["dropped-value"],
         );
+        for (arm, codes) in [
+            ("await wait()", &[][..]),
+            ("spawn wait()", &[]),
+            ("try load()", &[]),
+            ("try await fetch()", &[]),
+            ("await fetch()", &["dropped-result"]),
+            ("spawn fetch()", &["dropped-result"]),
+        ] {
+            let source = format!(
+                "async fn wait() {{}}; fn load(): Result<int, Error> {{ return .Ok(1) }}
+                 async fn fetch(): Result<int, Error> {{ return load() }}
+                 export async fn f(v: bool): Result<void, Error> {{ match (v) {{ true => {arm}, false => {{}} }}; return .Ok() }}"
+            );
+            expect_codes(&source, codes);
+        }
         expect_codes(
             "export fn f(v: bool): int { return match (v) { true => 1, false => false, } }",
             &["type-mismatch"],

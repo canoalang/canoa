@@ -501,10 +501,15 @@ const total = price +
 ### `ts-dropped-result`
 
 - `save(todo)` as a statement, when `save` gives a `Result`: "`<call>` can fail and its result is dropped. Write `try <call>`, handle it with `match`, or drop it on purpose: `_ = <call>`." Fix: two fixes: insert `try `; insert `_ = `. Safe: no.
+- `1 => await save(todo)`, an arm of a `match` statement that drops a `Result`: "`<call>` can fail and its result is dropped. Write `try <call>`, handle it with `match`, or drop it on purpose in a block: `{ _ = <call> }`." Fix: two fixes: insert `try `; write `{ _ = ` before the arm and ` }` after it. Safe: no.
 
-TypeScript: `save(todo)`
+TypeScript (statement): `save(todo)`
 
 Canoa: `try save(todo)`
+
+TypeScript (arm): `1 => await save(todo)`
+
+Canoa: `1 => try await save(todo)`
 
 ## Expressions
 

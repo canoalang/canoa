@@ -7702,9 +7702,9 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                     Expr::Call { .. } | Expr::Try(_) | Expr::Await(_)
                 ) && self.result_arguments(ty).is_some()
                 {
-                    self.dropped_result(expr);
+                    self.dropped_result(expr, false);
                 }
-                self.dropped_task(expr, ty);
+                self.dropped_task(expr, ty, false);
                 if !matches!(
                     self.body.exprs[expr],
                     Expr::Call { .. }
