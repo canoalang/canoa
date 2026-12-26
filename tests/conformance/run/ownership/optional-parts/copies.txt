@@ -1,0 +1,17 @@
+main.cn:25:18  copy  param-stored  one string  names[0]
+main.cn:48:94  copy  cannot-move  one string  word
+main.cn:58:16  copy  copy-in-out  one Line  book.page!.first!
+main.cn:59:3  copy  copy-in-out  one Line  book.page!.first!
+main.cn:94:24  copy  changes-while-viewed  a list of int  book.page!.lines
+main.cn:95:28  copy  changes-while-viewed  a list of int  book.page!.lines
+main.cn:97:19  copy  changes-while-viewed  a list of string  row.words
+main.cn:103:46  copy  changes-while-viewed  a list of int  book.page!.lines
+main.cn:108:22  copy  changes-while-viewed  a list of int  shelf.page!.lines
+main.cn:109:27  copy  changes-while-viewed  a list of int  shelf.page!.lines
+main.cn:113:22  copy  changes-while-viewed  a list of int  books[0].page!.lines
+main.cn:114:30  copy  changes-while-viewed  a list of int  books[0].page!.lines
+main.cn:115:22  copy  changes-while-viewed  a list of int  map.get("m")!.page!.lines
+main.cn:116:8  copy  cannot-move  one Book?  map
+main.cn:134:25  copy  cannot-move  one T  one
+main.cn:164:16  copy  used-later  one Book  book
+16 copies: used-later 1, cannot-move 3, changes-while-viewed 9, param-stored 1, copy-in-out 2

@@ -1,0 +1,21 @@
+{ page: { lines: [2, 3, 4], total: 79, names: ["a", "bb", "x", "y", "z"], rows: [{ words: ["x59"], width: 1 }, { words: ["y59", "z59"], width: 2 }], first: { words: ["f"], width: 6 }, index: Map { "k": [4, 5] } }, count: 3 }
+say 1
+say 2
+3
+4
+[2, 3, 4] a
+["f", "a"]
+["f", "a"]
+{ page: { lines: [2, 3, 4], total: 226, names: ["a", "bb", "x", "y", "z", "new"], rows: [{ words: ["x59", "a"], width: 1 }, { words: ["y59", "z59", "a"], width: 2 }], first: { words: ["f", "a"], width: 19 }, index: Map { "k": [4, 5] } }, count: 3 }
+["a", "bb"]
+{ page: { lines: [1, 2, 3], total: 14, names: ["a", "bb"], rows: [{ words: ["x"], width: 1 }, { words: ["y", "z"], width: 2 }], first: { words: ["f"], width: 5 }, index: Map { "k": [4, 5] } }, count: 0 }
+["y", "z"]
+["y", "z"]
+{ page: { lines: [1, 2, 3], total: 44, names: ["a", "bb"], rows: [{ words: ["x"], width: 1 }, { words: ["y", "z"], width: 2 }], first: { words: ["f"], width: 5 }, index: Map { "k": [4, 5] } }, count: 0 }
+12
+244 244
+p
+{ shape: Path([4, 5], 13, "p"), only: One([3], 6) }
+{ pair: { all: ["a", "b"], last: "b", size: 2 } }
+1
+{ words: ["w"], width: 2 }

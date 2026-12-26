@@ -1,0 +1,177 @@
+// One part of the value below an optional, or in a payload, is read while the program writes another part of it. The two
+// places are apart (VAL12), so no part is copied, and Rust borrows each part by a pattern.
+export type Line = { words: string[], width: int }
+export type Page = { lines: int[], total: int, names: string[], rows: Line[], first: Line?, index: Map<string, int[]> }
+export type Book = { page: Page?, count: int }
+type Pair<T> = { all: T[], last: T, size: int }
+type Holder<T> = { pair: Pair<T>? }
+enum Shape { Path(points: int[], length: int, label: string), Dot }
+enum Only { One(points: int[], length: int) }
+type Scene = { shape: Shape, only: Only }
+
+fn page(): Page {
+  return {
+    lines: [1, 2, 3],
+    total: 0,
+    names: ["a", "bb"],
+    rows: [{ words: ["x"], width: 1 }, { words: ["y", "z"], width: 2 }],
+    first: { words: ["f"], width: 5 },
+    index: Map([["k", [4, 5]]]),
+  }
+}
+fn twice(n: int): int { return n * 2 }
+fn add(&total: int, lines: int[]) { for (const line of lines) { total += line } }
+fn label(&row: Line, names: string[]): int {
+  row.words.push(names[0])
+  return row.words.length
+}
+fn say(n: int): int {
+  print(`say ${n}`)
+  return n
+}
+fn mix(n: int, &total: int, lines: int[], m: int) { total += n + lines.length + m }
+async fn later(&total: int, lines: int[]) { total += lines.length }
+impl Line { fn widen(&self, by: int[]) { self.width += by.length } }
+
+// An `&` parameter.
+export fn loops(&book: Book) {
+  for (const line of book.page!.lines) { book.page!.total += twice(line) }
+  for (&line of book.page!.lines) {
+    line += 1
+    book.page!.total += line
+  }
+  for (const [i, line] of book.page!.lines.entries()) { book.page!.total += i * line }
+  for (const line of book.page!.lines) {
+    for (const name of book.page!.names) { book.page!.total += line * name.count() }
+    book.count += 1
+  }
+  for (const row of book.page!.rows) { for (const word of row.words) { book.page!.names.push(word) } }
+  for (&row of book.page!.rows) { for (&word of row.words) { word += `${book.page!.total}` } }
+  for (const word of book.page!.first!.words) { book.page!.first!.width += word.count() }
+  for (const n of book.page!.index.get("k")!) { book.page!.total += n }
+  for (const [key, all] of book.page!.index) { for (const n of all) { book.page!.total += n + key.count() } }
+}
+fn calls(&book: Book) {
+  add(&book.page!.total, book.page!.lines)
+  mix(say(1), &book.page!.total, book.page!.lines, say(2))
+  print(label(&book.page!.rows[1], book.page!.names))
+  print(label(&book.page!.first!, book.page!.names) + label(&book.page!.rows[0], book.page!.names))
+  book.page!.first!.widen(book.page!.lines)
+  while (book.page!.total < 200) { add(&book.page!.total, book.page!.lines) }
+}
+fn names(&book: Book) {
+  const lines = book.page!.lines
+  const first = book.page!.names[0]
+  book.page!.total += 1
+  print(`${lines} ${first}`)
+  const whole = book.page!
+  const words = whole.first!.words
+  book.page!.total += words.length
+  book.page!.names.push("new")
+  print(words)
+}
+fn narrowed(&book: Book) {
+  if (book.page != null && book.page.first != null) {
+    for (const line of book.page.lines) { book.page.first.width += line }
+    const words = book.page.first.words
+    book.page.first.width += 1
+    print(words)
+  }
+}
+// A local, a captured variable, module state, an element and an entry.
+fn local(): Book {
+  let book: Book = { page: page(), count: 0 }
+  for (const line of book.page!.lines) { book.page!.total += line }
+  add(&book.page!.total, book.page!.lines)
+  const names = book.page!.names
+  book.page!.total += names.length
+  print(names)
+  return book
+}
+fn captured() {
+  let book: Book = { page: page(), count: 0 }
+  const run = () => {
+    for (const line of book.page!.lines) { book.page!.total += line }
+    add(&book.page!.total, book.page!.lines)
+    const row = book.page!.rows[1]
+    const words = row.words
+    book.page!.total += 1
+    print(words)
+  };
+  run()
+  run();
+  [1, 2].forEach((n) => { for (const line of book.page!.lines) { book.page!.total += line * n } })
+  print(book)
+}
+let shelf: Book = { page: page(), count: 0 }
+fn state() {
+  for (const line of shelf.page!.lines) { shelf.page!.total += line }
+  add(&shelf.page!.total, shelf.page!.lines)
+  print(shelf.page!.total)
+}
+fn inside(&books: Book[], &map: Map<string, Book>) {
+  for (const line of books[0].page!.lines) { books[0].page!.total += line }
+  add(&books[0].page!.total, books[0].page!.lines)
+  for (const line of map.get("m")!.page!.lines) { map.get("m")!.page!.total += line }
+  add(&map.get("m")!.page!.total, map.get("m")!.page!.lines)
+}
+// A payload, and a generic record.
+fn payload(&scene: Scene) {
+  if (scene.shape is .Path) {
+    for (const p of scene.shape.points) { scene.shape.length += p }
+    for (&p of scene.shape.points) { p += scene.shape.length }
+    add(&scene.shape.length, scene.shape.points)
+    const label = scene.shape.label
+    scene.shape.length += 1
+    print(label)
+  }
+  for (const p of scene.only.points) { scene.only.length += p }
+  add(&scene.only.length, scene.only.points)
+}
+fn fill<T>(&holder: Holder<T>) {
+  for (const one of holder.pair!.all) {
+    holder.pair!.size += 1
+    holder.pair!.last = one
+  }
+}
+async fn waits(&book: Book) {
+  await later(&book.page!.total, book.page!.lines)
+  for (const line of book.page!.lines) {
+    await later(&book.page!.total, book.page!.lines)
+    book.page!.total += line
+  }
+}
+// Two parts of a plain record behind a name of the record.
+fn renamed(&line: Line) {
+  const same = line
+  const words = same.words
+  line.width += 2
+  print(words.length)
+}
+
+export async fn main() {
+  let book: Book = { page: page(), count: 0 }
+  loops(&book)
+  print(book)
+  calls(&book)
+  names(&book)
+  narrowed(&book)
+  await waits(&book)
+  print(book)
+  print(local())
+  captured()
+  state()
+  let books = [book]
+  let map = Map([["m", book]])
+  inside(&books, &map)
+  print(`${books[0].page!.total} ${map.get("m")!.page!.total}`)
+  let scene: Scene = { shape: Shape.Path([1, 2], 0, "p"), only: Only.One([3], 0) }
+  payload(&scene)
+  print(scene)
+  let holder: Holder<string> = { pair: { all: ["a", "b"], last: "", size: 0 } }
+  fill(&holder)
+  print(holder)
+  let line: Line = { words: ["w"], width: 0 }
+  renamed(&line)
+  print(line)
+}

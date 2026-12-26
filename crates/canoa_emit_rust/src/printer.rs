@@ -4,6 +4,7 @@
 //! local comes from the IR.
 
 mod direct;
+mod parts;
 
 use std::cell::{Cell, RefCell};
 use std::fmt::Write as _;
@@ -2142,6 +2143,8 @@ struct Body<'a> {
     guard: Cell<Option<(ItemRef, LocalId)>>,
     /// The next value stays in the form of its generic type: no function leaves it, or the caller converts it.
     raw: Cell<bool>,
+    /// The parts that a call or a loop borrows before it starts, by the local of its first `&` place.
+    parts: FxHashMap<LocalId, Vec<parts::Parts>>,
     /// The place printed now stands inside an access of its cell, whose closure names the content `cn_c`.
     inside: Cell<bool>,
 }
@@ -2209,6 +2212,7 @@ impl<'a> Body<'a> {
             borrows: Cell::new(false),
             guard: Cell::new(None),
             raw: Cell::new(false),
+            parts: FxHashMap::default(),
             inside: Cell::new(false),
         };
         // A value whose functions take other views is built again, so it is no reference (section 4.1).
@@ -2303,6 +2307,13 @@ impl<'a> Body<'a> {
             body.vis = Vis::Export;
             Body::new(self.m, &body).func(w);
             return;
+        }
+        if let Some((func, parts)) = parts::split(self.m.ir, self.func) {
+            let mut body = Body::new(self.m, &func);
+            let locals = parts.values().flatten().flat_map(|parts| parts.locals());
+            body.element_views.extend(locals);
+            body.parts = parts;
+            return body.func(w);
         }
         self.function_head(w);
         w.text(" ");
@@ -3072,7 +3083,7 @@ impl<'a> Body<'a> {
                     w.text("let _ = ");
                 }
                 self.unowned(w, e, At::Any);
-                if !writes_parts(e) {
+                if !writes_parts(e) && self.call_parts(e).is_none() {
                     w.text(";");
                 }
             }
@@ -3144,6 +3155,12 @@ impl<'a> Body<'a> {
                 body,
                 ..
             } => {
+                if let (canoa_ir::LoopKind::Mut(_), ExprKind::Use { place, .. }) =
+                    (kind, &over.kind)
+                    && let Some(parts) = self.parts_of([place])
+                {
+                    self.borrow_parts(w, parts, |w| w.newline());
+                }
                 self.label(w, *label);
                 w.text("for ");
                 let local = self.local(*local);
@@ -3525,15 +3542,15 @@ impl<'a> Body<'a> {
             _ => return false,
         };
         !self.borrows.get()
-            && !steps.is_empty()
-            && steps.iter().all(|step| {
-                matches!(
-                    step,
-                    canoa_ir::Step::Field(_)
-                        | canoa_ir::Step::Elem(_)
-                        | canoa_ir::Step::Index { .. }
-                )
+            // The text of an unwrap or a payload at the end is a view, which has no copy.
+            && steps.iter().rev().enumerate().all(|(after, step)| match step {
+                canoa_ir::Step::Field(_)
+                | canoa_ir::Step::Elem(_)
+                | canoa_ir::Step::Index { .. } => true,
+                canoa_ir::Step::Unwrap { .. } | canoa_ir::Step::Payload { .. } => after > 0,
+                _ => false,
             })
+            && !steps.is_empty()
             && place.indices().all(quiet)
             && !self.views_state(place)
     }
@@ -3583,7 +3600,15 @@ impl<'a> Body<'a> {
     fn unowned(&self, w: &mut CodeWriter, e: &Expr, at: At) {
         match self.viewed_cell(e, Want::View) {
             Some(view) => w.mapped(e.origin, |w| w.text(&view)),
-            None => self.expr(w, e, at, Want::Natural),
+            None => match &e.kind {
+                // A pattern reads the place, which stands alone here.
+                ExprKind::Use { place, .. }
+                    if at == At::Any && !self.pattern_steps(place, false).is_empty() =>
+                {
+                    w.mapped(e.origin, |w| w.text(parts::bare(&self.place(place))));
+                }
+                _ => self.expr(w, e, at, Want::Natural),
+            },
         }
     }
 
@@ -3686,7 +3711,39 @@ impl<'a> Body<'a> {
         };
         // After a cell the place is a temporary of the statement, and a view into it ends with the statement.
         let mut temporary = matches!(place.root, Root::State(item) if self.state_cell(item));
+        let parts = self.pattern_steps(place, mutable);
+        if parts.start == 0
+            && !parts.is_empty()
+            && matches!(place.root, Root::Local(local) if self.element_views.contains(&local))
+        {
+            text.insert(0, '*');
+        }
         for (position, step) in place.steps.iter().enumerate() {
+            if parts.contains(&position) {
+                if position + 1 < parts.end {
+                    continue;
+                }
+                let steps = &place.steps[parts.clone()];
+                let part = self.m.ir.projected_type(ty, steps);
+                let last = position + 1 == place.steps.len()
+                    && !mutable
+                    && matches!(
+                        step,
+                        canoa_ir::Step::Unwrap { .. } | canoa_ir::Step::Payload { .. }
+                    );
+                let form = if last {
+                    self.m.view_of_reference(part)
+                } else {
+                    ""
+                };
+                view = last;
+                text = self.part_reference(&text, ty, steps, mutable, form);
+                if !last {
+                    text = format!("(*{text})");
+                }
+                ty = part;
+                continue;
+            }
             match step {
                 canoa_ir::Step::Cell => {
                     text = if mutable {
@@ -4698,7 +4755,9 @@ impl<'a> Body<'a> {
                     kind: canoa_ir::DerivedKind::Eq,
                     ..
                 } => false,
-                Callee::Fn(_) | Callee::Hidden { .. } | Callee::Local(_) => true,
+                // A block at the start of a statement ends the statement.
+                Callee::Fn(_) => self.call_parts(e).is_none(),
+                Callee::Hidden { .. } | Callee::Local(_) => true,
                 Callee::Intrinsic(key) => self.intrinsic_atomic(key, call),
             },
             ExprKind::Unary { op, operand, .. } => {
@@ -5218,6 +5277,12 @@ impl<'a> Body<'a> {
                 w.text(" }");
             }
             ExprKind::Use { place, .. } => w.text(&self.place(place)),
+            ExprKind::Call(call) if let Some(parts) = self.call_parts(e) => {
+                w.text("{ ");
+                self.borrow_parts(w, parts, |w| w.text(" "));
+                self.called(w, call, e.ty);
+                w.text(" }");
+            }
             ExprKind::Call(call) if (0..call.args.len()).any(|index| self.lends(call, index)) => {
                 let ends = matches!(self.ty(e.ty), Type::Void | Type::Never);
                 // The block ends the borrow before other code of the statement runs.

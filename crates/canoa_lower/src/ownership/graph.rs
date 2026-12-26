@@ -85,6 +85,38 @@ impl Path {
     pub fn overlaps(&self, other: &Path) -> bool {
         self.root == other.root && self.cut().zip(other.cut()).all(|(a, b)| a == b)
     }
+    /// The common way of the two places when it goes through an unwrap or into a payload, so that each is a part of its
+    /// own that Rust borrows only through a pattern.
+    pub fn parts_below(&self, other: &Path) -> Option<Path> {
+        let mut inside = false;
+        let mut next =
+            |segs: &mut std::iter::Enumerate<std::iter::Copied<std::slice::Iter<'_, Seg>>>| {
+                segs.find(|(_, seg)| {
+                    inside |= matches!(seg, Seg::Unwrap(_) | Seg::Payload(..));
+                    !matches!(seg, Seg::Unwrap(_))
+                })
+            };
+        let mut own = self.segs.iter().copied().enumerate();
+        let mut others = other.segs.iter().copied().enumerate();
+        while let (Some((at, a)), Some((_, b))) = (next(&mut own), next(&mut others)) {
+            if a != b {
+                return (self.root == other.root && inside).then(|| Path {
+                    root: self.root,
+                    segs: self.segs[..at].to_vec(),
+                });
+            }
+            if a.is_index() || a == Seg::Cell {
+                return None;
+            }
+        }
+        None
+    }
+    /// The place is `whole` or a part of it.
+    pub fn within(&self, whole: &Path) -> bool {
+        self.root == whole.root
+            && self.names() >= whole.names()
+            && self.cut().zip(whole.cut()).all(|(a, b)| a == b)
+    }
     pub fn is_root(&self) -> bool {
         self.segs.is_empty()
     }
@@ -391,6 +423,8 @@ pub(super) struct Graph<'a> {
     pub wild: Vec<NodeId>,
     /// The bindings that are another name of a place. A loop variable and a name of a pattern start as one.
     views: FxHashMap<LocalId, Path>,
+    /// The variables of the loops over elements.
+    elements: FxHashSet<LocalId>,
     /// The locals that something takes as a value of its own: a move, a capture, a task.
     pub taken: Vec<bool>,
     /// The locals that a function value captures.
@@ -474,6 +508,7 @@ impl<'a> Graph<'a> {
                 reached: FxHashMap::default(),
                 wild: Vec::new(),
                 views: FxHashMap::default(),
+                elements: FxHashSet::default(),
                 taken: vec![false; locals.len()],
                 captured: vec![false; locals.len()],
                 called: vec![false; locals.len()],
@@ -842,6 +877,40 @@ impl<'a> Graph<'a> {
         (self.range(local, declared).iter()).any(|live| {
             let first = self.ending.partition_point(|&at| at < live.nodes.start);
             (self.ending.get(first)).is_some_and(|at| live.nodes.contains(at))
+        })
+    }
+
+    /// The names of a place that hold a reference in Rust, each with the place, and with the places of the same variable
+    /// that change while the name lives. None of them overlaps the place, or the name is not valid.
+    pub fn names(&self) -> impl Iterator<Item = (LocalId, &Path, Vec<(NodeId, Path)>)> {
+        self.views.iter().filter_map(|(local, path)| {
+            let walk = (self.entries.iter()).find(|(entry, _)| entry == path);
+            // The local with the list holds the reference, not the variable of the loop over it.
+            if walk.is_none() && self.elements.contains(local) {
+                return None;
+            }
+            let changes = self.changes.get(&path.root).map_or(&[][..], Vec::as_slice);
+            let mut range = match self.mentions(Root::Local(*local)).first() {
+                Some(declared) if !changes.is_empty() => self.range(*local, *declared),
+                _ => Vec::new(),
+            };
+            range.extend(walk.map(|(_, nodes)| Live {
+                nodes: nodes.clone(),
+                last: None,
+            }));
+            let beside = (range.iter())
+                .flat_map(|live| {
+                    let first = changes.partition_point(|&at| at < live.nodes.start);
+                    (changes[first..].iter()).take_while(|&&at| at < live.nodes.end)
+                })
+                .flat_map(|&at| {
+                    let node = self.nodes.get(at);
+                    (node.changes.iter().chain(node.assigns)).map(move |path| (at, path))
+                })
+                .map(|(at, change)| (at, self.resolve(change)))
+                .filter(|(_, change)| change.root == path.root && !change.overlaps(path))
+                .collect();
+            Some((*local, path, beside))
         })
     }
 
@@ -1308,6 +1377,7 @@ impl<'a> Builder<'a, '_> {
                 if self.lists(over) {
                     self.graph.listed.insert(*local);
                 }
+                self.graph.elements.insert(*local);
                 let held = self.value(over);
                 let node = Node {
                     uses: held.clone(),

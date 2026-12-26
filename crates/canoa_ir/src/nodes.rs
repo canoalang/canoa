@@ -893,6 +893,29 @@ impl FileIr {
         byte_type(&self.types)
     }
 
+    /// Whether the part that a step names stands in a `Box`.
+    pub fn is_boxed(&self, ty: TypeId, step: &Step) -> bool {
+        match step {
+            Step::Field(index) => {
+                (self.record_field(ty, *index as usize)).is_some_and(|field| field.indirect)
+            }
+            Step::Payload { variant, field } => (self.enum_variants(ty))
+                .is_some_and(|all| all[*variant as usize].fields[*field as usize].indirect),
+            _ => false,
+        }
+    }
+
+    /// Whether the way goes into a `Box` below an unwrap or in a payload.
+    pub fn boxed_below(&self, mut ty: TypeId, way: &[Step]) -> bool {
+        let mut open = false;
+        way.iter().any(|step| {
+            open |= matches!(step, Step::Unwrap { .. } | Step::Payload { .. });
+            let boxed = open && self.is_boxed(ty, step);
+            ty = self.projected_type(ty, std::slice::from_ref(step));
+            boxed
+        })
+    }
+
     pub fn projected_type(&self, mut ty: TypeId, steps: &[Step]) -> TypeId {
         for step in steps {
             ty = match step {
@@ -1634,6 +1657,14 @@ pub enum LocalRepr {
     /// A `const` or a temporary that names a part of a map (VAL4), or a `??` of one, and that nothing takes: Rust
     /// holds a reference. The other targets print a plain local.
     View,
+    /// A variable with two parts below one optional or in one payload, where a name holds one while the other changes:
+    /// Rust borrows each part by a pattern, not through the whole value around it. The other targets print a plain
+    /// local.
+    Parts,
+    /// A name, or the variable of a loop, that names a part inside a `Box` below an optional or in a payload while the
+    /// program changes another part of the same box. No pattern of Rust goes through a box, so Rust copies the part
+    /// there. The other targets print a plain local.
+    Copied,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

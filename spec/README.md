@@ -338,6 +338,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-ownership-46 | 9.14 | A view of a text or a list that goes to a read-only parameter of a type parameter, and a value that becomes a new optional there, is a copy with the reason `boundary` on Rust only |
 | CD-ownership-47 | 6.3 | A use of a lazy cell, or an access that may trap, stays where a temporary was when the program can see that the pass moves it ... |
 | CD-ownership-48 | 9.12 | Copy in, copy out of a place below a payload field takes the whole enum value ... |
+| CD-ownership-49 | 9.8 | A view and a write of two parts below one `!`, in one payload or behind one view copy nothing ... |
 
 ### language/numbers-and-text.md
 

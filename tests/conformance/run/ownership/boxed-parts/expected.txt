@@ -1,0 +1,3 @@
+n1
+{ next: { next: { next: { next: null, kids: [1, 0], sum: 0, name: "n0" }, kids: [2, 2], sum: 14, name: "n1" }, kids: [1, 2], sum: 9, name: "n2" }, kids: [1, 3], sum: 0, name: "n3" }
+Fork(Fork(Leaf(1), Leaf(2), 9, [3]), Leaf(4), 17, [5, 6])

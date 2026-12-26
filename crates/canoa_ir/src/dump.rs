@@ -327,11 +327,13 @@ impl Dump<'_> {
     fn local(&self, id: LocalId) -> String {
         let l = &self.locals[id];
         format!(
-            "{}: {}{}{}{}{}",
+            "{}: {}{}{}{}{}{}{}",
             name(&l.name),
             ty(self.ir, l.ty),
             flag(l.repr == LocalRepr::Builder, "builder"),
             flag(l.repr == LocalRepr::View, "view"),
+            flag(l.repr == LocalRepr::Parts, "parts"),
+            flag(l.repr == LocalRepr::Copied, "copied"),
             flag(l.unused, "unused"),
             match l.counter {
                 None => "",

@@ -332,7 +332,11 @@ fn borrowed(body: &Block, locals: &IdVec<LocalId, Local>, params: &[Param]) -> F
                 local,
                 init: Some(init),
             } = &stmt.kind
-                && (init.is_alias() || locals[*local].repr == LocalRepr::View)
+                && match locals[*local].repr {
+                    LocalRepr::View => true,
+                    LocalRepr::Copied => false,
+                    _ => init.is_alias(),
+                }
             {
                 found.insert(*local);
             }

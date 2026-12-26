@@ -69,8 +69,12 @@ pub(crate) fn run(
             states: &states,
             locals,
             proved: &mut ir.proved_by_facts,
+            copies: Vec::new(),
         };
         apply.block(body);
+        for local in &apply.plan.parts {
+            apply.locals[*local].repr = LocalRepr::Parts;
+        }
         ir.place_changes.extend(place_changes);
         forwarded.extend(
             (apply.plan.forwards.into_iter())
@@ -78,7 +82,12 @@ pub(crate) fn run(
         );
         // The copies of a derived item have no entries (V8), and it writes no warning.
         if !derived {
+            let only_rust = std::mem::take(&mut apply.copies);
             ir.copies.extend(sites);
+            for site in only_rust {
+                let what = ir.copied_what(site.ty, type_params).into();
+                ir.copies.push(CopySite { what, ..site });
+            }
             ir.warnings.extend(warnings);
         }
     }
@@ -182,6 +191,15 @@ struct Plan {
     named: FxHashMap<*const Stmt, (CopyReason, LocalRepr)>,
     /// The names of an entry of a map that are references in Rust (`LocalRepr::View`).
     borrowed: FxHashSet<LocalId>,
+    /// The variables that Rust borrows by their parts ([`LocalRepr::Parts`]).
+    parts: FxHashSet<LocalId>,
+    /// The places that change while each name lives, when the name could hold more than its own place.
+    beside: FxHashMap<LocalId, Vec<Path>>,
+    /// The place of each name that is a reference in Rust.
+    names: FxHashMap<LocalId, Path>,
+    /// The names for which Rust copies the part ([`LocalRepr::Copied`]): the variable, whether a loop runs the copy, and
+    /// the reason.
+    boxed: FxHashMap<LocalId, (LocalId, bool, CopyNote)>,
     sites: Vec<CopySite>,
     /// [`FileIr::place_changes`].
     place_changes: Vec<canoa_base::Span>,
@@ -267,6 +285,7 @@ impl<'a> Pass<'a> {
                 } => self.listed(&mut graph, call, node, variable, walk),
             }
         }
+        self.parts(&graph);
         let placed = self.placed.clone();
         self.first_uses(&graph);
         self.late_values(&graph, &placed);
@@ -281,6 +300,55 @@ impl<'a> Pass<'a> {
             {
                 self.plan.borrowed.insert(local);
             }
+        }
+    }
+
+    /// The names that live while another part of the same variable changes: the reference of Rust holds only the place of
+    /// the name (section 9.8).
+    fn parts(&mut self, graph: &Graph<'_>) {
+        for (local, path, beside) in graph.names() {
+            let Root::Local(root) = path.root else {
+                continue;
+            };
+            if self.kind(path.root).shared() != Shared::No {
+                continue;
+            }
+            // The loop reads the place of a forwarded list itself.
+            let holder = match (
+                self.plan.forwards.contains_key(&local),
+                graph.loops.get(&local),
+            ) {
+                (true, Some(over)) => over.variable,
+                (true, None) => continue,
+                (false, _) => local,
+            };
+            if holder == local && !path.has_index() {
+                self.plan.names.insert(local, self.present(path.clone()));
+            }
+            if beside.is_empty()
+                || matches!(
+                    self.ir.classes[self.locals[local].ty],
+                    TypeClass::Plain | TypeClass::Handle
+                )
+            {
+                continue;
+            }
+            for (at, change) in &beside {
+                let Some(way) = path.parts_below(change) else {
+                    continue;
+                };
+                self.plan.parts.insert(root);
+                let way = self.present(way).steps().expect("a way with no index");
+                if self.ir.boxed_below(self.locals[root].ty, &way) {
+                    let declared = graph.mentions(Root::Local(local))[0];
+                    let view = Some(graph.loops.get(&local).map_or(holder, |over| over.variable));
+                    let note = self.note_change(graph, &self.root_name(path.root), view, Some(*at));
+                    let in_loop = graph.depth[declared] > 0;
+                    self.plan.boxed.insert(holder, (root, in_loop, note));
+                }
+            }
+            let changes = beside.into_iter().map(|(_, change)| change).collect();
+            self.plan.beside.insert(local, changes);
         }
     }
 
@@ -1037,20 +1105,7 @@ impl<'a> Pass<'a> {
             }
             CopyReason::CannotMove => CopyNote::text(self.fixed_place(path, &name)),
             CopyReason::ChangesWhileViewed => {
-                let view = match copied.view {
-                    Some(local) if self.locals[local].kind == LocalKind::LoopVar => {
-                        "the loop runs".to_string()
-                    }
-                    Some(local) => match &self.locals[local].name {
-                        Name::User(view) => format!("`{view}` lives"),
-                        _ => "the view lives".into(),
-                    },
-                    None => "the view lives".into(),
-                };
-                match copied.witness {
-                    Some(at) => line(at, String::new(), format!(" changes {name} while {view}")),
-                    None => CopyNote::text(format!("{name} changes while {view}")),
-                }
+                self.note_change(graph, &name, copied.view, copied.witness)
             }
             CopyReason::ParamStored => match self.take_over(copied) {
                 Some(fix) => CopyNote::text(format!(
@@ -1091,6 +1146,30 @@ impl<'a> Pass<'a> {
                 "nobody changes {name} after the capture: only Rust copies it"
             )),
             _ => CopyNote::default(),
+        }
+    }
+
+    /// The variable `name` changes at `witness` while `view` still reads a part of it.
+    fn note_change(
+        &self,
+        graph: &Graph<'_>,
+        name: &str,
+        view: Option<LocalId>,
+        witness: Option<NodeId>,
+    ) -> CopyNote {
+        let view = match view {
+            Some(local) if self.locals[local].kind == LocalKind::LoopVar => {
+                "the loop runs".to_string()
+            }
+            Some(local) => match &self.locals[local].name {
+                Name::User(view) => format!("`{view}` lives"),
+                _ => "the view lives".into(),
+            },
+            None => "the view lives".into(),
+        };
+        match witness {
+            Some(at) => CopyNote::line("", graph.at[at], format!(" changes {name} while {view}")),
+            None => CopyNote::text(format!("{name} changes while {view}")),
         }
     }
 
@@ -1419,6 +1498,8 @@ struct Apply<'a> {
     locals: &'a mut IdVec<LocalId, Local>,
     /// [`FileIr::proved_by_facts`].
     proved: &'a mut FxHashSet<canoa_base::Span>,
+    /// The copies that only Rust makes.
+    copies: Vec<CopySite>,
 }
 
 impl Apply<'_> {
@@ -1515,6 +1596,21 @@ impl Apply<'_> {
         for value in crate::never::statement_values_mut(statement) {
             self.value(value);
         }
+        if let StmtKind::Let {
+            local,
+            init: Some(value),
+        }
+        | StmtKind::ForEach {
+            binding: LoopBinding::One(local),
+            over: value,
+            ..
+        } = &mut statement.kind
+        {
+            if let Some(beside) = self.plan.beside.get(local) {
+                self.direct(value, beside);
+            }
+            self.boxed(*local, value);
+        }
         match &mut statement.kind {
             StmtKind::Let {
                 local,
@@ -1533,7 +1629,11 @@ impl Apply<'_> {
                 }
             }
             StmtKind::ForEach {
-                over, kind, body, ..
+                binding,
+                over,
+                kind,
+                body,
+                ..
             } => {
                 if view {
                     *kind = LoopKind::View;
@@ -1541,6 +1641,11 @@ impl Apply<'_> {
                 if let Some(held) = over.whole_local()
                     && let Some(listing) = self.plan.walks.get_mut(&held)
                 {
+                    if self.locals[held].repr == LocalRepr::Copied
+                        && let LoopBinding::One(variable) = binding
+                    {
+                        self.locals[*variable].repr = LocalRepr::Copied;
+                    }
                     *over = listing.take().expect("a loop comes after its listing");
                 }
                 self.block(body);
@@ -1578,6 +1683,50 @@ impl Apply<'_> {
             let source = source.clone().expect("a use comes after its binding");
             place.root = source.root;
             place.steps.splice(0..0, source.steps);
+        }
+    }
+
+    /// Marks the name whose part Rust copies, when its reference would start at the variable itself.
+    fn boxed(&mut self, local: LocalId, value: &Expr) {
+        let Some((root, in_loop, note)) = self.plan.boxed.get(&local) else {
+            return;
+        };
+        let mut source = None;
+        canoa_ir::walk::each_part(value, &mut |part| {
+            if matches!(&part.kind, ExprKind::Use { place, .. } if place.root == Root::Local(*root))
+            {
+                source = source.or(Some(part));
+            }
+        });
+        if let Some(source) = source {
+            self.locals[local].repr = LocalRepr::Copied;
+            self.copies.push(CopySite {
+                origin: source.origin,
+                ty: source.ty,
+                reason: CopyReason::ChangesWhileViewed,
+                in_loop: *in_loop,
+                targets: TargetSet(1 << canoa_base::Target::Rust.index()),
+                what: Box::default(),
+                note: note.clone(),
+                fix: None,
+            });
+        }
+    }
+
+    /// Names each place in `value` from its variable where a name on the way to it holds a part that changes: the
+    /// reference that Rust makes from a name holds all of that name.
+    fn direct(&self, value: &mut Expr, beside: &[Path]) {
+        if let ExprKind::Use { place, .. } = &mut value.kind
+            && let Root::Local(name) = place.root
+            && let Some(path) = self.plan.names.get(&name)
+            && beside.iter().any(|change| change.within(path))
+            && let Some(steps) = path.steps()
+        {
+            place.root = path.root;
+            place.steps.splice(0..0, steps);
+        }
+        for child in crate::never::children_mut(value) {
+            self.direct(child, beside);
         }
     }
 

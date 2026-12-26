@@ -1659,6 +1659,13 @@ The pass gives a loop over a map or a set the kind `View` when nothing can chang
 | a narrowed use of `x` (TYP9) | the proved unwrap of the use |
 | an optional element (R3-001) | section 4.2 |
 
+**Two parts of one value** (CD-ownership-49). `cn_rt::unwrap(x.as_mut())` and `match &mut x { ... }` borrow all of `x`. So where one part below a `!` or in a payload stays borrowed while the program uses another, a pattern borrows each part. The test is on the text of the IR: a root with `LocalRepr::Parts`, or a call or a `for (&x of P)` with an `&` place.
+
+- A read or a write of a part of a root with `LocalRepr::Parts` prints the pattern in place of the unwrap and the steps after it: `(*match r.q { Some(Q { sum: ref mut cn_part, .. }) => cn_part, _ => cn_rt::trap("null value") }) = v`. With `ref` a read borrows the part only. A pattern holds fields, unwraps and payloads; it ends at an index, at an entry of a map and at a `Box`, and the rest of the place follows it.
+- An `&` argument, or the list of a `for (&x of P)`, that has the way through an unwrap or a payload in common with another place of the call, or of the loop, prints one pattern for all of them before the call: `{ let Some(Q { sum: ref mut cn_t1, xs: ref cn_t2, .. }) = r.q else { cn_rt::trap("null value") }; add(&mut (*cn_t1), cn_t2) }`. The names are locals of the printer. A pattern with proved unwraps only has `unreachable!()` in its `else`.
+- A name or a loop variable with `LocalRepr::Copied` takes a `.clone()` of its part.
+- A part of a cell whose way goes through a `!` or a payload to a field or an element is cloned under a short borrow (section 7.5, rule 2), because no reference into a cell stands in a name.
+
 A value stored into an optional place gets `Some(v')`; the printer writes it where the IR converts `T` to `T?` (TYP6).
 
 ### 7.4 Templates, `print` and `TextWriter`

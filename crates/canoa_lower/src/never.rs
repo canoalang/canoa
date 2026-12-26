@@ -1,6 +1,8 @@
 //! Legalization row 21: keep effects before a diverging expression and remove its continuation.
-use canoa_base::{IdVec, Short};
-pub(crate) use canoa_ir::walk::{child_blocks, children, expr_blocks, statement_values};
+use canoa_base::IdVec;
+pub(crate) use canoa_ir::walk::{
+    child_blocks, children, children_mut, expr_blocks, statement_values, statement_values_mut,
+};
 use canoa_ir::*;
 
 use crate::locals::Quiet;
@@ -156,79 +158,6 @@ fn note_breaks(value: &Expr, loops: &mut [(Option<LabelId>, bool, bool)]) {
     }
 }
 
-/// Mutable expression children, in evaluation order. Arm blocks keep their own scope.
-pub(crate) fn children_mut(value: &mut Expr) -> Short<&mut Expr> {
-    match &mut value.kind {
-        ExprKind::Exit(Exit::Return(Some(value))) => Short::one(value),
-        ExprKind::Exit(_) | ExprKind::Lit(_) => Short::default(),
-        ExprKind::Foreign(op) => op.operands_mut().into_iter().collect(),
-        ExprKind::FnRef(_, captures) => captures.iter_mut().collect(),
-        ExprKind::Call(call) => call
-            .args
-            .iter_mut()
-            .flat_map(|arg| match arg {
-                Arg::Value(value) => Short::one(value),
-                Arg::Mut(place, _) => place.indices_mut().collect(),
-            })
-            .collect(),
-        ExprKind::Record { fields, .. } => {
-            fields.iter_mut().map(|field| &mut field.value).collect()
-        }
-        ExprKind::Tuple(parts) | ExprKind::Variant { payload: parts, .. } => {
-            parts.iter_mut().collect()
-        }
-        ExprKind::Array(parts) => parts.iter_mut().map(ArrayPart::value_mut).collect(),
-        ExprKind::Use { place, .. } if place.steps.is_empty() => Short::default(),
-        ExprKind::Use { place, .. } => place.indices_mut().collect(),
-        ExprKind::Try(operand)
-        | ExprKind::ToCanoa(operand)
-        | ExprKind::Await(operand)
-        | ExprKind::Spawn(operand)
-        | ExprKind::Unary { operand, .. }
-        | ExprKind::Unwrap { operand, .. }
-        | ExprKind::Is { operand, .. } => Short::one(operand),
-        ExprKind::Binary { lhs, rhs, .. }
-        | ExprKind::And(lhs, rhs)
-        | ExprKind::Or(lhs, rhs)
-        | ExprKind::Coalesce(lhs, rhs) => Short::two(lhs, rhs),
-        ExprKind::Match { subject, arms, .. } => std::iter::once(&mut **subject)
-            .chain(arms.iter_mut().flat_map(|arm| {
-                let value = match &mut arm.value {
-                    ArmValue::Expr(value) => Some(value),
-                    ArmValue::Leave(_) => None,
-                };
-                arm.guard.iter_mut().chain(value)
-            }))
-            .collect(),
-        ExprKind::Cond { cond, then, els } => Short::three(cond, then, els),
-        ExprKind::Template(template) => template
-            .parts
-            .iter_mut()
-            .filter_map(|part| match part {
-                TemplatePart::Hole(value) => Some(value),
-                _ => None,
-            })
-            .collect(),
-    }
-}
-pub(crate) fn statement_values_mut(statement: &mut Stmt) -> Short<&mut Expr> {
-    match &mut statement.kind {
-        StmtKind::Let {
-            init: Some(value), ..
-        }
-        | StmtKind::Expr(value)
-        | StmtKind::Drop(value)
-        | StmtKind::Return(Some(value)) => Short::one(value),
-        StmtKind::Assign { place, value, .. } => {
-            place.indices_mut().chain(std::iter::once(value)).collect()
-        }
-        StmtKind::If { cond, .. } | StmtKind::While { cond, .. } => Short::one(cond),
-        StmtKind::ForRange { range, .. } => Short::two(&mut range.from, &mut range.to),
-        StmtKind::ForEach { over, .. } => Short::one(over),
-        StmtKind::Match { subject, .. } => Short::one(subject),
-        _ => Short::default(),
-    }
-}
 /// Visit the directly nested block arms of an expression. The callback owns block recursion.
 pub(crate) fn expr_blocks_mut(value: &mut Expr, visit: &mut impl FnMut(&mut Block)) {
     if let ExprKind::Match { arms, .. } = &mut value.kind {

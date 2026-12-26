@@ -1,0 +1,4 @@
+main.cn:21:21  copy  changes-while-viewed  a list of int  root.next!.next!.kids  [rust]
+main.cn:22:16  copy  changes-while-viewed  one string  root.next!.next!.name  [rust]
+main.cn:30:23  copy  changes-while-viewed  a list of int  tree.left.own  [rust]
+3 copies: changes-while-viewed 3

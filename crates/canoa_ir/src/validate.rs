@@ -550,11 +550,18 @@ pub fn validate(ir: &FileIr) {
             site.origin,
         );
     }
-    // An argument that only the Rust printer copies has no mark either.
+    // An argument, or a part in a box, that only the Rust printer copies has no mark either.
     let rust = TargetSet(1 << canoa_base::Target::Rust.index());
     for site in ir.copies.iter().filter(|site| site.targets == rust) {
         check_origin(site.origin);
-        require(site.reason == CopyReason::Boundary, "V8", site.origin);
+        require(
+            matches!(
+                site.reason,
+                CopyReason::Boundary | CopyReason::ChangesWhileViewed
+            ),
+            "V8",
+            site.origin,
+        );
     }
     // Copy reports are a multiset: two copies at one origin still have two entries.
     let mut reports = ir

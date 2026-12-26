@@ -326,3 +326,45 @@ fn a_lookup_in_a_map_makes_no_key() {
     has(&text, ".delete(key)");
     has(&text, ".entry(&key)");
 }
+
+/// A loop or a name over one part below an optional, while another part changes, borrows each part by a pattern (CD-ownership-49).
+#[test]
+fn two_parts_below_an_optional_are_borrowed_apart() {
+    let text = rust(
+        "export type Page = { lines: int[], names: string[], total: int }\nexport type Book = { page: Page? }\nfn add(&total: int, lines: int[]) { total += lines.length }\nexport fn sum(&book: Book) {\n  for (const line of book.page!.lines) { book.page!.total += line }\n  const names = book.page!.names\n  book.page!.total += 1\n  print(names)\n  add(&book.page!.total, book.page!.lines)\n  for (&line of book.page!.lines) { line += book.page!.names.length }\n}\n",
+    );
+    let part = "Some(Page { total: ref mut cn_part, .. })";
+    assert_eq!(text.matches(part).count(), 2, "{text}");
+    let call = (text.lines())
+        .find(|line| line.contains("add(&mut"))
+        .expect("the call");
+    has(
+        call,
+        "let ::std::option::Option::Some(Page { total: ref mut cn_t",
+    );
+    has(call, ", lines: ref cn_t");
+    assert!(!text.contains("clone("), "{text}");
+}
+
+/// No pattern goes through a box, so a name of a part in it is a copy; a call borrows both parts with one pattern.
+#[test]
+fn a_part_in_a_box_is_copied_where_a_name_holds_it() {
+    let source = |body: &str| {
+        format!(
+            "export type Node = {{ next: Node?, kids: int[], sum: int }}\nfn add(&sum: int, kids: int[]) {{ sum += kids.length }}\nexport fn far(&root: Node) {{\n  {body}\n}}\n"
+        )
+    };
+    let copies = |body: &str| rust(&source(body)).matches("Clone::clone(&cn_rt").count();
+    let far = "root.next!.next!";
+    assert_eq!(
+        copies(&format!(
+            "for (const kid of {far}.kids) {{ {far}.sum += kid }}"
+        )),
+        1
+    );
+    assert_eq!(copies(&format!("add(&{far}.sum, {far}.kids)")), 0);
+    assert_eq!(
+        copies("for (const kid of root.next!.kids) { root.next!.sum += kid }"),
+        0
+    );
+}

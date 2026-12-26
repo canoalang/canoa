@@ -1,0 +1,49 @@
+// A type that holds itself keeps the part in a box on Rust, and no pattern goes through a box. A call borrows both parts
+// with one pattern; a name or a loop over one part, while the other changes, is a copy on Rust only.
+type Node = { next: Node?, kids: int[], sum: int, name: string }
+enum Tree { Leaf(n: int), Fork(left: Tree, right: Tree, sum: int, own: int[]) }
+
+fn node(depth: int): Node {
+  return { next: depth > 0 ? node(depth - 1) : null, kids: [1, depth], sum: 0, name: `n${depth}` }
+}
+fn add(&sum: int, kids: int[]) { for (const kid of kids) { sum += kid } }
+fn near(&root: Node) {
+  for (const kid of root.next!.kids) { root.next!.sum += kid }
+  for (&kid of root.next!.next!.kids) {
+    kid += 1
+    root.next!.next!.sum += kid
+    root.next!.sum += 1
+  }
+  add(&root.next!.next!.sum, root.next!.next!.kids)
+  add(&root.next!.sum, root.next!.next!.kids)
+}
+fn far(&root: Node) {
+  for (const kid of root.next!.next!.kids) { root.next!.next!.sum += kid }
+  const name = root.next!.next!.name
+  root.next!.next!.sum += 2
+  print(name)
+}
+fn walk(&tree: Tree) {
+  if (tree is .Fork) {
+    for (const n of tree.own) { tree.sum += n }
+    if (tree.left is .Fork) {
+      for (const n of tree.left.own) {
+        tree.left.sum += n
+        tree.sum += n
+      }
+      add(&tree.left.sum, tree.left.own)
+      add(&tree.sum, tree.left.own)
+    }
+    walk(&tree.left)
+    walk(&tree.right)
+  }
+}
+export fn main() {
+  let root = node(3)
+  near(&root)
+  far(&root)
+  print(root)
+  let tree = Tree.Fork(Tree.Fork(Tree.Leaf(1), Tree.Leaf(2), 0, [3]), Tree.Leaf(4), 0, [5, 6])
+  walk(&tree)
+  print(tree)
+}
