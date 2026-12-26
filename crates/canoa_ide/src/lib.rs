@@ -1770,7 +1770,7 @@ export fn main() {
         let file = &built.files[0];
         for at in 0..source.len() as u32 {
             hover(&snapshot, &built, file, at);
-            completion(&snapshot, &built, file, at).items;
+            completion(&snapshot, &built, file, at);
         }
     }
 

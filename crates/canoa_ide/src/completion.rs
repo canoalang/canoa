@@ -86,7 +86,7 @@ struct List {
     seen: FxHashSet<(String, CompletionKind)>,
     /// The expected type of the expression, for the order.
     wanted: Option<Ty>,
-    /// The part of the word before the cursor, in lower case.
+    /// The part of the word before the cursor.
     typed: String,
     incomplete: bool,
 }
@@ -377,7 +377,7 @@ pub fn completion(snapshot: &Snapshot, built: &Built, file: &FileResult, at: u32
         items: Vec::new(),
         seen: FxHashSet::default(),
         wanted: None,
-        typed: text[word.start.min(at) as usize..at as usize].to_lowercase(),
+        typed: text[word.start.min(at) as usize..at as usize].to_owned(),
         incomplete: false,
     };
     offer(&ctx, &original, &text, word, at, &mut list);
@@ -759,6 +759,7 @@ fn not_imported(
     }
     // A name can match the word when it has its letters in their order, as in the editors.
     let all = found.len();
+    let typed = list.typed.to_lowercase();
     let fit = |item: &Completion| {
         let wanted = list.wanted.as_ref();
         wanted.is_some_and(|wanted| item.values.iter().any(|ty| fits(ty, wanted)))
@@ -768,14 +769,16 @@ fn not_imported(
             return !values || fit(item);
         }
         let mut letters = item.label.chars().flat_map(char::to_lowercase);
-        list.typed
+        typed
             .chars()
             .all(|typed| letters.any(|letter| letter == typed))
     });
     found.sort_by_cached_key(|item| {
-        let start = item.label.to_lowercase().starts_with(&list.typed);
+        let start = item.label.to_lowercase().starts_with(&typed);
+        let same = item.label.starts_with(&list.typed);
         let from = item.import.as_ref().map(|import| import.from.clone());
-        (!start, !fit(item), item.label.clone(), from)
+        let whole = item.label == list.typed;
+        (!whole, !start, !fit(item), !same, item.label.clone(), from)
     });
     found.truncate(IMPORTS);
     list.incomplete = found.len() < all;
@@ -810,7 +813,7 @@ impl ImportPlace {
         let longer = text.len() as u32 - length;
         let crlf = text.contains("\r\n");
         let mut place = Self {
-            at: 0,
+            at: if text.starts_with('\u{feff}') { 3 } else { 0 },
             before: "",
             after: "",
             word,
@@ -818,12 +821,14 @@ impl ImportPlace {
         };
         let last = children(parse, parse.tree.root())
             .into_iter()
-            .filter(|id| parse.tree.node(*id).kind == K::ImportDecl)
-            .last();
+            .rfind(|id| parse.tree.node(*id).kind == K::ImportDecl);
         if let Some(last) = last {
             let end = node_span(parse, last).end;
             let line = text[end as usize..].lines().next().unwrap_or("");
             let rest = line.trim_start();
+            let rest = (rest.strip_prefix("/*"))
+                .and_then(|comment| comment.split_once("*/"))
+                .map_or(rest, |(_, rest)| rest.trim_start());
             let end = if rest.is_empty() || rest.starts_with("//") {
                 end + line.len() as u32
             } else {
@@ -858,17 +863,18 @@ impl ImportPlace {
         let parse = &ctx.file.parse;
         let imports = ctx.file.hir.index.imports.iter().enumerate();
         let sites: FxHashMap<Span, usize> = imports.map(|(id, site)| (site.whole, id)).collect();
-        let nodes = children(parse, parse.tree.root()).into_iter();
+        // The index has the re-exports too.
+        let nodes = children(parse, parse.tree.root())
+            .into_iter()
+            .filter(|id| parse.tree.node(*id).kind == K::ImportDecl);
         let found = nodes.filter_map(|id| {
             let index = *sites.get(&node_span(parse, id))?;
             let target = ctx.snapshot.import_target(ctx.file.file, index)?;
             let canoa_check::ImportTarget::Module(module) = target else {
                 return None;
             };
-            let names = children(parse, id).into_iter();
-            let last = names
-                .filter(|name| parse.tree.node(*name).kind == K::ImportSpec)
-                .last()?;
+            let mut names = children(parse, id).into_iter();
+            let last = names.rfind(|name| parse.tree.node(*name).kind == K::ImportSpec)?;
             Some((*module, self.original(node_span(parse, last).end)))
         });
         found.collect()

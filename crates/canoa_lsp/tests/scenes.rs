@@ -1983,6 +1983,22 @@ fn completion_adds_the_import_of_a_name_of_another_module() {
             "json",
             "std:json",
         ),
+        (
+            "import { count } from \"./api\"\nexport { count } from \"./api\"\nfn main() { print(m|) }\n",
+            "makeUser",
+            "./api",
+        ),
+        (
+            "export { count } from \"./api\"\nfn main() { print(m|) }\n",
+            "makeUser",
+            "./api",
+        ),
+        ("\u{feff}fn main() { print(js|) }\n", "json", "std:json"),
+        (
+            "import * as api from \"./api\" /* why */\nfn main() { print(js|) }\n",
+            "json",
+            "std:json",
+        ),
     ];
     let record: Vec<_> = (cases.iter())
         .map(|(text, label, from)| accept(&LIBRARY, text, label, from))
@@ -2031,8 +2047,53 @@ fn completion_adds_the_import_of_a_name_of_another_module() {
         import * as json from "std:json"\r
         \r
         fn main() { print(count(), json) }\r
+        ---
+        import { count, makeUser } from "./api"
+        export { count } from "./api"
+        fn main() { print(makeUser) }
+        ---
+        import { makeUser } from "./api"
+
+        export { count } from "./api"
+        fn main() { print(makeUser) }
+        ---
+        BOM import * as json from "std:json"
+
+        fn main() { print(json) }
+        ---
+        import * as api from "./api" /* why */
+        import * as json from "std:json"
+        fn main() { print(json) }
     "#]]
-    .assert_eq(&record.join("---\n").replace('\r', "\\r"));
+    .assert_eq(
+        &(record.join("---\n"))
+            .replace('\r', "\\r")
+            .replace('\u{feff}', "BOM "),
+    );
+}
+
+#[test]
+fn completion_of_a_whole_word_is_never_left_out() {
+    let others: String = (0..120)
+        .map(|n| format!("export fn User{n}() {{}}\n"))
+        .collect();
+    let text = "fn f() { print(user) }\n";
+    let mut scene = Scene::new(&[
+        ("canoa.json", PROJECT),
+        ("src/others.cn", &others),
+        ("src/user.cn", "export fn user() {}\n"),
+        ("src/main.cn", text),
+    ]);
+    scene.open("src/main.cn");
+    let answer = scene.request(
+        "textDocument/completion",
+        scene.after("src/main.cn", "print(user"),
+    );
+    let items = answer["result"]["items"].as_array().unwrap();
+    let new = |item: &&Value| item["additionalTextEdits"].is_array();
+    assert_eq!(items.iter().filter(new).count(), 100);
+    assert_eq!(items.iter().find(new).unwrap()["label"], "user");
+    assert_eq!(answer["result"]["isIncomplete"], true);
 }
 
 #[test]
