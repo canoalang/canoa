@@ -102,7 +102,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | [language/tour.md](language/tour.md#21-chapter-decisions) | `CD-tour-n` | 4 |
 | [language/grammar.md](language/grammar.md#13-chapter-decisions) | `CD-grammar-n` | 52 |
 | [language/types-and-checking.md](language/types-and-checking.md#18-chapter-decisions) | `CD-types-n` | 86 |
-| [language/values-and-ownership.md](language/values-and-ownership.md#16-chapter-decisions) | `CD-ownership-n` | 48 |
+| [language/values-and-ownership.md](language/values-and-ownership.md#16-chapter-decisions) | `CD-ownership-n` | 49 |
 | [language/numbers-and-text.md](language/numbers-and-text.md#15-chapter-decisions) | `CD-numtext-n` | 39 |
 | [language/execution.md](language/execution.md#11-chapter-decisions) | `CD-execution-n` | 64 |
 | [language/interop.md](language/interop.md#15-chapter-decisions) | `CD-interop-n` | 52 |
@@ -119,7 +119,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | [toolchain/editors-and-lsp.md](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems) | `CD-editors-n` | 61 |
 | [toolchain/npm-and-vite.md](toolchain/npm-and-vite.md#14-chapter-decisions) | `CD-npm-n` | 48 |
 | [toolchain/testing.md](toolchain/testing.md#16-chapter-decisions) | `CD-testing-n` | 58 |
-| Total | | 990 |
+| Total | | 991 |
 
 ### language/tour.md
 
@@ -286,7 +286,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 ### language/values-and-ownership.md
 
-48 chapter decisions, `CD-ownership-n`. Full rules: [language/values-and-ownership.md, "16. Chapter decisions"](language/values-and-ownership.md#16-chapter-decisions).
+49 chapter decisions, `CD-ownership-n`. Full rules: [language/values-and-ownership.md, "16. Chapter decisions"](language/values-and-ownership.md#16-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
