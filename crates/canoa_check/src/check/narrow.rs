@@ -1045,8 +1045,9 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
             }
         }
         self.mark_shared_locals();
+        let sources = self.sources();
         for path in 0..self.flow.paths.len() {
-            let variants = self.variants(path);
+            let variants = self.variants(path, &sources);
             self.flow.paths[path].all = Cases::all(1 + variants.len().max(1));
             if !variants.is_empty() {
                 self.track(path);
@@ -1058,7 +1059,33 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
         }
         self.discover_effects(self.check.body.root, &mut Vec::new());
     }
-    fn variants(&self, path: PathId) -> Vec<Box<str>> {
+    /// The place whose value each local without a type takes. A chain of names, `const b = a; const c = b`, gives each
+    /// of them the first place.
+    fn sources(&self) -> FxHashMap<LocalId, PathId> {
+        let mut sources = FxHashMap::default();
+        for (_, statement) in self.check.body.stmts.iter() {
+            if let Stmt::Bind { pat, init, .. } = statement
+                && let Pat::Bind(local) = self.check.body.pats[*pat]
+                && self.untyped(local)
+                && let Some(source) = self.expression_paths[init.index()]
+            {
+                let place = &self.flow.paths[source];
+                let first = match place.root {
+                    Root::Local(name) if place.parent.is_none() => sources.get(&name),
+                    _ => None,
+                };
+                sources.insert(local, first.copied().unwrap_or(source));
+            }
+        }
+        sources
+    }
+    fn untyped(&self, local: LocalId) -> bool {
+        matches!(
+            self.check.table.values[self.check.out.locals[local]],
+            TypeData::Error
+        )
+    }
+    fn variants(&self, path: PathId, sources: &FxHashMap<LocalId, PathId>) -> Vec<Box<str>> {
         let unwrap = |mut ty: Ty| loop {
             match ty {
                 Ty::Optional(inner) => ty = *inner,
@@ -1078,19 +1105,10 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
             }
             match self.flow.paths[at].root {
                 Root::Local(local) => {
-                    let ty = self.check.out.locals[local];
-                    if !matches!(self.check.table.values[ty], TypeData::Error) {
-                        break self.check.table.signature(ty);
+                    if !self.untyped(local) {
+                        break self.check.table.signature(self.check.out.locals[local]);
                     }
-                    let source = self.check.body.stmts.iter().find_map(|(_, statement)| {
-                        let Stmt::Bind { pat, init, .. } = statement else {
-                            return None;
-                        };
-                        matches!(self.check.body.pats[*pat], Pat::Bind(bound) if bound == local)
-                            .then(|| self.expression_paths[init.index()])
-                            .flatten()
-                    });
-                    let Some(source) = source else {
+                    let Some(&source) = sources.get(&local) else {
                         return Vec::new();
                     };
                     at = source;
@@ -2625,7 +2643,7 @@ impl BodyCheck<'_, '_> {
         self.out.shared = std::mem::take(&mut flow.shared_locals);
         self.flow = Some(flow);
         // Initial optimistic typing precedes the first RHS-driven write facts.
-        self.settle_types();
+        self.settle_nodes();
         self.flow.as_mut().expect("flow graph").start_writes();
         loop {
             let reads = self.flow.as_mut().expect("flow graph").propagate(
@@ -2640,8 +2658,9 @@ impl BodyCheck<'_, '_> {
             if self.typing.pending.is_empty() {
                 break;
             }
-            self.settle_types();
+            self.settle_nodes();
         }
+        self.collect_facts();
         let flow = self.flow.as_ref().expect("settled flow graph");
         for (id, _) in self.body.exprs.iter() {
             self.out.store_narrowed[id] = flow.store_reads[id.index()]
@@ -3051,6 +3070,34 @@ mod tests {
             "{:?}",
             typed.diagnostics
         );
+    }
+
+    /// The time of a chain of names grows with its length: four times the names take less than eight times as long.
+    #[test]
+    #[allow(clippy::disallowed_methods, clippy::disallowed_types)] // The test reads the clock.
+    fn a_chain_of_names_keeps_its_variants_in_linear_time() {
+        let time = |names: usize| {
+            let mut source = String::from(
+                "enum Stage { Won(amount: int), Lost }\nexport fn run(input: Stage?): int {\n  const a0 = input\n",
+            );
+            for index in 1..names {
+                source += &format!("  const a{index} = a{}\n", index - 1);
+            }
+            let last = names - 1;
+            source +=
+                &format!("  if (a{last} is .Won) {{ return a{last}.amount }}\n  return 0\n}}\n");
+            let start = std::time::Instant::now();
+            let (_, _, typed) = super::super::tests::checked(&source);
+            assert!(
+                (typed.diagnostics.iter()).all(|d| d.severity != canoa_base::Severity::Error),
+                "{:?}",
+                typed.diagnostics
+            );
+            start.elapsed()
+        };
+        let best = |names| (0..3).map(|_| time(names)).min().expect("three runs");
+        let (short, long) = (best(200), best(800));
+        assert!(long < short * 8, "{short:?} {long:?}");
     }
 
     #[test]

@@ -1838,6 +1838,11 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         }
     }
     fn settle_types(&mut self) {
+        self.settle_nodes();
+        self.collect_facts();
+    }
+    /// Types the nodes that wait, and each node that this changes.
+    fn settle_nodes(&mut self) {
         while let Some(slot) = self.typing.pending.pop_front() {
             self.typing.queued[slot] = false;
             #[cfg(test)]
@@ -1913,6 +1918,8 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 self.loops = loops;
             }
         }
+    }
+    fn collect_facts(&mut self) {
         self.reads.clear();
         self.writes.clear();
         self.const_reads.clear();
