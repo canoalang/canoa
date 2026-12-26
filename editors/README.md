@@ -106,6 +106,8 @@ The suggestions use the types that the compiler infers, also in code that is not
   generic call. In a `match`, the variants with no arm yet come first.
 - Everywhere else: the names whose type fits the place come first. In `take(user, user.` with a parameter
   `role: Role`, `role` is the first field. A name of another type stays in the list, below.
+- A name that another module exports, and a `std` name space such as `json`: the suggestion shows the module, and
+  accepting it writes the `import`. With no letter typed, only those whose type fits the place are there.
 
 Both editors ask for suggestions as you type a word, and after `.` and `"`. In an empty place, such as `{ }` or
 after `return `, press Ctrl+Space. VS Code and Zed show the type at the right of each name.

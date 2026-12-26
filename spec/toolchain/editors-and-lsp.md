@@ -229,7 +229,7 @@ Each feature is a function of `canoa_ide` on one snapshot (`architecture.md`, se
 
 ### 3.3 Completion
 
-`textDocument/completion` calls `canoa_ide::completions(s, file, o)`. The result is total: `isIncomplete` is false. When `o` is a foreign position, the request goes to the engine (section 4.6).
+`textDocument/completion` calls `canoa_ide::completions(s, file, o)`. `isIncomplete` is true when names that need an import are left out (below), and false otherwise. When `o` is a foreign position, the request goes to the engine (section 4.6).
 
 **The context.** The function finds the context of `o` from the tree, with the first row of this table that applies, where rows 10 and 11 come before rows 7 to 9 (CD-editors-14):
 
@@ -258,6 +258,10 @@ Each feature is a function of `canoa_ide` on one snapshot (`architecture.md`, se
    - a record: its fields; an enum narrowed to one variant: the payload fields of that variant; a raw-value enum: `raw`;
    - every type: the methods of the `impl` blocks of its declaration, and the methods of the prelude `impl` of a built-in type. A method marked `@property` is offered as a field.
 
+**A name that needs an import** (rows 7 and 9). After the names that the file has, the row offers the names that the other modules of the build unit export and that the file does not import, and the `std` name spaces that it does not import. Row 7 offers the types and the name spaces, and row 9 also the values. A name that the list already has, or that the scope of the module has, is not offered again, and a re-exported name comes from the module that declares it. The item adds the import: the name goes at the end of the braces of a top-level import of that module, else a new line goes after the last top-level import, else at the start of the file. A `std` module gives `import * as json from "std:json"` (MOD1). Two modules that export one name give two items.
+
+A large project exports thousands of names, so the row leaves some out: with a word at `o`, a name that does not have the letters of the word in their order, without regard to case; in row 9 with no word, a name whose value does not fit the expected type; and all after the first 100, in the order of the names that start with the word, then those that fit, then the byte order of the label. Then `isIncomplete` is true, and the client asks again as the user types. (CD-editors-65)
+
 **The expected type** (rows 5, 6, 9 and 10, and the order). It is the type that the checker itself gives to the place of the expression at `o`, after the inference of the body has settled: `canoa_check::expected_types` types the file again and returns the expected type of each expression, with the type arguments that the inference found. So every context of `../language/types-and-checking.md`, section 6.2 counts, also inside `? :`, `??`, an arm, a lambda and a generic call. `check` does not return these types, because they name types that no node has, and the later steps must not see them. Where the checker gives an expression no expected type, these places have one: an operand of `==`, `!=`, `<`, `<=`, `>` and `>=` has the type of the other operand, and the condition of an `if`, a `while` or a `? :` and an operand of `!`, `&&` and `||` is a `bool`. The error type, `void` and `{foreign}` count as no type. (CD-editors-15)
 
 Let `D` be the expected type without its outer `?`. When `D` is an enum, row 5 offers its variants, and row 6 offers its variants that have a raw value when `D` is a raw-value enum. Otherwise the row offers nothing. In a pattern of an arm or after `is`, `D` is the type of the part of the value that the pattern tests: of the payload field in `.Ok(.Admin)`, of the element in `[.Admin, _]`, of the field in `{ role: .Admin }`, and of the whole value for the whole pattern.
@@ -276,8 +280,9 @@ Let `D` be the expected type without its outer `?`. When `D` is an enum, row 5 o
 | --- | --- |
 | `label` | the name; a variant that the row offers with its leading dot is `.Left` |
 | `kind` | `Local` is 6 (Variable), `Function` is 3, `Type` is 22 (Struct), `Field` is 5, `Variant` is 20 (EnumMember), `Module` is 9, `Keyword` is 14 |
-| `detail` | the head line of the target of the item (section 3.4, part 1); for a field, with the type arguments of the receiver written in: `Box.value: User`, and `name: string` for a field of an inline record type; absent for a keyword |
-| `labelDetails` | `{ "description": <type> }`, when the client has `labelDetailsSupport` and the item has a value: the type of a local, a constant or a field, and the result type of a function that is not `async`, with the type arguments of the receiver written in. Absent when the type is `void`, or when a type parameter of the function leaves it open. |
+| `detail` | the head line of the target of the item (section 3.4, part 1); for a field, with the type arguments of the receiver written in: `Box.value: User`, and `name: string` for a field of an inline record type; absent for a keyword. For an item with an import, `from "./todo"` alone; `completionItem/resolve` adds the head line on the next line |
+| `additionalTextEdits` | the edit that adds the import, for a name that needs one; absent otherwise |
+| `labelDetails` | `{ "description": <type> }`, when the client has `labelDetailsSupport` and the item has a value: the type of a local, a constant or a field, and the result type of a function that is not `async`, with the type arguments of the receiver written in. Absent when the type is `void`, or when a type parameter of the function leaves it open. For an item with an import, the description is the module as the import names it: `./todo`. |
 | `sortText` | the index of the item in the list, in decimal, with zeros in front to the width of the largest index and at least four digits: `0000`, `0001`, ... |
 | `filterText` | for row 6, the raw value of the variant as a string literal with its quotes, `"right"`; for another variant with its leading dot, the name without the dot; absent otherwise |
 | `textEdit` | the `edit` of the `Completion`: it replaces the word range with the label (row 2: the text between the quotes; row 6: the whole literal, quotes included) |
@@ -286,9 +291,9 @@ Let `D` be the expected type without its outer `?`. When `D` is an enum, row 5 o
 
 The order of the list is the order of the groups of the context (for row 9: locals from the innermost scope out, parameters, module declarations, imported names, prelude names, types, keywords), and inside each group the byte order of the label. An item whose label and kind equal those of an item before it in the list is left out. (CD-editors-14)
 
-In rows 4 and 9, when the place has an expected type, the items whose value fits it come first, and the order inside both parts stays. The value of a function is its result, and also the function itself where a function type is expected. A value fits its own type and the optional of it, an `int` fits `float`, `true` and `false` fit `bool`, `null` fits an optional type, `self` has the type of its `impl`, a type argument that the place leaves open takes every type, and a function fits a function type that passes more arguments. No item is left out for its type: `user` stays in the list where an `int` is expected, because `user.age` starts with it. An optional local that the flow facts show not to be `null` at `o` has its type without the `?`, here and in `labelDetails`. (CD-editors-64)
+In rows 4 and 9, when the place has an expected type, the items whose value fits it come first, and the order inside both parts stays. The value of a function is its result, and also the function itself where a function type is expected. A value fits its own type and the optional of it, an `int` fits `float`, `true` and `false` fit `bool`, `null` fits an optional type, `self` has the type of its `impl`, a type argument that the place leaves open takes every type, and a function fits a function type that passes more arguments. The items with an import come after all others. No name that the file has is left out for its type: `user` stays in the list where an `int` is expected, because `user.age` starts with it. An optional local that the flow facts show not to be `null` at `o` has its type without the `?`, here and in `labelDetails`. (CD-editors-64)
 
-**Resolve.** `completionItem/resolve` fills `documentation`. When the document has the version of `data`, the server takes a snapshot, calls `completions` again at `data.offset`, takes the item at `data.index`, and when its label equals the label of the item, sets `documentation` to the Markdown of `resolve_completion`: the doc comment of the declaration (`../language/grammar.md`, section 2.4, rule 5). In every other case it returns the item unchanged. (CD-editors-16)
+**Resolve.** `completionItem/resolve` fills `documentation`. When the document has the version of `data`, the server takes a snapshot, calls `completions` again at `data.offset`, takes the item at `data.index`, and when its label equals the label of the item, sets `documentation` to the Markdown of `resolve_completion`: the doc comment of the declaration (`../language/grammar.md`, section 2.4, rule 5). For an item with an import it also writes the head line into `detail`. In every other case it returns the item unchanged. (CD-editors-16)
 
 ```canoa
 export enum Align: string { Left = "left", Right = "right" }
@@ -1560,7 +1565,8 @@ The same job runs `tree-sitter test` (section 8.4) and the grammar tests of VS C
 | CD-editors-61 | The end of a tier-2 job refreshes the inlay hints and the semantic tokens. | 2.6 |
 | CD-editors-62 | In a record literal and a record pattern, completion offers the fields that are not there yet, first those that a literal must write. | 3.3 |
 | CD-editors-63 | Completion at a place with no name yet reads a copy of the text with a temporary name there. | 3.3 |
-| CD-editors-64 | The items whose value fits the expected type come first; no item is left out for its type. | 3.3 |
+| CD-editors-64 | The items whose value fits the expected type come first; no name that the file has is left out for its type. | 3.3 |
+| CD-editors-65 | Completion offers the names that other modules export, and the `std` name spaces, and adds their import; at most 100, chosen by the word and the expected type. | 3.3 |
 
 ### 12.2 Problems in the decisions and the foundation chapters
 

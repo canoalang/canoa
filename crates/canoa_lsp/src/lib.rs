@@ -331,12 +331,17 @@ impl Server {
                 if let Some(file) = snapshot.file(&path)
                     && let Some((built, items)) =
                         self.completions(&snapshot, &path, file, offset as u32)
-                    && let Some(found) = items.get(index as usize)
+                    && let Some(found) = items.items.get(index as usize)
                     && p["label"] == found.label
-                    && let Some(documentation) =
-                        canoa_ide::resolve_completion(&snapshot, &built, found)
                 {
-                    item["documentation"] = json!({"kind":"markdown","value":documentation});
+                    if let Some(text) = canoa_ide::resolve_completion(&snapshot, &built, found) {
+                        item["documentation"] = json!({"kind":"markdown","value":text});
+                    }
+                    if let Some(import) = &found.import
+                        && let Some(head) = canoa_ide::import_head(&snapshot, &built, found)
+                    {
+                        item["detail"] = json!(format!("from \"{}\"\n{head}", import.from));
+                    }
                 }
             }
             return vec![response(item)];
@@ -475,15 +480,30 @@ impl Server {
                     place(Ask::Completion { member: true }, word, offset, 0)
                 })
             });
-            let items = found.map(|(_, items)| {
+            let incomplete = found.as_ref().is_some_and(|(_, found)| found.incomplete);
+            let items = found.map(|(_, canoa_ide::Completions { items, .. })| {
                 let width = items.len().saturating_sub(1).to_string().len().max(4);
+                // Each range reads the text from its start, and the items have few ranges.
+                let mut ranges = std::collections::HashMap::new();
+                let mut range_of = |span: Span| {
+                    let known = ranges.entry((span.start, span.end));
+                    known.or_insert_with(|| range(&text, span, self.encoding)).clone()
+                };
                 let item = |(index, item): (usize, canoa_ide::Completion)| {
-                    let mut value = json!({"label":item.label,"kind":completion_kind(item.kind),"sortText":format!("{index:0width$}"),"textEdit":{"range":range(&text,item.edit,self.encoding),"newText":item.label},"insertTextFormat":1,"data":{"uri":self.uri(&path),"version":self.open.get(&path),"offset":offset,"index":index}});
+                    let mut value = json!({"label":item.label,"kind":completion_kind(item.kind),"sortText":format!("{index:0width$}"),"textEdit":{"range":range_of(item.edit),"newText":item.label},"insertTextFormat":1,"data":{"uri":self.uri(&path),"version":self.open.get(&path),"offset":offset,"index":index}});
                     if let Some(detail) = item.detail {
                         value["detail"] = json!(detail);
                     }
                     if let Some(ty) = item.ty.filter(|_| self.label_details) {
                         value["labelDetails"] = json!({"description":ty});
+                    }
+                    // The module shows beside the name, in place of the type.
+                    if let Some(import) = item.import {
+                        value["detail"] = json!(format!("from \"{}\"", import.from));
+                        if self.label_details {
+                            value["labelDetails"] = json!({"description":import.from});
+                        }
+                        value["additionalTextEdits"] = json!([{"range":range_of(Span::new(import.at,import.at)),"newText":import.text}]);
                     }
                     if let Some(filter) = item.filter {
                         value["filterText"] = json!(filter);
@@ -493,7 +513,7 @@ impl Server {
                 items.into_iter().enumerate().map(item).collect::<Vec<_>>()
             });
             return vec![response(
-                json!({"isIncomplete":false,"items":items.unwrap_or_default()}),
+                json!({"isIncomplete":incomplete,"items":items.unwrap_or_default()}),
             )];
         }
         let built = build(&snapshot);
@@ -549,7 +569,7 @@ impl Server {
         path: &str,
         file: canoa_base::FileId,
         offset: u32,
-    ) -> Option<(Built, Vec<canoa_ide::Completion>)> {
+    ) -> Option<(Built, canoa_ide::Completions)> {
         let text = snapshot.text(file);
         if self.loose
             || !snapshot.source_files().contains(&file)

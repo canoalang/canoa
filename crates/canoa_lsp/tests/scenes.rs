@@ -1570,13 +1570,13 @@ fn completion_row_7_types() {
     .map(|(body, needle)| complete_in(&files, &format!("{head}{body}"), needle))
     .collect();
     expect![[r#"
-        ["T", "Pair", "Array", "Bytes", "Error", "Map", "Math", "Range", "Result", "Set", "Task", "TextWriter", "bool", "char", "f32", "float", "i16", "i32", "i64", "i8", "int", "never", "string", "u16", "u32", "u64", "u8", "void", "api"]
-        ["Pair", "Array", "Bytes", "Error", "Map", "Math", "Range", "Result", "Set", "Task", "TextWriter", "bool", "char", "f32", "float", "i16", "i32", "i64", "i8", "int", "never", "string", "u16", "u32", "u64", "u8", "void", "api"]
-        ["Pair", "Array", "Bytes", "Error", "Map", "Math", "Range", "Result", "Set", "Task", "TextWriter", "bool", "char", "f32", "float", "i16", "i32", "i64", "i8", "int", "never", "string", "u16", "u32", "u64", "u8", "void", "api"]
-        ["T", "Pair", "Array", "Bytes", "Error", "Map", "Math", "Range", "Result", "Set", "Task", "TextWriter", "bool", "char", "f32", "float", "i16", "i32", "i64", "i8", "int", "never", "string", "u16", "u32", "u64", "u8", "void", "api"]
-        ["Pair", "Array", "Bytes", "Error", "Map", "Math", "Range", "Result", "Set", "Task", "TextWriter", "bool", "char", "f32", "float", "i16", "i32", "i64", "i8", "int", "never", "string", "u16", "u32", "u64", "u8", "void", "api"]
-        ["Pair", "Array", "Bytes", "Error", "Map", "Math", "Range", "Result", "Set", "Task", "TextWriter", "bool", "char", "f32", "float", "i16", "i32", "i64", "i8", "int", "never", "string", "u16", "u32", "u64", "u8", "void", "api"]
-        ["A", "Pair", "Array", "Bytes", "Error", "Map", "Math", "Range", "Result", "Set", "Task", "TextWriter", "bool", "char", "f32", "float", "i16", "i32", "i64", "i8", "int", "never", "string", "u16", "u32", "u64", "u8", "void", "api"]
+        ["T", "Pair", "Array", "Bytes", "Error", "Map", "Math", "Range", "Result", "Set", "Task", "TextWriter", "bool", "char", "f32", "float", "i16", "i32", "i64", "i8", "int", "never", "string", "u16", "u32", "u64", "u8", "void", "api", "User", "env", "html", "http", "json", "process", "time"]
+        ["Pair", "Array", "Bytes", "Error", "Map", "Math", "Range", "Result", "Set", "Task", "TextWriter", "bool", "char", "f32", "float", "i16", "i32", "i64", "i8", "int", "never", "string", "u16", "u32", "u64", "u8", "void", "api", "User", "env", "html", "http", "json", "process", "time"]
+        ["Pair", "Array", "Bytes", "Error", "Map", "Math", "Range", "Result", "Set", "Task", "TextWriter", "bool", "char", "f32", "float", "i16", "i32", "i64", "i8", "int", "never", "string", "u16", "u32", "u64", "u8", "void", "api", "User", "env", "html", "http", "json", "process", "time"]
+        ["T", "Pair", "Array", "Bytes", "Error", "Map", "Math", "Range", "Result", "Set", "Task", "TextWriter", "bool", "char", "f32", "float", "i16", "i32", "i64", "i8", "int", "never", "string", "u16", "u32", "u64", "u8", "void", "api", "User", "env", "html", "http", "json", "process", "time"]
+        ["Pair", "Array", "Bytes", "Error", "Map", "Math", "Range", "Result", "Set", "Task", "TextWriter", "bool", "char", "f32", "float", "i16", "i32", "i64", "i8", "int", "never", "string", "u16", "u32", "u64", "u8", "void", "api", "User", "env", "html", "http", "json", "process", "time"]
+        ["Pair", "Array", "Bytes", "Error", "Map", "Math", "Range", "Result", "Set", "Task", "TextWriter", "bool", "char", "f32", "float", "i16", "i32", "i64", "i8", "int", "never", "string", "u16", "u32", "u64", "u8", "void", "api", "User", "env", "html", "http", "json", "process", "time"]
+        ["A", "Pair", "Array", "Bytes", "Error", "Map", "Math", "Range", "Result", "Set", "Task", "TextWriter", "bool", "char", "f32", "float", "i16", "i32", "i64", "i8", "int", "never", "string", "u16", "u32", "u64", "u8", "void", "api", "User", "env", "html", "http", "json", "process", "time"]
         ["Pair", "Array", "Bytes", "Error", "Map", "Math", "Range", "Result", "Set", "Task", "TextWriter", "bool", "char", "f32", "float", "i16", "i32", "i64", "i8", "int", "never", "string", "u16", "u32", "u64", "u8", "void", "api"]"#]].assert_eq(&record.join("\n"));
 }
 
@@ -1883,6 +1883,224 @@ fn completion_never_shows_the_name_that_the_server_writes() {
         });
         assert!(!answer.contains("__completion"), "{place}: {answer}");
     }
+}
+
+/// The files after the item `label` from the module `from` is accepted at the `|` of `text`, in `src/main.<ext>`.
+fn accept(files: &[(&str, &str)], text: &str, label: &str, from: &str) -> String {
+    both(|ext| {
+        let (before, after) = text.split_once('|').expect("a cursor");
+        let path = format!("src/main.{ext}");
+        let text = format!("{before}{after}");
+        let mut files = files.to_vec();
+        files.push(("canoa.json", PROJECT));
+        files.push((&path, &text));
+        let mut scene = Scene::new(&files);
+        scene.open(&path);
+        let line = before.matches('\n').count() as u32;
+        let column = (before.rsplit('\n').next().expect("a line").chars().count()) as u32;
+        let answer = scene.request("textDocument/completion", scene.at(&path, line, column));
+        let head = format!("from \"{from}\"");
+        let items = answer["result"]["items"].as_array().expect("a list");
+        let item = items.iter().find(|item| {
+            item["label"] == label
+                && item["detail"]
+                    .as_str()
+                    .is_some_and(|text| text.starts_with(&head))
+        });
+        let item = item.unwrap_or_else(|| panic!("no `{label}` from `{from}`: {answer}"));
+        let offset = |place: &Value| {
+            let line = place["line"].as_u64().expect("a line") as usize;
+            let start: usize = text.split_inclusive('\n').take(line).map(str::len).sum();
+            let column = place["character"].as_u64().expect("a column") as usize;
+            let rest = text[start..].char_indices().nth(column);
+            start + rest.map_or(text.len() - start, |(at, _)| at)
+        };
+        let mut edits = item["additionalTextEdits"]
+            .as_array()
+            .expect("edits")
+            .clone();
+        edits.push(item["textEdit"].clone());
+        edits.sort_by_key(|edit| std::cmp::Reverse(offset(&edit["range"]["start"])));
+        let mut result = text.clone();
+        for edit in edits {
+            let range = offset(&edit["range"]["start"])..offset(&edit["range"]["end"]);
+            result.replace_range(range, edit["newText"].as_str().expect("a text"));
+        }
+        result
+    })
+}
+
+const LIBRARY: [(&str, &str); 3] = [
+    (
+        "src/api.cn",
+        "export type User = { name: string }\nexport fn makeUser(): User { return { name: \"\" } }\nexport fn count(): int { return 1 }\nfn hidden() {}\nexport { helper } from \"./deep/tool\"\n",
+    ),
+    ("src/deep/tool.cn", "export fn helper(): int { return 2 }\n"),
+    (
+        "src/deep/other.cn",
+        "export fn helper(): string { return \"\" }\n",
+    ),
+];
+
+#[test]
+fn completion_adds_the_import_of_a_name_of_another_module() {
+    let cases = [
+        ("fn main() { print(c|) }\n", "count", "./api"),
+        (
+            "/** The doc. */\nfn main() { print(co|) }\n",
+            "count",
+            "./api",
+        ),
+        ("fn f(u: Us|) {}\n", "User", "./api"),
+        (
+            "import { count } from \"./api\"\n\nfn main() { print(count(), m|) }\n",
+            "makeUser",
+            "./api",
+        ),
+        (
+            "import {\n  count,\n} from \"./api\"\n\nfn main() { print(count(), m|) }\n",
+            "makeUser",
+            "./api",
+        ),
+        (
+            "import { count as n } from \"./api\" // é\n\nfn main() { print(n(), hel|) }\n",
+            "helper",
+            "./deep/other",
+        ),
+        (
+            "import * as api from \"./api\"; fn main() { print(api.count(), c|) }\n",
+            "count",
+            "./api",
+        ),
+        (
+            "fn main() { print(User|) }\n\nimport { count } from \"./api\"\n",
+            "makeUser",
+            "./api",
+        ),
+        ("fn main() { print(js|) }\n", "json", "std:json"),
+        (
+            "import { count } from \"./api\"\r\n\r\nfn main() { print(count(), js|) }\r\n",
+            "json",
+            "std:json",
+        ),
+    ];
+    let record: Vec<_> = (cases.iter())
+        .map(|(text, label, from)| accept(&LIBRARY, text, label, from))
+        .collect();
+    expect![[r#"
+        import { count } from "./api"
+
+        fn main() { print(count) }
+        ---
+        import { count } from "./api"
+
+        /** The doc. */
+        fn main() { print(count) }
+        ---
+        import { User } from "./api"
+
+        fn f(u: User) {}
+        ---
+        import { count, makeUser } from "./api"
+
+        fn main() { print(count(), makeUser) }
+        ---
+        import {
+          count, makeUser,
+        } from "./api"
+
+        fn main() { print(count(), makeUser) }
+        ---
+        import { count as n } from "./api" // é
+        import { helper } from "./deep/other"
+
+        fn main() { print(n(), helper) }
+        ---
+        import * as api from "./api";
+        import { count } from "./api"; fn main() { print(api.count(), count) }
+        ---
+        fn main() { print(makeUser) }
+
+        import { count, makeUser } from "./api"
+        ---
+        import * as json from "std:json"
+
+        fn main() { print(json) }
+        ---
+        import { count } from "./api"\r
+        import * as json from "std:json"\r
+        \r
+        fn main() { print(count(), json) }\r
+    "#]]
+    .assert_eq(&record.join("---\n").replace('\r', "\\r"));
+}
+
+#[test]
+fn completion_offers_what_needs_an_import_last_and_nothing_twice() {
+    // Nothing for a name that the file already has, by an import, a local or its own declaration, or for a private name.
+    let head =
+        "import { count } from \"./api\"\nimport * as json from \"std:json\"\nexport fn own() {}\n";
+    let cases = [
+        "fn f(html: int) { print(h|) }",
+        "fn f(): int { return | }",
+        "fn f() { print(|) }",
+        "fn f() { print(o|) }",
+        "fn f(a: |) {}",
+    ];
+    let record: Vec<_> = (cases.iter())
+        .map(|case| {
+            let (before, after) = case.split_once('|').expect("a cursor");
+            both(|ext| {
+                let path = format!("src/main.{ext}");
+                let text = format!("{head}{before}{after}\n");
+                let mut files = LIBRARY.to_vec();
+                files.push(("canoa.json", PROJECT));
+                files.push((&path, &text));
+                let mut scene = Scene::new(&files);
+                scene.open(&path);
+                let place = scene.at(&path, 3, before.len() as u32);
+                let answer = scene.request("textDocument/completion", place);
+                let items = answer["result"]["items"].as_array().expect("a list");
+                let new = |item: &&Value| item["additionalTextEdits"].is_array();
+                let first = items
+                    .iter()
+                    .position(|item| new(&item))
+                    .unwrap_or(items.len());
+                assert!(items[first..].iter().all(|item| new(&item)), "{answer}");
+                let list: Vec<_> = (items[first..].iter())
+                    .map(|item| {
+                        let mut item = item.clone();
+                        item["data"]["uri"] = json!(scene.uri(&path));
+                        let item = &scene.request("completionItem/resolve", item)["result"];
+                        format!("\n  {} {}", item["label"], item["detail"])
+                    })
+                    .collect();
+                format!(
+                    "{case} {}{}",
+                    answer["result"]["isIncomplete"],
+                    list.concat()
+                )
+            })
+        })
+        .collect();
+    expect![[r#"
+        fn f(html: int) { print(h|) } true
+          "helper" "from \"./deep/other\"\nexport fn helper(): string"
+          "helper" "from \"./deep/tool\"\nexport fn helper(): int"
+          "http" "from \"std:http\""
+        fn f(): int { return | } true
+          "helper" "from \"./deep/tool\"\nexport fn helper(): int"
+        fn f() { print(|) } true
+        fn f() { print(o|) } true
+          "process" "from \"std:process\""
+        fn f(a: |) {} false
+          "User" "from \"./api\"\nexport type User = { name: string }"
+          "env" "from \"std:env\""
+          "html" "from \"std:html\""
+          "http" "from \"std:http\""
+          "process" "from \"std:process\""
+          "time" "from \"std:time\"""#]]
+    .assert_eq(&record.join("\n"));
 }
 
 #[test]

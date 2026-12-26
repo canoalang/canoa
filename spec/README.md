@@ -116,7 +116,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | [toolchain/architecture.md](toolchain/architecture.md#21-index-of-the-chapter-decisions) | `CD-architecture-n` | 69 |
 | [toolchain/ir.md](toolchain/ir.md#15-index-of-the-chapter-decisions) | `CD-ir-n` | 55 |
 | [toolchain/cli-and-projects.md](toolchain/cli-and-projects.md#17-chapter-decisions) | `CD-cli-n` | 53 |
-| [toolchain/editors-and-lsp.md](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems) | `CD-editors-n` | 61 |
+| [toolchain/editors-and-lsp.md](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems) | `CD-editors-n` | 65 |
 | [toolchain/npm-and-vite.md](toolchain/npm-and-vite.md#14-chapter-decisions) | `CD-npm-n` | 48 |
 | [toolchain/testing.md](toolchain/testing.md#16-chapter-decisions) | `CD-testing-n` | 58 |
 | Total | | 1000 |
@@ -1075,7 +1075,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 ### toolchain/editors-and-lsp.md
 
-64 chapter decisions, `CD-editors-n`. Full rules: [toolchain/editors-and-lsp.md, "12. Chapter decisions and problems"](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems).
+65 chapter decisions, `CD-editors-n`. Full rules: [toolchain/editors-and-lsp.md, "12. Chapter decisions and problems"](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -1142,7 +1142,8 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-editors-61 | 2.6 | The end of a tier-2 job refreshes the inlay hints and the semantic tokens |
 | CD-editors-62 | 3.3 | Completion offers the fields that a record literal or pattern does not write yet ... |
 | CD-editors-63 | 3.3 | Completion at a place with no name yet reads a copy of the text with a temporary name there |
-| CD-editors-64 | 3.3 | The items whose value fits the expected type come first; no item is left out for its type |
+| CD-editors-64 | 3.3 | The items whose value fits the expected type come first; no name that the file has is left out for its type |
+| CD-editors-65 | 3.3 | Completion offers the names that other modules export, and the `std` name spaces, and adds their import ... |
 
 ### toolchain/npm-and-vite.md
 
