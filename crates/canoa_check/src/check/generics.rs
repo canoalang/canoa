@@ -573,7 +573,7 @@ impl BodyCheck<'_, '_> {
         failed
     }
 
-    pub(super) fn generic_context_form(&self, expression: ExprId) -> bool {
+    pub(super) fn generic_context_form(&mut self, expression: ExprId) -> bool {
         if self.empty_array(expression)
             || self.empty_collection(expression)
             || self.needs_variant_context(expression)
@@ -584,15 +584,30 @@ impl BodyCheck<'_, '_> {
         {
             return true;
         }
-        if let Expr::Call {
+        let Expr::Call {
             callee,
             ref args,
             ref type_args,
             ..
         } = self.body.exprs[expression]
-            && args.is_empty()
-            && type_args.is_empty()
-            && let Some(Res::Def(def)) = self.out.res[callee]
+        else {
+            return false;
+        };
+        if !args.is_empty() || !type_args.is_empty() {
+            return false;
+        }
+        match self.body.exprs[callee] {
+            // The callee `f()` of `f()()` resolves to `f`, which is not what the outer call calls.
+            Expr::Call { .. } => return false,
+            // Only the type of the receiver names a method.
+            Expr::Member { .. } if self.out.res[callee].is_none() => {
+                let outer = self.callee.replace(callee);
+                self.value(callee, None);
+                self.callee = outer;
+            }
+            _ => {}
+        }
+        if let Some(Res::Def(def)) = self.out.res[callee]
             && let DefKind::Fn { type_params, .. } = &self.sigs.defs[&def].kind
             && type_params.len() > self.receiver_arguments(callee).len()
         {
