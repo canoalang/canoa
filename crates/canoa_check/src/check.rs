@@ -218,75 +218,48 @@ pub fn check(file: FileId, hir: &FileHir, signatures: &Signatures, configs: &Con
     types
 }
 
+/// The type that the place of each expression expects, once inference has settled; `None` where it expects none.
+pub struct ExpectedTypes {
+    pub types: IdVec<TypeId, TypeData>,
+    pub bodies: IdVec<BodyId, IdVec<ExprId, Option<TypeId>>>,
+    /// The type of the value that each pattern tests, also where the name of a variant is not written yet.
+    pub patterns: IdVec<BodyId, IdVec<PatId, TypeId>>,
+    /// The optional locals that are not `null` at the place asked for.
+    pub present: Vec<(BodyId, LocalId)>,
+}
+
+/// The expected types of a file, for the editor. `check` does not keep them: they name types that no node has, which
+/// the later steps must not see. `place` is the span of the expression that `present` is about.
+pub fn expected_types(
+    file: FileId,
+    hir: &FileHir,
+    signatures: &Signatures,
+    configs: &Configs,
+    place: Span,
+) -> ExpectedTypes {
+    let mut checker = Checker::new(file, hir, signatures, configs);
+    checker.place = Some(place);
+    let bodies = hir.bodies.iter();
+    checker.expected = Some(bodies.fold(IdVec::new(), |mut list, (_, body)| {
+        list.push(IdVec::filled(body.exprs.len(), None));
+        list
+    }));
+    checker.items();
+    let mut patterns = IdVec::new();
+    for body in checker.bodies {
+        patterns.push(body.map_or_else(IdVec::new, |body| body.pats));
+    }
+    ExpectedTypes {
+        patterns,
+        types: checker.table.values,
+        bodies: checker.expected.expect("the expected types"),
+        present: checker.present,
+    }
+}
+
 fn check_hir(file: FileId, hir: &FileHir, signatures: &Signatures, configs: &Configs) -> FileTypes {
     let mut checker = Checker::new(file, hir, signatures, configs);
-    // Private binding types are local to this file. A DFS checks an initializer only once.
-    let bindings: Vec<_> = hir
-        .items
-        .iter()
-        .filter_map(|(id, item)| {
-            matches!(
-                item.kind,
-                crate::ItemKind::Const { .. } | crate::ItemKind::Let { .. }
-            )
-            .then_some(id)
-        })
-        .collect();
-    for &item in &bindings {
-        checker.binding(item);
-    }
-    if configs
-        .list
-        .iter()
-        .any(|config| config.target == canoa_base::Target::Rust)
-    {
-        checker.rust_local_names(&bindings);
-    }
-    for (id, item) in hir.items.iter() {
-        if let crate::ItemKind::Fn { sig, body } = &item.kind {
-            let def = item.decl.map(|decl| DefId { file, decl });
-            let fn_sig = def.and_then(|def| signatures.defs.get(&def));
-            let expected = fn_sig
-                .and_then(|sig| match &sig.kind {
-                    crate::DefKind::Fn { result, .. } => Some(result.clone()),
-                    _ => None,
-                })
-                .unwrap_or(crate::Ty::Void);
-            let result = checker.table.ty(&expected);
-            checker.body(*body, Some(id), result, sig.result.is_some());
-            for (index, param) in sig.params.iter().enumerate() {
-                if let Some(default_body) = param.default {
-                    let param_expected = fn_sig
-                        .and_then(|sig| match &sig.kind {
-                            DefKind::Fn { params, .. } => params.get(index).map(|p| &p.ty),
-                            _ => None,
-                        })
-                        .cloned()
-                        .unwrap_or(crate::Ty::Error);
-                    let param_ty = checker.table.ty(&param_expected);
-                    checker.body(default_body, Some(id), param_ty, true);
-                }
-            }
-        } else if let ItemKind::Test { body, .. } = &item.kind {
-            let result = checker.table.put(TypeData::Void);
-            checker.body(*body, Some(id), result, false);
-        } else if let ItemKind::Record { fields, .. } = &item.kind {
-            let def = DefId {
-                file,
-                decl: item.decl.expect("record declaration"),
-            };
-            for (index, field) in fields.iter().enumerate() {
-                if let Some(body) = field.default {
-                    let expected = match &signatures.defs[&def].kind {
-                        DefKind::Record { fields, .. } => &fields[index].ty,
-                        _ => unreachable!("record signature"),
-                    };
-                    let result = checker.table.ty(expected);
-                    checker.body(body, Some(id), result, true);
-                }
-            }
-        }
-    }
+    checker.items();
     checker.join_choices();
     checker.join_twins();
     checker.twin_bindings();
@@ -635,6 +608,10 @@ struct Checker<'a> {
     diagnostics: Vec<Diagnostic>,
     facts: Vec<FnLocalFacts>,
     configs: &'a Configs,
+    /// Only for `expected_types`, as the next two.
+    expected: Option<IdVec<BodyId, IdVec<ExprId, Option<TypeId>>>>,
+    place: Option<Span>,
+    present: Vec<(BodyId, LocalId)>,
 }
 impl<'a> Checker<'a> {
     fn new(file: FileId, hir: &'a FileHir, sigs: &'a Signatures, configs: &'a Configs) -> Self {
@@ -657,6 +634,81 @@ impl<'a> Checker<'a> {
             diagnostics: Vec::new(),
             facts: Vec::new(),
             configs,
+            expected: None,
+            place: None,
+            present: Vec::new(),
+        }
+    }
+    /// Types every body of the file.
+    fn items(&mut self) {
+        let (file, hir, signatures) = (self.file, self.hir, self.sigs);
+        // Private binding types are local to this file. A DFS checks an initializer only once.
+        let bindings: Vec<_> = hir
+            .items
+            .iter()
+            .filter_map(|(id, item)| {
+                matches!(
+                    item.kind,
+                    crate::ItemKind::Const { .. } | crate::ItemKind::Let { .. }
+                )
+                .then_some(id)
+            })
+            .collect();
+        for &item in &bindings {
+            self.binding(item);
+        }
+        if self
+            .configs
+            .list
+            .iter()
+            .any(|config| config.target == canoa_base::Target::Rust)
+        {
+            self.rust_local_names(&bindings);
+        }
+        for (id, item) in hir.items.iter() {
+            if let crate::ItemKind::Fn { sig, body } = &item.kind {
+                let def = item.decl.map(|decl| DefId { file, decl });
+                let fn_sig = def.and_then(|def| signatures.defs.get(&def));
+                let expected = fn_sig
+                    .and_then(|sig| match &sig.kind {
+                        crate::DefKind::Fn { result, .. } => Some(result.clone()),
+                        _ => None,
+                    })
+                    .unwrap_or(crate::Ty::Void);
+                let result = self.table.ty(&expected);
+                self.body(*body, Some(id), result, sig.result.is_some());
+                for (index, param) in sig.params.iter().enumerate() {
+                    if let Some(default_body) = param.default {
+                        let param_expected = fn_sig
+                            .and_then(|sig| match &sig.kind {
+                                DefKind::Fn { params, .. } => params.get(index).map(|p| &p.ty),
+                                _ => None,
+                            })
+                            .cloned()
+                            .unwrap_or(crate::Ty::Error);
+                        let param_ty = self.table.ty(&param_expected);
+                        self.body(default_body, Some(id), param_ty, true);
+                    }
+                }
+            } else if let ItemKind::Test { body, .. } = &item.kind {
+                let result = self.table.put(TypeData::Void);
+                self.body(*body, Some(id), result, false);
+            } else if let ItemKind::Record { fields, .. } = &item.kind {
+                let def = DefId {
+                    file,
+                    decl: item.decl.expect("record declaration"),
+                };
+                for (index, field) in fields.iter().enumerate() {
+                    if let Some(body) = field.default {
+                        let expected = match &signatures.defs[&def].kind {
+                            DefKind::Record { fields, .. } => &fields[index].ty,
+                            _ => unreachable!("record signature"),
+                        };
+                        let result = self.table.ty(expected);
+                        self.body(body, Some(id), result, true);
+                    }
+                }
+            }
         }
     }
     /// Rust reads a local with the name of a constant in scope as a constant pattern (rust.md 3.6).
@@ -869,6 +921,8 @@ impl<'a> Checker<'a> {
             written_result,
             item,
         );
+        check.expected = self.expected.as_mut().map(|bodies| &mut bodies[id]);
+        check.place = self.place;
         if let Some(item) = item
             && let ItemKind::Fn { sig, body: fn_body } = &self.hir.items[item].kind
             && id == *fn_body
@@ -940,6 +994,7 @@ impl<'a> Checker<'a> {
         check.mark_called_on_optionals();
         check.find_lambda_values();
         check.run_narrow();
+        (self.present).extend(check.present().into_iter().map(|local| (id, local)));
         // Narrowing resolves more methods, and with them the lambdas that they only call, and the type of a function
         // value in an optional.
         check.find_lambda_values();
@@ -1805,6 +1860,9 @@ struct BodyCheck<'a, 'b> {
     called_for: Option<TypeId>,
     statement_matches: canoa_base::FxHashSet<ExprId>,
     match_patterns: FxHashMap<PatId, matching::Pattern>,
+    /// Only for `expected_types`, as the next one.
+    expected: Option<&'b mut IdVec<ExprId, Option<TypeId>>>,
+    place: Option<Span>,
 }
 // Preserve initializer-specific diagnostics for each name of a literal tuple.
 // A projection of an arbitrary tuple has no source initializer expression.
@@ -1931,6 +1989,8 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             callee: None,
             assignment: None,
             called_for: None,
+            expected: None,
+            place: None,
         }
     }
     fn settle_types(&mut self) {
@@ -2304,6 +2364,12 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             wanted,
             made,
         } = self.context(id, expected);
+        if self.expected.is_some() {
+            let wanted = expected.or_else(|| self.partial_result_type(id));
+            if let Some(types) = &mut self.expected {
+                types[id] = wanted;
+            }
+        }
         // A choice of functions has its own type; the call drops the arguments that it does not take.
         let chosen = self.chosen_callback(id);
         if chosen {

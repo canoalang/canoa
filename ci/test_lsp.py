@@ -154,9 +154,9 @@ def scene(binary, extension):
         replies, _ = exchange(binary, messages)
         found = [(item['code'], item['range']['start']['line']) for item in replies[2]['result']['items']]
         assert found == [('CN2121', 3)], replies[2]
-        # A field of an anonymous shape has no head line, so its item has no detail.
+        # A field of an anonymous shape has no owner to name, so its detail is the field alone.
         fields = {item['label']: item for item in replies[3]['result']['items']}
-        assert fields['name']['kind'] == 5 and 'detail' not in fields['name'], replies[3]
+        assert fields['name']['kind'] == 5 and fields['name']['detail'] == 'name: string', replies[3]
         assert 'const user: { name: string }' in str(replies[4]['result']['contents']), replies[4]
         assert replies[5]['result'] == [{'uri': path.as_uri(), 'range': {
             'start': {'line': 1, 'character': 8}, 'end': {'line': 1, 'character': 12}}}], replies[5]
@@ -368,10 +368,10 @@ def generic_enum_types(binary, enum_type="Envelope<User>", variant="Value", with
         details = {identifier: {item['label']: item.get('detail', '')
                                for item in replies[identifier]['result']['items']}
                    for identifier in [2, 3, 4, 5]}
-        # A payload field's head line names its variant and writes its declared type.
+        # A payload field's head line names its variant and writes its type for this value.
         assert details[2].get('name') == 'User.name: string', replies[2]
         assert details[2].get('age') == 'User.age: int', replies[2]
-        assert details[3].get('value') == f"{enum_type.split('<')[0]}.{variant}.value: T", replies[3]
+        assert details[3].get('value') == f"{enum_type.split('<')[0]}.{variant}.value: User", replies[3]
         assert details[4].get('name') == 'User.name: int', replies[4]
         assert details[5].get('name') == 'User.name: string', replies[5]
         if with_try:
@@ -409,7 +409,7 @@ def result_void_types(binary):
         fields = {item['label']: item.get('detail', '') for item in replies[2]['result']['items']}
         assert 'value' not in fields, replies[2]
         fields = {item['label']: item.get('detail', '') for item in replies[3]['result']['items']}
-        assert fields.get('error') == 'Result.Err.error: E', replies[3]
+        assert fields.get('error') == 'Result.Err.error: string', replies[3]
         # A variant is not a declaration, so a call of `.Ok` has no signature help (3.6, step 2).
         assert replies[4]['result'] is None, replies[4]
         print('LSP stdio: void Result hides payload fields')

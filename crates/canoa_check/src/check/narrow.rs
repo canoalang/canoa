@@ -181,6 +181,8 @@ pub(super) struct Flow {
     read_blocks: Vec<Option<BlockId>>,
     write_blocks: Vec<Option<BlockId>>,
     pub(super) accesses: Vec<(BlockId, Access)>,
+    /// The values of all paths at the place that the editor asks for.
+    at_place: Vec<Version>,
 }
 impl Flow {
     pub(super) fn possible_cases(&self, expression: ExprId) -> Option<Vec<bool>> {
@@ -611,6 +613,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
                 read_blocks: vec![None; body.exprs.len()],
                 write_blocks: vec![None; body.exprs.len()],
                 accesses: Vec::new(),
+                at_place: Vec::new(),
             },
             roots: FxHashMap::default(),
             fields: FxHashMap::default(),
@@ -1636,6 +1639,9 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
         self.flow.suppressed[expression.index()] = self.suppressed;
         if matches!(self.check.body.exprs[expression], Expr::Name(_)) {
             self.access(Access::Name(expression));
+        }
+        if self.live && self.check.place == Some(self.check.spans.exprs[expression]) {
+            self.flow.at_place = self.environment.clone();
         }
         if self.live
             && let Some(path) = self.expression_paths[expression.index()]
@@ -2890,6 +2896,19 @@ impl BodyCheck<'_, '_> {
             }
         }
         self.out.cfg = flow.graph;
+    }
+    /// The locals that are not `null` at the place that the editor asks for.
+    pub(super) fn present(&self) -> Vec<LocalId> {
+        let Some(flow) = &self.flow else {
+            return Vec::new();
+        };
+        (flow.paths.iter().zip(&flow.at_place))
+            .filter(|(path, value)| path.tracked && !flow.values[**value].cases.has_null())
+            .filter_map(|(path, _)| match (path.root, path.parent) {
+                (Root::Local(local), None) => Some(local),
+                _ => None,
+            })
+            .collect()
     }
     pub(super) fn narrowed_type(&mut self, expression: ExprId, ty: TypeId) -> TypeId {
         self.out.narrowed[expression] = false;

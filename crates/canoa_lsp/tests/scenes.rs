@@ -1671,6 +1671,253 @@ fn completion_row_9_names_and_keywords() {
         ["helper", "limit", "main", "api", "greet", "assert", "assertEqual", "compare", "print", "trap", "Array", "Bytes", "Error", "Map", "Math", "Pair", "Range", "Result", "Set", "Task", "TextWriter", "bool", "char", "f32", "float", "i16", "i32", "i64", "i8", "int", "never", "string", "u16", "u32", "u64", "u8", "void", "async", "await", "false", "match", "new", "null", "self", "spawn", "true", "try"]"##]].assert_eq(&record.join("\n"));
 }
 
+const TYPED: &str = "enum Role: string { Admin = \"admin\", Guest = \"guest\" }
+enum Shape { Circle(radius: float), Empty }
+type Address = { street: string, zip: int }
+type User = { name: string, age: int, role: Role, address: Address, nick: string?, tags: string[] = [] }
+type Box<T> = { value: T, label: string }
+enum Part { title(text: string), size(value: int), Pair(a: int, b: int) }
+fn wrap<T>(value: T): Box<T> { return { value, label: \"\" } }
+fn take(user: User, role: Role) {}
+fn users(): User[] { return [] }
+fn older(user: User): bool { return user.age > 40 }
+";
+
+/// The first items of a completion at the `|` of each body, after the declarations of `TYPED`.
+fn typed(bodies: &[&str], first: usize) -> String {
+    let lines: Vec<_> = bodies
+        .iter()
+        .map(|body| {
+            let (before, after) = body.split_once('|').expect("a cursor");
+            let head = format!("{TYPED}{before}");
+            both(|ext| {
+                let path = format!("src/main.{ext}");
+                let text = format!("{head}{after}");
+                let mut scene = Scene::new(&[("canoa.json", PROJECT), (&path, &text)]);
+                scene.open(&path);
+                let line = head.matches('\n').count() as u32;
+                let column = (head.len() - head.rfind('\n').map_or(0, |at| at + 1)) as u32;
+                let answer =
+                    scene.request("textDocument/completion", scene.at(&path, line, column));
+                let items = answer["result"]["items"].as_array().expect("a list");
+                let labels: Vec<_> = (items.iter().take(first))
+                    .map(|item| item["label"].as_str().expect("a label"))
+                    .collect();
+                labels.join(" ")
+            })
+        })
+        .collect();
+    lines.join("\n")
+}
+
+#[test]
+fn completion_row_10_the_fields_that_a_record_literal_or_pattern_leaves_out() {
+    let bodies = [
+        "fn f() { const u: User = { | } }",
+        "fn f() { const u: User = { name: \"a\", age: 1, | } }",
+        "fn f() { const u: User = { na| } }",
+        "fn f() { take({ | }, .Admin) }",
+        "fn f(): User? { return { | } }",
+        "fn f() { const u: User = { address: { | } } }",
+        "fn f() { const b: Box<Address> = { value: { | } } }",
+        "fn f() { const p: Part[] = { | } }",
+        "fn f() { const p: { x: int, y: int } = { x: 1, | } }",
+        "fn f(u: User) { const { name, | } = u }",
+        "fn f() { users().map(({ | }) => 1) }",
+        "fn f() { const p: { a: int, bc: int } = { a: 1, bc|: 2 } }",
+        "fn f(p: { ab: int }) { const { ab| } = p }",
+        "fn f(u: User) { const v: User = { ...u, | } }",
+    ];
+    expect![[r#"
+        address age name role nick tags
+        address role nick tags
+        address age name role nick tags
+        address age name role nick tags
+        address age name role nick tags
+        street zip
+        street zip
+        size title
+        y
+        address age role nick tags
+        address age name role nick tags
+        bc
+        ab
+        address age name nick role tags"#]]
+    .assert_eq(&typed(&bodies, 9));
+}
+
+#[test]
+fn completion_of_a_literal_with_no_expected_type_offers_the_values() {
+    let bodies = [
+        "fn f(count: int) { const p = { | } }",
+        "fn f(count: int) { print(wrap({ a: 1, | })) }",
+    ];
+    expect![[r#"
+        count f older
+        count f older"#]]
+    .assert_eq(&typed(&bodies, 3));
+}
+
+#[test]
+fn completion_row_11_the_variants_that_no_arm_names_come_first() {
+    let bodies = [
+        "fn f(s: Shape) { match (s) { | } }",
+        "fn f(s: Shape) { match (s) { .Circle(r) => {}, | } }",
+        "fn f(s: Shape) { match (s) { Shape.Circle(r) => {}, Em| } }",
+        "fn f(s: Shape) { if (s is |) {} }",
+        "fn f(s: Shape) { if (s is Ci|) {} }",
+        "fn f(s: Shape) { match (s) {\n |\n .Empty => {},\n _ => {} } }",
+        "fn f(s: Shape) { match (s) {\n Ci|\n .Empty => {},\n _ => {} } }",
+        "fn f(r: Result<Role, string>) { match (r) { .Ok(|) => {}, _ => {} } }",
+        "fn f(r: Role, s: Shape) { match ([r, s]) { [.Admin, |] => {}, _ => {} } }",
+        "fn f(u: User) { match (u) { { role: |, name } => {}, _ => {} } }",
+        "fn f(s: Shape) { if (s is Circle|) {} }",
+    ];
+    expect![[r#"
+        .Circle .Empty
+        .Empty .Circle
+        .Empty .Circle
+        .Circle .Empty
+        .Circle .Empty
+        .Circle .Empty
+        .Circle .Empty
+        .Admin .Guest
+        .Circle .Empty
+        .Admin .Guest
+        .Circle .Empty"#]]
+    .assert_eq(&typed(&bodies, 9));
+}
+
+#[test]
+fn completion_puts_the_values_of_the_expected_type_first() {
+    let bodies = [
+        "fn f(a: string, b: int, c: Role) { const u: User = { name: | } }",
+        "fn f(a: string, b: int, c: Role) { const u: User = { role: | } }",
+        "fn f(a: string, b: int, c: Role) { const n: float = | }",
+        "fn f(a: string, b: int, c: Role): Role { return | }",
+        "fn f(a: string, b: int?, c: User) { const n: int? = | }",
+        "fn f(a: User, b: int) { print(a.role == |) }",
+        "fn f(a: int, b: bool) { if (|) {} }",
+        "fn f(a: int, b: bool) { print(a > 1 && |) }",
+        "fn f() { print(users().filter(|)) }",
+        "fn f(a: User) { const n: int = a.| }",
+        "fn f(a: Box<Role>): Role { return a.| }",
+        "fn f<T>(a: int, b: T): T { return | }",
+        "fn f(a: string, b: Role?): Role { if (b != null) { return | } return .Admin }",
+        "fn f(a: string, b: Role?): Role { if (b == null) { return .Admin }\n return | }",
+        "fn f(a: string, b: Role?): Role { if (b == null) { return | } return .Admin }",
+        "fn f(a: string): int? { return | }",
+        "impl User { fn f(self, a: int): User { return | } }",
+        "fn save(): Result<User, string> { return .Err(\"\") }\nfn f(a: int): Result<int, string> { const u: User = try |\n return .Ok(1) }",
+    ];
+    expect![[r#"
+        a b c
+        c .Admin .Guest
+        b compare a
+        c .Admin .Guest
+        b compare null
+        .Admin .Guest a
+        b older false
+        b older false
+        older f take
+        age address name
+        value label
+        b a f
+        b .Admin .Guest
+        b .Admin .Guest
+        .Admin .Guest f
+        f compare null
+        self a older
+        .Err .Ok f"#]]
+    .assert_eq(&typed(&bodies, 3));
+}
+
+#[test]
+fn completion_after_a_dot_takes_the_enum_from_the_inference() {
+    let bodies = [
+        "fn f(b: bool): Role { return b ? .| : .Guest }",
+        "fn f(r: Role?): Role { return r ?? .| }",
+        "fn f() { const r: Role[] = users().map((u) => .|) }",
+        "fn f(s: Shape): Role { return match (s) { .Circle(_) => .|, .Empty => .Guest } }",
+        "fn f() { const b: Box<Role> = wrap(.|) }",
+        "fn f(r: Role) { const x = [r, .|] }",
+        "fn f(r: Role) { const x = true ? r : .| }",
+        "fn f(r: Result<Role, string>) { match (r) { .Ok(.|) => {}, _ => {} } }",
+        "fn f(r: Role, s: Shape) { match ([s, r]) { [.Empty, .|Admin] => {}, _ => {} } }",
+        "fn f(u: User) { match (u) { { role: .|Admin, name } => {}, _ => {} } }",
+    ];
+    let record = typed(&bodies, 9);
+    assert!(record.lines().all(|line| line == "Admin Guest"), "{record}");
+    // A receiver in parentheses is its expression.
+    let members = typed(&["fn f(u: User?) { print((u ?? users()[0]).|) }"], 2);
+    assert_eq!(members, "address age");
+    let types = "import * as json from \"std:json\"\nfn f(value: json.) {}\n";
+    assert_eq!(complete(types, "value: json."), r#"["JsonError", "Value"]"#);
+}
+
+#[test]
+fn completion_never_shows_the_name_that_the_server_writes() {
+    let places = [
+        "fn |",
+        "const |",
+        "export let [a,| b]: [int, string] = [1, \"\"]",
+        "type Q = { a: | }",
+        "type Tag = { count: int = | }",
+        "fn h(a: int = |) {}",
+        "fn b<T extends |>(a: T) {}",
+        "enum Stage { Won(amount:| float) }",
+        "fn open(a: int { const b = 1; print(|) }",
+        "fn g() { const p = { | } }",
+    ];
+    for place in places {
+        let (before, after) = place.split_once('|').expect("a cursor");
+        let answer = both(|ext| {
+            let path = format!("src/main.{ext}");
+            let text = format!("{before}{after}");
+            let mut scene = Scene::new(&[("canoa.json", PROJECT), (&path, &text)]);
+            scene.open(&path);
+            let place = scene.at(&path, 0, before.len() as u32);
+            let answer = scene.request("textDocument/completion", place);
+            assert!(answer["result"]["items"].is_array(), "{answer}");
+            answer.to_string().replace(ext, "")
+        });
+        assert!(!answer.contains("__completion"), "{place}: {answer}");
+    }
+}
+
+#[test]
+fn completion_writes_the_type_arguments_into_the_types() {
+    let record = both(|ext| {
+        let path = format!("src/main.{ext}");
+        let text = format!(
+            "{TYPED}fn f(b: Box<User>) {{ print(b.value) }}\nfn g() {{ print(users().at(0)) }}\n"
+        );
+        let mut scene = Scene::bare(&[("canoa.json", PROJECT), (&path, &text)]);
+        scene.initialize(
+            json!({"textDocument": {"completion": {"completionItem": {"labelDetailsSupport": true}}}}),
+        );
+        scene.open(&path);
+        let mut found = Vec::new();
+        for (needle, label) in [
+            ("print(b.", "value"),
+            ("users().", "at"),
+            ("users().", "map"),
+        ] {
+            let answer = scene.request("textDocument/completion", scene.after(&path, needle));
+            let items = answer["result"]["items"].as_array().expect("a list");
+            let item = items.iter().find(|item| item["label"] == label);
+            let item = item.expect("the item");
+            found.push(format!("{} {}", item["detail"], item["labelDetails"]));
+        }
+        found.join("\n")
+    });
+    expect![[r#"
+        "Box.value: User" {"description":"User"}
+        "impl Array\nfn at(self, index: int): T?" {"description":"User?"}
+        "impl Array\nfn map<U>(self, @called f: (value: T, index: int) => U): U[]" null"#]]
+    .assert_eq(&record);
+}
+
 // hover
 
 /// The results of `method` right after each needle in `src/main.<ext>`, once in a `.cn` and once

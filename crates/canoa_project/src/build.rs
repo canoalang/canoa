@@ -2,10 +2,12 @@
 
 use std::sync::Arc;
 
-use canoa_base::{Diagnostic, FileId, FxHashMap, FxHashSet, Platform, Severity, Target, par_map};
+use canoa_base::{
+    Diagnostic, FileId, FxHashMap, FxHashSet, Platform, Severity, Span, Target, par_map,
+};
 use canoa_check::{
-    DefKind, Facts, FactsMode, FileHir, FileTypes, LocalFacts, Res, SigError, SigPlace, Signatures,
-    Vis, check, fact_warnings, refine_ts_rows, sig_diagnostic, solve_facts,
+    DefKind, ExpectedTypes, Facts, FactsMode, FileHir, FileTypes, LocalFacts, Res, SigError,
+    SigPlace, Signatures, Vis, check, fact_warnings, refine_ts_rows, sig_diagnostic, solve_facts,
 };
 use canoa_ir::{
     EmitOptions, FileIr, LowerOptions, ModuleMeta, Output, OutputFile, SourceInfo, SpanMap,
@@ -526,6 +528,20 @@ impl Snapshot {
             })
             .unwrap_or_else(|panic| error_types(&slot.hir, panic))
         })
+    }
+
+    /// The expected types of a file of `built`, for the editor at `place`; `None` after a panic.
+    pub fn expected_types(
+        &self,
+        built: &Built,
+        file: &FileResult,
+        place: Span,
+    ) -> Option<ExpectedTypes> {
+        catch(3, || {
+            let configs = &self.project.configs;
+            canoa_check::expected_types(file.file, &file.hir, &built.signatures, configs, place)
+        })
+        .ok()
     }
 
     /// The diagnostics of steps 1 to 3 of one file (section 3.4).

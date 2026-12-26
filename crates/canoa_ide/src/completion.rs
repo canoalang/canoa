@@ -2,7 +2,8 @@
 use super::*;
 use canoa_base::FxHashSet;
 use canoa_check::{
-    Arg, ArrayPart, BinOp, Binding, Expr, ExprId, RecordPart, Stmt, Ty, TypeData, TypeId,
+    BinOp, Binding, ExpectedTypes, Expr, ExprId, LocalId, Stmt, Ty, TypeData, TypeId, UnOp,
+    substitute_ty,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -28,6 +29,10 @@ pub struct Completion {
     pub filter: Option<String>,
     /// The declaration whose doc comment `resolve_completion` gives.
     pub def: Option<DefId>,
+    /// The type of the value that the item gives here, or that a field takes, with its type arguments.
+    pub ty: Option<String>,
+    /// The types that the order compares with the expected type: that of the value, and that of a function itself.
+    values: Vec<Ty>,
 }
 
 /// The doc comment of the declaration of an item (CD-editors-16).
@@ -44,6 +49,8 @@ struct List {
     edit: Span,
     items: Vec<Completion>,
     seen: FxHashSet<(String, CompletionKind)>,
+    /// The expected type of the expression, for the order.
+    wanted: Option<Ty>,
 }
 impl List {
     fn item(&self, label: &str, kind: CompletionKind, detail: Option<String>) -> Completion {
@@ -54,6 +61,19 @@ impl List {
             edit: self.edit,
             filter: None,
             def: None,
+            ty: None,
+            values: Vec::new(),
+        }
+    }
+    /// A variant with its leading dot, where a value or a pattern stands.
+    fn variant(&self, ctx: &Ctx, def: DefId, index: usize, name: &str) -> Completion {
+        Completion {
+            filter: Some(name.into()),
+            ..self.item(
+                &format!(".{name}"),
+                CompletionKind::Variant,
+                head_line(ctx, &Target::Variant(def, index as u32)),
+            )
         }
     }
     fn def(&self, ctx: &Ctx, label: &str, kind: CompletionKind, def: DefId) -> Completion {
@@ -90,8 +110,218 @@ fn is_property(kind: &DefKind) -> bool {
     matches!(kind, DefKind::Fn { marks, .. } if marks.0 & (1 << 4) != 0)
 }
 
-/// The completions at `at` (CD-editors-14). `file` may be the file of a repaired text (a name after a trailing
-/// dot); the word range and the edits come from the text of the snapshot.
+impl Completion {
+    /// The item with the type of its value. A type that is not known, or that a type argument leaves open, is left out.
+    fn typed(mut self, ctx: &Ctx, params: &[TypeParamTy], ty: Ty) -> Self {
+        let text = canoa_check::ty_text(&ty, params, ctx.sigs());
+        if ty != Ty::Void && !text.contains("{error}") && !text.contains("{foreign}") {
+            self.ty = Some(text);
+            self.values.push(ty);
+        }
+        self
+    }
+    /// The item of a declaration with the type of its value: the result of a function, the type of a constant.
+    /// `args` are the type arguments of the receiver.
+    fn of_def(self, ctx: &Ctx, params: &[TypeParamTy], args: &[Ty]) -> Self {
+        let sigs = ctx.sigs();
+        let Some((def, sig)) = self.def.and_then(|def| Some((def, sigs.defs.get(&def)?))) else {
+            return self;
+        };
+        match &sig.kind {
+            DefKind::Fn {
+                params: takes,
+                result,
+                is_async,
+                ..
+            } => {
+                let function = Ty::Fn {
+                    params: takes.iter().map(|param| param.ty.clone()).collect(),
+                    result: Box::new(result.clone()),
+                    is_async: *is_async,
+                };
+                // The value of an async call is not yet its result.
+                let mut item = if *is_async {
+                    self
+                } else {
+                    self.typed(ctx, params, substitute_ty(result, args))
+                };
+                if sig.owner.is_none() {
+                    item.values.push(substitute_ty(&function, args));
+                }
+                item
+            }
+            DefKind::Const(Some(ty)) | DefKind::Let(Some(ty)) => {
+                self.typed(ctx, params, ty.clone())
+            }
+            DefKind::Const(None) | DefKind::Let(None) if def.file == ctx.file.file => {
+                let mut items = ctx.file.hir.items.iter();
+                let types = &ctx.file.types;
+                match items.find(|(_, item)| item.decl == Some(def.decl)) {
+                    Some((item, _)) => {
+                        let ty = canoa_check::type_tree(&types.types, types.items[item]);
+                        self.typed(ctx, params, ty)
+                    }
+                    None => self,
+                }
+            }
+            _ => self,
+        }
+    }
+}
+
+/// Whether the place of the type `want` takes a value of the type `got` (TYP8), for the order of the list.
+fn fits(got: &Ty, want: &Ty) -> bool {
+    match (got, want) {
+        (Ty::Error | Ty::Never | Ty::Foreign, _) => false,
+        (Ty::Int, Ty::Float) => true,
+        (Ty::Optional(got), Ty::Optional(want)) => fits(got, want),
+        (got, Ty::Optional(want)) => fits(got, want),
+        // A function may leave out the last parameters, and a call can leave the result of a callback open.
+        (
+            Ty::Fn {
+                params: takes,
+                result,
+                is_async,
+            },
+            Ty::Fn {
+                params: gets,
+                result: wanted,
+                is_async: waits,
+            },
+        ) => {
+            is_async == waits
+                && gets.starts_with(takes)
+                && (result == wanted || matches!(**wanted, Ty::Error))
+        }
+        // The place may leave a type argument open, as the error type of the value after `try`.
+        (Ty::Named(got, args), Ty::Named(want, wanted)) => {
+            got == want
+                && (args.iter().zip(wanted)).all(|(arg, want)| arg == want || *want == Ty::Error)
+        }
+        _ => got == want,
+    }
+}
+
+/// `ty` without its outer `?`.
+fn required(ty: Ty) -> Ty {
+    match ty {
+        Ty::Optional(inner) => *inner,
+        ty => ty,
+    }
+}
+
+/// The type that the place of the expression at `span` expects (CD-editors-15).
+fn expected(ctx: &Ctx, span: Span) -> Option<Ty> {
+    expected_and_present(ctx, span).0
+}
+
+/// `expected`, and the optional locals that are not `null` there.
+fn expected_and_present(ctx: &Ctx, span: Span) -> (Option<Ty>, Vec<(BodyId, LocalId)>) {
+    match (ctx.snapshot).expected_types(ctx.built, ctx.file, span) {
+        Some(types) => (expected_in(ctx, span, &types), types.present),
+        None => (None, Vec::new()),
+    }
+}
+
+fn expected_in(ctx: &Ctx, span: Span, wanted: &ExpectedTypes) -> Option<Ty> {
+    let known = |ty: &Ty| !matches!(ty, Ty::Error | Ty::Void | Ty::Foreign);
+    let found = exprs_at(ctx.file, span);
+    let from_place = found.iter().find_map(|(body, expr)| {
+        let ty = wanted.bodies[*body][*expr]?;
+        Some(canoa_check::type_tree(&wanted.types, ty)).filter(known)
+    });
+    // The checker reads an operand of a comparison and a condition alone. The other operand gives the type of the first,
+    // and a condition is a `bool`.
+    from_place.or_else(|| {
+        found.iter().find_map(|(body, at)| {
+            let declared = &ctx.file.hir.bodies[*body];
+            let types = &ctx.file.types;
+            let ty = |expr: ExprId| {
+                Some(canoa_check::type_tree(
+                    &types.types,
+                    types.bodies[*body].exprs[expr],
+                ))
+                .filter(known)
+            };
+            let condition = declared.stmts.iter().any(|(_, stmt)| {
+                matches!(stmt, Stmt::If { cond, .. } | Stmt::While { cond, .. } if cond == at)
+            });
+            if condition {
+                return Some(Ty::Bool);
+            }
+            declared.exprs.iter().find_map(|(_, expr)| match expr {
+                Expr::Binary(
+                    BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge,
+                    left,
+                    right,
+                ) if left == at || right == at => ty(if left == at { *right } else { *left }),
+                Expr::Binary(BinOp::And | BinOp::Or, left, right) if left == at || right == at => {
+                    Some(Ty::Bool)
+                }
+                Expr::Unary(UnOp::Not, cond) | Expr::Cond { cond, .. } if cond == at => {
+                    Some(Ty::Bool)
+                }
+                _ => None,
+            })
+        })
+    })
+}
+
+/// The first operand of an expression, without its parentheses, which the expressions of a body do not have.
+fn operand(parse: &Parse, expr: NodeId) -> Option<NodeId> {
+    let mut first = children(parse, expr).first().copied()?;
+    while parse.tree.node(first).kind == K::ParenExpr {
+        first = children(parse, first).first().copied()?;
+    }
+    Some(first)
+}
+
+/// The name that `repair` writes. No item shows it.
+const MISSING: &str = "__completion";
+
+/// The text that a completion at `at` inserts into a copy of the file, and where, so that the place holds a name: a name
+/// where the word is empty, and the dot of a variant after `is`. A pattern above `.Empty` also gets its comma, because
+/// the two lines are one path otherwise. The name of a field of a record literal gets a longer name, so that a type
+/// that only the literal gives does not look like a type that has the field. `None` inside a comment or a literal, and where nothing
+/// is missing.
+pub fn repair(parse: &Parse, text: &str, at: u32) -> Option<(u32, &'static str)> {
+    if inside(parse, text, at).is_some() {
+        return None;
+    }
+    let word = word_range(parse, at);
+    let left = left_token(parse, word.start).map(|left| parse.tokens.kind(left));
+    let nodes = |token| ancestors(parse, token).into_iter();
+    let starts = |token, kind| {
+        nodes(token)
+            .any(|id| parse.tree.node(id).kind == kind && tokens_of(parse, id).start == token)
+    };
+    if left != Some(K::IsKw) {
+        let next = (0..parse.tokens.len())
+            .skip_while(|token| parse.tokens.span(*token).start < word.end.max(at))
+            .find(|token| !is_trivia(parse.tokens.kind(*token)))
+            .filter(|token| parse.tokens.kind(*token) == K::Dot)
+            .filter(|token| parse.tokens.span(*token).start > word.end);
+        let named = token_at(parse, word.start).filter(|_| !word.is_empty());
+        if next.is_some_and(|dot| starts(named.unwrap_or(dot), K::VariantPattern)) {
+            return Some(if named.is_some() {
+                (word.end, ",")
+            } else {
+                (at, "__completion,")
+            });
+        }
+        if named.is_some_and(|name| starts(name, K::RecordField)) {
+            return Some((word.end, MISSING));
+        }
+    }
+    match (left == Some(K::IsKw), word.is_empty()) {
+        (true, true) => Some((at, ".__completion")),
+        (true, false) => Some((word.start, ".")),
+        (false, true) => Some((at, MISSING)),
+        (false, false) => None,
+    }
+}
+
+/// The completions at `at` (CD-editors-14). `file` may be the file of a repaired text (`repair`); the word range and the edits come from the text of the snapshot.
 pub fn completion(
     snapshot: &Snapshot,
     built: &Built,
@@ -112,8 +342,21 @@ pub fn completion(
         edit: word,
         items: Vec::new(),
         seen: FxHashSet::default(),
+        wanted: None,
     };
     offer(&ctx, &original, &text, word, at, &mut list);
+    // The values of the expected type come first; the order stays inside both parts.
+    if let Some(wanted) = &list.wanted {
+        let other = |item: &Completion| !item.values.iter().any(|ty| fits(ty, wanted));
+        list.items.sort_by_key(other);
+    }
+    // The heads come from the repaired text.
+    list.items.retain(|item| item.label != MISSING);
+    for text in (list.items.iter_mut()).flat_map(|item| [&mut item.detail, &mut item.ty]) {
+        if let Some(text) = text.as_mut().filter(|text| text.contains(MISSING)) {
+            *text = text.replace(MISSING, "").trim_end().into();
+        }
+    }
     list.items
 }
 
@@ -211,8 +454,10 @@ fn offer(ctx: &Ctx, original: &Parse, text: &str, word: Span, at: u32, list: &mu
     {
         match parse.tree.node(owner).kind {
             K::MemberExpr => {
-                if let Some(receiver) = children(parse, owner).first() {
-                    members(ctx, node_span(parse, *receiver), list);
+                list.wanted = expected(ctx, node_span(parse, owner));
+                let receiver = operand(parse, owner);
+                if let Some(receiver) = receiver {
+                    members(ctx, node_span(parse, receiver), list);
                 }
                 return;
             }
@@ -220,7 +465,7 @@ fn offer(ctx: &Ctx, original: &Parse, text: &str, word: Span, at: u32, list: &mu
                 let def = if parse.tree.node(owner).kind == K::VariantPattern {
                     pattern_enum(ctx, owner)
                 } else {
-                    expected_enum(ctx, node_span(parse, owner))
+                    expected(ctx, node_span(parse, owner)).and_then(|ty| enum_of(ctx, ty))
                 };
                 if let Some(def) = def
                     && let Some(DefKind::Enum { variants, .. }) =
@@ -242,6 +487,31 @@ fn offer(ctx: &Ctx, original: &Parse, text: &str, word: Span, at: u32, list: &mu
             }
             _ => {}
         }
+    }
+    let named = token_at(parse, pos).map(|token| (token, ancestors(parse, token)));
+    // Row 10: the name of a field of a record literal or of a record pattern.
+    if let Some((token, nodes)) = &named
+        && let Some(&field) = nodes.iter().find(|id| {
+            matches!(parse.tree.node(**id).kind, K::RecordField | K::FieldPattern)
+                && tokens_of(parse, **id).start == *token
+        })
+        && let Some(record) = parent(parse, field)
+        && record_fields(ctx, record, field, list)
+    {
+        return;
+    }
+    // Row 11: a pattern with no dot yet.
+    if let Some((_, nodes)) = &named
+        && let Some(&pattern) = nodes.first()
+        && match parse.tree.node(pattern).kind {
+            K::BindPattern => true,
+            K::VariantPattern => kind == Some(K::IsKw),
+            _ => false,
+        }
+        && tested(parse, pattern)
+        && let Some(def) = pattern_enum(ctx, pattern)
+    {
+        return patterns(ctx, pattern, def, list);
     }
     // Row 7: a place where the grammar reads a type.
     let in_path = || {
@@ -272,6 +542,15 @@ fn offer(ctx: &Ctx, original: &Parse, text: &str, word: Span, at: u32, list: &mu
         Some(K::Dot) => owner_kind == Some(K::PathType),
         _ => false,
     };
+    // After `m.`, the types of the module.
+    if let Some(left) = left
+        && kind == Some(K::Dot)
+        && (type_place || in_path())
+    {
+        let alias = tokens.span(left - 1);
+        let alias = &ctx.file.hir.text[alias.start as usize..alias.end as usize];
+        return module_members(ctx, alias, &[], is_type_def, list);
+    }
     if type_place || in_path() {
         let [params, module, prelude, primitives, aliases] = type_names(ctx, list, pos);
         for group in [params, module, prelude, primitives, aliases] {
@@ -339,7 +618,11 @@ fn offer(ctx: &Ctx, original: &Parse, text: &str, word: Span, at: u32, list: &mu
     });
     if let Some(body) = body {
         let statement = newline(left) || (kind == Some(K::LBrace) && owner_kind == Some(K::Block));
-        expression(ctx, body, kind, statement, pos, list);
+        let mut present = Vec::new();
+        if let Some((token, _)) = named {
+            (list.wanted, present) = expected_and_present(ctx, tokens.span(token));
+        }
+        expression(ctx, body, kind, statement, pos, &present, list);
     }
 }
 
@@ -499,6 +782,32 @@ fn same_head(target: &Ty, ty: &TypeData) -> bool {
     }
 }
 
+/// The exported declarations of the module that `alias` names.
+fn module_members(
+    ctx: &Ctx,
+    alias: &str,
+    own: &[TypeParamTy],
+    kind: impl Fn(&DefKind) -> bool,
+    list: &mut List,
+) {
+    let sigs = ctx.sigs();
+    let scope = sigs.scopes.get(&ctx.file.file).into_iter().flatten();
+    let group = scope
+        .filter_map(|(name, bindings)| {
+            let (module, name) = name.split_once('.')?;
+            let Some(Binding::Def(def)) = bindings.first() else {
+                return None;
+            };
+            let sig = sigs.defs.get(def)?;
+            (module == alias && kind(&sig.kind)).then(|| {
+                let item = list.def(ctx, name, def_kind(&sig.kind), *def);
+                item.of_def(ctx, own, &[])
+            })
+        })
+        .collect();
+    list.group(group);
+}
+
 /// Row 4: the members of the receiver (the lookup of `q.name`, `types-and-checking.md`, section 3.7).
 fn members(ctx: &Ctx, receiver: Span, list: &mut List) {
     let Some(&(body, expr)) = exprs_at(ctx.file, receiver).first() else {
@@ -507,6 +816,8 @@ fn members(ctx: &Ctx, receiver: Span, list: &mut List) {
     let sigs = ctx.sigs();
     let types = &ctx.file.types;
     let body_types = &types.bodies[body];
+    let own = ctx.body_params(body);
+    let tree = |ty: TypeId| canoa_check::type_tree(&types.types, ty);
     let visible = |def: &DefId, sig: &canoa_check::DefSig| {
         def.file == ctx.file.file || def.file.is_declaration() || sig.vis != Vis::Private
     };
@@ -514,18 +825,7 @@ fn members(ctx: &Ctx, receiver: Span, list: &mut List) {
         // 1. A module alias: the exported declarations of the module.
         Some(Res::Module(_)) => {
             let alias = &ctx.file.hir.text[receiver.start as usize..receiver.end as usize];
-            let scope = sigs.scopes.get(&ctx.file.file).into_iter().flatten();
-            let group = scope
-                .filter_map(|(name, bindings)| {
-                    let (module, name) = name.split_once('.')?;
-                    let Some(Binding::Def(def)) = bindings.first() else {
-                        return None;
-                    };
-                    let kind = def_kind(&sigs.defs.get(def)?.kind);
-                    (module == alias).then(|| list.def(ctx, name, kind, *def))
-                })
-                .collect();
-            list.group(group);
+            module_members(ctx, alias, own, |_| true, list);
         }
         // 2. A type or a name space: its variants, `from` and `all`, its static functions and constants.
         Some(Res::Def(def))
@@ -562,10 +862,12 @@ fn members(ctx: &Ctx, receiver: Span, list: &mut List) {
                 }
                 match sig.kind {
                     DefKind::Fn { receiver: None, .. } => {
-                        functions.push(list.def(ctx, &sig.name, CompletionKind::Function, *member));
+                        let item = list.def(ctx, &sig.name, CompletionKind::Function, *member);
+                        functions.push(item.of_def(ctx, own, &[]));
                     }
                     DefKind::Const(_) | DefKind::Let(_) => {
-                        constants.push(list.def(ctx, &sig.name, CompletionKind::Field, *member));
+                        let item = list.def(ctx, &sig.name, CompletionKind::Field, *member);
+                        constants.push(item.of_def(ctx, own, &[]));
                     }
                     _ => {}
                 }
@@ -580,6 +882,23 @@ fn members(ctx: &Ctx, receiver: Span, list: &mut List) {
                 ty = inner;
             }
             let data = &types.types[ty];
+            // The type arguments of the receiver, in the order of the type parameters of its `impl` blocks.
+            let args: Vec<Ty> = match data {
+                TypeData::Named(_, args) => args.iter().map(|ty| tree(*ty)).collect(),
+                TypeData::Array(ty) | TypeData::Set(ty) => vec![tree(*ty)],
+                TypeData::Map(key, value) => vec![tree(*key), tree(*value)],
+                _ => Vec::new(),
+            };
+            // The detail of a field is its head line with the type arguments written in.
+            let field = |list: &List, owner: &str, name: &str, ty: &Ty| {
+                let mut item = list.item(name, CompletionKind::Field, None).typed(
+                    ctx,
+                    own,
+                    substitute_ty(ty, &args),
+                );
+                item.detail = item.ty.as_ref().map(|ty| format!("{owner}{name}: {ty}"));
+                item
+            };
             let mut fields = Vec::new();
             match data {
                 TypeData::Error | TypeData::Foreign => return,
@@ -587,9 +906,9 @@ fn members(ctx: &Ctx, receiver: Span, list: &mut List) {
                     Some(DefKind::Record {
                         fields: declared, ..
                     }) => {
-                        for (index, field) in declared.iter().enumerate() {
-                            let detail = head_line(ctx, &Target::Field(*def, index as u32));
-                            fields.push(list.item(&field.name, CompletionKind::Field, detail));
+                        let owner = format!("{}.", sigs.defs[def].name);
+                        for part in declared {
+                            fields.push(field(list, &owner, &part.name, &part.ty));
                         }
                     }
                     Some(DefKind::Enum { variants, raw, .. }) => {
@@ -601,24 +920,26 @@ fn members(ctx: &Ctx, receiver: Span, list: &mut List) {
                         if let Some(&variant) = narrowed
                             && let Some(declared) = variants.get(variant as usize)
                         {
-                            for (index, field) in declared.fields.iter().enumerate() {
-                                if void_success && &*field.name == "value" {
+                            let owner = format!("{}.{}.", sigs.defs[def].name, declared.name);
+                            for part in &declared.fields {
+                                if void_success && &*part.name == "value" {
                                     continue;
                                 }
-                                let target = Target::Payload(*def, variant, index as u32);
-                                let detail = head_line(ctx, &target);
-                                fields.push(list.item(&field.name, CompletionKind::Field, detail));
+                                fields.push(field(list, &owner, &part.name, &part.ty));
                             }
                         }
-                        if raw.is_some() {
-                            fields.push(list.item("raw", CompletionKind::Field, None));
+                        if let Some(raw) = raw {
+                            fields.push(field(list, "", "raw", raw));
                         }
                     }
                     _ => {}
                 },
                 TypeData::Shape(shape) => {
-                    for (name, _) in shape {
-                        fields.push(list.item(name, CompletionKind::Field, None));
+                    for (name, ty) in shape {
+                        let item = list.item(name, CompletionKind::Field, None);
+                        let mut item = item.typed(ctx, own, tree(*ty));
+                        item.detail = item.ty.as_ref().map(|ty| format!("{name}: {ty}"));
+                        fields.push(item);
                     }
                 }
                 _ => {}
@@ -644,10 +965,14 @@ fn members(ctx: &Ctx, receiver: Span, list: &mut List) {
                 {
                     continue;
                 }
+                let item = |kind| {
+                    list.def(ctx, &sig.name, kind, *member)
+                        .of_def(ctx, own, &args)
+                };
                 if is_property(&sig.kind) {
-                    fields.push(list.def(ctx, &sig.name, CompletionKind::Field, *member));
+                    fields.push(item(CompletionKind::Field));
                 } else {
-                    methods.push(list.def(ctx, &sig.name, CompletionKind::Function, *member));
+                    methods.push(item(CompletionKind::Function));
                 }
             }
             list.group(fields);
@@ -656,241 +981,205 @@ fn members(ctx: &Ctx, receiver: Span, list: &mut List) {
     }
 }
 
-/// `E` without its outer `?`, when it is an enum.
-fn enum_of_ty(sigs: &Signatures, ty: &Ty) -> Option<DefId> {
-    let ty = match ty {
-        Ty::Optional(inner) => inner,
-        ty => ty,
-    };
-    match ty {
-        Ty::Named(def, _) if matches!(sigs.defs.get(def)?.kind, DefKind::Enum { .. }) => Some(*def),
-        _ => None,
-    }
-}
-fn enum_of_type(sigs: &Signatures, types: &FileTypes, ty: TypeId) -> Option<DefId> {
-    let ty = match types.types[ty] {
-        TypeData::Optional(inner) => inner,
-        _ => ty,
-    };
-    match &types.types[ty] {
-        TypeData::Named(def, _) if matches!(sigs.defs.get(def)?.kind, DefKind::Enum { .. }) => {
-            Some(*def)
+/// The enum that `ty` is without its outer `?`.
+fn enum_of(ctx: &Ctx, ty: Ty) -> Option<DefId> {
+    match required(ty) {
+        Ty::Named(def, _) => {
+            matches!(ctx.sigs().defs.get(&def)?.kind, DefKind::Enum { .. }).then_some(def)
         }
         _ => None,
     }
 }
 
-/// The function of a body.
-fn body_def(ctx: &Ctx, body: BodyId) -> Option<DefId> {
-    let hir = &ctx.file.hir;
-    let (item, _) = hir
-        .items
-        .iter()
-        .find(|(_, item)| matches!(item.kind, ItemKind::Fn { body: id, .. } if id == body))?;
-    ctx.this().def(item)
+/// The type of the value that the pattern at `span` tests or takes apart.
+fn pattern_type(ctx: &Ctx, span: Span) -> Option<Ty> {
+    let mut bodies = ctx.file.hir.index.bodies.iter();
+    let (body, pat) = bodies.find_map(|(body, spans)| {
+        let (pat, _) = spans.pats.iter().find(|(_, at)| **at == span)?;
+        Some((body, pat))
+    })?;
+    let types = (ctx.snapshot).expected_types(ctx.built, ctx.file, span)?;
+    let ty = types.patterns[body].iter().nth(pat.index())?.1;
+    Some(canoa_check::type_tree(&types.types, *ty))
 }
 
-/// The expected enum of the expression at `span` (contexts 1 to 5 and 7 to 9 of CD-editors-15).
-fn expected_enum(ctx: &Ctx, span: Span) -> Option<DefId> {
-    let (body, e) = *exprs_at(ctx.file, span).first()?;
-    let sigs = ctx.sigs();
-    let hir = &ctx.file.hir;
-    let types = &ctx.file.types;
-    let declared = &hir.bodies[body];
-    let spans = &hir.index.bodies[body];
-    let body_types = &types.bodies[body];
-    let of_type = |ty: TypeId| enum_of_type(sigs, types, ty);
-    let exprs = || declared.exprs.iter();
-    // 1. An argument of a call: parameter `i` of the callee.
-    for (_, expr) in exprs() {
-        if let Expr::Call { callee, args, .. } = expr
-            && let Some(index) = args.iter().position(
-                |arg| matches!(arg, Arg::Value(arg) | Arg::Mut(arg) | Arg::Spread(arg) if *arg == e),
-            )
-        {
-            let Some(Res::Def(def)) = body_types.res[*callee] else {
-                return None;
-            };
-            let DefKind::Fn { params, .. } = &sigs.defs.get(&def)?.kind else {
-                return None;
-            };
-            return enum_of_ty(sigs, &params.get(index)?.ty);
-        }
-    }
-    for (_, stmt) in declared.stmts.iter() {
-        match stmt {
-            // 2. The initializer of a binding with a written type.
-            Stmt::Bind {
-                pat,
-                ty: Some(_),
-                init,
-                ..
-            } if *init == e => return of_type(body_types.pats[*pat]),
-            // 4. The value of an assignment.
-            Stmt::Assign {
-                place,
-                op: None,
-                value,
-            } if *value == e => return of_type(body_types.exprs[*place]),
-            _ => {}
-        }
-    }
-    for (id, expr) in exprs() {
-        match expr {
-            // 3. The value of `return`: the result type of the enclosing lambda or function.
-            Expr::Return(Some(value)) if *value == e => {
-                let at = spans.exprs[id];
-                let lambda = exprs()
-                    .filter(|(lambda, expr)| {
-                        let span = spans.exprs[*lambda];
-                        matches!(expr, Expr::Lambda { .. })
-                            && span.start <= at.start
-                            && at.end <= span.end
-                    })
-                    .min_by_key(|(lambda, _)| spans.exprs[*lambda].len());
-                return match lambda {
-                    Some((lambda, _)) => match &types.types[body_types.exprs[lambda]] {
-                        TypeData::Fn { result, .. } => of_type(*result),
-                        _ => None,
-                    },
-                    None => match &sigs.defs.get(&body_def(ctx, body)?)?.kind {
-                        DefKind::Fn { result, .. } => enum_of_ty(sigs, result),
-                        _ => None,
-                    },
-                };
-            }
-            // 5. An operand of `==` or `!=`: the type of the other operand.
-            Expr::Binary(BinOp::Eq | BinOp::Ne, left, right) if *left == e || *right == e => {
-                return of_type(body_types.exprs[if *left == e { *right } else { *left }]);
-            }
-            // 7. A field or an entry of a record literal: that field of the record type of the literal, or the payload
-            // field of the variant.
-            Expr::Record(parts) => {
-                let Some((name, quoted)) = parts.iter().find_map(|part| match part {
-                    RecordPart::Field {
-                        name,
-                        value,
-                        quoted,
-                    } if *value == e => Some((hir.names.name(*name), *quoted)),
-                    _ => None,
-                }) else {
-                    continue;
-                };
-                let of_field = |ty: &Ty, args: &[TypeId]| {
-                    let inner = match ty {
-                        Ty::Optional(inner) => inner,
-                        ty => ty,
-                    };
-                    match inner {
-                        Ty::Param(index) => of_type(*args.get(*index as usize)?),
-                        _ => enum_of_ty(sigs, ty),
-                    }
-                };
-                return match &types.types[body_types.exprs[id]] {
-                    TypeData::Named(def, args) => {
-                        let DefKind::Record { fields, .. } = &sigs.defs.get(def)?.kind else {
-                            return None;
-                        };
-                        let field = fields.iter().find(|field| *field.name == *name)?;
-                        of_field(&field.ty, args)
-                    }
-                    TypeData::Array(element) => {
-                        let TypeData::Named(def, args) = &types.types[*element] else {
-                            return None;
-                        };
-                        let DefKind::Enum { variants, .. } = &sigs.defs.get(def)?.kind else {
-                            return None;
-                        };
-                        let field = match variants.iter().find(|variant| *variant.name == *name) {
-                            Some(variant) => match &variant.fields[..] {
-                                [field] => field,
-                                _ => return None,
-                            },
-                            None if quoted => {
-                                variants.iter().find_map(|variant| variant.open_entry())?
-                            }
-                            None => return None,
-                        };
-                        of_field(&field.ty, args)
-                    }
-                    TypeData::Shape(fields) => {
-                        of_type(fields.iter().find(|(field, _)| **field == *name)?.1)
-                    }
-                    _ => None,
-                };
-            }
-            // 9. An element of an array literal of type `T[]`.
-            Expr::Array(parts)
-                if parts
-                    .iter()
-                    .any(|part| matches!(part, ArrayPart::Item(item) if *item == e)) =>
-            {
-                return match types.types[body_types.exprs[id]] {
-                    TypeData::Array(element) => of_type(element),
-                    _ => None,
-                };
-            }
-            _ => {}
-        }
-    }
-    // 8. A default value of a parameter or a field.
-    if declared.root != e {
-        return None;
-    }
-    hir.items.iter().find_map(|(item, declaration)| {
-        let def = ctx.this().def(item)?;
-        match (&declaration.kind, &sigs.defs.get(&def)?.kind) {
-            (ItemKind::Fn { sig, .. }, DefKind::Fn { params, .. }) => {
-                let index = sig
-                    .params
-                    .iter()
-                    .position(|param| param.default == Some(body))?;
-                enum_of_ty(sigs, &params.get(index)?.ty)
-            }
-            (ItemKind::Record { fields, .. }, DefKind::Record { fields: types, .. }) => {
-                let index = fields
-                    .iter()
-                    .position(|field| field.default == Some(body))?;
-                enum_of_ty(sigs, &types.get(index)?.ty)
-            }
-            _ => None,
-        }
-    })
-}
-
-/// Context 6: the type of the matched value for a pattern of a `match` arm, of the left operand for `is`.
-fn pattern_enum(ctx: &Ctx, pattern: NodeId) -> Option<DefId> {
+/// Row 10: the fields of the expected record type that the literal does not write yet, first those that it must write.
+/// In a pattern, the fields of the value.
+/// In the place of a list of an enum, the variants with one payload field (types 5.5). `false`: no such type is
+/// expected.
+fn record_fields(ctx: &Ctx, record: NodeId, at: NodeId, list: &mut List) -> bool {
     let parse = &ctx.file.parse;
+    let sigs = ctx.sigs();
+    let span = node_span(parse, record);
+    let literal = parse.tree.node(record).kind == K::RecordExpr;
+    let wanted = if literal {
+        expected(ctx, span)
+    } else {
+        pattern_type(ctx, span)
+    };
+    let Some(wanted) = wanted.map(required) else {
+        return false;
+    };
+    let fields: Vec<(String, &str, Ty, bool)> = match &wanted {
+        Ty::Named(def, args) => match sigs.defs.get(def).map(|sig| (&sig.name, &sig.kind)) {
+            Some((owner, DefKind::Record { fields, .. })) => (fields.iter())
+                .map(|field| {
+                    let ty = substitute_ty(&field.ty, args);
+                    (format!("{owner}."), &*field.name, ty, field.has_default)
+                })
+                .collect(),
+            _ => return false,
+        },
+        Ty::Shape(fields) => (fields.iter())
+            .map(|(name, ty)| (String::new(), &**name, ty.clone(), false))
+            .collect(),
+        Ty::Array(element) if literal => match &**element {
+            Ty::Named(def, args) => match sigs.defs.get(def).map(|sig| (&sig.name, &sig.kind)) {
+                Some((owner, DefKind::Enum { variants, .. })) => (variants.iter())
+                    .filter_map(|variant| match &variant.fields[..] {
+                        [field] => {
+                            let ty = substitute_ty(&field.ty, args);
+                            Some((format!("{owner}."), &*variant.name, ty, true))
+                        }
+                        _ => None,
+                    })
+                    .collect(),
+                _ => return false,
+            },
+            _ => return false,
+        },
+        _ => return false,
+    };
+    let src = ctx.this();
+    let written: FxHashSet<&str> = (children(parse, record).into_iter())
+        .filter(|field| *field != at)
+        .filter(|field| {
+            matches!(
+                parse.tree.node(*field).kind,
+                K::RecordField | K::FieldPattern
+            )
+        })
+        .filter_map(|field| src.name(field).map(|(_, name)| name))
+        .collect();
+    // The type of a literal that only itself gives, such as in `print({ a: 1 })`, says nothing about its fields. It has
+    // the name that `repair` made.
+    let itself = src.name(at).map_or("", |(_, name)| name);
+    if literal && itself.ends_with(MISSING) && fields.iter().any(|(_, name, ..)| *name == itself) {
+        return false;
+    }
+    // A spread before it already gives every field.
+    let spread =
+        (children(parse, record).iter()).any(|id| parse.tree.node(*id).kind == K::SpreadExpr);
+    let own = exprs_at(ctx.file, span);
+    let own = own
+        .first()
+        .map_or(&[][..], |(body, _)| ctx.body_params(*body));
+    let (mut must, mut can) = (Vec::new(), Vec::new());
+    for (owner, name, ty, default) in fields {
+        if written.contains(name) {
+            continue;
+        }
+        let group = if default || spread || matches!(ty, Ty::Optional(_)) {
+            &mut can
+        } else {
+            &mut must
+        };
+        let mut item = list
+            .item(name, CompletionKind::Field, None)
+            .typed(ctx, own, ty);
+        item.detail = item.ty.as_ref().map(|ty| format!("{owner}{name}: {ty}"));
+        group.push(item);
+    }
+    list.group(must);
+    list.group(can);
+    true
+}
+
+/// Row 11: the variants of the matched enum, first those that no other arm of the `match` names.
+fn patterns(ctx: &Ctx, at: NodeId, def: DefId, list: &mut List) {
+    let parse = &ctx.file.parse;
+    let whole = matched(parse, at);
+    // The last word before the payload: `Circle` of `.Circle(r)` and of `Shape.Circle`.
+    let name = |pattern: NodeId| {
+        let tokens =
+            tokens_of(parse, pattern).take_while(|token| parse.tokens.kind(*token) != K::LParen);
+        let word = tokens
+            .filter(|token| is_word(parse.tokens.kind(*token)))
+            .last()?;
+        let span = parse.tokens.span(word);
+        Some(&ctx.file.hir.text[span.start as usize..span.end as usize])
+    };
+    let named: FxHashSet<&str> = (parse.tree.nodes.iter().enumerate())
+        .map(|(id, _)| NodeId(id as u32))
+        .filter(|id| *id != at && parse.tree.node(*id).kind == K::VariantPattern)
+        .filter(|id| whole.is_some() && matched(parse, *id) == whole)
+        .filter_map(name)
+        .collect();
+    let Some(DefKind::Enum { variants, .. }) = ctx.sigs().defs.get(&def).map(|sig| &sig.kind)
+    else {
+        return;
+    };
+    let (covered, open): (Vec<_>, Vec<_>) =
+        (variants.iter().enumerate()).partition(|(_, variant)| named.contains(&*variant.name));
+    for group in [open, covered] {
+        let group = group.into_iter();
+        list.group(
+            group
+                .map(|(index, variant)| list.variant(ctx, def, index, &variant.name))
+                .collect(),
+        );
+    }
+}
+
+/// Whether a pattern is in an arm of a `match` or after `is`, at any depth. Any other pattern only gives names.
+fn tested(parse: &Parse, pattern: NodeId) -> bool {
+    let kind = |id: NodeId| parse.tree.node(id).kind;
+    let mut up = parent(parse, pattern);
+    while let Some(id) = up.filter(|id| (K::WildcardPattern..=K::OrPattern).contains(&kind(*id))) {
+        up = parent(parse, id);
+    }
+    up.is_some_and(|id| matches!(kind(id), K::MatchArm | K::IsExpr))
+}
+
+/// The `match` or the `is` whose whole value a pattern tests.
+fn matched(parse: &Parse, pattern: NodeId) -> Option<NodeId> {
     let mut up = parent(parse, pattern)?;
     while parse.tree.node(up).kind == K::OrPattern {
         up = parent(parse, up)?;
     }
-    let up = match parse.tree.node(up).kind {
-        K::MatchArm => parent(parse, up)?,
-        K::IsExpr => up,
+    match parse.tree.node(up).kind {
+        K::MatchArm => parent(parse, up),
+        K::IsExpr => Some(up),
+        _ => None,
+    }
+}
+
+/// The enum of a pattern: the type of the part of the value that it tests, else the type of the matched value for a
+/// pattern of a `match` arm, and of the left operand for `is`.
+fn pattern_enum(ctx: &Ctx, pattern: NodeId) -> Option<DefId> {
+    let parse = &ctx.file.parse;
+    let own = pattern_type(ctx, node_span(parse, pattern)).and_then(|ty| enum_of(ctx, ty));
+    if own.is_some() {
+        return own;
+    }
+    let up = matched(parse, pattern)?;
+    let types = &ctx.file.types;
+    let (body, id) = (exprs_at(ctx.file, node_span(parse, up)).into_iter()).next()?;
+    let body_types = &types.bodies[body];
+    let ty = match &ctx.file.hir.bodies[body].exprs[id] {
+        Expr::Match { on, .. } => {
+            let subject = body_types.match_subjects.get(&id).copied();
+            subject.unwrap_or(body_types.exprs[*on])
+        }
+        Expr::Is { value, .. } => body_types.exprs[*value],
         _ => return None,
     };
-    let sigs = ctx.sigs();
-    let types = &ctx.file.types;
-    exprs_at(ctx.file, node_span(parse, up))
-        .into_iter()
-        .find_map(|(body, id)| {
-            let body_types = &types.bodies[body];
-            match &ctx.file.hir.bodies[body].exprs[id] {
-                Expr::Match { on, .. } => {
-                    let subject = body_types.match_subjects.get(&id).copied();
-                    Some(subject.unwrap_or(body_types.exprs[*on]))
-                }
-                Expr::Is { value, .. } => Some(body_types.exprs[*value]),
-                _ => None,
-            }
-        })
-        .and_then(|ty| enum_of_type(sigs, types, ty))
+    enum_of(ctx, canoa_check::type_tree(&types.types, ty))
 }
 
 /// Row 6: the raw-value enum that the string literal at `span` is expected to be.
 fn raw_enum(ctx: &Ctx, span: Span) -> Option<DefId> {
-    let def = expected_enum(ctx, span)?;
+    let def = enum_of(ctx, expected(ctx, span)?)?;
     matches!(
         ctx.sigs().defs.get(&def)?.kind,
         DefKind::Enum { raw: Some(_), .. }
@@ -914,14 +1203,9 @@ fn raw_values(ctx: &Ctx, def: DefId, list: &mut List) {
         else {
             continue;
         };
-        let target = Target::Variant(def, index as u32);
         group.push(Completion {
             filter: Some(src.flat(eq + 1..tokens.end).text),
-            ..list.item(
-                &format!(".{}", variant.name),
-                CompletionKind::Variant,
-                head_line(ctx, &target),
-            )
+            ..list.variant(ctx, def, index, &variant.name)
         });
     }
     list.group(group);
@@ -977,12 +1261,19 @@ fn type_names(ctx: &Ctx, list: &List, offset: u32) -> [Vec<Completion>; 5] {
 }
 
 /// The locals of a body visible at `offset`, by scope from the innermost out; then its parameters and those of
-/// its lambdas, from the innermost function out.
-fn locals(ctx: &Ctx, list: &List, body: BodyId, offset: u32) -> Vec<Vec<Completion>> {
+/// its lambdas, from the innermost function out. The type of a `present` one has no `null`.
+fn locals(
+    ctx: &Ctx,
+    list: &List,
+    body: BodyId,
+    offset: u32,
+    present: &[(BodyId, LocalId)],
+) -> Vec<Vec<Completion>> {
     let parse = &ctx.file.parse;
     let hir = &ctx.file.hir;
     let declared = &hir.bodies[body];
     let spans = &hir.index.bodies[body];
+    let own = ctx.body_params(body);
     let enclosing = |span: Span, kinds: &[K]| {
         (parse.tree.nodes.iter().enumerate())
             .map(|(id, _)| NodeId(id as u32))
@@ -1013,11 +1304,15 @@ fn locals(ctx: &Ctx, list: &List, body: BodyId, offset: u32) -> Vec<Vec<Completi
             continue;
         }
         let name = hir.names.name(binding.name);
-        let item = list.item(
-            name,
-            CompletionKind::Local,
-            head_line(ctx, &Target::Local(body, local)),
-        );
+        let types = &ctx.file.types;
+        let ty = canoa_check::type_tree(&types.types, types.bodies[body].locals[local]);
+        let ty = if present.contains(&(body, local)) {
+            required(ty)
+        } else {
+            ty
+        };
+        let detail = head_line(ctx, &Target::Local(body, local));
+        let item = (list.item(name, CompletionKind::Local, detail)).typed(ctx, own, ty);
         if let canoa_check::LocalKind::Param(_) = binding.kind {
             let lambda = enclosing(span, &[K::LambdaExpr]);
             if lambda.is_none_or(holds) {
@@ -1055,6 +1350,7 @@ fn expression(
     left: Option<K>,
     statement: bool,
     offset: u32,
+    present: &[(BodyId, LocalId)],
     list: &mut List,
 ) {
     let mut hidden: FxHashSet<String> = FxHashSet::default();
@@ -1066,10 +1362,22 @@ fn expression(
         hidden.extend(group.iter().map(|item| item.label.clone()));
         list.group(group);
     };
-    for group in locals(ctx, list, body, offset) {
+    for group in locals(ctx, list, body, offset, present) {
         values(list, group);
     }
     let sigs = ctx.sigs();
+    if let Some(wanted) = &list.wanted
+        && let Some(def) = enum_of(ctx, wanted.clone())
+        && let DefKind::Enum { variants, .. } = &sigs.defs[&def].kind
+    {
+        let group = (variants.iter().enumerate())
+            .map(|(index, variant)| Completion {
+                values: vec![wanted.clone()],
+                ..list.variant(ctx, def, index, &variant.name)
+            })
+            .collect();
+        list.group(group);
+    }
     let file = ctx.file.file;
     let (mut module, mut imported, mut prelude) = (Vec::new(), Vec::new(), Vec::new());
     let scope = sigs.scopes.get(&file).into_iter().flatten();
@@ -1086,6 +1394,7 @@ fn expression(
         match value {
             Some(Binding::Def(def)) => {
                 let item = list.def(ctx, name, def_kind(&sigs.defs[def].kind), *def);
+                let item = item.of_def(ctx, ctx.body_params(body), &[]);
                 match def.file {
                     owner if owner == file => module.push(item),
                     owner if owner.is_declaration() => prelude.push(item),
@@ -1136,7 +1445,26 @@ fn expression(
     }
     let group = words
         .into_iter()
-        .map(|word| list.item(word, CompletionKind::Keyword, None))
+        .map(|word| {
+            let mut item = list.item(word, CompletionKind::Keyword, None);
+            match word {
+                "true" | "false" => item.values.push(Ty::Bool),
+                "null" => {
+                    let wanted = list.wanted.iter();
+                    (item.values).extend(wanted.filter(|ty| matches!(ty, Ty::Optional(_))).cloned())
+                }
+                "self" => {
+                    if let Some(local) = hir.bodies[body].self_local {
+                        let types = &ctx.file.types;
+                        let ty = types.bodies[body].locals[local];
+                        let ty = canoa_check::type_tree(&types.types, ty);
+                        return item.typed(ctx, ctx.body_params(body), ty);
+                    }
+                }
+                _ => {}
+            }
+            item
+        })
         .collect();
     list.group(group);
 }

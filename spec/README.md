@@ -1077,7 +1077,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 ### toolchain/editors-and-lsp.md
 
-61 chapter decisions, `CD-editors-n`. Full rules: [toolchain/editors-and-lsp.md, "12. Chapter decisions and problems"](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems).
+64 chapter decisions, `CD-editors-n`. Full rules: [toolchain/editors-and-lsp.md, "12. Chapter decisions and problems"](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -1094,8 +1094,8 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-editors-11 | 2.8 | The capabilities of the table of section 2.8 and no others |
 | CD-editors-12 | 3.1 | Hover and completion write a type with the one function that writes types in messages |
 | CD-editors-13 | 3.1 | The head of a declaration is its source text up to the end of its signature ... |
-| CD-editors-14 | 3.3 | The nine contexts of completion, from the tree, with their offers and their order ... |
-| CD-editors-15 | 3.3 | The expected enum of completion comes from nine contexts read from `BodyTypes` and the signatures |
+| CD-editors-14 | 3.3 | The eleven contexts of completion, from the tree, with their offers and their order ... |
+| CD-editors-15 | 3.3 | The expected type of completion is the one that the checker gives to the place, from `expected_types` ... |
 | CD-editors-16 | 3.3 | Resolve runs completion again on the same version and adds the doc comment |
 | CD-editors-17 | 3.4 | The contents of a hover ... |
 | CD-editors-18 | 3.4 | The native line of each target is the text of `Snapshot::native_head`, marks included, in one fence; a non-`public` `extern` declaration gets it from the same path as the recorded API (`../language/interop.md`, section 10.2, rule ... |
@@ -1142,6 +1142,9 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-editors-59 | 3.11 | Semantic tokens for names only, with a legend of ten types and three modifiers of LSP 3.17 |
 | CD-editors-60 | 3.12 | Which types, parameter names and copies an inlay hint shows |
 | CD-editors-61 | 2.6 | The end of a tier-2 job refreshes the inlay hints and the semantic tokens |
+| CD-editors-62 | 3.3 | Completion offers the fields that a record literal or pattern does not write yet ... |
+| CD-editors-63 | 3.3 | Completion at a place with no name yet reads a copy of the text with a temporary name there |
+| CD-editors-64 | 3.3 | The items whose value fits the expected type come first; no item is left out for its type |
 
 ### toolchain/npm-and-vite.md
 

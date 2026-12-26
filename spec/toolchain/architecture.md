@@ -321,8 +321,8 @@ use canoa_project::Snapshot;
 
 pub struct Hover { pub span: Span, pub markdown: String }
 /// `filter`: the text that the editor matches against the typed word, when it differs from `label`
-/// (`toolchain/editors-and-lsp.md`, section 3.3, row 6).
-pub struct Completion { pub label: String, pub kind: CompletionKind, pub detail: String, pub edit: TextEdit, pub filter: Option<String> }
+/// (`toolchain/editors-and-lsp.md`, section 3.3). `ty`: the type of the value of the item.
+pub struct Completion { pub label: String, pub kind: CompletionKind, pub detail: String, pub edit: TextEdit, pub filter: Option<String>, pub ty: Option<String> }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum CompletionKind { Local, Function, Type, Field, Variant, Module, Keyword }
 pub struct SignatureHelp { pub label: String, pub params: Vec<Span>, pub active: u32 }
@@ -1648,6 +1648,17 @@ pub enum EventKind { Read, Write, Borrow, Call, Await, End(LocalId) }
 
 /// Step 3. Reads the HIR of its own file and the signatures; never another body, never a fact (G11).
 pub fn check(file: FileId, hir: &FileHir, signatures: &Signatures, configs: &Configs) -> FileTypes { todo!() }
+
+/// The type that the place of each expression expects; `None` where it expects none. Only the editor asks for them
+/// (`toolchain/editors-and-lsp.md`, section 3.3), so `check` does not return them.
+/// `patterns` has the type that each pattern tests, and `present` the optional locals that are not `null` at `place`.
+pub struct ExpectedTypes {
+    pub types: IdVec<TypeId, TypeData>,
+    pub bodies: IdVec<BodyId, IdVec<ExprId, Option<TypeId>>>,
+    pub patterns: IdVec<BodyId, IdVec<PatId, TypeId>>,
+    pub present: Vec<(BodyId, LocalId)>,
+}
+pub fn expected_types(file: FileId, hir: &FileHir, signatures: &Signatures, configs: &Configs, place: Span) -> ExpectedTypes { todo!() }
 
 /// What one file says about each of its bodies before any other body is known (MOD7).
 /// `language/values-and-ownership.md`, section 7.2, defines each part.

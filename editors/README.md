@@ -94,6 +94,22 @@ the user settings, then restart the language server:
 The token types are standard ones, so neither editor needs rules for them. A Zed that is older than
 semantic tokens keeps the colors of the grammar.
 
+## Typed suggestions
+
+The suggestions use the types that the compiler infers, also in code that is not finished:
+
+- After a dot: the fields and methods of the inferred type, with its type arguments written in. For
+  `const box = wrap(user)`, `box.` shows `value: User`.
+- In a record literal: the fields that it does not have yet, first those that it needs. In
+  `const { } = user`, the fields of `user`.
+- Where an enum is expected: its variants as `.Admin`, also in `? :`, `??`, an arm of `match`, a lambda and a
+  generic call. In a `match`, the variants with no arm yet come first.
+- Everywhere else: the names whose type fits the place come first. In `take(user, user.` with a parameter
+  `role: Role`, `role` is the first field. A name of another type stays in the list, below.
+
+Both editors ask for suggestions as you type a word, and after `.` and `"`. In an empty place, such as `{ }` or
+after `return `, press Ctrl+Space. VS Code and Zed show the type at the right of each name.
+
 ## Suggestions on TypeScript values
 
 In a project with the target `ts`, the server also starts the TypeScript compiler

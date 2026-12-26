@@ -34,6 +34,8 @@ pub struct Server {
     shutdown: bool,
     pull_diagnostics: bool,
     refresh_support: bool,
+    /// The client shows `labelDetails` of a completion item.
+    label_details: bool,
     client: names::Client,
     /// The request is about a file of a package that this one uses: a rename can then change that file (section
     /// 3.10, rule 9).
@@ -63,6 +65,7 @@ impl Default for Server {
             shutdown: false,
             pull_diagnostics: false,
             refresh_support: false,
+            label_details: false,
             client: names::Client::default(),
             dependent: false,
             refresh_id: 0,
@@ -186,6 +189,9 @@ impl Server {
             self.refresh_support = p["capabilities"]["workspace"]["diagnostics"]["refreshSupport"]
                 .as_bool()
                 .unwrap_or(false);
+            self.label_details = p["capabilities"]["textDocument"]["completion"]["completionItem"]
+                ["labelDetailsSupport"]
+                == true;
             self.initialized = true;
             self.client = names::Client::new(&p["capabilities"]);
             let mut capabilities = json!({"positionEncoding":if self.encoding==Encoding::Utf8 {"utf-8"} else {"utf-16"},"textDocumentSync":{"openClose":true,"change":1,"save":{"includeText":false}},"completionProvider":{"triggerCharacters":[".","\""],"resolveProvider":true},"diagnosticProvider":{"identifier":"canoa","interFileDependencies":true,"workspaceDiagnostics":false},"signatureHelpProvider":{"triggerCharacters":["(",","],"retriggerCharacters":[")"]},"documentSymbolProvider":true,"codeActionProvider":{"codeActionKinds":["quickfix","source.fixAll.canoa"]},"hoverProvider":true,"definitionProvider":true,"documentFormattingProvider":true});
@@ -476,6 +482,9 @@ impl Server {
                     if let Some(detail) = item.detail {
                         value["detail"] = json!(detail);
                     }
+                    if let Some(ty) = item.ty.filter(|_| self.label_details) {
+                        value["labelDetails"] = json!({"description":ty});
+                    }
                     if let Some(filter) = item.filter {
                         value["filterText"] = json!(filter);
                     }
@@ -531,9 +540,9 @@ impl Server {
         };
         vec![response(result)]
     }
-    /// The list of `canoa_ide::completion` at `offset` (section 3.3) and the build it reads. A
-    /// trailing dot is a normal editing state: a copy of the workspace completes a temporary
-    /// identifier so that parser recovery keeps the receiver; the document stays untouched.
+    /// The list of `canoa_ide::completion` at `offset` (section 3.3) and the build it reads. A place
+    /// with no name yet is a normal editing state: a copy of the workspace gets a temporary name there,
+    /// so that the checker gives the place its types; the document stays untouched.
     fn completions(
         &self,
         snapshot: &Snapshot,
@@ -548,9 +557,10 @@ impl Server {
         {
             return None;
         }
-        let repaired = text[..offset as usize].trim_end().ends_with('.').then(|| {
+        let parse = snapshot.parse(file)?;
+        let repaired = canoa_ide::repair(&parse, &text, offset).map(|(place, missing)| {
             let mut source = text.to_string();
-            source.insert_str(offset as usize, "__completion");
+            source.insert_str(place as usize, missing);
             let mut fork = self.workspace.fork();
             fork.set_text(path, Arc::from(source));
             fork.snapshot()

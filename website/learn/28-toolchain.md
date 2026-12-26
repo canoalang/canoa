@@ -876,7 +876,8 @@ The repository has extensions for VS Code and Zed in `editors/`. Neither is in a
 and the command line always agree. You get:
 
 - errors and warnings while you type, also in a file that is not saved;
-- completion, with the types and an automatic import;
+- completion from the inferred types: the members of a value, the fields that a record still needs,
+  the variants of the expected enum, and the values that fit the place first;
 - the type and the comment of a name when you point at it, and the native signature of a
   `public` function on each target;
 - go to definition, the outline of a file, and help with the parameters of a call;
