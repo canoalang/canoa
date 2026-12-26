@@ -395,6 +395,14 @@ impl Snapshot {
             let mut metas: Vec<ModuleMeta> =
                 modules.iter().map(|output| output.meta.clone()).collect();
             metas.sort_by(|a, b| a.module.cmp(&b.module));
+            if let Some(chosen) = &emit.chosen_tests {
+                for meta in &mut metas {
+                    let ModuleMeta { source, tests, .. } = meta;
+                    tests.retain(|test| {
+                        (chosen.iter()).any(|(file, index)| file == source && *index == test.index)
+                    });
+                }
+            }
             let project = match catch(7, || project_files(target, &metas, &emit)) {
                 Ok(files) => files,
                 Err(panic) => {

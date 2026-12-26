@@ -725,7 +725,7 @@ The full list is in [TypeScript differences](../guide/typescript-differences.md)
 | Command | What it does |
 | --- | --- |
 | `canoa run [--target t] [-- args]` | builds and runs the program |
-| `canoa test [--target t]` | runs the tests |
+| `canoa test [--target t] [file[:line]]` | runs all tests, or those of a file or a line |
 | `canoa check`, `canoa check --copies` | finds errors; lists the copies |
 | `canoa fmt`, `canoa fix` | formats; applies the safe corrections |
 | `canoa build [--target t [--out-dir d]] [--release]` | writes the code of the targets |

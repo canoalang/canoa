@@ -34,6 +34,9 @@ pub struct ModuleMeta {
     pub mirror: Box<str>,
 }
 
+/// Tests by the source of their module and their index in it.
+pub type ChosenTests = Box<[(Box<str>, u32)]>;
+
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Default)]
 pub struct EmitOptions {
     /// The name space of a conformance case (TEST1): a module, a package, a folder or a prefix.
@@ -48,6 +51,8 @@ pub struct EmitOptions {
     /// Workspace directories and names of dependency packages, for disk TypeScript paths.
     pub dependencies: Vec<(Box<str>, Box<str>)>,
     pub tests: bool,
+    /// With `tests`: the tests of the entry file, by module source and index; `None` gives all.
+    pub chosen_tests: Option<ChosenTests>,
     /// TypeScript in Vite: imports keep the id `./util.cn`; else they name the file `./util.cn.ts` (TGT2).
     pub vite: bool,
     /// TypeScript in the check folder of stage B: the paths and the relative imports follow its layout

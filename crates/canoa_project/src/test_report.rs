@@ -169,6 +169,7 @@ mod tests {
                 module: "m".into(),
                 source: "m.cn".into(),
                 line: 1,
+                last_line: 1,
             })
             .collect()
     }

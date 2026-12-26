@@ -99,7 +99,7 @@ canoa build [--target <t> [--out-dir <dir>]] [--debug | --release] [--ownership 
 canoa watch [--target <t> [--out-dir <dir>]] [--debug | --release] [--ownership on|off] [--facts normal|conservative] [common]
 canoa sync  [--debug | --release] [common]
 canoa run   [--target <t>] [--debug | --release] [--ownership on|off] [--facts normal|conservative] [common] [-- <args>...]
-canoa test  [--target <t>] [--debug | --release] [--ownership on|off] [--facts normal|conservative] [common]
+canoa test  [--target <t>] [--debug | --release] [--ownership on|off] [--facts normal|conservative] [common] [--] [<file>[:<line>]...]
 canoa fmt   [--check] [common] [--] [<file>...]
 canoa fix   [common] [--] [<file>...]
 canoa lsp   [--stdio]
@@ -124,7 +124,7 @@ common: [--message-format human|json] [--timings]
 2. Every flag is long. A flag with a value takes it as the next argument (`--target rust`) or after `=` (`--target=rust`).
 3. A flag may stand once. A second one is a usage error.
 4. `--` ends the flags. Every argument after it is an operand. For `canoa run` the operands are the arguments of the program.
-5. An operand of `canoa fmt`, `canoa fix` and `canoa check --copies` is a path of a source file, relative to the current folder. An operand that is not a `.cn` or `.canoa` file inside a source folder of the root package is a usage error. A command that takes no operand gives a usage error for one.
+5. An operand of `canoa fmt`, `canoa fix` and `canoa check --copies` is a path of a source file, relative to the current folder. An operand that is not a `.cn` or `.canoa` file inside a source folder of the root package is a usage error. An operand of `canoa test` is such a path too, and it can end with `:<line>` (section 4.8). A command that takes no operand gives a usage error for one.
 6. Flags that exclude each other: `--debug` and `--release`; `--compile` and `--copies`. Two of them together are a usage error.
 7. `--out-dir` needs `--target`. It is a path relative to the current folder, or absolute. An empty text is a usage error: a hook whose variable is not set must not write into the current folder.
 8. A usage error prints one failure, `canoa <command>: <reason>. See canoa <command> --help.`, and exits with 2. For a command that does not exist, the last sentence is `See canoa --help.` No step runs. (CD-cli-1)
@@ -682,17 +682,17 @@ Human output: the diagnostics of steps 7 and 9 on standard error; then the outpu
 ### 4.8 `canoa test`
 
 ```text
-canoa test [--target <t>] [--debug | --release] [--ownership on|off] [--facts normal|conservative] [--message-format human|json] [--timings]
+canoa test [--target <t>] [--debug | --release] [--ownership on|off] [--facts normal|conservative] [--message-format human|json] [--timings] [--] [<file>[:<line>]...]
 ```
 
 Builds one test program for each target in its scratch host, runs it, and compares the results across the targets (MOD4; `../language/execution.md`, sections 8.3 to 8.7).
 
 The flow:
 
-1. The common start.
+1. The common start. Each operand must name a source file of the root package (section 3.2, rule 5), or such a file and `:<line>`. A file whose own name ends with `:<digits>` comes first.
 2. **The targets.** `--target t`, or every configured target in the order `ts`, `rust`, `swift`, `kotlin`.
 3. **The toolchains.** For each target, check the tool of its scratch host (section 11.1). A missing tool is a failure for that target (exit 2 at the end); the other targets still run. (CD-cli-17)
-4. **The modules of each target.** Every module of the root package that does not need the host project on that target (`../language/execution.md`, section 8.7), and the modules of the dependency packages that these modules import, directly or through other imports. The other modules of the root package are listed as needing the host project, with their tests.
+4. **The modules of each target.** Every module of the root package that does not need the host project on that target (`../language/execution.md`, section 8.7), and the modules of the dependency packages that these modules import, directly or through other imports. The other modules of the root package are listed as needing the host project, with their tests. With operands, only the chosen tests count: every test of a file, and with a line the test whose text holds that line, from the word `test` to its last `}`. The target then has only the modules of these tests and the modules that they import, the test entry file lists only these tests, and steps 8 to 11 know no other test. An operand that chooses no test on any target is a failure `usage`, before a target is built. When the program has an error, its diagnostics come instead, because the error can hide the test. (CD-cli-57)
 5. **Build** each target: `Goal::Emit` with `EmitOptions::tests` on, the scratch platform, the build mode. On an error, print the diagnostics and skip the target; the exit code then follows section 3.9.
 6. **Write** each scratch host (section 11), with the test entry file.
 7. **Native build** of each scratch host (section 11.6). The scratch hosts of the targets are built one after the other, in the order of step 2.
@@ -2979,6 +2979,7 @@ These rules are chapter decisions: the decisions do not fix them, and this chapt
 | CD-cli-54 | `hosts/swiftpm` commits its generated folder, and CI checks that `canoa build` changes nothing in it. | 13 |
 | CD-cli-55 | The client gives the workspace the source folders that `find_sources` did not find (`Workspace::set_missing_folders`). The list starts empty, so a client that reads no folder gets no `source-folder-missing`. | 5.10 |
 | CD-cli-56 | A command whose standard output fails, for a reason other than a closed pipe, says so on standard error and exits with 2. | 3.5 |
+| CD-cli-57 | `canoa test <file>[:<line>]...` runs the tests of files or the test at a line, and builds only the modules that they need. A place, and no name pattern: an editor knows it, and a shell needs no quotes for it. | 4.8 |
 
 ## 18. Problems in the decisions and the foundation chapters
 

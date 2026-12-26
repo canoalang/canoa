@@ -115,7 +115,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | [targets/kotlin.md](targets/kotlin.md#17-index-of-the-chapter-decisions) | `CD-kotlin-n` | 43 |
 | [toolchain/architecture.md](toolchain/architecture.md#21-index-of-the-chapter-decisions) | `CD-architecture-n` | 69 |
 | [toolchain/ir.md](toolchain/ir.md#15-index-of-the-chapter-decisions) | `CD-ir-n` | 55 |
-| [toolchain/cli-and-projects.md](toolchain/cli-and-projects.md#17-chapter-decisions) | `CD-cli-n` | 53 |
+| [toolchain/cli-and-projects.md](toolchain/cli-and-projects.md#17-chapter-decisions) | `CD-cli-n` | 54 |
 | [toolchain/editors-and-lsp.md](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems) | `CD-editors-n` | 75 |
 | [toolchain/npm-and-vite.md](toolchain/npm-and-vite.md#14-chapter-decisions) | `CD-npm-n` | 48 |
 | [toolchain/testing.md](toolchain/testing.md#16-chapter-decisions) | `CD-testing-n` | 58 |
@@ -1015,7 +1015,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 ### toolchain/cli-and-projects.md
 
-53 chapter decisions, `CD-cli-n`. Full rules: [toolchain/cli-and-projects.md, "17. Chapter decisions"](toolchain/cli-and-projects.md#17-chapter-decisions).
+54 chapter decisions, `CD-cli-n`. Full rules: [toolchain/cli-and-projects.md, "17. Chapter decisions"](toolchain/cli-and-projects.md#17-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -1072,6 +1072,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-cli-54 | 13 | `hosts/swiftpm` commits its generated folder, and CI checks that `canoa build` changes nothing in it |
 | CD-cli-55 | 5.10 | The client gives the workspace the source folders that `find_sources` did not find (`Workspace::set_missing_folders`). The list starts empty, so a client that reads no folder gets no `source-folder-missing` |
 | CD-cli-56 | 3.5 | A command whose standard output fails, for a reason other than a closed pipe, says so on standard error and exits with 2 |
+| CD-cli-57 | 4.8 | `canoa test <file>[:<line>]...` runs the tests of files or the test at a line, and builds only the modules that they need |
 
 ### toolchain/editors-and-lsp.md
 

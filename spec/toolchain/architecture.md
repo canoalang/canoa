@@ -1987,6 +1987,8 @@ pub struct EmitOptions {
     /// with the text of a test build (`testing.md`, section 6.3).
     pub namespace: Option<Box<str>>,
     pub tests: bool,
+    /// With `tests`: the tests of the entry file, by module source and index; `None` gives all.
+    pub chosen_tests: Option<ChosenTests>,
     /// TypeScript served from memory, by the Vite plugin or by the Bun loader `canoa/bun`: imports and
     /// re-exports keep the id `./util.cn`; else they name the file `./util.cn.ts` (TGT2).
     pub vite: bool,

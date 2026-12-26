@@ -10,6 +10,7 @@ pub struct TestCase {
     pub module: Box<str>,
     pub source: Box<str>,
     pub line: u32,
+    pub last_line: u32,
 }
 #[derive(Clone, Debug)]
 pub struct TestExclusion {
@@ -22,12 +23,26 @@ pub struct TestPlan {
     pub tests: Vec<TestCase>,
     pub excluded: Vec<TestExclusion>,
 }
+/// The tests of a file, or the one that holds a line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TestPlace {
+    pub file: FileId,
+    pub line: Option<u32>,
+}
+impl TestPlace {
+    pub fn holds(&self, test: &TestCase) -> bool {
+        self.file == test.file
+            && (self.line).is_none_or(|line| test.line <= line && line <= test.last_line)
+    }
+}
 impl Snapshot {
+    /// The tests of a target and the modules that they need; with places in `only`, no other test.
     pub fn test_plan(
         &self,
         target: Target,
         system: Platform,
         debug: bool,
+        only: &[TestPlace],
     ) -> Result<TestPlan, ScratchError> {
         let config = self
             .project()
@@ -49,6 +64,7 @@ impl Snapshot {
             .unit_slots()
             .into_iter()
             .filter(|(f, _)| self.package_index(*f) == Some(0))
+            .filter(|(f, _)| only.is_empty() || only.iter().any(|place| place.file == *f))
             .collect();
         roots.sort_by_key(|(file, slot)| self.module(*file, slot));
         let mut selected = FxHashSet::default();
@@ -78,9 +94,7 @@ impl Snapshot {
             let cause = ordered
                 .into_iter()
                 .find_map(|f| self.scratch_host_cause(f, configuration));
-            if cause.is_none() {
-                selected.extend(closure);
-            }
+            let before = tests.len();
             let module = self.module(root, slot);
             let source = self
                 .path(root)
@@ -100,25 +114,35 @@ impl Snapshot {
                 if !configuration.eval(&item.cfg) {
                     continue;
                 }
+                let span = slot.hir.index.items[id];
+                let line = |at| {
+                    slot.hir
+                        .lines
+                        .starts()
+                        .partition_point(|&start| start <= at) as u32
+                };
+                let case = TestCase {
+                    file: root,
+                    index: index as u32,
+                    name: name.clone(),
+                    module: module.clone(),
+                    source: source.into(),
+                    line: line(span.start),
+                    last_line: line(span.end),
+                };
+                if !only.is_empty() && !only.iter().any(|place| place.holds(&case)) {
+                    continue;
+                }
                 if let Some(cause) = &cause {
                     excluded.push(TestExclusion {
                         test: tests.len(),
                         cause: cause.clone(),
                     });
                 }
-                tests.push(TestCase {
-                    file: root,
-                    index: index as u32,
-                    name: name.clone(),
-                    module: module.clone(),
-                    source: source.into(),
-                    line: slot
-                        .hir
-                        .lines
-                        .starts()
-                        .partition_point(|&at| at <= slot.hir.index.items[id].start)
-                        as u32,
-                });
+                tests.push(case);
+            }
+            if cause.is_none() && (only.is_empty() || tests.len() > before) {
+                selected.extend(closure);
             }
         }
         let mut files: Vec<_> = selected.into_iter().collect();
@@ -172,7 +196,7 @@ mod tests {
         );
         let snapshot = ws.snapshot();
         let plan = snapshot
-            .test_plan(Target::Ts, Platform::Linux, true)
+            .test_plan(Target::Ts, Platform::Linux, true, &[])
             .unwrap();
         assert!(plan.scratch.entry.is_none());
         assert!(plan.scratch.testing);
@@ -234,7 +258,7 @@ mod tests {
         ws.set_text("src/b.cn", "test \"b\" {assert(true)}".into());
         let snapshot = ws.snapshot();
         let plan = snapshot
-            .test_plan(Target::Rust, Platform::Linux, true)
+            .test_plan(Target::Rust, Platform::Linux, true, &[])
             .unwrap();
         assert_eq!(plan.tests.len(), 3);
         assert_eq!(plan.excluded.len(), 2);
@@ -242,7 +266,7 @@ mod tests {
         assert_eq!(snapshot.path(plan.scratch.files[0]), "src/b.cn");
         assert!(
             snapshot
-                .test_plan(Target::Swift, Platform::Linux, true)
+                .test_plan(Target::Swift, Platform::Linux, true, &[])
                 .is_err()
         );
     }
@@ -252,7 +276,7 @@ mod tests {
         ws.set_text("src/api.cn", "export fn answer():int{return 42}".into());
         let empty = ws
             .snapshot()
-            .test_plan(Target::Ts, Platform::Linux, true)
+            .test_plan(Target::Ts, Platform::Linux, true, &[])
             .unwrap();
         assert!(empty.tests.is_empty());
         assert_eq!(empty.scratch.files.len(), 1);
@@ -262,7 +286,7 @@ mod tests {
         );
         let host = ws
             .snapshot()
-            .test_plan(Target::Ts, Platform::Linux, true)
+            .test_plan(Target::Ts, Platform::Linux, true, &[])
             .unwrap();
         assert_eq!(host.tests.len(), 1);
         assert_eq!(host.excluded.len(), 1);
@@ -278,7 +302,7 @@ mod tests {
         );
         let emit = |snapshot: &Snapshot| {
             let plan = snapshot
-                .test_plan(Target::Rust, Platform::Linux, true)
+                .test_plan(Target::Rust, Platform::Linux, true, &[])
                 .unwrap();
             snapshot.build(&Request {
                 files: Files::Some(plan.scratch.files),
@@ -355,6 +379,70 @@ mod tests {
                 .filter(|e| e.diagnostic.code.0 == 2624)
                 .count(),
             1
+        );
+    }
+
+    #[test]
+    fn places_choose_the_tests_and_the_modules_that_they_need() {
+        let mut ws = Workspace::new(1);
+        ws.set_text(
+            "canoa.json",
+            r#"{"targets":{"ts":{"platform":"node"}}}"#.into(),
+        );
+        ws.set_text("src/used.cn", "export fn one(): int { return 1 }".into());
+        ws.set_text(
+            "src/a.cn",
+            "import { one } from \"./used\"\ntest \"first\" {\n  assert(true)\n}\n\ntest \"second\" { assertEqual(one(), 1) }\n".into(),
+        );
+        ws.set_text("src/b.cn", "test \"other\" { assert(true) }".into());
+        let snapshot = ws.snapshot();
+        let file = snapshot.file("src/a.cn").unwrap();
+        let chosen = |line| {
+            let only = [TestPlace { file, line }];
+            let plan = (snapshot.test_plan(Target::Ts, Platform::Linux, true, &only)).unwrap();
+            let names: Vec<_> = plan.tests.iter().map(|test| &*test.name).collect();
+            let files: Vec<_> = plan
+                .scratch
+                .files
+                .iter()
+                .map(|file| snapshot.path(*file))
+                .collect();
+            format!("{names:?} {files:?}")
+        };
+        let modules = r#"["src/a.cn", "src/used.cn"]"#;
+        assert_eq!(chosen(None), format!(r#"["first", "second"] {modules}"#));
+        assert_eq!(chosen(Some(2)), format!(r#"["first"] {modules}"#));
+        assert_eq!(chosen(Some(4)), format!(r#"["first"] {modules}"#));
+        assert_eq!(chosen(Some(5)), "[] []");
+        assert_eq!(chosen(Some(6)), format!(r#"["second"] {modules}"#));
+
+        // The entry file lists only the chosen test, whose module still holds both.
+        let built = snapshot.build(&Request {
+            files: Files::Some([file, snapshot.file("src/used.cn").unwrap()].into()),
+            goal: Goal::Emit {
+                target: Target::Ts,
+                platform: Some(Platform::Node),
+                emit: EmitOptions {
+                    tests: true,
+                    chosen_tests: Some([("src/a.cn".into(), 1)].into()),
+                    ..Default::default()
+                },
+            },
+            options: BuildOptions {
+                debug: true,
+                ownership: true,
+                facts: crate::FactsMode::Inferred,
+                probe: false,
+            },
+        });
+        assert!(built.diagnostics.is_empty(), "{:?}", built.diagnostics);
+        let entry = (built.outputs.iter())
+            .find(|file| &*file.path == "cn_test.ts")
+            .unwrap();
+        assert!(
+            entry.text.contains("second") && !entry.text.contains("first"),
+            "{}",
+            entry.text
         );
     }
 }

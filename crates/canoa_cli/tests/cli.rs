@@ -159,6 +159,40 @@ fn the_help_of_a_command_holds_its_flags() {
     assert!(!build.stdout.contains("--template"), "{}", build.stdout);
 }
 
+/// Section 4.8, step 1: the operands are read before a tool is needed.
+#[test]
+fn the_operands_of_test_name_a_source_file_with_a_test() {
+    let dir = project(
+        "test-operands",
+        &[
+            ("canoa.json", r#"{"targets":{"ts":{"platform":"node"}}}"#),
+            (
+                "src/main.cn",
+                "fn one(): int { return 1 }\n\ntest \"one\" { assertEqual(one(), 1) }\n",
+            ),
+        ],
+    );
+    for (operand, message) in [
+        (
+            "src/none.cn",
+            "`src/none.cn` must be a .cn or .canoa source file",
+        ),
+        (
+            "src/main.cn:x",
+            "`src/main.cn:x` must be a .cn or .canoa source file",
+        ),
+        (
+            "canoa.json",
+            "`canoa.json` must be a .cn or .canoa source file",
+        ),
+        ("src/main.cn:1", "`src/main.cn:1` has no test."),
+    ] {
+        let out = canoa(&dir, &["test", operand]);
+        assert_eq!(out.status, Some(2), "{}", out.stderr);
+        assert!(out.stderr.contains(message), "{}", out.stderr);
+    }
+}
+
 #[test]
 fn a_folder_without_canoa_json_is_a_configuration_error() {
     let dir = project("no-project", &[("src/main.cn", "export fn main() {}\n")]);

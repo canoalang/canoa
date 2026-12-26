@@ -457,7 +457,7 @@ status 1
 The second test is wrong: 10 percent of 999 is 99, and 999 - 99 is 900. The message shows both
 values and the line. The tests ran on both targets, and the results were compared; a test that
 passes on one target and not on the other is a failure of its own. While you work, one target
-is quicker: `canoa test --target ts`. [Chapter 15](15-testing.md) is about tests.
+is quicker: `canoa test --target ts`. So is one test, by its line: `canoa test src/price.cn:9`. [Chapter 15](15-testing.md) is about tests.
 
 <!-- test: shell -->
 ```sh
@@ -948,7 +948,7 @@ vim.lsp.enable("canoa")
 | `canoa fix [<file>...]` | |
 | `canoa fmt [<file>...]` | `--check` |
 | `canoa run [-- <args>...]` | `--target <t>`, `--release` |
-| `canoa test` | `--target <t>`, `--release` |
+| `canoa test` | `--target <t>`, `--release`, and `<file>` or `<file>:<line>` for some tests |
 | `canoa build`, `canoa watch` | `--target <t>`, `--out-dir <dir>`, `--release` |
 | `canoa sync` | `--release` |
 | `canoa lsp`, `canoa service --stdio` | |
