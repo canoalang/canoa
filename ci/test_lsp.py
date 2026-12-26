@@ -720,7 +720,8 @@ def native_packages(binary):
                 (raw % ('{ let Circle = 1.0; Cir|cle }', '1'), None, [], None, None),
                 *[('import { size } from "rust:my_shapes"\n' + raw % (one, '1'), None, [], None, None) for one in [
                     'Some(1.0).map(|size| si\0ze).unwrap()', 'g(|a: Vec<(f64, f64)>, (size, _)| si\0ze)',
-                    '{ match x { A | B => 1 }; o.map(|size| si\0ze) }']],
+                    '{ match x { A | B => 1 }; o.map(|size| si\0ze) }',
+                    'if a > 0 { for size in 0..a { si\0ze } }', 'for (i, size) in v { si\0ze }']],
                 *[('import { size } from "rust:my_shapes"\n' + raw % (one, '1'), ['fn size()'], [], lib, 'size()')
                   for one in ['a | size | b; si\0ze()', 'g(|m: Map<A, size>| si\0ze())']],
                 *[(raw % ('1.0', one), None, [], None, None) for one in [

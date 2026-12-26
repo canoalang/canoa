@@ -288,6 +288,14 @@ fn raw_locals(target: Language, before: &str) -> Vec<Named> {
             None => {}
         }
     }
+    // The names before the word `in`, when nothing else than names and types stands there.
+    let before_in = |text: &str| {
+        let mut ends = text.match_indices("in").map(|(at, _)| at);
+        ends.find(|at| {
+            text[..*at].ends_with([' ', ')']) && text[at + 2..].starts_with(char::is_whitespace)
+        })
+    };
+    let mut lists = Vec::new();
     for block in blocks.split('{').skip(1) {
         let block = block.trim_start();
         let block = match block
@@ -297,18 +305,22 @@ fn raw_locals(target: Language, before: &str) -> Vec<Named> {
             Some((_, rest)) => rest,
             None => block,
         };
-        let end = block.find("->").or_else(|| {
-            let mut ends = block.match_indices("in").map(|(at, _)| at);
-            ends.find(|at| {
-                block[..*at].ends_with([' ', ')'])
-                    && block[at + 2..].starts_with(char::is_whitespace)
-            })
-        });
-        let list = end.map_or("", |end| &block[..end]);
-        if !list.contains(['{', '}', ';', '=', '.', '"']) {
-            found.extend(parameters(list));
+        let end = block.find("->").or_else(|| before_in(block));
+        lists.extend(end.map(|end| &block[..end]));
+    }
+    // The variables of `for x in all`, `for (i, x) in all` and `for (x in all)`.
+    for (at, _) in before.match_indices("for") {
+        // Long enough for a pattern, and a text of many loops is not read again for each.
+        let rest = &before[at + 3..];
+        let rest = &rest[..rest.floor_char_boundary(200)];
+        if !before[..at].ends_with(part) && rest.starts_with([' ', '(']) {
+            lists.extend(before_in(rest).map(|end| &rest[..end]));
         }
     }
+    lists.retain(|list| !list.contains(['{', '}', ';', '=', '.', '"']));
+    found.extend(lists.into_iter().flat_map(parameters));
+    let mut seen = std::collections::HashSet::new();
+    found.retain(|name| seen.insert(*name));
     let found = found.into_iter();
     found.map(|name| (name.to_string(), None)).collect()
 }
@@ -798,6 +810,20 @@ export fn main() {
                 &["v"],
             ),
             (Language::Ts, "type T = | A | b; ", &[]),
+            (Language::Ts, "for (a in all) { ", &["a"]),
+            (Language::Rust, "for a in 0..n { ", &["a"]),
+            (
+                Language::Rust,
+                "if n { for (i, a) in v.iter() { ",
+                &["i", "a"],
+            ),
+            (Language::Rust, "impl A for b { fn c() { d in ", &[]),
+            (
+                Language::Swift,
+                "for a in all { all.map { b in ",
+                &["b", "a"],
+            ),
+            (Language::Kotlin, "for (a in all) { ", &["a"]),
         ] {
             let found = raw_locals(target, text);
             let found: Vec<_> = found.iter().map(|(name, _)| name.as_str()).collect();
