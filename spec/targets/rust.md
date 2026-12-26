@@ -2576,7 +2576,7 @@ The names of a printed closure are made names with the reserved prefix (`cn_v`, 
 | 146 | `string.stripPrefix` | `s.strip_prefix(t)` (an `Option<&str>`) |
 | 147 | `string.stripSuffix` | `s.strip_suffix(t)` (an `Option<&str>`) |
 | 148 | `string.splitOnce` | `s.split_once(t)`; at a store `.map(\|cn_v\| (cn_v.0.to_string(), cn_v.1.to_string()))` |
-| 149 | `array.filled` | `cn_rt::arr_filled(n, v)` |
+| 149 | `array.filled` | `cn_rt::arr_filled::<T>(n, v)` |
 | 150 | `array.length` | `xs.len() as i64` |
 | 151 | `array.at` | `xs.get(<n>)` for a literal `n >= 0` (a `usize` literal with no suffix: `items.get(0)` in the sample); else `cn_rt::arr_at(&xs, i)` (a view) |
 | 152 | `array.first` | `xs.first()` (a view) |

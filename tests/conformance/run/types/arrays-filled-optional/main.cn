@@ -1,0 +1,51 @@
+// `Array.filled` keeps the type of its elements when the compiler knows that an optional value is there, or is `null`.
+type User = { name: string, tags: string[] }
+type Work = { user: User?, count: int?, next: ((n: int) => int)? }
+
+fn counts(value: Work): (int?)[] { return Array.filled(2, value.count) }
+fn users(value: Work): (User?)[] { return Array.filled(2, value.user) }
+fn steps(value: Work): (((n: int) => int)?)[] { return Array.filled(2, value.next) }
+fn same<T>(value: T?): (T?)[] { return Array.filled(2, value) }
+fn next(value: Work): int {
+  if (value.next != null) { return value.next(7) }
+  return 0
+}
+
+fn lengths(values: (int?)[]): int {
+  let total = 0
+  for (const value of values) { total += Array.filled(2, value).length }
+  return total
+}
+fn names(values: (User?)[]): string {
+  let text = ""
+  for (const value of values) { text += Array.filled(2, value).map((user) => user?.name ?? "-").join("") }
+  return text
+}
+fn texts(values: (string?)[]): string {
+  let text = ""
+  for (const value of values) { text += Array.filled(2, value).map((part) => part ?? "-").join("") }
+  return text
+}
+
+export fn main() {
+  const ada: User = { name: "Ada", tags: ["a"] }
+  const work: Work = { user: ada, count: 4, next: (n) => n + 1 }
+  print(counts(work)[0] ?? 0)
+  print(users(work)[1]?.name)
+  print(steps(work).length)
+  print(next(work))
+  const none: Work = { user: null, count: null, next: null }
+  print(counts(none)[0] ?? 0)
+  print(users(none)[1]?.name)
+  print(steps(none).length)
+  print(next(none))
+  print(same(ada)[1]?.name)
+  print(same(5)[1] ?? 0)
+  print(lengths([1, 2]))
+  print(lengths([null]))
+  print(names([ada]))
+  print(names([null]))
+  print(texts(["a", "b"]))
+  print(texts([null]))
+  print(ada)
+}

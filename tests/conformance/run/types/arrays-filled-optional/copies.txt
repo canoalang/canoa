@@ -1,0 +1,6 @@
+main.cn:32:30  copy  used-later  one User  ada
+main.cn:34:9  copy  cannot-move  one string  users(work)[1]?.name
+main.cn:39:9  copy  cannot-move  one string  users(none)[1]?.name
+main.cn:42:9  copy  cannot-move  one string  same(ada)[1]?.name
+main.cn:46:16  copy  used-later  one User  ada
+5 copies: used-later 2, cannot-move 3

@@ -6989,19 +6989,13 @@ impl<'a> Body<'a> {
                 }
             }
             Intrinsic::ArrayFilled => {
-                w.text(&self.rt("arr_filled("));
+                let element = call.type_args[0];
+                w.text(&self.rt("arr_filled"));
+                w.text(&format!("::<{}>(", self.type_text(element, false)));
                 self.expr(w, arg(call, 0), At::Any, Want::Natural);
                 w.text(", ");
-                let value = arg(call, 1);
-                self.expr(w, value, At::Any, Want::Owned);
                 // The call reads its argument, and `arr_filled` takes it.
-                if self.m.ir.options.ownership
-                    && self.m.ir.classes[value.ty] != canoa_ir::TypeClass::Plain
-                    && matches!(value.kind, ExprKind::Use { how: Use::Read, .. })
-                    && !self.is_view(value)
-                {
-                    w.text(".clone()");
-                }
+                self.expected(w, &own_value(arg(call, 1)), At::Any, Want::Owned, element);
                 w.text(")");
             }
             Intrinsic::ArrayEntries => {
