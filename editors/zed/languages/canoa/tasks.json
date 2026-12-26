@@ -1,7 +1,8 @@
 [
-  { "label": "canoa run", "command": "canoa", "args": ["run"], "cwd": "$ZED_DIRNAME", "save": "all", "tags": ["canoa-main"] },
-  { "label": "canoa test", "command": "canoa", "args": ["test"], "cwd": "$ZED_DIRNAME", "save": "all", "tags": ["canoa-test"] },
-  { "label": "canoa check", "command": "canoa", "args": ["check"], "cwd": "$ZED_DIRNAME", "save": "all" },
-  { "label": "canoa build", "command": "canoa", "args": ["build"], "cwd": "$ZED_DIRNAME", "save": "all" },
-  { "label": "canoa fmt", "command": "canoa", "args": ["fmt"], "cwd": "$ZED_DIRNAME", "save": "all" }
+  {"label": "canoa run", "command": "sh", "args": ["-c", "'if [ -z \"$CANOA_BINARY\" ]; then f=$PWD; while [ \"$f\" != / ]; do b=$f/node_modules/.bin/canoa; [ -x \"$b\" ] && exec \"$b\" \"$@\"; f=$(dirname \"$f\"); done; fi; exec \"${CANOA_BINARY:-canoa}\" \"$@\"'", "canoa", "run"], "cwd": "$ZED_DIRNAME", "save": "all", "show_command": false, "tags": ["canoa-main"]},
+  {"label": "canoa test (this test)", "command": "sh", "args": ["-c", "'if [ -z \"$CANOA_BINARY\" ]; then f=$PWD; while [ \"$f\" != / ]; do b=$f/node_modules/.bin/canoa; [ -x \"$b\" ] && exec \"$b\" \"$@\"; f=$(dirname \"$f\"); done; fi; exec \"${CANOA_BINARY:-canoa}\" \"$@\"'", "canoa", "test", "\"$ZED_FILENAME:$ZED_ROW\""], "cwd": "$ZED_DIRNAME", "save": "all", "show_command": false, "tags": ["canoa-test"]},
+  {"label": "canoa test", "command": "sh", "args": ["-c", "'if [ -z \"$CANOA_BINARY\" ]; then f=$PWD; while [ \"$f\" != / ]; do b=$f/node_modules/.bin/canoa; [ -x \"$b\" ] && exec \"$b\" \"$@\"; f=$(dirname \"$f\"); done; fi; exec \"${CANOA_BINARY:-canoa}\" \"$@\"'", "canoa", "test"], "cwd": "$ZED_DIRNAME", "save": "all", "show_command": false},
+  {"label": "canoa check", "command": "sh", "args": ["-c", "'if [ -z \"$CANOA_BINARY\" ]; then f=$PWD; while [ \"$f\" != / ]; do b=$f/node_modules/.bin/canoa; [ -x \"$b\" ] && exec \"$b\" \"$@\"; f=$(dirname \"$f\"); done; fi; exec \"${CANOA_BINARY:-canoa}\" \"$@\"'", "canoa", "check"], "cwd": "$ZED_DIRNAME", "save": "all", "show_command": false},
+  {"label": "canoa build", "command": "sh", "args": ["-c", "'if [ -z \"$CANOA_BINARY\" ]; then f=$PWD; while [ \"$f\" != / ]; do b=$f/node_modules/.bin/canoa; [ -x \"$b\" ] && exec \"$b\" \"$@\"; f=$(dirname \"$f\"); done; fi; exec \"${CANOA_BINARY:-canoa}\" \"$@\"'", "canoa", "build"], "cwd": "$ZED_DIRNAME", "save": "all", "show_command": false},
+  {"label": "canoa fmt", "command": "sh", "args": ["-c", "'if [ -z \"$CANOA_BINARY\" ]; then f=$PWD; while [ \"$f\" != / ]; do b=$f/node_modules/.bin/canoa; [ -x \"$b\" ] && exec \"$b\" \"$@\"; f=$(dirname \"$f\"); done; fi; exec \"${CANOA_BINARY:-canoa}\" \"$@\"'", "canoa", "fmt"], "cwd": "$ZED_DIRNAME", "save": "all", "show_command": false}
 ]

@@ -22,15 +22,14 @@ version aligned with the extensions.
 | Imports that follow a file that moves | yes | yes, from the project panel |
 | Outline | from the server | from the grammar |
 | Run `main` | button above it, **Canoa: Run Program** | button beside it |
-| Tests | Test Explorer with results | button that runs `canoa test` in the terminal |
+| Tests: one, a file or all | Test Explorer with results | button that runs one test in the terminal, task for all |
 | Tasks | `check`, `build`, `test`, `run`, `watch`, `fmt` | `check`, `build`, `test`, `run`, `fmt` |
 | Completion and checks in `canoa.json` | yes | no |
 
 A missing name has a quick fix: its import, or the nearest name. In VS Code the tasks use the compiler that
 the language server uses, and `canoa.target` sets the target of Run and of the tests (the default is the
-first target of `canoa.json`). One test cannot run alone: `canoa test` has no filter, so the Test Explorer
-runs all tests of the project and shows the results that you asked for. In Zed the tasks run `canoa` from
-`PATH`, in the folder of the open file; see `zed/README.md` for another compiler. Your own VS Code tasks can
+first target of `canoa.json`). In Zed the tasks run the `canoa` of the project's `node_modules`, else
+the one on `PATH`, in the folder of the open file; they need `sh` (see `zed/README.md` for Windows). Your own VS Code tasks can
 use the problem matcher `$canoa`; for a project in a subfolder, write it as
 `{ "base": "$canoa", "fileLocation": ["relative", "${workspaceFolder}/<folder>"] }`, because `canoa` prints
 paths from the folder of `canoa.json`.

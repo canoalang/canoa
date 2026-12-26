@@ -198,16 +198,29 @@ function registerTests({ add, find, getClient }) {
     if (request.include) request.include.forEach(collect); else controller.items.forEach(collect);
     try {
       await vscode.workspace.saveAll(false);
+      const some = request.include || excluded.size;
+      // The lines of the tests, after the last edit.
+      if (some) await refresh();
       for (const [folder, items] of wanted) {
         if (token.isCancellationRequested) break;
-        await runFolder(run, folder, items, everyTarget, token);
+        await runFolder(run, folder, items, some ? placesOf(folder, items) : [], everyTarget, token);
       }
     } finally {
       run.end();
     }
   };
 
-  async function runFolder(run, folder, items, everyTarget, token) {
+  /** The operands of `canoa test`: a file when all its tests are wanted, else the line of each test. */
+  function placesOf(folder, items) {
+    const files = new Map();
+    for (const item of items) files.set(item.parent, [...(files.get(item.parent) ?? []), item]);
+    return [...files].flatMap(([file, tests]) => {
+      const name = path.relative(folder, file.uri.fsPath);
+      return tests.length === file.children.size ? [name] : tests.map(test => `${name}:${test.range.start.line + 1}`);
+    });
+  }
+
+  async function runFolder(run, folder, items, places, everyTarget, token) {
     const waiting = new Map(items.map(item => [`${known.get(item).module}\n${known.get(item).name}`, item]));
     items.forEach(item => run.started(item));
     const print = (text, item) => run.appendOutput(text.replace(/\r?\n/g, '\r\n'), undefined, item);
@@ -242,7 +255,7 @@ function registerTests({ add, find, getClient }) {
     try {
       const target = everyTarget ? undefined : targetOf(folder, setting(folder, 'target'));
       const { errors } = await runTests({
-        command: find(folder), folder, target, onLine,
+        command: find(folder), folder, target, places, onLine,
         onCancel: stop => token.onCancellationRequested(stop),
       });
       if (errors) { print(errors); failures.push(errors.trim()); }

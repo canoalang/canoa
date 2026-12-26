@@ -28,17 +28,20 @@ The extension downloads nothing. It uses the first `canoa` that it finds:
 
 ## Tasks
 
-The tasks run `canoa` from the `PATH` of the terminal, in the folder of the open file. The compiler finds the
-`canoa.json` in that folder or above it. Zed saves all files first. The compiler has no filter for tests, so the button
-of one `test` runs all tests of the project.
+The tasks run in the folder of the open file, after Zed saves all files. The compiler finds the `canoa.json` in that
+folder or above it. The button of a `test` runs only that test; the task `canoa test` runs all tests of the project.
 
-An extension cannot give a task the compiler of the npm package. For a project that has `canoa` only there, add a
-task with the same tag to `.zed/tasks.json`. It takes the place of the task of the extension on the button:
+The compiler is the first of these: the variable `CANOA_BINARY`, the `canoa` of `node_modules` in the folder or above
+it, and the `canoa` on the `PATH` of the terminal.
+
+The tasks need `sh`. On Windows, Git for Windows has one in `C:\Program Files\Git\bin`; add that folder to `PATH`.
+Without it, put tasks with the same tags in `.zed/tasks.json`. They take the place of the tasks of the extension on the
+buttons:
 
 ```json
 [
-  { "label": "canoa run", "command": "npx", "args": ["canoa", "run"], "cwd": "$ZED_DIRNAME", "save": "all", "tags": ["canoa-main"] },
-  { "label": "canoa test", "command": "npx", "args": ["canoa", "test"], "cwd": "$ZED_DIRNAME", "save": "all", "tags": ["canoa-test"] }
+  { "label": "canoa run", "command": "canoa", "args": ["run"], "cwd": "$ZED_DIRNAME", "save": "all", "tags": ["canoa-main"] },
+  { "label": "canoa test", "command": "canoa", "args": ["test", "$ZED_FILENAME:$ZED_ROW"], "cwd": "$ZED_DIRNAME", "save": "all", "tags": ["canoa-test"] }
 ]
 ```
 

@@ -299,11 +299,22 @@ async function project(folder, extension) {
       failed: (item, message) => results.push(['failed', item.label, message.message, message.location?.range.start.line]),
       errored: (item, message) => results.push(['errored', item.label, message.message]) };
   };
-  const run = () => profile.runHandler(new vscode.TestRunRequest(), new vscode.CancellationTokenSource().token);
+  const run = include => profile.runHandler(new vscode.TestRunRequest(include), new vscode.CancellationTokenSource().token);
   await run();
   assert.deepEqual(results.filter(([kind]) => kind !== 'output'),
     [['passed', 'adds'], ['failed', 'fails', 'wrong sum', 4]], JSON.stringify(results));
   assert.ok(results.some(([kind, text]) => kind === 'output' && text.includes('from the test')), JSON.stringify(results));
+  // One test runs alone, at its line after an edit that is not saved, and a file runs all its tests.
+  results.length = 0;
+  const above = new vscode.WorkspaceEdit();
+  above.insert(main, new vscode.Position(0, 0), '\n\n');
+  assert.ok(await vscode.workspace.applyEdit(above));
+  await run([file.children.get('adds')]);
+  assert.deepEqual(results.filter(([kind]) => kind !== 'output'), [['passed', 'adds']], JSON.stringify(results));
+  assert.ok(!results.some(([kind, text]) => kind === 'output' && text.includes('wrong sum')), JSON.stringify(results));
+  results.length = 0;
+  await run([file]);
+  assert.deepEqual(results.map(([kind]) => kind).filter(kind => kind !== 'output'), ['passed', 'failed'], JSON.stringify(results));
   // A project with an error runs no test and says why.
   results.length = 0;
   const bad = new vscode.WorkspaceEdit();

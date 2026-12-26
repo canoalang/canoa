@@ -26,8 +26,8 @@ setTimeout(() => { process.stdout.write('me":"é"}\\nplain\\n' + JSON.stringify(
     fs.chmodSync(fake, 0o755);
     const lines = [];
     const run = { command: fake, folder, onLine: line => lines.push(line) };
-    const result = await runTests({ ...run, target: 'ts' });
-    assert.deepEqual(lines, [{ type: 'test', name: 'é' }, ['test', '--message-format', 'json', '--target', 'ts']]);
+    const result = await runTests({ ...run, target: 'ts', places: ['lib/main.cn:3'] });
+    assert.deepEqual(lines, [{ type: 'test', name: 'é' }, ['test', '--message-format', 'json', '--target', 'ts', '--', 'lib/main.cn:3']]);
     assert.deepEqual(result, { code: 1, errors: 'plain\n' });
     await assert.rejects(runTests({ ...run, command: path.join(folder, 'missing') }));
   } finally {

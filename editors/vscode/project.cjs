@@ -27,10 +27,12 @@ function moduleOf(folder, file) {
   return path.relative(source, file).split(path.sep).join('/').replace(/\.(cn|canoa)$/, '');
 }
 
-/** Runs `canoa test` in `folder` and gives each JSON line to `onLine`. Resolves to the exit code and the errors. */
-function runTests({ command, folder, target, onLine, onCancel }) {
+/**
+ * Runs `canoa test` in `folder`, for all tests or for the `places` (`<file>` or `<file>:<line>`), and gives each JSON line to `onLine`. Resolves to the exit code and the errors.
+ */
+function runTests({ command, folder, target, places = [], onLine, onCancel }) {
   return new Promise((resolve, reject) => {
-    const args = ['test', '--message-format', 'json', ...(target ? ['--target', target] : [])];
+    const args = ['test', '--message-format', 'json', ...(target ? ['--target', target] : []), ...(places.length ? ['--', ...places] : [])];
     const child = spawn(command, args, { cwd: folder, windowsHide: true });
     let rest = '';
     let errors = '';
