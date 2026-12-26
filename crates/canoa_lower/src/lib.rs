@@ -2003,6 +2003,8 @@ mod source_tests {
             // The two checks trap with different texts.
             ("xs[0] = none!", true),
             ("none![0] = xs[0]", true),
+            ("map.get(\"a\")![0] = xs[0]", true),
+            ("map.get(\"a\")! = xs", false),
             // The program cannot see the order.
             ("xs[0] = Q[0]", false),
             ("xs[0] = xs[1]", false),
@@ -2014,9 +2016,9 @@ mod source_tests {
                  fn change(): string[] {{ st = [\"b\"]; return [\"k\"] }}; const K = change(); \
                  fn write(): string[] {{ print(\"j\"); return [\"j\"] }}; const J = write(); \
                  fn quiet(): string[] {{ return [\"q\"] }}; const Q = quiet(); \
-                 fn f(&xs: string[], &none: NONE, &rec: Rec) {{ {store} }}; \
+                 fn f(&xs: string[], &none: NONE, &rec: Rec, &map: Map<string, string[]>) {{ {store} }}; \
                  export fn main() {{ let xs = [\"x\"]; let none: NONE = null; \
-                 let rec: Rec = {{ a: [], b: [] }}; f(&xs, &none, &rec); print(`${{xs}}${{none}}${{rec}}${{st}}`) }}"
+                 let rec: Rec = {{ a: [], b: [] }}; let map = Map<string, string[]>(); f(&xs, &none, &rec, &map); print(`${{xs}}${{none}}${{rec}}${{map}}${{st}}`) }}"
             )
             .replace("NONE", if store.starts_with("none") { "string[]?" } else { "string?" });
             let options = LowerOptions {

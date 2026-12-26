@@ -335,6 +335,8 @@ pub(super) struct Over<'a> {
 pub(super) struct PartStore {
     pub span: canoa_base::Span,
     pub place: Path,
+    /// The place goes through an entry of a map, whose check traps with `null value`.
+    pub entry: bool,
     pub compound: bool,
     pub value: std::ops::Range<NodeId>,
 }
@@ -1228,6 +1230,7 @@ impl<'a> Builder<'a, '_> {
                     self.graph.stores.push(PartStore {
                         span,
                         place: Path::of(place),
+                        entry: (place.steps.iter()).any(|step| matches!(step, Step::Entry { .. })),
                         compound: op.is_some(),
                         value: first..node + 1,
                     });

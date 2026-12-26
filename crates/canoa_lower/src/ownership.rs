@@ -330,6 +330,7 @@ impl<'a> Pass<'a> {
                             && !store.compound
                             && graph.reads_of(range.clone()).any(|path| {
                                 store.place.traps_apart(path)
+                                    || store.entry && path.may_trap()
                                     || ran.is_none()
                                         && store.place.may_trap()
                                         && matches!(path.root, Root::State(state)
