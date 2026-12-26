@@ -1,30 +1,57 @@
 main.cn:6:28  copy  param-stored  one T  x
-main.cn:12:18  copy  param-stored  one H?  () => h
-main.cn:12:24  copy  param-stored  one H  h
-main.cn:13:26  copy  param-stored  one H?  () => h
-main.cn:13:32  copy  param-stored  one H  h
-main.cn:13:43  copy  param-stored  one H?  () => { return h }
-main.cn:13:58  copy  param-stored  one H  h
-main.cn:18:18  copy  param-stored  one H?  () => h
-main.cn:18:24  copy  param-stored  one H  h
-main.cn:18:37  copy  param-stored  one H?  () => call(() => h)
-main.cn:18:48  copy  param-stored  one H?  () => h
-main.cn:18:54  copy  param-stored  one H  h
-main.cn:18:67  copy  param-stored  one H?  () => id(h)
-main.cn:18:89  copy  param-stored  one H?  () => () => h
-main.cn:18:95  copy  param-stored  one H?  () => h
-main.cn:18:101  copy  param-stored  one H  h
-main.cn:23:26  copy  param-stored  one H?  () => ({ v: h })
-main.cn:23:38  copy  param-stored  one H  h
-main.cn:24:23  copy  param-stored  one H?  () => [h]
-main.cn:24:30  copy  param-stored  one H  h
-main.cn:24:46  copy  param-stored  one H?  () => [1].map((i) => h)
-main.cn:24:67  copy  param-stored  one H  h
-main.cn:29:25  copy  param-stored  one H  x
-main.cn:29:40  copy  param-stored  one H?  (x) => h
-main.cn:29:47  copy  param-stored  one H  h
-main.cn:41:20  copy  param-stored  one H?  () => h
-main.cn:41:26  copy  param-stored  one H  h
-main.cn:48:18  copy  param-stored  one H?  () => h
-main.cn:48:24  copy  param-stored  one H?  h
-29 copies: param-stored 29
+main.cn:14:18  copy  param-stored  one H?  () => h
+main.cn:14:24  copy  param-stored  one H  h
+main.cn:15:26  copy  param-stored  one H?  () => h
+main.cn:15:32  copy  param-stored  one H  h
+main.cn:15:43  copy  param-stored  one H?  () => { return h }
+main.cn:15:58  copy  param-stored  one H  h
+main.cn:20:18  copy  param-stored  one H?  () => h
+main.cn:20:24  copy  param-stored  one H  h
+main.cn:20:37  copy  param-stored  one H?  () => call(() => h)
+main.cn:20:48  copy  param-stored  one H?  () => h
+main.cn:20:54  copy  param-stored  one H  h
+main.cn:20:67  copy  param-stored  one H?  () => id(h)
+main.cn:20:89  copy  param-stored  one H?  () => () => h
+main.cn:20:95  copy  param-stored  one H?  () => h
+main.cn:20:101  copy  param-stored  one H  h
+main.cn:25:26  copy  param-stored  one H?  () => ({ v: h })
+main.cn:25:38  copy  param-stored  one H  h
+main.cn:26:23  copy  param-stored  one H?  () => [h]
+main.cn:26:30  copy  param-stored  one H  h
+main.cn:26:46  copy  param-stored  one H?  () => [1].map((i) => h)
+main.cn:26:67  copy  param-stored  one H  h
+main.cn:31:25  copy  param-stored  one H  x
+main.cn:31:40  copy  param-stored  one H?  (x) => h
+main.cn:31:47  copy  param-stored  one H  h
+main.cn:43:20  copy  param-stored  one H?  () => h
+main.cn:43:26  copy  param-stored  one H  h
+main.cn:50:18  copy  param-stored  one H?  () => h
+main.cn:50:24  copy  param-stored  one H?  h
+main.cn:57:22  copy  param-stored  one H?  () => h
+main.cn:57:28  copy  param-stored  one H  h
+main.cn:57:31  copy  param-stored  one H?  () => k
+main.cn:57:37  copy  param-stored  one H?  k
+main.cn:58:21  copy  param-stored  one H?  () => k
+main.cn:58:27  copy  param-stored  one H?  k
+main.cn:58:30  copy  param-stored  one H?  () => { if (b) { return k }; return h }
+main.cn:58:30  copy  param-stored  one H?  () => { if (b) { return k }; return h }
+main.cn:58:54  copy  param-stored  one H?  k
+main.cn:58:66  copy  param-stored  one H  h
+main.cn:59:21  copy  param-stored  one H?  () => h
+main.cn:59:27  copy  param-stored  one H  h
+main.cn:59:30  copy  param-stored  one H?  () => id(h)
+main.cn:60:21  copy  param-stored  one H?  () => call(() => h)
+main.cn:60:32  copy  param-stored  one H?  () => h
+main.cn:60:38  copy  param-stored  one H  h
+main.cn:60:42  copy  param-stored  one H?  () => call(() => k)
+main.cn:60:53  copy  param-stored  one H?  () => k
+main.cn:60:59  copy  param-stored  one H?  k
+main.cn:66:20  copy  param-stored  one string?  () => s
+main.cn:66:26  copy  param-stored  one string  s
+main.cn:67:49  copy  param-stored  one string?  () => s
+main.cn:67:55  copy  param-stored  one string  s
+main.cn:72:27  copy  param-stored  one H?  async () => h
+main.cn:72:39  copy  param-stored  one H  h
+main.cn:72:42  copy  param-stored  one H?  async () => k
+main.cn:72:54  copy  param-stored  one H?  k
+56 copies: param-stored 56

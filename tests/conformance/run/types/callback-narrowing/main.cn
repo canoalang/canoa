@@ -5,6 +5,8 @@ type Box<T> = { v: T }
 fn call<T>(f: () => T): T { return f() }
 fn id<T>(x: T): T { return x }
 fn pass<T, U>(x: T, f: (x: T) => U): U { return f(x) }
+fn both<T>(f: () => T, g: () => T): T[] { return [f(), g()] }
+async fn waits<T>(f: async () => T, g: async () => T): T[] { return [await f(), await g()] }
 fn want(h: H): int { return h.a }
 
 fn direct(h: H?): int {
@@ -49,8 +51,31 @@ fn open(h: H?): string {
   return x == null ? "no value" : `${x.a}`
 }
 
-export fn main() {
+// Two callbacks give one type argument, and the narrowing changes the type of one of them.
+fn two(h: H?, k: H?, b: bool): string {
+  if (h == null) { return "none" }
+  const first = both(() => h, () => k)
+  const last = both(() => k, () => { if (b) { return k }; return h })
+  const same = both(() => h, () => id(h))
+  const deep = both(() => call(() => h), () => call(() => k))
+  return `${first[0]?.a ?? 0} ${first[1]?.a ?? 0} ${last[1]?.a ?? 0} ${same[0].a + same[1].a} ${deep[0]?.a ?? 0}`
+}
+
+fn texts(s: string?): int {
+  if (s == null) { return 0 }
+  const all = both(() => s, () => "abc")
+  return all[0].count() * 10 + both(() => "de", () => s)[1].count()
+}
+
+async fn later(h: H?, k: H?): int {
+  if (h == null) { return 0 }
+  const all = await waits(async () => h, async () => k)
+  return (all[0]?.a ?? 0) + (all[1]?.a ?? 0)
+}
+
+export async fn main() {
   const h: H = { a: 2 }
   print(direct(h)); print(nested(h)); print(inside(h)); print(parameters(h)); print(numbers(5)); print(loop(h, 3))
   print(direct(null)); print(open(null)); print(open(h))
+  print(two(h, null, false)); print(two(h, h, true)); print(texts("four")); print(await later(h, null))
 }

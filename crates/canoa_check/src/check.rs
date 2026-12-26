@@ -1471,6 +1471,10 @@ struct Typing {
     walked: Vec<Option<Walked>>,
     /// The type that each expression gave its parent, before the parent wrote the type of a join into it.
     results: Vec<Option<TypeId>>,
+    /// The lambda arguments that a generic call types against the type of the parameter. They keep that context.
+    expects: Vec<bool>,
+    /// The own type of each lambda argument that has the type of the parameter now.
+    widened: FxHashMap<ExprId, TypeId>,
     /// The expressions whose walk is not at its end.
     walking: Vec<bool>,
     typed_locals: Vec<bool>,
@@ -1523,6 +1527,8 @@ impl Typing {
             exits,
             walked: vec![None; body.exprs.len()],
             results: vec![None; body.exprs.len()],
+            expects: vec![false; body.exprs.len()],
+            widened: FxHashMap::default(),
             walking: vec![false; body.exprs.len()],
             typed_locals: vec![false; body.locals.len()],
             first_pass: false,

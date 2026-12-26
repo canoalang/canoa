@@ -513,7 +513,7 @@ impl BodyCheck<'_, '_> {
                 self.typing.first_pass = in_first_pass;
                 contexts.insert(value, Some(context));
                 let span = self.spans.exprs[value];
-                let lambda = self.out.uncoerced[value];
+                let lambda = self.own_lambda_type(value);
                 if let TypeData::Fn {
                     params: own,
                     result: found,
@@ -1324,16 +1324,28 @@ impl BodyCheck<'_, '_> {
                 } else if let Some(&context) = first_contexts.get(&value) {
                     // The same rule as for a record: a part of the type that nothing gave has its own diagnostic.
                     let kept = inner.filter(|&ty| self.holds_error(ty));
-                    let own = self.out.uncoerced[value];
+                    let own = self.own_lambda_type(value);
                     if in_first_pass {
                         self.typing.left_out += 1;
                     } else if context == inner || kept.is_some() {
                         self.value(value, context);
-                    } else if inner == Some(own) {
-                        // The result of the lambda gave the type. A later narrowing of a variable can still change it.
+                    } else if let Some(want) = inner
+                        && !self.typing.expects[value.index()]
+                        && self.typing.replay.is_some()
+                        && self.typing.queued[value.index()]
+                    {
+                        // The lambda gets its own type again first, and then the call runs again.
+                        self.out.exprs[value] = want;
+                    } else if let Some(want) = inner
+                        && !self.typing.expects[value.index()]
+                        && (own == want || self.gives_optional(own, want))
+                    {
+                        // The results of the lambdas gave the type. A later narrowing of a variable can still change it,
+                        // so the lambda keeps its own type, and only its values take the wanted one.
                         self.value(value, context);
-                        self.out.exprs[value] = self.out.uncoerced[value];
+                        self.widen_lambda(value, want);
                     } else {
+                        self.typing.expects[value.index()] = true;
                         continue;
                     }
                     checked_arguments.insert(value, kept.unwrap_or(self.out.exprs[value]));

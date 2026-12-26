@@ -128,6 +128,60 @@ impl BodyCheck<'_, '_> {
         joined
     }
 
+    /// Whether the function type `want` differs from `own` only in the result, which is optional in `want`.
+    pub(super) fn gives_optional(&self, own: TypeId, want: TypeId) -> bool {
+        match (&self.table.values[own], &self.table.values[want]) {
+            (
+                TypeData::Fn {
+                    params,
+                    result,
+                    is_async,
+                },
+                TypeData::Fn {
+                    params: wanted,
+                    result: optional,
+                    is_async: wanted_async,
+                },
+            ) => {
+                (params, is_async) == (wanted, wanted_async)
+                    && matches!(self.table.values[*optional], TypeData::Optional(inner) if inner == *result)
+            }
+            _ => false,
+        }
+    }
+
+    /// The type that the body of a lambda gives it, before `widen_lambda`.
+    pub(super) fn own_lambda_type(&self, lambda: ExprId) -> TypeId {
+        let widened = self.typing.widened.get(&lambda).copied();
+        widened.unwrap_or(self.out.uncoerced[lambda])
+    }
+
+    /// Gives a lambda the function type `want`, and each value that it returns the result type of it.
+    pub(super) fn widen_lambda(&mut self, lambda: ExprId, want: TypeId) {
+        self.typing
+            .widened
+            .insert(lambda, self.own_lambda_type(lambda));
+        self.out.uncoerced[lambda] = want;
+        self.out.exprs[lambda] = want;
+        let (TypeData::Fn { result, .. }, Expr::Lambda { body, .. }) =
+            (&self.table.values[want], &self.body.exprs[lambda])
+        else {
+            unreachable!("a lambda for a function type")
+        };
+        let (result, body) = (*result, *body);
+        let values = match self.lambda_returns.get(&lambda) {
+            Some(returns) => (returns.iter())
+                .filter_map(|&(id, value)| value.then_some(id))
+                .collect(),
+            None => vec![body],
+        };
+        for value in values {
+            if !matches!(self.table.values[self.out.uncoerced[value]], TypeData::Void) {
+                self.out.exprs[value] = self.coerce(value, self.out.uncoerced[value], result);
+            }
+        }
+    }
+
     /// Locals that never change are captured by value as hidden parameters.
     fn capturable(&self, local: LocalId) -> bool {
         matches!(
@@ -268,6 +322,7 @@ impl BodyCheck<'_, '_> {
         is_async: bool,
         expected_type: Option<TypeId>,
     ) -> TypeId {
+        self.typing.widened.remove(&expression);
         let malformed = self.malformed_mapped_lambda(expression);
         let foreign_place = self.foreign_place(expected_type);
         // Types 6.5, point 3: the parameter types of an expected function type.
