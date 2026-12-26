@@ -1,0 +1,2 @@
+main.cn:4:24  copy  param-stored  one string  xs[1]
+1 copy: param-stored 1

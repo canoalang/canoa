@@ -1,0 +1,21 @@
+// The access of an `&` argument starts after the other arguments, and so do its checks: the trap is the one of `none!`
+// (VAL12, point 4).
+fn put(&a: string, b: string) {
+  a = b
+}
+
+fn run(&xs: string[], none: string?) {
+  put(&xs[5], none ?? "x")
+}
+
+fn stop(&xs: string[], none: string?) {
+  put(&xs[5], none!)
+}
+
+export fn main() {
+  let xs = ["a", "b", "c", "d", "e", "f"]
+  run(&xs, null)
+  print(xs)
+  xs = []
+  stop(&xs, null)
+}

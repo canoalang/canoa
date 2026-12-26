@@ -964,7 +964,10 @@ impl<'a> Graph<'a> {
                 node.changes.iter().chain(node.assigns)
             })
             .filter_map(|path| {
-                // The access may trap, and it starts after the initializer.
+                // The access may trap, and it starts after the initializer and after a trap of this one.
+                if self.resolve(path).traps_apart(&source) {
+                    return Some(true);
+                }
                 let after = || path.may_trap() && state.is_some_and(|state| table.acts(state));
                 meets(path, true).or_else(|| after().then_some(false))
             });

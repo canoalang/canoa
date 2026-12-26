@@ -1,0 +1,3 @@
+main.cn:8:15  copy  param-stored  one string?  none
+main.cn:12:15  copy  param-stored  one string  none!
+2 copies: param-stored 2

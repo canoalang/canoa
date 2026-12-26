@@ -286,9 +286,6 @@ impl<'a> Pass<'a> {
 
     /// The forwarded names that keep a use where the name was, so that an initializer or a trap keeps its place.
     fn first_uses(&mut self, graph: &Graph<'_>) {
-        if !self.table.has_lazy() {
-            return;
-        }
         let mut moved = vec![false; graph.nodes.len()];
         for (local, node, declared) in &self.placed {
             if !self.plan.firsts.contains_key(local) {

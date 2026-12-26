@@ -195,11 +195,6 @@ impl Table {
         }
     }
 
-    /// Whether a read may run the initializer of a top-level binding.
-    pub fn has_lazy(&self) -> bool {
-        !self.acting.is_empty()
-    }
-
     /// Whether the first use of a lazy binding may do more than give a value and change variables.
     pub fn acts(&self, state: ItemRef) -> bool {
         match state {
