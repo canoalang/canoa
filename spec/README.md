@@ -110,7 +110,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | [language/typescript-forms.md](language/typescript-forms.md#22-chapter-decisions) | `CD-tsforms-n` | 29 |
 | [language/diagnostics.md](language/diagnostics.md#12-chapter-decisions) | `CD-diagnostics-n` | 36 |
 | [targets/typescript.md](targets/typescript.md#20-index-of-the-chapter-decisions) | `CD-ts-n` | 61 |
-| [targets/rust.md](targets/rust.md#17-chapter-decisions) | `CD-rust-n` | 45 |
+| [targets/rust.md](targets/rust.md#17-chapter-decisions) | `CD-rust-n` | 46 |
 | [targets/swift.md](targets/swift.md#17-chapter-decisions) | `CD-swift-n` | 47 |
 | [targets/kotlin.md](targets/kotlin.md#17-index-of-the-chapter-decisions) | `CD-kotlin-n` | 44 |
 | [toolchain/architecture.md](toolchain/architecture.md#21-index-of-the-chapter-decisions) | `CD-architecture-n` | 69 |
@@ -119,7 +119,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | [toolchain/editors-and-lsp.md](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems) | `CD-editors-n` | 81 |
 | [toolchain/npm-and-vite.md](toolchain/npm-and-vite.md#14-chapter-decisions) | `CD-npm-n` | 48 |
 | [toolchain/testing.md](toolchain/testing.md#16-chapter-decisions) | `CD-testing-n` | 58 |
-| Total | | 1026 |
+| Total | | 1027 |
 
 ### language/tour.md
 
@@ -724,7 +724,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 ### targets/rust.md
 
-45 chapter decisions, `CD-rust-n`. Full rules: [targets/rust.md, "17. Chapter decisions"](targets/rust.md#17-chapter-decisions).
+46 chapter decisions, `CD-rust-n`. Full rules: [targets/rust.md, "17. Chapter decisions"](targets/rust.md#17-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -773,6 +773,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-rust-43 | 5.5 | A short list and the digits of an `int` for one read-only argument stand on the stack, and a function that only forwards is inline |
 | CD-rust-44 | 7.4 | The text and the inner text of an enum without payload are a `&'static str` |
 | CD-rust-45 | 7.4 | A chain of `replaceAll` calls that each replace one ASCII character is one pass over the text |
+| CD-rust-46 | 7.4 | A host can give a faster form of `replace_signs_to` in `CN_REPLACE_SIGNS` |
 
 ### targets/swift.md
 

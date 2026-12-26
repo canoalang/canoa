@@ -903,9 +903,26 @@ pub fn replace_signs<const N: usize>(text: &str, signs: [u8; N], new: [&str; N])
     replace_signs_to(&mut out, text, signs, new);
     out
 }
-/// Appends the text of `replace_signs`. It looks at 8 bytes at a time: most texts have no such character.
+/// What `replace_signs_to` does, for signs of any number.
+pub type ReplaceSigns = fn(&mut String, &str, &[u8], &[&str]);
+/// A host with a faster form of `replace_signs_to` puts it here before the program starts (CD-rust-46). It gets the
+/// arguments of that function, and has to append the same text.
+pub static CN_REPLACE_SIGNS: std::sync::OnceLock<ReplaceSigns> = std::sync::OnceLock::new();
+/// Appends the text of `replace_signs`.
 #[inline]
 pub fn replace_signs_to<const N: usize>(
+    out: &mut String,
+    text: &str,
+    signs: [u8; N],
+    new: [&str; N],
+) {
+    match CN_REPLACE_SIGNS.get() {
+        Some(replace) => replace(out, text, &signs, &new),
+        None => replace_signs_by_words(out, text, signs, new),
+    }
+}
+/// It looks at 8 bytes at a time: most texts have no such character.
+fn replace_signs_by_words<const N: usize>(
     out: &mut String,
     text: &str,
     signs: [u8; N],
