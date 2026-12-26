@@ -1,0 +1,23 @@
+main.cn:7:23  copy  param-stored  a list of string  a
+main.cn:7:27  copy  param-stored  a list of string  p
+main.cn:8:22  copy  param-stored  a list of string  p
+main.cn:8:26  copy  param-stored  a list of string  a
+main.cn:9:22  copy  param-stored  a list of string  a
+main.cn:9:31  copy  param-stored  a list of string  a
+main.cn:9:35  copy  param-stored  a list of string  p
+main.cn:10:23  copy  param-stored  a list of string  a
+main.cn:10:27  copy  param-stored  a list of string  row.xs
+main.cn:11:28  copy  param-stored  a list of string  p
+main.cn:13:19  copy  param-stored  a list of string  a
+main.cn:13:22  copy  param-stored  a list of string  p
+main.cn:16:15  copy  param-stored  a list of string  a
+main.cn:17:12  copy  param-stored  a list of string  p
+main.cn:23:20  copy  param-stored  a list of string  () => { if (c) { return a } return p }
+main.cn:23:20  copy  param-stored  one string[]?  () => { if (c) { return a } return p }
+main.cn:25:16  copy  param-stored  a list of string  a
+main.cn:27:14  copy  param-stored  a list of string  p
+main.cn:30:26  copy  param-stored  a list of string  a
+main.cn:30:30  copy  param-stored  a list of string  p
+main.cn:34:20  copy  param-stored  a list of string  a
+main.cn:34:24  copy  param-stored  one string[]?  p
+22 copies: param-stored 22

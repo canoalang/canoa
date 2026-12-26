@@ -2056,7 +2056,14 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 context.expected = expected;
                 self.typing.enqueue(slot);
             }
-            return self.out.exprs[id];
+            // A join writes its result into its parts. A later round joins their own types again: one of them can be
+            // narrowed by now.
+            let own = self.out.uncoerced[id];
+            return if expected.is_none() && !matches!(self.table.values[own], TypeData::Void) {
+                own
+            } else {
+                self.out.exprs[id]
+            };
         }
         let before = *context;
         context.expected = expected;

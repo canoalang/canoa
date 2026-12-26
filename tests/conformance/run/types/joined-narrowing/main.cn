@@ -1,0 +1,42 @@
+// A narrowed optional gives its narrowed type to a join: the branches of `? :`, the arms of a `match`, the elements of
+// an array literal and the results of a lambda (types 5.3).
+type Row = { xs: string[]?, n: int? }
+
+fn show(c: bool, a: string[], p: string[]?, n: int?, row: Row) {
+  if (p != null && n != null && row.xs != null) {
+    const right = c ? a : p
+    const left = c ? p : a
+    const deep = c ? a : (c ? a : p)
+    const field = c ? a : row.xs
+    const empty = c ? [] : p
+    print(`${right.length} ${left.length} ${deep.length} ${field.length} ${empty.length}`)
+    const list = [a, p]
+    print(list[1].length)
+    const arm = match (c) {
+      true => a,
+      _ => p,
+    }
+    print(arm.length)
+    const float = c ? 1.5 : n
+    const int = c ? n : 2
+    print(`${float + 1} ${int + 1}`)
+    const lambda = () => {
+      if (c) {
+        return a
+      }
+      return p
+    }
+    print(lambda().length)
+    for (const x of (c ? a : p)) {
+      print(x)
+    }
+  }
+  const open = c ? a : p
+  print(open?.length)
+}
+
+export fn main() {
+  show(false, ["a"], ["b", "c"], 3, { xs: ["d"], n: null })
+  show(true, ["a"], ["b", "c"], 3, { xs: ["d"], n: null })
+  show(false, ["a"], null, 3, { xs: ["d"], n: null })
+}
