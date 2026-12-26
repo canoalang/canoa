@@ -221,6 +221,9 @@ pub(super) fn local_scope(
             {
                 return false;
             }
+            if lifted.is_some_and(|it| !within(spans.exprs[it], spans.locals[*id])) {
+                return false;
+            }
             let owner = lambdas
                 .iter()
                 .filter(|lambda| within(spans.exprs[**lambda], spans.locals[*id]))

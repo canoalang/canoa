@@ -264,6 +264,7 @@ pub(crate) fn lower(
         wraps: Vec::new(),
         raw_from_base: 0,
         fn_bodies: FxHashMap::default(),
+        cells: FxHashMap::default(),
         lent_sources: FxHashMap::default(),
         format_fns: FxHashMap::default(),
         format_types: Vec::new(),
@@ -1186,6 +1187,8 @@ struct Module<'a> {
     raw_from_base: u32,
     /// The body of each function of the file, for the take-over fix (`owned.rs`).
     fn_bodies: FxHashMap<h::DefId, h::BodyId>,
+    /// The cells of each body with lambdas (`lambda::cells`): all its functions read the same ones.
+    cells: FxHashMap<h::BodyId, canoa_base::FxHashSet<h::LocalId>>,
     lent_sources: crate::lent_parts::Sources,
     format_fns: FxHashMap<(i::DerivedKind, i::TypeId), i::ItemRef>,
     format_types: Vec<(i::DerivedKind, i::TypeId)>,
@@ -3093,6 +3096,10 @@ impl<'a, 'b> Function<'a, 'b> {
         let typed = &ctx.types.bodies[body];
         let spans = &ctx.hir.index.bodies[body];
         let included = lambda::local_scope(hir, typed, spans, lambda);
+        let mut cells = (ctx.cells.entry(body))
+            .or_insert_with(|| lambda::cells(hir, typed, spans))
+            .clone();
+        cells.extend((lambda.into_iter()).flat_map(|it| lambda::lent_cells(hir, typed, spans, it)));
         let callback = lambda
             .is_some_and(|lambda| ctx.types.types[typed.exprs[lambda]] == h::TypeData::Foreign);
         let mut function = Self {
@@ -3106,11 +3113,7 @@ impl<'a, 'b> Function<'a, 'b> {
             chain_entries: None,
             spawned: canoa_base::FxHashSet::default(),
             waits: false,
-            cells: (lambda::cells(hir, typed, spans).into_iter())
-                .chain(
-                    (lambda.into_iter()).flat_map(|it| lambda::lent_cells(hir, typed, spans, it)),
-                )
-                .collect(),
+            cells,
             bound_lambdas: lambda::bound_lambdas(hir),
             ctx,
             body: hir,
