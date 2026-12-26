@@ -6,23 +6,26 @@ impl Item {
 }
 enum Inner { One(k: int), Two }
 enum Shape {
-  Dot(n: int, label: string?, items: int[], rows: Item[], item: Item, inner: Inner, byName: Map<string, int>),
+  Dot(n: int, label: string?, items: int[], rows: Item[], item: Item, inner: Inner, byName: Map<string, int>, lists: Map<string, Map<string, int[]>>),
   Line(a: string),
   Empty,
 }
 type Rec = { shape: Shape, n: int }
 
 fn dot(): Shape {
-  return .Dot(1, null, [1, 2], [], { size: 1, tag: null }, .One(1), Map())
+  return .Dot(1, null, [1, 2], [], { size: 1, tag: null }, .One(1), Map(), Map())
 }
 
+enum Solo { Only(n: int) }
 let shape: Shape = .Empty
+let solo: Solo? = null
 let rec: Rec = { shape: .Empty, n: 0 }
 let table = Map<string, int>()
 
 fn renew(n: int): int {
   shape = .Line("x")
   rec = { shape: .Empty, n: 1 }
+  solo = null
   return n + 1
 }
 fn other(n: int): int { return n + 1 }
@@ -115,7 +118,15 @@ export fn captured() {
   print(own)
 }
 
+export fn others() {
+  if (shape is .Line) { return }
+  if (shape is .Empty) { print("empty") } else { shape.n = renew(1) } //~ payload-needs-narrowing
+  if (shape is .Empty) { return }
+  shape.n = renew(1) //~ payload-needs-narrowing
+}
+
 export fn legal() {
+  if (solo != null) { solo.n = renew(1) }
   let own = dot()
   if (own is .Dot) {
     own.n = 5
@@ -136,6 +147,14 @@ export fn legal() {
     shape.byName.get("a")! += shape.n
     shape.items.push(shape.n)
   }
+  if (shape is .Dot) {
+    shape.lists.get("a")!.get("b")![0] = 1
+    shape.lists.get("a")!.get("b")![0]++
+    for (&x of shape.lists.get("a")!.get("b")!) { x += 1 }
+    shape.lists.get("a")!.get("b")!.push(1)
+  }
+  if (shape is .Dot) { shape.lists.get("a")!.set("b", [shape.n]) }
+  if (shape is .Dot) { put(&shape.lists.get("a")!.get("b")![0], 1) }
   const n = renew(10)
   if (shape is .Dot) {
     shape.n = n

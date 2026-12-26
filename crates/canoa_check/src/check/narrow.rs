@@ -447,9 +447,10 @@ impl Flow {
             }) {
                 continue;
             }
+            // `null` is no other variant: a test against another variant keeps it, and an optional has its own check.
             let only = |cases: &Cases| {
                 let value = &self.values[access.version];
-                (0..=self.paths[value.path].variants.len().max(1))
+                (1..=self.paths[value.path].variants.len().max(1))
                     .all(|bit| !cases.has(bit) || bit == variant as usize + 1)
             };
             let receiver = match self.reads[access.receiver.index()] {
@@ -970,7 +971,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
                 _ => {}
             }
         }
-        for (_, expression) in self.check.body.exprs.iter() {
+        for (id, expression) in self.check.body.exprs.iter() {
             if let Expr::Call { args, .. } | Expr::New { args, .. } = expression {
                 for arg in args {
                     if let Arg::Mut(place) = arg {
@@ -978,7 +979,9 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
                     }
                 }
             }
+            // The lookup of an entry is no method of the entries before it: `m.get(a)!.get(b)!`.
             if let Expr::Call { callee, .. } = expression
+                && !self.entries.contains_key(&id)
                 && let Expr::Member { receiver, .. } = self.check.body.exprs[*callee]
             {
                 self.find_entries(receiver, Some(*callee));
