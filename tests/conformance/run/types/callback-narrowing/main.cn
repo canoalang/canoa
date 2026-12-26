@@ -1,0 +1,56 @@
+// The result of a callback gives a type argument the narrowed type of a variable (types 5.3, 6.4).
+type H = { a: int }
+type Box<T> = { v: T }
+
+fn call<T>(f: () => T): T { return f() }
+fn id<T>(x: T): T { return x }
+fn pass<T, U>(x: T, f: (x: T) => U): U { return f(x) }
+fn want(h: H): int { return h.a }
+
+fn direct(h: H?): int {
+  if (h == null) { return 0 }
+  const x = call(() => h)
+  return x.a + want(call(() => h)) + call(() => { return h }).a
+}
+
+fn nested(h: H?): int {
+  if (h == null) { return 0 }
+  return id(call(() => h)).a + call(() => call(() => h)).a + call(() => id(h)).a + call(() => () => h)().a
+}
+
+fn inside(h: H?): int {
+  if (h == null) { return 0 }
+  const b: Box<H> = call(() => ({ v: h }))
+  return b.v.a + call(() => [h])[0].a + call(() => [1].map((i) => h))[0].a
+}
+
+fn parameters(h: H?): int {
+  if (h == null) { return 0 }
+  return pass(h, (x) => x).a + pass(1, (x) => h).a
+}
+
+fn numbers(n: int?): int {
+  if (n == null) { return 0 }
+  return call(() => n) + pass(2, (x) => x + n)
+}
+
+fn loop(h: H?, count: int): int {
+  let sum = 0
+  for (const i of 0..<count) {
+    if (h == null) { continue }
+    const x = call(() => h)
+    sum += x.a
+  }
+  return sum
+}
+
+fn open(h: H?): string {
+  const x = call(() => h)
+  return x == null ? "no value" : `${x.a}`
+}
+
+export fn main() {
+  const h: H = { a: 2 }
+  print(direct(h)); print(nested(h)); print(inside(h)); print(parameters(h)); print(numbers(5)); print(loop(h, 3))
+  print(direct(null)); print(open(null)); print(open(h))
+}

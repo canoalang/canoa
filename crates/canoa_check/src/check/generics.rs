@@ -1324,10 +1324,15 @@ impl BodyCheck<'_, '_> {
                 } else if let Some(&context) = first_contexts.get(&value) {
                     // The same rule as for a record: a part of the type that nothing gave has its own diagnostic.
                     let kept = inner.filter(|&ty| self.holds_error(ty));
+                    let own = self.out.uncoerced[value];
                     if in_first_pass {
                         self.typing.left_out += 1;
                     } else if context == inner || kept.is_some() {
                         self.value(value, context);
+                    } else if inner == Some(own) {
+                        // The result of the lambda gave the type. A later narrowing of a variable can still change it.
+                        self.value(value, context);
+                        self.out.exprs[value] = self.out.uncoerced[value];
                     } else {
                         continue;
                     }
