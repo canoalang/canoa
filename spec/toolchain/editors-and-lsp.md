@@ -276,7 +276,7 @@ Let `D` be the expected type without its outer `?`. When `D` is an enum, row 5 o
 | --- | --- |
 | `label` | the name; a variant that the row offers with its leading dot is `.Left` |
 | `kind` | `Local` is 6 (Variable), `Function` is 3, `Type` is 22 (Struct), `Field` is 5, `Variant` is 20 (EnumMember), `Module` is 9, `Keyword` is 14 |
-| `detail` | the head line of the target of the item (section 3.4, part 1); for a field, with the type arguments of the receiver written in: `Box.value: User`; absent for a keyword |
+| `detail` | the head line of the target of the item (section 3.4, part 1); for a field, with the type arguments of the receiver written in: `Box.value: User`, and `name: string` for a field of an inline record type; absent for a keyword |
 | `labelDetails` | `{ "description": <type> }`, when the client has `labelDetailsSupport` and the item has a value: the type of a local, a constant or a field, and the result type of a function that is not `async`, with the type arguments of the receiver written in. Absent when the type is `void`, or when a type parameter of the function leaves it open. |
 | `sortText` | the index of the item in the list, in decimal, with zeros in front to the width of the largest index and at least four digits: `0000`, `0001`, ... |
 | `filterText` | for row 6, the raw value of the variant as a string literal with its quotes, `"right"`; for another variant with its leading dot, the name without the dot; absent otherwise |

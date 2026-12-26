@@ -27,7 +27,8 @@ exports.run = async () => {
     const result = await vscode.commands.executeCommand(
       'vscode.executeCompletionItemProvider', uri, document.positionAt(at),
     );
-    return result.items;
+    // VS Code gives the label as an object when the item also shows its type beside the name.
+    return result.items.map(item => ({ label: item.label.label ?? item.label, detail: item.detail }));
   }
   let items = await complete('user.');
   assert.ok(items.some(item => item.label === 'name' && item.detail === 'User.name: string'),
@@ -152,7 +153,7 @@ exports.run = async () => {
   assert.ok(!items.some(item => item.label === 'value'),
     JSON.stringify(items));
   items = await complete('print(done.');
-  assert.ok(items.some(item => item.label === 'error' && item.detail === 'Result.Err.error: E'),
+  assert.ok(items.some(item => item.label === 'error' && item.detail === 'Result.Err.error: string'),
     JSON.stringify(items));
   const unitCall = document.getText().indexOf('.Ok()') + '.Ok('.length;
   const unitSignature = await vscode.commands.executeCommand(
