@@ -9,9 +9,8 @@ const vscode = require('vscode');
 exports.run = async () => {
   const binary = process.env.CANOA_TEST_BINARY;
   assert.ok(binary, 'Set CANOA_TEST_BINARY to the compiler executable');
-  await vscode.workspace.getConfiguration('canoa').update(
-    'server.path', binary, vscode.ConfigurationTarget.Global,
-  );
+  // The extension starts before this file runs, so a setting comes too late.
+  assert.equal(process.env.CANOA_BINARY, binary);
   const folder = vscode.workspace.workspaceFolders?.[0];
   assert.ok(folder, 'Open an isolated Canoa workspace containing src/main.cn');
   const uri = vscode.Uri.file(path.join(folder.uri.fsPath, 'src/main.cn'));
@@ -161,6 +160,29 @@ exports.run = async () => {
   );
   // A variant is not a declaration, so it may have no signature (3.6, step 2); it never offers a parameter.
   assert.ok(!(unitSignature?.signatures ?? []).some(item => item.parameters?.length), JSON.stringify(unitSignature));
+
+  // The module of a crate, written with the keys: the list opens in the string and the choice replaces the whole path.
+  const crate = path.join(folder.uri.fsPath, 'shapes');
+  fs.mkdirSync(path.join(crate, 'src'), { recursive: true });
+  fs.writeFileSync(path.join(crate, 'Cargo.toml'), '[package]\nname = "my-shapes"\n');
+  fs.writeFileSync(path.join(crate, 'src/lib.rs'), 'pub mod flat {}\npub mod round {}\npub struct Circle;\n');
+  const manifest = path.join(folder.uri.fsPath, 'Cargo.toml');
+  const manifestBefore = fs.existsSync(manifest) ? fs.readFileSync(manifest, 'utf8') : undefined;
+  fs.writeFileSync(manifest, '[package]\nname = "app"\n\n[dependencies]\nmy-shapes = { path = "shapes" }\n');
+  const nativeEdit = new vscode.WorkspaceEdit();
+  nativeEdit.replace(uri, new vscode.Range(document.positionAt(0), document.positionAt(document.getText().length)),
+    'import {  } from "rust:my_shapes::"\n');
+  assert.ok(await vscode.workspace.applyEdit(nativeEdit));
+  const editor = await vscode.window.showTextDocument(document);
+  const cursor = new vscode.Position(0, 'import {  } from "rust:my_shapes::'.length);
+  editor.selection = new vscode.Selection(cursor, cursor);
+  await vscode.commands.executeCommand('type', { text: 'r' });
+  await until('the module of the crate', async () => {
+    await vscode.commands.executeCommand('acceptSelectedSuggestion');
+    return document.getText() === 'import {  } from "rust:my_shapes::round"\n';
+  });
+  if (manifestBefore === undefined) fs.rmSync(manifest);
+  else fs.writeFileSync(manifest, manifestBefore);
 
   const edit = new vscode.WorkspaceEdit();
   const text = 'export fn main() { const changed = 42; print(changed) }\n';

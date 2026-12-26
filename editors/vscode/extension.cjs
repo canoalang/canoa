@@ -71,11 +71,15 @@ async function start(output) {
 async function activate(context) {
   disposed = false;
   const output = vscode.window.createOutputChannel('Canoa');
+  const restart = () => enqueue(async () => {
+    await stop();
+    await start(output);
+  });
   context.subscriptions.push(output,
-    vscode.commands.registerCommand('canoa.restartServer', () => enqueue(async () => {
-      await stop();
-      await start(output);
-    })),
+    vscode.commands.registerCommand('canoa.restartServer', restart),
+    vscode.workspace.onDidChangeConfiguration(event => {
+      if (event.affectsConfiguration('canoa.server.path')) void restart();
+    }),
     vscode.workspace.onDidGrantWorkspaceTrust(() => enqueue(() => start(output))),
   );
   features = register(context, { find: findBinary, getClient: () => client, output });
