@@ -1221,7 +1221,7 @@ mod tests {
         assert!(syntax.contains(&1540), "{syntax:?}");
         assert!(typed.diagnostics.is_empty(), "{:?}", typed.diagnostics);
     }
-    /// The call finds the result type of the lambda and loses it again, because another argument has an error.
+
     #[test]
     fn a_lambda_reads_only_the_names_at_its_place() {
         for lambdas in [10, 100] {
@@ -1267,6 +1267,7 @@ mod tests {
         assert!(long < short * 8, "{short:?} {long:?}");
     }
 
+    /// The call finds the result type of the lambda and loses it again, because another argument has an error.
     #[test]
     fn a_lambda_that_loses_its_expected_result_keeps_the_result() {
         let (_, _, typed) = checked(
