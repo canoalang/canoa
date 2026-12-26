@@ -24,8 +24,8 @@ mod typescript;
 mod watch;
 pub use lsp::{lsp_log, read_frame, tool_log, with_stdio, write_frame};
 pub use typescript::{
-    CheckFolder, EditorTsc, SUPPORTED_TSC, check_file, check_typescript, check_typescript_folder,
-    editor_tsc, write_check_file,
+    CHECK_FOLDER, CheckFolder, EditorTsc, SUPPORTED_TSC, check_file, check_typescript,
+    check_typescript_folder, editor_tsc, write_check_file,
 };
 
 pub use watch::{Watch, interrupted, local_time, watch, watch_interrupts};

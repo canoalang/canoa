@@ -920,7 +920,7 @@ The VS Code setting `canoa.server.path` names a compiler that is not on `PATH`. 
 names the target of the Run button and of the tests; the default is the first one of `canoa.json`.
 
 In a project with a `ts` target and TypeScript 7 installed, the server also asks the compiler
-of TypeScript. Then completion and hover know the types of an npm package and of the DOM. It
+of TypeScript. Then completion, hover and go to definition know the types of an npm package and of the DOM. It
 needs no setting. With an older TypeScript everything works except this.
 
 Any other editor that speaks the Language Server Protocol can use the command `canoa lsp`. For

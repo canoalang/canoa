@@ -607,16 +607,43 @@ impl Server {
         let Some(result) = built.files.iter().find(|result| result.file == file) else {
             return vec![response(Value::Null)];
         };
+        let named = matches!(method, "textDocument/hover" | "textDocument/definition")
+            .then(|| canoa_ide::foreign_name(&snapshot, &built, result, offset))
+            .flatten();
+        let ask = if method == "textDocument/definition" {
+            Ask::Definition
+        } else {
+            Ask::Hover
+        };
         self.place = match method {
+            "textDocument/hover" | "textDocument/definition"
+                if let Some(probe) = named.as_ref().and_then(|name| name_probe(name, ask)) =>
+            {
+                let word = named
+                    .as_ref()
+                    .map_or(Span::new(offset, offset), |name| name.word);
+                Some(foreign::Place {
+                    probe: Some(probe),
+                    ..place(ask, word, offset, 0)
+                })
+            }
             "textDocument/signatureHelp" => canoa_ide::foreign_call(result, offset).map(|call| {
                 let last = text[..call.callee.end as usize].chars().next_back();
                 let at = call.callee.end - last.map_or(0, char::len_utf8) as u32;
                 place(Ask::Signature, call.callee, at, call.argument)
             }),
-            "textDocument/hover" => canoa_ide::foreign_hover(&snapshot, &built, result, offset)
-                .map(|word| place(Ask::Hover, word, offset, 0)),
+            "textDocument/hover" | "textDocument/definition" => {
+                canoa_ide::foreign_hover(&snapshot, &built, result, offset)
+                    .map(|word| place(ask, word, offset, 0))
+            }
             _ => None,
         };
+        let native = named
+            .filter(|name| name.place.target != Target::Ts)
+            .and_then(|name| self.native(method, &path, &name, &text));
+        if let Some(native) = native {
+            return vec![response(native)];
+        }
         let result = match method {
             "textDocument/signatureHelp"=>canoa_ide::signature_help(&snapshot,&built,result,offset).map(|help| {
                 let mut signature = json!({"label":help.label,"parameters":help.params.iter().map(|span|json!({"label":[position(&help.label,span.start,self.encoding)["character"],position(&help.label,span.end,self.encoding)["character"]]})).collect::<Vec<_>>()});
@@ -651,6 +678,63 @@ impl Server {
             }
         };
         vec![response(result)]
+    }
+    /// The hover or the definition of a name of Rust, Swift or Kotlin (section 3.18).
+    fn native(
+        &mut self,
+        method: &str,
+        path: &str,
+        name: &canoa_ide::ForeignName,
+        text: &str,
+    ) -> Option<Value> {
+        use canoa_ide::ForeignNames as N;
+        let target = name.place.target;
+        let module = matches!(name.place.names, N::Modules { .. });
+        let found = (!module)
+            .then(|| self.foreign_names(path, &name.place).into_iter())
+            .and_then(|mut names| names.find(|one| one.name == name.name));
+        if method == "textDocument/hover" {
+            let found = found?;
+            let (head, doc) = (found.detail.as_ref()?, found.doc());
+            let mut markdown = format!("```{}\n{head}\n```", target.word());
+            if let N::Module { name, .. } = &name.place.names {
+                markdown.push_str(&format!("\n\n`{}:{name}`", target.word()));
+            }
+            if !doc.is_empty() {
+                markdown.push_str(&format!("\n\n{doc}"));
+            }
+            let range = range(text, name.word, self.encoding);
+            return Some(json!({"contents":{"kind":"markdown","value":markdown},"range":range}));
+        }
+        let place = found.as_ref().and_then(|found| found.place.clone());
+        let (file, at) = place.or_else(|| {
+            let module = match &name.place.names {
+                N::Modules { typed } => typed.clone(),
+                N::Module { name: module, .. } if found.is_some() => {
+                    format!("{module}::{}", name.name)
+                }
+                _ => return None,
+            };
+            let root = session::file_path(&self.root)?;
+            let file = self.packages.module_file(&root, target, &module)?;
+            Some((file.into(), 0))
+        })?;
+        let text = canoa_host::read_text(&file).ok().flatten()?;
+        // The name after the keywords of the declaration.
+        let word = |c: char| c.is_alphanumeric() || c == '_';
+        let declared = text.get(at as usize..).filter(|_| at > 0).and_then(|rest| {
+            let mut found = rest.match_indices(&*name.name);
+            let (start, _) = found.find(|(start, _)| {
+                let end = start + name.name.len();
+                !rest[..*start].ends_with(word) && !rest[end..].starts_with(word)
+            })?;
+            Some(Span::new(
+                at + start as u32,
+                at + (start + name.name.len()) as u32,
+            ))
+        });
+        let span = declared.unwrap_or(Span::new(at, at));
+        Some(json!([{"uri":session::file_uri(&file),"range":range(&text, span, self.encoding)}]))
     }
     /// The names of the packages on the disk for a place of another language (section 3.18).
     fn foreign_names(
@@ -856,6 +940,30 @@ fn empty_result(method: &str) -> Value {
         "textDocument/diagnostic" => json!({"kind":"full","items":[]}),
         _ => Value::Null,
     }
+}
+/// The text that asks the TypeScript engine about one imported name or one module (section 4.4).
+fn name_probe(name: &canoa_ide::ForeignName, ask: Ask) -> Option<foreign::Probe> {
+    use canoa_ide::ForeignNames as N;
+    if name.place.target != Target::Ts {
+        return None;
+    }
+    let word = &name.name;
+    let (before, after) = match &name.place.names {
+        N::Modules { typed } if typed == "global" || ask == Ask::Hover => return None,
+        N::Modules { typed } => ("import \"".to_string(), format!("{typed}\";")),
+        N::Module { name, .. } if name == "global" => (String::new(), format!("{word};")),
+        N::Module { name: module, .. } => {
+            let module = json!(module);
+            match word.as_str() {
+                "*" => ("import * as ".into(), format!("names from {module};")),
+                "default" => ("import ".into(), format!("name from {module};")),
+                _ => ("import { ".into(), format!("{word} }} from {module};")),
+            }
+        }
+        N::Global { .. } | N::Types { .. } | N::Members { .. } => return None,
+    };
+    let after = format!("{after}\nexport {{}};");
+    Some(foreign::Probe::new(&before, &after, Vec::new()))
 }
 /// The text that asks the TypeScript engine for the names of a place (section 4.4).
 fn probe(place: &canoa_ide::ForeignPlace) -> Option<foreign::Probe> {

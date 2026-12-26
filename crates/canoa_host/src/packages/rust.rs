@@ -52,8 +52,8 @@ struct Impl {
 }
 
 impl Module {
-    fn parse(text: &str) -> Module {
-        let scan = Scan::new(text);
+    fn parse(text: &str, path: &Path) -> Module {
+        let scan = Scan::of(text, path);
         let mut module = Module::default();
         module.read(&scan, 0, scan.len());
         module
@@ -61,19 +61,19 @@ impl Module {
 
     /// The module of a file, with the items of the macros that it calls. A macro is in the file or in a module of it.
     fn open(path: &Path) -> Option<Module> {
-        let mut module = Module::parse(&read(path)?);
+        let mut module = Module::parse(&read(path)?, path);
         let mut macros = std::mem::take(&mut module.macros);
         for name in std::mem::take(&mut module.calls) {
             if !macros.iter().any(|(own, _)| *own == name) {
                 let files = module.modules.iter().filter(|child| child.inline.is_none());
-                let texts = files
-                    .filter_map(|child| read(&path.with_file_name(format!("{}.rs", child.name))));
+                let mut files = files.filter_map(|child| {
+                    let path = path.with_file_name(format!("{}.rs", child.name));
+                    Some((read(&path)?, path))
+                });
                 let head = format!("macro_rules! {name} ");
-                let text = texts.into_iter().find(|text| text.contains(&head));
-                macros.extend(
-                    text.map(|text| Module::parse(&text).macros)
-                        .unwrap_or_default(),
-                );
+                let found = files.find(|(text, _)| text.contains(&head));
+                let found = found.map(|(text, path)| Module::parse(&text, &path).macros);
+                macros.extend(found.unwrap_or_default());
             }
             if let Some(at) = macros.iter().position(|(own, _)| *own == name) {
                 let (_, body) = macros.swap_remove(at);
@@ -163,6 +163,7 @@ impl Module {
                     name: name.into(),
                     kind,
                     detail: Some(scan.head(head, stop)),
+                    place: scan.place(start),
                 };
                 self.items.push(Item {
                     name,
@@ -193,6 +194,7 @@ impl Module {
                         name: scan.word(name).into(),
                         kind: NativeKind::Value,
                         detail: Some(scan.head(head, stop)),
+                        place: scan.place(start),
                     };
                     self.items.push(Item {
                         name,
@@ -334,6 +336,7 @@ fn variants(scan: &Scan, mut at: usize, end: usize) -> Vec<NativeName> {
                 name: scan.word(start).into(),
                 kind: NativeKind::Variant,
                 detail: Some(scan.head(start, at)),
+                place: scan.place(start),
             });
         }
         at += 1;
@@ -387,6 +390,7 @@ fn functions(scan: &Scan, at: usize, end: usize) -> Vec<(NativeName, bool)> {
                     NativeKind::Function
                 },
                 detail: Some(scan.head(start, stop)),
+                place: scan.place(start),
             };
             found.push((name, own));
             at = stop;
@@ -721,6 +725,14 @@ impl<'a> Cargo<'a> {
             }
         }
         None
+    }
+
+    /// The file that holds a module.
+    pub fn source(&mut self, module: &str) -> Option<PathBuf> {
+        let path: Vec<_> = module.split("::").map(String::from).collect();
+        let found = self.walk("crate", &[], &absolute(path), STEPS)?;
+        let (.., file) = self.module_file(&found.krate, &found.path)?;
+        Some(file)
     }
 
     fn module(&mut self, krate: &str, path: &[String]) -> Option<Arc<Module>> {

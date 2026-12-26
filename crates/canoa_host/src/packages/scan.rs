@@ -1,4 +1,6 @@
 //! The tokens of Rust and Swift source: enough to find the declarations of a file.
+use std::path::Path;
+use std::sync::Arc;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Kind {
@@ -9,6 +11,7 @@ pub(super) enum Kind {
 
 pub(super) struct Scan<'a> {
     pub text: &'a str,
+    path: Option<Arc<Path>>,
     tokens: Vec<(Kind, u32, u32)>,
     /// For each opening bracket, the token of its closing one.
     close: Vec<u32>,
@@ -78,9 +81,23 @@ impl<'a> Scan<'a> {
         }
         Scan {
             text,
+            path: None,
             tokens,
             close,
         }
+    }
+
+    /// The scan of a file, whose declarations keep their places.
+    pub fn of(text: &'a str, path: &Path) -> Self {
+        Scan {
+            path: Some(path.into()),
+            ..Scan::new(text)
+        }
+    }
+
+    /// The file and the offset of a token.
+    pub fn place(&self, at: usize) -> Option<(Arc<Path>, u32)> {
+        Some((self.path.clone()?, self.tokens.get(at)?.1))
     }
 
     pub fn len(&self) -> usize {

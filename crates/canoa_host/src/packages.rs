@@ -31,6 +31,8 @@ pub struct NativeName {
     pub kind: NativeKind,
     /// The head of the declaration, on one line.
     pub detail: Option<String>,
+    /// The source file that declares it, and the offset of the declaration there.
+    pub place: Option<(Arc<Path>, u32)>,
 }
 
 impl NativeName {
@@ -39,7 +41,35 @@ impl NativeName {
             name: name.into(),
             kind,
             detail: None,
+            place: None,
         }
+    }
+
+    /// The text of the comments `///` and of `/** … */` before the declaration.
+    pub fn doc(&self) -> String {
+        let text = (self.place.as_ref()).and_then(|(path, at)| Some((read(path)?, *at as usize)));
+        let above = text.as_ref().and_then(|(text, at)| text.get(..*at));
+        let mut lines = Vec::new();
+        let mut block = false;
+        for line in above.unwrap_or_default().trim_end().lines().rev() {
+            let line = line.trim();
+            block |= line.ends_with("*/") && !line.get(1..).is_some_and(|rest| rest.contains("/*"));
+            if block {
+                let text = line
+                    .trim_start_matches(['/', '*'])
+                    .trim_end_matches(['/', '*']);
+                lines.push(text.trim());
+                if line.starts_with("/*") {
+                    break;
+                }
+            } else if let Some(text) = line.strip_prefix("///") {
+                lines.push(text.strip_prefix(' ').unwrap_or(text));
+            } else if !line.starts_with(['#', '@', ')', ']']) {
+                break;
+            }
+        }
+        lines.reverse();
+        lines.join("\n").trim().into()
     }
 }
 
@@ -114,6 +144,14 @@ impl Packages {
         });
         self.preludes = preludes;
         names
+    }
+
+    /// The source file of a module, for the targets whose packages have one.
+    pub fn module_file(&mut self, root: &Path, target: Target, module: &str) -> Option<PathBuf> {
+        match target {
+            Target::Rust => rust::Cargo::new(root, &mut self.rust).source(module),
+            _ => None,
+        }
     }
 
     /// The members of the type `name` of a module.

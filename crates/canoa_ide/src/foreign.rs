@@ -88,6 +88,97 @@ pub enum ForeignNames {
     },
 }
 
+/// A written name of another language: the word, and where to find `name` (section 3.18).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct ForeignName {
+    pub word: Span,
+    pub name: String,
+    pub place: ForeignPlace,
+}
+
+/// The name of another language at `at`: a specifier, an imported name, or a word of a raw text.
+pub fn foreign_name(
+    snapshot: &Snapshot,
+    built: &Built,
+    file: &FileResult,
+    at: u32,
+) -> Option<ForeignName> {
+    let ctx = Ctx {
+        snapshot,
+        built,
+        file,
+    };
+    let hir = &file.hir;
+    let text = |span: Span| &hir.text[span.start as usize..span.end as usize];
+    let imported = |target, word, (module, name, _): &(&str, &str, &str)| ForeignName {
+        word,
+        name: name.to_string(),
+        place: ForeignPlace {
+            target,
+            edit: word,
+            names: ForeignNames::Module {
+                name: module.to_string(),
+                listed: Vec::new(),
+            },
+        },
+    };
+    if let Some((place, own)) = raw_place(&ctx, at) {
+        let word = Some(place.edit).filter(|word| !word.is_empty())?;
+        let name = text(word);
+        if matches!(place.names, ForeignNames::Global { .. })
+            && let Some((_, detail)) = own.iter().find(|(own, _)| own == name)
+        {
+            // A parameter and a local of the text hide the names of the target.
+            let imports = foreign_imports(hir, place.target);
+            let import = imports.iter().find(|(_, _, local)| *local == name);
+            let import = import.filter(|(module, ..)| {
+                detail
+                    .as_ref()
+                    .is_some_and(|detail| *detail == format!("from \"{module}\""))
+            })?;
+            return Some(imported(place.target, word, import));
+        }
+        let name = name.to_string();
+        return Some(ForeignName { word, name, place });
+    }
+    let tokens = &file.parse.tokens;
+    let token = tokens.starts[..tokens.len() as usize].partition_point(|start| *start <= at);
+    let token = token.checked_sub(1)? as u32;
+    let span = tokens.span(token);
+    if tokens.kind(token) == K::StringLit && span.len() > 1 {
+        let mut nodes = ancestors(&file.parse, token).into_iter();
+        nodes.find(|id| file.parse.tree.node(*id).kind == K::ImportDecl)?;
+        let whole = Span::new(span.start + 1, span.end - 1);
+        let (target, name) = canoa_check::foreign_specifier(text(whole))?;
+        let word = Span::new(whole.end - name.len() as u32, whole.end);
+        return Some(ForeignName {
+            word,
+            name: name.into(),
+            place: ForeignPlace {
+                target,
+                edit: word,
+                names: ForeignNames::Modules { typed: name.into() },
+            },
+        });
+    }
+    let (Target::Foreign(name), word) = resolve(&ctx, at)? else {
+        return None;
+    };
+    // The name after `as`, else the one of the module.
+    let targets = [
+        Language::Ts,
+        Language::Rust,
+        Language::Swift,
+        Language::Kotlin,
+    ];
+    let imports: Vec<_> = (targets.into_iter())
+        .flat_map(|target| (foreign_imports(hir, target).into_iter()).map(move |one| (target, one)))
+        .collect();
+    let local = imports.iter().find(|(_, (_, _, local))| *local == name);
+    let import = local.or_else(|| imports.iter().find(|(_, (_, there, _))| *there == name));
+    import.map(|(target, import)| imported(*target, word, import))
+}
+
 /// The names that the file imports from modules of a target: the module, the name there, and the name here.
 pub(super) fn foreign_imports(hir: &FileHir, target: Language) -> Vec<(&str, &str, &str)> {
     let mut found = Vec::new();

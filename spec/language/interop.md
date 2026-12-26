@@ -521,7 +521,7 @@ Rules:
 2. The formatter never changes the fence length.
 3. In 0.1 the only check of raw text is the target compiler (FFI3, FFI11): `canoa check --compile` for every target, and the TypeScript stage of plain `canoa check` for `ts` text (section 12). Raw text may hold any scalar, also a control character and a direction control: Canoa copies it byte for byte (section 4.1) and does not check it. `rustc` rejects a direction control in a literal or a comment by default; that is an error of the target compiler (section 12; FFI11).
 4. The grammars of the editors (TOOL8) mark a raw text as an embedded language by its tag: `ts` as TypeScript, `rust` as Rust, `swift` as Swift, `kotlin` as Kotlin. The fence of rule 1 of section 4.1 is the embedded-language rule.
-5. Hover, completion and signature help inside raw `ts` text come from the TypeScript engine at step M7 (section 6.12). Raw text of the other targets has completion from the packages on the disk, and no hover and no signature help in 0.1 (TOOL8; `../toolchain/editors-and-lsp.md`, section 3.18).
+5. Hover, completion and signature help inside raw `ts` text come from the TypeScript engine at step M7 (section 6.12). Raw text of the other targets has completion, hover and definition from the packages on the disk, and no signature help in 0.1 (TOOL8; `../toolchain/editors-and-lsp.md`, section 3.18).
 
 **[later]:** raw expressions and raw statements inside Canoa functions, and holes `${expr}` (FFI3).
 

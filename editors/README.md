@@ -150,11 +150,14 @@ them. For the names and the members of `std` in Rust, `rustup component add rust
 In Rust, Swift and Kotlin text, members appear for a parameter and for a type. For a local variable or the result
 of a call only the compiler of the language knows the type, so nothing appears there.
 
+Hover shows the declaration and its documentation, and go to definition opens it in the source of the Rust crate, the
+Swift package or the npm package. The packages of Kotlin hold class files, so only hover works there.
+
 ## Suggestions on TypeScript values
 
 In a project with the target `ts`, the server also starts the TypeScript compiler
 of the project (`tsc --api`), the **TypeScript engine**. It answers hover,
-completion and signature help on TypeScript values (a `ts:` import, `ts:global`
+definition, completion and signature help on TypeScript values (a `ts:` import, `ts:global`
 such as `document`, and what comes from them) and inside raw `ts` text, with
 TypeScript's own types and documentation. Canoa answers every other request.
 

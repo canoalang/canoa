@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 /// The folder of the check, below the folder of the root package.
-const CHECK_FOLDER: &str = ".canoa/check/ts";
+pub const CHECK_FOLDER: &str = ".canoa/check/ts";
 
 pub const SUPPORTED_TSC: &[(u16, u16)] = &[(6, 0), (7, 0), (7, 1)];
 

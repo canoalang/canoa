@@ -72,6 +72,7 @@ pub(crate) struct EnginePos {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Ask {
     Hover,
+    Definition,
     /// `member`: right after a `.` of Canoa code, not in raw text.
     Completion {
         member: bool,
@@ -97,6 +98,11 @@ pub(crate) enum Answer {
         doc: String,
     },
     Completion(Vec<EngineItem>),
+    /// The declaration of `name` starts at this offset of a file, before its comments.
+    Definition {
+        at: EnginePos,
+        name: String,
+    },
     Signature {
         type_text: String,
         doc: String,
@@ -114,6 +120,8 @@ struct Question {
     /// The handle of the symbol, or `null`.
     symbol: Value,
     type_text: String,
+    /// The index of the node that declares the symbol, for a definition.
+    node: usize,
 }
 
 enum Op {
@@ -134,6 +142,7 @@ enum Call {
     Type(Question),
     Text(Question),
     Doc(Question),
+    Source(Question),
 }
 
 /// The engine of one root package. It sends one call at a time: a question reads the snapshot that the changes before
@@ -303,6 +312,7 @@ impl Engine {
                     named: false,
                     symbol: Value::Null,
                     type_text: String::new(),
+                    node: 0,
                 };
                 self.project_call(Call::Symbol(question), "getSymbolAtPosition", params);
             }
@@ -356,7 +366,7 @@ impl Engine {
             Call::Symbol(mut question) => {
                 let name = result["name"].as_str().unwrap_or("");
                 // In a comment the symbol is the module of the file, whose name is its path in quotes (section 4.7).
-                if name.starts_with('"') {
+                if name.starts_with('"') && question.ask != Ask::Definition {
                     return Some((question.id, Answer::Nothing));
                 }
                 question.named = !name.is_empty();
@@ -368,12 +378,17 @@ impl Engine {
                 {
                     let params = json!({"symbol": question.symbol});
                     self.project_call(Call::Alias(question), "getAliasedSymbol", params);
+                } else if question.ask == Ask::Definition {
+                    return self.declaration(question, result);
                 } else {
                     self.ask_type(question);
                 }
             }
             Call::Alias(mut question) => {
                 question.symbol = self.handle(result);
+                if question.ask == Ask::Definition {
+                    return self.declaration(question, result);
+                }
                 self.ask_type(question);
             }
             Call::Type(question) => {
@@ -391,6 +406,18 @@ impl Engine {
                 }
                 let params = json!({"symbol": question.symbol});
                 self.project_call(Call::Doc(question), "getDocumentationComment", params);
+            }
+            Call::Source(question) => {
+                // The nodes of the encoded tree have 28 bytes; the kind, the start and the end come first.
+                let data = result["data"].as_str().unwrap_or_default();
+                let start = number(data, 40)
+                    .and_then(|nodes| number(data, nodes as usize + question.node * 28 + 4));
+                let Some(utf16) = start else {
+                    return Some((question.id, Answer::Nothing));
+                };
+                let (file, name) = (question.at.file, question.type_text);
+                let at = EnginePos { file, utf16 };
+                return Some((question.id, Answer::Definition { at, name }));
             }
             Call::Doc(question) => return Some(question.answer(result.as_str().unwrap_or(""))),
         }
@@ -415,7 +442,8 @@ impl Engine {
             | Call::Alias(question)
             | Call::Type(question)
             | Call::Text(question)
-            | Call::Doc(question) => question.id,
+            | Call::Doc(question)
+            | Call::Source(question) => question.id,
         };
         Some((id, Answer::Nothing))
     }
@@ -427,6 +455,28 @@ impl Engine {
             Wire::V7_1 => &symbol["reference"],
         }
         .clone()
+    }
+
+    /// Asks for the place of the declaration of a symbol, whose handle is `<node>.<kind>.<file>`.
+    fn declaration(&mut self, mut question: Question, symbol: &Value) -> Option<(Value, Answer)> {
+        let place = [&symbol["valueDeclaration"], &symbol["declarations"][0]];
+        let place = place
+            .into_iter()
+            .find_map(Value::as_str)
+            .and_then(|handle| {
+                let mut parts = handle.splitn(3, '.');
+                let node = parts.next()?.parse().ok()?;
+                Some((node, PathBuf::from(parts.nth(1)?)))
+            });
+        let Some((node, file)) = place else {
+            return Some((question.id, Answer::Nothing));
+        };
+        let params = json!({"file": file});
+        question.node = node;
+        question.at.file = file;
+        question.type_text = symbol["name"].as_str().unwrap_or_default().into();
+        self.project_call(Call::Source(question), "getSourceFile", params);
+        None
     }
 
     fn ask_type(&mut self, question: Question) {
@@ -448,6 +498,29 @@ impl Question {
         };
         (self.id, answer)
     }
+}
+
+/// The little-endian number of four bytes at an offset of base64 data.
+fn number(data: &str, at: usize) -> Option<u32> {
+    let byte = |at: usize| {
+        let digit = |at: usize| {
+            let digit = *data.as_bytes().get(at)?;
+            Some(u32::from(match digit {
+                b'A'..=b'Z' => digit - b'A',
+                b'a'..=b'z' => digit - b'a' + 26,
+                b'0'..=b'9' => digit - b'0' + 52,
+                b'+' => 62,
+                b'/' => 63,
+                _ => return None,
+            }))
+        };
+        let (group, rest) = (at / 3 * 4, at % 3);
+        let two = digit(group + rest)? << 6 | digit(group + rest + 1)?;
+        Some(two >> (4 - 2 * rest) & 0xff)
+    };
+    (0..4).try_fold(0, |value, index| {
+        Some(value | byte(at.checked_add(index)?)? << (8 * index))
+    })
 }
 
 /// The parts of `text` between the separators at bracket depth 0, trimmed. A string is one unit.
@@ -699,6 +772,47 @@ mod tests {
             release {"snapshot":1}
             getCompletionsAtPosition {"file":"/p/.canoa/check/ts/src/main.cn.ts","position":9,"project":1,"snapshot":2,"triggerCharacter":"."}
         "#]].assert_eq(&calls);
+    }
+
+    #[test]
+    fn a_definition_reads_the_start_of_the_node_that_declares_the_symbol() {
+        // The nodes start at byte 44; the second one starts at offset 0x010203.
+        let mut bytes = [0u8; 44 + 2 * 28];
+        bytes[40] = 44;
+        bytes[44 + 28 + 4..][..3].copy_from_slice(&[3, 2, 1]);
+        const DIGITS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let data: String = bytes
+            .chunks(3)
+            .flat_map(|three| {
+                let bits = (0..3).fold(0, |bits, at| {
+                    bits << 8 | usize::from(three.get(at).copied().unwrap_or(0))
+                });
+                [18, 12, 6, 0].map(|shift| DIGITS[bits >> shift & 63] as char)
+            })
+            .collect();
+        let ask = |data: Value, handle: &str| {
+            let mut lab = Lab::new(Wire::V7_0);
+            lab.engine.ask(json!(1), Ask::Definition, at(0));
+            let symbol = json!({"id": 1, "name": "make", "flags": 16, "declarations": [handle]});
+            let open = json!({"snapshot": 1, "projects": [{"id": "p"}]});
+            let mut answers = vec![json!({}), open, symbol];
+            if handle.contains('/') {
+                answers.push(json!({"data": data}));
+            }
+            lab.results(answers)
+        };
+        let found = Answer::Definition {
+            at: EnginePos {
+                file: "/p/a.b/index.d.ts".into(),
+                utf16: 0x010203,
+            },
+            name: "make".into(),
+        };
+        let handle = "1.263./p/a.b/index.d.ts";
+        assert_eq!(ask(json!(data), handle), Some((json!(1), found)));
+        for (data, handle) in [("AAAA", handle), ("", handle), ("", "x"), ("", "1.2")] {
+            assert_eq!(ask(json!(data), handle), Some((json!(1), Answer::Nothing)));
+        }
     }
 
     #[test]

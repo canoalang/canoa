@@ -7,7 +7,7 @@ use canoa_host::{CheckFolder, HostError, Stopwatch};
 use canoa_project::{OutputFile, Snapshot, Workspace};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -60,6 +60,7 @@ struct Waiting {
     /// The names of a probe that the import already has.
     listed: Option<Vec<String>>,
     encoding: Encoding,
+    root: PathBuf,
     fallback: Value,
     asked: Stopwatch,
 }
@@ -176,6 +177,7 @@ impl Foreign {
             getter,
             listed: place.probe.map(|probe| probe.listed),
             encoding,
+            root: root.into(),
             fallback,
             asked: Stopwatch::start(),
         });
@@ -393,6 +395,45 @@ fn made_from(
 }
 
 impl Waiting {
+    /// The place of a declaration, whose name stands after its comments and its keywords.
+    fn declared(&self, at: engine::EnginePos, name: &str) -> Option<Value> {
+        // The check folder holds copies of the hand-written files.
+        let copies = self.root.join(canoa_host::CHECK_FOLDER);
+        let path = match at.file.strip_prefix(&copies) {
+            Ok(path) => self.root.join(path),
+            Err(_) => at.file.clone(),
+        };
+        let text = canoa_host::read_text(&path).ok().flatten()?;
+        if name.starts_with('"') {
+            let start = range(&text, Span::new(0, 0), self.encoding);
+            return Some(json!([{"uri":crate::session::file_uri(&path),"range":start}]));
+        }
+        let mut units = 0;
+        let from = text.char_indices().find(|(_, c)| {
+            units += c.len_utf16() as u32;
+            units > at.utf16
+        });
+        let mut from = from.map_or(text.len(), |(from, _)| from);
+        loop {
+            let rest = text[from..].trim_start();
+            from = text.len() - rest.len();
+            from += match rest {
+                rest if rest.starts_with("/*") => rest.find("*/")? + 2,
+                rest if rest.starts_with("//") => rest.find('\n')?,
+                _ => break,
+            };
+        }
+        let word = |c: char| c.is_alphanumeric() || c == '_' || c == '$';
+        let found = text[from..].match_indices(name).find(|(found, _)| {
+            let (start, end) = (from + found, from + found + name.len());
+            !text[..start].ends_with(word) && !text[end..].starts_with(word)
+        });
+        let start = (from + found.map_or(0, |(found, _)| found)) as u32;
+        let end = start + found.map_or(0, |_| name.len()) as u32;
+        let range = range(&text, Span::new(start, end), self.encoding);
+        Some(json!([{"uri":crate::session::file_uri(&path),"range":range}]))
+    }
+
     /// The answer of the request (section 4.7).
     fn answer(self, answer: Answer) -> Value {
         // The type of a module value is what its getter gives.
@@ -469,6 +510,7 @@ impl Waiting {
                 let items: Vec<_> = own.into_iter().chain(items).collect();
                 Some(json!({"isIncomplete":false,"items":items}))
             }
+            Answer::Definition { at, name } => self.declared(at, &name),
             Answer::Signature { type_text, doc } => {
                 let labels = engine::labels(&value(&type_text));
                 let count = self.argument as usize + 1;

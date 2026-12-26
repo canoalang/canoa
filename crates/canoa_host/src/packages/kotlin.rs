@@ -103,6 +103,7 @@ impl Classes {
                     });
                 } else if class.kotlin != Some(false) {
                     found.push(NativeName {
+                        place: None,
                         name: name.into(),
                         kind: NativeKind::Type,
                         detail: Some(class.name.replace('/', ".")),
@@ -172,6 +173,7 @@ impl Classes {
             };
             let fields = class.fields.iter().filter(wanted);
             found.extend(fields.map(|field| NativeName {
+                place: None,
                 name: field.name.clone(),
                 kind: if access == Access::Type {
                     NativeKind::Value
@@ -233,6 +235,7 @@ fn properties<'a>(
         let result = method.descriptor.rfind(')').map_or(0, |at| at + 1);
         let ty = one_type(&mut method.descriptor[result..].chars());
         NativeName {
+            place: None,
             detail: Some(format!("val {name}: {ty}")),
             name,
             kind: NativeKind::Field,
@@ -257,6 +260,7 @@ fn function(method: &Member) -> NativeName {
     let suspend = params.pop_if(|last| last == "Continuation").is_some();
     if suspend {
         return NativeName {
+            place: None,
             name: method.name.clone(),
             kind: NativeKind::Function,
             detail: Some(format!(
@@ -272,6 +276,7 @@ fn function(method: &Member) -> NativeName {
         format!(": {result}")
     };
     NativeName {
+        place: None,
         name: method.name.clone(),
         kind: NativeKind::Function,
         detail: Some(format!(

@@ -680,6 +680,35 @@ def native_packages(binary):
                 answer = client.wait(lambda m: m.get('id') == version)[1]['result']
                 found = {item['label'] for item in answer['items']}
                 assert expected <= found and not absent & found, (line, sorted(found)[:40])
+            # Hover and definition on written names: the comment of the crate, and the line of the declaration.
+            (root / 'shapes/src/lib.rs').write_text(
+                'pub mod flat;\n/// A round one.\n#[derive(Debug)]\npub struct Circle;\nimpl Circle {\n'
+                '  /// The size.\n  pub fn area(&self) -> f64 { 1.0 }\n}\n', encoding='utf-8')
+            (root / 'shapes/src/flat.rs').write_text('pub struct Square;\n', encoding='utf-8')
+            text = types + 'extern fn f(shape: Shape): float { rust`shape.area()` swift`shape.now()` }\n'
+            client.send({'method': 'textDocument/didChange', 'params': {
+                'textDocument': {'uri': uri, 'version': 90}, 'contentChanges': [{'text': text}]}})
+            shapes = (root / 'shapes/src/lib.rs').as_uri()
+            for at, (needle, shown, place) in enumerate([
+                ('Circle }', ['struct Circle', 'A round one.', 'rust:my_shapes'], (shapes, 3)),
+                ('my_shapes', None, (shapes, 0)),
+                ('Circle`', ['struct Circle'], (shapes, 3)),
+                ('area()', ['fn area(&self) -> f64', 'The size.'], (shapes, 6)),
+                ('now()', ['func now() -> Int'], ((root / 'Sources/Host/Clock.swift').as_uri(), 2)),
+                ('shape.area', None, None),
+            ]):
+                before = text[:text.index(needle) + 1]
+                params = {'textDocument': {'uri': uri}, 'position': {
+                    'line': before.count('\n'), 'character': len(before.rsplit('\n', 1)[-1])}}
+                answers = []
+                for part, method in enumerate(['hover', 'definition']):
+                    client.send({'id': 100 + 2 * at + part, 'method': f'textDocument/{method}', 'params': params})
+                    answers.append(client.wait(lambda m: m.get('id') == 100 + 2 * at + part)[1]['result'])
+                hover, found = answers
+                assert (hover is None) == (shown is None), (needle, hover)
+                assert all(part in hover['contents']['value'] for part in shown or []), (needle, hover)
+                found = found and (found[0]['uri'], found[0]['range']['start']['line'])
+                assert found == place, (needle, found)
             client.send({'id': 1, 'method': 'shutdown'})
             client.wait(lambda m: m.get('id') == 1)
             client.send({'method': 'exit'})

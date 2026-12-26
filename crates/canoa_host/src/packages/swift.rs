@@ -16,8 +16,8 @@ pub(super) struct Item {
 const TYPES: [&str; 6] = ["struct", "class", "enum", "protocol", "actor", "typealias"];
 
 /// The public declarations of a source or interface file.
-fn parse(text: &str) -> Vec<Item> {
-    let scan = Scan::new(text);
+fn parse(text: &str, path: &Path) -> Vec<Item> {
+    let scan = Scan::of(text, path);
     let mut found = Vec::new();
     block(&scan, 0, scan.len(), "", false, &mut found);
     found
@@ -72,6 +72,7 @@ fn block(scan: &Scan, mut at: usize, end: usize, of: &str, open: bool, found: &m
                                 name: name.into(),
                                 kind,
                                 detail: head(),
+                                place: scan.place(at),
                             },
                             of: of.into(),
                             on_type,
@@ -262,7 +263,7 @@ fn items(root: &Path, files: &mut Files<Vec<Item>>, module: &str) -> Vec<Arc<Vec
                 if is_folder {
                     work.push(path);
                 } else if path.extension().is_some_and(|end| end == "swift") {
-                    found.extend(files.get(&path, |path| Some(parse(&read(path)?))));
+                    found.extend(files.get(&path, |path| Some(parse(&read(path)?, path))));
                 }
             }
         }
@@ -280,7 +281,7 @@ fn items(root: &Path, files: &mut Files<Vec<Item>>, module: &str) -> Vec<Arc<Vec
             });
             if let Some((_, path)) = interface {
                 return files
-                    .get(&path, |path| Some(parse(&read(path)?)))
+                    .get(&path, |path| Some(parse(&read(path)?, path)))
                     .into_iter()
                     .collect();
             }
@@ -435,7 +436,7 @@ extension Swift::String {
 public var limit: Swift.Int { get }
 public func _hidden()
 "#;
-        let found = parse(text);
+        let found = parse(text, Path::new("a.swiftinterface"));
         let shown: Vec<_> = found
             .iter()
             .map(|item| (&*item.of, &*item.name.name, item.on_type))

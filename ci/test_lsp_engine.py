@@ -249,6 +249,26 @@ def check(binary, typescript):
                 assert expected <= set(answer) and not absent & set(answer), (line, answer[:40])
                 assert len(answer) == len(set(answer)), line
                 session.change(session.text, before)
+            # Hover and definition on imported names, on a member and on a module.
+            before = session.text
+            session.change(head, head + 'import { show, make as build } from "ts:nuclo"\nimport { side } from "ts:./host.ts"\n')
+            for needle, shown, file, line in [
+                ('import { sh|ow', 'show: (', 'node_modules/nuclo/index.d.ts', 'show('),
+                ('make as bu|ild', 'build: (', 'node_modules/nuclo/index.d.ts', 'make('),
+                ('import { si|de', 'side: ', 'src/host.ts', 'side'),
+                ('from "ts:./ho|st', None, 'src/host.ts', None),
+                ('import { docu|ment', 'document: Document', None, 'var document'),
+            ]:
+                answer = session.ask('hover', needle)
+                assert shown is None or shown in answer['contents']['value'], (needle, answer)
+                place, = session.ask('definition', needle)
+                if file:
+                    assert place['uri'] == (root / file).as_uri(), (needle, place)
+                    text = (root / file).read_text(encoding='utf-8')
+                    assert line is None or line in text.splitlines()[place['range']['start']['line']], (needle, place)
+                else:
+                    assert place['uri'].endswith('lib.dom.d.ts'), place
+            session.change(session.text, before)
             # The fields of an object literal, and a type of a module where a question about names was open.
             other = root / 'src/kinds.cn'
             text = 'import { x } from "ts:global"\nexport extern type El { ts`HTMLElement` }\n'
