@@ -66,6 +66,27 @@ fn help_and_wrong_arguments() {
     );
 }
 
+/// The build of a single file starts no worker, and the main thread of Windows has 1 MB (architecture, section 5.8).
+#[test]
+fn a_deep_tree_of_a_single_file_builds() {
+    let sum = "n + ".repeat(250);
+    let dir = project(
+        "deep-tree",
+        &[
+            (
+                "canoa.json",
+                r#"{"name":"deep","targets":{"ts":{"platform":"node"}}}"#,
+            ),
+            (
+                "src/main.cn",
+                &format!("export fn main() {{ const n = 3; print({sum}1) }}\n"),
+            ),
+        ],
+    );
+    let built = canoa(&dir, &["build", "--target", "ts", "--out-dir", "out"]);
+    assert_eq!(built.status, Some(0), "{}", built.stderr);
+}
+
 /// Section 3.5: output that is lost is a failure, but a reader that is gone is none. Section 4.15: the version and the
 /// help need no current folder.
 #[test]

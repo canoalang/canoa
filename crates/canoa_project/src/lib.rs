@@ -57,5 +57,5 @@ pub use canoa_ir::{EmitOptions, OutputFile, RuntimeNeeds, is_header_line};
 // Pure emitter helpers used by the build service without crossing its dependency border.
 pub use canoa_emit_ts::{javascript, source_map};
 
-pub use canoa_base::{Diagnostic, Platform, Severity, Target};
+pub use canoa_base::{Diagnostic, Platform, STACK_SIZE, Severity, Target};
 pub use json::{cargo_diagnostics, cargo_package_id};

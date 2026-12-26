@@ -37,6 +37,10 @@ use std::process::ExitCode;
 
 /// 0: every case passed; 1: a case failed; 2: the runner could not run (TEST1).
 fn main() -> ExitCode {
+    canoa_host::on_work_thread(work)
+}
+
+fn work() -> ExitCode {
     let options = match options::parse(canoa_host::args()) {
         Ok(options) => options,
         Err(error) => {
