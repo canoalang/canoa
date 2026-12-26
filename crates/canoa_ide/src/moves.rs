@@ -12,8 +12,23 @@ pub fn move_imports(snapshot: &Snapshot, moved: &dyn Fn(&str) -> Option<String>)
         };
         let from = moved(snapshot.path(file));
         for (index, site) in hir.index.imports.iter().enumerate() {
-            let Some(ImportTarget::Module(target)) = snapshot.import_target(file, index) else {
-                continue;
+            let target = match snapshot.import_target(file, index) {
+                Some(ImportTarget::Module(target)) => target,
+                Some(ImportTarget::Foreign { spec, .. }) => {
+                    if let Some(new) =
+                        moved_native(snapshot.path(file), from.as_deref(), spec, moved)
+                    {
+                        let written =
+                            &hir.text[site.specifier.start as usize..site.specifier.end as usize];
+                        edits.push(TextEdit {
+                            file,
+                            span: site.specifier,
+                            text: written.replacen(&**spec, &new, 1),
+                        });
+                    }
+                    continue;
+                }
+                _ => continue,
             };
             if target.is_declaration() {
                 continue;
@@ -39,6 +54,37 @@ pub fn move_imports(snapshot: &Snapshot, moved: &dyn Fn(&str) -> Option<String>)
         }
     }
     edits
+}
+
+/// The new path of a native file that the module at `old` imports with the relative path `spec`; `None` when it keeps
+/// its path.
+fn moved_native(
+    old: &str,
+    from: Option<&str>,
+    spec: &str,
+    moved: &dyn Fn(&str) -> Option<String>,
+) -> Option<String> {
+    if !(spec.starts_with("./") || spec.starts_with("../")) {
+        return None;
+    }
+    let mut parts: Vec<_> = old.split('/').collect();
+    parts.pop();
+    for part in spec.split('/') {
+        match part {
+            "." => {}
+            ".." if parts.last().is_some_and(|last| *last != "..") => {
+                parts.pop();
+            }
+            _ => parts.push(part),
+        }
+    }
+    let target = parts.join("/");
+    let to = moved(&target);
+    if from.is_none() && to.is_none() {
+        return None;
+    }
+    let new = relative_module(from.unwrap_or(old), to.as_deref().unwrap_or(&target));
+    (new != relative_module(old, &target)).then_some(new)
 }
 
 /// The specifier of the module that moves to `to`, for a file at `from`; `None` when it leaves its package.

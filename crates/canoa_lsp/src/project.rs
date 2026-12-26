@@ -42,7 +42,10 @@ impl Server {
             }
         }
         found.sort_by(|a, b| a.0.cmp(&b.0));
-        found.truncate(SYMBOLS);
+        // The tests of a project are a whole list for the Test Explorer (section 6.11).
+        if !query.starts_with("test \"") {
+            found.truncate(SYMBOLS);
+        }
         found.into_iter().map(|(_, value)| value).collect()
     }
 
@@ -63,7 +66,7 @@ impl Server {
             state.0 += 1;
             state.1 = items.clone();
         }
-        let result_id = state.0.to_string();
+        let result_id = format!("{}{}", self.result_prefix, state.0);
         if *previous == result_id {
             json!({"kind":"unchanged","resultId":result_id})
         } else {
@@ -71,11 +74,13 @@ impl Server {
         }
     }
 
-    /// The reports of the files that have a diagnostic or had one in `previous`, without those of `seen`.
+    /// The reports of the files that have a diagnostic or had one in `previous`, without those of `seen`. With `own` only
+    /// the files of the root package.
     pub(crate) fn workspace_diagnostics(
         &mut self,
         previous: &HashMap<String, Value>,
         seen: &mut HashSet<String>,
+        own: bool,
     ) -> Vec<Value> {
         let snapshot = self.workspace.snapshot();
         let built = build(&snapshot);
@@ -90,6 +95,9 @@ impl Server {
         files.extend(had.filter_map(|path| snapshot.file(&path)));
         let mut reports = Vec::new();
         for file in files {
+            if own && snapshot.package_index(file).is_some_and(|index| index > 0) {
+                continue;
+            }
             let path = snapshot.path(file).to_owned();
             let uri = self.uri(&path);
             if !seen.insert(uri.clone()) {
@@ -104,11 +112,17 @@ impl Server {
         reports
     }
 
+    /// The path of a URI that this project may not know: a folder, or a file that comes.
+    fn moved_path(&self, uri: &str) -> Option<String> {
+        let root = session::file_path(&self.root)?;
+        Some(session::relative(&root, &session::file_path(uri)?))
+    }
+
     /// The `WorkspaceEdit` that keeps the imports when the client moves `files`, pairs of the old and the new URI.
     pub(crate) fn move_files(&mut self, files: &[(String, String)]) -> Value {
         let snapshot = self.workspace.snapshot();
         let moves: Vec<_> = (files.iter())
-            .filter_map(|(old, new)| Some((self.path(old)?, self.path(new)?)))
+            .filter_map(|(old, new)| Some((self.moved_path(old)?, self.moved_path(new)?)))
             .collect();
         let edits = canoa_ide::move_imports(&snapshot, &|path| {
             moves.iter().find_map(|(old, new)| {

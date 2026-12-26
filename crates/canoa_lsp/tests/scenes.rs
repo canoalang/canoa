@@ -54,16 +54,18 @@ fn initialize_without_utf8_answers_utf16() {
               "diagnosticProvider": {
                 "identifier": "canoa",
                 "interFileDependencies": true,
-                "workspaceDiagnostics": false
+                "workspaceDiagnostics": true
               },
               "documentFormattingProvider": true,
               "documentHighlightProvider": true,
               "documentSymbolProvider": true,
+              "foldingRangeProvider": true,
               "hoverProvider": true,
               "inlayHintProvider": true,
               "positionEncoding": "utf-16",
               "referencesProvider": true,
               "renameProvider": true,
+              "selectionRangeProvider": true,
               "semanticTokensProvider": {
                 "full": true,
                 "legend": {
@@ -101,7 +103,31 @@ fn initialize_without_utf8_answers_utf16() {
                 "save": {
                   "includeText": false
                 }
-              }
+              },
+              "typeDefinitionProvider": true,
+              "workspace": {
+                "fileOperations": {
+                  "willRename": {
+                    "filters": [
+                      {
+                        "pattern": {
+                          "glob": "**/*.{cn,canoa,ts,tsx,mts,cts,js,jsx,mjs,cjs}",
+                          "matches": "file"
+                        },
+                        "scheme": "file"
+                      },
+                      {
+                        "pattern": {
+                          "glob": "**",
+                          "matches": "folder"
+                        },
+                        "scheme": "file"
+                      }
+                    ]
+                  }
+                }
+              },
+              "workspaceSymbolProvider": true
             },
             "serverInfo": {
               "name": "canoa",
@@ -749,7 +775,7 @@ fn a_dependency_package_edited_in_its_own_document() {
               }
             ],
             "kind": "full",
-            "resultId": "1"
+            "resultId": "1:1"
           }
         }"#]]
     .assert_eq(&json(&edited));
@@ -820,7 +846,7 @@ fn the_workspace_template() {
             "result": {
               "items": [],
               "kind": "full",
-              "resultId": "1"
+              "resultId": "1:1"
             }
           },
           {
@@ -1066,7 +1092,7 @@ fn a_loose_file_and_a_file_outside_the_source_folder() {
             "result": {
               "items": [],
               "kind": "full",
-              "resultId": "1"
+              "resultId": "1:1"
             }
           },
           {

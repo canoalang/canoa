@@ -41,9 +41,9 @@ impl Client {
         capabilities["foldingRangeProvider"] = json!(true);
         capabilities["selectionRangeProvider"] = json!(true);
         capabilities["workspaceSymbolProvider"] = json!(true);
-        // A folder that moves takes its modules with it.
+        // A folder that moves takes its modules with it, and a module can import a file of TypeScript.
         capabilities["workspace"] = json!({"fileOperations":{"willRename":{"filters":[
-            {"scheme":"file","pattern":{"glob":"**/*.{cn,canoa}","matches":"file"}},
+            {"scheme":"file","pattern":{"glob":"**/*.{cn,canoa,ts,tsx,mts,cts,js,jsx,mjs,cjs}","matches":"file"}},
             {"scheme":"file","pattern":{"glob":"**","matches":"folder"}}]}}});
     }
 }

@@ -47,6 +47,8 @@ pub struct Server {
     copies: Vec<canoa_project::CopyEntry>,
     stage_b: Option<TierDiagnostics>,
     diagnostic_results: BTreeMap<String, (u64, Value)>,
+    /// What the result ids of this root start with, so that no two roots give the same id.
+    pub(crate) result_prefix: String,
     project_message: Option<String>,
     /// The foreign place of the last request, until the session takes it (section 4.6).
     place: Option<foreign::Place>,
@@ -74,6 +76,7 @@ impl Default for Server {
             copies: Vec::new(),
             stage_b: None,
             diagnostic_results: BTreeMap::new(),
+            result_prefix: String::new(),
             project_message: None,
             place: None,
             exit: None,

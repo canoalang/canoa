@@ -423,7 +423,7 @@ fn the_server_announces_what_it_answers() {
               "filters": [
                 {
                   "pattern": {
-                    "glob": "**/*.{cn,canoa}",
+                    "glob": "**/*.{cn,canoa,ts,tsx,mts,cts,js,jsx,mjs,cjs}",
                     "matches": "file"
                   },
                   "scheme": "file"
@@ -440,4 +440,112 @@ fn the_server_announces_what_it_answers() {
           }
         }"#]]
     .assert_eq(&json(&provided["workspace"]));
+}
+
+#[test]
+fn a_package_inside_the_folder_has_symbols_and_diagnostics_before_a_file_opens() {
+    let shared = r#"{"name":"shared","src":"src","targets":{"ts":{"platform":"browser"}}}"#;
+    let app = r#"{"name":"app","src":"src","dependencies":{"shared":"../shared"},"targets":{"ts":{"platform":"browser"}}}"#;
+    let mut scene = Scene::new(&[
+        ("a/canoa.json", app),
+        (
+            "a/src/main.cn",
+            "import { util } from \"shared/util\"\nexport fn main() { util() }\n",
+        ),
+        ("node_modules/x/canoa.json", PROJECT),
+        (
+            "node_modules/x/src/skipped.cn",
+            "fn skipped(): int { return \"\" }\n",
+        ),
+        ("shared/canoa.json", shared),
+        (
+            "shared/src/util.cn",
+            "export fn util() { const a: int = \"\" }\n",
+        ),
+    ]);
+    let mut previous = json!([]);
+    let mut record = reports(&mut scene, &mut previous);
+    record += &reports(&mut scene, &mut previous);
+    let answer = scene.request("workspace/symbol", json!({"query":"i"}));
+    for symbol in answer["result"].as_array().unwrap() {
+        record += &format!("{} {}\n", symbol["name"], symbol["location"]["uri"]);
+    }
+    record += &moved(&mut scene, "shared/src/util.cn", "shared/src/tools.cn");
+    expect![[r#"
+        "full" "shared/src/util.cn" ["CN2121"]
+        ---
+        "unchanged" "shared/src/util.cn" []
+        ---
+        "main" "a/src/main.cn"
+        "util" "shared/src/util.cn"
+        shared/src/util.cn -> shared/src/tools.cn
+        a/src/main.cn:
+        import { util } from "shared/tools"
+        export fn main() { util() }
+        ---
+    "#]]
+    .assert_eq(&record);
+}
+
+#[test]
+fn a_native_file_and_its_module_keep_their_import() {
+    let main = "import { h } from \"ts:./native/helper.ts\"\nimport { x } from \"ts:react\"\nexport fn main() { h(x) }\n";
+    let mut scene = Scene::new(&[("canoa.json", PROJECT), ("src/ui/main.cn", main)]);
+    let mut record = moved(&mut scene, "src/ui/main.cn", "src/main.cn");
+    record += &moved(&mut scene, "src/ui/native/helper.ts", "src/helper.ts");
+    record += &moved(&mut scene, "src/ui", "src/view/web");
+    expect![[r#"
+        src/ui/main.cn -> src/main.cn
+        src/ui/main.cn:
+        import { h } from "ts:./ui/native/helper.ts"
+        import { x } from "ts:react"
+        export fn main() { h(x) }
+        ---
+        src/ui/native/helper.ts -> src/helper.ts
+        src/ui/main.cn:
+        import { h } from "ts:../helper.ts"
+        import { x } from "ts:react"
+        export fn main() { h(x) }
+        ---
+        src/ui -> src/view/web
+        ---
+    "#]].assert_eq(&record);
+}
+
+#[test]
+fn a_package_that_is_gone_has_no_diagnostics_and_one_of_a_tool_never_has() {
+    let bad = "fn f(): int { return \"\" }\n";
+    let mut scene = Scene::new(&[
+        ("a/canoa.json", PROJECT),
+        ("a/src/main.cn", bad),
+        ("b/canoa.json", PROJECT),
+        ("b/src/main.cn", bad),
+    ]);
+    let mut previous = json!([]);
+    let mut record = reports(&mut scene, &mut previous);
+    scene.remove("a/canoa.json");
+    scene.remove("a/src/main.cn");
+    for (path, text) in [("canoa.json", PROJECT), ("src/main.cn", bad)] {
+        scene.write(&format!("node_modules/x/{path}"), text);
+        scene.write(&format!("c/{path}"), text);
+    }
+    let created = |path| json!({"uri":scene.uri(path),"type":1});
+    let changes = json!([
+        created("node_modules/x/canoa.json"),
+        created("c/canoa.json")
+    ]);
+    scene.notify(
+        "workspace/didChangeWatchedFiles",
+        json!({"changes":changes}),
+    );
+    record += &reports(&mut scene, &mut previous);
+    expect![[r#"
+        "full" "a/src/main.cn" ["CN2121"]
+        "full" "b/src/main.cn" ["CN2121"]
+        ---
+        "unchanged" "b/src/main.cn" []
+        "full" "c/src/main.cn" ["CN2121"]
+        "full" "a/src/main.cn" []
+        ---
+    "#]].assert_eq(&record);
 }
