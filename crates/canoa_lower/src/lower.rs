@@ -24,6 +24,7 @@ mod wraps;
 use canoa_base::{FileId, FxHashMap, IdVec, Idx, Span, Symbol};
 use canoa_check as h;
 use canoa_ir as i;
+use std::rc::Rc;
 
 use crate::Branch;
 
@@ -246,8 +247,15 @@ pub(crate) fn lower(
             index += 1;
         }
     }
-    let (lambda_items, lambda_order) =
-        lambda::slots(hir, types, &branches, options.tests, &mut index);
+    let mut places = FxHashMap::default();
+    let (lambda_items, lambda_order) = lambda::slots(
+        hir,
+        types,
+        &branches,
+        options.tests,
+        &mut places,
+        &mut index,
+    );
     let mut ctx = Module {
         file,
         branches,
@@ -260,6 +268,7 @@ pub(crate) fn lower(
         type_ids: Vec::new(),
         lambda_items,
         lambda_order,
+        places,
         raw_from: Vec::new(),
         wraps: Vec::new(),
         raw_from_base: 0,
@@ -1180,6 +1189,8 @@ struct Module<'a> {
     out: i::FileIr,
     type_ids: Vec<i::TypeId>,
     lambda_items: FxHashMap<(h::BodyId, h::ExprId), i::ItemId>,
+    /// The parts of each body by their places; a body without a lambda gets them with its function.
+    places: FxHashMap<h::BodyId, Rc<lambda::Places>>,
     lambda_order: Vec<(h::BodyId, h::ExprId)>,
     raw_from: Vec<(h::DefId, i::Func, i::Origin)>,
     /// The functions of the wraps of TYP6 (`wraps.rs`), in the order of their items.
@@ -3011,8 +3022,7 @@ struct Function<'a, 'b> {
     /// The body holds an `await`.
     waits: bool,
     cells: canoa_base::FxHashSet<h::LocalId>,
-    /// The lambda that each `const` names.
-    bound_lambdas: FxHashMap<h::LocalId, h::ExprId>,
+    places: Rc<lambda::Places>,
     ctx: &'b mut Module<'a>,
     body: &'a h::Body,
     spans: &'a h::BodySpans,
@@ -3095,11 +3105,16 @@ impl<'a, 'b> Function<'a, 'b> {
         let hir = &ctx.hir.bodies[body];
         let typed = &ctx.types.bodies[body];
         let spans = &ctx.hir.index.bodies[body];
-        let included = lambda::local_scope(hir, typed, spans, lambda);
-        let mut cells = (ctx.cells.entry(body))
-            .or_insert_with(|| lambda::cells(hir, typed, spans))
+        let places = (ctx.places.entry(body))
+            .or_insert_with(|| Rc::new(lambda::Places::new(hir, typed, spans)))
             .clone();
-        cells.extend((lambda.into_iter()).flat_map(|it| lambda::lent_cells(hir, typed, spans, it)));
+        let included = places.scope(hir, typed, spans, lambda);
+        let mut cells = (ctx.cells.entry(body))
+            .or_insert_with(|| lambda::cells(&places, hir, typed, spans))
+            .clone();
+        cells.extend(
+            (lambda.into_iter()).flat_map(|it| lambda::lent_cells(&places, hir, typed, spans, it)),
+        );
         let callback = lambda
             .is_some_and(|lambda| ctx.types.types[typed.exprs[lambda]] == h::TypeData::Foreign);
         let mut function = Self {
@@ -3114,7 +3129,7 @@ impl<'a, 'b> Function<'a, 'b> {
             spawned: canoa_base::FxHashSet::default(),
             waits: false,
             cells,
-            bound_lambdas: lambda::bound_lambdas(hir),
+            places,
             ctx,
             body: hir,
             spans,
@@ -3136,49 +3151,11 @@ impl<'a, 'b> Function<'a, 'b> {
         function
     }
     /// Gives each source local in `included` a new local of this function.
-    fn declare_locals(&mut self, included: &canoa_base::FxHashSet<h::LocalId>) {
+    fn declare_locals(&mut self, included: &[h::LocalId]) {
         let (hir, typed, spans) = (self.body, self.typed, self.spans);
-        let named: canoa_base::FxHashSet<_> = (typed.res.iter())
-            .filter_map(|(_, res)| match res {
-                Some(h::Res::Local(id)) => Some(*id),
-                _ => None,
-            })
-            .collect();
-        let changed: canoa_base::FxHashSet<_> = (hir.stmts.iter())
-            .filter_map(|(_, stmt)| match stmt {
-                h::Stmt::Assign { place, .. } | h::Stmt::Step { place, .. } => {
-                    let mut root = *place;
-                    loop {
-                        match hir.exprs[root] {
-                            h::Expr::Member { receiver, .. }
-                                if matches!(
-                                    typed.res[root],
-                                    Some(
-                                        h::Res::Field(..)
-                                            | h::Res::ShapeField(_)
-                                            | h::Res::Payload(..)
-                                    )
-                                ) =>
-                            {
-                                root = receiver
-                            }
-                            h::Expr::Index { receiver, .. } => root = receiver,
-                            h::Expr::Force(value) => root = value,
-                            _ => break,
-                        }
-                    }
-                    match typed.res[root] {
-                        Some(h::Res::Local(id)) => Some(id),
-                        _ => None,
-                    }
-                }
-                _ => None,
-            })
-            .collect();
-        for (id, local) in hir.locals.iter() {
-            if !included.contains(&id) {
-                continue;
-            }
+        let places = self.places.clone();
+        for &id in included {
+            let local = &hir.locals[id];
             self.local_ids[id.index()] = Some(i::LocalId(self.locals.len() as u32));
             let cell = self.cells.contains(&id);
             let mut ty = self.ctx.type_ids[typed.locals[id].index()];
@@ -3186,8 +3163,8 @@ impl<'a, 'b> Function<'a, 'b> {
                 ty = self.primitive(i::Type::Cell(ty));
             }
             let ctx = &*self.ctx;
-            let unused = !named.contains(&id);
-            let changed = changed.contains(&id);
+            let unused = !places.named.contains(&id);
+            let changed = places.changed.contains(&id);
             self.locals.push(i::Local {
                 name: i::Name::User(ctx.hir.names.name(local.name).into()),
                 ty,

@@ -4,6 +4,160 @@
 use super::*;
 use canoa_base::FxHashSet;
 
+/// What the functions of one body share: the function itself and one for each lambda read the parts of the body at
+/// their own places here, so that the work does not grow with the square of the number of lambdas.
+pub(super) struct Places {
+    /// The expressions in the order of their places.
+    exprs: Vec<h::ExprId>,
+    /// The locals of each function, in the order of their declarations: those that no lambda inside it declares,
+    /// without the names of local lambdas. `None` is the function of the body.
+    owned: FxHashMap<Option<h::ExprId>, Vec<h::LocalId>>,
+    /// The lambda that each `const` names.
+    pub(super) bound: FxHashMap<h::LocalId, h::ExprId>,
+    /// The lambdas that are the first value of a variable or a pattern.
+    declared: FxHashSet<h::ExprId>,
+    /// The function values that the body calls or passes to a call.
+    called_values: FxHashSet<h::ExprId>,
+    /// The locals that an expression names, and those that a statement changes.
+    pub(super) named: FxHashSet<h::LocalId>,
+    pub(super) changed: FxHashSet<h::LocalId>,
+    names: FxHashMap<Symbol, Vec<h::LocalId>>,
+}
+
+impl Places {
+    pub(super) fn new(body: &h::Body, typed: &h::BodyTypes, spans: &h::BodySpans) -> Self {
+        let mut exprs: Vec<_> = body.exprs.iter().map(|(id, _)| id).collect();
+        exprs.sort_by_key(|&id| spans.exprs[id].start);
+        let mut names: FxHashMap<Symbol, Vec<h::LocalId>> = FxHashMap::default();
+        for (id, local) in body.locals.iter() {
+            names.entry(local.name).or_default().push(id);
+        }
+        let mut bound = FxHashMap::default();
+        let mut declared = FxHashSet::default();
+        for (_, statement) in body.stmts.iter() {
+            if let h::Stmt::Bind { pat, init, .. } = statement
+                && matches!(body.exprs[*init], h::Expr::Lambda { .. })
+            {
+                declared.insert(*init);
+                if let h::Pat::Bind(local) = body.pats[*pat] {
+                    bound.insert(local, *init);
+                }
+            }
+        }
+        Self {
+            exprs,
+            owned: owned(body, typed, spans, &bound),
+            bound,
+            declared,
+            called_values: typed.called_values.iter().map(|(id, _)| *id).collect(),
+            named: (typed.res.iter())
+                .filter_map(|(_, res)| match res {
+                    Some(h::Res::Local(id)) => Some(*id),
+                    _ => None,
+                })
+                .collect(),
+            changed: changed(body, typed),
+            names,
+        }
+    }
+
+    /// The expressions of a lambda in the order of their places, itself included.
+    fn inside(&self, spans: &h::BodySpans, lambda: h::ExprId) -> impl Iterator<Item = h::ExprId> {
+        let range = spans.exprs[lambda];
+        let first = (self.exprs).partition_point(|&id| spans.exprs[id].start < range.start);
+        (self.exprs[first..].iter().copied())
+            .take_while(move |&id| spans.exprs[id].start <= range.end)
+            .filter(move |&id| within(range, spans.exprs[id]))
+    }
+
+    /// The locals of one function, and the captures when the function is a lambda itself.
+    pub(super) fn scope(
+        &self,
+        body: &h::Body,
+        typed: &h::BodyTypes,
+        spans: &h::BodySpans,
+        lifted: Option<h::ExprId>,
+    ) -> Vec<h::LocalId> {
+        let mut included = self.owned(lifted).to_vec();
+        if let Some(lambda) = lifted {
+            included.extend(captures(self, body, typed, spans, lambda));
+            included.sort_unstable();
+        }
+        included
+    }
+
+    fn owned(&self, lifted: Option<h::ExprId>) -> &[h::LocalId] {
+        self.owned.get(&lifted).map_or(&[], Vec::as_slice)
+    }
+}
+
+fn owned(
+    body: &h::Body,
+    typed: &h::BodyTypes,
+    spans: &h::BodySpans,
+    bound: &FxHashMap<h::LocalId, h::ExprId>,
+) -> FxHashMap<Option<h::ExprId>, Vec<h::LocalId>> {
+    let mut locals: Vec<_> = body.locals.iter().map(|(id, _)| id).collect();
+    locals.sort_by_key(|&id| spans.locals[id].start);
+    // An inner lambda comes after the one around it.
+    let mut lambdas: Vec<_> = (body.exprs.iter())
+        .filter(|(_, value)| matches!(value, h::Expr::Lambda { .. }))
+        .map(|(id, _)| (spans.exprs[id], id))
+        .collect();
+    lambdas.sort_by_key(|&(span, id)| std::cmp::Reverse((span.end - span.start, id)));
+    let mut owners = FxHashMap::default();
+    for (range, lambda) in lambdas {
+        let first = locals.partition_point(|&id| spans.locals[id].start < range.start);
+        let inside = (locals[first..].iter())
+            .take_while(|&&id| spans.locals[id].start <= range.end)
+            .filter(|&&id| within(range, spans.locals[id]));
+        owners.extend(inside.map(|&local| (local, lambda)));
+    }
+    let mut found: FxHashMap<_, Vec<_>> = FxHashMap::default();
+    for (id, _) in body.locals.iter() {
+        // The names of a top-level pattern are bindings of the module.
+        let of_module = (body.pattern).is_some_and(|pat| within(spans.pats[pat], spans.locals[id]));
+        let called = (bound.get(&id)).is_some_and(|lambda| !typed.lambda_values.contains(lambda));
+        if !of_module && !called {
+            found.entry(owners.get(&id).copied()).or_default().push(id);
+        }
+    }
+    found
+}
+
+/// The locals that a statement changes, whole or in a part.
+fn changed(body: &h::Body, typed: &h::BodyTypes) -> FxHashSet<h::LocalId> {
+    (body.stmts.iter())
+        .filter_map(|(_, stmt)| match stmt {
+            h::Stmt::Assign { place, .. } | h::Stmt::Step { place, .. } => {
+                let mut root = *place;
+                loop {
+                    match body.exprs[root] {
+                        h::Expr::Member { receiver, .. }
+                            if matches!(
+                                typed.res[root],
+                                Some(
+                                    h::Res::Field(..) | h::Res::ShapeField(_) | h::Res::Payload(..)
+                                )
+                            ) =>
+                        {
+                            root = receiver
+                        }
+                        h::Expr::Index { receiver, .. } => root = receiver,
+                        h::Expr::Force(value) => root = value,
+                        _ => break,
+                    }
+                }
+                match typed.res[root] {
+                    Some(h::Res::Local(id)) => Some(id),
+                    _ => None,
+                }
+            }
+            _ => None,
+        })
+        .collect()
+}
+
 type Slots = FxHashMap<(h::BodyId, h::ExprId), i::ItemId>;
 
 pub(super) fn slots(
@@ -11,6 +165,7 @@ pub(super) fn slots(
     types: &h::FileTypes,
     branches: &super::BranchMap,
     tests: bool,
+    places: &mut FxHashMap<h::BodyId, Rc<Places>>,
     next: &mut u32,
 ) -> (Slots, Vec<(h::BodyId, h::ExprId)>) {
     let mut slots = Slots::default();
@@ -27,13 +182,17 @@ pub(super) fn slots(
             continue;
         }
         let spans = &hir.index.bodies[body_id];
-        let bound = bound_lambdas(body);
+        if !(body.exprs.iter()).any(|(_, value)| matches!(value, h::Expr::Lambda { .. })) {
+            continue;
+        }
+        let own = Rc::new(Places::new(body, &types.bodies[body_id], spans));
+        places.insert(body_id, own.clone());
         for (expr, value) in body.exprs.iter() {
             // In a generic function only a lambda value is lifted, with the type parameters.
             if matches!(value, h::Expr::Lambda { .. })
                 && (!generic.contains(&body_id)
                     || types.bodies[body_id].lambda_values.contains(&expr))
-                && !inlined(body, types, &types.bodies[body_id], spans, &bound, expr)
+                && !inlined(body, types, &types.bodies[body_id], spans, &own, expr)
                 && branches.at(hir, spans.exprs[expr]) != Branch::Second
             {
                 slots.insert((body_id, expr), i::ItemId(*next));
@@ -72,28 +231,21 @@ fn generic_bodies(hir: &h::FileHir) -> FxHashSet<h::BodyId> {
 
 /// Locals a lambda reads from its enclosing body, in first-use order.
 pub(super) fn captures(
+    places: &Places,
     body: &h::Body,
     typed: &h::BodyTypes,
     spans: &h::BodySpans,
     lambda: h::ExprId,
 ) -> Vec<h::LocalId> {
     let range = spans.exprs[lambda];
-    let mut found: Vec<(u32, h::LocalId)> = body
-        .exprs
-        .iter()
-        .filter(|(id, value)| matches!(value, h::Expr::Name(_)) && within(range, spans.exprs[*id]))
-        .filter_map(|(id, _)| match typed.res[id] {
-            Some(h::Res::Local(local)) if !within(range, spans.locals[local]) => {
-                Some((spans.exprs[id].start, local))
-            }
+    let mut seen = FxHashSet::default();
+    (places.inside(spans, lambda))
+        .filter(|&id| matches!(body.exprs[id], h::Expr::Name(_)))
+        .filter_map(|id| match typed.res[id] {
+            Some(h::Res::Local(local)) if !within(range, spans.locals[local]) => Some(local),
             _ => None,
         })
-        .collect();
-    found.sort_by_key(|(start, _)| *start);
-    let mut seen = FxHashSet::default();
-    found
-        .into_iter()
-        .filter_map(|(_, local)| seen.insert(local).then_some(local))
+        .filter(|&local| seen.insert(local))
         .collect()
 }
 
@@ -104,17 +256,12 @@ fn inlined(
     types: &h::FileTypes,
     typed: &h::BodyTypes,
     spans: &h::BodySpans,
-    bound: &FxHashMap<h::LocalId, h::ExprId>,
+    places: &Places,
     lambda: h::ExprId,
 ) -> bool {
-    let named = || {
-        body.stmts
-            .iter()
-            .any(|(_, stmt)| matches!(stmt, h::Stmt::Bind { init, .. } if *init == lambda))
-    };
     !typed.lambda_values.contains(&lambda)
-        && (!named()
-            || captures(body, typed, spans, lambda)
+        && (!places.declared.contains(&lambda)
+            || captures(places, body, typed, spans, lambda)
                 .into_iter()
                 .any(|local| {
                     changes(body, local)
@@ -122,7 +269,7 @@ fn inlined(
                             types.types[typed.locals[local]],
                             h::TypeData::Fn { .. } | h::TypeData::Foreign
                         )
-                        || bound.contains_key(&local)
+                        || places.bound.contains_key(&local)
                 }))
 }
 
@@ -136,26 +283,9 @@ fn changes(body: &h::Body, local: h::LocalId) -> bool {
     )
 }
 
-/// The lambda that each `const` names.
-pub(super) fn bound_lambdas(body: &h::Body) -> FxHashMap<h::LocalId, h::ExprId> {
-    body.stmts
-        .iter()
-        .filter_map(|(_, statement)| match statement {
-            h::Stmt::Bind { pat, init, .. }
-                if matches!(body.exprs[*init], h::Expr::Lambda { .. }) =>
-            {
-                match body.pats[*pat] {
-                    h::Pat::Bind(local) => Some((local, *init)),
-                    _ => None,
-                }
-            }
-            _ => None,
-        })
-        .collect()
-}
-
 /// The shared variables that a lambda value captures: each lives in a cell (VAL7).
 pub(super) fn cells(
+    places: &Places,
     body: &h::Body,
     typed: &h::BodyTypes,
     spans: &h::BodySpans,
@@ -163,7 +293,7 @@ pub(super) fn cells(
     typed
         .lambda_values
         .iter()
-        .flat_map(|&lambda| captures(body, typed, spans, lambda))
+        .flat_map(|&lambda| captures(places, body, typed, spans, lambda))
         .filter(|local| typed.shared.contains(local) && !in_place(body, *local))
         .collect()
 }
@@ -171,6 +301,7 @@ pub(super) fn cells(
 /// The `&` places that a comparator changes. The native sort takes it as a value, so each place has a cell while
 /// the array is sorted; the function of the comparator sees only the cell (values-and-ownership 8.6).
 pub(super) fn lent_cells(
+    places: &Places,
     body: &h::Body,
     typed: &h::BodyTypes,
     spans: &h::BodySpans,
@@ -179,7 +310,7 @@ pub(super) fn lent_cells(
     if !typed.lambda_values.contains(&lambda) {
         return Vec::new();
     }
-    (captures(body, typed, spans, lambda).into_iter())
+    (captures(places, body, typed, spans, lambda).into_iter())
         .filter(|local| in_place(body, *local) && changes(body, *local))
         .collect()
 }
@@ -193,60 +324,6 @@ fn in_place(body: &h::Body, local: h::LocalId) -> bool {
 
 pub(super) fn within(range: canoa_base::Span, span: canoa_base::Span) -> bool {
     range.start <= span.start && span.end <= range.end
-}
-
-/// The locals of one function: those that no lambda inside it declares, without the names
-/// of local lambdas, and the captures when the function is a lambda itself.
-pub(super) fn local_scope(
-    body: &h::Body,
-    typed: &h::BodyTypes,
-    spans: &h::BodySpans,
-    lifted: Option<h::ExprId>,
-) -> FxHashSet<h::LocalId> {
-    let lambdas: Vec<_> = body
-        .exprs
-        .iter()
-        .filter(|(_, value)| matches!(value, h::Expr::Lambda { .. }))
-        .map(|(id, _)| id)
-        .collect();
-    let mut included: FxHashSet<_> = body
-        .locals
-        .iter()
-        .map(|(id, _)| id)
-        .filter(|id| {
-            // The names of a top-level pattern are bindings of the module.
-            if body
-                .pattern
-                .is_some_and(|pat| within(spans.pats[pat], spans.locals[*id]))
-            {
-                return false;
-            }
-            if lifted.is_some_and(|it| !within(spans.exprs[it], spans.locals[*id])) {
-                return false;
-            }
-            let owner = lambdas
-                .iter()
-                .filter(|lambda| within(spans.exprs[**lambda], spans.locals[*id]))
-                .min_by_key(|lambda| {
-                    let span = spans.exprs[**lambda];
-                    span.end - span.start
-                });
-            owner.copied() == lifted
-        })
-        .collect();
-    for (_, statement) in body.stmts.iter() {
-        if let h::Stmt::Bind { pat, init, .. } = statement
-            && matches!(body.exprs[*init], h::Expr::Lambda { .. })
-            && !typed.lambda_values.contains(init)
-            && let h::Pat::Bind(local) = body.pats[*pat]
-        {
-            included.remove(&local);
-        }
-    }
-    if let Some(lambda) = lifted {
-        included.extend(captures(body, typed, spans, lambda));
-    }
-    included
 }
 
 /// Whether the value comes from `void_marker`.
@@ -319,37 +396,31 @@ impl Module<'_> {
     /// Whether the body touches no module state, itself or through a function that it names, calls
     /// no function value, and neither waits nor starts a task.
     fn lambda_free(&self, body: h::BodyId, lambda: h::ExprId) -> bool {
-        let spans = &self.hir.index.bodies[body].exprs;
         let typed = &self.types.bodies[body];
-        let calls_value = typed
-            .called_values
-            .iter()
-            .any(|(id, _)| within(spans[lambda], spans[*id]));
-        let waits = self.hir.bodies[body].exprs.iter().any(|(id, expr)| {
-            matches!(expr, h::Expr::Await(_) | h::Expr::Spawn(_))
-                && within(spans[lambda], spans[id])
-        });
-        !calls_value
-            && !waits
-            && typed.res.iter().all(|(id, found)| {
-                let Some(h::Res::Def(def)) = found else {
-                    return true;
-                };
-                !within(spans[lambda], spans[id])
-                    || match self.sigs.defs.get(def).map(|sig| &sig.kind) {
-                        Some(h::DefKind::Fn {
-                            intrinsic: None, ..
-                        }) => self.facts.free.contains(&h::FnKey::Def(*def)),
-                        // The sort calls its comparator, a function value.
-                        Some(h::DefKind::Fn {
-                            intrinsic: Some(key),
-                            ..
-                        }) => !key.ends_with(".cmp"),
-                        Some(h::DefKind::Const(_)) => self.facts.constants.contains(def),
-                        Some(h::DefKind::Let(_)) => false,
-                        _ => true,
-                    }
-            })
+        let places = &self.places[&body];
+        (places.inside(&self.hir.index.bodies[body], lambda)).all(|id| {
+            let waits = matches!(
+                self.hir.bodies[body].exprs[id],
+                h::Expr::Await(_) | h::Expr::Spawn(_)
+            );
+            let free = match typed.res[id] {
+                Some(h::Res::Def(def)) => match self.sigs.defs.get(&def).map(|sig| &sig.kind) {
+                    Some(h::DefKind::Fn {
+                        intrinsic: None, ..
+                    }) => self.facts.free.contains(&h::FnKey::Def(def)),
+                    // The sort calls its comparator, a function value.
+                    Some(h::DefKind::Fn {
+                        intrinsic: Some(key),
+                        ..
+                    }) => !key.ends_with(".cmp"),
+                    Some(h::DefKind::Const(_)) => self.facts.constants.contains(&def),
+                    Some(h::DefKind::Let(_)) => false,
+                    _ => true,
+                },
+                _ => true,
+            };
+            free && !waits && !places.called_values.contains(&id)
+        })
     }
 
     /// The type parameters of the function around a lambda; the lifted function repeats them.
@@ -411,7 +482,7 @@ impl Module<'_> {
             let type_params = self.body_type_params(body_id);
             let free = type_params.is_empty() && self.lambda_free(body_id, expr);
             let mut function = Function::new_scoped(self, body_id, Some(expr));
-            let captured = captures(function.body, function.typed, function.spans, expr);
+            let captured = function.captures(expr);
             let mut patterns = Vec::new();
             let mut locals: Vec<_> = (params.into_iter().enumerate())
                 .map(|(index, pat)| {
@@ -519,6 +590,10 @@ impl Module<'_> {
 }
 
 impl Function<'_, '_> {
+    fn captures(&self, lambda: h::ExprId) -> Vec<h::LocalId> {
+        captures(&self.places, self.body, self.typed, self.spans, lambda)
+    }
+
     /// The parameter that a pattern takes apart.
     fn pattern_parameter(&mut self, pat: h::PatId, origin: i::Origin) -> i::LocalId {
         self.temps += 1;
@@ -546,8 +621,8 @@ impl Function<'_, '_> {
         origin: i::Origin,
     ) {
         let mut values = Vec::new();
-        for source in captures(self.body, self.typed, self.spans, lambda) {
-            if self.bound_lambdas.contains_key(&source) {
+        for source in self.captures(lambda) {
+            if self.places.bound.contains_key(&source) {
                 continue;
             }
             let local = self.local(source);
@@ -575,20 +650,16 @@ impl Function<'_, '_> {
     /// An inlined body names the variable itself, also where another local has its name.
     fn unshadow(&mut self, source: h::LocalId) {
         let name = self.body.locals[source].name;
-        if self
-            .body
-            .locals
-            .iter()
-            .any(|(id, local)| id != source && local.name == name)
-        {
+        let places = self.places.clone();
+        let same = &places.names[&name];
+        if same.len() > 1 {
             let local = self.local(source);
             if self.locals[local].kind == i::LocalKind::Param {
                 // Native code can name a parameter, so the other locals change their names.
                 self.taken_names.push(name);
-                for (id, other) in self.body.locals.iter() {
+                for id in same {
                     if let Some(other_id) = self.local_ids[id.index()]
                         && other_id != local
-                        && other.name == name
                     {
                         self.rename(other_id);
                     }
@@ -624,7 +695,8 @@ impl Function<'_, '_> {
         let Some(h::Res::Local(local)) = self.typed.res[callee] else {
             return None;
         };
-        self.bound_lambdas
+        self.places
+            .bound
             .get(&local)
             .copied()
             .filter(|lambda| !self.typed.lambda_values.contains(lambda))
@@ -656,7 +728,7 @@ impl Function<'_, '_> {
             });
         }
         let mut values = Vec::new();
-        for source in captures(self.body, self.typed, self.spans, lambda) {
+        for source in self.captures(lambda) {
             let value = self.read(self.local(source), origin);
             // The caller may change a parameter that the lambda outlives.
             let given = matches!(&value.kind,
@@ -819,14 +891,14 @@ impl Function<'_, '_> {
         let h::Expr::Lambda { params, body, .. } = self.body.exprs[lambda].clone() else {
             unreachable!("lambda declaration")
         };
-        let captured = captures(self.body, self.typed, self.spans, lambda);
-        let mut own = local_scope(self.body, self.typed, self.spans, Some(lambda));
-        for local in &captured {
-            own.remove(local);
-        }
+        let captured = self.captures(lambda);
+        let places = self.places.clone();
+        let own = places.owned(Some(lambda));
         // Each expansion has its own locals; a `const` capture is the value at the lambda.
-        let outer_ids = self.local_ids.clone();
-        self.declare_locals(&own);
+        let outer_ids: Vec<_> = (own.iter().chain(&captured))
+            .map(|local| (*local, self.local_ids[local.index()]))
+            .collect();
+        self.declare_locals(own);
         let snapshots = self
             .lambda_captures
             .get(&lambda)
@@ -834,7 +906,7 @@ impl Function<'_, '_> {
             .unwrap_or_default();
         let constants: Vec<_> = captured
             .into_iter()
-            .filter(|local| !self.names_variable(*local) && !self.bound_lambdas.contains_key(local))
+            .filter(|local| !self.names_variable(*local) && !self.places.bound.contains_key(local))
             .collect();
         for (source, value) in constants.into_iter().zip(snapshots) {
             let i::ExprKind::Use { place, .. } = value.kind else {
@@ -910,7 +982,9 @@ impl Function<'_, '_> {
         self.result = outer_result;
         self.loop_labels = outer_loops;
         self.copied_loops = outer_copies;
-        self.local_ids = outer_ids;
+        for (local, id) in outer_ids {
+            self.local_ids[local.index()] = id;
+        }
         let exit = std::mem::replace(&mut self.inline, outer_exit).expect("the inline exit");
         if direct.is_some() {
             // The value needs no local of its own.

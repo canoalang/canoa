@@ -44,7 +44,7 @@ impl Function<'_, '_> {
         // holds the array puts a whole value back there after the sort.
         let alone = matches!(self.body.exprs[function], h::Expr::Lambda { .. })
             && matches!(target.root, i::Root::Local(local) if key == "array.sortBy"
-                || !(lambda::lent_cells(self.body, self.typed, self.spans, function).into_iter())
+                || !(lambda::lent_cells(&self.places, self.body, self.typed, self.spans, function).into_iter())
                     .any(|lent| self.local(lent) == local))
             && !target
                 .steps
@@ -272,7 +272,9 @@ impl Function<'_, '_> {
         let mut lent = Vec::new();
         let mut after = Vec::new();
         if matches!(self.body.exprs[function], h::Expr::Lambda { .. }) {
-            for source in lambda::lent_cells(self.body, self.typed, self.spans, function) {
+            for source in
+                lambda::lent_cells(&self.places, self.body, self.typed, self.spans, function)
+            {
                 if !self.cells.insert(source) {
                     continue;
                 }

@@ -2058,6 +2058,39 @@ mod source_tests {
             assert_eq!(!ir.place_changes.is_empty(), held, "{store}");
         }
     }
+    /// Four times the statements take less than eight times as long.
+    #[test]
+    #[allow(clippy::disallowed_methods, clippy::disallowed_types)] // The test reads the clock.
+    fn many_lambdas_and_loops_lower_in_linear_time() {
+        let options = LowerOptions {
+            ownership: true,
+            ..plain_options()
+        };
+        for statement in [
+            "const f# = (x: int) => x + n; t += f#(1)",
+            "t += one((x) => { const y = x + n; return y })",
+            "t += xs.map((x) => x + n).filter((x) => x > #).length",
+            "xs.forEach((x) => { t += x })",
+            "for (const x of xs) { t += x }",
+        ] {
+            let time = |count: usize| {
+                let statements: Vec<_> = (0..count)
+                    .map(|index| statement.replace('#', &index.to_string()))
+                    .collect();
+                let source = format!(
+                    "fn one(f: (v: int) => int): int {{ return f(1) }}; \
+                     export fn run(n: int): int {{ let t = 0; const xs = [1, 2]; {}; return t }}",
+                    statements.join("; ")
+                );
+                let start = std::time::Instant::now();
+                from_source_options(&source, &[], &options);
+                start.elapsed()
+            };
+            let best = |count| (0..3).map(|_| time(count)).min().expect("three runs");
+            let (short, long) = (best(250), best(1000));
+            assert!(long < short * 8, "{statement}: {short:?} {long:?}");
+        }
+    }
     #[test]
     fn source_lowers_and_validates_on_four_targets() {
         for source in [
