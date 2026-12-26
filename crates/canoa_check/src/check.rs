@@ -8679,6 +8679,41 @@ mod tests {
     }
 
     #[test]
+    fn payload_notes_name_the_call_that_ends_the_fact() {
+        for (place, access, call) in [
+            // A function with `&`, a method of the enum, and a method of the value around it.
+            ("own", "own.n = renew(&own)", "renew"),
+            ("own", "own.n = own.wipe()", "own.wipe"),
+            ("own", "own.xs[own.wipe()] = 1", "own.wipe"),
+            ("box.shape", "box.shape.n = box.wipe()", "box.wipe"),
+            (
+                "box.shape",
+                "box.shape.xs[box.shape.wipe()] = 1",
+                "box.shape.wipe",
+            ),
+            // The method is known only after narrowing.
+            ("maybe", "maybe.xs[maybe.wipe()] = 1", "maybe.wipe"),
+            // A method that changes the shared variable by its name.
+            ("shared", "shared.n = box.out()", "box.out"),
+        ] {
+            let source = format!(
+                "export enum Shape {{ Dot(n: int, xs: int[]), Empty }}\nexport type Box = {{ shape: Shape }}\nlet shared: Shape = .Empty\nimpl Shape {{ fn wipe(&self): int {{ self = .Empty; return 0 }} }}\nimpl Box {{\n  fn wipe(&self): int {{ self.shape = .Empty; return 0 }}\n  fn out(&self): int {{ shared = .Empty; return 0 }}\n}}\nfn renew(&shape: Shape): int {{ shape = .Empty; return 0 }}\nexport fn run(&own: Shape, &box: Box, &maybe: Shape?) {{\n  if (maybe != null && {place} is .Dot) {{ {access} }}\n}}"
+            );
+            let (_, _, typed) = checked(&source);
+            let errors: Vec<_> = (typed.diagnostics.iter())
+                .filter(|error| error.code == crate::diag::row("payload-needs-narrowing").0)
+                .collect();
+            assert_eq!(errors.len(), 1, "{access}: {:?}", typed.diagnostics);
+            assert_eq!(
+                errors[0].notes,
+                [format!(
+                    "`{place}` can change in the call to `{call}`, which runs before this access. Put its value in a `const` first, and then test `{place}` again."
+                )],
+            );
+        }
+    }
+
+    #[test]
     fn shared_root_notes_name_normal_and_hidden_calls() {
         for (setup, effect, expected) in [
             (

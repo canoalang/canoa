@@ -1138,7 +1138,7 @@ export fn count(c: bool) {
 A use that needs a narrowed type and does not have it gives `optional-member`, `optional-operand`, `optional-compare`, `payload-needs-narrowing` or `type-mismatch`. The diagnostic adds a note when a fact held at a test and ended before the use:
 
 - a call node on a shared root (TYP9, point 4; section 8.2): "`current` can change in the call to `log`. Take a `const` first: `const user = current ?? return`". For a use of a top-level binding the note says "when `table` is first used, its initializer runs and can change `current`"; for a record literal, "the default of the field `<name>` runs here"; for an operation on a foreign value, "`current` can change in the read of `el.width`", "in the assignment to `el.textContent`" or "in the conversion of `raw`". The gate of step M5 has a `check` case for this kind: a fact of a top-level `let` that ends at the read of a foreign member (ROAD, step M5; TYP9, point 4);
-- a payload field whose fact ends in the code that runs before the access (section 7.2, rule 4): "`shape` can change in the call to `renew`, which runs before this access. Put its value in a `const` first, and then test `shape` again.";
+- a payload field whose fact ends in the code that runs before the access (section 7.2, rule 4): "`shape` can change in the call to `renew`, which runs before this access. Put its value in a `const` first, and then test `shape` again." (a call that takes the place with `&`, or as the receiver of a `&self` method, is named the same way: `shape.clear`);
 - a write: "The test on line 4 ends at the assignment on line 6.";
 - a lambda: "A test of `cur` outside the lambda does not hold inside it, because `cur` can change. Test it inside the lambda, or take a `const` first."
 

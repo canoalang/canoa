@@ -128,6 +128,8 @@ impl Rule {
 enum Cause {
     Write(Span),
     Call(ExprId),
+    /// The callee of a call that takes the place itself: with `&`, or as the receiver of a `&self` method.
+    Taken(ExprId),
 }
 struct Value {
     path: PathId,
@@ -357,6 +359,7 @@ impl Flow {
         &self,
         typed: &BodyTypes,
         types: &IdVec<TypeId, TypeData>,
+        sigs: &Signatures,
     ) -> Vec<Option<(Span, Cause)>> {
         fn spread<T: Copy>(values: &mut [Option<T>], users: &[Vec<Version>]) {
             let mut pending: std::collections::VecDeque<_> = values
@@ -389,6 +392,18 @@ impl Flow {
             }
         }
         spread(&mut tests, &users);
+        // A call that takes the place itself, known from the start or only after typing.
+        let taken = |rule: &Rule| match *rule {
+            Rule::Ended(before, cause @ Cause::Taken(_)) => Some((before, cause)),
+            Rule::Open(before, Open::Receiver { callee, .. }) => match typed.res[callee] {
+                Some(Res::Def(def)) if replaces(&sigs.defs[&def].kind) => {
+                    Some((before, Cause::Taken(callee)))
+                }
+                _ => None,
+            },
+            _ => None,
+        };
+        let mut calls = Vec::new();
         let mut ended = vec![None; self.values.len()];
         for list in &mut users {
             list.clear();
@@ -397,7 +412,13 @@ impl Flow {
             if value.test.is_some() {
                 continue;
             }
+            if let Some((before, cause)) = taken(&value.rule)
+                && let Some(test) = tests[before]
+            {
+                calls.push((id, (test, cause)));
+            }
             match &value.rule {
+                Rule::Ended(_, Cause::Taken(_)) => {}
                 &Rule::Ended(before, cause) => {
                     if let Some(test) = tests[before] {
                         ended[id] = Some((test, cause));
@@ -421,6 +442,10 @@ impl Flow {
                 }
                 _ => {}
             }
+        }
+        spread(&mut ended, &users);
+        for (id, cause) in calls {
+            ended[id].get_or_insert(cause);
         }
         spread(&mut ended, &users);
         ended
@@ -1254,7 +1279,12 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
         }
         for (path, replaces) in self.call_writes(expression) {
             if replaces {
-                self.kill(path);
+                match self.check.body.exprs[expression] {
+                    Expr::Call { callee, .. } | Expr::New { class: callee, .. } => {
+                        self.kill_at(path, Cause::Taken(callee));
+                    }
+                    _ => unreachable!("a call with `&`"),
+                }
             } else if self.live {
                 for index in 0..self.flow.paths[path].descendants.len() {
                     let child = self.flow.paths[path].descendants[index];
@@ -2657,7 +2687,7 @@ impl BodyCheck<'_, '_> {
             return;
         }
         let flow = self.flow.as_ref().expect("settled flow graph");
-        let ended = flow.ended_facts(&self.out, &self.table.values);
+        let ended = flow.ended_facts(&self.out, &self.table.values, self.sigs);
         let expressions: FxHashMap<_, _> = self
             .spans
             .exprs
@@ -2697,6 +2727,7 @@ impl BodyCheck<'_, '_> {
                     self.hir.lines.line(test.start) + 1,
                     self.hir.lines.line(write.start) + 1
                 ),
+                Cause::Taken(_) => continue,
                 Cause::Call(call) => {
                     let root = match flow.paths[flow.values[version].path].root {
                         Root::Local(local) => self.name(self.body.locals[local].name),
@@ -2772,7 +2803,7 @@ impl BodyCheck<'_, '_> {
         if accesses.is_empty() {
             return;
         }
-        let ended = flow.ended_facts(&self.out, &self.table.values);
+        let ended = flow.ended_facts(&self.out, &self.table.values, self.sigs);
         let accesses: Vec<_> = accesses
             .into_iter()
             .map(|(member, version)| (member, ended[version]))
@@ -2790,6 +2821,9 @@ impl BodyCheck<'_, '_> {
             let variant = variants[variant as usize].name.clone();
             let place = self.text(receiver).to_string();
             let source = match ended {
+                Some((_, Cause::Taken(callee))) => {
+                    format!("in the call to `{}`", self.text(callee))
+                }
                 Some((_, Cause::Call(call))) => match self.body.exprs[call] {
                     Expr::Call { callee, .. } | Expr::New { class: callee, .. } => {
                         format!("in the call to `{}`", self.text(callee))
