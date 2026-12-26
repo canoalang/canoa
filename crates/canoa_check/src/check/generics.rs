@@ -1150,7 +1150,11 @@ impl BodyCheck<'_, '_> {
                 && bindings[slot].is_none()
             {
                 bindings[slot] = Some(common.unwrap_or_else(|| self.table.put(TypeData::Never)));
-            } else if !explicit && bindings[slot].is_none() && !args.is_empty() {
+            } else if !explicit
+                && matches!(self.out.res[callee], Some(Res::Variant(owner, 0)) if self.sigs.prelude_result == Some(owner))
+                && bindings[slot].is_none()
+                && !args.is_empty()
+            {
                 // `.Ok(null)` and `.Ok([])` have only the type of the other values.
                 bindings[slot] = common;
             } else if !explicit
