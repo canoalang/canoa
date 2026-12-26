@@ -954,7 +954,7 @@ A place **can change** when its root can change (a `let`, an `&` parameter, `&se
    - `&p.f` as an argument, and `p.f` as the receiver of a `&self` method: after all arguments;
    - `for (&x of p.f)`: after the indexes and keys in the place.
 
-   A call, an `await` or a lambda in that code can end the fact (section 8.4), and then the access is `payload-needs-narrowing`, as it is when the same call stands in a statement before it. The rule holds for each payload step of a longer place: `p.f.g`, `p.f[i]`, `p.f.get(k)!`. The note of section 8.8 says to put the value in a `const` before the test. An optional is different: `r.x!`, and a store through `r.x` that a test narrowed from `null`, have a check at the access. All targets stop there with `null value` (ERR2), so such an access needs no fact and stays legal. A payload field has no such check, and ERR2 has no trap for it.
+   A call, an `await` or a lambda in that code can end the fact (section 8.4), and then the access is `payload-needs-narrowing`, as it is when the same call stands in a statement before it. It makes no difference whether the test names the variant or all the others. The rule holds for each payload step of a longer place: `p.f.g`, `p.f[i]`, `p.f.get(k)!`. The note of section 8.8 says to put the value in a `const` before the test. An optional is different: `r.x!`, and a store through `r.x` that a test narrowed from `null`, have a check at the access. All targets stop there with `null value` (ERR2), so such an access needs no fact and stays legal. So does a payload field of an enum with one variant. A payload field has no such check, and ERR2 has no trap for it.
 5. `e` is checked against the declared type of `p`, not its narrowed type.
 
 ```canoa

@@ -1,3 +1,5 @@
 Dot(5, "a")
 Dot(22, "22")
 { shape: Dot(-5, "new"), n: 2 }
+Only(3, [1])
+Only(7, [1, 4])

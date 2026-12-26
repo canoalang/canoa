@@ -7,6 +7,16 @@ enum Shape {
 
 type Rec = { shape: Shape, n: int }
 
+// No other variant than `.Only` exists, so its payload needs no fact, and `null` has its own check.
+enum Solo { Only(n: int, xs: int[]) }
+
+let solo: Solo? = null
+
+fn again(n: int): int {
+  solo = .Only(7, [1])
+  return n
+}
+
 fn whole() {
   let shape: Shape = .Dot(1, null)
   const renew = (n: int) => {
@@ -42,7 +52,20 @@ fn field() {
   }
 }
 
+fn single() {
+  if (solo != null) {
+    solo.n = again(3)
+    print(solo)
+  }
+  if (solo != null) {
+    solo.xs.push(again(4))
+    print(solo)
+  }
+}
+
 export fn main() {
   whole()
   field()
+  again(0)
+  single()
 }
