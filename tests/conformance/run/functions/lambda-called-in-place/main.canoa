@@ -1,0 +1,33 @@
+// A lambda that is called in place gives its own type, and the place of the call converts the value.
+enum Mark { from Num(n: float), from Txt(s: string), Plain }
+
+fn rest<T>(...a: T[]): T[] { return a }
+fn stop(): never { trap("stop") }
+
+fn wide(h: int): float { return (() => { return h })() }
+fn optional(h: int): float? { return (() => { if (h > 1) { return h }; return 3 })() }
+fn typed(h: int): float? {
+  const x: float? = ((n: int) => { const m = n + 1; return m })(h)
+  return x
+}
+fn marked(h: int): Mark { return (() => { return h })() }
+fn listed(h: int): Mark[] { return rest(((() => { return h })() ?? stop()), .Plain) }
+fn narrowed(h: int?): float {
+  if (h == null) { return 0.5 }
+  let total = 0.25
+  total += (() => { let t = h; t += 1; return t })()
+  return total
+}
+fn text(h: int): string? { return (() => { if (h > 1) { return "big" }; return "small" })() }
+
+export fn main() {
+  print(wide(2) + 0.5)
+  print((optional(2) ?? 0.0) + 0.5)
+  print((optional(1) ?? 0.0) + 0.5)
+  print((typed(2) ?? 0.0) + 0.5)
+  print(marked(2))
+  print(listed(2))
+  print(narrowed(2))
+  print(narrowed(null))
+  print(text(2) ?? "none")
+}
