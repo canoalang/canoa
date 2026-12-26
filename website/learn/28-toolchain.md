@@ -875,16 +875,23 @@ The repository has extensions for VS Code and Zed in `editors/`. Neither is in a
 `editors/README.md` says how to build and install them. Both start `canoa lsp`, so the editor
 and the command line always agree. You get:
 
-- errors and warnings while you type, also in a file that is not saved;
+- errors and warnings while you type, also in a file that is not saved, and in VS Code also in the files
+  that are not open;
 - completion from the inferred types: the members of a value, the fields that a record still needs,
   the variants of the expected enum, and the values that fit the place first. A name of another
   module comes with its `import`;
 - the type and the comment of a name when you point at it, and the native signature of a
   `public` function on each target;
-- go to definition, the outline of a file, and help with the parameters of a call;
-- find all references, and rename in every file of the project;
+- go to definition and to the type, the outline of a file, the symbols of the project, and help with the
+  parameters of a call;
+- find all references, and rename in every file of the project. A file or a folder that you move keeps
+  its imports;
 - colors by the meaning of a name, and hints for types, parameter names and copies;
-- formatting, quick fixes, and one action that applies all safe fixes.
+- formatting, quick fixes, and one action that applies all safe fixes. A name that is missing has the
+  fix that imports it, or the nearest name;
+- a button that runs `main`, tasks for the commands of `canoa`, and buttons for your tests. VS Code shows
+  each test with its result in the Test Explorer;
+- in VS Code, completion and checks in `canoa.json`.
 
 A rename never changes what the program means. When the new name is not free, or when target text
 uses the name, the editor shows the reason and changes nothing. A name of a dependency is renamed in
@@ -907,7 +914,8 @@ off at first; turn them on in `settings.json`:
 ```
 
 The VS Code setting `canoa.server.path` names a compiler that is not on `PATH`. The command
-**Canoa: Restart Language Server** starts it again after you built a new one.
+**Canoa: Restart Language Server** starts it again after you built a new one. The setting `canoa.target`
+names the target of the Run button and of the tests; the default is the first one of `canoa.json`.
 
 In a project with a `ts` target and TypeScript 7 installed, the server also asks the compiler
 of TypeScript. Then completion and hover know the types of an npm package and of the DOM. It
