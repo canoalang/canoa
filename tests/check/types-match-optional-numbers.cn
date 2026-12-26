@@ -1,0 +1,18 @@
+// The arms of a match join as the branches of `? :` do: an `int?` does not convert to `float?` (types 5.3).
+export fn refused(c: float?, d: int?, k: float, q: bool): bool[] {
+  const a = match (q) { true => c, false => d } //~ branch-types
+  const b = match (q) { true => d, false => c } //~ branch-types
+  const e = match (q) { true => k, false => d } //~ branch-types
+  const f = match (q) { true => d, false => 1.5 } //~ branch-types
+  const g = q ? c : d //~ branch-types
+  return [a == null, b == null, e == null, f == null, g == null]
+}
+
+export fn taken(c: float?, d: int?, k: int, q: bool): float? {
+  const a = match (q) { true => c, false => k }
+  const b = match (q) { true => d, false => 2 }
+  if (d == null) { return a }
+  const e = match (q) { true => c, false => d }
+  const f = match (q) { true => d, false => c }
+  return match (b) { null => e, _ => f }
+}
