@@ -13,7 +13,10 @@ use std::sync::Arc;
 mod completion;
 mod foreign;
 mod hints;
+mod missing;
+mod moves;
 mod names;
+mod navigation;
 mod rename;
 mod tokens;
 pub use completion::{
@@ -21,6 +24,9 @@ pub use completion::{
 };
 pub use foreign::{ForeignCall, foreign_call, foreign_hover, foreign_member, raw_word};
 pub use hints::{Hint, hints};
+pub use missing::missing_name_fixes;
+pub use moves::move_imports;
+pub use navigation::{Fold, FoldKind, folds, selections, type_definition};
 pub use rename::{Reference, prepare_rename, references, rename, same_meaning};
 pub use tokens::{TOKEN_MODIFIERS, TOKEN_TYPES, Token, semantic_tokens};
 
@@ -899,6 +905,13 @@ pub fn hover(snapshot: &Snapshot, built: &Built, file: &FileResult, at: u32) -> 
 
 // Go to definition (section 3.5).
 
+/// The place of the name of a declaration.
+fn name_of(ctx: &Ctx, def: DefId) -> Option<(FileId, Span)> {
+    let src = ctx.src(def.file)?;
+    let whole = src.hir.index.items[src.item(def.decl)?];
+    Some((def.file, canoa_check::name_span(&src.hir, whole)))
+}
+
 pub fn definition(
     snapshot: &Snapshot,
     built: &Built,
@@ -914,11 +927,6 @@ pub fn definition(
         return Vec::new();
     };
     let sigs = ctx.sigs();
-    let name_of = |def: DefId| {
-        let src = ctx.src(def.file)?;
-        let whole = src.hir.index.items[src.item(def.decl)?];
-        Some((def.file, canoa_check::name_span(&src.hir, whole)))
-    };
     let mut locations: Vec<_> = match &target {
         Target::Local(body, local) => {
             vec![(file.file, file.hir.index.bodies[*body].locals[*local])]
@@ -934,7 +942,7 @@ pub fn definition(
             let twins = sigs.twins.iter().filter(|(_, of)| firsts.contains(of));
             (firsts.iter().copied().chain(twins.map(|(twin, _)| *twin)))
                 .filter(|def| !def.file.is_declaration())
-                .filter_map(name_of)
+                .filter_map(|def| name_of(&ctx, def))
                 .collect()
         }
         Target::Field(def, ..) | Target::Variant(def, ..) | Target::Payload(def, ..)
@@ -1235,6 +1243,12 @@ fn missing_token(code: canoa_base::Code) -> bool {
         "exit-place",
     ]
     .contains(&canoa_base::code_info(code).name)
+}
+
+/// Whether `name` has the letters of `word`, given in lower case, in their order, as the editors match.
+pub fn matches_word(name: &str, word: &str) -> bool {
+    let mut letters = name.chars().flat_map(char::to_lowercase);
+    (word.chars()).all(|wanted| letters.any(|letter| letter == wanted))
 }
 
 /// The start of each top-level item, in source order.

@@ -115,7 +115,8 @@ pub(crate) fn serve(
         queue.extend(events.try_iter());
         let request = input.get("id").filter(|_| {
             input["method"].as_str().is_some_and(|method| {
-                method.starts_with("textDocument/") || method == "completionItem/resolve"
+                method.starts_with("textDocument/")
+                    || matches!(method, "completionItem/resolve" | "workspace/symbol")
             })
         });
         let (mut output, exit) = if request.is_some_and(|id| cancellation(&queue, id)) {

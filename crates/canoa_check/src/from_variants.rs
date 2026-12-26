@@ -411,25 +411,37 @@ fn construct(
     made
 }
 
-/// The name that a person most likely wanted: the same letters in another case, or at most two letters away.
+/// The name that a person most likely wanted.
 pub(crate) fn nearest<'a>(name: &str, names: impl Iterator<Item = &'a str>) -> Option<&'a str> {
-    let lower = name.to_lowercase();
     names
-        .map(|other| (distance(&lower, &other.to_lowercase()), other))
-        .filter(|(distance, _)| *distance <= 2 && *distance < name.len().div_ceil(2))
+        .filter_map(|other| Some((name_distance(name, other)?, other)))
         .min_by_key(|(distance, _)| *distance)
         .map(|(_, other)| other)
 }
 
+/// How far `other` is from `name`, when a person can have written `name` for it: the same letters in another case, or
+/// at most two letters away.
+pub fn name_distance(name: &str, other: &str) -> Option<usize> {
+    let distance = distance(&name.to_lowercase(), &other.to_lowercase());
+    (distance <= 2 && distance < name.len().div_ceil(2)).then_some(distance)
+}
+
+/// The bytes to add, drop, change or swap with the next one between two texts.
 fn distance(a: &str, b: &str) -> usize {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    let mut before = Vec::new();
     let mut row: Vec<usize> = (0..=b.len()).collect();
-    for (i, x) in a.bytes().enumerate() {
-        let mut corner = row[0];
-        row[0] = i + 1;
-        for (j, y) in b.bytes().enumerate() {
-            let next = (corner + usize::from(x != y)).min(row[j].min(row[j + 1]) + 1);
-            corner = std::mem::replace(&mut row[j + 1], next);
+    for i in 1..=a.len() {
+        let mut next = vec![i];
+        for j in 1..=b.len() {
+            let change = row[j - 1] + usize::from(a[i - 1] != b[j - 1]);
+            let mut best = change.min(row[j].min(next[j - 1]) + 1);
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                best = best.min(before[j - 2] + 1);
+            }
+            next.push(best);
         }
+        before = std::mem::replace(&mut row, next);
     }
     row[b.len()]
 }

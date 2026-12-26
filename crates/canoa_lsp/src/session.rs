@@ -169,6 +169,9 @@ impl Session {
                     | "textDocument/rename"
                     | "textDocument/semanticTokens/full"
                     | "textDocument/inlayHint"
+                    | "textDocument/typeDefinition"
+                    | "textDocument/foldingRange"
+                    | "textDocument/selectionRange"
             )
         {
             return Ok((self.control.handle(input), None));
@@ -178,6 +181,10 @@ impl Session {
                 refresh(root)?;
             }
             return Ok((Vec::new(), None));
+        }
+        if let Some(result) = self.project_answer(method, &input["params"])? {
+            let answer = json!({"jsonrpc":"2.0","id":input["id"],"result":result});
+            return Ok((vec![answer], None));
         }
         let uri = input["params"]["textDocument"]["uri"]
             .as_str()
@@ -332,6 +339,102 @@ impl Session {
         }
         let messages = self.control.handle(input);
         Ok((messages, self.control.exit))
+    }
+    /// The answer of a request about all projects that the client has open.
+    fn project_answer(&mut self, method: &str, params: &Value) -> Result<Option<Value>, String> {
+        if !matches!(
+            method,
+            "workspace/symbol" | "workspace/diagnostic" | "workspace/willRenameFiles"
+        ) {
+            return Ok(None);
+        }
+        for root in self.roots.values_mut() {
+            if root.watch.as_mut().is_some_and(|watch| watch.has_changes()) {
+                refresh(root)?;
+                root.edited = canoa_host::Stopwatch::start();
+                root.dirty = true;
+            }
+        }
+        let keys = self.order.iter();
+        let keys: Vec<_> = keys
+            .filter(|key| !self.roots[*key].server.loose)
+            .cloned()
+            .collect();
+        Ok(Some(match method {
+            "workspace/symbol" => {
+                let query = params["query"].as_str().unwrap_or_default();
+                let mut found: Vec<Value> = Vec::new();
+                let mut seen = std::collections::HashSet::new();
+                for key in keys {
+                    let server = &mut self
+                        .roots
+                        .get_mut(&key)
+                        .expect("root order is indexed")
+                        .server;
+                    let symbols = server.workspace_symbols(query);
+                    found.extend(
+                        (symbols.into_iter())
+                            .filter(|symbol| seen.insert(symbol["location"].to_string())),
+                    );
+                }
+                json!(found)
+            }
+            "workspace/diagnostic" => {
+                let previous: std::collections::HashMap<_, _> = params["previousResultIds"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|id| Some((id["uri"].as_str()?.to_owned(), id["value"].clone())))
+                    .collect();
+                let mut seen = std::collections::HashSet::new();
+                let mut items = Vec::new();
+                for key in keys {
+                    let server = &mut self
+                        .roots
+                        .get_mut(&key)
+                        .expect("root order is indexed")
+                        .server;
+                    items.extend(server.workspace_diagnostics(&previous, &mut seen));
+                }
+                // A file that is gone has no diagnostics.
+                for uri in previous.keys().filter(|uri| !seen.contains(*uri)) {
+                    items.push(json!({"kind":"full","uri":uri,"version":null,"items":[]}));
+                }
+                json!({"items":items})
+            }
+            _ => {
+                let files: Vec<_> = params["files"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|file| {
+                        let uri = |key: &str| {
+                            let uri = file[key].as_str()?;
+                            Some(file_path(uri).map_or(uri.to_owned(), |path| file_uri(&path)))
+                        };
+                        Some((uri("oldUri")?, uri("newUri")?))
+                    })
+                    .collect();
+                let mut messages = Vec::new();
+                for key in keys {
+                    let server = &mut self
+                        .roots
+                        .get_mut(&key)
+                        .expect("root order is indexed")
+                        .server;
+                    let edit = server.move_files(&files);
+                    let answer = vec![json!({"result":edit})];
+                    if messages.is_empty() {
+                        messages = answer;
+                    } else {
+                        crate::names::merge(&mut messages, answer);
+                    }
+                }
+                messages
+                    .pop()
+                    .map_or(Value::Null, |message| message["result"].clone())
+            }
+        }))
     }
     fn idle(&mut self, force: bool) -> Result<(Vec<Value>, Option<u8>), String> {
         if !self.control.initialized || self.control.shutdown {

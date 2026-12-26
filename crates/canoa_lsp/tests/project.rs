@@ -1,0 +1,443 @@
+//! The scenes of navigation and of the answers about a whole project (`editors-and-lsp.md`, sections 3.9 and 3.14 to
+//! 3.18).
+mod common;
+
+use common::{PROJECT, Scene, json};
+use expect_test::expect;
+use serde_json::{Value, json};
+
+const API: &str = "export type User = { name: string, friends: User[] }\nexport enum Role { Admin, Guest }\nexport fn makeUser(): User { return { name: \"\", friends: [] } }\n";
+
+/// The text that a range of the client covers.
+fn cut<'a>(text: &'a str, range: &Value) -> &'a str {
+    let offset = |place: &Value| {
+        let line = place["line"].as_u64().unwrap() as usize;
+        let start: usize = text.split_inclusive('\n').take(line).map(str::len).sum();
+        start + place["character"].as_u64().unwrap() as usize
+    };
+    &text[offset(&range["start"])..offset(&range["end"])]
+}
+
+/// The text after the edits of one file of a `WorkspaceEdit`.
+fn edited(text: &str, edits: &Value) -> String {
+    let mut edits = edits.as_array().unwrap().clone();
+    edits.sort_by_key(|edit| {
+        let start = &edit["range"]["start"];
+        std::cmp::Reverse((start["line"].as_u64(), start["character"].as_u64()))
+    });
+    let mut text = text.to_owned();
+    for edit in edits {
+        let start = cut(
+            &text,
+            &json!({"start":{"line":0,"character":0},"end":edit["range"]["start"]}),
+        )
+        .len();
+        let len = cut(&text, &edit["range"]).len();
+        text.replace_range(start..start + len, edit["newText"].as_str().unwrap());
+    }
+    text
+}
+
+/// Each quick fix at `at`, with the text of the file after it.
+fn fixes(main: &str, at: &str) -> String {
+    let mut scene = Scene::new(&[
+        ("canoa.json", PROJECT),
+        ("src/api.cn", API),
+        ("src/other.cn", "export fn makeUser() {}\n"),
+        ("src/main.cn", main),
+    ]);
+    scene.open("src/main.cn");
+    let place = scene.after("src/main.cn", at)["position"].clone();
+    let mut params = scene.doc("src/main.cn");
+    params["range"] = json!({"start":place,"end":place});
+    params["context"] = json!({"diagnostics":[],"only":["quickfix"]});
+    let answer = scene.request("textDocument/codeAction", params);
+    let mut record = String::new();
+    for action in answer["result"].as_array().unwrap() {
+        let edits = &action["edit"]["changes"]["src/main.cn"];
+        record += &format!(
+            "{} {} {}\n{}",
+            action["title"].as_str().unwrap(),
+            action["isPreferred"],
+            action["diagnostics"][0]["code"],
+            edited(main, edits)
+        );
+    }
+    record
+}
+
+#[test]
+fn a_missing_name_has_the_fixes_import_and_near_name() {
+    let record = [
+        fixes("fn f(): Role { return .Admin }\n", "Role"),
+        fixes("fn f() { print(makeUser()) }\n", "makeUser"),
+        fixes("fn f(text: string) { print(json.parse(text)) }\n", "json"),
+        fixes(
+            "fn total(): int { return 1 }\nfn f() { print(totla()) }\n",
+            "totla",
+        ),
+        fixes(
+            "import { makeUser } from \"./api\"\nfn f() { print(makeUser().nmae) }\n",
+            "nmae",
+        ),
+        fixes("fn f() { print(qqqqqq) }\n", "qqqqqq"),
+    ];
+    expect![[r#"
+        Import `Role` from "./api" true "CN2004"
+        import { Role } from "./api"
+
+        fn f(): Role { return .Admin }
+        ---
+        Import `makeUser` from "./api" false "CN2003"
+        import { makeUser } from "./api"
+
+        fn f() { print(makeUser()) }
+        Import `makeUser` from "./other" false "CN2003"
+        import { makeUser } from "./other"
+
+        fn f() { print(makeUser()) }
+        ---
+        Import `json` from "std:json" true "CN2003"
+        import * as json from "std:json"
+
+        fn f(text: string) { print(json.parse(text)) }
+        ---
+        Change to `total` true "CN2003"
+        fn total(): int { return 1 }
+        fn f() { print(total()) }
+        ---
+        Change to `name` true "CN2007"
+        import { makeUser } from "./api"
+        fn f() { print(makeUser().name) }
+        ---
+    "#]]
+    .assert_eq(&record.join("---\n"));
+}
+
+#[test]
+fn type_definition_goes_to_the_types_of_a_name() {
+    let main = "import { makeUser, Role, User } from \"./api\"\nconst first = makeUser()\nfn f(role: Role?, users: Map<string, User>, count: int) {\n  const user = first\n  print(user.name)\n  print(user.friends)\n  print(users)\n  print(role)\n  print(count)\n}\n";
+    let mut scene = Scene::new(&[
+        ("canoa.json", PROJECT),
+        ("src/api.cn", API),
+        ("src/main.cn", main),
+    ]);
+    scene.open("src/main.cn");
+    let mut record = String::new();
+    for name in [
+        "makeUser",
+        "const user",
+        "user.name",
+        "user.friends",
+        "print(users",
+        "print(role",
+        "print(count",
+        "role: Role",
+    ] {
+        let answer = scene.request(
+            "textDocument/typeDefinition",
+            scene.after("src/main.cn", name),
+        );
+        assert!(answer["error"].is_null(), "{answer}");
+        let places = answer["result"].as_array().into_iter().flatten();
+        let places: Vec<_> = places
+            .map(|place| format!("{} {}", place["uri"], cut(API, &place["range"])))
+            .collect();
+        record += &format!("{name}: {places:?}\n");
+    }
+    expect![[r#"
+        makeUser: ["\"src/api.cn\" User"]
+        const user: ["\"src/api.cn\" User"]
+        user.name: []
+        user.friends: ["\"src/api.cn\" User"]
+        print(users: ["\"src/api.cn\" User"]
+        print(role: ["\"src/api.cn\" Role"]
+        print(count: []
+        role: Role: ["\"src/api.cn\" Role"]
+    "#]]
+    .assert_eq(&record);
+}
+
+#[test]
+fn folds_and_selections_follow_the_syntax() {
+    let text = "import { a } from \"./a\"\nimport { b } from \"./b\"\n\n// one\n// two\n\n/** Doc\n * text. */\nfn f(\n  x: int,\n): int {\n  // #region Work\n  const list = [\n    1,\n  ]\n  // #endregion\n  if (x > 1) { return 1 }\n  return g({\n    a: 1,\n  })\n}\n\nextern fn h() { ts```\n  code()\n  more()\n``` }\n\nfn broken() {\n  g(\n";
+    let mut scene = Scene::new(&[("canoa.json", PROJECT), ("src/main.cn", text)]);
+    scene.open("src/main.cn");
+    let folds = scene.request("textDocument/foldingRange", scene.doc("src/main.cn"));
+    let folds: Vec<_> = (folds["result"].as_array().unwrap().iter())
+        .map(|fold| {
+            let line = fold["startLine"]
+                .as_u64()
+                .unwrap_or_else(|| panic!("{fold}"));
+            let line = text.lines().nth(line as usize).unwrap();
+            format!(
+                "{}..{} {} {line}\n",
+                fold["startLine"], fold["endLine"], fold["kind"]
+            )
+        })
+        .collect();
+    expect![[r#"
+        0..1 "imports" import { a } from "./a"
+        3..4 "comment" // one
+        6..7 "comment" /** Doc
+        8..9 null fn f(
+        10..19 null ): int {
+        11..15 "region"   // #region Work
+        12..13 null   const list = [
+        17..18 null   return g({
+        22..24 null extern fn h() { ts```
+    "#]]
+    .assert_eq(&folds.concat());
+    let mut params = scene.doc("src/main.cn");
+    params["positions"] =
+        json!([scene.after("src/main.cn", "if (x")["position"], {"line":2,"character":0}]);
+    let answer = scene.request("textDocument/selectionRange", params);
+    let mut record = String::new();
+    for selection in answer["result"].as_array().unwrap() {
+        let mut selection = selection;
+        while !selection.is_null() {
+            record += &format!("{:?}\n", cut(text, &selection["range"]));
+            selection = &selection["parent"];
+        }
+    }
+    expect![[r#"
+        "x"
+        "x > 1"
+        "if (x > 1) { return 1 }"
+        "{\n  // #region Work\n  const list = [\n    1,\n  ]\n  // #endregion\n  if (x > 1) { return 1 }\n  return g({\n    a: 1,\n  })\n}"
+        "fn f(\n  x: int,\n): int {\n  // #region Work\n  const list = [\n    1,\n  ]\n  // #endregion\n  if (x > 1) { return 1 }\n  return g({\n    a: 1,\n  })\n}"
+        "import { a } from \"./a\"\nimport { b } from \"./b\"\n\n// one\n// two\n\n/** Doc\n * text. */\nfn f(\n  x: int,\n): int {\n  // #region Work\n  const list = [\n    1,\n  ]\n  // #endregion\n  if (x > 1) { return 1 }\n  return g({\n    a: 1,\n  })\n}\n\nextern fn h() { ts```\n  code()\n  more()\n``` }\n\nfn broken() {\n  g(\n"
+        "import { a } from \"./a\"\nimport { b } from \"./b\"\n\n// one\n// two\n\n/** Doc\n * text. */\nfn f(\n  x: int,\n): int {\n  // #region Work\n  const list = [\n    1,\n  ]\n  // #endregion\n  if (x > 1) { return 1 }\n  return g({\n    a: 1,\n  })\n}\n\nextern fn h() { ts```\n  code()\n  more()\n``` }\n\nfn broken() {\n  g(\n"
+    "#]].assert_eq(&record);
+}
+
+#[test]
+fn workspace_symbols_match_the_letters_of_the_query() {
+    let mut scene = Scene::new(&[
+        ("canoa.json", PROJECT),
+        ("src/api.cn", API),
+        (
+            "src/main.cn",
+            "import { User } from \"./api\"\nimpl Box { fn user(self): int { return 1 } }\ntype Box = { size: int }\ntest \"a user\" {}\n",
+        ),
+    ]);
+    let mut record = String::new();
+    for query in ["user", "gst", "zzz"] {
+        let answer = scene.request("workspace/symbol", json!({"query":query}));
+        record += &format!("{query}\n");
+        for symbol in answer["result"].as_array().unwrap() {
+            let uri = symbol["location"]["uri"].as_str().unwrap();
+            let name = cut(&scene.texts[uri], &symbol["location"]["range"]);
+            record += &format!(
+                "  {} {} in {}: {uri} {name}\n",
+                symbol["name"], symbol["kind"], symbol["containerName"]
+            );
+        }
+    }
+    expect![[r#"
+        user
+          "User" 23 in "src/api": src/api.cn User
+          "user" 6 in "impl Box": src/main.cn user
+          "makeUser" 12 in "src/api": src/api.cn makeUser
+          "test \"a user\"" 12 in "src/main": src/main.cn "a user"
+        gst
+          "Guest" 22 in "Role": src/api.cn Guest
+        zzz
+    "#]]
+    .assert_eq(&record);
+}
+
+/// The kind, the file and the codes of each report.
+fn reports(scene: &mut Scene, previous: &mut Value) -> String {
+    let answer = scene.request(
+        "workspace/diagnostic",
+        json!({"previousResultIds":previous}),
+    );
+    let mut record = String::new();
+    *previous = json!([]);
+    for item in answer["result"]["items"].as_array().unwrap() {
+        let codes = item["items"].as_array().into_iter().flatten();
+        let codes: Vec<_> = codes.map(|item| item["code"].as_str().unwrap()).collect();
+        record += &format!("{} {} {codes:?}\n", item["kind"], item["uri"]);
+        if !item["resultId"].is_null() {
+            let uri = scene.uri(item["uri"].as_str().unwrap());
+            previous
+                .as_array_mut()
+                .unwrap()
+                .push(json!({"uri":uri,"value":item["resultId"]}));
+        }
+    }
+    record + "---\n"
+}
+
+#[test]
+fn workspace_diagnostics_cover_the_files_that_are_not_open() {
+    let mut scene = Scene::new(&[
+        ("canoa.json", PROJECT),
+        ("src/api.cn", API),
+        (
+            "src/uses.cn",
+            "import { makeUser } from \"./api\"\nexport fn go(): string { return makeUser().name }\n",
+        ),
+        ("src/bad.cn", "export fn bad(): int { return \"\" }\n"),
+    ]);
+    let mut previous = json!([]);
+    let mut record = reports(&mut scene, &mut previous);
+    record += &reports(&mut scene, &mut previous);
+    scene.open("src/api.cn");
+    scene.change("src/api.cn", &API.replace("name", "title"));
+    record += &reports(&mut scene, &mut previous);
+    scene.change("src/api.cn", API);
+    scene.remove("src/bad.cn");
+    scene.notify("workspace/didChangeWatchedFiles", json!({"changes":[]}));
+    record += &reports(&mut scene, &mut previous);
+    record += &reports(&mut scene, &mut previous);
+    expect![[r#"
+        "full" "src/bad.cn" ["CN2121"]
+        ---
+        "unchanged" "src/bad.cn" []
+        ---
+        "unchanged" "src/bad.cn" []
+        "full" "src/uses.cn" ["CN2007"]
+        ---
+        "full" "src/bad.cn" []
+        "full" "src/uses.cn" []
+        ---
+        "unchanged" "src/bad.cn" []
+        "unchanged" "src/uses.cn" []
+        ---
+    "#]]
+    .assert_eq(&record);
+}
+
+/// The files that a move changes, with their new texts.
+fn moved(scene: &mut Scene, old: &str, new: &str) -> String {
+    let files = json!([{"oldUri":scene.uri(old),"newUri":scene.uri(new)}]);
+    let answer = scene.request("workspace/willRenameFiles", json!({"files":files}));
+    let mut record = format!("{old} -> {new}\n");
+    for (uri, edits) in answer["result"]["changes"].as_object().unwrap() {
+        record += &format!("{uri}:\n{}", edited(&scene.texts[uri], edits));
+    }
+    record + "---\n"
+}
+
+#[test]
+fn a_file_that_moves_keeps_its_imports() {
+    let files = [
+        (
+            "canoa.json",
+            r#"{"name":"app","src":"src","dependencies":{"shared":"shared"},"targets":{"ts":{"platform":"browser"}}}"#,
+        ),
+        (
+            "shared/canoa.json",
+            r#"{"name":"shared","src":"src","targets":{"ts":{"platform":"browser"}}}"#,
+        ),
+        ("shared/src/util.cn", "export fn util() {}\n"),
+        (
+            "src/api/user.cn",
+            "import { log } from \"../log\"\nimport * as json from \"std:json\"\nexport fn user() { log(); print(json.parse(\"1\")) }\n",
+        ),
+        (
+            "src/api/team.cn",
+            "import { user } from \"./user.cn\"\nexport { log } from \"../log\"\nexport fn team() { user() }\n",
+        ),
+        ("src/log.cn", "export fn log() {}\n"),
+        (
+            "src/main.cn",
+            "import { user } from \"./api/user\"\nimport { util } from \"shared/util\"\nexport fn main() { user(); util() }\n",
+        ),
+    ];
+    let mut scene = Scene::new(&files);
+    let mut record = moved(&mut scene, "src/api/user.cn", "src/people.cn");
+    record += &moved(&mut scene, "src/log.cn", "src/tools/print.cn");
+    record += &moved(&mut scene, "src/api", "src/v1/api");
+    record += &moved(&mut scene, "shared/src/util.cn", "shared/src/text/util.cn");
+    record += &moved(&mut scene, "README.md", "NOTES.md");
+    expect![[r#"
+        src/api/user.cn -> src/people.cn
+        src/api/team.cn:
+        import { user } from "../people.cn"
+        export { log } from "../log"
+        export fn team() { user() }
+        src/api/user.cn:
+        import { log } from "./log"
+        import * as json from "std:json"
+        export fn user() { log(); print(json.parse("1")) }
+        src/main.cn:
+        import { user } from "./people"
+        import { util } from "shared/util"
+        export fn main() { user(); util() }
+        ---
+        src/log.cn -> src/tools/print.cn
+        src/api/team.cn:
+        import { user } from "./user.cn"
+        export { log } from "../tools/print"
+        export fn team() { user() }
+        src/api/user.cn:
+        import { log } from "../tools/print"
+        import * as json from "std:json"
+        export fn user() { log(); print(json.parse("1")) }
+        ---
+        src/api -> src/v1/api
+        src/api/team.cn:
+        import { user } from "./user.cn"
+        export { log } from "../../log"
+        export fn team() { user() }
+        src/api/user.cn:
+        import { log } from "../../log"
+        import * as json from "std:json"
+        export fn user() { log(); print(json.parse("1")) }
+        src/main.cn:
+        import { user } from "./v1/api/user"
+        import { util } from "shared/util"
+        export fn main() { user(); util() }
+        ---
+        shared/src/util.cn -> shared/src/text/util.cn
+        src/main.cn:
+        import { user } from "./api/user"
+        import { util } from "shared/text/util"
+        export fn main() { user(); util() }
+        ---
+        README.md -> NOTES.md
+        ---
+    "#]]
+    .assert_eq(&record);
+}
+
+#[test]
+fn the_server_announces_what_it_answers() {
+    let mut scene = Scene::bare(&[("canoa.json", PROJECT)]);
+    let answer = scene.initialize(json!({}));
+    let provided = &answer["result"]["capabilities"];
+    let keys = [
+        "typeDefinitionProvider",
+        "foldingRangeProvider",
+        "selectionRangeProvider",
+        "workspaceSymbolProvider",
+    ];
+    assert!(keys.iter().all(|key| provided[*key] == true));
+    expect![[r#"
+        {
+          "fileOperations": {
+            "willRename": {
+              "filters": [
+                {
+                  "pattern": {
+                    "glob": "**/*.{cn,canoa}",
+                    "matches": "file"
+                  },
+                  "scheme": "file"
+                },
+                {
+                  "pattern": {
+                    "glob": "**",
+                    "matches": "folder"
+                  },
+                  "scheme": "file"
+                }
+              ]
+            }
+          }
+        }"#]]
+    .assert_eq(&json(&provided["workspace"]));
+}
