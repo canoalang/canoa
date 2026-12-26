@@ -7330,7 +7330,23 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         let message = format!("`&&` gives a `bool`. Write `{shown}`.");
         let mut diagnostic = diag("not-bool", span, message);
         let title = format!("Write `{shown}`");
-        (diagnostic.fixes).push(fix(self.file, title, false, vec![(span, write)]));
+        // Each side keeps its text, also a comment beside the operator.
+        let left = if before.len() == (operator.start - span.start) as usize {
+            " ?"
+        } else {
+            "?"
+        };
+        let right = if after.len() == (span.end - operator.end) as usize {
+            " "
+        } else {
+            ""
+        };
+        let end = Span::new(span.end, span.end);
+        let edits = vec![
+            (operator, format!("{left}{right}")),
+            (end, " : null".to_owned()),
+        ];
+        (diagnostic.fixes).push(fix(self.file, title, false, edits));
         self.diagnostics.push(diagnostic);
         error
     }
