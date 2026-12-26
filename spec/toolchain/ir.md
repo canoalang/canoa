@@ -783,7 +783,7 @@ Rules:
 4. `counter` is set on the counter of a range loop by the interval analysis (NUM1; `../language/numbers-and-text.md`, section 3.4).
 5. `changed` is false on a local that no statement assigns or changes after its first value. The printer then writes the immutable form: `const`, `let` in Rust and Swift, `val` in Kotlin (`../language/types-and-checking.md`, warning-free output). A `Let` with no initializer is written with the mutable form on TypeScript, because TypeScript cannot declare a `const` without a value.
 6. `repr` is `View` on a local whose value the ownership pass made a view (`../language/values-and-ownership.md`, section 9.8) and whose value is `m.get(k)`, `m.get(k)!` or `x ?? d` with `x` an alias. Only the Rust printer reads it: the local holds a reference (`../targets/rust.md`, row 192 of section 13), and a reference into module state has the guard of section 7.5, rule 6, there. A local that names an entry of a shared local has `Plain`, because Rust holds no borrow of a cell in a name.
-7. `repr` is `Parts` on the root of a view, and `Copied` on a view or on the variable of a loop, by CD-ownership-49 (`../language/values-and-ownership.md`, section 9.8). Only the Rust printer reads them. The dump prints them as `parts` and `copied`.
+7. `repr` is `Parts` on the root of a view, and `Copied` on a view, on a name of a `match` arm or on the variable of a loop, by CD-ownership-49 (`../language/values-and-ownership.md`, section 9.8). Only the Rust printer reads them. The dump prints them as `parts` and `copied`.
 
 ### 4.7 Statements
 

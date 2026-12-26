@@ -1,0 +1,9 @@
+main.cn:41:19  copy  changes-while-viewed  a list of int  xs  [rust]
+main.cn:43:17  copy  changes-while-viewed  a list of string  tags.words  [rust]
+main.cn:50:18  copy  changes-while-viewed  one Tags  tags  [rust]
+main.cn:53:23  copy  changes-while-viewed  a list of int  xs  [rust]
+main.cn:64:30  copy  changes-while-viewed  one Tags  line.next!.next!.byName.get("k")!  [rust]
+main.cn:65:17  copy  changes-while-viewed  one Tags?  line.next!.next!.byName.get("k")  [rust]
+main.cn:68:21  copy  changes-while-viewed  a map of string to Tags  line.next!.next!.byName  [rust]
+main.cn:69:22  copy  changes-while-viewed  a map of string to Tags  line.next!.next!.byName  [rust]
+8 copies: changes-while-viewed 8

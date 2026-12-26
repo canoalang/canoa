@@ -1,0 +1,81 @@
+// A name can start at another name, at the subject of a match or at an entry of a map. The part that it names still
+// lives apart from a part of the same variable that changes. Behind a box the part is one copy, on Rust only.
+type Tags = { count: int, words: string[] }
+enum Kind { Pair(n: int, xs: int[], tags: Tags), Nothing }
+type Line = { sum: int, xs: int[], tags: Tags, kind: Kind, byName: Map<string, Tags>, next: Line? }
+
+fn line(depth: int): Line {
+  return {
+    sum: 0, xs: [1, 2], tags: { count: 1, words: ["a", "b"] },
+    kind: .Pair(3, [4, 5], { count: 6, words: ["c"] }),
+    byName: Map([["k", { count: 7, words: ["d", "e", "f"] }]]),
+    next: depth > 0 ? line(depth - 1) : null
+  }
+}
+fn add(&sum: int, words: string[], xs: int[]) { sum += words.length * 10 + xs.length }
+
+// The reference of `words` starts at the variable, not at `whole` or `next`.
+fn chain(&line: Line) {
+  const whole = line
+  const words = whole.tags.words
+  for (const word of words) { line.sum += word.count() }
+  const next = line.next!
+  const xs = next.xs
+  for (const x of xs) { line.next!.sum += x }
+}
+// The names of an arm start at a subject that a test has proved.
+fn arms(&line: Line?) {
+  if (line != null) {
+    match (line.kind) {
+      .Pair(n, xs, tags) => {
+        line.sum += n
+        for (const x of xs) { line.sum += x }
+        line.sum += tags.count + tags.words.length
+      },
+      .Nothing => {}
+    }
+  }
+}
+fn boxedChain(&line: Line) {
+  const xs = line.next!.next!.xs
+  for (const x of xs) { line.next!.next!.sum += x }
+  const tags = line.next!.next!.tags
+  const words = tags.words
+  line.next!.next!.sum += 1
+  line.sum += words.length
+}
+fn boxedArms(&line: Line): int {
+  if (line.next == null || line.next.next == null) { return 0 }
+  return match (line.next.next.kind) {
+    .Pair(n, xs, tags) => {
+      let total = n
+      const words = tags.words
+      for (const x of xs) {
+        line.next.next.sum += x
+        total += x + tags.count
+      }
+      return total + words.length
+    },
+    .Nothing => 0
+  }
+}
+fn entries(&line: Line) {
+  add(&line.next!.sum, line.next!.byName.get("k")!.words, line.next!.xs)
+  add(&line.next!.next!.sum, line.next!.next!.byName.get("k")!.words, line.next!.next!.xs)
+  const entry = line.next!.next!.byName.get("k")
+  line.next!.next!.sum += 1
+  if (entry != null) { line.sum += entry.count }
+  for (const key of line.next!.next!.byName.keys()) { line.next!.next!.sum += key.count() }
+  for (const tags of line.next!.next!.byName.values()) { line.next!.next!.sum += tags.count }
+}
+export fn main() {
+  let first = line(2)
+  chain(&first)
+  boxedChain(&first)
+  print(boxedArms(&first))
+  entries(&first)
+  print(first)
+  let other: Line? = line(0)
+  arms(&other)
+  print(other)
+}

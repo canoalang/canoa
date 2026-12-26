@@ -182,6 +182,11 @@ impl Splitter<'_> {
                     init: Some(init),
                 } if self.locals[*local].repr == LocalRepr::Copied => {
                     self.locals[*local].repr = LocalRepr::Plain;
+                    if !matches!(init.kind, ExprKind::Use { .. } | ExprKind::Coalesce(..)) {
+                        // A call gives the reference, as for an entry of a map.
+                        let origin = self.locals[*local].origin;
+                        block.stmts.push(self.named(init, origin, LocalRepr::View));
+                    }
                     copy(init);
                 }
                 StmtKind::ForEach {
@@ -197,28 +202,12 @@ impl Splitter<'_> {
                         },
                         _ => &mut *over,
                     };
-                    let name =
-                        self.temporary(part.ty, self.locals[*local].origin, LocalRepr::Plain);
-                    let read = Expr {
-                        kind: ExprKind::Use {
-                            place: Place {
-                                root: Root::Local(name),
-                                steps: Vec::new(),
-                            },
-                            how: Use::Read,
-                        },
-                        ..part.clone()
-                    };
-                    let mut init = std::mem::replace(part, read);
-                    copy(&mut init);
-                    block.stmts.push(Stmt {
-                        kind: StmtKind::Let {
-                            local: name,
-                            init: Some(init),
-                        },
-                        origin: statement.origin,
-                        split: false,
-                    });
+                    let origin = self.locals[*local].origin;
+                    let mut named = self.named(part, origin, LocalRepr::Plain);
+                    if let StmtKind::Let { init, .. } = &mut named.kind {
+                        init.iter_mut().for_each(copy);
+                    }
+                    block.stmts.push(named);
                 }
                 _ => {}
             }
@@ -227,6 +216,29 @@ impl Splitter<'_> {
             }
             each_block(&mut statement, &mut |block| self.copies(block));
             block.stmts.push(statement);
+        }
+    }
+
+    /// Gives a name to `value`, which then reads the name.
+    fn named(&mut self, value: &mut Expr, origin: Origin, repr: LocalRepr) -> Stmt {
+        let local = self.temporary(value.ty, origin, repr);
+        let read = Expr {
+            kind: ExprKind::Use {
+                place: Place {
+                    root: Root::Local(local),
+                    steps: Vec::new(),
+                },
+                how: Use::Read,
+            },
+            ..*value
+        };
+        Stmt {
+            kind: StmtKind::Let {
+                local,
+                init: Some(std::mem::replace(value, read)),
+            },
+            origin: value.origin,
+            split: false,
         }
     }
 

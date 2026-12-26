@@ -882,9 +882,11 @@ impl<'a> Graph<'a> {
 
     /// The names of a place that hold a reference in Rust, each with the place, and with the places of the same variable
     /// that change while the name lives. None of them overlaps the place, or the name is not valid.
-    pub fn names(&self) -> impl Iterator<Item = (LocalId, &Path, Vec<(NodeId, Path)>)> {
+    pub fn names(&self) -> impl Iterator<Item = (LocalId, Path, Vec<(NodeId, Path)>)> {
         self.views.iter().filter_map(|(local, path)| {
-            let walk = (self.entries.iter()).find(|(entry, _)| entry == path);
+            // A name of a pattern starts at the subject, which can be a name itself.
+            let path = self.resolve(path);
+            let walk = (self.entries.iter()).find(|(entry, _)| *entry == path);
             // The local with the list holds the reference, not the variable of the loop over it.
             if walk.is_none() && self.elements.contains(local) {
                 return None;
@@ -908,7 +910,7 @@ impl<'a> Graph<'a> {
                     (node.changes.iter().chain(node.assigns)).map(move |path| (at, path))
                 })
                 .map(|(at, change)| (at, self.resolve(change)))
-                .filter(|(_, change)| change.root == path.root && !change.overlaps(path))
+                .filter(|(_, change)| change.root == path.root && !change.overlaps(&path))
                 .collect();
             Some((*local, path, beside))
         })

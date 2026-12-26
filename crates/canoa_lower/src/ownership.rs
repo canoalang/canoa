@@ -197,6 +197,10 @@ struct Plan {
     beside: FxHashMap<LocalId, Vec<Path>>,
     /// The place of each name that is a reference in Rust.
     names: FxHashMap<LocalId, Path>,
+    /// The place that the reference of a name borrows, when it starts at another name and so is more than its own place.
+    holds: FxHashMap<LocalId, Path>,
+    /// The variable of each such name, also when its place has an index.
+    starts: FxHashMap<LocalId, LocalId>,
     /// The names for which Rust copies the part ([`LocalRepr::Copied`]): the variable, whether a loop runs the copy, and
     /// the reason.
     boxed: FxHashMap<LocalId, (LocalId, bool, CopyNote)>,
@@ -319,11 +323,18 @@ impl<'a> Pass<'a> {
                 graph.loops.get(&local),
             ) {
                 (true, Some(over)) => over.variable,
-                (true, None) => continue,
+                // The place of the forwarded one can start at a name, which lives as long.
+                (true, None) => match self.forwarded.get(&local) {
+                    Some(&Root::Local(name)) if name != root => name,
+                    _ => continue,
+                },
                 (false, _) => local,
             };
-            if holder == local && !path.has_index() {
-                self.plan.names.insert(local, self.present(path.clone()));
+            if holder == local {
+                self.plan.starts.insert(local, root);
+                if !path.has_index() {
+                    self.plan.names.insert(local, self.present(path.clone()));
+                }
             }
             if beside.is_empty()
                 || matches!(
@@ -1609,6 +1620,13 @@ impl Apply<'_> {
             if let Some(beside) = self.plan.beside.get(local) {
                 self.direct(value, beside);
             }
+            if let ExprKind::Use { place, .. } = &value.kind
+                && let Root::Local(name) = place.root
+                && let Some(held) = self.held(name)
+            {
+                let held = held.clone();
+                self.plan.holds.insert(*local, held);
+            }
             self.boxed(*local, value);
         }
         match &mut statement.kind {
@@ -1624,7 +1642,9 @@ impl Apply<'_> {
                 if let Some(listing) = self.plan.walks.get_mut(local) {
                     *listing = Some(init.clone());
                 }
-                if self.plan.borrowed.contains(local) {
+                if self.plan.borrowed.contains(local)
+                    && self.locals[*local].repr != LocalRepr::Copied
+                {
                     self.locals[*local].repr = LocalRepr::View;
                 }
             }
@@ -1645,6 +1665,7 @@ impl Apply<'_> {
                         && let LoopBinding::One(variable) = binding
                     {
                         self.locals[*variable].repr = LocalRepr::Copied;
+                        self.locals[held].repr = LocalRepr::Plain;
                     }
                     *over = listing.take().expect("a loop comes after its listing");
                 }
@@ -1666,6 +1687,7 @@ impl Apply<'_> {
                 *consumed = self.plan.consumed.contains(&std::ptr::from_ref(subject));
                 for arm in arms {
                     self.pattern(&mut arm.pattern);
+                    self.boxed_names(subject, &arm.pattern);
                     if let Some(guard) = &mut arm.guard {
                         self.value(guard);
                     }
@@ -1686,23 +1708,66 @@ impl Apply<'_> {
         }
     }
 
-    /// Marks the name whose part Rust copies, when its reference would start at the variable itself.
+    /// Whether a reference to `place` starts at `root`, itself or through a name that Rust does not copy.
+    fn starts_at(&self, place: &Place, root: LocalId) -> bool {
+        matches!(place.root, Root::Local(local) if local == root
+            || self.plan.starts.get(&local) == Some(&root)
+                && self.locals[local].repr != LocalRepr::Copied)
+    }
+
+    /// Marks the name whose part Rust copies, when its reference would start at the variable.
     fn boxed(&mut self, local: LocalId, value: &Expr) {
-        let Some((root, in_loop, note)) = self.plan.boxed.get(&local) else {
+        if self.plan.boxed.is_empty() {
+            return;
+        }
+        let copied = self.plan.boxed.get(&local).map(|(root, ..)| *root);
+        let Some(root) = copied.or_else(|| self.plan.starts.get(&local).copied()) else {
             return;
         };
         let mut source = None;
         canoa_ir::walk::each_part(value, &mut |part| {
-            if matches!(&part.kind, ExprKind::Use { place, .. } if place.root == Root::Local(*root))
-            {
+            if matches!(&part.kind, ExprKind::Use { place, .. } if self.starts_at(place, root)) {
                 source = source.or(Some(part));
             }
         });
-        if let Some(source) = source {
+        match source {
+            Some(source) if copied.is_some() => {
+                // A loop copies the map or the list, not the listing that it walks.
+                let whole =
+                    self.locals[local].ty == value.ty && !self.plan.walks.contains_key(&local);
+                let part = if whole { value } else { source };
+                self.copied_part(local, part.origin, part.ty);
+            }
+            Some(_) => {}
+            // It starts at a copy, which borrows nothing of the variable.
+            None => {
+                self.plan.starts.remove(&local);
+            }
+        }
+    }
+
+    /// The same for the names that an arm gives to parts of the subject.
+    fn boxed_names(&mut self, subject: &Expr, pattern: &Pattern) {
+        let ExprKind::Use { place, .. } = &subject.kind else {
+            return;
+        };
+        let mut names = Vec::new();
+        bindings(pattern, &mut Vec::new(), &mut names);
+        for (local, _) in names {
+            if (self.plan.boxed.get(&local)).is_some_and(|(root, ..)| self.starts_at(place, *root))
+            {
+                let Local { origin, ty, .. } = self.locals[local];
+                self.copied_part(local, origin, ty);
+            }
+        }
+    }
+
+    fn copied_part(&mut self, local: LocalId, origin: Origin, ty: TypeId) {
+        if let Some((_, in_loop, note)) = self.plan.boxed.get(&local) {
             self.locals[local].repr = LocalRepr::Copied;
             self.copies.push(CopySite {
-                origin: source.origin,
-                ty: source.ty,
+                origin,
+                ty,
                 reason: CopyReason::ChangesWhileViewed,
                 in_loop: *in_loop,
                 targets: TargetSet(1 << canoa_base::Target::Rust.index()),
@@ -1713,13 +1778,19 @@ impl Apply<'_> {
         }
     }
 
+    /// The place that the reference of `name` borrows.
+    fn held(&self, name: LocalId) -> Option<&Path> {
+        (self.plan.holds.get(&name)).or_else(|| self.plan.names.get(&name))
+    }
+
     /// Names each place in `value` from its variable where a name on the way to it holds a part that changes: the
     /// reference that Rust makes from a name holds all of that name.
     fn direct(&self, value: &mut Expr, beside: &[Path]) {
         if let ExprKind::Use { place, .. } = &mut value.kind
             && let Root::Local(name) = place.root
             && let Some(path) = self.plan.names.get(&name)
-            && beside.iter().any(|change| change.within(path))
+            && let Some(held) = self.held(name)
+            && beside.iter().any(|change| change.within(held))
             && let Some(steps) = path.steps()
         {
             place.root = path.root;
@@ -1788,6 +1859,7 @@ impl Apply<'_> {
                 *consumed = self.plan.consumed.contains(&std::ptr::from_ref(&**subject));
                 for arm in arms {
                     self.pattern(&mut arm.pattern);
+                    self.boxed_names(subject, &arm.pattern);
                     if let ArmValue::Leave(body) = &mut arm.value {
                         self.block(body);
                     }

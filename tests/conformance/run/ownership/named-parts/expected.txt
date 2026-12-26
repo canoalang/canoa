@@ -1,0 +1,3 @@
+25
+{ sum: 11, xs: [1, 2], tags: { count: 1, words: ["a", "b"] }, kind: Pair(3, [4, 5], { count: 6, words: ["c"] }), byName: Map { "k": { count: 7, words: ["d", "e", "f"] } }, next: { sum: 35, xs: [1, 2], tags: { count: 1, words: ["a", "b"] }, kind: Pair(3, [4, 5], { count: 6, words: ["c"] }), byName: Map { "k": { count: 7, words: ["d", "e", "f"] } }, next: { sum: 54, xs: [1, 2], tags: { count: 1, words: ["a", "b"] }, kind: Pair(3, [4, 5], { count: 6, words: ["c"] }), byName: Map { "k": { count: 7, words: ["d", "e", "f"] } }, next: null } } }
+{ sum: 19, xs: [1, 2], tags: { count: 1, words: ["a", "b"] }, kind: Pair(3, [4, 5], { count: 6, words: ["c"] }), byName: Map { "k": { count: 7, words: ["d", "e", "f"] } }, next: null }
