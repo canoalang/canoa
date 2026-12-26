@@ -514,7 +514,7 @@ impl BodyCheck<'_, '_> {
                 self.typing.first_pass = in_first_pass;
                 contexts.insert(value, Some(context));
                 let span = self.spans.exprs[value];
-                let lambda = self.own_lambda_type(value);
+                let lambda = self.out.uncoerced[value];
                 if let TypeData::Fn {
                     params: own,
                     result: found,
@@ -573,7 +573,7 @@ impl BodyCheck<'_, '_> {
         failed
     }
 
-    pub(super) fn generic_context_form(&self, expression: ExprId) -> bool {
+    pub(super) fn generic_context_form(&mut self, expression: ExprId) -> bool {
         if self.empty_array(expression)
             || self.empty_collection(expression)
             || self.needs_variant_context(expression)
@@ -584,15 +584,30 @@ impl BodyCheck<'_, '_> {
         {
             return true;
         }
-        if let Expr::Call {
+        let Expr::Call {
             callee,
             ref args,
             ref type_args,
             ..
         } = self.body.exprs[expression]
-            && args.is_empty()
-            && type_args.is_empty()
-            && let Some(Res::Def(def)) = self.out.res[callee]
+        else {
+            return false;
+        };
+        if !args.is_empty() || !type_args.is_empty() {
+            return false;
+        }
+        match self.body.exprs[callee] {
+            // The callee `f()` of `f()()` resolves to `f`, which is not what the outer call calls.
+            Expr::Call { .. } => return false,
+            // Only the type of the receiver names a method.
+            Expr::Member { .. } if self.out.res[callee].is_none() => {
+                let outer = self.callee.replace(callee);
+                self.value(callee, None);
+                self.callee = outer;
+            }
+            _ => {}
+        }
+        if let Some(Res::Def(def)) = self.out.res[callee]
             && let DefKind::Fn { type_params, .. } = &self.sigs.defs[&def].kind
             && type_params.len() > self.receiver_arguments(callee).len()
         {
@@ -1092,11 +1107,28 @@ impl BodyCheck<'_, '_> {
                 *slot = Some(arg);
             }
         }
+        if self.typing.contexts[call.index()].partial_result.is_some()
+            && let Ty::Named(def, result) = &declared_result
+            && self.sigs.prelude_result == Some(*def)
+            && let [success, error] = &result[..]
+        {
+            let mut own = |ty: &Ty| match *ty {
+                Ty::Param(slot) => bindings[slot as usize],
+                _ => {
+                    let error = self.table.put(TypeData::Error);
+                    let bindings: Vec<_> = bindings.iter().map(|ty| ty.unwrap_or(error)).collect();
+                    let ty = self.table.ty(ty);
+                    Some(self.substitute_type(ty, &bindings))
+                }
+            };
+            let own = (own(success), own(error));
+            self.partial_own.insert(call, own);
+        }
         if let Some(slot) = conversion_error_slot
             && !explicit
             && let Some(partial) = self.typing.contexts[call.index()].partial_result
         {
-            let common = self.partial_error.get(&partial.group).copied();
+            let common = self.partial_types(partial.group).1;
             if bindings[slot].is_none() {
                 bindings[slot] = Some(common.unwrap_or(partial.error));
             } else if matches!(self.out.res[callee], Some(Res::Variant(_, 1)))
@@ -1112,12 +1144,19 @@ impl BodyCheck<'_, '_> {
             && let Some(Ty::Param(slot)) = result_args.first()
         {
             let slot = *slot as usize;
-            let common = self.partial_success.get(&partial.group).copied();
+            let common = self.partial_types(partial.group).0;
             if !explicit
                 && matches!(self.out.res[callee], Some(Res::Variant(owner, 1)) if self.sigs.prelude_result == Some(owner))
                 && bindings[slot].is_none()
             {
                 bindings[slot] = Some(common.unwrap_or_else(|| self.table.put(TypeData::Never)));
+            } else if !explicit
+                && matches!(self.out.res[callee], Some(Res::Variant(owner, 0)) if self.sigs.prelude_result == Some(owner))
+                && bindings[slot].is_none()
+                && !args.is_empty()
+            {
+                // `.Ok(null)` and `.Ok([])` have only the type of the other values.
+                bindings[slot] = common;
             } else if !explicit
                 && let (Some(found), Some(common)) = (bindings[slot], common)
                 && self.table.fits(found, common)
@@ -1327,28 +1366,11 @@ impl BodyCheck<'_, '_> {
                 } else if let Some(&context) = first_contexts.get(&value) {
                     // The same rule as for a record: a part of the type that nothing gave has its own diagnostic.
                     let kept = inner.filter(|&ty| self.holds_error(ty));
-                    let own = self.own_lambda_type(value);
                     if in_first_pass {
                         self.typing.left_out += 1;
                     } else if context == inner || kept.is_some() {
                         self.value(value, context);
-                    } else if let Some(want) = inner
-                        && !self.typing.expects[value.index()]
-                        && self.typing.replay.is_some()
-                        && self.typing.queued[value.index()]
-                    {
-                        // The lambda gets its own type again first, and then the call runs again.
-                        self.out.exprs[value] = want;
-                    } else if let Some(want) = inner
-                        && !self.typing.expects[value.index()]
-                        && (own == want || self.gives_optional(own, want))
-                    {
-                        // The results of the lambdas gave the type. A later narrowing of a variable can still change it,
-                        // so the lambda keeps its own type, and only its values take the wanted one.
-                        self.value(value, context);
-                        self.widen_lambda(value, want);
                     } else {
-                        self.typing.expects[value.index()] = true;
                         continue;
                     }
                     checked_arguments.insert(value, kept.unwrap_or(self.out.exprs[value]));

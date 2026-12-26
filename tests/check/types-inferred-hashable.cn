@@ -1,0 +1,23 @@
+// The key type of a `Map` or a `Set` that a generic call finds in its argument has the check of a written one.
+fn mk<T>(a: () => T): T { return a() }
+fn both<T>(a: () => T, b: () => T): T[] { return [a(), b()] }
+fn un<T>(r: { v: T }): T { return r.v }
+
+export fn refused(c: float, n: float?): int {
+  const a = mk(() => Set([c])) //~ constraint-not-met
+  const b = mk(() => { return Set([c]) }) //~ constraint-not-met
+  const d = mk(() => Map([[c, 1]])) //~ constraint-not-met
+  const e = un({ v: Set([c]) }) //~ constraint-not-met
+  const f = un({ v: mk(() => Map([[c, 1]])) }) //~ constraint-not-met
+  if (n == null) { return 0 }
+  const g = both(() => Set([n]), () => Set([n]))[0] //~ constraint-not-met constraint-not-met
+  return a.size + b.size + d.size + e.size + f.size + g.size
+}
+
+export fn taken(c: int, n: string?): int {
+  if (n == null) { return 0 }
+  const a = mk(() => Set([c]))
+  const b = both(() => Map([[n, c]]), () => Map([["b", 1]]))
+  const d = un({ v: mk(() => { return Set([n]) }) })
+  return a.size + b[0].size + d.size
+}

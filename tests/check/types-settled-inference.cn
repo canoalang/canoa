@@ -1,0 +1,34 @@
+// A type argument comes from the settled types: a value that can be `null` again keeps its optional type, in any order.
+type R<T> = { v: T, w: T[] }
+
+fn both<T>(a: () => T, b: () => T): T[] { return [a(), b()] }
+fn un<T>(r: R<T>): T { return r.v }
+fn ok<T>(x: T): Result<T, string> { return .Ok(x) }
+fn use<T>(x: T, f: (x: T) => T): T { return f(x) }
+
+export fn kept(h: float?): float {
+  if (h == null) { return 0.0 }
+  const k: float = h
+  return both(() => 1, () => k)[0] + both(() => k, () => 1)[0] + both(() => 1, () => h)[1] + both(() => h, () => 1)[1] + un({ v: h, w: [h] })
+}
+
+export fn lost(first: float?): Result<float, string> {
+  let h = first
+  if (h == null) { return .Ok(0.0) }
+  let sum = 0.0
+  for (const i of 0..<3) {
+    const k = h
+    const a = both(() => 1, () => k)
+    sum += a[1] + 1.0 //~ optional-operand
+    const b = both(() => k, () => 1)
+    sum += b[1] + 1.0 //~ optional-operand
+    const c = un({ v: k, w: [k] })
+    sum += c + 1.0 //~ optional-operand
+    const d = use(k, (x) => { const y = both(() => x, () => 1); return y[0] })
+    sum += d + 1.0 //~ optional-operand
+    const e = try (sum > 1.0 ? .Ok(k) : ok(k))
+    sum += e + 1.0 //~ optional-operand
+    h = first
+  }
+  return .Ok(sum)
+}

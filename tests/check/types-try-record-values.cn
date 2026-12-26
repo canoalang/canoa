@@ -1,0 +1,16 @@
+// The values below a `try` keep one type: a record literal takes it, and another type stays an error in both orders.
+export type Row = { v: int, w: float[] }
+fn ok<T>(x: T): Result<T, string> { return .Ok(x) }
+fn load<T>(name: string): Result<T, string> { trap(name) }
+
+export fn refused(row: Row, d: int[], f: float, c: bool): Result<int, string> {
+  const a = try (c ? .Ok({ v: 1, w: d }) : .Ok(row)) //~ type-mismatch
+  const b = try (c ? .Ok(row) : .Ok({ v: 1, w: d })) //~ type-mismatch
+  const e = try (c ? .Ok(f) : .Ok(null)) //~ type-mismatch
+  const g = try (c ? .Ok(null) : .Ok(f)) //~ type-mismatch
+  const h = try (c ? .Ok({ v: 1, w: [] }) : .Err("no")) //~ empty-array-no-type
+  _ = try ok(null) //~ cannot-infer
+  // The result of a named function does not take the type of the other value.
+  const j = try (c ? load("a") : .Ok(1)) //~ cannot-infer
+  return .Ok(a.v + b.v + h.v + j + (e == g ? 1 : 0))
+}

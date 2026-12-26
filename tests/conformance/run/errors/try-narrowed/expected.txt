@@ -1,0 +1,3 @@
+Ok(9)
+Err("stop")
+Err("no value")

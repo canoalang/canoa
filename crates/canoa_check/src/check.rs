@@ -1427,6 +1427,22 @@ struct PartialResult {
     error: TypeId,
     group: ExprId,
 }
+/// The values of an operand of `try`, in the order of their ranks.
+#[derive(Default)]
+struct Partials {
+    values: Vec<PartialPart>,
+    /// The join of the success types, and of the error types.
+    types: (Option<TypeId>, Option<TypeId>),
+}
+/// One value of an operand of `try`, with the types that it has of its own.
+#[derive(PartialEq)]
+struct PartialPart {
+    /// 0 without a record literal, which can take the type of another value (see `partial_rank`).
+    rank: u8,
+    value: ExprId,
+    success: Option<TypeId>,
+    error: Option<TypeId>,
+}
 #[derive(Clone, Copy, Default, PartialEq)]
 struct TypingContext {
     expected: Option<TypeId>,
@@ -1484,11 +1500,14 @@ struct Walked {
     uncoerced: TypeId,
     /// A call in the expression left out its last pass (see [`Typing::first_pass`]).
     partial: bool,
+    /// The number of replays before the walk. A later replay can change a part, so only its own walks keep the result.
+    replays: usize,
 }
+type Loops = Vec<Option<(Symbol, StmtId)>>;
 struct Typing {
     contexts: Vec<TypingContext>,
     /// The labels around each exit and each loop with a label; its replay needs them.
-    loops: FxHashMap<usize, Vec<Option<(Symbol, StmtId)>>>,
+    loops: FxHashMap<usize, Loops>,
     /// The first local of the scope with the name of the key; the replay of its statement needs it.
     duplicates: FxHashMap<LocalId, LocalId>,
     unreachable: FxHashMap<usize, Span>,
@@ -1503,10 +1522,16 @@ struct Typing {
     walked: Vec<Option<Walked>>,
     /// The type that each expression gave its parent, before the parent wrote the type of a join into it.
     results: Vec<Option<TypeId>>,
-    /// The lambda arguments that a generic call types against the type of the parameter. They keep that context.
-    expects: Vec<bool>,
-    /// The own type of each lambda argument that has the type of the parameter now.
-    widened: FxHashMap<ExprId, TypeId>,
+    /// The expressions that got a second expected type, with their parts, and the statements in them that can read a
+    /// parameter with a second type. The parent can need the type for the first one, and the second one can hide that
+    /// the type of a part changed, so each of them passes the change on.
+    retyped: Vec<bool>,
+    /// The walk goes through an expression that got a second expected type.
+    retyping: bool,
+    /// A local of the lambda around the walk got a second type.
+    retyped_local: bool,
+    /// The nodes with a part that changed after their last replay.
+    below: Vec<bool>,
     /// The expressions whose walk is not at its end.
     walking: Vec<bool>,
     typed_locals: Vec<bool>,
@@ -1515,12 +1540,19 @@ struct Typing {
     first_pass: bool,
     /// Counts the last passes that are left out.
     left_out: usize,
-    pending: std::collections::VecDeque<usize>,
+    /// The nodes that wait for a replay, each with its rank.
+    pending: std::collections::BinaryHeap<std::cmp::Reverse<(usize, usize)>>,
     queued: Vec<bool>,
+    /// The place of each node in the first walk. The parts of a node come before it, so its replay reads only types that
+    /// wait for nothing.
+    ranks: Vec<usize>,
     /// How often the type of each node changed (see [`Typing::changed`]).
     changes: Vec<u8>,
     leaves: Vec<bool>,
     replay: Option<usize>,
+    replays: usize,
+    /// A replay walks a part of its node again, because the part gets another expected type.
+    again: bool,
     order: Vec<usize>,
     seen: Vec<bool>,
     #[cfg(test)]
@@ -1559,17 +1591,22 @@ impl Typing {
             exits,
             walked: vec![None; body.exprs.len()],
             results: vec![None; body.exprs.len()],
-            expects: vec![false; body.exprs.len()],
-            widened: FxHashMap::default(),
+            retyped: vec![false; nodes],
+            retyping: false,
+            retyped_local: false,
+            below: vec![false; nodes],
             walking: vec![false; body.exprs.len()],
             typed_locals: vec![false; body.locals.len()],
             first_pass: false,
             left_out: 0,
-            pending: std::collections::VecDeque::new(),
+            pending: std::collections::BinaryHeap::new(),
             queued: vec![false; nodes],
+            ranks: vec![usize::MAX; nodes],
             changes: vec![0; nodes],
             leaves: vec![false; body.stmts.len()],
             replay: None,
+            replays: 0,
+            again: false,
             order: Vec::new(),
             seen: vec![false; nodes],
             #[cfg(test)]
@@ -1581,6 +1618,7 @@ impl Typing {
     fn finish(&mut self, slot: usize) {
         if !self.seen[slot] {
             self.seen[slot] = true;
+            self.ranks[slot] = self.order.len();
             self.order.push(slot);
         }
     }
@@ -1595,7 +1633,8 @@ impl Typing {
     fn enqueue(&mut self, node: usize) {
         if !self.queued[node] {
             self.queued[node] = true;
-            self.pending.push_back(node);
+            self.pending
+                .push(std::cmp::Reverse((self.ranks[node], node)));
         }
     }
     /// Two parents, or two steps of one call, can give a node with an error a different type each time. The bound
@@ -1606,8 +1645,13 @@ impl Typing {
             return;
         }
         self.changes[node] += 1;
+        self.tell_parents(node);
+    }
+    fn tell_parents(&mut self, node: usize) {
         for index in 0..self.parents[node].len() {
-            self.enqueue(self.parents[node][index]);
+            let parent = self.parents[node][index];
+            self.below[parent] = true;
+            self.enqueue(parent);
         }
     }
     fn read_local(&mut self, local: LocalId, expression: ExprId) {
@@ -1615,6 +1659,13 @@ impl Typing {
         if *slot != Some(local) {
             *slot = Some(local);
             self.local_reads[local.index()].push(expression);
+        }
+    }
+    fn tell_reads(&mut self, local: LocalId) {
+        for index in 0..self.local_reads[local.index()].len() {
+            let read = self.local_reads[local.index()][index].index();
+            self.below[read] = true;
+            self.enqueue(read);
         }
     }
     fn local_changed(&mut self, local: LocalId) {
@@ -1696,16 +1747,17 @@ struct BodyCheck<'a, 'b> {
     out: BodyTypes,
     diagnostics: BodyDiagnostics,
     typing: Typing,
-    partial_success: FxHashMap<ExprId, TypeId>,
-    partial_error: FxHashMap<ExprId, TypeId>,
+    partials: FxHashMap<ExprId, Partials>,
+    /// The success and the error that a generic call finds for a value of such an operand, before it takes the join.
+    partial_own: FxHashMap<ExprId, (Option<TypeId>, Option<TypeId>)>,
     flow: Option<narrow::Flow>,
     control: Option<narrow::Control>,
     unreachable: Vec<Span>,
     scopes: Scopes,
+    /// The calls of `Map` and `Set` whose own key type is not `Hashable`.
+    own_unhashable: canoa_base::FxHashSet<ExprId>,
     /// The uses of a local above the end of its declaration, each with the local.
     early_names: FxHashMap<ExprId, LocalId>,
-    /// The type of the entries of a `Map(...)` whose pairs have two parts of one type.
-    map_pairs: FxHashMap<ExprId, TypeId>,
     declared: Vec<bool>,
     used: Vec<bool>,
     changed: Vec<bool>,
@@ -1741,7 +1793,7 @@ struct BodyCheck<'a, 'b> {
     written_result: bool,
     item: Option<ItemId>,
     /// The label of each loop around the node, with its statement.
-    loops: Vec<Option<(Symbol, StmtId)>>,
+    loops: Loops,
     reads: Vec<(DefId, Span)>,
     writes: Vec<(DefId, Span)>,
     const_reads: Vec<DefId>,
@@ -1829,14 +1881,14 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             out: empty_body(body, error),
             diagnostics: BodyDiagnostics::new(body),
             typing: Typing::new(body),
-            partial_success: FxHashMap::default(),
-            partial_error: FxHashMap::default(),
+            partials: FxHashMap::default(),
+            partial_own: FxHashMap::default(),
             flow: None,
             control: None,
             unreachable: Vec::new(),
             scopes: Scopes::new(),
+            own_unhashable: canoa_base::FxHashSet::default(),
             early_names: FxHashMap::default(),
-            map_pairs: FxHashMap::default(),
             declared: vec![false; n],
             used: vec![false; n],
             changed: vec![false; n],
@@ -1887,13 +1939,14 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
     }
     /// Types the nodes that wait, and each node that this changes.
     fn settle_nodes(&mut self) {
-        while let Some(slot) = self.typing.pending.pop_front() {
+        while let Some(std::cmp::Reverse((_, slot))) = self.typing.pending.pop() {
             self.typing.queued[slot] = false;
             #[cfg(test)]
             {
                 self.typing.visits[slot] += 1;
             }
             let node = TypingNode::from_slot(slot, self.body.exprs.len());
+            let below = std::mem::take(&mut self.typing.below[slot]);
             let context = self.typing.contexts[slot];
             let previous = self.enter_typing(node);
             let suppressed = self.diagnostics.suppressed;
@@ -1904,6 +1957,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             let loops = (self.typing.loops.get(&slot).cloned())
                 .map(|loops| std::mem::replace(&mut self.loops, loops));
             self.typing.replay = Some(slot);
+            self.typing.replays += 1;
             match node {
                 TypingNode::Expr(id) => {
                     let old = (
@@ -1926,6 +1980,8 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                     {
                         self.typing.changed(slot);
                         self.flow_type_changed(id);
+                    } else if below && self.typing.retyped[slot] {
+                        self.typing.tell_parents(slot);
                     }
                 }
                 TypingNode::Stmt(id) => {
@@ -1934,23 +1990,28 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                         self.typing.leaves[id.index()] = leaves;
                         self.typing.changed(slot);
                     }
+                    if below
+                        && self.typing.retyped[slot]
+                        && let Stmt::Bind { pat, .. } | Stmt::For { pat, .. } = self.body.stmts[id]
+                    {
+                        let mut pending = vec![pat];
+                        while let Some(pat) = pending.pop() {
+                            match &self.body.pats[pat] {
+                                Pat::Bind(local) => self.typing.tell_reads(*local),
+                                Pat::Tuple(parts) => pending.extend(parts),
+                                Pat::Record(fields) => {
+                                    pending.extend(fields.iter().map(|(_, part)| part));
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
                 }
             }
-            if context.unreachable_statement {
-                self.diagnostics.suppressed = false;
-                let TypingNode::Stmt(id) = node else {
-                    unreachable!("statement reachability")
-                };
-                let span =
-                    (self.typing.unreachable.get(&slot).copied()).unwrap_or(self.spans.stmts[id]);
-                let mut diagnostic = diag("unreachable-code", span, "This code is never reached.");
-                diagnostic.fixes.push(fix(
-                    self.file,
-                    "Remove unreachable code",
-                    !self.repair_needs(span),
-                    vec![(span, String::new())],
-                ));
-                self.diagnostics.push(diagnostic);
+            if let TypingNode::Stmt(id) = node
+                && context.unreachable_statement
+            {
+                self.unreachable_statement(id);
             }
             self.typing.replay = None;
             self.diagnostics.current = previous;
@@ -1962,6 +2023,19 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 self.loops = loops;
             }
         }
+    }
+    fn unreachable_statement(&mut self, id: StmtId) {
+        let slot = TypingNode::Stmt(id).slot(self.body.exprs.len());
+        self.diagnostics.suppressed = false;
+        let span = (self.typing.unreachable.get(&slot).copied()).unwrap_or(self.spans.stmts[id]);
+        let mut diagnostic = diag("unreachable-code", span, "This code is never reached.");
+        diagnostic.fixes.push(fix(
+            self.file,
+            "Remove unreachable code",
+            !self.repair_needs(span),
+            vec![(span, String::new())],
+        ));
+        self.diagnostics.push(diagnostic);
     }
     fn collect_facts(&mut self) {
         self.reads.clear();
@@ -2106,11 +2180,26 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
     fn expr(&mut self, id: ExprId, expected: Option<TypeId>) -> TypeId {
         let slot = id.index();
         self.typing.depend(self.diagnostics.current, slot);
-        let context = &mut self.typing.contexts[slot];
-        if self.typing.replay.is_some() {
-            if context.expected != expected {
-                context.expected = expected;
-                self.typing.enqueue(slot);
+        if let Some(replay) = self.typing.replay {
+            let left_out = (self.typing.walked[slot])
+                .is_some_and(|walked| walked.partial && walked.replays == self.typing.replays);
+            if self.typing.contexts[slot].expected != expected
+                || left_out && !self.typing.first_pass
+            {
+                // The type for this expected type is not known, and the parent can need it now: a generic call infers
+                // from it, and then checks the same argument against another type.
+                self.typing.replay = None;
+                self.typing.again = true;
+                let ty = self.expr(id, expected);
+                self.typing.again = false;
+                self.typing.replay = Some(replay);
+                if !self.typing.contexts[slot].value {
+                    return ty;
+                }
+                let previous = self.diagnostics.current.replace(slot);
+                let ty = self.value_type(id, ty);
+                self.diagnostics.current = previous;
+                return ty;
             }
             // A join writes its result into its parts. A later round joins their own types again: one of them can be
             // narrowed by now.
@@ -2122,13 +2211,20 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 .filter(|&own| !matches!(self.table.values[own], TypeData::Void))
                 .unwrap_or(self.out.exprs[id]);
         }
+        let again = self.typing.again;
+        let context = &mut self.typing.contexts[slot];
         let before = *context;
+        let retyping =
+            self.typing.retyping || before.expected != expected && self.typing.seen[slot];
+        self.typing.retyped[slot] |= retyping;
         context.expected = expected;
         context.callee = self.callee;
         context.assignment = self.assignment;
         // Only the callee itself reads it, not the parts of a callee.
         context.called_for = self.called_for.filter(|_| self.callee == Some(id));
-        context.suppressed = self.diagnostics.suppressed;
+        if !again {
+            context.suppressed = self.diagnostics.suppressed;
+        }
         // A call types an argument again when it knows more. A part of it that gets nothing new keeps its types: without
         // this, each level of nested calls doubles the work.
         if *context == before
@@ -2138,7 +2234,9 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 ty,
                 uncoerced,
                 partial,
+                replays,
             }) = self.typing.walked[slot]
+            && replays == self.typing.replays
             && (!partial || self.typing.first_pass)
             && !matches!(self.table.values[ty], TypeData::Void)
         {
@@ -2148,22 +2246,50 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             self.typing.results[slot] = Some(ty);
             return ty;
         }
-        if matches!(self.body.exprs[id], Expr::Break(_) | Expr::Continue(_)) {
+        if !again && matches!(self.body.exprs[id], Expr::Break(_) | Expr::Continue(_)) {
             self.typing.loops.insert(slot, self.loops.clone());
         }
+        let old = (self.out.exprs[id], self.out.uncoerced[id]);
+        let outer = self.enter_again(slot);
         let previous = self.enter_typing(TypingNode::Expr(id));
         let left_out = self.typing.left_out;
+        let outer_retyping = std::mem::replace(&mut self.typing.retyping, retyping);
         self.typing.walking[slot] = true;
         let ty = self.expr_inner(id, expected);
         self.typing.walking[slot] = false;
+        self.typing.retyping = outer_retyping;
         self.typing.walked[slot] = Some(Walked {
             ty,
             uncoerced: self.out.uncoerced[id],
             partial: self.typing.left_out != left_out,
+            replays: self.typing.replays,
         });
         self.typing.finish(slot);
         self.diagnostics.current = previous;
+        self.leave_again(outer);
+        if again && old != (self.out.exprs[id], self.out.uncoerced[id]) {
+            self.flow_type_changed(id);
+        }
         ty
+    }
+    /// A node of a walk in a replay stands in the loops, and in the unreachable code, of its first walk.
+    fn enter_again(&mut self, slot: usize) -> Option<(bool, Option<Loops>)> {
+        self.typing.again.then(|| {
+            let suppressed = self.typing.contexts[slot].suppressed;
+            let loops = self.typing.loops.get(&slot).cloned();
+            (
+                std::mem::replace(&mut self.diagnostics.suppressed, suppressed),
+                loops.map(|loops| std::mem::replace(&mut self.loops, loops)),
+            )
+        })
+    }
+    fn leave_again(&mut self, outer: Option<(bool, Option<Loops>)>) {
+        if let Some((suppressed, loops)) = outer {
+            self.diagnostics.suppressed = suppressed;
+            if let Some(loops) = loops {
+                self.loops = loops;
+            }
+        }
     }
     fn expr_inner(&mut self, id: ExprId, expected: Option<TypeId>) -> TypeId {
         #[cfg(test)]
@@ -3010,7 +3136,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         if let Some(&local) = self.early_names.get(&id) {
             return self.used_early(name, id, local);
         }
-        let local = if self.typing.replay.is_some() {
+        let local = if self.typing.replay.is_some() || self.typing.again {
             match self.out.res[id] {
                 Some(Res::Local(local)) => Some(local),
                 _ => None,
@@ -5441,12 +5567,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                     let pair = self.table.put(TypeData::Tuple(vec![k, v].into()));
                     self.table.put(TypeData::Array(pair))
                 });
-                // A walk finds the pairs again, because the types in them can be new.
                 let in_first_pass = self.typing.first_pass;
-                let want = want.or_else(|| {
-                    let pairs = self.map_pairs.get(&id).copied();
-                    pairs.filter(|_| self.typing.replay.is_some())
-                });
                 self.typing.first_pass |= want.is_none();
                 let mut got = self.value(expr_id, want);
                 self.typing.first_pass = in_first_pass;
@@ -5457,7 +5578,6 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                     // `[1, 2]` alone is an `int[]`; as an entry it is the pair `[int, int]`.
                     let pair = self.table.put(TypeData::Tuple(Box::new([part, part])));
                     let pairs = self.table.put(TypeData::Array(pair));
-                    self.map_pairs.insert(id, pairs);
                     if in_first_pass {
                         self.typing.left_out += 1;
                         got = pairs;
@@ -5465,7 +5585,6 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                         got = self.value(expr_id, Some(pairs));
                     }
                 } else if want.is_none() && !in_first_pass {
-                    self.map_pairs.remove(&id);
                     got = self.value(expr_id, None);
                 }
                 if k == error && v == error {
@@ -5488,10 +5607,8 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                     "Cannot infer the type arguments of `Map`. Write `Map<K, V>()`.",
                 );
             }
-            if k != error
-                && (expected_kv.is_none() || !resolved_targs.is_empty())
-                && !self.is_hashable(k)
-            {
+            let given = expected_kv.is_some_and(|(k, _)| k != error) && resolved_targs.is_empty();
+            if k != error && self.unhashable(id, k, given) {
                 self.error(
                     "constraint-not-met",
                     span,
@@ -5545,10 +5662,8 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 "Cannot infer the type argument of `Set`. Write `Set<T>()`.",
             );
         }
-        if elem != error
-            && (expected_t.is_none() || !resolved_targs.is_empty())
-            && !self.is_hashable(elem)
-        {
+        let given = expected_t.is_some_and(|ty| ty != error) && resolved_targs.is_empty();
+        if elem != error && self.unhashable(id, elem, given) {
             self.error(
                 "constraint-not-met",
                 span,
@@ -5558,6 +5673,18 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         let result = self.table.put(TypeData::Set(elem));
         let values_ty = self.table.put(TypeData::Array(elem));
         self.constructed(kind, callee, Box::new([values_ty]), result, id)
+    }
+    /// Whether `Map(...)` or `Set(...)` has a key without `Hashable`. A `given` type has its own error where it is written,
+    /// but a generic call also gives back the type that it found in this expression before.
+    fn unhashable(&mut self, id: ExprId, key: TypeId, given: bool) -> bool {
+        if !given {
+            if self.is_hashable(key) {
+                self.own_unhashable.remove(&id);
+            } else {
+                self.own_unhashable.insert(id);
+            }
+        }
+        self.own_unhashable.contains(&id)
     }
     /// `Map(...)` and `Set(...)` with a value that is no array of entries or elements.
     fn not_a_collection_source(&mut self, kind: &str, value: ExprId, got: TypeId) {
@@ -7179,8 +7306,13 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
     }
     fn set_local_type(&mut self, local: LocalId, ty: TypeId) {
         if self.out.locals[local] != ty {
+            self.typing.retyped_local |=
+                self.typing.retyping && self.typing.typed_locals[local.index()];
             self.out.locals[local] = ty;
-            self.typing.local_changed(local);
+            // A walk goes through each read of the local after its declaration.
+            if !self.typing.again {
+                self.typing.local_changed(local);
+            }
             if self.typing.typed_locals[local.index()] && self.typing.replay.is_none() {
                 self.typing.forget_reads(local);
             }
@@ -7310,6 +7442,10 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         }
         let mut leaves = false;
         for &id in stmts {
+            if self.typing.again {
+                leaves |= self.stmt(id);
+                continue;
+            }
             let suppressed = self.diagnostics.suppressed;
             if leaves && !suppressed {
                 self.unreachable.push(self.spans.stmts[id]);
@@ -7559,12 +7695,20 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         if self.typing.replay.is_some() {
             return self.typing.leaves[id.index()];
         }
-        self.typing.contexts[slot].suppressed = self.diagnostics.suppressed;
+        if !self.typing.again {
+            self.typing.contexts[slot].suppressed = self.diagnostics.suppressed;
+        }
+        self.typing.retyped[slot] |= self.typing.retyped_local;
+        let outer = self.enter_again(slot);
         let previous = self.enter_typing(TypingNode::Stmt(id));
         let leaves = self.stmt_inner(id);
+        if self.typing.again && self.typing.contexts[slot].unreachable_statement {
+            self.unreachable_statement(id);
+        }
         self.typing.leaves[id.index()] = leaves;
         self.typing.finish(slot);
         self.diagnostics.current = previous;
+        self.leave_again(outer);
         leaves
     }
     fn stmt_inner(&mut self, id: StmtId) -> bool {
@@ -7859,7 +8003,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 self.label_span(label, statement),
             );
         }
-        if self.typing.replay.is_none() {
+        if self.typing.replay.is_none() && !self.typing.again {
             let slot = TypingNode::Stmt(statement).slot(self.body.exprs.len());
             self.typing.loops.insert(slot, self.loops.clone());
         }
@@ -9174,6 +9318,28 @@ export fn run(flag: bool, value: int?): int {
                 assert!(checker.diagnostics.is_empty());
             },
         );
+    }
+
+    #[test]
+    fn nested_generic_calls_settle_after_a_narrowing_in_linear_work() {
+        let mut counts = Vec::new();
+        for depth in [8, 16, 32] {
+            let calls = (0..depth).fold("k".to_owned(), |inner, _| {
+                format!("both(() => {inner}, () => 1)[0]")
+            });
+            let source = format!(
+                "fn both<T>(a: () => T, b: () => T): T[] {{ return [a(), b()] }}
+                export fn run(h: float?): float {{ if (h == null) {{ return 0.5 }}; const k = h; const r = {calls}; return r + 0.5 }}"
+            );
+            with_body_checker(&source, |checker| {
+                checker.run_narrow();
+                let errors: Vec<_> = checker.diagnostics.iter().collect();
+                assert!(errors.is_empty(), "{errors:?}");
+                assert!(checker.typing.changes.iter().all(|&changes| changes < 8));
+                counts.push(checker.typing.visits.iter().sum::<usize>());
+            });
+        }
+        assert!(counts[2] - counts[1] <= 2 * (counts[1] - counts[0]) + 8);
     }
 
     #[test]

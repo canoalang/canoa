@@ -1,0 +1,13 @@
+main.canoa:7:49  copy  param-stored  one T  self.value
+main.canoa:7:66  copy  param-stored  one T  b
+main.canoa:11:31  copy  param-stored  one T  r.w[0]
+main.canoa:12:33  copy  param-stored  one T  q.r.v
+main.canoa:13:37  copy  param-stored  one T  p[0]
+main.canoa:14:34  copy  param-stored  one T  g[0][0]
+main.canoa:15:66  copy  param-stored  one T  more[1]
+main.canoa:15:76  copy  param-stored  one T  first
+main.canoa:16:45  copy  param-stored  one T?  b
+main.canoa:16:50  copy  param-stored  one T  a
+main.canoa:18:40  copy  param-stored  one T  value
+main.canoa:19:28  copy  param-stored  one T  x
+12 copies: param-stored 12

@@ -1,0 +1,22 @@
+// A generic method without arguments takes its type arguments from the call around it, as a function does (types 6.4).
+export type Box<T> = { value: T }
+impl Box<T> {
+  fn give<U>(self): U? { return null }
+}
+
+fn none<U>(): U? { return null }
+fn id<T>(x: T): T { return x }
+fn pair<T>(a: T, b: T): T[] { return [a, b] }
+
+export fn taken(k: float?, box: Box<int>): float?[] {
+  if (k == null) { return [] }
+  const a: float? = id(none())
+  const b: float? = id(box.give())
+  const c: float?[] = pair(box.give(), k)
+  return [a, b, c[0]]
+}
+
+export fn open(box: Box<int>) {
+  const a = id(none()) //~ cannot-infer
+  const b = id(box.give()) //~ cannot-infer
+}

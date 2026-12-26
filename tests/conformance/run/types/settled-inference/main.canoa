@@ -1,0 +1,78 @@
+// A generic call infers from the types that its arguments have after the narrowing, in any order (types 5.3, 6.4, 8.7).
+type R<T> = { v: T, w: T[] }
+type Q<T> = { r: R<T>, m: Map<string, T> }
+type Box<T> = { value: T }
+impl Box<T> {
+  fn give<U>(self): U? { return null }
+  fn two(self, a: () => T, b: T): T[] { return [self.value, a(), b] }
+}
+
+fn both<T>(a: () => T, b: () => T): T[] { return [a(), b()] }
+fn un<T>(r: R<T>): T { return r.w[0] }
+fn deep<T>(q: Q<T>): T { return q.r.v }
+fn pair<T>(p: [T, T[]]): T { return p[0] }
+fn grid<T>(g: T[][]): T { return g[0][0] }
+fn rest<T>(first: T, ...more: T[]): T { return more.length > 1 ? more[1] : first }
+fn other<T>(a: T, b: T? = null): T { return b ?? a }
+fn use<T>(x: T, f: (x: T) => T): T { return f(x) }
+fn box<T>(value: T): Box<T> { return { value } }
+fn id<T>(x: T): T { return x }
+
+fn numbers(h: float?): float[] {
+  if (h == null) { return [] }
+  const k: float = h
+  const a = both(() => 1, () => k)
+  const b = both(() => k, () => 1)
+  const c = both(() => 1, () => h)
+  const d = both(() => h, () => 1)
+  return [a[0] + 0.5, b[0] + 0.5, c[1] + 0.5, d[1] + 0.5]
+}
+
+fn forms(h: float?): float[] {
+  if (h == null) { return [] }
+  return [
+    un({ v: h, w: [h] }) + 0.5,
+    deep({ r: { v: h, w: [1, h] }, m: Map([["a", h]]) }) + 0.5,
+    pair([h, [h, 2]]) + 0.5,
+    grid([[1, h], [h]]) + 0.5,
+    rest(1, h, ...[h]) + 0.5,
+    other(h) + 0.5,
+    other(1, h) + 0.5,
+    box(h).two(() => h, 1)[1] + 0.5,
+  ]
+}
+
+fn nested(h: float?): float[] {
+  if (h == null) { return [] }
+  const list = both(() => id(h), () => both(() => 1, () => h)[0])
+  const kept = both(() => { const y = both(() => h, () => 1); return y[0] }, () => 2)
+  const turned = use(h, (x) => { const y = both(() => x, () => h); return y[1] })
+  return [list[0] + 0.5, kept[0] + 0.5, turned + 0.5]
+}
+
+fn methods(h: float?): string {
+  if (h == null) { return "none" }
+  const a: float? = id(box(h).give())
+  const b = both<float?>(() => box(1).give(), () => h)
+  return `${a ?? 2.5} ${b[1] ?? 2.5}`
+}
+
+fn loop(first: float?): float {
+  let h = first
+  let sum = 0.0
+  while (h != null) {
+    const r = both(() => 1, () => h)
+    sum += r[1] ?? 0.25
+    h = sum > 5.0 ? null : sum
+  }
+  return sum
+}
+
+export fn main() {
+  print(numbers(1.25))
+  print(forms(1.25))
+  print(nested(1.25))
+  print(methods(1.25))
+  print(loop(1.25))
+  print(numbers(null).length + forms(null).length + nested(null).length)
+}

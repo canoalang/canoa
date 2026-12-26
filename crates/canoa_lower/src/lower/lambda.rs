@@ -1060,11 +1060,16 @@ impl Function<'_, '_> {
         &mut self,
         lambda: h::ExprId,
         args: Vec<h::Arg>,
-        ty: i::TypeId,
+        target: ExprTarget,
         out: &mut Vec<i::Stmt>,
-        store: bool,
-        origin: i::Origin,
     ) -> i::Expr {
+        // The body gives its own type; the place of the call converts it.
+        let ExprTarget {
+            original,
+            ty,
+            origin,
+            store,
+        } = target;
         let mut values = Vec::new();
         for argument in args {
             let h::Arg::Value(id) = argument else {
@@ -1090,11 +1095,11 @@ impl Function<'_, '_> {
                 .cloned()
                 .unwrap_or_default(),
         };
-        let Some(value) = self.invoke(&callback, values, ty, out, origin) else {
-            return if self.ctx.out.types[ty] == i::Type::Never {
-                self.left(ty, out, origin)
+        let Some(value) = self.invoke(&callback, values, original, out, origin) else {
+            return if self.ctx.out.types[original] == i::Type::Never {
+                self.left(original, out, origin)
             } else {
-                self.void_marker(ty, origin)
+                self.void_marker(original, origin)
             };
         };
         self.convert_and_store(value, ty, store)

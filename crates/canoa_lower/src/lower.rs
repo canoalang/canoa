@@ -4039,7 +4039,7 @@ impl<'a, 'b> Function<'a, 'b> {
             store,
         } = target;
         if let Some(lambda) = self.lambda_callee(callee) {
-            return self.lambda_call(lambda, args, ty, out, store, origin);
+            return self.lambda_call(lambda, args, target, out);
         }
         let declared = match self.typed.res[callee] {
             Some(h::Res::Def(def)) => matches!(
