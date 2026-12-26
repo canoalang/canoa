@@ -2,6 +2,7 @@
 //! `language/numbers-and-text.md`, sections 2.4, 6, 8, 11 and 13, and of `language/execution.md`,
 //! sections 3.5 and 4.7.
 
+mod nulls;
 mod split;
 
 use std::cell::{Cell, RefCell};
@@ -17,6 +18,7 @@ use canoa_ir::{
 use crate::float_text::float_literal;
 use crate::names::{base, camel, file_path, package, raw, spell, string_literal};
 use crate::{ASYNC, CELL, ENTRY, FLOAT, HTTP, INT, JSON, LIST, STR};
+use nulls::known_null;
 use split::{Parts, print_parts};
 
 /// One level of indentation.
@@ -862,6 +864,8 @@ struct Fx<'a> {
     self_local: Option<LocalId>,
     /// Object element bindings whose whole assignments update their existing content.
     native_mut: &'a [LocalId],
+    /// The variables that Kotlin may know to be `null` where the body unwraps them (section 7.7).
+    known_null: &'a [Root],
     block_labels: &'a [LabelId],
     /// The parameters and the locals of a list type take the list classes (`takes_lists`), and a generic function has
     /// the list factories of its type parameters.
@@ -1796,6 +1800,7 @@ impl Printer<'_> {
                 lazy: false,
                 self_local: func.method.then(|| func.params[0].local),
                 native_mut: &[],
+                known_null: &[],
                 block_labels: &[],
                 lists: false,
                 result_class: None,
@@ -1917,6 +1922,7 @@ impl Printer<'_> {
         }
         w.text(&format!("{} {{", self.function_head(func)));
         let native_mut = func.native_mut();
+        let known_null = known_null(&func.body);
         let fx = Fx {
             locals: &func.locals,
             labels: &func.labels,
@@ -1924,6 +1930,7 @@ impl Printer<'_> {
             lazy: false,
             self_local: func.method.then(|| func.params[0].local),
             native_mut: &native_mut,
+            known_null: &known_null,
             block_labels: &[],
             lists: takes_lists(self.ir, func),
             result_class: result_class(self.ir, func),
@@ -1971,6 +1978,7 @@ impl Printer<'_> {
             lazy: true,
             self_local: None,
             native_mut: &[],
+            known_null: &[],
             block_labels: &[],
             lists: self.ir.options.primitive_lists,
             result_class: class,
@@ -2030,6 +2038,10 @@ impl Printer<'_> {
             }
             StateInit::Lazy(block) => {
                 self.need(CELL);
+                let fx = Fx {
+                    known_null: &known_null(block),
+                    ..fx
+                };
                 let name = raw(&cell.name);
                 w.text(&format!(
                     "private val cn_cell_{name} = CnCell<{ty}>({}, {}) {{",
@@ -2781,6 +2793,9 @@ impl Printer<'_> {
                     ty = self.ir.projected_type(ty, std::slice::from_ref(step));
                 }
                 canoa_ir::Step::Unwrap { proved } => {
+                    if fx.known_null.contains(&place.root) {
+                        text = format!("{text} as {}", self.type_name(self.ty(ty)));
+                    }
                     text = if *proved {
                         format!("({text})!!")
                     } else {
@@ -2918,15 +2933,13 @@ impl Printer<'_> {
                 w.text(")");
             }
             ExprKind::Unwrap { operand, proved } => {
-                if *proved {
-                    w.text("(");
-                    self.expr(w, fx, operand);
-                    w.text(")!!");
-                } else {
-                    w.text("cnUnwrap(");
-                    self.expr(w, fx, operand);
-                    w.text(")");
+                w.text(if *proved { "(" } else { "cnUnwrap(" });
+                self.expr(w, fx, operand);
+                if matches!(&operand.kind, ExprKind::Use { place, .. } if fx.known_null.contains(&place.root)) {
+                    // Without the type Kotlin takes the value as `Nothing`, which has no members and fits each overload.
+                    w.text(&format!(" as {}", self.type_name(self.ty(operand.ty))));
                 }
+                w.text(if *proved { ")!!" } else { ")" });
             }
             ExprKind::Array(parts) => {
                 let Type::Array(element) = self.ty(expr.ty) else {

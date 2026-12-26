@@ -1,0 +1,68 @@
+// A place that a test, an assignment or an arm proves `null`, and a `?.` or a `!` below that (targets/kotlin 7.7).
+type R = { xs: string[]?, n: int }
+type Box<T> = { v: T? }
+
+fn known(p: string[]?): string {
+  if (p != null) { return p.join("+") }
+  return p?.join("/") ?? "no list"
+}
+
+fn chars(p: string?): string {
+  if (p == null) {
+    const n = p?.count() ?? 0
+    const up = p?.toUpperCase() ?? "none"
+    return `${n} ${up} ${p?.startsWith("a") ?? false}`
+  }
+  return p.toUpperCase()
+}
+
+fn ends(p: int[]?): string {
+  const none = p == null
+  return none ? `${p?.first() ?? -1} ${p?.last() ?? -2} ${p?.length ?? -3}` : `${p!.first() ?? -1}`
+}
+
+fn assigned(q: string[]?, n: int): string {
+  let p = q
+  if (n > 0) { p = null } else { p = null }
+  const first = p?.join("/") ?? "gone"
+  p = ["a", "b"]
+  return `${first} ${p.join("/")}`
+}
+
+fn left(q: bool[]?): string {
+  let p = q
+  while (p != null) { p = null }
+  return p?.join(",") ?? "left"
+}
+
+fn arm(p: float[]?): string {
+  return match (p) {
+    null => p?.join(",") ?? "null arm",
+    _ => "list"
+  }
+}
+
+fn field(r: R): string {
+  if (r.xs == null) { return r.xs?.join("-") ?? "no field" }
+  return r.xs.join("-")
+}
+
+fn generic<T extends Display>(b: Box<T>): string {
+  if (b.v == null) { return "empty" }
+  return `${b.v}`
+}
+
+fn forced(p: string[]?): int {
+  if (p == null) { return p!.length }
+  return p.length
+}
+
+export fn main() {
+  print(known(null)); print(known(["x", "y"]))
+  print(chars(null)); print(chars("abc"))
+  print(ends(null)); print(ends([7, 8]))
+  print(assigned(["q"], 1)); print(left([true])); print(arm(null)); print(arm([1.5]))
+  print(field({ xs: null, n: 1 })); print(field({ xs: ["f", "g"], n: 1 }))
+  print(generic<int>({ v: null })); print(generic({ v: 4 }))
+  print(forced(["a"]))
+}
