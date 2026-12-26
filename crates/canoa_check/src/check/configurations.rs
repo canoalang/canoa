@@ -219,14 +219,15 @@ impl Checker<'_> {
                     _ => None,
                 };
                 let span = spans.exprs[expr];
-                let statement = body
-                    .stmts
-                    .iter()
-                    .map(|(id, stmt)| (stmt, spans.stmts[id]))
-                    .filter(|(_, at)| at.start <= span.start && span.end <= at.end)
-                    .min_by_key(|(_, at)| at.end - at.start)
-                    .filter(|(stmt, _)| !matches!(stmt, Stmt::Bind { .. }))
-                    .map(|(_, at)| at);
+                // Only a name with an error needs it.
+                let statement = || {
+                    (body.stmts.iter())
+                        .map(|(id, stmt)| (stmt, spans.stmts[id]))
+                        .filter(|(_, at)| at.start <= span.start && span.end <= at.end)
+                        .min_by_key(|(_, at)| at.end - at.start)
+                        .filter(|(stmt, _)| !matches!(stmt, Stmt::Bind { .. }))
+                        .map(|(_, at)| at)
+                };
                 found.extend(match def {
                     Some(def) => self.missing_name(configs, def, name, span, statement),
                     None => self.missing_foreign(
@@ -249,7 +250,7 @@ impl Checker<'_> {
                     .and_then(|bindings| bindings.first())
             {
                 let span = self.hir.index.types[id];
-                found.extend(self.missing_name(configs, *def, Some(name), span, None));
+                found.extend(self.missing_name(configs, *def, Some(name), span, || None));
             }
         }
         for (id, item) in self.hir.items.iter() {
@@ -265,7 +266,7 @@ impl Checker<'_> {
                 let names = &self.hir.index.occurrences;
                 let at = names.partition_point(|name| name.span.start < whole.start);
                 let span = names.get(at).map_or(whole, |name| name.span);
-                found.extend(self.missing_name(configs, *def, Some(item.name), span, None));
+                found.extend(self.missing_name(configs, *def, Some(item.name), span, || None));
             }
         }
         // A call and its callee resolve to one declaration.
@@ -285,7 +286,7 @@ impl Checker<'_> {
         def: DefId,
         name: Option<canoa_base::Symbol>,
         span: Span,
-        statement: Option<Span>,
+        statement: impl FnOnce() -> Option<Span>,
     ) -> Option<Diagnostic> {
         let name = name.map(|name| self.hir.names.name(name));
         let bound = name.and_then(|name| {
@@ -306,7 +307,7 @@ impl Checker<'_> {
         );
         diagnostic
             .fixes
-            .extend(statement.map(|at| self.inside_if(cond, at)));
+            .extend(statement().map(|at| self.inside_if(cond, at)));
         Some(diagnostic)
     }
 
@@ -332,7 +333,7 @@ impl Checker<'_> {
         configs: &Configs,
         name: canoa_base::Symbol,
         span: Span,
-        statement: Option<Span>,
+        statement: impl FnOnce() -> Option<Span>,
     ) -> Option<Diagnostic> {
         let ts = CfgExpr::Name(canoa_base::CfgName::Target(canoa_base::Target::Ts));
         let key = (self.file, self.hir.names.name(name).into());
@@ -353,7 +354,7 @@ impl Checker<'_> {
         );
         diagnostic
             .fixes
-            .extend(statement.map(|at| self.inside_if(&cond, at)));
+            .extend(statement().map(|at| self.inside_if(&cond, at)));
         Some(diagnostic)
     }
 
@@ -370,5 +371,29 @@ impl Checker<'_> {
                 (Span::new(statement.end, statement.end), " }".into()),
             ],
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::check::tests::checked;
+
+    /// Four times the uses of a declaration take less than eight times as long.
+    #[test]
+    #[allow(clippy::disallowed_methods, clippy::disallowed_types)] // The test reads the clock.
+    fn a_file_with_a_condition_reads_its_uses_in_linear_time() {
+        let time = |uses: usize| {
+            let source = format!(
+                "#if (ts) {{\n  export fn only() {{}}\n}}\nexport fn run(n: int) {{ {} }}",
+                "print(n); ".repeat(uses)
+            );
+            let start = std::time::Instant::now();
+            let (_, sigs, typed) = checked(&source);
+            assert!(!sigs.conditions.is_empty() && typed.diagnostics.is_empty());
+            start.elapsed()
+        };
+        let best = |uses| (0..3).map(|_| time(uses)).min().expect("three runs");
+        let (short, long) = (best(2_000), best(8_000));
+        assert!(long < short * 8, "{short:?} {long:?}");
     }
 }
