@@ -3,6 +3,15 @@ use canoa_base::{Diagnostic, FileId};
 use canoa_host::CheckFolder;
 use canoa_project::{BuildOptions, CopyEntry, FactsMode, Files, Goal, Request, Snapshot};
 use std::sync::{Arc, mpsc};
+
+/// A job runs steps of the compiler, so its thread has their stack (architecture, section 5.8).
+fn start_thread(job: impl FnOnce() + Send + 'static) {
+    std::thread::Builder::new()
+        .stack_size(canoa_base::STACK_SIZE)
+        .spawn(job)
+        .expect("a thread starts");
+}
+
 /// The diagnostics and the copies of the files of a tier-2 job.
 type TierResult = (Vec<(FileId, Diagnostic)>, Vec<CopyEntry>);
 
@@ -14,7 +23,7 @@ impl Job {
     pub fn start(snapshot: Arc<Snapshot>, files: Vec<FileId>) -> Self {
         let (sender, receiver) = mpsc::channel();
         let work = snapshot.clone();
-        std::thread::spawn(move || {
+        start_thread(move || {
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 canoa_base::fault("tier-2");
                 let mut diagnostics = Vec::new();
@@ -76,7 +85,7 @@ impl StageJob {
     pub fn start(snapshot: Arc<Snapshot>, root: std::path::PathBuf) -> Self {
         let (sender, receiver) = mpsc::channel();
         let work = snapshot.clone();
-        std::thread::spawn(move || {
+        start_thread(move || {
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 let (result, folder) = canoa_host::check_typescript_folder(&work, &root);
                 let result = result.unwrap_or_else(|error| {

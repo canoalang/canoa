@@ -831,7 +831,7 @@ Rules:
 2. The thread count is `Project::threads`. The host layer sets it to `std::thread::available_parallelism`. The test of TEST2 builds with 1 thread and with all threads and compares the bytes (TOOL12). There is no command-line flag for it. (CD-architecture-13)
 3. With 1 thread `par_map` starts no thread. So the core runs on `wasm32-unknown-unknown`, where a thread cannot start.
 4. `f` never panics: each step call inside it is wrapped by the catch of section 16. A panic that still reaches `par_map` is passed on with `resume_unwind`.
-5. **The stack.** Every thread that runs a step has a stack of `STACK_SIZE` bytes: the workers of `par_map`, and one work thread that each client starts for its work (the main thread of Windows has 1 MB). The walks of the compiler recurse over trees whose depth the parser bounds (section 6.3), and 8 MB holds that depth with room to spare. (CD-architecture-14)
+5. **The stack.** Every thread that runs a step has a stack of `STACK_SIZE` bytes: the workers of `par_map`, the threads of the jobs of `canoa_lsp`, and the thread on which a client works. That is the main thread on Linux and macOS, which has 8 MB there, and one work thread on Windows, where the main thread has 1 MB (`canoa_host::on_work_thread`). The walks of the compiler recurse over trees whose depth the parser bounds (section 6.3), and 8 MB holds that depth with room to spare. (CD-architecture-14)
 
 ## 6. The syntax layer: `canoa_syntax`
 
@@ -2535,7 +2535,7 @@ The host layer executes the plan (section 13.1).The clients pass `tool_folder` t
 
 | Client | Owns | Calls |
 | --- | --- | --- |
-| `canoa_cli` | one workspace on the main thread | `set_text` for every file of the project; `snapshot`; `build` with the goals of section 3.3; `plan_writes` and `canoa_host::apply`; for `watch`, the loop of section 13.3 |
+| `canoa_cli` | one workspace on the main thread, or on the work thread of Windows (section 5.8) | `set_text` for every file of the project; `snapshot`; `build` with the goals of section 3.3; `plan_writes` and `canoa_host::apply`; for `watch`, the loop of section 13.3 |
 | `canoa_lsp`, the language server | one workspace for each root package (`editors-and-lsp.md`, section 2.2), all on the loop thread | `set_text` from the text sync of the editor and from watched-file events; `snapshot` before each request; the functions of `canoa_ide`, which call `build`, and `native_head` for the hover (section 11.5); `Goal::Copies` on a helper thread for tier 2 (section 13.4); `fork` for the texts that the editor does not hold (section 12.2) |
 | `canoa_lsp`, the service of Vite and Bun | one workspace on the loop thread | at the start, `set_text` for every file of the project, `build` with `Files::All` and `Goal::Facts`, then the build of the mirror; `set_text` or `remove` from `update`; `build` with `Goal::Emit` and `EmitOptions::vite`: `Files::All` at the first `transform` or `runtime` of a platform and mode and after an `update`, `Files::One` for a `transform`; after an `update`, the build of the mirror when no pair in use is the mirror configuration (section 13.5; `npm-and-vite.md`, section 8.3)
 | `canoa_conformance` | one workspace for each case | `build` with `Goal::Emit` and `EmitOptions::namespace` for each target of a `run` case, with no name space for a case with host files on `rust`, `swift` and `kotlin` and for a workload of the benchmark harness (`testing.md`, sections 6.3 and 12.2); `Goal::Copies` for a `check` case, whose marks can name the warnings and hints of step 5 (TEST2); for a `check` case with a mark `target-text-error` or `target-text-warning` and no error: `build` with `Goal::Emit` for its one target, with no name space (`EmitOptions::check_layout` for `ts`), `plan_writes`, `canoa_host::apply` and `run` for the check command, and `map_tool_errors` (`testing.md`, section 10.5)
@@ -2625,6 +2625,8 @@ impl Child {
 
 /// The thread count: `std::thread::available_parallelism`, or 1.
 pub fn threads() -> usize { std::thread::available_parallelism().map_or(1, |n| n.get()) }
+/// Runs the work of a client on a stack of `STACK_SIZE`: on Windows on a thread of its own (section 5.8).
+pub fn on_work_thread<R: Send>(work: impl FnOnce() -> R + Send) -> R { todo!() }
 
 /// The one clock of the clients: `--timings` (TOOL5) measures each phase with it.
 pub struct Stopwatch(std::time::Instant);

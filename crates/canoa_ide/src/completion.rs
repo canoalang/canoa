@@ -1,6 +1,6 @@
 //! Completion (`toolchain/editors-and-lsp.md`, section 3.3).
 use super::*;
-use canoa_base::FxHashSet;
+use canoa_base::{FxHashMap, FxHashSet};
 use canoa_check::{
     BinOp, Binding, ExpectedTypes, Expr, ExprId, LocalId, Stmt, Ty, TypeData, TypeId, UnOp,
     substitute_ty,
@@ -21,7 +21,8 @@ pub enum CompletionKind {
 pub struct Completion {
     pub label: String,
     pub kind: CompletionKind,
-    /// The head line of the target (section 3.4, part 1); `None` for a keyword and a target with no head.
+    /// The head line of the target (section 3.4, part 1); `None` for a keyword and a target with no head, and for an
+    /// item with an import, whose head `import_head` gives: a project can export thousands of names.
     pub detail: Option<String>,
     /// The range that the label replaces.
     pub edit: Span,
@@ -31,8 +32,31 @@ pub struct Completion {
     pub def: Option<DefId>,
     /// The type of the value that the item gives here, or that a field takes, with its type arguments.
     pub ty: Option<String>,
+    /// The import that a name of another module needs (CD-editors-65).
+    pub import: Option<Import>,
     /// The types that the order compares with the expected type: that of the value, and that of a function itself.
     values: Vec<Ty>,
+}
+
+/// The head line of the declaration that an item imports.
+pub fn import_head(snapshot: &Snapshot, built: &Built, completion: &Completion) -> Option<String> {
+    let def = completion.import.as_ref().and(completion.def)?;
+    let ctx = Ctx {
+        snapshot,
+        built,
+        file: built.files.first()?,
+    };
+    head_line(&ctx, &Target::Def(def))
+}
+
+/// The import that an item adds to the file.
+#[derive(Debug)]
+pub struct Import {
+    /// The module as the import names it: `./todo`.
+    pub from: String,
+    /// The place in the text of the snapshot, and the text to insert there.
+    pub at: u32,
+    pub text: String,
 }
 
 /// The doc comment of the declaration of an item (CD-editors-16).
@@ -44,6 +68,17 @@ pub fn resolve_completion(
     doc(snapshot, built, completion.def?)
 }
 
+/// The answer of a completion.
+#[derive(Debug, Default)]
+pub struct Completions {
+    pub items: Vec<Completion>,
+    /// Some names of other modules are left out, and another word can bring them.
+    pub incomplete: bool,
+}
+
+/// How many items with an import a list has at most.
+const IMPORTS: usize = 100;
+
 /// The list of a completion: groups in order, each in the byte order of its labels.
 struct List {
     edit: Span,
@@ -51,6 +86,9 @@ struct List {
     seen: FxHashSet<(String, CompletionKind)>,
     /// The expected type of the expression, for the order.
     wanted: Option<Ty>,
+    /// The part of the word before the cursor.
+    typed: String,
+    incomplete: bool,
 }
 impl List {
     fn item(&self, label: &str, kind: CompletionKind, detail: Option<String>) -> Completion {
@@ -62,6 +100,7 @@ impl List {
             filter: None,
             def: None,
             ty: None,
+            import: None,
             values: Vec::new(),
         }
     }
@@ -322,12 +361,7 @@ pub fn repair(parse: &Parse, text: &str, at: u32) -> Option<(u32, &'static str)>
 }
 
 /// The completions at `at` (CD-editors-14). `file` may be the file of a repaired text (`repair`); the word range and the edits come from the text of the snapshot.
-pub fn completion(
-    snapshot: &Snapshot,
-    built: &Built,
-    file: &FileResult,
-    at: u32,
-) -> Vec<Completion> {
+pub fn completion(snapshot: &Snapshot, built: &Built, file: &FileResult, at: u32) -> Completions {
     let ctx = Ctx {
         snapshot,
         built,
@@ -343,11 +377,17 @@ pub fn completion(
         items: Vec::new(),
         seen: FxHashSet::default(),
         wanted: None,
+        typed: text[word.start.min(at) as usize..at as usize].to_owned(),
+        incomplete: false,
     };
     offer(&ctx, &original, &text, word, at, &mut list);
     // The values of the expected type come first; the order stays inside both parts.
     if let Some(wanted) = &list.wanted {
-        let other = |item: &Completion| !item.values.iter().any(|ty| fits(ty, wanted));
+        // What needs an import stays after all that the file can already name.
+        let other = |item: &Completion| {
+            let fit = item.values.iter().any(|ty| fits(ty, wanted));
+            (item.import.is_some(), !fit)
+        };
         list.items.sort_by_key(other);
     }
     // The heads come from the repaired text.
@@ -357,7 +397,10 @@ pub fn completion(
             *text = text.replace(MISSING, "").trim_end().into();
         }
     }
-    list.items
+    Completions {
+        items: list.items,
+        incomplete: list.incomplete,
+    }
 }
 
 /// The token of the original text that `at` stands inside, for rows 1, 2 and 6: a line comment and a literal with
@@ -556,7 +599,7 @@ fn offer(ctx: &Ctx, original: &Parse, text: &str, word: Span, at: u32, list: &mu
         for group in [params, module, prelude, primitives, aliases] {
             list.group(group);
         }
-        return;
+        return not_imported(ctx, word, text.len() as u32, &[], false, list);
     }
     // Row 8: the start of an item.
     let newline = |left: Option<u32>| {
@@ -623,56 +666,269 @@ fn offer(ctx: &Ctx, original: &Parse, text: &str, word: Span, at: u32, list: &mu
             (list.wanted, present) = expected_and_present(ctx, tokens.span(token));
         }
         expression(ctx, body, kind, statement, pos, &present, list);
+        not_imported(
+            ctx,
+            word,
+            text.len() as u32,
+            ctx.body_params(body),
+            true,
+            list,
+        );
     }
+}
+
+/// The names that the modules of the build unit export and that this file does not import yet, and the `std` name
+/// spaces, each with its import (CD-editors-65). `word` is the word range in the text of the snapshot, `length`
+/// the length of that text. A list has at most `IMPORTS` of them, and where a value stands and no word is typed, only
+/// those that fit the expected type.
+fn not_imported(
+    ctx: &Ctx,
+    word: Span,
+    length: u32,
+    own: &[TypeParamTy],
+    values: bool,
+    list: &mut List,
+) {
+    let kind = |kind: &DefKind| is_type_def(kind) || values && is_value_def(kind);
+    let sigs = ctx.sigs();
+    let file = ctx.file.file;
+    // `m.x` of a module alias is no name that the file imports.
+    let scope = sigs.scopes.get(&file).into_iter().flatten();
+    let scope: Vec<_> = scope
+        .filter(|(name, _)| !name.contains(['.', '[']))
+        .collect();
+    let taken: FxHashSet<String> = (list.items.iter().map(|item| item.label.clone()))
+        .chain(scope.iter().map(|(name, _)| name.to_string()))
+        .collect();
+    let bindings = scope.iter().flat_map(|(_, all)| *all);
+    let (mut defs, mut modules) = (FxHashSet::default(), FxHashSet::default());
+    for binding in bindings {
+        match binding {
+            Binding::Def(def) => drop(defs.insert(*def)),
+            Binding::Module(module) => drop(modules.insert(*module)),
+            _ => {}
+        }
+    }
+    let place = ImportPlace::new(ctx, word, length);
+    let braces = place.braces(ctx);
+    let sources: FxHashMap<FileId, (String, Option<u32>)> = (ctx.snapshot.source_files().iter())
+        .filter_map(|&target| {
+            Some((
+                target,
+                (specifier(ctx, target)?, braces.get(&target).copied()),
+            ))
+        })
+        .collect();
+    let mut found = Vec::new();
+    for (&def, sig) in &sigs.defs {
+        let Some((from, braces)) = sources.get(&def.file) else {
+            continue;
+        };
+        if !exported(sigs, def)
+            || !kind(&sig.kind)
+            || defs.contains(&def)
+            || taken.contains(&*sig.name)
+        {
+            continue;
+        }
+        let mut item = Completion {
+            def: Some(def),
+            ..list.item(&sig.name, def_kind(&sig.kind), None)
+        }
+        .of_def(ctx, own, &[]);
+        item.import = Some(match braces {
+            Some(at) => Import {
+                from: from.clone(),
+                at: *at,
+                text: format!(", {}", sig.name),
+            },
+            None => place.line(from, &format!("{{ {} }}", sig.name)),
+        });
+        found.push(item);
+    }
+    for (id, (path, _)) in canoa_check::declaration_files().iter().enumerate() {
+        let module = FileId(id as u32);
+        let name = (path.strip_prefix("canoa:std/")).and_then(|path| path.strip_suffix(".canoa"));
+        let Some(name) = name.filter(|name| !taken.contains(*name) && !modules.contains(&module))
+        else {
+            continue;
+        };
+        let mut item = list.item(name, CompletionKind::Module, None);
+        item.import = Some(place.line(&format!("std:{name}"), &format!("* as {name}")));
+        found.push(item);
+    }
+    // A name can match the word when it has its letters in their order, as in the editors.
+    let all = found.len();
+    let typed = list.typed.to_lowercase();
+    let fit = |item: &Completion| {
+        let wanted = list.wanted.as_ref();
+        wanted.is_some_and(|wanted| item.values.iter().any(|ty| fits(ty, wanted)))
+    };
+    found.retain(|item| {
+        if list.typed.is_empty() {
+            return !values || fit(item);
+        }
+        let mut letters = item.label.chars().flat_map(char::to_lowercase);
+        typed
+            .chars()
+            .all(|typed| letters.any(|letter| letter == typed))
+    });
+    found.sort_by_cached_key(|item| {
+        let start = item.label.to_lowercase().starts_with(&typed);
+        let same = item.label.starts_with(&list.typed);
+        let from = item.import.as_ref().map(|import| import.from.clone());
+        let whole = item.label == list.typed;
+        (!whole, !start, !fit(item), !same, item.label.clone(), from)
+    });
+    found.truncate(IMPORTS);
+    list.incomplete = found.len() < all;
+    list.items.extend(found);
+}
+
+/// Whether other modules can import the declaration by its name.
+fn exported(sigs: &Signatures, def: DefId) -> bool {
+    sigs.defs.get(&def).is_some_and(|sig| {
+        sig.owner.is_none()
+            && sig.vis != Vis::Private
+            && !sigs.twins.contains_key(&def)
+            && !matches!(sig.kind, DefKind::Impl { .. })
+            && !sig.name.starts_with('[')
+    })
+}
+
+/// Where the file takes a new import. The offsets are those of the text of the snapshot.
+struct ImportPlace {
+    at: u32,
+    before: &'static str,
+    after: &'static str,
+    word: Span,
+    /// How much longer the repaired text is.
+    longer: u32,
+}
+impl ImportPlace {
+    /// After the last import of the top level, else above the first declaration and its comments.
+    fn new(ctx: &Ctx, word: Span, length: u32) -> Self {
+        let parse = &ctx.file.parse;
+        let text = &ctx.file.hir.text;
+        let longer = text.len() as u32 - length;
+        let crlf = text.contains("\r\n");
+        let mut place = Self {
+            at: if text.starts_with('\u{feff}') { 3 } else { 0 },
+            before: "",
+            after: "",
+            word,
+            longer,
+        };
+        let last = children(parse, parse.tree.root())
+            .into_iter()
+            .rfind(|id| parse.tree.node(*id).kind == K::ImportDecl);
+        if let Some(last) = last {
+            let end = node_span(parse, last).end;
+            let line = text[end as usize..].lines().next().unwrap_or("");
+            let rest = line.trim_start();
+            let rest = (rest.strip_prefix("/*"))
+                .and_then(|comment| comment.split_once("*/"))
+                .map_or(rest, |(_, rest)| rest.trim_start());
+            let end = if rest.is_empty() || rest.starts_with("//") {
+                end + line.len() as u32
+            } else {
+                place.after = ";";
+                end
+            };
+            place.before = if crlf { "\r\n" } else { "\n" };
+            place.at = place.original(end);
+        } else {
+            place.after = if crlf { "\r\n\r\n" } else { "\n\n" };
+        }
+        place
+    }
+    /// The offset in the text of the snapshot of an offset outside the word.
+    fn original(&self, offset: u32) -> u32 {
+        if offset > self.word.start {
+            offset - self.longer
+        } else {
+            offset
+        }
+    }
+    fn line(&self, from: &str, clause: &str) -> Import {
+        let (before, after) = (self.before, self.after);
+        Import {
+            from: from.into(),
+            at: self.at,
+            text: format!("{before}import {clause} from \"{from}\"{after}"),
+        }
+    }
+    /// The end of the last name in the braces of each import of a module at the top level.
+    fn braces(&self, ctx: &Ctx) -> FxHashMap<FileId, u32> {
+        let parse = &ctx.file.parse;
+        let imports = ctx.file.hir.index.imports.iter().enumerate();
+        let sites: FxHashMap<Span, usize> = imports.map(|(id, site)| (site.whole, id)).collect();
+        // The index has the re-exports too.
+        let nodes = children(parse, parse.tree.root())
+            .into_iter()
+            .filter(|id| parse.tree.node(*id).kind == K::ImportDecl);
+        let found = nodes.filter_map(|id| {
+            let index = *sites.get(&node_span(parse, id))?;
+            let target = ctx.snapshot.import_target(ctx.file.file, index)?;
+            let canoa_check::ImportTarget::Module(module) = target else {
+                return None;
+            };
+            let mut names = children(parse, id).into_iter();
+            let last = names.rfind(|name| parse.tree.node(*name).kind == K::ImportSpec)?;
+            Some((*module, self.original(node_span(parse, last).end)))
+        });
+        found.collect()
+    }
+}
+
+/// The module `target` as MOD1 writes it from this file; `None` for the file itself and for a module that it cannot
+/// import.
+fn specifier(ctx: &Ctx, target: FileId) -> Option<String> {
+    let snapshot = ctx.snapshot;
+    let file = ctx.file.file;
+    if target == file {
+        return None;
+    }
+    let source = snapshot.package_index(file);
+    let folder: Vec<_> = (snapshot.path(file).rsplit_once('/'))
+        .map_or("", |(folder, _)| folder)
+        .split('/')
+        .filter(|part| !part.is_empty())
+        .collect();
+    let path = snapshot.path(target);
+    let path = (path.strip_suffix(".cn")).or_else(|| path.strip_suffix(".canoa"))?;
+    let package = snapshot.package_index(target);
+    if package == source {
+        let to: Vec<_> = path.split('/').collect();
+        let common = folder.iter().zip(&to).take_while(|(a, b)| a == b).count();
+        let mut parts = vec![".."; folder.len() - common];
+        parts.extend_from_slice(&to[common..]);
+        let relative = parts.join("/");
+        return Some(if relative.starts_with('.') {
+            relative
+        } else {
+            format!("./{relative}")
+        });
+    }
+    let project = snapshot.project();
+    let (from, to) = (source?, package?);
+    let (name, _) = project.packages[from].deps.iter().find(|(_, p)| *p == to)?;
+    let folder = project.packages[to].source.as_ref();
+    let module = (path.strip_prefix(folder))
+        .and_then(|path| path.strip_prefix('/'))
+        .unwrap_or(path);
+    Some(format!("{name}/{module}"))
 }
 
 /// Row 2: the modules of the build unit as MOD1 writes them from this file, then the `std` modules.
 fn module_paths(ctx: &Ctx, list: &mut List) {
-    let snapshot = ctx.snapshot;
-    let file = ctx.file.file;
-    let source = snapshot.package_index(file);
-    let folder: Vec<_> = (snapshot
-        .path(file)
-        .rsplit_once('/')
-        .map_or("", |(folder, _)| folder))
-    .split('/')
-    .filter(|part| !part.is_empty())
-    .collect();
-    let project = snapshot.project();
     let module = |target: FileId| head_line(ctx, &Target::Module(target));
-    let mut modules = Vec::new();
-    for &target in snapshot.source_files() {
-        let path = snapshot.path(target);
-        let Some(path) = (path.strip_suffix(".cn")).or_else(|| path.strip_suffix(".canoa")) else {
-            continue;
-        };
-        let package = snapshot.package_index(target);
-        let specifier = if target == file {
-            continue;
-        } else if package == source {
-            let to: Vec<_> = path.split('/').collect();
-            let common = folder.iter().zip(&to).take_while(|(a, b)| a == b).count();
-            let mut parts = vec![".."; folder.len() - common];
-            parts.extend_from_slice(&to[common..]);
-            let relative = parts.join("/");
-            if relative.starts_with('.') {
-                relative
-            } else {
-                format!("./{relative}")
-            }
-        } else if let (Some(from), Some(to)) = (source, package)
-            && let Some((name, _)) = project.packages[from].deps.iter().find(|(_, p)| *p == to)
-        {
-            let folder = project.packages[to].source.as_ref();
-            let module = (path.strip_prefix(folder))
-                .and_then(|path| path.strip_prefix('/'))
-                .unwrap_or(path);
-            format!("{name}/{module}")
-        } else {
-            continue;
-        };
-        modules.push(list.item(&specifier, CompletionKind::Module, module(target)));
-    }
+    let modules = (ctx.snapshot.source_files().iter())
+        .filter_map(|&target| {
+            let specifier = specifier(ctx, target)?;
+            Some(list.item(&specifier, CompletionKind::Module, module(target)))
+        })
+        .collect();
     list.group(modules);
     let files = canoa_check::declaration_files().iter().enumerate();
     let std = files
@@ -711,14 +967,7 @@ fn import_names(ctx: &Ctx, import: NodeId, word: Span, list: &mut List) {
         .filter_map(|spec| src.name(spec).map(|(_, name)| name))
         .collect();
     let sigs = ctx.sigs();
-    let own = sigs.defs.iter().filter(|(def, sig)| {
-        def.file == module
-            && sig.owner.is_none()
-            && sig.vis != Vis::Private
-            && !sigs.twins.contains_key(def)
-            && !matches!(sig.kind, DefKind::Impl { .. })
-            && !sig.name.starts_with('[')
-    });
+    let own = (sigs.defs.iter()).filter(|(def, _)| def.file == module && exported(sigs, **def));
     let reexports = sigs.reexports.get(&module).into_iter().flatten();
     let defs = own
         .map(|(def, _)| *def)

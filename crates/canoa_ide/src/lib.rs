@@ -16,7 +16,9 @@ mod hints;
 mod names;
 mod rename;
 mod tokens;
-pub use completion::{Completion, CompletionKind, completion, repair, resolve_completion};
+pub use completion::{
+    Completion, CompletionKind, Completions, completion, import_head, repair, resolve_completion,
+};
 pub use foreign::{ForeignCall, foreign_call, foreign_hover, foreign_member, raw_word};
 pub use hints::{Hint, hints};
 pub use rename::{Reference, prepare_rename, references, rename, same_meaning};
@@ -1397,14 +1399,15 @@ mod generic_enum_tests {
             .unwrap();
         let inside = SOURCE.find("event.value.name").unwrap();
         let outside = SOURCE.rfind("event.value").unwrap();
-        let fields = completion(&snapshot, &built, file, (inside + "event.".len()) as u32);
+        let fields = completion(&snapshot, &built, file, (inside + "event.".len()) as u32).items;
         let nested = completion(
             &snapshot,
             &built,
             file,
             (inside + "event.value.".len()) as u32,
-        );
-        let after = completion(&snapshot, &built, file, (outside + "event.".len()) as u32);
+        )
+        .items;
+        let after = completion(&snapshot, &built, file, (outside + "event.".len()) as u32).items;
         let text = hover(&snapshot, &built, file, (inside + "event.".len()) as u32)
             .unwrap()
             .markdown;
@@ -1438,7 +1441,7 @@ mod generic_enum_tests {
                 .find(|file| snapshot.path(file.file) == "src/main.cn")
                 .unwrap();
             let at = source.find("wrapped.value.value.name").unwrap();
-            let outer = completion(&snapshot, &built, file, (at + "wrapped.".len()) as u32);
+            let outer = completion(&snapshot, &built, file, (at + "wrapped.".len()) as u32).items;
             let detail = |items: &[Completion], text: &str| {
                 items
                     .iter()
@@ -1450,7 +1453,8 @@ mod generic_enum_tests {
                 &built,
                 file,
                 (at + "wrapped.value.value.".len()) as u32,
-            );
+            )
+            .items;
             assert!(detail(&inner, &format!("User.name: {field_type}")));
             let rendered = (source.rfind("rendered").unwrap() + 1) as u32;
             let result = hover(&snapshot, &built, file, rendered).unwrap().markdown;
@@ -1497,6 +1501,7 @@ mod generic_enum_tests {
         let alias = source.find("lib.top").unwrap() as u32;
         let names = |at| {
             completion(&snapshot, &built, file, at)
+                .items
                 .into_iter()
                 .map(|item| item.label)
                 .collect::<Vec<_>>()
@@ -1544,7 +1549,7 @@ mod generic_enum_tests {
                 .find(|file| snapshot.path(file.file) == "src/main.cn")
                 .unwrap();
             let offset = (source.find("failure.").unwrap() + "failure.".len()) as u32;
-            let items = completion(&snapshot, &built, file, offset);
+            let items = completion(&snapshot, &built, file, offset).items;
             if source == canonical {
                 for name in ["name", "message"] {
                     let detail = format!("impl Error\nfn {name}(self): string");
@@ -1610,7 +1615,7 @@ mod generic_enum_tests {
                 .iter()
                 .find(|file| snapshot.path(file.file) == "src/main.cn")
                 .unwrap();
-            let items = completion(&snapshot, &built, file, offset);
+            let items = completion(&snapshot, &built, file, offset).items;
             assert_eq!(
                 items.iter().any(|item| item.label == "value"),
                 success == "int"
@@ -1821,7 +1826,7 @@ export fn main() {
         let help = signature_help(&snapshot, &built, file, after(source, "save(1")).unwrap();
         assert_eq!(help.label, "export fn save(value: int)");
         let list = completion::completion(&snapshot, &built, file, at);
-        let item = list.iter().find(|item| item.label == "save").unwrap();
+        let item = list.items.iter().find(|item| item.label == "save").unwrap();
         assert_eq!(item.detail.as_deref(), Some("export fn save(value: int)"));
     }
 

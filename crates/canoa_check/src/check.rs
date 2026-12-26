@@ -2459,74 +2459,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 }
                 self.table.put(TypeData::String)
             }
-            Expr::Unary(op, value) => {
-                let number = expected.filter(|t| self.is_number(*t));
-                let t = if op == UnOp::Not {
-                    self.value(value, number)
-                } else {
-                    self.typed(value, number)
-                };
-                match op {
-                    UnOp::Not => {
-                        self.bool(value, t);
-                        self.table.put(TypeData::Bool)
-                    }
-                    UnOp::Neg
-                        if self.is_number(t)
-                            || matches!(
-                                self.table.values[t],
-                                TypeData::Error | TypeData::Never
-                            ) =>
-                    {
-                        t
-                    }
-                    UnOp::BitNot
-                        if self.is_fixed_whole(t)
-                            || matches!(
-                                self.table.values[t],
-                                TypeData::Error | TypeData::Never
-                            ) =>
-                    {
-                        t
-                    }
-                    UnOp::Neg | UnOp::BitNot
-                        if matches!(self.table.values[t], TypeData::Optional(_)) =>
-                    {
-                        self.error(
-                            "optional-operand",
-                            span,
-                            format!(
-                                "`{}` can be `null`. Test it first, or write `{} ?? 0`.",
-                                self.text(value),
-                                self.text(value)
-                            ),
-                        );
-                        self.table.put(TypeData::Error)
-                    }
-                    _ => {
-                        self.error(
-                            if op == UnOp::BitNot {
-                                "bit-operator-types"
-                            } else {
-                                "operator-types"
-                            },
-                            span,
-                            if op == UnOp::BitNot {
-                                format!(
-                                    "`~` takes one whole-number type, `i8` to `u64`, and found `{}`.",
-                                    self.shown(t)
-                                )
-                            } else {
-                                format!(
-                                    "`-` takes a number, and found `{}`.",
-                                    self.shown(t)
-                                )
-                            },
-                        );
-                        self.table.put(TypeData::Error)
-                    }
-                }
-            }
+            Expr::Unary(op, value) => self.unary(op, value, span, expected),
             Expr::Binary(BinOp::And, left, right)
                 if let Some(wanted) = wanted.filter(|&ty| {
                     // In a `bool?` the result of `&&` is what the program wants.
@@ -2730,52 +2663,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             && !self.function_value_name(id)
             && !self.body.adapters.contains_key(&id)
         {
-            if self.out.res[id].is_some_and(|res| matches!(res, Res::Def(def) if matches!(&self.sigs.defs[&def].kind, DefKind::Fn { type_params, intrinsic: None, .. } if !type_params.is_empty()))) && expected.is_none() {
-                self.generic_value(id);
-            } else if matches!(self.body.exprs[id], Expr::Member { .. }) {
-                let name = match self.body.exprs[id] {
-                    Expr::Member { name, .. } => self.name(name).to_owned(),
-                    _ => unreachable!(),
-                };
-                let mut d = diag(
-                    "method-without-call",
-                    span,
-                    format!("`{name}` is a method. Call it, or write a lambda: `(x) => x.{name}()`."),
-                );
-                if let Expr::Member { receiver, .. } = self.body.exprs[id]
-                    && let Some(DefKind::Fn { params, .. }) = self
-                        .out
-                        .res[id]
-                        .and_then(|res| match res {
-                            Res::Def(def) => Some(&self.sigs.defs[&def].kind),
-                            _ => None,
-                        })
-                    && params.is_empty()
-                    && matches!(self.body.exprs[receiver], Expr::Name(_))
-                {
-                    let q = self.text(receiver);
-                    let fix_text = format!("(x) => x.{name}()");
-                    let _ = q;
-                    d.fixes.push(fix(self.file, "Write a lambda", false, vec![(span, fix_text)]));
-                }
-                if !self.hir.cut_short(span) {
-                    self.diagnostics.push(d);
-                }
-            } else if let Some(Res::Def(def)) = self.out.res[id]
-                && let DefKind::Fn { params, .. } = &self.sigs.defs[&def].kind
-                && params
-                    .iter()
-                    .any(|param| param.written == crate::Written::Mut)
-            {
-                let name = &self.sigs.defs[&def].name;
-                self.error(
-                    "amp-function-value",
-                    span,
-                    format!("`{name}` has an `&` parameter and cannot be used as a value."),
-                );
-            } else {
-                self.generic_value(id);
-            }
+            self.not_a_value(id, span, expected);
             self.table.put(TypeData::Error)
         } else {
             ty
@@ -2831,6 +2719,112 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         self.out.exprs[id] = result;
         self.typing.results[id.index()] = Some(result);
         result
+    }
+    /// The error of a function that stands where a value is, and cannot be one.
+    fn not_a_value(&mut self, id: ExprId, span: Span, expected: Option<TypeId>) {
+        if self.out.res[id].is_some_and(|res| matches!(res, Res::Def(def) if matches!(&self.sigs.defs[&def].kind, DefKind::Fn { type_params, intrinsic: None, .. } if !type_params.is_empty()))) && expected.is_none() {
+            self.generic_value(id);
+        } else if matches!(self.body.exprs[id], Expr::Member { .. }) {
+            let name = match self.body.exprs[id] {
+                Expr::Member { name, .. } => self.name(name).to_owned(),
+                _ => unreachable!(),
+            };
+            let mut d = diag(
+                "method-without-call",
+                span,
+                format!("`{name}` is a method. Call it, or write a lambda: `(x) => x.{name}()`."),
+            );
+            if let Expr::Member { receiver, .. } = self.body.exprs[id]
+                && let Some(DefKind::Fn { params, .. }) = self
+                    .out
+                    .res[id]
+                    .and_then(|res| match res {
+                        Res::Def(def) => Some(&self.sigs.defs[&def].kind),
+                        _ => None,
+                    })
+                && params.is_empty()
+                && matches!(self.body.exprs[receiver], Expr::Name(_))
+            {
+                let q = self.text(receiver);
+                let fix_text = format!("(x) => x.{name}()");
+                let _ = q;
+                d.fixes.push(fix(self.file, "Write a lambda", false, vec![(span, fix_text)]));
+            }
+            if !self.hir.cut_short(span) {
+                self.diagnostics.push(d);
+            }
+        } else if let Some(Res::Def(def)) = self.out.res[id]
+            && let DefKind::Fn { params, .. } = &self.sigs.defs[&def].kind
+            && params
+                .iter()
+                .any(|param| param.written == crate::Written::Mut)
+        {
+            let name = &self.sigs.defs[&def].name;
+            self.error(
+                "amp-function-value",
+                span,
+                format!("`{name}` has an `&` parameter and cannot be used as a value."),
+            );
+        } else {
+            self.generic_value(id);
+        }
+    }
+    fn unary(&mut self, op: UnOp, value: ExprId, span: Span, expected: Option<TypeId>) -> TypeId {
+        let number = expected.filter(|t| self.is_number(*t));
+        let t = if op == UnOp::Not {
+            self.value(value, number)
+        } else {
+            self.typed(value, number)
+        };
+        match op {
+            UnOp::Not => {
+                self.bool(value, t);
+                self.table.put(TypeData::Bool)
+            }
+            UnOp::Neg
+                if self.is_number(t)
+                    || matches!(self.table.values[t], TypeData::Error | TypeData::Never) =>
+            {
+                t
+            }
+            UnOp::BitNot
+                if self.is_fixed_whole(t)
+                    || matches!(self.table.values[t], TypeData::Error | TypeData::Never) =>
+            {
+                t
+            }
+            UnOp::Neg | UnOp::BitNot if matches!(self.table.values[t], TypeData::Optional(_)) => {
+                self.error(
+                    "optional-operand",
+                    span,
+                    format!(
+                        "`{}` can be `null`. Test it first, or write `{} ?? 0`.",
+                        self.text(value),
+                        self.text(value)
+                    ),
+                );
+                self.table.put(TypeData::Error)
+            }
+            _ => {
+                self.error(
+                    if op == UnOp::BitNot {
+                        "bit-operator-types"
+                    } else {
+                        "operator-types"
+                    },
+                    span,
+                    if op == UnOp::BitNot {
+                        format!(
+                            "`~` takes one whole-number type, `i8` to `u64`, and found `{}`.",
+                            self.shown(t)
+                        )
+                    } else {
+                        format!("`-` takes a number, and found `{}`.", self.shown(t))
+                    },
+                );
+                self.table.put(TypeData::Error)
+            }
+        }
     }
     /// The values that a choice gives.
     fn choices(&self, id: ExprId) -> Vec<ExprId> {
@@ -8680,6 +8674,31 @@ mod tests {
         checker.expr(body.root, None);
         checker.settle_types();
         run(&mut checker);
+    }
+
+    /// The checker recurses over the tree, so a frame of `BodyCheck` counts once for each level. This nest needed
+    /// 1975 KiB of stack before SYN5 and 2006 KiB after it, too much for the 2 MiB of a test thread on Windows. It
+    /// needs 1777 KiB now (debug build with debug information, Linux). After an overflow here, move rare paths and the
+    /// texts of errors out of `expr_inner`, `call`, `member` and `instantiate_call`; do not raise the number.
+    #[test]
+    fn deep_nests_keep_the_frames_of_the_checker_small() {
+        let mut found = "1".to_owned();
+        for level in (0..16).rev() {
+            found =
+                format!("run({{ f: (q{level}) => q{level} + Map([[1, {found}]]).size, x: 1 }})");
+        }
+        let source = format!(
+            "type Config<T> = {{ f: (v: T) => T, x: T }}; fn run<T>(c: Config<T>): T {{ return c.f(c.x) }}; \
+             export fn main() {{ print({found}) }}"
+        );
+        let types = std::thread::Builder::new()
+            .name("a nest of 16 generic calls in 1920 KiB".into())
+            .stack_size(1920 << 10)
+            .spawn(move || checked(&source).2)
+            .expect("a thread starts")
+            .join()
+            .expect("the types");
+        assert!(types.diagnostics.is_empty(), "{:?}", types.diagnostics);
     }
 
     #[test]

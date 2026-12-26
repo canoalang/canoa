@@ -34,6 +34,10 @@ use crate::args::{Args, Command};
 use canoa_project::{normalize_path as normalize, relative_path as relative};
 
 fn main() -> ExitCode {
+    canoa_host::on_work_thread(work)
+}
+
+fn work() -> ExitCode {
     let raw = canoa_host::args();
     if raw == [OsString::from("lsp")] || raw == [OsString::from("lsp"), OsString::from("--stdio")] {
         return ExitCode::from(canoa_lsp::run());

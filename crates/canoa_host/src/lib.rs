@@ -661,6 +661,24 @@ pub fn threads() -> usize {
     std::thread::available_parallelism().map_or(1, |n| n.get())
 }
 
+/// Runs the work of a client on a stack of `STACK_SIZE` (architecture, section 5.8). The main thread has it on Linux
+/// and macOS, and only 1 MB on Windows.
+pub fn on_work_thread<R: Send>(work: impl FnOnce() -> R + Send) -> R {
+    if !cfg!(windows) {
+        // glibc gives another thread an arena of its own, and `check` takes 2 to 5 % more time with it.
+        return work();
+    }
+    std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .name("main".into())
+            .stack_size(canoa_project::STACK_SIZE)
+            .spawn_scoped(scope, work)
+            .expect("a thread starts")
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    })
+}
+
 // spec gap: a client turns paths into workspace paths and finds the root `canoa.json` from where it
 // runs (architecture, sections 12.8 and 13.1), and only the host may read the environment
 // (section 19, rule 2), so the host gives the current folder.
