@@ -93,6 +93,15 @@ Run 3 (`results/run-3.txt`), 2026-12-22, commit `3d12120`: the power profile `pe
 | list | 158,676 | 149,540 | 42,633-176,854 | 65,645-163,189 | 1.061 |
 | summary | 180,846 | 157,862 | 144,856-186,141 | 144,547-159,082 | 1.146 |
 
+Run 4 (`results/run-4.txt`), 2026-12-26, commit `f5f036da`: the same profile, governor and pins, and no other work on the
+machine (a load average of 1.4 at the start):
+
+| kind | handler median | `api` median | handler min-max | `api` min-max | ratio |
+| --- | ---: | ---: | --- | --- | ---: |
+| page | 175,543 | 152,222 | 174,633-176,325 | 151,961-152,831 | 1.153 |
+| list | 168,492 | 155,225 | 166,930-170,304 | 154,605-155,918 | 1.085 |
+| summary | 177,003 | 151,437 | 176,155-178,363 | 150,567-152,025 | 1.169 |
+
 **The trap.** `trap/` answers `GET /` with 200, `GET /trap` (an index past the end of an array) with 500 and the body `internal error`, and the next `GET /` with 200 again.
 The line of the trap goes to the standard error of the server (not printed by the lab). This matches the contract of `http.serve`, step 5.
 
@@ -101,10 +110,11 @@ One difference that the lab does not exercise: the handler writes `share` with t
 
 ## Conclusion
 
-On this machine the median ratio is between 0.95 and 1.22 for the three kinds in two runs; five of six values are at most 1.2 and one (`summary`, run 1) is 1.223.
+On this machine the median ratio is between 0.95 and 1.22 for the three kinds in runs 1 and 2; five of six values are at most 1.2 and one (`summary`, run 1) is 1.223.
 The two runs do not agree on which kind is slowest, and the spread of the ten runs of one server is a factor of 2 to 10 (for example `summary` of `api` in run 2: 14,936 to 144,523).
 So the direction of the data is that `api` is about 5% to 20% slower than the hand-written handler for these kinds, with a miss of the 1.2 bound that this
-machine cannot tell from noise. **The gate of L3 is not shown here as met or as missed.** The fallback of ROAD (the server moves to the template) is not indicated by these numbers.
+machine cannot tell from noise. Runs 3 and 4, with pinned cores, are inside the bound for the three kinds; in run 4, on a quiet machine, the ten runs of
+one server differ by at most 2%, and `api` is 8% to 15% slower. **The gate of L3 is not shown here as met or as missed.** The fallback of ROAD (the server moves to the template) is not indicated by these numbers.
 
 ## What this does not show
 
