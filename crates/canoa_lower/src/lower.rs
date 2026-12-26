@@ -264,6 +264,7 @@ pub(crate) fn lower(
         wraps: Vec::new(),
         raw_from_base: 0,
         fn_bodies: FxHashMap::default(),
+        lent_sources: FxHashMap::default(),
         format_fns: FxHashMap::default(),
         format_types: Vec::new(),
         format_own,
@@ -830,6 +831,8 @@ pub(crate) fn lower(
         forwarded = crate::ownership::run(&mut ctx.out, &known, &take_overs);
         let sites = crate::ownership::whole::arguments(&ctx.out);
         ctx.out.copies.extend(sites);
+        let sites = crate::lent_parts::sites(&ctx.out, &ctx.lent_sources);
+        ctx.out.copies.extend(sites);
     }
     crate::locals::note_unused(&mut ctx.out);
     // The text calls of the probe get their hidden arguments with the others.
@@ -1183,6 +1186,7 @@ struct Module<'a> {
     raw_from_base: u32,
     /// The body of each function of the file, for the take-over fix (`owned.rs`).
     fn_bodies: FxHashMap<h::DefId, h::BodyId>,
+    lent_sources: crate::lent_parts::Sources,
     format_fns: FxHashMap<(i::DerivedKind, i::TypeId), i::ItemRef>,
     format_types: Vec<(i::DerivedKind, i::TypeId)>,
     format_own: FxHashMap<(h::DefId, i::DerivedKind), i::ItemId>,
@@ -4190,6 +4194,7 @@ impl<'a, 'b> Function<'a, 'b> {
         };
         let mut values = Vec::new();
         let mut access = Access::default();
+        let mut lent = Vec::new();
         let changes_receiver = matches!(
             &sig.kind,
             h::DefKind::Fn {
@@ -4218,6 +4223,7 @@ impl<'a, 'b> Function<'a, 'b> {
             && has_receiver
         {
             if changes_receiver {
+                lent.push((values.len(), receiver));
                 values.push(self.mut_argument(receiver, out, &mut access));
             } else {
                 let mut value = self.expr(receiver, out, false);
@@ -4283,6 +4289,7 @@ impl<'a, 'b> Function<'a, 'b> {
             let id = match *arg {
                 h::Arg::Value(id) => id,
                 h::Arg::Mut(id) => {
+                    lent.push((values.len(), id));
                     values.push(self.mut_argument(id, out, &mut access));
                     continue;
                 }
@@ -4415,6 +4422,11 @@ impl<'a, 'b> Function<'a, 'b> {
                 .as_value()
                 .is_some_and(|value| !self.conversion_fits(value.ty, original))
         });
+        if lent.len() > 1 {
+            let at = crate::legalize::span(origin);
+            let sources = (lent.into_iter()).map(|(index, id)| ((at, index), self.spans.exprs[id]));
+            self.ctx.lent_sources.extend(sources);
+        }
         let mut invocation = call(callee_kind, values, div, zero);
         invocation.fit_test = fit;
         if !call_type_args.is_empty() {

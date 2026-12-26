@@ -1,0 +1,86 @@
+// One call changes two parts of one value below an optional, in a payload, in a field that the type holds itself, or in
+// the element of an `&` loop. The places are apart (VAL12). Swift reaches such a part through the whole value, so there
+// one of the two goes in and out through a variable (ir, row 27).
+type Size = { w: int, h: int }
+type Item = { count: int, size: Size?, name: string, tags: string[] }
+type Board = { todo: Item[], done: Item[], open: int, closed: int, first: Item, last: Item }
+type App = { board: Board?, clicks: int, main: Board }
+type Node = { value: int, kids: int[], next: Node? }
+type Pair<T> = { a: T, b: T, inner: Inner<T>? }
+type Inner<T> = { a: T, b: T }
+enum Shape { Path(points: int[], marks: int[], length: int, size: Size), Dot(at: int) }
+type Scene = { shape: Shape, steps: int }
+
+fn swap<T>(&a: T, &b: T) { const t = a; a = b; b = t }
+fn sum(&a: int, &b: int, &c: int) { a += b; b += c; c += a }
+fn shift(&from: Item[], &to: Item[]) { if (from.length > 0) { to.push(from.pop()!) } }
+fn both(&total: int, xs: int[], &out: int[]) { total += xs.length; out.push(total) }
+fn rename(&a: Item, &b: Item) { a.name += b.name; b.tags.push(a.name) }
+async fn later(&a: int, by: int, &b: int): int { a += by; b += a; return a + b }
+impl Size { fn take(&self, &n: int) { n += self.w; self.w = 0 } }
+
+fn item(name: string): Item { return { count: 1, size: { w: 2, h: 3 }, name, tags: [name] } }
+fn board(): Board {
+  return { todo: [item("a"), item("b")], done: [], open: 2, closed: 7, first: item("f"), last: item("l") }
+}
+
+fn optionals(&app: App) {
+  swap(&app.board!.open, &app.board!.closed)
+  shift(&app.board!.todo, &app.board!.done)
+  swap(&app.board!.first.name, &app.board!.last.name)
+  rename(&app.board!.first, &app.board!.last)
+  sum(&app.board!.open, &app.board!.first.size!.w, &app.board!.first.size!.h)
+  app.board!.last.size!.take(&app.board!.open)
+  swap(&app.board!.open, &app.clicks)
+  swap(&app.main.open, &app.main.closed)
+  app.main.first.size!.take(&app.main.open)
+  if (app.board != null) { swap(&app.board.closed, &app.board.open) }
+}
+fn nodes(&node: Node) {
+  both(&node.next!.value, [1, 2], &node.next!.kids)
+  both(&node.value, node.next!.kids, &node.next!.kids)
+  swap(&node.next!.next!.value, &node.next!.value)
+}
+fn payloads(&scene: Scene) {
+  if (scene.shape is .Path) {
+    both(&scene.shape.length, scene.shape.points, &scene.shape.marks)
+    swap(&scene.shape.points, &scene.shape.marks)
+    scene.shape.size.take(&scene.shape.length)
+    swap(&scene.steps, &scene.shape.size.h)
+  }
+}
+fn elements(&items: Item[]) {
+  for (&one of items) {
+    swap(&one.count, &one.size!.w)
+    sum(&one.count, &one.size!.w, &one.size!.h)
+  }
+}
+fn generic<T>(&pair: Pair<T>) {
+  swap(&pair.a, &pair.b)
+  swap(&pair.a, &pair.inner!.a)
+  swap(&pair.inner!.a, &pair.inner!.b)
+}
+async fn waits(&app: App): int {
+  const n = await later(&app.board!.open, app.board!.closed, &app.board!.closed)
+  await later(&app.board!.open, 1, &app.board!.closed)
+  return n + await later(&app.board!.open, 1, &app.clicks)
+}
+
+export async fn main() {
+  let app: App = { board: board(), clicks: 9, main: board() }
+  optionals(&app)
+  print(await waits(&app))
+  print(app)
+  let node: Node = { value: 1, kids: [], next: { value: 5, kids: [], next: { value: 8, kids: [], next: null } } }
+  nodes(&node)
+  print(node)
+  let scene: Scene = { shape: .Path([1, 2], [3], 4, { w: 5, h: 6 }), steps: 7 }
+  payloads(&scene)
+  print(scene)
+  let items = [item("x"), item("y")]
+  elements(&items)
+  print(items)
+  let pair: Pair<string> = { a: "a", b: "b", inner: { a: "c", b: "d" } }
+  generic(&pair)
+  print(pair)
+}

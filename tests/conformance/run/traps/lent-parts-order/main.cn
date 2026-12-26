@@ -1,0 +1,15 @@
+// The checks of two `&` places of one call run in the order of the places, also where the second one goes in and out
+// through a variable on Swift (ir, row 27).
+type Size = { w: int }
+type Item = { counts: int[], size: Size? }
+type Shelf = { item: Item? }
+
+fn swap(&a: int, &b: int) { const t = a; a = b; b = t }
+
+export fn main() {
+  let shelf: Shelf = { item: { counts: [1], size: { w: 2 } } }
+  swap(&shelf.item!.counts[0], &shelf.item!.size!.w)
+  print(shelf)
+  shelf = { item: { counts: [1], size: null } }
+  swap(&shelf.item!.counts[4], &shelf.item!.size!.w)
+}

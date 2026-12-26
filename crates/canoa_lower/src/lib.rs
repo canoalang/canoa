@@ -9,6 +9,7 @@ mod copy_entries;
 mod hidden;
 mod intervals;
 mod legalize;
+mod lent_parts;
 mod locals;
 mod lower;
 mod matching;

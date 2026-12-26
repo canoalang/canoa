@@ -563,11 +563,24 @@ pub fn validate(ir: &FileIr) {
             site.origin,
         );
     }
+    // The value that row 27 of `legalize` moves out and in on Swift has no copy mark.
+    let swift = TargetSet(1 << canoa_base::Target::Swift.index());
+    for site in ir.copies.iter().filter(|site| site.targets == swift) {
+        check_origin(site.origin);
+        require(
+            matches!(
+                site.reason,
+                CopyReason::SwiftPayload | CopyReason::CopyInOut
+            ),
+            "V8",
+            site.origin,
+        );
+    }
     // Copy reports are a multiset: two copies at one origin still have two entries.
     let mut reports = ir
         .copies
         .iter()
-        .filter(|site| site.reason != CopyReason::SwiftPayload && site.targets != rust)
+        .filter(|site| site.targets != swift && site.targets != rust)
         .map(|c| (c.origin, c.ty, c.reason))
         .collect::<Vec<_>>();
     let span = |origin: Origin| match origin {

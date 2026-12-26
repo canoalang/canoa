@@ -78,6 +78,9 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
     if caps.target == Target::Rust && ir.options.ownership {
         crate::ownership::whole::move_new_values(&mut ir);
     }
+    if caps.target == Target::Swift {
+        crate::lent_parts::run(&mut ir);
+    }
     if caps.target == Target::Ts {
         crate::lower::stringify::run(&mut ir);
     }

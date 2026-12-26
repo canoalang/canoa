@@ -114,12 +114,12 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | [targets/swift.md](targets/swift.md#17-chapter-decisions) | `CD-swift-n` | 46 |
 | [targets/kotlin.md](targets/kotlin.md#17-index-of-the-chapter-decisions) | `CD-kotlin-n` | 43 |
 | [toolchain/architecture.md](toolchain/architecture.md#21-index-of-the-chapter-decisions) | `CD-architecture-n` | 69 |
-| [toolchain/ir.md](toolchain/ir.md#15-index-of-the-chapter-decisions) | `CD-ir-n` | 55 |
+| [toolchain/ir.md](toolchain/ir.md#15-index-of-the-chapter-decisions) | `CD-ir-n` | 56 |
 | [toolchain/cli-and-projects.md](toolchain/cli-and-projects.md#17-chapter-decisions) | `CD-cli-n` | 53 |
 | [toolchain/editors-and-lsp.md](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems) | `CD-editors-n` | 61 |
 | [toolchain/npm-and-vite.md](toolchain/npm-and-vite.md#14-chapter-decisions) | `CD-npm-n` | 48 |
 | [toolchain/testing.md](toolchain/testing.md#16-chapter-decisions) | `CD-testing-n` | 58 |
-| Total | | 991 |
+| Total | | 992 |
 
 ### language/tour.md
 
@@ -944,7 +944,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 ### toolchain/ir.md
 
-55 chapter decisions, `CD-ir-n`. Full rules: [toolchain/ir.md, "15. Index of the chapter decisions"](toolchain/ir.md#15-index-of-the-chapter-decisions).
+56 chapter decisions, `CD-ir-n`. Full rules: [toolchain/ir.md, "15. Index of the chapter decisions"](toolchain/ir.md#15-index-of-the-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -1003,6 +1003,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-ir-53 | 10.2 | `for (const [i, x] of xs.entries())` over an array is a loop over `xs` with a counter |
 | CD-ir-54 | 11.4 | On TypeScript and Kotlin the value of `p.f = v` goes into a temporary when `v` may change the variable of `p` |
 | CD-ir-55 | 11.4 | On TypeScript and Kotlin a value that the ownership pass puts back into a store goes into a temporary when the program can see that it runs after the object or the checks of the place ... |
+| CD-ir-56 | 11.4 | On Swift one of two `&` places of a call goes in and out through a variable when both are below one `!`, in one payload, below one `indirect` field or in one element ... |
 
 ### toolchain/cli-and-projects.md
 

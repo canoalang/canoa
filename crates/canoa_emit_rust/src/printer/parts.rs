@@ -128,21 +128,6 @@ fn opens(step: &Step) -> bool {
     matches!(step, Step::Unwrap { .. } | Step::Payload { .. })
 }
 
-/// Both steps name one part. Two element accesses count as one.
-fn same(a: &Step, b: &Step) -> bool {
-    match (a, b) {
-        (Step::Field(a), Step::Field(b)) => a == b,
-        (
-            Step::Payload { variant, field },
-            Step::Payload {
-                variant: other,
-                field: part,
-            },
-        ) => (variant, field) == (other, part),
-        _ => std::mem::discriminant(a) == std::mem::discriminant(b),
-    }
-}
-
 /// A step that a pattern takes. A tuple changes only as a whole, so its elements need none.
 fn in_pattern(step: &Step) -> bool {
     matches!(step, Step::Field(_)) || opens(step)
@@ -156,7 +141,7 @@ fn apart(a: &Place, b: &Place) -> bool {
             .take_while(|(a, _)| in_pattern(a))
             .find_map(|(a, b)| {
                 open |= opens(a);
-                (!same(a, b)).then_some(open)
+                (!a.same_part(b)).then_some(open)
             })
             .unwrap_or(false)
 }
@@ -416,7 +401,7 @@ impl Splitter<'_> {
             let inside = |place: &Place| {
                 place.root == source.root
                     && place.steps.len() > open
-                    && (place.steps.iter().zip(&source.steps)).all(|(a, b)| same(a, b))
+                    && (place.steps.iter().zip(&source.steps)).all(|(a, b)| a.same_part(b))
             };
             let group: Vec<_> = all.into_iter().filter(|part| inside(&part.place)).collect();
             // A reference gives no value away.
@@ -458,7 +443,7 @@ impl Splitter<'_> {
         let mut inner: Vec<(Step, Vec<&Member>)> = Vec::new();
         for member in group {
             let step = &member.place.steps[at];
-            match inner.iter_mut().find(|(other, _)| same(step, other)) {
+            match inner.iter_mut().find(|(other, _)| step.same_part(other)) {
                 Some((_, members)) => members.push(member),
                 None => inner.push((step.clone(), vec![member])),
             }
@@ -533,7 +518,7 @@ fn bound(tree: &Tree, steps: &[Step], at: usize) -> (LocalId, usize) {
         Tree::Part(local, _) => (*local, at),
         Tree::Inner(parts) => {
             let (_, part) = (parts.iter())
-                .find(|(step, _)| same(step, &steps[at]))
+                .find(|(step, _)| step.same_part(&steps[at]))
                 .expect("a part of the pattern");
             bound(part, steps, at + 1)
         }

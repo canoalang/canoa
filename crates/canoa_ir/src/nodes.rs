@@ -2637,6 +2637,23 @@ pub enum Step {
     Cell,
 }
 
+impl Step {
+    /// Whether both steps name one part. Two element accesses count as one.
+    pub fn same_part(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Field(a), Self::Field(b)) => a == b,
+            (
+                Self::Payload { variant, field },
+                Self::Payload {
+                    variant: other,
+                    field: part,
+                },
+            ) => (variant, field) == (other, part),
+            _ => std::mem::discriminant(self) == std::mem::discriminant(other),
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct IndexCheck {
     pub elem_may_be_null: bool,
