@@ -231,7 +231,7 @@ Each feature is a function of `canoa_ide` on one snapshot (`architecture.md`, se
 
 `textDocument/completion` calls `canoa_ide::completions(s, file, o)`. The result is total: `isIncomplete` is false. When `o` is a foreign position, the request goes to the engine (section 4.6).
 
-**The context.** The function finds the context of `o` from the tree, with the first row of this table that applies (CD-editors-14):
+**The context.** The function finds the context of `o` from the tree, with the first row of this table that applies, where rows 10 and 11 come before rows 7 to 9 (CD-editors-14):
 
 | # | Where `o` stands | Context | What it offers |
 | --- | --- | --- | --- |
@@ -241,11 +241,13 @@ Each feature is a function of `canoa_ide` on one snapshot (`architecture.md`, se
 | 4 | the left token is `.` or `?.`, and its parent is a `MemberExpr` | member | the members of the receiver (below) |
 | 5 | the left token is `.`, and its parent is a `VariantExpr` or a `VariantPattern` (the leading dot) | variant | the variants of the expected enum (below) |
 | 6 | inside a `STRING_LIT` whose expected type is a raw-value enum | raw value | each variant of that enum that has a raw value (below) |
-| 7 | at a place where the grammar reads a `Type`: after the `:` of a parameter, a field, a binding or a result type; after `extends`; after `as`; inside type arguments; after the `=` of a `type` declaration; inside a `PathType` | type | the names of the type space at the place (`../language/types-and-checking.md`, section 3.2): type parameters, the types of the module and the imported types, the prelude types, the primitive types; then the module aliases, for `m.Type` |
+| 7 | at a place where the grammar reads a `Type`: after the `:` of a parameter, a field, a binding or a result type; after `extends`; after `as`; inside type arguments; after the `=` of a `type` declaration; inside a `PathType` | type | the names of the type space at the place (`../language/types-and-checking.md`, section 3.2): type parameters, the types of the module and the imported types, the prelude types, the primitive types; then the module aliases, for `m.Type`; after `m.`, the types that the module `m` exports |
 | 8 | at the start of an item: the top level of a module, the body of an `impl`, the body of a top-level `#if` branch, at a token with `nl` or after `;` | item | the words that start an item: at the top level `import`, `export`, `public`, `extern`, `async`, `fn`, `type`, `enum`, `impl`, `const`, `let`, `test`, `#if`; in an `impl` `fn`, `async`, `#if` |
-| 9 | anywhere else in a body | expression | the names of the value space at `o`, then the names of the type space, then the keywords of the place (below) |
+| 9 | anywhere else in a body | expression | the names of the value space at `o`, with the variants of an expected enum after the locals and the parameters, each with its leading dot; then the names of the type space, then the keywords of the place (below) |
+| 10 | at the name of a field in the braces of a record literal or a record pattern | field | the fields that are not there yet (below) |
+| 11 | at a pattern with no dot, in an arm of a `match` or after `is`, when the matched value is an enum | pattern | each variant with its leading dot, as `.Circle`: first those that no arm of the `match` names |
 
-**The members of a receiver** (row 4), by the lookup of `q.name` of `../language/types-and-checking.md`, section 3.7, with `q` the expression before the `.`:
+**The members of a receiver** (row 4; a receiver in parentheses is the expression inside them), by the lookup of `q.name` of `../language/types-and-checking.md`, section 3.7, with `q` the expression before the `.`:
 
 1. `q` is a module alias: the exported declarations of the module.
 2. `q` names a type `T` or a prelude name space: the variants of the enum `T`; `from` and `all` of a raw-value enum; the static functions of the `impl` blocks of `T`; the static constants of the prelude.
@@ -256,19 +258,13 @@ Each feature is a function of `canoa_ide` on one snapshot (`architecture.md`, se
    - a record: its fields; an enum narrowed to one variant: the payload fields of that variant; a raw-value enum: `raw`;
    - every type: the methods of the `impl` blocks of its declaration, and the methods of the prelude `impl` of a built-in type. A method marked `@property` is offered as a field.
 
-**The expected enum** (rows 5 and 6). The function finds the expected type `E` of the expression at `o` by the first of these contexts that holds. They are the contexts of `../language/types-and-checking.md`, section 6.2, that a completion needs; every other context gives no expected type. The types come from `BodyTypes` and the signatures, so the function needs no new output of step 3. (CD-editors-15)
+**The expected type** (rows 5, 6, 9 and 10, and the order). It is the type that the checker itself gives to the place of the expression at `o`, after the inference of the body has settled: `canoa_check::expected_types` types the file again and returns the expected type of each expression, with the type arguments that the inference found. So every context of `../language/types-and-checking.md`, section 6.2 counts, also inside `? :`, `??`, an arm, a lambda and a generic call. `check` does not return these types, because they name types that no node has, and the later steps must not see them. Where the checker gives an expression no expected type, these places have one: an operand of `==`, `!=`, `<`, `<=`, `>` and `>=` has the type of the other operand, and the condition of an `if`, a `while` or a `? :` and an operand of `!`, `&&` and `||` is a `bool`. The error type, `void` and `{foreign}` count as no type. (CD-editors-15)
 
-1. An argument of a call: the type of parameter `i` of the declaration that the callee resolves to, where `i` is the index of the argument; a `self` parameter does not count.
-2. The initializer of a binding with a written type: the type of the local.
-3. The value of `return`: the result type of the enclosing function, from the signatures, or of the enclosing lambda, from its type.
-4. The value of an assignment `p = e`: the type of `p`.
-5. An operand of `==` or `!=`: the type of the other operand.
-6. A pattern of a `match` arm: the type of the matched value. The right side of `is`: the type of its left operand.
-7. A field of a record literal: the type of that field of the record type of the literal. An entry of a record literal that lists variants (`../language/types-and-checking.md`, section 5.5): the type of the payload field that takes the value.
-8. A default value of a parameter or a field: the type of the parameter or the field.
-9. An element of an array literal whose type is `T[]`: `T`.
+Let `D` be the expected type without its outer `?`. When `D` is an enum, row 5 offers its variants, and row 6 offers its variants that have a raw value when `D` is a raw-value enum. Otherwise the row offers nothing. In a pattern, `D` is the type of the matched value, and after `is` the type of the left operand.
 
-Let `D` be `E` without its outer `?`. When `D` is an enum, row 5 offers its variants, and row 6 offers its variants that have a raw value when `D` is a raw-value enum. Otherwise the row offers nothing.
+**The fields of a record** (row 10). In a record literal, `D` is the expected type of the literal. For a record type, declared or inline, the row offers the fields that the literal does not write yet: first those that it must write, then those with a default value or an optional type. For an array of an enum, the row offers the variants with one payload field (`../language/types-and-checking.md`, section 5.5). In a record pattern, `D` is the type of the value that the pattern takes apart, and the row offers the fields that the pattern does not name yet. With another type, or when the literal alone gives the type, as in `print({ a: 1 })`, the place has the context of row 9. (CD-editors-62)
+
+**A place with no name yet.** Such a place has no expression, so it has no type. When the word at `o` is empty and rows 1, 2 and 6 do not apply, the server makes a copy of the workspace with a temporary name at `o`, and reads the tree and the types of that copy. After `is` it also writes the missing dot. The document, its diagnostics and the edits keep the text of the user. (CD-editors-63)
 
 **The names of the value space** (row 9), from the innermost scope out (`../language/types-and-checking.md`, section 3.2): the locals of the enclosing blocks whose declaration ends before `o` (from `BodyTypes::locals` and `BodySpans::locals`), the parameters of the enclosing functions and lambdas, the declarations of the module, the imported names and the module aliases, the prelude names. A name that an inner scope hides is not offered again.
 
@@ -278,16 +274,19 @@ Let `D` be `E` without its outer `?`. When `D` is an enum, row 5 offers its vari
 
 | LSP field | Value |
 | --- | --- |
-| `label` | the name; `.Left` for row 6 |
+| `label` | the name; a variant that the row offers with its leading dot is `.Left` |
 | `kind` | `Local` is 6 (Variable), `Function` is 3, `Type` is 22 (Struct), `Field` is 5, `Variant` is 20 (EnumMember), `Module` is 9, `Keyword` is 14 |
-| `detail` | the head line of the target of the item (section 3.4, part 1); absent for a keyword |
+| `detail` | the head line of the target of the item (section 3.4, part 1); for a field, with the type arguments of the receiver written in: `Box.value: User`; absent for a keyword |
+| `labelDetails` | `{ "description": <type> }`, when the client has `labelDetailsSupport` and the item has a value: the type of a local, a constant or a field, and the result type of a function that is not `async`, with the type arguments of the receiver written in. Absent when the type is `void`, or when a type parameter of the function leaves it open. |
 | `sortText` | the index of the item in the list, in decimal, with zeros in front to the width of the largest index and at least four digits: `0000`, `0001`, ... |
-| `filterText` | for row 6, the raw value of the variant as a string literal with its quotes, `"right"`; absent otherwise |
+| `filterText` | for row 6, the raw value of the variant as a string literal with its quotes, `"right"`; for another variant with its leading dot, the name without the dot; absent otherwise |
 | `textEdit` | the `edit` of the `Completion`: it replaces the word range with the label (row 2: the text between the quotes; row 6: the whole literal, quotes included) |
 | `insertTextFormat` | 1 (plain text); the server sends no snippet |
 | `data` | `{ "uri", "version", "offset", "index" }`: the document, its version, `o` and the index of the item; absent on an item of the engine (section 4.7) |
 
 The order of the list is the order of the groups of the context (for row 9: locals from the innermost scope out, parameters, module declarations, imported names, prelude names, types, keywords), and inside each group the byte order of the label. An item whose label and kind equal those of an item before it in the list is left out. (CD-editors-14)
+
+In rows 4 and 9, when the place has an expected type, the items whose value fits it come first, and the order inside both parts stays. The value of a function is its result, and also the function itself where a function type is expected. A value fits its own type and the optional of it, an `int` fits `float`, `true` and `false` fit `bool`, and a function fits a function type that passes more arguments. No item is left out for its type: `user` stays in the list where an `int` is expected, because `user.age` starts with it. (CD-editors-64)
 
 **Resolve.** `completionItem/resolve` fills `documentation`. When the document has the version of `data`, the server takes a snapshot, calls `completions` again at `data.offset`, takes the item at `data.index`, and when its label equals the label of the item, sets `documentation` to the Markdown of `resolve_completion`: the doc comment of the declaration (`../language/grammar.md`, section 2.4, rule 5). In every other case it returns the item unchanged. (CD-editors-16)
 
@@ -309,7 +308,7 @@ export fn area(shape: Shape): float {
 }
 ```
 
-In the file `layout.cn` above, completion after the `.` of `align == .` offers `Left` and `Right` (row 5, context 5); after the `.` at the start of an arm it offers `Circle`, `Rect` and `Empty` (row 5, context 6). In a call `pad("x", "r")` with the cursor after `r`, it offers `.Right` with the filter text `"right"`, which the client matches against the `"r` typed so far, and the edit replaces `"r"` with `.Right` (row 6, context 1).
+In the file `layout.cn` above, completion after the `.` of `align == .` offers `Left` and `Right` (row 5: the type of the other operand); after the `.` at the start of an arm it offers `Circle`, `Rect` and `Empty` (row 5: the matched value). In a call `pad("x", "r")` with the cursor after `r`, it offers `.Right` with the filter text `"right"`, which the client matches against the `"r` typed so far, and the edit replaces `"r"` with `.Right` (row 6: the type of the parameter).
 
 ### 3.4 Hover
 
@@ -706,7 +705,7 @@ The scenes of 0.1, one test each at least. The scenes of the rows tiers, complet
 | project | an error in `canoa.json` with the file open (pulled) and closed (`showMessage`); a dependency package edited in its own document |
 | root packages | the template `workspace` of PRJ3: a file of `shared/` answered from the workspace of `shared`, and its change seen in a file of `web/`; a dependency added to `canoa.json` and then removed (discovery again); a loose file with no owner and one outside the source folder (syntax errors, formatting, one `showMessage`) |
 | positions | a text with `é`, an emoji and a CJK character, with UTF-16 and with UTF-8 |
-| completion | each row of section 3.3 and each context of the expected enum; resolve with the same and with a newer version |
+| completion | each row of section 3.3; the expected type in an argument, a field, a `return`, an operand, a condition, a choice, an arm, a lambda and a generic call; the order by the expected type; resolve with the same and with a newer version |
 | hover | a local, a parameter, a function of an `impl`, a field, a variant, a module alias, a type parameter; a `public` declaration with the native lines of two targets; the same with an error in another file; a non-`public` `extern fn` |
 | definition | a local, an imported name, a module, a field through a shorthand field, a prelude name (`null`) |
 | signature help | the active parameter at each comma; a `...` parameter; a call with no `)` |
@@ -1511,8 +1510,8 @@ The same job runs `tree-sitter test` (section 8.4) and the grammar tests of VS C
 | CD-editors-11 | The capabilities of the table of section 2.8 and no others. | 2.8 |
 | CD-editors-12 | Hover and completion write a type with the one function that writes types in messages. | 3.1 |
 | CD-editors-13 | The head of a declaration is its source text up to the end of its signature, with white space made single and comments removed. | 3.1 |
-| CD-editors-14 | The nine contexts of completion, from the tree, with their offers and their order; an item with the label and the kind of an earlier item is left out. | 3.3 |
-| CD-editors-15 | The expected enum of completion comes from nine contexts read from `BodyTypes` and the signatures. | 3.3 |
+| CD-editors-14 | The eleven contexts of completion, from the tree, with their offers and their order; an item with the label and the kind of an earlier item is left out. | 3.3 |
+| CD-editors-15 | The expected type of completion is the one that the checker gives to the place, from `expected_types`; an operand of a comparison takes the type of the other operand, and a condition is a `bool`. | 3.3 |
 | CD-editors-16 | Resolve runs completion again on the same version and adds the doc comment. | 3.3 |
 | CD-editors-17 | The contents of a hover: a `canoa` fence with the head line, the doc text, the native signatures. | 3.4 |
 | CD-editors-18 | The native line of each target is the text of `Snapshot::native_head`, marks included, in one fence; a non-`public` `extern` declaration gets it from the same path as the recorded API (`../language/interop.md`, section 10.2, rule 6); a target with no entry shows nothing. | 3.4 |
@@ -1559,6 +1558,9 @@ The same job runs `tree-sitter test` (section 8.4) and the grammar tests of VS C
 | CD-editors-59 | Semantic tokens for names only, with a legend of ten types and three modifiers of LSP 3.17. | 3.11 |
 | CD-editors-60 | Which types, parameter names and copies an inlay hint shows. | 3.12 |
 | CD-editors-61 | The end of a tier-2 job refreshes the inlay hints and the semantic tokens. | 2.6 |
+| CD-editors-62 | In a record literal and a record pattern, completion offers the fields that are not there yet, first those that a literal must write. | 3.3 |
+| CD-editors-63 | Completion at a place with no name yet reads a copy of the text with a temporary name there. | 3.3 |
+| CD-editors-64 | The items whose value fits the expected type come first; no item is left out for its type. | 3.3 |
 
 ### 12.2 Problems in the decisions and the foundation chapters
 

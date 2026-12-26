@@ -454,7 +454,8 @@ impl BodyCheck<'_, '_> {
                 matches!(self.table.values[base], TypeData::Array(_))
             }
             Expr::Variant(name) => {
-                matches!(self.table.values[base], TypeData::Named(def, _) if matches!(&self.sigs.defs[&def].kind, DefKind::Enum { variants, .. } if variants.iter().any(|variant| variant.name.as_ref() == self.name(*name))))
+                // The editor asks for the enum while the name of the variant is not written yet.
+                matches!(self.table.values[base], TypeData::Named(def, _) if matches!(&self.sigs.defs[&def].kind, DefKind::Enum { variants, .. } if self.expected.is_some() || variants.iter().any(|variant| variant.name.as_ref() == self.name(*name))))
             }
             Expr::Name(name) => matches!(
                 (self.name(*name), &self.table.values[base]),

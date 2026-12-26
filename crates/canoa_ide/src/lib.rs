@@ -16,7 +16,7 @@ mod hints;
 mod names;
 mod rename;
 mod tokens;
-pub use completion::{Completion, CompletionKind, completion, resolve_completion};
+pub use completion::{Completion, CompletionKind, completion, repair, resolve_completion};
 pub use foreign::{ForeignCall, foreign_call, foreign_hover, foreign_member, raw_word};
 pub use hints::{Hint, hints};
 pub use rename::{Reference, prepare_rename, references, rename, same_meaning};
@@ -1444,7 +1444,7 @@ mod generic_enum_tests {
                     .iter()
                     .any(|item| item.detail.as_deref() == Some(text))
             };
-            assert!(detail(&outer, "Box.value: T"));
+            assert!(detail(&outer, "Box.value: Box<User>"));
             let inner = completion(
                 &snapshot,
                 &built,
@@ -1616,7 +1616,7 @@ mod generic_enum_tests {
                 success == "int"
             );
             if success == "int" {
-                let detail = Some("Result.Ok.value: T");
+                let detail = Some("Result.Ok.value: int");
                 assert!(items.iter().any(|item| item.detail.as_deref() == detail));
             }
         }
@@ -1637,7 +1637,7 @@ mod generic_enum_tests {
                     .any(|item| item.label == label && item.detail.as_deref() == Some(detail))
             };
             assert!(
-                has(&fields, "value", "Envelope.Value.value: T"),
+                has(&fields, "value", "Envelope.Value.value: User"),
                 "{fields:?}"
             );
             assert!(has(&nested, "name", &format!("User.name: {field_type}")));

@@ -165,8 +165,8 @@ Uncommitted local work on top of `6a82859`; nothing here is a sign-off, and `tes
 - **Conflict C20 adopted ((a) with (b)).** The Vite plugin holds the service for each dev server from
   `configResolved` to `closeServer` (Vite 8.3 or later) and releases it before `config` throws, so inline plugins
   keep one service across a restart and a failed restart still sends `shutdown` on close (npm-and-vite 5.7, 6.2).
-- **Editor features follow editors-and-lsp 3.** Completion rows 1 to 9 with their groups, order, item fields and
-  resolve; hover of `impl` methods and type parameters; definition as a list of locations; signature help with no
+- **Editor features follow editors-and-lsp 3.** Completion rows 1 to 11 with their groups, order by the expected
+  type, item fields and resolve; hover of `impl` methods and type parameters; definition as a list of locations; signature help with no
   `)`; symbol ranges from the doc comment; heads from the source text. 49 in-memory scenes and the stdio test pin
   them. The hover of a non-public `extern fn` or `extern type` shows its native lines (inline head, host head
   or alias, interop 10.2 rule 6). Recorded entries under `#if` carry the mark `[if <condition>]` on the four targets (M4-04).
