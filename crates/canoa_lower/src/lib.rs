@@ -2058,6 +2058,23 @@ mod source_tests {
             assert_eq!(!ir.place_changes.is_empty(), held, "{store}");
         }
     }
+    /// The use of `b` stands in a branch where nothing else reads `xs`, and `b` becomes a name of `xs` after the
+    /// graph is already asked for the uses of `xs`.
+    #[test]
+    fn a_new_name_of_a_place_adds_its_uses() {
+        let options = LowerOptions {
+            ownership: true,
+            ..plain_options()
+        };
+        let ir = from_source_options(
+            "export fn run(n: int): int { const xs = [n].map((x) => x + 1); let a = xs; a.push(1); const b = xs; let c = xs; c.push(2); \
+             if (n > 0) { return b.length }; return a.length + c.length }",
+            &[],
+            &options,
+        );
+        assert_eq!(ir.copies.len(), 2, "{:?}", ir.copies);
+    }
+
     /// Four times the statements take less than eight times as long.
     #[test]
     #[allow(clippy::disallowed_methods, clippy::disallowed_types)] // The test reads the clock.
