@@ -545,6 +545,8 @@ struct Builder<'a, 'b, 'c> {
     fields: FxHashMap<(PathId, Symbol), PathId>,
     expression_paths: Vec<Option<PathId>>,
     write_paths: Vec<Option<PathId>>,
+    /// The tracked paths of variables that can change.
+    mutable_paths: Vec<PathId>,
     environment: Vec<Version>,
     journal: Vec<(PathId, Version)>,
     refined_shared: FxHashSet<PathId>,
@@ -619,6 +621,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
             fields: FxHashMap::default(),
             expression_paths: vec![None; body.exprs.len()],
             write_paths: vec![None; body.exprs.len()],
+            mutable_paths: Vec::new(),
             environment: Vec::new(),
             journal: Vec::new(),
             refined_shared: FxHashSet::default(),
@@ -899,18 +902,15 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
             .values()
             .chain(&self.check.out.lambda_values)
             .collect();
-        let captured: Vec<_> = lambdas
-            .into_iter()
-            .flat_map(|&lambda| {
-                self.check
-                    .captured_names(lambda)
-                    .into_iter()
-                    .map(move |(_, local)| (spans.exprs[lambda], local))
-            })
-            .filter(|(_, local)| {
-                matches!(self.check.body.locals[*local].kind, crate::LocalKind::Let)
-            })
-            .collect();
+        // The spans of the lambdas that name each variable.
+        let mut captured: FxHashMap<LocalId, Vec<Span>> = FxHashMap::default();
+        for &lambda in lambdas {
+            for (_, local) in self.check.captured_names(lambda) {
+                if matches!(self.check.body.locals[local].kind, crate::LocalKind::Let) {
+                    captured.entry(local).or_default().push(spans.exprs[lambda]);
+                }
+            }
+        }
         if captured.is_empty() {
             return;
         }
@@ -951,17 +951,16 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
                 continue;
             };
             let declared = spans.locals[local];
-            let shared = captured.iter().any(|&(lambda, name)| {
-                name == local
-                    && (write.start >= lambda.end
-                        || lambdas
-                            .iter()
-                            .any(|&other| inside(other, write) && !inside(other, declared))
-                        || loops.iter().any(|&repeated| {
-                            inside(repeated, write)
-                                && inside(repeated, lambda)
-                                && !inside(repeated, declared)
-                        }))
+            let shared = captured.get(&local).into_iter().flatten().any(|&lambda| {
+                write.start >= lambda.end
+                    || lambdas
+                        .iter()
+                        .any(|&other| inside(other, write) && !inside(other, declared))
+                    || loops.iter().any(|&repeated| {
+                        inside(repeated, write)
+                            && inside(repeated, lambda)
+                            && !inside(repeated, declared)
+                    })
             });
             if shared {
                 self.flow.shared_locals.insert(local);
@@ -1063,6 +1062,9 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
             self.flow.paths[path].initial = initial;
             self.environment.push(initial);
         }
+        self.mutable_paths = (0..self.flow.paths.len())
+            .filter(|&path| self.flow.paths[path].tracked && self.mutable(path))
+            .collect();
         self.discover_effects(self.check.body.root, &mut Vec::new());
     }
     /// The place whose value each local without a type takes. A chain of names, `const b = a; const c = b`, gives each
@@ -2050,11 +2052,9 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
                 self.current = entry;
                 let loops = std::mem::take(&mut self.loops);
                 let cutoff = self.check.spans.exprs[expression].start;
-                for path in 0..self.flow.paths.len() {
-                    if self.flow.paths[path].tracked
-                        && self.visible(path, cutoff)
-                        && self.mutable(path)
-                    {
+                for index in 0..self.mutable_paths.len() {
+                    let path = self.mutable_paths[index];
+                    if self.visible(path, cutoff) {
                         self.set(path, self.flow.paths[path].initial);
                     }
                 }
@@ -3101,6 +3101,26 @@ mod tests {
                 .all(|d| d.severity != canoa_base::Severity::Error),
             "{:?}",
             typed.diagnostics
+        );
+    }
+
+    #[test]
+    fn a_lambda_starts_again_only_the_variables_that_can_change() {
+        super::super::tests::with_body_checker(
+            "fn one(f: (v: int) => int): int { return f(1) }; \
+             export fn run(n: int?) { let t: int? = n; const a = n; const b = n; const f = (x: int) => x + (a ?? 1); \
+             if (t != null && b != null) { print(one((x) => f(x) + b)) } }",
+            |checker| {
+                let mut builder = Builder::new(checker);
+                builder.discover();
+                let names: Vec<_> = (builder.mutable_paths.iter())
+                    .map(|&path| match builder.flow.paths[path].root {
+                        Root::Local(local) => checker.name(checker.body.locals[local].name),
+                        Root::Global(_) => "",
+                    })
+                    .collect();
+                assert_eq!(names, ["t"]);
+            },
         );
     }
 

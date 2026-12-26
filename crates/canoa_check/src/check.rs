@@ -1838,6 +1838,8 @@ struct BodyCheck<'a, 'b> {
     spawned: bool,
     lambda_returns: FxHashMap<ExprId, Vec<(ExprId, bool)>>,
     regex_callees: canoa_base::FxHashSet<ExprId>,
+    /// The names of the body in the order of their places, if it has a lambda.
+    placed_names: Vec<ExprId>,
     plain_stores: canoa_base::FxHashSet<ExprId>,
     /// The operands of `...` where a list is expected.
     spreads: canoa_base::FxHashSet<ExprId>,
@@ -1964,6 +1966,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             lambda: None,
             lambda_returns: FxHashMap::default(),
             regex_callees: regex::call_callees(hir, body, spans),
+            placed_names: lambdas::placed_names(body, spans),
             spreads: Default::default(),
             parts: Default::default(),
             plain_stores: body

@@ -1,6 +1,19 @@
 //! The statically bound, noncapturing expression-lambda subset.
 use super::*;
 
+pub(super) fn placed_names(body: &Body, spans: &BodySpans) -> Vec<ExprId> {
+    let is_lambda = |expr: &Expr| matches!(expr, Expr::Lambda { .. });
+    if !body.exprs.iter().any(|(_, expr)| is_lambda(expr)) {
+        return Vec::new();
+    }
+    let mut names: Vec<_> = (body.exprs.iter())
+        .filter(|(_, expr)| matches!(expr, Expr::Name(_)))
+        .map(|(id, _)| id)
+        .collect();
+    names.sort_by_key(|&id| spans.exprs[id].start);
+    names
+}
+
 impl BodyCheck<'_, '_> {
     fn malformed_mapped_lambda(&self, expression: ExprId) -> bool {
         let span = self.spans.exprs[expression];
@@ -39,19 +52,27 @@ impl BodyCheck<'_, '_> {
         true
     }
 
+    /// The names of the body that start in the range.
+    fn names_from(&self, range: Span) -> &[ExprId] {
+        let start = |id: ExprId| self.spans.exprs[id].start;
+        let names = &self.placed_names;
+        let first = names.partition_point(|&id| start(id) < range.start);
+        &names[first..names.partition_point(|&id| start(id) <= range.end)]
+    }
+
     /// The names in a lambda that stand for a local of an enclosing body.
     pub(super) fn captured_names(&self, lambda: ExprId) -> Vec<(ExprId, LocalId)> {
         let range = self.spans.exprs[lambda];
         let inside = |span: Span| range.start <= span.start && span.end <= range.end;
-        self.body
-            .exprs
-            .iter()
-            .filter(|(id, expr)| matches!(expr, Expr::Name(_)) && inside(self.spans.exprs[*id]))
-            .filter_map(|(id, _)| match self.out.res[id] {
+        let mut captured: Vec<_> = (self.names_from(range).iter())
+            .filter(|&&id| inside(self.spans.exprs[id]))
+            .filter_map(|&id| match self.out.res[id] {
                 Some(Res::Local(local)) if !inside(self.spans.locals[local]) => Some((id, local)),
                 _ => None,
             })
-            .collect()
+            .collect();
+        captured.sort_unstable_by_key(|&(id, _)| id);
+        captured
     }
 
     /// Starts an exit of a lambda body: its result type is the one of the lambda, also when
@@ -1201,6 +1222,51 @@ mod tests {
         assert!(typed.diagnostics.is_empty(), "{:?}", typed.diagnostics);
     }
     /// The call finds the result type of the lambda and loses it again, because another argument has an error.
+    #[test]
+    fn a_lambda_reads_only_the_names_at_its_place() {
+        for lambdas in [10, 100] {
+            let source = format!(
+                "fn one(f: (v: int) => int): int {{ return f(1) }}; \
+                 export fn run(n: int) {{ let t = 0; {} print(t) }}",
+                "t += one((x) => x + n); ".repeat(lambdas)
+            );
+            crate::check::tests::with_body_checker(&source, |checker| {
+                let mut found = 0;
+                for (id, expression) in checker.body.exprs.iter() {
+                    if matches!(expression, Expr::Lambda { .. }) {
+                        assert_eq!(checker.captured_names(id).len(), 1);
+                        found += checker.names_from(checker.spans.exprs[id]).len();
+                    }
+                }
+                assert_eq!(found, 2 * lambdas);
+            });
+        }
+    }
+
+    /// Four times the lambdas take less than eight times as long.
+    #[test]
+    #[allow(clippy::disallowed_methods, clippy::disallowed_types)] // The test reads the clock.
+    fn many_lambdas_take_linear_time() {
+        let time = |lambdas: usize| {
+            let mut source = String::from(
+                "fn one(f: (v: int) => int): int { return f(1) }; export fn run(n: int) { let t = 0; ",
+            );
+            for index in 0..lambdas {
+                source += &format!(
+                    "const f{index} = (x: int) => x + n; t += one((x) => x + f{index}(n)); print(t); "
+                );
+            }
+            source += "}";
+            let start = std::time::Instant::now();
+            let (_, _, typed) = checked(&source);
+            assert!(typed.diagnostics.is_empty(), "{:?}", typed.diagnostics);
+            start.elapsed()
+        };
+        let best = |lambdas| (0..3).map(|_| time(lambdas)).min().expect("three runs");
+        let (short, long) = (best(300), best(1200));
+        assert!(long < short * 8, "{short:?} {long:?}");
+    }
+
     #[test]
     fn a_lambda_that_loses_its_expected_result_keeps_the_result() {
         let (_, _, typed) = checked(
