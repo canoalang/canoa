@@ -1,12 +1,13 @@
-main.cn:14:38  copy  changes-while-viewed  one T  a
-main.cn:14:45  copy  cannot-move  one T  b
-main.cn:18:43  copy  cannot-move  one string  b.name
-main.cn:18:63  copy  cannot-move  one string  a.name
-main.cn:22:72  copy  used-later  one string  name
-main.cn:30:33  copy  copy-in-out  one string  app.board!.last.name  [swift]
-main.cn:31:30  copy  copy-in-out  one Item  app.board!.last  [swift]
-main.cn:33:3  copy  copy-in-out  one Size  app.board!.last.size!
-main.cn:36:3  copy  copy-in-out  one Size  app.main.first.size!
-main.cn:41:21  copy  changes-while-viewed  a list of int  node.next!.kids
-main.cn:61:25  copy  copy-in-out  one T  pair.inner!.b  [swift]
-11 copies: used-later 1, cannot-move 3, changes-while-viewed 2, copy-in-out 5
+main.cn:15:38  copy  changes-while-viewed  one T  a
+main.cn:15:45  copy  cannot-move  one T  b
+main.cn:19:43  copy  cannot-move  one string  b.name
+main.cn:19:63  copy  cannot-move  one string  a.name
+main.cn:23:72  copy  used-later  one string  name
+main.cn:31:33  copy  copy-in-out  one string  app.board!.last.name  [swift]
+main.cn:32:30  copy  copy-in-out  one Item  app.board!.last  [swift]
+main.cn:34:3  copy  copy-in-out  one Size  app.board!.last.size!
+main.cn:37:3  copy  copy-in-out  one Size  app.main.first.size!
+main.cn:42:21  copy  changes-while-viewed  a list of int  node.next!.kids
+main.cn:62:21  copy  copy-in-out  one Item  lines.b  [swift]
+main.cn:77:25  copy  copy-in-out  one T  pair.inner!.b  [swift]
+12 copies: used-later 1, cannot-move 3, changes-while-viewed 2, copy-in-out 6

@@ -9,6 +9,7 @@ type Node = { value: int, kids: int[], next: Node? }
 type Pair<T> = { a: T, b: T, inner: Inner<T>? }
 type Inner<T> = { a: T, b: T }
 enum Shape { Path(points: int[], marks: int[], length: int, size: Size), Dot(at: int) }
+enum Lines { Two(a: Item, b: Item, f: (x: int) => int, g: (x: int) => int), None }
 type Scene = { shape: Shape, steps: int }
 
 fn swap<T>(&a: T, &b: T) { const t = a; a = b; b = t }
@@ -49,6 +50,21 @@ fn payloads(&scene: Scene) {
     swap(&scene.steps, &scene.shape.size.h)
   }
 }
+fn local(): Shape {
+  let shape: Shape = .Path([1, 2], [3], 4, { w: 5, h: 6 })
+  if (shape is .Path) {
+    swap(&shape.points, &shape.marks)
+    both(&shape.length, [7], &shape.marks)
+    shape.size.take(&shape.length)
+  }
+  let lines: Lines = .Two(item("p"), item("q"), (x) => x, (x) => x + 1)
+  if (lines is .Two) {
+    swap(&lines.a, &lines.b)
+    swap(&lines.f, &lines.g)
+    print(`${lines.a.name} ${lines.b.name} ${lines.f(1)} ${lines.g(1)}`)
+  }
+  return shape
+}
 fn elements(&items: Item[]) {
   for (&one of items) {
     swap(&one.count, &one.size!.w)
@@ -77,6 +93,7 @@ export async fn main() {
   let scene: Scene = { shape: .Path([1, 2], [3], 4, { w: 5, h: 6 }), steps: 7 }
   payloads(&scene)
   print(scene)
+  print(local())
   let items = [item("x"), item("y")]
   elements(&items)
   print(items)

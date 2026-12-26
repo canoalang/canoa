@@ -241,7 +241,13 @@ impl<'a> Splitter<'a> {
                     root: Root::Local(local),
                     steps: Vec::new(),
                 };
-                let store = |place| Expr {
+                // The place stays readable until the assignment after the call, so nothing moves out of it.
+                let out = match class {
+                    TypeClass::Plain => StoreMark::Plain,
+                    TypeClass::Handle => StoreMark::Share,
+                    _ => StoreMark::Alias,
+                };
+                let store = |place, mark| Expr {
                     kind: ExprKind::Use {
                         place,
                         how: Use::Store(mark),
@@ -262,7 +268,7 @@ impl<'a> Splitter<'a> {
                 before.push(statement(
                     StmtKind::Let {
                         local,
-                        init: Some(store(place.clone())),
+                        init: Some(store(place.clone(), out)),
                     },
                     origin,
                 ));
@@ -271,7 +277,7 @@ impl<'a> Splitter<'a> {
                     let kind = ExprKind::Array(Vec::new());
                     before.push(assign(Expr { kind, ty, origin }));
                 }
-                after.push(assign(store(whole.clone())));
+                after.push(assign(store(whole.clone(), mark)));
                 call.args[index] = Arg::Mut(whole, MutPass::InPlace);
             } else if let Some(next) = (copied.iter())
                 .filter(|next| **next > index)

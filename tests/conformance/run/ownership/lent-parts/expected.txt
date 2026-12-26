@@ -2,5 +2,7 @@
 { board: { todo: [{ count: 1, size: { w: 2, h: 3 }, name: "a", tags: ["a"] }], done: [{ count: 1, size: { w: 2, h: 3 }, name: "b", tags: ["b"] }], open: 13, closed: 32, first: { count: 1, size: { w: 5, h: 12 }, name: "lf", tags: ["f"] }, last: { count: 1, size: { w: 0, h: 3 }, name: "f", tags: ["l", "lf"] } }, clicks: 24, main: { todo: [{ count: 1, size: { w: 2, h: 3 }, name: "a", tags: ["a"] }, { count: 1, size: { w: 2, h: 3 }, name: "b", tags: ["b"] }], done: [], open: 9, closed: 2, first: { count: 1, size: { w: 0, h: 3 }, name: "f", tags: ["f"] }, last: { count: 1, size: { w: 2, h: 3 }, name: "l", tags: ["l"] } } }
 { value: 2, kids: [], next: { value: 8, kids: [7, 2], next: { value: 7, kids: [], next: null } } }
 { shape: Path([3, 6], [1, 2], 11, { w: 0, h: 7 }), steps: 6 }
+q p 2 1
+Path([3], [1, 2, 5], 10, { w: 0, h: 6 })
 [{ count: 3, size: { w: 4, h: 6 }, name: "x", tags: ["x"] }, { count: 3, size: { w: 4, h: 6 }, name: "y", tags: ["y"] }]
 { a: "c", b: "a", inner: { a: "d", b: "b" } }
