@@ -1084,9 +1084,37 @@ impl Function<'_, '_> {
                 .unwrap_or_default(),
         };
         let Some(value) = self.invoke(&callback, values, ty, out, origin) else {
-            return self.void_marker(ty, origin);
+            return if self.ctx.out.types[ty] == i::Type::Never {
+                self.left(ty, out, origin)
+            } else {
+                self.void_marker(ty, origin)
+            };
         };
         self.convert_and_store(value, ty, store)
+    }
+
+    /// The value of a lambda whose body stands at the call and never returns: the call that leaves. After a longer
+    /// body it is a trap that never runs, because the targets do not see that the body leaves.
+    fn left(&mut self, ty: i::TypeId, out: &mut Vec<i::Stmt>, origin: i::Origin) -> i::Expr {
+        if let Some(i::StmtKind::Scope(body)) = out.last().map(|last| &last.kind)
+            && let [
+                i::Stmt {
+                    kind: i::StmtKind::Expr(value),
+                    ..
+                },
+            ] = &body.stmts[..]
+            && value.ty == ty
+        {
+            let value = value.clone();
+            out.pop();
+            return value;
+        }
+        let string = self.primitive(i::Type::String);
+        let text = i::ExprKind::Lit(i::Lit::Str("unreachable".into()));
+        let text = i::Arg::Value(equality::expr(text, string, origin));
+        let trap = i::Callee::Intrinsic(i::Intrinsic::CoreTrap);
+        let trap = i::ExprKind::call(call(trap, vec![text], false, false));
+        equality::expr(trap, ty, origin)
     }
 }
 

@@ -1,0 +1,73 @@
+//! A call that never returns as a function of a type, in a hole of a template, as a spread of a list, on the right
+//! side of `+=` and as a lambda called in place. The parts before it run, and nothing after it does.
+import * as process from "std:process"
+
+type Shape = { size: int }
+enum Side { Left, Right }
+impl Shape {
+  fn missing(name: string): never { trap(`no shape ${name}`) }
+}
+impl Side {
+  fn missing(name: string): never { trap(`no side ${name}`) }
+}
+fn end(text: string): never {
+  print(text)
+  process.exit(0)
+}
+fn note(text: string): string {
+  print(text)
+  return text
+}
+
+fn checked(n: int): int {
+  if (n < 0) { Shape.missing("a") }
+  return n
+}
+fn side(n: int): Side {
+  if (n == 0) { return .Left } else if (n == 1) { return .Right }
+  Side.missing(`${n}`)
+}
+fn size(shape: Shape?): int {
+  if (shape == null) { Shape.missing("b") }
+  return shape.size
+}
+fn text(n: int): string { return n == 0 ? "text" : `${note("first")} ${end("second")} ${note("third")}` }
+fn list(n: int): int[] { return n == 0 ? [0] : [checked(n), ...end("spread"), n] }
+fn added(n: int): string {
+  let s = "added"
+  if (n == 1) { s += `x${end("template")}` } else if (n == 2) { s += "x" + `${end("sum")}` }
+  return s
+}
+fn last(n: int): string {
+  if (n == 0) { return "last" }
+  let s = "x"
+  s += `x${end("last")}`
+}
+fn places(n: int): string {
+  let shapes: Map<string, Shape> = Map([["a", { size: 1 }]])
+  let words = ["places"]
+  if (n == 1) { shapes.get("a")!.size += end("entry") }
+  if (n == 2) { words[0] += `x${end("element")}` }
+  if (n == 3) { shapes.get("a")!.size += -end("minus") }
+  shapes.get("a")!.size += 1
+  return `${words[0]} ${shapes.get("a")!.size}`
+}
+fn called(n: int): string {
+  if (n == 1) { return (() => end("called"))() }
+  if (n == 2) { return ((word: string) => end(`${note(word)}${note("called")}`))("longer") }
+  if (n == 3) { return ((word: string) => { return end(word) })("block") }
+  return n == 0 ? "called" : `${(() => end("hole"))()}`
+}
+
+export fn main() {
+  print(checked(1))
+  print(side(1))
+  print(size({ size: 3 }))
+  print(text(0))
+  print(list(0))
+  print(added(0))
+  print(last(0))
+  print(places(0))
+  print(called(0))
+  print(text(1))
+}

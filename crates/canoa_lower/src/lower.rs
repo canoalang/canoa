@@ -5101,6 +5101,9 @@ impl<'a, 'b> Function<'a, 'b> {
                         h::ArrayPart::Spread(value) => (value, true),
                     };
                     let value = self.expr(value, out, true);
+                    if spread && self.ctx.out.types[value.ty] == i::Type::Never {
+                        return value;
+                    }
                     let value = if spread && value.ty != original {
                         self.convert_spread(value, original, out)
                     } else {
@@ -8666,9 +8669,12 @@ impl<'a, 'b> Function<'a, 'b> {
                     None
                 };
                 let mut value = self.expr(value, out, true);
-                if let Some(op) = op
-                    && self.ctx.out.types[value.ty] != i::Type::Never
-                {
+                if self.ctx.out.types[value.ty] == i::Type::Never {
+                    self.entries.truncate(entries);
+                    out.push(stmt(i::StmtKind::Expr(value), origin));
+                    return;
+                }
+                if let Some(op) = op {
                     let lhs = old.expect("compound assignment has its old value");
                     let ty = lhs.ty;
                     let zero = fixed_divisor(&self.ctx.out.types[ty], &value);
