@@ -273,8 +273,9 @@ fn raw_locals(before: &str) -> Vec<Named> {
         match open.take() {
             Some(start) => found.extend(parameters(&before[start..at])),
             None if ahead.is_empty()
-                || ahead.ends_with(['(', ',', '=', '{', ';'])
-                || ahead.ends_with("move") =>
+                || ahead.ends_with(['(', ',', '=', '{', ';', '>', '&'])
+                || ahead.ends_with("move")
+                || ahead.ends_with("return") =>
             {
                 open = Some(at + 1);
             }
@@ -320,8 +321,25 @@ fn parameters(list: &str) -> Vec<&str> {
         if let Some(word) = start.take().map(|start: usize| &list[start..at])
             && types.is_none()
             && !word.starts_with(char::is_uppercase)
-            && !matches!(word, "mut" | "ref" | "is" | "in" | "for" | "case")
+            && !matches!(
+                word,
+                "mut"
+                    | "ref"
+                    | "is"
+                    | "in"
+                    | "for"
+                    | "case"
+                    | "const"
+                    | "let"
+                    | "var"
+                    | "val"
+                    | "if"
+            )
         {
+            // A call is no parameter: this is the condition of a branch, `{ isOpen(a) ->`.
+            if c == '(' {
+                return Vec::new();
+            }
             found.push(word);
         }
         match c {
@@ -749,6 +767,12 @@ export fn main() {
             ("when (x) { is File -> ", &[]),
             ("x.map { [weak self] a in\n", &["a"]),
             ("{ (a: Int) -> Int in ", &["a"]),
+            ("match x { _ => |a| ", &["a"]),
+            ("f(&|a| ", &["a"]),
+            ("return |a| ", &["a"]),
+            ("when { isOpen(a) -> ", &[]),
+            ("for (const key in all) { ", &["key"]),
+            ("() => { for (const key in all) { ", &["key", "key"]),
             ("{ inner.min(", &[]),
             ("{ é in\u{a0}", &["é"]),
         ] {

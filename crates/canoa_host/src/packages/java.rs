@@ -298,15 +298,21 @@ impl Class {
         }
         for fields in [true, false] {
             for _ in 0..file.u2()? {
-                let member = Member {
+                let mut member = Member {
                     flags: file.u2()?,
                     name: pool.string(file.u2()?)?,
                     descriptor: pool.string(file.u2()?)?,
                 };
                 for _ in 0..file.u2()? {
-                    file.u2()?;
+                    let name = pool.text(file.u2()?);
                     let length = file.u4()?;
-                    file.take(length)?;
+                    let bytes = file.take(length)?;
+                    // Kotlin copies `println` and `let` into their callers, and their methods are private.
+                    if name == Some(b"RuntimeInvisibleAnnotations")
+                        && inline_only(&pool, bytes) == Some(true)
+                    {
+                        member.flags |= PUBLIC;
+                    }
                 }
                 // Kotlin writes `-` and `$` into the names that a program cannot write.
                 if member.flags & SYNTHETIC != 0 || member.name.contains(['$', '-', '<']) {
@@ -331,6 +337,21 @@ impl Class {
         }
         Some(class)
     }
+}
+
+/// Whether the annotations of a method have `kotlin.internal.InlineOnly`.
+fn inline_only(pool: &Pool, bytes: &[u8]) -> Option<bool> {
+    let mut annotations = Bytes { bytes, at: 0 };
+    for _ in 0..annotations.u2()? {
+        if pool.text(annotations.u2()?)? == b"Lkotlin/internal/InlineOnly;" {
+            return Some(true);
+        }
+        for _ in 0..annotations.u2()? {
+            annotations.u2()?;
+            value(pool, &mut annotations, &mut Vec::new(), 0)?;
+        }
+    }
+    Some(false)
 }
 
 /// Whether the `kotlin.Metadata` of a class says that the class is public, and the names in it; `None` with no such
@@ -431,7 +452,8 @@ fn public(data: &[&[u8]]) -> Option<bool> {
 mod tests {
     use super::*;
 
-    /// A class file `demo/<name>` with one public method `getName` and one synthetic method.
+    /// A class file `demo/<name>` with a public method `getName`, a synthetic one, a private one,
+    /// and one that Kotlin copies into its callers.
     fn class(name: &str, d1: Option<&[u8]>) -> Vec<u8> {
         let mut pool = Vec::new();
         let mut count = 1u16;
@@ -449,6 +471,9 @@ mod tests {
         let annotations = text(b"RuntimeVisibleAnnotations");
         let metadata = text(b"Lkotlin/Metadata;");
         let key = text(b"d1");
+        let hidden = text(b"RuntimeInvisibleAnnotations");
+        let (other, inline) = (text(b"La/B;"), text(b"Lkotlin/internal/InlineOnly;"));
+        let copied = text(b"println");
         let data = text(d1.unwrap_or_default());
         for name in [own, above] {
             pool.push(7);
@@ -466,9 +491,19 @@ mod tests {
         };
         words(&mut file, &[0, 65, count + 4]);
         file.extend(pool);
-        words(&mut file, &[PUBLIC, own, own + 1, 0, 0, 2]);
+        words(&mut file, &[PUBLIC, own, own + 1, 0, 0, 4]);
         words(&mut file, &[PUBLIC, method, descriptor, 0]);
         words(&mut file, &[PUBLIC | SYNTHETIC, method, descriptor, 0]);
+        words(
+            &mut file,
+            &[2, method, descriptor, 1, hidden, 0, 6, 1, other, 0],
+        );
+        words(
+            &mut file,
+            &[
+                2, copied, descriptor, 1, hidden, 0, 10, 2, other, 0, inline, 0,
+            ],
+        );
         if d1.is_some() {
             words(&mut file, &[1, annotations, 0, 14, 1, metadata, 1, key]);
             file.push(b'[');
@@ -543,8 +578,13 @@ mod tests {
             assert_eq!(kotlin("demo/Shut"), Some(false));
             let class = archive.class("demo/Open").unwrap();
             assert_eq!(class.above, ["java/lang/Object"]);
-            assert_eq!(class.methods.len(), 1);
             assert_eq!(class.methods[0].descriptor, "()I");
+            let public = class.methods.iter().filter(|one| one.flags & PUBLIC != 0);
+            let public: Vec<_> = public.map(|method| &*method.name).collect();
+            assert_eq!(
+                (class.methods.len(), public),
+                (3, vec!["getName", "println"])
+            );
         };
         let path = folder.join("demo.jar");
         std::fs::write(&path, &jar).unwrap();
