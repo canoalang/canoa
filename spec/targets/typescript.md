@@ -1393,6 +1393,7 @@ Where the place of an assignment with no operator has an `Index`, an `Entry` or 
 | `assert` and `assertEqual` in a test | `../toolchain/ir.md`, section 10.2.11, then `cn_failTest(m, n); return;` |
 | a block `{ A }` that `legalize` made (`Scope`) | `{ A }` |
 | a call, an `await`, a `spawn` or a foreign assignment as a statement (`StmtKind::Expr`) | `e;` |
+| the same, and `_ = e` below, for an `await` of the type `never` | `return await stop();`: tsc knows that a call of a `never` function leaves, but not that its `await` does (TS2366) |
 | `_ = e` (`Drop`, SYN16), also the `Drop` that `legalize` makes of an unused local whose initializer is not quiet (`../toolchain/ir.md`, section 11.3, step 12) | `e;`, also when `e` is quiet; `(e);` when the printed `e` starts with `{` or is a string literal, so that the statement is neither a block nor a directive: `({ kind: "Circle", radius: f() });`. (CD-ts-56) |
 | `unreachable` (`Unreachable`) | `cn_unreachable();` (section 12.4) |
 | a `native_if` | never in an IR for TypeScript (`../toolchain/ir.md`, section 3.2; validator rule V10) |

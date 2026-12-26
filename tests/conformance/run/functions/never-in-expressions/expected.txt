@@ -1,0 +1,11 @@
+1
+Right
+3
+text
+[0]
+added
+last
+places 2
+called
+first
+second

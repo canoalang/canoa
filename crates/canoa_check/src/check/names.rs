@@ -99,6 +99,22 @@ impl BodyCheck<'_, '_> {
         for (id, name, local) in names {
             self.out.res[id] = local.map(Res::Local).or_else(|| self.module_name(name));
         }
+        // `T.f(...)` of a `never` function ends its path, so the graph needs it before typing.
+        for (_, expr) in self.body.exprs.iter() {
+            if let Expr::Call { callee, .. } = *expr
+                && let Expr::Member { receiver, name, .. } = self.body.exprs[callee]
+                && let Some(Res::Def(owner)) = self.out.res[receiver]
+                && let DefKind::Record { .. } | DefKind::Enum { .. } = self.sigs.defs[&owner].kind
+                && let Some(def) = self.user_type_member(owner, self.name(name), false)
+                && let DefKind::Fn {
+                    receiver: None,
+                    result: Ty::Never,
+                    ..
+                } = self.sigs.defs[&def].kind
+            {
+                self.out.res[callee] = Some(Res::Def(def));
+            }
+        }
         // The alias `m` of a name `m.x` is in no expression; the editor reads its module.
         for (id, expr) in self.body.exprs.iter() {
             if let Expr::Name(name) = *expr

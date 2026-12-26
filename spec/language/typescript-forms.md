@@ -431,6 +431,7 @@ Heads, bodies, loops and assignments (SYN3, SYN6, SYN7, VAL6, ERR1).
 | `ts-assign-value` | `=` inside an expression: `a = b = 0`, `if (x = f())` | P: opaque, with both sides | "An assignment is a statement, and gives no value. Write each assignment on a line of its own." | for an expression statement `a = b = ... = e` whose targets are all names: one assignment for each target, from the last to the first, each on its own line (`b = e`, then `a = b`) | yes when every target is a name |
 | `ts-dropped-value` | `a + b` alone on a line; a line that starts with `+`, `-`, `(` or `[` | C: `dropped-value` | "This line computes a value and drops it." For a line that starts with `+`, `-`, `(` or `[`, also: "To continue the line above, end that line with the operator." | for a line that starts with `+` or `-`, when the line above ends a statement: move the operator to the end of the line above | no |
 | `ts-dropped-result` | `save(todo)` as a statement, when `save` gives a `Result` | C: `dropped-result` | "`<call>` can fail and its result is dropped. Write `try <call>`, handle it with `match`, or drop it on purpose: `_ = <call>`." | two fixes: insert `try `; insert `_ = ` | no |
+| `ts-dropped-result` | `1 => await save(todo)`, an arm of a `match` statement that drops a `Result` | C: `dropped-result` | "`<call>` can fail and its result is dropped. Write `try <call>`, handle it with `match`, or drop it on purpose in a block: `{ _ = <call> }`." | two fixes: insert `try `; write `{ _ = ` before the arm and ` }` after it | no |
 
 Notes on the rows:
 
@@ -440,7 +441,7 @@ Notes on the rows:
 - `ts-for-assign`: the span is the pattern, and `<x>` is the pattern as written. The fix is not safe. The TypeScript loop assigns a variable declared before it, which keeps the last element after the loop. The `const` of the fix declares a new variable.
 - `ts-pre-increment` covers also the body of an expression arm, `.B => count++` (`types-and-checking.md`, CD-types-58).
 - `ts-dropped-value`: the fix moves a `+` or `-` that starts a line to the end of the line above, so the two lines read as one expression (SYN2). It is not safe, because the line could be a mistake of another kind. A line that starts with `(` or `[` has no fix: the right form depends on what the author meant.
-- `ts-dropped-result`: the first fix is legal only in a function that returns a `Result`; the row `ts-try-no-result` reports it otherwise. A `match` needs the handling that the author wants, so it has no fix. Neither fix is safe, because each one changes what a failure does.
+- `ts-dropped-result`: the first fix is legal only in a function that returns a `Result`; the row `ts-try-no-result` reports it otherwise. A `match` needs the handling that the author wants, so it has no fix. Neither fix is safe, because each one changes what a failure does. `_ = e` is a statement, so an arm needs the block. Each fix writes before the parentheses around the call, `1 => { _ = (await save(todo)) }`. A `spawn` statement is no form of this row: `try` takes no task, so it keeps the message and the one fix of `types-and-checking.md`, section 11.6.
 
 ### 5.1 The range loop of `ts-for-c`
 
@@ -495,7 +496,8 @@ Samples:
 | `ts-for-in` | `for (const k in ages) { print(k) }` | by hand: `for (const k of ages.keys()) { print(k) }` |
 | `ts-pre-increment` (statement) | `++count` | `count++` |
 | `ts-pre-increment` (expression) | `const next = ++count` | by hand: `count++` then `const next = count` |
-| `ts-dropped-result` | `save(todo)` | `try save(todo)` |
+| `ts-dropped-result` (statement) | `save(todo)` | `try save(todo)` |
+| `ts-dropped-result` (arm) | `1 => await save(todo)` | `1 => try await save(todo)` |
 
 ```typescript
 // ts-for-c

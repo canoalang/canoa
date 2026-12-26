@@ -1,0 +1,15 @@
+main.cn:28:41  copy  param-stored  one string?  text
+main.cn:31:43  copy  param-stored  one T  value
+main.cn:51:55  copy  param-stored  one string  markup
+main.cn:52:21  copy  param-stored  one string?  text
+main.cn:68:65  copy  param-stored  one string  text
+main.cn:81:21  copy  used-later  one string  name
+main.cn:81:27  copy  used-later  one string?  missing
+main.cn:81:70  copy  capture  one string  () => name
+main.cn:81:76  copy  param-stored  one string  name
+main.cn:81:101  copy  param-stored  one string?  missing
+main.cn:82:74  copy  capture  one string  () => name
+main.cn:82:80  copy  param-stored  one string  name
+main.cn:84:24  copy  cannot-move  one Node  rows
+main.cn:86:54  copy  cannot-move  one Node  row
+14 copies: used-later 2, cannot-move 2, param-stored 8, capture 2

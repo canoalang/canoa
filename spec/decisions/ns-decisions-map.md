@@ -311,7 +311,7 @@ export async fn main() {
 | 39 | `weak` | later | TYP12 [later], VAL7 | Canoa has no weak reference in 0.1: a cycle through native objects is freed on TypeScript and Kotlin, not on Rust and Swift, and host code breaks it; a weak reference to a value of an `extern type` is [later]. |
 | 40 | `??` with an exit | kept | ERR1, TYP9 | The same `?? return`, `?? break` and `?? continue`; `p ?? return` also starts a narrowing fact. |
 | 41 | Rest parameter | kept | SYN11 | The same form, `...xs: T[]`. |
-| 42 | A value becomes a variant | dropped | SYN5, TYP8 | A value never becomes a variant by itself: the variant is always written (SYN5), and the closed list of implicit conversions of TYP8 has none to a variant. |
+| 42 | A value becomes a variant | changed | SYN5, TYP8 | Only a variant with the mark `from` takes a value by itself, by the kind of the value; every other variant is written (SYN5, CD-types-87). |
 | 43 | Collections change in place | kept | VAL2, TYP5, STD1 | The same: a `let` collection changes in place, and STD1 rule 3 adds `toSorted` and `toReversed` for a new array; `insert` and `removeAt` are not in 0.1, and `splice` serves (STD1). |
 | 44 | `for (&x of xs)` | kept | SYN7, VAL6, VAL13 | The same, and X3 rejects a body that uses `xs` other than through `x`. |
 | 45 | Dot-call with `&` | changed | SYN12, O4 | A method lives in `impl Type { }` and takes `self` or `&self`, and a plain function is called only as `name(value)`, so a call that changes its first argument is always visible. |
@@ -322,7 +322,7 @@ export async fn main() {
 | 50 | Named arguments and `name?: T` | changed | SYN11 | `name?: T` stays and means `name: T? = null`, and named arguments are gone: options are a record parameter with optional fields and field defaults. |
 | 51 | Statements at the top level | dropped | MOD3, VAL8, MOD8 | A top-level statement is an error, and when the module has no `main` its fix moves the statement into `export fn main()`, because no code of a module runs at import. |
 | 52 | `print` of any value | changed | STR7, TYP7, TOOL2 | A fixed table gives the text of every type, `Map` and `Set` now print, and the text functions are IR items, not generated source text. |
-| 53 | Optional record fields | changed | TYP2, SYN5, TYP8 | Optional fields stay, but a record literal never becomes a variant (see NS 42). |
+| 53 | Optional record fields | changed | TYP2, SYN5, TYP8 | Optional fields stay, but a record literal becomes a variant only by the mark `from` (see NS 42). |
 | 54 | A lambda with fewer parameters | kept | TYP6, STD1 | The same TypeScript rule; a function value that is passed, a named function included, gets exactly the arguments of its own type: lowering wraps it on every target (TYP6). |
 | 55 | `fn` with an expression body | dropped | SYN15 | `fn f(): R => expr` is a second spelling and is rejected; write a block, or a lambda in a `const`. |
 | 56 | Single-quoted strings | dropped | SYN10, SYN15 | `'c'` is a `char` literal now, and single-quoted text of another length is an error that says "use double quotes". |

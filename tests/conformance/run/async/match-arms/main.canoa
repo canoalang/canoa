@@ -1,0 +1,34 @@
+//! An arm of a `match` statement takes every form of a statement: `await`, `spawn` and `try`, not only a call.
+async fn save(name: string): int {
+  print(name)
+  return 1
+}
+async fn idle() {}
+fn load(ok: bool): Result<string, Error> {
+  return ok ? .Ok("a") : .Err(Error("no file"))
+}
+async fn stop(): never {
+  trap("stopped")
+}
+async fn run(step: int): Result<void, Error> {
+  match (step) {
+    0 => await save("await"),
+    1 => spawn idle(),
+    2 => try load(true),
+    3 => try load(false),
+    4 => await stop(),
+    _ => print("other"),
+  }
+  print(`after ${step}`)
+  return .Ok()
+}
+
+export async fn main() {
+  for (const step of 0..<4) {
+    match (await run(step)) {
+      .Ok => {}
+      .Err(error) => print(error.message),
+    }
+    await save("next")
+  }
+}

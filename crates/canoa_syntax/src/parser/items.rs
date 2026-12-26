@@ -791,6 +791,11 @@ impl Parser<'_> {
 
     fn variant(&mut self) {
         let Some(m) = self.open() else { return };
+        // `from` before a name is the mark of SYN5; else it is the name.
+        if self.at_word("from") && is_word(self.nth(1)) {
+            self.remap(K::FromKw);
+            self.bump();
+        }
         self.decl_name(TokenSet::new(&[K::LParen, K::Eq]));
         if self.at(K::LParen) {
             self.bump();

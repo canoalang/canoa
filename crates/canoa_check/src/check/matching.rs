@@ -367,11 +367,23 @@ impl BodyCheck<'_, '_> {
                 self.error("arm-must-leave", self.spans.exprs[arm.body], "A block arm of a match value must leave with `return`, `break`, `continue` or a `never` call.");
                 value = self.table.put(TypeData::Error);
             }
+            if statement && !block {
+                if matches!(self.body.exprs[arm.body], Expr::Await(_) | Expr::Try(_))
+                    && self.result_arguments(value).is_some()
+                {
+                    self.dropped_result(arm.body, true);
+                }
+                self.dropped_task(arm.body, value, true);
+            }
             if statement
                 && !block
                 && !matches!(
                     self.body.exprs[arm.body],
                     Expr::Call { .. }
+                        | Expr::New { .. }
+                        | Expr::Await(_)
+                        | Expr::Spawn(_)
+                        | Expr::Try(_)
                         | Expr::Match { .. }
                         | Expr::Return(_)
                         | Expr::Break(_)
@@ -1118,7 +1130,7 @@ impl BodyCheck<'_, '_> {
                         self.spans.pats[arm.pat].start
                     });
                     let end = self
-                        .pattern_separator(body_end, next, canoa_syntax::SyntaxKind::Comma)
+                        .find_token(body_end, next, canoa_syntax::SyntaxKind::Comma)
                         .map_or(body_end, |comma| comma.end);
                     self.unreachable_pattern(
                         self.spans.pats[arm.pat],
@@ -1178,7 +1190,7 @@ impl BodyCheck<'_, '_> {
             self.diagnostics.suppressed = suppressed;
         }
     }
-    fn pattern_separator(
+    pub(super) fn find_token(
         &self,
         start: u32,
         end: u32,
@@ -1221,13 +1233,13 @@ impl BodyCheck<'_, '_> {
                         let removal = if index > 0 {
                             let before = self.spans.pats[parts[index - 1].0].end;
                             let separator = self
-                                .pattern_separator(before, at.start, canoa_syntax::SyntaxKind::Pipe)
+                                .find_token(before, at.start, canoa_syntax::SyntaxKind::Pipe)
                                 .map_or(at.start, |pipe| pipe.start);
                             Span::new(separator, at.end)
                         } else {
                             let after = self.spans.pats[parts[index + 1].0].start;
                             let end = self
-                                .pattern_separator(at.end, after, canoa_syntax::SyntaxKind::Pipe)
+                                .find_token(at.end, after, canoa_syntax::SyntaxKind::Pipe)
                                 .map_or(at.end, |pipe| pipe.end);
                             Span::new(at.start, end)
                         };
@@ -1592,6 +1604,21 @@ mod tests {
             "export fn f(v: bool) { match (v) { true => 1, false => print(2), } }",
             &["dropped-value"],
         );
+        for (arm, codes) in [
+            ("await wait()", &[][..]),
+            ("spawn wait()", &[]),
+            ("try load()", &[]),
+            ("try await fetch()", &[]),
+            ("await fetch()", &["dropped-result"]),
+            ("spawn fetch()", &["dropped-result"]),
+        ] {
+            let source = format!(
+                "async fn wait() {{}}; fn load(): Result<int, Error> {{ return .Ok(1) }}
+                 async fn fetch(): Result<int, Error> {{ return load() }}
+                 export async fn f(v: bool): Result<void, Error> {{ match (v) {{ true => {arm}, false => {{}} }}; return .Ok() }}"
+            );
+            expect_codes(&source, codes);
+        }
         expect_codes(
             "export fn f(v: bool): int { return match (v) { true => 1, false => false, } }",
             &["type-mismatch"],

@@ -62,3 +62,74 @@ fn a_message_names_what_the_source_names() {
         assert_eq!(messages, expected, "{source}");
     }
 }
+
+/// Each fix for a dropped `Result` gives a program without an error, also in an arm and in parentheses.
+#[test]
+fn a_dropped_result_has_fixes_that_check() {
+    let errors = |source: &str| {
+        let mut workspace = Workspace::new(1);
+        let config = r#"{"src":"src","targets":{"ts":{"platform":"node"}}}"#;
+        workspace.set_text("canoa.json", config.into());
+        workspace.set_text("src/main.cn", source.into());
+        let built = workspace.snapshot().build(&Request {
+            files: Files::All,
+            goal: Goal::Check,
+            options: BuildOptions {
+                debug: true,
+                ownership: true,
+                facts: FactsMode::Inferred,
+                probe: false,
+            },
+        });
+        (built.diagnostics.iter())
+            .map(|(_, diagnostic)| diagnostic.clone())
+            .collect::<Vec<_>>()
+    };
+    let program = |statement: &str| {
+        format!(
+            "export fn twice(): Result<Result<int, Error>, Error> {{ return .Ok(.Ok(1)) }}\nexport async fn load(): Result<int, Error> {{ return .Ok(1) }}\nexport async fn f(n: int): Result<void, Error> {{\n  {statement}\n  return .Ok()\n}}\n"
+        )
+    };
+    for (call, words, fixes) in [
+        ("await load()", "await load()", 2),
+        ("try twice()", "try twice()", 2),
+        ("spawn load()", "spawn load()", 1),
+        ("(await load())", "await load()", 2),
+        ("( /* ( */ (await load()) )", "await load()", 2),
+        ("(spawn load())", "(spawn load())", 1),
+    ] {
+        for (statement, block) in [
+            (call.to_owned(), false),
+            (format!("match (n) {{ 1 => {call}, _ => {{}} }}"), true),
+            (format!("match (n) {{ 1 => {{}}, _ => {call} }}"), true),
+            (
+                format!("match (n) {{ 1 => match (n) {{ _ => {call} // note\n }}, _ => {{}} }}"),
+                true,
+            ),
+        ] {
+            let source = program(&statement);
+            let found = errors(&source);
+            // A statement in parentheses is `dropped-value` too, and the fixes end both.
+            let dropped = (found.iter())
+                .find(|one| one.message.contains("can fail"))
+                .expect("a dropped result");
+            let expected = if block {
+                format!("`{{ _ = {words} }}`.")
+            } else {
+                format!("`_ = {words}`.")
+            };
+            assert!(dropped.message.ends_with(&expected), "{}", dropped.message);
+            assert_eq!(dropped.fixes.len(), fixes, "{statement}");
+            for fix in &dropped.fixes {
+                let mut edits: Vec<_> = fix.edits.iter().collect();
+                edits.sort_by_key(|edit| std::cmp::Reverse(edit.span.start));
+                let mut fixed = source.clone();
+                for edit in edits {
+                    let place = edit.span.start as usize..edit.span.end as usize;
+                    fixed.replace_range(place, &edit.text);
+                }
+                assert!(errors(&fixed).is_empty(), "{fixed}: {:?}", errors(&fixed));
+            }
+        }
+    }
+}

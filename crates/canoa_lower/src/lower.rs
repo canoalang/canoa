@@ -4470,7 +4470,7 @@ impl<'a, 'b> Function<'a, 'b> {
         };
         // The wait is a statement of its own, so it never stands in a closure that a printer writes.
         let waits = matches!(sig.kind, h::DefKind::Fn { is_async: true, .. });
-        if self.spawned.contains(&id) {
+        if self.spawned.remove(&id) {
             self.spawned_call(&mut value, out);
             return value;
         }
@@ -5040,10 +5040,9 @@ impl<'a, 'b> Function<'a, 'b> {
             h::Expr::Spawn(operand) => {
                 self.spawned.insert(operand);
                 let value = self.expr(operand, out, false);
-                // An argument that never completes starts no task.
-                let left = self.ctx.out.types[value.ty] == i::Type::Never
-                    && self.ctx.types.types[self.typed.exprs[operand]] != h::TypeData::Never;
-                if left || !matches!(value.kind, i::ExprKind::Call(_)) {
+                // An argument that never completes stands in the place of the call and starts no task.
+                if self.spawned.remove(&operand) || !matches!(value.kind, i::ExprKind::Call(_)) {
+                    self.ctx.diverged |= self.ctx.out.types[value.ty] == i::Type::Never;
                     return value;
                 }
                 self.ctx.out.spawns = true;
@@ -5120,6 +5119,9 @@ impl<'a, 'b> Function<'a, 'b> {
                         h::ArrayPart::Spread(value) => (value, true),
                     };
                     let value = self.expr(value, out, true);
+                    if spread && self.ctx.out.types[value.ty] == i::Type::Never {
+                        return value;
+                    }
                     let value = if spread && value.ty != original {
                         self.convert_spread(value, original, out)
                     } else {
@@ -7928,7 +7930,7 @@ impl<'a, 'b> Function<'a, 'b> {
         let mut fields = Vec::new();
         for (part_index, part) in parts.into_iter().enumerate() {
             match part {
-                h::RecordPart::Field { name, value } => {
+                h::RecordPart::Field { name, value, .. } => {
                     let index = ids[self.ctx.hir.names.name(name)];
                     let value = self.expr(value, out, true);
                     let value = self.field_value(value, out);
@@ -8685,9 +8687,12 @@ impl<'a, 'b> Function<'a, 'b> {
                     None
                 };
                 let mut value = self.expr(value, out, true);
-                if let Some(op) = op
-                    && self.ctx.out.types[value.ty] != i::Type::Never
-                {
+                if self.ctx.out.types[value.ty] == i::Type::Never {
+                    self.entries.truncate(entries);
+                    out.push(stmt(i::StmtKind::Expr(value), origin));
+                    return;
+                }
+                if let Some(op) = op {
                     let lhs = old.expect("compound assignment has its old value");
                     let ty = lhs.ty;
                     let zero = fixed_divisor(&self.ctx.out.types[ty], &value);

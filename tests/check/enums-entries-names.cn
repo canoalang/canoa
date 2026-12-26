@@ -1,0 +1,9 @@
+//! A name that the parser refuses in a list of variants has one error, and no second one about a variant (types, 5.5).
+enum Css { color(value: string), width(value: int) }
+
+fn css(list: Css[]) { print(list) }
+
+export fn main() {
+  css({ ["color"]: "red" }) //~ computed-field
+  css({ color: "red", _: 1 }) //~ underscore-place
+}

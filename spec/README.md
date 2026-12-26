@@ -100,8 +100,8 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | Chapter | Key | Chapter decisions |
 | --- | --- | --- |
 | [language/tour.md](language/tour.md#21-chapter-decisions) | `CD-tour-n` | 4 |
-| [language/grammar.md](language/grammar.md#13-chapter-decisions) | `CD-grammar-n` | 52 |
-| [language/types-and-checking.md](language/types-and-checking.md#18-chapter-decisions) | `CD-types-n` | 86 |
+| [language/grammar.md](language/grammar.md#13-chapter-decisions) | `CD-grammar-n` | 53 |
+| [language/types-and-checking.md](language/types-and-checking.md#18-chapter-decisions) | `CD-types-n` | 88 |
 | [language/values-and-ownership.md](language/values-and-ownership.md#16-chapter-decisions) | `CD-ownership-n` | 49 |
 | [language/numbers-and-text.md](language/numbers-and-text.md#15-chapter-decisions) | `CD-numtext-n` | 39 |
 | [language/execution.md](language/execution.md#11-chapter-decisions) | `CD-execution-n` | 64 |
@@ -110,8 +110,8 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | [language/typescript-forms.md](language/typescript-forms.md#22-chapter-decisions) | `CD-tsforms-n` | 29 |
 | [language/diagnostics.md](language/diagnostics.md#12-chapter-decisions) | `CD-diagnostics-n` | 36 |
 | [targets/typescript.md](targets/typescript.md#20-index-of-the-chapter-decisions) | `CD-ts-n` | 61 |
-| [targets/rust.md](targets/rust.md#17-chapter-decisions) | `CD-rust-n` | 37 |
-| [targets/swift.md](targets/swift.md#17-chapter-decisions) | `CD-swift-n` | 46 |
+| [targets/rust.md](targets/rust.md#17-chapter-decisions) | `CD-rust-n` | 42 |
+| [targets/swift.md](targets/swift.md#17-chapter-decisions) | `CD-swift-n` | 47 |
 | [targets/kotlin.md](targets/kotlin.md#17-index-of-the-chapter-decisions) | `CD-kotlin-n` | 44 |
 | [toolchain/architecture.md](toolchain/architecture.md#21-index-of-the-chapter-decisions) | `CD-architecture-n` | 69 |
 | [toolchain/ir.md](toolchain/ir.md#15-index-of-the-chapter-decisions) | `CD-ir-n` | 56 |
@@ -119,7 +119,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | [toolchain/editors-and-lsp.md](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems) | `CD-editors-n` | 61 |
 | [toolchain/npm-and-vite.md](toolchain/npm-and-vite.md#14-chapter-decisions) | `CD-npm-n` | 48 |
 | [toolchain/testing.md](toolchain/testing.md#16-chapter-decisions) | `CD-testing-n` | 58 |
-| Total | | 993 |
+| Total | | 1002 |
 
 ### language/tour.md
 
@@ -134,7 +134,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 ### language/grammar.md
 
-52 chapter decisions, `CD-grammar-n`. Full rules: [language/grammar.md, "13. Chapter decisions"](language/grammar.md#13-chapter-decisions).
+53 chapter decisions, `CD-grammar-n`. Full rules: [language/grammar.md, "13. Chapter decisions"](language/grammar.md#13-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -190,10 +190,11 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-grammar-50 | 5.4, 9.4 | `type Name` followed on its line by `{` is the parser error `type-without-eq` ... |
 | CD-grammar-51 | 3.6 | An identifier `r` or `b` followed at once by `"` is one `STRING_LIT` ... |
 | CD-grammar-52 | 5.4, 5.7 | The Name `where` after a `fn` signature on its line is the parser error `where-clause`, and `where` after the expression that follows `of` in the head of a `for` is the parser error `for-where`; ... |
+| CD-grammar-53 | 3.4, 5.4, 5.8 | `from` directly before the name of a variant is the mark of CD-types-87; the checker judges the quoted name of a field in a record literal |
 
 ### language/types-and-checking.md
 
-86 chapter decisions, `CD-types-n`. Full rules: [language/types-and-checking.md, "18. Chapter decisions"](language/types-and-checking.md#18-chapter-decisions).
+88 chapter decisions, `CD-types-n`. Full rules: [language/types-and-checking.md, "18. Chapter decisions"](language/types-and-checking.md#18-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -231,7 +232,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-types-32 | 5.2 | `null` with no expected type is the error `null-no-type` |
 | CD-types-33 | 5.2, 6.7 | An array literal builds only an array or a tuple ... |
 | CD-types-34 | 5.3 | One join rule types the elements of an array literal, the branches of `? :` ... |
-| CD-types-35 | 6.4 | A spread argument stands only last, for a rest parameter |
+| CD-types-35 | 6.4 | A spread argument stands only for a rest parameter, at any place among its arguments |
 | CD-types-36 | 6.4 | Generic inference is the algorithm of section 6.4: tight and loose candidates ... |
 | CD-types-37 | 6.5 | A lambda whose expected result type is `void` has a body that is legal as a ... |
 | CD-types-38 | 6.6 | An operand `null` of `==` or `!=` makes a test of `null`; the other operand must be optional, foreign or `{error}`, else it is the error `never-null`, or `optional-of-type-parameter` on a type parameter that ... |
@@ -283,6 +284,8 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-types-84 | 5.1 | The conversion to a function type with more parameters reads the types, not the form of the expression; `F?` does not fit a longer `G?` |
 | CD-types-85 | 6.4 | The function type of a prelude callback flows into a generic call that stands there, also while its result is open ... |
 | CD-types-86 | 7.2, 8.2, 8.8 | A payload field changes only when the fact of its variant holds where the access starts: after the value, the indexes and the other arguments ... |
+| CD-types-87 | 4.5, 5.1, 5.4 | A variant with the mark `from` takes a value of its kind without its name; no two marked variants of an enum take one kind ... |
+| CD-types-88 | 5.5, 6.7 | A record literal where `E[]` is expected, and `E` is an enum, lists the variants that its entries name; an open list takes quoted names ... |
 
 ### language/values-and-ownership.md
 
@@ -721,7 +724,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 ### targets/rust.md
 
-37 chapter decisions, `CD-rust-n`. Full rules: [targets/rust.md, "17. Chapter decisions"](targets/rust.md#17-chapter-decisions).
+42 chapter decisions, `CD-rust-n`. Full rules: [targets/rust.md, "17. Chapter decisions"](targets/rust.md#17-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -736,7 +739,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-rust-9 | 3.7, 5.10 | A test is `cn_test_<index>`, the made name `Test { index }` of `../toolchain/ir.md`, section 12.5; the test program is `<out>/cn_test.rs` with `pub fn cn_test_main` and `cn_rt::cn_test_run` |
 | CD-rust-10 | 6.4 | A type argument for a `Json` constraint that is or holds `i64` or `Bytes` is the error `json-type-argument` with the Rust target (TYP7). It holds one as an element, a key or a value, ... |
 | CD-rust-11 | 10.1 | The printer of the entry module reads `EmitOptions::uses_async` (ASY6) |
-| CD-rust-12 | 10.3 | A kept `async` function value is `Rc::new(cn_f<i>)` with a nested generic-lifetime `fn` that returns `cn_rt::CnFuture<'a, R>`; with no reference parameter the `fn` has no lifetime parameter and returns `cn_rt::CnFuture<'static, R>` |
+| CD-rust-12 | 10.3 | Withdrawn: the form is the closure with a written type of O18, because a nested `fn` cannot hold a capture |
 | CD-rust-13 | 10.2, 11.2 | In a test build, `finish` calls `cn_test_trap` for an unobserved trap, and the panic hook under `panic = "abort"` calls it for a trap; a program never holds these lines |
 | CD-rust-14 | 3.1 | A module file and a folder with the same name share one `mod`; a name of the type name space named like a child module is an error; a child module named like a ... |
 | CD-rust-15 | 5.7 | A lazy `const` holds `T` in `CnLazy<T>`, with no `Cell` or `RefCell` |
@@ -762,10 +765,15 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-rust-35 | 7.5 | An argument that a declared function only reads borrows its cell until the call ends |
 | CD-rust-36 | 12.2 | A lookup in a map or a set borrows its key, and a map of 8 entries or fewer has no table |
 | CD-rust-37 | 6.4, 7.4 | The JSON text of a type goes into one buffer of the size of its last text, and the quotes join the constant text next to them |
+| CD-rust-38 | 6.4 | The one-pass reader of a type also reads the query of a URL, for a package that asks for it |
+| CD-rust-39 | 6.4 | A default that calls a function runs in the one-pass reader when its object is the whole text |
+| CD-rust-40 | 10.3 | An `async` lambda that only awaits a call of one of its parameters returns the future of that call |
+| CD-rust-41 | 10.3 | The box of an `async` function value without captures holds the future of the call alone |
+| CD-rust-42 | 10.4 | A host asks `cn_main_is_woken()` whether the main task waits for its turn |
 
 ### targets/swift.md
 
-46 chapter decisions, `CD-swift-n`. Full rules: [targets/swift.md, "17. Chapter decisions"](targets/swift.md#17-chapter-decisions).
+47 chapter decisions, `CD-swift-n`. Full rules: [targets/swift.md, "17. Chapter decisions"](targets/swift.md#17-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -815,6 +823,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-swift-44 | 9 | A read-only parameter of a function with one call, whose argument is a new value, is `consuming` when a `match` takes it over |
 | CD-swift-45 | 7.8 | A `split` whose parts are only read, or become a `String` at most one time each, keeps byte ranges of one copy of the text |
 | CD-swift-46 | 7.2 | A body with an array literal of more than 192 values, or with more than 192 locals of literal data, holds no literal data in locals ... |
+| CD-swift-47 | 3.6 | A function type as a type argument of a call stands in parentheses before `.self` |
 
 ### targets/kotlin.md
 

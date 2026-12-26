@@ -763,13 +763,28 @@ fn expected_enum(ctx: &Ctx, span: Span) -> Option<DefId> {
             Expr::Binary(BinOp::Eq | BinOp::Ne, left, right) if *left == e || *right == e => {
                 return of_type(body_types.exprs[if *left == e { *right } else { *left }]);
             }
-            // 7. A field of a record literal: that field of the record type of the literal.
+            // 7. A field or an entry of a record literal: that field of the record type of the literal, or the payload
+            // field of the variant.
             Expr::Record(parts) => {
-                let Some(name) = parts.iter().find_map(|part| match part {
-                    RecordPart::Field { name, value } if *value == e => Some(hir.names.name(*name)),
+                let Some((name, quoted)) = parts.iter().find_map(|part| match part {
+                    RecordPart::Field {
+                        name,
+                        value,
+                        quoted,
+                    } if *value == e => Some((hir.names.name(*name), *quoted)),
                     _ => None,
                 }) else {
                     continue;
+                };
+                let of_field = |ty: &Ty, args: &[TypeId]| {
+                    let inner = match ty {
+                        Ty::Optional(inner) => inner,
+                        ty => ty,
+                    };
+                    match inner {
+                        Ty::Param(index) => of_type(*args.get(*index as usize)?),
+                        _ => enum_of_ty(sigs, ty),
+                    }
                 };
                 return match &types.types[body_types.exprs[id]] {
                     TypeData::Named(def, args) => {
@@ -777,14 +792,26 @@ fn expected_enum(ctx: &Ctx, span: Span) -> Option<DefId> {
                             return None;
                         };
                         let field = fields.iter().find(|field| *field.name == *name)?;
-                        let ty = match &field.ty {
-                            Ty::Optional(inner) => inner,
-                            ty => ty,
+                        of_field(&field.ty, args)
+                    }
+                    TypeData::Array(element) => {
+                        let TypeData::Named(def, args) = &types.types[*element] else {
+                            return None;
                         };
-                        match ty {
-                            Ty::Param(index) => of_type(*args.get(*index as usize)?),
-                            _ => enum_of_ty(sigs, &field.ty),
-                        }
+                        let DefKind::Enum { variants, .. } = &sigs.defs.get(def)?.kind else {
+                            return None;
+                        };
+                        let field = match variants.iter().find(|variant| *variant.name == *name) {
+                            Some(variant) => match &variant.fields[..] {
+                                [field] => field,
+                                _ => return None,
+                            },
+                            None if quoted => {
+                                variants.iter().find_map(|variant| variant.open_entry())?
+                            }
+                            None => return None,
+                        };
+                        of_field(&field.ty, args)
                     }
                     TypeData::Shape(fields) => {
                         of_type(fields.iter().find(|(field, _)| **field == *name)?.1)

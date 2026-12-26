@@ -1,0 +1,19 @@
+export type Event = { key: string }
+export enum Item { Click(run: (event: Event) => void), Other(x: int) }
+export enum View { Words(text: string) }
+
+export fn use(item: Item) {
+  match (item) {
+    .Click(run) => run({ key: "k" }),
+    .Other(_) => {}
+  }
+}
+fn keep(view: (n: int) => View): string {
+  return match (view(1)) { .Words(text) => text }
+}
+export fn show(n: int): View {
+  return .Words(`${n}`)
+}
+export fn each(row: (n: int, at: int) => View): string {
+  return keep((n) => row(n, 0))
+}

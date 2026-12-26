@@ -1,0 +1,19 @@
+<a>Ada||2|1.5|-1||Ada!|Ada|2|-</a>
+<b>[ id=a data-id=2 disabled ]|[ id=Ada data-x=- ]</b>
+<c>[ style=color:red;hover{width:1;hover{}} click=3 ]|[ click=-6 ]</c>
+<d><li>x</li>|<li>y</li></d>
+<e>p|q</e>
+<f><li>x</li>|<li>y</li></f>
+<g>some|<two></two>|!c||3|many</g>
+in a field false 7 6 0 pushed
+<h></h>
+true true
+make j
+make first
+make second
+make third
+make fourth
+<j>first|[ id=second data-z=third ]|fourth</j>
+fixed first 1 3 said
+{"title":{"kind":"Words","text":"none"},"parts":[{"kind":"Words","text":"a"},{"kind":"Number","n":1}],"count":1}
+{"title":{"kind":"Number","n":3},"parts":[{"kind":"Words","text":"a"},{"kind":"Number","n":1}],"count":2}

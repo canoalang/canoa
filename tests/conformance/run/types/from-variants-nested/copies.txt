@@ -1,0 +1,3 @@
+main.cn:13:38  copy  param-stored  one Step?  steps.at(0)
+main.cn:21:30  copy  cannot-move  one Rule  rule
+2 copies: cannot-move 1, param-stored 1

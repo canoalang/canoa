@@ -53,6 +53,7 @@ fn foreign_expr(file: &FileResult, span: Span) -> bool {
 
 fn is_foreign(file: &FileResult, body: BodyId, expr: canoa_check::ExprId) -> bool {
     let types = &file.types;
+    let expr = types.hir(&file.hir).bodies[body].as_written(expr);
     matches!(
         types.types[types.bodies[body].uncoerced[expr]],
         canoa_check::TypeData::Foreign

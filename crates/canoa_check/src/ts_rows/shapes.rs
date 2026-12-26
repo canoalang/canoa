@@ -151,17 +151,18 @@ impl<'a> Rows<'a> {
                 Row::new("ts-string-replace-function", 0, &holes)
             }
             "dropped-result" => {
-                let insert = |word: &str| {
-                    fix(
-                        self.file,
-                        format!("Insert `{word}`"),
-                        false,
-                        vec![(Span::new(span.start, span.start), word.into())],
-                    )
-                };
-                Row::new("ts-dropped-result", 0, &[("call", &hole(id, "call"))])
-                    .fix(insert("try "))
-                    .fix(insert("_ = "))
+                // `try` takes no task, so the finder has the words for a `spawn`.
+                if matches!(at.body.exprs[id], Expr::Spawn(_)) {
+                    return None;
+                }
+                let start = at.spans.whole(id).start;
+                let insert = vec![(Span::new(start, start), "try ".into())];
+                // The finder knows where the statement stands: in an arm its fix writes a block, with two edits.
+                let discard = diagnostic.fixes.last()?.clone();
+                let arm = usize::from(discard.edits.len() == 2);
+                Row::new("ts-dropped-result", arm, &[("call", &hole(id, "call"))])
+                    .fix(fix(self.file, "Insert `try `", false, insert))
+                    .fix(discard)
             }
             "missing-result-type" => {
                 // The finder names the type in its message: `fn <name>(...): <T>`.

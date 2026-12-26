@@ -1,0 +1,11 @@
+main: false
+first: false
+second: true
+1
+main: false
+1
+after sleep(0): true
+main: false
+after 128 values: true
+19900
+while it waits: false

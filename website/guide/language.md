@@ -164,8 +164,8 @@ export fn main() {
 1
 ```
 
-- An `int` becomes a `float` where a `float` is expected. No other conversion is
-  implicit: write `float(n)`, `string(n)`, `i32(n)`, or round with `Math.floor`,
+- An `int` becomes a `float` where a `float` is expected. No other number and no
+  text converts by itself: write `float(n)`, `string(n)`, `i32(n)`, or round with `Math.floor`,
   `Math.ceil`, `Math.round` or `Math.trunc`, which return an `int`.
 - `+`, `-`, `*` and `**` on `int` trap with `integer overflow` when the result leaves
   the range. `a.div(b)` and `%` trap with `division by zero`.

@@ -1,0 +1,15 @@
+//! A function takes the type of a parameter that it leaves out, and of a result, from a module that the file does not import.
+import { each, show, use } from "./lib"
+
+fn count(from: int) {
+  let n = from
+  use(.Click(() => {
+    n += 1
+    print(n)
+  }))
+}
+
+export fn main() {
+  count(1)
+  print(each(show))
+}

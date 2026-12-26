@@ -560,6 +560,10 @@ fn printed_type_uses<'a>(
             ExprKind::Exit(Exit::Return(Some(expr))) => value(ir, expr, locals, need, at),
             ExprKind::Exit(_) => {}
             ExprKind::FnRef(_, captures) => {
+                // Rust writes the type of the function, with the parameters that the lambda leaves out.
+                if at.target == Target::Rust {
+                    need(expr.ty, true);
+                }
                 for capture in captures {
                     value(ir, capture, locals, need, at);
                 }

@@ -4941,6 +4941,26 @@ impl<'a> Body<'a> {
                 if !is_async && captures.is_empty() && taken == params.len() {
                     return w.text(&format!("::std::rc::Rc::new({name}) as {ty}"));
                 }
+                // Without captures nothing has to live around the future of the call, so it goes into the box as it is.
+                if *is_async && captures.is_empty() {
+                    let name_of = |index| match index < taken {
+                        true => format!("cn_a{index}"),
+                        false => "_".into(),
+                    };
+                    let list: Vec<_> = (params.iter().enumerate())
+                        .map(|(index, ty)| {
+                            format!("{}: {}", name_of(index), self.type_text(*ty, true))
+                        })
+                        .collect();
+                    let call = self.handed_on(*item).unwrap_or_else(|| {
+                        let args: Vec<_> = (0..taken).map(name_of).collect();
+                        format!("::std::boxed::Box::pin({name}({}))", args.join(", "))
+                    });
+                    return w.text(&format!(
+                        "{{ let cn_v: {ty} = ::std::rc::Rc::new(move |{}| {call}); cn_v }}",
+                        list.join(", ")
+                    ));
+                }
                 // Each call lends the captures to the function. Without one, a block is `unused_braces`.
                 let block = !captures.is_empty();
                 if block {
@@ -6216,6 +6236,65 @@ impl<'a> Body<'a> {
         body_name(self.head(item))
     }
 
+    /// The call to which an `async` function only hands on, as in `async (_, next) => await next()`: a call of one of its
+    /// parameters with others of them as they came. The future of that call can stand for its own (CD-rust-40).
+    fn handed_on(&self, item: ItemRef) -> Option<String> {
+        let func = self.head(item);
+        // The local that a value reads, and how.
+        let read = |value: &Expr| match &value.kind {
+            ExprKind::Use { place, how } if place.steps.is_empty() => match place.root {
+                Root::Local(local) => Some((local, *how)),
+                Root::State(_) => None,
+            },
+            _ => None,
+        };
+        // A parameter `_` is a local that the body drops.
+        let kinds: Vec<_> = (func.body.stmts.iter().map(|stmt| &stmt.kind))
+            .filter(|kind| !matches!(kind, StmtKind::Drop(value) if read(value).is_some()))
+            .collect();
+        let value = match kinds.as_slice() {
+            [StmtKind::Return(Some(value))] => value,
+            [
+                StmtKind::Let {
+                    local,
+                    init: Some(value),
+                },
+                StmtKind::Return(Some(last)),
+            ] if read(last).is_some_and(|(last, _)| last == *local) => value,
+            _ => return None,
+        };
+        let ExprKind::Await(call) = &value.kind else {
+            return None;
+        };
+        let ExprKind::Call(call) = &call.kind else {
+            return None;
+        };
+        let Callee::Local(callee) = call.callee else {
+            return None;
+        };
+        let Type::Fn { params, result, .. } = self.ty(func.locals[callee].ty) else {
+            return None;
+        };
+        let name = |local| {
+            let index = (func.params.iter()).position(|param| param.local == local)?;
+            Some(format!("cn_a{index}"))
+        };
+        let args: Option<Vec<_>> = (call.args.iter().zip(params))
+            .map(|(arg, ty)| match arg {
+                Arg::Value(value) if value.ty == *ty => match read(value)? {
+                    (local, Use::Read | Use::Store(StoreMark::Plain)) => name(local),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect();
+        (*result == func.result && call.args.len() == params.len()).then_some(format!(
+            "{}({})",
+            name(callee)?,
+            args?.join(", ")
+        ))
+    }
+
     fn head(&self, item: ItemRef) -> &Func {
         match item {
             ItemRef::Own(id) => match &self.m.ir.items[id.index()].kind {
@@ -7012,6 +7091,10 @@ impl<'a> Body<'a> {
             }
             canoa_ir::json_intrinsics!() => {
                 w.text(&self.rt(&match key {
+                    // Only the text of a generic function can be the query of `cn_rt::json_query`.
+                    Intrinsic::JsonParse if !self.func.type_params.is_empty() => {
+                        "json_parse_generic(".into()
+                    }
                     Intrinsic::JsonParse => "json_parse(".into(),
                     Intrinsic::JsonOpen => "json_open(".into(),
                     Intrinsic::JsonItem => "json_item(".into(),

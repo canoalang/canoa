@@ -414,7 +414,8 @@ export enum Tree<T> { Leaf(value: T), Node(left: Tree<T>, right: Tree<T>) }
 3. A raw-value enum (SYN5) writes `: string` or `: int` after its name. Every variant has a raw value; the raw value is a string literal with no hole, or an `int` literal with an optional `-`; no two raw values are equal; the variants have no payload; the enum has no type parameter. Each violation is the error `raw-value-enum`. (CD-types-23) Its members are `E.from(raw)` of type `E?`, `e.raw` of the raw type, and `E.all` of type `E[]` in declaration order (SYN5).
 4. A variant with a payload is built with one argument for each payload field, by position: `Shape.Circle(2.0)`, `.Rect(1.0, 2.0)`. A variant without a payload is written without parentheses: `Shape.Empty`, `.Empty`. A wrong number of arguments, `()` after a variant without a payload, and a variant with a payload written without arguments are the error `variant-args`. The one exception is a payload field of type `void` (section 4.11).
 5. Payload fields are read by name after narrowing to one variant (section 3.7) and can change in place on a place that can change (TYP3; section 7).
-6. Enums can be generic. `Result<T, E>` is the prelude enum `{ Ok(value: T), Err(error: E) }` (TYP3).
+6. A variant with the mark `from` takes a value without its name: `from Words(text: string)`. Section 5.4 gives the conversion and the errors of the mark. (CD-types-87)
+7. Enums can be generic. `Result<T, E>` is the prelude enum `{ Ok(value: T), Err(error: E) }` (TYP3).
 
 ### 4.6 Optional
 
@@ -573,7 +574,7 @@ export fn setTitle(text: string) {
 
 **`void`** is the result type of a function that writes no result type or writes `: void` (TYP8). It stands in three places only: as the result type of a function or a function type, as the `T` of `Task<T>`, and as the `T` of `Result<T, E>`. Anywhere else it is the error `void-value`: the type of a binding, a parameter, a field, an element, another type argument, also one that inference finds (`xs.map((x) => print(x))` gives `void[]`, and the fix writes `forEach`). A parameter or a payload field of type `void` takes no argument: `.Ok()` builds the `.Ok` of a `Result<void, E>`, and the patterns `.Ok` and `.Ok(_)` match it. `await` of a `Task<void>` and `try` of a `Result<void, E>` are statements. (CD-types-29)
 
-**`never`** is the type of an expression that does not end normally: a call of a function whose result type is `never` (`trap`, `process.exit`), and `return`, `break` and `continue` as the right operand of `??` (ERR1). `never` fits every type. A function with the result type `never` ends on no path (section 11.4). The control-flow graph has no normal edge after `return`, `break`, `continue` and a call whose callee is a named function with the declared result type `never` (section 14.2, CD-types-76), so code after them is not reachable. (CD-types-30)
+**`never`** is the type of an expression that does not end normally: a call of a function whose result type is `never` (`trap`, `process.exit`), and `return`, `break` and `continue` as the right operand of `??` (ERR1). `never` fits every type. A function with the result type `never` ends on no path (section 11.4). The control-flow graph has no normal edge after `return`, `break`, `continue` and a call whose callee is a named function with the declared result type `never` (section 14.2, CD-types-76), so code after them is not reachable. The call of a `spawn` has that edge: only the task never returns. (CD-types-30)
 
 ## 5. Implicit conversions and literals
 
@@ -589,8 +590,9 @@ Where a value of type `A` is found and a type `B` is expected, the checker conve
 | 4 | a named generic function | a function type, by instantiation (section 10.6) | TYP13 |
 | 5 | a foreign value | a Canoa type, where section 4.10, point 4 allows it | FFI5a |
 | 6 | an error value whose type is `Display` | the prelude `Error`, only in `try` (`execution.md`, section 6.1) | ERR1 |
+| 7 | a value of a kind that a variant with the mark `from` takes | the enum of that variant (section 5.4) | SYN5, TYP8 |
 
-Rule 2 can follow rule 1, 3 or 4. Rule 3 can follow rule 4: `xs.forEach(show)` with `fn show<T extends Display>(x: T)` is legal, because section 10.6 pairs only the parameters of the generic function (section 6.4, step 4). No other two rules chain (TYP8). So an `int` where a `float?` is expected becomes a `float`, then a `float?`; and a function value with one parameter where `((a: int, b: int) => bool)?` is expected gets the second parameter, then becomes an optional. Rule 5 converts a foreign value to the expected Canoa type in one step, also to an optional type (`interop.md`, section 6.4). Rule 6 applies only to the operand of `try`. Rule 1 also applies to the receiver of a `float` method (section 3.7) and to an operand of an operator whose other operand is a `float` (section 6.6). The literals `null` and number literals are not converted: they take a type (section 5.2).
+Rule 2 can follow rule 1, 3 or 4. Rule 3 can follow rule 4: `xs.forEach(show)` with `fn show<T extends Display>(x: T)` is legal, because section 10.6 pairs only the parameters of the generic function (section 6.4, step 4). No other two rules chain (TYP8). So an `int` where a `float?` is expected becomes a `float`, then a `float?`; and a function value with one parameter where `((a: int, b: int) => bool)?` is expected gets the second parameter, then becomes an optional. Rule 5 converts a foreign value to the expected Canoa type in one step, also to an optional type (`interop.md`, section 6.4). Rule 6 applies only to the operand of `try`. Rule 7 applies the other rules to the payload field, makes the variant, and can be followed by rule 2; it never follows another rule 7, so a value goes into one enum and not into an enum inside an enum. It converts no operand of an operator (section 6.6). Rule 1 also applies to the receiver of a `float` method (section 3.7) and to an operand of an operator whose other operand is a `float` (section 6.6). The literals `null` and number literals are not converted: they take a type (section 5.2).
 
 Rule 3 reads only the found type and the expected type, never the form of the expression: a local, a parameter, a field, an element, a call, `x!`, and each branch of `? :`, `match` and the right operand of `??` with an expected type can be the value. A value of an optional type `F?` is not a function value, so `F?` does not fit `G?` where `G` has more parameters: test it first (`if (f != null)`), or write a lambda. (CD-types-84)
 
@@ -603,7 +605,7 @@ No other conversion exists (TYP8). In particular:
 - no conversion between `char` and `string` (SYN10), and no number to `string` (SYN8);
 - no value to `bool` (SYN17);
 - no inline record to a named record, and no reorder of fields (TYP2, TYP8);
-- no value to an enum variant or to a raw-value enum (SYN5, TYP8).
+- no value to a raw-value enum, and no value to an enum without the mark `from` of rule 7 (SYN5, TYP8).
 
 Where `A` does not fit `B`, the error is `type-mismatch`, or one of these errors with its own message and fix:
 
@@ -667,6 +669,56 @@ The **join** gives one type to several expressions that must have one type. The 
 
 When the join fails, the error is `branch-types` ("The branches give `int` and `string`"), except for an array literal, which is a tuple then (section 6.7). The trial of step 7 makes this choice before any diagnostic: `[1, "a"]` is the tuple `[int, string]` with no error, and `c ? "a" : null` is a `string?`.
 
+### 5.4 A value takes a variant with the mark `from`
+
+```canoa
+enum Text { from Words(text: string?), from Number(n: float) }
+enum Child {
+  from Part(view: View),
+  from Words(text: string?),
+  from Number(n: float),
+  from Live(text: () => Text),
+  Comment(text: string),
+}
+fn page(name: string, done: bool, rows: View[]): View {
+  return div("Total: ", 3, () => name, span("y"), done ? "yes" : null, .Comment("c"), ...rows)
+}
+```
+
+Here `div` is a `fn div(...children: Child[]): View`, and `View` is a foreign type or an enum.
+
+The mark stands in the declaration of the enum. Where the enum is expected (section 6.2), a value takes the marked variant of its **kind**, and the checker writes the variant: `"Total: "` is `.Words("Total: ")`, `() => name` is `.Live(() => .Words(name))`, and `...rows` with `rows: View[]` is `...rows.map((x) => .Part(x))`. A variant without the mark, here `Comment`, is always written.
+
+1. **The kinds** are: `null`; `bool`; number (`int`, `float` and the fixed-width types are one kind); `char`; `string`; `Bytes`; function (all function types are one kind); record (all record types, named and inline, are one kind); list (arrays and tuples); `Map`; `Set`; each enum; each foreign type. A payload field of the type `T?` takes the kinds of `T` and `null`. A field of the type `E[]`, where `E` is an enum, takes lists and records (section 5.5). A type parameter has no kind.
+2. **The declaration.** A marked variant has one payload field, or the form of section 5.5, point 4. No two marked variants of an enum take one kind. An enum with raw values has no mark. Each violation is the error `from-variant`, at the variant. Two fields of the same type parameter, `from A(a: T)` and `from B(b: T?)`, violate the rule too. So the kind of a value alone gives the variant. A new mark, on an old or on a new variant, takes only values that were errors before, and it never changes the variant of a value in a program that compiled. In a generic enum it can make a value an error (point 6), and it never changes one in silence. The names of a record literal follow another rule: a new variant takes the entries that write its name in quotes (section 5.5, point 4).
+3. **The expression.** The form of a literal, a template, a lambda, `[...]`, `{...}`, `Map()` and `Set()` shows its kind. The payload field of the variant of that kind is then its expected type: the parameters and the result of a lambda come from the field, and an error inside the lambda is reported inside it. `.V` and `.V(...)` belong to the enum itself. The branches of `? :`, the arms of a `match` and the two sides of `a ?? b` are each checked against the enum, the left side against `E?` (section 6.6). A call, also the call of an `await`, has the enum as its expected type, as without the mark, so the enum binds a type parameter that no argument binds (section 6.4): `pick(on, .V, .W)`, `first([])`, `run(() => { return .V })`. One step is new. When the result type of the callee is a type parameter `T` or its `T?`, and an argument for `T` is a number literal or has a type that does not fit the enum, the argument binds `T` and the enum does not: `same("a")` is a `string`, and it takes `.Words`. When an argument of such a call is a `.V` that needs its enum, only the enum binds `T`: `pick(on, "a", .V)` is `pick(on, .Words("a"), .V)`. Every other expression has the type that it has without the enum. The kind of that type gives the variant. Its value then fits the payload field by section 5.1, or it is an error. An expression is checked one time, and no step tries a variant.
+4. A spread `...xs` where `E[]` is expected, and `xs` is a `T[]` with another `T`: each element takes the variant of the kind of `T`. An array literal and a lambda that gives the elements, as in `xs.map((x) => ...)`, see the expected type instead, so they can give values of more than one kind; a named function keeps its own type in `xs.map(row)`. A generic function sees the expected type too when its result is the enum itself or a type parameter that none of its parameters names: `...xs.map(none)` with `fn none<T>(name: string): Opt<T>` where `Opt<int>[]` is expected. Each value of a choice is a spread itself: `...(on ? xs : [.V])`, `...xs ?? []`. A call follows point 3, with the result type `T[]` in the place of `T`. The rest parameters of `push`, `unshift` and `splice` take such a spread too. Without the spread, `T[]` does not fit `E[]` (no conversion inside a type), and the error shows the `...` when the elements fit: "`Child` takes no `View[]`. Write `...` in front of the list.", or "Expected `Child[]`, found `View[]`. Write `[...rows]`." where a list of the enum is expected.
+5. **`null`.** The literal `null` where `E?` is expected is `null`, also when a variant of `E` takes `null`. A value of the type `T?` takes the variant of the kind of `T`. Its `null` is the `null` of the place when the place takes `E?`, also when the payload takes `null`. Where `E` is expected, its `null` goes into the payload when the payload takes `null`, and else it takes the marked variant of the kind `null`: with the enum above and `rows: View?[]`, `...rows` is `...rows.map((x) => x == null ? .Words(null) : .Part(x))`. The value is computed one time. Without such a variant it is the error of point 6.
+6. **No variant** takes the value: the error `type-mismatch`, which lists the types that the enum takes: "`Child` takes `View`, `string?`, `float` or `() => Text`, found `Todo`." A value whose type is a type parameter has no kind, so the error shows the variant: "`Opt<T>` takes `T`, found `T`. A type parameter has no kind. Write the variant: `.Some(x)`." No conversion exists inside a function type, so a function without parameters whose result needs one is an error, and the error shows the lambda when the lambda is right: "Expected `() => Text`, found `() => string`. Write a lambda: `() => name()`." **More than one** variant: only a generic enum can have this, when a type argument gives a second variant the same kind, as `Value<() => int>` does with `enum Value<T> { from Fixed(value: T), from Live(value: () => T) }`. It is the error `variant-ambiguous`, and the program writes the variant.
+7. Inference does not look through the conversion: a type parameter that only the payload of a marked variant names is found from the other arguments or is written.
+
+Lowering, the facts and the targets see the written variant, so the conversion is one constructor on every target. It runs no code of the user, so it is no call node of section 8.2, and it ends no fact. (CD-types-87)
+
+### 5.5 A record literal that lists variants
+
+```canoa
+enum Css { color(value: string), padding(value: string), hover(style: Css[]) }
+enum Attribute { id(value: string), onClick(run: () => void), style(style: Css[]), from Named(name: string, value: string) }
+
+const attributes: Attribute[] = {
+  id: "a",
+  onClick: () => {},
+  "data-id": "7",
+  style: { color: "red", hover: { color: "blue" } },
+}
+```
+
+1. A record literal where `E[]` is expected, and `E` is an enum, is the list of its entries in the written order. The entry `name: e` is `.name(e)`, and `name` alone is `.name(name)`. The literal above is `[.id("a"), .onClick(() => {}), .Named("data-id", "7"), .style([.color("red"), .hover([.color("blue")])])]`. So a type with many names, of which a value gives a few, costs only what is given.
+2. Each entry names a variant of `E` with one payload field, and its value is checked against that field. An unknown name is the error `unknown-variant`, which names the nearest variant with one payload field: "`Attribute` has no variant `onclick`. Did you mean `onClick`?" With no near name, and with the variant of point 4, it shows the quoted name, unless the value is a record literal. A variant with no payload field or with more than one is the error `variant-args`.
+3. A name is written one time (`duplicate-field`). A spread takes a list of the same type, `{ ...base, id: "a" }`, and is the spread of an array literal: `[...base, .id("a")]`. A name that `base` also has then stands in the list two times, and the code that reads the list says what this means.
+4. An entry with a quoted name, `"data-id": e`, is the marked variant with two payload fields, of which the first is a `string`: `.Named("data-id", e)`. An enum has at most one such variant (`from-variant`). Without one, the entry is the error `quoted-field`. A quoted name that is the name of a variant is that variant: when a library adds a variant `popover`, the entry `"popover": e` takes it, and `e` is checked against its field.
+5. The rule needs no mark on the other variants, because their names are written. (CD-types-88)
+
 ## 6. Inference
 
 ### 6.1 Two directions
@@ -729,7 +781,7 @@ A call is `f(args)`, `q.m(args)`, `T.f(args)`, `T(args)` (a `construct`), or a v
 **Step B: arguments and parameters.**
 
 1. Arguments match parameters by position. Parameters with a default, also `name?: T`, may be left out at the end (SYN11).
-2. A rest parameter `...xs: T[]` takes every remaining argument, each checked against `T`. In place of these, the last argument may be a spread `...e` of type `T[]`; a spread in any other place is the error `spread-argument`. (CD-types-35)
+2. A rest parameter `...xs: T[]` takes every remaining argument, each checked against `T`. Each of them may be a spread `...e` of the type `T[]`, which gives its elements at that place: `f(a, ...xs, b)`. A spread for another parameter, or for a rest parameter of the core library, except as its last argument, is the error `spread-argument`. (CD-types-35)
 3. Too many arguments, or a missing argument for a parameter without a default, is the error `argument-count`, which names the parameter.
 4. An `&` parameter takes an argument written `&place` (section 7.3). A missing `&` is the error `amp-missing`, and the fix adds it. `&` before an argument whose parameter has no `&` is the error `amp-not-expected`.
 5. There are no named arguments (SYN11).
@@ -744,7 +796,7 @@ A call is `f(args)`, `q.m(args)`, `T.f(args)`, `T(args)` (a `construct`), or a v
    - `P` is `X?` and `A` is `U?`: collect from `X` and `U`. `P` is `X?` and `A` is not optional: collect from `X` and `A`.
    - `P` and `A` have the same type constructor (an array, a `Map`, a named type, a tuple, a function type): collect from each pair of parts; a variable found inside a part gets a **tight** candidate. For a function value with fewer parameters, only its parameters are paired (rule 3 of section 5.1).
    - Otherwise nothing is collected; step 8 reports the error.
-5. **The expected type.** When the call has an expected type `E` (not `{error}`), collect from the result type and `E` in the same way, and mark each candidate as one from `E`. For a variant, `E` loses its outer `?` first (section 3.8, point 2): with the expected type `Result<int, string>?`, `.Ok(1)` binds `T` and `E` of `Result`. A tight candidate from `E` counts in step 6, point 1, with the tight candidates from the arguments. A loose candidate from `E` counts only in step 6, point 3. Then each argument of step 4 that is a foreign value collects: when each variable of its parameter type has a candidate from `E`, the parameter type with these types is its type `A`; otherwise it is the error `foreign-needs-type` (section 4.10). No other argument gives a foreign value its type.
+5. **The expected type.** When the call has an expected type `E` (not `{error}`), collect from the result type and `E` in the same way, and mark each candidate as one from `E`. For a variant, `E` loses its outer `?` first (section 3.8, point 2): with the expected type `Result<int, string>?`, `.Ok(1)` binds `T` and `E` of `Result`. For a result type `T[]`, `E` loses its outer `?` too. Section 5.4, point 3, changes this step for an enum with marked variants. A tight candidate from `E` counts in step 6, point 1, with the tight candidates from the arguments. A loose candidate from `E` counts only in step 6, point 3. Then each argument of step 4 that is a foreign value collects: when each variable of its parameter type has a candidate from `E`, the parameter type with these types is its type `A`; otherwise it is the error `foreign-needs-type` (section 4.10). No other argument gives a foreign value its type.
    When the call is the callback of a prelude method whose type parameter only the callback gives (`map`, `flatMap` and `sortBy` of an array, `map` and `mapErr` of a `Result`), `E` is the function type of the callback with an **open** result: no other argument and no expected type of the method tells it. A candidate from `E` that holds the open result binds nothing. When it is a function type for the variable `?T` itself, a lambda argument whose parameter type is `?T` or `?T?`, with no other candidate for `?T`, is typed in step 7, point 2, as a lambda of that function type, and the type of the lambda is a loose candidate of `?T`: `xs.map(same((x, i) => x * i))` with `fn same<T>(value: T): T` gives `T` the type `(x: int, i: int) => int`. A variable that nothing else gives is the error `cannot-infer`: `xs.map(none())` with `fn none<T>(): T`. The open value of the `Result` below a `try` follows the same rule. (CD-types-85)
 6. **Bind.** For each variable that has candidates:
    1. If it has tight candidates, they must all be the same type, and the variable is bound to it. Two different tight candidates are the error `conflicting-type-arguments`, which names both and where each comes from.
@@ -801,6 +853,7 @@ Step 4 types each argument one time, and step 8 does not type it again: a check 
 2. When one operand is a context form, type the other first, with type `A`. Then type the context form with the expected type `A`: `x == .Empty` works when `x` is a `Shape?` (section 3.8). A number literal with `.` or an exponent whose other operand is an `int` takes `float` instead, and rule 1 of section 5.1 converts the `int` operand: `n + 0.5` is a `float`. (CD-types-73) A number literal whose other operand has a type `A` that is not a number type, not the optional of a number type and not `{error}` is typed with no expected type. It takes its own type by section 5.2, point 4, and the operator checks the pair. So `"Total: " + 5` is `string-plus`, and `f + 1` with a foreign `f` is `foreign-needs-type` (section 4.10, point 6). When `prio` has an `int` raw-value enum type, `prio + 1`, `prio < 2` and `prio == 1.5` are `operator-types`. The one exception is an `int` literal, with or without a unary `-`, that is an operand of `==` or `!=` whose other operand has a raw-value enum type or its optional. The paragraph "Equality" checks it against that enum type (R5-009). An operand `null` of `==` or `!=` does not follow this rule: it makes the test of `null` of the paragraph "Equality" below.
 3. When both are context forms, number literals take the types of section 5.2, point 4. The expected type of the whole operation does not reach them: `200 + 100` is an `int`, so `const x: u8 = 200 + 100` is an error. Any other pair is the error of its form (`null == null` is `null-no-type`, `.A == .B` is `variant-no-type`).
 4. The count of a shift is typed alone, with no expected type: a literal count is an `int` (NUM3).
+5. An operand takes no variant with the mark `from` (rule 7 of section 5.1): with `t: Text` of section 5.4, `t == "a"` is the error `operator-types`, and `t == .Words("a")` compares. Only a context form that is not a number literal takes one, because step 2 gives it the type `A`: `t == Map()`, where a variant of `A` takes a `Map`.
 
 **Arithmetic** (`+`, `-`, `*`, `/`, `%`, `**`; NUM1 to NUM3, SYN8):
 
@@ -828,7 +881,7 @@ Unary `-` takes a number type and keeps it; `-2 ** 2` and `-x ** 2` are the row 
 
 **The test of `null`.** When one operand of `==` or `!=` is the literal `null`, the form is a test of `null` of type `bool`, and the other operand `x` is typed with no expected type. `x` must be an optional, a foreign value or `{error}`; another type is the error `never-null`, "`x` is an `int` and is never `null`." (CD-types-38) When the type of `x` is a type parameter that can be bound to an optional type (section 10.4), the error is `optional-of-type-parameter` in place of `never-null` (section 4.6, point 7). `null == null` is `null-no-type`. A foreign `x` takes `== null` and `!= null` and no other equality (section 4.10). The test narrows `x` when `x` is a path (section 8.3).
 
-**Logic** (`!`, `&&`, `||`) and **conditions**. An operand of `!`, `&&` and `||`, and the condition of `if`, `while`, `? :` and a guard, is a `bool` (SYN17) or a foreign value (FFI5a). Another type is the error `not-bool` with the fix for the type found (SYN17): an optional, "write `x != null`"; an `int`, "write `x != 0`"; a `string`, "write `!s.isEmpty`"; an array, "write `xs.length > 0`". `a || b` with operands that are not `bool` names `??`; `a && a.b` names `?.`.
+**Logic** (`!`, `&&`, `||`) and **conditions**. An operand of `!`, `&&` and `||`, and the condition of `if`, `while`, `? :` and a guard, is a `bool` (SYN17) or a foreign value (FFI5a). Another type is the error `not-bool` with the fix for the type found (SYN17): an optional, "write `x != null`"; an `int`, "write `x != 0`"; a `string`, "write `!s.isEmpty`"; an array, "write `xs.length > 0`". `a || b` with operands that are not `bool` names `??`; `a && a.b` names `?.`. Where the expected type takes `null` and is not `bool?`, `a && b` with a `b` that is not a `bool`, not foreign and not a `never` is one error. When `b` fits the place, it shows the choice: "`&&` gives a `bool`. Write `on ? name : null`."
 
 **`c ? a : b`.** `c` is a condition. With an expected type, both branches are checked against it. Without one, the type is the `join` of `a` and `b` (section 5.3). A foreign branch follows the same rules (section 4.10, points 2 and 4). The narrowing facts of `c` hold in `a` when `c` is true and in `b` when it is false (section 8).
 
@@ -853,6 +906,7 @@ Unary `-` takes a number type and keeps it; `-2 ** 2` and `-x ** 2` are the row 
 
 **A record literal** `{ entries }` has entries `name: e`, `name` (short for `name: name`, SYN1) and `...s`. Let `D` be the expected type without its outer `?`.
 
+0. **`D` is an array of an enum**: section 5.5. A quoted name in every other record literal is the error `quoted-field`.
 1. **`D` is a record type** (named or inline):
    1. Each written field is a field of `D` (else `unknown-field`), written one time (else `duplicate-field`).
    2. Each spread `...s` has a record type `S` (else `spread-not-record`). It gives each field of `D` that `S` has, by name; the field type of `S` must fit the field type of `D`. The fields of `S` that `D` lacks are not copied: this is the explicit conversion between two records. (TYP2)
@@ -1038,7 +1092,7 @@ Narrowing runs on the control-flow graph of the body (section 14). It uses these
 - **`??` nodes**, with an edge where the left operand is not `null` and an edge to the right operand;
 - **`match` nodes**, with an edge to each arm and no edge for the failure of the last arm (section 14.2);
 - **write nodes**: an assignment (also `op=`, `??=`, `++`, `--`), an `&` argument, a `&self` receiver, the start of `for (&x of q)`;
-- **call nodes**: each call written with parentheses, each `new` and each `await`. Every other operation on a foreign value that can run TypeScript code is a call node too: a member access (also `?.`), indexing, an assignment to a member or an index, and a conversion to a Canoa value (section 4.10, point 4). Such an operation can run a getter, a setter or a `Proxy` trap, and that code can call a Canoa lambda (FFI5a, point 11; TYP9, point 4). Two hidden calls of VAL8 run code that the text does not show, so they are call nodes too; the third, an argument with a default that a call leaves out, stands inside a call node already (TYP9, point 4):
+- **call nodes**: each call that the text writes with parentheses, each `new` and each `await`. Every other operation on a foreign value that can run TypeScript code is a call node too: a member access (also `?.`), indexing, an assignment to a member or an index, and a conversion to a Canoa value (section 4.10, point 4). Such an operation can run a getter, a setter or a `Proxy` trap, and that code can call a Canoa lambda (FFI5a, point 11; TYP9, point 4). Two hidden calls of VAL8 run code that the text does not show, so they are call nodes too; the third, an argument with a default that a call leaves out, stands inside a call node already (TYP9, point 4):
   - a use of a top-level binding, unless its initializer **runs no code**: it is built only from the literals of section 12.6, point 1, and `null`, with operators, array and tuple literals, and variants written with a leading dot (SYN5). Step 1 sees this form without name resolution: a name, a call and a record literal are not part of it. The first use of the binding runs its initializer (VAL8; `execution.md`, section 4.3). So a use of a binding declared `let todos: Todo[] = []` or `let filter: Filter = .All` ends no fact, and a use of a binding declared `let cache = Map<string, int>()`, or of a binding whose initializer holds a record literal, is a call node. The summary and the HIR show whether an initializer runs no code (section 13.1);
   - a record literal that leaves out a field with a default: the literal runs the hidden function of the default (SYN11, VAL12);
 
@@ -1257,7 +1311,7 @@ Arm `i` is reachable when `U(P, (pi))` is true, where `P` holds the patterns of 
 
 A `match` that is not an expression statement is a value (SYN6). Each expression arm is checked against the expected type; without one, the type is the `join` of the expression arms (section 5.3). A block arm must leave: its end is not reachable (it ends with `return`, `break`, `continue`, or a call of a `never` function such as `trap`; section 14.2); otherwise it is the error `arm-must-leave` (SYN6).
 
-A `match` that is an expression statement drops the values of its arms. Each expression arm must then be legal as a statement (section 11.6): `.B => total + 1` is the error `dropped-value`, and `.B => log("b")` and `.B => { count++ }` are legal. `count++` is a statement, so `.B => count++` is the row `ts-pre-increment` of SYN14, which the parser reports (`grammar.md`, section 9.4). (CD-types-58)
+A `match` that is an expression statement drops the values of its arms. Each expression arm must then be legal as a statement (section 11.6): `.B => total + 1` is the error `dropped-value`, and `.B => log("b")`, `.B => await save()` and `.B => { count++ }` are legal. `count++` is a statement, so `.B => count++` is the row `ts-pre-increment` of SYN14, which the parser reports (`grammar.md`, section 9.4). (CD-types-58)
 
 ## 10. Generics and capabilities
 
@@ -1446,7 +1500,7 @@ export fn findName(users: User[], id: int): string {
 An expression statement is legal when its expression is a call (of a function, a method, a function value, a `construct`, a foreign value; also `new` on a foreign value), `await e`, `spawn e` or `try e` (SYN16). An assignment, `++` and `--` are statements of their own (section 7).
 
 1. Any other expression statement is the error `dropped-value`: "This line computes a value and drops it." When the line starts with `+`, `-`, `(` or `[`, the message adds "To continue the line above, end that line with the operator" (SYN2).
-2. A call, `await` or `try` statement whose value is a `Result`, and a `spawn` statement whose task gives a `Result`, is the error `dropped-result` (SYN16, ERR1; `execution.md`, section 6.4). For a call, `await` or `try` statement the message is "`json.decode` can fail and its result is dropped. Write `try json.decode(...)`, handle it with `match`, or drop it on purpose: `_ = json.decode(...)`.", and its three fixes write `try`, a `match` and `_ =`. For `spawn` the message is "The task of `<call>` can fail, and nobody awaits it. Await the task, or drop it on purpose: `_ = spawn <call>`.", and the one fix writes `_ =`.
+2. A call, `await` or `try` statement whose value is a `Result`, and a `spawn` statement whose task gives a `Result`, is the error `dropped-result` (SYN16, ERR1; `execution.md`, section 6.4). For a call, `await` or `try` statement the message is "`json.decode` can fail and its result is dropped. Write `try json.decode(...)`, handle it with `match`, or drop it on purpose: `_ = json.decode(...)`.", and its three fixes write `try`, a `match` and `_ =`. For `spawn` the message is "The task of `<call>` can fail, and nobody awaits it. Await the task, or drop it on purpose: `_ = spawn <call>`.", and the one fix writes `_ =`. In an arm of a `match` statement, the message and the fix write a block: `{ _ = <call> }`.
 3. Any other value of a call statement is dropped with no diagnostic. `_ = e` drops any value on purpose (SYN16).
 
 ```canoa
@@ -1619,7 +1673,8 @@ The nodes follow the order of evaluation of VAL12: the operands of an expression
 | a loop head | edges into the body and out of the loop; incoming edges from the entry of the loop, from the end of the body and from each `continue` |
 | `return`, `break`, `continue` | one edge to the exit, to the node after the loop, or to the loop head |
 | `try e` | an edge for `.Ok`, and an edge to the exit for `.Err` |
-| a call whose callee is a name that resolves to a function declaration with the declared result type `never`: `f(...)`, `T.f(...)`, `m.f(...)`, a prelude function such as `trap` | no normal edge (CD-types-76) |
+| a call whose callee is a name that resolves to a function declaration with the declared result type `never`: `f(...)`, `T.f(...)`, `m.f(...)`, a prelude function such as `trap`; `await f(...)` of an async one | no normal edge (CD-types-76) |
+| `spawn f(...)` of such a function | the normal edge: only the task never returns |
 | `#if` | one edge into each branch, labeled with its configuration set |
 
 A method call and a call of a function value do not cut the graph, also when their result type is `never`, because their callee is known only after typing. Such a call still has the type `never`, and `return q.fail()` ends the path. (CD-types-76)
@@ -1737,6 +1792,8 @@ The codes of these diagnostics are in `diagnostics.md`. The column "Step" names 
 | `nested-optional` | 2, 3 | "`<type>` is already optional, and an optional holds one `null`." | remove one `?`; safe, and none when the type does not end with `?`, as an alias or `(int?)` | 4.2, 4.4, 4.6 |
 | `growing-type-arguments` | 2, 3 | For a type: "`<name>` contains itself with larger type arguments each time, so the list of its types has no end. Use its type parameters as they are." For a function: "This call comes back to its function with larger type arguments each time, so the list of its types has no end. Pass the type parameters as they are." | — | 4.4, 10.1 |
 | `inline-record-default` | 1 | "An inline record type has no default values. Declare a named record: `type Name = { ... }`." | — | 4.4 |
+| `from-variant` | 2 | "`<A>` and `<B>` both take `<kind>`. Remove one `from`; its variant is then written.", "`from <A>` takes one value, so it has one payload field, or a name of type `string` and a value.", "`from <A>` takes no value that a program can write.", "`<A>` and `<B>` both take the entries with a quoted name." or "An enum with raw values has no `from` variant." | — | 5.4, 5.5 |
+| `variant-ambiguous` | 3 | "`.<A>` and `.<B>` of `<enum>` both take this value. Write the variant." | — | 5.4 |
 | `tuple-size` | 2, 3 | "A tuple has two to six elements; this one has `<n>`." | for more than six, a record; for one, an array | 4.2, 6.7 |
 | `function-type-names` | 2, 3 | "A function type names its parameters: `(x: int) => int`." | add the names | 4.2 |
 | `field-order` | 3 | "The fields are in another order. Write `<type>`." | reorder the fields | 4.3 |
@@ -1768,7 +1825,7 @@ The codes of these diagnostics are in `diagnostics.md`. The column "Step" names 
 | `array-for-collection` | 3 | "An array literal is not a `<type>`. Write `<Set or Map>([...])`." | write `Set([...])`, `Map([...])`, `Set()` or `Map()` | 5.2, 6.7 |
 | `branch-types` | 3 | "The branches give `<A>` and `<B>`.", and for a foreign branch: "The branches give a TypeScript value and `<type>`. Give the TypeScript value a Canoa type first." | — | 4.10, 5.3 |
 | `not-callable` | 3 | "`<expr>` is a `<A>` and cannot be called." | — | 6.4 |
-| `spread-argument` | 3 | "A spread argument stands last, for a rest parameter." | — | 6.4 |
+| `spread-argument` | 3 | "This parameter takes one value, without a spread.", for the core library "A rest spread must be the last argument.", and for a foreign call "A spread argument stands last, for a rest parameter." | — | 6.4 |
 | `argument-count` | 3 | "`<name>` needs the argument `<parameter>`.", or "`<name>` takes `<n>` arguments, and `<m>` are given." | — | 6.4 |
 | `amp-missing` | 3 | "`<parameter>` is an `&` parameter. Write `&<expr>`." | add `&` | 6.4 |
 | `amp-not-expected` | 3 | "`<parameter>` is not an `&` parameter." | remove `&` | 6.4 |
@@ -1789,7 +1846,7 @@ The codes of these diagnostics are in `diagnostics.md`. The column "Step" names 
 | `chained-comparison` | 3 | "`a < b < c` compares a `bool`. Write `a < b && b < c`." | write that form | 6.6 |
 | `not-equatable` | 3 | "`<type>` has no `==`: `<part>`." | when the first part that lacks `Equatable` is a type parameter of the enclosing declaration: add `Equatable` to its declaration (section 10.3, point 2); else none | 6.6, 10.3 |
 | `never-null` | 3 | "`<expr>` is a `<type>` and is never `null`." | — | 6.6, 7.4 |
-| `not-bool` | 3 | "`<expr>` is a `<type>`, not a `bool`.", with the fix for the type | write `x != null`, `x != 0`, `!s.isEmpty` or `xs.length > 0` | 6.6, 11.7 |
+| `not-bool` | 3 | "`<expr>` is a `<type>`, not a `bool`.", with the fix for the type; for `<a> && <b>` where `<b>` or `null` is expected: "`&&` gives a `bool`. Write `<a> ? <b> : null`." | write `x != null`, `x != 0`, `!s.isEmpty`, `xs.length > 0` or `<a> ? <b> : null` | 6.6, 11.7 |
 | `assign-through-optional-chain` | 3 | "An assignment cannot go through `?.`." | write `if (a != null) { a.b = 1 }` | 6.6, 7.2 |
 | `string-index` | 3 | "A `string` has no `[]`. Write `s.at(i)`, or `for (const c of s)`." | — | 6.6 |
 | `not-indexable` | 3 | "A `<type>` has no `[]`." | — | 6.6 |
@@ -1904,12 +1961,12 @@ These rules are chapter decisions: the decisions do not fix them, and this chapt
 | CD-types-27 | Withdrawn: an `extern type` has no type parameters by CD-interop-10. | 4.10 |
 | CD-types-28 | `{foreign}` is never a part of another type; a literal outside a foreign argument position that would hold a foreign value with no expected type is `foreign-needs-type`. | 4.10 |
 | CD-types-29 | `void` stands only as a result type, in `Task<void>` and in `Result<void, E>`; a `void` payload takes no argument. | 4.11 |
-| CD-types-30 | `never` fits every type; code after `return`, `break`, `continue` and a call of a named `never` function is not reachable (CD-types-76). | 4.11 |
+| CD-types-30 | `never` fits every type; code after `return`, `break`, `continue` and a call of a named `never` function is not reachable, except after a `spawn` of it (CD-types-76). | 4.11 |
 | CD-types-31 | Ratified: now TYP8. | 5.1 |
 | CD-types-32 | `null` with no expected type is the error `null-no-type`. | 5.2 |
 | CD-types-33 | An array literal builds only an array or a tuple, and a spread in it is an array; an expected `Set` or `Map` is the error `array-for-collection`. | 5.2, 6.7 |
 | CD-types-34 | One join rule types the elements of an array literal, the branches of `? :`, the arms of a `match`, the operands of `??` and the `return` values of a lambda, in any order. A trial with no diagnostic decides whether the context forms join; a literal with `.` or an exponent turns an `int` join into `float`; context forms with no type give one error and `{error}`. | 5.3 |
-| CD-types-35 | A spread argument stands only last, for a rest parameter. | 6.4 |
+| CD-types-35 | A spread argument stands only for a rest parameter, at any place among its arguments. For the rest parameters of the core library (`push`, `unshift`, `splice`, `concat`) it stands last. **Why:** a list of parts often stands between two others (`ul(head, ...rows, foot)`), and an array literal has allowed it at every place. | 6.4 |
 | CD-types-36 | Generic inference is the algorithm of section 6.4: tight and loose candidates; a tight candidate from the expected type counts with those of the arguments, a loose one only when nothing else binds; number literals after the other arguments, and a literal with `.` turns a loose `int` into `float`; lambdas in rounds. | 6.4 |
 | CD-types-37 | A lambda whose expected result type is `void` has a body that is legal as a statement. | 6.5 |
 | CD-types-38 | An operand `null` of `==` or `!=` makes a test of `null`; the other operand must be optional, foreign or `{error}`, else it is the error `never-null`, or `optional-of-type-parameter` on a type parameter that can be bound to an optional type (TYP4). | 6.6 |
@@ -1950,7 +2007,7 @@ These rules are chapter decisions: the decisions do not fix them, and this chapt
 | CD-types-73 | In a binary operator, a number literal with `.` or an exponent whose other operand is an `int` takes `float`, and the `int` converts. | 6.6 |
 | CD-types-74 | A write through `p!` does not end the narrowing facts of `p`. | 8.4 |
 | CD-types-75 | Ratified: now TYP9, point 4, with the hidden calls of VAL8. | 8.2, 8.4, 13.1 |
-| CD-types-76 | The control-flow graph reads no type: it cuts the normal edge after `return`, `break`, `continue` and a call whose callee is a name of a function declaration with the declared result type `never`, and never after a method call or a call of a function value. | 4.11, 11.4, 14.2 |
+| CD-types-76 | The control-flow graph reads no type: it cuts the normal edge after `return`, `break`, `continue` and a call whose callee is a name of a function declaration with the declared result type `never`, and never after a method call, a call of a function value or the call of a `spawn`. | 4.11, 11.4, 14.2 |
 | CD-types-77 | Ratified: now MOD1. | 3.5 |
 | CD-types-78 | Ratified: now TYP9. | 8.5 |
 | CD-types-79 | `self` and `&self` stand only as the first parameter of a function of an `impl`; elsewhere they are the error `self-position`. | 11.1 |
@@ -1961,4 +2018,6 @@ These rules are chapter decisions: the decisions do not fix them, and this chapt
 | CD-types-84 | The conversion to a function type with more parameters reads the types, not the form of the expression. A value of the type `F?` is not a function value: `F?` does not fit `G?` where `G` has more parameters, because no conversion exists inside a type. | 5.1 |
 | CD-types-85 | The function type of a prelude callback flows into a generic call that stands there, also while its result is open: a lambda argument for the type parameter takes it and gives the result (TYP8). A type parameter that nothing gives is `cannot-infer`. The parameter of a function of the program keeps the plain rule: its own open type parameters give no expected type to a call. | 6.4 |
 | CD-types-86 | A payload field is assigned, passed with `&` or changed by a `&self` method only when the fact of its variant holds where the access starts (VAL12): after the value, the indexes and the other arguments. A call, a lambda or an `await` there ends the fact as it does in a statement before. A lookup `m.get(k)!` that is a step of the place ends none. An optional needs no such rule, because its access has a check that traps. | 7.2, 8.2, 8.8 |
+| CD-types-87 | A variant can have the mark `from`: `enum Child { from Words(text: string?), from Number(n: float), from Live(text: () => Text), Comment(text: string) }`. Where the enum is expected, a value without a variant takes the marked variant of its kind, and the checker writes the variant (`"a"` is `.Words("a")`). The kinds are `null`, `bool`, number, `char`, `string`, `Bytes`, function, record, list, `Map`, `Set`, and each enum and foreign type by itself. No two marked variants of an enum take one kind (`from-variant`, at the declaration), so a new mark never changes in silence the variant that a value takes. The enum stays the expected type of a call, so a program that compiles also compiles after a mark. One step only, and never inside a type; a spread converts each element. **Why:** the POC did this for every enum and by the one payload type that fitted (NS 42), so the reader could not see it in the declaration, a new variant changed or broke calls elsewhere, and the order with the other conversions was not given. The mark, the kinds and the place in the list of section 5.1 answer the three points. A function whose arguments are of several kinds, as a builder of a page, of a query or of a log line, needs one constructor for each argument without it. | 4.5, 5.1, 5.4 |
+| CD-types-88 | A record literal where `E[]` is expected, and `E` is an enum, is the list of the variants that its entries name, in the written order: `{ id: "a" }` is `[.id("a")]`. An entry with a quoted name is the marked variant with the payload fields `(name: string, value: V)`; without one it stays the error `quoted-field`. **Why:** a type with many optional names (the attributes of an element, a style, the options of a client) as a record holds every absent field in memory, loses the order, and cannot be listed without reflection; as a list of variants it needs the name of the variant two times (`.id`, brackets) and has no form for `"data-id"`. | 5.5, 6.7 |
 

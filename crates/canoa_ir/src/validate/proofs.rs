@@ -1376,8 +1376,13 @@ impl<'a> Proofs<'a> {
                 self.leave(exit);
             }
             _ => {
+                let live = self.live;
                 for child in children(expr) {
                     self.expr(child);
+                }
+                // Only the task runs the call, whose arguments are locals and literals.
+                if matches!(expr.kind, ExprKind::Spawn(_)) {
+                    self.live = live;
                 }
             }
         }

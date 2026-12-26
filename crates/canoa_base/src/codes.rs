@@ -200,6 +200,8 @@ pub static CODES: &[CodeInfo] = &[
     warning(2131, "always-traps"),
     error(2132, "growing-type-arguments"),
     error(2133, "inline-record-default"),
+    error(2134, "from-variant"),
+    error(2135, "variant-ambiguous"),
     error(2200, "same-module-name"),
     error(2201, "module-not-found"),
     error(2202, "import-leaves-source"),

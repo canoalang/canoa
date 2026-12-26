@@ -63,7 +63,11 @@ fn pages() {
   print(pages.current())
 }
 
-export fn main() {
+fn same<A>(): (a: A) => A {
+  return (a) => a
+}
+
+export async fn main() {
   pages()
   print(length<int>(2))
   const tag: Tag = { n: 4 }
@@ -75,4 +79,11 @@ export fn main() {
   const next = counter([1, 2, 2, 3])
   print(next())
   print(next())
+  // A function type, whose name ends with the name of its result.
+  const plain = same<(n: int) => int>()((n) => n + 1)
+  print(plain(4))
+  const late = same<async (n: int) => string>()(async (n) => `n${n}`)
+  print(await late(3))
+  const none = same<((n: int) => int)?>()(null)
+  print(none == null)
 }

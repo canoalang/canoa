@@ -147,7 +147,8 @@ fn a_const_is_read_in_place() {
     );
 }
 
-/// The one-pass reader leaves a missing member to the other reader when that is an error, or a default runs code.
+/// The one-pass reader leaves a missing member to the other reader when that is an error. A default that runs code comes
+/// last, and only when nothing can make this reader give up after it.
 #[test]
 fn a_text_is_decoded_in_one_pass() {
     let text = rust(
@@ -156,10 +157,13 @@ fn a_text_is_decoded_in_one_pass() {
     has(&text, "cn_rt::json_direct(cn_a0, cn_jsonq");
     has(&text, r#"if cn_p.usual("\"id\":") { cn_t1 ="#);
     has(&text, r#"if cn_p.usual(",\"size\":") { cn_t2 ="#);
-    has(&text, "let cn_t1 = cn_t1?;");
     has(&text, "::std::option::Option::None => 2i64 };");
     has(&text, "let cn_t3 = cn_t3?;");
-    has(&text, "let cn_t4 = cn_t4.unwrap_or_default();");
+    has(
+        &text,
+        "let cn_t4 = cn_t4.unwrap_or_default();\n    let cn_t1 = match cn_t1 {",
+    );
+    has(&text, "None => { cn_p.whole()?; cn_default_Item_id() } };");
     assert!(!text.contains("cn_p.shallow()"), "{text}");
     // A `public` field has another name in Rust, and the text has the name of the source.
     let text = rust(
@@ -175,7 +179,8 @@ fn the_one_pass_reader_leaves_deep_texts() {
         "import * as json from \"std:json\"\nexport type Tree = { name: string, kids: Tree[] }\nexport type Page = { size: Size, tree: Tree? }\nexport type Size = { width: int }\nfn take<T extends Json>(text: string): bool { return json.decode<T>(text) is .Ok }\nexport fn decoded(text: string): bool {\n  return json.decode<Page>(text) is .Ok && take<Tree>(text) && take<Size>(text)\n}\n",
     );
     let reader = |ty: &str| {
-        let head = format!("(cn_p: &mut cn_rt::CnJsonDirect) -> ::std::option::Option<{ty}> {{\n");
+        let head =
+            format!("(cn_p: &mut cn_rt::CnJsonDirect<CnQ>) -> ::std::option::Option<{ty}> {{\n");
         let (_, body) = text.split_once(&head).expect("a one-pass reader");
         body.trim_start().starts_with("cn_p.shallow()?;")
     };
@@ -386,4 +391,26 @@ fn a_part_in_a_box_is_copied_where_a_name_holds_it() {
         copies("for (const kid of root.next!.kids) { root.next!.sum += kid }"),
         0
     );
+}
+
+/// A lambda that only hands on returns the future of the call. One that does more has a future of its own (CD-rust-40).
+#[test]
+fn a_lambda_that_hands_on_makes_no_future() {
+    let text = rust(
+        "export type Req = { path: string }\nexport type Step = async (r: Req) => string\nexport type Around = async (r: Req, n: int, next: Step) => string\nexport type Maybe = async (f: async () => string) => string?\nconst plain: Around = async (r, _, next) => await next(r)\nconst other: Around = async (r, _, next) => await next({ path: r.path })\nconst after: Around = async (r, _, next) => {\n  const text = await next(r)\n  return `${text}!`\n}\nconst wider: Maybe = async (f) => await f()\nexport fn all(): Around[] { return [plain, other, after] }\nexport fn maybe(): Maybe { return wider }\n",
+    );
+    has(&text, "| cn_a2(cn_a0)); cn_v }");
+    let boxes = text.matches("::std::boxed::Box::pin(cn_lambda_").count();
+    assert_eq!(boxes, 3, "{text}");
+}
+
+/// The future of a lambda without captures is in its box alone. With captures there is one around it, which holds them.
+#[test]
+fn a_lambda_without_captures_makes_one_future() {
+    let text = rust(
+        "export type Step = async (n: int, s: string) => string\nconst alone: Step = async (n, s) => `${s}${n}`\nexport fn ending(end: string): Step { return async (_, s) => s + end }\nexport fn first(): Step { return alone }\n",
+    );
+    has(&text, "| ::std::boxed::Box::pin(cn_lambda_");
+    let around = text.matches("::std::boxed::Box::pin(async move {").count();
+    assert_eq!(around, 1, "{text}");
 }

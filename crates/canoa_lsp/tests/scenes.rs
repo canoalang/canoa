@@ -1223,6 +1223,14 @@ fn completion_expected_enum_of_an_argument_a_return_an_assignment_and_a_comparis
             "=> { return .",
         ),
         ("fn f() {\n  take(1, pick(.))\n}\n", "pick(."),
+        (
+            "enum Part { shown(a: Align?), from Named(name: string, s: Shape) }\nfn f() {\n  const p: Part[] = { shown: . }\n  print(p)\n}\n",
+            "{ shown: .",
+        ),
+        (
+            "enum Part { shown(a: Align?), from Named(name: string, s: Shape) }\nfn f() {\n  const p: Part[] = { \"a-b\": . }\n  print(p)\n}\n",
+            "\"a-b\": .",
+        ),
     ]
     .iter()
     .map(|(body, needle)| complete(&format!("{head}{body}"), needle))
@@ -1238,6 +1246,8 @@ fn completion_expected_enum_of_an_argument_a_return_an_assignment_and_a_comparis
         ["Left", "Right"]
         ["Left", "Right"]
         ["Left", "Right"]
+        ["Left", "Right"]
+        ["Circle", "Empty", "Rect"]
         ["Left", "Right"]
         ["Circle", "Empty", "Rect"]"#]]
     .assert_eq(&record.join("\n"));

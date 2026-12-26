@@ -1,0 +1,18 @@
+fn three(): int {
+  return "abc".count()
+}
+
+export public enum Side { LeftHand, RightHand }
+
+/// Native code has names in its own style for these fields. A text has the names of the source.
+export public type Search = {
+  userName: string,
+  pageSize: int = 20,
+  sideOf: Side = .LeftHand,
+  isOpen: bool = false,
+  tagList: string[] = [],
+  topScore?: float,
+  madeAt: int = three(),
+}
+
+export public type Team = { teamName: string = "none", firstOne?: Search, allOnes: Search[] = [] }

@@ -8,6 +8,7 @@ mod check;
 mod diag;
 mod facts;
 mod few;
+mod from_variants;
 mod hir;
 mod local_facts;
 mod prelude;

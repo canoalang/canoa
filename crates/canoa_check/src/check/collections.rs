@@ -19,9 +19,11 @@ impl BodyCheck<'_, '_> {
                 for part in parts {
                     match part {
                         ArrayPart::Item(value) => {
+                            self.parts.insert(value);
                             self.value(value, Some(element));
                         }
                         ArrayPart::Spread(value) => {
+                            self.spreads.insert(value);
                             self.value(value, Some(array));
                         }
                     }

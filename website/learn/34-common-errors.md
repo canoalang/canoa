@@ -300,9 +300,10 @@ export fn main() {
 
 > [CN2121](../errors/CN2121.md): Expected `int`, found `string`.
 
-An `int` is accepted where a `float` is expected. Nothing else converts by itself. Text becomes a
-number with `int.parse`, which gives `null` for bad text. A number becomes text with a template or
-`string(n)`, and a `float` becomes an `int` with `Math.round`, `Math.floor` or `Math.trunc`.
+An `int` is accepted where a `float` is expected. No other number and no text converts by itself.
+Text becomes a number with `int.parse`, which gives `null` for bad text. A number becomes text with a
+template or `string(n)`, and a `float` becomes an `int` with `Math.round`, `Math.floor` or
+`Math.trunc`.
 
 <!-- test: run -->
 ```canoa

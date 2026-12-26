@@ -357,12 +357,20 @@ impl BodyCheck<'_, '_> {
     }
 
     /// An object literal in a foreign argument position.
-    pub(super) fn foreign_object(&mut self, parts: &[crate::RecordPart]) -> TypeId {
+    pub(super) fn foreign_object(&mut self, id: ExprId, parts: &[crate::RecordPart]) -> TypeId {
         let foreign = self.foreign();
         let mut seen = canoa_base::FxHashSet::default();
         for part in parts {
             match part {
-                crate::RecordPart::Field { name, value } => {
+                crate::RecordPart::Field {
+                    name,
+                    value,
+                    quoted,
+                } => {
+                    if *quoted {
+                        let hir = self.hir;
+                        self.quoted_field(self.field_span(id, *value), hir.names.name(*name));
+                    }
                     if !seen.insert(*name) {
                         self.error(
                             "duplicate-field",

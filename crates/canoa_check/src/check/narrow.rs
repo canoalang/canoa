@@ -553,6 +553,8 @@ struct Builder<'a, 'b, 'c> {
     hidden_calls: FxHashSet<Span>,
     /// Each `m.get(k)` that is a step of a place, with the callee of the method whose receiver the place is.
     entries: FxHashMap<ExprId, Option<ExprId>>,
+    /// The calls that a task runs.
+    spawned: FxHashSet<ExprId>,
     current: BlockId,
     expected: Option<ControlShape>,
     next_block: usize,
@@ -584,6 +586,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
             check,
             hidden_calls,
             entries: FxHashMap::default(),
+            spawned: FxHashSet::default(),
             current: entry,
             expected,
             next_block: 1,
@@ -1592,6 +1595,9 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
         }
     }
     fn is_call(&self, expression: ExprId) -> bool {
+        if self.check.body.made.contains(&expression) {
+            return false;
+        }
         if matches!(
             self.check.body.exprs[expression],
             Expr::Call { .. } | Expr::New { .. } | Expr::Await(_)
@@ -2016,13 +2022,13 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
                 for arg in &args {
                     self.expr(arg_expr(arg));
                 }
-                if !self.check.pure_local_lambda(callee) {
+                if !self.check.pure_local_lambda(callee)
+                    && !self.check.body.made.contains(&expression)
+                {
                     self.call_effects(expression);
                 }
                 self.mark(expression);
-                if self.never_call(callee) {
-                    self.live = false;
-                }
+                self.end_call(expression, callee);
                 return;
             }
             Expr::Lambda { body, .. } => {
@@ -2062,6 +2068,9 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
                 }
             }
             _ => {
+                if let Expr::Spawn(call) = self.check.body.exprs[expression] {
+                    self.spawned.insert(call);
+                }
                 for child in expression_children(&self.check.body.exprs[expression]) {
                     self.expr(child);
                 }
@@ -2089,6 +2098,12 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
             self.check.body.exprs[callee],
             Expr::Name(_) | Expr::Member { .. }
         ) && matches!(self.check.out.res[callee], Some(Res::Def(def)) if matches!(self.check.sigs.defs[&def].kind, DefKind::Fn { result: Ty::Never, receiver: None, .. }))
+    }
+    /// A call of a `never` function ends the path. `spawn stop()` goes on: only the task never returns.
+    fn end_call(&mut self, call: ExprId, callee: ExprId) {
+        if self.never_call(callee) && !self.spawned.contains(&call) {
+            self.live = false;
+        }
     }
     fn chain(&mut self, steps: &[ExprId]) {
         let Some((&step, rest)) = steps.split_first() else {
@@ -2129,9 +2144,7 @@ impl<'a, 'b, 'c> Builder<'a, 'b, 'c> {
                 }
                 self.call_effects(expression);
                 self.mark(expression);
-                if self.never_call(*callee) {
-                    self.live = false;
-                }
+                self.end_call(expression, *callee);
             }
             Expr::Index { index, .. } => {
                 self.expr(*index);

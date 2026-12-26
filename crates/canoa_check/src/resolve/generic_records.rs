@@ -122,7 +122,7 @@ fn growing(sigs: &Signatures) -> FxHashSet<DefId> {
         .collect()
 }
 
-fn named_parameters(ty: &Ty, found: &mut Vec<u32>) {
+pub(crate) fn named_parameters(ty: &Ty, found: &mut Vec<u32>) {
     match ty {
         Ty::Param(index) => found.push(*index),
         ty => (parts(ty).into_iter()).for_each(|part| named_parameters(part, found)),

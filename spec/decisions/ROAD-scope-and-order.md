@@ -166,7 +166,7 @@ In the gates, a `run` case is a case of the conformance suite (TEST1). A `check`
 - Two more trap cases: an index out of range and `x!` on `null`.
 - Every case gives the same output with `--ownership=off` and with `--facts=conservative`.
 - Every case has a reviewed golden file of `canoa check --copies`.
-- The generated Rust, its runtime included, holds an `Rc` only in the forms that TGT3 lists under "Reference counts", and it holds no `Arc`.
+- The generated Rust, its runtime included, holds an `Rc` only in the forms that TGT3 lists under "Reference counts", and it holds no `Arc` but the waker of the main task (CD-rust-42).
 - The reducer forms, `recount`, the state machine, the numeric loop with `int` and with `float`, the matrix product, the map cache, the derived list and the tree walk are inside their budgets (TEST4).
 - The four hard inputs keep the linear-time contract (TEST4).
 - C-12 and C-13 are measured. Both are decided: `Result` is an ordinary enum on every target, and the step measures the bare form (C-12); derived functions are emitted with the type, used or not, and the step measures that form (C-13).

@@ -2624,6 +2624,15 @@ impl<'a> Printer<'a> {
         w.text(";");
     }
 
+    /// `tsc` knows that a call of a declared function of type `never` leaves, and no other expression (TS2366).
+    fn leaving(&self, w: &mut CodeWriter, expr: &Expr) {
+        let declared = matches!(&expr.kind, ExprKind::Call(call)
+            if matches!(call.callee, Callee::Fn(_) | Callee::Intrinsic(Intrinsic::CoreTrap)));
+        if !declared && self.ty(expr.ty) == &Type::Never {
+            w.text("return ");
+        }
+    }
+
     fn stmt(&self, w: &mut CodeWriter, fx: Fx, stmt: &Stmt) {
         w.mapped(stmt.origin, |w| match &stmt.kind {
             StmtKind::Let { local: id, init } => {
@@ -2652,15 +2661,14 @@ impl<'a> Printer<'a> {
             } => self.assign(w, fx, place, *op, value, *mark, *scratch),
             StmtKind::Expr(expr) => {
                 let object = self.prints_object(expr);
-                // `tsc` knows that a call of a declared function of type `never` leaves, and no other expression.
-                let declared = matches!(&expr.kind, ExprKind::Call(call)
-                    if matches!(call.callee, Callee::Fn(_) | Callee::Intrinsic(Intrinsic::CoreTrap)));
-                if !declared && self.ty(expr.ty) == &Type::Never {
-                    w.text("return ");
+                self.leaving(w, expr);
+                if object {
+                    w.text("(");
                 }
-                if object { w.text("("); }
                 self.expr(w, fx, expr);
-                if object { w.text(")"); }
+                if object {
+                    w.text(")");
+                }
                 w.text(";");
             }
             StmtKind::Match { subject, arms, .. } => self.scalar_match(w, fx, subject, arms),
@@ -2706,19 +2714,30 @@ impl<'a> Printer<'a> {
                     self.range_loop(w, fx, &fx.local(*local), over);
                     self.block(w, fx, body);
                 } else if self.ty(over.ty) == &Type::String {
-                    self.string_loop(w, fx, *local, over, scratch.i.get().expect("string loop index"), body);
+                    self.string_loop(
+                        w,
+                        fx,
+                        *local,
+                        over,
+                        scratch.i.get().expect("string loop index"),
+                        body,
+                    );
                 } else if let Some(index) = scratch.i.get() {
                     let ExprKind::Use { place, .. } = &over.kind else {
                         unreachable!("mutable array place")
                     };
                     let receiver = self.read_place(fx, place);
                     let index = fx.local(index);
-                    w.text(&format!("for (let {index}"));w.type_text(|w|w.text(": number"));
-                    w.text(&format!(" = 0; {index} < "));w.append(&receiver);
+                    w.text(&format!("for (let {index}"));
+                    w.type_text(|w| w.text(": number"));
+                    w.text(&format!(" = 0; {index} < "));
+                    w.append(&receiver);
                     w.text(&format!(".length; {index}++) "));
                     let mut aliases = fx.element_places.to_vec();
-                    let mut alias=CodeWriter::new(INDENT);alias.append(&receiver);alias.text(&format!("[{index}]"));
-                    aliases.push((*local,alias.finish("".into())));
+                    let mut alias = CodeWriter::new(INDENT);
+                    alias.append(&receiver);
+                    alias.text(&format!("[{index}]"));
+                    aliases.push((*local, alias.finish("".into())));
                     self.block(
                         w,
                         Fx {
@@ -2777,6 +2796,7 @@ impl<'a> Printer<'a> {
                 }
                 let parens =
                     matches!(expr.kind, ExprKind::Lit(Lit::Str(_))) || self.prints_object(expr);
+                self.leaving(w, expr);
                 if parens {
                     w.text("(");
                 }

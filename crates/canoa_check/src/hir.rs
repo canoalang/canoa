@@ -1,7 +1,8 @@
 //! Step 1: the HIR of one file (architecture, section 7.2).
 
 use canoa_base::{
-    CfgExpr, Diagnostic, FileId, FxHashSet, IdVec, Interner, LineIndex, Span, Symbol, Target,
+    CfgExpr, Diagnostic, FileId, FxHashMap, FxHashSet, IdVec, Interner, LineIndex, Span, Symbol,
+    Target,
 };
 use canoa_syntax::Parse;
 
@@ -147,6 +148,8 @@ pub struct Field {
 #[derive(Clone, Debug)]
 pub struct Variant {
     pub name: Symbol,
+    /// The mark `from`: the variant takes its value without its name (SYN5).
+    pub from: bool,
     pub fields: Vec<Field>,
     pub raw: Option<Lit>,
 }
@@ -191,6 +194,9 @@ pub struct Body {
     /// The lambdas that stand for a named function used as a value, each with the function and the node that
     /// names it (`adapters.rs`).
     pub adapters: canoa_base::FxHashMap<ExprId, (crate::DefId, ExprId)>,
+    /// The nodes that no text writes: they make the variants that values take (`from_variants.rs`), and run no code
+    /// of the program.
+    pub made: FxHashSet<ExprId>,
 }
 
 impl FileHir {
@@ -215,6 +221,22 @@ impl FileHir {
 }
 
 impl Body {
+    /// The expression that the text writes where `expr` stands: the value that a variant takes, or the name of the
+    /// function for which a lambda stands.
+    pub fn as_written(&self, mut expr: ExprId) -> ExprId {
+        while self.made.contains(&expr) {
+            expr = match &self.exprs[expr] {
+                Expr::Match { on, .. } => *on,
+                Expr::Call { callee, args, .. } => match (&self.exprs[*callee], &args[..]) {
+                    (Expr::Member { receiver, .. }, _) => *receiver,
+                    (_, [Arg::Value(value)]) => *value,
+                    _ => break,
+                },
+                _ => break,
+            };
+        }
+        self.adapters.get(&expr).map_or(expr, |(_, callee)| *callee)
+    }
     pub fn postfix_input(&self, id: ExprId) -> Option<(ExprId, bool)> {
         match self.exprs[id] {
             Expr::Member {
@@ -350,7 +372,12 @@ pub enum Arg {
 
 #[derive(Clone, Debug)]
 pub enum RecordPart {
-    Field { name: Symbol, value: ExprId },
+    /// `quoted`: the name is a string, `"data-id": 3`.
+    Field {
+        name: Symbol,
+        value: ExprId,
+        quoted: bool,
+    },
     Shorthand(Symbol),
     Spread(ExprId),
 }
@@ -528,6 +555,27 @@ pub struct BodySpans {
     pub locals: IdVec<LocalId, Span>,
     /// The actual declaration token for a local binding; parameters and loop variables have none.
     pub local_keywords: IdVec<LocalId, Option<Span>>,
+    /// The outermost parentheses around an expression.
+    pub parens: FxHashMap<ExprId, Span>,
+}
+
+impl BodySpans {
+    /// The place of an expression with the parentheses around it.
+    pub fn whole(&self, id: ExprId) -> Span {
+        self.parens.get(&id).copied().unwrap_or(self.exprs[id])
+    }
+}
+
+/// The place of the name of a field in a record literal: before its value, or the value itself in a shorthand.
+pub(crate) fn field_span(occurrences: &[Occurrence], record: Span, value: Span) -> Span {
+    let at = occurrences.partition_point(|occ| occ.span.start < value.start);
+    let shorthand = occurrences
+        .get(at)
+        .filter(|occ| occ.role == Role::Member && occ.span == value);
+    shorthand
+        .or_else(|| at.checked_sub(1).and_then(|at| occurrences.get(at)))
+        .filter(|occ| occ.role == Role::Member && record.start <= occ.span.start)
+        .map_or(value, |occ| occ.span)
 }
 
 #[derive(Clone, Debug)]

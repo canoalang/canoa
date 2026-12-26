@@ -530,6 +530,15 @@ pub static TS_LINES: &[TsLine] = &[
         safe: "no",
     },
     TsLine {
+        key: "ts-dropped-result",
+        group: TsGroup::Statements,
+        form: "`1 => await save(todo)`, an arm of a `match` statement that drops a `Result`",
+        found_by: "C: `dropped-result`",
+        message: "\"`<call>` can fail and its result is dropped. Write `try <call>`, handle it with `match`, or drop it on purpose in a block: `{ _ = <call> }`.\"",
+        fix: "two fixes: insert `try `; write `{ _ = ` before the arm and ` }` after it",
+        safe: "no",
+    },
+    TsLine {
         key: "ts-lambda-parens",
         group: TsGroup::Expressions,
         form: "`x => e`, `async x => e`",
@@ -2362,9 +2371,16 @@ pub static TS_SAMPLES: &[TsSample] = &[
     },
     TsSample {
         key: "ts-dropped-result",
-        label: "",
+        label: "statement",
         typescript: "`save(todo)`",
         canoa: "`try save(todo)`",
+        block: false,
+    },
+    TsSample {
+        key: "ts-dropped-result",
+        label: "arm",
+        typescript: "`1 => await save(todo)`",
+        canoa: "`1 => try await save(todo)`",
         block: false,
     },
     TsSample {

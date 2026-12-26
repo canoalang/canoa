@@ -1,0 +1,27 @@
+//! A marked variant that takes the enum itself: it is written where one value of the enum is needed around another one,
+//! and a value that already has the type stays as it is.
+enum Rule { from Limit(n: float), from Not(rule: Rule), All(rules: Rule[]) }
+enum Step { Stop, from Next(rest: Step) }
+
+fn holds(rule: Rule, n: float): bool {
+  return match (rule) {
+    .Limit(most) => n <= most,
+    .Not(inner) => !holds(inner, n),
+    .All(rules) => rules.every((one) => holds(one, n)),
+  }
+}
+fn at(steps: Step[]): Step? { return steps.at(0) }
+fn show(step: Step): string { return `${step}` }
+
+export fn main() {
+  const rules: Map<string, Rule> = Map([["small", 10], ["large", .Not(10)], ["middle", .All([20, .Not(10)])]])
+  for (const name of ["small", "large", "middle"]) {
+    const rule = rules.get(name)
+    if (rule != null) {
+      const not: Rule = .Not(rule)
+      print(`${name} ${holds(rule, 15)} ${holds(not, 15)}`)
+    }
+  }
+  const step = at([.Next(.Stop)])
+  if (step != null) { print(show(step)) }
+}

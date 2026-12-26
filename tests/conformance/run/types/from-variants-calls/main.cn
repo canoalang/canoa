@@ -1,0 +1,75 @@
+//! A call, an `await`, a `??` and a spread where an enum with marked variants stands: the arguments bind the type
+//! parameters, and the enum binds the others, as it does for an enum without marks.
+enum View { Tag(name: string) }
+enum Child { from Part(view: View), from Words(text: string), from Number(n: float), from Kids(kids: Child[]), Idle }
+enum Opt<T> { from Some(value: T), None }
+enum Plain<T> { Some(value: T), None }
+
+fn row(name: string): View { return .Tag(name) }
+impl View { fn of(name: string): View { return .Tag(name + "!") } }
+
+fn first<T>(xs: T[]): T? { return xs.at(0) }
+fn same<T>(x: T): T { return x }
+fn pick<T>(on: bool, a: T, b: T): T { return on ? a : b }
+fn run<T>(f: () => T): T { return f() }
+fn twice<T>(x: T): T[] { return [x, x] }
+fn wrap<T>(x: T): Opt<T> { return .Some(x) }
+fn none<T>(name: string): Opt<T> { return .None }
+fn plain<T>(name: string): Plain<T> { return .None }
+fn empty<T>(name: string): T[] { return [] }
+fn most<T extends Comparable>(a: T, b: T): T { return a < b ? b : a }
+async fn load<T>(x: T): T { return x }
+fn maybe(on: bool): string[]? { return on ? ["m"] : null }
+
+fn show(child: Child): string {
+  return match (child) {
+    .Part(view) => match (view) { .Tag(name) => `<${name}>` },
+    .Words(text) => text,
+    .Number(n) => `${n}`,
+    .Kids(kids) => `(${draw(...kids)})`,
+    .Idle => "idle",
+  }
+}
+fn draw(...children: Child[]): string { return children.map((child) => show(child)).join(" ") }
+fn optional(child: Child?): string { return child == null ? "null" : show(child) }
+
+type User = { name: string }
+let current: User? = null
+fn login() { current = { name: "Ada" } }
+
+export async fn main() {
+  const names = ["a", "b"]
+  const on = names.length == 2
+  // The enum binds a type parameter that no argument binds.
+  print(draw(run(() => .Idle), run(() => { return .Idle }), pick(on, .Idle, .Words("w")), first([]) ?? .Idle))
+  print(`${optional(first([]))} ${optional(first(names))} ${optional(first<Child>([1]))}`)
+  const waited: Child = await load(.Idle)
+  // An argument binds it.
+  print(draw(same("s"), same(3), pick(on, "p", "q"), pick(on, 1, 2.5), most(1, 2), names.reduce((n, name) => n + name.count(), 0)))
+  print(draw(waited, await load("l"), await load(4), run(() => names.length), first(names) ?? "none", names.at(7) ?? 0))
+  // Only the enum can bind it when one argument is a variant.
+  print(draw(pick(!on, .Idle, "p"), pick(on, 1, .Idle)))
+  const some: Opt<float> = wrap(1)
+  const text: Opt<string> = same("t")
+  print(`${some} ${text}`)
+  // Spreads of a choice, of a call and of an optional list.
+  print(draw(...(on ? names : []), ...(on ? [.Idle, "x"] : []), ...match (on) { true => [1, "m"], false => [] }))
+  print(draw(...same(names), ...twice("t"), ...twice(.Idle), ...(await load(names))))
+  print(draw(...maybe(on) ?? [.Idle, "z"], ...maybe(!on) ?? [.Idle, "z"], ...maybe(!on) ?? names))
+  // A named function gives its own type; a lambda converts its result.
+  const make: (name: string) => View = row
+  print(draw(...names.map(row), ...names.map(View.of), ...names.map(same), ...names.map(make), ...names.map(on ? row : make)))
+  print(draw(...names.map((name) => name == "a" ? 1 : name), ...names.map(on ? (name) => .Idle : (name) => name)))
+  // Only the enum can bind the type parameter of these functions.
+  const opts: Opt<float>[] = [1, ...names.map(none), ...(on ? names.map(none) : []), ...[1, 2].map(same)]
+  const plains: Plain<int>[] = [.Some(1), ...names.map(plain), ...names.flatMap(empty)]
+  print(`${opts} ${plains} ${draw(...names.flatMap(empty), ...names.flatMap(twice))}`)
+  let list: Child[] = ["l"]
+  list.push(...names)
+  list.unshift("u", ...names)
+  list.splice(1, 1, ...[1, 2])
+  print(draw(...list))
+  // The variant that takes a value runs no code, so a test of module state still holds.
+  login()
+  if (current != null) { print(draw("Hello", current.name, current.name)) }
+}
