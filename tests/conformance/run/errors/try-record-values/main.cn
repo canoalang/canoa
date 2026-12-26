@@ -1,0 +1,43 @@
+// A record literal below a `try` takes its type from the other values, in any order: an empty list, a literal inside a
+// call or another `try`, and `.Ok(null)` and `.Ok([])`, which have no type of their own.
+type Row = { v: int, w: float?[] }
+fn ok<T>(x: T): Result<T, string> { return .Ok(x) }
+fn id<T>(x: T): T { return x }
+fn row(f: float?): Row { return { v: 4, w: [f] } }
+
+fn empty(d: int, c: bool): Result<int, string> {
+  const a = try (c ? .Ok({ v: 1, w: [] }) : .Ok({ v: 2, w: [d] }))
+  const b = try (c ? .Ok({ v: 1, w: [d] }) : .Ok({ v: 2, w: [] }))
+  const e = try match (c) { true => ok({ v: 1, w: [] }), false => .Ok({ v: 2, w: [d] }) }
+  return .Ok(a.w.length + b.w.length * 10 + e.w.length * 100)
+}
+
+fn inner(d: int, f: float?, c: bool): Result<float?, string> {
+  if (f == null) { return .Err("no value") }
+  const a = try (c ? .Ok({ v: 1, w: [d] }) : .Ok(id({ v: 2, w: [f] })))
+  const b = try (c ? .Ok(id({ v: 2, w: [f] })) : .Ok({ v: 1, w: [d] }))
+  const e = try (c ? .Ok({ v: 1, w: [d] }) : ok(try .Ok({ v: 2, w: [f] })))
+  return .Ok(a.w[0] + b.w[0] + e.w[0])
+}
+
+fn named(f: float?, d: int, c: bool): Result<float?, string> {
+  const a = try (c ? .Ok({ v: 1, w: [d] }) : .Ok(row(f)))
+  const b = try match (c) { true => ok(row(f)), false => .Ok({ v: 1, w: [d] }) }
+  return .Ok((a.w[0] ?? 0.25) + (b.w[0] ?? 0.25))
+}
+
+fn open(f: float?, c: bool): Result<string, string> {
+  const a = try (c ? .Ok(null) : ok(f))
+  const b = try match (c) { true => ok(f), false => .Ok(null) }
+  const e = try (c ? .Ok([]) : .Ok([1]))
+  return .Ok(`${a ?? 0.5} ${b ?? 0.5} ${e.length}`)
+}
+
+export fn main() {
+  for (const c of [true, false]) {
+    print(empty(7, c))
+    print(inner(7, 1.5, c))
+    print(named(null, 7, c))
+    print(open(1.5, c))
+  }
+}

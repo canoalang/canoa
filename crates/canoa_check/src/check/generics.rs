@@ -1150,6 +1150,9 @@ impl BodyCheck<'_, '_> {
                 && bindings[slot].is_none()
             {
                 bindings[slot] = Some(common.unwrap_or_else(|| self.table.put(TypeData::Never)));
+            } else if !explicit && bindings[slot].is_none() && !args.is_empty() {
+                // `.Ok(null)` and `.Ok([])` have only the type of the other values.
+                bindings[slot] = common;
             } else if !explicit
                 && let (Some(found), Some(common)) = (bindings[slot], common)
                 && self.table.fits(found, common)

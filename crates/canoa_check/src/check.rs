@@ -1427,7 +1427,7 @@ struct PartialResult {
     error: TypeId,
     group: ExprId,
 }
-/// The values of an operand of `try`: those with a record literal come last.
+/// The values of an operand of `try`, in the order of their ranks.
 #[derive(Default)]
 struct Partials {
     values: Vec<PartialPart>,
@@ -1437,8 +1437,8 @@ struct Partials {
 /// One value of an operand of `try`, with the types that it has of its own.
 #[derive(PartialEq)]
 struct PartialPart {
-    /// It has a record literal, which can take the type of another value.
-    record: bool,
+    /// 0 without a record literal, which can take the type of another value (see `partial_rank`).
+    rank: u8,
     value: ExprId,
     success: Option<TypeId>,
     error: Option<TypeId>,

@@ -34,18 +34,39 @@ impl BodyCheck<'_, '_> {
                 .put(TypeData::Named(def, vec![success, error].into())),
         )
     }
-    fn takes_partial_record(&self, id: ExprId) -> bool {
-        matches!(&self.body.exprs[id], Expr::Call {args,..} if args.iter().any(|arg| self.typing.record_arguments[arg_expr(arg).index()]))
+    /// Which of the values of a `try` operand decide the type of a record: first those without a record literal, then a
+    /// literal inside a call or a `try`, whose own type comes from there, and then a literal that the value holds itself.
+    /// The variants of `Result` come after a named function.
+    fn partial_rank(&self, id: ExprId) -> u8 {
+        let Expr::Call { args, .. } = &self.body.exprs[id] else {
+            return 0;
+        };
+        let literal = |arg: &Arg| self.typing.record_arguments[arg_expr(arg).index()];
+        if !args.iter().any(literal) {
+            return 0;
+        }
+        let mut pending: Vec<_> = args.iter().map(arg_expr).collect();
+        let mut direct = false;
+        while let Some(id) = pending.pop() {
+            direct |= matches!(self.body.exprs[id], Expr::Record(_));
+            pending.extend(self.choices(id));
+        }
+        1 + 2 * u8::from(direct) + u8::from(self.joins_context(id))
     }
-    /// The record type that a value with a record literal takes from the other values of a `try` operand: from each value
-    /// without a literal, and from the literals before it.
+    /// The record type that a value with a record literal takes from the values that come before it, or from the later
+    /// ones when it has no type of its own, as `{ xs: [] }`.
     fn partial_record(&mut self, group: ExprId, id: ExprId) -> Option<TypeId> {
-        if !self.takes_partial_record(id) {
+        let rank = self.partial_rank(id);
+        if rank == 0 {
             return None;
         }
-        let found = self.partial_join(group, |part| {
-            part.success.filter(|_| !part.record || part.value < id)
-        })?;
+        let before = |part: &PartialPart| part.rank == 0 || (part.rank, part.value) < (rank, id);
+        let mut found = self.partial_join(group, |part| part.success.filter(|_| before(part)));
+        let own = |part: &PartialPart| part.value == id && part.success.is_none();
+        if found.is_none() && self.partials.get(&group)?.values.iter().any(own) {
+            found = self.partial_join(group, |part| part.success);
+        }
+        let found = found?;
         let record = self.part(found, |this, ty| match &this.table.values[ty] {
             TypeData::Shape(_) => true,
             TypeData::Named(def, _) => {
@@ -98,16 +119,17 @@ impl BodyCheck<'_, '_> {
         success = success.filter(|&success| {
             !matches!(self.table.values[success], TypeData::Never) && !self.holds_error(success)
         });
-        success = success.filter(|_| self.partial_record(partial.group, id).is_none());
+        let taken = self.partial_record(partial.group, id);
+        success = success.filter(|_| taken.is_none());
         let part = PartialPart {
-            record: self.takes_partial_record(id),
+            rank: self.partial_rank(id),
             value: id,
             success,
             error,
         };
         let group = partial.group;
         let values = &mut self.partials.entry(group).or_default().values;
-        match values.binary_search_by_key(&(part.record, id), |part| (part.record, part.value)) {
+        match values.binary_search_by_key(&(part.rank, id), |part| (part.rank, part.value)) {
             Ok(index) if values[index] == part => return,
             Ok(index) => values[index] = part,
             Err(index) => values.insert(index, part),
@@ -125,6 +147,10 @@ impl BodyCheck<'_, '_> {
                     self.typing.enqueue(part.value.index());
                 }
             }
+        }
+        // It has no type of its own, as it turns out, and an earlier walk already found one that it takes.
+        if success.is_none() && taken != self.partial_record(group, id) {
+            self.typing.enqueue(id.index());
         }
     }
     pub(super) fn try_result(&mut self, id: ExprId, operand: ExprId) -> TypeId {
