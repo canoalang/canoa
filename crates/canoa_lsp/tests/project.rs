@@ -509,7 +509,8 @@ fn a_native_file_and_its_module_keep_their_import() {
         ---
         src/ui -> src/view/web
         ---
-    "#]].assert_eq(&record);
+    "#]]
+    .assert_eq(&record);
 }
 
 #[test]
@@ -547,5 +548,18 @@ fn a_package_that_is_gone_has_no_diagnostics_and_one_of_a_tool_never_has() {
         "full" "c/src/main.cn" ["CN2121"]
         "full" "a/src/main.cn" []
         ---
-    "#]].assert_eq(&record);
+    "#]]
+    .assert_eq(&record);
+}
+
+#[test]
+fn a_wildcard_offers_no_name_that_the_server_made() {
+    let main = "const [a, [_, b]] = [1, [true, 'c']]\n";
+    let mut scene = Scene::new(&[("canoa.json", PROJECT), ("src/main.cn", main)]);
+    scene.open("src/main.cn");
+    for at in ["[a, [", "[a, [_"] {
+        let answer = scene.request("textDocument/completion", scene.after("src/main.cn", at));
+        assert!(!answer.to_string().contains("completion_"), "{answer}");
+        assert!(!answer.to_string().contains("__completion"), "{answer}");
+    }
 }

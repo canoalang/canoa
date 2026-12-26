@@ -391,7 +391,8 @@ pub fn completion(snapshot: &Snapshot, built: &Built, file: &FileResult, at: u32
         list.items.sort_by_key(other);
     }
     // The heads come from the repaired text.
-    list.items.retain(|item| item.label != MISSING);
+    // After `_` the name of `repair` is longer.
+    list.items.retain(|item| !item.label.contains(MISSING));
     for text in (list.items.iter_mut()).flat_map(|item| [&mut item.detail, &mut item.ty]) {
         if let Some(text) = text.as_mut().filter(|text| text.contains(MISSING)) {
             *text = text.replace(MISSING, "").trim_end().into();
