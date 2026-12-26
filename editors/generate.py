@@ -7,6 +7,28 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PRIMITIVES = ['bool', 'int', 'float', 'char', 'string', 'i8', 'i16', 'i32', 'i64', 'u8', 'u16', 'u32', 'u64', 'f32']
 
+# The languages of the raw text: the tag, the language id of VS Code and its grammar.
+RAW = [('ts', 'typescript', 'source.ts'), ('rust', 'rust', 'source.rust'),
+       ('swift', 'swift', 'source.swift'), ('kotlin', 'kotlin', 'source.kotlin')]
+
+def raw(tag, language, grammar):
+    """The three shapes of raw text (editors-and-lsp.md, section 6.5): a block, one line, and any other."""
+    tagged = {'name': 'entity.name.function.tagged-template.canoa'}
+    begin = {'name': 'punctuation.definition.raw.begin.canoa'}
+    end = {'name': 'punctuation.definition.raw.end.canoa'}
+    embedded = [{'include': grammar}]
+    return [
+        {'begin': rf'\b({tag})(`+)[ \t]*$', 'beginCaptures': {'1': tagged, '2': begin},
+         'end': r'^[ \t]*(\2)(?!`)', 'endCaptures': {'1': end},
+         # The `while` keeps an open quote or comment of the embedded language inside the fence.
+         'patterns': [{'begin': r'(^|\G)(\s*)(.*)', 'while': r'(^|\G)(?![ \t]*`)',
+                       'contentName': f'meta.embedded.block.{language}', 'patterns': embedded}]},
+        {'match': rf'\b({tag})(`+)(.*?)(?<!`)(\2)(?!`)', 'captures': {'1': tagged, '2': begin,
+            '3': {'name': f'meta.embedded.line.{language}', 'patterns': embedded}, '4': end}},
+        {'begin': rf'\b({tag})(`+)', 'beginCaptures': {'1': tagged, '2': begin},
+         'end': r'(?<!`)(\2)(?!`)', 'endCaptures': {'1': end}, 'contentName': 'string.template.canoa'},
+    ]
+
 def generate():
     source = (ROOT / 'crates/canoa_syntax/src/kind.rs').read_text()
     entries = re.findall(r'\("([^"\n]+)", K::\w+, (Reserved|Contextual|Later|TypeScript)\)', source)
@@ -31,9 +53,7 @@ def generate():
         'strings': {'patterns': [
             {'name': 'string.quoted.double.canoa', 'begin': '"', 'end': r'"|(?<!\\)$', 'patterns': [{'include': '#escape'}]},
             {'name': 'string.quoted.single.canoa', 'begin': "'", 'end': r"'|(?<!\\)$", 'patterns': [{'include': '#escape'}]}]},
-        'raw': {'name': 'string.unquoted.raw.canoa', 'begin': r'\b(ts|rust|swift|kotlin)[ \t]*(`+)(?!`)',
-            'beginCaptures': {'1': {'name': 'entity.name.tag.canoa'}, '2': {'name': 'punctuation.definition.string.begin.canoa'}},
-            'end': r'(?<!`)(\2)(?!`)', 'endCaptures': {'1': {'name': 'punctuation.definition.string.end.canoa'}}},
+        'raw': {'patterns': [rule for tag in RAW for rule in raw(*tag)]},
         'template': {'name': 'string.template.canoa', 'begin': '`', 'end': '`', 'patterns': [
             {'include': '#escape'}, {'name': 'meta.interpolation.canoa', 'contentName': 'source.canoa',
                 'begin': r'\$\{', 'end': r'\}', 'beginCaptures': {'0': {'name': 'punctuation.section.interpolation.begin.canoa'}},

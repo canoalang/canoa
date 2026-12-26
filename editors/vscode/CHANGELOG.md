@@ -1,0 +1,13 @@
+# Changes
+
+## 0.1.0
+
+- Typed completion that also offers the names of other modules and adds their import.
+- Diagnostics of the whole project, also of the files that are not open, with quick fixes: import a missing name, use the
+  nearest name, and all safe fixes on save.
+- Test Explorer, a run button on `main`, and tasks for `check`, `build`, `test`, `run`, `watch` and `fmt`.
+- Go to definition and to the type, references, rename, symbols of the file and of the project, folding and selection by
+  syntax, semantic colors and inlay hints.
+- Imports that follow a file or a folder that you move.
+- Colors of TypeScript, Rust, Swift and Kotlin in native blocks.
+- Completion and checks in `canoa.json`.

@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://canoalang.org/schema/0.1/canoa.json",
+  "title": "canoa.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["targets"],
+  "properties": {
+    "name": {
+      "description": "The name that dependents import (PRJ4).",
+      "type": "string",
+      "pattern": "^(?!cn[_-]|[Cc]n[A-Z])(?!(std|self|super|crate|Self)$)[A-Za-z_][A-Za-z0-9_-]{0,63}$"
+    },
+    "src": {
+      "description": "The source folder, relative to canoa.json.",
+      "$ref": "#/$defs/path"
+    },
+    "main": {
+      "description": "The entry module of a program, relative to the source folder.",
+      "allOf": [{ "$ref": "#/$defs/path" }, { "pattern": "\\.(cn|canoa)$" }]
+    },
+    "dependencies": {
+      "description": "Each key is a package name; each value is the folder of that package, relative to canoa.json.",
+      "type": "object",
+      "propertyNames": { "pattern": "^(?!cn[_-]|[Cc]n[A-Z])(?!(std|self|super|crate|Self)$)[A-Za-z_][A-Za-z0-9_-]{0,63}$" },
+      "additionalProperties": { "$ref": "#/$defs/path" }
+    },
+    "targets": {
+      "description": "The targets that this package builds or promises. The first one is the default of canoa run.",
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "ts": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["platform"],
+          "properties": {
+            "platform": { "enum": ["browser", "node", "bun", "deno"] },
+            "serverPlatform": { "enum": ["node", "bun", "deno"], "default": "node" },
+            "out": { "$ref": "#/$defs/path" }
+          }
+        },
+        "rust": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "out": { "$ref": "#/$defs/path" }
+          }
+        },
+        "swift": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["module"],
+          "properties": {
+            "module": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+            "out": { "$ref": "#/$defs/path" }
+          }
+        },
+        "kotlin": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["package", "platform"],
+          "properties": {
+            "package": {
+              "type": "string",
+              "pattern": "^(?!(java|kotlin)(\\.|$))(?!(.*\\.)?(as|break|class|continue|do|else|false|for|fun|if|in|interface|is|null|object|package|return|super|this|throw|true|try|typealias|typeof|val|var|when|while)(\\.|$))[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$"
+            },
+            "platform": { "enum": ["android", "jvm"] },
+            "out": { "$ref": "#/$defs/path" }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "path": {
+      "description": "A relative path with / as the separator.",
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(?![A-Za-z]:)(?!/)[^\\\\]+$"
+    }
+  }
+}

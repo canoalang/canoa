@@ -10,6 +10,7 @@ const root = path.resolve(__dirname, '../vscode');
 const manifest = JSON.parse(fs.readFileSync(path.join(root, 'package.json')));
 const starts = [];
 const commands = new Map();
+const states = [];
 let stopped = 0;
 let failNext = false;
 const vscode = {
@@ -35,17 +36,20 @@ class LanguageClient {
       command: '/compiler with spaces/canoa', args: ['lsp'],
     });
     assert.deepEqual(JSON.parse(JSON.stringify(options.documentSelector)), [
-      { scheme: 'file', language: 'canoa' },
+      { scheme: 'file', language: 'canoa' }, { scheme: 'untitled', language: 'canoa' },
+      { scheme: 'file', pattern: '**/canoa.json' },
     ]);
   }
+  onDidChangeState(listener) { this.changed = listener; }
   async start() { starts.push(this); if (failNext) { failNext = false; throw new Error("test start failure"); } }
   async stop() { stopped++; }
 }
 const context = { module: { exports: {} }, require: name => {
   if (name === 'vscode') return vscode;
   if (name === './binary.cjs') return { findCanoa: (_folder, configured) => configured, manifestFolder: () => undefined };
+  if (name === './features.cjs') return { register: () => ({ showState: state => states.push(state), refreshTests: async () => {} }) };
   assert.equal(name, 'vscode-languageclient/node');
-  return { LanguageClient, TransportKind: { stdio: 0 } };
+  return { LanguageClient, State: { Stopped: 1, Running: 2 } };
 } };
 vm.runInNewContext(fs.readFileSync(path.join(root, manifest.main), 'utf8'), context);
 (async () => {
@@ -54,6 +58,10 @@ vm.runInNewContext(fs.readFileSync(path.join(root, manifest.main), 'utf8'), cont
   const subscriptions = [];
   await context.module.exports.activate({ subscriptions });
   assert.equal(starts.length, 1);
+  starts[0].changed({ newState: 1 });
+  assert.equal(states.at(-1), 'stopped', 'The status item must show a server that ended');
+  starts[0].changed({ newState: 2 });
+  assert.equal(states.at(-1), 'running');
   assert.equal(subscriptions.length, 3);
   await Promise.all([commands.get('canoa.restartServer')(), commands.get('canoa.restartServer')()]);
   assert.equal(starts.length, 3);
@@ -69,6 +77,7 @@ vm.runInNewContext(fs.readFileSync(path.join(root, manifest.main), 'utf8'), cont
   failNext = true;
   await context.module.exports.activate({ subscriptions: [] });
   assert.equal(stopped, 4, 'Failed starts must clean up their client');
+  assert.equal(states.at(-1), 'stopped', 'The status item must show a failed start');
   await commands.get('canoa.restartServer')();
   assert.equal(starts.length, 5, 'A failed start must allow retry');
   await context.module.exports.deactivate();

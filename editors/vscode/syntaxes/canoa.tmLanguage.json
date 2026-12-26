@@ -119,22 +119,284 @@
       ]
     },
     "raw": {
-      "name": "string.unquoted.raw.canoa",
-      "begin": "\\b(ts|rust|swift|kotlin)[ \\t]*(`+)(?!`)",
-      "beginCaptures": {
-        "1": {
-          "name": "entity.name.tag.canoa"
+      "patterns": [
+        {
+          "begin": "\\b(ts)(`+)[ \\t]*$",
+          "beginCaptures": {
+            "1": {
+              "name": "entity.name.function.tagged-template.canoa"
+            },
+            "2": {
+              "name": "punctuation.definition.raw.begin.canoa"
+            }
+          },
+          "end": "^[ \\t]*(\\2)(?!`)",
+          "endCaptures": {
+            "1": {
+              "name": "punctuation.definition.raw.end.canoa"
+            }
+          },
+          "patterns": [
+            {
+              "begin": "(^|\\G)(\\s*)(.*)",
+              "while": "(^|\\G)(?![ \\t]*`)",
+              "contentName": "meta.embedded.block.typescript",
+              "patterns": [
+                {
+                  "include": "source.ts"
+                }
+              ]
+            }
+          ]
         },
-        "2": {
-          "name": "punctuation.definition.string.begin.canoa"
+        {
+          "match": "\\b(ts)(`+)(.*?)(?<!`)(\\2)(?!`)",
+          "captures": {
+            "1": {
+              "name": "entity.name.function.tagged-template.canoa"
+            },
+            "2": {
+              "name": "punctuation.definition.raw.begin.canoa"
+            },
+            "3": {
+              "name": "meta.embedded.line.typescript",
+              "patterns": [
+                {
+                  "include": "source.ts"
+                }
+              ]
+            },
+            "4": {
+              "name": "punctuation.definition.raw.end.canoa"
+            }
+          }
+        },
+        {
+          "begin": "\\b(ts)(`+)",
+          "beginCaptures": {
+            "1": {
+              "name": "entity.name.function.tagged-template.canoa"
+            },
+            "2": {
+              "name": "punctuation.definition.raw.begin.canoa"
+            }
+          },
+          "end": "(?<!`)(\\2)(?!`)",
+          "endCaptures": {
+            "1": {
+              "name": "punctuation.definition.raw.end.canoa"
+            }
+          },
+          "contentName": "string.template.canoa"
+        },
+        {
+          "begin": "\\b(rust)(`+)[ \\t]*$",
+          "beginCaptures": {
+            "1": {
+              "name": "entity.name.function.tagged-template.canoa"
+            },
+            "2": {
+              "name": "punctuation.definition.raw.begin.canoa"
+            }
+          },
+          "end": "^[ \\t]*(\\2)(?!`)",
+          "endCaptures": {
+            "1": {
+              "name": "punctuation.definition.raw.end.canoa"
+            }
+          },
+          "patterns": [
+            {
+              "begin": "(^|\\G)(\\s*)(.*)",
+              "while": "(^|\\G)(?![ \\t]*`)",
+              "contentName": "meta.embedded.block.rust",
+              "patterns": [
+                {
+                  "include": "source.rust"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "match": "\\b(rust)(`+)(.*?)(?<!`)(\\2)(?!`)",
+          "captures": {
+            "1": {
+              "name": "entity.name.function.tagged-template.canoa"
+            },
+            "2": {
+              "name": "punctuation.definition.raw.begin.canoa"
+            },
+            "3": {
+              "name": "meta.embedded.line.rust",
+              "patterns": [
+                {
+                  "include": "source.rust"
+                }
+              ]
+            },
+            "4": {
+              "name": "punctuation.definition.raw.end.canoa"
+            }
+          }
+        },
+        {
+          "begin": "\\b(rust)(`+)",
+          "beginCaptures": {
+            "1": {
+              "name": "entity.name.function.tagged-template.canoa"
+            },
+            "2": {
+              "name": "punctuation.definition.raw.begin.canoa"
+            }
+          },
+          "end": "(?<!`)(\\2)(?!`)",
+          "endCaptures": {
+            "1": {
+              "name": "punctuation.definition.raw.end.canoa"
+            }
+          },
+          "contentName": "string.template.canoa"
+        },
+        {
+          "begin": "\\b(swift)(`+)[ \\t]*$",
+          "beginCaptures": {
+            "1": {
+              "name": "entity.name.function.tagged-template.canoa"
+            },
+            "2": {
+              "name": "punctuation.definition.raw.begin.canoa"
+            }
+          },
+          "end": "^[ \\t]*(\\2)(?!`)",
+          "endCaptures": {
+            "1": {
+              "name": "punctuation.definition.raw.end.canoa"
+            }
+          },
+          "patterns": [
+            {
+              "begin": "(^|\\G)(\\s*)(.*)",
+              "while": "(^|\\G)(?![ \\t]*`)",
+              "contentName": "meta.embedded.block.swift",
+              "patterns": [
+                {
+                  "include": "source.swift"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "match": "\\b(swift)(`+)(.*?)(?<!`)(\\2)(?!`)",
+          "captures": {
+            "1": {
+              "name": "entity.name.function.tagged-template.canoa"
+            },
+            "2": {
+              "name": "punctuation.definition.raw.begin.canoa"
+            },
+            "3": {
+              "name": "meta.embedded.line.swift",
+              "patterns": [
+                {
+                  "include": "source.swift"
+                }
+              ]
+            },
+            "4": {
+              "name": "punctuation.definition.raw.end.canoa"
+            }
+          }
+        },
+        {
+          "begin": "\\b(swift)(`+)",
+          "beginCaptures": {
+            "1": {
+              "name": "entity.name.function.tagged-template.canoa"
+            },
+            "2": {
+              "name": "punctuation.definition.raw.begin.canoa"
+            }
+          },
+          "end": "(?<!`)(\\2)(?!`)",
+          "endCaptures": {
+            "1": {
+              "name": "punctuation.definition.raw.end.canoa"
+            }
+          },
+          "contentName": "string.template.canoa"
+        },
+        {
+          "begin": "\\b(kotlin)(`+)[ \\t]*$",
+          "beginCaptures": {
+            "1": {
+              "name": "entity.name.function.tagged-template.canoa"
+            },
+            "2": {
+              "name": "punctuation.definition.raw.begin.canoa"
+            }
+          },
+          "end": "^[ \\t]*(\\2)(?!`)",
+          "endCaptures": {
+            "1": {
+              "name": "punctuation.definition.raw.end.canoa"
+            }
+          },
+          "patterns": [
+            {
+              "begin": "(^|\\G)(\\s*)(.*)",
+              "while": "(^|\\G)(?![ \\t]*`)",
+              "contentName": "meta.embedded.block.kotlin",
+              "patterns": [
+                {
+                  "include": "source.kotlin"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "match": "\\b(kotlin)(`+)(.*?)(?<!`)(\\2)(?!`)",
+          "captures": {
+            "1": {
+              "name": "entity.name.function.tagged-template.canoa"
+            },
+            "2": {
+              "name": "punctuation.definition.raw.begin.canoa"
+            },
+            "3": {
+              "name": "meta.embedded.line.kotlin",
+              "patterns": [
+                {
+                  "include": "source.kotlin"
+                }
+              ]
+            },
+            "4": {
+              "name": "punctuation.definition.raw.end.canoa"
+            }
+          }
+        },
+        {
+          "begin": "\\b(kotlin)(`+)",
+          "beginCaptures": {
+            "1": {
+              "name": "entity.name.function.tagged-template.canoa"
+            },
+            "2": {
+              "name": "punctuation.definition.raw.begin.canoa"
+            }
+          },
+          "end": "(?<!`)(\\2)(?!`)",
+          "endCaptures": {
+            "1": {
+              "name": "punctuation.definition.raw.end.canoa"
+            }
+          },
+          "contentName": "string.template.canoa"
         }
-      },
-      "end": "(?<!`)(\\2)(?!`)",
-      "endCaptures": {
-        "1": {
-          "name": "punctuation.definition.string.end.canoa"
-        }
-      }
+      ]
     },
     "template": {
       "name": "string.template.canoa",

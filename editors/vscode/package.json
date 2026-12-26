@@ -1,7 +1,7 @@
 {
   "name": "canoa",
   "displayName": "Canoa",
-  "description": "Canoa language support with typed completion, diagnostics, formatting and navigation.",
+  "description": "Canoa language support: typed completion with imports, diagnostics, tests, navigation, rename and formatting.",
   "version": "0.1.0",
   "publisher": "canoalang",
   "private": true,
@@ -11,7 +11,9 @@
   },
   "categories": [
     "Programming Languages",
-    "Snippets"
+    "Formatters",
+    "Snippets",
+    "Testing"
   ],
   "contributes": {
     "languages": [
@@ -25,14 +27,34 @@
           ".cn",
           ".canoa"
         ],
-        "configuration": "./language-configuration.json"
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./images/icon.png",
+          "dark": "./images/icon.png"
+        }
+      },
+      {
+        "id": "jsonc",
+        "filenames": [
+          "canoa.json"
+        ]
       }
     ],
     "grammars": [
       {
         "language": "canoa",
         "scopeName": "source.canoa",
-        "path": "./syntaxes/canoa.tmLanguage.json"
+        "path": "./syntaxes/canoa.tmLanguage.json",
+        "embeddedLanguages": {
+          "meta.embedded.block.typescript": "typescript",
+          "meta.embedded.line.typescript": "typescript",
+          "meta.embedded.block.rust": "rust",
+          "meta.embedded.line.rust": "rust",
+          "meta.embedded.block.swift": "swift",
+          "meta.embedded.line.swift": "swift",
+          "meta.embedded.block.kotlin": "kotlin",
+          "meta.embedded.line.kotlin": "kotlin"
+        }
       }
     ],
     "snippets": [
@@ -44,7 +66,10 @@
     "configurationDefaults": {
       "[canoa]": {
         "editor.tabSize": 2,
-        "editor.insertSpaces": true
+        "editor.insertSpaces": true,
+        "editor.codeActionsOnSave": {
+          "source.fixAll.canoa": "explicit"
+        }
       }
     },
     "configuration": {
@@ -55,19 +80,154 @@
           "default": "",
           "scope": "machine",
           "description": "Path to the Canoa compiler executable. Restart the language server after changing this setting."
+        },
+        "canoa.target": {
+          "type": "string",
+          "enum": [
+            "",
+            "ts",
+            "rust",
+            "swift",
+            "kotlin"
+          ],
+          "enumDescriptions": [
+            "The first target of canoa.json",
+            "TypeScript",
+            "Rust",
+            "Swift",
+            "Kotlin"
+          ],
+          "default": "",
+          "scope": "resource",
+          "description": "The target that Run and the tests use."
+        },
+        "canoa.trace.server": {
+          "type": "string",
+          "enum": [
+            "off",
+            "messages",
+            "verbose"
+          ],
+          "default": "off",
+          "scope": "window",
+          "description": "Writes the messages between the editor and the language server into the Canoa output."
         }
       }
     },
     "commands": [
       {
+        "command": "canoa.run",
+        "title": "Run Program",
+        "category": "Canoa",
+        "icon": "$(play)"
+      },
+      {
+        "command": "canoa.test",
+        "title": "Run Tests in Terminal",
+        "category": "Canoa"
+      },
+      {
+        "command": "canoa.check",
+        "title": "Check Project",
+        "category": "Canoa"
+      },
+      {
+        "command": "canoa.build",
+        "title": "Build Project",
+        "category": "Canoa"
+      },
+      {
         "command": "canoa.restartServer",
-        "title": "Canoa: Restart Language Server"
+        "title": "Restart Language Server",
+        "category": "Canoa"
+      },
+      {
+        "command": "canoa.showOutput",
+        "title": "Show Output",
+        "category": "Canoa"
+      }
+    ],
+    "jsonValidation": [
+      {
+        "fileMatch": "canoa.json",
+        "url": "./schemas/canoa.schema.json"
+      }
+    ],
+    "menus": {
+      "editor/title/run": [
+        {
+          "command": "canoa.run",
+          "when": "resourceLangId == canoa && canoa.hasMain",
+          "group": "navigation@1"
+        }
+      ]
+    },
+    "taskDefinitions": [
+      {
+        "type": "canoa",
+        "required": [
+          "command"
+        ],
+        "properties": {
+          "command": {
+            "type": "string",
+            "enum": [
+              "check",
+              "build",
+              "test",
+              "run",
+              "watch",
+              "fmt",
+              "fix",
+              "sync"
+            ],
+            "description": "The command of canoa."
+          },
+          "args": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "More arguments, such as --release."
+          },
+          "folder": {
+            "type": "string",
+            "description": "The folder of canoa.json, relative to the workspace folder."
+          }
+        }
+      }
+    ],
+    "problemMatchers": [
+      {
+        "name": "canoa",
+        "label": "Canoa",
+        "owner": "canoa-task",
+        "source": "canoa",
+        "fileLocation": [
+          "autoDetect",
+          "${workspaceFolder}"
+        ],
+        "pattern": [
+          {
+            "regexp": "^(error|warning|hint)\\[(CN\\d+)\\]: (.*)$",
+            "severity": 1,
+            "code": 2,
+            "message": 3
+          },
+          {
+            "regexp": "^\\s+--> (.*):(\\d+):(\\d+)$",
+            "file": 1,
+            "line": 2,
+            "column": 3
+          }
+        ]
       }
     ]
   },
   "main": "./extension.cjs",
   "activationEvents": [
-    "onLanguage:canoa"
+    "onLanguage:canoa",
+    "workspaceContains:**/canoa.json"
   ],
   "dependencies": {
     "vscode-languageclient": "^9.0.1"
@@ -76,6 +236,16 @@
     "untrustedWorkspaces": {
       "supported": "limited",
       "description": "Syntax features work in Restricted Mode; the language server runs only in trusted workspaces."
+    },
+    "virtualWorkspaces": {
+      "supported": false,
+      "description": "The Canoa language server reads files on disk."
     }
-  }
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/canoalang/canoa",
+    "directory": "editors/vscode"
+  },
+  "icon": "images/icon.png"
 }

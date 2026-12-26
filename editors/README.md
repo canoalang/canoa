@@ -1,18 +1,39 @@
 # Canoa editor extensions
 
 Local language extensions for VS Code and Zed. Both recognize `.cn` and `.canoa`
-and provide syntax colors, comments, bracket pairing, indentation and six snippets
-(`fn`, `main`, `type`, `for`, `if`, `test`). VS Code uses TextMate; Zed uses the
-structural token grammar in `../grammars/tree-sitter-canoa`.
+and provide syntax colors, comments, bracket pairing, indentation and thirteen snippets (`fn`, `efn`,
+`main`, `type`, `enum`, `impl`, `test`, `match`, `for`, `if`, `import`, `extern`, `#if`). VS Code uses
+TextMate; Zed uses the structural grammar in `../grammars/tree-sitter-canoa`. Raw target blocks have the
+colors of their language when the editor has a grammar for it: Swift and Kotlin need the extension of that
+language in Zed, and Kotlin in VS Code. In Zed the text of a target attribute has them too.
 
 Both clients launch the installed compiler with `canoa lsp` over standard input
-and output. Semantic capabilities come from that server, including completion
-items with Canoa type details. Install the compiler separately and keep its version
-aligned with the extensions. Raw target blocks are opaque strings, and so is the text
-of a target attribute such as `@rust(#[inline])`, where only parentheses nest;
-embedded target language highlighting is not included.
-The grammar groups brackets and tokens for editing, rather than validating the
-full Canoa syntax.
+and output. Semantic capabilities come from that server. Install the compiler separately and keep its
+version aligned with the extensions.
+
+## What each editor has
+
+| | VS Code | Zed |
+| --- | --- | --- |
+| Diagnostics of the open files, quick fixes, all safe fixes | yes, on an explicit save | yes, as code actions |
+| Diagnostics of files that are not open | yes | when Zed asks for them |
+| Completion with imports, hover, signature help | yes | yes |
+| Definition, type definition, references, rename, project symbols | yes | yes |
+| Imports that follow a file that moves | yes | yes, from the project panel |
+| Outline | from the server | from the grammar |
+| Run `main` | button above it, **Canoa: Run Program** | button beside it |
+| Tests | Test Explorer with results | button that runs `canoa test` in the terminal |
+| Tasks | `check`, `build`, `test`, `run`, `watch`, `fmt` | `check`, `build`, `test`, `run`, `fmt` |
+| Completion and checks in `canoa.json` | yes | no |
+
+A missing name has a quick fix: its import, or the nearest name. In VS Code the tasks use the compiler that
+the language server uses, and `canoa.target` sets the target of Run and of the tests (the default is the
+first target of `canoa.json`). One test cannot run alone: `canoa test` has no filter, so the Test Explorer
+runs all tests of the project and shows the results that you asked for. In Zed the tasks run `canoa` from
+`PATH`, in the folder of the open file; see `zed/README.md` for another compiler. Your own VS Code tasks can
+use the problem matcher `$canoa`; for a project in a subfolder, write it as
+`{ "base": "$canoa", "fileLocation": ["relative", "${workspaceFolder}/<folder>"] }`, because `canoa` prints
+paths from the folder of `canoa.json`.
 
 ## Build and install
 
@@ -139,6 +160,7 @@ global name.
 # Requires vscode-textmate and vscode-oniguruma, resolved normally or via NODE_PATH.
 node editors/tests/client.cjs
 node editors/tests/binary.cjs
+node editors/tests/project.cjs
 python3 ci/test_lsp.py target/debug/canoa
 # The TypeScript engine; requires `npm ci` in tests/conformance. `--typescript` takes other `typescript` packages.
 python3 ci/test_lsp_engine.py target/debug/canoa
@@ -153,15 +175,18 @@ cargo build --locked --release --target wasm32-wasip2 --manifest-path editors/ze
 python3 editors/tests/tree_sitter.py /path/to/tree-sitter
 ```
 
-These check documentation comments, numbers, escapes, nested interpolation, raw
-blocks with exact fence lengths, recovery after raw blocks, all Zed queries and
-the existing conformance run sources. The Wasm parser can also be checked with
+The tree-sitter check compiles every Zed query, compares the outline, the injections and the run buttons
+of `highlighting.cn` with the expected ones, checks that unfinished code keeps the declarations around it,
+and parses the sources of `tests/conformance/run`, `examples` and the prelude. The Zed host check fails when
+Zed rejects a query. The Wasm parser can also be checked with
 `tree-sitter parse --wasm --quiet ../../editors/tests/highlighting.cn` from the
 grammar folder, using the same SDK and cache environment as `build.py`.
 
 The VS Code host check requests real completion items for an imported record and
 nested generic `Box<User>` fields, references, a rename over two files, semantic
-tokens and inlay hints, edits an unsaved buffer and restarts the server. The Zed host smoke loads the
+tokens and inlay hints, edits an unsaved buffer and restarts the server. In a second project it checks a
+diagnostic of a closed file, the import fix, a file that moves, folding, tasks, `canoa.json` and a run of the
+Test Explorer. The Zed host smoke loads the
 WASI component and starts the server through a configured compiler and a pnpm
 symlink layout. A third session opens a `.cn` file with an error and a `.canoa`
 file through a script that records the LSP traffic, and checks that Zed opens both
