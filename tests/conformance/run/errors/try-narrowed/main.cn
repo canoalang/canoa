@@ -1,0 +1,20 @@
+// The values below a `try` give their types after the narrowing, and `try` gives the join of them.
+fn ok<T>(x: T): Result<T, string> { return .Ok(x) }
+fn id<T>(x: T): T { return x }
+
+fn sum(h: float?, c: bool): Result<float, string> {
+  if (h == null) { return .Err("no value") }
+  const a = try ok(h)
+  const b = try (c ? .Ok(h) : .Err("stop"))
+  const d = try (c ? .Ok(h) : ok(h))
+  const e = try match (c) { true => .Ok(h), false => ok(id(h)) }
+  const f = try id(ok(h))
+  const g = try (c ? .Ok([h]) : .Ok([1, h]))
+  return .Ok(a + b + d + e + f + g[0])
+}
+
+export fn main() {
+  print(sum(1.5, true))
+  print(sum(1.5, false))
+  print(sum(null, true))
+}

@@ -435,7 +435,8 @@ impl BodyCheck<'_, '_> {
         collections::numeric_literal(self.body, id).is_some()
             || self.empty_array(id)
             || matches!(self.body.exprs[id], Expr::Lit(Lit::Null))
-            || self.joins_context(id)
+            // Below a `try` the variants of `Result` find its two types together.
+            || self.joins_context(id) && self.typing.contexts[id.index()].partial_result.is_none()
     }
     pub(super) fn match_context_accepts(&self, id: ExprId, ty: TypeId) -> bool {
         let base = match self.table.values[ty] {

@@ -26,81 +26,104 @@ impl BodyCheck<'_, '_> {
     pub(super) fn partial_result_type(&mut self, id: ExprId) -> Option<TypeId> {
         let partial = self.typing.contexts[id.index()].partial_result?;
         let def = self.sigs.prelude_result?;
-        let record_context = matches!(&self.body.exprs[id], Expr::Call {args,..} if args.iter().any(|arg| self.typing.record_arguments[arg_expr(arg).index()]));
-        let success = (if record_context {
-            self.partial_success.get(&partial.group).copied()
-        } else {
-            None
-        })
-        .unwrap_or_else(|| self.table.put(TypeData::Error));
+        let success = (self.partial_record(partial.group, id))
+            .unwrap_or_else(|| self.table.put(TypeData::Error));
+        let error = (self.partial_types(partial.group).1).unwrap_or(partial.error);
         Some(
-            self.table.put(TypeData::Named(
-                def,
-                vec![
-                    success,
-                    self.partial_error
-                        .get(&partial.group)
-                        .copied()
-                        .unwrap_or(partial.error),
-                ]
-                .into(),
-            )),
+            self.table
+                .put(TypeData::Named(def, vec![success, error].into())),
         )
     }
+    fn takes_partial_record(&self, id: ExprId) -> bool {
+        matches!(&self.body.exprs[id], Expr::Call {args,..} if args.iter().any(|arg| self.typing.record_arguments[arg_expr(arg).index()]))
+    }
+    /// The record type that a value with a record literal takes from the other values of a `try` operand: from each value
+    /// without a literal, and from the literals before it.
+    fn partial_record(&mut self, group: ExprId, id: ExprId) -> Option<TypeId> {
+        if !self.takes_partial_record(id) {
+            return None;
+        }
+        let found = self.partial_join(group, |part| {
+            part.success.filter(|_| !part.record || part.value < id)
+        })?;
+        let record = self.part(found, |this, ty| match &this.table.values[ty] {
+            TypeData::Shape(_) => true,
+            TypeData::Named(def, _) => {
+                matches!(this.sigs.defs[def].kind, DefKind::Record { .. })
+            }
+            _ => false,
+        });
+        record.map(|_| found)
+    }
+    /// The success type and the error type of the values of a `try` operand.
+    pub(super) fn partial_types(&self, group: ExprId) -> (Option<TypeId>, Option<TypeId>) {
+        (self.partials.get(&group)).map_or((None, None), |found| found.types)
+    }
+    fn partial_join(
+        &mut self,
+        group: ExprId,
+        pick: impl Fn(&PartialPart) -> Option<TypeId>,
+    ) -> Option<TypeId> {
+        let found = self.partials.get(&group)?.values.iter().filter_map(pick);
+        // Most values of a long `match` have one type.
+        found.reduce(|joined, next| {
+            if joined == next {
+                return joined;
+            }
+            self.table.join(joined, next).unwrap_or(joined)
+        })
+    }
+    /// Keeps the types that a value of a `try` operand has of its own. The values of the operand get their join.
     pub(super) fn observe_partial_result(&mut self, id: ExprId, ty: TypeId) {
+        let own = self.partial_own.remove(&id);
         let Some(partial) = self.typing.contexts[id.index()].partial_result else {
             return;
         };
-        let Some((success, error)) = self.result_arguments(ty) else {
+        // The values of a choice speak for themselves.
+        if !self.choices(id).is_empty() {
             return;
+        }
+        let (mut success, mut error) = match (self.result_arguments(ty), own) {
+            (None, _) => (None, None),
+            (Some((success, error)), None) => (Some(success), Some(error)),
+            (Some(_), Some(own)) => own,
         };
-        if self.is_core_error(partial.error)
-            && !self.is_core_error(error)
-            && !matches!(self.table.values[error], TypeData::Error | TypeData::Never)
-        {
-            let previous = self.partial_error.get(&partial.group).copied();
-            let next = previous.map_or(Some(error), |previous| self.table.join(previous, error));
-            if let Some(next) = next
-                && previous != Some(next)
-            {
-                self.partial_error.insert(partial.group, next);
-                let slots: Vec<_> = self
-                    .typing
-                    .contexts
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(slot, context)| {
-                        (context.partial_result == Some(partial) && self.typing.seen[slot])
-                            .then_some(slot)
-                    })
-                    .collect();
-                for slot in slots {
-                    self.typing.enqueue(slot);
+        error = error.filter(|&error| {
+            self.is_core_error(partial.error)
+                && !self.is_core_error(error)
+                && !matches!(self.table.values[error], TypeData::Error | TypeData::Never)
+        });
+        // A part without a type has its own diagnostic, and an expected `{error}` would remove it. A record that takes the
+        // type of the other values has none of its own.
+        success = success.filter(|&success| {
+            !matches!(self.table.values[success], TypeData::Never) && !self.holds_error(success)
+        });
+        success = success.filter(|_| self.partial_record(partial.group, id).is_none());
+        let part = PartialPart {
+            record: self.takes_partial_record(id),
+            value: id,
+            success,
+            error,
+        };
+        let group = partial.group;
+        let values = &mut self.partials.entry(group).or_default().values;
+        match values.binary_search_by_key(&(part.record, id), |part| (part.record, part.value)) {
+            Ok(index) if values[index] == part => return,
+            Ok(index) => values[index] = part,
+            Err(index) => values.insert(index, part),
+        }
+        let types = (
+            self.partial_join(group, |part| part.success),
+            self.partial_join(group, |part| part.error),
+        );
+        let Some(found) = self.partials.get_mut(&group) else {
+            unreachable!("the group has a value")
+        };
+        if std::mem::replace(&mut found.types, types) != types {
+            for part in &found.values {
+                if self.typing.seen[part.value.index()] {
+                    self.typing.enqueue(part.value.index());
                 }
-            }
-        }
-        // A part without a type has its own diagnostic, and an expected `{error}` would remove it.
-        if matches!(self.table.values[success], TypeData::Never) || self.holds_error(success) {
-            return;
-        }
-        let previous = self.partial_success.get(&partial.group).copied();
-        let next = previous.map_or(Some(success), |previous| self.table.join(previous, success));
-        if let Some(next) = next
-            && previous != Some(next)
-        {
-            self.partial_success.insert(partial.group, next);
-            let slots: Vec<_> = self
-                .typing
-                .contexts
-                .iter()
-                .enumerate()
-                .filter_map(|(slot, context)| {
-                    (context.partial_result == Some(partial) && self.typing.seen[slot])
-                        .then_some(slot)
-                })
-                .collect();
-            for slot in slots {
-                self.typing.enqueue(slot);
             }
         }
     }
@@ -118,11 +141,10 @@ impl BodyCheck<'_, '_> {
             );
             return self.table.put(TypeData::Error);
         };
-        if self.typing.replay.is_none() {
+        if self.typing.replay.is_none() && !self.typing.again {
             // Each walk of a lambda argument finds the types of the operand again: the types of an earlier walk can
             // hold a parameter that had no type yet.
-            self.partial_success.remove(&operand);
-            self.partial_error.remove(&operand);
+            self.partials.remove(&operand);
         }
         self.expect_result_error(operand, expected_error);
         let found = self.expr(operand, None);

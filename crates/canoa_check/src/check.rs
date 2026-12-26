@@ -1427,6 +1427,22 @@ struct PartialResult {
     error: TypeId,
     group: ExprId,
 }
+/// The values of an operand of `try`: those with a record literal come last.
+#[derive(Default)]
+struct Partials {
+    values: Vec<PartialPart>,
+    /// The join of the success types, and of the error types.
+    types: (Option<TypeId>, Option<TypeId>),
+}
+/// One value of an operand of `try`, with the types that it has of its own.
+#[derive(PartialEq)]
+struct PartialPart {
+    /// It has a record literal, which can take the type of another value.
+    record: bool,
+    value: ExprId,
+    success: Option<TypeId>,
+    error: Option<TypeId>,
+}
 #[derive(Clone, Copy, Default, PartialEq)]
 struct TypingContext {
     expected: Option<TypeId>,
@@ -1731,8 +1747,9 @@ struct BodyCheck<'a, 'b> {
     out: BodyTypes,
     diagnostics: BodyDiagnostics,
     typing: Typing,
-    partial_success: FxHashMap<ExprId, TypeId>,
-    partial_error: FxHashMap<ExprId, TypeId>,
+    partials: FxHashMap<ExprId, Partials>,
+    /// The success and the error that a generic call finds for a value of such an operand, before it takes the join.
+    partial_own: FxHashMap<ExprId, (Option<TypeId>, Option<TypeId>)>,
     flow: Option<narrow::Flow>,
     control: Option<narrow::Control>,
     unreachable: Vec<Span>,
@@ -1862,8 +1879,8 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             out: empty_body(body, error),
             diagnostics: BodyDiagnostics::new(body),
             typing: Typing::new(body),
-            partial_success: FxHashMap::default(),
-            partial_error: FxHashMap::default(),
+            partials: FxHashMap::default(),
+            partial_own: FxHashMap::default(),
             flow: None,
             control: None,
             unreachable: Vec::new(),

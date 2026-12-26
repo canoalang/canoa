@@ -1107,11 +1107,28 @@ impl BodyCheck<'_, '_> {
                 *slot = Some(arg);
             }
         }
+        if self.typing.contexts[call.index()].partial_result.is_some()
+            && let Ty::Named(def, result) = &declared_result
+            && self.sigs.prelude_result == Some(*def)
+            && let [success, error] = &result[..]
+        {
+            let mut own = |ty: &Ty| match *ty {
+                Ty::Param(slot) => bindings[slot as usize],
+                _ => {
+                    let error = self.table.put(TypeData::Error);
+                    let bindings: Vec<_> = bindings.iter().map(|ty| ty.unwrap_or(error)).collect();
+                    let ty = self.table.ty(ty);
+                    Some(self.substitute_type(ty, &bindings))
+                }
+            };
+            let own = (own(success), own(error));
+            self.partial_own.insert(call, own);
+        }
         if let Some(slot) = conversion_error_slot
             && !explicit
             && let Some(partial) = self.typing.contexts[call.index()].partial_result
         {
-            let common = self.partial_error.get(&partial.group).copied();
+            let common = self.partial_types(partial.group).1;
             if bindings[slot].is_none() {
                 bindings[slot] = Some(common.unwrap_or(partial.error));
             } else if matches!(self.out.res[callee], Some(Res::Variant(_, 1)))
@@ -1127,7 +1144,7 @@ impl BodyCheck<'_, '_> {
             && let Some(Ty::Param(slot)) = result_args.first()
         {
             let slot = *slot as usize;
-            let common = self.partial_success.get(&partial.group).copied();
+            let common = self.partial_types(partial.group).0;
             if !explicit
                 && matches!(self.out.res[callee], Some(Res::Variant(owner, 1)) if self.sigs.prelude_result == Some(owner))
                 && bindings[slot].is_none()
