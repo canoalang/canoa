@@ -26,6 +26,7 @@ fn parse(text: &str, path: &Path) -> Vec<Item> {
 /// `open`: a declaration with no `public` is public too, as in a public extension and in a protocol.
 fn block(scan: &Scan, mut at: usize, end: usize, of: &str, open: bool, found: &mut Vec<Item>) {
     let (mut public, mut hidden, mut on_type) = (false, false, false);
+    let mut first = at;
     while at < end {
         let word = scan.word(at);
         match word {
@@ -65,14 +66,14 @@ fn block(scan: &Scan, mut at: usize, end: usize, of: &str, open: bool, found: &m
                     let head = scan.head(at, stop);
                     Some(head.replace("Swift::", "").replace("Swift.", ""))
                 };
-                let mut add = |name: &str, kind, on_type| {
+                let mut add = |name: &str, token, kind, on_type| {
                     if shown && !name.is_empty() && !name.starts_with('_') {
                         found.push(Item {
                             name: NativeName {
                                 name: name.into(),
                                 kind,
                                 detail: head(),
-                                place: scan.place(at),
+                                place: scan.place(first, token),
                             },
                             of: of.into(),
                             on_type,
@@ -80,21 +81,21 @@ fn block(scan: &Scan, mut at: usize, end: usize, of: &str, open: bool, found: &m
                     }
                 };
                 match word {
-                    "func" => add(name, NativeKind::Function, on_type),
-                    "macro" => add(name, NativeKind::Function, true),
+                    "func" => add(name, at + 1, NativeKind::Function, on_type),
+                    "macro" => add(name, at + 1, NativeKind::Function, true),
                     "var" | "let" => {
                         let kind = if of.is_empty() || on_type {
                             NativeKind::Value
                         } else {
                             NativeKind::Field
                         };
-                        add(name, kind, on_type);
+                        add(name, at + 1, kind, on_type);
                     }
-                    "init" => add("init", NativeKind::Function, true),
+                    "init" => add("init", at, NativeKind::Function, true),
                     "case" if !of.is_empty() => {
                         let mut from = at + 1;
                         while from < stop {
-                            add(scan.word(from), NativeKind::Variant, true);
+                            add(scan.word(from), from, NativeKind::Variant, true);
                             while from < stop && !scan.is(from, b',') {
                                 from = scan.skip(from);
                             }
@@ -114,7 +115,7 @@ fn block(scan: &Scan, mut at: usize, end: usize, of: &str, open: bool, found: &m
                         }
                     }
                     _ if TYPES.contains(&word) => {
-                        add(name, NativeKind::Type, true);
+                        add(name, at + 1, NativeKind::Type, true);
                         if let Some((from, to)) = body.filter(|_| shown) {
                             block(scan, from, to, name, word == "protocol", found);
                         }
@@ -127,6 +128,7 @@ fn block(scan: &Scan, mut at: usize, end: usize, of: &str, open: bool, found: &m
                     stop
                 };
                 (public, hidden, on_type) = (false, false, false);
+                first = at;
                 continue;
             }
             _ => {}

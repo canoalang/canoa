@@ -89,6 +89,7 @@ impl Module {
 
     fn read(&mut self, scan: &Scan, mut at: usize, end: usize) {
         while at < end {
+            let first = at;
             let mut hidden = false;
             let mut path = None;
             while scan.is(at, b'#') {
@@ -159,11 +160,12 @@ impl Module {
             let body = scan.is(stop, b'{').then(|| (stop + 1, scan.close(stop)));
             let public = public && !hidden;
             let mut item = |name: &str, kind, members| {
+                let token = (at + 1..stop).find(|at| scan.word(*at) == name);
                 let name = NativeName {
                     name: name.into(),
                     kind,
                     detail: Some(scan.head(head, stop)),
-                    place: scan.place(start),
+                    place: scan.place(first, token.unwrap_or(at)),
                 };
                 self.items.push(Item {
                     name,
@@ -194,7 +196,7 @@ impl Module {
                         name: scan.word(name).into(),
                         kind: NativeKind::Value,
                         detail: Some(scan.head(head, stop)),
-                        place: scan.place(start),
+                        place: scan.place(first, name),
                     };
                     self.items.push(Item {
                         name,
@@ -324,6 +326,7 @@ fn closed(attribute: &str) -> bool {
 fn variants(scan: &Scan, mut at: usize, end: usize) -> Vec<NativeName> {
     let mut found = Vec::new();
     while at < end {
+        let first = at;
         while scan.is(at, b'#') {
             at = scan.skip(at + 1);
         }
@@ -336,7 +339,7 @@ fn variants(scan: &Scan, mut at: usize, end: usize) -> Vec<NativeName> {
                 name: scan.word(start).into(),
                 kind: NativeKind::Variant,
                 detail: Some(scan.head(start, at)),
-                place: scan.place(start),
+                place: scan.place(first, start),
             });
         }
         at += 1;
@@ -347,7 +350,7 @@ fn variants(scan: &Scan, mut at: usize, end: usize) -> Vec<NativeName> {
 /// The public functions and constants of the body `at..end` of an `impl` or a trait, each with whether it takes `self`.
 fn functions(scan: &Scan, at: usize, end: usize) -> Vec<(NativeName, bool)> {
     let mut found = Vec::new();
-    let mut start = at;
+    let (mut start, mut first) = (at, at);
     let mut hidden = false;
     let mut at = at;
     while at < end {
@@ -360,7 +363,7 @@ fn functions(scan: &Scan, at: usize, end: usize) -> Vec<(NativeName, bool)> {
         }
         if scan.is(at, b'{') || scan.is(at, b';') {
             at = scan.skip(at);
-            start = at;
+            (start, first) = (at, at);
             hidden = false;
             continue;
         }
@@ -390,7 +393,7 @@ fn functions(scan: &Scan, at: usize, end: usize) -> Vec<(NativeName, bool)> {
                     NativeKind::Function
                 },
                 detail: Some(scan.head(start, stop)),
-                place: scan.place(start),
+                place: scan.place(first, at + 1),
             };
             found.push((name, own));
             at = stop;

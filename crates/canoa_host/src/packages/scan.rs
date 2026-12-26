@@ -1,4 +1,5 @@
 //! The tokens of Rust and Swift source: enough to find the declarations of a file.
+use super::NativePlace;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -95,9 +96,24 @@ impl<'a> Scan<'a> {
         }
     }
 
-    /// The file and the offset of a token.
-    pub fn place(&self, at: usize) -> Option<(Arc<Path>, u32)> {
-        Some((self.path.clone()?, self.tokens.get(at)?.1))
+    /// The place of a declaration whose first token is `first`, with its attributes, and whose name is at `name`.
+    pub fn place(&self, first: usize, name: usize) -> Option<NativePlace> {
+        // The comments can stand after an attribute too.
+        let commented = |at: &usize| {
+            let gap = if *at == 0 {
+                &self.text[..self.tokens[0].1 as usize]
+            } else {
+                self.gap(*at)
+            };
+            gap.contains("///") || gap.contains("/**")
+        };
+        let (_, from, to) = *self.tokens.get(name)?;
+        let start = (first..=name).find(commented).unwrap_or(first);
+        Some(NativePlace {
+            file: self.path.clone()?,
+            name: (from, to),
+            start: self.tokens[start].1,
+        })
     }
 
     pub fn len(&self) -> usize {

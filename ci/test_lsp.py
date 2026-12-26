@@ -680,35 +680,69 @@ def native_packages(binary):
                 answer = client.wait(lambda m: m.get('id') == version)[1]['result']
                 found = {item['label'] for item in answer['items']}
                 assert expected <= found and not absent & found, (line, sorted(found)[:40])
-            # Hover and definition on written names: the comment of the crate, and the line of the declaration.
-            (root / 'shapes/src/lib.rs').write_text(
-                'pub mod flat;\n/// A round one.\n#[derive(Debug)]\npub struct Circle;\nimpl Circle {\n'
-                '  /// The size.\n  pub fn area(&self) -> f64 { 1.0 }\n}\n', encoding='utf-8')
-            (root / 'shapes/src/flat.rs').write_text('pub struct Square;\n', encoding='utf-8')
-            text = types + 'extern fn f(shape: Shape): float { rust`shape.area()` swift`shape.now()` }\n'
-            client.send({'method': 'textDocument/didChange', 'params': {
-                'textDocument': {'uri': uri, 'version': 90}, 'contentChanges': [{'text': text}]}})
-            shapes = (root / 'shapes/src/lib.rs').as_uri()
-            for at, (needle, shown, place) in enumerate([
-                ('Circle }', ['struct Circle', 'A round one.', 'rust:my_shapes'], (shapes, 3)),
-                ('my_shapes', None, (shapes, 0)),
-                ('Circle`', ['struct Circle'], (shapes, 3)),
-                ('area()', ['fn area(&self) -> f64', 'The size.'], (shapes, 6)),
-                ('now()', ['func now() -> Int'], ((root / 'Sources/Host/Clock.swift').as_uri(), 2)),
-                ('shape.area', None, None),
-            ]):
-                before = text[:text.index(needle) + 1]
+            # Hover and definition on written names: the comments, and the place of the name.
+            sources = {
+                'shapes/src/lib.rs':
+                    'pub mod flat;\n/// A round one.\n#[derive(\n  Debug,\n  Clone\n)]\npub struct Circle;\nimpl Circle {\n'
+                    '  /// The size.\n  #[inline]\n  pub fn area(&self) -> f64 { 1.0 }\n}\n'
+                    '/* internal */\npub struct Note;\n/** In a block. */\npub extern "C" fn C() {}\n'
+                    'mod a;\npub use a::Real as Round;\npub struct Aa;\npub struct Bb;\n',
+                'shapes/src/a.rs': 'pub struct Real;\n/* no Round here */\n',
+                'shapes/src/flat.rs': 'pub struct Square;\npub struct Circle;\n',
+                'Sources/Host/Clock.swift':
+                    '/// A watch.\npublic struct Clock {\n  /// Now.\n  @inlinable\n  public func now() -> Int { 1 }\n}\n'}
+            for path, text in sources.items():
+                (root / path).write_text(text, encoding='utf-8')
+            lib, clock = 'shapes/src/lib.rs', 'Sources/Host/Clock.swift'
+            raw = types + 'extern fn f(shape: Shape): float { rust`%s` swift`%s` }\n'
+            version = 90
+            # The text with `|` at the place, the parts of the hover and those that it must not have, the file and the
+            # text that starts at the place of the definition.
+            for text, shown, absent, file, declared in [
+                ('import { C|ircle } from "rust:my_shapes"\n', ['struct Circle', 'A round one.', 'rust:my_shapes'], [],
+                 lib, 'Circle;\nimpl'),
+                ('import { Circle } from "rust:my_|shapes"\n', None, [], lib, 'pub mod flat;'),
+                ('import { Note| } from "rust:my_shapes"\n', ['struct Note'], ['internal'], lib, 'Note;'),
+                ('import { C| } from "rust:my_shapes"\n', ['fn C()', 'In a block.'], ['/'], lib, 'C() {}'),
+                ('import { Round| } from "rust:my_shapes"\n', ['struct Real'], [], 'shapes/src/a.rs', 'Real;'),
+                # The import that holds the place, and the entry in it.
+                ('import { Circle } from "rust:my_shapes"\nimport { Cir|cle as Flat } from "rust:my_shapes::flat"\n',
+                 ['rust:my_shapes::flat'], ['A round one.'], 'shapes/src/flat.rs', 'Circle;'),
+                ('import { A|a as Bb, Bb as Aa } from "rust:my_shapes"\n', ['struct Aa'], [], lib, 'Aa;'),
+                ('import { Aa as B|b, Bb as Aa } from "rust:my_shapes"\n', ['struct Aa'], [], lib, 'Aa;'),
+                ('import { Aa as Bb, B|b as Aa } from "rust:my_shapes"\n', ['struct Bb'], [], lib, 'Bb;'),
+                (raw % ('shape.ar|ea()', '1'), ['fn area(&self) -> f64', 'The size.'], [], lib, 'area('),
+                (raw % ('1.0', 'shape.n|ow()'), ['func now() -> Int', 'Now.'], [], clock, 'now('),
+                # The type of the package hides the protocol `Clock` that every Swift file has.
+                (raw % ('1.0', 'Cl|ock()'), ['struct Clock', 'A watch.'], [], clock, 'Clock {'),
+                # A parameter, a local and the parameter of a lambda.
+                (raw % ('sh|ape.area()', '1'), None, [], None, None),
+                (raw % ('{ let Circle = 1.0; Cir|cle }', '1'), None, [], None, None),
+                (raw % ('Some(1.0).map(|Circle| Circ\0le).unwrap()', '1'), None, [], None, None),
+            ]:
+                mark = '\0' if '\0' in text else '|'
+                before, after = text.split(mark)
+                version += 1
+                client.send({'method': 'textDocument/didChange', 'params': {
+                    'textDocument': {'uri': uri, 'version': version}, 'contentChanges': [{'text': before + after}]}})
                 params = {'textDocument': {'uri': uri}, 'position': {
                     'line': before.count('\n'), 'character': len(before.rsplit('\n', 1)[-1])}}
                 answers = []
-                for part, method in enumerate(['hover', 'definition']):
-                    client.send({'id': 100 + 2 * at + part, 'method': f'textDocument/{method}', 'params': params})
-                    answers.append(client.wait(lambda m: m.get('id') == 100 + 2 * at + part)[1]['result'])
+                for method in ['hover', 'definition']:
+                    id = f'{method} {version}'
+                    client.send({'id': id, 'method': f'textDocument/{method}', 'params': params})
+                    answers.append(client.wait(lambda m: m.get('id') == id)[1]['result'])
                 hover, found = answers
-                assert (hover is None) == (shown is None), (needle, hover)
-                assert all(part in hover['contents']['value'] for part in shown or []), (needle, hover)
-                found = found and (found[0]['uri'], found[0]['range']['start']['line'])
-                assert found == place, (needle, found)
+                assert (hover is None) == (shown is None), (text, hover)
+                value = hover['contents']['value'].replace('```', '') if hover else ''
+                assert all(part in value for part in shown or []), (text, hover)
+                assert not any(part in value for part in absent), (text, hover)
+                assert (found is None) == (file is None), (text, found)
+                if file:
+                    assert found[0]['uri'] == (root / file).as_uri(), (text, found)
+                    start = found[0]['range']['start']
+                    lines = ''.join(sources[file].splitlines(True)[start['line']:])
+                    assert lines[start['character']:].startswith(declared), (text, found)
             client.send({'id': 1, 'method': 'shutdown'})
             client.wait(lambda m: m.get('id') == 1)
             client.send({'method': 'exit'})

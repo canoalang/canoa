@@ -617,7 +617,7 @@ impl Server {
         };
         self.place = match method {
             "textDocument/hover" | "textDocument/definition"
-                if let Some(probe) = named.as_ref().and_then(|name| name_probe(name, ask)) =>
+                if let Some(probe) = named.as_ref().and_then(|name| self.name_probe(name, ask)) =>
             {
                 let word = named
                     .as_ref()
@@ -706,8 +706,14 @@ impl Server {
             let range = range(text, name.word, self.encoding);
             return Some(json!({"contents":{"kind":"markdown","value":markdown},"range":range}));
         }
-        let place = found.as_ref().and_then(|found| found.place.clone());
-        let (file, at) = place.or_else(|| {
+        let place = found.as_ref().and_then(|found| found.place.as_ref());
+        let place = place.map(|place| {
+            (
+                place.file.to_path_buf(),
+                Span::new(place.name.0, place.name.1),
+            )
+        });
+        let (file, span) = place.or_else(|| {
             let module = match &name.place.names {
                 N::Modules { typed } => typed.clone(),
                 N::Module { name: module, .. } if found.is_some() => {
@@ -717,24 +723,43 @@ impl Server {
             };
             let root = session::file_path(&self.root)?;
             let file = self.packages.module_file(&root, target, &module)?;
-            Some((file.into(), 0))
+            Some((file, Span::new(0, 0)))
         })?;
+        // The file can be another one since the packages read it.
         let text = canoa_host::read_text(&file).ok().flatten()?;
-        // The name after the keywords of the declaration.
-        let word = |c: char| c.is_alphanumeric() || c == '_';
-        let declared = text.get(at as usize..).filter(|_| at > 0).and_then(|rest| {
-            let mut found = rest.match_indices(&*name.name);
-            let (start, _) = found.find(|(start, _)| {
-                let end = start + name.name.len();
-                !rest[..*start].ends_with(word) && !rest[end..].starts_with(word)
-            })?;
-            Some(Span::new(
-                at + start as u32,
-                at + (start + name.name.len()) as u32,
-            ))
-        });
-        let span = declared.unwrap_or(Span::new(at, at));
+        text.get(span.start as usize..span.end as usize)?;
         Some(json!([{"uri":session::file_uri(&file),"range":range(&text, span, self.encoding)}]))
+    }
+    /// The text that asks the TypeScript engine about one imported name or one module (section 4.4).
+    fn name_probe(&mut self, name: &canoa_ide::ForeignName, ask: Ask) -> Option<foreign::Probe> {
+        use canoa_ide::ForeignNames as N;
+        if name.place.target != Target::Ts {
+            return None;
+        }
+        let word = &name.name;
+        let (before, after) = match &name.place.names {
+            N::Modules { typed } if typed == "global" || ask == Ask::Hover => return None,
+            N::Modules { typed } => ("import \"".to_string(), format!("{typed}\";")),
+            // An interface of the `lib` files is no value.
+            N::Module { name, .. } if name == "global" => {
+                let root = session::file_path(&self.root)?;
+                let mut types = self.packages.prelude(&root, Target::Ts).into_iter();
+                let is_type = types.any(|one| one.name == *word);
+                let before = if is_type { "type T = " } else { "" };
+                (before.into(), format!("{word};"))
+            }
+            N::Module { name: module, .. } => {
+                let module = json!(module);
+                match word.as_str() {
+                    "*" => ("import * as ".into(), format!("names from {module};")),
+                    "default" => ("import ".into(), format!("name from {module};")),
+                    _ => ("import { ".into(), format!("{word} }} from {module};")),
+                }
+            }
+            N::Global { .. } | N::Types { .. } | N::Members { .. } => return None,
+        };
+        let after = format!("{after}\nexport {{}};");
+        Some(foreign::Probe::new(&before, &after, Vec::new()))
     }
     /// The names of the packages on the disk for a place of another language (section 3.18).
     fn foreign_names(
@@ -763,10 +788,13 @@ impl Server {
             }
             N::Types { .. } => Vec::new(),
             N::Global { modules } => {
-                let mut names = packages.prelude(&root, target);
-                for module in modules {
-                    names.extend(packages.names(&root, target, module));
-                }
+                // The names of an import hide those that every file has.
+                let modules = modules.iter();
+                let imported = modules.flat_map(|module| packages.names(&root, target, module));
+                let mut names: Vec<_> = imported.collect();
+                let own: BTreeSet<_> = names.iter().map(|name| name.name.clone()).collect();
+                let prelude = packages.prelude(&root, target).into_iter();
+                names.extend(prelude.filter(|name| !own.contains(&name.name)));
                 names
             }
             N::Members {
@@ -940,30 +968,6 @@ fn empty_result(method: &str) -> Value {
         "textDocument/diagnostic" => json!({"kind":"full","items":[]}),
         _ => Value::Null,
     }
-}
-/// The text that asks the TypeScript engine about one imported name or one module (section 4.4).
-fn name_probe(name: &canoa_ide::ForeignName, ask: Ask) -> Option<foreign::Probe> {
-    use canoa_ide::ForeignNames as N;
-    if name.place.target != Target::Ts {
-        return None;
-    }
-    let word = &name.name;
-    let (before, after) = match &name.place.names {
-        N::Modules { typed } if typed == "global" || ask == Ask::Hover => return None,
-        N::Modules { typed } => ("import \"".to_string(), format!("{typed}\";")),
-        N::Module { name, .. } if name == "global" => (String::new(), format!("{word};")),
-        N::Module { name: module, .. } => {
-            let module = json!(module);
-            match word.as_str() {
-                "*" => ("import * as ".into(), format!("names from {module};")),
-                "default" => ("import ".into(), format!("name from {module};")),
-                _ => ("import { ".into(), format!("{word} }} from {module};")),
-            }
-        }
-        N::Global { .. } | N::Types { .. } | N::Members { .. } => return None,
-    };
-    let after = format!("{after}\nexport {{}};");
-    Some(foreign::Probe::new(&before, &after, Vec::new()))
 }
 /// The text that asks the TypeScript engine for the names of a place (section 4.4).
 fn probe(place: &canoa_ide::ForeignPlace) -> Option<foreign::Probe> {

@@ -126,16 +126,16 @@ pub fn foreign_name(
         let word = Some(place.edit).filter(|word| !word.is_empty())?;
         let name = text(word);
         if matches!(place.names, ForeignNames::Global { .. })
-            && let Some((_, detail)) = own.iter().find(|(own, _)| own == name)
+            && own.iter().any(|(own, _)| own == name)
         {
-            // A parameter and a local of the text hide the names of the target.
+            // A parameter and a local of the text hide the names of the target and of the imports.
             let imports = foreign_imports(hir, place.target);
-            let import = imports.iter().find(|(_, _, local)| *local == name);
-            let import = import.filter(|(module, ..)| {
-                detail
-                    .as_ref()
-                    .is_some_and(|detail| *detail == format!("from \"{module}\""))
-            })?;
+            let import = imports.iter().find(|(_, _, local)| *local == name)?;
+            let from = Some(format!("from \"{}\"", import.0));
+            let hidden = (own.iter()).any(|(own, detail)| own == name && *detail != from);
+            if hidden {
+                return None;
+            }
             return Some(imported(place.target, word, import));
         }
         let name = name.to_string();
@@ -164,19 +164,34 @@ pub fn foreign_name(
     let (Target::Foreign(name), word) = resolve(&ctx, at)? else {
         return None;
     };
-    // The name after `as`, else the one of the module.
+    // In an import the entry at the word, and in the code the import that gives the name.
+    let mut sites = hir.index.imports.iter().enumerate();
+    let site = sites.find(|(_, site)| site.whole.start <= word.start && word.end <= site.whole.end);
+    if let Some((index, site)) = site {
+        let import = hir.summary.imports.get(index)?;
+        let (target, module) = canoa_check::foreign_specifier(&import.spec)?;
+        let mut entries = site.entries.iter();
+        let entry = entries
+            .position(|entry| entry.whole.start <= word.start && word.end <= entry.whole.end);
+        let (there, local) = match &import.names {
+            ImportNames::Names(names) => names.get(entry?)?,
+            ImportNames::Default(local) => &("default".into(), local.clone()),
+            ImportNames::All(local) => &("*".into(), local.clone()),
+            _ => return None,
+        };
+        return Some(imported(target, word, &(module, there, local)));
+    }
     let targets = [
         Language::Ts,
         Language::Rust,
         Language::Swift,
         Language::Kotlin,
     ];
-    let imports: Vec<_> = (targets.into_iter())
-        .flat_map(|target| (foreign_imports(hir, target).into_iter()).map(move |one| (target, one)))
-        .collect();
-    let local = imports.iter().find(|(_, (_, _, local))| *local == name);
-    let import = local.or_else(|| imports.iter().find(|(_, (_, there, _))| *there == name));
-    import.map(|(target, import)| imported(*target, word, import))
+    targets.into_iter().find_map(|target| {
+        let imports = foreign_imports(hir, target);
+        let import = imports.iter().find(|(_, _, local)| *local == name)?;
+        Some(imported(target, word, import))
+    })
 }
 
 /// The names that the file imports from modules of a target: the module, the name there, and the name here.
@@ -239,19 +254,41 @@ fn object_key(before: &str) -> bool {
 }
 
 /// The names that a raw text declares before the word.
-fn raw_locals(before: &str) -> impl Iterator<Item = Named> {
-    let mut words = before
-        .split(|c: char| !c.is_alphanumeric() && c != '_')
-        .filter(|word| !word.is_empty())
-        .peekable();
-    std::iter::from_fn(move || {
-        loop {
-            let declares = matches!(words.next()?, "let" | "const" | "var" | "val" | "mut");
-            if let Some(name) = words.peek().filter(|name| declares && **name != "mut") {
-                return Some((name.to_string(), None));
-            }
+fn raw_locals(before: &str) -> Vec<Named> {
+    fn words(text: &str) -> impl DoubleEndedIterator<Item = &str> {
+        let words = text.split(|c: char| !c.is_alphanumeric() && c != '_');
+        words.filter(|word| !word.is_empty())
+    }
+    let mut found = Vec::new();
+    let mut declares = false;
+    for word in words(before) {
+        if declares && word != "mut" {
+            found.push((word.to_string(), None));
         }
-    })
+        declares = matches!(word, "let" | "const" | "var" | "val" | "mut");
+    }
+    // The parameters of a lambda: `|a, b: T|` of Rust, `{ a, b ->` of Kotlin, `{ a in` of Swift.
+    let list = |text: &str| {
+        let plain = |c: char| c.is_alphanumeric() || " _,:<>&()".contains(c);
+        let names = text
+            .chars()
+            .all(plain)
+            .then(|| text.split(','))
+            .into_iter()
+            .flatten();
+        let names = names.filter_map(|one| words(one.split(':').next()?).next_back());
+        names
+            .map(|name| (name.to_string(), None))
+            .collect::<Vec<_>>()
+    };
+    let mut bars = before.split('|');
+    bars.next_back();
+    found.extend(bars.skip(1).step_by(2).flat_map(list));
+    for block in before.split('{').skip(1) {
+        let end = block.find("->").or_else(|| block.find(" in "));
+        found.extend(end.map_or(Vec::new(), |end| list(&block[..end])));
+    }
+    found
 }
 
 /// What a raw text names before the word: the path, and whether `::` stands after it.

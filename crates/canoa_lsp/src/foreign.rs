@@ -394,12 +394,20 @@ fn made_from(
     Some(Made::New(text, output))
 }
 
+/// Whether a file of the check folder is a copy of a hand-written one.
+fn copied(path: &Path) -> bool {
+    let name = path.file_name().and_then(|name| name.to_str());
+    name.is_some_and(|name| !name.ends_with(".cn.ts") && !matches!(name, "cn_rt.ts" | "cn_test.ts"))
+}
+
 impl Waiting {
     /// The place of a declaration, whose name stands after its comments and its keywords.
     fn declared(&self, at: engine::EnginePos, name: &str) -> Option<Value> {
         // The check folder holds copies of the hand-written files.
         let copies = self.root.join(canoa_host::CHECK_FOLDER);
         let path = match at.file.strip_prefix(&copies) {
+            // A generated file is no source: Canoa answers.
+            Ok(path) if !copied(path) => return None,
             Ok(path) => self.root.join(path),
             Err(_) => at.file.clone(),
         };

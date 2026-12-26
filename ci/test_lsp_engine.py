@@ -8,6 +8,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import shutil
 import signal
 import subprocess
 import tempfile
@@ -251,11 +252,12 @@ def check(binary, typescript):
                 session.change(session.text, before)
             # Hover and definition on imported names, on a member and on a module.
             before = session.text
-            session.change(head, head + 'import { show, make as build } from "ts:nuclo"\nimport { side } from "ts:./host.ts"\n')
+            session.change(head, head + 'import { show, make as build } from "ts:nuclo"\nimport { side, Shape } from "ts:./host.ts"\nimport { EventInit } from "ts:global"\n')
             for needle, shown, file, line in [
                 ('import { sh|ow', 'show: (', 'node_modules/nuclo/index.d.ts', 'show('),
                 ('make as bu|ild', 'build: (', 'node_modules/nuclo/index.d.ts', 'make('),
                 ('import { si|de', 'side: ', 'src/host.ts', 'side'),
+                ('side, Sha|pe', 'interface Shape', 'src/host.ts', 'Shape'),
                 ('from "ts:./ho|st', None, 'src/host.ts', None),
                 ('import { docu|ment', 'document: Document', None, 'var document'),
             ]:
@@ -268,7 +270,17 @@ def check(binary, typescript):
                     assert line is None or line in text.splitlines()[place['range']['start']['line']], (needle, place)
                 else:
                     assert place['uri'].endswith('lib.dom.d.ts'), place
+            assert 'interface EventInit' in session.ask('hover', 'import { Event|Init')['contents']['value']
+            assert session.ask('definition', 'import { Event|Init')[0]['uri'].endswith('lib.dom.d.ts')
             session.change(session.text, before)
+            # The definition of a name of Canoa is never in a generated file, also when that file is next to the source.
+            generated = root / 'src/main.cn.ts'
+            assert not generated.exists()
+            shutil.copy(root / '.canoa/check/ts/src/main.cn.ts', generated)
+            session.change('export fn main() {', 'export fn main() {\n  const spot = document.body\n  spot.click()')
+            assert session.ask('definition', 'sp|ot.click')[0]['uri'] == session.uri
+            session.change('\n  const spot = document.body\n  spot.click()', '')
+            generated.unlink()
             # The fields of an object literal, and a type of a module where a question about names was open.
             other = root / 'src/kinds.cn'
             text = 'import { x } from "ts:global"\nexport extern type El { ts`HTMLElement` }\n'

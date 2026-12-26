@@ -160,6 +160,11 @@ pub(crate) struct Engine {
 
 /// `SymbolFlags.Alias`.
 const ALIAS: u64 = 2_097_152;
+/// `SymbolFlags.Interface` and `SymbolFlags.TypeAlias`: names with no value of their own.
+const INTERFACE: u64 = 64;
+const TYPE_ALIAS: u64 = 524_288;
+/// `SymbolFlags.Variable` and `SymbolFlags.Function`: an interface can have the name of a value.
+const VALUE: u64 = 3 | 16;
 /// `TypeFormatFlags.NoTruncation`.
 const NO_TRUNCATION: u32 = 1;
 
@@ -381,7 +386,7 @@ impl Engine {
                 } else if question.ask == Ask::Definition {
                     return self.declaration(question, result);
                 } else {
-                    self.ask_type(question);
+                    self.describe(question, result);
                 }
             }
             Call::Alias(mut question) => {
@@ -389,7 +394,7 @@ impl Engine {
                 if question.ask == Ask::Definition {
                     return self.declaration(question, result);
                 }
-                self.ask_type(question);
+                self.describe(question, result);
             }
             Call::Type(question) => {
                 // The type of a keyword, and of a name that TypeScript does not know (section 4.7).
@@ -410,8 +415,10 @@ impl Engine {
             Call::Source(question) => {
                 // The nodes of the encoded tree have 28 bytes; the kind, the start and the end come first.
                 let data = result["data"].as_str().unwrap_or_default();
-                let start = number(data, 40)
-                    .and_then(|nodes| number(data, nodes as usize + question.node * 28 + 4));
+                let start = number(data, 40).and_then(|nodes| {
+                    let node = question.node.checked_mul(28)?.checked_add(nodes as usize)?;
+                    number(data, node.checked_add(4)?)
+                });
                 let Some(utf16) = start else {
                     return Some((question.id, Answer::Nothing));
                 };
@@ -477,6 +484,24 @@ impl Engine {
         question.type_text = symbol["name"].as_str().unwrap_or_default().into();
         self.project_call(Call::Source(question), "getSourceFile", params);
         None
+    }
+
+    /// Goes on with the type of a symbol. An interface and a type alias show their heads.
+    fn describe(&mut self, mut question: Question, symbol: &Value) {
+        let flags = symbol["flags"].as_u64().unwrap_or(0);
+        let head = match flags {
+            _ if question.ask != Ask::Hover || flags & VALUE != 0 => None,
+            _ if flags & INTERFACE != 0 => Some("interface"),
+            _ if flags & TYPE_ALIAS != 0 => Some("type"),
+            _ => None,
+        };
+        let Some(head) = head else {
+            return self.ask_type(question);
+        };
+        question.named = false;
+        question.type_text = format!("{head} {}", symbol["name"].as_str().unwrap_or_default());
+        let params = json!({"symbol": question.symbol});
+        self.project_call(Call::Doc(question), "getDocumentationComment", params);
     }
 
     fn ask_type(&mut self, question: Question) {
@@ -810,7 +835,14 @@ mod tests {
         };
         let handle = "1.263./p/a.b/index.d.ts";
         assert_eq!(ask(json!(data), handle), Some((json!(1), found)));
-        for (data, handle) in [("AAAA", handle), ("", handle), ("", "x"), ("", "1.2")] {
+        let data = data.as_str();
+        for (data, handle) in [
+            ("AAAA", handle),
+            ("", handle),
+            ("", "x"),
+            ("", "1.2"),
+            (data, "999999999999999999.1./a.ts"),
+        ] {
             assert_eq!(ask(json!(data), handle), Some((json!(1), Answer::Nothing)));
         }
     }
