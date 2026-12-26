@@ -1724,6 +1724,9 @@ fn completion_row_10_the_fields_that_a_record_literal_or_pattern_leaves_out() {
         "fn f() { const p: { x: int, y: int } = { x: 1, | } }",
         "fn f(u: User) { const { name, | } = u }",
         "fn f() { users().map(({ | }) => 1) }",
+        "fn f() { const p: { a: int, bc: int } = { a: 1, bc|: 2 } }",
+        "fn f(p: { ab: int }) { const { ab| } = p }",
+        "fn f(u: User) { const v: User = { ...u, | } }",
     ];
     expect![[r#"
         address age name role nick tags
@@ -1736,7 +1739,10 @@ fn completion_row_10_the_fields_that_a_record_literal_or_pattern_leaves_out() {
         size title
         y
         address age role nick tags
-        address age name role nick tags"#]]
+        address age name role nick tags
+        bc
+        ab
+        address age name nick role tags"#]]
     .assert_eq(&typed(&bodies, 9));
 }
 
@@ -1760,12 +1766,24 @@ fn completion_row_11_the_variants_that_no_arm_names_come_first() {
         "fn f(s: Shape) { match (s) { Shape.Circle(r) => {}, Em| } }",
         "fn f(s: Shape) { if (s is |) {} }",
         "fn f(s: Shape) { if (s is Ci|) {} }",
+        "fn f(s: Shape) { match (s) {\n |\n .Empty => {},\n _ => {} } }",
+        "fn f(s: Shape) { match (s) {\n Ci|\n .Empty => {},\n _ => {} } }",
+        "fn f(r: Result<Role, string>) { match (r) { .Ok(|) => {}, _ => {} } }",
+        "fn f(r: Role, s: Shape) { match ([r, s]) { [.Admin, |] => {}, _ => {} } }",
+        "fn f(u: User) { match (u) { { role: |, name } => {}, _ => {} } }",
+        "fn f(s: Shape) { if (s is Circle|) {} }",
     ];
     expect![[r#"
         .Circle .Empty
         .Empty .Circle
         .Empty .Circle
         .Circle .Empty
+        .Circle .Empty
+        .Circle .Empty
+        .Circle .Empty
+        .Admin .Guest
+        .Circle .Empty
+        .Admin .Guest
         .Circle .Empty"#]]
     .assert_eq(&typed(&bodies, 9));
 }
@@ -1785,20 +1803,32 @@ fn completion_puts_the_values_of_the_expected_type_first() {
         "fn f(a: User) { const n: int = a.| }",
         "fn f(a: Box<Role>): Role { return a.| }",
         "fn f<T>(a: int, b: T): T { return | }",
+        "fn f(a: string, b: Role?): Role { if (b != null) { return | } return .Admin }",
+        "fn f(a: string, b: Role?): Role { if (b == null) { return .Admin }\n return | }",
+        "fn f(a: string, b: Role?): Role { if (b == null) { return | } return .Admin }",
+        "fn f(a: string): int? { return | }",
+        "impl User { fn f(self, a: int): User { return | } }",
+        "fn save(): Result<User, string> { return .Err(\"\") }\nfn f(a: int): Result<int, string> { const u: User = try |\n return .Ok(1) }",
     ];
     expect![[r#"
         a b c
         c .Admin .Guest
         b compare a
         c .Admin .Guest
-        b compare a
+        b compare null
         .Admin .Guest a
         b older false
         b older false
         older f take
         age address name
         value label
-        b a f"#]]
+        b a f
+        b .Admin .Guest
+        b .Admin .Guest
+        .Admin .Guest f
+        f compare null
+        self a older
+        .Err .Ok f"#]]
     .assert_eq(&typed(&bodies, 3));
 }
 
@@ -1812,6 +1842,9 @@ fn completion_after_a_dot_takes_the_enum_from_the_inference() {
         "fn f() { const b: Box<Role> = wrap(.|) }",
         "fn f(r: Role) { const x = [r, .|] }",
         "fn f(r: Role) { const x = true ? r : .| }",
+        "fn f(r: Result<Role, string>) { match (r) { .Ok(.|) => {}, _ => {} } }",
+        "fn f(r: Role, s: Shape) { match ([s, r]) { [.Empty, .|Admin] => {}, _ => {} } }",
+        "fn f(u: User) { match (u) { { role: .|Admin, name } => {}, _ => {} } }",
     ];
     let record = typed(&bodies, 9);
     assert!(record.lines().all(|line| line == "Admin Guest"), "{record}");
@@ -1820,6 +1853,36 @@ fn completion_after_a_dot_takes_the_enum_from_the_inference() {
     assert_eq!(members, "address age");
     let types = "import * as json from \"std:json\"\nfn f(value: json.) {}\n";
     assert_eq!(complete(types, "value: json."), r#"["JsonError", "Value"]"#);
+}
+
+#[test]
+fn completion_never_shows_the_name_that_the_server_writes() {
+    let places = [
+        "fn |",
+        "const |",
+        "export let [a,| b]: [int, string] = [1, \"\"]",
+        "type Q = { a: | }",
+        "type Tag = { count: int = | }",
+        "fn h(a: int = |) {}",
+        "fn b<T extends |>(a: T) {}",
+        "enum Stage { Won(amount:| float) }",
+        "fn open(a: int { const b = 1; print(|) }",
+        "fn g() { const p = { | } }",
+    ];
+    for place in places {
+        let (before, after) = place.split_once('|').expect("a cursor");
+        let answer = both(|ext| {
+            let path = format!("src/main.{ext}");
+            let text = format!("{before}{after}");
+            let mut scene = Scene::new(&[("canoa.json", PROJECT), (&path, &text)]);
+            scene.open(&path);
+            let place = scene.at(&path, 0, before.len() as u32);
+            let answer = scene.request("textDocument/completion", place);
+            assert!(answer["result"]["items"].is_array(), "{answer}");
+            answer.to_string().replace(ext, "")
+        });
+        assert!(!answer.contains("__completion"), "{place}: {answer}");
+    }
 }
 
 #[test]

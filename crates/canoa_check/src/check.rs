@@ -222,26 +222,38 @@ pub fn check(file: FileId, hir: &FileHir, signatures: &Signatures, configs: &Con
 pub struct ExpectedTypes {
     pub types: IdVec<TypeId, TypeData>,
     pub bodies: IdVec<BodyId, IdVec<ExprId, Option<TypeId>>>,
+    /// The type of the value that each pattern tests, also where the name of a variant is not written yet.
+    pub patterns: IdVec<BodyId, IdVec<PatId, TypeId>>,
+    /// The optional locals that are not `null` at the place asked for.
+    pub present: Vec<(BodyId, LocalId)>,
 }
 
 /// The expected types of a file, for the editor. `check` does not keep them: they name types that no node has, which
-/// the later steps must not see.
+/// the later steps must not see. `place` is the span of the expression that `present` is about.
 pub fn expected_types(
     file: FileId,
     hir: &FileHir,
     signatures: &Signatures,
     configs: &Configs,
+    place: Span,
 ) -> ExpectedTypes {
     let mut checker = Checker::new(file, hir, signatures, configs);
+    checker.place = Some(place);
     let bodies = hir.bodies.iter();
     checker.expected = Some(bodies.fold(IdVec::new(), |mut list, (_, body)| {
         list.push(IdVec::filled(body.exprs.len(), None));
         list
     }));
     checker.items();
+    let mut patterns = IdVec::new();
+    for body in checker.bodies {
+        patterns.push(body.map_or_else(IdVec::new, |body| body.pats));
+    }
     ExpectedTypes {
+        patterns,
         types: checker.table.values,
         bodies: checker.expected.expect("the expected types"),
+        present: checker.present,
     }
 }
 
@@ -596,8 +608,10 @@ struct Checker<'a> {
     diagnostics: Vec<Diagnostic>,
     facts: Vec<FnLocalFacts>,
     configs: &'a Configs,
-    /// Only for `expected_types`.
+    /// Only for `expected_types`, as the next two.
     expected: Option<IdVec<BodyId, IdVec<ExprId, Option<TypeId>>>>,
+    place: Option<Span>,
+    present: Vec<(BodyId, LocalId)>,
 }
 impl<'a> Checker<'a> {
     fn new(file: FileId, hir: &'a FileHir, sigs: &'a Signatures, configs: &'a Configs) -> Self {
@@ -621,6 +635,8 @@ impl<'a> Checker<'a> {
             facts: Vec::new(),
             configs,
             expected: None,
+            place: None,
+            present: Vec::new(),
         }
     }
     /// Types every body of the file.
@@ -906,6 +922,7 @@ impl<'a> Checker<'a> {
             item,
         );
         check.expected = self.expected.as_mut().map(|bodies| &mut bodies[id]);
+        check.place = self.place;
         if let Some(item) = item
             && let ItemKind::Fn { sig, body: fn_body } = &self.hir.items[item].kind
             && id == *fn_body
@@ -977,6 +994,7 @@ impl<'a> Checker<'a> {
         check.mark_called_on_optionals();
         check.find_lambda_values();
         check.run_narrow();
+        (self.present).extend(check.present().into_iter().map(|local| (id, local)));
         // Narrowing resolves more methods, and with them the lambdas that they only call, and the type of a function
         // value in an optional.
         check.find_lambda_values();
@@ -1784,8 +1802,9 @@ struct BodyCheck<'a, 'b> {
     called_for: Option<TypeId>,
     statement_matches: canoa_base::FxHashSet<ExprId>,
     match_patterns: FxHashMap<PatId, matching::Pattern>,
-    /// Only for `expected_types`.
+    /// Only for `expected_types`, as the next one.
     expected: Option<&'b mut IdVec<ExprId, Option<TypeId>>>,
+    place: Option<Span>,
 }
 // Preserve initializer-specific diagnostics for each name of a literal tuple.
 // A projection of an arbitrary tuple has no source initializer expression.
@@ -1913,6 +1932,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             assignment: None,
             called_for: None,
             expected: None,
+            place: None,
         }
     }
     fn settle_types(&mut self) {

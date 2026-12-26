@@ -686,7 +686,7 @@ impl BodyCheck<'_, '_> {
         {
             pattern = Pattern::Constructor(Key::Some, vec![pattern]);
         }
-        self.out.pats[pat] = if pattern.bad() {
+        self.out.pats[pat] = if pattern.bad() && self.expected.is_none() {
             self.table.put(TypeData::Error)
         } else {
             ty

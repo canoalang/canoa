@@ -1,7 +1,10 @@
 //! Completion (`toolchain/editors-and-lsp.md`, section 3.3).
 use super::*;
 use canoa_base::FxHashSet;
-use canoa_check::{BinOp, Binding, Expr, ExprId, Stmt, Ty, TypeData, TypeId, UnOp, substitute_ty};
+use canoa_check::{
+    BinOp, Binding, ExpectedTypes, Expr, ExprId, LocalId, Stmt, Ty, TypeData, TypeId, UnOp,
+    substitute_ty,
+};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum CompletionKind {
@@ -190,6 +193,11 @@ fn fits(got: &Ty, want: &Ty) -> bool {
                 && gets.starts_with(takes)
                 && (result == wanted || matches!(**wanted, Ty::Error))
         }
+        // The place may leave a type argument open, as the error type of the value after `try`.
+        (Ty::Named(got, args), Ty::Named(want, wanted)) => {
+            got == want
+                && (args.iter().zip(wanted)).all(|(arg, want)| arg == want || *want == Ty::Error)
+        }
         _ => got == want,
     }
 }
@@ -204,9 +212,20 @@ fn required(ty: Ty) -> Ty {
 
 /// The type that the place of the expression at `span` expects (CD-editors-15).
 fn expected(ctx: &Ctx, span: Span) -> Option<Ty> {
+    expected_and_present(ctx, span).0
+}
+
+/// `expected`, and the optional locals that are not `null` there.
+fn expected_and_present(ctx: &Ctx, span: Span) -> (Option<Ty>, Vec<(BodyId, LocalId)>) {
+    match (ctx.snapshot).expected_types(ctx.built, ctx.file, span) {
+        Some(types) => (expected_in(ctx, span, &types), types.present),
+        None => (None, Vec::new()),
+    }
+}
+
+fn expected_in(ctx: &Ctx, span: Span, wanted: &ExpectedTypes) -> Option<Ty> {
     let known = |ty: &Ty| !matches!(ty, Ty::Error | Ty::Void | Ty::Foreign);
     let found = exprs_at(ctx.file, span);
-    let wanted = ctx.snapshot.expected_types(ctx.built, ctx.file)?;
     let from_place = found.iter().find_map(|(body, expr)| {
         let ty = wanted.bodies[*body][*expr]?;
         Some(canoa_check::type_tree(&wanted.types, ty)).filter(known)
@@ -257,8 +276,13 @@ fn operand(parse: &Parse, expr: NodeId) -> Option<NodeId> {
     Some(first)
 }
 
+/// The name that `repair` writes. No item shows it.
+const MISSING: &str = "__completion";
+
 /// The text that a completion at `at` inserts into a copy of the file, and where, so that the place holds a name: a name
-/// where the word is empty, and the dot of a variant after `is`. `None` inside a comment or a literal, and where nothing
+/// where the word is empty, and the dot of a variant after `is`. A pattern above `.Empty` also gets its comma, because
+/// the two lines are one path otherwise. The name of a field of a record literal gets a longer name, so that a type
+/// that only the literal gives does not look like a type that has the field. `None` inside a comment or a literal, and where nothing
 /// is missing.
 pub fn repair(parse: &Parse, text: &str, at: u32) -> Option<(u32, &'static str)> {
     if inside(parse, text, at).is_some() {
@@ -266,10 +290,33 @@ pub fn repair(parse: &Parse, text: &str, at: u32) -> Option<(u32, &'static str)>
     }
     let word = word_range(parse, at);
     let left = left_token(parse, word.start).map(|left| parse.tokens.kind(left));
+    let nodes = |token| ancestors(parse, token).into_iter();
+    let starts = |token, kind| {
+        nodes(token)
+            .any(|id| parse.tree.node(id).kind == kind && tokens_of(parse, id).start == token)
+    };
+    if left != Some(K::IsKw) {
+        let next = (0..parse.tokens.len())
+            .skip_while(|token| parse.tokens.span(*token).start < word.end.max(at))
+            .find(|token| !is_trivia(parse.tokens.kind(*token)))
+            .filter(|token| parse.tokens.kind(*token) == K::Dot)
+            .filter(|token| parse.tokens.span(*token).start > word.end);
+        let named = token_at(parse, word.start).filter(|_| !word.is_empty());
+        if next.is_some_and(|dot| starts(named.unwrap_or(dot), K::VariantPattern)) {
+            return Some(if named.is_some() {
+                (word.end, ",")
+            } else {
+                (at, "__completion,")
+            });
+        }
+        if named.is_some_and(|name| starts(name, K::RecordField)) {
+            return Some((word.end, MISSING));
+        }
+    }
     match (left == Some(K::IsKw), word.is_empty()) {
         (true, true) => Some((at, ".__completion")),
         (true, false) => Some((word.start, ".")),
-        (false, true) => Some((at, "__completion")),
+        (false, true) => Some((at, MISSING)),
         (false, false) => None,
     }
 }
@@ -302,6 +349,13 @@ pub fn completion(
     if let Some(wanted) = &list.wanted {
         let other = |item: &Completion| !item.values.iter().any(|ty| fits(ty, wanted));
         list.items.sort_by_key(other);
+    }
+    // The heads come from the repaired text.
+    list.items.retain(|item| item.label != MISSING);
+    for text in (list.items.iter_mut()).flat_map(|item| [&mut item.detail, &mut item.ty]) {
+        if let Some(text) = text.as_mut().filter(|text| text.contains(MISSING)) {
+            *text = text.replace(MISSING, "").trim_end().into();
+        }
     }
     list.items
 }
@@ -454,6 +508,7 @@ fn offer(ctx: &Ctx, original: &Parse, text: &str, word: Span, at: u32, list: &mu
             K::VariantPattern => kind == Some(K::IsKw),
             _ => false,
         }
+        && tested(parse, pattern)
         && let Some(def) = pattern_enum(ctx, pattern)
     {
         return patterns(ctx, pattern, def, list);
@@ -563,10 +618,11 @@ fn offer(ctx: &Ctx, original: &Parse, text: &str, word: Span, at: u32, list: &mu
     });
     if let Some(body) = body {
         let statement = newline(left) || (kind == Some(K::LBrace) && owner_kind == Some(K::Block));
+        let mut present = Vec::new();
         if let Some((token, _)) = named {
-            list.wanted = expected(ctx, tokens.span(token));
+            (list.wanted, present) = expected_and_present(ctx, tokens.span(token));
         }
-        expression(ctx, body, kind, statement, pos, list);
+        expression(ctx, body, kind, statement, pos, &present, list);
     }
 }
 
@@ -935,16 +991,16 @@ fn enum_of(ctx: &Ctx, ty: Ty) -> Option<DefId> {
     }
 }
 
-/// The type of the value that the record pattern at `span` takes apart.
+/// The type of the value that the pattern at `span` tests or takes apart.
 fn pattern_type(ctx: &Ctx, span: Span) -> Option<Ty> {
-    let types = &ctx.file.types;
-    ctx.file.hir.index.bodies.iter().find_map(|(body, spans)| {
+    let mut bodies = ctx.file.hir.index.bodies.iter();
+    let (body, pat) = bodies.find_map(|(body, spans)| {
         let (pat, _) = spans.pats.iter().find(|(_, at)| **at == span)?;
-        Some(canoa_check::type_tree(
-            &types.types,
-            types.bodies[body].pats[pat],
-        ))
-    })
+        Some((body, pat))
+    })?;
+    let types = (ctx.snapshot).expected_types(ctx.built, ctx.file, span)?;
+    let ty = types.patterns[body].iter().nth(pat.index())?.1;
+    Some(canoa_check::type_tree(&types.types, *ty))
 }
 
 /// Row 10: the fields of the expected record type that the literal does not write yet, first those that it must write.
@@ -1005,14 +1061,15 @@ fn record_fields(ctx: &Ctx, record: NodeId, at: NodeId, list: &mut List) -> bool
         })
         .filter_map(|field| src.name(field).map(|(_, name)| name))
         .collect();
-    // The type of a literal that only itself gives, such as in `print({ a: 1 })`, says nothing about its fields.
+    // The type of a literal that only itself gives, such as in `print({ a: 1 })`, says nothing about its fields. It has
+    // the name that `repair` made.
     let itself = src.name(at).map_or("", |(_, name)| name);
-    if matches!(wanted, Ty::Shape(_))
-        && fields.len() == written.len() + 1
-        && (fields.iter()).all(|(_, name, ..)| written.contains(name) || *name == itself)
-    {
+    if literal && itself.ends_with(MISSING) && fields.iter().any(|(_, name, ..)| *name == itself) {
         return false;
     }
+    // A spread before it already gives every field.
+    let spread =
+        (children(parse, record).iter()).any(|id| parse.tree.node(*id).kind == K::SpreadExpr);
     let own = exprs_at(ctx.file, span);
     let own = own
         .first()
@@ -1022,7 +1079,7 @@ fn record_fields(ctx: &Ctx, record: NodeId, at: NodeId, list: &mut List) -> bool
         if written.contains(name) {
             continue;
         }
-        let group = if default || matches!(ty, Ty::Optional(_)) {
+        let group = if default || spread || matches!(ty, Ty::Optional(_)) {
             &mut can
         } else {
             &mut must
@@ -1054,7 +1111,8 @@ fn patterns(ctx: &Ctx, at: NodeId, def: DefId, list: &mut List) {
     };
     let named: FxHashSet<&str> = (parse.tree.nodes.iter().enumerate())
         .map(|(id, _)| NodeId(id as u32))
-        .filter(|id| parse.tree.node(*id).kind == K::VariantPattern && matched(parse, *id) == whole)
+        .filter(|id| *id != at && parse.tree.node(*id).kind == K::VariantPattern)
+        .filter(|id| whole.is_some() && matched(parse, *id) == whole)
         .filter_map(name)
         .collect();
     let Some(DefKind::Enum { variants, .. }) = ctx.sigs().defs.get(&def).map(|sig| &sig.kind)
@@ -1073,7 +1131,17 @@ fn patterns(ctx: &Ctx, at: NodeId, def: DefId, list: &mut List) {
     }
 }
 
-/// The `match` or the `is` whose value a pattern tests.
+/// Whether a pattern is in an arm of a `match` or after `is`, at any depth. Any other pattern only gives names.
+fn tested(parse: &Parse, pattern: NodeId) -> bool {
+    let kind = |id: NodeId| parse.tree.node(id).kind;
+    let mut up = parent(parse, pattern);
+    while let Some(id) = up.filter(|id| (K::WildcardPattern..=K::OrPattern).contains(&kind(*id))) {
+        up = parent(parse, id);
+    }
+    up.is_some_and(|id| matches!(kind(id), K::MatchArm | K::IsExpr))
+}
+
+/// The `match` or the `is` whose whole value a pattern tests.
 fn matched(parse: &Parse, pattern: NodeId) -> Option<NodeId> {
     let mut up = parent(parse, pattern)?;
     while parse.tree.node(up).kind == K::OrPattern {
@@ -1086,9 +1154,14 @@ fn matched(parse: &Parse, pattern: NodeId) -> Option<NodeId> {
     }
 }
 
-/// The enum of a pattern: the type of the matched value for a pattern of a `match` arm, of the left operand for `is`.
+/// The enum of a pattern: the type of the part of the value that it tests, else the type of the matched value for a
+/// pattern of a `match` arm, and of the left operand for `is`.
 fn pattern_enum(ctx: &Ctx, pattern: NodeId) -> Option<DefId> {
     let parse = &ctx.file.parse;
+    let own = pattern_type(ctx, node_span(parse, pattern)).and_then(|ty| enum_of(ctx, ty));
+    if own.is_some() {
+        return own;
+    }
     let up = matched(parse, pattern)?;
     let types = &ctx.file.types;
     let (body, id) = (exprs_at(ctx.file, node_span(parse, up)).into_iter()).next()?;
@@ -1188,8 +1261,14 @@ fn type_names(ctx: &Ctx, list: &List, offset: u32) -> [Vec<Completion>; 5] {
 }
 
 /// The locals of a body visible at `offset`, by scope from the innermost out; then its parameters and those of
-/// its lambdas, from the innermost function out.
-fn locals(ctx: &Ctx, list: &List, body: BodyId, offset: u32) -> Vec<Vec<Completion>> {
+/// its lambdas, from the innermost function out. The type of a `present` one has no `null`.
+fn locals(
+    ctx: &Ctx,
+    list: &List,
+    body: BodyId,
+    offset: u32,
+    present: &[(BodyId, LocalId)],
+) -> Vec<Vec<Completion>> {
     let parse = &ctx.file.parse;
     let hir = &ctx.file.hir;
     let declared = &hir.bodies[body];
@@ -1227,6 +1306,11 @@ fn locals(ctx: &Ctx, list: &List, body: BodyId, offset: u32) -> Vec<Vec<Completi
         let name = hir.names.name(binding.name);
         let types = &ctx.file.types;
         let ty = canoa_check::type_tree(&types.types, types.bodies[body].locals[local]);
+        let ty = if present.contains(&(body, local)) {
+            required(ty)
+        } else {
+            ty
+        };
         let detail = head_line(ctx, &Target::Local(body, local));
         let item = (list.item(name, CompletionKind::Local, detail)).typed(ctx, own, ty);
         if let canoa_check::LocalKind::Param(_) = binding.kind {
@@ -1266,6 +1350,7 @@ fn expression(
     left: Option<K>,
     statement: bool,
     offset: u32,
+    present: &[(BodyId, LocalId)],
     list: &mut List,
 ) {
     let mut hidden: FxHashSet<String> = FxHashSet::default();
@@ -1277,7 +1362,7 @@ fn expression(
         hidden.extend(group.iter().map(|item| item.label.clone()));
         list.group(group);
     };
-    for group in locals(ctx, list, body, offset) {
+    for group in locals(ctx, list, body, offset, present) {
         values(list, group);
     }
     let sigs = ctx.sigs();
@@ -1362,8 +1447,21 @@ fn expression(
         .into_iter()
         .map(|word| {
             let mut item = list.item(word, CompletionKind::Keyword, None);
-            if matches!(word, "true" | "false") {
-                item.values.push(Ty::Bool);
+            match word {
+                "true" | "false" => item.values.push(Ty::Bool),
+                "null" => {
+                    let wanted = list.wanted.iter();
+                    (item.values).extend(wanted.filter(|ty| matches!(ty, Ty::Optional(_))).cloned())
+                }
+                "self" => {
+                    if let Some(local) = hir.bodies[body].self_local {
+                        let types = &ctx.file.types;
+                        let ty = types.bodies[body].locals[local];
+                        let ty = canoa_check::type_tree(&types.types, ty);
+                        return item.typed(ctx, ctx.body_params(body), ty);
+                    }
+                }
+                _ => {}
             }
             item
         })

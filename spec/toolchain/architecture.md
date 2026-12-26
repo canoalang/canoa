@@ -1651,8 +1651,14 @@ pub fn check(file: FileId, hir: &FileHir, signatures: &Signatures, configs: &Con
 
 /// The type that the place of each expression expects; `None` where it expects none. Only the editor asks for them
 /// (`toolchain/editors-and-lsp.md`, section 3.3), so `check` does not return them.
-pub struct ExpectedTypes { pub types: IdVec<TypeId, TypeData>, pub bodies: IdVec<BodyId, IdVec<ExprId, Option<TypeId>>> }
-pub fn expected_types(file: FileId, hir: &FileHir, signatures: &Signatures, configs: &Configs) -> ExpectedTypes { todo!() }
+/// `patterns` has the type that each pattern tests, and `present` the optional locals that are not `null` at `place`.
+pub struct ExpectedTypes {
+    pub types: IdVec<TypeId, TypeData>,
+    pub bodies: IdVec<BodyId, IdVec<ExprId, Option<TypeId>>>,
+    pub patterns: IdVec<BodyId, IdVec<PatId, TypeId>>,
+    pub present: Vec<(BodyId, LocalId)>,
+}
+pub fn expected_types(file: FileId, hir: &FileHir, signatures: &Signatures, configs: &Configs, place: Span) -> ExpectedTypes { todo!() }
 
 /// What one file says about each of its bodies before any other body is known (MOD7).
 /// `language/values-and-ownership.md`, section 7.2, defines each part.
