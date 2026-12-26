@@ -1,0 +1,82 @@
+// Types that hold themselves: a text of any depth up to the limit gives the same value and the same errors, whichever
+// reader takes it, and no default runs two times.
+import * as json from "std:json"
+
+let made = 0
+fn next(): int { made += 1; return made }
+
+type Post = { id: int = next(), title: string, body: string = "", author: string = "", place: string = "", quoted: Post? }
+type Tree = { kids: Tree[] }
+type Folder = { size: int, held: Map<string, Folder> }
+type Table = { rows: Map<int, Table> }
+enum Term { Num(n: int), Neg(of: Term), Sum(first: Term, rest: Term[]) }
+type Pair = { both: [int, Pair?] }
+type Holes = { all: (Holes?)[] }
+type Node<T> = { value: T, next: Node<T>? }
+type Left = { right: Right? }
+type Right = { left: Left[], name: string }
+
+fn result<T extends Json>(text: string): string {
+  return match (json.decode<T>(text)) {
+    .Ok(value) => json.encode(value) == text ? "same" : "other",
+    .Err(error) => `${error.message} at ${error.path.count()}`,
+  }
+}
+fn post(text: string): string {
+  return match (json.decode<Post>(text)) {
+    .Ok(value) => json.encode(value) == text ? "same" : "other",
+    .Err(error) => `${error.message} at ${error.path.count()}`,
+  }
+}
+fn term(text: string): string {
+  return match (json.decode<Term>(text)) {
+    .Ok(value) => json.encode(value) == text ? "same" : "other",
+    .Err(error) => `${error.message} at ${error.path.count()}`,
+  }
+}
+// `each` is the depth of one level, and `last` the depth of the text in the middle.
+fn deep(name: string, open: string, inner: string, close: string, each: int, last: int, read: (text: string) => string) {
+  const most = (512 - last).div(each)
+  let line = name
+  for (const levels of [0, 10, 30, 31, 32, 33, 34, most, most + 1]) {
+    line += ` | ${read(open.repeat(levels) + inner + close.repeat(levels))}`
+  }
+  print(line)
+}
+
+export fn main() {
+  const open = "{\"id\":7,\"title\":\"t\",\"body\":\"b\",\"author\":\"a\",\"place\":\"p\",\"quoted\":"
+  const inner = "{\"id\":7,\"title\":\"t\",\"body\":\"b\",\"author\":\"a\",\"place\":\"p\"}"
+  deep("post", open, inner, "}", 1, 1, post)
+  deep("post, generic", open, inner, "}", 1, 1, (text) => result<Post>(text))
+  deep("tree", "{\"kids\":[", "{\"kids\":[]}", "]}", 2, 2, (text) => result<Tree>(text))
+  deep("folder", "{\"size\":1,\"held\":{\"a\":", "{\"size\":2,\"held\":{}}", "}}", 2, 2, (text) => result<Folder>(text))
+  deep("table", "{\"rows\":[[1,", "{\"rows\":[]}", "]]}", 3, 2, (text) => result<Table>(text))
+  deep("term", "{\"kind\":\"Neg\",\"of\":", "{\"kind\":\"Num\",\"n\":1}", "}", 1, 1, term)
+  deep("sum", "{\"kind\":\"Sum\",\"first\":{\"kind\":\"Num\",\"n\":1},\"rest\":[", "{\"kind\":\"Num\",\"n\":2}", "]}", 2, 1, (text) => result<Term>(text))
+  deep("pair", "{\"both\":[1,", "{\"both\":[2,null]}", "]}", 2, 2, (text) => result<Pair>(text))
+  deep("holes", "{\"all\":[null,", "{\"all\":[]}", "]}", 2, 2, (text) => result<Holes>(text))
+  deep("node", "{\"value\":\"a\",\"next\":", "{\"value\":\"b\"}", "}", 1, 1, (text) => result<Node<string>>(text))
+  deep("circle", "{\"right\":{\"left\":[", "{}", "],\"name\":\"a\"}}", 3, 1, (text) => result<Left>(text))
+  deep("value", "[{\"a\":", "1", "}]", 2, 0, (text) => result<json.Value>(text))
+  deep("wrong", open, "{\"id\":7,\"title\":1}", "}", 1, 1, post)
+  deep("missing", open, "{\"id\":7}", "}", 1, 1, post)
+  deep("unknown variant", "{\"kind\":\"Neg\",\"of\":", "{\"kind\":\"Nom\",\"n\":1}", "}", 1, 1, term)
+  deep("not closed", "{\"kids\":[", "{\"kids\":[}", "]}", 2, 2, (text) => result<Tree>(text))
+
+  // Each missing `id` runs its default one time, the outer one first.
+  for (const levels of [3, 40]) {
+    made = 0
+    match (json.decode<Post>("{\"title\":\"t\",\"quoted\":".repeat(levels) + "{\"title\":\"t\"}" + "}".repeat(levels))) {
+      .Ok(value) => print(`${made} ${value.id} ${value.quoted?.id ?? 0} ${value.quoted?.quoted?.id ?? 0}`),
+      .Err(error) => print(error.message),
+    }
+  }
+
+  // One deep value in a list of others, and a member that the type does not have.
+  const flat = "{\"kids\":[]}"
+  const tall = "{\"kids\":[".repeat(100) + flat + "]}".repeat(100)
+  print(result<Tree[]>(`[${`${flat},${tall},`.repeat(50)}${flat}]`))
+  const more = `{"more":${"[".repeat(600)}${"]".repeat(600)},"kids":[${tall}]}`
+  print(match (json.decode<Tree>(more)) { .Ok(value) => json.encode(value) == `{"kids":[${tall}]}`, .Err(_) => false })
+}

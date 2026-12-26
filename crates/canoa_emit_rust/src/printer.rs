@@ -463,8 +463,8 @@ struct Module<'a> {
     keys: &'a [FxHashSet<u32>],
     /// The phantom type parameters of each declaration (`FileIr::phantom_parameters`).
     phantoms: &'a [Vec<bool>],
-    /// The types that `json.decode` reads in one pass, with the numbers of their functions.
-    direct: &'a FxHashMap<TypeId, u32>,
+    /// The types that `json.decode` reads in one pass.
+    direct: &'a FxHashMap<TypeId, direct::Direct>,
     shadowed_types: FxHashSet<&'a str>,
 }
 
@@ -2319,14 +2319,11 @@ impl<'a> Body<'a> {
         w.text(" ");
         if self.func.calls_native() {
             self.native_body(w);
-        } else if let Some(reader) = self.direct_decoder() {
+        } else if let Some(first) = self.direct_decoder() {
             w.text("{");
             w.indented(|w| {
                 w.newline();
-                w.text(&format!(
-                    "if let ::std::option::Option::Some(cn_v) = {}(cn_a0, {reader}) {{ return ::std::result::Result::Ok(cn_v); }}",
-                    self.rt("json_direct")
-                ));
+                w.text(&first);
                 for stmt in &self.func.body.stmts {
                     w.newline();
                     w.mapped(stmt.origin, |w| self.stmt(w, stmt));
@@ -2349,9 +2346,9 @@ impl<'a> Body<'a> {
         } else {
             self.block(w, &self.func.body);
         }
-        if let Some((ty, number)) = self.direct_reader() {
+        if let Some((ty, reader)) = self.direct_reader() {
             w.newline();
-            self.direct_function(w, ty, number);
+            self.direct_function(w, ty, reader);
         }
     }
 
@@ -4938,8 +4935,8 @@ impl<'a> Body<'a> {
                 };
                 let ty = self.type_text(e.ty, false);
                 let taken = self.head(*item).params.len() - captures.len();
-                if let Some(reader) = self.direct_codec(*item) {
-                    name = format!("{}({reader}, {name})", self.rt("json_codec"));
+                if let Some(codec) = self.direct_codec(*item, &name) {
+                    name = codec;
                 }
                 if !is_async && captures.is_empty() && taken == params.len() {
                     return w.text(&format!("::std::rc::Rc::new({name}) as {ty}"));
@@ -5161,6 +5158,15 @@ impl<'a> Body<'a> {
                 variant,
                 payload,
             } => {
+                // The runtime gives an error of a JSON reader as a `Result`: one value less on the stack of each level.
+                if let [error] = payload.as_slice()
+                    && let ExprKind::Call(call) = &error.kind
+                    && let Callee::Intrinsic(
+                        Intrinsic::JsonError | Intrinsic::JsonMissing | Intrinsic::JsonUnknown,
+                    ) = call.callee
+                {
+                    return self.expr(w, error, At::Any, Want::Owned);
+                }
                 w.text(&format!(
                     "{}::{}",
                     self.enum_path(*ty),

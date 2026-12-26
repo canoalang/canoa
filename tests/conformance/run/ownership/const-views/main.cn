@@ -105,7 +105,10 @@ fn ofTypes() {
   print(`${names} ${rec} ${note} ${map} ${text} ${Held.FORM} ${Held.COUNT} ${Held.NEXT(1)} ${call(Held.NEXT)}`)
   print(`${read(names)} ${read(Held.LIST)} ${optional(note)} ${optional(Held.LINE)} ${some(rec)} ${some(Held.ONE)}`)
   print(`${same(Held.LIST)} ${same(Held.ONE).name} ${same(Held.WORD)} ${first(Held.LIST)} ${each(names, (x) => x + text)}`)
-  print(`${shape(Held.FORM)} ${match (Held.FORM) { .Line(from, _) => from, .Dot => "dot" }} ${Held.FORM is .Dot}`)
+  print(`${shape(Held.FORM)} ${match (Held.FORM) {
+    .Line(from, _) => from,
+    .Dot => "dot"
+  }} ${Held.FORM is .Dot}`)
   if (note != null) { print(note + rec.name) }
   for (const name of Held.LIST) { print(name) }
   for (const [key, value] of Held.TABLE) { print(`${key} ${value} ${map.get(key) ?? []}`) }

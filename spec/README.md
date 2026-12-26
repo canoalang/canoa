@@ -755,7 +755,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-rust-28 | 4.1 | A list, a map, a tuple, an optional or an unnamed record of functions over a type parameter is built again where it enters or leaves a generic declaration; an `&` place and a named generic type with such a function are the error `rust-generic-function` |
 | CD-rust-29 | 5.7 | A top-level `let` that is a list of plain elements, whose every use is one access, stands in its thread-local as a `cn_rt::CnList` ... |
 | CD-rust-30 | 5.4, 5.7 | A lazy `const`, of the module or of an `impl`, is read through its static reference in every place that takes a view |
-| CD-rust-31 | 6.4 | `json.decode` reads a text in one pass; for everything unusual the reader with the list of nodes decides from the start |
+| CD-rust-31 | 6.4 | `json.decode` reads a text in one pass; for everything unusual, and for a type that holds itself inside of 32 arrays and objects, the reader with the list of nodes decides from the start |
 | CD-rust-32 | 7.2 | A function without captures that goes to a generic function is made one time in a thread and kept |
 | CD-rust-33 | 9 | A capture of an async lambda whose copy allocates stands in an `Rc`, and each call clones the handle |
 | CD-rust-34 | 7.5 | A copy of a part of a cell clones the part alone, inside a block that ends the borrow |

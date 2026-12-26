@@ -28,11 +28,11 @@ main.cn:89:9  copy  cannot-move  a list of string  NAMES
 main.cn:95:28  copy  cannot-move  one string  TEXT
 main.cn:96:31  copy  cannot-move  one string  Near.WORDS[1]
 main.cn:107:105  copy  capture  one string  (x) => x + text
-main.cn:108:70  copy  cannot-move  one string  from
-main.cn:112:42  copy  capture  one Rec  (n) => n + rec.list.length
-main.cn:114:80  copy  cannot-move  a list of string  Near.WORDS
-main.cn:115:14  copy  cannot-move  a list of string  Held.LIST
-main.cn:117:15  copy  cannot-move  one Rec  Held.ONE
+main.cn:109:23  copy  cannot-move  one string  from
+main.cn:115:42  copy  capture  one Rec  (n) => n + rec.list.length
+main.cn:117:80  copy  cannot-move  a list of string  Near.WORDS
+main.cn:118:14  copy  cannot-move  a list of string  Held.LIST
+main.cn:120:15  copy  cannot-move  one Rec  Held.ONE
 store.cn:5:30  copy  cannot-move  one string?  REC.note
 store.cn:13:15  copy  cannot-move  one string  left
 store.cn:13:21  copy  cannot-move  a list of string  right

@@ -160,11 +160,30 @@ fn a_text_is_decoded_in_one_pass() {
     has(&text, "::std::option::Option::None => 2i64 };");
     has(&text, "let cn_t3 = cn_t3?;");
     has(&text, "let cn_t4 = cn_t4.unwrap_or_default();");
+    assert!(!text.contains("cn_p.shallow()"), "{text}");
     // A `public` field has another name in Rust, and the text has the name of the source.
     let text = rust(
         "import * as json from \"std:json\"\npublic type User = { firstName: string }\nexport fn decoded(text: string): bool { return json.decode<User>(text) is .Ok }\n",
     );
     has(&text, r#"if cn_p.usual("\"firstName\":") { cn_t1 ="#);
+}
+
+/// The one-pass reader takes more stack for a level, so it gives up early where the text sets the number of levels.
+#[test]
+fn the_one_pass_reader_leaves_deep_texts() {
+    let text = rust(
+        "import * as json from \"std:json\"\nexport type Tree = { name: string, kids: Tree[] }\nexport type Page = { size: Size, tree: Tree? }\nexport type Size = { width: int }\nfn take<T extends Json>(text: string): bool { return json.decode<T>(text) is .Ok }\nexport fn decoded(text: string): bool {\n  return json.decode<Page>(text) is .Ok && take<Tree>(text) && take<Size>(text)\n}\n",
+    );
+    let reader = |ty: &str| {
+        let head = format!("(cn_p: &mut cn_rt::CnJsonDirect) -> ::std::option::Option<{ty}> {{\n");
+        let (_, body) = text.split_once(&head).expect("a one-pass reader");
+        body.trim_start().starts_with("cn_p.shallow()?;")
+    };
+    assert_eq!(["Tree", "Page", "Size"].map(reader), [true, true, false]);
+    has(&text, "cn_rt::json_deep(cn_a0, cn_jsonq");
+    has(&text, "return ::std::result::Result::Ok(*cn_v);");
+    has(&text, "cn_rt::json_deep_codec(cn_jsonq");
+    has(&text, "cn_rt::json_codec(cn_jsonq");
 }
 
 /// The functions of the type that a generic function takes are made one time in a thread, not at each call.

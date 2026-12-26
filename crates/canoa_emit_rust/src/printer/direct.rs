@@ -1,13 +1,21 @@
 //! The one-pass reader of `json.decode` for a type (targets/rust.md, section 6.4, rule 2). It reads the members in any
 //! order and gives `None` for all that is not usual; the reader of the IR decides then.
-use canoa_base::FxHashMap;
+use canoa_base::{FxHashMap, FxHashSet};
 use canoa_ir::{FieldDefault, LocalKind, LocalRepr, RecordField, StoreMark, TempPrefix, Use};
 
 use super::*;
 
-/// The numbers of the functions `cn_jsonr<n>` of the types that also have a one-pass reader `cn_jsonq<n>`.
-pub(super) fn direct_readers(ir: &FileIr) -> FxHashMap<TypeId, u32> {
-    let mut readers = FxHashMap::default();
+/// The one-pass reader `cn_jsonq<n>` of a type, next to its function `cn_jsonr<n>`.
+#[derive(Clone, Copy)]
+pub(super) struct Direct {
+    number: u32,
+    /// The type holds itself, or a type that does, so the text alone sets how many levels a value has.
+    deep: bool,
+}
+
+/// The types that also have a one-pass reader.
+pub(super) fn direct_readers(ir: &FileIr) -> FxHashMap<TypeId, Direct> {
+    let mut numbers = FxHashMap::default();
     for item in ir.items.iter() {
         if let ItemKind::Fn(func) = &item.kind
             && func.type_params.is_empty()
@@ -17,22 +25,40 @@ pub(super) fn direct_readers(ir: &FileIr) -> FxHashMap<TypeId, u32> {
             }) = func.name
             && let Some(ty) = read_type(ir, func)
         {
-            readers.insert(ty, number);
+            numbers.insert(ty, number);
         }
     }
     // A type has a reader when each of its parts has one.
+    let known = settled(numbers.keys().copied().collect(), |known, ty| {
+        parts(ir, ty).is_some_and(|parts| {
+            (parts.iter()).all(|part| leaf(ir, *part).is_some() || known.contains(part))
+        })
+    });
+    let deep = settled(known.clone(), |deep, ty| {
+        (parts(ir, ty).iter().flatten()).any(|part| deep.contains(part))
+    });
+    (known.into_iter())
+        .map(|ty| {
+            let (number, deep) = (numbers[&ty], deep.contains(&ty));
+            (ty, Direct { number, deep })
+        })
+        .collect()
+}
+
+/// Takes the types out that do not fit to the others, until all of them fit.
+fn settled(
+    mut types: FxHashSet<TypeId>,
+    fits: impl Fn(&FxHashSet<TypeId>, TypeId) -> bool,
+) -> FxHashSet<TypeId> {
     loop {
-        let fits = |ty: &TypeId| {
-            parts(ir, *ty).is_some_and(|parts| {
-                (parts.iter()).all(|part| leaf(ir, *part).is_some() || readers.contains_key(part))
-            })
-        };
-        let mut left: Vec<_> = readers.keys().copied().filter(|ty| !fits(ty)).collect();
+        let left: Vec<_> = (types.iter().copied())
+            .filter(|ty| !fits(&types, *ty))
+            .collect();
         if left.is_empty() {
-            return readers;
+            return types;
         }
-        for ty in left.drain(..) {
-            readers.remove(&ty);
+        for ty in left {
+            types.remove(&ty);
         }
     }
 }
@@ -167,20 +193,19 @@ enum Missing<'a> {
 
 impl Body<'_> {
     /// The one-pass reader of the type of a function `cn_jsonr<n>`, where it has one.
-    pub(super) fn direct_reader(&self) -> Option<(TypeId, u32)> {
+    pub(super) fn direct_reader(&self) -> Option<(TypeId, Direct)> {
         let Name::Made(MadeName::Json {
-            kind: JsonFn::Read,
-            number,
+            kind: JsonFn::Read, ..
         }) = self.func.name
         else {
             return None;
         };
         let ty = read_type(self.m.ir, self.func)?;
-        (self.func.type_params.is_empty() && self.m.direct.contains_key(&ty))
-            .then_some((ty, number))
+        let reader = (self.func.type_params.is_empty()).then(|| self.m.direct.get(&ty))??;
+        Some((ty, *reader))
     }
 
-    /// The name of the one-pass reader of the type that a function `cn_jsond<n>` decodes.
+    /// The first statement of a function `cn_jsond<n>`, for a type with a one-pass reader.
     pub(super) fn direct_decoder(&self) -> Option<String> {
         let Name::Made(MadeName::Json {
             kind: JsonFn::Decode,
@@ -190,16 +215,30 @@ impl Body<'_> {
             return None;
         };
         let ty = read_type(self.m.ir, self.func)?;
-        self.m.direct.get(&ty).map(|number| direct_name(*number))
+        let reader = self.m.direct.get(&ty)?;
+        let (start, value) = match reader.deep {
+            true => ("json_deep", "*cn_v"),
+            false => ("json_direct", "cn_v"),
+        };
+        Some(format!(
+            "if let {SOME}(cn_v) = {}(cn_a0, {}) {{ return ::std::result::Result::Ok({value}); }}",
+            self.rt(start),
+            direct_name(reader.number)
+        ))
     }
 
-    /// The name of the one-pass reader next to a function `cn_jsonr<n>` that a generic function takes.
-    pub(super) fn direct_codec(&self, item: ItemRef) -> Option<String> {
-        let (_, number) = Body::new(self.m, self.head(item)).direct_reader()?;
-        Some(direct_name(number))
+    /// The reader that a generic function takes for `read`, a function `cn_jsonr<n>`.
+    pub(super) fn direct_codec(&self, item: ItemRef, read: &str) -> Option<String> {
+        let (_, reader) = Body::new(self.m, self.head(item)).direct_reader()?;
+        let codec = match reader.deep {
+            true => "json_deep_codec",
+            false => "json_codec",
+        };
+        let direct = direct_name(reader.number);
+        Some(format!("{}({direct}, {read})", self.rt(codec)))
     }
 
-    pub(super) fn direct_function(&self, w: &mut CodeWriter, ty: TypeId, number: u32) {
+    pub(super) fn direct_function(&self, w: &mut CodeWriter, ty: TypeId, reader: Direct) {
         let locals = self.direct_locals(ty);
         let func = Func {
             locals,
@@ -211,11 +250,16 @@ impl Body<'_> {
         self.m.guard(w);
         w.text(&format!(
             "fn {}(cn_p: &mut {}) -> ::std::option::Option<{}> {{",
-            direct_name(number),
+            direct_name(reader.number),
             self.rt("CnJsonDirect"),
             self.type_text(ty, false)
         ));
-        w.indented(|w| body.direct_body(w, ty));
+        w.indented(|w| {
+            if reader.deep {
+                line(w, "cn_p.shallow()?;");
+            }
+            body.direct_body(w, ty);
+        });
         w.newline();
         w.text("}");
     }
@@ -245,7 +289,7 @@ impl Body<'_> {
     fn direct_call(&self, ty: TypeId) -> String {
         match leaf(self.m.ir, ty) {
             Some(leaf) => format!("cn_p.{leaf}"),
-            None => format!("{}(cn_p)", direct_name(self.m.direct[&ty])),
+            None => format!("{}(cn_p)", direct_name(self.m.direct[&ty].number)),
         }
     }
 

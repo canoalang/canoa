@@ -456,12 +456,15 @@ pub fn to_fixed_text(x: f64, d: i64) -> String {
 
 // ----- The text of numbers (NUM5; `numbers-and-text.md`, sections 7.1 and 7.2) -----
 
-/// Appends the decimal digits of `x`, with `-` in front of a negative value. No allocation.
+/// Appends the decimal digits of `x`, with `-` in front of a negative value. No allocation. It stays a call: a writer
+/// that calls itself for each level of a value would hold the buffer of the digits in each one.
+#[inline(never)]
 pub fn write_int(out: &mut String, x: i64) {
     out.push_str(x.format_into(&mut NumBuffer::new()));
 }
 
-/// Appends the decimal digits of a `u64`.
+/// Appends the decimal digits of a `u64`, as `write_int`.
+#[inline(never)]
 pub fn write_uint(out: &mut String, x: u64) {
     out.push_str(x.format_into(&mut NumBuffer::new()));
 }
@@ -2946,6 +2949,34 @@ impl<'a> CnJsonReader<'a> {
         }
         Some(value)
     }
+    #[inline(never)]
+    fn first_error(&self) -> CnJsonError {
+        self.error.borrow().clone().unwrap_or_else(|| CnJsonError {
+            message: "invalid JSON".to_string(),
+            path: "$".to_string(),
+        })
+    }
+    #[inline(never)]
+    fn missing(&self, at: i64, name: &str) -> CnJsonError {
+        CnJsonError {
+            message: "missing field".to_string(),
+            path: format!("{}.{name}", self.path(at)),
+        }
+    }
+    #[inline(never)]
+    fn unknown(&self, at: i64) -> CnJsonError {
+        let mut message = "unknown variant ".to_string();
+        let text = self.leaf(at).0;
+        if self.kind(at) == 3 {
+            message.push_str(&json_quote(&JsonParser { text, at: 1 }.string().0));
+        } else {
+            write_float(&mut message, text.parse().unwrap_or(0.0));
+        }
+        CnJsonError {
+            message,
+            path: self.path(at),
+        }
+    }
     /// The members in the order of a decoded map (prelude 17.5, rule 4).
     fn entries(&self, node: usize) -> Vec<usize> {
         let mut places = std::collections::HashMap::new();
@@ -3061,30 +3092,16 @@ pub fn json_field(r: &CnJsonReader, at: i64, name: &str) -> i64 {
 pub fn json_kind(r: &CnJsonReader, at: i64) -> i64 {
     if at < 0 { 0 } else { r.kind(at) }
 }
-pub fn json_error(r: &CnJsonReader) -> CnJsonError {
-    r.error.borrow().clone().unwrap_or_else(|| CnJsonError {
-        message: "invalid JSON".to_string(),
-        path: "$".to_string(),
-    })
+/// The error of a reader, as the `Result` that it returns. Without optimization a reader would keep a place on its stack
+/// for each error that it can give, and the functions below stay calls, so that no reader holds a part of their stack.
+pub fn json_error<T>(r: &CnJsonReader) -> Result<T, CnJsonError> {
+    Err(r.first_error())
 }
-pub fn json_missing(r: &CnJsonReader, at: i64, name: &str) -> CnJsonError {
-    CnJsonError {
-        message: "missing field".to_string(),
-        path: format!("{}.{name}", r.path(at)),
-    }
+pub fn json_missing<T>(r: &CnJsonReader, at: i64, name: &str) -> Result<T, CnJsonError> {
+    Err(r.missing(at, name))
 }
-pub fn json_unknown(r: &CnJsonReader, at: i64) -> CnJsonError {
-    let mut message = "unknown variant ".to_string();
-    let text = r.leaf(at).0;
-    if r.kind(at) == 3 {
-        message.push_str(&json_quote(&JsonParser { text, at: 1 }.string().0));
-    } else {
-        write_float(&mut message, text.parse().unwrap_or(0.0));
-    }
-    CnJsonError {
-        message,
-        path: r.path(at),
-    }
+pub fn json_unknown<T>(r: &CnJsonReader, at: i64) -> Result<T, CnJsonError> {
+    Err(r.unknown(at))
 }
 /// A type that the reader reads as a whole.
 pub trait CnJsonLeaf: Sized {
@@ -3215,6 +3232,26 @@ pub fn json_codec<T>(
         read(r, at)
     }
 }
+/// `json_direct` for a type whose values have any depth. The value waits on the heap: a place for it here would stay on
+/// the stack below all levels of the other reader.
+#[inline(never)]
+pub fn json_deep<T>(text: &str, read: impl Fn(&mut CnJsonDirect) -> Option<T>) -> Option<Box<T>> {
+    json_direct(text, read).map(Box::new)
+}
+/// `json_codec` for a type whose values have any depth.
+pub fn json_deep_codec<T>(
+    direct: impl Fn(&mut CnJsonDirect) -> Option<T>,
+    read: impl Fn(&CnJsonReader, i64) -> Result<T, CnJsonError>,
+) -> impl Fn(&CnJsonReader, i64) -> Result<T, CnJsonError> {
+    move |r, at| {
+        if at == 0
+            && let Some(value) = json_deep(r.text, &direct)
+        {
+            return Ok(*value);
+        }
+        read(r, at)
+    }
+}
 impl<'a> CnJsonDirect<'a> {
     fn peek(&self) -> Option<u8> {
         self.text.as_bytes().get(self.at).copied()
@@ -3247,6 +3284,11 @@ impl<'a> CnJsonDirect<'a> {
         self.depth += 1;
         self.first = true;
         Some(())
+    }
+    /// Gives up inside of 32 arrays and objects, where the text sets how many follow. A level takes more stack here than
+    /// in the other reader, which has to have room for 512 of them.
+    pub fn shallow(&self) -> Option<()> {
+        (self.depth < 32).then_some(())
     }
     fn more(&mut self, end: u8) -> Option<bool> {
         self.space();
@@ -3365,12 +3407,14 @@ impl<'a> CnJsonDirect<'a> {
     pub fn skip(&mut self) -> Option<()> {
         match self.peek()? {
             b'[' => {
+                self.shallow()?;
                 self.open(b'[')?;
                 while self.item()? {
                     self.skip()?;
                 }
             }
             b'{' => {
+                self.shallow()?;
                 self.open(b'{')?;
                 while self.more(b'}')? {
                     self.pass(JsonParser::key)?;
