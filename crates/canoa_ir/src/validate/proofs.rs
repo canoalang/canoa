@@ -535,7 +535,10 @@ impl<'a> Proofs<'a> {
         id
     }
     fn require_variant(&mut self, path: Option<Path>, ty: TypeId, variant: u32, origin: Origin) {
-        require(self.live && path.is_some(), "V5", origin);
+        require(path.is_some(), "V5", origin);
+        if !self.live {
+            return;
+        }
         let path = path.expect("stable variant path");
         let tag = self.member(path, Part::Variant(variant));
         let variants = self.ir.enum_variants(ty).expect("validated enum").len();
@@ -564,9 +567,12 @@ impl<'a> Proofs<'a> {
         }
     }
     fn require_present(&mut self, path: Option<Path>, origin: Origin) {
-        require(self.live && path.is_some(), "V5", origin);
-        self.requirements
-            .push((self.present[path.expect("stable proof path")], origin));
+        require(path.is_some(), "V5", origin);
+        // Code after a call that never returns proves nothing: it does not run.
+        if self.live {
+            self.requirements
+                .push((self.present[path.expect("stable proof path")], origin));
+        }
     }
     fn finish(self) {
         let mut values = self.values;

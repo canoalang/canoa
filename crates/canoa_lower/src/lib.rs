@@ -345,6 +345,31 @@ mod source_tests {
         assert!(ir.warnings.is_empty(), "{:?}", ir.warnings);
     }
 
+    /// Valid programs that the validator of the IR refused.
+    #[test]
+    fn the_validator_takes_valid_programs() {
+        for source in [
+            // Row 7 gives an `&` parameter back, so the loop changes a variable of the function.
+            "type Q = { xs: string[], v: int }; fn f(&r: Q?) { if (r != null) { for (&z of r.xs) { z += \"q\" } } }; export fn main() { let q: Q? = null; f(&q) }",
+            // The code after a call that never returns, and after a test that cannot fail, needs no proof.
+            "export fn f(p: () => never, r: string?): int { if (r == null) { return 0 }; p(); return r.count() }",
+            "export async fn f(p: async () => never, r: string?): int { if (r == null) { return 0 }; await p(); return r.count() }",
+            "export type R = { x: string? }; export fn f(r: R, m: string?): int { if (r.x == null || m == null) { return 0 }; const o = r; if (o.x != null) { return 1 }; return m.count() }",
+        ] {
+            for ownership in [true, false] {
+                let options = LowerOptions {
+                    ownership,
+                    ..plain_options()
+                };
+                let ir = from_source_options(source, &[], &options);
+                canoa_ir::validate(&ir);
+                for target in [&TS, &RUST, &SWIFT, &KOTLIN] {
+                    canoa_ir::validate(&legalize(&ir, target));
+                }
+            }
+        }
+    }
+
     #[test]
     fn string_patterns_prepare_as_value_tests() {
         use canoa_ir as i;

@@ -3315,8 +3315,16 @@ impl<'a, 'b> Visitor<'a, 'b> {
                         };
                         self.require_writable(place, st.origin);
                         if let Root::Local(root) = place.root {
+                            // An `&` parameter that the function gives back is a variable there (row 7).
+                            let given_back = self.locals[root].kind == LocalKind::Param
+                                && self.locals[root].changed
+                                && matches!(
+                                    self.ir.legal_for,
+                                    Some(canoa_base::Target::Ts | canoa_base::Target::Kotlin)
+                                );
                             require(
                                 matches!(self.locals[root].kind, LocalKind::Let | LocalKind::Temp)
+                                    || given_back
                                     || matches!(place.steps.first(), Some(Step::Cell))
                                     || self.mutable_elements[root.0 as usize],
                                 "V8",

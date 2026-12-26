@@ -1,0 +1,23 @@
+// A loop that changes the elements below an optional or a payload of an `&` parameter.
+type Q = { xs: string[], v: int }
+enum E { A(xs: int[]), B }
+
+fn text(&r: Q?) { if (r != null) { for (&z of r.xs) { z += "q" } } }
+fn numbers(&r: int[]?) { if (r != null) { for (&z of r) { z += 1 } } }
+fn payload(&e: E) { if (e is .A) { for (&z of e.xs) { z *= 2 } } }
+fn both(&r: Q?, n: int): int {
+  if (r == null) { return n }
+  for (&z of r.xs) { z = `${n}${z}` }
+  return r.xs.length + n
+}
+
+export fn main() {
+  let q: Q? = { xs: ["a", "b"], v: 1 }
+  text(&q); print(q); print(both(&q, 7)); print(q)
+  let n: int[]? = [1, 2]
+  numbers(&n); print(n)
+  let e: E = .A([3, 4])
+  payload(&e); print(e)
+  let none: Q? = null
+  text(&none); print(none)
+}
