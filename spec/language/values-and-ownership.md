@@ -465,7 +465,7 @@ This section gives what the pass needs from VAL8. The run-time rules of module s
 These nodes may read and write every shared variable, top-level or local (VAL8, MOD7). This chapter calls them **wild points**:
 
 1. a call of a function value, also of a parameter of the function, also of a parameter that is only called;
-2. a call that passes a function value that is not a lambda written at the call; a wrap of TYP6 or an adapter (section 9.11, point 5) counts as the function value that it calls;
+2. a call that passes a function value that is not a lambda or the name of a declared function written at the call; a wrap of TYP6 or an adapter (section 9.11, point 5) counts as the function value that it calls;
 3. a call of an `extern fn`, and a call of a function whose fact `unknown` holds;
 4. an operation on a foreign value that can run TypeScript code: a call, `new`, a member access, indexing, an assignment to a member or an index, a conversion to a Canoa value (FFI5a, point 11);
 5. an `await`.
@@ -475,7 +475,7 @@ A hidden call (VAL8; section 7.2, point 1) is a call of a declared function at t
 A call of a declared function `g` that is not a wild point may change exactly:
 
 - the top-level `let`s in `writes(g)` (section 7.1);
-- every place that the body of a lambda written as an argument of the call changes, and the effects of that body (MOD7).
+- every place that the body of a lambda written as an argument of the call changes, and the effects of that body (MOD7), or of the declared function whose name is the argument.
 
 A call of a function never changes a local `let` of the caller that is not a cell, except through an `&` argument or through a lambda written at the call.
 
@@ -598,8 +598,8 @@ unknownLocal = any(
   true          for each call of an extern fn, and each operation on a foreign value that can
                 run TypeScript code (FFI5a, point 11),
   Kept(f, k)    for each call that passes the parameter k of f,
-  true          for each call that passes another function value that is not a lambda written
-                at the call,
+  true          for each call that passes another function value that is not a lambda or the name
+                of a declared function written at the call,
   Unknown(g)    for each call of a declared function g)
 ```
 
