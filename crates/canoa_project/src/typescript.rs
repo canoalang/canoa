@@ -70,19 +70,19 @@ pub fn typescript_version_warning(
 
 /// This is called only after executable discovery succeeds, so missing tools write nothing.
 pub fn typescript_emit(snapshot: &Snapshot) -> Built {
-    emit(snapshot, Files::All)
+    emit(snapshot, Files::All, false)
 }
 
 /// The file of `typescript_emit` for one module. `None` when the module has an error.
 pub fn typescript_emit_file(snapshot: &Snapshot, file: FileId) -> Option<OutputFile> {
-    let built = emit(snapshot, Files::One(file));
+    let built = emit(snapshot, Files::One(file), true);
     built
         .outputs
         .into_iter()
         .find(|output| built.output_sources.get(&output.path) == Some(&file))
 }
 
-fn emit(snapshot: &Snapshot, files: Files) -> Built {
+fn emit(snapshot: &Snapshot, files: Files, unused_items: bool) -> Built {
     let platform = snapshot
         .project()
         .targets
@@ -97,6 +97,7 @@ fn emit(snapshot: &Snapshot, files: Files) -> Built {
             platform,
             emit: EmitOptions {
                 check_layout: true,
+                unused_items,
                 debug: true,
                 platform,
                 ..EmitOptions::default()

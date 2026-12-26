@@ -328,9 +328,11 @@ fn the_editor_writes_one_generated_file_between_two_checks() {
         folder.unwrap()
     };
     let first = check();
-    let of_module = |(source, _): &&(Box<str>, _)| &**source == "src/api.cn";
-    let (_, output) = first.outputs.iter().find(of_module).unwrap();
-    let path = check_file(&project.0, output);
+    // One module is generated as the check generates it.
+    let snapshot = project.snapshot();
+    let file = snapshot.file("src/api.cn").unwrap();
+    let output = canoa_project::typescript_emit_file(&snapshot, file).unwrap();
+    let path = check_file(&project.0, &output);
     let text = |path: &Path| std::fs::read_to_string(path).unwrap();
     assert_eq!(text(&path), output.text);
     assert!(
@@ -339,12 +341,6 @@ fn the_editor_writes_one_generated_file_between_two_checks() {
             .contains(&(path.clone(), output.text.as_str().into()))
     );
     assert!(check().changed.is_empty());
-
-    // One module is generated as the check generates it.
-    let snapshot = project.snapshot();
-    let file = snapshot.file("src/api.cn").unwrap();
-    let alone = canoa_project::typescript_emit_file(&snapshot, file).unwrap();
-    assert_eq!(alone, *output);
 
     let mut probe = output.clone();
     probe.text.push_str("// probe\n");

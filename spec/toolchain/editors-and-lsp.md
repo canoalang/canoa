@@ -147,7 +147,7 @@ Diagnostics are pulled (TOOL7). The client asks with `textDocument/diagnostic`; 
 3. **The answer of a pull** is the full report: the diagnostics of tier 1, of the current tier-2 result and of the current stage-B result of the file, with equal values given once, sorted by the total order of `architecture.md`, section 5.5. Its `resultId` is the decimal text of a counter of the file that grows by one each time the list differs from the list of the last answer. When the client sends `previousResultId` equal to the current id and the list is equal, the answer is the report of kind `unchanged`. (CD-editors-6)
 4. **A tier-2 job** starts at point 2 of section 2.3. It takes the snapshot of one workspace and calls `canoa_ide::diagnostics(s, file, Tier::Two)` for each open file of that workspace whose owner is that root package; that function calls `build` with `Goal::Copies` (`architecture.md`, section 4.4). The job also keeps the copies of that build, which the inlay hints show (section 3.12). One tier-2 job runs at a time for all workspaces; when several workspaces wait, the first in the order in which they were made goes first. (CD-editors-7)
 5. **A current result.** A job records the edit counter of its workspace (section 2.4, rule 5) when it takes its snapshot. Its result is current while the counter keeps that value, so any change of a text of the build unit makes every result of the workspace old. An old result is kept until the next job of the same kind for that workspace ends, but it is never returned. (CD-editors-51) A job that panics outside the steps ends with no diagnostics; that empty result is current for the texts of its snapshot like any result (`architecture.md`, section 16, rule 4).
-6. **Stage B.** The server keeps one stage-B queue for all workspaces: a list of root packages, each at most once, in the order in which a save put them there (section 2.4). When no stage-B job runs, the first root package `R` of the queue leaves it, and a job starts for `R` when `R` has the target `ts` and tier 1 of its build unit has no error (`architecture.md`, sections 3.2 and 12.4, CD-architecture-32); otherwise nothing starts for `R`. One stage-B job runs at a time, as `architecture.md`, section 13.4 says; a save during the job of `R` puts `R` into the queue again, so the job runs again after it. The job runs stage B of `architecture.md`, section 3.2 on its own thread: it finds the project's `tsc` (`../language/interop.md`, section 12.1, rule 1); it runs steps 5 and 6 for the `ts` target with `--debug`, the `platform` of `canoa.json` and `EmitOptions::check_layout`, takes the runtime file of step 7, writes the folder of `../language/interop.md`, section 12.2, and writes `.canoa/tsconfig.json` of `R` when its bytes differ (`cli-and-projects.md`, section 10.1, CD-cli-40); it runs `tsc` and maps its errors with `map_tool_errors` (`architecture.md`, sections 12.7 and 14.3); it keeps the diagnostics of `ToolPlace::File` and drops those of `ToolPlace::Native`, because the client pulls diagnostics only for Canoa documents and the editor's own TypeScript tools show the errors of other files (FFI11). When the `tsc` cannot run (no `typescript` package, no platform package, no runtime), the result of the job is the one warning `typescript-not-checked` on the key `ts` of `"targets"` in the root `canoa.json` (`../language/diagnostics.md`, section 7.12), with the reason of `../language/interop.md`, section 12.2, rule 3, as in `canoa check`. An error of `tsc` that names no file, and a run of `tsc` that ends with a status other than 0 and prints no error line, give the same warning with the reasons of that rule. With the first, the job keeps the mapped errors too. (CD-editors-50)
+6. **Stage B.** The server keeps one stage-B queue for all workspaces: a list of root packages, each at most once, in the order in which a save put them there (section 2.4). A `didOpen` puts `R` there too while its engine has not started and the project has a `typescript` package with one, so that the engine answers with no save (CD-editors-78). When no stage-B job runs, the first root package `R` of the queue leaves it, and a job starts for `R` when `R` has the target `ts` and tier 1 of its build unit has no error (`architecture.md`, sections 3.2 and 12.4, CD-architecture-32); otherwise nothing starts for `R`. One stage-B job runs at a time, as `architecture.md`, section 13.4 says; a save during the job of `R` puts `R` into the queue again, so the job runs again after it. The job runs stage B of `architecture.md`, section 3.2 on its own thread: it finds the project's `tsc` (`../language/interop.md`, section 12.1, rule 1); it runs steps 5 and 6 for the `ts` target with `--debug`, the `platform` of `canoa.json` and `EmitOptions::check_layout`, takes the runtime file of step 7, writes the folder of `../language/interop.md`, section 12.2, and writes `.canoa/tsconfig.json` of `R` when its bytes differ (`cli-and-projects.md`, section 10.1, CD-cli-40); it runs `tsc` and maps its errors with `map_tool_errors` (`architecture.md`, sections 12.7 and 14.3); it keeps the diagnostics of `ToolPlace::File` and drops those of `ToolPlace::Native`, because the client pulls diagnostics only for Canoa documents and the editor's own TypeScript tools show the errors of other files (FFI11). When the `tsc` cannot run (no `typescript` package, no platform package, no runtime), the result of the job is the one warning `typescript-not-checked` on the key `ts` of `"targets"` in the root `canoa.json` (`../language/diagnostics.md`, section 7.12), with the reason of `../language/interop.md`, section 12.2, rule 3, as in `canoa check`. An error of `tsc` that names no file, and a run of `tsc` that ends with a status other than 0 and prints no error line, give the same warning with the reasons of that rule. With the first, the job keeps the mapped errors too. (CD-editors-50)
 7. **Refresh.** When a job ends and its result changed the list of a file, the server sends `workspace/diagnostic/refresh` when the client announces `workspace.diagnostics.refreshSupport`. The client then pulls again. When a tier-2 job ends, the server also sends `workspace/inlayHint/refresh` and `workspace/semanticTokens/refresh`, each when the client announces its `refreshSupport`: the hints of copies come from the job, and the types and the kinds of names of an open file can follow a change of another file. (CD-editors-61)
 8. **Project diagnostics.** The client pulls the diagnostics of a `canoa.json` only when it has opened it. When the project model of a workspace has an error, or a build of the workspace gave a CN0001 of a project step, and no `canoa.json` of that workspace is open, the server sends one `window/showMessage` of type Error with the text "`<path>`: `<message>`" of the first such error in the order of `architecture.md`, section 5.5, where `<path>` is the workspace path of the file, and sends it again only when that first error changes. A warning of a `canoa.json` (`typescript-not-checked`) gives no message. (CD-editors-8)
 
@@ -183,7 +183,7 @@ The server answers `initialize` with these capabilities and no others (CD-editor
 | `positionEncoding` | `"utf-8"` or `"utf-16"` | section 2.7 |
 | `textDocumentSync` | `{ openClose: true, change: 1, save: { includeText: false } }` (1 is Full) | section 2.4 |
 | `diagnosticProvider` | `{ identifier: "canoa", interFileDependencies: true, workspaceDiagnostics: true }` | sections 2.6 and 3.2 |
-| `completionProvider` | `{ triggerCharacters: [".", "\""], resolveProvider: true }` | section 3.3 |
+| `completionProvider` | `{ triggerCharacters: [".", "\"", ":", "/"], resolveProvider: true }` | section 3.3 |
 | `hoverProvider` | `true` | section 3.4 |
 | `definitionProvider` | `true` | section 3.5 |
 | `typeDefinitionProvider` | `true` | section 3.14 |
@@ -237,15 +237,15 @@ Each feature is a function of `canoa_ide` on one snapshot (`architecture.md`, se
 
 ### 3.3 Completion
 
-`textDocument/completion` calls `canoa_ide::completions(s, file, o)`. `isIncomplete` is true when names that need an import are left out (below), and false otherwise. When `o` is a foreign position, the request goes to the engine (section 4.6).
+`textDocument/completion` calls `canoa_ide::completions(s, file, o)`. `isIncomplete` is true when names that need an import are left out (below), and false otherwise. When `o` is a foreign position, the request goes to the engine (section 4.6). The names of the packages of the targets are in section 3.18.
 
 **The context.** The function finds the context of `o` from the tree, with the first row of this table that applies, where rows 10 and 11 come before rows 7 to 9 (CD-editors-14):
 
 | # | Where `o` stands | Context | What it offers |
 | --- | --- | --- | --- |
-| 1 | inside a comment, a number, a `char` literal, the text of a template, the content of a raw text or of an attribute text; inside a string literal that rows 2 and 6 do not take | none | nothing; the content of a raw `ts` text goes to the engine at M7 (section 4.6) |
-| 2 | inside the `STRING_LIT` of an `ImportDecl` or an `ExportFromDecl` | module path | every module of the build unit, except the file itself, as the specifier that MOD1 writes from this file: `./days` for a module of the same package (relative to the folder of the file, with `../` where needed), `shared/todo` for a module of a dependency; then the `std` modules (`std:json`, ...). The item replaces the text between the quotes. |
-| 3 | inside the braces of an import clause | import names | the exported names of the import target that the braces do not list yet. For a foreign module, nothing in 0.1. |
+| 1 | inside a comment, a number, a `char` literal, the text of a template, the content of a raw text or of an attribute text; inside a string literal that rows 2 and 6 do not take | none | nothing; the content of a raw text has the names of section 3.18 |
+| 2 | inside the `STRING_LIT` of an `ImportDecl` or an `ExportFromDecl` | module path | every module of the build unit, except the file itself, as the specifier that MOD1 writes from this file: `./days` for a module of the same package (relative to the folder of the file, with `../` where needed), `shared/todo` for a module of a dependency; then the `std` modules (`std:json`, ...), and the prefix of each target of the project (`ts:`). After a prefix, the modules of that target alone (section 3.18). The item replaces the text between the quotes. |
+| 3 | inside the braces of an import clause | import names | the exported names of the import target that the braces do not list yet. For a foreign module, its names (section 3.18). |
 | 4 | the left token is `.` or `?.`, and its parent is a `MemberExpr` | member | the members of the receiver (below) |
 | 5 | the left token is `.`, and its parent is a `VariantExpr` or a `VariantPattern` (the leading dot) | variant | the variants of the expected enum (below) |
 | 6 | inside a `STRING_LIT` whose expected type is a raw-value enum | raw value | each variant of that enum that has a raw value (below) |
@@ -487,7 +487,7 @@ The hints have no setting in Canoa: the editor turns them on and off.
 
 ### 3.13 Features after 0.1 [next]
 
-Pushed diagnostics for clients without pull (section 2.6), and completion of the names of a foreign module in import braces (section 3.3, row 3).
+Pushed diagnostics for clients without pull (section 2.6).
 
 ### 3.14 Go to type definition
 
@@ -508,6 +508,34 @@ Both read the tree only, so they work in a file with an error and in a loose fil
 ### 3.17 Files that move
 
 `workspace/willRenameFiles` answers a `WorkspaceEdit` that keeps every import: the relative imports and re-exports of a file that moves, and each import that names it, in every root package that holds one of the two files, also through the name of a package. A folder moves all files below it. A specifier that was written with its extension keeps it, and a specifier whose meaning does not change is not touched. An import of a native file by its relative path (`ts:./x`, `../language/interop.md`, section 5.1) follows both the module and the native file. A module that moves into another package gets no edits, because its package has to declare the dependency. The edits use the old URIs, because the client applies them before the move. (CD-editors-72)
+
+### 3.18 The names of other languages
+
+Canoa does not read the types of another language (FFI4), so `canoa_ide` only says which names a place takes: `Completions::foreign` holds the target, the range that a name replaces, and one of the questions of this table. `canoa_host::Packages` answers from the files on the disk, and the engine of section 4 answers for `ts`. (CD-editors-76)
+
+| Where `o` stands | The names |
+| --- | --- |
+| in a specifier, after `ts:`, `rust:`, `swift:` or `kotlin:` | the modules of the target; an item replaces the text after the prefix |
+| in the braces of an import from such a module | the names that the module exports and the braces do not list |
+| after `as` | the imported `ts:` names, before the types of Canoa; after `m.`, with `import * as m`, the types of `m` |
+| after the `.` of a name of `import * as` | the values of the module |
+| in a raw text, at a word with no `.` or `::` before it | the names that the text declares before `o` with `let`, `const`, `var` or `val`; the parameters of the function; the imports of the target; the names that every file of the target has, and for Swift those of each imported module |
+| in a raw text of `ts`, at a key of an object literal | the fields of its type: the engine answers at the real place, as in section 4.4 |
+| in a raw text, after `Type::`, `Type.`, or `module::` | the members of the type itself (`HashMap::new`), or the names of the module |
+| in a raw text, after a parameter and a `.` | the members of a value of its type: the type that the entry of its `extern type` names; and for a `string` or an array the type of the target, except for `kotlin` |
+
+**The sources.** No tool of the target runs, and nothing is downloaded: a package that is not on the disk has no names.
+
+| Target | Modules | Names and members |
+| --- | --- | --- |
+| `ts` | the dependencies of `package.json` with the paths of their `exports`; the `node:` modules of `@types/node`; the files next to the module, one folder at a time; `ts:global` | the engine. The global types come from the `lib` files of the package `typescript`, because the engine gives only the global values; those of the DOM only when a `tsconfig.json` has them |
+| `rust` | `std`, `core`, `alloc`, `crate`, and the dependencies of `Cargo.toml` in the versions of `Cargo.lock` | the public items in the sources of Cargo and of the Rust toolchain. With no component `rust-src`, those of `std` come from the HTML documentation of the toolchain |
+| `swift` | the modules of the toolchain, of the folder `Sources`, and of the packages in `.build/checkouts` | the `.swiftinterface` files and the sources; for a module of the toolchain with neither, the type names of its library, with no members |
+| `kotlin` | the packages of the JDK or of `android.jar`, of the Kotlin library, and of the dependencies in the Gradle cache | the class files, with the visibility and the names of their `kotlin.Metadata` |
+
+What a source file, an interface file or the list of an archive gave is kept until the time of change of the file differs. The list of the archives of a Kotlin project and the names that every file has come from many files, so they are read again after 10 seconds at most. The readers are scanners, not compilers: a declaration that a macro makes (except one of `name!()` with `macro_rules! name { () => { … } }`, the form of the crate `serde`), the type of a local of the raw text, and the type of a call are not known, and such a place has no names. The readers have limits, so that no package can stop the server: 200 brackets inside each other in a source, 50 in an annotation, and 24 re-exports of re-exports. In a comment and in a string of a raw text there are none.
+
+**The requests.** `:` and `/` ask for a list in a specifier, and `:` also after `::` in a raw text; for these two characters every other place answers the empty list. The items of this section have no `data`, their `detail` is the head of the declaration, and they stand after the names of the Canoa file. (CD-editors-77)
 
 ## 4. The TypeScript engine [0.1, step M7]
 
@@ -628,17 +656,19 @@ pub fn from_utf16(text: &str, units: u32) -> u32 {
 
 ### 4.4 The files that the engine sees
 
-The engine reads only the check folder of its root package (`../language/interop.md`, section 6.12, rule 1). A stage-B job writes the whole folder: the generated file of each module, the runtime file, the copies of the hand-written TypeScript files and `tsconfig.json` (`../language/interop.md`, section 12.2). The server keeps, for each generated file of the folder, the `OutputFile` that it last wrote there (its text and its span map, `architecture.md`, section 14.1) and the Canoa text that it was made from, and the `WritePlan` that it applied last to the folder. When a stage-B job of `R` ends and the engine of `R` runs, the server calls `Engine::changed` with the files that the job wrote.
+The engine reads only the check folder of its root package (`../language/interop.md`, section 6.12, rule 1). A stage-B job writes the whole folder: the generated file of each module, the runtime file, the copies of the hand-written TypeScript files and `tsconfig.json` (`../language/interop.md`, section 12.2). The server keeps, for each file that it wrote there itself since the last job, the `OutputFile` (its text and its span map, `architecture.md`, section 14.1) and the Canoa text that it was made from, and the `WritePlan` that it applied last to the folder. When a stage-B job of `R` ends and the engine of `R` runs, the server calls `Engine::changed` with the files that the job wrote.
 
 Before a question about a file `F` of the root package `R`, the server makes the folder hold the generated file of the current text of `F` (CD-editors-28):
 
 1. When a stage-B job of `R` runs, the server asks nothing; the request gets the answer of Canoa.
 2. When the generated file of `F` was made from the current text of `F`, go to step 5.
-3. When tier 1 of `F` has an error, the server asks nothing: a file with an error has no output (`architecture.md`, section 12.4, CD-architecture-32). The request gets the answer of Canoa.
-4. Build `F` with `Files::One(F)` and the goal and options of stage B (section 2.6, rule 6: `Goal::Emit` for the target `ts`, `--debug`, the `platform` of `canoa.json`, `EmitOptions::check_layout`). Write the `OutputFile` of `F` to its path in the check folder with `canoa_host::apply` (`architecture.md`, section 13.1, rule 4) and a `WritePlan` that the server makes itself: `write` holds that one file, `remove` is empty, `fresh` is empty, `tool_folder` is true, and `manifest` is the manifest of the last plan applied to the folder with the new hash of that file. `plan_writes` is not used here: with one output it would remove every other generated file of the folder. Then call `Engine::changed` with the file.
+3. When tier 1 of `F` has an error, the file has no output (`architecture.md`, section 12.4, CD-architecture-32). The server then writes the body `{trap("")}` in place of the body of each function that has an error and does not hold `o`, with spaces up to the old length, so no offset changes. When an error is left, it asks nothing, and the request gets the answer of Canoa. (CD-editors-79)
+4. Build `F` with `Files::One(F)` and the goal and options of stage B (section 2.6, rule 6: `Goal::Emit` for the target `ts`, `--debug`, the `platform` of `canoa.json`, `EmitOptions::check_layout`), and with `EmitOptions::unused_items`, because the user asks about a private function before anything calls it. Write the `OutputFile` of `F` to its path in the check folder with `canoa_host::apply` (`architecture.md`, section 13.1, rule 4) and a `WritePlan` that the server makes itself: `write` holds that one file, `remove` is empty, `fresh` is empty, `tool_folder` is true, and `manifest` is the manifest of the last plan applied to the folder with the new hash of that file. `plan_writes` is not used here: with one output it would remove every other generated file of the folder. Then call `Engine::changed` with the file.
 5. Map the position (section 4.5) and call `Engine::ask`.
 
-**The probe.** A completion right after `.` or `?.` has no member name yet, so the text has a syntax error, and step 3 would stop it. For such a completion the server uses the text of `F` with the **probe word** `x` inserted at `o`: it makes a copy with `Workspace::fork`, as in section 3.9, rule 2, calls `set_text` on the copy with that text, and does steps 3 to 5 on the copy. A Canoa member access on a foreign value is not checked by Canoa (`../language/interop.md`, section 6.7), so the probe gives no error of its own in the place of a value. As a statement of its own, `document.x` drops a value (CN2614); when the probe `x` gives an error, the server uses the probe `x()`. The position sent to the engine is the start of the probe word in the generated file. The generated file then holds the probe; it is written again before the next question about `F` (step 2 sees that it was not made from the current text) and by the next stage-B job. (CD-editors-28)
+**The probe.** A completion right after `.` or `?.` has no member name yet, so the text has a syntax error, and step 3 would stop it. For such a completion the server uses the text of `F` with the **probe word** `x` inserted at `o`: it makes a copy with `Workspace::fork`, as in section 3.9, rule 2, calls `set_text` on the copy with that text, and does steps 3 to 5 on the copy. A Canoa member access on a foreign value is not checked by Canoa (`../language/interop.md`, section 6.7), so the probe gives no error of its own in the place of a value. As a statement of its own, `document.x` drops a value (CN2614); when the probe `x` gives an error, the server uses the probe `x()`. A foreign value also fits no typed place before its `as`: in `print(node.)` both probes give an error. Then the member stands alone, as a call: the rest of its statement becomes spaces, so the offsets before `o` stay. (CD-editors-79) The position sent to the engine is the start of the probe word in the generated file. The generated file then holds the probe; it is written again before the next question about `F` (step 2 sees that it was not made from the current text) and by the next stage-B job. (CD-editors-28)
+
+**A question about names.** For the names of section 3.18 no text of `F` can hold the question, so the server writes one of these texts to the path of the generated file of `F`, where a relative specifier has its meaning, and asks at the mark `|`. Another module can import that file, so the server keeps the text that was there and writes it back before a question about another file. The texts, with the mark: `import { | } from "zod";` for the names of a module; `import type * as names from "zod"; export type T = names.|;` for its types; `globalThis.|;` for `ts:global` and for a word in a raw text, because 7.0 gives no global names at a bare word (measured on 7.0.2). Keywords, `default`, and names that are not names of Canoa are left out. The names join those that section 3.18 finds on the disk, which are the answer when the engine cannot answer. (CD-editors-78)
 
 Measured with `tsc` 7.0.2: after `document.x` was written into a generated file and `updateSnapshot` took the change, `getCompletionsAtPosition` at the start of `x` gave 271 entries, among them `createElement`, `body` and `title` (measured for this chapter).
 
@@ -662,14 +692,14 @@ An offset `o` of a file `F` is a **foreign place** for a request when one row of
 | Request | `o` is a foreign place when | Question |
 | --- | --- | --- |
 | `textDocument/hover` | `o` is in the content of a raw text with the tag `ts`; or the target of `resolve(F, o)` is a foreign value; or the innermost expression whose span holds `o` has the type `{foreign}`; and a word stands at `o` (section 3.1) | `Ask::Hover` at `o` |
-| `textDocument/completion` | `o` is in the content of a raw text with the tag `ts`; or the context is a member (section 3.3, row 4) and the receiver has the type `{foreign}` | `Ask::Completion` at `o`, with the probe of section 4.4 when the member name is empty |
+| `textDocument/completion` | `o` is in the content of a raw text with the tag `ts`; or the context is a member (section 3.3, row 4) and the receiver has the type `{foreign}` or is a name of `import * as` from a `ts:` module; or section 3.18 asks for names of `ts` | `Ask::Completion` at `o`, with the probe of section 4.4 when the member name is empty, or with a text of its own for names |
 | `textDocument/signatureHelp` | `o` is in the content of a raw text with the tag `ts`; or the callee of the call of section 3.6, step 1 has the type `{foreign}` | `Ask::Signature` at the last character of the callee |
 
 **A call in raw text.** Canoa does not parse the content of a raw text, so for signature help there the call is found from the characters: walk back from `o` inside the content, counting `)`, `]` and `}` against `(`, `[` and `{`, to the first `(` that is open at `o`. The argument index is the number of `,` at depth 0 between that `(` and `o`, and the argument count is that index plus 1. The callee ends at the last character before the `(` that is not white space. With no such `(` in the content, the answer is `null`. Strings and comments of the content are not skipped. (CD-editors-29)
 
 A raw text with the tag `ts` stands in the body of an inline `extern fn`, in an `extern type`, or at the top level of a module (FFI2, FFI3). Its content is printed byte for byte with a `Raw` entry (`architecture.md`, section 14.1), so every offset of it maps. A raw text inside a branch of `#if` that the configuration of stage B does not take is not in the generated file and does not map (section 4.5, step 2).
 
-Every other request, and every request at a foreign place that is not a foreign position, is answered by Canoa (section 3). The engine never answers a request on a position that is not foreign. Raw text of the targets `rust`, `swift` and `kotlin` has no suggestions in 0.1 (TOOL8).
+Every other request, and every request at a foreign place that is not a foreign position, is answered by Canoa (section 3). The engine never answers a request on a position that is not foreign. Raw text of the targets `rust`, `swift` and `kotlin` has the completion of section 3.18, and no hover and no signature help in 0.1 (TOOL8).
 
 ### 4.7 The calls and the answers
 
@@ -740,6 +770,7 @@ The scenes of 0.1, one test each at least. The scenes of the rows tiers, complet
 | root packages | the template `workspace` of PRJ3: a file of `shared/` answered from the workspace of `shared`, and its change seen in a file of `web/`; a dependency added to `canoa.json` and then removed (discovery again); a loose file with no owner and one outside the source folder (syntax errors, formatting, one `showMessage`) |
 | positions | a text with `é`, an emoji and a CJK character, with UTF-16 and with UTF-8 |
 | completion | each row of section 3.3; the expected type in an argument, a field, a `return`, an operand, a condition, a choice, an arm, a lambda and a generic call; the order by the expected type; resolve with the same and with a newer version |
+| names of other languages | each row of section 3.18 for each target; small packages of each kind in a folder of the test, with no toolchain: a crate with re-exports and a cycle of them, a Swift package, class files in a `.jar`, an `.aar` and a `ct.sym`, `package.json` with `exports`; damaged archives; a file that changes |
 | hover | a local, a parameter, a function of an `impl`, a field, a variant, a module alias, a type parameter; a `public` declaration with the native lines of two targets; the same with an error in another file; a non-`public` `extern fn` |
 | definition | a local, an imported name, a module, a field through a shorthand field, a prelude name (`null`) |
 | signature help | the active parameter at each comma; a `...` parameter; a call with no `)` |
@@ -747,7 +778,7 @@ The scenes of 0.1, one test each at least. The scenes of the rows tiers, complet
 | symbols | every row of section 3.7, items in `#if` |
 | formatting | a text that changes, a text that does not, a text with a syntax error (`null`) |
 | code actions | the fix of a row of SYN14 (safe, preferred); a fix that is not safe; `source.fixAll.canoa` over three rounds; the filters `["source.fixAll.canoa"]` (the request of `codeActionsOnSave`), `["source"]` and `["quickfix"]` |
-| stage B | a save puts its root packages into the queue; a save during a job runs the job again; a project with no `typescript` package gives `typescript-not-checked` on `canoa.json` |
+| stage B | the first open file and each save put their root packages into the queue; a save during a job runs the job again; a project with no `typescript` package gives `typescript-not-checked` on `canoa.json` |
 | errors | a panic in a handler gives -32603 and the next request is answered; the message of -32603 is the message of `architecture.md`, section 16, rule 4; a panic in step 2 gives CN0001 in the pull of the root `canoa.json`, and the message of section 2.6, rule 8 when that file is not open; a panic outside the steps in a tier-2 job gives an empty tier-2 result, and the next idle wait starts no job for the same text; a panic while the server applies `didChange` ends `serve` with exit code 3 |
 
 A scene is a few lines of Rust:
@@ -769,7 +800,7 @@ fn completion_offers_variants_after_a_leading_dot() {
 ### 5.2 Sessions over stdio
 
 1. **The gate of M4** (ROAD): a script starts the built binary `canoa lsp`, opens a project with a `.cn` file and a `.canoa` file, and gets diagnostics, completion, hover, definition and formatting in each. The time of the gate, from an edit of one function body in a file of 2,000 lines to its diagnostics, is the row "an edit to the diagnostics" of the compiler benchmark of `testing.md`, section 12.6, on the machine of section 12.4 there: 50 ms, the one number of TEST4 (TOOL7). The script does not measure time, because a CI runner is not that machine. (CD-editors-55)
-2. **The gate of M7** (ROAD): a script opens the example web project with its `node_modules`, saves a file so that stage B writes the check folder, and gets a completion after `document.` and a hover on a member of an npm type, at Canoa positions. It runs two times: with the oldest supported `typescript` from 7.0 and with the newest (TOOL9). It is not a gate of 0.1 (section 4.1).
+2. **The gate of M7** (ROAD): a script opens the example web project with its `node_modules`, opens a file, so that stage B writes the check folder, and gets a completion after `document.` and a hover on a member of an npm type, at Canoa positions. It runs two times: with the oldest supported `typescript` from 7.0 and with the newest (TOOL9). It is not a gate of 0.1 (section 4.1).
 3. Both scripts are Rust tests in `crates/canoa_lsp/tests/stdio.rs` that start the binary with `canoa_host`; CI runs them on Linux x64 (TEST6).
 
 ## 6. The VS Code extension
@@ -857,6 +888,7 @@ The extension is a thin client: the TextMate grammar `source.canoa`, snippets, t
       "[canoa]": {
         "editor.tabSize": 2,
         "editor.insertSpaces": true,
+        "editor.quickSuggestions": { "other": "on", "comments": "off", "strings": "on" },
         "editor.codeActionsOnSave": { "source.fixAll.canoa": "explicit" }
       }
     },
@@ -891,7 +923,8 @@ Rules (evidence `canoa-specs/survey/research-editors.md`, sections 2 and 3):
 3. **Activation.** `activationEvents` is empty: VS Code activates an extension for the languages it contributes. The extension does not activate on a folder that holds only `canoa.json`.
 4. **The floor** `^1.91.0` is the floor of `vscode-languageclient` 12.0.0, and `@types/vscode` is pinned to it, because `vsce` refuses a newer one.
 5. **No setting for the binary.** The extension has no setting `canoa.server.path`: the binary comes from the rule of PRJ5 only (TOOL8), and `CANOA_BINARY` serves the case of a binary outside the project. (CD-editors-31)
-6. **No format on save by default.** The format is canonical, but a save that reformats code that a person did not touch is a choice of the person. `editor.formatOnSave` stays at its default. `source.fixAll.canoa` on an explicit save is the default (`../language/typescript-forms.md`, CD-tsforms-9). (CD-editors-32)
+6. **Suggestions in strings.** `editor.quickSuggestions` is on in strings, because a module specifier is one; in every other string the server has nothing to offer.
+7. **No format on save by default.** The format is canonical, but a save that reformats code that a person did not touch is a choice of the person. `editor.formatOnSave` stays at its default. `source.fixAll.canoa` on an explicit save is the default (`../language/typescript-forms.md`, CD-tsforms-9). (CD-editors-32)
 7. **Semantic tokens and inlay hints need no entry.** The legend of section 3.11 holds standard names only, which VS Code maps to TextMate scopes itself, so there is no `semanticTokenScopes`. The client library asks for both, and the settings `editor.semanticHighlighting.enabled` and `editor.inlayHints.enabled` turn them off.
 
 ### 6.3 The client and the binary
@@ -903,7 +936,7 @@ Rules (evidence `canoa-specs/survey/research-editors.md`, sections 2 and 3):
    - `ServerOptions`: `{ command: <path>, args: ["lsp"] }`, with no `transport`, so the client speaks on stdio and adds no argument;
    - `LanguageClientOptions`: `documentSelector` `[{ scheme: "file", language: "canoa" }, { scheme: "untitled", language: "canoa" }, { scheme: "file", pattern: "**/canoa.json" }]`, `outputChannel` the channel of point 1, and `diagnosticPullOptions` `{ onChange: true, onSave: true }`;
    - the client id `canoa` and the name "Canoa", so the setting `canoa.trace.server` of `vscode-languageclient` works without a declaration.
-3. **`canoa.restartServer`** stops the client when it runs, then calls `start()`, so a new `npm install` is seen.
+3. **`canoa.restartServer`** stops the client when it runs, then calls `start()`, so a new `npm install` is seen. A change of the setting `canoa.server.path` does the same.
 4. **`deactivate()`** stops the client and returns its promise.
 
 `src/binary.ts`, `findCanoa()`, is the rule of PRJ5, which editors use too (PRJ5, TOOL8), as `cli-and-projects.md`, section 9 writes it out. It runs in the extension host, which has Node and `fs`:
@@ -1547,7 +1580,6 @@ The same job runs `tree-sitter test` (section 8.4) and the grammar tests of VS C
 | The TypeScript engine (section 4), not a gate of 0.1 | [0.1] | M7 |
 | The TypeScript engine when lab L4 fails or M7 is not done at the release (section 4.1, rule 3) | [next] | |
 | Pushed diagnostics for clients without pull (section 2.6) | [next] | |
-| Completion of the names of a foreign module in import braces (section 3.3, row 3) | [next] | |
 | Bindings of the tree-sitter grammar for other programs, and a WebAssembly build of it for the site (section 8.1) | [later] | |
 
 ## 12. Chapter decisions and problems
@@ -1631,6 +1663,10 @@ The same job runs `tree-sitter test` (section 8.4) and the grammar tests of VS C
 | CD-editors-73 | The VS Code extension has commands, tasks, a code lens on `main`, a Test Explorer that reads `canoa test --message-format json`, and a status item; a `canoa.json` in the workspace activates it. | 6.11 |
 | CD-editors-74 | The tasks of Zed run in `$ZED_DIRNAME` through `sh`, with the compiler of the project before the one on `PATH`, and a test button runs one test; `.zed/tasks.json` with the same tag replaces them. | 7.5 |
 | CD-editors-75 | A structural grammar ships before the full one and uses its names where it has the same node. | 8 |
+| CD-editors-76 | Completion gives the modules, the names and the members of other languages: `canoa_ide` names the question, and `canoa_host` answers from the packages on the disk, with no tool of the target. | 3.18 |
+| CD-editors-77 | `:` and `/` are trigger characters too, and answer the empty list outside a specifier and a raw text. | 3.18 |
+| CD-editors-78 | The engine starts when a file opens, and answers a question about names on a text of its own at the path of the generated file. | 2.6, 4.4 |
+| CD-editors-79 | For a question to the engine, functions with an error elsewhere get an empty body, a member that fits no place stands alone, and private functions that nothing uses are printed. | 4.4 |
 
 ### 12.2 Problems in the decisions and the foundation chapters
 

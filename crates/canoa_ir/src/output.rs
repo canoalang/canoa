@@ -59,6 +59,9 @@ pub struct EmitOptions {
     /// TypeScript in the check folder of stage B: the paths and the relative imports follow its layout
     /// (`language/interop.md`, section 12.2, rules 1 and 5).
     pub check_layout: bool,
+    /// Prints also the private items that nothing uses: the editor asks about the function that the user writes, before
+    /// anything calls it (`toolchain/editors-and-lsp.md`, section 4.4).
+    pub unused_items: bool,
     /// The build mode. Only the Kotlin printer reads it, for the debug check of FFI10 (TOOL2).
     pub debug: bool,
     /// Platform of TypeScript/Kotlin output; None on Rust and Swift.

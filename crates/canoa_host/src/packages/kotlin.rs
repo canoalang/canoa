@@ -1,0 +1,630 @@
+//! The packages of Kotlin on the JVM and on Android: the classes of the JDK or of the Android SDK, and those of the
+//! dependencies that Gradle keeps in its cache.
+use super::java::{Archive, Class, Member, PUBLIC, STATIC};
+use super::*;
+
+/// The types that the compiler knows and that no class file holds.
+const BUILT_IN: [(&str, &str); 3] = [
+    (
+        "kotlin",
+        "Any Array Boolean BooleanArray Byte ByteArray Char CharArray CharSequence Comparable Double DoubleArray Enum Float FloatArray Function Int IntArray Long LongArray Nothing Number Short ShortArray String Throwable",
+    ),
+    (
+        "kotlin.collections",
+        "Collection Iterable Iterator List ListIterator Map MutableCollection MutableIterable MutableIterator MutableList MutableListIterator MutableMap MutableSet Set",
+    ),
+    ("kotlin.annotation", "Annotation"),
+];
+
+pub(super) struct Classes {
+    pub archives: Vec<Arc<Archive>>,
+}
+
+impl Classes {
+    pub fn new(root: &Path, files: &mut Files<Archive>, paths: &mut Recent<PathBuf>) -> Self {
+        let paths = paths.get(root, || {
+            let paths = platform(root).into_iter().chain(dependencies(root));
+            paths.collect()
+        });
+        Classes {
+            archives: paths
+                .into_iter()
+                .filter_map(|path| files.get(&path, Archive::open))
+                .collect(),
+        }
+    }
+
+    pub fn packages(&self) -> Vec<NativeName> {
+        let mut found =
+            std::collections::BTreeSet::from(["kotlin", "kotlin.collections"].map(String::from));
+        for archive in &self.archives {
+            let mut last = "";
+            for (class, _) in &archive.classes {
+                let Some((package, _)) = class.rsplit_once('/') else {
+                    continue;
+                };
+                let inside = ["com/sun/", "sun/", "jdk/", "netscape/"];
+                if package != last
+                    && !package.starts_with('_')
+                    && !inside.iter().any(|start| package.starts_with(start))
+                {
+                    found.insert(package.replace('/', "."));
+                }
+                last = package;
+            }
+        }
+        let names = found.into_iter();
+        names
+            .map(|name| NativeName::new(name, NativeKind::Module))
+            .collect()
+    }
+
+    pub fn names(&self, package: &str) -> Vec<NativeName> {
+        let folder = format!("{}/", package.replace('.', "/"));
+        let mut found = Vec::new();
+        for (_, names) in BUILT_IN.iter().filter(|(name, _)| *name == package) {
+            found.extend(
+                names
+                    .split(' ')
+                    .map(|name| NativeName::new(name, NativeKind::Type)),
+            );
+        }
+        for archive in &self.archives {
+            let start = archive
+                .classes
+                .partition_point(|(name, _)| **name < *folder);
+            let rest = &archive.classes[start..];
+            let end = rest.partition_point(|(name, _)| name.starts_with(&folder));
+            let own: Vec<_> = rest[..end]
+                .iter()
+                .filter(|(name, _)| !name[folder.len()..].contains(['/', '$']))
+                .cloned()
+                .collect();
+            for class in archive.read(&own) {
+                // A jar can hold a class in another folder than its name says.
+                let Some(name) = class.name.strip_prefix(&folder) else {
+                    continue;
+                };
+                if class.flags & PUBLIC == 0 {
+                    continue;
+                }
+                // The functions of a file `Builders.kt` are static methods of `BuildersKt`.
+                if name.ends_with("Kt") && class.kotlin.is_some() {
+                    let mut declared = class.declared.clone();
+                    for part in class.declared.iter().filter(|name| name.contains("__")) {
+                        declared
+                            .extend(self.class(part).into_iter().flat_map(|part| part.declared));
+                    }
+                    self.above(&class, &mut |class| {
+                        let methods = class.methods.iter();
+                        let own = methods
+                            .filter(|method| method.flags & (PUBLIC | STATIC) == PUBLIC | STATIC);
+                        found.extend(properties(own, &declared));
+                    });
+                } else if class.kotlin != Some(false) {
+                    found.push(NativeName {
+                        name: name.into(),
+                        kind: NativeKind::Type,
+                        detail: Some(class.name.replace('/', ".")),
+                    });
+                }
+            }
+        }
+        found
+    }
+
+    fn class(&self, name: &str) -> Option<Class> {
+        self.archives.iter().find_map(|archive| archive.class(name))
+    }
+
+    /// Calls `each` with the class and with those that it extends.
+    fn above(&self, class: &Class, each: &mut dyn FnMut(&Class)) {
+        each(class);
+        let mut names = class.above.clone();
+        let mut at = 0;
+        while let Some(name) = names.get(at).cloned() {
+            at += 1;
+            if name == "java/lang/Object" {
+                continue;
+            }
+            if let Some(class) = self.class(&name) {
+                each(&class);
+                for name in class.above {
+                    if !names.contains(&name) {
+                        names.push(name);
+                    }
+                }
+            }
+        }
+    }
+
+    pub fn members(&self, package: &str, name: &str, access: Access) -> Vec<NativeName> {
+        let own = format!("{package}.{name}").replace('.', "/");
+        let mut found = Vec::new();
+        if access == Access::Type {
+            // The classes inside, and the functions of the companion object.
+            let inside = format!("{own}$");
+            for archive in &self.archives {
+                let start = archive
+                    .classes
+                    .partition_point(|(name, _)| **name < *inside);
+                let rest = archive.classes[start..].iter();
+                let names = rest.map_while(|(name, _)| name.strip_prefix(&inside));
+                let names = names.filter(|name| {
+                    !name.contains('$') && name.starts_with(|c: char| c.is_ascii_uppercase())
+                });
+                found.extend(names.map(|name| NativeName::new(name, NativeKind::Type)));
+            }
+            if let Some(class) = self.class(&format!("{own}$Companion")) {
+                found.extend(properties(&class.methods, &class.declared));
+            }
+        }
+        let Some(class) = self.class(&own) else {
+            return found;
+        };
+        let object = class.fields.iter().any(|field| field.name == "INSTANCE");
+        self.above(&class, &mut |class| {
+            let wanted = |member: &&Member| {
+                let is_static = member.flags & STATIC != 0;
+                member.flags & PUBLIC != 0
+                    && member.name != "INSTANCE"
+                    && (is_static == (access == Access::Type) || object)
+            };
+            let fields = class.fields.iter().filter(wanted);
+            found.extend(fields.map(|field| NativeName {
+                name: field.name.clone(),
+                kind: if access == Access::Type {
+                    NativeKind::Value
+                } else {
+                    NativeKind::Field
+                },
+                detail: Some(format!(
+                    "{}: {}",
+                    field.name,
+                    one_type(&mut field.descriptor.chars())
+                )),
+            }));
+            let methods = class.methods.iter().filter(wanted);
+            found.extend(properties(methods, &class.declared));
+        });
+        found
+    }
+}
+
+/// The methods as Kotlin names them: `getName()` is the property `name`, and `isFile()` the property `isFile`.
+/// `declared`: the names that a class of Kotlin declares, where `getMain()` can be the property `Main`.
+fn properties<'a>(
+    methods: impl IntoIterator<Item = &'a Member>,
+    declared: &[String],
+) -> Vec<NativeName> {
+    let methods = methods
+        .into_iter()
+        .filter(|method| method.flags & PUBLIC != 0);
+    let named = methods.map(|method| {
+        let of = |prefix| {
+            let rest = method.name.strip_prefix(prefix)?;
+            rest.starts_with(|c: char| c.is_ascii_uppercase())
+                .then_some(rest)
+        };
+        let known = |name: &str| declared.iter().any(|other| other == name);
+        let name = if method.descriptor == "()Z" && of("is").is_some() {
+            Some(method.name.clone())
+        } else if let Some(rest) = of("get").filter(|_| {
+            // `val CoroutineContext.job` is a static `getJob(CoroutineContext)`.
+            let extension = method.flags & STATIC != 0 && !declared.is_empty();
+            method.descriptor.starts_with("()") || extension
+        }) {
+            // `getURL` is `url`, and `getURLPath` is `urlPath`.
+            let upper = rest.chars().take_while(char::is_ascii_uppercase).count();
+            let whole = upper == rest.len() || upper == 1;
+            let lower = if whole { upper } else { upper - 1 };
+            let name = format!("{}{}", rest[..lower].to_ascii_lowercase(), &rest[lower..]);
+            match declared {
+                [] => Some(name),
+                _ if known(rest) => Some(rest.to_string()),
+                _ => Some(name).filter(|name| known(name)),
+            }
+        } else {
+            None
+        };
+        let Some(name) = name else {
+            return function(method);
+        };
+        let result = method.descriptor.rfind(')').map_or(0, |at| at + 1);
+        let ty = one_type(&mut method.descriptor[result..].chars());
+        NativeName {
+            detail: Some(format!("val {name}: {ty}")),
+            name,
+            kind: NativeKind::Field,
+        }
+    });
+    named.collect()
+}
+
+fn function(method: &Member) -> NativeName {
+    let mut rest = method
+        .descriptor
+        .strip_prefix('(')
+        .unwrap_or_default()
+        .chars();
+    let mut params = Vec::new();
+    while !rest.as_str().is_empty() && !rest.as_str().starts_with(')') {
+        params.push(one_type(&mut rest));
+    }
+    rest.next();
+    let result = one_type(&mut rest);
+    // The last parameter of a `suspend` function continues its caller, and its type hides the result.
+    let suspend = params.pop_if(|last| last == "Continuation").is_some();
+    if suspend {
+        return NativeName {
+            name: method.name.clone(),
+            kind: NativeKind::Function,
+            detail: Some(format!(
+                "suspend fun {}({})",
+                method.name,
+                params.join(", ")
+            )),
+        };
+    }
+    let result = if result == "Unit" {
+        String::new()
+    } else {
+        format!(": {result}")
+    };
+    NativeName {
+        name: method.name.clone(),
+        kind: NativeKind::Function,
+        detail: Some(format!(
+            "fun {}({}){result}",
+            method.name,
+            params.join(", ")
+        )),
+    }
+}
+
+/// The Kotlin name of the first type of a descriptor.
+fn one_type(rest: &mut std::str::Chars) -> String {
+    let name = match rest.next() {
+        Some('B') => "Byte",
+        Some('C') => "Char",
+        Some('D') => "Double",
+        Some('F') => "Float",
+        Some('I') => "Int",
+        Some('J') => "Long",
+        Some('S') => "Short",
+        Some('Z') => "Boolean",
+        Some('V') => "Unit",
+        Some('[') => {
+            let arrays = 1 + rest.as_str().chars().take_while(|c| *c == '[').count();
+            // The class file allows 255 dimensions.
+            if arrays > 255 {
+                *rest = "".chars();
+                return "Any".into();
+            }
+            *rest = rest.as_str()[arrays - 1..].chars();
+            let primitive = !rest.as_str().starts_with('L');
+            let item = one_type(rest);
+            let (item, outer) = if primitive {
+                (format!("{item}Array"), arrays - 1)
+            } else {
+                (item, arrays)
+            };
+            return format!("{}{item}{}", "Array<".repeat(outer), ">".repeat(outer));
+        }
+        Some('L') => {
+            let name: String = rest.take_while(|c| *c != ';').collect();
+            let name = name
+                .rsplit('/')
+                .next()
+                .unwrap_or_default()
+                .replace('$', ".");
+            return match name.as_str() {
+                "Integer" => "Int".into(),
+                "Character" => "Char".into(),
+                "Object" => "Any".into(),
+                _ => name,
+            };
+        }
+        _ => "Any",
+    };
+    name.into()
+}
+
+/// `android.jar` of the newest platform for an Android project, else the class list of a JDK.
+fn platform(root: &Path) -> Option<PathBuf> {
+    let build = build_text(root);
+    if build.contains("com.android.") || build.contains("android {") {
+        let local = nearest(root, &["local.properties"]).map(|(_, text)| text);
+        let named = local
+            .as_deref()
+            .and_then(|text| text.lines().find_map(|line| line.strip_prefix("sdk.dir=")));
+        let sdk = named
+            .map(|path| PathBuf::from(path.replace("\\:", ":").replace("\\\\", "\\")))
+            .or_else(|| {
+                user_folder(
+                    "ANDROID_HOME",
+                    if cfg!(target_os = "macos") {
+                        "Library/Android/sdk"
+                    } else {
+                        "Android/Sdk"
+                    },
+                )
+            });
+        let mut platforms = entries(&sdk?.join("platforms"));
+        platforms.sort_by_cached_key(|(name, _)| version_key(name.trim_start_matches("android-")));
+        let mut jars = platforms
+            .into_iter()
+            .rev()
+            .map(|(_, path)| path.join("android.jar"));
+        return jars.find(|path| path.is_file());
+    }
+    let home = std::env::home_dir().unwrap_or_default();
+    let named = std::env::var_os("JAVA_HOME").map(PathBuf::from);
+    let on_path = std::env::var_os("PATH").and_then(|paths| {
+        let mut java = std::env::split_paths(&paths)
+            .map(|dir| dir.join(if cfg!(windows) { "java.exe" } else { "java" }));
+        let java = std::fs::canonicalize(java.find(|path| path.is_file())?).ok()?;
+        Some(java.parent()?.parent()?.to_path_buf())
+    });
+    let folders = [
+        home.join(".sdkman/candidates/java"),
+        home.join(".gradle/jdks"),
+        home.join(".jdks"),
+        "/usr/lib/jvm".into(),
+        "/Library/Java/JavaVirtualMachines".into(),
+        "C:\\Program Files\\Java".into(),
+        "C:\\Program Files\\Eclipse Adoptium".into(),
+    ];
+    let installed = folders
+        .iter()
+        .flat_map(|folder| entries(folder).into_iter().rev());
+    let homes = named
+        .into_iter()
+        .chain(on_path)
+        .chain(installed.map(|(_, path)| path));
+    homes
+        .flat_map(|home| {
+            [
+                home.join("lib/ct.sym"),
+                home.join("Contents/Home/lib/ct.sym"),
+            ]
+        })
+        .find(|path| path.is_file())
+}
+
+/// The texts of the Gradle files that can name a dependency: of the project, of its modules, and the version catalog.
+fn build_text(root: &Path) -> String {
+    let mut texts = String::new();
+    let mut folders = vec![root.to_path_buf()];
+    folders.extend(
+        entries(root)
+            .into_iter()
+            .filter(|(name, path)| !name.starts_with('.') && path.is_dir())
+            .map(|(_, path)| path),
+    );
+    folders.extend(root.ancestors().skip(1).take(2).map(Path::to_path_buf));
+    for folder in folders {
+        for name in [
+            "build.gradle.kts",
+            "build.gradle",
+            "gradle/libs.versions.toml",
+        ] {
+            if let Some(text) = read(&folder.join(name)) {
+                texts.push_str(&text);
+                texts.push('\n');
+            }
+        }
+    }
+    texts
+}
+
+/// The archives of the dependencies in the cache of Gradle, with those that they need, and the standard library.
+fn dependencies(root: &Path) -> Vec<PathBuf> {
+    let Some(cache) = user_folder("GRADLE_USER_HOME", ".gradle") else {
+        return Vec::new();
+    };
+    let cache = cache.join("caches/modules-2/files-2.1");
+    let mut work = coordinates(&build_text(root));
+    work.push((
+        "org.jetbrains.kotlin".into(),
+        "kotlin-stdlib".into(),
+        String::new(),
+    ));
+    let mut seen = std::collections::HashSet::new();
+    let mut found = Vec::new();
+    while let Some((group, artifact, version)) = work.pop() {
+        if !seen.insert((group.clone(), artifact.clone())) {
+            continue;
+        }
+        // A library of many platforms has its classes in an artifact of its own.
+        const PLATFORMS: [&str; 2] = ["-jvm", "-android"];
+        if !PLATFORMS.iter().any(|end| artifact.ends_with(end)) {
+            let of = |platform| format!("{artifact}{platform}");
+            let rows = PLATFORMS.map(|platform| (group.clone(), of(platform), version.clone()));
+            work.extend(rows);
+        }
+        let folder = cache.join(&group).join(&artifact);
+        let mut versions = entries(&folder);
+        // The version that the build names, else the newest one.
+        versions.sort_by_cached_key(|(name, _)| (*name == version, version_key(name)));
+        let Some((_, folder)) = versions.pop() else {
+            continue;
+        };
+        for (_, folder) in entries(&folder) {
+            for (name, path) in entries(&folder) {
+                if name.ends_with(".pom") {
+                    work.extend(needed(&read(&path).unwrap_or_default()));
+                } else if (name.ends_with(".jar") || name.ends_with(".aar"))
+                    && !["-sources.jar", "-javadoc.jar"]
+                        .iter()
+                        .any(|end| name.ends_with(end))
+                {
+                    found.push(path);
+                }
+            }
+        }
+    }
+    found.sort();
+    found
+}
+
+type Coordinates = (String, String, String);
+
+/// The `group:artifact:version` texts of Gradle files, and the rows of a version catalog.
+fn coordinates(text: &str) -> Vec<Coordinates> {
+    let mut found = Vec::new();
+    for line in text
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+    {
+        let mut row = (String::new(), String::new(), String::new());
+        for (index, part) in line
+            .split(['"', '\''])
+            .enumerate()
+            .filter(|(index, _)| index % 2 == 1)
+        {
+            let mut parts = part.split(':');
+            if let (Some(group), Some(artifact)) = (parts.next(), parts.next()) {
+                if group.contains('.') && !artifact.is_empty() {
+                    let version = parts.next().unwrap_or_default();
+                    found.push((group.into(), artifact.into(), version.into()));
+                }
+                continue;
+            }
+            // `{ group = "g", name = "a", version = "1" }`, and `group: 'g', name: 'a'`.
+            let before = line.split(['"', '\'']).nth(index - 1).unwrap_or_default();
+            let key = before.trim_end().trim_end_matches(['=', ':']).trim_end();
+            for (word, field) in [
+                ("group", &mut row.0),
+                ("name", &mut row.1),
+                ("version", &mut row.2),
+            ] {
+                if key.ends_with(word) {
+                    *field = part.into();
+                }
+            }
+        }
+        if !row.0.is_empty() && !row.1.is_empty() {
+            found.push(row);
+        }
+    }
+    // `kotlin("test")` is `org.jetbrains.kotlin:kotlin-test`.
+    for part in text.split("kotlin(\"").skip(1) {
+        let name = part.split('"').next().unwrap_or_default();
+        found.push((
+            "org.jetbrains.kotlin".into(),
+            format!("kotlin-{name}"),
+            String::new(),
+        ));
+    }
+    found
+}
+
+/// The dependencies of a `.pom` that a user of the package also gets.
+fn needed(pom: &str) -> Vec<Coordinates> {
+    // The versions that `dependencyManagement` lists are not dependencies.
+    let managed = pom
+        .find("<dependencyManagement>")
+        .zip(pom.find("</dependencyManagement>"));
+    let pom = match managed {
+        Some((from, to)) if from < to => [&pom[..from], &pom[to..]].concat(),
+        _ => pom.to_string(),
+    };
+    let rows = pom.split("<dependency>").skip(1).filter_map(|part| {
+        let part = &part[..part.find("</dependency>")?];
+        let field = |name: &str| {
+            let from = part.find(&format!("<{name}>"))? + name.len() + 2;
+            Some(
+                part[from..from + part[from..].find('<')?]
+                    .trim()
+                    .to_string(),
+            )
+        };
+        let kept = field("scope").is_none_or(|scope| scope == "compile" || scope == "runtime")
+            && field("optional").is_none_or(|optional| optional != "true");
+        kept.then_some(())?;
+        Some((
+            field("groupId")?,
+            field("artifactId")?,
+            field("version").unwrap_or_default(),
+        ))
+    });
+    rows.collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_gradle_build_names_its_dependencies() {
+        let text = r#"
+dependencies {
+  implementation("com.squareup.okhttp3:okhttp:5.1.0")
+  // implementation("a.b:old:1")
+  implementation group: 'org.slf4j', name: 'slf4j-api', version: '2.0'
+  testImplementation(kotlin("test"))
+}
+okio = { module = "com.squareup.okio:okio", version.ref = "okio" }
+core = { group = "androidx.core", name = "core-ktx", version = "1.17" }
+"#;
+        let found = coordinates(text);
+        let shown: Vec<_> = found
+            .iter()
+            .map(|(group, artifact, version)| format!("{group}:{artifact}:{version}"))
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                "com.squareup.okhttp3:okhttp:5.1.0",
+                "org.slf4j:slf4j-api:2.0",
+                "com.squareup.okio:okio:",
+                "androidx.core:core-ktx:1.17",
+                "org.jetbrains.kotlin:kotlin-test:",
+            ]
+        );
+        let pom = "<dependencyManagement><dependency><groupId>m</groupId><artifactId>m</artifactId></dependency></dependencyManagement><dependency><groupId>g</groupId><artifactId>a</artifactId><version>1</version></dependency><dependency><groupId>t</groupId><artifactId>t</artifactId><scope>test</scope></dependency>";
+        assert_eq!(needed(pom), [("g".into(), "a".into(), "1".into())]);
+    }
+
+    #[test]
+    fn a_method_has_the_name_and_the_types_of_kotlin() {
+        let method = |name: &str, descriptor: &str| Member {
+            name: name.into(),
+            flags: PUBLIC,
+            descriptor: descriptor.into(),
+        };
+        let heads = |descriptor: (&str, &str), declared: &[String]| {
+            properties([&method(descriptor.0, descriptor.1)], declared)[0]
+                .detail
+                .clone()
+                .unwrap()
+        };
+        for ((name, descriptor), head) in [
+            (("getName", "()Ljava/lang/String;"), "val name: String"),
+            (("getURLPath", "()[B"), "val urlPath: ByteArray"),
+            (("isFile", "()Z"), "val isFile: Boolean"),
+            (("get", "(I)Ljava/lang/Object;"), "fun get(Int): Any"),
+            (("issue", "()V"), "fun issue()"),
+            (
+                ("read", "([Ljava/util/Map$Entry;J)V"),
+                "fun read(Array<Map.Entry>, Long)",
+            ),
+            (
+                (
+                    "delay",
+                    "(JLkotlin/coroutines/Continuation;)Ljava/lang/Object;",
+                ),
+                "suspend fun delay(Long)",
+            ),
+        ] {
+            assert_eq!(heads((name, descriptor), &[]), head);
+        }
+        assert_eq!(one_type(&mut "[[[I".chars()), "Array<Array<IntArray>>");
+        assert_eq!(one_type(&mut "[".repeat(65_000).chars()), "Any");
+        // A class of Kotlin says which names it has.
+        let declared = ["Main".to_string()];
+        assert_eq!(heads(("getMain", "()I"), &declared), "val Main: Int");
+        assert_eq!(heads(("getOther", "()I"), &declared), "fun getOther(): Int");
+    }
+}

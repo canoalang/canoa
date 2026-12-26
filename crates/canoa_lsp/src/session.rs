@@ -345,10 +345,16 @@ impl Session {
                     }
                 }
             }
-            if method == "textDocument/didSave" {
+            // The first open file also starts the engine, so that its answers do not wait for a save (CD-editors-78).
+            if matches!(method, "textDocument/didSave" | "textDocument/didOpen") {
                 for root_key in &self.order {
                     let root = &self.roots[root_key];
-                    if !root.server.loose
+                    let wanted = method == "textDocument/didSave"
+                        || root.foreign.can_start()
+                            && file_path(&root.server.root)
+                                .is_some_and(|folder| crate::engine::find(&folder).is_ok());
+                    if wanted
+                        && !root.server.loose
                         && root.server.path(uri).is_some()
                         && !self.stage_queue.contains(root_key)
                     {
@@ -487,14 +493,9 @@ impl Session {
                     && let Some(path) = file_path(&root.server.root)
                 {
                     let events = self.events.clone();
-                    output.extend(root.foreign.checked(
-                        &path,
-                        &job.snapshot,
-                        folder,
-                        move |frame| {
-                            let _ = events.send(Event::Engine(key.clone(), frame));
-                        },
-                    ));
+                    output.extend(root.foreign.checked(&path, folder, move |frame| {
+                        let _ = events.send(Event::Engine(key.clone(), frame));
+                    }));
                 }
                 let current = root.server.workspace.snapshot();
                 if Arc::ptr_eq(&current, &job.snapshot) {

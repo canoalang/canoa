@@ -880,6 +880,8 @@ and the command line always agree. You get:
 - completion from the inferred types: the members of a value, the fields that a record still needs,
   the variants of the expected enum, and the values that fit the place first. A name of another
   module comes with its `import`;
+- completion from the packages of your targets: the modules after `"ts:`, `"rust:`, `"swift:` and `"kotlin:`, their
+  names in the braces of the import, and their members inside native text;
 - the type and the comment of a name when you point at it, and the native signature of a
   `public` function on each target;
 - go to definition and to the type, the outline of a file, the symbols of the project, and help with the

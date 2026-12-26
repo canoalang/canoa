@@ -628,6 +628,67 @@ def names(binary):
         print('LSP stdio: references, rename, semantic tokens and inlay hints passed')
 
 
+def native_packages(binary):
+    """The modules, the names and the members of Rust and Swift packages on the disk (editors-and-lsp, section 3.18)."""
+    from bench_lsp import Client
+    with tempfile.TemporaryDirectory(prefix='canoa lsp native café-') as directory:
+        root = Path(directory).resolve()
+        for path, text in {
+            'canoa.json': '{"src":"src","targets":{"rust":{},"swift":{"module":"AppCore"}}}',
+            'Cargo.toml': '[package]\nname = "app"\n\n[dependencies]\nmy-shapes = { path = "shapes" }\n',
+            'shapes/Cargo.toml': '[package]\nname = "my-shapes"\n',
+            'shapes/src/lib.rs': 'pub mod flat { pub struct Square; }\npub struct Circle;\nstruct Hidden;\n'
+                                 'impl Circle { pub fn new() -> Self { Circle } pub fn area(&self) -> f64 { 1.0 } }\n',
+            'Package.swift': '// swift-tools-version: 6.0\n',
+            'Sources/Host/Clock.swift': 'public struct Clock {\n  public init() {}\n  public func now() -> Int { 1 }\n}\n',
+            'src/main.cn': '',
+        }.items():
+            (root / path).parent.mkdir(parents=True, exist_ok=True)
+            (root / path).write_text(text, encoding='utf-8')
+        uri = (root / 'src/main.cn').as_uri()
+        types = ('import { Circle } from "rust:my_shapes"\nimport "swift:Host"\n'
+                 'extern type Shape { rust`Circle` swift`Clock` }\n')
+        client = Client(binary)
+        try:
+            client.send({'id': 0, 'method': 'initialize', 'params': {'rootUri': root.as_uri()}})
+            assert ':' in client.wait(lambda m: m.get('id') == 0)[1]['result'][
+                'capabilities']['completionProvider']['triggerCharacters']
+            client.send({'method': 'initialized', 'params': {}})
+            client.send({'method': 'textDocument/didOpen', 'params': {'textDocument': {
+                'uri': uri, 'languageId': 'canoa', 'version': 1, 'text': ''}}})
+            for version, (line, expected, absent, trigger) in enumerate([
+                ('import { x } from "|"\n', {'rust:', 'swift:', 'std:json'}, {'ts:'}, '"'),
+                ('import { x } from "rust:|"\n', {'my_shapes', 'crate'}, {'std:json'}, ':'),
+                ('import { x } from "rust:my_shapes::|"\n', {'my_shapes::flat'}, {'crate'}, ':'),
+                ('import { | } from "rust:my_shapes"\n', {'Circle', 'flat'}, {'Hidden'}, None),
+                ('import "swift:|"\n', {'Host'}, {'crate'}, ':'),
+                (types + 'extern fn f(shape: Shape): float { rust`shape.|` swift`1` }\n', {'area'}, {'new'}, '.'),
+                (types + 'extern fn f(): Shape { rust`Circle::|` swift`Clock()` }\n', {'new'}, {'area'}, ':'),
+                (types + 'extern fn f(shape: Shape): int { rust`1` swift`shape.|` }\n', {'now'}, {'init'}, '.'),
+                (types + 'extern fn f(shape: Shape): int { rust`1` swift`|` }\n', {'Clock', 'shape'}, {'Circle'}, None),
+                # `:` in the code of Canoa opens no list.
+                ('fn f(value:|) {}\n', set(), {'int'}, ':'),
+            ], 2):
+                before, after = line.split('|')
+                client.send({'method': 'textDocument/didChange', 'params': {
+                    'textDocument': {'uri': uri, 'version': version}, 'contentChanges': [{'text': before + after}]}})
+                params = {'textDocument': {'uri': uri}, 'position': {
+                    'line': before.count('\n'), 'character': len(before.rsplit('\n', 1)[-1])}}
+                if trigger:
+                    params['context'] = {'triggerKind': 2, 'triggerCharacter': trigger}
+                client.send({'id': version, 'method': 'textDocument/completion', 'params': params})
+                answer = client.wait(lambda m: m.get('id') == version)[1]['result']
+                found = {item['label'] for item in answer['items']}
+                assert expected <= found and not absent & found, (line, sorted(found)[:40])
+            client.send({'id': 1, 'method': 'shutdown'})
+            client.wait(lambda m: m.get('id') == 1)
+            client.send({'method': 'exit'})
+            assert client.process.wait(timeout=5) == 0
+        finally:
+            client.close()
+        print('LSP stdio: the names of Rust and Swift packages passed')
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('binary', type=Path)
@@ -645,3 +706,4 @@ if __name__ == '__main__':
     error_types(binary)
     generic_display_types(binary)
     names(binary)
+    native_packages(binary)

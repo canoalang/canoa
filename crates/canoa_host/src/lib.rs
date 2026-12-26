@@ -17,7 +17,9 @@ pub use scratch::{
 };
 mod lsp;
 mod mirror;
+mod packages;
 pub use mirror::{apply_typescript_mirror, apply_typescript_mirror_result};
+pub use packages::{Access, NativeKind, NativeName, Packages};
 mod typescript;
 mod watch;
 pub use lsp::{lsp_log, read_frame, tool_log, with_stdio, write_frame};

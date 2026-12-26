@@ -70,7 +70,7 @@ stops discovery and asks for `npm install`. VS Code starts the server only in a
 trusted workspace; syntax support remains available in Restricted Mode.
 
 Set `canoa.server.path` in VS Code user settings to use an absolute executable
-path, then run **Canoa: Restart Language Server**. The executable path is passed directly, so paths containing
+path, and the server starts again. The executable path is passed directly, so paths containing
 spaces do not need shell quotes. Server errors appear in the Canoa output channel.
 
 Zed also resolves `canoa` from the project environment. To select a compiler, add
@@ -129,8 +129,26 @@ The suggestions use the types that the compiler infers, also in code that is not
 - A name that another module exports, and a `std` name space such as `json`: the suggestion shows the module, and
   accepting it writes the `import`. With no letter typed, only those whose type fits the place are there.
 
-Both editors ask for suggestions as you type a word, and after `.` and `"`. In an empty place, such as `{ }` or
+Both editors ask for suggestions as you type a word, and after `.`, `"`, `:` and `/`. In an empty place, such as `{ }` or
 after `return `, press Ctrl+Space. VS Code and Zed show the type at the right of each name.
+
+## Suggestions from other languages
+
+The packages of your targets give suggestions too, with nothing to configure:
+
+| Where | What you get |
+| --- | --- |
+| `import { x } from "ts:` (also `rust:`, `swift:`, `kotlin:`) | the packages of your project, the standard library, and for `ts:` your own files |
+| `import { } from "rust:std::collections"` | the names of the module: types, functions, constants |
+| `value as ` | the types that you imported from `ts:` |
+| native text, such as `` rust`map.` `` | the parameters, the imports and the names of the language; after a `.` or `::`, the members of the type |
+
+The names come from what is on your disk: `node_modules`, the sources that Cargo downloaded, the Gradle cache and the JDK, and
+the Swift toolchain. A package that you did not install yet has no suggestions; build the project one time to get
+them. For the names and the members of `std` in Rust, `rustup component add rust-src` gives the best list.
+
+In Rust, Swift and Kotlin text, members appear for a parameter and for a type. For a local variable or the result
+of a call only the compiler of the language knows the type, so nothing appears there.
 
 ## Suggestions on TypeScript values
 
@@ -142,16 +160,12 @@ TypeScript's own types and documentation. Canoa answers every other request.
 
 The engine is on when the project has the package `typescript` 7.0 or 7.1 with its
 platform package (`@typescript/typescript-<platform>-<arch>`, which `npm install`
-adds). It starts at the first save of a file while the project has no Canoa error,
-because it reads the generated files in `.canoa/check/ts`, and it stops with the
+adds). It starts when you open a file, while the project has no Canoa error, because it reads the generated files in `.canoa/check/ts`, and it stops with the
 server. When it cannot run, the server says so one time and Canoa answers alone: a
 TypeScript value then shows the type `{foreign}` and has no completion. The same
-answer comes for a file with a Canoa error, during the TypeScript check that follows
+answer comes when the function under the cursor has another Canoa error, during the TypeScript check that follows
 a save, and when the engine needs more than 2 seconds. An engine that fails stays
 off until the server restarts. No setting turns it on or off.
-
-With TypeScript 7.0, completion in raw `ts` text works after a `.` and not yet for a
-global name.
 
 ## Verification
 

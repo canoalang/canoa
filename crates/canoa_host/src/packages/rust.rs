@@ -1,0 +1,1206 @@
+//! The modules of Rust crates, from their source: the standard library, the dependencies of `Cargo.toml` and the crate
+//! of the project.
+use super::scan::Scan;
+use super::*;
+
+/// The declarations of one module.
+#[derive(Default, Debug)]
+pub(super) struct Module {
+    items: Vec<Item>,
+    uses: Vec<Use>,
+    modules: Vec<Child>,
+    impls: Vec<Impl>,
+    /// The type and the target of each `impl Deref`, as in `Impl::of`.
+    derefs: Vec<(String, String)>,
+    /// The items of each `macro_rules! name { () => { … } }`, and the names of the calls `name!()`: the crate `serde`
+    /// has all of its items in one.
+    macros: Vec<(String, Module)>,
+    calls: Vec<String>,
+}
+
+#[derive(Debug)]
+struct Item {
+    name: NativeName,
+    public: bool,
+    /// The variants of an enum, the functions of a trait.
+    members: Vec<NativeName>,
+}
+
+/// One name of a `use`; the name `*` is a glob.
+#[derive(Debug)]
+struct Use {
+    path: Vec<String>,
+    name: String,
+    public: bool,
+}
+
+#[derive(Debug)]
+struct Child {
+    name: String,
+    public: bool,
+    /// The module in braces; `None` for one with its own file.
+    inline: Option<Arc<Module>>,
+    /// The file of `#[path = "…"]`.
+    path: Option<String>,
+}
+
+/// An `impl` with no trait. `of` is the last name of its type; `[` stands for a slice.
+#[derive(Debug)]
+struct Impl {
+    of: String,
+    members: Vec<(NativeName, bool)>,
+}
+
+impl Module {
+    fn parse(text: &str) -> Module {
+        let scan = Scan::new(text);
+        let mut module = Module::default();
+        module.read(&scan, 0, scan.len());
+        module
+    }
+
+    /// The module of a file, with the items of the macros that it calls. A macro is in the file or in a module of it.
+    fn open(path: &Path) -> Option<Module> {
+        let mut module = Module::parse(&read(path)?);
+        let mut macros = std::mem::take(&mut module.macros);
+        for name in std::mem::take(&mut module.calls) {
+            if !macros.iter().any(|(own, _)| *own == name) {
+                let files = module.modules.iter().filter(|child| child.inline.is_none());
+                let texts = files
+                    .filter_map(|child| read(&path.with_file_name(format!("{}.rs", child.name))));
+                let head = format!("macro_rules! {name} ");
+                let text = texts.into_iter().find(|text| text.contains(&head));
+                macros.extend(
+                    text.map(|text| Module::parse(&text).macros)
+                        .unwrap_or_default(),
+                );
+            }
+            if let Some(at) = macros.iter().position(|(own, _)| *own == name) {
+                let (_, body) = macros.swap_remove(at);
+                module.items.extend(body.items);
+                module.uses.extend(body.uses);
+                module.modules.extend(body.modules);
+                module.impls.extend(body.impls);
+                module.derefs.extend(body.derefs);
+            }
+        }
+        Some(module)
+    }
+
+    fn read(&mut self, scan: &Scan, mut at: usize, end: usize) {
+        while at < end {
+            let mut hidden = false;
+            let mut path = None;
+            while scan.is(at, b'#') {
+                let open = at + 1 + usize::from(scan.is(at + 1, b'!'));
+                let text = scan.source(open, scan.skip(open));
+                hidden |= closed(text) || text.contains("cfg(test)");
+                if text.starts_with("[path") {
+                    path = text.split('"').nth(1).map(String::from);
+                }
+                at = scan.skip(open);
+            }
+            let start = at;
+            let mut public = scan.word(at) == "pub";
+            if public {
+                at += 1;
+                if scan.is(at, b'(') {
+                    public = false;
+                    at = scan.skip(at);
+                }
+            }
+            let head = at;
+            while matches!(
+                scan.word(at),
+                "unsafe" | "async" | "default" | "auto" | "safe"
+            ) || scan.word(at) == "const"
+                && matches!(
+                    scan.word(at + 1),
+                    "fn" | "unsafe" | "async" | "extern" | "trait" | "impl"
+                )
+                || scan.word(at) == "extern" && (scan.is_text(at + 1) || scan.word(at + 1) == "fn")
+                || scan.is_text(at) && at > head
+            {
+                at += 1;
+            }
+            let word = scan.word(at);
+            if word == "macro_rules" {
+                let open = at + 4;
+                if scan.is(open, b'(') && scan.is(open + 1, b')') && scan.is(open + 4, b'{') {
+                    let mut body = Module::default();
+                    body.read(scan, open + 5, scan.close(open + 4));
+                    self.macros.push((scan.word(at + 2).into(), body));
+                }
+                at = scan.skip(at + 3);
+                continue;
+            }
+            if scan.is(at + 1, b'!') && !matches!(word, "" | "impl") {
+                // `cfg_if! { if #[cfg(…)] { … } else { … } }` and the `cfg_…!` macros of a crate hold items.
+                if word.starts_with("cfg_") && scan.is(at + 2, b'{') {
+                    self.read(scan, at + 3, scan.close(at + 2));
+                } else if scan.is(at + 2, b'(') && scan.is(at + 3, b')') {
+                    self.calls.push(word.into());
+                }
+                at = scan.skip(at + 2);
+                continue;
+            }
+            // The end of the declaration, and its body in braces.
+            let mut stop = at.max(start);
+            while stop < end && !scan.is(stop, b';') && !scan.is(stop, b'{') {
+                stop = scan.skip(stop);
+            }
+            let value = matches!(word, "const" | "static" | "type" | "use");
+            if value {
+                while stop < end && !scan.is(stop, b';') {
+                    stop = scan.skip(stop);
+                }
+            }
+            let next = scan.skip(stop.min(end)).max(start + 1);
+            let body = scan.is(stop, b'{').then(|| (stop + 1, scan.close(stop)));
+            let public = public && !hidden;
+            let mut item = |name: &str, kind, members| {
+                let name = NativeName {
+                    name: name.into(),
+                    kind,
+                    detail: Some(scan.head(head, stop)),
+                };
+                self.items.push(Item {
+                    name,
+                    public,
+                    members,
+                });
+            };
+            match word {
+                "fn" => item(scan.word(at + 1), NativeKind::Function, Vec::new()),
+                "struct" | "type" => item(scan.word(at + 1), NativeKind::Type, Vec::new()),
+                "union" if !scan.word(at + 1).is_empty() => {
+                    item(scan.word(at + 1), NativeKind::Type, Vec::new());
+                }
+                "enum" => {
+                    let variants = body.map_or(Vec::new(), |(from, to)| variants(scan, from, to));
+                    item(scan.word(at + 1), NativeKind::Type, variants);
+                }
+                "trait" => {
+                    let members = body.map_or(Vec::new(), |(from, to)| functions(scan, from, to));
+                    let members = members.into_iter().map(|(name, _)| name).collect();
+                    item(scan.word(at + 1), NativeKind::Type, members);
+                }
+                "const" | "static" => {
+                    let name = at + 1 + usize::from(scan.word(at + 1) == "mut");
+                    // The value is no part of the head.
+                    stop = (name..stop).find(|at| scan.is(*at, b'=')).unwrap_or(stop);
+                    let name = NativeName {
+                        name: scan.word(name).into(),
+                        kind: NativeKind::Value,
+                        detail: Some(scan.head(head, stop)),
+                    };
+                    self.items.push(Item {
+                        name,
+                        public,
+                        members: Vec::new(),
+                    });
+                }
+                "macro" => item(scan.word(at + 1), NativeKind::Function, Vec::new()),
+                "mod" => self.modules.push(Child {
+                    name: scan.word(at + 1).into(),
+                    public,
+                    inline: body.map(|(from, to)| {
+                        let mut module = Module::default();
+                        module.read(scan, from, to);
+                        Arc::new(module)
+                    }),
+                    path,
+                }),
+                "use" => self.uses(scan, at + 1, stop, &mut Vec::new(), public),
+                "extern" if scan.word(at + 1) == "crate" => {
+                    let name = scan.word(at + 2);
+                    let renamed = scan.word(at + 3) == "as";
+                    self.uses.push(Use {
+                        path: vec!["::".into(), name.into()],
+                        name: scan.word(if renamed { at + 4 } else { at + 2 }).into(),
+                        public,
+                    });
+                }
+                "impl" => {
+                    if let Some((from, to)) = body
+                        && let Some(of) = impl_type(scan, at + 1, stop)
+                    {
+                        self.impls.push(Impl {
+                            of,
+                            members: functions(scan, from, to),
+                        });
+                    } else if let Some((from, to)) = body
+                        && let Some(of) = (at..stop).find(|at| scan.word(*at) == "for")
+                        && scan.word(of - 1) == "Deref"
+                        && let Some(target) = (from..to).find(|at| scan.word(*at) == "Target")
+                    {
+                        let end = (target..to).find(|at| scan.is(*at, b';')).unwrap_or(to);
+                        let of = impl_type(scan, of + 1, stop);
+                        self.derefs.extend(of.zip(impl_type(scan, target + 2, end)));
+                    }
+                }
+                _ => {
+                    // The arms of `cfg_if!`.
+                    if matches!(word, "if" | "else" | "")
+                        && let Some((from, to)) = body
+                    {
+                        self.read(scan, from, to);
+                    }
+                }
+            }
+            at = next;
+        }
+    }
+
+    /// The names of the tree of a `use`.
+    fn uses(
+        &mut self,
+        scan: &Scan,
+        mut at: usize,
+        end: usize,
+        path: &mut Vec<String>,
+        public: bool,
+    ) {
+        let depth = path.len();
+        if path.is_empty() && scan.is(at, b':') {
+            path.push("::".into());
+        }
+        while at < end {
+            if scan.is(at, b'{') {
+                let close = scan.close(at);
+                let mut from = at + 1;
+                while from < close {
+                    let mut to = from;
+                    while to < close && !scan.is(to, b',') {
+                        to = scan.skip(to);
+                    }
+                    self.uses(scan, from, to, path, public);
+                    from = to + 1;
+                }
+                path.truncate(depth);
+                return;
+            }
+            if scan.is(at, b'*') {
+                path.push("*".into());
+            } else if scan.word(at) == "as" {
+                break;
+            } else if !scan.word(at).is_empty() {
+                path.push(scan.word(at).into());
+            }
+            at += 1;
+        }
+        let renamed = scan.word(at) == "as";
+        let mut whole = path.clone();
+        path.truncate(depth);
+        // `a::{self}` is `a`.
+        if whole.len() > 1 && whole.last().is_some_and(|last| last == "self") {
+            whole.pop();
+        }
+        let Some(last) = whole.last() else { return };
+        let name = if renamed {
+            scan.word(at + 1).to_string()
+        } else {
+            last.clone()
+        };
+        if name == "*" {
+            whole.pop();
+        }
+        self.uses.push(Use {
+            path: whole,
+            name,
+            public,
+        });
+    }
+}
+
+/// Whether an attribute says that a program cannot, or should not, name the item.
+fn closed(attribute: &str) -> bool {
+    attribute.starts_with("[unstable") || attribute.contains("hidden")
+}
+
+/// The variants of the enum body `at..end`.
+fn variants(scan: &Scan, mut at: usize, end: usize) -> Vec<NativeName> {
+    let mut found = Vec::new();
+    while at < end {
+        while scan.is(at, b'#') {
+            at = scan.skip(at + 1);
+        }
+        let start = at;
+        while at < end && !scan.is(at, b',') {
+            at = scan.skip(at);
+        }
+        if !scan.word(start).is_empty() {
+            found.push(NativeName {
+                name: scan.word(start).into(),
+                kind: NativeKind::Variant,
+                detail: Some(scan.head(start, at)),
+            });
+        }
+        at += 1;
+    }
+    found
+}
+
+/// The public functions and constants of the body `at..end` of an `impl` or a trait, each with whether it takes `self`.
+fn functions(scan: &Scan, at: usize, end: usize) -> Vec<(NativeName, bool)> {
+    let mut found = Vec::new();
+    let mut start = at;
+    let mut hidden = false;
+    let mut at = at;
+    while at < end {
+        if scan.is(at, b'#') {
+            let text = scan.source(at + 1, scan.skip(at + 1));
+            hidden |= closed(text);
+            at = scan.skip(at + 1);
+            start = at;
+            continue;
+        }
+        if scan.is(at, b'{') || scan.is(at, b';') {
+            at = scan.skip(at);
+            start = at;
+            hidden = false;
+            continue;
+        }
+        let word = scan.word(at);
+        let constant = word == "const" && scan.is(at + 2, b':');
+        if (word == "fn" || constant) && !hidden && !scan.is(start + 1, b'(') {
+            let mut stop = at;
+            while stop < end
+                && !scan.is(stop, b'{')
+                && !scan.is(stop, b';')
+                && !(constant && scan.is(stop, b'='))
+            {
+                stop = scan.skip(stop);
+            }
+            let open = (at..stop).find(|at| scan.is(*at, b'('));
+            let own = open.is_some_and(|open| {
+                let mut words = (open + 1..scan.close(open))
+                    .take_while(|at| !scan.is(*at, b':') && !scan.is(*at, b','));
+                words.any(|at| scan.word(at) == "self")
+            });
+            // In an `impl` a function with no `pub` is private; the functions of a trait have none.
+            let name = NativeName {
+                name: scan.word(at + 1).into(),
+                kind: if constant {
+                    NativeKind::Value
+                } else {
+                    NativeKind::Function
+                },
+                detail: Some(scan.head(start, stop)),
+            };
+            found.push((name, own));
+            at = stop;
+            continue;
+        }
+        at = scan.skip(at);
+    }
+    found
+}
+
+/// The type of `impl<…> Type<…> where …`; `None` for the `impl` of a trait.
+fn impl_type(scan: &Scan, mut at: usize, end: usize) -> Option<String> {
+    let mut depth = 0i32;
+    let mut of = None;
+    while at < end {
+        if scan.is(at, b'<') {
+            depth += 1;
+        } else if scan.is(at, b'>') && !scan.is(at - 1, b'-') {
+            depth -= 1;
+        } else if depth == 0 {
+            match scan.word(at) {
+                "for" => return None,
+                "where" => break,
+                "const" | "dyn" => {}
+                "" if scan.is(at, b'[') && of.is_none() => of = Some("[".to_string()),
+                "" => {}
+                word => of = Some(word.to_string()),
+            }
+        }
+        at = scan.skip(at);
+    }
+    of
+}
+
+/// Where a name is declared: the crate, the path of its module, and the name. A module has its own path and no name.
+#[derive(Clone, Debug)]
+struct Found {
+    krate: String,
+    path: Vec<String>,
+    item: Option<NativeName>,
+}
+
+/// A re-export can name a re-export; the longest chain that is followed.
+const STEPS: u32 = 24;
+/// The modules whose names one list takes at most: each glob goes one call deeper.
+const GLOBS: usize = 1000;
+/// The modules that one question reads at most.
+const MODULES: u32 = 200_000;
+
+type Place = (String, Vec<String>);
+
+/// The crates of one project.
+pub(super) struct Cargo<'a> {
+    root: &'a Path,
+    files: &'a mut Files<Module>,
+    /// The nearest `Cargo.toml` with the manifest of its workspace, and `Cargo.lock`.
+    manifest: Option<(PathBuf, Arc<str>)>,
+    workspace: Option<(PathBuf, Arc<str>)>,
+    lock: Option<Arc<str>>,
+    roots: HashMap<String, Option<PathBuf>>,
+    /// The modules and the names that this question found before, with the names that it looks for now: a glob often
+    /// names a module that names it back.
+    modules: HashMap<Place, Option<(Arc<Module>, PathBuf, PathBuf)>>,
+    names: HashMap<(Place, String), Option<Found>>,
+    searches: Vec<(Place, String)>,
+    left: u32,
+}
+
+/// One line of a table of dependencies.
+#[derive(Debug, PartialEq, Eq)]
+struct Dependency {
+    name: String,
+    package: String,
+    version: String,
+    path: Option<String>,
+    workspace: bool,
+}
+
+impl<'a> Cargo<'a> {
+    pub fn new(root: &'a Path, files: &'a mut Files<Module>) -> Self {
+        let manifest = nearest(root, &["Cargo.toml"]);
+        let above = manifest.as_ref().and_then(|(path, _)| path.parent());
+        let workspace = above.and_then(|dir| {
+            dir.ancestors().find_map(|dir| {
+                let path = dir.join("Cargo.toml");
+                let text = read(&path)?;
+                canoa_project::native_manifest::is_cargo_workspace(&text).then_some((path, text))
+            })
+        });
+        let lock = above.and_then(|dir| nearest(dir, &["Cargo.lock"]));
+        Cargo {
+            root,
+            files,
+            manifest,
+            workspace,
+            lock: lock.map(|(_, text)| text),
+            roots: HashMap::new(),
+            modules: HashMap::new(),
+            names: HashMap::new(),
+            searches: Vec::new(),
+            left: MODULES,
+        }
+    }
+
+    fn dependencies(&self) -> Vec<Dependency> {
+        let own = self.manifest.as_ref();
+        own.map_or(Vec::new(), |(_, text)| dependencies(text, false))
+    }
+
+    pub fn specifiers(&mut self, typed: &str) -> Vec<NativeName> {
+        if let Some((module, _)) = typed.rsplit_once("::") {
+            let names = self.names(module).into_iter();
+            return names
+                .filter(|name| name.kind == NativeKind::Module)
+                .map(|name| NativeName::new(format!("{module}::{}", name.name), name.kind))
+                .collect();
+        }
+        let mut found = vec!["std".to_string(), "core".into(), "alloc".into()];
+        if self.manifest.is_some() {
+            found.push("crate".into());
+        }
+        found.extend(self.dependencies().into_iter().map(|row| row.name));
+        let module = |name| NativeName::new(name, NativeKind::Module);
+        found.into_iter().map(module).collect()
+    }
+
+    pub fn names(&mut self, module: &str) -> Vec<NativeName> {
+        let path: Vec<_> = module.split("::").map(String::from).collect();
+        let Some(place) = self.walk("crate", &[], &absolute(path), STEPS) else {
+            return self.documented(module);
+        };
+        // The path can name a type: its variants and functions are not names that a `use` of the module takes.
+        if place.item.is_some() {
+            return Vec::new();
+        }
+        let mut found = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        self.collect(&place.krate, &place.path, &mut seen, &mut found);
+        found
+    }
+
+    /// The public names of a module.
+    fn collect(
+        &mut self,
+        krate: &str,
+        path: &[String],
+        seen: &mut std::collections::HashSet<Place>,
+        found: &mut Vec<NativeName>,
+    ) {
+        if seen.len() >= GLOBS || !seen.insert((krate.into(), path.to_vec())) {
+            return;
+        }
+        let Some(module) = self.module(krate, path) else {
+            return;
+        };
+        found.extend(
+            module
+                .items
+                .iter()
+                .filter(|item| item.public)
+                .map(|item| item.name.clone()),
+        );
+        let children = module.modules.iter().filter(|child| child.public);
+        found.extend(children.map(|child| NativeName::new(&child.name, NativeKind::Module)));
+        for one in module.uses.iter().filter(|one| one.public) {
+            match self.walk(krate, path, &one.path, STEPS) {
+                // A glob of an enum gives its variants.
+                Some(Found {
+                    krate,
+                    path,
+                    item: Some(item),
+                }) if one.name == "*" => {
+                    found.extend(self.item_members(&krate, &path, &item.name));
+                }
+                Some(Found {
+                    krate,
+                    path,
+                    item: None,
+                }) if one.name == "*" => {
+                    self.collect(&krate, &path, seen, found);
+                }
+                Some(Found { item, .. }) if one.name != "_" => {
+                    let item = item.unwrap_or_else(|| NativeName::new("", NativeKind::Module));
+                    found.push(NativeName {
+                        name: one.name.clone(),
+                        ..item
+                    });
+                }
+                // The crate is not on the disk: the case of the name tells what it is.
+                None if one.name != "*" && one.name != "_" => {
+                    let kind = if one.name.starts_with(char::is_uppercase) {
+                        NativeKind::Type
+                    } else {
+                        NativeKind::Function
+                    };
+                    found.push(NativeName::new(&one.name, kind));
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn item_members(&mut self, krate: &str, path: &[String], name: &str) -> Vec<NativeName> {
+        let module = self.module(krate, path);
+        let item = module.as_ref().and_then(|module| {
+            module
+                .items
+                .iter()
+                .find(|item| item.name.name == name && !item.members.is_empty())
+        });
+        item.map_or(Vec::new(), |item| item.members.clone())
+    }
+
+    /// The place that a path names from a module. `::` before a path starts at a crate.
+    fn walk(&mut self, krate: &str, from: &[String], path: &[String], steps: u32) -> Option<Found> {
+        let steps = steps.checked_sub(1)?;
+        let mut rest = path;
+        let mut place = Found {
+            krate: krate.into(),
+            path: from.to_vec(),
+            item: None,
+        };
+        match path.first()?.as_str() {
+            "crate" => {
+                place.path.clear();
+                rest = &path[1..];
+            }
+            "self" => rest = &path[1..],
+            "super" => {
+                while rest.first().is_some_and(|word| word == "super") {
+                    place.path.pop();
+                    rest = &rest[1..];
+                }
+            }
+            "::" => {
+                place = self.krate(path.get(1)?)?;
+                rest = &path[2..];
+            }
+            first => {
+                // A name of the module hides a crate.
+                if self.lookup(&place, first, steps).is_none() {
+                    // `extern crate alloc as alloc_crate;` at the root names the crate in every module.
+                    place.path.clear();
+                    place = match self.krate(first) {
+                        Some(found) => found,
+                        None => self.lookup(&place, first, steps)?,
+                    };
+                    rest = &path[1..];
+                }
+            }
+        }
+        for name in rest {
+            if place.item.is_some() {
+                return None;
+            }
+            place = self.lookup(&place, name, steps)?;
+        }
+        Some(place)
+    }
+
+    fn krate(&mut self, name: &str) -> Option<Found> {
+        self.crate_root(name)?;
+        Some(Found {
+            krate: name.into(),
+            path: Vec::new(),
+            item: None,
+        })
+    }
+
+    /// The name of a module: its own, that of a `use`, or one that a glob brings.
+    fn lookup(&mut self, place: &Found, name: &str, steps: u32) -> Option<Found> {
+        let key = ((place.krate.clone(), place.path.clone()), name.to_string());
+        if let Some(known) = self.names.get(&key) {
+            return known.clone();
+        }
+        self.names.insert(key.clone(), None);
+        let first = self.searches.len();
+        self.searches.push(key.clone());
+        let found = self.search(place, name, steps);
+        if found.is_some() {
+            // A name that was missing only because this search was open gets another chance.
+            for missing in self.searches.drain(first..) {
+                if self.names.get(&missing).is_some_and(Option::is_none) {
+                    self.names.remove(&missing);
+                }
+            }
+            self.names.insert(key, found.clone());
+        } else if first == 0 {
+            self.searches.clear();
+        }
+        found
+    }
+
+    fn search(&mut self, place: &Found, name: &str, steps: u32) -> Option<Found> {
+        let module = self.module(&place.krate, &place.path)?;
+        if module.modules.iter().any(|child| child.name == name) {
+            let mut path = place.path.clone();
+            path.push(name.into());
+            return Some(Found {
+                krate: place.krate.clone(),
+                path,
+                item: None,
+            });
+        }
+        if let Some(item) = module.items.iter().find(|item| item.name.name == name) {
+            return Some(Found {
+                item: Some(item.name.clone()),
+                ..place.clone()
+            });
+        }
+        let steps = steps.checked_sub(1)?;
+        let named = module.uses.iter().filter(|one| one.name == name);
+        let globs = module.uses.iter().filter(|one| one.name == "*");
+        for one in named {
+            // `use a::a;` must not find itself.
+            if one.path.len() == 1 && one.path[0] == name {
+                return self.krate(name);
+            }
+            if let Some(found) = self.walk(&place.krate, &place.path, &one.path, steps) {
+                return Some(found);
+            }
+        }
+        for one in globs {
+            if one.path.is_empty() || one.path[0] == name {
+                continue;
+            }
+            if let Some(found) = self.walk(&place.krate, &place.path, &one.path, steps)
+                && found.item.is_none()
+                && let Some(found) = self.lookup(&found, name, steps)
+            {
+                return Some(found);
+            }
+        }
+        None
+    }
+
+    fn module(&mut self, krate: &str, path: &[String]) -> Option<Arc<Module>> {
+        let key = (krate.to_string(), path.to_vec());
+        if !self.modules.contains_key(&key) {
+            let found = self.module_file(krate, path);
+            self.modules.insert(key.clone(), found);
+        }
+        self.left = self.left.checked_sub(1)?;
+        Some(self.modules[&key].as_ref()?.0.clone())
+    }
+
+    /// A module, the folder of its child modules, and the file that holds it.
+    fn module_file(
+        &mut self,
+        krate: &str,
+        path: &[String],
+    ) -> Option<(Arc<Module>, PathBuf, PathBuf)> {
+        let mut file = self.crate_root(krate)?;
+        let mut folder = file.parent()?.to_path_buf();
+        let mut module = self.file(&file)?;
+        for name in path {
+            let child = module.modules.iter().find(|child| child.name == *name)?;
+            let next = match (&child.inline, &child.path) {
+                (Some(inline), _) => {
+                    folder.push(name);
+                    inline.clone()
+                }
+                (None, Some(path)) => {
+                    file = file.parent()?.join(path);
+                    folder = file.parent()?.to_path_buf();
+                    if file.file_stem().is_some_and(|stem| stem != "mod") {
+                        folder.push(name);
+                    }
+                    self.file(&file)?
+                }
+                (None, None) => {
+                    let own = folder.join(format!("{name}.rs"));
+                    folder.push(name);
+                    file = if own.is_file() {
+                        own
+                    } else {
+                        folder.join("mod.rs")
+                    };
+                    self.file(&file)?
+                }
+            };
+            module = next;
+        }
+        Some((module, folder, file))
+    }
+
+    fn file(&mut self, path: &Path) -> Option<Arc<Module>> {
+        self.files.get(path, Module::open)
+    }
+
+    /// The root file of a crate.
+    fn crate_root(&mut self, name: &str) -> Option<PathBuf> {
+        if let Some(root) = self.roots.get(name) {
+            return root.clone();
+        }
+        let root = self.find_root(name);
+        self.roots.insert(name.into(), root.clone());
+        root
+    }
+
+    fn find_root(&self, name: &str) -> Option<PathBuf> {
+        if matches!(name, "std" | "core" | "alloc" | "proc_macro") {
+            let below = Path::new("lib/rustlib/src/rust/library")
+                .join(name)
+                .join("src/lib.rs");
+            return toolchains(self.root)
+                .into_iter()
+                .map(|dir| dir.join(&below))
+                .find(|path| path.is_file());
+        }
+        if name == "crate" {
+            return library(self.manifest.as_ref()?.0.parent()?);
+        }
+        let (own, mut dir) = match &self.manifest {
+            Some((path, text)) => (dependencies(text, false), path.parent()),
+            None => (Vec::new(), None),
+        };
+        let mut row = own.into_iter().find(|row| row.name == name);
+        if row.as_ref().is_some_and(|row| row.workspace)
+            && let Some((path, text)) = &self.workspace
+        {
+            row = dependencies(text, true)
+                .into_iter()
+                .find(|row| row.name == name)
+                .or(row);
+            dir = path.parent();
+        }
+        if let Some(path) = row.as_ref().and_then(|row| row.path.as_ref()) {
+            return library(&dir?.join(path));
+        }
+        let (package, wanted) = match &row {
+            Some(row) => (row.package.as_str(), row.version.as_str()),
+            None => (name, ""),
+        };
+        let same = |other: &str| other.replace('-', "_") == package.replace('-', "_");
+        let locked = locked(self.lock.as_deref().unwrap_or(""));
+        let locked: Vec<_> = locked
+            .into_iter()
+            .filter(|(other, _)| same(other))
+            .collect();
+        let wanted = wanted.trim_start_matches(['^', '=', '~', '>', ' ']);
+        let fits = |version: &str| {
+            version == wanted
+                || version
+                    .strip_prefix(wanted)
+                    .is_some_and(|rest| wanted.is_empty() || rest.starts_with('.'))
+        };
+        let sources = user_folder("CARGO_HOME", ".cargo")?.join("registry/src");
+        let mut found: Vec<_> = entries(&sources)
+            .into_iter()
+            .flat_map(|(_, index)| entries(&index))
+            .filter_map(|(folder, path)| {
+                let at = folder.match_indices('-').map(|(at, _)| at).find(|at| {
+                    folder[at + 1..].starts_with(|c: char| c.is_ascii_digit())
+                        && same(&folder[..*at])
+                })?;
+                Some((folder[at + 1..].to_string(), path))
+            })
+            .collect();
+        // The locked version first, then one that the manifest asks for, then the newest.
+        found.sort_by_cached_key(|(version, _)| {
+            (
+                locked.iter().any(|(_, locked)| locked == version),
+                fits(version),
+                version_key(version),
+            )
+        });
+        library(&found.pop()?.1)
+    }
+
+    /// The members of a type: its variants, and the functions of the `impl` blocks of its module and of the modules
+    /// inside.
+    pub fn members(&mut self, module: &str, name: &str, access: Access) -> Vec<NativeName> {
+        let mut path: Vec<_> = module.split("::").map(String::from).collect();
+        path.push(name.into());
+        let Some(found) = self.walk("crate", &[], &absolute(path), STEPS) else {
+            return self.documented_members(module, name, access);
+        };
+        let Some(item) = &found.item else {
+            // `module::` in a raw text.
+            return if access == Access::Type {
+                self.names(&format!("{module}::{name}"))
+            } else {
+                Vec::new()
+            };
+        };
+        let name = item.name.clone();
+        let mut members = Vec::new();
+        self.methods(&found.krate, &found.path, &name, access, 2, &mut members);
+        // The value of a trait has its functions; a type also has its variants.
+        let own = self
+            .item_members(&found.krate, &found.path, &name)
+            .into_iter();
+        members.extend(
+            own.filter(|member| access == Access::Type || member.kind == NativeKind::Function),
+        );
+        // What a value gives by its `Deref`.
+        let mut place = Found {
+            item: None,
+            ..found
+        };
+        let mut of = name;
+        for _ in 0..STEPS {
+            let Some(target) = self.deref(&place, &of).filter(|_| access == Access::Value) else {
+                break;
+            };
+            let slice = match target.as_str() {
+                "str" => Some("str"),
+                "[" => Some("slice"),
+                _ => None,
+            };
+            if let Some(module) = slice {
+                for krate in ["core", "alloc"] {
+                    let path = [module.to_string()];
+                    self.methods(krate, &path, &target, access, 0, &mut members);
+                }
+                break;
+            }
+            let Some(next) = self.lookup(&place, &target, STEPS) else {
+                break;
+            };
+            of = next.item.as_ref().map_or(target, |item| item.name.clone());
+            self.methods(&next.krate, &next.path, &of, access, 2, &mut members);
+            place = Found { item: None, ..next };
+        }
+        members
+    }
+
+    /// The target of the `Deref` of a type of a module.
+    fn deref(&mut self, place: &Found, of: &str) -> Option<String> {
+        let module = self.module(&place.krate, &place.path)?;
+        let mut derefs = module.derefs.iter();
+        Some(derefs.find(|(own, _)| own == of)?.1.clone())
+    }
+
+    fn methods(
+        &mut self,
+        krate: &str,
+        path: &[String],
+        of: &str,
+        access: Access,
+        depth: u32,
+        found: &mut Vec<NativeName>,
+    ) {
+        let Some(module) = self.module(krate, path) else {
+            return;
+        };
+        for one in module.impls.iter().filter(|one| one.of == of) {
+            let members = one.members.iter();
+            let members = members.filter(|(name, own)| {
+                name.detail
+                    .as_ref()
+                    .is_some_and(|head| head.starts_with("pub "))
+                    && *own == (access == Access::Value)
+            });
+            found.extend(members.map(|(name, _)| name.clone()));
+        }
+        if depth > 0 {
+            for child in &module.modules {
+                let path = [path, std::slice::from_ref(&child.name)].concat();
+                self.methods(krate, &path, of, access, depth - 1, found);
+            }
+        }
+    }
+
+    /// The folder of a standard module in the documentation of the toolchain, which rustup installs by default; the
+    /// source is a component of its own.
+    fn documentation(&self, module: &str) -> Option<PathBuf> {
+        let below = Path::new("share/doc/rust/html").join(module.replace("::", "/"));
+        let mut folders = toolchains(self.root)
+            .into_iter()
+            .map(|dir| dir.join(&below));
+        folders.find(|dir| dir.join("index.html").is_file())
+    }
+
+    fn documented(&self, module: &str) -> Vec<NativeName> {
+        let Some(folder) = self.documentation(module) else {
+            return Vec::new();
+        };
+        let found = entries(&folder).into_iter().filter_map(|(name, path)| {
+            if path.join("index.html").is_file() {
+                return Some(NativeName::new(name, NativeKind::Module));
+            }
+            let (kind, name) = name.strip_suffix(".html")?.split_once('.')?;
+            let kind = match kind {
+                "struct" | "enum" | "trait" | "type" | "union" => NativeKind::Type,
+                "fn" | "macro" => NativeKind::Function,
+                "constant" | "static" => NativeKind::Value,
+                _ => return None,
+            };
+            Some(NativeName::new(name, kind))
+        });
+        found.collect()
+    }
+
+    fn documented_members(&self, module: &str, name: &str, access: Access) -> Vec<NativeName> {
+        let Some(folder) = self.documentation(module) else {
+            return Vec::new();
+        };
+        let page = ["struct", "enum", "trait", "union"]
+            .into_iter()
+            .find_map(|kind| read(&folder.join(format!("{kind}.{name}.html"))));
+        let page = page.unwrap_or_default();
+        let ids = page.split("<section id=\"").skip(1).filter_map(|part| {
+            let id = &part[..part.find('"')?];
+            // The head of a method with a receiver has `self` in its parameters.
+            let head = &part[..part.find("</section>").unwrap_or(part.len())];
+            let own = head.contains("self");
+            let (kind, name) = id.split_once('.')?;
+            let kind = match kind {
+                "method" | "tymethod" if own == (access == Access::Value) => NativeKind::Function,
+                "variant" if access == Access::Type => NativeKind::Variant,
+                _ => return None,
+            };
+            Some(NativeName::new(name, kind))
+        });
+        ids.collect()
+    }
+}
+
+/// A path of a Canoa import: its first word is a crate.
+fn absolute(mut path: Vec<String>) -> Vec<String> {
+    if path.first().is_some_and(|first| first != "crate") {
+        path.insert(0, "::".into());
+    }
+    path
+}
+
+/// The root file of the crate in a folder: the `path` of `[lib]`, `src/lib.rs`, or `src/main.rs`.
+fn library(folder: &Path) -> Option<PathBuf> {
+    let text = read(&folder.join("Cargo.toml")).unwrap_or_default();
+    let mut table = "";
+    let named = text.lines().find_map(|line| {
+        if line.starts_with('[') {
+            table = line.trim();
+        }
+        let (key, value) = line.split_once('=')?;
+        (table == "[lib]" && key.trim() == "path")
+            .then(|| folder.join(value.trim().trim_matches(['"', '\''])))
+    });
+    let known = ["src/lib.rs", "src/main.rs"].map(|path| folder.join(path));
+    named.into_iter().chain(known).find(|path| path.is_file())
+}
+
+/// The toolchains of the machine, the best one first: that of `rust-toolchain.toml`, then the default one of rustup.
+fn toolchains(root: &Path) -> Vec<PathBuf> {
+    let rustup = user_folder("RUSTUP_HOME", ".rustup").unwrap_or_default();
+    let named = nearest(root, &["rust-toolchain.toml", "rust-toolchain"]).map(|(_, text)| text);
+    let settings = read(&rustup.join("settings.toml")).unwrap_or_default();
+    let default = settings.lines().find_map(|line| {
+        Some(
+            line.strip_prefix("default_toolchain = \"")?
+                .trim_end_matches('"'),
+        )
+    });
+    let mut found = entries(&rustup.join("toolchains"));
+    found.sort_by_key(|(name, _)| {
+        let channel = name.split('-').next().unwrap_or(name);
+        let wanted = named.as_deref().is_some_and(|text| {
+            text.lines()
+                .any(|line| line.split(['"', '\'']).any(|part| part.trim() == channel))
+        });
+        (!wanted, Some(name.as_str()) != default)
+    });
+    let system = ["/usr", "/usr/local"].map(PathBuf::from);
+    found
+        .into_iter()
+        .map(|(_, path)| path)
+        .chain(system)
+        .collect()
+}
+
+/// The packages of a `Cargo.lock` with their versions.
+fn locked(text: &str) -> Vec<(&str, &str)> {
+    let mut found = Vec::new();
+    let mut name = "";
+    for line in text.lines() {
+        let value = |key: &str| {
+            Some(
+                line.strip_prefix(key)?
+                    .strip_prefix(" = \"")?
+                    .trim_end_matches('"'),
+            )
+        };
+        if let Some(value) = value("name") {
+            name = value;
+        } else if let Some(version) = value("version") {
+            found.push((name, version));
+        }
+    }
+    found
+}
+
+/// The dependencies of a `Cargo.toml`, also those of one target; `workspace`: those of `[workspace.dependencies]`. A
+/// native manifest gets no parser (architecture, section 4).
+fn dependencies(text: &str, workspace: bool) -> Vec<Dependency> {
+    let mut found: Vec<Dependency> = Vec::new();
+    // Inside a table of dependencies; inside the table of one of them.
+    let (mut inside, mut one) = (false, false);
+    let unquoted = |text: &str| text.trim().trim_matches(['"', '\'']).to_string();
+    for line in text.lines() {
+        let line = line.trim();
+        if let Some(table) = line.strip_prefix('[') {
+            let table = table.split(']').next().unwrap_or_default();
+            let table = match (workspace, table.strip_prefix("workspace.")) {
+                (true, Some(table)) => table,
+                (false, None) => table,
+                _ => "",
+            };
+            let table = if table.starts_with("target.") {
+                table.rfind("dependencies").map_or("", |at| &table[at..])
+            } else {
+                table
+            };
+            inside = table == "dependencies";
+            one = false;
+            if let Some(name) = table.strip_prefix("dependencies.") {
+                one = true;
+                found.push(Dependency::new(&unquoted(name)));
+            }
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=').filter(|_| !line.starts_with('#')) else {
+            continue;
+        };
+        let key = unquoted(key);
+        if one {
+            if let Some(row) = found.last_mut() {
+                row.set(&key, &unquoted(value));
+            }
+        } else if inside {
+            // `name.workspace = true` is `name = { workspace = true }`.
+            let (name, field) = key.split_once('.').unwrap_or((&key, "version"));
+            let mut row = Dependency::new(name);
+            let value = value.trim();
+            if let Some(fields) = value.strip_prefix('{') {
+                for field in fields.split([',', '}']) {
+                    if let Some((key, value)) = field.split_once('=') {
+                        row.set(key.trim(), &unquoted(value));
+                    }
+                }
+            } else {
+                row.set(field, &unquoted(value.split('#').next().unwrap_or(value)));
+            }
+            found.push(row);
+        }
+    }
+    found
+}
+
+impl Dependency {
+    fn new(name: &str) -> Self {
+        Dependency {
+            name: name.replace('-', "_"),
+            package: name.into(),
+            version: String::new(),
+            path: None,
+            workspace: false,
+        }
+    }
+    fn set(&mut self, key: &str, value: &str) {
+        match key {
+            "package" => self.package = value.into(),
+            "version" => self.version = value.into(),
+            "path" => self.path = Some(value.into()),
+            "workspace" => self.workspace = value == "true",
+            _ => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_cargo_manifest_gives_its_dependencies() {
+        let text = r#"
+[dependencies]
+serde_json = "1" # a comment
+uuid = { version = "1.2", features = ["v4"], package = "my-uuid" }
+log.workspace = true
+# old = "1"
+
+[dependencies.tokio-util]
+version = "0.7"
+path = "../util"
+
+[dev-dependencies]
+rand = "0.9"
+
+[workspace.dependencies]
+log = "0.4"
+"#;
+        let row = |name: &str, package: &str, version: &str| Dependency {
+            package: package.into(),
+            version: version.into(),
+            ..Dependency::new(name)
+        };
+        let expected = [
+            row("serde_json", "serde_json", "1"),
+            row("uuid", "my-uuid", "1.2"),
+            Dependency {
+                workspace: true,
+                ..Dependency::new("log")
+            },
+            Dependency {
+                path: Some("../util".into()),
+                ..row("tokio_util", "tokio-util", "0.7")
+            },
+        ];
+        assert_eq!(dependencies(text, false), expected);
+        assert_eq!(dependencies(text, true), [row("log", "log", "0.4")]);
+        let lock = "version = 4\n\n[[package]]\nname = \"log\"\nversion = \"0.4.35\"\n";
+        assert_eq!(locked(lock)[0], ("log", "0.4.35"));
+    }
+}

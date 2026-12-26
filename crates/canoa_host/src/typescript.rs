@@ -6,6 +6,7 @@ use canoa_project::{
     InitTsConfig, Manifest, OutputFile, Snapshot, Tool, ToolFile, TypeScriptCheck, WritePlan,
     fnv1a64, normalize_path, relative_path,
 };
+pub(crate) use compiler::lib_folder;
 pub use compiler::{EditorTsc, editor_tsc};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -17,8 +18,6 @@ pub const SUPPORTED_TSC: &[(u16, u16)] = &[(6, 0), (7, 0), (7, 1)];
 
 /// What a check wrote in the check folder, for the engine of the editor (`toolchain/editors-and-lsp.md`, section 4.4).
 pub struct CheckFolder {
-    /// Each generated file, after the workspace path of its source.
-    pub outputs: Vec<(Box<str>, OutputFile)>,
     /// Each file that the check changed, with its new text.
     pub changed: Vec<(PathBuf, Arc<str>)>,
 }
@@ -188,14 +187,6 @@ fn check(
     }
     if let Some(written) = written {
         *written = Some(CheckFolder {
-            outputs: built
-                .outputs
-                .iter()
-                .filter_map(|file| {
-                    let source = built.output_sources.get(&file.path)?;
-                    Some((snapshot.path(*source).into(), file.clone()))
-                })
-                .collect(),
             changed: files
                 .iter()
                 .map(|file| (folder.join(&*file.path), &file.text))

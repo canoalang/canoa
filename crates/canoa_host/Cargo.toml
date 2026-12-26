@@ -11,6 +11,7 @@ canoa_project.workspace = true
 notify.workspace = true
 ctrlc.workspace = true
 chrono.workspace = true
+miniz_oxide.workspace = true
 
 [dev-dependencies]
 expect-test.workspace = true

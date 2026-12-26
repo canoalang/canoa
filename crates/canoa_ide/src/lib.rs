@@ -22,7 +22,10 @@ mod tokens;
 pub use completion::{
     Completion, CompletionKind, Completions, completion, import_head, repair, resolve_completion,
 };
-pub use foreign::{ForeignCall, foreign_call, foreign_hover, foreign_member, raw_word};
+pub use foreign::{
+    ForeignCall, ForeignNames, ForeignPlace, foreign_call, foreign_hover, foreign_member,
+    member_alone, raw_word, without_errors,
+};
 pub use hints::{Hint, hints};
 pub use missing::missing_name_fixes;
 pub use moves::move_imports;

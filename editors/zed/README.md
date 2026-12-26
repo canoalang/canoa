@@ -3,6 +3,7 @@
 Support for the Canoa language (`.cn` and `.canoa` files) in Zed:
 
 - diagnostics, completion, hover, navigation, rename and formatting from the language server `canoa lsp`
+- completion of the modules, the names and the members of npm, Rust, Swift and Kotlin packages
 - colors, also of the TypeScript, Rust, Swift and Kotlin text in raw blocks and target attributes
 - the outline, breadcrumbs, sticky scroll, text objects for Vim mode, indentation and snippets
 - run buttons on `export fn main` and on each `test`, and tasks for `check`, `build`, `test`, `run` and `fmt`

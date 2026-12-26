@@ -116,10 +116,10 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | [toolchain/architecture.md](toolchain/architecture.md#21-index-of-the-chapter-decisions) | `CD-architecture-n` | 69 |
 | [toolchain/ir.md](toolchain/ir.md#15-index-of-the-chapter-decisions) | `CD-ir-n` | 56 |
 | [toolchain/cli-and-projects.md](toolchain/cli-and-projects.md#17-chapter-decisions) | `CD-cli-n` | 54 |
-| [toolchain/editors-and-lsp.md](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems) | `CD-editors-n` | 75 |
+| [toolchain/editors-and-lsp.md](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems) | `CD-editors-n` | 79 |
 | [toolchain/npm-and-vite.md](toolchain/npm-and-vite.md#14-chapter-decisions) | `CD-npm-n` | 48 |
 | [toolchain/testing.md](toolchain/testing.md#16-chapter-decisions) | `CD-testing-n` | 58 |
-| Total | | 1017 |
+| Total | | 1021 |
 
 ### language/tour.md
 
@@ -1078,7 +1078,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 ### toolchain/editors-and-lsp.md
 
-75 chapter decisions, `CD-editors-n`. Full rules: [toolchain/editors-and-lsp.md, "12. Chapter decisions and problems"](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems).
+79 chapter decisions, `CD-editors-n`. Full rules: [toolchain/editors-and-lsp.md, "12. Chapter decisions and problems"](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -1157,6 +1157,10 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-editors-73 | 6.11 | The VS Code extension has commands, tasks, a code lens on `main`, a Test Explorer that reads `canoa test --message-format json`, and a status item; a `canoa.json` in the workspace activates it. |
 | CD-editors-74 | 7.5 | The tasks of Zed run in `$ZED_DIRNAME` with `canoa` from `PATH`; `.zed/tasks.json` with the same tag replaces them. |
 | CD-editors-75 | 8 | A structural grammar ships before the full one and uses its names where it has the same node. |
+| CD-editors-76 | 3.18 | Completion gives the modules, the names and the members of other languages: `canoa_ide` names the question, and `canoa_host` answers from the packages on the disk, with no tool of the target. |
+| CD-editors-77 | 3.18 | `:` and `/` are trigger characters too, and answer the empty list outside a specifier and a raw text. |
+| CD-editors-78 | 2.6, 4.4 | The engine starts when a file opens, and answers a question about names on a text of its own at the path of the generated file. |
+| CD-editors-79 | 4.4 | For a question to the engine, functions with an error elsewhere get an empty body, a member that fits no place stands alone, and private functions that nothing uses are printed. |
 
 ### toolchain/npm-and-vite.md
 

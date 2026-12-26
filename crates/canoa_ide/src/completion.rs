@@ -1,6 +1,6 @@
 //! Completion (`toolchain/editors-and-lsp.md`, section 3.3).
 use super::*;
-use canoa_base::{FxHashMap, FxHashSet};
+use canoa_base::{FxHashMap, FxHashSet, Target as Language};
 use canoa_check::{
     BinOp, Binding, ExpectedTypes, Expr, ExprId, LocalId, Stmt, Ty, TypeData, TypeId, UnOp,
     substitute_ty,
@@ -74,6 +74,8 @@ pub struct Completions {
     pub items: Vec<Completion>,
     /// Some names of other modules are left out, and another word can bring them.
     pub incomplete: bool,
+    /// The names of another language that the place also takes.
+    pub foreign: Option<ForeignPlace>,
 }
 
 /// How many items with an import a list has at most.
@@ -89,6 +91,7 @@ struct List {
     /// The part of the word before the cursor.
     typed: String,
     incomplete: bool,
+    foreign: Option<ForeignPlace>,
 }
 impl List {
     fn item(&self, label: &str, kind: CompletionKind, detail: Option<String>) -> Completion {
@@ -316,7 +319,7 @@ fn operand(parse: &Parse, expr: NodeId) -> Option<NodeId> {
 }
 
 /// The name that `repair` writes. No item shows it.
-const MISSING: &str = "__completion";
+pub(super) const MISSING: &str = "__completion";
 
 /// The text that a completion at `at` inserts into a copy of the file, and where, so that the place holds a name: a name
 /// where the word is empty, and the dot of a variant after `is`. A pattern above `.Empty` also gets its comma, because
@@ -325,7 +328,8 @@ const MISSING: &str = "__completion";
 /// is missing.
 pub fn repair(parse: &Parse, text: &str, at: u32) -> Option<(u32, &'static str)> {
     if inside(parse, text, at).is_some() {
-        return None;
+        // The fences of an empty raw text read as one longer fence.
+        return crate::foreign::empty_raw(parse, text, at).then_some((at, MISSING));
     }
     let word = word_range(parse, at);
     let left = left_token(parse, word.start).map(|left| parse.tokens.kind(left));
@@ -379,6 +383,7 @@ pub fn completion(snapshot: &Snapshot, built: &Built, file: &FileResult, at: u32
         wanted: None,
         typed: text[word.start.min(at) as usize..at as usize].to_owned(),
         incomplete: false,
+        foreign: None,
     };
     offer(&ctx, &original, &text, word, at, &mut list);
     // The values of the expected type come first; the order stays inside both parts.
@@ -401,6 +406,7 @@ pub fn completion(snapshot: &Snapshot, built: &Built, file: &FileResult, at: u32
     Completions {
         items: list.items,
         incomplete: list.incomplete,
+        foreign: list.foreign,
     }
 }
 
@@ -456,12 +462,38 @@ fn offer(ctx: &Ctx, original: &Parse, text: &str, word: Span, at: u32, list: &mu
                     span.end
                 };
                 list.edit = Span::new(span.start + 1, end);
+                let typed =
+                    &text[list.edit.start as usize..(at as usize).max(list.edit.start as usize)];
+                if let Some((target, typed)) = canoa_check::foreign_specifier(typed) {
+                    let prefix = typed.len() as u32;
+                    list.foreign = Some(ForeignPlace {
+                        target,
+                        edit: Span::new(at - prefix, end),
+                        names: ForeignNames::Modules {
+                            typed: typed.into(),
+                        },
+                    });
+                    return;
+                }
                 return module_paths(ctx, list);
             }
             if let Some(def) = raw_enum(ctx, span) {
                 list.edit = span;
                 return raw_values(ctx, def, list);
             }
+        }
+        if tokens.kind(token) == K::RawText
+            && let Some((mut place, names)) = crate::foreign::raw_place(ctx, at)
+        {
+            if crate::foreign::empty_raw(original, text, at) {
+                place.edit = Span::new(at, at);
+            }
+            list.edit = place.edit;
+            let names = names.into_iter();
+            let group = names.map(|(name, detail)| list.item(&name, CompletionKind::Local, detail));
+            let group = group.collect();
+            list.group(group);
+            list.foreign = Some(place);
         }
         return;
     }
@@ -593,9 +625,36 @@ fn offer(ctx: &Ctx, original: &Parse, text: &str, word: Span, at: u32, list: &mu
     {
         let alias = tokens.span(left - 1);
         let alias = &ctx.file.hir.text[alias.start as usize..alias.end as usize];
+        let imports = crate::foreign::foreign_imports(&ctx.file.hir, Language::Ts);
+        let mut imports = imports.iter();
+        if let Some((module, ..)) = imports.find(|(_, name, local)| *name == "*" && *local == alias)
+        {
+            list.foreign = Some(ForeignPlace {
+                target: Language::Ts,
+                edit: word,
+                names: ForeignNames::Types {
+                    module: module.to_string(),
+                },
+            });
+            return;
+        }
         return module_members(ctx, alias, &[], is_type_def, list);
     }
     if type_place || in_path() {
+        // Row 7a: after `as`, the names of the TypeScript imports stand for types (interop, section 6.2).
+        if kind == Some(K::AsKw) {
+            let imports = crate::foreign::foreign_imports(&ctx.file.hir, Language::Ts);
+            let named = imports.iter().map(|(module, name, local)| {
+                let kind = if *name == "*" {
+                    CompletionKind::Module
+                } else {
+                    CompletionKind::Type
+                };
+                list.item(local, kind, Some(format!("from \"ts:{module}\"")))
+            });
+            let named = named.collect();
+            list.group(named);
+        }
         let [params, module, prelude, primitives, aliases] = type_names(ctx, list, pos);
         for group in [params, module, prelude, primitives, aliases] {
             list.group(group);
@@ -904,7 +963,8 @@ fn specifier(ctx: &Ctx, target: FileId) -> Option<String> {
     Some(format!("{name}/{module}"))
 }
 
-/// Row 2: the modules of the build unit as MOD1 writes them from this file, then the `std` modules.
+/// Row 2: the modules of the build unit as MOD1 writes them from this file, then the `std` modules, and the prefixes of
+/// the targets of the project.
 fn module_paths(ctx: &Ctx, list: &mut List) {
     let module = |target: FileId| head_line(ctx, &Target::Module(target));
     let modules = (ctx.snapshot.source_files().iter())
@@ -923,6 +983,15 @@ fn module_paths(ctx: &Ctx, list: &mut List) {
         })
         .collect();
     list.group(std);
+    let targets = ctx.snapshot.project().targets.iter();
+    let targets = targets
+        .map(|row| {
+            let word = row.target.word();
+            let detail = Some(format!("a module of the target `{word}`"));
+            list.item(&format!("{word}:"), CompletionKind::Module, detail)
+        })
+        .collect();
+    list.group(targets);
 }
 
 /// Row 3: the exported names of the import target that the braces do not list yet; the name at the word is not
@@ -934,12 +1003,6 @@ fn import_names(ctx: &Ctx, import: NodeId, word: Span, list: &mut List) {
     let Some(index) = (hir.index.imports.iter()).position(|site| site.whole == span) else {
         return;
     };
-    let Some(canoa_check::ImportTarget::Module(module)) =
-        ctx.snapshot.import_target(ctx.file.file, index)
-    else {
-        return;
-    };
-    let module = *module;
     let src = ctx.this();
     let listed: FxHashSet<&str> = children(parse, import)
         .into_iter()
@@ -949,7 +1012,25 @@ fn import_names(ctx: &Ctx, import: NodeId, word: Span, list: &mut List) {
                 && (word.is_empty() || !(span.start <= word.start && word.end <= span.end))
         })
         .filter_map(|spec| src.name(spec).map(|(_, name)| name))
+        .filter(|name| *name != MISSING)
         .collect();
+    let module = match ctx.snapshot.import_target(ctx.file.file, index) {
+        Some(canoa_check::ImportTarget::Module(module)) => *module,
+        Some(canoa_check::ImportTarget::Foreign { target, .. }) => {
+            let module = hir.summary.imports.get(index);
+            let module = module.and_then(|import| canoa_check::foreign_specifier(&import.spec));
+            list.foreign = module.map(|(_, module)| ForeignPlace {
+                target: *target,
+                edit: word,
+                names: ForeignNames::Module {
+                    name: module.into(),
+                    listed: listed.iter().map(|name| name.to_string()).collect(),
+                },
+            });
+            return;
+        }
+        _ => return,
+    };
     let sigs = ctx.sigs();
     let own = (sigs.defs.iter()).filter(|(def, _)| def.file == module && exported(sigs, **def));
     let reexports = sigs.reexports.get(&module).into_iter().flatten();

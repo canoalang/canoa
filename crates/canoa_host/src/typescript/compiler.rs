@@ -73,6 +73,15 @@ fn native(typescript: &Path) -> (String, Option<PathBuf>) {
     (name, program)
 }
 
+/// The folder of the `lib.*.d.ts` files: beside the native compiler from version 7.0.
+pub(crate) fn lib_folder(root: &Path) -> Option<PathBuf> {
+    let (folder, _) = typescript(root)?.ok()?;
+    match native(&folder).1 {
+        Some(program) => program.parent().map(Path::to_path_buf),
+        None => Some(folder.join("lib")),
+    }
+}
+
 /// The `typescript` package of a project, for the engine of the editor (`toolchain/editors-and-lsp.md`, section 4.2).
 pub struct EditorTsc {
     pub version: String,

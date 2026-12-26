@@ -116,8 +116,7 @@ class Session:
         return [int(pid) for pid, parent, args in rows if int(parent) == self.pid and '--api' in args]
 
     def engine(self):
-        """Saves the file, and waits until the engine answers."""
-        self.save()
+        """Waits until the engine answers: the open file starts it, with no save."""
         for _ in range(300):
             if '```ts' in (self.hover('document\n    .create|Element', 'createElement') or ''):
                 return
@@ -150,11 +149,13 @@ def project(root, typescript):
     (package / 'package.json').write_text(json.dumps({'name': 'nuclo', 'type': 'module', 'types': './index.d.ts'}))
     (package / 'index.d.ts').write_text(TYPES)
     (root / 'node_modules/typescript').symlink_to(typescript, target_is_directory=True)
-    (root / 'package.json').write_text('{"type":"module"}')
+    (root / 'package.json').write_text('{"type":"module","dependencies":{"nuclo":"1"}}')
     (root / 'canoa.json').write_text('{"src":"src","targets":{"ts":{"platform":"browser"}}}')
     (root / 'tsconfig.json').write_text(json.dumps({'compilerOptions': {
         'target': 'es2025', 'lib': ['es2025', 'dom'], 'module': 'esnext', 'moduleResolution': 'bundler', 'strict': True, 'types': []}}))
     (root / 'src').mkdir()
+    (root / 'src/host.ts').write_text(
+        'export interface Shape { side: number }\nexport const side = 1;\nconst hidden = 2;\nconsole.log(hidden);\n')
     (root / 'src/main.cn').write_text(APP, encoding='utf-8')
 
 
@@ -174,9 +175,6 @@ def check(binary, typescript):
         project(root, typescript)
         session = Session(binary, root)
         try:
-            # Before the first save there is no check folder: Canoa answers.
-            assert session.hover('render(no', 'node') == '```canoa\nconst node: {foreign}\n```'
-            assert session.children() == []
             session.engine()
             engines = session.children()
             assert len(engines) == 1, engines
@@ -218,6 +216,68 @@ def check(binary, typescript):
             assert 'append' in names(session.ask('completion', '  page.| = null'))
             session.change('  page. = null\n', '')
             assert 'title' in names(session.ask('completion', 'return document.'))
+            # A foreign value fits no typed place before its `as`; an error in another function changes nothing.
+            session.change('  print(area(2))\n', '  print(node.)\n  print(area(2))\n')
+            session.change('export fn main() {', 'fn wrong(): int { return "é🛶, a text" }\n\nexport fn main() {')
+            assert sorted(names(session.ask('completion', '  print(node.|)'))) == ['append', 'tag']
+            session.change('  print(node.)\n', '')
+            session.change('fn wrong(): int { return "é🛶, a text" }\n\n', '')
+            # The names of a function that nothing calls yet.
+            session.change('export fn main() {', 'fn later() { page. }\n\nexport fn main() {')
+            assert 'append' in names(session.ask('completion', 'later() { page.| }'))
+            session.change('fn later() { page. }\n\n', '')
+
+            # The modules, their names, and the types after `as` (section 3.18).
+            head = 'import { document } from "ts:global"\n'
+            for line, expected, absent in [
+                ('import { x } from "ts:|"\n', {'nuclo', 'global', './'}, {'std:json'}),
+                ('import { x } from "ts:./|"\n', {'./host.ts'}, {'nuclo'}),
+                ('import { | } from "ts:nuclo"\n', {'Node', 'make', 'show'}, {'type', 'default'}),
+                ('import { Node, sh| } from "ts:nuclo"\n', {'make', 'show'}, {'Node'}),
+                ('import { | } from "ts:./host.ts"\n', {'Shape', 'side'}, {'hidden'}),
+                ('import { Doc| } from "ts:global"\n', {'Document', 'HTMLElement', 'document', 'console'}, {'type'}),
+                ('import * as host from "ts:./host.ts"\nfn f() { const a = document.body as host.| }\n', {'Shape'}, {'side'}),
+                ('import { Node } from "ts:nuclo"\nfn f() { const a = document.body as | }\n', {'Node', 'string'}, set()),
+                ('import * as host from "ts:./host.ts"\nfn f() { host.| }\n', {'side'}, {'Shape'}),
+                ('extern fn f(size: int): int { ts`| }\n', {'size', 'Math', 'document', 'HTMLElement'}, set()),
+                ('extern fn f(size: int): int { ts`|` }\n', {'size', 'Math', 'document', 'HTMLElement'}, set()),
+                ('extern type T { ts`HTMLE|` }\n', {'HTMLElement'}, set()),
+            ]:
+                before = session.text
+                session.change(head, head + line.replace('|', ''))
+                answer = names(session.ask('completion', line))
+                assert expected <= set(answer) and not absent & set(answer), (line, answer[:40])
+                assert len(answer) == len(set(answer)), line
+                session.change(session.text, before)
+            # The fields of an object literal, and a type of a module where a question about names was open.
+            other = root / 'src/kinds.cn'
+            text = 'import { x } from "ts:global"\nexport extern type El { ts`HTMLElement` }\n'
+            other.write_text(text.replace('import { x } from "ts:global"\n', ''), encoding='utf-8')
+            session.change(head, head + 'import { El } from "./kinds"\nextern fn show(e: El): int { ts`e.scrollIntoView({ beh })` }\n')
+            session.client.send({'method': 'workspace/didChangeWatchedFiles', 'params': {
+                'changes': [{'uri': other.as_uri(), 'type': 1}]}})
+            session.save()
+            for _ in range(100):
+                answer = names(session.ask('completion', 'e.scrollIntoView({ beh|'))
+                if 'behavior?' in answer:
+                    break
+                time.sleep(0.1)
+            field = next(item for item in session.ask('completion', 'e.scrollIntoView({ beh|')['items']
+                         if item['label'] == 'behavior?')
+            assert field['textEdit']['newText'] == field['filterText'] == 'behavior', field
+            session.client.send({'method': 'textDocument/didOpen', 'params': {
+                'textDocument': {'uri': other.as_uri(), 'languageId': 'canoa', 'version': 1, 'text': text}}})
+            answer = session.request('textDocument/completion', {
+                'textDocument': {'uri': other.as_uri()}, 'position': {'line': 0, 'character': 9}})
+            assert 'document' in names(answer)
+            answer = names(session.ask('completion', 'e.scrollIntoView({ beh|'))
+            assert 'behavior?' in answer and 'document' not in answer, answer[:20]
+            session.change(session.text, before)
+            other.unlink()
+            session.client.send({'method': 'textDocument/didClose', 'params': {'textDocument': {'uri': other.as_uri()}}})
+            session.client.send({'method': 'workspace/didChangeWatchedFiles', 'params': {
+                'changes': [{'uri': other.as_uri(), 'type': 3}]}})
+            session.engine()
 
             for needle, label, parameter in [
                 ('make("p", ', '(tag: string, text?: string | undefined) => Node', 'text?: string | undefined'),
