@@ -254,7 +254,7 @@ fn object_key(before: &str) -> bool {
 }
 
 /// The names that a raw text declares before the word.
-fn raw_locals(before: &str) -> Vec<Named> {
+fn raw_locals(target: Language, before: &str) -> Vec<Named> {
     let part = |c: char| c.is_alphanumeric() || c == '_';
     let mut found = Vec::new();
     let mut declares = false;
@@ -267,13 +267,19 @@ fn raw_locals(before: &str) -> Vec<Named> {
     }
     // The parameters of the lambdas: `|a, b: T|` of Rust, `{ a, b ->` of Kotlin, `{ [c] a in` of Swift. A name with an
     // upper-case letter is a type or a case of a pattern.
+    let (bars, blocks) = match target {
+        Language::Rust => (before, ""),
+        Language::Swift | Language::Kotlin => ("", before),
+        Language::Ts => ("", ""),
+    };
     let mut open = None;
-    for (at, _) in before.match_indices('|') {
+    for (at, _) in bars.match_indices('|') {
         let ahead = before[..at].trim_end();
         match open.take() {
             Some(start) => found.extend(parameters(&before[start..at])),
             None if ahead.is_empty()
-                || ahead.ends_with(['(', ',', '=', '{', ';', '>', '&'])
+                || ahead.ends_with(['(', ',', '=', '{', ';', '&'])
+                || ahead.ends_with("=>")
                 || ahead.ends_with("move")
                 || ahead.ends_with("return") =>
             {
@@ -282,7 +288,7 @@ fn raw_locals(before: &str) -> Vec<Named> {
             None => {}
         }
     }
-    for block in before.split('{').skip(1) {
+    for block in blocks.split('{').skip(1) {
         let block = block.trim_start();
         let block = match block
             .strip_prefix('[')
@@ -426,7 +432,10 @@ pub(super) fn raw_place(ctx: &Ctx, at: u32) -> Option<(ForeignPlace, Vec<Named>)
         let modules = swift_modules(&imports);
         return Some((
             place(ForeignNames::Global { modules }),
-            params.chain(named).chain(raw_locals(before)).collect(),
+            params
+                .chain(named)
+                .chain(raw_locals(target, before))
+                .collect(),
         ));
     }
     if target == Language::Ts {
@@ -758,25 +767,39 @@ export fn main() {
 
     #[test]
     fn the_locals_of_a_raw_text_are_its_variables_and_the_parameters_of_its_lambdas() {
-        for (text, expected) in [
-            ("let mut a = 1; val b = 2", &["a", "b"][..]),
-            ("f(|a: Map<K, v>, (b, _)| ", &["a", "b", "_"]),
-            ("match x { A | B => 1 }; f(move |a| ", &["a"]),
-            ("a | b || c | ", &[]),
-            ("x.map { a, b: Int -> ", &["a", "b"]),
-            ("when (x) { is File -> ", &[]),
-            ("x.map { [weak self] a in\n", &["a"]),
-            ("{ (a: Int) -> Int in ", &["a"]),
-            ("match x { _ => |a| ", &["a"]),
-            ("f(&|a| ", &["a"]),
-            ("return |a| ", &["a"]),
-            ("when { isOpen(a) -> ", &[]),
-            ("for (const key in all) { ", &["key"]),
-            ("() => { for (const key in all) { ", &["key", "key"]),
-            ("{ inner.min(", &[]),
-            ("{ é in\u{a0}", &["é"]),
+        for (target, text, expected) in [
+            (Language::Ts, "let mut a = 1; val b = 2", &["a", "b"][..]),
+            (
+                Language::Rust,
+                "f(|a: Map<K, v>, (b, _)| ",
+                &["a", "b", "_"],
+            ),
+            (
+                Language::Rust,
+                "match x { A | B => 1 }; f(move |a| ",
+                &["a"],
+            ),
+            (Language::Rust, "a | b || c | ", &[]),
+            (Language::Kotlin, "x.map { a, b: Int -> ", &["a", "b"]),
+            (Language::Kotlin, "when (x) { is File -> ", &[]),
+            (Language::Swift, "x.map { [weak self] a in\n", &["a"]),
+            (Language::Swift, "{ (a: Int) -> Int in ", &["a"]),
+            (Language::Rust, "match x { _ => |a| ", &["a"]),
+            (Language::Rust, "f(&|a| ", &["a"]),
+            (Language::Rust, "return |a| ", &["a"]),
+            (Language::Kotlin, "when { isOpen(a) -> ", &[]),
+            (Language::Ts, "for (const key in all) { ", &["key"]),
+            (Language::Ts, "() => { for (const key in all) { ", &["key"]),
+            (Language::Swift, "{ inner.min(", &[]),
+            (Language::Swift, "{ é in\u{a0}", &["é"]),
+            (
+                Language::Ts,
+                "let v: Array<string> | null = null; g(a | b); ",
+                &["v"],
+            ),
+            (Language::Ts, "type T = | A | b; ", &[]),
         ] {
-            let found = raw_locals(text);
+            let found = raw_locals(target, text);
             let found: Vec<_> = found.iter().map(|(name, _)| name.as_str()).collect();
             assert_eq!(found, expected, "{text}");
         }

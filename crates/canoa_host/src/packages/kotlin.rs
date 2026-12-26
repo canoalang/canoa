@@ -327,6 +327,8 @@ fn one_type(rest: &mut std::str::Chars) -> String {
                 "Integer" => "Int".into(),
                 "Character" => "Char".into(),
                 "Object" => "Any".into(),
+                // The result of `error` and `TODO`.
+                "Void" => "Nothing".into(),
                 _ => name,
             };
         }
