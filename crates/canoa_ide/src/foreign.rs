@@ -255,38 +255,85 @@ fn object_key(before: &str) -> bool {
 
 /// The names that a raw text declares before the word.
 fn raw_locals(before: &str) -> Vec<Named> {
-    fn words(text: &str) -> impl DoubleEndedIterator<Item = &str> {
-        let words = text.split(|c: char| !c.is_alphanumeric() && c != '_');
-        words.filter(|word| !word.is_empty())
-    }
+    let part = |c: char| c.is_alphanumeric() || c == '_';
     let mut found = Vec::new();
     let mut declares = false;
-    for word in words(before) {
+    let words = before.split(|c: char| !part(c));
+    for word in words.filter(|word| !word.is_empty()) {
         if declares && word != "mut" {
-            found.push((word.to_string(), None));
+            found.push(word);
         }
         declares = matches!(word, "let" | "const" | "var" | "val" | "mut");
     }
-    // The parameters of a lambda: `|a, b: T|` of Rust, `{ a, b ->` of Kotlin, `{ a in` of Swift.
-    let list = |text: &str| {
-        let plain = |c: char| c.is_alphanumeric() || " _,:<>&()".contains(c);
-        let names = text
-            .chars()
-            .all(plain)
-            .then(|| text.split(','))
-            .into_iter()
-            .flatten();
-        let names = names.filter_map(|one| words(one.split(':').next()?).next_back());
-        names
-            .map(|name| (name.to_string(), None))
-            .collect::<Vec<_>>()
-    };
-    let mut bars = before.split('|');
-    bars.next_back();
-    found.extend(bars.skip(1).step_by(2).flat_map(list));
+    // The parameters of the lambdas: `|a, b: T|` of Rust, `{ a, b ->` of Kotlin, `{ [c] a in` of Swift. A name with an
+    // upper-case letter is a type or a case of a pattern.
+    let mut open = None;
+    for (at, _) in before.match_indices('|') {
+        let ahead = before[..at].trim_end();
+        match open.take() {
+            Some(start) => found.extend(parameters(&before[start..at])),
+            None if ahead.is_empty()
+                || ahead.ends_with(['(', ',', '=', '{', ';'])
+                || ahead.ends_with("move") =>
+            {
+                open = Some(at + 1);
+            }
+            None => {}
+        }
+    }
     for block in before.split('{').skip(1) {
-        let end = block.find("->").or_else(|| block.find(" in "));
-        found.extend(end.map_or(Vec::new(), |end| list(&block[..end])));
+        let block = block.trim_start();
+        let block = match block
+            .strip_prefix('[')
+            .and_then(|rest| rest.split_once(']'))
+        {
+            Some((_, rest)) => rest,
+            None => block,
+        };
+        let end = block.find("->").or_else(|| {
+            let mut ends = block.match_indices("in").map(|(at, _)| at);
+            ends.find(|at| {
+                block[..*at].ends_with([' ', ')'])
+                    && block[at + 2..].starts_with(char::is_whitespace)
+            })
+        });
+        let list = end.map_or("", |end| &block[..end]);
+        if !list.contains(['{', '}', ';', '=', '.', '"']) {
+            found.extend(parameters(list));
+        }
+    }
+    let found = found.into_iter();
+    found.map(|name| (name.to_string(), None)).collect()
+}
+
+/// The names of the parameters of a lambda, without their types.
+fn parameters(list: &str) -> Vec<&str> {
+    let mut found = Vec::new();
+    let mut depth = 0;
+    let mut types = None;
+    let mut start = None;
+    for (at, c) in list.char_indices().chain([(list.len(), ',')]) {
+        if c.is_alphanumeric() || c == '_' {
+            start = start.or(Some(at));
+            continue;
+        }
+        if let Some(word) = start.take().map(|start: usize| &list[start..at])
+            && types.is_none()
+            && !word.starts_with(char::is_uppercase)
+            && !matches!(word, "mut" | "ref" | "is" | "in" | "for" | "case")
+        {
+            found.push(word);
+        }
+        match c {
+            ':' => types = types.or(Some(depth)),
+            '(' | '[' | '<' => depth += 1,
+            ')' | ']' | '>' => {
+                depth -= 1;
+                types = types.filter(|types| depth >= *types);
+            }
+            ',' => types = types.filter(|types| depth > *types),
+            _ => {}
+        }
     }
     found
 }
@@ -689,6 +736,26 @@ export fn main() {
     }
     fn after(source: &str, needle: &str) -> u32 {
         (source.find(needle).unwrap() + needle.len()) as u32
+    }
+
+    #[test]
+    fn the_locals_of_a_raw_text_are_its_variables_and_the_parameters_of_its_lambdas() {
+        for (text, expected) in [
+            ("let mut a = 1; val b = 2", &["a", "b"][..]),
+            ("f(|a: Map<K, v>, (b, _)| ", &["a", "b", "_"]),
+            ("match x { A | B => 1 }; f(move |a| ", &["a"]),
+            ("a | b || c | ", &[]),
+            ("x.map { a, b: Int -> ", &["a", "b"]),
+            ("when (x) { is File -> ", &[]),
+            ("x.map { [weak self] a in\n", &["a"]),
+            ("{ (a: Int) -> Int in ", &["a"]),
+            ("{ inner.min(", &[]),
+            ("{ é in\u{a0}", &["é"]),
+        ] {
+            let found = raw_locals(text);
+            let found: Vec<_> = found.iter().map(|(name, _)| name.as_str()).collect();
+            assert_eq!(found, expected, "{text}");
+        }
     }
 
     #[test]

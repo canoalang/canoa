@@ -270,6 +270,12 @@ def check(binary, typescript):
                     assert line is None or line in text.splitlines()[place['range']['start']['line']], (needle, place)
                 else:
                     assert place['uri'].endswith('lib.dom.d.ts'), place
+            for name in ['Document', 'Promise', 'Array', 'Map']:
+                before_name = session.text
+                session.change('import { EventInit }', 'import { %s }' % name)
+                found = session.ask('hover', 'import { %s|%s }' % (name[:2], name[2:]))['contents']['value']
+                assert f'interface {name}' in found, found
+                session.change(session.text, before_name)
             assert 'interface EventInit' in session.ask('hover', 'import { Event|Init')['contents']['value']
             assert session.ask('definition', 'import { Event|Init')[0]['uri'].endswith('lib.dom.d.ts')
             session.change(session.text, before)

@@ -686,7 +686,7 @@ def native_packages(binary):
                     'pub mod flat;\n/// A round one.\n#[derive(\n  Debug,\n  Clone\n)]\npub struct Circle;\nimpl Circle {\n'
                     '  /// The size.\n  #[inline]\n  pub fn area(&self) -> f64 { 1.0 }\n}\n'
                     '/* internal */\npub struct Note;\n/** In a block. */\npub extern "C" fn C() {}\n'
-                    'mod a;\npub use a::Real as Round;\npub struct Aa;\npub struct Bb;\n',
+                    'pub fn size() {}\nmod a;\npub use a::Real as Round;\npub struct Aa;\npub struct Bb;\n',
                 'shapes/src/a.rs': 'pub struct Real;\n/* no Round here */\n',
                 'shapes/src/flat.rs': 'pub struct Square;\npub struct Circle;\n',
                 'Sources/Host/Clock.swift':
@@ -718,7 +718,13 @@ def native_packages(binary):
                 # A parameter, a local and the parameter of a lambda.
                 (raw % ('sh|ape.area()', '1'), None, [], None, None),
                 (raw % ('{ let Circle = 1.0; Cir|cle }', '1'), None, [], None, None),
-                (raw % ('Some(1.0).map(|Circle| Circ\0le).unwrap()', '1'), None, [], None, None),
+                *[('import { size } from "rust:my_shapes"\n' + raw % (one, '1'), None, [], None, None) for one in [
+                    'Some(1.0).map(|size| si\0ze).unwrap()', 'g(|a: Vec<(f64, f64)>, (size, _)| si\0ze)',
+                    '{ match x { A | B => 1 }; o.map(|size| si\0ze) }']],
+                *[('import { size } from "rust:my_shapes"\n' + raw % (one, '1'), ['fn size()'], [], lib, 'size()')
+                  for one in ['a | size | b; si\0ze()', 'g(|m: Map<A, size>| si\0ze())']],
+                *[(raw % ('1.0', one), None, [], None, None) for one in [
+                    'a.map { min in\n m\0in + 1 }', '{ [x] min in m\0in + 1 }', '{ (min: Int) -> Int in m\0in }']],
             ]:
                 mark = '\0' if '\0' in text else '|'
                 before, after = text.split(mark)

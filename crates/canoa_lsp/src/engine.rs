@@ -94,6 +94,8 @@ pub(crate) enum Answer {
     /// `named`: a symbol with a name stands at the position.
     Hover {
         named: bool,
+        /// The word of a declaration that is only a type; `type_text` is then empty.
+        head: Option<&'static str>,
         type_text: String,
         doc: String,
     },
@@ -117,6 +119,8 @@ struct Question {
     ask: Ask,
     at: EnginePos,
     named: bool,
+    /// The word of the declaration of an interface or of a type alias.
+    head: Option<&'static str>,
     /// The handle of the symbol, or `null`.
     symbol: Value,
     type_text: String,
@@ -163,8 +167,8 @@ const ALIAS: u64 = 2_097_152;
 /// `SymbolFlags.Interface` and `SymbolFlags.TypeAlias`: names with no value of their own.
 const INTERFACE: u64 = 64;
 const TYPE_ALIAS: u64 = 524_288;
-/// `SymbolFlags.Variable` and `SymbolFlags.Function`: an interface can have the name of a value.
-const VALUE: u64 = 3 | 16;
+/// `SymbolFlags.Variable`, `SymbolFlags.Function` and `SymbolFlags.Class`: an interface can have the name of a value.
+const VALUE: u64 = 3 | 16 | 32;
 /// `TypeFormatFlags.NoTruncation`.
 const NO_TRUNCATION: u32 = 1;
 
@@ -315,6 +319,7 @@ impl Engine {
                     ask,
                     at,
                     named: false,
+                    head: None,
                     symbol: Value::Null,
                     type_text: String::new(),
                     node: 0,
@@ -399,6 +404,12 @@ impl Engine {
             Call::Type(question) => {
                 // The type of a keyword, and of a name that TypeScript does not know (section 4.7).
                 if result["id"].is_null() || result["intrinsicName"] == "error" {
+                    // At a place for a type, a name that is also a value is its interface.
+                    if question.head.is_some() {
+                        let params = json!({"symbol": question.symbol});
+                        self.project_call(Call::Doc(question), "getDocumentationComment", params);
+                        return None;
+                    }
                     return Some((question.id, Answer::Nothing));
                 }
                 let params = json!({"type": result["id"], "flags": NO_TRUNCATION});
@@ -406,6 +417,7 @@ impl Engine {
             }
             Call::Text(mut question) => {
                 question.type_text = result.as_str().unwrap_or_default().into();
+                question.head = None;
                 if question.symbol.is_null() {
                     return Some(question.answer(""));
                 }
@@ -489,17 +501,15 @@ impl Engine {
     /// Goes on with the type of a symbol. An interface and a type alias show their heads.
     fn describe(&mut self, mut question: Question, symbol: &Value) {
         let flags = symbol["flags"].as_u64().unwrap_or(0);
-        let head = match flags {
-            _ if question.ask != Ask::Hover || flags & VALUE != 0 => None,
+        question.head = match flags {
+            _ if question.ask != Ask::Hover => None,
             _ if flags & INTERFACE != 0 => Some("interface"),
             _ if flags & TYPE_ALIAS != 0 => Some("type"),
             _ => None,
         };
-        let Some(head) = head else {
+        if question.head.is_none() || flags & VALUE != 0 {
             return self.ask_type(question);
-        };
-        question.named = false;
-        question.type_text = format!("{head} {}", symbol["name"].as_str().unwrap_or_default());
+        }
         let params = json!({"symbol": question.symbol});
         self.project_call(Call::Doc(question), "getDocumentationComment", params);
     }
@@ -517,6 +527,7 @@ impl Question {
             Ask::Signature => Answer::Signature { type_text, doc },
             _ => Answer::Hover {
                 named: self.named,
+                head: self.head,
                 type_text,
                 doc,
             },
@@ -707,6 +718,7 @@ mod tests {
         // `typeToString` and `getDocumentationComment` give plain texts.
         let hover = |type_text: &str| Answer::Hover {
             named: true,
+            head: None,
             type_text: type_text.into(),
             doc: "Shows a node.".into(),
         };

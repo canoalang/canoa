@@ -397,7 +397,11 @@ fn made_from(
 /// Whether a file of the check folder is a copy of a hand-written one.
 fn copied(path: &Path) -> bool {
     let name = path.file_name().and_then(|name| name.to_str());
-    name.is_some_and(|name| !name.ends_with(".cn.ts") && !matches!(name, "cn_rt.ts" | "cn_test.ts"))
+    name.is_some_and(|name| {
+        !name.ends_with(".cn.ts")
+            && !name.ends_with(".canoa.ts")
+            && !matches!(name, "cn_rt.ts" | "cn_test.ts")
+    })
 }
 
 impl Waiting {
@@ -456,15 +460,21 @@ impl Waiting {
             Answer::Nothing => None,
             Answer::Hover {
                 named,
+                head,
                 type_text,
                 doc,
             } => {
                 let name = &self.text[self.word.start as usize..self.word.end as usize];
                 let mut markdown = String::from("```ts\n");
-                if named {
-                    markdown.push_str(&format!("{name}: "));
+                match head {
+                    Some(head) => markdown.push_str(&format!("{head} {name}\n```")),
+                    None => {
+                        if named {
+                            markdown.push_str(&format!("{name}: "));
+                        }
+                        markdown.push_str(&format!("{}\n```", value(&type_text)));
+                    }
                 }
-                markdown.push_str(&format!("{}\n```", value(&type_text)));
                 if !doc.is_empty() {
                     markdown.push_str(&format!("\n\n{doc}"));
                 }
