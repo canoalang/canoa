@@ -355,6 +355,8 @@ mod source_tests {
             "export fn f(p: () => never, r: string?): int { if (r == null) { return 0 }; p(); return r.count() }",
             "export async fn f(p: async () => never, r: string?): int { if (r == null) { return 0 }; await p(); return r.count() }",
             "export type R = { x: string? }; export fn f(r: R, m: string?): int { if (r.x == null || m == null) { return 0 }; const o = r; if (o.x != null) { return 1 }; return m.count() }",
+            // A lambda in the body of a lambda reads the variable that both capture.
+            "fn call<T>(f: () => T): T { return f() }; export fn run(h: string?): int { if (h == null) { return 0 }; return call(() => [1].map((i) => h.count()))[0] }",
         ] {
             for ownership in [true, false] {
                 let options = LowerOptions {

@@ -433,8 +433,8 @@ impl Module<'_> {
                     }
                 })
                 .collect();
-            let outer: Vec<i::LocalId> = (captured.into_iter())
-                .map(|local| function.local(local))
+            let mut outer: Vec<i::LocalId> = (captured.iter())
+                .map(|local| function.local(*local))
                 .collect();
             locals.extend(outer.iter().copied());
             let mut params: Vec<_> = locals
@@ -472,6 +472,8 @@ impl Module<'_> {
                 }
                 stmts.push(stmt(i::StmtKind::Return(Some(value)), origin));
             }
+            let again = (function.snapshots.iter()).filter(|(source, _)| captured.contains(source));
+            outer.extend(again.map(|(_, snapshot)| *snapshot));
             unprove(&mut stmts, &outer);
             let result = if function.callback {
                 function.primitive(i::Type::Foreign)
@@ -551,7 +553,9 @@ impl Function<'_, '_> {
                 continue;
             }
             let value = self.read(local, origin);
-            values.push(self.temp(value, out));
+            let snapshot = self.temp(value, out);
+            self.snapshots.push((source, temp_local(&snapshot)));
+            values.push(snapshot);
         }
         self.lambda_captures.insert(lambda, values);
     }
@@ -1091,7 +1095,7 @@ impl Function<'_, '_> {
 }
 
 /// A test outside a lambda proves no place of its body (V5): there a captured value is a parameter, so its
-/// unwraps are checked.
+/// unwraps are checked, and so are those of a snapshot of it.
 fn unprove(stmts: &mut Vec<i::Stmt>, captured: &[i::LocalId]) {
     let place = |place: &mut i::Place| {
         if matches!(place.root, i::Root::Local(local) if captured.contains(&local)) {

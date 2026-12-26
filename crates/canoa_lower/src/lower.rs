@@ -3024,6 +3024,8 @@ struct Function<'a, 'b> {
     direct_test: bool,
     /// Values captured by each lambda, snapshotted at its declaration.
     lambda_captures: FxHashMap<h::ExprId, Vec<i::Expr>>,
+    /// Each temporary of `lambda_captures` with the variable that it holds.
+    snapshots: Vec<(h::LocalId, i::LocalId)>,
     /// The function is a lambda that TypeScript code calls.
     callback: bool,
     /// Where `return` goes in the body of an inlined lambda.
@@ -3122,6 +3124,7 @@ impl<'a, 'b> Function<'a, 'b> {
             in_loop: false,
             direct_test: false,
             lambda_captures: FxHashMap::default(),
+            snapshots: Vec::new(),
             callback,
             inline: None,
             scope: json::Scope::default(),
