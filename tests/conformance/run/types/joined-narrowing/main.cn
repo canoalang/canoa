@@ -20,6 +20,11 @@ fn show(c: bool, a: string[], p: string[]?, n: int?, row: Row) {
     const float = c ? 1.5 : n
     const int = c ? n : 2
     print(`${float + 1} ${int + 1}`)
+    // A number literal takes its type from the narrowed one, at each place in the array.
+    const numbers = [1, n]
+    const mixed = [n, 2, c ? 3 : n]
+    const half = [0.5, n]
+    print(`${numbers[1] + 1} ${mixed[2] + 1} ${half[1] + 1}`)
     const lambda = () => {
       if (c) {
         return a

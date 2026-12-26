@@ -12,12 +12,12 @@ main.cn:13:19  copy  param-stored  a list of string  a
 main.cn:13:22  copy  param-stored  a list of string  p
 main.cn:16:15  copy  param-stored  a list of string  a
 main.cn:17:12  copy  param-stored  a list of string  p
-main.cn:23:20  copy  param-stored  a list of string  () => { if (c) { return a } return p }
-main.cn:23:20  copy  param-stored  one string[]?  () => { if (c) { return a } return p }
-main.cn:25:16  copy  param-stored  a list of string  a
-main.cn:27:14  copy  param-stored  a list of string  p
-main.cn:30:26  copy  param-stored  a list of string  a
-main.cn:30:30  copy  param-stored  a list of string  p
-main.cn:34:20  copy  param-stored  a list of string  a
-main.cn:34:24  copy  param-stored  one string[]?  p
+main.cn:28:20  copy  param-stored  a list of string  () => { if (c) { return a } return p }
+main.cn:28:20  copy  param-stored  one string[]?  () => { if (c) { return a } return p }
+main.cn:30:16  copy  param-stored  a list of string  a
+main.cn:32:14  copy  param-stored  a list of string  p
+main.cn:35:26  copy  param-stored  a list of string  a
+main.cn:35:30  copy  param-stored  a list of string  p
+main.cn:39:20  copy  param-stored  a list of string  a
+main.cn:39:24  copy  param-stored  one string[]?  p
 22 copies: param-stored 22

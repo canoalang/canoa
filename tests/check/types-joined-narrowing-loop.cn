@@ -1,0 +1,35 @@
+// A join in a loop has the narrowed type only while the narrowing holds in every round, in any order of the statements.
+export fn kept(c: bool, a: int[], first: int[]?, n: int?): int {
+  let p = first
+  if (p == null || n == null) { return 0 }
+  let sum = 0
+  for (const i of 0..<3) {
+    const one = c ? a : p
+    const two = [1, n, i]
+    sum += one.length + two[0]
+    p = one
+  }
+  return sum + p.length
+}
+
+export fn lost(c: bool, a: int[], first: int[]?, n: int?): int {
+  let p = first
+  let q = n
+  if (p == null || q == null) { return 0 }
+  let sum = 0
+  for (const i of 0..<3) {
+    const one = c ? a : p
+    sum += one.length //~ optional-member
+    const two = [a, p]
+    sum += two[0].length //~ optional-member
+    const three = [1, q]
+    sum += three[0] + 1 //~ optional-operand
+    const four = match (c) { true => 2, _ => q }
+    sum += four + 1 //~ optional-operand
+    const last = [i, four]
+    sum += last[0] + 1 //~ optional-operand
+    p = first
+    q = n
+  }
+  return sum
+}

@@ -1469,6 +1469,8 @@ struct Typing {
     exits: Vec<bool>,
     /// The result of the last walk of each expression, until a local that it reads gets another type.
     walked: Vec<Option<Walked>>,
+    /// The type that each expression gave its parent, before the parent wrote the type of a join into it.
+    results: Vec<Option<TypeId>>,
     /// The expressions whose walk is not at its end.
     walking: Vec<bool>,
     typed_locals: Vec<bool>,
@@ -1520,6 +1522,7 @@ impl Typing {
             record_arguments,
             exits,
             walked: vec![None; body.exprs.len()],
+            results: vec![None; body.exprs.len()],
             walking: vec![false; body.exprs.len()],
             typed_locals: vec![false; body.locals.len()],
             first_pass: false,
@@ -1858,6 +1861,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                         self.out.exprs[id],
                         self.out.uncoerced[id],
                         self.out.chains[id],
+                        self.typing.results[slot],
                     );
                     let ty = self.expr_inner(id, context.expected);
                     if context.value {
@@ -1868,6 +1872,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                             self.out.exprs[id],
                             self.out.uncoerced[id],
                             self.out.chains[id],
+                            self.typing.results[slot],
                         )
                     {
                         self.typing.changed(slot);
@@ -2058,12 +2063,13 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             }
             // A join writes its result into its parts. A later round joins their own types again: one of them can be
             // narrowed by now.
-            let own = self.out.uncoerced[id];
-            return if expected.is_none() && !matches!(self.table.values[own], TypeData::Void) {
-                own
-            } else {
-                self.out.exprs[id]
+            let own = match expected {
+                None => Some(self.out.uncoerced[id]),
+                Some(_) => self.typing.results[slot],
             };
+            return own
+                .filter(|&own| !matches!(self.table.values[own], TypeData::Void))
+                .unwrap_or(self.out.exprs[id]);
         }
         let before = *context;
         context.expected = expected;
@@ -2088,6 +2094,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             self.typing.left_out += usize::from(partial);
             self.out.exprs[id] = ty;
             self.out.uncoerced[id] = uncoerced;
+            self.typing.results[slot] = Some(ty);
             return ty;
         }
         if matches!(self.body.exprs[id], Expr::Break(_) | Expr::Continue(_)) {
@@ -2559,6 +2566,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             ty
         };
         self.out.exprs[id] = result;
+        self.typing.results[id.index()] = Some(result);
         result
     }
     /// The values that a choice gives.
