@@ -1,0 +1,38 @@
+// A type parameter that only the type itself names again, below a map: no value of it is copied, shown or compared.
+import * as json from "std:json"
+
+type Tag<T> = { id: int }
+type Page<T extends Json> = { n: int = 7, all: Map<int, Page<T>[]> }
+type Marked<T> = { tag: Tag<T>, all: Map<int, Marked<T>[]> }
+type Tree<T> = { n: int, all: Map<string, Tree<T>> }
+type Names<T> = { names: Set<string>, next: Names<T>[] }
+enum Step<T extends Json> { Leaf, Node(all: Map<string, Step<T>[]>) }
+
+fn shown<T>(tree: Tree<T>): string {
+  return `${tree}`
+}
+fn beside<T extends Display>(tree: Tree<T>, value: T): string {
+  return `${tree}${value}`
+}
+fn one<T>(_: T): Tree<T> {
+  return { n: 1, all: Map() }
+}
+
+export fn main() {
+  print(json.decode<Page<int>>("{\"all\":[]}"))
+  print(json.decode<Page<int>>("{\"n\":1,\"all\":[[3,[{\"all\":[]}]]]}"))
+  const marked: Marked<int> = { tag: { id: 1 }, all: Map() }
+  print(marked)
+  const leaf: Tree<string> = one("a")
+  let tree = leaf
+  tree.all.set("x", leaf)
+  print(tree)
+  print(shown(tree))
+  print(beside(tree, "v"))
+  print(tree == leaf)
+  const names: Names<int> = { names: Set(["a"]), next: [] }
+  print(names)
+  const leaves: Step<int>[] = [.Leaf]
+  const step: Step<int> = .Node(Map([["a", leaves]]))
+  print(step)
+}

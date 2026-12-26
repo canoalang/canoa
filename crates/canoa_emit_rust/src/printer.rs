@@ -1541,14 +1541,9 @@ impl Module<'_> {
             if self.keys[id.index()].contains(&(index as u32)) {
                 bounds.push(self.rt("CnHashKey"));
             }
-            if self.holds_map(show.of) {
-                bounds.push("::std::clone::Clone".to_string());
-            }
             for formatter in std::iter::once(show).chain(inner) {
                 if let Some(param) = formatter.func.type_params.get(index) {
-                    if param.needs.iter().any(|need| {
-                        need.kind == canoa_ir::HiddenKind::Derived(canoa_ir::DerivedKind::Copy)
-                    }) {
+                    if copies_parts(param, self.holds_map(show.of)) {
                         bounds.push("::std::clone::Clone".to_string());
                     }
                     if param.constraints.hashable {
@@ -2724,24 +2719,9 @@ impl<'a> Body<'a> {
 
     fn param_bounds(&self, p: &canoa_ir::TypeParam, key: bool) -> Vec<String> {
         let mut bounds = Vec::new();
-        if p.needs
-            .iter()
-            .any(|n| n.kind == canoa_ir::HiddenKind::Derived(canoa_ir::DerivedKind::Copy))
-            || (self
-                .func
-                .params
-                .iter()
-                .any(|param| self.m.holds_map(self.local(param.local).ty))
-                && (p.constraints.equatable
-                    || p.needs.iter().any(|n| {
-                        matches!(
-                            n.kind,
-                            canoa_ir::HiddenKind::Derived(
-                                canoa_ir::DerivedKind::Show | canoa_ir::DerivedKind::Inner
-                            )
-                        )
-                    })))
-        {
+        let maps =
+            (self.func.params.iter()).any(|param| self.m.holds_map(self.local(param.local).ty));
+        if copies_parts(p, maps) {
             bounds.push("::std::clone::Clone".to_string());
         }
         // Every type owns its parts. A function value has to know that of its captures.
@@ -8169,6 +8149,17 @@ fn closure(
     format!(
         "{{ let cn_v: {ty} = ::std::rc::Rc::new(move |{params}| {{ {held}::std::boxed::Box::pin(async move {{ {call} }}) }}); cn_v }}"
     )
+}
+
+/// Whether a function with the type parameter copies values of it: `maps` says that a parameter has a map or a set in it,
+/// whose entries a comparison and a text copy. A parameter that only the type of a list or a map names has none.
+fn copies_parts(param: &canoa_ir::TypeParam, maps: bool) -> bool {
+    use canoa_ir::{DerivedKind, HiddenKind::Derived};
+    param.needs.iter().any(|need| match need.kind {
+        Derived(DerivedKind::Copy) => true,
+        Derived(DerivedKind::Show | DerivedKind::Inner) => maps,
+        _ => false,
+    }) || maps && param.constraints.equatable
 }
 
 /// `value` as a value of its own: a copy, unless it moves.
