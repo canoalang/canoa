@@ -591,10 +591,15 @@ impl<'a> Graph<'a> {
             };
             let list = lists.entry(root).or_default();
             list.extend(more);
-            list.sort_unstable();
+            // Two sorted parts, which a stable sort only merges.
+            list.sort();
             list.dedup();
         }
-        self.reached.remove(&root);
+        // More uses only add runs, so the runs that are known stay.
+        if let Some(mut found) = self.reached.remove(&root) {
+            self.reach(root, self.mentions(Root::Local(local)), &mut found);
+            self.reached.insert(root, found);
+        }
     }
 
     /// Makes a binding another name of `place`: each use of it is a use of the place.
@@ -631,38 +636,43 @@ impl<'a> Graph<'a> {
     fn reached(&mut self, root: Root) -> &FxHashSet<usize> {
         if !self.reached.contains_key(&root) {
             let mut found = FxHashSet::default();
-            let mut work = Vec::new();
-            let mentions = self.mentions.get(&root).map_or(&[][..], Vec::as_slice);
-            for &node in mentions {
-                let run = self.run(node);
-                if found.insert(run) {
-                    work.push(run);
-                }
-            }
-            let declared = |run: usize| {
-                let Root::Local(local) = root else {
-                    return false;
-                };
-                let Run { start, end, .. } = self.runs[run];
-                let first = mentions.partition_point(|&at| at < start);
-                mentions[first..]
-                    .iter()
-                    .take_while(|&&at| at < end)
-                    .any(|&at| self.nodes.get(at).declares.contains(&local))
-            };
-            while let Some(run) = work.pop() {
-                if declared(run) {
-                    continue;
-                }
-                for &before in &self.runs[run].before {
-                    if found.insert(before) {
-                        work.push(before);
-                    }
-                }
-            }
+            self.reach(root, self.mentions(root), &mut found);
             self.reached.insert(root, found);
         }
         &self.reached[&root]
+    }
+
+    /// Adds the runs from which a path leads to one of `uses`, which are uses of `root`.
+    fn reach(&self, root: Root, uses: &[NodeId], found: &mut FxHashSet<usize>) {
+        let mut work = Vec::new();
+        for &node in uses {
+            let run = self.run(node);
+            if found.insert(run) {
+                work.push(run);
+            }
+        }
+        let mentions = self.mentions(root);
+        let declared = |run: usize| {
+            let Root::Local(local) = root else {
+                return false;
+            };
+            let Run { start, end, .. } = self.runs[run];
+            let first = mentions.partition_point(|&at| at < start);
+            mentions[first..]
+                .iter()
+                .take_while(|&&at| at < end)
+                .any(|&at| self.nodes.get(at).declares.contains(&local))
+        };
+        while let Some(run) = work.pop() {
+            if declared(run) {
+                continue;
+            }
+            for &before in &self.runs[run].before {
+                if found.insert(before) {
+                    work.push(before);
+                }
+            }
+        }
     }
 
     /// Whether nothing but `local`, a name in an arm that starts at `node`, reads `whole` from there on.
