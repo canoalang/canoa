@@ -1754,6 +1754,8 @@ struct BodyCheck<'a, 'b> {
     control: Option<narrow::Control>,
     unreachable: Vec<Span>,
     scopes: Scopes,
+    /// The calls of `Map` and `Set` whose own key type is not `Hashable`.
+    own_unhashable: canoa_base::FxHashSet<ExprId>,
     /// The uses of a local above the end of its declaration, each with the local.
     early_names: FxHashMap<ExprId, LocalId>,
     declared: Vec<bool>,
@@ -1885,6 +1887,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             control: None,
             unreachable: Vec::new(),
             scopes: Scopes::new(),
+            own_unhashable: canoa_base::FxHashSet::default(),
             early_names: FxHashMap::default(),
             declared: vec![false; n],
             used: vec![false; n],
@@ -5604,10 +5607,8 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                     "Cannot infer the type arguments of `Map`. Write `Map<K, V>()`.",
                 );
             }
-            if k != error
-                && (expected_kv.is_none() || !resolved_targs.is_empty())
-                && !self.is_hashable(k)
-            {
+            let given = expected_kv.is_some_and(|(k, _)| k != error) && resolved_targs.is_empty();
+            if k != error && self.unhashable(id, k, given) {
                 self.error(
                     "constraint-not-met",
                     span,
@@ -5661,10 +5662,8 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
                 "Cannot infer the type argument of `Set`. Write `Set<T>()`.",
             );
         }
-        if elem != error
-            && (expected_t.is_none() || !resolved_targs.is_empty())
-            && !self.is_hashable(elem)
-        {
+        let given = expected_t.is_some_and(|ty| ty != error) && resolved_targs.is_empty();
+        if elem != error && self.unhashable(id, elem, given) {
             self.error(
                 "constraint-not-met",
                 span,
@@ -5674,6 +5673,18 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         let result = self.table.put(TypeData::Set(elem));
         let values_ty = self.table.put(TypeData::Array(elem));
         self.constructed(kind, callee, Box::new([values_ty]), result, id)
+    }
+    /// Whether `Map(...)` or `Set(...)` has a key without `Hashable`. A `given` type has its own error where it is written,
+    /// but a generic call also gives back the type that it found in this expression before.
+    fn unhashable(&mut self, id: ExprId, key: TypeId, given: bool) -> bool {
+        if !given {
+            if self.is_hashable(key) {
+                self.own_unhashable.remove(&id);
+            } else {
+                self.own_unhashable.insert(id);
+            }
+        }
+        self.own_unhashable.contains(&id)
     }
     /// `Map(...)` and `Set(...)` with a value that is no array of entries or elements.
     fn not_a_collection_source(&mut self, kind: &str, value: ExprId, got: TypeId) {
