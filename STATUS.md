@@ -23,15 +23,17 @@ the path of a release build of `canoa`.
 | npm packages, six platforms | `.github/workflows/packages.yml` ([run 51044588271](https://github.com/canoalang/canoa/actions/runs/51044588271)) | on Linux, macOS and Windows, x64 and arm64, npm chooses the package of the machine from a local registry; `npm create canoa` and `canoa check` pass; a missing package and a wrong version stop with status 2 |
 | The four targets on Linux, macOS and Windows, and WebAssembly | `.github/workflows/ci.yml` ([run 51059230496](https://github.com/canoalang/canoa/actions/runs/51059230496), commit `6d07b35`) | all jobs pass |
 | The Swift example and an app on macOS | `.github/workflows/xcode.yml` ([run 51059230494](https://github.com/canoalang/canoa/actions/runs/51059230494), commit `6d07b35`) | Xcode 27.2 builds the app of `canoa new --ios`, also after a change of a body, of a signature and of the package |
-| Speed and memory | the five commands of [RESULTS.md](benchmarks/RESULTS.md) | 47 of 85 ratios inside their limits, every limit of the compiler, L3 and the load test inside 1.2; no gate evidence |
+| Speed and memory | the five commands of [RESULTS.md](benchmarks/RESULTS.md) | 84 of 85 ratios inside their limits, every limit of the compiler, L3 inside 1.2, the load test up to 1.26; no gate evidence |
 
 **What is not done, and who can do it.** The numbers are the task cards of
 [TASKS.md](docs/implementation/TASKS.md); 59 of 66 are closed.
 
 | Open item | Cards | Needs |
 | --- | --- | --- |
-| 38 of the 85 limits in time or memory are missed, and the linear-time contract has steps up to 1.33 against 1.10 ([RESULTS.md](benchmarks/RESULTS.md)) | M2-16, M3-01, M5-11, and M6-06 for the gate of M2 | work on the runtimes and the compiler |
-| `numeric-loop-int`, `matmul` and L3 are inside their limits here, on a host that the gate does not accept | M2-17, M5-01 | a quiet run with the governor `performance` (testing 12.4) |
+| `render` on Kotlin takes 1.27 times the time and 1.33 times the memory of the reference; the limit is 1.1 ([RESULTS.md](benchmarks/RESULTS.md)) | M5-11 | the owner: accept, or work on the runtime |
+| 6 or 7 of the 35 series of the linear-time contract miss 1.10, the highest with 1.25 | M2-16, and M6-06 for the gate of M2 | the owner (O25), and a study of the step at 8,000 reads |
+| The load test, which pins no cores, gives up to 1.26 against 1.2 | M5-11 | a run on a machine that the gate accepts |
+| `numeric-loop-int`, `matmul`, the `i32` and `i64` loops and L3 are inside their limits here, on a host that the gate does not accept | M2-17, M3-01, M5-01 | a quiet run with the governor `performance` (testing 12.4) |
 | The Swift form of `text-scan` | M5-11 | the owner (C19) |
 | The npm names, signing and the publication ([the runbook](docs/release.md)) | M6-07 | the owner (O1) |
 | The gates and the release | M6-06, M6-07 | every row above, then the owner. The tests of a public install need a publication |
@@ -73,6 +75,12 @@ version is a new version with the exact pins of `spec/toolchain/npm-and-vite.md`
   (diagnostics 7.10).
 - A function over a type parameter has two uses that Rust cannot convert. They are the error CN2505 in code that exists
   for Rust (rust.md 4.1, CD-rust-28).
+- The JVM has a limit of 64 KB for one method. The compiler splits large bodies on Kotlin, and refuses the forms that it
+  cannot split with CN4601.
+- `id(() => k)()`, a call of the result of a generic call with a lambda, needs the type argument (CN2308).
+- `canoa check` takes time that grows with the square of the number of lambdas in one function: 400 take 0.1 s, and 1,600
+  take 1.5 s.
+- Swift 6.2 is the oldest version that the documents name, and no job runs it: CI and this check use a newer one.
 
 ## Local M2 work (2026-12-20)
 
