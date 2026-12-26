@@ -36,7 +36,7 @@ on the commit before it (`6fef21c`), which differs in the editors, the language 
 | Open item | Cards | Needs |
 | --- | --- | --- |
 | `render` on Kotlin takes 1.27 times the time and 1.33 times the memory of the reference; the limit is 1.1 ([RESULTS.md](benchmarks/RESULTS.md)) | M5-11 | the owner: accept, or work on the runtime |
-| 6 or 7 of the 35 series of the linear-time contract miss 1.10, the highest with 1.25 | M2-16, and M6-06 for the gate of M2 | the owner (O25), and a study of the step at 8,000 reads |
+| 6 or 7 of the 35 series of the linear-time contract miss 1.10, the highest with 1.25 | M2-16, and M6-06 for the gate of M2 | the owner (O25). The 1.25 is the allocator, not the compiler (testing 12.7) |
 | The load test, which pins no cores, gives up to 1.26 against 1.2 | M5-11 | a run on a machine that the gate accepts |
 | `numeric-loop-int`, `matmul`, the `i32` and `i64` loops and L3 are inside their limits here, on a host that the gate does not accept | M2-17, M3-01, M5-01 | a quiet run with the governor `performance` (testing 12.4) |
 | The Swift form of `text-scan` | M5-11 | the owner (C19) |

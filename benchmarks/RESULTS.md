@@ -73,9 +73,11 @@ On a computer that runs other work the facts step can pass its 10 ms.
 
 **The linear-time contract (testing 12.7) does not hold in every run.** Two runs held 28 and 29 of 35 series; on 2026-12-24
 three runs held 34, 32 and 33. The limit is 1.10. The largest miss is input 1 for `canoa check`, 1.25 in both runs: the
-step from 4,000 to 8,000 reads takes 2.5 times the time, and the next step, to 16,000 reads, 1.8 times. So the time
-does not grow faster than the source over the whole series; the cause of the one step is not studied. The other misses
-are 1.10 to 1.14. The rest of the growth is the size of the data (testing 12.7, the measured note; O25).
+step from 4,000 to 8,000 reads takes 2.5 times the time, and the next step, to 16,000 reads, 1.8 times. The cause
+is the allocator of the C library: it gave memory back to the kernel before each of the five runs of 8,000 reads, and each
+run paid 2,200 to 3,000 page faults to get it again. The work of the compiler doubles in that step, and the time takes 2.1
+to 2.2 times when the allocator keeps its memory. The other misses are 1.10 to 1.14. The rest of the growth is the size of
+the data (testing 12.7, the measured note; O25).
 
 ## Server
 
