@@ -16,3 +16,28 @@ fn afterRaw(): int { return 0 }
 @rust(#[inline]) @swift(@inline(__always))
 @ts(/** @deprecated Use `area2`. */)
 fn area(): int { return 0 }
+
+export type Todo<T> = { id: int, title?: string, of: T }
+enum Shape { Circle(radius: float), from Words(text: string) }
+const limits: Map<string, int[]> = Map.of([["a", [1]]])
+
+impl Todo<T> {
+  // A method can have the name of a keyword.
+  async fn delete(&self, test: string): json.JsonError? {
+    const type = test.type
+    for (const from of type) { if (type is .Circle(of)) { return "test \"x\"" } }
+  }
+}
+
+#if (browser) {
+  let store = "x"
+}
+
+extern type View { ts`HTMLElement` kotlin``a`b`` }
+extern fn deviceName(): { name: string }
+
+test "a todo toggles" {
+  const local = 1
+}
+
+export fn main() { }

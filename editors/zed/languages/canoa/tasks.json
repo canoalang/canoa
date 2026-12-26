@@ -1,0 +1,7 @@
+[
+  { "label": "canoa run", "command": "canoa", "args": ["run"], "cwd": "$ZED_DIRNAME", "save": "all", "tags": ["canoa-main"] },
+  { "label": "canoa test", "command": "canoa", "args": ["test"], "cwd": "$ZED_DIRNAME", "save": "all", "tags": ["canoa-test"] },
+  { "label": "canoa check", "command": "canoa", "args": ["check"], "cwd": "$ZED_DIRNAME", "save": "all" },
+  { "label": "canoa build", "command": "canoa", "args": ["build"], "cwd": "$ZED_DIRNAME", "save": "all" },
+  { "label": "canoa fmt", "command": "canoa", "args": ["fmt"], "cwd": "$ZED_DIRNAME", "save": "all" }
+]
