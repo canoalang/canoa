@@ -139,6 +139,9 @@ impl Tree {
     fn complete_details(&mut self, registry: &mut dyn Registry) -> Result<(), String> {
         let is_open = |package: &&mut Package| !package.locked && package.is_for_platforms();
         let mut open: Vec<_> = self.packages.values_mut().filter(is_open).collect();
+        if open.is_empty() {
+            return Ok(());
+        }
         let names = open
             .iter()
             .map(|package| (package.name().into(), package.version().into()));
@@ -606,5 +609,255 @@ fn called(folder: &str) -> &str {
         "The project"
     } else {
         folder_name(folder)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The documents of some packages: the name, the version, and the other fields.
+    struct Shelf(Vec<(&'static str, &'static str, &'static str)>);
+
+    impl Registry for Shelf {
+        fn documents(&mut self, names: &[String]) -> Result<Vec<Option<Metadata>>, String> {
+            let document = |name: &String| {
+                let versions = self.0.iter().filter(|(package, ..)| package == name);
+                let versions: Vec<_> = versions
+                    .map(|(_, version, fields)| {
+                        let comma = if fields.is_empty() { "" } else { "," };
+                        format!(r#""{version}":{{"name":"{name}","version":"{version}","dist":{{"tarball":"https://registry.npmjs.org/{name}/-/{name}-{version}.tgz","integrity":"sha512-{name}{version}"}}{comma}{fields}}}"#)
+                    })
+                    .collect();
+                let last = self.0.iter().rfind(|(package, ..)| package == name)?.1;
+                let text = format!(
+                    r#"{{"name":"{name}","dist-tags":{{"latest":"{last}"}},"versions":{{{}}}}}"#,
+                    versions.join(",")
+                );
+                Some(Metadata::read(
+                    name,
+                    "https://registry.npmjs.org/",
+                    &text,
+                    None,
+                ))
+            };
+            names
+                .iter()
+                .map(|name| document(name).transpose())
+                .collect()
+        }
+
+        fn versions(
+            &mut self,
+            packages: &[(String, String)],
+        ) -> Result<Vec<Option<String>>, String> {
+            Ok(packages
+                .iter()
+                .map(|_| Some(r#"{"libc":["musl"]}"#.into()))
+                .collect())
+        }
+    }
+
+    struct Nothing;
+
+    impl Registry for Nothing {
+        fn documents(&mut self, names: &[String]) -> Result<Vec<Option<Metadata>>, String> {
+            Err(format!("asked for {names:?}"))
+        }
+        fn versions(&mut self, _: &[(String, String)]) -> Result<Vec<Option<String>>, String> {
+            Err("asked for versions".into())
+        }
+    }
+
+    fn shelf() -> Shelf {
+        Shelf(vec![
+            ("base", "1.0.0", ""),
+            ("base", "1.2.0", ""),
+            ("base", "2.0.0", ""),
+            ("old", "1.0.0", r#""dependencies":{"base":"^1.0.0"}"#),
+            ("new", "1.0.0", r#""dependencies":{"base":"^2.0.0"}"#),
+            ("plugin", "1.0.0", r#""peerDependencies":{"base":"1"}"#),
+            (
+                "meta",
+                "1.0.0",
+                r#""peerDependenciesMeta":{"base":{"optional":true}}"#,
+            ),
+            ("ring-a", "1.0.0", r#""dependencies":{"ring-b":"1"}"#),
+            ("ring-b", "1.0.0", r#""dependencies":{"ring-a":"1"}"#),
+            (
+                "native",
+                "1.0.0",
+                r#""optionalDependencies":{"for-musl":"1","gone":"1"}"#,
+            ),
+            ("for-musl", "1.0.0", r#""os":["linux"],"cpu":["x64"]"#),
+        ])
+    }
+
+    fn folders(tree: &Tree) -> Vec<String> {
+        let short = |folder: &str| folder.replace("node_modules/", "");
+        let packages = tree.packages.iter();
+        packages
+            .map(|(folder, package)| format!("{} {}", short(folder), package.version()))
+            .collect()
+    }
+
+    /// A project without a lockfile of a tool, with some dependencies.
+    fn resolve(format: Format, project: &str) -> (Tree, Manifest) {
+        let manifest = Manifest::read(project).unwrap();
+        let mut tree = Tree::new(Lock::new(format));
+        assert!(tree.resolve(&manifest, &mut shelf()).unwrap());
+        (tree, manifest)
+    }
+
+    #[test]
+    fn a_package_goes_to_the_highest_folder_where_it_hides_nothing() {
+        let project = |dependencies: &str| format!(r#"{{"dependencies":{{{dependencies}}}}}"#);
+        for (dependencies, expected) in [
+            (r#""old":"1""#, vec!["base 1.2.0", "old 1.0.0"]),
+            (
+                r#""new":"1","old":"1""#,
+                vec!["base 2.0.0", "new 1.0.0", "old 1.0.0", "old/base 1.2.0"],
+            ),
+            (
+                r#""base":"1.0.0","new":"1","old":"1""#,
+                vec!["base 1.0.0", "new 1.0.0", "new/base 2.0.0", "old 1.0.0"],
+            ),
+            // The missing peer dependency comes too, and it is the one of the project.
+            (r#""plugin":"1""#, vec!["base 1.2.0", "plugin 1.0.0"]),
+            (r#""meta":"1""#, vec!["meta 1.0.0"]),
+            (r#""ring-a":"1""#, vec!["ring-a 1.0.0", "ring-b 1.0.0"]),
+            (r#""native":"1""#, vec!["for-musl 1.0.0", "native 1.0.0"]),
+            (r#""short":"npm:base@1.0""#, vec!["short 1.0.0"]),
+        ] {
+            let (tree, _) = resolve(Format::Npm, &project(dependencies));
+            assert_eq!(folders(&tree), expected, "{dependencies}");
+            assert!(
+                tree.warnings.is_empty(),
+                "{dependencies}: {:?}",
+                tree.warnings
+            );
+        }
+        let (tree, _) = resolve(Format::Npm, &project(r#""plugin":"1","base":"2""#));
+        assert_eq!(folders(&tree), ["base 2.0.0", "plugin 1.0.0"]);
+        assert_eq!(
+            tree.warnings,
+            ["plugin wants `base` 1, and the version here is 2.0.0."]
+        );
+    }
+
+    #[test]
+    fn a_lockfile_reads_back_to_the_same_tree_and_text() {
+        let project = r#"{"name":"app","dependencies":{"native":"1","new":"1","plugin":"1"},"devDependencies":{"old":"1"}}"#;
+        let bun = "{\n  \"lockfileVersion\": 1,\n  \"workspaces\": {\n    \"\": {},\n  },\n  \"packages\": {}\n}\n";
+        let pnpm = "lockfileVersion: '9.0'\n\nsettings:\n  autoInstallPeers: true\n  excludeLinksFromLockfile: false\n\nimporters:\n\n  .: {}\n";
+        for (format, empty) in [
+            (
+                Format::Npm,
+                "{\n\t\"lockfileVersion\": 3,\n\t\"packages\": {}\n}\n",
+            ),
+            (Format::Bun, bun),
+            (Format::Pnpm, pnpm),
+        ] {
+            let manifest = Manifest::read(project).unwrap();
+            let mut tree = Tree::new(Lock::read(format, empty).unwrap());
+            assert!(tree.resolve(&manifest, &mut shelf()).unwrap(), "{format:?}");
+            let text = tree.lock_text(&manifest, "app");
+            let mut again = Tree::new(Lock::read(format, &text).unwrap());
+            assert!(
+                !again.resolve(&manifest, &mut Nothing).unwrap(),
+                "{format:?}\n{text}"
+            );
+            assert_eq!(folders(&again), folders(&tree), "{format:?}");
+            assert_eq!(again.lock_text(&manifest, "app"), text, "{format:?}");
+            // The newest version is not chosen again, and a package that nobody needs goes away.
+            let less = Manifest::read(r#"{"name":"app","devDependencies":{"old":"1"}}"#).unwrap();
+            assert!(again.resolve(&less, &mut Nothing).unwrap(), "{format:?}");
+            assert_eq!(
+                folders(&again).len(),
+                2,
+                "{format:?}: {:?}",
+                folders(&again)
+            );
+        }
+    }
+
+    #[test]
+    fn a_platform_gets_only_its_packages() {
+        let (tree, _) = resolve(Format::Npm, r#"{"dependencies":{"native":"1"}}"#);
+        let count = |os, libc| {
+            tree.folders_for(&Platform {
+                os,
+                cpu: "x64",
+                libc,
+            })
+            .unwrap()
+            .len()
+        };
+        assert_eq!(
+            (
+                count("linux", Some("musl")),
+                count("linux", Some("glibc")),
+                count("darwin", None)
+            ),
+            (2, 1, 1)
+        );
+        let (tree, _) = resolve(Format::Npm, r#"{"dependencies":{"for-musl":"1"}}"#);
+        let error = tree
+            .folders_for(&Platform {
+                os: "darwin",
+                cpu: "x64",
+                libc: None,
+            })
+            .unwrap_err();
+        assert!(error.contains("does not run on darwin x64"), "{error}");
+    }
+
+    #[test]
+    fn rules_of_another_tool_allow_no_change() {
+        let project = r#"{"dependencies":{"old":"1"},"overrides":{"base":"2"}}"#;
+        let mut tree = Tree::new(Lock::new(Format::Npm));
+        let error = tree
+            .resolve(&Manifest::read(project).unwrap(), &mut shelf())
+            .unwrap_err();
+        assert!(error.contains("does not know `overrides`"), "{error}");
+        let lock = r#"{"lockfileVersion":3,"packages":{"":{"dependencies":{"old":"1"}},
+            "node_modules/base":{"version":"2.0.0"},"node_modules/old":{"version":"1.0.0","dependencies":{"base":"^1.0.0"}}}}"#;
+        let mut tree = Tree::new(Lock::read(Format::Npm, lock).unwrap());
+        assert!(
+            !tree
+                .resolve(&Manifest::read(project).unwrap(), &mut Nothing)
+                .unwrap()
+        );
+        assert_eq!(folders(&tree), ["base 2.0.0", "old 1.0.0"]);
+    }
+
+    #[test]
+    fn a_request_gives_the_text_for_the_manifest() {
+        let mut tree = Tree::new(Lock::new(Format::Npm));
+        for (request, text) in [
+            ("base", "^2.0.0"),
+            ("base@1", "1"),
+            ("base@latest", "^2.0.0"),
+            ("short@npm:base@^1.0", "npm:base@^1.0"),
+            ("short@npm:base", "npm:base@^2.0.0"),
+        ] {
+            assert_eq!(
+                tree.request(&Request::parse(request).unwrap(), &mut shelf())
+                    .unwrap(),
+                text,
+                "{request}"
+            );
+        }
+        for bad in [
+            "",
+            "../a",
+            "a b",
+            "@a",
+            "x@file:../x",
+            "x@git+ssh://h/x",
+            "https://h/x.tgz",
+        ] {
+            assert!(Request::parse(bad).is_err(), "{bad}");
+        }
     }
 }
