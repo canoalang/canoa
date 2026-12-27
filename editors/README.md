@@ -153,8 +153,9 @@ extension functions that every file has, such as `file.readText()` and `list.map
 
 Hover shows the declaration and its documentation, and go to definition opens it in the source of the Rust crate, the
 Swift package or the npm package. For Kotlin it opens the source that the JDK, the Android SDK, the Kotlin
-compiler or Gradle has: Gradle keeps the `-sources.jar` of a library only after an editor for Kotlin asked for it, and
-without it hover has only the declaration.
+compiler or Gradle has: Gradle keeps the `-sources.jar` of a library only after an editor for Kotlin asked for it.
+Without it hover has only the declaration, and the definition opens a file that Canoa writes with the declarations of
+the class.
 
 ## Suggestions on TypeScript values
 

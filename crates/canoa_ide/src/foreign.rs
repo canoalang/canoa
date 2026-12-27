@@ -426,7 +426,10 @@ fn literal(target: Language, before: &str, text: &str) -> Option<usize> {
         Language::Ts => match text.as_bytes()[0] {
             b'"' => Some(quoted(1, "\"", true)),
             b'\'' => Some(quoted(1, "'", true)),
-            b'/' if !divides(before) => {
+            // `<A {...b} />` ends an element.
+            b'/' if !(text.starts_with("/>") && before.trim_end().ends_with('}'))
+                && !divides(before) =>
+            {
                 const LONGEST: usize = 1000;
                 let (mut escaped, mut set) = (false, false);
                 let mut rest = text[1..].char_indices().take(LONGEST);
@@ -499,7 +502,61 @@ fn divides(before: &str) -> bool {
         .or_else(|| ahead.strip_suffix("--"));
     let marked = marked.map(str::trim_end);
     let marked = marked.or_else(|| ahead.strip_suffix('!'));
-    value(marked.unwrap_or(ahead))
+    let ahead = marked.unwrap_or(ahead);
+    // `if (x) /a/.test(y)`, and a `/` after the block of a statement.
+    if let Some((before, close)) = ahead
+        .strip_suffix([')', '}'])
+        .map(|rest| (rest, &ahead[rest.len()..]))
+    {
+        let Some(open) = opening(before, close) else {
+            return true;
+        };
+        let head = before[..open].trim_end();
+        let start = head.trim_end_matches(part).len();
+        let (rest, word) = head.split_at(start);
+        let property = rest.ends_with(['.', '#']);
+        if close == ")" {
+            let wait = word == "await" && rest.trim_end().ends_with("for");
+            return property || !wait && !matches!(word, "if" | "while" | "for" | "with");
+        }
+        let block = head.is_empty() || head.ends_with([')', ';', '{', '}']) || head.ends_with("=>");
+        // `class A {`, `function f(): T {` and `case 1: {`.
+        let statement = head
+            .rsplit([';', '{', '}', '\n'])
+            .next()
+            .unwrap_or_default();
+        let mut words = statement.split_whitespace();
+        let first = words.find(|word| {
+            !matches!(
+                *word,
+                "export" | "default" | "declare" | "abstract" | "async" | "const"
+            )
+        });
+        // `case 1: x = {` and `function f(a = {` have an object.
+        let count = |c: char| statement.matches(c).count();
+        let declares = match first.unwrap_or_default().trim_end_matches('*') {
+            "case" | "default:" => head.ends_with(':'),
+            "class" | "interface" | "enum" | "function" | "namespace" => count('(') == count(')'),
+            _ => false,
+        };
+        let before = matches!(word, "else" | "do" | "try" | "finally" | "catch" | "static");
+        return !block && !declares && (property || !before);
+    }
+    value(ahead)
+}
+
+/// The bracket that a `)` or a `}` after this code closes. A far one is not looked for.
+fn opening(before: &str, close: &str) -> Option<usize> {
+    const LONGEST: usize = 3000;
+    let open = if close == ")" { '(' } else { '{' };
+    let mut depth = 0;
+    let mut marks = before.char_indices().rev().take(LONGEST);
+    let found = marks.find(|(_, c)| {
+        depth += i32::from(close.starts_with(*c));
+        depth -= i32::from(*c == open);
+        depth < 0
+    });
+    found.map(|(at, _)| at)
 }
 
 fn comment(target: Language, text: &str) -> usize {
@@ -734,31 +791,17 @@ fn native_type(
 ) -> Option<(TypeName, Vec<String>)> {
     let hir = &ctx.file.hir;
     let known = |module: &str, name: &str| Some((vec![module.to_string()], name.to_string()));
-    let named = |ty| match &hir.types[ty] {
-        TypeExpr::Named { path, .. } => {
-            let names: Vec<_> = path.iter().map(|name| hir.names.name(*name)).collect();
-            Some(names.join("."))
-        }
-        _ => None,
-    };
     let name = match &hir.types[ty] {
         TypeExpr::Array(item) => {
-            let item = match named(*item).as_deref() {
-                Some("string") => "String",
-                Some("int") => "Long",
-                Some("float") => "Double",
-                Some("bool") => "Boolean",
-                _ => "",
-            };
             let found = match target {
                 Language::Rust => known("std::vec", "Vec"),
                 Language::Swift => known("Swift", "Array"),
                 Language::Kotlin => known("kotlin.collections", "MutableList"),
                 Language::Ts => None,
             };
-            return Some((found?, vec![item.into()]));
+            return Some((found?, vec![kotlin_type(hir, *item)]));
         }
-        _ => named(ty)?,
+        _ => type_name(hir, ty)?,
     };
     if name == "string" {
         let found = match target {
@@ -794,16 +837,48 @@ fn native_type(
     let end = text
         .find(|c: char| !c.is_alphanumeric() && !matches!(c, '_' | ':' | '.'))
         .unwrap_or(text.len());
-    // `<String, List<Int>>`: the names, with a nested type whole, which is no type that Kotlin compares.
+    // `<String, List<Int>>`: the types, with a nested one whole.
     let arguments = text[end..].strip_prefix('<');
     let arguments = arguments.and_then(|rest| rest.trim_end().strip_suffix('>'));
-    let arguments = arguments.filter(|rest| !rest.contains(['<', '(']));
     let arguments = arguments.map_or(Vec::new(), |rest| {
-        let names = rest.split(',').map(|name| name.trim().to_string());
-        names.collect()
+        let mut depth = 0;
+        rest.replace("->", "")
+            .split(|c| {
+                depth += i32::from(matches!(c, '<' | '(')) - i32::from(matches!(c, '>' | ')'));
+                c == ',' && depth == 0
+            })
+            .map(|name| name.trim().to_string())
+            .collect()
     });
     let imports = foreign_imports(&src.hir, target);
     Some((native_name(&imports, target, &text[..end])?, arguments))
+}
+
+fn type_name(hir: &canoa_check::FileHir, ty: canoa_check::TypeExprId) -> Option<String> {
+    let TypeExpr::Named { path, .. } = &hir.types[ty] else {
+        return None;
+    };
+    let names: Vec<_> = path.iter().map(|name| hir.names.name(*name)).collect();
+    Some(names.join("."))
+}
+
+/// The type of Kotlin for an item of an array; empty when it is not one of the types of Canoa.
+fn kotlin_type(hir: &canoa_check::FileHir, ty: canoa_check::TypeExprId) -> String {
+    match &hir.types[ty] {
+        TypeExpr::Array(item) => format!("MutableList<{}>", kotlin_type(hir, *item)),
+        TypeExpr::Optional(ty) => match kotlin_type(hir, *ty) {
+            ty if ty.is_empty() || ty.ends_with('?') => ty,
+            ty => ty + "?",
+        },
+        _ => match type_name(hir, ty).as_deref() {
+            Some("string") => "String",
+            Some("int") => "Long",
+            Some("float") => "Double",
+            Some("bool") => "Boolean",
+            _ => "",
+        }
+        .into(),
+    }
 }
 
 /// The text with an empty body, of the same length, for each function that has an error and does not hold `at`: the
@@ -1160,6 +1235,42 @@ export fn main() {
                 &["b", "a"],
             ),
             (Language::Kotlin, "for (a in all) { ", &["a"]),
+            // A regular expression can follow the head or the block of a statement.
+            (
+                Language::Ts,
+                "if (f(a)) /[\"]/.test(a); const b = 1; ",
+                &["b"],
+            ),
+            (
+                Language::Ts,
+                "if (a) { f() } /\"/.exec(a); const b = 1; ",
+                &["b"],
+            ),
+            (
+                Language::Ts,
+                "function f(): void { } /\"/.exec(a); const b = 1; ",
+                &["b"],
+            ),
+            (
+                Language::Ts,
+                "return <A {...a} {...b} />; const c = \"/\"; ",
+                &["c"],
+            ),
+            (
+                Language::Ts,
+                "const c = f(a) / 2; const b = \"/\"; ",
+                &["c", "b"],
+            ),
+            (
+                Language::Ts,
+                "const c = { a: 1 } / 2; const b = \"/\"; ",
+                &["c", "b"],
+            ),
+            (
+                Language::Ts,
+                "const c = o.if(a) / 2; const b = \"/\"; ",
+                &["c", "b"],
+            ),
         ] {
             let found = raw_locals(target, text);
             let found: Vec<_> = found.iter().map(|(name, _)| name.as_str()).collect();

@@ -710,7 +710,13 @@ impl Server {
             return Some(json!({"contents":{"kind":"markdown","value":markdown},"range":range}));
         }
         let place = found.as_ref();
-        let place = place.and_then(|found| self.packages.source(found));
+        let place = place.and_then(|found| {
+            let source = self.packages.source(found);
+            source.or_else(|| {
+                let root = session::file_path(&self.root)?;
+                self.packages.outline(&root, found)
+            })
+        });
         let place = place.map(|place| {
             (
                 place.file.to_path_buf(),

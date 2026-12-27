@@ -34,7 +34,7 @@ pub(super) struct Head {
     pub text: Option<String>,
     /// The class before the name of an extension; none for a type parameter.
     pub receiver: Option<String>,
-    /// The classes of its type arguments; empty for one that is no class.
+    /// The classes of its type arguments, `kotlin/Int?` or `in kotlin/Int`; empty for a type parameter with no bound.
     pub arguments: Vec<String>,
 }
 
@@ -118,16 +118,67 @@ impl<'a> Types<'a> {
         if property || result != "Unit" {
             text.push_str(&format!(": {result}"));
         }
-        let class = |ty| number_of(ty, 6).and_then(|index| self.names.path(index));
+        // A type parameter counts as its bound: `T : Comparable<T>`.
+        let bound = |ty| {
+            // The type gives the number of the parameter, or its name.
+            let (key, value) = match number_of(ty, 7) {
+                Some(id) => (1, id),
+                None => (2, number_of(ty, 9)?),
+            };
+            let param = messages(one, 4).find(|param| number_of(param, key) == Some(value))?;
+            self.of(param, 5, 6)
+        };
         let arguments = receiver.into_iter().flat_map(|ty| messages(ty, 2));
         Head {
-            receiver: receiver.and_then(class),
+            receiver: receiver.and_then(|ty| self.class(ty)),
             arguments: arguments
                 .take(4)
-                .map(|argument| self.of(argument, 2, 3).and_then(class).unwrap_or_default())
+                .map(|argument| {
+                    let ty = self.of(argument, 2, 3);
+                    let class = ty.map(|ty| bound(ty).unwrap_or(ty));
+                    let null = [ty, class]
+                        .iter()
+                        .flatten()
+                        .any(|ty| number_of(ty, 3) == Some(1));
+                    let name = class.and_then(|ty| self.class(ty)).unwrap_or_default();
+                    if name.is_empty() {
+                        return name;
+                    }
+                    let start = if number_of(argument, 1) == Some(0) {
+                        "in "
+                    } else {
+                        ""
+                    };
+                    format!("{start}{name}{}", if null { "?" } else { "" })
+                })
                 .collect(),
             text: (text.len() <= LONGEST && left.get() > 0).then_some(text),
         }
+    }
+
+    pub fn class(&self, ty: &[u8]) -> Option<String> {
+        self.names.path(number_of(ty, 6)?)
+    }
+
+    /// `typealias Name = Type`.
+    pub fn alias(&self, name: &str, one: &'a [u8]) -> Option<String> {
+        let own = Self::params(self.names, one, 3);
+        let left = Cell::new(MOST);
+        let ty = self.of(one, 4, 5)?;
+        let mut text = self.written(ty, &own, &left);
+        // `typealias Exception = java.lang.Exception`.
+        if let Some(class) = self.class(ty)
+            && let Some((package, _)) = class.rsplit_once('/')
+            && (!package.starts_with("kotlin") || class.ends_with(&format!("/{name}")))
+        {
+            text.insert_str(0, &format!("{}.", package.replace('/', ".")));
+        }
+        let names: Vec<_> = own.iter().map(|(_, name)| &**name).collect();
+        let params = match &names[..] {
+            [] => String::new(),
+            names => format!("<{}>", names.join(", ")),
+        };
+        (left.get() > 0).then(|| format!("typealias {name}{params} = {text}"))
     }
 
     /// The descriptor of the method of a function or of a getter, when the metadata does not write one: each type is
@@ -156,7 +207,9 @@ impl<'a> Types<'a> {
 
     /// The type as Kotlin writes it, with short names. `left`: the bytes that it can still hold.
     fn written(&self, ty: &'a [u8], params: &Params, left: &Cell<usize>) -> String {
-        let path = number_of(ty, 6).and_then(|at| self.names.path(at));
+        // A class, or a type alias.
+        let path = number_of(ty, 6).or_else(|| number_of(ty, 12));
+        let path = path.and_then(|at| self.names.path(at));
         let length = 10 + path.as_ref().map_or(0, |path| path.len());
         left.set(left.get().saturating_sub(length));
         let param = || {
@@ -306,6 +359,13 @@ mod tests {
         let property = text(&one, true);
         assert_eq!(property.text.unwrap(), "var List<Int>.map: Int");
         assert_eq!(property.arguments, ["kotlin/Int"]);
+        // `<T : Int> List<T?>.map`: the item counts as its bound.
+        let params = field(4, &[&[8, 0, 16, 0][..], &field(5, &[48, 9])].concat());
+        for item in [&t[..], &[72, 0]] {
+            let item = [&[24, 1][..], item].concat();
+            let one = [&params[..], &field(5, &list(&item)), &field(3, &[48, 9])].concat();
+            assert_eq!(text(&one, true).arguments, ["kotlin/Int?"]);
+        }
         // Damaged data gives less, and ends.
         let one = whole(&by(&suspend, 2));
         for at in 0..one.len() {

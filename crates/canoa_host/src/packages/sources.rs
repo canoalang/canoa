@@ -44,6 +44,122 @@ pub(super) fn place(class: &NativeClass, member: &str, name: &NativeName) -> Opt
     copy(&path, &text).then_some(place)
 }
 
+/// The declarations of a class: its head, its members, and those of its companion object. The functions of a file have
+/// no head.
+pub(super) struct Outline {
+    /// `java/util/Map$Entry`.
+    pub class: String,
+    /// `companion object`, with its name.
+    pub object: String,
+    pub head: Option<String>,
+    pub members: Vec<NativeName>,
+    pub companion: Vec<NativeName>,
+}
+
+/// The class whose outline has a class: `BuildersKt` for its part `BuildersKt__LaunchKt`, and that of a companion object.
+pub(super) fn whole(class: &str) -> &str {
+    let own = class.trim_end_matches("$Companion");
+    let short = own.rfind('/').map_or(0, |at| at + 1);
+    match own[short..]
+        .find("__")
+        .filter(|at| *at > 0 && own.ends_with("Kt"))
+    {
+        Some(at) => &own[..short + at],
+        None => own,
+    }
+}
+
+/// Writes the declarations of a class to the cache folder, and gives the place of a name in them.
+pub(super) fn outline(
+    class: &NativeClass,
+    outline: &Outline,
+    name: &NativeName,
+) -> Option<NativePlace> {
+    let (text, at) = outline_text(class, outline, name)?;
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    let length = text[at..].find(|c| !word(c)).unwrap_or(0);
+    let own = &*outline.class;
+    let path = copy_path(&class.archive, &format!("{}.kt", own.replace('$', ".")))?;
+    let start = u32::try_from(at).ok()?;
+    copy(&path, &text).then(|| NativePlace {
+        file: path.into(),
+        name: (start, start + length as u32),
+        start: 0,
+    })
+}
+
+/// The text of the declarations, and the offset of the name in it.
+fn outline_text(
+    class: &NativeClass,
+    outline: &Outline,
+    name: &NativeName,
+) -> Option<(String, usize)> {
+    let own = &*outline.class;
+    let (package, short) = own.rsplit_once('/').unwrap_or(("", own));
+    let archive = class.archive.file_name()?.to_string_lossy();
+    let mut text = format!(
+        "// Canoa wrote these declarations from {archive}: this computer does not have the source of the library.\n"
+    );
+    if !package.is_empty() {
+        text.push_str(&format!("package {}\n", package.replace('/', ".")));
+    }
+    text.push('\n');
+    let (mut exact, mut near) = (None, None);
+    let mut write = |text: &mut String, indent: &str, one: &NativeName| {
+        let detail = one.detail.as_deref().unwrap_or(&one.name);
+        let known = ["fun ", "suspend ", "val ", "var ", "typealias "];
+        let known = known.iter().any(|word| detail.starts_with(word));
+        let line = format!("{indent}{}{detail}\n", if known { "" } else { "val " });
+        if one.name == name.name {
+            let ends =
+                |end: usize| !line[end..].starts_with(|c: char| c.is_alphanumeric() || c == '_');
+            let mut places = line.match_indices(&*one.name).map(|(at, _)| at);
+            let at =
+                places.find(|at| line[..*at].ends_with([' ', '.']) && ends(at + one.name.len()));
+            let place = at.map(|at| text.len() + at);
+            near = near.or(place);
+            if one.detail == name.detail {
+                exact = exact.or(place);
+            }
+        }
+        text.push_str(&line);
+    };
+    let mut of_type = None;
+    let indent = if let Some(head) = &outline.head {
+        let last = short.rsplit('$').next().unwrap_or(short);
+        of_type = Some(text.len() + head.len() - last.len());
+        text.push_str(&format!("{head} {{\n"));
+        "    "
+    } else {
+        ""
+    };
+    for one in &outline.members {
+        write(&mut text, indent, one);
+    }
+    if !outline.companion.is_empty() {
+        text.push_str("\n    ");
+        if class.name != outline.class
+            || outline.object.ends_with(&format!(" {}", name.name))
+            || name.name == "Companion"
+        {
+            of_type = Some(text.len());
+        }
+        text.push_str(&format!("{} {{\n", outline.object));
+        for one in &outline.companion {
+            write(&mut text, "        ", one);
+        }
+        text.push_str("    }\n");
+    }
+    if outline.head.is_some() {
+        text.push_str("}\n");
+    }
+    let at = match name.kind {
+        NativeKind::Type => of_type.or(exact).or(near)?,
+        _ => exact.or(near).or(of_type)?,
+    };
+    Some((text, at))
+}
+
 /// The place in the text of one file, and whether it is the name and not only the type that holds it.
 fn place_in(
     class: &NativeClass,
@@ -116,7 +232,7 @@ fn place_in(
     let of = of.and_then(|ty| ty.rsplit(['/', '$']).next());
     // `Iterable<Int>.sum` is another function than `Iterable<Byte>.sum`.
     let items = name.arguments.iter();
-    let items = items.filter_map(|item| item.rsplit(['/', '$']).next());
+    let items = items.filter_map(|item| item.trim_end_matches('?').rsplit(['/', '$']).next());
     let items: Vec<_> = items.filter(|item| !item.is_empty()).collect();
     let own = names
         .into_iter()
@@ -494,6 +610,59 @@ mod tests {
             );
         }
         assert_eq!(text(kotlin, "a/b/TextKt", "none", "none", Function), None);
+    }
+
+    #[test]
+    fn a_class_with_no_source_has_a_file_with_its_declarations() {
+        let class = NativeClass {
+            archive: std::env::temp_dir().join("canoa-outline/lib-1.jar"),
+            name: "a/b/Map$Entry".into(),
+            file: String::new(),
+        };
+        let one = |name: &str, detail: &str, kind| NativeName {
+            detail: Some(detail.into()),
+            ..NativeName::new(name, kind)
+        };
+        use NativeKind::{Field, Function, Type};
+        let of = |name: &NativeName| {
+            let outline = Outline {
+                class: class.name.clone(),
+                object: "companion object".into(),
+                head: Some("interface Entry".into()),
+                members: vec![
+                    one("get", "fun get(target: Int): Int", Function),
+                    one("get", "fun get(get: Long): Int", Function),
+                ],
+                companion: vec![one("LAST", "LAST: Int", Field)],
+            };
+            let place = outline_text(&class, &outline, name);
+            let (text, at) = place.unwrap();
+            let before = &text[..at];
+            let line = before.rsplit('\n').next().unwrap().len();
+            (before.matches('\n').count(), line, text)
+        };
+        let (line, column, text) = of(&one("get", "fun get(get: Long): Int", Function));
+        assert_eq!((line, column), (5, 8));
+        assert_eq!(
+            text,
+            "// Canoa wrote these declarations from lib-1.jar: this computer does not have the source of the library.\npackage a.b\n\ninterface Entry {\n    fun get(target: Int): Int\n    fun get(get: Long): Int\n\n    companion object {\n        val LAST: Int\n    }\n}\n"
+        );
+        let place = |name, detail, kind| {
+            let (line, column, _) = of(&one(name, detail, kind));
+            (line, column)
+        };
+        assert_eq!(place("Entry", "a.b.Map.Entry", Type), (3, 10));
+        assert_eq!(place("LAST", "LAST: Int", Field), (8, 12));
+        assert_eq!(place("Companion", "a.b.Map.Entry.Companion", Type), (7, 4));
+        for (class, expected) in [
+            ("a/AKt__BKt", "a/AKt"),
+            ("a__b/A$Companion", "a__b/A"),
+            ("a/A__B", "a/A__B"),
+        ] {
+            assert_eq!(whole(class), expected);
+        }
+        // A name that the outline does not have opens its class.
+        assert_eq!(place("none", "fun none()", Function), (3, 10));
     }
 
     #[test]
