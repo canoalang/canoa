@@ -862,7 +862,12 @@ fn project_files(target: Target, modules: &[ModuleMeta], options: &EmitOptions) 
 }
 
 fn step6(ir: &FileIr, target: Target, emit: &EmitOptions) -> Result<Output, Diagnostic> {
-    let legal = catch(6, || validated(legalize(ir, caps(target))))?;
+    let own = caps(target);
+    let caps = canoa_lower::Caps {
+        unused_private_items: own.unused_private_items || emit.unused_items,
+        ..*own
+    };
+    let legal = catch(6, || validated(legalize(ir, &caps)))?;
     catch(6, || emit_module(target, &legal, emit))
 }
 

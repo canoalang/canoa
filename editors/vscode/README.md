@@ -3,6 +3,7 @@
 Language support for [Canoa](https://github.com/canoalang/canoa) (`.cn` and `.canoa`).
 
 - **Completion from the inferred types**: members, missing fields, enum variants, values that fit the place first, and names of other modules with their `import`.
+- **Completion from your packages**: the modules of npm, Cargo, Gradle and Swift in an `import`, their types and functions, and their members inside native text.
 - **Diagnostics of the whole project** while you type, with quick fixes: import a missing name, use the nearest name. An explicit save applies all safe fixes.
 - **Navigation**: definition, type definition, references, rename, outline, project symbols, folding and selection.
 - **Files that move** keep their imports.

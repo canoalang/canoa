@@ -521,7 +521,7 @@ Rules:
 2. The formatter never changes the fence length.
 3. In 0.1 the only check of raw text is the target compiler (FFI3, FFI11): `canoa check --compile` for every target, and the TypeScript stage of plain `canoa check` for `ts` text (section 12). Raw text may hold any scalar, also a control character and a direction control: Canoa copies it byte for byte (section 4.1) and does not check it. `rustc` rejects a direction control in a literal or a comment by default; that is an error of the target compiler (section 12; FFI11).
 4. The grammars of the editors (TOOL8) mark a raw text as an embedded language by its tag: `ts` as TypeScript, `rust` as Rust, `swift` as Swift, `kotlin` as Kotlin. The fence of rule 1 of section 4.1 is the embedded-language rule.
-5. Hover, completion and signature help inside raw `ts` text come from the TypeScript engine at step M7 (section 6.12). Raw text of the other targets has no suggestions in 0.1 (TOOL8).
+5. Hover, completion and signature help inside raw `ts` text come from the TypeScript engine at step M7 (section 6.12). Raw text of the other targets has completion, hover and definition from the packages on the disk, and no signature help in 0.1 (TOOL8; `../toolchain/editors-and-lsp.md`, section 3.18).
 
 **[later]:** raw expressions and raw statements inside Canoa functions, and holes `${expr}` (FFI3).
 
@@ -1028,7 +1028,7 @@ Hover, completion and signature help on foreign values and inside raw `ts` text 
 
 1. The engine reads the generated TypeScript in `.canoa/check/ts/` (section 12.2), which the TypeScript stage writes.
 2. The span map turns a Canoa position into a position of the generated file and back (TOOL11). Positions of the API are UTF-16 code units; the server converts them from and to the UTF-8 byte offsets of Canoa (TOOL5).
-3. A request on a Canoa position inside a foreign expression or inside raw `ts` text goes to the engine; every other request is answered by Canoa itself.
+3. A request on a Canoa position inside a foreign expression or inside raw `ts` text goes to the engine; every other request is answered by Canoa itself. The names of a `ts:` module in import braces and the types after `as` come from the engine too (`../toolchain/editors-and-lsp.md`, section 3.18).
 4. With a `typescript` older than 7.0 the engine is off, and the server says so one time (TOOL7).
 5. M7 is the last step and not a gate of the release. Lab L4 fixes the interface of the client. If the API cannot be used, this part moves to [next], and 0.1 ships with the check of section 6.7 alone (FFI5a).
 

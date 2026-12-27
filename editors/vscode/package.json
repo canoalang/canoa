@@ -67,6 +67,11 @@
       "[canoa]": {
         "editor.tabSize": 2,
         "editor.insertSpaces": true,
+        "editor.quickSuggestions": {
+          "other": "on",
+          "comments": "off",
+          "strings": "on"
+        },
         "editor.codeActionsOnSave": {
           "source.fixAll.canoa": "explicit"
         }

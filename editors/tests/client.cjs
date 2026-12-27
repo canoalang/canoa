@@ -13,9 +13,10 @@ const commands = new Map();
 const states = [];
 let stopped = 0;
 let failNext = false;
+let settings;
 const vscode = {
   window: { createOutputChannel: () => ({ dispose() {}, appendLine() {} }), showErrorMessage: async () => undefined },
-  workspace: { isTrusted: true, textDocuments: [], workspaceFolders: [], onDidGrantWorkspaceTrust: () => ({ dispose() {} }), getConfiguration: namespace => {
+  workspace: { isTrusted: true, textDocuments: [], workspaceFolders: [], onDidGrantWorkspaceTrust: () => ({ dispose() {} }), onDidChangeConfiguration: listener => { settings = listener; return { dispose() {} }; }, getConfiguration: namespace => {
     assert.equal(namespace, 'canoa');
     return { get: (key, fallback) => {
       assert.equal(key, 'server.path');
@@ -58,11 +59,17 @@ vm.runInNewContext(fs.readFileSync(path.join(root, manifest.main), 'utf8'), cont
   const subscriptions = [];
   await context.module.exports.activate({ subscriptions });
   assert.equal(starts.length, 1);
+  // A new path of the compiler starts the server again; another setting does not.
+  for (const changed of ['canoa.target', 'canoa.server.path']) settings({ affectsConfiguration: key => key === changed });
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.deepEqual([starts.length, stopped], [2, 1]);
+  starts.shift();
+  stopped = 0;
   starts[0].changed({ newState: 1 });
   assert.equal(states.at(-1), 'stopped', 'The status item must show a server that ended');
   starts[0].changed({ newState: 2 });
   assert.equal(states.at(-1), 'running');
-  assert.equal(subscriptions.length, 3);
+  assert.equal(subscriptions.length, 4);
   await Promise.all([commands.get('canoa.restartServer')(), commands.get('canoa.restartServer')()]);
   assert.equal(starts.length, 3);
   assert.equal(stopped, 2);

@@ -15,7 +15,9 @@ use std::sync::Arc;
 use canoa_base::{Encoding, LineCol, LineIndex, Severity, Span};
 use serde_json::{Value, json};
 
-use canoa_project::{BuildOptions, Built, FactsMode, Files, Goal, Request, Snapshot, Workspace};
+use canoa_project::{
+    BuildOptions, Built, FactsMode, Files, Goal, Request, Snapshot, Target, Workspace,
+};
 use engine::Ask;
 
 type TierDiagnostics = (
@@ -52,6 +54,7 @@ pub struct Server {
     project_message: Option<String>,
     /// The foreign place of the last request, until the session takes it (section 4.6).
     place: Option<foreign::Place>,
+    packages: canoa_host::Packages,
     pub exit: Option<u8>,
 }
 impl Default for Server {
@@ -79,6 +82,7 @@ impl Default for Server {
             result_prefix: String::new(),
             project_message: None,
             place: None,
+            packages: Default::default(),
             exit: None,
         }
     }
@@ -198,7 +202,7 @@ impl Server {
                 == true;
             self.initialized = true;
             self.client = names::Client::new(&p["capabilities"]);
-            let mut capabilities = json!({"positionEncoding":if self.encoding==Encoding::Utf8 {"utf-8"} else {"utf-16"},"textDocumentSync":{"openClose":true,"change":1,"save":{"includeText":false}},"completionProvider":{"triggerCharacters":[".","\""],"resolveProvider":true},"diagnosticProvider":{"identifier":"canoa","interFileDependencies":true,"workspaceDiagnostics":true},"signatureHelpProvider":{"triggerCharacters":["(",","],"retriggerCharacters":[")"]},"documentSymbolProvider":true,"codeActionProvider":{"codeActionKinds":["quickfix","source.fixAll.canoa"]},"hoverProvider":true,"definitionProvider":true,"documentFormattingProvider":true});
+            let mut capabilities = json!({"positionEncoding":if self.encoding==Encoding::Utf8 {"utf-8"} else {"utf-16"},"textDocumentSync":{"openClose":true,"change":1,"save":{"includeText":false}},"completionProvider":{"triggerCharacters":[".","\"",":","/"],"resolveProvider":true},"diagnosticProvider":{"identifier":"canoa","interFileDependencies":true,"workspaceDiagnostics":true},"signatureHelpProvider":{"triggerCharacters":["(",","],"retriggerCharacters":[")"]},"documentSymbolProvider":true,"codeActionProvider":{"codeActionKinds":["quickfix","source.fixAll.canoa"]},"hoverProvider":true,"definitionProvider":true,"documentFormattingProvider":true});
             self.client.provide(&mut capabilities);
             return vec![response(
                 json!({"capabilities":capabilities,"serverInfo":{"name":"canoa","version":env!("CARGO_PKG_VERSION")}}),
@@ -499,10 +503,40 @@ impl Server {
             at,
             word,
             argument,
+            probe: None,
         };
         if method == "textDocument/completion" {
             let found = self.completions(&snapshot, &path, file, offset);
+            let names = found.as_ref().and_then(|(_, found)| found.foreign.clone());
+            // `:` and `/` start a list in a module specifier, and `::` in a raw text; elsewhere they are code.
+            let typed = p["context"]["triggerCharacter"]
+                .as_str()
+                .unwrap_or_default();
+            let wanted = match names.as_ref().map(|place| &place.names) {
+                Some(canoa_ide::ForeignNames::Modules { .. }) => true,
+                Some(canoa_ide::ForeignNames::Members { .. }) => typed != "/",
+                _ => !matches!(typed, ":" | "/"),
+            };
+            if !wanted {
+                return vec![response(json!({"isIncomplete":false,"items":[]}))];
+            }
             self.place = snapshot.parse(file).and_then(|parse| {
+                if let Some(names) = &names {
+                    return Some(foreign::Place {
+                        probe: Some(probe(names)?),
+                        ..place(
+                            Ask::Completion {
+                                member: !matches!(
+                                    names.names,
+                                    canoa_ide::ForeignNames::Module { .. }
+                                ),
+                            },
+                            names.edit,
+                            offset,
+                            0,
+                        )
+                    });
+                }
                 if let Some(word) = canoa_ide::raw_word(&parse, &text, offset) {
                     return Some(place(Ask::Completion { member: false }, word, offset, 0));
                 }
@@ -514,7 +548,13 @@ impl Server {
                 })
             });
             let incomplete = found.as_ref().is_some_and(|(_, found)| found.incomplete);
-            let items = found.map(|(_, canoa_ide::Completions { items, .. })| {
+            let foreign = names.map(|place| {
+                (
+                    range(&text, place.edit, self.encoding),
+                    self.foreign_names(&path, &place),
+                )
+            });
+            let mut items = found.map(|(_, canoa_ide::Completions { items, .. })| {
                 let width = items.len().saturating_sub(1).to_string().len().max(4);
                 // Each range reads the text from its start, and the items have few ranges.
                 let mut ranges = std::collections::HashMap::new();
@@ -545,6 +585,20 @@ impl Server {
                 };
                 items.into_iter().enumerate().map(item).collect::<Vec<_>>()
             });
+            if let (Some(items), Some((range, names))) = (&mut items, foreign) {
+                let own: BTreeSet<_> = items
+                    .iter()
+                    .filter_map(|item| Some(item["label"].as_str()?.to_string()))
+                    .collect();
+                let names = names.into_iter().filter(|name| !own.contains(&name.name));
+                items.extend(names.map(|name| {
+                    let mut value = json!({"label":name.name,"kind":native_kind(name.kind),"sortText":format!("~{}",name.name),"textEdit":{"range":range,"newText":name.name},"insertTextFormat":1});
+                    if let Some(detail) = name.detail {
+                        value["detail"] = json!(detail);
+                    }
+                    value
+                }));
+            }
             return vec![response(
                 json!({"isIncomplete":incomplete,"items":items.unwrap_or_default()}),
             )];
@@ -553,16 +607,43 @@ impl Server {
         let Some(result) = built.files.iter().find(|result| result.file == file) else {
             return vec![response(Value::Null)];
         };
+        let named = matches!(method, "textDocument/hover" | "textDocument/definition")
+            .then(|| canoa_ide::foreign_name(&snapshot, &built, result, offset))
+            .flatten();
+        let ask = if method == "textDocument/definition" {
+            Ask::Definition
+        } else {
+            Ask::Hover
+        };
         self.place = match method {
+            "textDocument/hover" | "textDocument/definition"
+                if let Some(probe) = named.as_ref().and_then(|name| self.name_probe(name, ask)) =>
+            {
+                let word = named
+                    .as_ref()
+                    .map_or(Span::new(offset, offset), |name| name.word);
+                Some(foreign::Place {
+                    probe: Some(probe),
+                    ..place(ask, word, offset, 0)
+                })
+            }
             "textDocument/signatureHelp" => canoa_ide::foreign_call(result, offset).map(|call| {
                 let last = text[..call.callee.end as usize].chars().next_back();
                 let at = call.callee.end - last.map_or(0, char::len_utf8) as u32;
                 place(Ask::Signature, call.callee, at, call.argument)
             }),
-            "textDocument/hover" => canoa_ide::foreign_hover(&snapshot, &built, result, offset)
-                .map(|word| place(Ask::Hover, word, offset, 0)),
+            "textDocument/hover" | "textDocument/definition" => {
+                canoa_ide::foreign_hover(&snapshot, &built, result, offset)
+                    .map(|word| place(ask, word, offset, 0))
+            }
             _ => None,
         };
+        let native = named
+            .filter(|name| name.place.target != Target::Ts)
+            .and_then(|name| self.native(method, &path, &name, &text));
+        if let Some(native) = native {
+            return vec![response(native)];
+        }
         let result = match method {
             "textDocument/signatureHelp"=>canoa_ide::signature_help(&snapshot,&built,result,offset).map(|help| {
                 let mut signature = json!({"label":help.label,"parameters":help.params.iter().map(|span|json!({"label":[position(&help.label,span.start,self.encoding)["character"],position(&help.label,span.end,self.encoding)["character"]]})).collect::<Vec<_>>()});
@@ -597,6 +678,143 @@ impl Server {
             }
         };
         vec![response(result)]
+    }
+    /// The hover or the definition of a name of Rust, Swift or Kotlin (section 3.18).
+    fn native(
+        &mut self,
+        method: &str,
+        path: &str,
+        name: &canoa_ide::ForeignName,
+        text: &str,
+    ) -> Option<Value> {
+        use canoa_ide::ForeignNames as N;
+        let target = name.place.target;
+        let module = matches!(name.place.names, N::Modules { .. });
+        let found = (!module)
+            .then(|| self.foreign_names(path, &name.place).into_iter())
+            .and_then(|mut names| names.find(|one| one.name == name.name));
+        if method == "textDocument/hover" {
+            let found = found?;
+            let (head, doc) = (found.detail.as_ref()?, found.doc());
+            let mut markdown = format!("```{}\n{head}\n```", target.word());
+            if let N::Module { name, .. } = &name.place.names {
+                markdown.push_str(&format!("\n\n`{}:{name}`", target.word()));
+            }
+            if !doc.is_empty() {
+                markdown.push_str(&format!("\n\n{doc}"));
+            }
+            let range = range(text, name.word, self.encoding);
+            return Some(json!({"contents":{"kind":"markdown","value":markdown},"range":range}));
+        }
+        let place = found.as_ref().and_then(|found| found.place.as_ref());
+        let place = place.map(|place| {
+            (
+                place.file.to_path_buf(),
+                Span::new(place.name.0, place.name.1),
+            )
+        });
+        let (file, span) = place.or_else(|| {
+            let module = match &name.place.names {
+                N::Modules { typed } => typed.clone(),
+                N::Module { name: module, .. } if found.is_some() => {
+                    format!("{module}::{}", name.name)
+                }
+                _ => return None,
+            };
+            let root = session::file_path(&self.root)?;
+            let file = self.packages.module_file(&root, target, &module)?;
+            Some((file, Span::new(0, 0)))
+        })?;
+        // The file can be another one since the packages read it.
+        let text = canoa_host::read_text(&file).ok().flatten()?;
+        text.get(span.start as usize..span.end as usize)?;
+        Some(json!([{"uri":session::file_uri(&file),"range":range(&text, span, self.encoding)}]))
+    }
+    /// The text that asks the TypeScript engine about one imported name or one module (section 4.4).
+    fn name_probe(&mut self, name: &canoa_ide::ForeignName, ask: Ask) -> Option<foreign::Probe> {
+        use canoa_ide::ForeignNames as N;
+        if name.place.target != Target::Ts {
+            return None;
+        }
+        let word = &name.name;
+        let (before, after) = match &name.place.names {
+            N::Modules { typed } if typed == "global" || ask == Ask::Hover => return None,
+            N::Modules { typed } => ("import \"".to_string(), format!("{typed}\";")),
+            // An interface of the `lib` files is no value.
+            N::Module { name, .. } if name == "global" => {
+                let root = session::file_path(&self.root)?;
+                let mut types = self.packages.prelude(&root, Target::Ts).into_iter();
+                let is_type = types.any(|one| one.name == *word);
+                let before = if is_type { "type T = " } else { "" };
+                (before.into(), format!("{word};"))
+            }
+            N::Module { name: module, .. } => {
+                let module = json!(module);
+                match word.as_str() {
+                    "*" => ("import * as ".into(), format!("names from {module};")),
+                    "default" => ("import ".into(), format!("name from {module};")),
+                    _ => ("import { ".into(), format!("{word} }} from {module};")),
+                }
+            }
+            N::Global { .. } | N::Types { .. } | N::Members { .. } => return None,
+        };
+        let after = format!("{after}\nexport {{}};");
+        Some(foreign::Probe::new(&before, &after, Vec::new()))
+    }
+    /// The names of the packages on the disk for a place of another language (section 3.18).
+    fn foreign_names(
+        &mut self,
+        path: &str,
+        place: &canoa_ide::ForeignPlace,
+    ) -> Vec<canoa_host::NativeName> {
+        use canoa_ide::ForeignNames as N;
+        let Some(root) = session::file_path(&self.root) else {
+            return Vec::new();
+        };
+        let target = place.target;
+        let packages = &mut self.packages;
+        match &place.names {
+            N::Modules { typed } => packages.specifiers(&root, &root.join(path), target, typed),
+            // The engine gives the values of `ts:global`, and these are its types.
+            N::Module { name, listed } if target == Target::Ts && name == "global" => {
+                let mut names = packages.prelude(&root, target);
+                names.retain(|name| !listed.contains(&name.name));
+                names
+            }
+            N::Module { name, listed } => {
+                let mut names = packages.names(&root, target, name);
+                names.retain(|name| !listed.contains(&name.name));
+                names
+            }
+            N::Types { .. } => Vec::new(),
+            N::Global { modules } => {
+                // The names of an import hide those that every file has.
+                let modules = modules.iter();
+                let imported = modules.flat_map(|module| packages.names(&root, target, module));
+                let mut names: Vec<_> = imported.collect();
+                let own: BTreeSet<_> = names.iter().map(|name| name.name.clone()).collect();
+                let prelude = packages.prelude(&root, target).into_iter();
+                names.extend(prelude.filter(|name| !own.contains(&name.name)));
+                names
+            }
+            N::Members {
+                modules,
+                name,
+                value,
+            } => {
+                let access = if *value {
+                    canoa_host::Access::Value
+                } else {
+                    canoa_host::Access::Type
+                };
+                let mut found = modules
+                    .iter()
+                    .map(|module| packages.members(&root, target, module, name, access));
+                let found = found.find(|names| !names.is_empty());
+                // The path can also name a crate or a package: `std::`.
+                found.unwrap_or_else(|| packages.names(&root, target, name))
+            }
+        }
     }
     /// The list of `canoa_ide::completion` at `offset` (section 3.3) and the build it reads. A place
     /// with no name yet is a normal editing state: a copy of the workspace gets a temporary name there,
@@ -750,6 +968,43 @@ fn empty_result(method: &str) -> Value {
         "textDocument/diagnostic" => json!({"kind":"full","items":[]}),
         _ => Value::Null,
     }
+}
+/// The text that asks the TypeScript engine for the names of a place (section 4.4).
+fn probe(place: &canoa_ide::ForeignPlace) -> Option<foreign::Probe> {
+    use canoa_ide::ForeignNames as N;
+    if place.target != Target::Ts {
+        return None;
+    }
+    let text = |module: &str| json!(module).to_string();
+    // The engine gives the global names only as members of `globalThis`.
+    let globals = |listed| foreign::Probe::new("globalThis.", ";", listed);
+    Some(match &place.names {
+        N::Module { name, listed } if name == "global" => globals(listed.clone()),
+        N::Module { name, listed } => {
+            let after = format!(" }} from {};\nexport {{}};", text(name));
+            foreign::Probe::new("import { ", &after, listed.clone())
+        }
+        N::Types { module } => {
+            let before = format!(
+                "import type * as names from {};\nexport type T = names.",
+                text(module)
+            );
+            foreign::Probe::new(&before, ";", Vec::new())
+        }
+        N::Global { .. } => globals(Vec::new()),
+        N::Modules { .. } | N::Members { .. } => return None,
+    })
+}
+fn native_kind(kind: canoa_host::NativeKind) -> u8 {
+    use canoa_host::NativeKind as N;
+    completion_kind(match kind {
+        N::Module => canoa_ide::CompletionKind::Module,
+        N::Type => canoa_ide::CompletionKind::Type,
+        N::Function => canoa_ide::CompletionKind::Function,
+        N::Value => canoa_ide::CompletionKind::Local,
+        N::Field => canoa_ide::CompletionKind::Field,
+        N::Variant => canoa_ide::CompletionKind::Variant,
+    })
 }
 /// The LSP `CompletionItemKind` of a completion (section 3.3, "The items").
 fn completion_kind(kind: canoa_ide::CompletionKind) -> u8 {

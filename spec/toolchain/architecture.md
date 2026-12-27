@@ -228,7 +228,7 @@ All crates live under `crates/` (TOOL3). Cargo enforces the borders: a crate can
 | `canoa_emit_ts`, `canoa_emit_rust`, `canoa_emit_swift`, `canoa_emit_kotlin` | the printer of step 6, step 7 and the API text of one target; the runtime source of that target | `canoa_ir` | see another emitter, `canoa_check` or `canoa_lower` (TOOL3); rewrite the IR; fail (TGT7) |
 | `canoa_project` | the project model, the module graph and the import targets, the workspace and its slots, `Snapshot::build`, write plans, the mapping of target errors, the templates, the tests of the native manifests (step `H`) | `canoa_syntax`, `canoa_check`, `canoa_ir`, `canoa_lower`, the four emitters, `serde`, `serde_json` | touch a file, a process, a clock or the environment |
 | `canoa_ide` | the editor features of TOOL7 as pure functions of a snapshot | `canoa_syntax`, `canoa_fmt`, `canoa_check`, `canoa_ir`, `canoa_project` | touch a file; know the protocol types |
-| `canoa_host` | files, folders, processes, file events, environment variables, the thread count | `canoa_project`, `notify` | decide anything about a program |
+| `canoa_host` | files, folders, processes, file events, environment variables, the thread count; the names in the packages of the targets, for the editor (`editors-and-lsp.md`, section 3.18) | `canoa_project`, `notify`, `miniz_oxide` | decide anything about a program |
 | `canoa_lsp` | the loop of the language server, the loop of the Vite service, the protocol conversion, the client of the TypeScript engine | `canoa_project`, `canoa_ide`, `canoa_host`, `lsp-server`, `gen-lsp-types`, `serde`, `serde_json` | write a file outside `.canoa/check/ts/`, `.canoa/types/` and `.canoa/tsconfig.json` (TOOL7, TOOL10); wait for a child process on the loop thread (TOOL13) |
 | `canoa_cli` | the binary `canoa`: arguments, commands, messages | every crate above, `lexopt`, `annotate-snippets` | hold work that another client also needs; that work goes into `canoa_project` |
 | `canoa_conformance` | the runner of `tests/conformance/` (TEST1) and of `tests/check/` (TEST2) | `canoa_project`, `canoa_host`, `serde_json` | ship: it is outside the shipped graph (TOOL3) |
@@ -287,6 +287,7 @@ The dependencies are the list of TOOL4. Inside each crate that uses a dependency
 | `lexopt` | 0.3.2 | `canoa_cli::args` | the arguments |
 | `annotate-snippets` | 0.12.18 | `canoa_cli::render` | the human form of a diagnostic |
 | `notify` | 9.0.0 | `canoa_host::watch` | file events |
+| `miniz_oxide` | 0.9.1 | `canoa_host::packages::java` | the packed entries of `.jar` and `.aar` files, for the completion of Kotlin names (`editors-and-lsp.md`, section 3.18) |
 | `lsp-server` | 0.10.0 | `canoa_lsp::transport` | the connection, the frames, the initialize handshake |
 | `gen-lsp-types` | 0.11.0 | `canoa_lsp::protocol` | the protocol types |
 | `expect-test` | 1.5.1 | the tests of every crate | snapshot tests |
@@ -295,7 +296,7 @@ The JSON form of `--message-format json` comes from `canoa_project::json`, so `c
 
 `canoa.json` is JSON with comments (PRJ1), and `serde_json` reads no comment. So `canoa_project::json` first scans the text and tracks strings with their `\"` escapes. In each `//` comment (up to the line end) and each `/* */` comment outside a string, it replaces every byte with a space, except the bytes `\n` and `\r`. A `/*` with no `*/` after it is a project error (CN5xxx) at the `/*`. Then `serde_json` parses the text. Every byte keeps its offset and every line its number, so the line and the column of a parse error are those of the file. (CD-architecture-6)
 
-A native manifest gets no parser, so no TOML crate is in the list (TOOL4). `canoa_project::native_manifest` holds three pure functions. The first gives the dependency lines that a target needs for the uses of a build unit, from the tables of the target chapters, with or without the uses of the tests. `native-dependency-missing` takes the lines without the tests (`cli-and-projects.md`, section 14.1). The scratch hosts (`cli-and-projects.md`, section 11.1, rule 5) and the conformance runner (`testing.md`) take the lines of their own build, with the tests when the build holds them. The second tests whether a manifest lists a dependency (`cli-and-projects.md`, section 14.1, rule 3). The third scans the Cargo profiles (`../language/execution.md`, section 5.10, rule 3). `canoa_host::read_text` reads the files. `canoa_cli` calls the functions, and `canoa_conformance` calls the first.
+A native manifest gets no parser, so no TOML crate is in the list (TOOL4). The completion of section 3.18 of `editors-and-lsp.md` scans the lines of the dependencies. `canoa_project::native_manifest` holds three pure functions. The first gives the dependency lines that a target needs for the uses of a build unit, from the tables of the target chapters, with or without the uses of the tests. `native-dependency-missing` takes the lines without the tests (`cli-and-projects.md`, section 14.1). The scratch hosts (`cli-and-projects.md`, section 11.1, rule 5) and the conformance runner (`testing.md`) take the lines of their own build, with the tests when the build holds them. The second tests whether a manifest lists a dependency (`cli-and-projects.md`, section 14.1, rule 3). The third scans the Cargo profiles (`../language/execution.md`, section 5.10, rule 3). `canoa_host::read_text` reads the files. `canoa_cli` calls the functions, and `canoa_conformance` calls the first.
 
 `Cargo.lock` is committed. The file `deps.txt` at the root lists every package of `Cargo.lock` that is not a Canoa crate. CI fails when the two lists differ. A change that adds a package changes `deps.txt` and names the measurement or the feature that asks for it (TOOL4). (CD-architecture-7)
 
@@ -1995,6 +1996,8 @@ pub struct EmitOptions {
     /// TypeScript in the check folder of stage B: the paths and the relative imports follow its layout
     /// (`language/interop.md`, section 12.2, rules 1 and 5).
     pub check_layout: bool,
+    /// Prints also the private items that nothing uses (`editors-and-lsp.md`, section 4.4).
+    pub unused_items: bool,
     /// The build mode. Only the Kotlin printer reads it, for the debug check of FFI10 (TOOL2).
     pub debug: bool,
     /// The platform of `Goal::Emit` on TypeScript and Kotlin; `None` on Swift and Rust. Step 7 reads it for

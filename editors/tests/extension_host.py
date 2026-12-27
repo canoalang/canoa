@@ -34,8 +34,9 @@ def run(binary, code):
                    str(root)]
         xvfb = shutil.which('xvfb-run')
         if xvfb:
-            command = [xvfb, '-a', *command]
-        result = subprocess.run(command, env=dict(os.environ, CANOA_TEST_BINARY=str(binary.resolve()),
+            # On Wayland the window would open on the desktop of the user, which can take the focus from it.
+            command = [xvfb, '-a', *command, '--ozone-platform=x11']
+        result = subprocess.run(command, env=dict(os.environ, CANOA_TEST_BINARY=str(binary.resolve()), CANOA_BINARY=str(binary.resolve()),
                                              CANOA_TEST_RESULT=str(root / 'host-result')),
                                 capture_output=True, text=True, timeout=180)
         expected = 'Canoa extension host: imported types, generic inference, native hover, unsaved completion, references, rename, semantic tokens, inlay hints, restart, formatting, diagnostics, project features, tasks and Test Explorer passed'

@@ -72,6 +72,7 @@ pub(crate) struct EnginePos {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Ask {
     Hover,
+    Definition,
     /// `member`: right after a `.` of Canoa code, not in raw text.
     Completion {
         member: bool,
@@ -93,10 +94,17 @@ pub(crate) enum Answer {
     /// `named`: a symbol with a name stands at the position.
     Hover {
         named: bool,
+        /// The word of a declaration that is only a type; `type_text` is then empty.
+        head: Option<&'static str>,
         type_text: String,
         doc: String,
     },
     Completion(Vec<EngineItem>),
+    /// The declaration of `name` starts at this offset of a file, before its comments.
+    Definition {
+        at: EnginePos,
+        name: String,
+    },
     Signature {
         type_text: String,
         doc: String,
@@ -111,9 +119,13 @@ struct Question {
     ask: Ask,
     at: EnginePos,
     named: bool,
+    /// The word of the declaration of an interface or of a type alias.
+    head: Option<&'static str>,
     /// The handle of the symbol, or `null`.
     symbol: Value,
     type_text: String,
+    /// The index of the node that declares the symbol, for a definition.
+    node: usize,
 }
 
 enum Op {
@@ -134,6 +146,7 @@ enum Call {
     Type(Question),
     Text(Question),
     Doc(Question),
+    Source(Question),
 }
 
 /// The engine of one root package. It sends one call at a time: a question reads the snapshot that the changes before
@@ -151,6 +164,11 @@ pub(crate) struct Engine {
 
 /// `SymbolFlags.Alias`.
 const ALIAS: u64 = 2_097_152;
+/// `SymbolFlags.Interface` and `SymbolFlags.TypeAlias`: names with no value of their own.
+const INTERFACE: u64 = 64;
+const TYPE_ALIAS: u64 = 524_288;
+/// `SymbolFlags.Variable`, `SymbolFlags.Function` and `SymbolFlags.Class`: an interface can have the name of a value.
+const VALUE: u64 = 3 | 16 | 32;
 /// `TypeFormatFlags.NoTruncation`.
 const NO_TRUNCATION: u32 = 1;
 
@@ -301,8 +319,10 @@ impl Engine {
                     ask,
                     at,
                     named: false,
+                    head: None,
                     symbol: Value::Null,
                     type_text: String::new(),
+                    node: 0,
                 };
                 self.project_call(Call::Symbol(question), "getSymbolAtPosition", params);
             }
@@ -356,7 +376,7 @@ impl Engine {
             Call::Symbol(mut question) => {
                 let name = result["name"].as_str().unwrap_or("");
                 // In a comment the symbol is the module of the file, whose name is its path in quotes (section 4.7).
-                if name.starts_with('"') {
+                if name.starts_with('"') && question.ask != Ask::Definition {
                     return Some((question.id, Answer::Nothing));
                 }
                 question.named = !name.is_empty();
@@ -368,17 +388,28 @@ impl Engine {
                 {
                     let params = json!({"symbol": question.symbol});
                     self.project_call(Call::Alias(question), "getAliasedSymbol", params);
+                } else if question.ask == Ask::Definition {
+                    return self.declaration(question, result);
                 } else {
-                    self.ask_type(question);
+                    self.describe(question, result);
                 }
             }
             Call::Alias(mut question) => {
                 question.symbol = self.handle(result);
-                self.ask_type(question);
+                if question.ask == Ask::Definition {
+                    return self.declaration(question, result);
+                }
+                self.describe(question, result);
             }
             Call::Type(question) => {
                 // The type of a keyword, and of a name that TypeScript does not know (section 4.7).
                 if result["id"].is_null() || result["intrinsicName"] == "error" {
+                    // At a place for a type, a name that is also a value is its interface.
+                    if question.head.is_some() {
+                        let params = json!({"symbol": question.symbol});
+                        self.project_call(Call::Doc(question), "getDocumentationComment", params);
+                        return None;
+                    }
                     return Some((question.id, Answer::Nothing));
                 }
                 let params = json!({"type": result["id"], "flags": NO_TRUNCATION});
@@ -386,11 +417,26 @@ impl Engine {
             }
             Call::Text(mut question) => {
                 question.type_text = result.as_str().unwrap_or_default().into();
+                question.head = None;
                 if question.symbol.is_null() {
                     return Some(question.answer(""));
                 }
                 let params = json!({"symbol": question.symbol});
                 self.project_call(Call::Doc(question), "getDocumentationComment", params);
+            }
+            Call::Source(question) => {
+                // The nodes of the encoded tree have 28 bytes; the kind, the start and the end come first.
+                let data = result["data"].as_str().unwrap_or_default();
+                let start = number(data, 40).and_then(|nodes| {
+                    let node = question.node.checked_mul(28)?.checked_add(nodes as usize)?;
+                    number(data, node.checked_add(4)?)
+                });
+                let Some(utf16) = start else {
+                    return Some((question.id, Answer::Nothing));
+                };
+                let (file, name) = (question.at.file, question.type_text);
+                let at = EnginePos { file, utf16 };
+                return Some((question.id, Answer::Definition { at, name }));
             }
             Call::Doc(question) => return Some(question.answer(result.as_str().unwrap_or(""))),
         }
@@ -415,7 +461,8 @@ impl Engine {
             | Call::Alias(question)
             | Call::Type(question)
             | Call::Text(question)
-            | Call::Doc(question) => question.id,
+            | Call::Doc(question)
+            | Call::Source(question) => question.id,
         };
         Some((id, Answer::Nothing))
     }
@@ -427,6 +474,44 @@ impl Engine {
             Wire::V7_1 => &symbol["reference"],
         }
         .clone()
+    }
+
+    /// Asks for the place of the declaration of a symbol, whose handle is `<node>.<kind>.<file>`.
+    fn declaration(&mut self, mut question: Question, symbol: &Value) -> Option<(Value, Answer)> {
+        let place = [&symbol["valueDeclaration"], &symbol["declarations"][0]];
+        let place = place
+            .into_iter()
+            .find_map(Value::as_str)
+            .and_then(|handle| {
+                let mut parts = handle.splitn(3, '.');
+                let node = parts.next()?.parse().ok()?;
+                Some((node, PathBuf::from(parts.nth(1)?)))
+            });
+        let Some((node, file)) = place else {
+            return Some((question.id, Answer::Nothing));
+        };
+        let params = json!({"file": file});
+        question.node = node;
+        question.at.file = file;
+        question.type_text = symbol["name"].as_str().unwrap_or_default().into();
+        self.project_call(Call::Source(question), "getSourceFile", params);
+        None
+    }
+
+    /// Goes on with the type of a symbol. An interface and a type alias show their heads.
+    fn describe(&mut self, mut question: Question, symbol: &Value) {
+        let flags = symbol["flags"].as_u64().unwrap_or(0);
+        question.head = match flags {
+            _ if question.ask != Ask::Hover => None,
+            _ if flags & INTERFACE != 0 => Some("interface"),
+            _ if flags & TYPE_ALIAS != 0 => Some("type"),
+            _ => None,
+        };
+        if question.head.is_none() || flags & VALUE != 0 {
+            return self.ask_type(question);
+        }
+        let params = json!({"symbol": question.symbol});
+        self.project_call(Call::Doc(question), "getDocumentationComment", params);
     }
 
     fn ask_type(&mut self, question: Question) {
@@ -442,12 +527,36 @@ impl Question {
             Ask::Signature => Answer::Signature { type_text, doc },
             _ => Answer::Hover {
                 named: self.named,
+                head: self.head,
                 type_text,
                 doc,
             },
         };
         (self.id, answer)
     }
+}
+
+/// The little-endian number of four bytes at an offset of base64 data.
+fn number(data: &str, at: usize) -> Option<u32> {
+    let byte = |at: usize| {
+        let digit = |at: usize| {
+            let digit = *data.as_bytes().get(at)?;
+            Some(u32::from(match digit {
+                b'A'..=b'Z' => digit - b'A',
+                b'a'..=b'z' => digit - b'a' + 26,
+                b'0'..=b'9' => digit - b'0' + 52,
+                b'+' => 62,
+                b'/' => 63,
+                _ => return None,
+            }))
+        };
+        let (group, rest) = (at / 3 * 4, at % 3);
+        let two = digit(group + rest)? << 6 | digit(group + rest + 1)?;
+        Some(two >> (4 - 2 * rest) & 0xff)
+    };
+    (0..4).try_fold(0, |value, index| {
+        Some(value | byte(at.checked_add(index)?)? << (8 * index))
+    })
 }
 
 /// The parts of `text` between the separators at bracket depth 0, trimmed. A string is one unit.
@@ -609,6 +718,7 @@ mod tests {
         // `typeToString` and `getDocumentationComment` give plain texts.
         let hover = |type_text: &str| Answer::Hover {
             named: true,
+            head: None,
             type_text: type_text.into(),
             doc: "Shows a node.".into(),
         };
@@ -699,6 +809,54 @@ mod tests {
             release {"snapshot":1}
             getCompletionsAtPosition {"file":"/p/.canoa/check/ts/src/main.cn.ts","position":9,"project":1,"snapshot":2,"triggerCharacter":"."}
         "#]].assert_eq(&calls);
+    }
+
+    #[test]
+    fn a_definition_reads_the_start_of_the_node_that_declares_the_symbol() {
+        // The nodes start at byte 44; the second one starts at offset 0x010203.
+        let mut bytes = [0u8; 44 + 2 * 28];
+        bytes[40] = 44;
+        bytes[44 + 28 + 4..][..3].copy_from_slice(&[3, 2, 1]);
+        const DIGITS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let data: String = bytes
+            .chunks(3)
+            .flat_map(|three| {
+                let bits = (0..3).fold(0, |bits, at| {
+                    bits << 8 | usize::from(three.get(at).copied().unwrap_or(0))
+                });
+                [18, 12, 6, 0].map(|shift| DIGITS[bits >> shift & 63] as char)
+            })
+            .collect();
+        let ask = |data: Value, handle: &str| {
+            let mut lab = Lab::new(Wire::V7_0);
+            lab.engine.ask(json!(1), Ask::Definition, at(0));
+            let symbol = json!({"id": 1, "name": "make", "flags": 16, "declarations": [handle]});
+            let open = json!({"snapshot": 1, "projects": [{"id": "p"}]});
+            let mut answers = vec![json!({}), open, symbol];
+            if handle.contains('/') {
+                answers.push(json!({"data": data}));
+            }
+            lab.results(answers)
+        };
+        let found = Answer::Definition {
+            at: EnginePos {
+                file: "/p/a.b/index.d.ts".into(),
+                utf16: 0x010203,
+            },
+            name: "make".into(),
+        };
+        let handle = "1.263./p/a.b/index.d.ts";
+        assert_eq!(ask(json!(data), handle), Some((json!(1), found)));
+        let data = data.as_str();
+        for (data, handle) in [
+            ("AAAA", handle),
+            ("", handle),
+            ("", "x"),
+            ("", "1.2"),
+            (data, "999999999999999999.1./a.ts"),
+        ] {
+            assert_eq!(ask(json!(data), handle), Some((json!(1), Answer::Nothing)));
+        }
     }
 
     #[test]

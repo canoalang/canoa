@@ -880,6 +880,8 @@ and the command line always agree. You get:
 - completion from the inferred types: the members of a value, the fields that a record still needs,
   the variants of the expected enum, and the values that fit the place first. A name of another
   module comes with its `import`;
+- completion from the packages of your targets: the modules after `"ts:`, `"rust:`, `"swift:` and `"kotlin:`, their
+  names in the braces of the import, and their members inside native text;
 - the type and the comment of a name when you point at it, and the native signature of a
   `public` function on each target;
 - go to definition and to the type, the outline of a file, the symbols of the project, and help with the
@@ -918,7 +920,7 @@ The VS Code setting `canoa.server.path` names a compiler that is not on `PATH`. 
 names the target of the Run button and of the tests; the default is the first one of `canoa.json`.
 
 In a project with a `ts` target and TypeScript 7 installed, the server also asks the compiler
-of TypeScript. Then completion and hover know the types of an npm package and of the DOM. It
+of TypeScript. Then completion, hover and go to definition know the types of an npm package and of the DOM. It
 needs no setting. With an older TypeScript everything works except this.
 
 Any other editor that speaks the Language Server Protocol can use the command `canoa lsp`. For

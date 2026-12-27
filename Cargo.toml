@@ -25,6 +25,8 @@ notify = "9.0.0"
 # Host-only requirements of CLI 4.5: graceful SIGINT and local watch timestamps.
 ctrlc = "3.5.4"
 chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"] }
+# The class files of a JDK and of Gradle dependencies are packed (editors and LSP, section 3.18).
+miniz_oxide = "0.9.1"
 canoa_base = { path = "crates/canoa_base" }
 canoa_syntax = { path = "crates/canoa_syntax" }
 canoa_fmt = { path = "crates/canoa_fmt" }

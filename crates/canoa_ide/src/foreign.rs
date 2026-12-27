@@ -1,5 +1,7 @@
 //! The foreign places of a file: positions on TypeScript values and in raw `ts` text (editors and LSP, section 4.6).
 use super::*;
+use canoa_base::Target as Language;
+use canoa_check::{Binding, ImportNames, TypeExpr};
 
 /// A call at a foreign place.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -10,8 +12,8 @@ pub struct ForeignCall {
     pub argument: u32,
 }
 
-/// The content of the raw text with the tag `ts` that holds `at`.
-fn raw_ts<'a>(parse: &Parse, text: &'a str, at: u32) -> Option<(&'a str, u32)> {
+/// The content of the raw text that holds `at`, with its target.
+fn raw_content<'a>(parse: &Parse, text: &'a str, at: u32) -> Option<(Language, &'a str, u32)> {
     let tokens = &parse.tokens;
     let token = tokens.starts[..tokens.len() as usize]
         .partition_point(|start| *start < at)
@@ -21,17 +23,576 @@ fn raw_ts<'a>(parse: &Parse, text: &'a str, at: u32) -> Option<(&'a str, u32)> {
         return None;
     }
     let text = &text[span.start as usize..span.end as usize];
-    let fence = text.strip_prefix("ts")?.trim_start_matches(|c| c != '`');
+    let fence = text.trim_start_matches(|c| c != '`');
+    let tag = text[..text.len() - fence.len()].split_whitespace().next()?;
     let width = fence.len() - fence.trim_start_matches('`').len();
     let start = text.len() - fence.len() + width;
     let content = text.get(start..text.len().checked_sub(width)?)?;
     let start = span.start + start as u32;
-    (start <= at && at <= start + content.len() as u32).then_some((content, start))
+    let inside = start <= at && at <= start + content.len() as u32;
+    let target = Language::from_word(tag)?;
+    inside.then_some((target, content, start))
+}
+
+/// Whether `at` is between the two fences of a raw text with nothing in it, as an editor writes them together.
+pub(super) fn empty_raw(parse: &Parse, text: &str, at: u32) -> bool {
+    let tokens = &parse.tokens;
+    let after = tokens.starts[..tokens.len() as usize].partition_point(|start| *start < at);
+    let raw = after.checked_sub(1).map(|token| token as u32);
+    let ticks = |text: &str| text.len() - text.trim_start_matches('`').len();
+    raw.filter(|token| tokens.kind(*token) == K::RawText)
+        .is_some_and(|token| {
+            let head = &text[tokens.span(token).start as usize..at as usize];
+            let open = head.trim_end_matches('`');
+            let width = head.len() - open.len();
+            width > 0 && !open.contains('`') && width == ticks(&text[at as usize..])
+        })
+}
+
+/// The content of the raw text with the tag `ts` that holds `at`.
+fn raw_ts<'a>(parse: &Parse, text: &'a str, at: u32) -> Option<(&'a str, u32)> {
+    let (target, content, start) = raw_content(parse, text, at)?;
+    (target == Language::Ts).then_some((content, start))
 }
 
 /// The TypeScript word at `at` in the content of a raw text with the tag `ts`. It can be empty.
 pub fn raw_word(parse: &Parse, text: &str, at: u32) -> Option<Span> {
     raw_ts(parse, text, at).map(|(content, start)| word_in(content, start, at))
+}
+
+/// The names of another language that a completion also offers: Canoa does not know them, so the client of this crate
+/// asks the packages of the target (editors and LSP, section 3.18).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct ForeignPlace {
+    pub target: Language,
+    /// The range that a name replaces.
+    pub edit: Span,
+    pub names: ForeignNames,
+}
+
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum ForeignNames {
+    /// The specifiers of the modules that start with this text; the edit covers the specifier after the prefix.
+    Modules { typed: String },
+    /// The names of a module, without those that the import already lists.
+    Module { name: String, listed: Vec<String> },
+    /// The types of a module that `import * as` names.
+    Types { module: String },
+    /// The names that every file of the target has, and those of these modules.
+    Global { modules: Vec<String> },
+    /// The members of the type `name` of the first of the modules that has it, or of a value of the type.
+    Members {
+        modules: Vec<String>,
+        name: String,
+        value: bool,
+    },
+}
+
+/// A written name of another language: the word, and where to find `name` (section 3.18).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct ForeignName {
+    pub word: Span,
+    pub name: String,
+    pub place: ForeignPlace,
+}
+
+/// The name of another language at `at`: a specifier, an imported name, or a word of a raw text.
+pub fn foreign_name(
+    snapshot: &Snapshot,
+    built: &Built,
+    file: &FileResult,
+    at: u32,
+) -> Option<ForeignName> {
+    let ctx = Ctx {
+        snapshot,
+        built,
+        file,
+    };
+    let hir = &file.hir;
+    let text = |span: Span| &hir.text[span.start as usize..span.end as usize];
+    let imported = |target, word, (module, name, _): &(&str, &str, &str)| ForeignName {
+        word,
+        name: name.to_string(),
+        place: ForeignPlace {
+            target,
+            edit: word,
+            names: ForeignNames::Module {
+                name: module.to_string(),
+                listed: Vec::new(),
+            },
+        },
+    };
+    if let Some((place, own)) = raw_place(&ctx, at) {
+        let word = Some(place.edit).filter(|word| !word.is_empty())?;
+        let name = text(word);
+        if matches!(place.names, ForeignNames::Global { .. })
+            && own.iter().any(|(own, _)| own == name)
+        {
+            // A parameter and a local of the text hide the names of the target and of the imports.
+            let imports = foreign_imports(hir, place.target);
+            let import = imports.iter().find(|(_, _, local)| *local == name)?;
+            let from = Some(format!("from \"{}\"", import.0));
+            let hidden = (own.iter()).any(|(own, detail)| own == name && *detail != from);
+            if hidden {
+                return None;
+            }
+            return Some(imported(place.target, word, import));
+        }
+        let name = name.to_string();
+        return Some(ForeignName { word, name, place });
+    }
+    let tokens = &file.parse.tokens;
+    let token = tokens.starts[..tokens.len() as usize].partition_point(|start| *start <= at);
+    let token = token.checked_sub(1)? as u32;
+    let span = tokens.span(token);
+    if tokens.kind(token) == K::StringLit && span.len() > 1 {
+        let mut nodes = ancestors(&file.parse, token).into_iter();
+        nodes.find(|id| file.parse.tree.node(*id).kind == K::ImportDecl)?;
+        let whole = Span::new(span.start + 1, span.end - 1);
+        let (target, name) = canoa_check::foreign_specifier(text(whole))?;
+        let word = Span::new(whole.end - name.len() as u32, whole.end);
+        return Some(ForeignName {
+            word,
+            name: name.into(),
+            place: ForeignPlace {
+                target,
+                edit: word,
+                names: ForeignNames::Modules { typed: name.into() },
+            },
+        });
+    }
+    let (Target::Foreign(name), word) = resolve(&ctx, at)? else {
+        return None;
+    };
+    // In an import the entry at the word, and in the code the import that gives the name.
+    let mut sites = hir.index.imports.iter().enumerate();
+    let site = sites.find(|(_, site)| site.whole.start <= word.start && word.end <= site.whole.end);
+    if let Some((index, site)) = site {
+        let import = hir.summary.imports.get(index)?;
+        let (target, module) = canoa_check::foreign_specifier(&import.spec)?;
+        let mut entries = site.entries.iter();
+        let entry = entries
+            .position(|entry| entry.whole.start <= word.start && word.end <= entry.whole.end);
+        let (there, local) = match &import.names {
+            ImportNames::Names(names) => names.get(entry?)?,
+            ImportNames::Default(local) => &("default".into(), local.clone()),
+            ImportNames::All(local) => &("*".into(), local.clone()),
+            _ => return None,
+        };
+        return Some(imported(target, word, &(module, there, local)));
+    }
+    let targets = [
+        Language::Ts,
+        Language::Rust,
+        Language::Swift,
+        Language::Kotlin,
+    ];
+    targets.into_iter().find_map(|target| {
+        let imports = foreign_imports(hir, target);
+        let import = imports.iter().find(|(_, _, local)| *local == name)?;
+        Some(imported(target, word, import))
+    })
+}
+
+/// The names that the file imports from modules of a target: the module, the name there, and the name here.
+pub(super) fn foreign_imports(hir: &FileHir, target: Language) -> Vec<(&str, &str, &str)> {
+    let mut found = Vec::new();
+    for import in &hir.summary.imports {
+        let Some((_, module)) =
+            canoa_check::foreign_specifier(&import.spec).filter(|(of, _)| *of == target)
+        else {
+            continue;
+        };
+        match &import.names {
+            ImportNames::Names(names) => {
+                let names = names.iter();
+                found.extend(names.map(|(name, local)| (module, &**name, &**local)));
+            }
+            ImportNames::Default(local) => found.push((module, "default", local)),
+            ImportNames::All(local) => found.push((module, "*", local)),
+            ImportNames::Bare => found.push((module, "", "")),
+            _ => {}
+        }
+    }
+    found
+}
+
+/// Whether the word after `before` can be a key of an object literal of TypeScript.
+fn object_key(before: &str) -> bool {
+    let mut open = Vec::new();
+    let mut quote = None;
+    let mut chars = before.char_indices();
+    while let Some((at, c)) = chars.next() {
+        match (quote, c) {
+            (_, '\\') => drop(chars.next()),
+            (_, '\n') => quote = None,
+            (Some(own), _) if own == c => quote = None,
+            (Some(_), _) => {}
+            (None, '"' | '\'') => quote = Some(c),
+            (None, '(' | '[' | '{') => open.push(at),
+            (None, ')' | ']' | '}') => drop(open.pop()),
+            _ => {}
+        }
+    }
+    let Some(open) = open.pop().filter(|open| before[*open..].starts_with('{')) else {
+        return false;
+    };
+    let outside = before[..open].trim_end();
+    // The block of `case 1: {` is no object.
+    let statement = outside
+        .rsplit(['{', '}', ';', '\n'])
+        .next()
+        .unwrap_or_default();
+    let statement = statement.trim_start();
+    if statement.starts_with("case ") && outside.ends_with(':') || statement == "default:" {
+        return false;
+    }
+    before.trim_end().ends_with(['{', ','])
+        && !outside.ends_with("=>")
+        && (outside.ends_with(['(', ',', '=', ':', '[', '?', '|', '&'])
+            || outside.ends_with("return"))
+}
+
+/// The names that a raw text declares before the word.
+fn raw_locals(target: Language, before: &str) -> Vec<Named> {
+    let part = |c: char| c.is_alphanumeric() || c == '_';
+    let mut found = Vec::new();
+    let mut declares = false;
+    let words = before.split(|c: char| !part(c));
+    for word in words.filter(|word| !word.is_empty()) {
+        if declares && word != "mut" {
+            found.push(word);
+        }
+        declares = matches!(word, "let" | "const" | "var" | "val" | "mut");
+    }
+    // The parameters of the lambdas: `|a, b: T|` of Rust, `{ a, b ->` of Kotlin, `{ [c] a in` of Swift. A name with an
+    // upper-case letter is a type or a case of a pattern.
+    let (bars, blocks) = match target {
+        Language::Rust => (before, ""),
+        Language::Swift | Language::Kotlin => ("", before),
+        Language::Ts => ("", ""),
+    };
+    let mut open = None;
+    for (at, _) in bars.match_indices('|') {
+        let ahead = before[..at].trim_end();
+        match open.take() {
+            Some(start) => found.extend(parameters(&before[start..at])),
+            None if ahead.is_empty()
+                || ahead.ends_with(['(', ',', '=', '{', ';', '&'])
+                || ahead.ends_with("=>")
+                || ahead.ends_with("move")
+                || ahead.ends_with("return") =>
+            {
+                open = Some(at + 1);
+            }
+            None => {}
+        }
+    }
+    // The names before the word `in`, when nothing else than names and types stands there.
+    let before_in = |text: &str| {
+        let mut ends = text.match_indices("in").map(|(at, _)| at);
+        ends.find(|at| {
+            text[..*at].ends_with([' ', ')']) && text[at + 2..].starts_with(char::is_whitespace)
+        })
+    };
+    let mut lists = Vec::new();
+    for block in blocks.split('{').skip(1) {
+        let block = block.trim_start();
+        let block = match block
+            .strip_prefix('[')
+            .and_then(|rest| rest.split_once(']'))
+        {
+            Some((_, rest)) => rest,
+            None => block,
+        };
+        let end = block.find("->").or_else(|| before_in(block));
+        lists.extend(end.map(|end| &block[..end]));
+    }
+    // The variables of `for x in all`, `for (i, x) in all` and `for (x in all)`.
+    for (at, _) in before.match_indices("for") {
+        // Long enough for a pattern, and a text of many loops is not read again for each.
+        let rest = &before[at + 3..];
+        let rest = &rest[..rest.floor_char_boundary(200)];
+        if !before[..at].ends_with(part) && rest.starts_with([' ', '(']) {
+            lists.extend(before_in(rest).map(|end| &rest[..end]));
+        }
+    }
+    lists.retain(|list| !list.contains(['{', '}', ';', '=', '.', '"']));
+    found.extend(lists.into_iter().flat_map(parameters));
+    let mut seen = std::collections::HashSet::new();
+    found.retain(|name| seen.insert(*name));
+    let found = found.into_iter();
+    found.map(|name| (name.to_string(), None)).collect()
+}
+
+/// The names of the parameters of a lambda, without their types.
+fn parameters(list: &str) -> Vec<&str> {
+    let mut found = Vec::new();
+    let mut depth = 0;
+    let mut types = None;
+    let mut start = None;
+    for (at, c) in list.char_indices().chain([(list.len(), ',')]) {
+        if c.is_alphanumeric() || c == '_' {
+            start = start.or(Some(at));
+            continue;
+        }
+        if let Some(word) = start.take().map(|start: usize| &list[start..at])
+            && types.is_none()
+            && !word.starts_with(char::is_uppercase)
+            && !matches!(
+                word,
+                "mut"
+                    | "ref"
+                    | "is"
+                    | "in"
+                    | "for"
+                    | "case"
+                    | "const"
+                    | "let"
+                    | "var"
+                    | "val"
+                    | "if"
+            )
+        {
+            // A call is no parameter: this is the condition of a branch, `{ isOpen(a) ->`.
+            if c == '(' {
+                return Vec::new();
+            }
+            found.push(word);
+        }
+        match c {
+            ':' => types = types.or(Some(depth)),
+            '(' | '[' | '<' => depth += 1,
+            ')' | ']' | '>' => {
+                depth -= 1;
+                types = types.filter(|types| depth >= *types);
+            }
+            ',' => types = types.filter(|types| depth > *types),
+            _ => {}
+        }
+    }
+    found
+}
+
+/// What a raw text names before the word: the path, and whether `::` stands after it.
+fn raw_path(before: &str) -> Option<(&str, bool)> {
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    let (path, colons) = match before.strip_suffix("::") {
+        Some(path) => (path, true),
+        None => (before.strip_suffix('.')?, false),
+    };
+    let path = path.trim_end_matches(['?', '!']);
+    let start = path
+        .rfind(|c: char| !word(c) && (c != if colons { ':' } else { '.' }))
+        .map_or(0, |at| {
+            at + path[at..].chars().next().map_or(1, char::len_utf8)
+        });
+    let path = &path[start..];
+    // The value of a call or of an index has a type that only the compiler of the target knows.
+    let known =
+        path.starts_with(|c: char| c.is_alphabetic() || c == '_') && !path.ends_with([':', '.']);
+    known.then_some((path, colons))
+}
+
+/// A name and its detail.
+type Named = (String, Option<String>);
+
+/// The place of a raw text at `at`, and the names of the Canoa file there with their details: the parameters of the
+/// function and the imports of the target.
+pub(super) fn raw_place(ctx: &Ctx, at: u32) -> Option<(ForeignPlace, Vec<Named>)> {
+    let hir = &ctx.file.hir;
+    let (target, content, start) = raw_content(&ctx.file.parse, &hir.text, at)?;
+    let edit = word_in(content, start, at);
+    let before = &content[..(edit.start - start) as usize];
+    let line = before.rsplit('\n').next().unwrap_or(before);
+    // A number, a comment and a string of the target have no names.
+    let word = &content[(edit.start - start) as usize..];
+    if word.starts_with(|c: char| c.is_ascii_digit())
+        || line.contains("//")
+        || line.matches('"').count() % 2 == 1
+    {
+        return None;
+    }
+    let place = |names| ForeignPlace {
+        target,
+        edit,
+        names,
+    };
+    let item = hir.items.iter().find_map(|(id, item)| {
+        let span = hir.index.items[id];
+        (span.start <= at && at <= span.end).then_some(item)
+    });
+    let params = match item.map(|item| &item.kind) {
+        Some(ItemKind::Fn { sig, .. }) => &sig.params[..],
+        _ => &[],
+    };
+    let imports = foreign_imports(hir, target);
+    if !before.ends_with(['.', ':']) || target == Language::Ts && before.ends_with(':') {
+        // The engine knows the fields that the type of an object literal has.
+        if target == Language::Ts && object_key(before) {
+            return None;
+        }
+        let params = params.iter().filter_map(|param| {
+            let name = hir.names.name(param.name?);
+            let ty = hir.index.types[param.ty];
+            let ty = &hir.text[ty.start as usize..ty.end as usize];
+            Some((name.to_string(), Some(format!("{name}: {ty}"))))
+        });
+        let named = imports.iter().filter(|(_, _, local)| !local.is_empty());
+        let named =
+            named.map(|(module, _, local)| (local.to_string(), Some(format!("from \"{module}\""))));
+        let modules = swift_modules(&imports);
+        return Some((
+            place(ForeignNames::Global { modules }),
+            params
+                .chain(named)
+                .chain(raw_locals(target, before))
+                .collect(),
+        ));
+    }
+    if target == Language::Ts {
+        return None;
+    }
+    let (path, colons) = raw_path(before)?;
+    let member = |(modules, name): (Vec<String>, String), value| {
+        let names = ForeignNames::Members {
+            modules,
+            name,
+            value,
+        };
+        Some((place(names), Vec::new()))
+    };
+    if !colons
+        && let Some(param) = params
+            .iter()
+            .find(|param| param.name.is_some_and(|name| hir.names.name(name) == path))
+    {
+        return member(native_type(ctx, target, param.ty)?, true);
+    }
+    member(native_name(&imports, target, path)?, false)
+}
+
+/// The modules of the imports with no names, which only Swift has.
+fn swift_modules(imports: &[(&str, &str, &str)]) -> Vec<String> {
+    let bare = imports.iter().filter(|(_, _, local)| local.is_empty());
+    bare.map(|(module, ..)| module.to_string()).collect()
+}
+
+/// The module and the name of a type that a raw text writes as `path`.
+fn native_name(
+    imports: &[(&str, &str, &str)],
+    target: Language,
+    path: &str,
+) -> Option<(Vec<String>, String)> {
+    let separator = if target == Language::Rust { "::" } else { "." };
+    let first = path.split(separator).next()?;
+    let import = imports.iter().find(|(_, _, local)| *local == first);
+    let whole = match import {
+        Some((module, name, _)) => format!("{module}{separator}{name}{}", &path[first.len()..]),
+        None => path.to_string(),
+    };
+    if let Some((module, name)) = whole.rsplit_once(separator) {
+        return Some((vec![module.into()], name.into()));
+    }
+    // A name with no import is one that every file has.
+    let module = match target {
+        Language::Rust => vec!["std::prelude::v1".to_string()],
+        Language::Kotlin => vec!["kotlin".to_string()],
+        // Swift imports a whole module, so each of them can hold the type.
+        Language::Swift => {
+            let mut modules = swift_modules(imports);
+            modules.push("Swift".into());
+            modules
+        }
+        Language::Ts => return None,
+    };
+    Some((module, whole))
+}
+
+/// The native type of a parameter: that of its `extern type`, or the one that a string or an array has.
+fn native_type(
+    ctx: &Ctx,
+    target: Language,
+    ty: canoa_check::TypeExprId,
+) -> Option<(Vec<String>, String)> {
+    let hir = &ctx.file.hir;
+    let known = |module: &str, name: &str| Some((vec![module.to_string()], name.to_string()));
+    let name = match &hir.types[ty] {
+        TypeExpr::Array(_) => {
+            return match target {
+                Language::Rust => known("std::vec", "Vec"),
+                Language::Swift => known("Swift", "Array"),
+                _ => None,
+            };
+        }
+        TypeExpr::Named { path, .. } => {
+            let names: Vec<_> = path.iter().map(|name| hir.names.name(*name)).collect();
+            names.join(".")
+        }
+        _ => return None,
+    };
+    if name == "string" {
+        return match target {
+            Language::Rust => known("std::string", "String"),
+            Language::Swift => known("Swift", "String"),
+            _ => None,
+        };
+    }
+    let bindings = ctx.sigs().scopes.get(&ctx.file.file)?.get(name.as_str())?;
+    let def = bindings.iter().find_map(|binding| match binding {
+        Binding::Def(def) => Some(*def),
+        _ => None,
+    })?;
+    // The entry can stand in another module, with imports of its own.
+    let src = ctx.src(def.file)?;
+    let entry = src
+        .hir
+        .items
+        .iter()
+        .find_map(|(_, item)| match &item.kind {
+            ItemKind::ExternType { entries } if item.decl == Some(def.decl) => {
+                entries.iter().find(|entry| entry.target == target)
+            }
+            _ => None,
+        })?;
+    let text = entry
+        .text
+        .trim()
+        .trim_start_matches("&mut ")
+        .trim_start_matches('&');
+    let end = text
+        .find(|c: char| !c.is_alphanumeric() && !matches!(c, '_' | ':' | '.'))
+        .unwrap_or(text.len());
+    native_name(&foreign_imports(&src.hir, target), target, &text[..end])
+}
+
+/// The text with an empty body, of the same length, for each function that has an error and does not hold `at`: the
+/// generated file then has the function at `at`. `None` when another part of the file has an error, or when there is
+/// none (CD-editors-79).
+pub fn without_errors(built: &Built, file: &FileResult, at: u32) -> Option<String> {
+    const BODY: &str = "{trap(\"\")}";
+    let hir = &file.hir;
+    let bodies = hir.items.iter().filter_map(|(_, item)| match item.kind {
+        ItemKind::Fn { body, .. } => Some(hir.index.bodies[body].exprs[hir.bodies[body].root]),
+        _ => None,
+    });
+    let bodies: Vec<_> = bodies
+        .filter(|body| hir.text[body.start as usize..].starts_with('{'))
+        .filter(|body| body.len() as usize >= BODY.len() && !(body.start <= at && at <= body.end))
+        .collect();
+    let mut text = None;
+    for (of, error) in &built.diagnostics {
+        if *of != file.file || error.severity != canoa_base::Severity::Error {
+            continue;
+        }
+        let holds = |body: &&Span| body.start <= error.span.start && error.span.end <= body.end;
+        let body = bodies.iter().find(holds)?;
+        let range = body.start as usize..body.end as usize;
+        let empty = format!("{BODY:<width$}", width = range.len());
+        text.get_or_insert_with(|| hir.text.to_string())
+            .replace_range(range, &empty);
+    }
+    text
 }
 
 /// The TypeScript word that holds `at` or ends at it.
@@ -91,6 +652,36 @@ pub fn foreign_hover(
     is_foreign(file, body, expr).then_some(word)
 }
 
+/// The text in which the member at `at` is the only code of its statement, as a call, with every offset before the
+/// name kept. A foreign value fits no typed place before its `as`, so the statement of an unfinished one has an error.
+pub fn member_alone(parse: &Parse, text: &str, at: u32) -> Option<String> {
+    let word = word_range(parse, at);
+    let dot = left_token(parse, word.start)?;
+    let nodes = ancestors(parse, dot);
+    let kind = |id: &NodeId| parse.tree.node(*id).kind;
+    let member = node_span(parse, *nodes.iter().find(|id| kind(id) == K::MemberExpr)?);
+    let block = nodes.iter().position(|id| kind(id) == K::Block)?;
+    let whole = node_span(parse, *nodes.get(block.checked_sub(1)?)?);
+    let blank = |range: Range<u32>| {
+        let text = &text[range.start as usize..range.end as usize];
+        text.bytes()
+            .map(|byte| if byte == b'\n' { '\n' } else { ' ' })
+            .collect::<String>()
+    };
+    let end = word.end.max(at);
+    Some(
+        [
+            &text[..whole.start as usize],
+            &blank(whole.start..member.start),
+            &text[member.start as usize..end as usize],
+            "()",
+            &blank(end..whole.end.max(end)),
+            &text[whole.end.max(end) as usize..],
+        ]
+        .concat(),
+    )
+}
+
 /// Whether `at` is after the `.` or `?.` of a foreign value, or in the member name there.
 pub fn foreign_member(file: &FileResult, at: u32) -> bool {
     let parse = &file.parse;
@@ -99,7 +690,13 @@ pub fn foreign_member(file: &FileResult, at: u32) -> bool {
         .and_then(|dot| ancestors(parse, dot).first().copied())
         .filter(|member| parse.tree.node(*member).kind == K::MemberExpr)
         .and_then(|member| children(parse, member).first().copied());
-    receiver.is_some_and(|receiver| foreign_expr(file, node_span(parse, receiver)))
+    receiver.is_some_and(|receiver| {
+        let span = node_span(parse, receiver);
+        let name = &file.hir.text[span.start as usize..span.end as usize];
+        let mut imports = foreign_imports(&file.hir, Language::Ts).into_iter();
+        // A name of `import * as` has no type of its own.
+        foreign_expr(file, span) || imports.any(|(_, from, local)| from == "*" && local == name)
+    })
 }
 
 /// The call whose signature the TypeScript engine gives.
@@ -178,6 +775,60 @@ export fn main() {
     }
     fn after(source: &str, needle: &str) -> u32 {
         (source.find(needle).unwrap() + needle.len()) as u32
+    }
+
+    #[test]
+    fn the_locals_of_a_raw_text_are_its_variables_and_the_parameters_of_its_lambdas() {
+        for (target, text, expected) in [
+            (Language::Ts, "let mut a = 1; val b = 2", &["a", "b"][..]),
+            (
+                Language::Rust,
+                "f(|a: Map<K, v>, (b, _)| ",
+                &["a", "b", "_"],
+            ),
+            (
+                Language::Rust,
+                "match x { A | B => 1 }; f(move |a| ",
+                &["a"],
+            ),
+            (Language::Rust, "a | b || c | ", &[]),
+            (Language::Kotlin, "x.map { a, b: Int -> ", &["a", "b"]),
+            (Language::Kotlin, "when (x) { is File -> ", &[]),
+            (Language::Swift, "x.map { [weak self] a in\n", &["a"]),
+            (Language::Swift, "{ (a: Int) -> Int in ", &["a"]),
+            (Language::Rust, "match x { _ => |a| ", &["a"]),
+            (Language::Rust, "f(&|a| ", &["a"]),
+            (Language::Rust, "return |a| ", &["a"]),
+            (Language::Kotlin, "when { isOpen(a) -> ", &[]),
+            (Language::Ts, "for (const key in all) { ", &["key"]),
+            (Language::Ts, "() => { for (const key in all) { ", &["key"]),
+            (Language::Swift, "{ inner.min(", &[]),
+            (Language::Swift, "{ é in\u{a0}", &["é"]),
+            (
+                Language::Ts,
+                "let v: Array<string> | null = null; g(a | b); ",
+                &["v"],
+            ),
+            (Language::Ts, "type T = | A | b; ", &[]),
+            (Language::Ts, "for (a in all) { ", &["a"]),
+            (Language::Rust, "for a in 0..n { ", &["a"]),
+            (
+                Language::Rust,
+                "if n { for (i, a) in v.iter() { ",
+                &["i", "a"],
+            ),
+            (Language::Rust, "impl A for b { fn c() { d in ", &[]),
+            (
+                Language::Swift,
+                "for a in all { all.map { b in ",
+                &["b", "a"],
+            ),
+            (Language::Kotlin, "for (a in all) { ", &["a"]),
+        ] {
+            let found = raw_locals(target, text);
+            let found: Vec<_> = found.iter().map(|(name, _)| name.as_str()).collect();
+            assert_eq!(found, expected, "{text}");
+        }
     }
 
     #[test]
@@ -291,5 +942,278 @@ export fn main() {
         ] {
             assert_eq!(raw_call(before), expected, "{before}");
         }
+    }
+
+    /// The items and the foreign place of a completion at `|`.
+    fn complete(source: &str) -> (Vec<String>, Option<ForeignPlace>) {
+        let at = source.find('|').unwrap() as u32;
+        let source = source.replacen('|', "", 1);
+        let (snapshot, first) = build(&source);
+        let parse = snapshot.parse(main(&snapshot, &first).file).unwrap();
+        let built = match repair(&parse, &source, at) {
+            None => first,
+            Some((place, missing)) => {
+                let mut source = source.clone();
+                source.insert_str(place as usize, missing);
+                build(&source).1
+            }
+        };
+        let found = completion(&snapshot, &built, main(&snapshot, &built), at);
+        let labels = found.items.into_iter().map(|item| item.label).collect();
+        (labels, found.foreign)
+    }
+
+    #[test]
+    fn a_foreign_place_says_which_names_of_the_target_it_takes() {
+        const USE: &str = "import { HashMap as Map2, Entry } from \"rust:std::collections\"\nimport { File } from \"kotlin:java.io\"\nimport \"swift:Foundation\"\nextern type Store { rust`Map2<String, i64>` kotlin`File` swift`Data` }\nextern type Full { rust`std::fs::File` kotlin`java.io.File` swift`Foundation.URL` }\n";
+        let module = |name: &str, listed: &[&str]| ForeignNames::Module {
+            name: name.into(),
+            listed: listed.iter().map(|name| name.to_string()).collect(),
+        };
+        let modules = |typed: &str| ForeignNames::Modules {
+            typed: typed.into(),
+        };
+        let members = |modules: &[&str], name: &str, value| ForeignNames::Members {
+            modules: modules.iter().map(|name| name.to_string()).collect(),
+            name: name.into(),
+            value,
+        };
+        let function = |body: &str| {
+            format!(
+                "{USE}extern fn f(store: Store, full: Full, name: string, list: int[]): int {{ {body} }}\n"
+            )
+        };
+        for (source, target, word, names) in [
+            (
+                "import { x } from \"ts:|\"\n".to_string(),
+                Language::Ts,
+                "",
+                modules(""),
+            ),
+            (
+                "import { x } from \"rust:std::co|x\"\n".into(),
+                Language::Rust,
+                "std::cox",
+                modules("std::co"),
+            ),
+            (
+                "import \"swift:F|\"\n".into(),
+                Language::Swift,
+                "F",
+                modules("F"),
+            ),
+            (
+                "import { | } from \"ts:zod\"\n".into(),
+                Language::Ts,
+                "",
+                module("zod", &[]),
+            ),
+            (
+                "import { a, b as c, d| } from \"kotlin:java.io\"\n".into(),
+                Language::Kotlin,
+                "d",
+                module("java.io", &["a", "b"]),
+            ),
+            (
+                "import { doc| } from \"ts:global\"\n".into(),
+                Language::Ts,
+                "doc",
+                module("global", &[]),
+            ),
+            (
+                "import * as ui from \"ts:ui\"\nexport fn f() { const a = ui.x as ui.N| }\n".into(),
+                Language::Ts,
+                "N",
+                ForeignNames::Types {
+                    module: "ui".into(),
+                },
+            ),
+            (
+                function("rust`st|`"),
+                Language::Rust,
+                "st",
+                ForeignNames::Global { modules: vec![] },
+            ),
+            (
+                function("ts`run(() => { a, be| })`"),
+                Language::Ts,
+                "be",
+                ForeignNames::Global { modules: vec![] },
+            ),
+            (
+                function("ts`switch (1) { case 1: { be| } }`"),
+                Language::Ts,
+                "be",
+                ForeignNames::Global { modules: vec![] },
+            ),
+            (
+                function("ts`store.go({ a: be| })`"),
+                Language::Ts,
+                "be",
+                ForeignNames::Global { modules: vec![] },
+            ),
+            (
+                function("swift`|`"),
+                Language::Swift,
+                "",
+                ForeignNames::Global {
+                    modules: vec!["Foundation".into()],
+                },
+            ),
+            (
+                function("rust`store.in|`"),
+                Language::Rust,
+                "in",
+                members(&["std::collections"], "HashMap", true),
+            ),
+            (
+                function("rust`full.|`"),
+                Language::Rust,
+                "",
+                members(&["std::fs"], "File", true),
+            ),
+            (
+                function("rust`name.|`"),
+                Language::Rust,
+                "",
+                members(&["std::string"], "String", true),
+            ),
+            (
+                function("rust`list.|`"),
+                Language::Rust,
+                "",
+                members(&["std::vec"], "Vec", true),
+            ),
+            (
+                function("rust`Map2::|`"),
+                Language::Rust,
+                "",
+                members(&["std::collections"], "HashMap", false),
+            ),
+            (
+                function("rust`std::fs::|`"),
+                Language::Rust,
+                "",
+                members(&["std"], "fs", false),
+            ),
+            (
+                function("rust`Vec::|`"),
+                Language::Rust,
+                "",
+                members(&["std::prelude::v1"], "Vec", false),
+            ),
+            (
+                function("kotlin`store?.na|`"),
+                Language::Kotlin,
+                "na",
+                members(&["java.io"], "File", true),
+            ),
+            (
+                function("kotlin`File.|`"),
+                Language::Kotlin,
+                "",
+                members(&["java.io"], "File", false),
+            ),
+            (
+                function("swift`store.|`"),
+                Language::Swift,
+                "",
+                members(&["Foundation", "Swift"], "Data", true),
+            ),
+            (
+                function("swift`full.|`"),
+                Language::Swift,
+                "",
+                members(&["Foundation"], "URL", true),
+            ),
+        ] {
+            let (_, found) = complete(&source);
+            let found = found.unwrap_or_else(|| panic!("{source}"));
+            assert_eq!((found.target, &found.names), (target, &names), "{source}");
+            let text = source.replacen('|', "", 1);
+            let edit = &text[found.edit.start as usize..found.edit.end as usize];
+            assert_eq!(edit, word, "{source}");
+        }
+        for source in [
+            // The type of a call and of a local of the target, a string and a comment.
+            function("rust`store.get(1).|`"),
+            function("rust`let a = \"st|`"),
+            function("rust`// st|`"),
+            function("rust`1.|`"),
+            // The fields of an object literal are those of its type.
+            function("ts`store.go({ a: 1, be| })`"),
+            function("ts`store.go({ |\n})`"),
+            function("ts`store.go({ a: \")\", be| })`"),
+            // Canoa answers with its own modules, names and types.
+            "import { x } from \"st|\"\n".into(),
+            "import { st| } from \"std:json\"\n".into(),
+            "fn f(value: in|) {}\n".into(),
+        ] {
+            assert_eq!(complete(&source).1, None, "{source}");
+        }
+    }
+
+    #[test]
+    fn the_names_of_the_canoa_file_stand_in_a_raw_text() {
+        let (names, _) = complete(
+            "import { HashMap as Map2 } from \"rust:std::collections\"\nimport { z } from \"ts:zod\"\nextern fn f(value: int): int { rust`|` }\n",
+        );
+        assert_eq!(names, ["Map2", "value"]);
+        // The prefix of each target of the project starts a foreign import.
+        let (names, _) = complete("import { x } from \"|\"\n");
+        assert_eq!(names.last().unwrap(), "ts:");
+        let (names, _) = complete("import { x } from \"ts:|\"\n");
+        assert!(names.is_empty());
+        // The names that the raw text itself declares come too.
+        let (names, _) = complete(
+            "extern fn f(value: int): int { rust```\n  let mut total = 1;\n  to|\n``` }\n",
+        );
+        assert_eq!(names, ["total", "value"]);
+        // After `as`, the imported names stand for types.
+        let (names, _) = complete(
+            "import { document, Panel } from \"ts:global\"\nexport fn f() { const a = document.body as | }\n",
+        );
+        assert_eq!(names[..2], ["Panel", "document"]);
+    }
+
+    #[test]
+    fn a_member_stands_alone_in_its_statement() {
+        let alone = |source: &str| {
+            let at = source.find('|').unwrap() as u32;
+            let source = source.replacen('|', "", 1);
+            let (snapshot, built) = build(&source);
+            let parse = snapshot.parse(main(&snapshot, &built).file).unwrap();
+            member_alone(&parse, &source, at)
+        };
+        assert_eq!(
+            alone("fn f() {\n  print(\"é\", a.b.x|)\n  g()\n}\n").unwrap(),
+            "fn f() {\n              a.b.x() \n  g()\n}\n"
+        );
+        assert_eq!(
+            alone("fn f(): int { if (a.na|me) { return 1 } }\n").unwrap(),
+            format!("fn f(): int {{     a.name(){} }}\n", " ".repeat(14))
+        );
+        assert_eq!(alone("const x = a.b|\n"), None);
+    }
+
+    #[test]
+    fn a_function_with_an_error_gets_an_empty_body() {
+        let source = "fn bad(): int { return \"café\" }\nexport fn good() { print(1) }\n";
+        let (snapshot, built) = build(source);
+        let file = main(&snapshot, &built);
+        let text = without_errors(&built, file, after(source, "good")).unwrap();
+        assert_eq!(text.len(), source.len());
+        assert!(text.starts_with("fn bad(): int {trap(\"\")}  "), "{text}");
+        assert!(
+            build(&text)
+                .1
+                .diagnostics
+                .iter()
+                .all(|(_, error)| error.severity != canoa_base::Severity::Error)
+        );
+        // The function at the place keeps its error.
+        assert_eq!(without_errors(&built, file, after(source, "return")), None);
+        let (snapshot, built) = build("export fn good() {}\n");
+        assert_eq!(without_errors(&built, main(&snapshot, &built), 3), None);
     }
 }

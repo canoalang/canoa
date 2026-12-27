@@ -1233,6 +1233,40 @@ pub fn npm_package_version(text: &str) -> Result<String, String> {
         .ok_or_else(|| "The npm package has no string version.".into())
 }
 
+/// The packages that an npm manifest names.
+pub fn npm_dependencies(text: &str) -> Vec<String> {
+    let Ok(value) = host_json(text, false) else {
+        return Vec::new();
+    };
+    let tables = [
+        "dependencies",
+        "devDependencies",
+        "peerDependencies",
+        "optionalDependencies",
+    ];
+    let tables = tables
+        .iter()
+        .filter_map(|table| value.get(table)?.as_object());
+    tables.flat_map(|table| table.keys().cloned()).collect()
+}
+
+/// The paths that a program can import from an npm package: `` for the package itself, `/dom` for `"./dom"`.
+pub fn npm_exports(text: &str) -> Vec<String> {
+    let value = host_json(text, false).unwrap_or_default();
+    let paths = value.get("exports").and_then(serde_json::Value::as_object);
+    let paths = paths.filter(|paths| paths.keys().any(|path| path.starts_with('.')));
+    let Some(paths) = paths else {
+        return vec![String::new()];
+    };
+    // A pattern, a manifest and a closed path are no module.
+    let shown = paths.iter().filter(|(path, to)| {
+        !path.contains('*') && !path.ends_with(".json") && !path.ends_with('/') && !to.is_null()
+    });
+    shown
+        .filter_map(|(path, _)| path.strip_prefix('.').map(String::from))
+        .collect()
+}
+
 fn typescript_output(path: &str, value: serde_json::Value) -> OutputFile {
     OutputFile {
         path: path.into(),

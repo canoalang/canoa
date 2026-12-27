@@ -628,6 +628,137 @@ def names(binary):
         print('LSP stdio: references, rename, semantic tokens and inlay hints passed')
 
 
+def native_packages(binary):
+    """The modules, the names and the members of Rust and Swift packages on the disk (editors-and-lsp, section 3.18)."""
+    from bench_lsp import Client
+    with tempfile.TemporaryDirectory(prefix='canoa lsp native café-') as directory:
+        root = Path(directory).resolve()
+        for path, text in {
+            'canoa.json': '{"src":"src","targets":{"rust":{},"swift":{"module":"AppCore"}}}',
+            'Cargo.toml': '[package]\nname = "app"\n\n[dependencies]\nmy-shapes = { path = "shapes" }\n',
+            'shapes/Cargo.toml': '[package]\nname = "my-shapes"\n',
+            'shapes/src/lib.rs': 'pub mod flat { pub struct Square; }\npub struct Circle;\nstruct Hidden;\n'
+                                 'impl Circle { pub fn new() -> Self { Circle } pub fn area(&self) -> f64 { 1.0 } }\n',
+            'Package.swift': '// swift-tools-version: 6.0\n',
+            'Sources/Host/Clock.swift': 'public struct Clock {\n  public init() {}\n  public func now() -> Int { 1 }\n}\n',
+            'src/main.cn': '',
+        }.items():
+            (root / path).parent.mkdir(parents=True, exist_ok=True)
+            (root / path).write_text(text, encoding='utf-8')
+        uri = (root / 'src/main.cn').as_uri()
+        types = ('import { Circle } from "rust:my_shapes"\nimport "swift:Host"\n'
+                 'extern type Shape { rust`Circle` swift`Clock` }\n')
+        client = Client(binary)
+        try:
+            client.send({'id': 0, 'method': 'initialize', 'params': {'rootUri': root.as_uri()}})
+            assert ':' in client.wait(lambda m: m.get('id') == 0)[1]['result'][
+                'capabilities']['completionProvider']['triggerCharacters']
+            client.send({'method': 'initialized', 'params': {}})
+            client.send({'method': 'textDocument/didOpen', 'params': {'textDocument': {
+                'uri': uri, 'languageId': 'canoa', 'version': 1, 'text': ''}}})
+            for version, (line, expected, absent, trigger) in enumerate([
+                ('import { x } from "|"\n', {'rust:', 'swift:', 'std:json'}, {'ts:'}, '"'),
+                ('import { x } from "rust:|"\n', {'my_shapes', 'crate'}, {'std:json'}, ':'),
+                ('import { x } from "rust:my_shapes::|"\n', {'my_shapes::flat'}, {'crate'}, ':'),
+                ('import { | } from "rust:my_shapes"\n', {'Circle', 'flat'}, {'Hidden'}, None),
+                ('import "swift:|"\n', {'Host'}, {'crate'}, ':'),
+                (types + 'extern fn f(shape: Shape): float { rust`shape.|` swift`1` }\n', {'area'}, {'new'}, '.'),
+                (types + 'extern fn f(): Shape { rust`Circle::|` swift`Clock()` }\n', {'new'}, {'area'}, ':'),
+                (types + 'extern fn f(shape: Shape): int { rust`1` swift`shape.|` }\n', {'now'}, {'init'}, '.'),
+                (types + 'extern fn f(shape: Shape): int { rust`1` swift`|` }\n', {'Clock', 'shape'}, {'Circle'}, None),
+                # `:` in the code of Canoa opens no list.
+                ('fn f(value:|) {}\n', set(), {'int'}, ':'),
+            ], 2):
+                before, after = line.split('|')
+                client.send({'method': 'textDocument/didChange', 'params': {
+                    'textDocument': {'uri': uri, 'version': version}, 'contentChanges': [{'text': before + after}]}})
+                params = {'textDocument': {'uri': uri}, 'position': {
+                    'line': before.count('\n'), 'character': len(before.rsplit('\n', 1)[-1])}}
+                if trigger:
+                    params['context'] = {'triggerKind': 2, 'triggerCharacter': trigger}
+                client.send({'id': version, 'method': 'textDocument/completion', 'params': params})
+                answer = client.wait(lambda m: m.get('id') == version)[1]['result']
+                found = {item['label'] for item in answer['items']}
+                assert expected <= found and not absent & found, (line, sorted(found)[:40])
+            # Hover and definition on written names: the comments, and the place of the name.
+            sources = {
+                'shapes/src/lib.rs':
+                    'pub mod flat;\n/// A round one.\n#[derive(\n  Debug,\n  Clone\n)]\npub struct Circle;\nimpl Circle {\n'
+                    '  /// The size.\n  #[inline]\n  pub fn area(&self) -> f64 { 1.0 }\n}\n'
+                    '/* internal */\npub struct Note;\n/** In a block. */\npub extern "C" fn C() {}\n'
+                    'pub fn size() {}\nmod a;\npub use a::Real as Round;\npub struct Aa;\npub struct Bb;\n',
+                'shapes/src/a.rs': 'pub struct Real;\n/* no Round here */\n',
+                'shapes/src/flat.rs': 'pub struct Square;\npub struct Circle;\n',
+                'Sources/Host/Clock.swift':
+                    '/// A watch.\npublic struct Clock {\n  /// Now.\n  @inlinable\n  public func now() -> Int { 1 }\n}\n'}
+            for path, text in sources.items():
+                (root / path).write_text(text, encoding='utf-8')
+            lib, clock = 'shapes/src/lib.rs', 'Sources/Host/Clock.swift'
+            raw = types + 'extern fn f(shape: Shape): float { rust`%s` swift`%s` }\n'
+            version = 90
+            # The text with `|` at the place, the parts of the hover and those that it must not have, the file and the
+            # text that starts at the place of the definition.
+            for text, shown, absent, file, declared in [
+                ('import { C|ircle } from "rust:my_shapes"\n', ['struct Circle', 'A round one.', 'rust:my_shapes'], [],
+                 lib, 'Circle;\nimpl'),
+                ('import { Circle } from "rust:my_|shapes"\n', None, [], lib, 'pub mod flat;'),
+                ('import { Note| } from "rust:my_shapes"\n', ['struct Note'], ['internal'], lib, 'Note;'),
+                ('import { C| } from "rust:my_shapes"\n', ['fn C()', 'In a block.'], ['/'], lib, 'C() {}'),
+                ('import { Round| } from "rust:my_shapes"\n', ['struct Real'], [], 'shapes/src/a.rs', 'Real;'),
+                # The import that holds the place, and the entry in it.
+                ('import { Circle } from "rust:my_shapes"\nimport { Cir|cle as Flat } from "rust:my_shapes::flat"\n',
+                 ['rust:my_shapes::flat'], ['A round one.'], 'shapes/src/flat.rs', 'Circle;'),
+                ('import { A|a as Bb, Bb as Aa } from "rust:my_shapes"\n', ['struct Aa'], [], lib, 'Aa;'),
+                ('import { Aa as B|b, Bb as Aa } from "rust:my_shapes"\n', ['struct Aa'], [], lib, 'Aa;'),
+                ('import { Aa as Bb, B|b as Aa } from "rust:my_shapes"\n', ['struct Bb'], [], lib, 'Bb;'),
+                (raw % ('shape.ar|ea()', '1'), ['fn area(&self) -> f64', 'The size.'], [], lib, 'area('),
+                (raw % ('1.0', 'shape.n|ow()'), ['func now() -> Int', 'Now.'], [], clock, 'now('),
+                # The type of the package hides the protocol `Clock` that every Swift file has.
+                (raw % ('1.0', 'Cl|ock()'), ['struct Clock', 'A watch.'], [], clock, 'Clock {'),
+                # A parameter, a local and the parameter of a lambda.
+                (raw % ('sh|ape.area()', '1'), None, [], None, None),
+                (raw % ('{ let Circle = 1.0; Cir|cle }', '1'), None, [], None, None),
+                *[('import { size } from "rust:my_shapes"\n' + raw % (one, '1'), None, [], None, None) for one in [
+                    'Some(1.0).map(|size| si\0ze).unwrap()', 'g(|a: Vec<(f64, f64)>, (size, _)| si\0ze)',
+                    '{ match x { A | B => 1 }; o.map(|size| si\0ze) }',
+                    'if a > 0 { for size in 0..a { si\0ze } }', 'for (i, size) in v { si\0ze }']],
+                *[('import { size } from "rust:my_shapes"\n' + raw % (one, '1'), ['fn size()'], [], lib, 'size()')
+                  for one in ['a | size | b; si\0ze()', 'g(|m: Map<A, size>| si\0ze())']],
+                *[(raw % ('1.0', one), None, [], None, None) for one in [
+                    'a.map { min in\n m\0in + 1 }', '{ [x] min in m\0in + 1 }', '{ (min: Int) -> Int in m\0in }']],
+            ]:
+                mark = '\0' if '\0' in text else '|'
+                before, after = text.split(mark)
+                version += 1
+                client.send({'method': 'textDocument/didChange', 'params': {
+                    'textDocument': {'uri': uri, 'version': version}, 'contentChanges': [{'text': before + after}]}})
+                params = {'textDocument': {'uri': uri}, 'position': {
+                    'line': before.count('\n'), 'character': len(before.rsplit('\n', 1)[-1])}}
+                answers = []
+                for method in ['hover', 'definition']:
+                    id = f'{method} {version}'
+                    client.send({'id': id, 'method': f'textDocument/{method}', 'params': params})
+                    answers.append(client.wait(lambda m: m.get('id') == id)[1]['result'])
+                hover, found = answers
+                assert (hover is None) == (shown is None), (text, hover)
+                value = hover['contents']['value'].replace('```', '') if hover else ''
+                assert all(part in value for part in shown or []), (text, hover)
+                assert not any(part in value for part in absent), (text, hover)
+                assert (found is None) == (file is None), (text, found)
+                if file:
+                    assert found[0]['uri'] == (root / file).as_uri(), (text, found)
+                    start = found[0]['range']['start']
+                    lines = ''.join(sources[file].splitlines(True)[start['line']:])
+                    assert lines[start['character']:].startswith(declared), (text, found)
+            client.send({'id': 1, 'method': 'shutdown'})
+            client.wait(lambda m: m.get('id') == 1)
+            client.send({'method': 'exit'})
+            assert client.process.wait(timeout=5) == 0
+        finally:
+            client.close()
+        print('LSP stdio: the names of Rust and Swift packages passed')
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('binary', type=Path)
@@ -645,3 +776,4 @@ if __name__ == '__main__':
     error_types(binary)
     generic_display_types(binary)
     names(binary)
+    native_packages(binary)

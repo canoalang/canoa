@@ -84,9 +84,9 @@ Cargo enforces the borders: no emitter sees another emitter or the checker; the 
 
 ## TOOL4 — Dependencies of the compiler
 
-Dependencies: `rustc-hash`, `unicode-ident`, `serde`, `serde_json`, `lexopt`, `annotate-snippets`, `notify`, `lsp-server`, `gen-lsp-types`; `expect-test` for tests. Each behind one Canoa module.
+Dependencies: `rustc-hash`, `unicode-ident`, `serde`, `serde_json`, `lexopt`, `annotate-snippets`, `notify`, `lsp-server`, `gen-lsp-types`, `miniz_oxide`; `expect-test` for tests. Each behind one Canoa module.
 
-The compiler core (syntax, check, IR, lowering, emitters) has no third-party crate except the hasher and the Unicode tables. A crate is added when a measurement or a feature asks for it. No TOML crate and no other parser of a native manifest (`Cargo.toml`, a Gradle build file) is a dependency. The checks that read a native manifest (TGT6; ERR3, point 6) test its text line by line, and they give warnings only. A native manifest that cannot be read gives no warning and no failure.
+The compiler core (syntax, check, IR, lowering, emitters) has no third-party crate except the hasher and the Unicode tables. A crate is added when a measurement or a feature asks for it. No TOML crate and no other parser of a native manifest (`Cargo.toml`, a Gradle build file) is a dependency. The checks that read a native manifest (TGT6; ERR3, point 6) test its text line by line, and they give warnings only. The completion of the editor reads the lines of its dependencies in the same way. A native manifest that cannot be read gives no warning and no failure.
 
 ## TOOL5 — The CLI, diagnostics and the code table
 
@@ -165,7 +165,7 @@ Both editors register `.cn` and `.canoa` under the one language id. An editor st
 
 **The tree-sitter grammar** is one full grammar, written one time at M6. For text with no syntax error, it builds the nodes of the parser (TOOL6), expressions included, with the names and the fields of `../language/grammar.md`, section 8.4. Text with a syntax error can parse with an `ERROR` node or a `MISSING` node of tree-sitter. A `MISSING` node is the empty node that tree-sitter puts where a token is missing. No first form keeps expressions as tokens.
 
-**Suggestions on foreign values and inside raw text.** On foreign values and inside raw `ts` text, the TypeScript engine gives hover, completion and signature help at step M7 (TOOL7; FFI5a, the editor part). Raw text of the other targets has no suggestions in 0.1 (the native editor serves host files).
+**Suggestions on foreign values and inside raw text.** On foreign values and inside raw `ts` text, the TypeScript engine gives hover, definition, completion and signature help at step M7 (TOOL7; FFI5a, the editor part). Raw text of the other targets has completion, hover and definition from the packages on the disk, and no signature help in 0.1 (the native editor serves host files). Completion also gives the modules of a target in an import, and their names.
 
 **Why.** The owner asked for TypeScript libraries with types and suggestions (C-5), so the suggestions of the TypeScript engine are in 0.1, as the last step. The evidence calls declarations as nodes and expressions as tokens the smallest useful step from the token-level grammar of the POC (`canoa-specs/survey/research-editors.md`, section 5). The grammar comes after the syntax is frozen, so it is written one time (ROAD), and a smaller first form would be a second grammar. The highlight queries need the expression nodes for calls and member names. With them, the CI check for `ERROR` and `MISSING` nodes tests every form of expression in the examples (R2-011). A missing token gives a `MISSING` node and no `ERROR` node, and `tree-sitter parse -q` fails on it: with tree-sitter 0.27.2, `a = (b;` gave a `MISSING` node for `)` and the exit code 1 (R5-109).
 

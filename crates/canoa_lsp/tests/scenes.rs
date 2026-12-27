@@ -47,7 +47,9 @@ fn initialize_without_utf8_answers_utf16() {
                 "resolveProvider": true,
                 "triggerCharacters": [
                   ".",
-                  "\""
+                  "\"",
+                  ":",
+                  "/"
                 ]
               },
               "definitionProvider": true,
@@ -1193,7 +1195,7 @@ fn completion_offers_variants_after_a_leading_dot() {
 }
 
 #[test]
-fn completion_row_1_offers_nothing_in_comments_literals_and_target_text() {
+fn completion_row_1_offers_nothing_in_comments_and_literals() {
     let text = "// a comment\nts`const value = 1`\n\n@rust(inline)\nfn helper() {}\n\nexport fn main() {\n  const n = 12\n  const c = 'x'\n  const s = \"word\"\n  const t = `text ${n} more`\n  print(n)\n}\n";
     let record: Vec<_> = [
         "// a com",
@@ -1415,8 +1417,8 @@ fn completion_row_2_module_paths() {
         format!("{}\n{}\n{}", labels(&main), labels(&view), json(edit))
     });
     expect![[r#"
-        ["./days", "./ui/view", "lib/util", "std:env", "std:html", "std:http", "std:json", "std:process", "std:time"]
-        ["../days", "../main", "lib/util", "std:env", "std:html", "std:http", "std:json", "std:process", "std:time"]
+        ["./days", "./ui/view", "lib/util", "std:env", "std:html", "std:http", "std:json", "std:process", "std:time", "ts:"]
+        ["../days", "../main", "lib/util", "std:env", "std:html", "std:http", "std:json", "std:process", "std:time", "ts:"]
         {
           "newText": "./days",
           "range": {
