@@ -1,6 +1,6 @@
 //! The sources of the classes of Kotlin: `src.zip` of the JDK, the stubs of the Android SDK, and the `-sources.jar`
 //! that Gradle keeps for a dependency. A file of an archive is written to a cache folder, so an editor can open it.
-use super::java::file_of;
+use super::java::files_of;
 use super::scan::Scan;
 use super::*;
 
@@ -22,19 +22,33 @@ pub(super) fn place(class: &NativeClass, member: &str, name: &NativeName) -> Opt
     } else {
         class.file.clone()
     };
-    let (path, text) = archives(&class.archive)
-        .into_iter()
-        .find_map(|archive| extracted(&archive, package, &file))?;
-    place_in(class, member, name, &path, &text)
+    let mut other = None;
+    for archive in archives(&class.archive) {
+        for (entry, text) in files_of(&archive, package, &file).unwrap_or_default() {
+            let Some(path) = copy_path(&archive, &entry) else {
+                continue;
+            };
+            let Some((place, exact)) = place_in(class, member, name, &path, &text) else {
+                continue;
+            };
+            if exact {
+                return copy(&path, &text).then_some(place);
+            }
+            other = other.or(Some((place, path, text)));
+        }
+    }
+    let (place, path, text) = other?;
+    copy(&path, &text).then_some(place)
 }
 
+/// The place in the text of one file, and whether it is the name and not only the type that holds it.
 fn place_in(
     class: &NativeClass,
     member: &str,
     name: &NativeName,
     path: &Path,
     text: &str,
-) -> Option<NativePlace> {
+) -> Option<(NativePlace, bool)> {
     let (_, own) = class.name.rsplit_once('/').unwrap_or(("", &class.name));
     let mut types: Vec<_> = own.split('$').collect();
     if name.kind == NativeKind::Type && types.last() != Some(&&*name.name) {
@@ -43,40 +57,75 @@ fn place_in(
     let scan = Scan::of(text, path);
     let java = path.extension().is_some_and(|kind| kind == "java");
     let (mut from, mut to, mut found) = (0, scan.len(), None);
+    // The head of the type, where a class of Kotlin can have properties.
+    let mut head = 0..0;
     for name in types {
-        let words = [
-            "class",
-            "interface",
-            "enum",
-            "record",
-            "object",
-            "typealias",
-        ];
-        let Some(at) = (from..to)
-            .find(|at| scan.word(*at) == name && *at > 0 && words.contains(&scan.word(at - 1)))
-        else {
-            // The class of the functions of a file has no declaration, and neither has a companion with no name.
+        let is_type = |at: &usize| {
+            let words = [
+                "class",
+                "interface",
+                "enum",
+                "record",
+                "object",
+                "typealias",
+            ];
+            let before = scan.word(at.wrapping_sub(1));
+            scan.word(*at) == name && words.contains(&before)
+                || name == "Companion" && scan.word(*at) == "object" && before == "companion"
+        };
+        // Not a type inside another one, which can have the same name.
+        let mut level = std::iter::successors(Some(from), |at| Some(scan.skip(*at)));
+        let Some(at) = level.by_ref().take_while(|at| *at < to).find(is_type) else {
+            // The class of the functions of a file has no declaration.
             continue;
         };
         found = Some(at);
-        let mut open = at;
-        while open < to && !scan.is(open, b'{') && !scan.is(open, b';') {
+        let mut open = at + 1;
+        // A class of Kotlin can have no body, and then the next declaration follows.
+        let declares = |at| {
+            let words = [
+                "class",
+                "fun",
+                "val",
+                "var",
+                "interface",
+                "object",
+                "typealias",
+            ];
+            !java && words.contains(&scan.word(at))
+        };
+        while open < to && !scan.is(open, b'{') && !scan.is(open, b';') && !declares(open) {
             open = scan.skip(open);
         }
-        if scan.is(open, b'{') {
-            (from, to) = (open + 1, scan.close(open));
+        head = at..open.min(to);
+        (from, to) = if open < to && scan.is(open, b'{') {
+            (open + 1, scan.close(open))
+        } else {
+            (open, open)
+        };
+    }
+    let place = |at: usize| scan.place(first(&scan, at, java), at);
+    if name.kind == NativeKind::Type {
+        return Some((place(found?)?, true));
+    }
+    let names = [member, &name.name];
+    let own = names
+        .into_iter()
+        .find_map(|name| declared(&scan, from, to, name, java));
+    let own = own.or_else(|| {
+        head.into_iter().find(|at| {
+            matches!(scan.word(at.wrapping_sub(1)), "val" | "var")
+                && names.contains(&scan.word(*at))
+        })
+    });
+    match own {
+        Some(at) => Some((place(at)?, true)),
+        // The comment of the type says nothing about the member.
+        None => {
+            let place = place(found?)?;
+            Some((NativePlace { start: 0, ..place }, false))
         }
     }
-    if name.kind != NativeKind::Type {
-        let find = |from, to| {
-            [member, &name.name]
-                .into_iter()
-                .find_map(|name| declared(&scan, from, to, name, java))
-        };
-        found = find(from, to).or(found);
-    }
-    let at = found?;
-    scan.place(first(&scan, at, java), at)
 }
 
 /// The token of the name of a member that the tokens `at..to` declare, outside the bodies in it.
@@ -84,14 +133,35 @@ fn declared(scan: &Scan, mut at: usize, to: usize, name: &str, java: bool) -> Op
     while at < to {
         let word = scan.word(at);
         if java {
+            // The value of a field can call a method with this name.
+            if scan.is(at, b'=') {
+                while at < to && !scan.is(at, b';') && !scan.is(at, b',') {
+                    at = scan.skip(at);
+                }
+                continue;
+            }
             let ends = b"(;=,".iter().any(|end| scan.is(at + 1, *end));
             if word == name && ends && !scan.is(at.wrapping_sub(1), b'@') {
                 return Some(at);
             }
         } else if matches!(word, "fun" | "val" | "var") {
-            // `fun <T> Iterable<T>.name(`, `val <T> List<T>.name: Int`.
-            let ends: &[u8] = if word == "fun" { b"({=" } else { b":={" };
+            // `fun <T> Iterable<T>.name(`, `val <T : Any> List<T>.name: Int`, `fun (() -> Unit).name(`.
             let mut end = at + 1;
+            if scan.is(end, b'<') {
+                let mut depth = 0;
+                while end < to {
+                    depth += i32::from(scan.is(end, b'<'));
+                    depth -= i32::from(scan.is(end, b'>') && !scan.is(end - 1, b'-'));
+                    end += 1;
+                    if depth == 0 {
+                        break;
+                    }
+                }
+            }
+            if scan.is(end, b'(') {
+                end = scan.skip(end);
+            }
+            let ends: &[u8] = if word == "fun" { b"({=" } else { b":={" };
             while end < to && !ends.iter().any(|mark| scan.is(end, *mark)) {
                 end += 1;
             }
@@ -108,16 +178,15 @@ fn declared(scan: &Scan, mut at: usize, to: usize, name: &str, java: bool) -> Op
 fn first(scan: &Scan, at: usize, java: bool) -> usize {
     let mut first = at;
     if java {
-        let ends = |at| b";{}".iter().any(|end| scan.is(at, *end));
-        while first > 0 && !ends(first - 1) {
-            first -= 1;
-            // `@SuppressWarnings({"unchecked"})`.
-            if scan.is(first, b')') {
-                let open = (0..first)
-                    .rev()
-                    .find(|at| scan.is(*at, b'(') && scan.close(*at) == first);
-                first = open.unwrap_or(first);
+        // `@SuppressWarnings({"unchecked"})` has braces in its brackets.
+        let mut depth = 0;
+        while first > 0 {
+            depth += i32::from(scan.is(first - 1, b')'));
+            depth -= i32::from(scan.is(first - 1, b'('));
+            if depth < 0 || depth == 0 && b";{}".iter().any(|end| scan.is(first - 1, *end)) {
+                break;
             }
+            first -= 1;
         }
         return first;
     }
@@ -166,20 +235,52 @@ fn archives(classes: &Path) -> Vec<PathBuf> {
             );
             let beside = entries(folder.parent().unwrap_or(folder)).into_iter();
             let beside = beside.map(|(_, folder)| folder.join(&sources));
-            std::iter::once(folder.join(&sources))
+            let mut found: Vec<_> = std::iter::once(folder.join(&sources))
                 .chain(beside)
-                .collect()
+                .collect();
+            if sources.starts_with("kotlin-stdlib-") {
+                found.extend(libraries());
+            }
+            found
         }
     };
     found.into_iter().filter(|path| path.is_file()).collect()
 }
 
-/// The source file `file` of a package in an archive, and its copy in the cache folder.
-fn extracted(archive: &Path, package: &str, file: &str) -> Option<(PathBuf, String)> {
-    let (entry, bytes) = file_of(archive, package, file)?;
-    let text = String::from_utf8(bytes).ok()?.replace("\r\n", "\n");
+/// The sources of the Kotlin library that a compiler of Kotlin has: the one of the user, and that of an IDE.
+fn libraries() -> impl Iterator<Item = PathBuf> {
+    let home = std::env::home_dir().unwrap_or_default();
+    let name = if cfg!(windows) {
+        "kotlinc.bat"
+    } else {
+        "kotlinc"
+    };
+    let paths = std::env::var_os("PATH").unwrap_or_default();
+    let compilers: Vec<_> = std::env::split_paths(&paths)
+        .filter_map(|folder| std::fs::canonicalize(folder.join(name)).ok())
+        .filter_map(|path| Some(path.parent()?.parent()?.to_path_buf()))
+        .chain([home.join(".sdkman/candidates/kotlin/current")])
+        .collect();
+    let programs = [
+        home.join(".local/share/JetBrains/Toolbox/apps"),
+        home.join("AppData/Local/Programs"),
+        home.join("Applications"),
+        "/Applications".into(),
+        "/opt".into(),
+        "C:\\Program Files\\JetBrains".into(),
+    ];
+    let programs = programs.into_iter().flat_map(|folder| entries(&folder));
+    let programs = programs.flat_map(|(_, program)| {
+        ["plugins", "Contents/plugins"].map(|plugins| program.join(plugins).join("Kotlin/kotlinc"))
+    });
+    let compilers = compilers.into_iter().chain(programs);
+    compilers.map(|compiler| compiler.join("lib/kotlin-stdlib-sources.jar"))
+}
+
+/// The path of the copy of a file of an archive.
+fn copy_path(archive: &Path, entry: &str) -> Option<PathBuf> {
     // A name in an archive must not leave the folder.
-    let inside = Path::new(&entry);
+    let inside = Path::new(entry);
     let normal = |part| matches!(part, std::path::Component::Normal(_));
     if !inside.components().all(normal) {
         return None;
@@ -195,10 +296,13 @@ fn extracted(archive: &Path, package: &str, file: &str) -> Option<(PathBuf, Stri
     let mut hasher = std::hash::DefaultHasher::new();
     archive.hash(&mut hasher);
     let folder = format!("canoa/sources/{:016x}", hasher.finish());
-    let path = cache?.join(folder).join(inside);
-    std::fs::create_dir_all(path.parent()?).ok()?;
-    crate::write_if_changed(&path, text.as_bytes()).ok()?;
-    Some((path, text))
+    Some(cache?.join(folder).join(inside))
+}
+
+fn copy(path: &Path, text: &str) -> bool {
+    let folder = path.parent().map(std::fs::create_dir_all);
+    folder.is_some_and(|made| made.is_ok())
+        && crate::write_if_changed(path, text.as_bytes()).is_ok()
 }
 
 #[cfg(test)]
@@ -207,8 +311,8 @@ mod tests {
 
     #[test]
     fn a_name_has_a_place_in_the_source_of_its_class() {
-        let java = "package a.b;\n/** Outer. */\n@Note({\"x\"})\npublic class Outer {\n  /** Uses {@code size}. */\n  @Deprecated\n  public <T> int size(int size) { size(1); return 0; }\n  int other() { return size(2); }\n  /** In. */\n  interface In { void size(); }\n}\n";
-        let kotlin = "package a.b\n\n/** One. */\npublic val one: Int = 1\nfun two() {}\n/** All. */\n@Note(\"x\")\npublic inline fun <T> Iterable<T>.sumOf(by: (T) -> Int): Int { val sum = 0; return sum }\nval <T> List<T>.last: Int get() = 0\n";
+        let java = "package a.b;\n/** Outer. */\n@Note({\"x\"})\npublic class Outer {\n  int c = size(4);   /** Uses {@code size}. */\n  @Deprecated\n  public <T> int size(int size) { size(1); return 0; }\n  int a = size(3), b;\n  /** In. */\n  interface In { void size(); }\n}\n";
+        let kotlin = "package a.b\n\n/** One. */\npublic val one: Int = 1\nfun two() {}\n/** All. */\n@Note(\"x\")\npublic inline fun <T> Iterable<T>.sumOf(by: (T) -> Int): Int { val sum = 0; return sum }\nval <T> List<T>.last: Int get() = 0\n/** C. */\nclass A(val x: Int)\nclass B\n@Note\ninternal constructor(val z: Int) : C {\n  class D { companion object }; val y = 1\n  companion object {\n    /** Of. */\n    fun of() {}\n  }\n}\nval <T : Any> T.kind: Int get() = 0\nfun <T> (suspend () -> T).start(a: Int) {}\n";
         let text = |source: &str, class: &str, member: &str, name: &str, kind| {
             let file = if source == java {
                 "Outer.java"
@@ -221,7 +325,7 @@ mod tests {
                 ..Default::default()
             };
             let name = NativeName::new(name, kind);
-            let place = place_in(&class, member, &name, Path::new(file), source)?;
+            let (place, _) = place_in(&class, member, &name, Path::new(file), source)?;
             // The comment is in front of the declaration.
             let above = source[..place.start as usize].trim_end();
             let doc = above
@@ -253,15 +357,8 @@ mod tests {
             (java, "a/b/Outer$In", "size", "size", Function, 9, ""),
             (java, "a/b/Outer$In", "In", "In", Type, 9, "/** In. */"),
             // A member that the source does not have gives its type.
-            (
-                java,
-                "a/b/Outer",
-                "none",
-                "none",
-                Function,
-                3,
-                "/** Outer. */",
-            ),
+            (java, "a/b/Outer", "none", "none", Function, 3, ""),
+            (java, "a/b/Outer", "b", "b", Field, 7, ""),
             (
                 kotlin,
                 "a/b/TextKt",
@@ -282,6 +379,19 @@ mod tests {
                 "/** All. */",
             ),
             (kotlin, "a/b/TextKt", "getLast", "last", Field, 8, ""),
+            (kotlin, "a/b/A", "getX", "x", Field, 10, "/** C. */"),
+            (kotlin, "a/b/A", "getY", "y", Field, 10, ""),
+            (
+                kotlin,
+                "a/b/B$Companion",
+                "of",
+                "of",
+                Function,
+                17,
+                "/** Of. */",
+            ),
+            (kotlin, "a/b/TextKt", "getKind", "kind", Field, 20, ""),
+            (kotlin, "a/b/TextKt", "start", "start", Function, 21, ""),
         ] {
             assert_eq!(
                 text(source, class, member, name, kind),
@@ -311,7 +421,10 @@ mod tests {
         ];
         std::fs::write(&sources, zip(&entries)).unwrap();
         assert_eq!(archives(&classes), [&*sources]);
-        let found = |package, file| file_of(&sources, package, file).map(|(name, _)| name);
+        let found = |package, file| {
+            let files = files_of(&sources, package, file)?;
+            files.into_iter().map(|(name, _)| name).next()
+        };
         assert_eq!(
             found("a/b", "Text.kt").as_deref(),
             Some("commonMain/generated/Text.kt")

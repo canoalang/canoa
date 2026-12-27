@@ -317,3 +317,27 @@ fn npm_specifiers_come_from_the_manifests_and_the_folders() {
     assert_eq!(modules("./"), ["./host.ts", "./ui/"]);
     assert_eq!(modules("./ui/v"), ["./ui/view.tsx"]);
 }
+
+#[test]
+fn a_comment_of_java_is_markdown() {
+    for (text, expected) in [
+        ("A <p>b</p> <a href=\"x>\">c</a>", "A b \">c"),
+        ("{@return the {@code é<b} v} w", "Returns the `é<b` v w"),
+        ("{@link #size} {@code #} {@inheritDoc}", "`size` `#`"),
+        ("if a<b then c>d end <!-- x -->", "if a<b then c>d end"),
+        (
+            "<pre>{@code if (a) {\n b(); }}</pre>",
+            "```java\nif (a) {\n b(); }\n```",
+        ),
+        (
+            "Sum.\n@param a b\n@return c",
+            "Sum.\n\n@param a b\n\n@return c",
+        ),
+        ("{@code {{ é", "`{{ é`"),
+        ("{@", ""),
+        ("<", "<"),
+        ("</é", "</é"),
+    ] {
+        assert_eq!(super::javadoc(text), expected, "{text}");
+    }
+}

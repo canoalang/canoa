@@ -100,31 +100,77 @@ impl NativePlace {
 fn javadoc(text: &str) -> String {
     let mut out = String::new();
     let mut rest = text;
-    while let Some(at) = rest.find(['<', '{', '@']) {
+    // The braces of the tags with a text of their own, `{@return the {@code size}}`.
+    let mut open = 0;
+    while let Some(at) = rest.find(['<', '{', '}', '@']) {
         out.push_str(&rest[..at]);
         rest = &rest[at..];
-        let tag = rest.strip_prefix("{@").and_then(|tag| tag.split_once('}'));
-        let html = rest[1..].starts_with(|c: char| c.is_ascii_alphabetic() || c == '/');
-        if let Some((tag, after)) = tag {
-            let (_, words) = tag.split_once(char::is_whitespace).unwrap_or_default();
-            out.push_str(&format!("`{}`", words.trim().trim_start_matches('#')));
-            rest = after;
-        } else if rest.starts_with('<')
-            && html
-            && let Some(end) = rest.find('>')
-        {
-            rest = &rest[end + 1..];
-        } else {
-            // Each `@param` has a paragraph.
-            if rest.starts_with('@') && out.ends_with('\n') {
-                out.push('\n');
+        if let Some(tag) = rest.strip_prefix("{@") {
+            let name = tag.find(|c: char| !c.is_ascii_alphabetic());
+            let (name, after) = tag.split_at(name.unwrap_or(tag.len()));
+            if matches!(
+                name,
+                "code" | "literal" | "link" | "linkplain" | "value" | "snippet"
+            ) {
+                let mut depth = 1;
+                let end = after.find(|c| {
+                    depth += i32::from(c == '{') - i32::from(c == '}');
+                    depth == 0
+                });
+                let end = end.unwrap_or(after.len());
+                let mut code = after[..end].trim();
+                if name.starts_with("link") {
+                    code = code.trim_start_matches('#');
+                }
+                if code.contains('\n') {
+                    out.push_str(&format!("\n```java\n{code}\n```\n"));
+                } else if !code.is_empty() {
+                    out.push_str(&format!("`{code}`"));
+                }
+                rest = after.get(end + 1..).unwrap_or_default();
+            } else {
+                open += 1;
+                if name == "return" {
+                    out.push_str("Returns");
+                }
+                rest = after;
             }
-            out.push_str(&rest[..1]);
-            rest = &rest[1..];
+            continue;
         }
+        if rest.starts_with('}') && open > 0 {
+            open -= 1;
+            rest = &rest[1..];
+            continue;
+        }
+        if let Some(end) = html(rest) {
+            rest = &rest[end..];
+            continue;
+        }
+        // Each `@param` has a paragraph.
+        if rest.starts_with('@') && out.ends_with('\n') {
+            out.push('\n');
+        }
+        out.push_str(&rest[..1]);
+        rest = &rest[1..];
     }
     out.push_str(rest);
     out.trim().into()
+}
+
+/// The length of the tag or of the comment of HTML at the start of the text.
+fn html(text: &str) -> Option<usize> {
+    if text.starts_with("<!--") {
+        return Some(text.find("-->")? + 3);
+    }
+    let tag = text.strip_prefix('<')?;
+    let name = tag.trim_start_matches('/');
+    let word = name.find(|c: char| !c.is_ascii_alphanumeric())?;
+    // `a<b then c>d` is no tag. A tag with attributes is short.
+    let end = tag.bytes().take(500).position(|c| c == b'>')?;
+    let attributes = tag[tag.len() - name.len() + word..]
+        .get(..end.checked_sub(tag.len() - name.len() + word)?)?;
+    let is_tag = word > 0 && (matches!(attributes.trim(), "" | "/") || attributes.contains('='));
+    is_tag.then_some(end + 2)
 }
 
 /// What a raw text writes before a member name.

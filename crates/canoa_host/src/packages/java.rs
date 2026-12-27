@@ -103,8 +103,9 @@ impl Archive {
     }
 }
 
-/// The source file `file` of a package in an archive: its name there and its bytes.
-pub(super) fn file_of(archive: &Path, package: &str, file: &str) -> Option<(String, Vec<u8>)> {
+/// The source files `file` of a package in an archive: their names there and their texts. A library of many platforms can
+/// have more than one.
+pub(super) fn files_of(archive: &Path, package: &str, file: &str) -> Option<Vec<(String, String)>> {
     let mut source = std::fs::File::open(archive).ok()?;
     let ends = |name: &str, end: &str| {
         name.strip_suffix(end)
@@ -115,17 +116,19 @@ pub(super) fn file_of(archive: &Path, package: &str, file: &str) -> Option<(Stri
     // A file of Kotlin can stand in another folder than its package says, and then its text names the package.
     let own = format!("{package}/{file}");
     entries.sort_by_key(|(name, _)| (!ends(name, &own), !name.contains("jvm"), name.len()));
-    const MOST: usize = 20;
     let line = format!("package {}", package.replace('/', "."));
-    entries.into_iter().take(MOST).find_map(|(name, entry)| {
-        let bytes = extract(&mut source, entry)?;
-        let text = String::from_utf8_lossy(&bytes);
+    // No source of a person is larger, and a hover reads all of them.
+    let mut left = 8 << 20;
+    let found = entries.into_iter().filter_map(|(name, entry)| {
+        left = usize::checked_sub(left, entry.size.max(entry.packed)).filter(|_| left > 0)?;
+        let text = String::from_utf8(extract(&mut source, entry)?).ok()?;
         let mut lines = text
             .lines()
             .map(|line| line.trim().trim_end_matches(';').trim_end());
         let named = package.is_empty() || lines.any(|own| own == line);
-        named.then_some((name, bytes))
-    })
+        named.then(|| (name, text.replace("\r\n", "\n")))
+    });
+    Some(found.collect())
 }
 
 fn number(bytes: &[u8], at: usize, width: usize) -> Option<usize> {
@@ -574,7 +577,10 @@ fn functions(data: &[u8], names: &[String]) -> Option<Vec<Declared>> {
             return None;
         }
         let own = message(record, 6).map(|own| String::from_utf8_lossy(own).into_owned());
+        // A name is copied for each function that has it.
+        const LONGEST: usize = 300;
         own.or_else(|| names.get(index).cloned())
+            .filter(|name| name.len() <= LONGEST)
     };
     // The third field of a class is the number of its name, and that of a file is a function.
     let class = matches!(

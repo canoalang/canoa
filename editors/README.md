@@ -151,8 +151,9 @@ In Rust, Swift and Kotlin text, members appear for a parameter and for a type. F
 of a call only the compiler of the language knows the type, so nothing appears there.
 
 Hover shows the declaration and its documentation, and go to definition opens it in the source of the Rust crate, the
-Swift package or the npm package. For Kotlin it opens the source that the JDK, the Android SDK or Gradle has: Gradle keeps
-the `-sources.jar` of a library only after an editor for Kotlin asked for it, and without it only hover works.
+Swift package or the npm package. For Kotlin it opens the source that the JDK, the Android SDK, the Kotlin
+compiler or Gradle has: Gradle keeps the `-sources.jar` of a library only after an editor for Kotlin asked for it, and
+without it hover has only the declaration.
 
 ## Suggestions on TypeScript values
 

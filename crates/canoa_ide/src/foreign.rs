@@ -337,22 +337,8 @@ fn code(target: Language, text: &str) -> String {
             rest.find('\n').unwrap_or(rest.len())
         } else if rest.starts_with("/*") {
             comment(target, rest)
-        } else if rest.starts_with("'\"'") {
-            // The character `"` of Rust.
-            3
-        } else if let Some(text) = rest.strip_prefix("\"\"\"") {
-            text.find("\"\"\"").map_or(rest.len(), |end| end + 6)
-        } else if c == '"' || c == '\'' && target == Language::Ts {
-            let mut escaped = false;
-            let mut ends = rest[1..].char_indices();
-            let end = ends.find(|(_, other)| {
-                let end = !escaped && *other == c;
-                escaped = !escaped && *other == '\\';
-                end
-            });
-            end.map_or(rest.len(), |(end, _)| end + 2)
         } else {
-            0
+            literal(target, &out, rest).unwrap_or(0)
         };
         if width == 0 {
             out.push(c);
@@ -363,6 +349,96 @@ fn code(target: Language, text: &str) -> String {
         }
     }
     out
+}
+
+/// The length of the string, the character or the regular expression at the start of the text; `before` is the code
+/// before it.
+fn literal(target: Language, before: &str, text: &str) -> Option<usize> {
+    let whole = text.len();
+    let to = |from: usize, end: &str| {
+        text[from..]
+            .find(end)
+            .map_or(whole, |at| from + at + end.len())
+    };
+    // The end of a text with `\`, in the line when the language says so.
+    let quoted = |quote: char, one_line: bool| {
+        let mut escaped = false;
+        let mut rest = text[1..].char_indices();
+        let end = rest.find(|(_, c)| {
+            let end = !escaped && *c == quote || one_line && *c == '\n';
+            escaped = !escaped && *c == '\\';
+            end
+        });
+        end.map_or(whole, |(at, _)| at + 2)
+    };
+    let own = |c: char| !c.is_alphanumeric() && c != '_';
+    let starts = before.is_empty() || before.ends_with(own);
+    let marks = |text: &str| text.bytes().take(256).take_while(|c| *c == b'#').count();
+    match target {
+        Language::Ts => match text.as_bytes()[0] {
+            b'"' => Some(quoted('"', true)),
+            b'\'' => Some(quoted('\'', true)),
+            b'`' => Some(to(1, "`")),
+            // A `/` after a value divides.
+            b'/' => {
+                let ahead = before.trim_end();
+                let value = |c: char| !own(c) || matches!(c, ')' | ']' | '}' | '$');
+                if ahead.ends_with(value) && !ahead.ends_with("return") {
+                    return None;
+                }
+                let (mut escaped, mut set) = (false, false);
+                let mut rest = text[1..].char_indices();
+                let (at, end) = rest.find(|(_, c)| {
+                    let end = !escaped && !set && *c == '/' || *c == '\n';
+                    set = if escaped {
+                        set
+                    } else {
+                        *c == '[' || set && *c != ']'
+                    };
+                    escaped = !escaped && *c == '\\';
+                    end
+                })?;
+                (end == '/').then_some(at + 2)
+            }
+            _ => None,
+        },
+        Language::Rust => {
+            // `r"C:\"` and `r#"…"#` have no escapes.
+            let raw = text.strip_prefix('b').unwrap_or(text).strip_prefix('r');
+            if let Some(raw) = raw.filter(|_| starts) {
+                let count = marks(raw);
+                if raw[count..].starts_with('"') {
+                    let from = whole - raw.len() + count + 1;
+                    return Some(to(from, &format!("\"{}", &raw[..count])));
+                }
+            }
+            match text {
+                text if text.starts_with("'\"'") => Some(3),
+                text if text.starts_with('"') => Some(quoted('"', false)),
+                _ => None,
+            }
+        }
+        Language::Swift | Language::Kotlin => {
+            let count = marks(text);
+            if count > 0 && text[count..].starts_with('"') {
+                let three = text[count..].starts_with("\"\"\"");
+                let quotes = if three { 3 } else { 1 };
+                let end = [&"\"\"\""[..quotes], &text[..count]].concat();
+                return Some(to(count + quotes, &end));
+            }
+            if text.starts_with("\"\"\"") {
+                // Kotlin allows a quote before the end: `"""say "hi""""`.
+                let end = to(3, "\"\"\"");
+                let more = text[end..].bytes().take_while(|c| *c == b'"').count();
+                return Some(end + more);
+            }
+            match text {
+                text if text.starts_with("'\"'") => Some(3),
+                text if text.starts_with('"') => Some(quoted('"', true)),
+                _ => None,
+            }
+        }
+    }
 }
 
 fn comment(target: Language, text: &str) -> usize {
@@ -883,6 +959,42 @@ export fn main() {
                 &["e", "f"],
             ),
             (Language::Kotlin, "/* for a in ", &[]),
+            (
+                Language::Ts,
+                "const u = `don't`; const a = 1; ",
+                &["u", "a"],
+            ),
+            (
+                Language::Ts,
+                "const r = /['\"/]\\//g; const a = 4 / 2; const b = ')' / 1",
+                &["r", "a", "b"],
+            ),
+            (
+                Language::Ts,
+                "const r = /\\/*x/; const a = 1; ",
+                &["r", "a"],
+            ),
+            (
+                Language::Ts,
+                "const r = \"no end\nconst a = 1; ",
+                &["r", "a"],
+            ),
+            (Language::Rust, "let p = r\"C:\\\"; o.map(|a| ", &["p", "a"]),
+            (
+                Language::Rust,
+                "let p = br#\"\" let q \"#; let attr\"x\" ",
+                &["p", "attr"],
+            ),
+            (
+                Language::Swift,
+                "let p = #\"a \" let q\"#; let b = 1 ",
+                &["p", "b"],
+            ),
+            (
+                Language::Kotlin,
+                "val s = \"\"\"say \"hi\"\"\"\"; v.map { a -> ",
+                &["s", "a"],
+            ),
             (
                 Language::Kotlin,
                 "\"\"\"for a \" in b\"\"\"; val c = 1 ",

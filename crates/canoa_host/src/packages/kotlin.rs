@@ -17,7 +17,21 @@ const BUILT_IN: [(&str, &str); 3] = [
 ];
 
 /// The functions of `kotlin` that the compiler makes, with no method in a class file.
-const MADE: &str = "arrayOf arrayOfNulls booleanArrayOf byteArrayOf charArrayOf doubleArrayOf emptyArray enumValueOf enumValues floatArrayOf intArrayOf longArrayOf shortArrayOf";
+const MADE: [&str; 13] = [
+    "fun <T> arrayOf(vararg T): Array<T>",
+    "fun <T> arrayOfNulls(Int): Array<T?>",
+    "fun booleanArrayOf(vararg Boolean): BooleanArray",
+    "fun byteArrayOf(vararg Byte): ByteArray",
+    "fun charArrayOf(vararg Char): CharArray",
+    "fun doubleArrayOf(vararg Double): DoubleArray",
+    "fun <T> emptyArray(): Array<T>",
+    "fun <T> enumValueOf(String): T",
+    "fun <T> enumValues(): Array<T>",
+    "fun floatArrayOf(vararg Float): FloatArray",
+    "fun intArrayOf(vararg Int): IntArray",
+    "fun longArrayOf(vararg Long): LongArray",
+    "fun shortArrayOf(vararg Short): ShortArray",
+];
 
 pub(super) struct Classes {
     pub archives: Vec<Arc<Archive>>,
@@ -73,8 +87,14 @@ impl Classes {
             );
         }
         if package == "kotlin" {
-            let made = MADE.split(' ');
-            found.extend(made.map(|name| NativeName::new(name, NativeKind::Function)));
+            found.extend(MADE.iter().map(|head| {
+                let name = head.split('(').next().unwrap_or_default();
+                let name = name.rsplit(' ').next().unwrap_or_default();
+                NativeName {
+                    detail: Some(head.to_string()),
+                    ..NativeName::new(name, NativeKind::Function)
+                }
+            }));
         }
         for archive in &self.archives {
             let start = archive
