@@ -157,6 +157,8 @@ impl BodyCheck<'_, '_> {
         }
         // It has no type of its own, as it turns out, and an earlier walk already found one that it takes.
         if success.is_none() && taken != self.partial_record(group, id) {
+            // Its place in the order, also in its first walk: else it waits behind the `match`, which each arm types again.
+            self.typing.finish(id.index());
             self.typing.enqueue(id.index());
         }
     }
@@ -495,6 +497,20 @@ mod tests {
                 typed.diagnostics
             );
         }
+    }
+    /// An arm with a record that has no type of its own is typed again before the `match`, not after it.
+    #[test]
+    fn a_match_below_a_try_is_not_typed_again_for_each_arm() {
+        let arms: String = (1..200)
+            .map(|arm| format!("{arm} => .Ok({{ w: [] }}), "))
+            .collect();
+        let source = format!(
+            "export fn f(n: int): Result<int, string> {{ const z = try match (n) {{ 0 => .Ok({{ w: [1] }}), {arms}_ => .Ok({{ w: [] }}) }}; return .Ok(z.w.length) }}"
+        );
+        crate::check::tests::with_body_checker(&source, |checker| {
+            let most = checker.typing.visits.iter().max();
+            assert!(most <= Some(&3), "{most:?} visits of one node");
+        });
     }
     #[test]
     fn a_user_result_is_not_the_canonical_propagation_or_drop_type() {
