@@ -448,7 +448,42 @@ impl Tree {
             self.packages
                 .retain(|folder, _| !folder.starts_with(&below));
         }
+        self.remove_copies(&place, &package);
         self.packages.insert(place, package);
+    }
+
+    /// Removes the copies of a package below, when their users find the one in `place` without them.
+    fn remove_copies(&mut self, place: &str, package: &Package) {
+        let name = folder_name(place);
+        let is_free = |folder: &str| {
+            let mut at = parent_folder(folder);
+            while at != parent_folder(place) {
+                if at.is_empty() {
+                    return false;
+                }
+                at = parent_folder(at);
+                let above = self::folder(at, name);
+                if above != place && self.packages.contains_key(&above) {
+                    return false;
+                }
+            }
+            let below = format!("{folder}/");
+            !self
+                .packages
+                .keys()
+                .any(|folder| folder.starts_with(&below))
+        };
+        let copies = self.packages.iter().filter(|(folder, copy)| {
+            folder_name(folder) == name
+                && *folder != place
+                && copy.id() == package.id()
+                && copy.key == package.key
+                && !copy.is_bundled()
+                && is_free(folder)
+        });
+        for folder in copies.map(|(folder, _)| folder.clone()).collect::<Vec<_>>() {
+            self.packages.remove(&folder);
+        }
     }
 
     /// Goes through the dependencies that `follow` takes, each package one time.
