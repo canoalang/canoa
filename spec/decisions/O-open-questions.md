@@ -188,7 +188,7 @@ What is known:
 
 ## O25 — The measure of the linear-time contract
 
-**Question.** The linear-time contract (TEST4; `../toolchain/testing.md`, section 12.7) bounds a time by 1.10 times the growth of the tokens. No step of the compiler is known that is not linear for the inputs of the contract (a function with very many lambdas is outside them, `STATUS.md`), and 1 to 7 of the 35 series still miss on the quiet development computer. Does the contract stay a measure of time by tokens?
+**Question.** The linear-time contract (TEST4; `../toolchain/testing.md`, section 12.7) bounds a time by 1.10 times the growth of the tokens. No step of the compiler is known that is not linear for the inputs of the contract (generic calls nested below a narrowing are outside them, types 6.4), and 1 to 7 of the 35 series still miss on the quiet development computer. Does the contract stay a measure of time by tokens?
 
 The measured note of section 12.7 has the numbers. The contract found two quadratic steps on 2026-12-24, which are repaired: 28 to 34 series hold now, and 19 held before. On 2026-12-26 two runs on the quiet computer held 28 and 29; input 1 for `canoa check` missed in both with 1.25, in the one step from 4,000 to 8,000 reads; that is cause 5. Five causes are left, and none is a step that does work for each pair of nodes:
 
