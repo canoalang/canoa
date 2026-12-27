@@ -350,6 +350,13 @@ impl Classes {
                         {
                             return false;
                         }
+                        // `isEmpty()` is a function of the lists of Kotlin.
+                        let function = |one: &NativeName| {
+                            one.kind == NativeKind::Function && one.name == method.name
+                        };
+                        if method.kind == NativeKind::Field && own.iter().any(function) {
+                            return false;
+                        }
                         method.kind != NativeKind::Function
                             || !name.is_some_and(|name| own.iter().any(|one| one.name == name))
                     });
@@ -358,8 +365,14 @@ impl Classes {
                         found.iter().map(|one| one.name.clone()).collect();
                     found.extend(own.into_iter().filter(|one| !names.contains(&one.name)));
                     receivers.extend(above.iter().map(|one| one.name.clone()));
-                    receivers.extend(plain);
                 }
+                // It sees the types above that one as its own.
+                let itself = seen(&own, false);
+                receivers.extend(
+                    plain
+                        .into_iter()
+                        .filter(|name| Some(name) != itself.as_ref()),
+                );
             }
         }
         if access == Access::Type {
