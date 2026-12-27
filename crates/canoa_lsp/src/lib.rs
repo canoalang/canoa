@@ -814,19 +814,27 @@ impl Server {
                 arguments,
                 imports,
                 steps,
+                with,
             } => {
+                let access = |value| match value {
+                    true => canoa_host::Access::Value,
+                    false => canoa_host::Access::Type,
+                };
+                let with = with.iter().map(|one| canoa_host::Operand {
+                    modules: one.modules.clone(),
+                    name: one.name.clone(),
+                    arguments: one.arguments.clone(),
+                    steps: one.steps.clone(),
+                    access: access(one.value),
+                });
                 let written = canoa_host::Written {
                     name,
                     arguments,
                     imports,
                     steps,
+                    with: &with.collect::<Vec<_>>(),
                 };
-                let access = if *value {
-                    canoa_host::Access::Value
-                } else {
-                    canoa_host::Access::Type
-                };
-                let found = packages.members(&root, target, modules, written, access);
+                let found = packages.members(&root, target, modules, written, access(*value));
                 if found.is_empty() && steps.is_empty() {
                     // The path can also name a crate or a package: `std::`.
                     return packages.names(&root, target, name);

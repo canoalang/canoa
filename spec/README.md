@@ -116,10 +116,10 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | [toolchain/architecture.md](toolchain/architecture.md#21-index-of-the-chapter-decisions) | `CD-architecture-n` | 69 |
 | [toolchain/ir.md](toolchain/ir.md#15-index-of-the-chapter-decisions) | `CD-ir-n` | 56 |
 | [toolchain/cli-and-projects.md](toolchain/cli-and-projects.md#17-chapter-decisions) | `CD-cli-n` | 54 |
-| [toolchain/editors-and-lsp.md](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems) | `CD-editors-n` | 85 |
+| [toolchain/editors-and-lsp.md](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems) | `CD-editors-n` | 86 |
 | [toolchain/npm-and-vite.md](toolchain/npm-and-vite.md#14-chapter-decisions) | `CD-npm-n` | 48 |
 | [toolchain/testing.md](toolchain/testing.md#16-chapter-decisions) | `CD-testing-n` | 58 |
-| Total | | 1031 |
+| Total | | 1032 |
 
 ### language/tour.md
 
@@ -1082,7 +1082,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 ### toolchain/editors-and-lsp.md
 
-85 chapter decisions, `CD-editors-n`. Full rules: [toolchain/editors-and-lsp.md, "12. Chapter decisions and problems"](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems).
+86 chapter decisions, `CD-editors-n`. Full rules: [toolchain/editors-and-lsp.md, "12. Chapter decisions and problems"](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -1171,6 +1171,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-editors-83 | 3.18 | In a raw text of Kotlin, a head is the declaration as the `kotlin.Metadata` has it; the members include the extensions that the file imports, by their local names; and an extension of a type with type arguments, as `Iterable<Int>`, is left out where the item is another type that the compiler knows. |
 | CD-editors-84 | 3.18 | A constant of Kotlin and a type alias have the head of the metadata, and `PI` is a name of `kotlin.math`; an item of a type argument is compared with `?`, `*`, a type with type arguments and the bound of a type parameter; and a class with no source on the disk has its definition in a file with its declarations. |
 | CD-editors-85 | 3.18 | A value of a raw text of Rust, Swift or Kotlin has members when the declarations tell its type: a local with a written type or a value, a name in a pattern, the variable of a loop, the parameter of a function or of a lambda, and the result of a call, an index or a field; each step takes the type that the head of the declaration writes, with the type arguments of the value in place of its parameters. A step that no declaration tells, functions with one name that give different types, and a declaration in an unknown form give no names. A static getter of Java is a function in Kotlin, `Locale.getDefault()`, and no property. |
+| CD-editors-86 | 3.18 | A value of a raw text of Rust, Swift or Kotlin that operators or branches make has members too: `a + b` of numbers and of texts, a comparison, a cast with `as`, `if`, `match`, `when`, `switch` and `a ? b : c`, when both sides or all the branches have one type; types with operators of their own have none. A part of a pattern takes its part of `(a, b)`. A function of Rust with a function type in its type parameters, as `bool::then`, is a member, and a call of Kotlin takes each function of a module with its name, as `mutableListOf(1)`. |
 
 ### toolchain/npm-and-vite.md
 

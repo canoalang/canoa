@@ -240,8 +240,22 @@ pub struct Written<'a> {
     /// number of its arguments; what `name` gives to the function that it takes last, `name{0,1}` for the first
     /// parameter of one; the item of an index `[]`, of one with a default `[default]`, and of a loop `in`; the part
     /// `[..]`; the part `.0` of a tuple; the value of an optional one, `?` and `!`; and `some` for a value that is
-    /// optional. An empty `name` of the type stands for the module.
+    /// optional. `+` and `-` stand for the operators of numbers, where only `+` takes texts, and `=` for a value of
+    /// the same type, as that of the other branch of an `if`: with the place of the other value in `with`, `+0`, or
+    /// with none for a number. An empty `name` of the type stands for the module.
     pub steps: &'a [String],
+    /// The other values that the steps name.
+    pub with: &'a [Operand],
+}
+
+/// A value that a step of another one takes, as `Written` and the modules of `Packages::members` have it.
+#[derive(Clone, Debug)]
+pub struct Operand {
+    pub modules: Vec<String>,
+    pub name: String,
+    pub arguments: Vec<String>,
+    pub steps: Vec<String>,
+    pub access: Access,
 }
 
 /// The readers of the packages, with the files that they read.
@@ -360,7 +374,7 @@ impl Packages {
             name: &own.name,
             arguments: &own.arguments,
             imports,
-            steps: &[],
+            ..Default::default()
         };
         sorted(self.first(root, target, &own.modules, written, access))
     }

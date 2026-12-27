@@ -1,6 +1,7 @@
 //! The values of a raw text of Rust, Swift or Kotlin: `a.b().c`, and the declarations of its locals. The packages of
 //! the language then give the type of each step (editors and LSP, section 3.18).
 use super::Language;
+use std::{cell::RefCell, collections::HashMap};
 
 /// Where a value starts.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -17,6 +18,8 @@ pub(super) enum Start {
 pub(super) struct Chain {
     pub start: Start,
     pub steps: Vec<String>,
+    /// The other values that the steps name: `+0` is `+` with the first one.
+    pub with: Vec<Chain>,
 }
 
 /// What a text says about a local.
@@ -24,6 +27,8 @@ pub(super) enum Local<'a> {
     Type(&'a str),
     /// The value that it starts with, the text before the declaration, and the steps to the local.
     Value(Chain, &'a str, Vec<String>),
+    /// One of these values, each with the text before it: `if a { b } else { c }`. Whether it can also be `null`.
+    Branches(Vec<(Chain, &'a str)>, bool, Vec<String>),
     /// It has a type that the text does not tell.
     Unknown,
 }
@@ -46,15 +51,15 @@ fn short(text: &str) -> &str {
     &text[..text.floor_char_boundary(PATTERN)]
 }
 
-/// The end of the group that the first bracket opens.
+/// The end of the group that the first bracket opens, with at most `MOST` brackets inside each other.
 fn group(text: &str) -> Option<usize> {
     let mut depth = 0;
     let (at, _) = text.char_indices().take(LONGEST).find(|(_, c)| {
-        depth += i32::from(matches!(c, '(' | '[' | '{'));
-        depth -= i32::from(matches!(c, ')' | ']' | '}'));
-        depth == 0
+        depth += usize::from(matches!(c, '(' | '[' | '{'));
+        depth -= usize::from(matches!(c, ')' | ']' | '}') && depth > 0);
+        depth == 0 || depth > MOST
     })?;
-    Some(at + 1)
+    (depth == 0).then_some(at + 1)
 }
 
 /// The end of the type arguments `<…>` at the start of the text, when they are no comparison.
@@ -179,7 +184,7 @@ fn literal(target: Language, text: &str) -> Option<String> {
 fn value(target: Language, text: &str, block: bool) -> Option<(Chain, &str)> {
     let mut rest = text.trim_start();
     let open = rest.chars().filter(|c| !c.is_whitespace());
-    if open.take_while(|c| "([&*".contains(*c)).count() > MOST {
+    if open.take_while(|c| "([&*!".contains(*c)).count() > MOST {
         return None;
     }
     loop {
@@ -196,7 +201,12 @@ fn value(target: Language, text: &str, block: bool) -> Option<(Chain, &str)> {
     }
     let known = |ty: &str| Start::Type(ty.into());
     let mut steps = Vec::new();
+    let mut with = Vec::new();
     let first = rest.chars().next()?;
+    // `!` of a number of Rust gives a number.
+    if first == '!' && target != Language::Rust {
+        return Some((truth(target), value(target, &rest[1..], block)?.1));
+    }
     let mut start = match first {
         '"' => {
             rest = &rest[1..];
@@ -204,6 +214,22 @@ fn value(target: Language, text: &str, block: bool) -> Option<(Chain, &str)> {
                 "str"
             } else {
                 "String"
+            })
+        }
+        '\'' if target != Language::Swift => {
+            let own = &rest[1..];
+            let from = if own.starts_with('\\') { 2 } else { 1 };
+            let end = own
+                .char_indices()
+                .skip(from)
+                .take(10)
+                .find(|(_, c)| *c == '\'')?
+                .0;
+            rest = &own[end + 1..];
+            known(if target == Language::Rust {
+                "char"
+            } else {
+                "Char"
             })
         }
         '0'..='9' | '-' => {
@@ -241,10 +267,19 @@ fn value(target: Language, text: &str, block: bool) -> Option<(Chain, &str)> {
                 let range = after.starts_with("..") || after.trim_start().starts_with("until ");
                 if target == Language::Kotlin && range {
                     let int = chain.steps.is_empty() && chain.start == Start::Type("Int".into());
-                    known(int.then_some("kotlin.ranges.IntRange")?)
+                    // `0 until TOTAL` ends in no number.
+                    let long = last_word(after).0;
+                    let long =
+                        long.ends_with('L') && long.starts_with(|c: char| c.is_ascii_digit());
+                    known(match int {
+                        true if long => "kotlin.ranges.LongRange",
+                        true => "kotlin.ranges.IntRange",
+                        false => return None,
+                    })
                 } else {
-                    let chain = finish(target, chain, after, tried)?;
+                    let chain = finish(target, chain, after, tried, true)?;
                     steps = chain.steps;
+                    with = chain.with;
                     chain.start
                 }
             }
@@ -447,13 +482,239 @@ fn value(target: Language, text: &str, block: bool) -> Option<(Chain, &str)> {
             _ => steps.push(name.into()),
         }
     }
-    Some((Chain { start, steps }, rest))
+    Some((Chain { start, steps, with }, rest))
 }
 
-/// The whole value of a declaration: nothing of it can follow, as in `a.b() + c`.
+/// The whole value of a declaration: nothing of it can follow, as in `a.b() to c`.
 fn whole(target: Language, text: &str, block: bool) -> Option<Chain> {
     let (chain, rest, tried) = attempt(target, text, block)?;
-    finish(target, chain, rest, tried)
+    finish(target, chain, rest, tried, block)
+}
+
+/// The value that a pattern takes apart, and the steps from it: `b` for the second part of `(a, b)`.
+fn taken(
+    target: Language,
+    text: &str,
+    block: bool,
+    steps: Vec<String>,
+) -> Option<(Chain, Vec<String>)> {
+    let own = text.trim_start();
+    let index = steps.first().and_then(|step| step.strip_prefix('.'));
+    if let Some(index) = index.and_then(|at| at.parse::<usize>().ok())
+        && own.starts_with('(')
+        && target != Language::Kotlin
+        && let Some(end) = group(own)
+        && let items = pieces(&own[1..end - 1])
+        && items.len() > 1
+    {
+        let rest = own[end..].trim_start_matches(' ');
+        let whole_text = rest.is_empty() || rest.starts_with(['\n', ';', '{', '}']);
+        let (_, item) = items
+            .get(index)
+            .filter(|_| whole_text || rest.starts_with("else"))?;
+        return Some((whole(target, item, true)?, steps[1..].to_vec()));
+    }
+    Some((whole(target, text, block)?, steps))
+}
+
+fn truth(target: Language) -> Chain {
+    let ty = match target {
+        Language::Rust => "bool",
+        Language::Swift => "Bool",
+        _ => "Boolean",
+    };
+    Chain {
+        start: Start::Type(ty.into()),
+        steps: Vec::new(),
+        with: Vec::new(),
+    }
+}
+
+/// Whether the value is a number whose type can come from the other one: `2 * x`.
+fn loose(target: Language, chain: &Chain) -> bool {
+    target != Language::Kotlin
+        && chain.steps.is_empty()
+        && matches!(&chain.start, Start::Type(ty) if matches!(&**ty, "_" | "f64" | "Int" | "Double"))
+}
+
+/// The value with the type of all of these, which `operator` joins.
+fn joined(target: Language, operator: &str, mut all: Vec<Chain>) -> Option<Chain> {
+    if all.iter().all(|one| loose(target, one)) {
+        let broken = |one: &Chain| matches!(&one.start, Start::Type(ty) if matches!(&**ty, "f64" | "Double"));
+        let at = all.iter().position(broken).unwrap_or(0);
+        return (!all.is_empty()).then(|| all.swap_remove(at));
+    }
+    all.retain(|one| !loose(target, one));
+    let mut others = all.into_iter();
+    let mut first = others.next()?;
+    if others.len() == 0 && operator != "=" {
+        first.steps.push(operator.into());
+    }
+    for other in others {
+        first.steps.push(format!("{operator}{}", first.with.len()));
+        first.with.push(other);
+    }
+    Some(first)
+}
+
+/// The longer ones first.
+const OPERATORS: [&str; 20] = [
+    "===", "!==", "==", "!=", "<=", ">=", "&&", "||", "<<", ">>", "+", "-", "*", "/", "%", "<",
+    ">", "&", "|", "^",
+];
+
+/// The value `first + b * c`, and the rest.
+fn operation(target: Language, first: Chain, mut rest: &str, block: bool) -> Option<(Chain, &str)> {
+    let words: &[&str] = match target {
+        Language::Kotlin => &["in ", "!in ", "is ", "!is "],
+        Language::Swift => &["is "],
+        _ => &[],
+    };
+    let mut all = vec![first];
+    let mut count = 0;
+    let (mut compares, mut adds, mut shifts) = (false, true, false);
+    loop {
+        let next = rest.trim_start();
+        let line = rest[..rest.len() - next.len()].contains('\n');
+        let mut operators = OPERATORS.iter().chain(words);
+        let Some(operator) = operators.find(|one| next.starts_with(**one)) else {
+            break;
+        };
+        let after = &next[operator.len()..];
+        // `-b` on a line of its own is a value.
+        if line
+            && match target {
+                Language::Kotlin => !matches!(*operator, "&&" | "||"),
+                Language::Swift => !after.starts_with(' '),
+                _ => false,
+            }
+        {
+            break;
+        }
+        // `a -= b`, `a -> b`.
+        if after.starts_with(['=', '<', '>']) || count > MOST {
+            return None;
+        }
+        count += 1;
+        let compare = !matches!(
+            *operator,
+            "+" | "-" | "*" | "/" | "%" | "<<" | ">>" | "&" | "|" | "^"
+        );
+        compares |= compare;
+        // `"a" + b * c` is a text in Kotlin, where the other operators have one type for all numbers.
+        adds &= *operator == "+" || target == Language::Kotlin && count > 1;
+        // `a << b` has the type of `a`.
+        let shift = matches!(*operator, "<<" | ">>");
+        shifts |= shift;
+        if compare {
+            rest = compared(target, operator, after, block)?;
+            continue;
+        }
+        let (mut chain, more) = value(target, after, block)?;
+        rest = more;
+        if let Some((ty, more)) = cast(target, rest) {
+            (chain, rest) = (ty, more);
+        }
+        // In Rust `+` binds before `<<`, and the other operators keep the type of its left side.
+        if !shift && (!shifts || target == Language::Swift) {
+            all.push(chain);
+        }
+    }
+    if compares {
+        return Some((truth(target), rest));
+    }
+    if all.len() == 1 && !shifts {
+        return Some((all.pop()?, rest));
+    }
+    Some((joined(target, if adds { "+" } else { "-" }, all)?, rest))
+}
+
+/// The rest after the right side of a comparison, which can also be `null`, a range or a type.
+fn compared<'a>(target: Language, operator: &str, text: &'a str, block: bool) -> Option<&'a str> {
+    let own = text.trim_start();
+    if operator.ends_with("is ") {
+        if own.starts_with('[') {
+            return Some(&own[group(own)?..]);
+        }
+        let end = own.find(|c| !part(c) && c != '.').unwrap_or(own.len());
+        let rest = &own[end..];
+        let end = if rest.starts_with('<') {
+            generic(rest)?
+        } else {
+            0
+        };
+        return Some(rest[end..].trim_start_matches('?'));
+    }
+    if matches!(word(own), "null" | "nil") {
+        return Some(&own[word(own).len()..]);
+    }
+    let (_, mut rest) = value(target, own, block)?;
+    if let Some((_, more)) = cast(target, rest) {
+        rest = more;
+    }
+    if operator.ends_with("in ")
+        && let Some(last) = rest.trim_start().strip_prefix("..")
+    {
+        rest = value(target, last.strip_prefix('<').unwrap_or(last), block)?.1;
+    }
+    Some(rest)
+}
+
+/// The type of `as u8 as char`, and the rest.
+fn cast(target: Language, rest: &str) -> Option<(Chain, &str)> {
+    let mut found = one_cast(target, rest)?;
+    for _ in 0..MOST {
+        let Some(next) = one_cast(target, found.1) else {
+            return Some(found);
+        };
+        found = next;
+    }
+    None
+}
+
+fn one_cast(target: Language, rest: &str) -> Option<(Chain, &str)> {
+    // In Kotlin it stands on the same line.
+    let next = match target {
+        Language::Kotlin => rest.trim_start_matches(' '),
+        _ => rest.trim_start(),
+    };
+    let mut words = ["as? ", "as! ", "as "].into_iter();
+    let (mark, text) = words.find_map(|word| Some((word, next.strip_prefix(word)?)))?;
+    let ty = written(short(text));
+    // `x as f64 / 2.0`, `x as? Int ?? 0`.
+    let ends = OPERATORS.iter().chain(&["??", "?:", "?", "!"]);
+    let ends = ends.filter_map(|end| {
+        ty.match_indices(end)
+            .find(|(at, _)| ty[..*at].ends_with(' '))
+    });
+    let ends = ends
+        .map(|(at, _)| at)
+        .filter(|at| !ty[*at..].starts_with("->"));
+    // `x as? Int else {`, and `x as Int to y` of Kotlin.
+    let words = ty.match_indices(' ').filter(|(at, _)| {
+        let next = word(&ty[at + 1..]);
+        let infix = target == Language::Kotlin
+            && next.starts_with(char::is_lowercase)
+            && ty[..*at].ends_with(|c| part(c) || matches!(c, '>' | '?' | ')'))
+            && last_word(&ty[..*at]).0 != "suspend";
+        // `List<out File>`.
+        let outside = || ty[..*at].matches('<').count() <= ty[..*at].matches('>').count();
+        (infix || matches!(next, "else" | "where" | "as")) && outside()
+    });
+    let end = ends.chain(words.map(|(at, _)| at)).min();
+    let ty = ty[..end.unwrap_or(ty.len())].trim_end();
+    let start = text.len() - text.trim_start().len();
+    let rest = &text[start + ty.len()..];
+    let ty = match target {
+        Language::Swift if mark == "as? " => format!("{ty}?"),
+        _ => ty.into(),
+    };
+    let chain = Chain {
+        start: Start::Type(ty.clone()),
+        steps: Vec::new(),
+        with: Vec::new(),
+    };
+    (!ty.is_empty()).then_some((chain, rest))
 }
 
 /// The value at the start of the text, the rest, and whether it is `try? a.b()`, which is optional.
@@ -466,32 +727,82 @@ fn attempt(target: Language, text: &str, block: bool) -> Option<(Chain, &str, bo
     Some((chain, rest, tried.is_some()))
 }
 
-fn finish(target: Language, mut chain: Chain, rest: &str, tried: bool) -> Option<Chain> {
-    let next = rest.trim_start_matches(' ');
-    for word in ["as? ", "as! ", "as "] {
-        if let Some(ty) = next.strip_prefix(word) {
-            let ty = written(ty);
-            let ty = match target {
-                Language::Swift if word == "as? " => format!("{ty}?"),
-                _ => ty.into(),
-            };
-            return (!ty.is_empty()).then(|| Chain {
-                start: Start::Type(ty),
-                steps: Vec::new(),
-            });
-        }
-    }
-    // The value of `a?.b` is optional.
-    if target == Language::Swift && (tried || chain.steps.iter().any(|step| step == "?")) {
+/// Whether `a?.b` ends the value, and not `(a?.b ?? c).d`.
+fn optional(chain: &Chain) -> bool {
+    let last = |name| chain.steps.iter().rposition(|step| step == name);
+    last("?") > last("some")
+}
+
+fn finish(
+    target: Language,
+    mut chain: Chain,
+    mut rest: &str,
+    tried: bool,
+    block: bool,
+) -> Option<Chain> {
+    let known = cast(target, rest);
+
+    if let Some((ty, more)) = known {
+        (chain, rest) = (ty, more);
+    } else if target == Language::Swift && (tried || optional(&chain)) {
+        // The value of `a?.b` is optional.
         chain.steps.push("some".into());
     }
-    if next.starts_with("??") {
-        chain.steps.push("!".into());
-        return Some(chain);
+    (chain, rest) = operation(target, chain, rest, block)?;
+    // `a ?? b`, and `a ?? b == c`.
+    for turn in 0.. {
+        if turn > MOST {
+            return None;
+        }
+        let next = rest.trim_start();
+        let other = next.strip_prefix("??").or_else(|| next.strip_prefix("?:"));
+        let Some(other) = other else { break };
+        if next.starts_with("??") && chain != truth(target) {
+            chain.steps.push("!".into());
+        }
+        // `a ?: return b`.
+        let other = value(target, other, block);
+        let other = other.map(|(other, rest)| cast(target, rest).unwrap_or((other, rest)));
+        let other = other.and_then(|(other, rest)| operation(target, other, rest, block));
+        let Some((other, more)) = other else {
+            return Some(chain);
+        };
+        // `a ?: 1 shl 2`.
+        let infix = more.trim_start_matches(' ').starts_with(char::is_lowercase);
+        if infix && target == Language::Kotlin {
+            return Some(chain);
+        }
+        if other == truth(target) {
+            chain = other;
+        }
+        rest = more;
     }
+    // `a ? b : c`.
+    let next = rest.trim_start();
+    let sides = next.strip_prefix("? ");
+    if let Some(sides) = sides.filter(|_| target == Language::Swift) {
+        let side = |text: &'_ str| -> Option<(Option<Chain>, usize)> {
+            let own = text.trim_start();
+            if word(own) == "nil" {
+                return Some((None, text.len() - own.len() + 3));
+            }
+            let (one, rest) = value(target, own, block)?;
+            let (one, rest) = operation(target, one, rest, block)?;
+            Some((Some(one), text.len() - rest.len()))
+        };
+        let (first, end) = side(sides)?;
+        let others = sides[end..].trim_start().strip_prefix(':')?;
+        let (second, end) = side(others)?;
+        rest = &others[end..];
+        let optional = first.is_none() || second.is_none();
+        chain = joined(target, "=", first.into_iter().chain(second).collect())?;
+        if optional {
+            chain.steps.push("some".into());
+        }
+    }
+    let next = rest.trim_start_matches(' ');
     let end = next.starts_with(['\n', ';', '}', ')', ',', '{']) || next.is_empty();
-    (end || next.starts_with("?:") || next.starts_with("else") || next.starts_with("where "))
-        .then_some(chain)
+    (end || next.starts_with("else") || next.starts_with("where ")).then_some(chain)
 }
 
 /// The type at the start of the text.
@@ -584,6 +895,220 @@ pub(super) fn before(target: Language, text: &str) -> Option<Chain> {
     (rest.trim().is_empty() && !number).then_some(chain)
 }
 
+/// The branches of an `if`, a `match`, a `when` or a `switch` that gives a value.
+struct Branches<'a> {
+    target: Language,
+    text: &'a str,
+    /// The places of the values.
+    found: Vec<(usize, usize)>,
+}
+
+impl Branches<'_> {
+    /// The place of the next word or mark.
+    fn skip(&self, at: usize) -> usize {
+        self.text.len() - self.text[at..].trim_start().len()
+    }
+
+    /// The first place from `at` on, outside the brackets, where `ends` is true for the text from there.
+    fn until(&self, at: usize, ends: impl Fn(&str) -> bool) -> Option<usize> {
+        let mut depth = 0;
+        let rest = &self.text[at..];
+        let found = rest.char_indices().take(LONGEST).find(|(from, c)| {
+            if depth == 0 && ends(&rest[*from..]) {
+                return true;
+            }
+            depth += i32::from(matches!(c, '(' | '[' | '{'));
+            depth -= i32::from(matches!(c, ')' | ']' | '}'));
+            depth < 0
+        });
+        found.map(|(from, _)| at + from)
+    }
+
+    fn starts(&self, at: usize) -> bool {
+        matches!(word(&self.text[at..]), "if" | "match" | "when" | "switch")
+    }
+
+    /// Reads the branches of the value at `at`, and gives its end.
+    fn read(&mut self, at: usize, depth: u32) -> Option<usize> {
+        // Each level reads its text again.
+        let depth = depth.checked_sub(1)?;
+        let text = self.text;
+        let block = |one: &str| one.starts_with('{');
+        if word(&text[at..]) == "if" {
+            let at = self.skip(at + 2);
+            let then = match self.target {
+                Language::Kotlin => {
+                    at + group(&text[at..]).filter(|_| text[at..].starts_with('('))?
+                }
+                _ => self.until(at, block)?,
+            };
+            let end = self.branch(then, depth)?;
+            let other = self.skip(end);
+            if word(&text[other..]) != "else" {
+                return None;
+            }
+            return self.branch(other + 4, depth);
+        }
+        let open = self.until(at, block)?;
+        let close = open + group(text.get(open..).filter(|rest| block(rest))?)? - 1;
+        let mark = match self.target {
+            Language::Rust => "=>",
+            Language::Swift => ":",
+            _ => "->",
+        };
+        let mut at = open + 1;
+        loop {
+            at = self.skip(at);
+            if text[at..].starts_with([',', ';']) {
+                at += 1;
+                continue;
+            }
+            if at >= close {
+                return Some(close + 1);
+            }
+            let value = self.until(at, |one| one.starts_with(mark))? + mark.len();
+            if value > close || self.found.len() > MOST {
+                return None;
+            }
+            at = match self.target {
+                Language::Swift => {
+                    let next = |one: &str| {
+                        let rest = one.strip_prefix('\n').map(str::trim_start);
+                        rest.is_some_and(|rest| matches!(word(rest), "case" | "default"))
+                    };
+                    let end = self.until(value, next)?.min(close);
+                    self.last(value, end, depth)?;
+                    end
+                }
+                _ => self.branch(value, depth)?,
+            };
+        }
+    }
+
+    /// Reads a branch, `{ … }` or a value, and gives its end.
+    fn branch(&mut self, at: usize, depth: u32) -> Option<usize> {
+        let text = self.text;
+        let at = self.skip(at);
+        if text[at..].starts_with('{') {
+            let end = at + group(&text[at..])?;
+            self.last(at + 1, end - 1, depth)?;
+            return Some(end);
+        }
+        if self.starts(at) {
+            return self.read(at, depth);
+        }
+        let kotlin = self.target == Language::Kotlin;
+        let end = self.until(at, |one| match kotlin {
+            true => {
+                let next = one.trim_start();
+                one.starts_with([';', ','])
+                    || one.starts_with('\n') && !next.starts_with(['.', '?', '&', '|'])
+                    || one.starts_with(' ') && word(next) == "else"
+            }
+            false => one.starts_with(','),
+        });
+        let end = end.unwrap_or(text.len());
+        self.found.push((at, end));
+        Some(end)
+    }
+
+    /// Reads the value at the end of a block.
+    fn last(&mut self, from: usize, to: usize, depth: u32) -> Option<()> {
+        let to = from + self.text[from..to].trim_end().len();
+        let inside = &self.text[from..to];
+        // `return x;` gives no value, and `f();` neither.
+        let (inside, unit) = match inside.strip_suffix(';') {
+            Some(inside) => (inside, true),
+            None => (inside, false),
+        };
+        let (mut level, mut start, mut last) = (0, 0, ' ');
+        for (at, c) in inside.char_indices() {
+            let next = inside[at + c.len_utf8()..].trim_start_matches(' ');
+            let line = c == '\n'
+                && !next
+                    .trim_start()
+                    .starts_with(['.', '?', '&', '|', '+', '-', '*', '/', '%', '='])
+                && !"=+-*/%&|,<>".contains(last);
+            if level == 0 && (c == ';' || line) {
+                start = at + 1;
+            }
+            level += i32::from(matches!(c, '(' | '[' | '{'));
+            level -= i32::from(matches!(c, ')' | ']' | '}'));
+            if !c.is_whitespace() {
+                last = c;
+            }
+        }
+        let start = self.skip(from + start);
+        let end = from + inside.len();
+        if start >= end || unit && !leaves(&self.text[start..end]) {
+            return None;
+        }
+        if self.starts(start) {
+            return (self.read(start, depth)? == end).then_some(());
+        }
+        self.found.push((start, end));
+        Some(())
+    }
+}
+
+/// Whether the statement gives no value because it leaves its place: `return x`, `panic!("a")`.
+fn leaves(text: &str) -> bool {
+    let first = word(text);
+    let rest = &text[first.len()..];
+    match first {
+        "return" | "throw" | "break" | "continue" => true,
+        "panic" | "unreachable" | "todo" | "unimplemented" => rest.starts_with('!'),
+        "error" | "TODO" | "fatalError" | "preconditionFailure" => rest.starts_with('('),
+        _ => false,
+    }
+}
+
+/// The values of the branches at `at`, each with the text before it, and whether one of them is `null`.
+fn branches(target: Language, text: &str, at: usize) -> Option<(Vec<(Chain, &str)>, bool)> {
+    let mut all = Branches {
+        target,
+        text,
+        found: Vec::new(),
+    };
+    let at = all.skip(at);
+    if !all.starts(at) {
+        return None;
+    }
+    let end = all.read(at, 5)?;
+    let rest = text[end..].trim_start_matches(' ');
+    let ends = rest.is_empty() || rest.starts_with(['\n', ';', '}', ')', ',']);
+    let next = rest.trim_start();
+    // In Rust only a `;` ends the value.
+    let more = match target {
+        Language::Rust => {
+            next.starts_with("as ") || OPERATORS.iter().any(|one| next.starts_with(one))
+        }
+        _ => next.starts_with("&&") || next.starts_with("||"),
+    };
+    if !ends || more || next.starts_with(['.', '?']) {
+        return None;
+    }
+    let mut empty = false;
+    let mut values = Vec::new();
+    for (from, to) in all.found {
+        let one = text[from..to].trim_end();
+        if matches!(one, "null" | "nil") {
+            empty = true;
+        } else if !leaves(one) {
+            values.push((whole(target, one, true)?, &text[..from]));
+        }
+    }
+    if values.iter().all(|(one, _)| loose(target, one)) {
+        let broken = values.iter().position(
+            |(one, _)| matches!(&one.start, Start::Type(ty) if matches!(&**ty, "f64" | "Double")),
+        );
+        let one = values.into_iter().nth(broken.unwrap_or(0))?;
+        return Some((vec![one], empty));
+    }
+    values.retain(|(one, _)| !loose(target, one));
+    Some((values, empty))
+}
+
 /// The blocks around the end of the text, and the text in blocks that are closed.
 fn blocks(text: &str) -> (Vec<usize>, Vec<(usize, usize)>) {
     let mut open = Vec::new();
@@ -609,6 +1134,8 @@ pub(super) struct Scope<'a> {
     text: &'a str,
     open: Vec<usize>,
     closed: Vec<(usize, usize)>,
+    /// The answers of `shape`, by the start of the block.
+    shaped: RefCell<HashMap<usize, Option<usize>>>,
 }
 
 impl<'a> Scope<'a> {
@@ -620,6 +1147,7 @@ impl<'a> Scope<'a> {
             text,
             open,
             closed,
+            shaped: RefCell::default(),
         }
     }
 
@@ -630,12 +1158,104 @@ impl<'a> Scope<'a> {
             let around = after.checked_sub(1).map(|at| self.closed[at].1);
             // `let Point { x, y } = p;`.
             let pattern = |end: &usize| self.text[end + 1..].trim_start().starts_with('=');
-            let hidden = around.filter(|end| end > at && !pattern(end)).is_some();
+            let start = after.checked_sub(1).map_or(0, |at| self.closed[at].0);
+            let hidden =
+                around.filter(|end| end > at && !pattern(end) && self.shape(start, *end).is_none());
+            let hidden = hidden.is_some();
             !hidden
                 && !ahead.ends_with(|c| part(c) || matches!(c, '.' | '$'))
                 && !rest.starts_with(part)
         });
         places.map(|(at, _)| at)
+    }
+
+    /// The `=>` or the `=` after a block that is a pattern: `Some(Point { x, y }) if x > 1 =>`.
+    fn shape(&self, start: usize, end: usize) -> Option<usize> {
+        // The names of a value ask for the same blocks.
+        if let Some(place) = self.shaped.borrow().get(&start) {
+            return *place;
+        }
+        if self.shaped.borrow().len() >= PLACES {
+            return None;
+        }
+        let place = self.find_shape(start, end);
+        self.shaped.borrow_mut().insert(start, place);
+        place
+    }
+
+    fn find_shape(&self, start: usize, end: usize) -> Option<usize> {
+        let inside = &self.text[start..end];
+        let (name, ahead) = last_word(&self.text[..start]);
+        if self.target != Language::Rust
+            || !name.starts_with(char::is_uppercase)
+            || inside.len() > PATTERN
+            || inside.contains(';')
+        {
+            return None;
+        }
+        // `send(Point { x })` and `list[Point { x }]` have a value; `let (Point { x }, y) = ` has a space there.
+        let ahead = ahead.trim_end_matches(|c| part(c) || c == ':').trim_end();
+        let call = ahead.strip_suffix(['(', '[']);
+        let call = call.map_or("", |ahead| &ahead[ahead.trim_end_matches(part).len()..]);
+        if !call.is_empty() && !call.starts_with(char::is_uppercase)
+            || matches!(
+                last_word(ahead).0,
+                "struct" | "enum" | "union" | "trait" | "impl" | "for"
+            )
+        {
+            return None;
+        }
+        let rest = short(&self.text[end + 1..]);
+        // What can stand after the block of a pattern.
+        let next = rest.trim_start();
+        if !next.starts_with([')', ']', ',', '|', '=']) && word(next) != "if" {
+            return None;
+        }
+        let mut depth = 0;
+        // The comma of `0 => Point { x }, 1 =>` ends an arm, and that of `(Point { x }, 1) =>` does not.
+        let mut comma = None;
+        // The character before, the last one that is no space, and whether a new line follows it.
+        let (mut last, mut solid, mut line) = (' ', ',', false);
+        for (at, c) in rest.char_indices() {
+            if c.is_whitespace() {
+                line |= c == '\n';
+                last = c;
+                continue;
+            }
+            depth += i32::from(matches!(c, '(' | '[' | '{'));
+            depth -= i32::from(matches!(c, ')' | ']' | '}'));
+            comma = comma.filter(|comma| depth >= *comma);
+            if c == ',' && comma.is_none() {
+                comma = Some(depth);
+            }
+            let after = &rest[at + c.len_utf8()..];
+            let guard = c == 'i' && !part(last) && word(&rest[at..]) == "if";
+            // `1..=5`.
+            let range = c == '=' && last == '.';
+            if comma.is_none() && !range && (guard || c == '=') {
+                let found = match guard {
+                    true => at + arrow(&rest[at..])?,
+                    false => at,
+                };
+                return (!rest[found..].starts_with("==")).then_some(end + 1 + found);
+            }
+            let goes_on = matches!(solid, ',' | '(' | '[' | '{' | '|')
+                || matches!(c, ')' | ']' | '}' | ',' | '|' | '=' | '{');
+            let ends = match c {
+                // The next statement.
+                _ if line && !goes_on => true,
+                // The block of an `if`, and not `Point { x, y }`.
+                '{' => !last_word(&rest[..at]).0.starts_with(char::is_uppercase),
+                '.' => last != '.' && !after.starts_with('.'),
+                '&' => last == '&',
+                _ => !in_shape(c) && !range,
+            };
+            if ends {
+                return None;
+            }
+            (last, solid, line) = (c, c, false);
+        }
+        None
     }
 
     /// Whether the text declares a type with this name, or takes one with `use`.
@@ -807,11 +1427,24 @@ impl<'a> Scope<'a> {
             let class = target == Language::Kotlin
                 && line.is_some_and(|line| line.split_whitespace().any(|word| word == "class"));
             if class && !matches!(last_word(before).0, "val" | "var") {
+                // The first function or `init` around the end of the text.
                 let mut inside = self.open.iter().filter(|block| **block > end);
-                if inside.any(|block| {
-                    let head = text[end..*block].rsplit(['\n', ';', '{', '}']).next();
-                    head.is_some_and(|head| head.split_whitespace().any(|word| word == "fun"))
-                }) {
+                let mut heads = inside.clone().filter_map(|block| {
+                    let head = text[end..*block].rsplit(['\n', ';', '{', '}']).next()?;
+                    let mut words = head.split_whitespace();
+                    words.find(|word| matches!(*word, "fun" | "init"))
+                });
+                let function = match heads.next() {
+                    Some(head) => head == "fun",
+                    // `fun f() = `.
+                    None => inside.next_back().is_some_and(|block| {
+                        let place = self.places("fun").next().filter(|at| at > block);
+                        let open = place.and_then(|at| Some(at + text[at..].find('(')?));
+                        let close = open.and_then(|at| Some(at + group(&text[at..])?));
+                        close.is_some_and(|close| !self.ended(close, true))
+                    }),
+                };
+                if function {
                     return None;
                 }
             }
@@ -856,12 +1489,11 @@ impl<'a> Scope<'a> {
             }
             let pattern_at =
                 |from: usize, until: usize| pattern(target, &text[from..until], at - from, name);
-            let of = |rest: &str, before: &'a str, steps: Option<Vec<String>>, block: bool| match (
-                whole(target, rest, block),
-                steps,
-            ) {
-                (Some(chain), Some(steps)) => Local::Value(chain, before, steps),
-                _ => Local::Unknown,
+            let of = |rest: &str, before: &'a str, steps: Option<Vec<String>>, block: bool| {
+                let found = steps.and_then(|steps| taken(target, rest, block, steps));
+                found.map_or(Local::Unknown, |(chain, steps)| {
+                    Local::Value(chain, before, steps)
+                })
             };
             let constant = target == Language::Rust && matches!(keyword, "const" | "static");
             // `var a = 0, b = 1`.
@@ -923,6 +1555,12 @@ impl<'a> Scope<'a> {
                         Local::Type(ty)
                     }
                     '=' => {
+                        if let Some((all, empty)) = branches(target, text, until + 1) {
+                            return Some(match steps {
+                                Some(steps) => Local::Branches(all, empty, steps),
+                                None => Local::Unknown,
+                            });
+                        }
                         let unwraps = short && target == Language::Swift;
                         let steps = steps.map(|mut steps| {
                             if unwraps {
@@ -937,6 +1575,7 @@ impl<'a> Scope<'a> {
                         let chain = Chain {
                             start: Start::Path(vec![name.into()], None),
                             steps: Vec::new(),
+                            with: Vec::new(),
                         };
                         Local::Value(chain, before, vec!["!".into()])
                     }
@@ -984,6 +1623,26 @@ impl<'a> Scope<'a> {
             }
         }
         if target == Language::Rust {
+            // `Some(Point { x, y }) =>`: the text does not tell the types of the fields.
+            let around = self.closed.partition_point(|(start, _)| *start < at);
+            let around = around.checked_sub(1).map(|at| self.closed[at]);
+            if let Some((start, close)) = around.filter(|(_, close)| *close > at)
+                && let Some(place) = self.shape(start, close)
+            {
+                let over = match text[place..].strip_prefix("=>") {
+                    Some(body) => arm_ended(body),
+                    // `let Point { x } = p else { return };` has no block of its own.
+                    None => {
+                        let near = start.saturating_sub(PATTERN);
+                        let ahead = &text[text.ceil_char_boundary(near)..start];
+                        let ahead = ahead.rfind("let ").map_or("", |at| ahead[..at].trim_end());
+                        let word = last_word(ahead).0;
+                        let head = matches!(word, "if" | "while") || ahead.ends_with("&&");
+                        head && self.over(place)
+                    }
+                };
+                return (!over).then_some(Local::Unknown);
+            }
             return self.arm(at, end, name);
         }
         None
@@ -991,13 +1650,57 @@ impl<'a> Scope<'a> {
 
     /// Whether the block after the head that declares a name is closed: `for x in all { … }`.
     fn over(&self, end: usize) -> bool {
-        let block = self.closed.iter().find(|(start, _)| *start >= end);
-        let Some((start, _)) = block else {
-            return false;
-        };
-        // An open block before it is the one of the head.
-        !self.open.iter().any(|open| *open >= end && open < start)
-            && !self.text[end..*start].contains(';')
+        let rust = self.target == Language::Rust;
+        let mut at = end;
+        // `inner`: the words with a block of their own. `value`: whether the pattern is over.
+        let (mut depth, mut inner, mut value) = (0, 0, false);
+        let (mut last, mut solid, mut before) = (' ', ' ', "");
+        // A head is short, apart from the blocks in it.
+        for _ in 0..PATTERN {
+            let rest = &self.text[at..];
+            let Some(c) = rest.chars().next() else {
+                return false;
+            };
+            at += c.len_utf8();
+            match c {
+                ';' if depth == 0 => return false,
+                '(' | '[' => depth += 1,
+                // The first ones can close the pattern: `Some(x) = `.
+                ')' | ']' => depth = i32::max(depth - 1, 0),
+                '"' => at += rest[1..].find('"').map_or(0, |close| close + 1),
+                '\'' if rest[1..].chars().nth(1) == Some('\'') => {
+                    at += rest[1..].chars().take(2).map(char::len_utf8).sum::<usize>();
+                }
+                '{' => {
+                    let place = self
+                        .closed
+                        .binary_search_by_key(&(at - 1), |(start, _)| *start);
+                    // `&& let Point { x } = p {`, `= { x } {`, `= all!{ x } {`.
+                    let shape = !value && before.starts_with(char::is_uppercase);
+                    let body = !(shape || rust && (inner > 0 || matches!(solid, '=' | '!')));
+                    match place {
+                        Ok(place) if depth > 0 || !body => at = self.closed[place].1 + 1,
+                        _ => return place.is_ok(),
+                    }
+                    inner -= i32::from(depth == 0 && inner > 0);
+                }
+                '=' if depth == 0 => value = true,
+                _ if depth == 0 && part(c) && !part(last) => {
+                    let name = word(rest);
+                    value = name == "in" || value && name != "let";
+                    let own = matches!(name, "match" | "unsafe" | "loop" | "async" | "else")
+                        || name == "if" && before != "else";
+                    inner += i32::from(own && last != '#');
+                    before = name;
+                }
+                _ => {}
+            }
+            last = c;
+            if !c.is_whitespace() {
+                solid = c;
+            }
+        }
+        false
     }
 
     /// Whether what a head declares has ended: `close` is after its `)`. `function`: it is that of a function or of a
@@ -1079,6 +1782,14 @@ impl<'a> Scope<'a> {
             rest.strip_prefix('=').filter(|rest| !rest.starts_with('='))
         });
         let written = value.is_some_and(|text| {
+            // `(0..2)`.
+            let mut text = text.trim_start();
+            while text.starts_with('(')
+                && let Some(end) = group(text)
+                && text[end..].trim_start_matches(' ').starts_with([';', '\n'])
+            {
+                text = text[1..].trim_start();
+            }
             let first = value_of(self.target, text);
             first.unwrap_or(text).trim_start().starts_with("..")
         });
@@ -1166,29 +1877,15 @@ impl<'a> Scope<'a> {
         let from = place.map_or(start, |(at, c)| start + at + c.len_utf8());
         let line = short(&text[end..]).split(['\n', ';', '"']).next()?;
         let arrow = line.find("=>");
-        let between = |text: &str| {
-            let mark = |c: char| part(c) || " ,()[]{}|&:.@".contains(c);
-            text.chars().all(mark) || text.contains(" if ")
-        };
-        let Some(arrow) = arrow.filter(|arrow| between(&line[..*arrow])) else {
+        let Some(arrow) = arrow.filter(|arrow| in_pattern(&line[..*arrow])) else {
             // `let Point { x, y } = p;`.
             let shape = line.split_once('}').is_some_and(|(names, rest)| {
                 let rest = rest.trim_start_matches([')', ' ']);
-                between(names) && rest.starts_with('=') && !rest.starts_with("==")
+                in_pattern(names) && rest.starts_with('=') && !rest.starts_with("==")
             });
             return shape.then_some(Local::Unknown);
         };
-        // The arm ends at its comma.
-        let mut depth = 0;
-        let body = &text[end + arrow + 2..];
-        let ended = body.char_indices().any(|(place, c)| {
-            depth += i32::from(matches!(c, '(' | '[' | '{'));
-            depth -= i32::from(matches!(c, ')' | ']' | '}'));
-            depth < 0
-                || depth == 0 && c == ','
-                || depth == 0 && c == '}' && body[place + 1..].starts_with('\n')
-        });
-        if ended {
+        if arm_ended(&text[end + arrow + 2..]) {
             return None;
         }
         let whole_pattern = &text[from..end + arrow];
@@ -1211,12 +1908,51 @@ impl<'a> Scope<'a> {
         let found = head
             .rfind("match ")
             .filter(|at| !head[*at..].contains([';', '\n', '{']));
-        let value = found.and_then(|at| whole(self.target, &head[at + 6..], false));
-        Some(match (value, steps, found) {
-            (Some(chain), Some(steps), Some(at)) => Local::Value(chain, &text[..at], steps),
-            _ => Local::Unknown,
-        })
+        let value = found.zip(steps).and_then(|(at, steps)| {
+            let (chain, steps) = taken(self.target, &head[at + 6..], false, steps)?;
+            Some(Local::Value(chain, &text[..at], steps))
+        });
+        Some(value.unwrap_or(Local::Unknown))
     }
+}
+
+/// Whether an arm has ended, from the text after its `=>`: it ends at its comma.
+fn arm_ended(body: &str) -> bool {
+    let mut depth = 0;
+    body.char_indices().any(|(place, c)| {
+        depth += i32::from(matches!(c, '(' | '[' | '{'));
+        depth -= i32::from(matches!(c, ')' | ']' | '}'));
+        depth < 0
+            || depth == 0 && c == ','
+            || depth == 0 && c == '}' && body[place + 1..].starts_with('\n')
+    })
+}
+
+/// The `=>` after the condition of an arm, and not one of a `match` in the next `if`.
+fn arrow(text: &str) -> Option<usize> {
+    let mut depth = 0;
+    for (at, c) in text.char_indices() {
+        depth += i32::from(matches!(c, '(' | '[' | '{'));
+        depth -= i32::from(matches!(c, ')' | ']' | '}'));
+        if depth < 0 || c == ';' {
+            return None;
+        }
+        if depth == 0 && text[at..].starts_with("=>") {
+            return Some(at);
+        }
+    }
+    None
+}
+
+/// A character of a pattern.
+fn in_shape(c: char) -> bool {
+    part(c) || c.is_whitespace() || ",()[]{}|&:.@\"'-\\".contains(c)
+}
+
+/// Whether the text can stand in a pattern, or in one with a condition after it.
+fn in_pattern(text: &str) -> bool {
+    let mark = |c: char| part(c) || c.is_whitespace() || ",()[]{}|&:.@".contains(c);
+    text.chars().all(mark) || text.contains(" if ")
 }
 
 /// The characters outside the type parameters: `fn f<F: Fn(u8) -> u8>` has brackets in them.
@@ -1339,6 +2075,10 @@ fn pattern(target: Language, text: &str, at: usize, name: &str) -> Option<Vec<St
                 let list = pieces(text);
                 let index = list.iter().rposition(|(from, _)| *from <= at)?;
                 let (from, piece) = list[index];
+                // `(.., x)` counts from the end.
+                if list[..index].iter().any(|(_, one)| one.trim() == "..") {
+                    return None;
+                }
                 if list.len() > 1 || target == Language::Kotlin {
                     steps.push(format!(".{index}"));
                 }
@@ -1482,7 +2222,11 @@ mod tests {
             Start::Path(path, called) => path.join(".") + called.as_deref().unwrap_or_default(),
             Start::Type(ty) => format!("<{ty}>"),
         };
-        [&[start][..], &chain.steps].concat().join(" ")
+        let mut text = [&[start][..], &chain.steps].concat().join(" ");
+        for one in &chain.with {
+            text += &format!(" ({})", show(one));
+        }
+        text
     }
 
     fn local(target: Language, text: &str, name: &str) -> String {
@@ -1493,6 +2237,10 @@ mod tests {
             Some(Local::Value(chain, _, steps)) => {
                 let steps = steps.iter().map(|step| format!(" {step}"));
                 show(&chain) + &steps.collect::<String>()
+            }
+            Some(Local::Branches(all, empty, _)) => {
+                let all: Vec<_> = all.iter().map(|(chain, _)| show(chain)).collect();
+                all.join(" | ") + if empty { " | null" } else { "" }
             }
         }
     }
@@ -1516,7 +2264,15 @@ mod tests {
             ("x + \"", "<String>"),
             ("java.io.File(\")", "java.io.File(1)"),
             ("a.b()()", "-"),
-            ("a + (b + c)", "-"),
+            ("a + (b + c)", "b +0 (c)"),
+            ("(a.b * 2 + c).d", "a.b -0 -1 d (<Int>) (c)"),
+            ("(a < b)", "<Boolean>"),
+            ("(a is B)", "<Boolean>"),
+            ("(0..5L)", "<kotlin.ranges.LongRange>"),
+            ("(0 until TOTAL)", "<kotlin.ranges.IntRange>"),
+            ("(!a.b())", "<Boolean>"),
+            ("(a to b)", "-"),
+            ("(a as Int + b)", "<Int> +0 (b)"),
             ("if (x) { } a", "a"),
         ] {
             assert_eq!(of(Language::Kotlin, text), wanted, "{text}");
@@ -1530,6 +2286,11 @@ mod tests {
             ("a.get(0..2)", "a.get(99)"),
             ("(1, 2.5).1", "<(_, f64)> .1"),
             ("1u8.max(2)", "<u8> max(1)"),
+            ("(2 * a.b)", "a.b -"),
+            ("(1 + 2.5)", "<f64>"),
+            ("(a as f64 / 2.0)", "<f64>"),
+            ("(a << 2)", "a -"),
+            ("(a + b..c)", "-"),
         ] {
             assert_eq!(of(Language::Rust, text), wanted, "{text}");
         }
@@ -1542,12 +2303,41 @@ mod tests {
             ("a?.b!.c", "a ? b ! c"),
             ("a[b, default: []]", "a [default]"),
             ("a[safe: 1]", "-"),
+            ("(a ? b : c)", "b =0 (c)"),
+            ("(a > 1 ? b : nil)", "b some"),
+            ("(1 << 3 | a)", "a -"),
+            ("(a ?? 1 > 2)", "<Bool>"),
+            ("(a as? Int ?? 0)", "<Int?> !"),
         ] {
             assert_eq!(of(Language::Swift, text), wanted, "{text}");
         }
         // Nothing is read again for each bracket of a long text.
         for one in [
-            "(", ")", "{", "}", "a.", "a(", ")>", "<a", "[a", "a, ", "|a| ", "a: a, ",
+            "(",
+            ")",
+            "{",
+            "}",
+            "a.",
+            "a(",
+            ")>",
+            "<a",
+            "[a",
+            "a, ",
+            "|a| ",
+            "a: a, ",
+            "a + ",
+            "!",
+            "a + (",
+            "(a, ",
+            "a ? b : ",
+            "a ?? ",
+            "if (a) ",
+            "if a { ",
+            "let a = if a { a } else { a }; ",
+            "val a = when { a -> ",
+            "let a = match a { a => ",
+            "{ a } else ",
+            "as a ",
         ] {
             let text = one.repeat(30_000);
             for target in [Language::Rust, Language::Swift, Language::Kotlin] {
@@ -1558,6 +2348,8 @@ mod tests {
         // A text with many brackets around a value has no end of the stack.
         let deep = |count| "(".repeat(count) + "a" + &")".repeat(count);
         assert!(before(Language::Rust, &deep(5000)).is_none());
+        let deep_sum = "(a + ".repeat(5000) + "a" + &")".repeat(5000);
+        assert!(before(Language::Rust, &deep_sum).is_none());
         // Each bracket is read one time.
         assert!(before(Language::Rust, &deep(30)).is_some());
     }
@@ -1567,7 +2359,24 @@ mod tests {
         for (text, wanted) in [
             ("val a: List<Int> = b\n", "<List<Int>>"),
             ("val a = b.c()\n", "b.c(0)"),
-            ("val a = b + c\n", "unknown"),
+            ("val a = b + c\n", "b +0 (c)"),
+            ("val a = b\n+ c\n", "b"),
+            ("val a = b == c || d\n", "<Boolean>"),
+            ("val a = b == null && c in 1..3\n", "<Boolean>"),
+            ("val a = b is List<C> && d\n", "<Boolean>"),
+            ("val a = b as C to d\n", "unknown"),
+            ("val a = b ?: c as D\n", "b"),
+            ("val a = b ?: 1 shl 2\n", "b"),
+            ("val a = b as List<out C>\n", "<List<out C>>"),
+            ("val a = if (b) c else d\n", "c | d"),
+            ("val a = if (b) c else null\n", "c | null"),
+            ("val a = if (b) c\n", "unknown"),
+            ("val a = if (b) { c } else { return }\n", "c"),
+            ("val a = if (b) { c } else { d }.e\n", "unknown"),
+            (
+                "val a = when (b) {\n  1 -> c\n  2, 3 -> { d }\n  else -> error(b)\n}\n",
+                "c | d",
+            ),
             ("val a = b ?: return\n", "b"),
             ("val a = b\nrun { val a = c }\n", "b"),
             ("run { val a = c }\n", "none"),
@@ -1582,6 +2391,9 @@ mod tests {
             ("for (a in 0..9 step 2) {", "<Int>"),
             ("class C(a: B) { init { ", "<B>"),
             ("class C(a: B) { fun f() { ", "none"),
+            ("class C(a: B) { fun f() = ", "none"),
+            ("class C(a: B) { fun f() = 1\nval b = ", "<B>"),
+            ("class C(a: B) { init { fun f() { ", "<B>"),
             ("class C(val a: B) { fun f() { ", "<B>"),
             ("fun f(a: B) = if (c)\n  1\nelse\n  ", "<B>"),
             ("when (val a = b) { }\n", "none"),
@@ -1615,6 +2427,98 @@ mod tests {
             ("if let Err(a) = b.c() {", "b.c(0) err"),
             ("match b.c() { Ok(a) => ", "b.c(0) !"),
             ("match b { X(a) => ", "unknown"),
+            ("match (b, c) { (_, Some(a)) => ", "c !"),
+            ("let (.., a) = (b, c);", "unknown"),
+            ("let a = c;\nif let Some(X { a }) = b { ", "unknown"),
+            ("let a = c;\nif let Some(X { a }) = b { }\n", "c"),
+            (
+                "let a = c;\nmatch b {\n  X {\n    a,\n    d,\n  } => {\n    ",
+                "unknown",
+            ),
+            ("let a = c;\nmatch b { X { a } if a == \" => ", "unknown"),
+            ("let a = c;\nmatch b { 0 => X { a }, _ => ", "c"),
+            ("let a = c;\nstruct X { a: u8 }\nlet b = ", "c"),
+            ("let a = c;\nmatch b.d(X { a }) {\n  Ok(e) => ", "c"),
+            ("let a = c;\nif b == Ok(X { a }) {\n  let e = ", "c"),
+            ("let a = c;\nOk(X { a }).d = ", "c"),
+            (
+                "let a = c;\nmatch b { (X { a }, Y { d, .. }) => ",
+                "unknown",
+            ),
+            ("let a = c;\nlet (X { a }, d) = b;\n", "unknown"),
+            ("let a = c;\nlet X { a } = b else { return };\n", "unknown"),
+            (
+                "let a = c;\nif let X { a } = b.get(Y { d: 1 }) { ",
+                "unknown",
+            ),
+            ("let a = c;\nif let X { a } = b.get(Y { d: 1 }) { }\n", "c"),
+            (
+                "let a = c;\nif let Some((a, d)) = (Y { d: 1 }) { ",
+                "Y ! .0",
+            ),
+            ("let a = c;\nif let Some(a) = b.get(Y { d: 1 }) { }\n", "c"),
+            (
+                "let a = c;\nfor a in b.map(|d| match d { e => f }) { }\n",
+                "c",
+            ),
+            (
+                "let a = c;\nwhile let Some(X { a }) = { b.d() } { ",
+                "unknown",
+            ),
+            (
+                "let a = c;\nif b == MAX {\n  d(a)\n}\nif e {\n  match f { g => ",
+                "c",
+            ),
+            (
+                "let a = c;\nif let X { a } = b && let Y { d } = e { ",
+                "unknown",
+            ),
+            (
+                "let a = c;\nif let X { a } = match b { d => { e } } { ",
+                "unknown",
+            ),
+            (
+                "let a = c;\nmatch b {\r\n\tX {\r\n\t\ta,\r\n\t} => ",
+                "unknown",
+            ),
+            ("let a = c;\nif let (X { a }, Y { d }) = b { ", "unknown"),
+            ("let a = c;\nif let (X { a }, Y { d }) = b { }\n", "c"),
+            (
+                "let a = c;\nmatch b { X { a, d: \", e: -1..=5, f: 'g' } => ",
+                "unknown",
+            ),
+            ("let a = c;\nmatch b { (X { a }, 1..=5) => ", "unknown"),
+            ("let a = c;\nmatch b { X { a } if { a > 1 } => ", "unknown"),
+            ("let a = c;\nif b(1, X { a }) && D {\n  let e = ", "c"),
+            (
+                "let a = c;\nmatch b { (\n  X { a },\n  d,\n) => ",
+                "unknown",
+            ),
+            ("let a = c;\nstruct X { a: u8 }\nif b == ", "c"),
+            ("let a = c;\nmatch b { (X { a }, 1) => ", "unknown"),
+            ("let a = b as u8 as char;", "<char>"),
+            (
+                "let a = c;\nmatch b { Some(X { a }) if a > 1 => ",
+                "unknown",
+            ),
+            ("let a = c;\nmatch b { Some(X { a }) => 1, None => ", "c"),
+            ("let a = if b { let é = c; é } else { d };", "é | d"),
+            ("let a = if b { c } else { d }\n    as f64;", "unknown"),
+            ("let a = b as u32 >> 2;", "<u32> -"),
+            ("let a = b == 'c';", "<bool>"),
+            ("let (i, a) = (b, c.d());", "c.d(0)"),
+            ("let a = 2 * b.c;", "b.c -"),
+            ("let a = if b { c } else { 0 };", "c"),
+            (
+                "let a = if b { c; d } else if let Some(e) = f { e } else { panic!() };",
+                "d | e",
+            ),
+            (
+                "let a = match b { Some(c) if c > 1 => c, None => { return; } };",
+                "c",
+            ),
+            ("let a = match b { 1 => 2, _ => 3 };", "<_>"),
+            ("let a = if b { c; } else { d; };", "unknown"),
             ("let a = c;\nmatch b { Some(a) => a, None => ", "c"),
             ("for a in &b {", "b in"),
             ("for (_, a) in &b {", "b in .1"),
@@ -1653,6 +2557,14 @@ mod tests {
             ("var b = 0, a = 1.5; ", "unknown"),
             ("for b in c { for a in b {", "b in"),
             ("let a = try? b.c()\n", "b.c(0) some"),
+            (
+                "let a = switch b {\ncase 1, 2: c\ndefault:\n  d\n}\n",
+                "c | d",
+            ),
+            ("let a = b\n-c\n", "b"),
+            ("let a = b > 1\n    ? c\n    : d\n", "c =0 (d)"),
+            ("let a = b ?? 0 > 2 ? c : d\n", "c =0 (d)"),
+            ("let a = b ?? c ?? d == e\n", "<Bool>"),
             ("f(a: b)", "none"),
         ] {
             assert_eq!(local(Language::Swift, text, "a"), wanted, "{text}");

@@ -267,6 +267,27 @@ impl Packages {
             own.optional = true;
         }
         for step in written.steps {
+            if let Some(place) = step.strip_prefix(['+', '-', '=']) {
+                let other = match written
+                    .with
+                    .get(place.parse::<usize>().unwrap_or(usize::MAX))
+                {
+                    Some(other) => {
+                        let value = Written {
+                            name: &other.name,
+                            arguments: &other.arguments,
+                            steps: &other.steps,
+                            ..written
+                        };
+                        let of = self.follow(root, target, &other.modules, value, other.access)?;
+                        Some(of.0)
+                    }
+                    None => None,
+                };
+                own = joined(target, &step[..1], own, other)?;
+                access = Access::Value;
+                continue;
+            }
             own = self.step(root, target, own, written.imports, access, step)?;
             access = Access::Value;
         }
@@ -323,7 +344,7 @@ impl Packages {
             name: &own.name,
             arguments: &own.arguments,
             imports,
-            steps: &[],
+            ..Default::default()
         };
         let mut members = Vec::new();
         let has = |module: &&String| {
@@ -655,6 +676,67 @@ impl Packages {
     }
 }
 
+/// The type of `a + b`, or of a value that is `a` or `b`.
+fn joined(target: Target, operator: &str, own: Typed, other: Option<Typed>) -> Option<Typed> {
+    let text = |one: &Typed| match target {
+        Target::Rust => one.name == "String",
+        _ => matches!(&*one.name, "String" | "Swift.String"),
+    };
+    if operator == "+" && target == Target::Kotlin && text(&own) && !own.optional {
+        return Some(own);
+    }
+    if operator == "+" && target == Target::Rust && text(&own) {
+        let added = other.is_some_and(|other| text(&other) || other.name == "str");
+        return added.then_some(own);
+    }
+    let number = |one: &Typed| {
+        let kinds: &[&str] = match target {
+            Target::Rust => &[
+                "i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64", "u128",
+                "usize", "f32", "f64",
+            ],
+            Target::Swift => &[
+                "Int", "Int8", "Int16", "Int32", "Int64", "UInt", "UInt8", "UInt16", "UInt32",
+                "UInt64", "Float", "Double", "CGFloat", "Decimal",
+            ],
+            // The type of a sum is the last one of the two here.
+            _ => &["Byte", "Short", "Int", "Long", "Float", "Double"],
+        };
+        let place = kinds.iter().position(|kind| *kind == one.name);
+        place.filter(|_| !one.optional && one.arguments.is_empty())
+    };
+    let same = other.as_ref().is_none_or(|other| {
+        let list = |one: &Typed| {
+            one.arguments
+                .iter()
+                .map(|one| short(one))
+                .collect::<Vec<_>>()
+        };
+        own.name == other.name
+            && own.modules.iter().any(|one| other.modules.contains(one))
+            && list(&own) == list(other)
+    });
+    if operator == "=" {
+        let optional = own.optional || other.is_some_and(|other| other.optional);
+        return same.then_some(Typed { optional, ..own });
+    }
+    let first = number(&own);
+    if target == Target::Kotlin {
+        let other = other?;
+        let (first, second) = (first?, number(&other)?);
+        let mut sum = if first >= second { own } else { other };
+        if first.max(second) < 2 {
+            sum.name = "Int".into();
+        }
+        return Some(sum);
+    }
+    let adds = target == Target::Swift
+        && operator == "+"
+        && !own.optional
+        && (text(&own) || own.name == "Array");
+    (same && (first.is_some() || adds)).then_some(own)
+}
+
 /// The functions that a call can mean: those of the nearest type, with the number of its arguments.
 fn overloads(
     target: Target,
@@ -680,18 +762,34 @@ fn overloads(
             let last = after.is_none_or(|after| after.iter().all(|one| one.contains(" = ")));
             return (last && known > at && (known == count || count == 0)).then_some(0);
         }
-        let list = parameters(head, &one.name);
         let count = step.count?;
-        let many =
-            |one: &&&str| one.starts_with("vararg ") || one.ends_with("...") && !one.contains('=');
-        let least = list.iter().filter(|one| !one.contains(" = ") && !many(one));
-        match list.len() {
-            all if all == count => Some(0),
-            all if least.count() <= count && (count < all || list.iter().any(|one| many(&one))) => {
-                Some(1)
+        let fits = |head: &str| {
+            let list = parameters(head, &one.name);
+            let many = |one: &&&str| {
+                one.starts_with("vararg ") || one.ends_with("...") && !one.contains('=')
+            };
+            let least = list.iter().filter(|one| !one.contains(" = ") && !many(one));
+            let more = |all| count < all || list.iter().any(|one| many(&one));
+            match list.len() {
+                all if all == count => Some(0),
+                all if least.count() <= count && more(all) => Some(1),
+                _ => None,
             }
-            _ => None,
-        }
+        };
+        // The other functions of a module with this name, which differ in their parameters alone: `mutableListOf`.
+        let ends = |head: &str| {
+            let (start, rest) = head.split_once(&*one.name)?;
+            Some((start.to_string(), rest.rsplit_once("): ")?.1.to_string()))
+        };
+        fits(head).or_else(|| {
+            let mut others = one
+                .more
+                .iter()
+                .filter(|other| fits(other).is_some())
+                .peekable();
+            others.peek()?;
+            others.all(|other| ends(other) == ends(head)).then_some(1)
+        })
     };
     let place = |one: &NativeName| match (&one.receiver, &one.class) {
         (Some(receiver), _) => receiver.clone(),
@@ -728,4 +826,50 @@ fn overloads(
         .into_iter()
         .filter(|(_, rank, _)| Some(*rank) == best);
     best.map(|(.., one)| one).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_sum_and_two_branches_have_one_type() {
+        let of = |target, first: &str, operator: &str, second: &str| {
+            let read = |text: &str| Typed::read(target, text, &[]);
+            let other = (!second.is_empty()).then(|| read(second).unwrap());
+            let found = joined(target, operator, read(first).unwrap(), other)?;
+            Some(found.name + if found.optional { "?" } else { "" })
+        };
+        for (target, first, operator, second, wanted) in [
+            (Target::Kotlin, "Int", "+", "Int", "Int"),
+            (Target::Kotlin, "Int", "-", "Double", "Double"),
+            (Target::Kotlin, "Float", "-", "Long", "Float"),
+            (Target::Kotlin, "Byte", "+", "Short", "Int"),
+            (Target::Kotlin, "String", "+", "File", "String"),
+            (Target::Kotlin, "String", "-", "String", ""),
+            (Target::Kotlin, "Int?", "+", "Int", ""),
+            (Target::Kotlin, "List<Int>", "+", "Int", ""),
+            (Target::Kotlin, "List<Int>", "=", "List<kotlin.Int>", "List"),
+            (Target::Kotlin, "List<Int>", "=", "List<Long>", ""),
+            (Target::Kotlin, "String", "=", "String?", "String?"),
+            (Target::Rust, "usize", "-", "", "usize"),
+            (Target::Rust, "f64", "-", "f32", ""),
+            (
+                Target::Rust,
+                "std::time::Duration",
+                "+",
+                "std::time::Duration",
+                "",
+            ),
+            (Target::Rust, "std::string::String", "+", "&str", "String"),
+            (Target::Rust, "std::string::String", "-", "&str", ""),
+            (Target::Swift, "Double", "-", "", "Double"),
+            (Target::Swift, "[Int]", "+", "[Int]", "Array"),
+            (Target::Swift, "[Int]", "-", "[Int]", ""),
+            (Target::Swift, "String", "+", "String", "String"),
+        ] {
+            let found = of(target, first, operator, second).unwrap_or_default();
+            assert_eq!(found, wanted, "{first} {operator} {second}");
+        }
+    }
 }

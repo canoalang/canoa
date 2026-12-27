@@ -169,17 +169,21 @@ exports.run = async () => {
   const manifest = path.join(folder.uri.fsPath, 'Cargo.toml');
   const manifestBefore = fs.existsSync(manifest) ? fs.readFileSync(manifest, 'utf8') : undefined;
   fs.writeFileSync(manifest, '[package]\nname = "app"\n\n[dependencies]\nmy-shapes = { path = "shapes" }\n');
-  const nativeEdit = new vscode.WorkspaceEdit();
-  nativeEdit.replace(uri, new vscode.Range(document.positionAt(0), document.positionAt(document.getText().length)),
-    'import {  } from "rust:my_shapes::"\n');
-  assert.ok(await vscode.workspace.applyEdit(nativeEdit));
-  const editor = await vscode.window.showTextDocument(document);
   const cursor = new vscode.Position(0, 'import {  } from "rust:my_shapes::'.length);
-  editor.selection = new vscode.Selection(cursor, cursor);
-  await vscode.commands.executeCommand('type', { text: 'r' });
   await until('the module of the crate', async () => {
-    await vscode.commands.executeCommand('acceptSelectedSuggestion');
-    return document.getText() === 'import {  } from "rust:my_shapes::round"\n';
+    // Another part of a window that starts can take the focus, and the list opens only in a text with the focus.
+    const editor = await vscode.window.showTextDocument(document);
+    const nativeEdit = new vscode.WorkspaceEdit();
+    nativeEdit.replace(uri, new vscode.Range(document.positionAt(0), document.positionAt(document.getText().length)),
+      'import {  } from "rust:my_shapes::"\n');
+    assert.ok(await vscode.workspace.applyEdit(nativeEdit));
+    editor.selection = new vscode.Selection(cursor, cursor);
+    await vscode.commands.executeCommand('type', { text: 'r' });
+    for (let tries = 0; tries < 10; tries++) {
+      await vscode.commands.executeCommand('acceptSelectedSuggestion');
+      if (document.getText() === 'import {  } from "rust:my_shapes::round"\n') return true;
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
   });
   if (manifestBefore === undefined) fs.rmSync(manifest);
   else fs.writeFileSync(manifest, manifestBefore);

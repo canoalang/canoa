@@ -148,8 +148,9 @@ the Swift toolchain. A package that you did not install yet has no suggestions; 
 them. For the names and the members of `std` in Rust, `rustup component add rust-src` gives the best list.
 
 In Rust, Swift and Kotlin text, members appear for a parameter, a type, a local variable, the variable of a loop, the
-parameter of a lambda, and the result of a call: `file.readText().lines().map { it.`. The type comes from the
-declarations of the packages. When they do not tell it, as for `a + b`, for `Math.abs(x)` or for an item of what
+parameter of a lambda, and the result of a call: `file.readText().lines().map { it.`. A sum such as `a.length + 1`,
+an `if`, a `match` and a `when` have them too, when all their parts have one type. The type comes from the
+declarations of the packages. When they do not tell it, as for `Math.abs(x)` or for an item of what
 `map { }` gives, nothing appears; write the type of the variable, `val sizes: List<Int> = …`, to get the members. In Kotlin
 the members include the extension functions that every file has, such as `file.readText()` and `list.map { }`, and
 those that the file imports.

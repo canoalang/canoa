@@ -489,7 +489,13 @@ fn functions(scan: &Scan, at: usize, end: usize) -> Vec<(NativeName, bool)> {
             {
                 stop = scan.skip(stop);
             }
-            let open = (at..stop).find(|at| scan.is(*at, b'('));
+            // `fn then<F: FnOnce() -> T>(self, f: F)`.
+            let mut depth = 0;
+            let open = (at..stop).find(|at| {
+                depth += i32::from(scan.is(*at, b'<'));
+                depth -= i32::from(scan.is(*at, b'>') && !scan.is(*at - 1, b'-'));
+                depth == 0 && scan.is(*at, b'(')
+            });
             let own = open.is_some_and(|open| {
                 let mut words = (open + 1..scan.close(open))
                     .take_while(|at| !scan.is(*at, b':') && !scan.is(*at, b','));

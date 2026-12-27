@@ -425,3 +425,24 @@ fn a_comment_of_java_is_markdown() {
         assert_eq!(super::javadoc(text), expected, "{text}");
     }
 }
+
+#[test]
+fn a_function_type_in_the_type_parameters_hides_no_self() {
+    let folder = Folder::new(&[
+        ("Cargo.toml", "[package]\nname = \"app\"\n"),
+        (
+            "src/lib.rs",
+            "pub struct Flag;\nimpl Flag {\n    pub fn then<T, F: FnOnce() -> T>(self, f: F) -> T { f() }\n    pub fn make<F: Fn(u8)>(f: F) -> Self { Flag }\n}\n",
+        ),
+    ]);
+    let members = |access| {
+        let written = Written {
+            name: "Flag",
+            ..Default::default()
+        };
+        let modules = ["crate".to_string()];
+        labels(Packages::default().members(&folder.0, Target::Rust, &modules, written, access))
+    };
+    assert_eq!(members(Access::Value), ["then"]);
+    assert_eq!(members(Access::Type), ["make"]);
+}

@@ -5,6 +5,7 @@ use super::*;
 use canoa_base::Target as Language;
 use canoa_check::{Binding, ImportNames, TypeExpr};
 use chain::{Chain, Local, Scope, Start};
+use std::cell::{Cell, RefCell};
 
 /// A call at a foreign place.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -95,7 +96,19 @@ pub enum ForeignNames {
         imports: Vec<(String, String, String)>,
         /// What stands after the type or the value, `a.b().c`, as `canoa_host::Written` has it.
         steps: Vec<String>,
+        /// The other values that the steps name.
+        with: Vec<ForeignValue>,
     },
+}
+
+/// A value that a step of another one takes, as `canoa_host::Operand` has it.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct ForeignValue {
+    pub modules: Vec<String>,
+    pub name: String,
+    pub value: bool,
+    pub arguments: Vec<String>,
+    pub steps: Vec<String>,
 }
 
 /// A written name of another language: the word, and where to find `name` (section 3.18).
@@ -762,7 +775,7 @@ pub(super) fn raw_place(ctx: &Ctx, at: u32) -> Option<(ForeignPlace, Vec<Named>)
     if target == Language::Ts {
         return None;
     }
-    let member = |of: Native| {
+    let member = |of: Native, with: Vec<ForeignValue>| {
         let (modules, name) = of.ty;
         let own = imports.iter().filter(|_| target == Language::Kotlin);
         let own = own
@@ -774,6 +787,7 @@ pub(super) fn raw_place(ctx: &Ctx, at: u32) -> Option<(ForeignPlace, Vec<Named>)
             arguments: of.arguments,
             imports: own.collect(),
             steps: of.steps,
+            with,
         };
         Some((place(names), Vec::new()))
     };
@@ -785,22 +799,25 @@ pub(super) fn raw_place(ctx: &Ctx, at: u32) -> Option<(ForeignPlace, Vec<Named>)
         target,
         params: params.collect(),
         imports: &imports,
+        with: RefCell::default(),
+        left: Cell::new(VALUES),
     };
     let ahead = text.strip_suffix("::").or_else(|| text.strip_suffix('.'));
     let ahead = ahead.filter(|_| !text.ends_with(".."));
     if let Some(chain) = ahead.and_then(|text| chain::before(target, text)) {
         // A path alone is a type or a module.
         if let Ok(of) = values.of(&chain, text, 0) {
-            return member(of?);
+            return member(of?, values.with.take());
         }
     }
     let (path, _) = raw_path(before)?;
-    member(Native {
+    let of = Native {
         ty: native_name(&imports, target, path)?,
         arguments: Vec::new(),
         value: false,
         steps: Vec::new(),
-    })
+    };
+    member(of, Vec::new())
 }
 
 /// The start of a value in the packages of a language, and the steps after it.
@@ -814,12 +831,19 @@ struct Native {
 /// The path names no value: it is that of a type or of a module.
 struct OfType;
 
+/// The most values that one question reads, each word of a path and each step counts.
+const VALUES: u32 = 150;
+
 /// What the names of a raw text stand for.
 struct Values<'a> {
     ctx: &'a Ctx<'a>,
     target: Language,
     params: Vec<(&'a str, canoa_check::TypeExprId)>,
     imports: &'a [(&'a str, &'a str, &'a str)],
+    /// The other values that the steps name.
+    with: RefCell<Vec<ForeignValue>>,
+    /// The values that this question can still read.
+    left: Cell<u32>,
 }
 
 impl Values<'_> {
@@ -859,17 +883,51 @@ impl Values<'_> {
         format!("{}{list}{}", &step[..open], &step[close..])
     }
 
+    /// The step `operator` with another value.
+    fn join(&self, operator: &str, chain: &Chain, text: &str, depth: u32) -> Option<String> {
+        let of = self.of(chain, text, depth + 1).ok()??;
+        let mut with = self.with.borrow_mut();
+        with.push(ForeignValue {
+            modules: of.ty.0,
+            name: of.ty.1,
+            value: of.value,
+            arguments: of.arguments,
+            steps: of.steps,
+        });
+        Some(format!("{operator}{}", with.len() - 1))
+    }
+
     /// `text`: the code before the value.
     fn of(&self, chain: &Chain, text: &str, depth: u32) -> Result<Option<Native>, OfType> {
         // `let x = x.trim()` many times.
         const DEEPEST: u32 = 12;
-        if depth > DEEPEST {
+        let words = match &chain.start {
+            Start::Path(path, _) => path.len(),
+            Start::Type(_) => 1,
+        };
+        let cost = (words + chain.steps.len()) as u32;
+        let left = self.left.get().checked_sub(cost);
+        let Some(left) = left.filter(|_| depth <= DEEPEST) else {
             return Ok(None);
-        }
+        };
+        self.left.set(left);
         let scope = Scope::new(self.target, text);
         // The local of `list[range]` tells what the index is.
         let mut chain = chain.clone();
+        let with = std::mem::take(&mut chain.with);
         for step in &mut chain.steps {
+            // The place of the other value, from its place in this chain to that in the question.
+            if let Some(place) = step
+                .strip_prefix(['+', '-', '='])
+                .filter(|at| !at.is_empty())
+            {
+                let other = place.parse().ok().and_then(|at: usize| with.get(at));
+                let joined = other.and_then(|other| self.join(&step[..1], other, text, depth));
+                let Some(joined) = joined else {
+                    return Ok(None);
+                };
+                *step = joined;
+            }
             let inside = step
                 .strip_prefix('[')
                 .and_then(|step| step.strip_suffix(']'));
@@ -904,6 +962,24 @@ impl Values<'_> {
                 let Ok(Some(mut of)) = self.of(&of, before, depth + 1) else {
                     return Ok(None);
                 };
+                of.steps.extend(step);
+                of.steps.extend(after(1));
+                return Ok(Some(of));
+            }
+            Some(Local::Branches(all, optional, step)) => {
+                let Some(((of, before), others)) = all.split_first() else {
+                    return Ok(None);
+                };
+                let Ok(Some(mut of)) = self.of(of, before, depth + 1) else {
+                    return Ok(None);
+                };
+                for (other, before) in others {
+                    let Some(joined) = self.join("=", other, before, depth) else {
+                        return Ok(None);
+                    };
+                    of.steps.push(joined);
+                }
+                of.steps.extend(optional.then(|| "some".to_string()));
                 of.steps.extend(step);
                 of.steps.extend(after(1));
                 return Ok(Some(of));
@@ -1818,6 +1894,7 @@ export fn main() {
                 arguments: arguments.iter().map(|name| name.to_string()).collect(),
                 imports: kotlin.then(|| import.into()).into_iter().collect(),
                 steps: Vec::new(),
+                with: Vec::new(),
             }
         };
         let function = |body: &str| {
@@ -1990,7 +2067,7 @@ export fn main() {
         }
         for source in [
             // The sum of two values, a string and a comment.
-            function("rust`let a = list.len() + 1; a.|`"),
+            function("rust`let a = sum!(list); a.|`"),
             function("rust`let a = \"st|`"),
             function("rust`// st|`"),
             function("rust`1.|`"),
