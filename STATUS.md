@@ -12,7 +12,7 @@ the path of a release build of `canoa`.
 
 | Item | Command | Result |
 | --- | --- | --- |
-| Unit and property tests | `cargo test --workspace --no-fail-fast` | 1,406 passed, 23 ignored. Two of them check for `target` as an ordinary folder and ran again with one. One test of `canoa_host` had no free file watch on this computer (below) |
+| Unit and property tests | `cargo test --workspace --no-fail-fast` | 1,410 passed, 23 ignored. Two of them check for `target` as an ordinary folder and ran again with one. One test of `canoa_host` had no free file watch on this computer (below) |
 | Lints and format | `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --check` | clean |
 | Check cases | `canoa_conformance --case check` | 727 passed |
 | Run cases on four targets | `canoa_conformance --case conformance/run --mode <mode>`, for `normal`, `ownership-off`, `facts-conservative`, `probe` and `probe-off` | 847 passed in each mode (the two probe modes run on TypeScript and Kotlin only), 0 failed, 3 skipped on Swift (two with names that Swift cannot hold, MOD5, and one that reads the state after a trap, ERR3) |
@@ -27,7 +27,7 @@ the path of a release build of `canoa`.
 
 **The file watches.** Another program held all file watches of the computer during the last run. So one test of `canoa_host`
 and the scripts `test_watch.py`, `test_packages.py` and `test_typescript_cli.py` could not finish here on the last commit. They
-passed in the CI of `f702225`, the commit of `main` under these changes, which do not touch the watch code.
+passed in the CI of `f702225`. The changes after it do not touch the watch code.
 
 **What is not done, and who can do it.** The numbers are the task cards of
 [TASKS.md](docs/implementation/TASKS.md); 59 of 66 are closed.
