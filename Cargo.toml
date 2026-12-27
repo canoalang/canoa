@@ -27,6 +27,11 @@ ctrlc = "3.5.4"
 chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"] }
 # The class files of a JDK and of Gradle dependencies are packed (editors and LSP, section 3.18).
 miniz_oxide = "0.9.1"
+# The registry of npm (TOOL14): HTTP, TLS, hashes and the archives. `ring` builds without cmake on every platform.
+ureq = { version = "3.5.2", default-features = false, features = ["gzip", "rustls-no-provider", "rustls-webpki-roots"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+ring = "0.17"
+flate2 = "1"
 canoa_base = { path = "crates/canoa_base" }
 canoa_syntax = { path = "crates/canoa_syntax" }
 canoa_fmt = { path = "crates/canoa_fmt" }
@@ -41,6 +46,7 @@ canoa_project = { path = "crates/canoa_project" }
 canoa_host = { path = "crates/canoa_host" }
 canoa_ide = { path = "crates/canoa_ide" }
 canoa_lsp = { path = "crates/canoa_lsp" }
+canoa_npm = { path = "crates/canoa_npm" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

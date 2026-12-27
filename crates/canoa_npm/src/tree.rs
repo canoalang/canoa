@@ -1,0 +1,511 @@
+//! The tree of `node_modules`: which version of each package stands in which folder.
+//!
+//! A program finds a package in the nearest `node_modules` above it. So a package goes into the highest folder where
+//! it hides no other version from the packages below. A folder is a text such as `node_modules/a/node_modules/@s/b`,
+//! and the empty text is the project.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+
+use crate::is_package_name;
+use crate::lock::{Format, Lock};
+use crate::package::{
+    Edge, Kind, Manifest, Metadata, Package, Platform, Spec, Wanted, split_version,
+};
+
+/// A package that a person asks for: `words`, `words@^1.2`, `@acme/ui@next` or `short@npm:long-name@1`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Request {
+    pub name: String,
+    spec: String,
+}
+
+impl Request {
+    pub fn parse(text: &str) -> Result<Self, String> {
+        let (name, spec) = split_version(text);
+        if !is_package_name(name) {
+            return Err(format!(
+                "`{}` is no package of a registry.",
+                text.escape_debug()
+            ));
+        }
+        Spec::parse(name, spec)?;
+        Ok(Self {
+            name: name.into(),
+            spec: spec.into(),
+        })
+    }
+}
+
+/// Gives the documents of packages, in the order of the names. `None`: the registry does not have the package.
+pub type Registry<'a> = dyn FnMut(&[String]) -> Result<Vec<Option<Metadata>>, String> + 'a;
+
+/// A wrong pair of packages can need each other in new folders without end.
+const DEEPEST: usize = 40;
+
+pub struct Tree {
+    pub packages: BTreeMap<String, Package>,
+    /// What the user should know, such as a peer dependency with a wrong version.
+    pub warnings: Vec<String>,
+    lock: Lock,
+    /// The dependencies of the project.
+    root: Vec<Edge>,
+    documents: HashMap<String, Option<Metadata>>,
+    /// The optional packages that the registry could not give.
+    failed: BTreeSet<(String, String)>,
+    /// Another tool chose the versions by rules that this program does not know, so every version of the lockfile is
+    /// right.
+    trusts: bool,
+}
+
+impl Tree {
+    /// Starts with the packages of a lockfile, so that a version changes only when it has to.
+    pub fn new(lock: Lock) -> Self {
+        Self {
+            packages: lock.packages.clone(),
+            warnings: Vec::new(),
+            root: Vec::new(),
+            documents: HashMap::new(),
+            failed: BTreeSet::new(),
+            trusts: false,
+            lock,
+        }
+    }
+
+    /// Takes the newest version that a request allows, puts it at the top, and gives the text for `package.json`.
+    pub fn request(
+        &mut self,
+        request: &Request,
+        registry: &mut Registry,
+    ) -> Result<String, String> {
+        let spec = Spec::parse(
+            &request.name,
+            if request.spec.is_empty() {
+                "latest"
+            } else {
+                &request.spec
+            },
+        )?;
+        self.load(vec![spec.package.clone()], registry)?;
+        let package = self.pick(&spec)?;
+        let version = match &spec.wanted {
+            Wanted::Range(_) => spec.text.clone(),
+            _ => format!("^{}", package.version()),
+        };
+        let text = if spec.package == request.name {
+            version
+        } else {
+            format!("npm:{}@{version}", spec.package)
+        };
+        // The lockfile can have this version already, with its own dependencies.
+        let key = self.lock.keys.get(&request.name);
+        if key.is_none_or(|key| self.lock.store[key].id() != package.id()) {
+            self.lock.keys.remove(&request.name);
+            self.put(folder("", &request.name), package);
+        }
+        Ok(text)
+    }
+
+    /// Adds what is missing and removes what nothing needs.
+    pub fn resolve(&mut self, manifest: &Manifest, registry: &mut Registry) -> Result<(), String> {
+        let file = self.lock.format.file_name();
+        let tables = self.lock.tables_of(manifest);
+        if let Some(rules) = manifest.rules().or(self.lock.rules) {
+            if tables != self.lock.tables {
+                return Err(format!(
+                    "`canoa install` does not know `{rules}`, so it can install what {file} says and change nothing. \
+                     Use the package manager of the project for this change."
+                ));
+            }
+            self.trusts = true;
+        }
+        self.root = manifest.edges.clone();
+        self.root
+            .retain(|edge| !edge.is_peer() || self.lock.adds_peers());
+        for edge in &mut self.root {
+            let is_same = |((_, name), spec): (&(&str, String), &String)| {
+                *name == edge.name && *spec == edge.spec
+            };
+            if self.lock.tables.iter().any(is_same) {
+                edge.key = self.lock.keys.get(&edge.name).cloned();
+            }
+        }
+        loop {
+            let mut open = self.open(false);
+            if open.is_empty() {
+                open = self.open(true);
+            }
+            if open.is_empty() {
+                break;
+            }
+            if let (true, Some((from, edge))) = (
+                self.trusts,
+                open.iter().find(|(_, edge)| edge.key.is_none()),
+            ) {
+                return Err(format!(
+                    "{file} has no `{}`, and {} needs it.",
+                    edge.name,
+                    called(from)
+                ));
+            }
+            let mut names = BTreeSet::new();
+            for (from, edge) in open.iter().filter(|(_, edge)| edge.key.is_none()) {
+                let spec = Spec::parse(&edge.name, &edge.spec)
+                    .map_err(|error| format!("{}: {error}", called(from)))?;
+                names.insert(spec.package);
+            }
+            self.load(names.into_iter().collect(), registry)?;
+            for (from, edge) in open {
+                self.add(&from, &edge)?;
+            }
+        }
+        let used = self.reach(|_| true);
+        self.packages.retain(|folder, _| used.contains(folder));
+        self.mark();
+        if self.has_changed(manifest) {
+            self.warn();
+        }
+        Ok(())
+    }
+
+    /// Whether the lockfile has to be written again.
+    pub fn has_changed(&self, manifest: &Manifest) -> bool {
+        let names: BTreeSet<String> = self
+            .packages
+            .iter()
+            .map(|(folder, package)| {
+                package
+                    .key
+                    .clone()
+                    .unwrap_or_else(|| format!("{folder} {}", package.id()))
+            })
+            .collect();
+        self.lock.tables_of(manifest) != self.lock.tables || names != self.lock.names()
+    }
+
+    /// Whether the project itself depends on a package.
+    pub fn is_direct(&self, name: &str) -> bool {
+        self.root.iter().any(|edge| edge.name == name)
+    }
+
+    /// The text of the lockfile. `name` is the folder of the project.
+    pub fn lock_text(&self, manifest: &Manifest, name: &str) -> String {
+        self.lock.text(self, manifest, name)
+    }
+
+    fn load(&mut self, mut names: Vec<String>, registry: &mut Registry) -> Result<(), String> {
+        names.retain(|name| !self.documents.contains_key(name));
+        if !names.is_empty() {
+            let documents = registry(&names)?;
+            self.documents.extend(names.into_iter().zip(documents));
+        }
+        Ok(())
+    }
+
+    fn pick(&self, spec: &Spec) -> Result<Package, String> {
+        match self.documents.get(&spec.package) {
+            Some(Some(document)) => {
+                let mut package = document.pick(spec)?;
+                if self.lock.format != Format::Npm {
+                    package.add_peers_of_meta();
+                }
+                Ok(package)
+            }
+            _ => Err(format!("The registry has no package `{}`.", spec.package)),
+        }
+    }
+
+    fn edges(&self, folder: &str) -> &[Edge] {
+        self.packages
+            .get(folder)
+            .map_or(&self.root, |package| &package.edges)
+    }
+
+    fn accepts(&self, edge: &Edge, found: &Package) -> bool {
+        self.trusts || edge.accepts(found)
+    }
+
+    /// The folder where the package in `from` finds the dependency.
+    fn lookup(&self, from: &str, edge: &Edge) -> Option<String> {
+        let mut at = from;
+        loop {
+            let found = folder(at, &edge.name);
+            if self.packages.contains_key(&found) {
+                return Some(found);
+            }
+            if at.is_empty() || edge.bundled {
+                return None;
+            }
+            at = parent_folder(at);
+        }
+    }
+
+    /// The dependencies of the package in a folder, and where it finds them.
+    pub(crate) fn links(&self, folder: &str) -> Vec<(&Edge, Option<String>)> {
+        self.edges(folder)
+            .iter()
+            .map(|edge| (edge, self.lookup(folder, edge)))
+            .collect()
+    }
+
+    /// The dependencies that find no right package, breadth-first from the project. A peer dependency waits until the
+    /// others have their place, because one of them can bring it.
+    fn open(&self, peers: bool) -> Vec<(String, Edge)> {
+        let mut open = Vec::new();
+        self.walk(
+            |_| true,
+            |from, edge, found| {
+                let locked = self
+                    .packages
+                    .get(from)
+                    .is_some_and(|package| package.locked);
+                let right = match found {
+                    // A wrong peer dependency is a warning.
+                    Some(found) => edge.is_peer() || self.accepts(edge, &self.packages[found]),
+                    // The archive has it inside, or the lockfile is right to leave it out.
+                    None => {
+                        edge.key.is_none()
+                            && (edge.bundled
+                                || edge.kind == Kind::OptionalPeer
+                                || (locked && edge.kind != Kind::Normal))
+                    }
+                };
+                let is_wanted = !edge.is_peer() || edge.key.is_some() || self.lock.adds_peers();
+                if !right
+                    && is_wanted
+                    && edge.is_peer() == peers
+                    && !self.failed.contains(&(from.into(), edge.name.clone()))
+                {
+                    open.push((from.to_string(), edge.clone()));
+                }
+            },
+        );
+        open
+    }
+
+    fn add(&mut self, from: &str, edge: &Edge) -> Result<(), String> {
+        // A package that an earlier dependency brought can be right for this one, or stand in the place of `from`.
+        if !from.is_empty() && !self.packages.contains_key(from) {
+            return Ok(());
+        }
+        if let Some(found) = self.lookup(from, edge)
+            && (edge.is_peer() || self.accepts(edge, &self.packages[&found]))
+        {
+            return Ok(());
+        }
+        let picked = match &edge.key {
+            Some(key) => Ok(self.lock.store[key].clone()),
+            None => Spec::parse(&edge.name, &edge.spec).and_then(|spec| self.pick(&spec)),
+        };
+        let package = match picked {
+            Ok(package) => package,
+            Err(_) if edge.kind == Kind::Optional => {
+                self.failed.insert((from.into(), edge.name.clone()));
+                return Ok(());
+            }
+            Err(error) if from.is_empty() => return Err(error),
+            Err(error) => return Err(format!("{error} {} needs it.", folder_name(from))),
+        };
+        // A package shares its peer dependency with the package that uses it.
+        let start = if edge.is_peer() {
+            parent_folder(from)
+        } else {
+            from
+        };
+        let place = folder(&self.place(start, &edge.name, &package), &edge.name);
+        if place.matches("node_modules/").count() > DEEPEST {
+            return Err(format!(
+                "The versions of `{}` need each other without end.",
+                edge.name
+            ));
+        }
+        self.put(place, package);
+        Ok(())
+    }
+
+    /// The highest folder from `start` upwards where the package hides nothing that a package below needs, and where
+    /// it finds the peer dependencies that the lockfile gives to it.
+    fn place(&self, start: &str, name: &str, package: &Package) -> String {
+        let mut best = start;
+        let mut at = start;
+        while !at.is_empty() {
+            at = parent_folder(at);
+            let place = folder(at, name);
+            let finds_peers = |edge: &Edge| {
+                let found = self.lookup(&place, edge);
+                found.is_none_or(|found| edge.key.is_none() || edge.accepts(&self.packages[&found]))
+            };
+            if self.packages.contains_key(&place)
+                || self.hides(at, name, package)
+                || !package
+                    .edges
+                    .iter()
+                    .filter(|edge| edge.is_peer())
+                    .all(finds_peers)
+            {
+                break;
+            }
+            best = at;
+        }
+        best.into()
+    }
+
+    /// Whether a package looks for `name` from `at` or below, finds it above `at` today, and would find a wrong
+    /// version in `at`.
+    fn hides(&self, at: &str, name: &str, package: &Package) -> bool {
+        let is_below = |folder: &str| {
+            at.is_empty()
+                || folder == at
+                || folder
+                    .strip_prefix(at)
+                    .is_some_and(|rest| rest.starts_with('/'))
+        };
+        let edges = self
+            .packages
+            .iter()
+            .flat_map(|(from, package)| package.edges.iter().map(move |edge| (from, edge)));
+        edges
+            .filter(|(from, edge)| edge.name == name && is_below(from))
+            .filter(|(_, edge)| !edge.accepts(package))
+            .any(|(from, edge)| match self.lookup(from, edge) {
+                Some(found) => !is_below(parent_folder(&found)),
+                // The lockfile has the right one, and it has no place yet.
+                None => edge.key.is_some(),
+            })
+    }
+
+    /// Puts a package into a folder. What stood below another version goes away.
+    fn put(&mut self, place: String, package: Package) {
+        let below = format!("{place}/");
+        if self
+            .packages
+            .get(&place)
+            .is_none_or(|old| old.id() != package.id() || old.key != package.key)
+        {
+            self.packages
+                .retain(|folder, _| !folder.starts_with(&below));
+        }
+        self.packages.insert(place, package);
+    }
+
+    /// Goes through the dependencies that `follow` takes, each package one time.
+    fn walk(
+        &self,
+        follow: impl Fn(&Edge) -> bool,
+        mut see: impl FnMut(&str, &Edge, Option<&String>),
+    ) {
+        let mut seen = BTreeSet::from([String::new()]);
+        let mut queue = VecDeque::from([String::new()]);
+        while let Some(from) = queue.pop_front() {
+            for edge in self.edges(&from).iter().filter(|edge| follow(edge)) {
+                let found = self.lookup(&from, edge);
+                see(&from, edge, found.as_ref());
+                if let Some(found) = found
+                    && seen.insert(found.clone())
+                {
+                    queue.push_back(found);
+                }
+            }
+        }
+    }
+
+    /// The folders that the project reaches.
+    fn reach(&self, follow: impl Fn(&Edge) -> bool) -> BTreeSet<String> {
+        let mut reached = BTreeSet::new();
+        self.walk(follow, |_, _, found| reached.extend(found.cloned()));
+        reached
+    }
+
+    /// Says for each package whether only the development, an optional or a peer dependency needs it.
+    fn mark(&mut self) {
+        let without = |dev: bool, optional: bool, peer: bool| {
+            self.reach(|edge| {
+                !(dev && edge.kind == Kind::Dev
+                    || optional && edge.is_optional()
+                    || peer && edge.is_peer())
+            })
+        };
+        let (no_dev, no_optional) = (without(true, false, false), without(false, true, false));
+        let (neither, no_peer) = (without(true, true, false), without(false, false, true));
+        for (folder, package) in &mut self.packages {
+            package.dev = !no_dev.contains(folder);
+            package.optional = !no_optional.contains(folder);
+            package.dev_optional = !package.dev && !package.optional && !neither.contains(folder);
+            package.peer = !no_peer.contains(folder);
+        }
+    }
+
+    fn warn(&mut self) {
+        let mut warnings = BTreeSet::new();
+        self.walk(
+            |_| true,
+            |from, edge, found| {
+                if let Some(found) = found.map(|found| &self.packages[found])
+                    && edge.is_peer()
+                    && !edge.fits(found)
+                {
+                    let (name, spec, version) = (&edge.name, &edge.spec, found.version());
+                    warnings.insert(format!(
+                        "{} wants `{name}` {spec}, and the version here is {version}.",
+                        called(from)
+                    ));
+                }
+            },
+        );
+        self.warnings.extend(warnings);
+    }
+
+    /// The folders that a computer needs. An optional package for another platform is left out, with everything that
+    /// only it needs. A package that is not optional and does not fit is an error.
+    pub fn folders_for(&self, platform: &Platform) -> Result<BTreeSet<String>, String> {
+        let mut wanted = BTreeSet::new();
+        let mut queue = VecDeque::from([String::new()]);
+        while let Some(from) = queue.pop_front() {
+            for found in self.links(&from).into_iter().filter_map(|(_, found)| found) {
+                let package = &self.packages[&found];
+                if !package.runs_on(platform) {
+                    if package.optional {
+                        continue;
+                    }
+                    let (os, cpu) = (platform.os, platform.cpu);
+                    return Err(format!(
+                        "{} {} does not run on {os} {cpu}.",
+                        package.name,
+                        package.version()
+                    ));
+                }
+                if wanted.insert(found.clone()) {
+                    queue.push_back(found);
+                }
+            }
+        }
+        Ok(wanted)
+    }
+}
+
+fn folder(parent: &str, name: &str) -> String {
+    let slash = if parent.is_empty() { "" } else { "/" };
+    format!("{parent}{slash}node_modules/{name}")
+}
+
+/// The folder whose `node_modules` holds this one. The empty text is the project.
+pub fn parent_folder(folder: &str) -> &str {
+    folder
+        .rfind("/node_modules/")
+        .map_or("", |at| &folder[..at])
+}
+
+/// The name of the package in a folder.
+pub fn folder_name(folder: &str) -> &str {
+    let start = folder
+        .rfind("node_modules/")
+        .map_or(0, |at| at + "node_modules/".len());
+    &folder[start..]
+}
+
+fn called(folder: &str) -> &str {
+    if folder.is_empty() {
+        "The project"
+    } else {
+        folder_name(folder)
+    }
+}

@@ -7,11 +7,16 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+canoa_npm.workspace = true
 canoa_project.workspace = true
 notify.workspace = true
 ctrlc.workspace = true
 chrono.workspace = true
 miniz_oxide.workspace = true
+ureq.workspace = true
+rustls.workspace = true
+ring.workspace = true
+flate2.workspace = true
 
 [dev-dependencies]
 expect-test.workspace = true
