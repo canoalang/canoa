@@ -1,0 +1,36 @@
+// The returned values of a lambda have one type to which each converts: an `int?` beside a `float` has none, as in the
+// branches of `? :` (types 5.3, step 8).
+fn call<T>(run: () => T): T { return run() }
+
+export fn results(xs: int[], n: int?, k: int, f: float, g: float?) {
+  _ = xs.map((x) => {
+    if (x > 1) { return n }
+    return f //~ branch-types
+  })
+  _ = () => {
+    if (k > 1) { return f }
+    return n //~ branch-types
+  }
+  _ = xs.map((x) => {
+    if (x > 1) { return n }
+    if (x > 2) { return k }
+    return 1.5 //~ branch-types
+  })
+  // The branches of the first value join alone, to an `int?`.
+  _ = call(() => {
+    if (k > 1) { return k > 2 ? k : null }
+    return g //~ branch-types
+  })
+  _ = k > 1 ? n : f //~ branch-types
+  // Each of these converts.
+  const a: float?[] = xs.map((x) => {
+    if (x > 1) { return k }
+    return g
+  })
+  const b: float[] = xs.map((x) => {
+    if (n != null) { return n }
+    return f
+  })
+  _ = a
+  _ = b
+}

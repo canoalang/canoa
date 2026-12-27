@@ -665,7 +665,7 @@ The **join** gives one type to several expressions that must have one type. The 
    - a lambda accepts `J` when `J` without its outer `?` is a function type with at least as many parameters as the lambda.
 
    When one context form does not accept `J`, the join fails.
-8. Check each context form against `J`. The result is `J`. Each standalone form converts to `J` (section 5.1).
+8. Check each context form against `J`. The result is `J`. Each standalone form converts to `J` (section 5.1). When the type of one does not fit `J`, the join fails: `int?` and `float` have the `joinTypes` `float?`, and no rule of section 5.1 makes a `float?` from an `int?`.
 
 When the join fails, the error is `branch-types` ("The branches give `int` and `string`"), except for an array literal, which is a tuple then (section 6.7). The trial of step 7 makes this choice before any diagnostic: `[1, "a"]` is the tuple `[int, string]` with no error, and `c ? "a" : null` is a `string?`.
 

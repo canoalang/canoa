@@ -153,7 +153,10 @@ impl BodyCheck<'_, '_> {
                 joined = Some(ty);
                 continue;
             };
+            // An `int?` joins a `float` to `float?`, but it does not convert to it.
             joined = self.table.join(before, ty);
+            joined = joined
+                .filter(|&joined| self.table.fits(before, joined) && self.table.fits(ty, joined));
             if joined.is_none() {
                 self.error(
                     "branch-types",
