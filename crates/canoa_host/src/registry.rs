@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use canoa_npm::{
-    Installed, Metadata, Package, Platform, Rc, Tree, archive_files, encode, folder_name,
+    Installed, Metadata, Package, Platform, Rc, Registry, Tree, archive_files, encode, folder_name,
     parent_folder,
 };
 use ring::digest::{SHA1_FOR_LEGACY_USE_ONLY, SHA256, SHA384, SHA512, digest};
@@ -101,27 +101,6 @@ impl Client {
             agent: config.into(),
             settings,
             newest,
-        })
-    }
-
-    /// The documents of packages, in the order of the names. `None`: the registry does not have the package.
-    pub fn documents(&self, names: &[String]) -> Result<Vec<Option<Metadata>>, String> {
-        parallel(names, |_, name| {
-            let registry = self.settings.registry(name);
-            let newest = self
-                .newest
-                .as_deref()
-                .filter(|_| !self.settings.is_exempt_from_age(name));
-            // Only the long document has the times.
-            let accept = match newest {
-                Some(_) => "application/json",
-                None => "application/vnd.npm.install-v1+json; q=1.0, application/json; q=0.8",
-            };
-            let address = format!("{registry}{}", name.replace('/', "%2f"));
-            let Some(bytes) = self.get(&address, &registry, accept)? else {
-                return Ok(None);
-            };
-            Metadata::read(name, &registry, &String::from_utf8_lossy(&bytes), newest).map(Some)
         })
     }
 
@@ -277,6 +256,41 @@ impl Client {
             place,
             installed,
             integrity,
+        })
+    }
+}
+
+impl Registry for &Client {
+    fn documents(&mut self, names: &[String]) -> Result<Vec<Option<Metadata>>, String> {
+        parallel(names, |_, name| {
+            let registry = self.settings.registry(name);
+            let newest = self
+                .newest
+                .as_deref()
+                .filter(|_| !self.settings.is_exempt_from_age(name));
+            // Only the long document has the times.
+            let accept = match newest {
+                Some(_) => "application/json",
+                None => "application/vnd.npm.install-v1+json; q=1.0, application/json; q=0.8",
+            };
+            let address = format!("{registry}{}", name.replace('/', "%2f"));
+            let Some(bytes) = self.get(&address, &registry, accept)? else {
+                return Ok(None);
+            };
+            Metadata::read(name, &registry, &String::from_utf8_lossy(&bytes), newest).map(Some)
+        })
+    }
+
+    fn versions(&mut self, packages: &[(String, String)]) -> Result<Vec<Option<String>>, String> {
+        parallel(packages, |_, (name, version)| {
+            let registry = self.settings.registry(name);
+            let address = format!("{registry}{}/{version}", name.replace('/', "%2f"));
+            // Not every registry has this address, and the packages are right without it.
+            let bytes = self
+                .get(&address, &registry, "application/json")
+                .ok()
+                .flatten();
+            Ok(bytes.map(|bytes| String::from_utf8_lossy(&bytes).into_owned()))
         })
     }
 }

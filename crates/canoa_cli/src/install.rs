@@ -3,7 +3,7 @@
 
 use super::*;
 use canoa_host::Client;
-use canoa_npm::{Format, Lock, Manifest, Request as Wanted, Tree, covers};
+use canoa_npm::{Format, Lock, Manifest, Metadata, Registry, Request as Wanted, Tree, covers};
 use canoa_project::{json_entry, set_json_entry};
 
 const PACKAGE: &str = "package.json";
@@ -29,9 +29,7 @@ pub(super) fn add(
     }
     let clock = Stopwatch::start();
     for request in &wanted {
-        let version = project
-            .tree
-            .request(request, &mut |names| project.client.documents(names))?;
+        let version = project.tree.request(request, &mut &project.client)?;
         let manifest = Manifest::read(&project.package)?;
         // A package stays in its table. A peer dependency is for the users of the project.
         let old = manifest
@@ -180,19 +178,17 @@ impl Project {
     fn finish(&mut self, clock: Stopwatch, report: &mut Report) -> Result<String, Failure> {
         let file = self.format.file_name();
         let manifest = Manifest::read(&self.package)?;
-        let stale = || {
-            format!("{file} is not up to date with {PACKAGE}, and `--frozen-lockfile` keeps it.")
+        let stale =
+            format!("{file} is not up to date with {PACKAGE}, and `--frozen-lockfile` keeps it.");
+        let (mut frozen, mut client) = (Frozen(&stale), &self.client);
+        let registry: &mut dyn Registry = if self.frozen {
+            &mut frozen
+        } else {
+            &mut client
         };
-        let (client, frozen) = (&self.client, self.frozen);
-        let has_changed = self.tree.resolve(&manifest, &mut |names| {
-            if frozen {
-                Err(stale())
-            } else {
-                client.documents(names)
-            }
-        })?;
-        if frozen && has_changed {
-            return Err(stale().into());
+        let has_changed = self.tree.resolve(&manifest, registry)?;
+        if self.frozen && has_changed {
+            return Err(stale.into());
         }
         report.timings.push(("resolve".into(), clock.elapsed()));
         let clock = Stopwatch::start();
@@ -238,6 +234,18 @@ impl Project {
             }
             _ => Ok(()),
         }
+    }
+}
+
+/// The registry of `--frozen-lockfile`: a question means that the lockfile is not complete.
+struct Frozen<'a>(&'a str);
+
+impl Registry for Frozen<'_> {
+    fn documents(&mut self, _: &[String]) -> Result<Vec<Option<Metadata>>, String> {
+        Err(self.0.into())
+    }
+    fn versions(&mut self, _: &[(String, String)]) -> Result<Vec<Option<String>>, String> {
+        Err(self.0.into())
     }
 }
 

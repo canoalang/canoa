@@ -176,6 +176,20 @@ impl Package {
         &self.version_text
     }
 
+    pub(crate) fn is_for_platforms(&self) -> bool {
+        self.fields.contains_key("os") || self.fields.contains_key("cpu")
+    }
+
+    /// Adds what only the document of the version has.
+    pub(crate) fn add_details(&mut self, text: &str) {
+        let details = object(text).unwrap_or_default();
+        for key in ["libc", "license"] {
+            if let Some(value) = details.get(key) {
+                self.fields.entry(key).or_insert_with(|| value.clone());
+            }
+        }
+    }
+
     /// `name@1.0.0`.
     pub(crate) fn id(&self) -> String {
         format!("{}@{}", self.name, self.version_text)
@@ -206,6 +220,10 @@ impl Package {
             }
         }
         self.edges.sort_by(|a, b| a.name.cmp(&b.name));
+    }
+
+    pub(crate) fn set_bundled(&mut self) {
+        self.fields.insert("inBundle".into(), true.into());
     }
 
     /// The archive of another package has it inside, so there is nothing to load.

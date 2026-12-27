@@ -165,16 +165,10 @@ fn tidy(entry: &mut Object, name: &str) {
     if let Some(value) = entry.remove("license") {
         entry.extend(license(&value).map(|license| ("license".into(), license.into())));
     }
-    if let Some(funding) = entry.get_mut("funding") {
-        let one = |value: &mut Value| {
-            if let Value::String(url) = value {
-                *value = Object::from_iter([("url".into(), url.as_str().into())]).into();
-            }
-        };
-        match funding {
-            Value::Array(all) => all.iter_mut().for_each(one),
-            value => one(value),
-        }
+    if let Some(funding) = entry.get_mut("funding")
+        && let Value::String(url) = funding
+    {
+        *funding = Object::from_iter([("url".into(), url.as_str().into())]).into();
     }
 }
 

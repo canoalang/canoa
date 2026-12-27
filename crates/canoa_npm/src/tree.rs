@@ -36,8 +36,13 @@ impl Request {
     }
 }
 
-/// Gives the documents of packages, in the order of the names. `None`: the registry does not have the package.
-pub type Registry<'a> = dyn FnMut(&[String]) -> Result<Vec<Option<Metadata>>, String> + 'a;
+/// What the tree asks a registry. Each answer has the order of the question, and `None` for what is not there.
+pub trait Registry {
+    /// The documents of packages, with every version.
+    fn documents(&mut self, names: &[String]) -> Result<Vec<Option<Metadata>>, String>;
+    /// The texts of one version each, by name and version. They have fields that the document of a package leaves out.
+    fn versions(&mut self, packages: &[(String, String)]) -> Result<Vec<Option<String>>, String>;
+}
 
 /// The package of this program. A template of `canoa new` names it, and a project works without it.
 pub(crate) const COMPILER: &str = "canoa";
@@ -78,7 +83,7 @@ impl Tree {
     pub fn request(
         &mut self,
         request: &Request,
-        registry: &mut Registry,
+        registry: &mut dyn Registry,
     ) -> Result<String, String> {
         let spec = Spec::parse(
             &request.name,
@@ -112,13 +117,14 @@ impl Tree {
     pub fn resolve(
         &mut self,
         manifest: &Manifest,
-        registry: &mut Registry,
+        registry: &mut dyn Registry,
     ) -> Result<bool, String> {
         self.complete(manifest, registry)?;
         if !self.has_changed(manifest) {
             return Ok(false);
         }
         self.warn();
+        self.complete_details(registry)?;
         if self.lock.format == Format::Pnpm {
             // This lockfile has no folders. The next command finds them from the text, so this one does the same.
             let mut tree = Self::new(Lock::read(self.lock.format, &self.lock_text(manifest, ""))?);
@@ -129,7 +135,21 @@ impl Tree {
         Ok(true)
     }
 
-    fn complete(&mut self, manifest: &Manifest, registry: &mut Registry) -> Result<(), String> {
+    /// A new package for some platforms gets its `libc`. Without it, Linux gets the packages for glibc and for musl.
+    fn complete_details(&mut self, registry: &mut dyn Registry) -> Result<(), String> {
+        let is_open = |package: &&mut Package| !package.locked && package.is_for_platforms();
+        let mut open: Vec<_> = self.packages.values_mut().filter(is_open).collect();
+        let names = open
+            .iter()
+            .map(|package| (package.name().into(), package.version().into()));
+        let texts = registry.versions(&names.collect::<Vec<_>>())?;
+        for (package, text) in open.iter_mut().zip(texts) {
+            text.iter().for_each(|text| package.add_details(text));
+        }
+        Ok(())
+    }
+
+    fn complete(&mut self, manifest: &Manifest, registry: &mut dyn Registry) -> Result<(), String> {
         let file = self.lock.format.file_name();
         let tables = self.lock.tables_of(manifest);
         if let Some(rules) = manifest.rules().or(self.lock.rules) {
@@ -214,10 +234,10 @@ impl Tree {
         self.lock.text(self, manifest, name)
     }
 
-    fn load(&mut self, mut names: Vec<String>, registry: &mut Registry) -> Result<(), String> {
+    fn load(&mut self, mut names: Vec<String>, registry: &mut dyn Registry) -> Result<(), String> {
         names.retain(|name| !self.documents.contains_key(name));
         if !names.is_empty() {
-            let documents = registry(&names)?;
+            let documents = registry.documents(&names)?;
             self.documents.extend(names.into_iter().zip(documents));
         }
         Ok(())
@@ -246,17 +266,25 @@ impl Tree {
         self.trusts || edge.accepts(found)
     }
 
+    /// Whether the folder above is the last one for the dependencies of the package in `at`. In a lockfile of bun, a
+    /// package that came inside another one uses nothing from outside of it.
+    fn ends_bundle(&self, at: &str) -> bool {
+        self.lock.format == Format::Bun && self.packages.get(at).is_some_and(Package::is_bundled)
+    }
+
     /// The folder where the package in `from` finds the dependency.
     fn lookup(&self, from: &str, edge: &Edge) -> Option<String> {
         let mut at = from;
+        let mut is_last = false;
         loop {
             let found = folder(at, &edge.name);
             if self.packages.contains_key(&found) {
                 return Some(found);
             }
-            if at.is_empty() || edge.bundled {
+            if at.is_empty() || edge.bundled || is_last {
                 return None;
             }
+            is_last = self.ends_bundle(at);
             at = parent_folder(at);
         }
     }
@@ -286,7 +314,7 @@ impl Tree {
                     // The archive has it inside, or the lockfile is right to leave it out.
                     None => {
                         edge.key.is_none()
-                            && (edge.bundled
+                            && (edge.bundled && self.lock.format != Format::Bun
                                 || edge.kind == Kind::OptionalPeer
                                 || (locked && edge.can_miss(from)))
                     }
@@ -318,7 +346,7 @@ impl Tree {
             Some(key) => Ok(self.lock.store[key].clone()),
             None => Spec::parse(&edge.name, &edge.spec).and_then(|spec| self.pick(&spec)),
         };
-        let package = match picked {
+        let mut package = match picked {
             Ok(package) => package,
             Err(_) if edge.kind == Kind::Optional || (from.is_empty() && edge.name == COMPILER) => {
                 if edge.name == COMPILER {
@@ -333,13 +361,19 @@ impl Tree {
             Err(error) if from.is_empty() => return Err(error),
             Err(error) => return Err(format!("{error} {} needs it.", folder_name(from))),
         };
-        // A package shares its peer dependency with the package that uses it.
-        let start = if edge.is_peer() {
-            parent_folder(from)
+        let place = if edge.bundled {
+            package.set_bundled();
+            from.into()
         } else {
-            from
+            // A package shares its peer dependency with the package that uses it.
+            let start = if edge.is_peer() {
+                parent_folder(from)
+            } else {
+                from
+            };
+            self.place(start, &edge.name, &package)
         };
-        let place = folder(&self.place(start, &edge.name, &package), &edge.name);
+        let place = folder(&place, &edge.name);
         if place.matches("node_modules/").count() > DEEPEST {
             return Err(format!(
                 "The versions of `{}` need each other without end.",
@@ -355,7 +389,9 @@ impl Tree {
     fn place(&self, start: &str, name: &str, package: &Package) -> String {
         let mut best = start;
         let mut at = start;
-        while !at.is_empty() {
+        let mut is_last = false;
+        while !at.is_empty() && !is_last {
+            is_last = self.ends_bundle(at);
             at = parent_folder(at);
             let place = folder(at, name);
             let finds_peers = |edge: &Edge| {
