@@ -272,6 +272,9 @@ impl BodyCheck<'_, '_> {
             .filter(|arm| self.match_context(arm.body))
             .map(|arm| arm.body)
             .collect();
+        let untyped = self.untyped_context(&contexts);
+        // No arm gives a type, so `untyped` reports its error.
+        let mut no_type = false;
         let mut inferred_context = None;
         let mut result = self.table.put(TypeData::Never);
         let mut values = Vec::new();
@@ -293,19 +296,18 @@ impl BodyCheck<'_, '_> {
                 None
             } else if infer && self.match_context(arm.body) {
                 if let Some(common) = inferred_context {
-                    Some(common)
+                    (!no_type || untyped != Some(arm.body)).then_some(common)
                 } else {
                     let mut common = result;
                     let float = contexts
                         .iter()
                         .any(|body| collections::numeric_literal(self.body, *body) == Some(true));
-                    let number = contexts
-                        .iter()
-                        .any(|body| collections::numeric_literal(self.body, *body).is_some());
-                    if matches!(self.table.values[common], TypeData::Never) && !number {
-                        // The first context form supplies its own no-type error.
-                        inferred_context = Some(self.table.put(TypeData::Error));
-                        None
+                    no_type =
+                        untyped.is_some() && matches!(self.table.values[common], TypeData::Never);
+                    if no_type {
+                        let error = self.table.put(TypeData::Error);
+                        inferred_context = Some(error);
+                        (untyped != Some(arm.body)).then_some(error)
                     } else {
                         if matches!(self.table.values[common], TypeData::Never) {
                             common = self.table.put(if float {
@@ -445,7 +447,17 @@ impl BodyCheck<'_, '_> {
             result
         }
     }
-    fn match_context(&self, id: ExprId) -> bool {
+    /// The context form that reports its error when no standalone form gives a type (types 5.3, step 4): none where
+    /// number literals give the type, alone or beside `null`.
+    pub(super) fn untyped_context(&self, contexts: &[ExprId]) -> Option<ExprId> {
+        let number = |id: ExprId| collections::numeric_literal(self.body, id).is_some();
+        let first = contexts.iter().copied().find(|&id| !number(id))?;
+        let typed = contexts.iter().any(|&id| number(id))
+            && (contexts.iter())
+                .all(|&id| number(id) || matches!(self.body.exprs[id], Expr::Lit(Lit::Null)));
+        (!typed).then_some(first)
+    }
+    pub(super) fn match_context(&self, id: ExprId) -> bool {
         collections::numeric_literal(self.body, id).is_some()
             || self.empty_array(id)
             || matches!(self.body.exprs[id], Expr::Lit(Lit::Null))
@@ -1665,11 +1677,11 @@ mod tests {
         }
         expect_codes(
             "export fn f(flag: bool) { const result = match (flag) { true => [], false => 1, }; _ = result }",
-            &["branch-types"],
+            &["empty-array-no-type"],
         );
         expect_codes(
             "export fn f(flag: bool) { const result = match (flag) { true => .A, false => 1, }; _ = result }",
-            &["branch-types"],
+            &["variant-no-type"],
         );
         expect_codes(
             "export fn f(flag: bool) { const result = match (flag) { true => null, false => [], }; _ = result }",

@@ -1,0 +1,27 @@
+// Where no value gives a type and a form other than `null` stands beside a number, the first form that is not a number
+// reports its error, in a `match` and in `? :` (types 5.3, step 4).
+export enum E { A, B }
+
+export fn matches(q: bool, n: int, e: E) {
+  _ = match (q) { true => [], false => 1 } //~ empty-array-no-type
+  _ = match (q) { true => 1, false => [] } //~ empty-array-no-type
+  _ = match (q) { true => -1.5, false => .A } //~ variant-no-type
+  _ = match (q) { true => (x) => x, false => 1 } //~ lambda-parameter-type
+  _ = match (e) { .A => 1, .B => match (q) { true => null, false => [] } } //~ null-no-type
+  _ = match (n) { 0 => null, 1 => [], _ => 2 } //~ null-no-type
+  _ = match (n) { 0 => 3, 1 => Map(), _ => .A } //~ cannot-infer
+  // A value with a type, or numbers beside `null`, give the type.
+  _ = match (q) { true => n, false => [] } //~ branch-types
+  const some: int? = match (n) { 0 => null, 1 => 7, _ => trap("none") }
+  _ = some
+}
+
+export fn choices(q: bool, n: int) {
+  _ = q ? -1 : [] //~ empty-array-no-type
+  _ = q ? null : .A //~ null-no-type
+  _ = q ? [] : .A //~ empty-array-no-type
+  _ = q ? Map() : null //~ cannot-infer
+  _ = q ? n : [] //~ branch-types
+  const some: float? = q ? null : -1.5
+  _ = some
+}

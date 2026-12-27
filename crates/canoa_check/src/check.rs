@@ -6613,6 +6613,14 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         let number = |expr: &Expr| matches!(expr, Expr::Lit(Lit::Int(_) | Lit::Float(_)));
         let (a, b) = if expected.is_some() {
             (self.value(left, expected), self.value(right, expected))
+        } else if self.match_context(left)
+            && self.match_context(right)
+            && let Some(first) = self.untyped_context(&[left, right])
+        {
+            self.value(first, None);
+            let error = self.table.put(TypeData::Error);
+            self.value(if first == left { right } else { left }, Some(error));
+            return error;
         } else if self.empty_array(left) || self.empty_array(right) {
             let left_empty = self.empty_array(left);
             let (empty, other) = if left_empty {
@@ -6620,21 +6628,6 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             } else {
                 (right, left)
             };
-            let other_context = self.empty_array(other)
-                || number(&self.body.exprs[other])
-                || matches!(self.body.exprs[other], Expr::Lit(Lit::Null));
-            if other_context {
-                // Without a standalone type, report the first non-numeric context form.
-                let first = if number(&self.body.exprs[left]) {
-                    right
-                } else {
-                    left
-                };
-                self.value(first, None);
-                let error = self.table.put(TypeData::Error);
-                self.value(if first == left { right } else { left }, Some(error));
-                return error;
-            }
             let ty = self.value(other, None);
             let empty_ty = if self.array_context(ty) {
                 self.value(empty, Some(ty))
