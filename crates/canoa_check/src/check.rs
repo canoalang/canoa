@@ -1488,14 +1488,25 @@ struct Partials {
     values: Vec<PartialPart>,
     /// The join of the success types, and of the error types.
     types: (Option<TypeId>, Option<TypeId>),
+    /// The join of the success types of rank 0.
+    named: Option<TypeId>,
+}
+impl Partials {
+    fn place(&self, rank: u8, value: ExprId) -> Result<usize, usize> {
+        self.values
+            .binary_search_by_key(&(rank, value), |part| (part.rank, part.value))
+    }
 }
 /// One value of an operand of `try`, with the types that it has of its own.
 #[derive(PartialEq)]
 struct PartialPart {
-    /// 0 without a record literal, which can take the type of another value (see `partial_rank`).
+    /// 0 for a value that never takes the type of another value (see `partial_rank`).
     rank: u8,
     value: ExprId,
+    /// Nothing when the value takes the type of the others.
     success: Option<TypeId>,
+    /// The success type of the last walk that took no type from the others.
+    alone: Option<TypeId>,
     error: Option<TypeId>,
 }
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -1678,6 +1689,11 @@ impl Typing {
             self.seen[slot] = true;
             self.ranks[slot] = self.order.len();
             self.order.push(slot);
+            if self.queued[slot] {
+                // It asked for a replay in its own walk, when it had no rank.
+                self.pending
+                    .push(std::cmp::Reverse((self.ranks[slot], slot)));
+            }
         }
     }
     fn depend(&mut self, parent: Option<usize>, child: usize) {
@@ -2031,7 +2047,9 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
     /// Types the nodes that wait, and each node that this changes.
     fn settle_nodes(&mut self) {
         while let Some(std::cmp::Reverse((_, slot))) = self.typing.pending.pop() {
-            self.typing.queued[slot] = false;
+            if !std::mem::take(&mut self.typing.queued[slot]) {
+                continue;
+            }
             #[cfg(test)]
             {
                 self.typing.visits[slot] += 1;

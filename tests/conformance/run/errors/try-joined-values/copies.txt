@@ -1,0 +1,12 @@
+main.canoa:6:35  copy  param-stored  one T  x
+main.canoa:9:48  copy  param-stored  one T  x
+main.canoa:10:42  copy  param-stored  one Rec  r
+main.canoa:14:38  copy  param-stored  one Rec  r
+main.canoa:15:53  copy  param-stored  one Rec  r
+main.canoa:20:25  copy  param-stored  each element: Rec  b?.concat
+main.canoa:20:54  copy  param-stored  a list of Rec  r
+main.canoa:25:50  copy  boundary  one Rec  r  [rust]
+main.canoa:35:49  copy  param-stored  one Result<u8, string>  x
+main.canoa:41:62  copy  param-stored  one Result<f32, string>  x
+main.canoa:42:63  copy  param-stored  one Result<u8?, string>  y
+11 copies: param-stored 10, boundary 1
