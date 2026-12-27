@@ -116,10 +116,10 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | [toolchain/architecture.md](toolchain/architecture.md#21-index-of-the-chapter-decisions) | `CD-architecture-n` | 69 |
 | [toolchain/ir.md](toolchain/ir.md#15-index-of-the-chapter-decisions) | `CD-ir-n` | 56 |
 | [toolchain/cli-and-projects.md](toolchain/cli-and-projects.md#17-chapter-decisions) | `CD-cli-n` | 54 |
-| [toolchain/editors-and-lsp.md](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems) | `CD-editors-n` | 81 |
+| [toolchain/editors-and-lsp.md](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems) | `CD-editors-n` | 82 |
 | [toolchain/npm-and-vite.md](toolchain/npm-and-vite.md#14-chapter-decisions) | `CD-npm-n` | 48 |
 | [toolchain/testing.md](toolchain/testing.md#16-chapter-decisions) | `CD-testing-n` | 58 |
-| Total | | 1027 |
+| Total | | 1028 |
 
 ### language/tour.md
 
@@ -1082,7 +1082,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 ### toolchain/editors-and-lsp.md
 
-81 chapter decisions, `CD-editors-n`. Full rules: [toolchain/editors-and-lsp.md, "12. Chapter decisions and problems"](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems).
+82 chapter decisions, `CD-editors-n`. Full rules: [toolchain/editors-and-lsp.md, "12. Chapter decisions and problems"](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -1167,6 +1167,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-editors-79 | 4.4 | For a question to the engine, functions with an error elsewhere get an empty body, a member that fits no place stands alone, and private functions that nothing uses are printed. |
 | CD-editors-80 | 3.18, 4.7 | Hover and definition work on the names of other languages: `canoa_host` gives the head, the comment and the source place of a declaration of Rust and Swift, and the engine those of TypeScript. |
 | CD-editors-81 | 3.18 | The names of Kotlin have a definition and documentation from the source archives of the JDK, the Android SDK and Gradle, by a copy of the file in the cache folder; the `kotlin.Metadata` decides which functions are public and their names, and a hover shows each overload. |
+| CD-editors-82 | 3.18 | In a raw text of Kotlin, the members of a value have the extensions that every file has for its type; the types that no class file holds, as `String` and `List`, come from the `.kotlin_builtins` files of the standard library, so a `string` and an array have members; and the names of every file include `java.lang` and all the packages that Kotlin imports by default. |
 
 ### toolchain/npm-and-vite.md
 

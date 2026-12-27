@@ -1,5 +1,6 @@
 //! The names of native packages, for completion (editors and LSP, section 3.18): it reads the files that the package
 //! tools of each target left on the disk, and starts no program.
+mod built_in;
 mod java;
 mod kotlin;
 mod rust;
@@ -38,6 +39,8 @@ pub struct NativeName {
     pub more: Vec<String>,
     /// The class file that declares it, and its name there; `Packages::source` finds the place.
     pub class: Option<(Arc<NativeClass>, String)>,
+    /// The type that an extension of Kotlin has before its name, as a class file writes it.
+    receiver: Option<String>,
 }
 
 /// Where a source file declares a name.
@@ -59,6 +62,7 @@ impl NativeName {
             place: None,
             more: Vec::new(),
             class: None,
+            receiver: None,
         }
     }
 }
@@ -183,6 +187,19 @@ fn html(text: &str) -> Option<usize> {
     is_tag.then_some(end + 2)
 }
 
+/// The packages of Kotlin that every file has, with `java.lang`.
+const EVERY_FILE: [&str; 9] = [
+    "kotlin",
+    "kotlin.annotation",
+    "kotlin.collections",
+    "kotlin.comparisons",
+    "kotlin.io",
+    "kotlin.jvm",
+    "kotlin.ranges",
+    "kotlin.sequences",
+    "kotlin.text",
+];
+
 /// What a raw text writes before a member name.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Access {
@@ -201,6 +218,8 @@ pub struct Packages {
     /// The archives of a Kotlin project.
     jars: Recent<PathBuf>,
     preludes: [Recent<NativeName>; 4],
+    /// The extensions that every file of Kotlin has.
+    extensions: Recent<NativeName>,
 }
 
 impl Packages {
@@ -243,14 +262,19 @@ impl Packages {
                 Target::Ts => return sorted(ts::globals(root)),
                 Target::Rust => &["std::prelude::v1"],
                 Target::Swift => &["Swift"],
-                Target::Kotlin => &["kotlin", "kotlin.collections", "kotlin.io", "kotlin.text"],
+                Target::Kotlin => &EVERY_FILE,
             };
             let modules = modules.iter();
-            sorted(
-                modules
-                    .flat_map(|module| self.names(root, target, module))
-                    .collect(),
-            )
+            let names = modules.flat_map(|module| self.names(root, target, module));
+            let mut names: Vec<_> = names.collect();
+            if target == Target::Kotlin {
+                // The names of Kotlin hide those of Java: `String`.
+                let own: std::collections::HashSet<_> =
+                    names.iter().map(|name| name.name.clone()).collect();
+                let java = self.names(root, target, "java.lang").into_iter();
+                names.extend(java.filter(|name| !own.contains(&name.name)));
+            }
+            sorted(names)
         });
         self.preludes = preludes;
         names
@@ -286,8 +310,12 @@ impl Packages {
             Target::Ts => Vec::new(),
             Target::Rust => rust::Cargo::new(root, &mut self.rust).members(module, name, access),
             Target::Swift => swift::members(root, &mut self.swift, module, name, access),
-            Target::Kotlin => kotlin::Classes::new(root, &mut self.archives, &mut self.jars)
-                .members(module, name, access),
+            Target::Kotlin => {
+                let classes = kotlin::Classes::new(root, &mut self.archives, &mut self.jars);
+                let read = || classes.extensions(&EVERY_FILE);
+                let extensions = self.extensions.get(root, read);
+                classes.members(module, name, access, &extensions)
+            }
         })
     }
 }

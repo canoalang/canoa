@@ -76,6 +76,7 @@ fn block(scan: &Scan, mut at: usize, end: usize, of: &str, open: bool, found: &m
                                 place: scan.place(first, token),
                                 more: Vec::new(),
                                 class: None,
+                                receiver: None,
                             },
                             of: of.into(),
                             on_type,

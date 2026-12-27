@@ -692,7 +692,18 @@ fn native_name(
     // A name with no import is one that every file has.
     let module = match target {
         Language::Rust => vec!["std::prelude::v1".to_string()],
-        Language::Kotlin => vec!["kotlin".to_string()],
+        Language::Kotlin => [
+            "kotlin",
+            "kotlin.collections",
+            "kotlin.comparisons",
+            "kotlin.io",
+            "kotlin.ranges",
+            "kotlin.sequences",
+            "kotlin.text",
+            "java.lang",
+        ]
+        .map(String::from)
+        .into(),
         // Swift imports a whole module, so each of them can hold the type.
         Language::Swift => {
             let mut modules = swift_modules(imports);
@@ -717,7 +728,8 @@ fn native_type(
             return match target {
                 Language::Rust => known("std::vec", "Vec"),
                 Language::Swift => known("Swift", "Array"),
-                _ => None,
+                Language::Kotlin => known("kotlin.collections", "MutableList"),
+                Language::Ts => None,
             };
         }
         TypeExpr::Named { path, .. } => {
@@ -730,7 +742,8 @@ fn native_type(
         return match target {
             Language::Rust => known("std::string", "String"),
             Language::Swift => known("Swift", "String"),
-            _ => None,
+            Language::Kotlin => known("kotlin", "String"),
+            Language::Ts => None,
         };
     }
     let bindings = ctx.sigs().scopes.get(&ctx.file.file)?.get(name.as_str())?;
@@ -1398,6 +1411,18 @@ export fn main() {
                 Language::Kotlin,
                 "na",
                 members(&["java.io"], "File", true),
+            ),
+            (
+                function("kotlin`name.|`"),
+                Language::Kotlin,
+                "",
+                members(&["kotlin"], "String", true),
+            ),
+            (
+                function("kotlin`list.|`"),
+                Language::Kotlin,
+                "",
+                members(&["kotlin.collections"], "MutableList", true),
             ),
             (
                 function("kotlin`File.|`"),

@@ -1,4 +1,5 @@
 //! Zip archives and class files: the names and members of the classes of the JDK and of the dependencies of Gradle.
+use super::built_in::BuiltIn;
 use super::*;
 use std::io::{Cursor, Read, Seek, SeekFrom};
 
@@ -10,6 +11,8 @@ pub(super) struct Archive {
     inner: Option<Vec<u8>>,
     /// `java/io/File`, sorted.
     pub classes: Vec<(String, Entry)>,
+    /// The `.kotlin_builtins` files.
+    built_ins: Vec<Entry>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -50,6 +53,9 @@ impl Archive {
             .iter()
             .filter_map(|(name, _)| name.split('/').next()?.chars().max());
         let last = letters.filter(|c| c.is_ascii_alphanumeric()).max();
+        let built_ins = entries.iter();
+        let built_ins = built_ins.filter(|(name, _)| name.ends_with(".kotlin_builtins"));
+        let built_ins = built_ins.map(|(_, entry)| *entry).collect();
         let classes = entries.into_iter().filter_map(|(name, entry)| {
             let name = if symbols {
                 let (releases, name) = name.strip_suffix(".sig")?.split_once('/')?;
@@ -68,7 +74,23 @@ impl Archive {
             path: path.into(),
             inner,
             classes,
+            built_ins,
         }
+    }
+
+    /// The types that no class file holds.
+    pub fn built_ins(&self) -> Vec<BuiltIn> {
+        if self.built_ins.is_empty() {
+            return Vec::new();
+        }
+        let Ok(mut source) = std::fs::File::open(&self.path) else {
+            return Vec::new();
+        };
+        let files = self.built_ins.iter();
+        let types = files.filter_map(|entry| {
+            super::built_in::built_ins(&self.path, &extract(&mut source, *entry)?)
+        });
+        types.flatten().collect()
     }
 
     pub fn class(&self, name: &str) -> Option<Class> {
@@ -230,6 +252,11 @@ pub(super) struct Declared {
     pub name: String,
     pub getter: bool,
     pub public: bool,
+    /// The number of the parameters, with the receiver of an extension.
+    pub params: usize,
+    pub extension: bool,
+    /// The class of the receiver, `kotlin/Result`; none for a type parameter and for the types that the compiler knows.
+    pub receiver: Option<String>,
 }
 
 #[derive(Debug)]
@@ -240,9 +267,9 @@ pub(super) struct Member {
     pub descriptor: String,
 }
 
-struct Bytes<'a> {
-    bytes: &'a [u8],
-    at: usize,
+pub(super) struct Bytes<'a> {
+    pub bytes: &'a [u8],
+    pub at: usize,
 }
 
 impl<'a> Bytes<'a> {
@@ -258,12 +285,12 @@ impl<'a> Bytes<'a> {
         self.take(2)
             .map(|bytes| u16::from_be_bytes([bytes[0], bytes[1]]))
     }
-    fn u4(&mut self) -> Option<usize> {
+    pub fn u4(&mut self) -> Option<usize> {
         let bytes = self.take(4)?;
         Some(u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as usize)
     }
     /// A number of a protocol buffer.
-    fn varint(&mut self) -> Option<u64> {
+    pub fn varint(&mut self) -> Option<u64> {
         let mut value = 0;
         for shift in (0..64).step_by(7) {
             let byte = self.u1()?;
@@ -493,13 +520,13 @@ fn characters(data: &[&[u8]]) -> Option<Vec<u8>> {
 }
 
 /// A field of a protocol buffer: a number, or bytes.
-enum Field<'a> {
+pub(super) enum Field<'a> {
     Number(u64),
     Bytes(&'a [u8]),
 }
 
 /// The fields of a message with their numbers; it ends at a damaged one.
-fn fields(bytes: &[u8]) -> impl Iterator<Item = (u64, Field<'_>)> {
+pub(super) fn fields(bytes: &[u8]) -> impl Iterator<Item = (u64, Field<'_>)> {
     let mut rest = Bytes { bytes, at: 0 };
     std::iter::from_fn(move || {
         let key = rest.varint()?;
@@ -517,14 +544,14 @@ fn fields(bytes: &[u8]) -> impl Iterator<Item = (u64, Field<'_>)> {
     })
 }
 
-fn number_of(bytes: &[u8], wanted: u64) -> Option<u64> {
+pub(super) fn number_of(bytes: &[u8], wanted: u64) -> Option<u64> {
     fields(bytes).find_map(|(key, field)| match field {
         Field::Number(value) if key == wanted => Some(value),
         _ => None,
     })
 }
 
-fn message(bytes: &[u8], wanted: u64) -> Option<&[u8]> {
+pub(super) fn message(bytes: &[u8], wanted: u64) -> Option<&[u8]> {
     fields(bytes).find_map(|(key, field)| match field {
         Field::Bytes(value) if key == wanted => Some(value),
         _ => None,
@@ -532,7 +559,7 @@ fn message(bytes: &[u8], wanted: u64) -> Option<&[u8]> {
 }
 
 /// Bits 1 to 3 of the flags: internal, private, protected, public.
-fn is_public(flags: u64) -> bool {
+pub(super) fn is_public(flags: u64) -> bool {
     flags >> 1 & 7 == 3
 }
 
@@ -588,6 +615,8 @@ fn functions(data: &[u8], names: &[String]) -> Option<Vec<Declared>> {
         Some((_, Field::Number(_)))
     );
     let (function, property) = if class { (9, 10) } else { (3, 4) };
+    let table = message(body, 30).unwrap_or_default();
+    let types: Vec<_> = fields(table).filter(|(key, _)| *key == 1).collect();
     let found = fields(body).filter_map(|(key, field)| {
         let Field::Bytes(one) = field else {
             return None;
@@ -598,6 +627,15 @@ fn functions(data: &[u8], names: &[String]) -> Option<Vec<Declared>> {
         }
         let name = text(number_of(one, 2)?)?;
         let flags = number_of(one, if getter { 11 } else { 9 }).unwrap_or(6);
+        let params = fields(one).filter(|(key, _)| *key == 6).count();
+        let receiver = if getter { 10 } else { 8 };
+        let id = number_of(one, receiver);
+        let receiver = message(one, 5).or_else(|| match types.get(usize::try_from(id?).ok()?)? {
+            (_, Field::Bytes(ty)) => Some(*ty),
+            _ => None,
+        });
+        let extension = receiver.is_some() || id.is_some();
+        let receiver = receiver.and_then(|ty| text(number_of(ty, 6)?));
         let mut signature = message(one, 100);
         if getter {
             signature = Some(message(signature?, 3)?);
@@ -608,6 +646,9 @@ fn functions(data: &[u8], names: &[String]) -> Option<Vec<Declared>> {
             name,
             getter,
             public: is_public(flags),
+            params: usize::from(extension) + if getter { 0 } else { params },
+            extension,
+            receiver: receiver.map(|name| name.trim_matches(['L', ';']).to_string()),
         })
     });
     Some(found.collect())
@@ -801,7 +842,7 @@ pub(super) mod tests {
     }
 
     /// A field of a protocol buffer.
-    fn field(key: u8, bytes: &[u8]) -> Vec<u8> {
+    pub(in super::super) fn field(key: u8, bytes: &[u8]) -> Vec<u8> {
         [&[key << 3 | 2, bytes.len() as u8], bytes].concat()
     }
 
@@ -816,7 +857,11 @@ pub(super) mod tests {
         let property = [&[16, 4][..], &signature].concat();
         let body = [
             field(3, &renamed),
-            field(3, &[16, 2, 72, 0]),
+            // An extension of the class `name` (5) with one parameter (6).
+            field(
+                3,
+                &[&[16, 2, 72, 0][..], &field(5, &[48, 4]), &field(6, &[])].concat(),
+            ),
             field(4, &property),
         ]
         .concat();
@@ -824,14 +869,24 @@ pub(super) mod tests {
         let found = functions(&data, &names).unwrap();
         let found: Vec<_> = found
             .iter()
-            .map(|one| (&*one.method, &*one.name, one.getter, one.public))
+            .map(|one| {
+                let of = one.receiver.as_deref();
+                (
+                    &*one.method,
+                    &*one.name,
+                    one.getter,
+                    one.public,
+                    one.params,
+                    of,
+                )
+            })
             .collect();
         assert_eq!(
             found,
             [
-                ("sumOfInt", "sumOf", false, true),
-                ("hidden", "hidden", false, false),
-                ("getName", "name", true, true),
+                ("sumOfInt", "sumOf", false, true, 0, None),
+                ("hidden", "hidden", false, false, 2, Some("name")),
+                ("getName", "name", true, true, 0, None),
             ]
         );
         // Damaged data gives less, and ends.

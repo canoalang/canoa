@@ -168,6 +168,7 @@ impl Module {
                     place: scan.place(first, token.unwrap_or(at)),
                     more: Vec::new(),
                     class: None,
+                    receiver: None,
                 };
                 self.items.push(Item {
                     name,
@@ -201,6 +202,7 @@ impl Module {
                         place: scan.place(first, name),
                         more: Vec::new(),
                         class: None,
+                        receiver: None,
                     };
                     self.items.push(Item {
                         name,
@@ -346,6 +348,7 @@ fn variants(scan: &Scan, mut at: usize, end: usize) -> Vec<NativeName> {
                 place: scan.place(first, start),
                 more: Vec::new(),
                 class: None,
+                receiver: None,
             });
         }
         at += 1;
@@ -402,6 +405,7 @@ fn functions(scan: &Scan, at: usize, end: usize) -> Vec<(NativeName, bool)> {
                 place: scan.place(first, at + 1),
                 more: Vec::new(),
                 class: None,
+                receiver: None,
             };
             found.push((name, own));
             at = stop;

@@ -1,6 +1,7 @@
 //! The sources of the classes of Kotlin: `src.zip` of the JDK, the stubs of the Android SDK, and the `-sources.jar`
 //! that Gradle keeps for a dependency. A file of an archive is written to a cache folder, so an editor can open it.
 use super::java::files_of;
+use super::kotlin::one_type;
 use super::scan::Scan;
 use super::*;
 
@@ -109,9 +110,16 @@ fn place_in(
         return Some((place(found?)?, true));
     }
     let names = [member, &name.name];
+    let of = name.receiver.as_ref().map(|ty| {
+        let ty = one_type(&mut ty.chars());
+        let ty = ty.split('<').next().unwrap_or_default();
+        let ty = ty.rsplit('.').next().unwrap_or_default();
+        let companion = ty.ends_with("CompanionObject");
+        String::from(if companion { "Companion" } else { ty })
+    });
     let own = names
         .into_iter()
-        .find_map(|name| declared(&scan, from, to, name, java));
+        .find_map(|one| declared(&scan, from, to, one, of.as_deref(), java));
     let own = own.or_else(|| {
         head.into_iter().find(|at| {
             matches!(scan.word(at.wrapping_sub(1)), "val" | "var")
@@ -150,7 +158,7 @@ fn place_in(
             let mut head = (companion + 2..to).take_while(|at| !ends(at));
             let open = head.find(|at| scan.is(*at, b'{'))?;
             let mut names = names.into_iter();
-            names.find_map(|name| declared(&scan, open + 1, scan.close(open), name, java))
+            names.find_map(|one| declared(&scan, open + 1, scan.close(open), one, None, java))
         })
     });
     match own {
@@ -163,8 +171,17 @@ fn place_in(
     }
 }
 
-/// The token of the name of a member that the tokens `at..to` declare, outside the bodies in it.
-fn declared(scan: &Scan, mut at: usize, to: usize, name: &str, java: bool) -> Option<usize> {
+/// The token of the name of a member that the tokens `at..to` declare, outside the bodies in it. `of`: the type that an
+/// extension has; another one with the name counts when none is like it.
+fn declared(
+    scan: &Scan,
+    mut at: usize,
+    to: usize,
+    name: &str,
+    of: Option<&str>,
+    java: bool,
+) -> Option<usize> {
+    let mut other = None;
     while at < to {
         let word = scan.word(at);
         if java {
@@ -203,12 +220,22 @@ fn declared(scan: &Scan, mut at: usize, to: usize, name: &str, java: bool) -> Op
                 end += 1;
             }
             if scan.word(end - 1) == name {
-                return Some(end - 1);
+                let mut words = (at + 1..end - 1).map(|at| scan.word(at));
+                let like = match of {
+                    Some(of) => {
+                        words.any(|word| word.strip_prefix("Mutable").unwrap_or(word) == of)
+                    }
+                    None => !scan.is(end - 2, b'.'),
+                };
+                if like {
+                    return Some(end - 1);
+                }
+                other = other.or(Some(end - 1));
             }
         }
         at = scan.skip(at);
     }
-    None
+    other
 }
 
 /// The first token of the declaration that names the token `at`.
