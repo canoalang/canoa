@@ -49,8 +49,8 @@ cd hello
 
 `--ext canoa` gives the source files the extension `.canoa` in place of `.cn`.
 
-The command ends with `npm install` and `npm run dev`. Those steps need the npm
-package, which is not published, so call `canoa` directly as below. The `web` template
+The command ends with `canoa install` and `npm run dev`. The npm package `canoa` is not
+published, so `canoa install` leaves it out, and you can call `canoa` directly as below. The `web` template
 also needs the npm package for its Vite plugin.
 
 The `library` template has one module, `src/greet.cn`:

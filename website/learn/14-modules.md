@@ -349,9 +349,11 @@ $19.99
 - The import path is the name of the package and the path of the module in its `src`.
 - A dependency must support every target of the package that uses it.
 - Both packages are source code: a change in `shared` is part of the next build of `app`.
-- The dependency is a folder. In a repository with several packages, that is all you need. To
-  share a package through npm, install it, and point to its folder in `node_modules`. Canoa
-  0.1 has no registry of its own.
+- The dependency is a folder. In a repository with several packages, that is all you need.
+- A package from the npm registry is a folder too. `canoa add words` installs the npm package
+  `words`, and writes `"words": "./node_modules/words"` into your `canoa.json`
+  ([chapter 28](28-toolchain.md#install-packages)). To share your own package, publish its folder
+  to npm: the `canoa.json` with a `name`, and the sources.
 
 [The examples of the repository](../../examples/README.md) have a web page, a server, a Swift
 package and a Kotlin project that share one package.

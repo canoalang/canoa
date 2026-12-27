@@ -773,8 +773,8 @@ What breaks a native caller, and what does not:
 
 A dependency is a folder, such as `"../pricing"`, and `canoa.json` holds no version. In one repository
 all apps use the same state. For apps in other repositories, publish the library as an npm package,
-and point to its folder in `node_modules`; then `package.json` holds the version, and each app updates
-on its own. See [Modules](14-modules.md).
+and add it with `canoa add <package>`; then `package.json` holds the version, and each app updates
+on its own. This needs no Node. See [Modules](14-modules.md).
 
 ## Not in 0.1
 

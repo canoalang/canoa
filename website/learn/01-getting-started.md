@@ -373,8 +373,9 @@ ok greet says hello
 | `kotlin` | a Gradle project; `--android` adds an Android app |
 | `workspace` | several apps around one shared package |
 
-The command ends with the next steps, `npm install` and `npm run dev`. They need the npm package
-`canoa`, which is not published, so in 0.1 call `canoa` yourself. The `web` template needs that
+The command ends with the next steps, `canoa install` and `npm run dev`. The npm package `canoa` is
+not published, so `canoa install` leaves it out, and in 0.1 the scripts call the `canoa` of your
+computer. The `web` template needs that
 package for its Vite plugin: [chapter 32](32-project-web.md) builds a page without it.
 
 ## Add Canoa to a project that you have

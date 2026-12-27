@@ -1079,6 +1079,12 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-cli-55 | 5.10 | The client gives the workspace the source folders that `find_sources` did not find (`Workspace::set_missing_folders`). The list starts empty, so a client that reads no folder gets no `source-folder-missing` |
 | CD-cli-56 | 3.5 | A command whose standard output fails, for a reason other than a closed pipe, says so on standard error and exits with 2 |
 | CD-cli-57 | 4.8 | `canoa test <file>[:<line>]...` runs the tests of files or the test at a line, and builds only the modules that they need |
+| CD-cli-58 | 4.16 | `canoa install` works in the first folder upwards with a `canoa.json` or a `package.json`, and refuses workspaces and their members |
+| CD-cli-59 | 4.16 | The project keeps its one lockfile, of npm, bun or pnpm; two are a failure; without one it gets `package-lock.json` |
+| CD-cli-60 | 4.16 | A version of the lockfile stays while it is right, and `node_modules` has the flat layout for every lockfile |
+| CD-cli-61 | 3.10, 4.16 | `canoa install` reads the settings of `.npmrc` and the variables of npm for the registry and the proxy; no other command reads them |
+| CD-cli-62 | 4.16 | Every archive is checked and unpacked in `node_modules/.canoa` before the first package changes; no script of a package runs |
+| CD-cli-63 | 4.16 | `canoa add` writes the line of a Canoa package into `canoa.json`, and `canoa remove` takes it out |
 
 ### toolchain/editors-and-lsp.md
 

@@ -731,6 +731,7 @@ The full list is in [TypeScript differences](../guide/typescript-differences.md)
 | `canoa build [--target t [--out-dir d]] [--release]` | writes the code of the targets |
 | `canoa watch`, `canoa sync` | builds at each change; records the native API |
 | `canoa new <dir> --template <name>`, `canoa init` | a new project; Canoa in this project |
+| `canoa install`, `canoa add <package>`, `canoa remove <package>` | the packages of npm, with the lockfile of npm, bun or pnpm |
 
 [Chapter 28](28-toolchain.md)
 

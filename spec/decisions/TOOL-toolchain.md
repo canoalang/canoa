@@ -72,7 +72,8 @@ Crates under `crates/`:
 - `canoa_emit_ts`, `canoa_emit_rust`, `canoa_emit_swift`, `canoa_emit_kotlin`: each depends on `canoa_base` and `canoa_ir` only, and embeds the runtime source of its target.
 - `canoa_project`: project file, module graph, slots, build plan; pure.
 - `canoa_ide`: editor features as pure functions.
-- `canoa_host`: the only code that touches files and processes.
+- `canoa_npm`: the packages of `canoa install` (TOOL14): versions, `.npmrc`, the tree of `node_modules`, the lockfiles of npm, bun and pnpm, and the files of an archive; pure.
+- `canoa_host`: the only code that touches files, processes and the network.
 - `canoa_lsp`.
 - `canoa_cli`: binary `canoa`.
 
@@ -84,7 +85,7 @@ Cargo enforces the borders: no emitter sees another emitter or the checker; the 
 
 ## TOOL4 — Dependencies of the compiler
 
-Dependencies: `rustc-hash`, `unicode-ident`, `serde`, `serde_json`, `lexopt`, `annotate-snippets`, `notify`, `lsp-server`, `gen-lsp-types`, `miniz_oxide`; `expect-test` for tests. Each behind one Canoa module.
+Dependencies: `rustc-hash`, `unicode-ident`, `serde`, `serde_json`, `lexopt`, `annotate-snippets`, `notify`, `lsp-server`, `gen-lsp-types`, `miniz_oxide`; for the registry of TOOL14 `ureq`, `rustls`, `ring` and `flate2`; `expect-test` for tests. Each behind one Canoa module.
 
 The compiler core (syntax, check, IR, lowering, emitters) has no third-party crate except the hasher and the Unicode tables. A crate is added when a measurement or a feature asks for it. No TOML crate and no other parser of a native manifest (`Cargo.toml`, a Gradle build file) is a dependency. The checks that read a native manifest (TGT6; ERR3, point 6) test its text line by line, and they give warnings only. The completion of the editor reads the lines of its dependencies in the same way. A native manifest that cannot be read gives no warning and no failure.
 
@@ -104,6 +105,7 @@ The compiler core (syntax, check, IR, lowering, emitters) has no third-party cra
 - `canoa lsp` (TOOL7).
 - `canoa service --stdio`, for the Vite plugin (TOOL10).
 - `canoa sync`. It writes `.canoa/`.
+- `canoa install [packages]`, also `canoa add`, and `canoa remove <packages>` (TOOL14).
 - `canoa --exe-path`.
 
 Every command except `lsp`, `service` and `--exe-path` has `--message-format human|json` and `--timings` (changed in the chapter review). With `--message-format json`, each message is one JSON object on one line, and every command uses the one schema of messages of `../toolchain/cli-and-projects.md`. The first field of an object is `type`. `canoa check --copies` prints each copy as a message of type `copy`, and its `summary` message counts the copies of each reason (VAL9).
@@ -272,3 +274,24 @@ The compiler does not port these techniques of the POC:
 Also rejected in the critique round: run-time `cn_copy`, `cn_equal` and `cn_hash` helpers that decide by a type test (4.1 to 7.1 times slower in TypeScript, and they cannot tell a record from a foreign object; `canoa-specs/survey/critique-performance.md`, E16).
 
 Also rejected after the critique round: a reference interpreter of the IR as the oracle of the ownership pass. It needs every intrinsic and every runtime rule a fifth time, and STD2 guards only four emitters. The `--ownership=off` build is the oracle (TEST7).
+
+## TOOL14 — `canoa install` and the npm registry [0.1]
+
+Canoa packages come from the npm registry, and `canoa` installs them itself: `canoa install`, `canoa add words`, `canoa remove words`. It needs no Node, npm or bun. The same command installs every other npm package of the project.
+
+**The format of a Canoa package** is an npm package with a `canoa.json` that has a `name` (PRJ4). There is no registry of Canoa, no new file format and no new field. When a package that the user names has a `canoa.json`, the command adds the line `"<name>": "./node_modules/<package>"` to the `dependencies` of the project's `canoa.json`, and `canoa remove` takes it out. The compiler does not know npm: for it, the package is a folder (PRJ4).
+
+**A project keeps its lockfile.** `canoa install` reads and writes `package-lock.json` of npm, `bun.lock` of bun and `pnpm-lock.yaml` of pnpm. It uses the one that the project has and never makes a second one. A project without a lockfile gets `package-lock.json`. The other tool accepts the file after a change, also in its frozen mode, so one person of a team can use `canoa` and another one npm. There is no lockfile of Canoa.
+
+- Two lockfiles in one folder are an error, because nobody can know which one is right. `yarn.lock`, `bun.lockb` and `npm-shrinkwrap.json` are an error with the way out in the message.
+- A version in the lockfile stays while it is right for `package.json`. An install without a change writes no file and asks the registry nothing.
+- When the lockfile has rules for versions that the command does not know (`overrides`, `resolutions`, a catalog), it installs what the file says and refuses a change.
+- Workspaces, and dependencies from a folder, from git or from an address, are **[next]**. Until then they are an error, and nothing changes.
+
+**`node_modules` has the flat layout of npm and bun**, also in a project of pnpm. With the links of pnpm, a Canoa package does not find the folder of a package next to it, because Canoa follows no symbolic link (PRJ4). `pnpm install` makes its own layout again.
+
+**Safety.** No script of a package runs, and the command names the packages that ask for one. Every archive is loaded, compared with its hash and unpacked in a folder of its own inside `node_modules` before the first package changes, so a failure leaves the project as it was. A path of an archive stays inside the folder of its package, and links in an archive are left out. A token of `.npmrc` goes only to the address that its line names, never over a redirect to another place.
+
+**TLS.** `rustls` with `ring`, and the root certificates of Mozilla in the executable. `rustls` marks `ring` as deprecated because it has no key exchange that resists a quantum computer. The other provider, `aws-lc-rs`, needs more tools and more time to build on each platform (TEST6), and the traffic is public packages with a hash. This choice is open again when `ring` gets no more repairs.
+
+**Why.** The owner asked for `canoa install <package>` that works like the command of bun, with the registry of npm, and for respect of every lockfile. npm already has the accounts, the tokens, the private registries and the mirrors, and one package can bring Canoa code with its TypeScript, Rust, Swift and Kotlin files (FFI). A registry of Canoa would have none of it. A project in Rust, Swift or Kotlin has no Node, and it does not need one for a Canoa package now (O7). A tool that writes its own lockfile into a project of another tool gives two truths, and the two drift apart.

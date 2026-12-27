@@ -229,6 +229,7 @@ Chapters (paths from `canoa/spec/`):
 - [TOOL11](TOOL-toolchain.md#tool11--span-maps-01-and-next) — Span maps — [0.1] and [next]
 - [TOOL12](TOOL-toolchain.md#tool12--determinism-and-internal-errors) — Determinism and internal errors — [0.1]
 - [TOOL13](TOOL-toolchain.md#tool13--poc-techniques-that-are-not-ported-no) — POC techniques that are not ported — [no]
+- [TOOL14](TOOL-toolchain.md#tool14--canoa-install-and-the-npm-registry-01) — `canoa install` and the npm registry — [0.1]
 
 ### PRJ. Projects
 

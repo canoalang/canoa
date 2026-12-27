@@ -105,7 +105,7 @@ A dependency cycle is an error.
 
 A native project with no Canoa code of its own uses a library in the same way: it has a `canoa.json` with the dependency, and the `public` declarations of the library are its native API.
 
-A registry is **[later]**.
+A package from the npm registry is such a folder too: `canoa add <package>` installs it and writes the line `"<name>": "./node_modules/<package>"` (TOOL14). A registry of Canoa is not planned.
 
 **Why.** This replaces "a shared folder writes an output folder into each user" of draft 1, which gave two runtime copies in one crate or module. A library that only others use, such as `shared/`, has no native manifest, so a native build tool cannot build it alone. The gate of M4 therefore builds four small host projects under `examples/hosts/` (Vite, Cargo, SwiftPM, Gradle), each with a `canoa.json` that lists `shared` as a dependency (ROAD, TEST5; evidence: `canoa-specs/survey/design-lead-rulings.md`, issue 37). The key, the names and the targets of the packages of a build unit had no rule (R5-084). An import names a package by its first part (MOD1), so the key is the name, and an import reads the same in every package that uses the dependency. One name space cannot hold two packages with one name. A dependency is compiled for the targets of the root, so it must list them. Read as a rule for every library, "a library package has no output folder" contradicted MOD3 and PRJ2: the host projects of the gate of M4 have no entry module, so they are libraries, and their hooks write output folders (R5-095).
 

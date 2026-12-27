@@ -43,6 +43,9 @@ canoa test --target ts
 `canoa new` also has the templates `web`, `api`, `swift`, `kotlin` and `workspace`. `canoa init` adds Canoa to a
 project that you have.
 
+`canoa add <package>` installs a package of the npm registry without Node, and keeps the lockfile of npm, bun or pnpm
+that the project has ([more](website/learn/28-toolchain.md#install-packages)).
+
 ## Learn
 
 - [The course](website/learn/README.md): 34 chapters from the first program to native libraries and complete

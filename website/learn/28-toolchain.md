@@ -9,6 +9,7 @@ through each command with a small project, and then shows CI, bundlers and edito
 - [Where canoa comes from](#where-canoa-comes-from)
 - [The commands](#the-commands)
 - [Start a project](#start-a-project)
+- [Install packages](#install-packages)
 - [canoa.json](#canoajson)
 - [check, and how to read a diagnostic](#check-and-how-to-read-a-diagnostic)
 - [fix](#fix)
@@ -43,7 +44,7 @@ canoa --version
 ```
 
 The one executable has the standard library, the runtimes of the four targets and all
-templates inside, and it uses no network. `run` and `test` also need the tools of the target:
+templates inside. Only `canoa install`, `canoa add` and `canoa remove` use the network. `run` and `test` also need the tools of the target:
 
 | Target | `run` and `test` start |
 | --- | --- |
@@ -64,6 +65,8 @@ needs the crate tokio, for example.
 | --- | --- | --- |
 | `canoa new` | makes a project from a template | a new folder |
 | `canoa init` | adds Canoa to the project in this folder | the files that are missing |
+| `canoa install`, `canoa add` | installs packages of the npm registry | `node_modules`, the lockfile, `package.json`, `canoa.json` |
+| `canoa remove` | removes packages | the same files |
 | `canoa check` | finds all errors and warnings | nothing in your folders |
 | `canoa fix` | applies the safe fixes | your sources |
 | `canoa fmt` | formats | your sources |
@@ -77,7 +80,8 @@ needs the crate tokio, for example.
 
 `canoa --help` prints every command and option, and `canoa <command> --help` prints those of one
 command. Each command looks for `canoa.json` in the current folder and then in the folders above
-it, so it also works in a subfolder.
+it, so it also works in a subfolder. `canoa install` and `canoa remove` also work in a project that
+has only a `package.json`.
 
 A wrong name gives a short message and the status 2:
 
@@ -126,8 +130,9 @@ find . -type f | LC_ALL=C sort
 
 `--ext canoa` names the sources `.canoa` in place of `.cn`. Both extensions mean the same.
 
-The command ends with the advice `npm install` and `npm run dev`. The npm package that these
-lines need is not published, so call `canoa` directly for now.
+The command ends with the advice `canoa install` and `npm run dev`. The npm package `canoa` is
+not published, so `canoa install` leaves it out with a note, and the scripts use the `canoa`
+of your computer.
 
 For a project that exists, use `canoa init` in its folder. It recognizes Cargo, SwiftPM,
 Gradle, Vite and Node by their files. It writes only files that are missing, and prints the
@@ -158,6 +163,36 @@ npm install --save-dev --save-exact canoa@0.1.0
   }
 }
 ```
+
+## Install packages
+
+`canoa install` installs what `package.json` names, from the npm registry. It needs no Node:
+
+```sh
+canoa install                    # what package.json and the lockfile say
+canoa add words                  # add a package
+canoa add words@^1.2 @acme/ui    # with a range, with a scope
+canoa add typescript --dev       # for development only
+canoa remove words
+canoa install --frozen-lockfile  # for CI: fails when the lockfile would change
+```
+
+- **The lockfile stays yours.** The command reads and writes `package-lock.json`, `bun.lock` or
+  `pnpm-lock.yaml`, whichever the project has. npm, bun and pnpm accept the file after that, so
+  others in your team can go on with their tool. A project without a lockfile gets
+  `package-lock.json`. Two lockfiles in one folder are an error: remove the one that nobody uses.
+- **A Canoa package** is an npm package with a `canoa.json`. `canoa add` also writes its line into
+  the `dependencies` of your `canoa.json`, so you can import it at once
+  ([chapter 14](14-modules.md#packages)).
+- **Private registries** work with the lines of `.npmrc` that npm reads: `registry`,
+  `@scope:registry` and the tokens.
+- **No script of a package runs.** The command names the packages that ask for one, such as
+  `esbuild`. Many work without it. When one does not, let
+  your other tool run the script, for example with `npm rebuild esbuild`.
+- Not yet: workspaces, and dependencies from a folder (`file:`), from git or from an address. The
+  command says so and changes nothing. Certificates of your company (`cafile`) are not read.
+- In a project of pnpm the packages stand flat in `node_modules`, as with npm. The next
+  `pnpm install` makes the layout of pnpm again.
 
 ## canoa.json
 
@@ -935,7 +970,7 @@ vim.lsp.enable("canoa")
 ## What is not in 0.1
 
 - a published package, installer or extension;
-- `canoa add` and a registry: a dependency is a folder;
+- a registry of its own: packages come from npm;
 - a REPL, a debugger and a documentation generator;
 - options for the checker, the linter or the formatter;
 - hot module replacement: an edit reloads the page.
@@ -946,6 +981,8 @@ vim.lsp.enable("canoa")
 | --- | --- |
 | `canoa new <dir> --template <name>` | `--ext cn\|canoa`, `--ios`, `--android` |
 | `canoa init` | `--ext cn\|canoa` |
+| `canoa install [<package>...]`, `canoa add <package>...` | `--dev`; or `--frozen-lockfile` without a package |
+| `canoa remove <package>...` | |
 | `canoa check` | `--compile`; or `--copies [<file>...]` |
 | `canoa fix [<file>...]` | |
 | `canoa fmt [<file>...]` | `--check` |

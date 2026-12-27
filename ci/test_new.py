@@ -145,7 +145,7 @@ def check(binary, native, hosts):
         human = invoke(binary, root, 'new', 'empty', '--template', 'library', offline=True)
         assert human.returncode == 0 and not human.stdout, (human.stdout, human.stderr)
         assert human.stderr == ('Created empty with the template library.\n\n'
-                                '  cd empty\n  npm install\n  npm run dev\n'), human.stderr
+                                '  cd empty\n  canoa install\n  npm run dev\n'), human.stderr
         named = root / '12 café example'
         summary(invoke(binary, root, 'new', str(named), '--template', 'library',
                        '--message-format', 'json', offline=True))

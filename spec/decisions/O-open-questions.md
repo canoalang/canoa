@@ -59,6 +59,8 @@ Lab L4, the first task of M5, measures the size of the engine client. The owner 
 
 **Question.** Is `npm install` the one install path also inside Cargo, SwiftPM and Gradle projects (PRJ5)? A Rust, Swift or Android developer then needs Node and a `package.json` in the project.
 
+**Since TOOL14** the packages of a project need no Node: `canoa install` reads the npm registry itself. The question stays open for the compiler: a hook finds it through the npm package `canoa` (PRJ5).
+
 **Proposal.** Yes for 0.1 (one compiler version for editor and build); `CANOA_BINARY` and `PATH` are the ways without npm. Native channels (crates.io, an artifact bundle, Maven Central) are [next] with the build plugins.
 
 ## O8 — Two limits on Swift in 0.1

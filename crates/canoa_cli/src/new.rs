@@ -62,8 +62,14 @@ fn host(error: HostError) -> Failure {
 }
 
 fn next_steps(name: &str, template: &str, directory: &Path, ios_name: Option<&str>) -> String {
+    // The packages of a workspace need the npm of the workspace (TOOL14).
+    let tool = if template == "workspace" {
+        "npm"
+    } else {
+        "canoa"
+    };
     let mut steps = format!(
-        "Created {name} with the template {template}.\n\n  cd {}\n  canoa install\n  npm run dev\n",
+        "Created {name} with the template {template}.\n\n  cd {}\n  {tool} install\n  npm run dev\n",
         directory.display()
     );
     if let Some(app) = ios_name {
@@ -93,6 +99,7 @@ mod tests {
             "Created hello with the template library.\n\n  cd ./hello\n  canoa install\n  npm run dev\n"
         );
         let steps = next_steps("swift", "workspace", Path::new("../swift"), Some("MySwift"));
+        assert!(steps.contains("\n  npm install\n"));
         assert!(steps.contains("named MySwift"));
         assert!(steps.contains("../swift/swift/App/MySwiftApp.swift"));
         assert!(steps.contains("\"$SRCROOT/../canoa-xcode.sh\""));

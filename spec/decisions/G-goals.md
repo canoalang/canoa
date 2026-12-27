@@ -63,7 +63,7 @@ The editor, the CLI, the Vite service and the test runner reach the steps throug
 
 ## G7 — Inside the ecosystem's project
 
-A Vite, Cargo, SwiftPM or Gradle project keeps its standard structure. Canoa writes source files into it and never owns or edits its manifest.
+A Vite, Cargo, SwiftPM or Gradle project keeps its standard structure. Canoa writes source files into it and never owns or edits its manifest. One command is the exception, because its job is this edit: `canoa install <package>` writes the line of the package into `package.json`, as npm does (TOOL14).
 
 ## G8 — Tests define done
 

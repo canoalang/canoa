@@ -106,6 +106,9 @@ canoa lsp   [--stdio]
 canoa service --stdio
 canoa new   <dir> --template <name> [--ext cn|canoa] [--ios] [--android] [common]
 canoa init  [--ext cn|canoa] [common]
+canoa install [--dev] [common] [--] [<package>[@<version>]...]
+canoa install --frozen-lockfile [common]
+canoa remove [common] [--] <package>...
 canoa --exe-path
 canoa --version
 canoa --help
@@ -114,7 +117,7 @@ canoa <command> --help
 common: [--message-format human|json] [--timings]
 ```
 
-`<t>` is one of `ts`, `rust`, `swift`, `kotlin`. The commands `lsp` and `service` speak their own protocols on the standard streams; they take no common flag. The forms `--exe-path`, `--version` and `--help` take no other argument (section 4.15).
+`canoa add` is another name of `canoa install`, and it needs a package. `<t>` is one of `ts`, `rust`, `swift`, `kotlin`. The commands `lsp` and `service` speak their own protocols on the standard streams; they take no common flag. The forms `--exe-path`, `--version` and `--help` take no other argument (section 4.15).
 
 ### 3.2 Arguments
 
@@ -131,7 +134,7 @@ common: [--message-format human|json] [--timings]
 
 ### 3.3 Finding the project
 
-Every command except `new`, `lsp`, `service`, `--exe-path`, `--version` and `--help` works on one project. The steps:
+Every command except `new`, `install`, `remove`, `lsp`, `service`, `--exe-path`, `--version` and `--help` works on one project. The project of `install` and `remove` can have no `canoa.json` (section 4.16). The steps:
 
 1. Start at the current folder.
 2. When the folder holds a file named `canoa.json`, it is the root `canoa.json`, and the folder is the project folder. Stop.
@@ -458,8 +461,9 @@ A warning or a hint never changes the code. `canoa run` returns the exit status 
 | --- | --- | --- |
 | `CANOA_BINARY` | the launcher, the plugins, the hooks, the editors | the path of the executable (PRJ5; section 9) |
 | `NO_COLOR` | the human form | not empty: no colour |
+| `NPM_CONFIG_USERCONFIG`, `NPM_CONFIG_REGISTRY` (also in small letters), `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`, `NO_PROXY`, and each variable that an `.npmrc` names as `${NAME}` | `canoa install`, `canoa remove` | as for npm: the `.npmrc` of the user, the registry, the proxy, a token (section 4.16) |
 
-No other variable changes the output of a command. In particular the build mode never comes from the environment, and the thread count has no variable and no flag: it is `std::thread::available_parallelism` (`architecture.md`, section 5.8, rule 2). The variables of the environment reach the native tools and the programs that a command starts, unchanged. (CD-cli-9)
+No other variable changes the output of a command. In particular the build mode never comes from the environment, and the thread count has no variable and no flag: it is `std::thread::available_parallelism` (`architecture.md`, section 5.8, rule 2). The variables of the environment reach the native tools and the programs that a command starts, unchanged. (CD-cli-9, CD-cli-61)
 
 ### 3.11 The requests of each command
 
@@ -785,13 +789,13 @@ The flow:
 2. **The folder.** `<dir>` is relative to the current folder, or absolute. When it exists and is not empty, the failure "`<dir>` is not empty. Choose a new folder." and exit 2. Else create it, with its missing parents.
 3. **The name.** The name of the project is the last part of the absolute path of `<dir>`. A name that is not a valid package name (section 5.4, rule 2) is converted, in this order: each character outside `[A-Za-z0-9_-]` becomes `-`; a name that starts with a digit or `-`, starts with the reserved prefix, or is a reserved name gets the prefix `app-`; a name longer than 64 characters keeps its first 64. The Swift module name and the Kotlin package name come from it by the rules of section 12.1.
 4. **Write** each file of the template, with the name, the extension and the version of the running compiler in place. Text files end with one line feed. The Gradle wrapper files (`gradlew`, `gradlew.bat`, `gradle/wrapper/gradle-wrapper.jar`, `gradle/wrapper/gradle-wrapper.properties`) are embedded in the executable. `gradlew` and `App/canoa-xcode.sh` get the mode 755, because a build runs them by their paths. (CD-cli-22)
-5. **Print** the next steps on standard error, the same lines for every template: `Created <name> with the template <template>.`, an empty line, then `  cd <dir>` with `<dir>` as the user wrote it, `  npm install` and `  npm run dev`. With `--ios`, an empty line and the lines of the Xcode steps of section 12.4 follow. For `canoa new hello --template api`:
+5. **Print** the next steps on standard error, `Created <name> with the template <template>.`, an empty line, then `  cd <dir>` with `<dir>` as the user wrote it, `  canoa install` and `  npm run dev`. The template `workspace` has `  npm install`, because `canoa install` does not know workspaces yet (section 4.16). With `--ios`, an empty line and the lines of the Xcode steps of section 12.4 follow. For `canoa new hello --template api`:
 
 ```text
 Created hello with the template api.
 
   cd hello
-  npm install
+  canoa install
   npm run dev
 ```
 
@@ -823,6 +827,28 @@ The flow:
 These three print to standard output, read no `canoa.json`, and need no current folder: they work also in a folder that was removed. So does `canoa <command> --help`. The three forms take no other argument. Another one is a usage error (section 3.2, rule 8) with the form in place of the command: `canoa --exe-path: <reason>. See canoa --help.`
 
 In the arguments of a command, `--help` counts wherever a flag may stand: before `--`, and not as the value of another flag (section 3.2, rules 2 and 4). The reader reads the arguments from left to right. A usage error that it finds at an earlier argument comes first: an unknown flag, a missing value, a flag that stands twice (rule 3), or a flag that excludes an earlier one (rule 6). When it meets `--help`, the command prints its help and exits with 0. It reads no later argument, makes neither check of rules 5 and 7, and reads no `canoa.json`. This holds for `lsp` and `service` too: `canoa lsp --help --x` prints the help, and `canoa lsp --x --help` exits with 2. `canoa run -- --help` passes `--help` to the program, and in `canoa build --target rust --out-dir --help` the text `--help` names the folder. An editor client and the Vite plugin never pass `--help`.
+
+### 4.16 `canoa install` and `canoa remove`
+
+```text
+canoa install [--dev] [--message-format human|json] [--timings] [--] [<package>[@<version>]...]
+canoa install --frozen-lockfile [--message-format human|json] [--timings]
+canoa remove  [--message-format human|json] [--timings] [--] <package>...
+```
+
+Installs packages of the npm registry into `node_modules` without Node (TOOL14). `canoa add` is `canoa install` with at least one package.
+
+1. **The project** is the first folder from the current one upwards that has a `canoa.json` or a `package.json`. Without one the command fails (`no-project`). A project with only a `canoa.json` gets a `package.json` with `"private": true` when a package is added. A folder that belongs to a workspace above it (`workspaces` of `package.json`, `packages` of `pnpm-workspace.yaml`) is a failure, and so is a workspace itself. (CD-cli-58)
+2. **The lockfile** is the one of `package-lock.json`, `bun.lock` and `pnpm-lock.yaml` that the project has. More than one is a failure that names them. `yarn.lock`, `bun.lockb` and `npm-shrinkwrap.json` are a failure. Without a lockfile the command makes `package-lock.json`, except when `packageManager` in `package.json` names another tool: then it asks for one run of that tool. (CD-cli-59)
+3. **A package** is a name, a name with a range (`words@^1.2`), a version or a tag (`words@next`), or another name for a package (`short@npm:long-name@1`). Without a range the command takes the newest version and writes `^<version>`. A range is written as the user gave it. A new package goes into `dependencies`, or into `devDependencies` with `--dev`. A package that is there stays in its table. Every other byte of `package.json` and `canoa.json` stays, also the comments.
+4. **The versions.** What the lockfile says stays while it is right. For the rest the command takes the newest version of each range, and puts it into the highest folder of `node_modules` where it hides no other version, as npm and bun do. Missing peer dependencies are added. A peer dependency with a wrong version is a note. A package for another system or processor is in the lockfile and not on the disk. Without a change the lockfile stays byte for byte. (CD-cli-60)
+5. **The settings** come from `.npmrc` of the project and of the user: `registry`, `@scope:registry`, `_authToken`, `_auth`, `username` with `_password`, and `min-release-age` with its exceptions. `cafile`, the certificates of the system, `pnpm-workspace.yaml` and `bunfig.toml` are not read. (CD-cli-61)
+6. **The disk.** The archives are loaded side by side, compared with the hash of the lockfile or of the registry, and unpacked into `node_modules/.canoa`. Only when all are complete, the command removes what is not in the lockfile, moves the new packages to their places, and writes the links of `.bin`. Then it writes the lockfile, `package.json` and `canoa.json`. A failure before the first change leaves every file as it was. An interrupted run is repaired by the next one. (CD-cli-62)
+7. **Canoa packages.** For each package of the command line with a `canoa.json`, the command adds `"<name>": "./node_modules/<package>"` to `dependencies` of `canoa.json`, with the `name` of that file. An entry with this name and another path stays, and a note says so. `canoa remove` takes out the entry that has this path. (CD-cli-63)
+8. **`--frozen-lockfile`** asks the registry for no version, and it fails when the lockfile would change. It is the form for CI.
+9. **Notes.** No script of a package runs. A note names the new packages that ask for one. The package `canoa` of the templates has no version in the registry before 0.1 is published: a note says so, and the project uses the `canoa` of the computer.
+
+The human form prints one line for each package of the command line and one line with the counts, on standard error. In the JSON form the `summary` has the count of the new packages in `written` and of the others in `removed`. The phases of `--timings` are `resolve` and `install`. Exit 0, or 2 for a failure.
 
 ## 5. `canoa.json`
 
@@ -2862,7 +2888,7 @@ The test reads text and is not a parser of the manifest (TOOL4), so the diagnost
 | `kind` | Message | Section |
 | --- | --- | --- |
 | `usage` | "canoa `<command>`: `<reason>`. See canoa `<command>` --help." | 3.2 |
-| `no-project` | "No canoa.json was found in `<folder>` or a folder above it. Run `canoa init` here, or `canoa new <dir> --template <name>`." | 3.3 |
+| `no-project` | "No canoa.json was found in `<folder>` or a folder above it. Run `canoa init` here, or `canoa new <dir> --template <name>`."; for `install` and `remove` "No canoa.json and no package.json were found …" | 3.3, 4.16 |
 | `tool-missing` | the messages of section 11.1, rule 3 | 4.7, 4.8 |
 | `tool-failed` | "`<tool>` failed before it compiled." with its last 20 lines | 4.3, 11.6 |
 | `host` | "`<path>`: `<error of the system>`"; "`<path>` exists and canoa did not write it. Move it, or choose another output folder." | 4, 8.5 |
@@ -2980,6 +3006,12 @@ These rules are chapter decisions: the decisions do not fix them, and this chapt
 | CD-cli-55 | The client gives the workspace the source folders that `find_sources` did not find (`Workspace::set_missing_folders`). The list starts empty, so a client that reads no folder gets no `source-folder-missing`. | 5.10 |
 | CD-cli-56 | A command whose standard output fails, for a reason other than a closed pipe, says so on standard error and exits with 2. | 3.5 |
 | CD-cli-57 | `canoa test <file>[:<line>]...` runs the tests of files or the test at a line, and builds only the modules that they need. A place, and no name pattern: an editor knows it, and a shell needs no quotes for it. | 4.8 |
+| CD-cli-58 | `canoa install` works in the first folder upwards with a `canoa.json` or a `package.json`, and refuses workspaces and their members. | 4.16 |
+| CD-cli-59 | The project keeps its one lockfile, of npm, bun or pnpm; two are a failure; without one it gets `package-lock.json`. | 4.16 |
+| CD-cli-60 | A version of the lockfile stays while it is right, and `node_modules` has the flat layout for every lockfile. | 4.16 |
+| CD-cli-61 | `canoa install` reads the settings of `.npmrc` and the variables of npm for the registry and the proxy; no other command reads them. | 3.10, 4.16 |
+| CD-cli-62 | Every archive is checked and unpacked in `node_modules/.canoa` before the first package changes; no script of a package runs. | 4.16 |
+| CD-cli-63 | `canoa add` writes the line of a Canoa package into `canoa.json`, and `canoa remove` takes it out. | 4.16 |
 
 ## 18. Problems in the decisions and the foundation chapters
 
