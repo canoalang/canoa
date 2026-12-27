@@ -47,7 +47,8 @@ on the commit before it (`6fef21c`), which differs in the editors, the language 
 output of an older compiler is replaced by its next `canoa build`. After a publication, the repair of a
 version is a new version with the exact pins of `spec/toolchain/npm-and-vite.md`, section 3.3.
 
-**Known limits.** They follow the specification or cost only time, and none gives a wrong result:
+**Known limits.** They follow the specification or cost only time, with one exception, which can give a
+wrong result: the lambda in a record literal argument, below:
 
 - A rename in the editor changes the Canoa files only (editors-and-lsp 3.10). It refuses a name that target text holds
   and a name of a dependency package, and it does not change hand-written TypeScript, Rust, Swift or Kotlin files that
@@ -90,8 +91,9 @@ version is a new version with the exact pins of `spec/toolchain/npm-and-vite.md`
   `f: float` and `d: int` is accepted, and the reverse order is `type-mismatch`.
 - A lambda in a record literal that is an argument of a generic call gets the type that the call found, for its whole body:
   with `type Rule<T> = { f: () => T }` and `fn apply<T>(rule: Rule<T>): T`, `apply({ f: () => m ?? 0.5 })` with `m: int?`
-  is `type-mismatch`, and a sum of `int` values beside a `float` is a sum of `float` values. Types 6.4 does not say how
-  such a record gives its type arguments.
+  is `type-mismatch`. **A sum of `int` values beside a `float` is a sum of `float` values there: a sum that overflows
+  `int` gives a number that is not exact, and no trap.** Types 6.4 does not say how such a record gives its type
+  arguments, so the text comes first.
 - Swift 6.2 is the oldest version that the documents name, and no job runs it: CI and this check use a newer one.
 
 ## Local M2 work (2026-12-20)
