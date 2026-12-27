@@ -39,6 +39,9 @@ impl Request {
 /// Gives the documents of packages, in the order of the names. `None`: the registry does not have the package.
 pub type Registry<'a> = dyn FnMut(&[String]) -> Result<Vec<Option<Metadata>>, String> + 'a;
 
+/// The package of this program. A template of `canoa new` names it, and a project works without it.
+pub(crate) const COMPILER: &str = "canoa";
+
 /// A wrong pair of packages can need each other in new folders without end.
 const DEEPEST: usize = 40;
 
@@ -105,8 +108,28 @@ impl Tree {
         Ok(text)
     }
 
-    /// Adds what is missing and removes what nothing needs.
-    pub fn resolve(&mut self, manifest: &Manifest, registry: &mut Registry) -> Result<(), String> {
+    /// Adds what is missing and removes what nothing needs. Gives whether the lockfile has to be written again.
+    pub fn resolve(
+        &mut self,
+        manifest: &Manifest,
+        registry: &mut Registry,
+    ) -> Result<bool, String> {
+        self.complete(manifest, registry)?;
+        if !self.has_changed(manifest) {
+            return Ok(false);
+        }
+        self.warn();
+        if self.lock.format == Format::Pnpm {
+            // This lockfile has no folders. The next command finds them from the text, so this one does the same.
+            let mut tree = Self::new(Lock::read(self.lock.format, &self.lock_text(manifest, ""))?);
+            tree.complete(manifest, registry)?;
+            tree.warnings.append(&mut self.warnings);
+            *self = tree;
+        }
+        Ok(true)
+    }
+
+    fn complete(&mut self, manifest: &Manifest, registry: &mut Registry) -> Result<(), String> {
         let file = self.lock.format.file_name();
         let tables = self.lock.tables_of(manifest);
         if let Some(rules) = manifest.rules().or(self.lock.rules) {
@@ -121,12 +144,9 @@ impl Tree {
         self.root = manifest.edges.clone();
         self.root
             .retain(|edge| !edge.is_peer() || self.lock.adds_peers());
-        for edge in &mut self.root {
-            let is_same = |((_, name), spec): (&(&str, String), &String)| {
-                *name == edge.name && *spec == edge.spec
-            };
-            if self.lock.tables.iter().any(is_same) {
-                edge.key = self.lock.keys.get(&edge.name).cloned();
+        for i in 0..self.root.len() {
+            if self.is_locked(&self.root[i]) {
+                self.root[i].key = self.lock.keys.get(&self.root[i].name).cloned();
             }
         }
         loop {
@@ -161,14 +181,10 @@ impl Tree {
         let used = self.reach(|_| true);
         self.packages.retain(|folder, _| used.contains(folder));
         self.mark();
-        if self.has_changed(manifest) {
-            self.warn();
-        }
         Ok(())
     }
 
-    /// Whether the lockfile has to be written again.
-    pub fn has_changed(&self, manifest: &Manifest) -> bool {
+    fn has_changed(&self, manifest: &Manifest) -> bool {
         let names: BTreeSet<String> = self
             .packages
             .iter()
@@ -180,6 +196,12 @@ impl Tree {
             })
             .collect();
         self.lock.tables_of(manifest) != self.lock.tables || names != self.lock.names()
+    }
+
+    /// Whether the lockfile knows this dependency of the project.
+    fn is_locked(&self, edge: &Edge) -> bool {
+        let mut tables = self.lock.tables.iter();
+        tables.any(|((_, name), spec)| *name == edge.name && *spec == edge.spec)
     }
 
     /// Whether the project itself depends on a package.
@@ -254,10 +276,10 @@ impl Tree {
         self.walk(
             |_| true,
             |from, edge, found| {
-                let locked = self
-                    .packages
-                    .get(from)
-                    .is_some_and(|package| package.locked);
+                let locked = match self.packages.get(from) {
+                    Some(package) => package.locked,
+                    None => self.is_locked(edge),
+                };
                 let right = match found {
                     // A wrong peer dependency is a warning.
                     Some(found) => edge.is_peer() || self.accepts(edge, &self.packages[found]),
@@ -266,7 +288,7 @@ impl Tree {
                         edge.key.is_none()
                             && (edge.bundled
                                 || edge.kind == Kind::OptionalPeer
-                                || (locked && edge.kind != Kind::Normal))
+                                || (locked && edge.can_miss(from)))
                     }
                 };
                 let is_wanted = !edge.is_peer() || edge.key.is_some() || self.lock.adds_peers();
@@ -298,7 +320,13 @@ impl Tree {
         };
         let package = match picked {
             Ok(package) => package,
-            Err(_) if edge.kind == Kind::Optional => {
+            Err(_) if edge.kind == Kind::Optional || (from.is_empty() && edge.name == COMPILER) => {
+                if edge.name == COMPILER {
+                    self.warnings.push(format!(
+                        "The registry has no version of `{COMPILER}` that is right for package.json, so the scripts of \
+                         the project use the `{COMPILER}` that this computer has."
+                    ));
+                }
                 self.failed.insert((from.into(), edge.name.clone()));
                 return Ok(());
             }

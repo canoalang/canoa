@@ -63,7 +63,7 @@ fn host(error: HostError) -> Failure {
 
 fn next_steps(name: &str, template: &str, directory: &Path, ios_name: Option<&str>) -> String {
     let mut steps = format!(
-        "Created {name} with the template {template}.\n\n  cd {}\n  npm install\n  npm run dev\n",
+        "Created {name} with the template {template}.\n\n  cd {}\n  canoa install\n  npm run dev\n",
         directory.display()
     );
     if let Some(app) = ios_name {
@@ -90,7 +90,7 @@ mod tests {
     fn next_steps_keep_the_user_path_and_mobile_workspace_folder() {
         assert_eq!(
             next_steps("hello", "library", Path::new("./hello"), None),
-            "Created hello with the template library.\n\n  cd ./hello\n  npm install\n  npm run dev\n"
+            "Created hello with the template library.\n\n  cd ./hello\n  canoa install\n  npm run dev\n"
         );
         let steps = next_steps("swift", "workspace", Path::new("../swift"), Some("MySwift"));
         assert!(steps.contains("named MySwift"));

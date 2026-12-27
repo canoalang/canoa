@@ -32,6 +32,12 @@ impl Edge {
         matches!(self.kind, Kind::Peer | Kind::OptionalPeer)
     }
 
+    /// Whether a lockfile can leave the package out, for the dependency of the package in a folder.
+    pub(crate) fn can_miss(&self, from: &str) -> bool {
+        !matches!(self.kind, Kind::Normal | Kind::Dev)
+            || (from.is_empty() && self.name == crate::tree::COMPILER)
+    }
+
     pub fn is_optional(&self) -> bool {
         matches!(self.kind, Kind::Optional | Kind::OptionalPeer)
     }

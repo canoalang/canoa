@@ -106,6 +106,7 @@ dependencies = [
  "canoa_host",
  "canoa_ide",
  "canoa_lsp",
+ "canoa_npm",
  "canoa_project",
  "expect-test",
  "lexopt",

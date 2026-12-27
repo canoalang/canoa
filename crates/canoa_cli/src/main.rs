@@ -8,6 +8,7 @@ mod args;
 mod fix;
 mod format;
 mod init;
+mod install;
 mod manifests;
 mod new;
 mod render;
@@ -256,6 +257,8 @@ fn run(raw: Vec<OsString>) -> Out {
         Command::Check => "check",
         Command::Sync { .. } => "sync",
         Command::Init { .. } => "init",
+        Command::Install { .. } => "install",
+        Command::Remove { .. } => "remove",
         Command::Fix { .. } => "fix",
         Command::Format { .. } => "fmt",
         Command::Build { .. } => "build",
@@ -537,8 +540,10 @@ fn render_report(args: &Args, command: &str, mut report: Report) -> Out {
             }
             .to_json(),
         );
-    } else if !matches!(command, "fix" | "fmt" | "init" | "new" | "watch" | "test")
-        && (errors + warnings + hints > 0 || report.written + report.removed > 0)
+    } else if !matches!(
+        command,
+        "fix" | "fmt" | "init" | "install" | "new" | "remove" | "watch" | "test"
+    ) && (errors + warnings + hints > 0 || report.written + report.removed > 0)
     {
         let mut summary = format!(
             "{} {}, {} {}",
@@ -609,6 +614,15 @@ fn execute(args: &Args, cwd: &Path, report: &mut Report) -> Result<(), Failure> 
     if matches!(args.command, Command::New { .. }) {
         return new::execute(args, cwd, report);
     }
+    match &args.command {
+        Command::Install {
+            packages,
+            dev,
+            frozen,
+        } => return install::add(cwd, packages, *dev, *frozen, report),
+        Command::Remove { packages } => return install::remove(cwd, packages, report),
+        _ => {}
+    }
     if let Command::Init { extension } = &args.command {
         return init::execute(cwd, extension, report);
     }
@@ -655,6 +669,8 @@ fn build_snapshot(
         | Command::Run { .. }
         | Command::Test { .. }
         | Command::Init { .. }
+        | Command::Install { .. }
+        | Command::Remove { .. }
         | Command::Fix { .. }
         | Command::Format { .. } => (Vec::new(), true),
         Command::Sync { debug } => (

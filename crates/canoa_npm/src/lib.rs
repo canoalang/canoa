@@ -12,6 +12,7 @@ mod pnpm;
 mod rc;
 mod semver;
 mod tree;
+mod workspace;
 mod yaml;
 
 pub use archive::{ArchiveFile, archive_files};
@@ -19,6 +20,7 @@ pub use lock::{Format, Lock};
 pub use package::{Installed, Manifest, Metadata, Package, Platform};
 pub use rc::{Rc, encode};
 pub use tree::{Registry, Request, Tree, folder_name, parent_folder};
+pub use workspace::covers;
 
 /// Whether a name can be a folder of `node_modules`. A name comes from the network and from files of others, and it
 /// becomes a path.

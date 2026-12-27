@@ -13,6 +13,7 @@ path = "src/main.rs"
 [dependencies]
 canoa_base.workspace = true
 canoa_fmt.workspace = true
+canoa_npm.workspace = true
 canoa_project.workspace = true
 canoa_host.workspace = true
 canoa_lsp.workspace = true

@@ -55,6 +55,8 @@ pub struct Client {
 /// What an installation did.
 #[derive(Debug, Default)]
 pub struct Outcome {
+    /// The packages that were there and are right.
+    pub kept: usize,
     pub added: usize,
     pub removed: usize,
     /// The packages that ask for a script at their installation. No script runs.
@@ -195,6 +197,7 @@ impl Client {
                 _ => missing.push(folder.clone()),
             }
         }
+        outcome.kept = present.len();
         let fetched = parallel(&missing, |i, folder| {
             self.fetch(&tree.packages[folder], new.join(i.to_string()))
         })?;

@@ -14,6 +14,8 @@ Commands:
   service  Run the build service over stdio (--stdio required)
   new      Create a project from an embedded template
   init     Add Canoa files and print host-project integration steps
+  install  Install packages of the npm registry (also: canoa add)
+  remove   Remove packages from the project
   check    Check the project: syntax, names and types
   build    Build the project into the code of its targets
   test     Build and compare tests across configured scratch hosts
@@ -72,6 +74,14 @@ Options of new:
   --ios                           Add the SwiftUI app (swift or workspace)
   --android                       Add the Android app (kotlin or workspace)
 
+Options of install:
+  <package>[@<version>]...        Add these packages (default: install what package.json and the lockfile say)
+  --dev                           Add the packages to devDependencies
+  --frozen-lockfile               Fail when the lockfile would change
+
+Options of remove:
+  <package>...                    The packages to remove
+
 Options of init:
   --ext cn|canoa                  Extension of starter source files (default: cn)
 
@@ -82,6 +92,7 @@ Options of fmt:
 /// The text of `canoa <command> --help`: its form, its line and its options of [`USAGE`], and the options of every
 /// command.
 pub(crate) fn help(command: &str) -> String {
+    let command = if command == "add" { "install" } else { command };
     let mut commands = USAGE.lines().take_while(|line| *line != "Options:");
     let what = commands.find_map(|line| {
         let (name, what) = line.strip_prefix("  ")?.split_once(' ')?;
@@ -92,6 +103,8 @@ pub(crate) fn help(command: &str) -> String {
     };
     let operands = match command {
         "new" => "<dir> --template <name> [options]",
+        "install" => "[options] [<package>[@<version>]...]",
+        "remove" => "[options] <package>...",
         "run" => "[options] [-- <args>...]",
         "check" | "fmt" | "fix" => "[options] [<file>...]",
         "test" => "[options] [<file>[:<line>]...]",
@@ -116,6 +129,14 @@ pub(crate) enum Command {
         extension: String,
         ios: bool,
         android: bool,
+    },
+    Install {
+        packages: Vec<String>,
+        dev: bool,
+        frozen: bool,
+    },
+    Remove {
+        packages: Vec<String>,
     },
     Test {
         target: Option<Target>,
@@ -194,6 +215,14 @@ pub(crate) fn parse(args: Vec<OsString>) -> Result<Option<Args>, lexopt::Error> 
             extension: "cn".into(),
             ios: false,
             android: false,
+        },
+        Some("install" | "add") => Command::Install {
+            packages: Vec::new(),
+            dev: false,
+            frozen: false,
+        },
+        Some("remove") => Command::Remove {
+            packages: Vec::new(),
         },
         Some("test") => Command::Test {
             target: None,
@@ -287,6 +316,8 @@ pub(crate) fn parse(args: Vec<OsString>) -> Result<Option<Args>, lexopt::Error> 
                         }
                         *template = Some(value);
                     }
+                    ("dev", Command::Install { dev, .. }) => *dev = true,
+                    ("frozen-lockfile", Command::Install { frozen, .. }) => *frozen = true,
                     ("ios", Command::New { ios, .. }) => *ios = true,
                     ("android", Command::New { android, .. }) => *android = true,
                     ("ext", Command::Init { extension } | Command::New { extension, .. }) => {
@@ -384,6 +415,10 @@ pub(crate) fn parse(args: Vec<OsString>) -> Result<Option<Args>, lexopt::Error> 
                 | Command::Test { files, .. } = &mut command
                 {
                     files.push(value.into());
+                } else if let Command::Install { packages, .. } | Command::Remove { packages } =
+                    &mut command
+                {
+                    packages.push(value.string()?);
                 } else if command == Command::Check {
                     check_files.push(value.into());
                 } else if let Command::New { directory, .. } = &mut command {
@@ -439,6 +474,24 @@ pub(crate) fn parse(args: Vec<OsString>) -> Result<Option<Args>, lexopt::Error> 
         if *android && !matches!(template, "kotlin" | "workspace") {
             return Err("`--android` needs `--template kotlin` or `--template workspace`".into());
         }
+    }
+    match &command {
+        Command::Install {
+            packages,
+            dev,
+            frozen,
+        } => {
+            if packages.is_empty() && (*dev || first == "add") {
+                return Err("name the packages to add".into());
+            }
+            if !packages.is_empty() && *frozen {
+                return Err("`--frozen-lockfile` adds no package".into());
+            }
+        }
+        Command::Remove { packages } if packages.is_empty() => {
+            return Err("name the packages to remove".into());
+        }
+        _ => {}
     }
     if let Command::Build {
         target: None,
@@ -539,6 +592,46 @@ mod tests {
         assert!(
             matches!(parsed.command, Command::Run { arguments, .. } if arguments == vec![argument])
         );
+    }
+
+    #[test]
+    fn install_takes_packages_and_remove_needs_one() {
+        let command = |line: &str| {
+            let list = line.split(' ').map(OsString::from).collect();
+            parse(list).unwrap().unwrap().command
+        };
+        let install = |packages: &[&str], dev, frozen| Command::Install {
+            packages: packages.iter().map(|name| name.to_string()).collect(),
+            dev,
+            frozen,
+        };
+        assert_eq!(command("install"), install(&[], false, false));
+        assert_eq!(
+            command("install --frozen-lockfile"),
+            install(&[], false, true)
+        );
+        assert_eq!(
+            command("add @a/b@^1 c --dev"),
+            install(&["@a/b@^1", "c"], true, false)
+        );
+        assert_eq!(
+            command("remove a b"),
+            Command::Remove {
+                packages: vec!["a".into(), "b".into()]
+            }
+        );
+        for line in [
+            "add",
+            "install --dev",
+            "install a --frozen-lockfile",
+            "remove",
+            "remove a --dev",
+            "install --target ts",
+        ] {
+            assert!(args(line).starts_with("error:"), "{line}");
+        }
+        assert!(help("add").starts_with("Usage: canoa install"));
+        assert!(help("remove").contains("The packages to remove"));
     }
 
     #[test]

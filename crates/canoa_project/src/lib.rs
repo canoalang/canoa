@@ -39,6 +39,7 @@ pub use json::{
     diagnostics_json, init_config, init_has_package, init_tsconfig, native_diagnostic_json,
     target_key_span,
 };
+pub use json::{json_entry, set_json_entry};
 pub use json::{npm_dependencies, npm_exports, npm_package_version, typescript_check_config};
 pub use memo::{Counts, MEMO_SET_LEN, Memo, MemoSet};
 pub use project::{

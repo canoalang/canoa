@@ -1443,3 +1443,185 @@ mod cargo_check_tests {
         );
     }
 }
+
+/// The text at a key at the top of a JSON file, or in the object `table` of it.
+pub fn json_entry(text: &str, table: Option<&str>, key: &str) -> Option<String> {
+    let mut json = parse_jsonc(text).ok()?;
+    for key in table.into_iter().chain([key]) {
+        let Value::Object(entries) = json.value else {
+            return None;
+        };
+        json = entries.into_iter().find(|entry| entry.key == key)?.value;
+    }
+    match json.value {
+        Value::String(text) => Some(text),
+        _ => None,
+    }
+}
+
+/// Sets the text of `key` in the object `table` of a JSON file, or removes it with `None`. Every other byte stays,
+/// also a comment. A new key goes to its place by name when the keys are in this order, and else to the end.
+pub fn set_json_entry(
+    text: &str,
+    table: &str,
+    key: &str,
+    value: Option<&str>,
+) -> Result<String, String> {
+    let blank = blank_comments(text).map_err(|error| error.message.to_string())?;
+    let root = parse_jsonc(text).map_err(|error| error.message.to_string())?;
+    let Value::Object(tables) = &root.value else {
+        return Err("The file has no object at the top.".into());
+    };
+    let found = tables.iter().position(|entry| entry.key == table);
+    let entries = match found.map(|at| &tables[at].value.value) {
+        Some(Value::Object(entries)) => entries.as_slice(),
+        Some(_) => return Err(format!("`{table}` is no object.")),
+        None => &[],
+    };
+    let at = entries.iter().position(|entry| entry.key == key);
+    let string = |text: &str| serde_json::to_string(text).expect("a string serializes");
+    let end = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let indent = tables.first().and_then(|entry| own_line(&blank, entry));
+    let indent = indent.unwrap_or("  ");
+    let mut out = text.to_string();
+    match (value, at) {
+        (None, None) => {}
+        (None, Some(at)) => {
+            // An empty table says nothing.
+            let (entries, at) = match found {
+                Some(found) if entries.len() == 1 => (tables.as_slice(), found),
+                _ => (entries, at),
+            };
+            remove_entry(&mut out, &blank, entries, at);
+        }
+        (Some(value), Some(at)) => {
+            let span = entries[at].value.span;
+            out.replace_range(span.start as usize..span.end as usize, &string(value));
+        }
+        (Some(value), None) if !entries.is_empty() => {
+            let is_sorted = entries.is_sorted_by(|a, b| a.key <= b.key);
+            let next = entries.iter().find(|entry| is_sorted && *entry.key > *key);
+            let space = own_line(&blank, &entries[0]).map(|space| format!("{end}{space}"));
+            let space = space.unwrap_or(" ".into());
+            let entry = format!("{}: {}", string(key), string(value));
+            match (next, entries.last()) {
+                (Some(next), _) => {
+                    out.insert_str(next.key_span.start as usize, &format!("{entry},{space}"))
+                }
+                (None, Some(last)) => {
+                    out.insert_str(last.value.span.end as usize, &format!(",{space}{entry}"))
+                }
+                (None, None) => {}
+            }
+        }
+        (Some(value), None) => {
+            let object = format!(
+                "{{{end}{indent}{indent}{}: {}{end}{indent}}}",
+                string(key),
+                string(value)
+            );
+            match (found.map(|at| tables[at].value.span), tables.last()) {
+                (Some(span), _) => {
+                    out.replace_range(span.start as usize..span.end as usize, &object)
+                }
+                (None, Some(last)) => {
+                    out.insert_str(
+                        last.value.span.end as usize,
+                        &format!(",{end}{indent}{}: {object}", string(table)),
+                    );
+                }
+                (None, None) => {
+                    let inside = root.span.start as usize + 1..root.span.end as usize - 1;
+                    out.replace_range(
+                        inside,
+                        &format!("{end}{indent}{}: {object}{end}", string(table)),
+                    );
+                }
+            }
+        }
+    }
+    parse_jsonc(&out).map_err(|_| "The file has a form that `canoa` cannot change.".to_string())?;
+    Ok(out)
+}
+
+/// The space before a key that starts its line.
+fn own_line<'a>(blank: &'a str, entry: &Entry) -> Option<&'a str> {
+    let before = &blank[..entry.key_span.start as usize];
+    let line = &before[before.rfind('\n')? + 1..];
+    line.trim().is_empty().then_some(line)
+}
+
+fn remove_entry(out: &mut String, blank: &str, entries: &[Entry], at: usize) {
+    let comma = |entry: &Entry| {
+        let end = entry.value.span.end as usize;
+        blank[end..].find(',').map(|comma| end + comma)
+    };
+    let start = out[..entries[at].key_span.start as usize]
+        .trim_end_matches([' ', '\t'])
+        .len();
+    let start = out[..start]
+        .strip_suffix('\n')
+        .map_or(start, |line| line.trim_end_matches('\r').len());
+    let is_last = at + 1 == entries.len();
+    let end = match comma(&entries[at]) {
+        Some(comma) if !is_last => comma + 1,
+        _ => entries[at].value.span.end as usize,
+    };
+    out.replace_range(start..end, "");
+    if is_last
+        && at > 0
+        && let Some(comma) = comma(&entries[at - 1])
+    {
+        out.remove(comma);
+    }
+}
+
+#[cfg(test)]
+mod entry_tests {
+    use super::*;
+
+    #[test]
+    fn an_entry_changes_and_every_other_byte_stays() {
+        let set = |text: &str, key: &str, value| {
+            set_json_entry(text, "dependencies", key, value).unwrap()
+        };
+        let file = "{\n  // mine\n  \"name\": \"a\",\n  \"dependencies\": {\n    \"b\": \"1\", // two\n    \"d\": \"2\"\n  }\n}\n";
+        for (key, value, from, to) in [
+            ("b", Some("^3"), "\"b\": \"1\"", "\"b\": \"^3\""),
+            ("c", Some("1"), "    \"d\"", "    \"c\": \"1\",\n    \"d\""),
+            ("e", Some("1"), "\"2\"", "\"2\",\n    \"e\": \"1\""),
+            ("d", None, ", // two\n    \"d\": \"2\"", " // two"),
+            ("b", None, "\n    \"b\": \"1\", // two", " // two"),
+            ("x", None, "", ""),
+        ] {
+            assert_eq!(set(file, key, value), file.replacen(from, to, 1), "{key}");
+            assert_eq!(
+                set(&file.replace('\n', "\r\n"), key, value),
+                file.replacen(from, to, 1).replace('\n', "\r\n")
+            );
+        }
+        let one = set("{}", "a", Some("1"));
+        assert_eq!(one, "{\n  \"dependencies\": {\n    \"a\": \"1\"\n  }\n}");
+        assert_eq!(set(&one, "a", None), "{\n}");
+        assert_eq!(
+            set(
+                "{\n\t\"private\": true,\n\t\"dependencies\": {}\n}\n",
+                "a",
+                Some("1")
+            ),
+            "{\n\t\"private\": true,\n\t\"dependencies\": {\n\t\t\"a\": \"1\"\n\t}\n}\n"
+        );
+        assert_eq!(
+            set(r#"{"name":"x","dependencies":{"b":"1"}}"#, "c", Some("2")),
+            r#"{"name":"x","dependencies":{"b":"1", "c": "2"}}"#
+        );
+        assert!(set_json_entry("[]", "dependencies", "a", None).is_err());
+        assert!(set_json_entry("{\"dependencies\": 1}", "dependencies", "a", None).is_err());
+        assert_eq!(
+            json_entry(file, Some("dependencies"), "d").as_deref(),
+            Some("2")
+        );
+        assert_eq!(json_entry(file, None, "name").as_deref(), Some("a"));
+        assert_eq!(json_entry(file, None, "dependencies"), None);
+    }
+}
