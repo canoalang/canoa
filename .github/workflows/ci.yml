@@ -185,6 +185,7 @@ jobs:
         run: PATH="${{ github.workspace }}/target/ci/gradle/gradle-9.8.1/bin:$PATH" python3 ci/record.py scratch-test -- python3 -B ci/test_test.py target/debug/canoa
       - name: Verify offline canonical projects and native starters
         run: PATH="${{ github.workspace }}/target/ci/gradle/gradle-9.8.1/bin:$PATH" python3 ci/record.py new-projects -- python3 -B ci/test_new.py target/debug/canoa --native swift --native kotlin --native library --host swift --host kotlin
+      - run: python3 ci/record.py install-packages -- python3 -B ci/test_install.py target/debug/canoa
       - run: python3 ci/record.py api-sync -- python3 ci/test_sync.py target/debug/canoa
       - run: python3 ci/record.py compiler-service -- python3 ci/test_service.py target/debug/canoa
       - run: python3 ci/record.py generic-service -- python3 ci/test_generic_service.py target/debug/canoa
@@ -261,6 +262,7 @@ jobs:
       - run: python ci/record.py scratch-run -- python ci/test_run.py target/debug/canoa.exe --target ts --target rust
       - run: python ci/record.py scratch-test -- python -B ci/test_test.py target/debug/canoa.exe --target ts --target rust
       - run: python ci/record.py new-projects -- python -B ci/test_new.py target/debug/canoa.exe
+      - run: python ci/record.py install-packages -- python -B ci/test_install.py target/debug/canoa.exe
       - run: python ci/record.py api-sync -- python ci/test_sync.py target/debug/canoa.exe
       - run: python ci/record.py compiler-service -- python ci/test_service.py target/debug/canoa.exe
       - run: python ci/record.py generic-service -- python ci/test_generic_service.py target/debug/canoa.exe
