@@ -50,8 +50,8 @@ impl BodyCheck<'_, '_> {
     }
 
     /// The fix of `ts-await-sync`: `async ` before the `fn` or the lambda that holds the `await`.
-    fn async_fix(&self) -> Option<canoa_base::Fix> {
-        let at = match self.lambda {
+    fn async_fix(&self, place: Span) -> Option<canoa_base::Fix> {
+        let at = match self.lambda.or_else(|| self.lambda_around(place)) {
             Some(lambda) => self.spans.exprs[lambda].start,
             None => {
                 let item = self.item?;
@@ -90,7 +90,7 @@ impl BodyCheck<'_, '_> {
                     span,
                     "`await` stands only in an `async fn`, an `async` lambda or a `test` block.",
                 );
-                diagnostic.fixes.extend(self.async_fix());
+                diagnostic.fixes.extend(self.async_fix(span));
                 self.diagnostics.push(diagnostic);
             }
         }
@@ -449,5 +449,28 @@ impl BodyCheck<'_, '_> {
         }
         self.diagnostics.push(diagnostic);
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::checked;
+
+    #[test]
+    fn the_async_fix_stands_at_the_lambda_also_when_it_is_typed_again() {
+        let source = "async fn load<T>(n: T): T { return n }
+            fn one<T>(a: () => T): T { return a() }
+            fn f(h: float?): float {
+                const k = h
+                if (k == null) { return 0.0 }
+                const r = one(() => { const w = await load(k); return w })
+                return 0.0
+            }";
+        let (_, _, typed) = checked(source);
+        let places: Vec<_> = (typed.diagnostics.iter())
+            .filter(|diagnostic| diagnostic.code == crate::diag::row("ts-await-sync").0)
+            .map(|diagnostic| diagnostic.fixes[0].edits[0].span.start as usize)
+            .collect();
+        assert_eq!(places, [source.find("() => { const w").unwrap()]);
     }
 }
