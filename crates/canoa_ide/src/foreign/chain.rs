@@ -1136,6 +1136,8 @@ pub(super) struct Scope<'a> {
     closed: Vec<(usize, usize)>,
     /// The answers of `shape`, by the start of the block.
     shaped: RefCell<HashMap<usize, Option<usize>>>,
+    /// Those of `closure_ended`, by the last bar.
+    ends: RefCell<HashMap<usize, bool>>,
 }
 
 impl<'a> Scope<'a> {
@@ -1148,6 +1150,7 @@ impl<'a> Scope<'a> {
             open,
             closed,
             shaped: RefCell::default(),
+            ends: RefCell::default(),
         }
     }
 
@@ -1169,7 +1172,8 @@ impl<'a> Scope<'a> {
         places.map(|(at, _)| at)
     }
 
-    /// The `=>` or the `=` after a block that is a pattern: `Some(Point { x, y }) if x > 1 =>`.
+    /// What ends a pattern that has this block: the `=>` of `Some(Point { x, y }) if x > 1 =>`, an `=`, the `:` of a
+    /// type, the `in` of a loop or the last `|` of a closure.
     fn shape(&self, start: usize, end: usize) -> Option<usize> {
         // The names of a value ask for the same blocks.
         if let Some(place) = self.shaped.borrow().get(&start) {
@@ -1193,22 +1197,31 @@ impl<'a> Scope<'a> {
         {
             return None;
         }
-        // `send(Point { x })` and `list[Point { x }]` have a value; `let (Point { x }, y) = ` has a space there.
+        let rest = short(&self.text[end + 1..]);
+        let next = rest.trim_start();
         let ahead = ahead.trim_end_matches(|c| part(c) || c == ':').trim_end();
+        // `|Point { x }| x`.
+        if let Some((_, close)) = self.bars(ahead.len(), end + 1) {
+            return Some(close);
+        }
+        // `send(Point { x })` and `list[Point { x }]` have a value; `let (Point { x }, y) = ` has a space there.
         let call = ahead.strip_suffix(['(', '[']);
         let call = call.map_or("", |ahead| &ahead[ahead.trim_end_matches(part).len()..]);
+        let before = last_word(ahead.trim_end_matches(['&', ' '])).0;
         if !call.is_empty() && !call.starts_with(char::is_uppercase)
-            || matches!(
-                last_word(ahead).0,
-                "struct" | "enum" | "union" | "trait" | "impl" | "for"
-            )
+            || matches!(before, "struct" | "enum" | "union" | "trait" | "impl")
+            || before == "for" && word(next) != "in"
         {
             return None;
         }
-        let rest = short(&self.text[end + 1..]);
         // What can stand after the block of a pattern.
-        let next = rest.trim_start();
-        if !next.starts_with([')', ']', ',', '|', '=']) && word(next) != "if" {
+        // A parameter of a function has a `:` too.
+        let near = ahead.ceil_char_boundary(ahead.len().saturating_sub(PATTERN));
+        let near = ahead[near..].rsplit_once("let");
+        let local = near.is_some_and(|(_, names)| !names.contains([';', '=']));
+        let typed = next.starts_with(':') && before == "let";
+        let goes = next.starts_with([')', ']', ',', '|', '=']);
+        if !goes && !typed && !matches!(word(next), "if" | "in") {
             return None;
         }
         let mut depth = 0;
@@ -1229,7 +1242,13 @@ impl<'a> Scope<'a> {
                 comma = Some(depth);
             }
             let after = &rest[at + c.len_utf8()..];
-            let guard = c == 'i' && !part(last) && word(&rest[at..]) == "if";
+            let own = if part(last) { "" } else { word(&rest[at..]) };
+            let guard = own == "if";
+            // `for (Point { x }, y) in all {`, `let (Point { x }, y): T = `.
+            let typed = local && c == ':' && last != ':' && !after.starts_with(':') && depth <= 0;
+            if comma.is_none() && (own == "in" || typed) {
+                return Some(end + 1 + at);
+            }
             // `1..=5`.
             let range = c == '=' && last == '.';
             if comma.is_none() && !range && (guard || c == '=') {
@@ -1629,8 +1648,19 @@ impl<'a> Scope<'a> {
             if let Some((start, close)) = around.filter(|(_, close)| *close > at)
                 && let Some(place) = self.shape(start, close)
             {
-                let over = match text[place..].strip_prefix("=>") {
+                let ends = &text[place..];
+                // `for Point { x } in x.`: the value of the head has the older one.
+                let head = !ends.starts_with("=>") && !ends.starts_with('|');
+                let line = short(ends);
+                let open = line.len() == ends.len() && !line.contains([';', '\n', '{']);
+                if head && open && !line.contains("&&") {
+                    return None;
+                }
+                let over = match ends.strip_prefix("=>") {
                     Some(body) => arm_ended(body),
+                    None if ends.starts_with('|') => self.closure_ended(place),
+                    None if ends.starts_with("in") => self.over(place),
+                    None if ends.starts_with(':') => false,
                     // `let Point { x } = p else { return };` has no block of its own.
                     None => {
                         let near = start.saturating_sub(PATTERN);
@@ -1667,16 +1697,14 @@ impl<'a> Scope<'a> {
                 '(' | '[' => depth += 1,
                 // The first ones can close the pattern: `Some(x) = `.
                 ')' | ']' => depth = i32::max(depth - 1, 0),
-                '\'' if rest[1..].chars().nth(1) == Some('\'') => {
-                    at += rest[1..].chars().take(2).map(char::len_utf8).sum::<usize>();
-                }
                 '{' => {
                     let place = self
                         .closed
                         .binary_search_by_key(&(at - 1), |(start, _)| *start);
-                    // `&& let Point { x } = p {`, `= { x } {`, `= all!{ x } {`.
+                    // `&& let Point { x } = p {`, `= &{ x } {`, `= all!{ x } {`.
                     let shape = !value && before.starts_with(char::is_uppercase);
-                    let body = !(shape || rust && (inner > 0 || matches!(solid, '=' | '!')));
+                    let mark = "=!&*|+-/%<^,".contains(solid);
+                    let body = !(shape || rust && (inner > 0 || mark));
                     match place {
                         Ok(place) if depth > 0 || !body => at = self.closed[place].1 + 1,
                         _ => return place.is_ok(),
@@ -1687,9 +1715,14 @@ impl<'a> Scope<'a> {
                 _ if depth == 0 && part(c) && !part(last) => {
                     let name = word(rest);
                     value = name == "in" || value && name != "let";
-                    let own = matches!(name, "match" | "unsafe" | "loop" | "async" | "else")
-                        || name == "if" && before != "else";
-                    inner += i32::from(own && last != '#');
+                    let own = matches!(
+                        name,
+                        "match" | "unsafe" | "loop" | "async" | "const" | "try" | "else"
+                    ) || name == "if" && before != "else";
+                    // `try!(x)`, `*const T`.
+                    let mark = name == "const" && last == '*' || rest.starts_with("try!");
+                    let own = own && last != '#' && !mark;
+                    inner += i32::from(own);
                     before = name;
                 }
                 _ => {}
@@ -1813,6 +1846,34 @@ impl<'a> Scope<'a> {
             }
     }
 
+    /// The bars of the closure whose parameters have the text from `at` to `end`.
+    fn bars(&self, at: usize, end: usize) -> Option<(usize, usize)> {
+        let text = self.text;
+        let from = text[..at].floor_char_boundary(at.saturating_sub(PATTERN));
+        let open = from + text[from..at].rfind('|')?;
+        let ahead = text[..open].trim_end();
+        let starts = ahead.is_empty()
+            || ahead.ends_with(['(', ',', '=', '{', ';'])
+            || ahead.ends_with("=>")
+            || ["move", "return"].contains(&last_word(ahead).0);
+        let line = short(&text[end..]).split(['\n', ';', '{', '"']).next()?;
+        let close = end + line.find('|')?;
+        // `{ | A => b, | C => d }` has arms.
+        (starts && !text[open..close].contains("=>")).then_some((open, close))
+    }
+
+    /// Whether the call that takes the closure has ended.
+    fn closure_ended(&self, close: usize) -> bool {
+        *self.ends.borrow_mut().entry(close).or_insert_with(|| {
+            let mut depth = 0;
+            self.text[close..].chars().any(|c| {
+                depth += i32::from(matches!(c, '(' | '[' | '{'));
+                depth -= i32::from(matches!(c, ')' | ']' | '}'));
+                depth < 0 || depth == 0 && c == ';'
+            })
+        })
+    }
+
     /// The parameter of `|a, (b, c)|`.
     #[allow(clippy::option_option)]
     fn closure(
@@ -1822,33 +1883,17 @@ impl<'a> Scope<'a> {
         around: &[(usize, char)],
     ) -> Option<Option<Local<'a>>> {
         let text = self.text;
-        let from = text[..at].floor_char_boundary(at.saturating_sub(PATTERN));
-        let mut bars = text[from..at].rmatch_indices('|').map(|(at, _)| from + at);
-        let open = bars.next()?;
-        let ahead = text[..open].trim_end();
-        let starts = ahead.is_empty()
-            || ahead.ends_with(['(', ',', '=', '{', ';'])
-            || ahead.ends_with("=>")
-            || ["move", "return"].contains(&last_word(ahead).0);
-        let line = short(&text[end..]).split(['\n', ';', '{', '"']).next()?;
-        let close = end + line.find('|')?;
+        let (open, close) = self.bars(at, end)?;
         let own = &text[open + 1..close];
         // The brackets of the pattern are inside the bars.
         let inside = around
             .iter()
             .take_while(|(place, _)| *place > open)
             .all(|(_, c)| matches!(c, '(' | '['));
-        if !starts || !inside || own.contains(".") && !own.contains(':') {
+        if !inside || own.contains(".") && !own.contains(':') {
             return None;
         }
-        // The call that takes the closure has ended.
-        let mut depth = 0;
-        let ended = text[close..].chars().any(|c| {
-            depth += i32::from(matches!(c, '(' | '[' | '{'));
-            depth -= i32::from(matches!(c, ')' | ']' | '}'));
-            depth < 0 || depth == 0 && c == ';'
-        });
-        if ended {
+        if self.closure_ended(close) {
             return Some(None);
         }
         let name = &text[at..end];
@@ -1933,7 +1978,7 @@ fn arrow(text: &str) -> Option<usize> {
     for (at, c) in text.char_indices() {
         depth += i32::from(matches!(c, '(' | '[' | '{'));
         depth -= i32::from(matches!(c, ')' | ']' | '}'));
-        if depth < 0 || c == ';' {
+        if depth < 0 || depth == 0 && c == ';' {
             return None;
         }
         if depth == 0 && text[at..].starts_with("=>") {
@@ -2446,6 +2491,24 @@ mod tests {
             ),
             ("let a = c;\nlet (X { a }, d) = b;\n", "unknown"),
             ("let a = c;\nlet X { a } = b else { return };\n", "unknown"),
+            ("let a = c;\nfor X { a } in b { ", "unknown"),
+            ("let a = c;\nfor (d, X { a }) in b { ", "unknown"),
+            ("let a = c;\nfor (d, X { a }) in b { }\n", "c"),
+            ("let a = c;\nimpl Y for X { a }\n", "c"),
+            ("let a = c;\nb.map(|X { a }| ", "unknown"),
+            ("let a = c;\nb.map(|(d, X { a, .. })| d);\n", "c"),
+            ("let a = c;\nlet X { a }: X = b;\n", "unknown"),
+            ("let a = c;\nfor X { a } in ", "c"),
+            ("let a = c;\nif let X { a } = b && ", "unknown"),
+            ("let a = c;\nfn f((X { a }, d): (X, u8)) { }\n", "c"),
+            ("let a = c;\nlet &X { a }: &X = b;\n", "unknown"),
+            ("let a = c;\nlet d = Y { e: X { a } };\n", "c"),
+            (
+                "let a = c;\nmatch b { X { a } if [0; 4] == d => ",
+                "unknown",
+            ),
+            ("let a = c;\nif let X { a } = &{ b } { ", "unknown"),
+            ("let a = c;\nif let X { a } = *unsafe { b } { ", "unknown"),
             (
                 "let a = c;\nif let X { a } = b.get(Y { d: 1 }) { ",
                 "unknown",

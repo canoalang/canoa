@@ -383,6 +383,14 @@ fn code(target: Language, text: &str) -> String {
                 continue;
             }
         }
+        // The brackets, the `;` and the quotes of a character open and end nothing.
+        if let Some(width) = character(target, rest) {
+            // `'a'` stays.
+            let plain = width == 3 && rest.as_bytes()[1].is_ascii_alphanumeric();
+            out.push_str(if plain { &rest[..width] } else { "'_'" });
+            rest = &rest[width..];
+            continue;
+        }
         let (width, mark) = if rest.starts_with("//") {
             (rest.find('\n').unwrap_or(rest.len()), ' ')
         } else if rest.starts_with("/*") {
@@ -411,7 +419,22 @@ fn template_text(text: &str, escaped: bool) -> (usize, bool) {
     (text.len(), false)
 }
 
-/// The length of the string, the character or the regular expression at the start of the text; `before` is the code
+/// The length of the character at the start of the text, as `'{'`, `'\\''` or `'\\u{7b}'`. A lifetime is none.
+fn character(target: Language, text: &str) -> Option<usize> {
+    if !matches!(target, Language::Rust | Language::Kotlin) {
+        return None;
+    }
+    let own = text.strip_prefix('\'')?;
+    let escaped = own.starts_with('\\');
+    let rest = own.char_indices().skip(if escaped { 2 } else { 1 });
+    let (end, _) = rest
+        .take(if escaped { 9 } else { 1 })
+        .take_while(|(_, c)| *c != '\n')
+        .find(|(_, c)| *c == '\'')?;
+    Some(end + 2)
+}
+
+/// The length of the string or of the regular expression at the start of the text; `before` is the code
 /// before it.
 fn literal(target: Language, before: &str, text: &str) -> Option<usize> {
     let whole = text.len();
@@ -432,11 +455,6 @@ fn literal(target: Language, before: &str, text: &str) -> Option<usize> {
         end.map_or(whole, |(at, c)| {
             from + at + if c == '\n' { 0 } else { quote.len() }
         })
-    };
-    // The character `"`, which opens no string.
-    let character = || {
-        let mut forms = ["'\"'", "'\\\"'"].into_iter();
-        forms.find(|form| text.starts_with(form)).map(str::len)
     };
     let own = |c: char| !c.is_alphanumeric() && c != '_';
     let marks = |text: &str| text.bytes().take(256).take_while(|c| *c == b'#').count();
@@ -478,14 +496,12 @@ fn literal(target: Language, before: &str, text: &str) -> Option<usize> {
                     return Some(to(from, &format!("\"{}", &raw[..count])));
                 }
             }
-            character().or_else(|| {
-                text.starts_with('"').then(|| {
-                    let end = quoted(1, "\"", false);
-                    let open = end == 1 || !text[1..end].ends_with('"');
-                    // A person who types the start of a string has not closed it yet.
-                    let line = text.find('\n').filter(|_| end == whole && open);
-                    line.unwrap_or(end)
-                })
+            text.starts_with('"').then(|| {
+                let end = quoted(1, "\"", false);
+                let open = end == 1 || !text[1..end].ends_with('"');
+                // A person who types the start of a string has not closed it yet.
+                let line = text.find('\n').filter(|_| end == whole && open);
+                line.unwrap_or(end)
             })
         }
         Language::Swift | Language::Kotlin => {
@@ -493,7 +509,7 @@ fn literal(target: Language, before: &str, text: &str) -> Option<usize> {
             let quotes = &text[count..];
             let three = quotes.starts_with("\"\"\"");
             if !quotes.starts_with('"') {
-                return character();
+                return None;
             }
             let open = if three { "\"\"\"" } else { "\"" };
             Some(if count > 0 {
@@ -1868,6 +1884,19 @@ export fn main() {
     }
 
     const USE: &str = "import { HashMap as Map2, Entry } from \"rust:std::collections\"\nimport { File } from \"kotlin:java.io\"\nimport \"swift:Foundation\"\nextern type Store { rust`Map2<String, i64>` kotlin`File` swift`Data` }\nextern type Full { rust`std::fs::File` kotlin`java.io.File` swift`Foundation.URL` }\n";
+
+    #[test]
+    fn a_character_opens_and_ends_nothing() {
+        let of = |target, text| code(target, text);
+        for target in [Language::Rust, Language::Kotlin] {
+            assert_eq!(
+                of(target, "('a','{',' ','\\'','\\u{7b}')"),
+                "('a','_','_','_','_')"
+            );
+        }
+        assert_eq!(of(Language::Rust, "f::<'a,'_>('\"')"), "f::<'a,'_>('_')");
+        assert_eq!(of(Language::Rust, "f('{"), "f('{");
+    }
 
     #[test]
     fn a_foreign_place_says_which_names_of_the_target_it_takes() {
