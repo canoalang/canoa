@@ -2103,9 +2103,14 @@ mod source_tests {
                 from_source_options(&source, &[], &options);
                 start.elapsed()
             };
-            let best = |count| (0..3).map(|_| time(count)).min().expect("three runs");
-            let (short, long) = (best(250), best(1000));
-            assert!(long < short * 8, "{statement}: {short:?} {long:?}");
+            // Another program can take the processor in some of the runs, so each side keeps its shortest time.
+            let (mut short, mut long) = (std::time::Duration::MAX, std::time::Duration::MAX);
+            let linear = (1..=10).any(|run| {
+                short = short.min(time(250));
+                long = long.min(time(1000));
+                run >= 3 && long < short * 8
+            });
+            assert!(linear, "{statement}: {short:?} {long:?}");
         }
     }
     #[test]

@@ -486,9 +486,7 @@ mod tests {
             assert!(typed.diagnostics.is_empty(), "{:?}", typed.diagnostics);
             start.elapsed()
         };
-        let best = |waits| (0..3).map(|_| time(waits)).min().expect("three runs");
-        let (short, long) = (best(1_000), best(4_000));
-        assert!(long < short * 8, "{short:?} {long:?}");
+        crate::check::tests::assert_linear(1_000, time);
     }
 
     #[test]

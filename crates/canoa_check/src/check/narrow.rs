@@ -3147,9 +3147,7 @@ mod tests {
             );
             start.elapsed()
         };
-        let best = |names| (0..3).map(|_| time(names)).min().expect("three runs");
-        let (short, long) = (best(200), best(800));
-        assert!(long < short * 8, "{short:?} {long:?}");
+        crate::check::tests::assert_linear(200, time);
     }
 
     #[test]

@@ -8701,6 +8701,20 @@ mod tests {
         let types = check(FileId(10), &hir, &sigs, &Configs::default());
         (hir, sigs, types)
     }
+
+    /// Four times the count takes less than eight times as long. Another program can take the processor in some of the runs, so
+    /// each side keeps its shortest time.
+    pub(super) fn assert_linear(count: usize, time: impl Fn(usize) -> std::time::Duration) {
+        let (mut short, mut long) = (std::time::Duration::MAX, std::time::Duration::MAX);
+        for run in 1..=10 {
+            short = short.min(time(count));
+            long = long.min(time(4 * count));
+            if run >= 3 && long < short * 8 {
+                return;
+            }
+        }
+        panic!("{short:?} {long:?}");
+    }
     pub(super) fn with_body_checker(source: &str, run: impl FnOnce(&mut BodyCheck<'_, '_>)) {
         let (hir, sigs, _) = checked(source);
         let (item_id, item) = hir.items.iter().last().unwrap();

@@ -392,8 +392,6 @@ mod tests {
             assert!(!sigs.conditions.is_empty() && typed.diagnostics.is_empty());
             start.elapsed()
         };
-        let best = |uses| (0..3).map(|_| time(uses)).min().expect("three runs");
-        let (short, long) = (best(2_000), best(8_000));
-        assert!(long < short * 8, "{short:?} {long:?}");
+        crate::check::tests::assert_linear(2_000, time);
     }
 }

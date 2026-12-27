@@ -1370,9 +1370,7 @@ mod tests {
             assert!(typed.diagnostics.is_empty(), "{:?}", typed.diagnostics);
             start.elapsed()
         };
-        let best = |lambdas| (0..3).map(|_| time(lambdas)).min().expect("three runs");
-        let (short, long) = (best(300), best(1200));
-        assert!(long < short * 8, "{short:?} {long:?}");
+        crate::check::tests::assert_linear(300, time);
     }
 
     /// The call finds the result type of the lambda and loses it again, because another argument has an error.
