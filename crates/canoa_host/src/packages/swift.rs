@@ -1,6 +1,7 @@
 //! The modules of Swift: those of the toolchain and of the Apple SDKs, from their interface files, and the source of the
 //! packages that SwiftPM checked out.
 use super::scan::{Scan, one_line};
+use super::typed::{self, Signature};
 use super::*;
 
 /// A public declaration at the top level, or a member of a type.
@@ -11,6 +12,8 @@ pub(super) struct Item {
     of: String,
     /// A member of the type itself: `static`, `class`, `init` or a case.
     on_type: bool,
+    /// The types after the colon of a type or of an extension, whose members it has too.
+    above: Vec<String>,
 }
 
 const TYPES: [&str; 6] = ["struct", "class", "enum", "protocol", "actor", "typealias"];
@@ -78,9 +81,11 @@ fn block(scan: &Scan, mut at: usize, end: usize, of: &str, open: bool, found: &m
                                 class: None,
                                 receiver: None,
                                 arguments: Vec::new(),
+                                signature: Signature::default(),
                             },
                             of: of.into(),
                             on_type,
+                            above: Vec::new(),
                         });
                     }
                 };
@@ -115,11 +120,15 @@ fn block(scan: &Scan, mut at: usize, end: usize, of: &str, open: bool, found: &m
                             {
                                 name += if scan.is(name + 1, b'.') { 2 } else { 3 };
                             }
+                            above(scan, scan.word(name), name + 1, stop, found);
                             block(scan, from, to, scan.word(name), public, found);
                         }
                     }
                     _ if TYPES.contains(&word) => {
                         add(name, at + 1, NativeKind::Type, true);
+                        if shown {
+                            above(scan, name, at + 2, stop, found);
+                        }
                         if let Some((from, to)) = body.filter(|_| shown) {
                             block(scan, from, to, name, word == "protocol", found);
                         }
@@ -147,6 +156,69 @@ fn block(scan: &Scan, mut at: usize, end: usize, of: &str, open: bool, found: &m
         }
         at = scan.skip(at);
     }
+}
+
+/// Adds what stands after the colon of `struct Array<Element> : A, B where …`, as an item with no name.
+fn above(scan: &Scan, of: &str, from: usize, stop: usize, found: &mut Vec<Item>) {
+    let mut at = from;
+    let mut depth = 0;
+    let mut names = Vec::new();
+    let mut open = false;
+    while at < stop && scan.word(at) != "where" {
+        depth += i32::from(scan.is(at, b'<'));
+        depth -= i32::from(scan.is(at, b'>'));
+        if depth == 0 && scan.is(at, b':') {
+            // `Swift::Sequence` has two.
+            if scan.is(at + 1, b':') {
+                at += 2;
+                continue;
+            }
+            open = true;
+        } else if depth == 0 && open && !scan.word(at).is_empty() {
+            let last = !scan.is(at + 1, b'.') && !scan.is(at + 1, b':');
+            names.extend(last.then(|| scan.word(at).to_string()));
+        }
+        at += 1;
+    }
+    if !names.is_empty() {
+        found.push(Item {
+            name: NativeName::new("", NativeKind::Module),
+            of: of.into(),
+            on_type: false,
+            above: names,
+        });
+    }
+}
+
+/// The type of a value or of the result of a function, and what the function that it takes gets, from its head.
+pub(super) fn heads(head: &str, name: &str) -> (String, String) {
+    let rest = head.split_once(name).map_or("", |(_, rest)| rest);
+    let rest = rest.split(" where ").next().unwrap_or_default();
+    if let Some(ty) = rest.trim_start().strip_prefix(':') {
+        let ty = ty.split(['{', '=']).next().unwrap_or_default();
+        return (ty.trim().into(), String::new());
+    }
+    let Some(open) = rest.find('(') else {
+        return Default::default();
+    };
+    let mut depth = 0;
+    let close = rest[open..].char_indices().find(|(_, c)| {
+        depth += i32::from(*c == '(') - i32::from(*c == ')');
+        depth == 0
+    });
+    let Some(close) = close.map(|(at, _)| open + at) else {
+        return Default::default();
+    };
+    let result = rest[close..]
+        .split_once("->")
+        .map_or("", |(_, result)| result);
+    let last = typed::parts(&rest[open + 1..close]).pop();
+    let input = last.and_then(|last| {
+        let (list, _) = last.split_once("->")?;
+        Some(list.split_once('(')?.1.split_once(')')?.0)
+    });
+    let input = input.filter(|input| !input.contains('('));
+    (result.trim().into(), input.unwrap_or_default().into())
 }
 
 /// Whether a line that starts at this token starts a new declaration.
@@ -333,6 +405,7 @@ fn symbols(bytes: &[u8], module: &str) -> Vec<Item> {
                 name: NativeName::new(one_line(&name), NativeKind::Type),
                 of: String::new(),
                 on_type: true,
+                above: Vec::new(),
             });
         }
     }
@@ -403,7 +476,7 @@ pub(super) fn names(root: &Path, files: &mut Files<Vec<Item>>, module: &str) -> 
     let found = all(root, files, module);
     let items = found.iter().flat_map(|items| items.iter());
     items
-        .filter(|item| item.of.is_empty())
+        .filter(|item| item.of.is_empty() && item.above.is_empty())
         .map(|item| item.name.clone())
         .collect()
 }
@@ -415,12 +488,49 @@ pub(super) fn members(
     name: &str,
     access: Access,
 ) -> Vec<NativeName> {
-    let found = all(root, files, module);
-    let items = found.iter().flat_map(|items| items.iter());
-    items
-        .filter(|item| item.of == name && item.on_type == (access == Access::Type))
-        .map(|item| item.name.clone())
-        .collect()
+    let own_items = all(root, files, module);
+    let library = match module {
+        "Swift" => Vec::new(),
+        _ => all(root, files, "Swift"),
+    };
+    // The type with the protocols and the class above it, the nearest first.
+    let mut types = vec![name.to_string()];
+    let mut at = 0;
+    let mut members = Vec::new();
+    while let Some(own) = types.get(at).cloned() {
+        at += 1;
+        // `struct Array<Element>`, whose members write `Element`.
+        let named = |item: &Item| item.of.is_empty() && item.name.name == own;
+        let hides = own_items.iter().any(|items| items.iter().any(named));
+        let library = if hides { &[][..] } else { &library };
+        let items = || {
+            let all = own_items.iter().chain(library);
+            all.flat_map(|items| items.iter())
+        };
+        let head = items().find(|item| item.of.is_empty() && item.name.name == own);
+        let head = head.and_then(|item| item.name.detail.as_deref());
+        let list = head.and_then(|head| typed::list(head.split_once(&*own)?.1));
+        let signature = Signature {
+            own: format!("{own}{}", list.unwrap_or_default()),
+            ..Signature::default()
+        };
+        for item in items().filter(|item| item.of == own) {
+            for name in &item.above {
+                if !types.contains(name) && !name.starts_with('_') {
+                    types.push(name.clone());
+                }
+            }
+            let wanted = item.above.is_empty() && item.on_type == (access == Access::Type);
+            // The types that a protocol names are those of its own.
+            let wanted = wanted
+                && (at == 1 || access == Access::Value || item.name.kind == NativeKind::Value);
+            members.extend(wanted.then(|| NativeName {
+                signature: signature.clone(),
+                ..item.name.clone()
+            }));
+        }
+    }
+    members
 }
 
 #[cfg(test)]
@@ -443,6 +553,11 @@ public var limit: Swift.Int { get }
 public func _hidden()
 "#;
         let found = parse(text, Path::new("a.swiftinterface"));
+        assert_eq!(found[1].above, ["Sendable"]);
+        let found: Vec<_> = found
+            .into_iter()
+            .filter(|item| item.above.is_empty())
+            .collect();
         let shown: Vec<_> = found
             .iter()
             .map(|item| (&*item.of, &*item.name.name, item.on_type))

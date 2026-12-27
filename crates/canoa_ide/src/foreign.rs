@@ -1,7 +1,10 @@
 //! The foreign places of a file: positions on TypeScript values and in raw `ts` text (editors and LSP, section 4.6).
+mod chain;
+
 use super::*;
 use canoa_base::Target as Language;
 use canoa_check::{Binding, ImportNames, TypeExpr};
+use chain::{Chain, Local, Scope, Start};
 
 /// A call at a foreign place.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -90,6 +93,8 @@ pub enum ForeignNames {
         /// The names that a file imports from Kotlin, which can be extensions: the module, the name there, and the name
         /// here.
         imports: Vec<(String, String, String)>,
+        /// What stands after the type or the value, `a.b().c`, as `canoa_host::Written` has it.
+        steps: Vec<String>,
     },
 }
 
@@ -412,7 +417,7 @@ fn literal(target: Language, before: &str, text: &str) -> Option<usize> {
             end
         });
         end.map_or(whole, |(at, c)| {
-            from + at + if c == '\n' { 1 } else { quote.len() }
+            from + at + if c == '\n' { 0 } else { quote.len() }
         })
     };
     // The character `"`, which opens no string.
@@ -426,8 +431,9 @@ fn literal(target: Language, before: &str, text: &str) -> Option<usize> {
         Language::Ts => match text.as_bytes()[0] {
             b'"' => Some(quoted(1, "\"", true)),
             b'\'' => Some(quoted(1, "'", true)),
-            // `<A {...b} />` ends an element.
-            b'/' if !(text.starts_with("/>") && before.trim_end().ends_with('}'))
+            // `<A {...b} />` and `</a>` end an element.
+            b'/' if !(text.starts_with("/>") && in_element(before))
+                && !before.ends_with('<')
                 && !divides(before) =>
             {
                 const LONGEST: usize = 1000;
@@ -459,7 +465,15 @@ fn literal(target: Language, before: &str, text: &str) -> Option<usize> {
                     return Some(to(from, &format!("\"{}", &raw[..count])));
                 }
             }
-            character().or_else(|| text.starts_with('"').then(|| quoted(1, "\"", false)))
+            character().or_else(|| {
+                text.starts_with('"').then(|| {
+                    let end = quoted(1, "\"", false);
+                    let open = end == 1 || !text[1..end].ends_with('"');
+                    // A person who types the start of a string has not closed it yet.
+                    let line = text.find('\n').filter(|_| end == whole && open);
+                    line.unwrap_or(end)
+                })
+            })
         }
         Language::Swift | Language::Kotlin => {
             let count = marks(text);
@@ -480,6 +494,37 @@ fn literal(target: Language, before: &str, text: &str) -> Option<usize> {
             })
         }
     }
+}
+
+/// Whether the code ends with `b={c}` or `{...b}`, inside `<A …`.
+fn in_element(before: &str) -> bool {
+    let Some(inside) = before.trim_end().strip_suffix('}') else {
+        return false;
+    };
+    let open = opening(inside, "}");
+    open.is_none_or(|open| {
+        inside[..open].ends_with('=') || inside[open + 1..].trim_start().starts_with("...")
+    })
+}
+
+/// The start of the statement that ends the code; the braces of a type, as in `class A extends B<{ a: 1 }>`, are in it.
+fn statement(head: &str) -> usize {
+    const LONGEST: usize = 3000;
+    let mut depth = 0;
+    let mut after = ' ';
+    for (at, c) in head.char_indices().rev().take(LONGEST) {
+        match c {
+            ')' | ']' => depth += 1,
+            '}' if depth > 0 || ">,&|[)".contains(after) => depth += 1,
+            '(' | '[' | '{' if depth > 0 => depth -= 1,
+            ';' | '{' | '}' | '\n' if depth == 0 => return at + 1,
+            _ => {}
+        }
+        if !c.is_whitespace() {
+            after = c;
+        }
+    }
+    0
 }
 
 /// Whether a `/` of TypeScript after this code divides, and opens no regular expression.
@@ -521,10 +566,8 @@ fn divides(before: &str) -> bool {
         }
         let block = head.is_empty() || head.ends_with([')', ';', '{', '}']) || head.ends_with("=>");
         // `class A {`, `function f(): T {` and `case 1: {`.
-        let statement = head
-            .rsplit([';', '{', '}', '\n'])
-            .next()
-            .unwrap_or_default();
+        let start = statement(head);
+        let (ahead, statement) = head.split_at(start);
         let mut words = statement.split_whitespace();
         let first = words.find(|word| {
             !matches!(
@@ -537,7 +580,16 @@ fn divides(before: &str) -> bool {
         let declares = match first.unwrap_or_default().trim_end_matches('*') {
             "case" | "default:" => head.ends_with(':'),
             "class" | "interface" | "enum" | "function" | "namespace" => count('(') == count(')'),
-            _ => false,
+            // `a: { … }` is a label after the end of a statement, and has an object in one.
+            name => {
+                let label = name
+                    .strip_suffix(':')
+                    .is_some_and(|name| name.chars().all(part));
+                let ahead = ahead.trim_end();
+                label
+                    && statement.trim() == name
+                    && (ahead.is_empty() || ahead.ends_with([';', '}']))
+            }
         };
         let before = matches!(word, "else" | "do" | "try" | "finally" | "catch" | "static");
         return !block && !declares && (property || !before);
@@ -710,29 +762,327 @@ pub(super) fn raw_place(ctx: &Ctx, at: u32) -> Option<(ForeignPlace, Vec<Named>)
     if target == Language::Ts {
         return None;
     }
-    let (path, colons) = raw_path(before)?;
-    let member = |(modules, name): TypeName, arguments, value| {
+    let member = |of: Native| {
+        let (modules, name) = of.ty;
         let own = imports.iter().filter(|_| target == Language::Kotlin);
         let own = own
             .map(|(module, there, here)| (module.to_string(), there.to_string(), here.to_string()));
         let names = ForeignNames::Members {
             modules,
             name,
-            value,
-            arguments,
+            value: of.value,
+            arguments: of.arguments,
             imports: own.collect(),
+            steps: of.steps,
         };
         Some((place(names), Vec::new()))
     };
-    if !colons
-        && let Some(param) = params
-            .iter()
-            .find(|param| param.name.is_some_and(|name| hir.names.name(name) == path))
-    {
-        let (ty, arguments) = native_type(ctx, target, param.ty)?;
-        return member(ty, arguments, true);
+    let params = params.iter();
+    let params = params.filter_map(|param| Some((hir.names.name(param.name?), param.ty)));
+    let text = &*code(target, before);
+    let values = Values {
+        ctx,
+        target,
+        params: params.collect(),
+        imports: &imports,
+    };
+    let ahead = text.strip_suffix("::").or_else(|| text.strip_suffix('.'));
+    let ahead = ahead.filter(|_| !text.ends_with(".."));
+    if let Some(chain) = ahead.and_then(|text| chain::before(target, text)) {
+        // A path alone is a type or a module.
+        if let Ok(of) = values.of(&chain, text, 0) {
+            return member(of?);
+        }
     }
-    member(native_name(&imports, target, path)?, Vec::new(), false)
+    let (path, _) = raw_path(before)?;
+    member(Native {
+        ty: native_name(&imports, target, path)?,
+        arguments: Vec::new(),
+        value: false,
+        steps: Vec::new(),
+    })
+}
+
+/// The start of a value in the packages of a language, and the steps after it.
+struct Native {
+    ty: TypeName,
+    arguments: Vec<String>,
+    value: bool,
+    steps: Vec<String>,
+}
+
+/// The path names no value: it is that of a type or of a module.
+struct OfType;
+
+/// What the names of a raw text stand for.
+struct Values<'a> {
+    ctx: &'a Ctx<'a>,
+    target: Language,
+    params: Vec<(&'a str, canoa_check::TypeExprId)>,
+    imports: &'a [(&'a str, &'a str, &'a str)],
+}
+
+impl Values<'_> {
+    /// A value of a type that the text writes, with the steps after it.
+    fn typed(&self, scope: &Scope, ty: &str, steps: Vec<String>) -> Option<Native> {
+        let part = |c: char| c.is_alphanumeric() || c == '_';
+        let mut words = ty.split(|c| !part(c)).filter(|word| !word.is_empty());
+        if words.any(|word| scope.declares_type(word)) {
+            return None;
+        }
+        let steps = self.steps(ty.trim_end().ends_with(['?', '!']), steps);
+        let (ty, arguments) = written(self.imports, self.target, ty)?;
+        Some(Native {
+            ty,
+            arguments,
+            value: true,
+            steps,
+        })
+    }
+
+    /// The steps after a value that can be optional: `o.map` of one of Swift is not that of what it holds.
+    fn steps(&self, optional: bool, mut steps: Vec<String>) -> Vec<String> {
+        let next = |step: &String| step.starts_with(|c: char| c.is_alphanumeric() || c == '_');
+        if self.target == Language::Swift && optional && steps.first().is_some_and(next) {
+            steps.insert(0, "some".into());
+        }
+        steps
+    }
+
+    /// A step with the modules of its type arguments: `<File>(1)` is `<java.io.File>(1)`.
+    fn call(&self, step: &str) -> String {
+        let list = step.find('<').zip(step.rfind('>'));
+        let Some((open, close)) = list else {
+            return step.into();
+        };
+        let list = with_modules(self.imports, self.target, &step[open..close]);
+        format!("{}{list}{}", &step[..open], &step[close..])
+    }
+
+    /// `text`: the code before the value.
+    fn of(&self, chain: &Chain, text: &str, depth: u32) -> Result<Option<Native>, OfType> {
+        // `let x = x.trim()` many times.
+        const DEEPEST: u32 = 12;
+        if depth > DEEPEST {
+            return Ok(None);
+        }
+        let scope = Scope::new(self.target, text);
+        // The local of `list[range]` tells what the index is.
+        let mut chain = chain.clone();
+        for step in &mut chain.steps {
+            let inside = step
+                .strip_prefix('[')
+                .and_then(|step| step.strip_suffix(']'));
+            if let Some(name) = inside.filter(|name| !matches!(*name, "" | ".." | "default")) {
+                *step = if scope.is_range(name) { "[..]" } else { "[]" }.into();
+            }
+        }
+        let (path, called) = match &chain.start {
+            Start::Type(ty) => return Ok(self.typed(&scope, ty, chain.steps.clone())),
+            Start::Path(path, called) => (path, called.as_ref()),
+        };
+        let first = &*path[0];
+        // `java.io.File(…)` of a type that the text declares is no name of a package.
+        if scope.declares_type(first) {
+            return Ok(None);
+        }
+        // The steps from a word of the path on.
+        let after = |from: usize| {
+            let mut steps = path[from..].to_vec();
+            if let Some(called) = called
+                && let Some(last) = steps.last_mut()
+            {
+                last.push_str(&self.call(called));
+            }
+            steps.extend(chain.steps.iter().map(|step| self.call(step)));
+            steps
+        };
+        let alone = path.len() == 1 && called.is_some();
+        match scope.local(first).filter(|_| !alone) {
+            Some(Local::Type(ty)) => return Ok(self.typed(&scope, ty, after(1))),
+            Some(Local::Value(of, before, step)) => {
+                let Ok(Some(mut of)) = self.of(&of, before, depth + 1) else {
+                    return Ok(None);
+                };
+                of.steps.extend(step);
+                of.steps.extend(after(1));
+                return Ok(Some(of));
+            }
+            Some(Local::Unknown) => return Ok(None),
+            None => {}
+        }
+        if let Some((_, ty)) = self.params.iter().find(|(name, _)| *name == first)
+            && !alone
+        {
+            let Some(((ty, arguments), optional)) = native_type(self.ctx, self.target, *ty) else {
+                return Ok(None);
+            };
+            return Ok(Some(Native {
+                ty,
+                arguments,
+                value: true,
+                steps: self.steps(optional, after(1)),
+            }));
+        }
+        // `java.io.File`, `Map.Entry`, and the constant `Color.RED`.
+        let upper = |name: &String| name.starts_with(char::is_uppercase);
+        let constant = |name: &String| name.len() > 1 && !name.contains(char::is_lowercase);
+        let separator = if self.target == Language::Rust {
+            "::"
+        } else {
+            "."
+        };
+        let (end, value) = match path.iter().position(upper) {
+            Some(at) => {
+                let inside = path[at + 1..].iter();
+                let inside = inside.take_while(|name| upper(name) && !constant(name));
+                let more = match self.target {
+                    Language::Rust => 0,
+                    _ => inside.count(),
+                };
+                let end = at + 1 + more;
+                // `List(3) { it.`: what a constructor gives to a function.
+                if end == path.len() && called.is_some_and(|called| called.ends_with('}')) {
+                    return Ok(None);
+                }
+                (end, called.is_some() && end == path.len())
+            }
+            // A function of a module.
+            None if called.is_some() => {
+                let whole = path.join(separator);
+                let Some((modules, name)) = native_name(self.imports, self.target, &whole) else {
+                    return Ok(None);
+                };
+                let called = self.call(called.map_or("", |called| called));
+                let steps = [vec![name + &called], after(path.len())].concat();
+                return Ok(Some(Native {
+                    ty: (modules, String::new()),
+                    arguments: Vec::new(),
+                    value: false,
+                    steps,
+                }));
+            }
+            None => return Err(OfType),
+        };
+        let steps = if end == path.len() {
+            chain.steps.iter().map(|step| self.call(step)).collect()
+        } else {
+            after(end)
+        };
+        if steps.is_empty() && !value {
+            return Err(OfType);
+        }
+        let ty = native_name(self.imports, self.target, &path[..end].join(separator));
+        Ok(ty.map(|ty| Native {
+            ty,
+            arguments: Vec::new(),
+            value,
+            steps,
+        }))
+    }
+}
+
+/// The type that a text of the target writes, with its type arguments.
+fn written(
+    imports: &[(&str, &str, &str)],
+    target: Language,
+    text: &str,
+) -> Option<(TypeName, Vec<String>)> {
+    let mut text = text.trim();
+    loop {
+        let before = text;
+        text = text.trim_start_matches('&').trim_start();
+        if let Some(rest) = text.strip_prefix('\'') {
+            text = rest.trim_start_matches(|c: char| c.is_alphanumeric() || c == '_');
+        }
+        for word in ["mut ", "dyn ", "any ", "some "] {
+            text = text.trim_start().strip_prefix(word).unwrap_or(text);
+        }
+        if text == before {
+            break;
+        }
+    }
+    let own = text.trim_end_matches(['?', '!']);
+    // A tuple, and no function.
+    if own.starts_with('(') && own.ends_with(')') && !text.contains("->") {
+        let parts = arguments(&own[1..own.len() - 1], ',').into_iter();
+        let parts = parts.map(|part| with_modules(imports, target, &part));
+        let module = if target == Language::Rust {
+            "primitive"
+        } else {
+            "Swift"
+        };
+        return Some(((vec![module.into()], "(".into()), parts.collect()));
+    }
+    if let Some(list) = own.strip_prefix('[') {
+        let list = list.strip_suffix(']')?;
+        let parts = arguments(list, ':');
+        let (module, name) = match (target, parts.len()) {
+            (Language::Swift, 1) => ("Swift", "Array"),
+            (Language::Swift, 2) => ("Swift", "Dictionary"),
+            (Language::Rust, _) => ("primitive", "["),
+            _ => return None,
+        };
+        let parts = match target {
+            Language::Rust => vec![list.split(';').next()?.trim().to_string()],
+            _ => parts,
+        };
+        let parts = parts.iter().map(|part| with_modules(imports, target, part));
+        return Some(((vec![module.into()], name.into()), parts.collect()));
+    }
+    let end = text
+        .find(|c: char| !c.is_alphanumeric() && !matches!(c, '_' | ':' | '.'))
+        .unwrap_or(text.len());
+    // `<String, List<Int>>`: the types, with a nested one whole.
+    let list = text[end..].strip_prefix('<').and_then(|rest| {
+        let rest = rest.trim_end().trim_end_matches(['?', '!']);
+        rest.strip_suffix('>')
+    });
+    let list = list.map_or(Vec::new(), |list| arguments(list, ','));
+    let list = list.iter().map(|part| with_modules(imports, target, part));
+    let path = &text[..end];
+    if path.is_empty() {
+        return None;
+    }
+    if target == Language::Rust && path.starts_with(char::is_lowercase) && !path.contains(':') {
+        return Some(((vec!["primitive".into()], path.into()), Vec::new()));
+    }
+    Some((native_name(imports, target, path)?, list.collect()))
+}
+
+/// The parts of a list of types.
+fn arguments(list: &str, separator: char) -> Vec<String> {
+    let mut depth = 0;
+    list.replace("->", "")
+        .split(|c| {
+            depth += i32::from(matches!(c, '<' | '(' | '['));
+            depth -= i32::from(matches!(c, '>' | ')' | ']'));
+            c == separator && depth == 0
+        })
+        .map(|name| name.trim().to_string())
+        .collect()
+}
+
+/// A type with the modules of the names that the file imports.
+fn with_modules(imports: &[(&str, &str, &str)], target: Language, text: &str) -> String {
+    let separator = if target == Language::Rust { "::" } else { "." };
+    let part = |c: char| c.is_alphanumeric() || c == '_';
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(c) = rest.chars().next() {
+        let width = match part(c) {
+            true => rest.find(|c| !part(c)).unwrap_or(rest.len()),
+            false => c.len_utf8(),
+        };
+        let (word, after) = rest.split_at(width);
+        rest = after;
+        let first = !out.ends_with(['.', ':', '\'']);
+        match imports.iter().find(|(_, _, local)| *local == word && first) {
+            Some((module, name, _)) => out.push_str(&format!("{module}{separator}{name}")),
+            None => out.push_str(word),
+        }
+    }
+    out
 }
 
 /// The modules of the imports with no names, which only Swift has.
@@ -783,12 +1133,12 @@ fn native_name(imports: &[(&str, &str, &str)], target: Language, path: &str) -> 
 }
 
 /// The native type of a parameter, with its type arguments: that of its `extern type`, or the one that a string or an
-/// array has.
+/// array has; and whether it is optional.
 fn native_type(
     ctx: &Ctx,
     target: Language,
     ty: canoa_check::TypeExprId,
-) -> Option<(TypeName, Vec<String>)> {
+) -> Option<((TypeName, Vec<String>), bool)> {
     let hir = &ctx.file.hir;
     let known = |module: &str, name: &str| Some((vec![module.to_string()], name.to_string()));
     let name = match &hir.types[ty] {
@@ -799,7 +1149,16 @@ fn native_type(
                 Language::Kotlin => known("kotlin.collections", "MutableList"),
                 Language::Ts => None,
             };
-            return Some((found?, vec![kotlin_type(hir, *item)]));
+            return Some(((found?, vec![item_type(hir, target, *item)]), false));
+        }
+        TypeExpr::Optional(inner) if target == Language::Rust => {
+            let item = item_type(hir, target, *inner);
+            let own = known("std::option", "Option").filter(|_| !item.is_empty());
+            return Some(((own?, vec![item]), false));
+        }
+        TypeExpr::Optional(inner) => {
+            let (own, _) = native_type(ctx, target, *inner)?;
+            return Some((own, true));
         }
         _ => type_name(hir, ty)?,
     };
@@ -810,7 +1169,16 @@ fn native_type(
             Language::Kotlin => known("kotlin", "String"),
             Language::Ts => None,
         };
-        return Some((found?, Vec::new()));
+        return Some(((found?, Vec::new()), false));
+    }
+    let own = item_type(hir, target, ty);
+    if !own.is_empty() {
+        let module = match target {
+            Language::Rust => "primitive",
+            Language::Swift => "Swift",
+            _ => "kotlin",
+        };
+        return Some(((known(module, &own)?, Vec::new()), false));
     }
     let bindings = ctx.sigs().scopes.get(&ctx.file.file)?.get(name.as_str())?;
     let def = bindings.iter().find_map(|binding| match binding {
@@ -829,29 +1197,9 @@ fn native_type(
             }
             _ => None,
         })?;
-    let text = entry
-        .text
-        .trim()
-        .trim_start_matches("&mut ")
-        .trim_start_matches('&');
-    let end = text
-        .find(|c: char| !c.is_alphanumeric() && !matches!(c, '_' | ':' | '.'))
-        .unwrap_or(text.len());
-    // `<String, List<Int>>`: the types, with a nested one whole.
-    let arguments = text[end..].strip_prefix('<');
-    let arguments = arguments.and_then(|rest| rest.trim_end().strip_suffix('>'));
-    let arguments = arguments.map_or(Vec::new(), |rest| {
-        let mut depth = 0;
-        rest.replace("->", "")
-            .split(|c| {
-                depth += i32::from(matches!(c, '<' | '(')) - i32::from(matches!(c, '>' | ')'));
-                c == ',' && depth == 0
-            })
-            .map(|name| name.trim().to_string())
-            .collect()
-    });
     let imports = foreign_imports(&src.hir, target);
-    Some((native_name(&imports, target, &text[..end])?, arguments))
+    let optional = entry.text.trim_end().ends_with(['?', '!']);
+    Some((written(&imports, target, &entry.text)?, optional))
 }
 
 fn type_name(hir: &canoa_check::FileHir, ty: canoa_check::TypeExprId) -> Option<String> {
@@ -862,19 +1210,32 @@ fn type_name(hir: &canoa_check::FileHir, ty: canoa_check::TypeExprId) -> Option<
     Some(names.join("."))
 }
 
-/// The type of Kotlin for an item of an array; empty when it is not one of the types of Canoa.
-fn kotlin_type(hir: &canoa_check::FileHir, ty: canoa_check::TypeExprId) -> String {
+/// The type of the target for an item of an array; empty when it is not one of the types of Canoa.
+fn item_type(hir: &canoa_check::FileHir, target: Language, ty: canoa_check::TypeExprId) -> String {
     match &hir.types[ty] {
-        TypeExpr::Array(item) => format!("MutableList<{}>", kotlin_type(hir, *item)),
-        TypeExpr::Optional(ty) => match kotlin_type(hir, *ty) {
+        TypeExpr::Array(item) => {
+            let item = item_type(hir, target, *item);
+            match target {
+                Language::Rust => format!("Vec<{item}>"),
+                Language::Swift => format!("[{item}]"),
+                _ => format!("MutableList<{item}>"),
+            }
+        }
+        TypeExpr::Optional(ty) => match item_type(hir, target, *ty) {
             ty if ty.is_empty() || ty.ends_with('?') => ty,
+            ty if target == Language::Rust => format!("Option<{ty}>"),
             ty => ty + "?",
         },
-        _ => match type_name(hir, ty).as_deref() {
-            Some("string") => "String",
-            Some("int") => "Long",
-            Some("float") => "Double",
-            Some("bool") => "Boolean",
+        _ => match (type_name(hir, ty).as_deref(), target) {
+            (Some("string"), _) => "String",
+            (Some("int"), Language::Rust) => "i64",
+            (Some("int"), Language::Swift) => "Int",
+            (Some("int"), _) => "Long",
+            (Some("float"), Language::Rust) => "f64",
+            (Some("float"), _) => "Double",
+            (Some("bool"), Language::Rust) => "bool",
+            (Some("bool"), Language::Swift) => "Bool",
+            (Some("bool"), _) => "Boolean",
             _ => "",
         }
         .into(),
@@ -1152,6 +1513,26 @@ export fn main() {
             ),
             (
                 Language::Ts,
+                "class A extends B<{ a: 1 }> { } /\"/.test(b); const a = 1; ",
+                &["a"],
+            ),
+            (
+                Language::Ts,
+                "if (b) { } />\"/.test(c); d: { } /\"/.test(e); const a = 1; ",
+                &["a"],
+            ),
+            (
+                Language::Ts,
+                "const v = <p>{f(a)} / {b}</p>; const s = '/'; ",
+                &["v", "s"],
+            ),
+            (
+                Language::Ts,
+                "const v = <A b={c} {...d} />; const s = '/'; const q = { e: { } / 2 }; ",
+                &["v", "s", "q"],
+            ),
+            (
+                Language::Ts,
                 "const r = \"no end\nconst a = 1; ",
                 &["r", "a"],
             ),
@@ -1410,9 +1791,10 @@ export fn main() {
         (labels, found.foreign)
     }
 
+    const USE: &str = "import { HashMap as Map2, Entry } from \"rust:std::collections\"\nimport { File } from \"kotlin:java.io\"\nimport \"swift:Foundation\"\nextern type Store { rust`Map2<String, i64>` kotlin`File` swift`Data` }\nextern type Full { rust`std::fs::File` kotlin`java.io.File` swift`Foundation.URL` }\n";
+
     #[test]
     fn a_foreign_place_says_which_names_of_the_target_it_takes() {
-        const USE: &str = "import { HashMap as Map2, Entry } from \"rust:std::collections\"\nimport { File } from \"kotlin:java.io\"\nimport \"swift:Foundation\"\nextern type Store { rust`Map2<String, i64>` kotlin`File` swift`Data` }\nextern type Full { rust`std::fs::File` kotlin`java.io.File` swift`Foundation.URL` }\n";
         let module = |name: &str, listed: &[&str]| ForeignNames::Module {
             name: name.into(),
             listed: listed.iter().map(|name| name.to_string()).collect(),
@@ -1425,7 +1807,7 @@ export fn main() {
             let import = ["java.io", "File", "File"].map(String::from);
             let arguments: &[&str] = match name {
                 "HashMap" if value => &["String", "i64"],
-                "Vec" if value => &["Long"],
+                "Vec" if value => &["i64"],
                 "MutableList" => &["Long"],
                 _ => &[],
             };
@@ -1435,6 +1817,7 @@ export fn main() {
                 value,
                 arguments: arguments.iter().map(|name| name.to_string()).collect(),
                 imports: kotlin.then(|| import.into()).into_iter().collect(),
+                steps: Vec::new(),
             }
         };
         let function = |body: &str| {
@@ -1606,8 +1989,8 @@ export fn main() {
             assert_eq!(edit, word, "{source}");
         }
         for source in [
-            // The type of a call and of a local of the target, a string and a comment.
-            function("rust`store.get(1).|`"),
+            // The sum of two values, a string and a comment.
+            function("rust`let a = list.len() + 1; a.|`"),
             function("rust`let a = \"st|`"),
             function("rust`// st|`"),
             function("rust`1.|`"),
@@ -1621,6 +2004,63 @@ export fn main() {
             "fn f(value: in|) {}\n".into(),
         ] {
             assert_eq!(complete(&source).1, None, "{source}");
+        }
+    }
+
+    #[test]
+    fn a_value_has_the_steps_from_a_parameter_or_a_type() {
+        for (body, wanted) in [
+            (
+                "rust`store.get(1).|`",
+                "std::collections HashMap true get(1)",
+            ),
+            (
+                "rust`for x in list { let y = x; y.|`",
+                "std::vec Vec true in",
+            ),
+            // A local hides the parameter with its name.
+            (
+                "rust`let list = store.keys(); list.|`",
+                "std::collections HashMap true keys(0)",
+            ),
+            (
+                "kotlin`File(name).readText().|`",
+                "java.io File true readText(0)",
+            ),
+            (
+                "swift`(store as String?).map { $0.|`",
+                "Foundation String true some map{0,0}",
+            ),
+            (
+                "kotlin`val all = mutableMapOf<String, File>(); all[name]!!.|`",
+                "kotlin  false mutableMapOf<String, java.io.File>(0) []",
+            ),
+            ("kotlin`File.separator.|`", "java.io File false separator"),
+            (
+                "kotlin`list.map { it.|`",
+                "kotlin.collections MutableList true map{0,1}",
+            ),
+            (
+                "rust`Map2::new().|`",
+                "std::collections HashMap false new(0)",
+            ),
+        ] {
+            let source = format!(
+                "{USE}extern fn f(store: Store, name: string, list: int[]): int {{ {body} }}\n"
+            );
+            let place = complete(&source).1.unwrap_or_else(|| panic!("{body}"));
+            let ForeignNames::Members {
+                modules,
+                name,
+                value,
+                steps,
+                ..
+            } = place.names
+            else {
+                panic!("{body}")
+            };
+            let found = format!("{} {name} {value} {}", modules[0], steps.join(" "));
+            assert_eq!(found, wanted, "{body}");
         }
     }
 

@@ -15,7 +15,7 @@ pub(super) struct Scan<'a> {
     path: Option<Arc<Path>>,
     tokens: Vec<(Kind, u32, u32)>,
     /// For each opening bracket, the token of its closing one.
-    close: Vec<u32>,
+    pub close: Vec<u32>,
 }
 
 impl<'a> Scan<'a> {

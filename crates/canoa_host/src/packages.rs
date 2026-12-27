@@ -1,6 +1,7 @@
 //! The names of native packages, for completion (editors and LSP, section 3.18): it reads the files that the package
 //! tools of each target left on the disk, and starts no program.
 mod built_in;
+mod follow;
 mod java;
 mod kotlin;
 mod metadata;
@@ -9,6 +10,7 @@ mod scan;
 mod sources;
 mod swift;
 mod ts;
+mod typed;
 
 pub use sources::NativeClass;
 use std::collections::HashMap;
@@ -17,6 +19,7 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use canoa_project::Target;
+use typed::Signature;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub enum NativeKind {
@@ -45,6 +48,7 @@ pub struct NativeName {
     /// The classes of its type arguments: `kotlin/Int` for `Iterable<Int>`, empty for a type parameter with no
     /// bound, with a `?` for one that can be null.
     arguments: Vec<String>,
+    signature: Signature,
 }
 
 /// Where a source file declares a name.
@@ -68,7 +72,14 @@ impl NativeName {
             class: None,
             receiver: None,
             arguments: Vec::new(),
+            signature: Signature::default(),
         }
+    }
+
+    /// `type A = B` of Rust.
+    fn is_alias(&self) -> bool {
+        let head = self.detail.as_deref().unwrap_or_default();
+        head.starts_with("type ") && head.contains('=')
     }
 }
 
@@ -225,6 +236,12 @@ pub struct Written<'a> {
     pub arguments: &'a [String],
     /// The imports of the file from Kotlin: the module, the name there, and the name here.
     pub imports: &'a [(String, String, String)],
+    /// What stands after the type or the value: the member `name`; the call `name<A>(2)` with its type arguments and the
+    /// number of its arguments; what `name` gives to the function that it takes last, `name{0,1}` for the first
+    /// parameter of one; the item of an index `[]`, of one with a default `[default]`, and of a loop `in`; the part
+    /// `[..]`; the part `.0` of a tuple; the value of an optional one, `?` and `!`; and `some` for a value that is
+    /// optional. An empty `name` of the type stands for the module.
+    pub steps: &'a [String],
 }
 
 /// The readers of the packages, with the files that they read.
@@ -323,8 +340,46 @@ impl Packages {
         }
     }
 
-    /// The members of the type `name` of a module.
+    /// The members of the type `name` of the first of the modules that has it, or of what the steps after it give.
     pub fn members(
+        &mut self,
+        root: &Path,
+        target: Target,
+        modules: &[String],
+        written: Written,
+        access: Access,
+    ) -> Vec<NativeName> {
+        if written.steps.is_empty() {
+            return sorted(self.first(root, target, modules, written, access));
+        }
+        let imports = written.imports;
+        let Some((own, access)) = self.follow(root, target, modules, written, access) else {
+            return Vec::new();
+        };
+        let written = Written {
+            name: &own.name,
+            arguments: &own.arguments,
+            imports,
+            steps: &[],
+        };
+        sorted(self.first(root, target, &own.modules, written, access))
+    }
+
+    fn first(
+        &mut self,
+        root: &Path,
+        target: Target,
+        modules: &[String],
+        written: Written,
+        access: Access,
+    ) -> Vec<NativeName> {
+        let mut found = modules
+            .iter()
+            .map(|module| self.of_module(root, target, module, written, access));
+        found.find(|names| !names.is_empty()).unwrap_or_default()
+    }
+
+    fn of_module(
         &mut self,
         root: &Path,
         target: Target,
@@ -333,9 +388,12 @@ impl Packages {
         access: Access,
     ) -> Vec<NativeName> {
         let name = written.name;
-        sorted(match target {
+        match target {
             Target::Ts => Vec::new(),
-            Target::Rust => rust::Cargo::new(root, &mut self.rust).members(module, name, access),
+            Target::Rust => {
+                let mut cargo = rust::Cargo::new(root, &mut self.rust);
+                cargo.members(module, name, access, written.arguments)
+            }
             Target::Swift => swift::members(root, &mut self.swift, module, name, access),
             Target::Kotlin => {
                 let classes = kotlin::Classes::new(root, &mut self.archives, &mut self.jars);
@@ -360,7 +418,7 @@ impl Packages {
                 }
                 classes.members(module, name, access, written.arguments, &found)
             }
-        })
+        }
     }
 }
 

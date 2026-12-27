@@ -813,23 +813,25 @@ impl Server {
                 value,
                 arguments,
                 imports,
+                steps,
             } => {
                 let written = canoa_host::Written {
                     name,
                     arguments,
                     imports,
+                    steps,
                 };
                 let access = if *value {
                     canoa_host::Access::Value
                 } else {
                     canoa_host::Access::Type
                 };
-                let mut found = modules
-                    .iter()
-                    .map(|module| packages.members(&root, target, module, written, access));
-                let found = found.find(|names| !names.is_empty());
-                // The path can also name a crate or a package: `std::`.
-                found.unwrap_or_else(|| packages.names(&root, target, name))
+                let found = packages.members(&root, target, modules, written, access);
+                if found.is_empty() && steps.is_empty() {
+                    // The path can also name a crate or a package: `std::`.
+                    return packages.names(&root, target, name);
+                }
+                found
             }
         }
     }

@@ -1,6 +1,7 @@
 //! Zip archives and class files: the names and members of the classes of the JDK and of the dependencies of Gradle.
 use super::built_in::BuiltIn;
 use super::metadata::{Names, Types, messages};
+use super::typed::Signature;
 use super::*;
 use std::borrow::Cow;
 use std::io::{Cursor, Read, Seek, SeekFrom};
@@ -315,6 +316,7 @@ pub(super) struct Declared {
     pub arguments: Vec<String>,
     /// The declaration as Kotlin writes it.
     pub head: Option<String>,
+    pub signature: Signature,
 }
 
 impl Declared {
@@ -828,6 +830,7 @@ fn functions(data: &[u8], names: &[String]) -> Option<Vec<Declared>> {
                 receiver: types.of(one, 6, 7).and_then(|ty| types.class(ty)),
                 arguments: Vec::new(),
                 head: types.alias(&name, one),
+                signature: Signature::default(),
             });
         }
         let flags = number_of(one, if getter { 11 } else { 9 }).unwrap_or(6);
@@ -857,6 +860,7 @@ fn functions(data: &[u8], names: &[String]) -> Option<Vec<Declared>> {
             receiver: head.receiver,
             arguments: head.arguments,
             head: head.text,
+            signature: head.signature,
         })
     });
     Some(found.collect())

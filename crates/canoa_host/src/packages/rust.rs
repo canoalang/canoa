@@ -1,6 +1,7 @@
 //! The modules of Rust crates, from their source: the standard library, the dependencies of `Cargo.toml` and the crate
 //! of the project.
 use super::scan::Scan;
+use super::typed::{self, Signature};
 use super::*;
 
 /// The declarations of one module.
@@ -12,6 +13,7 @@ pub(super) struct Module {
     impls: Vec<Impl>,
     /// The type and the target of each `impl Deref`, as in `Impl::of`.
     derefs: Vec<(String, String)>,
+    loops: Vec<Loop>,
     /// The items of each `macro_rules! name { () => { … } }`, and the names of the calls `name!()`: the crate `serde`
     /// has all of its items in one.
     macros: Vec<(String, Module)>,
@@ -48,7 +50,21 @@ struct Child {
 #[derive(Debug)]
 struct Impl {
     of: String,
+    /// The type as the source writes it: `HashMap<K, V, S>`.
+    own: String,
     members: Vec<(NativeName, bool)>,
+}
+
+/// An `impl` of `Iterator` or of `IntoIterator`.
+#[derive(Debug)]
+struct Loop {
+    of: String,
+    own: String,
+    /// Whether the type is an `Iterator` itself, and has its functions.
+    iterator: bool,
+    item: String,
+    /// The iterator that a loop over it makes.
+    into: String,
 }
 
 impl Module {
@@ -82,6 +98,7 @@ impl Module {
                 module.modules.extend(body.modules);
                 module.impls.extend(body.impls);
                 module.derefs.extend(body.derefs);
+                module.loops.extend(body.loops);
             }
         }
         Some(module)
@@ -132,6 +149,16 @@ impl Module {
                     body.read(scan, open + 5, scan.close(open + 4));
                     self.macros.push((scan.word(at + 2).into(), body));
                 }
+                // The functions of the integers: `macro_rules! int_impl { (…) => { … } }`.
+                let name = scan.word(at + 2);
+                let body = scan.skip(open) + 2;
+                if matches!(name, "int_impl" | "uint_impl") && scan.is(body, b'{') {
+                    self.impls.push(Impl {
+                        of: name.into(),
+                        own: "Self".into(),
+                        members: functions(scan, body + 1, scan.close(body)),
+                    });
+                }
                 at = scan.skip(at + 3);
                 continue;
             }
@@ -141,6 +168,8 @@ impl Module {
                     self.read(scan, at + 3, scan.close(at + 2));
                 } else if scan.is(at + 2, b'(') && scan.is(at + 3, b')') {
                     self.calls.push(word.into());
+                } else {
+                    self.made(scan, word, at + 2);
                 }
                 at = scan.skip(at + 2);
                 continue;
@@ -170,6 +199,7 @@ impl Module {
                     class: None,
                     receiver: None,
                     arguments: Vec::new(),
+                    signature: Signature::default(),
                 };
                 self.items.push(Item {
                     name,
@@ -205,6 +235,7 @@ impl Module {
                         class: None,
                         receiver: None,
                         arguments: Vec::new(),
+                        signature: Signature::default(),
                     };
                     self.items.push(Item {
                         name,
@@ -239,8 +270,27 @@ impl Module {
                     {
                         self.impls.push(Impl {
                             of,
+                            own: own_type(scan, at + 1, stop),
                             members: functions(scan, from, to),
                         });
+                    } else if let Some((from, to)) = body
+                        && let Some(of) = (at..stop).find(|at| scan.word(*at) == "for")
+                        && let name @ ("Iterator" | "IntoIterator") = scan.word(of - 1)
+                        && let Some(item) = (from..to).find(|at| scan.word(*at) == "Item")
+                    {
+                        let ty = |from: usize| {
+                            let end = (from..to).find(|at| scan.is(*at, b';')).unwrap_or(to);
+                            scan.head(from + 2, end)
+                        };
+                        let into = (from..to).find(|at| scan.word(*at) == "IntoIter");
+                        self.loops
+                            .extend(impl_type(scan, of + 1, stop).map(|name_of| Loop {
+                                of: name_of,
+                                own: own_type(scan, of + 1, stop),
+                                iterator: name == "Iterator",
+                                item: ty(item),
+                                into: into.map(ty).unwrap_or_default(),
+                            }));
                     } else if let Some((from, to)) = body
                         && let Some(of) = (at..stop).find(|at| scan.word(*at) == "for")
                         && scan.word(of - 1) == "Deref"
@@ -262,6 +312,54 @@ impl Module {
             }
             at = next;
         }
+    }
+
+    /// The iterators that the macros of `core::slice` and of `core::str` make.
+    fn made(&mut self, scan: &Scan, name: &str, open: usize) {
+        let close = scan.close.get(open).map_or(0, |close| *close as usize);
+        let close = close.min(scan.len());
+        let mut add = |of: &str, own: String, item: String| {
+            self.loops.push(Loop {
+                of: of.into(),
+                own,
+                iterator: true,
+                item,
+                into: String::new(),
+            });
+        };
+        let mut made = Vec::new();
+        match name {
+            // `iterator! {struct Iter -> *const T, &'a T, const, …}`.
+            "iterator" if scan.word(open + 1) == "struct" => {
+                let commas: Vec<_> = (open..close)
+                    .filter(|at| scan.is(*at, b','))
+                    .take(2)
+                    .collect();
+                if let [from, to] = commas[..] {
+                    let of = scan.word(open + 2);
+                    add(of, format!("{of}<T>"), scan.head(from + 1, to));
+                }
+            }
+            "generate_pattern_iterators" => {
+                let item = (open..close).find(|at| scan.word(*at) == "yielding");
+                let item = item.map(|at| scan.head(at + 2, scan.skip(at + 1) - 1));
+                for at in (open..close).filter(|at| scan.word(*at) == "struct") {
+                    let of = scan.word(at + 1);
+                    add(of, of.into(), item.clone().unwrap_or_default());
+                    made.push(Item {
+                        name: NativeName {
+                            detail: Some(format!("struct {of}")),
+                            place: scan.place(at, at + 1),
+                            ..NativeName::new(of, NativeKind::Type)
+                        },
+                        public: true,
+                        members: Vec::new(),
+                    });
+                }
+            }
+            _ => {}
+        }
+        self.items.extend(made);
     }
 
     /// The names of the tree of a `use`.
@@ -352,6 +450,7 @@ fn variants(scan: &Scan, mut at: usize, end: usize) -> Vec<NativeName> {
                 class: None,
                 receiver: None,
                 arguments: Vec::new(),
+                signature: Signature::default(),
             });
         }
         at += 1;
@@ -410,6 +509,7 @@ fn functions(scan: &Scan, at: usize, end: usize) -> Vec<(NativeName, bool)> {
                 class: None,
                 receiver: None,
                 arguments: Vec::new(),
+                signature: Signature::default(),
             };
             found.push((name, own));
             at = stop;
@@ -442,6 +542,25 @@ fn impl_type(scan: &Scan, mut at: usize, end: usize) -> Option<String> {
         at = scan.skip(at);
     }
     of
+}
+
+/// The type of `impl<…> Type<…> where …`, as the source writes it.
+fn own_type(scan: &Scan, mut at: usize, end: usize) -> String {
+    if scan.is(at, b'<') {
+        let mut depth = 0;
+        while at < end {
+            depth += i32::from(scan.is(at, b'<'));
+            depth -= i32::from(scan.is(at, b'>') && !scan.is(at - 1, b'-'));
+            at += 1;
+            if depth == 0 {
+                break;
+            }
+        }
+    }
+    let stop = (at..end)
+        .find(|at| scan.word(*at) == "where")
+        .unwrap_or(end);
+    scan.head(at, stop)
 }
 
 /// Where a name is declared: the crate, the path of its module, and the name. A module has its own path and no name.
@@ -570,7 +689,7 @@ impl<'a> Cargo<'a> {
                 .items
                 .iter()
                 .filter(|item| item.public)
-                .map(|item| item.name.clone()),
+                .map(|item| with_scope(item.name.clone(), krate, path)),
         );
         let children = module.modules.iter().filter(|child| child.public);
         found.extend(children.map(|child| NativeName::new(&child.name, NativeKind::Module)));
@@ -591,7 +710,8 @@ impl<'a> Cargo<'a> {
                 }) if one.name == "*" => {
                     self.collect(&krate, &path, seen, found);
                 }
-                Some(Found { item, .. }) if one.name != "_" => {
+                Some(Found { item, krate, path }) if one.name != "_" => {
+                    let item = item.map(|item| with_scope(item, &krate, &path));
                     let item = item.unwrap_or_else(|| NativeName::new("", NativeKind::Module));
                     found.push(NativeName {
                         name: one.name.clone(),
@@ -890,7 +1010,19 @@ impl<'a> Cargo<'a> {
 
     /// The members of a type: its variants, and the functions of the `impl` blocks of its module and of the modules
     /// inside.
-    pub fn members(&mut self, module: &str, name: &str, access: Access) -> Vec<NativeName> {
+    /// `arguments`: those of the type, for the target of a `Box<T>`.
+    pub fn members(
+        &mut self,
+        module: &str,
+        name: &str,
+        access: Access,
+        arguments: &[String],
+    ) -> Vec<NativeName> {
+        if module == PRIMITIVE {
+            let mut members = Vec::new();
+            self.primitive(name, access, &mut members);
+            return members;
+        }
         let mut path: Vec<_> = module.split("::").map(String::from).collect();
         path.push(name.into());
         let Some(found) = self.walk("crate", &[], &absolute(path), STEPS) else {
@@ -907,10 +1039,25 @@ impl<'a> Cargo<'a> {
         let name = item.name.clone();
         let mut members = Vec::new();
         self.methods(&found.krate, &found.path, &name, access, 2, &mut members);
+        let looped = self.loop_of(&found, &name, "Item");
+        if let Some((_, iterator)) = looped.filter(|_| access == Access::Value) {
+            let traits = match iterator {
+                true => &["Iterator", "DoubleEndedIterator", "ExactSizeIterator"][..],
+                false => &["IntoIterator"],
+            };
+            for name in traits {
+                let path = ["::", "core", "iter", *name].map(String::from);
+                if let Some(found) = self.walk("core", &[], &path, STEPS) {
+                    let own = self.item_members(&found.krate, &found.path, name);
+                    members.extend(scoped(own, &found.krate, &found.path, "Self"));
+                }
+            }
+        }
         // The value of a trait has its functions; a type also has its variants.
         let own = self
             .item_members(&found.krate, &found.path, &name)
             .into_iter();
+        let own = scoped(own.collect(), &found.krate, &found.path, "Self").into_iter();
         members.extend(
             own.filter(|member| access == Access::Type || member.kind == NativeKind::Function),
         );
@@ -924,19 +1071,16 @@ impl<'a> Cargo<'a> {
             let Some(target) = self.deref(&place, &of).filter(|_| access == Access::Value) else {
                 break;
             };
-            let slice = match target.as_str() {
-                "str" => Some("str"),
-                "[" => Some("slice"),
-                _ => None,
-            };
-            if let Some(module) = slice {
-                for krate in ["core", "alloc"] {
-                    let path = [module.to_string()];
-                    self.methods(krate, &path, &target, access, 0, &mut members);
-                }
+            if self.primitive(&target, access, &mut members) {
                 break;
             }
             let Some(next) = self.lookup(&place, &target, STEPS) else {
+                // `Box<T>` gives what its `T` gives.
+                let inner = arguments.first().filter(|_| target.len() == 1);
+                let inner = inner.and_then(|inner| type_of(inner));
+                if let Some((module, name, arguments)) = inner {
+                    members.extend(self.members(&module, &name, access, &arguments));
+                }
                 break;
             };
             of = next.item.as_ref().map_or(target, |item| item.name.clone());
@@ -944,6 +1088,271 @@ impl<'a> Cargo<'a> {
             place = Found { item: None, ..next };
         }
         members
+    }
+
+    /// The functions of a type that the language has: `str`, a slice, `char`.
+    fn primitive(&mut self, name: &str, access: Access, members: &mut Vec<NativeName>) -> bool {
+        let modules: &[&str] = match name {
+            "str" => &["str"],
+            "[" => &["slice"],
+            "char" => &["char", "methods"],
+            "f64" => &["f64"],
+            "f32" => &["f32"],
+            "i8" | "i16" | "i32" | "i64" | "i128" | "isize" => &["num", "int_macros"],
+            "u8" | "u16" | "u32" | "u64" | "u128" | "usize" => &["num", "uint_macros"],
+            "bool" => &["bool"],
+            _ => return false,
+        };
+        let of = match modules {
+            ["num", "int_macros"] => "int_impl",
+            ["num", "uint_macros"] => "uint_impl",
+            _ => name,
+        };
+        let path: Vec<_> = modules.iter().map(|name| name.to_string()).collect();
+        for krate in ["core", "alloc", "std"] {
+            self.methods(krate, &path, of, access, 0, members);
+        }
+        // Each of them has the trait `ToString`.
+        if name != "[" && access == Access::Value {
+            let path = ["::", "std", "string"].map(String::from);
+            let place = self.walk("std", &[], &path, STEPS);
+            let own = place.map(|place| self.item_members("alloc", &place.path, "ToString"));
+            members.extend(scoped(own.unwrap_or_default(), "alloc", &path[2..], "Self"));
+        }
+        true
+    }
+
+    /// The items of a loop over a type, or the iterator that it makes (`IntoIter`), and whether the type is an
+    /// `Iterator` itself.
+    fn loop_of(&mut self, place: &Found, name: &str, of: &str) -> Option<(Signature, bool)> {
+        let mut work = vec![(place.path.clone(), 2)];
+        while let Some((path, depth)) = work.pop() {
+            let Some(module) = self.module(&place.krate, &path) else {
+                continue;
+            };
+            if let Some(one) = module.loops.iter().find(|one| one.of == name) {
+                let signature = Signature {
+                    own: one.own.clone(),
+                    result: if of == "Item" { &one.item } else { &one.into }.clone(),
+                    scope: (place.krate.clone(), path),
+                    ..Signature::default()
+                };
+                return Some((signature, one.iterator));
+            }
+            if depth > 0 {
+                work.extend(module.modules.iter().map(|child| {
+                    let path = [&path[..], std::slice::from_ref(&child.name)].concat();
+                    (path, depth - 1)
+                }));
+            }
+        }
+        None
+    }
+
+    /// The type of the items of a value in a loop (`Item`), or its iterator (`IntoIter`).
+    pub fn item(&mut self, value: &str, of: &str, steps: u32) -> Option<String> {
+        let steps = steps.checked_sub(1)?;
+        let (path, arguments) = typed::read(value)?;
+        // `impl Iterator<Item = T>`.
+        let mut written = arguments
+            .iter()
+            .filter_map(|one| one.strip_prefix("Item = "));
+        if let Some(ty) = written.next() {
+            return Some(if of == "Item" { ty } else { value }.into());
+        }
+        if path == "[" {
+            let item = arguments.first()?;
+            return Some(match of {
+                "Item" => item.to_string(),
+                _ => format!("core::slice::Iter<{item}>"),
+            });
+        }
+        let (module, name, _) = type_of(value)?;
+        // Their `Item` is the `T` of `I: Iterator<Item = &'a T>`.
+        if matches!(&*name, "Cloned" | "Copied") && of == "Item" {
+            return self.item(arguments.first()?, of, steps);
+        }
+        let mut path: Vec<_> = module.split("::").map(String::from).collect();
+        path.push(name);
+        let found = self.walk("crate", &[], &absolute(path), STEPS)?;
+        let name = found.item.as_ref()?.name.clone();
+        let (signature, iterator) = self.loop_of(&found, &name, of)?;
+        if iterator && of == "IntoIter" {
+            return Some(value.into());
+        }
+        let bound = typed::Bound::new();
+        self.put(&signature, &signature.result, value, bound, steps)
+    }
+
+    /// What the `Deref` of a value gives.
+    fn target(&mut self, value: &str) -> Option<String> {
+        let (module, name, arguments) = type_of(value)?;
+        if module == PRIMITIVE {
+            return None;
+        }
+        let mut path: Vec<_> = module.split("::").map(String::from).collect();
+        path.push(name);
+        let found = self.walk("crate", &[], &absolute(path), STEPS)?;
+        let name = found.item.as_ref()?.name.clone();
+        let place = Found {
+            item: None,
+            ..found
+        };
+        match &*self.deref(&place, &name)? {
+            "[" => Some(format!("[{}]", arguments.first()?)),
+            "str" => Some("str".into()),
+            // `Box<T>`.
+            target if target.len() == 1 => arguments.first().cloned(),
+            target => {
+                let found = self.lookup(&place, target, STEPS)?;
+                let path = [vec![found.krate], found.path, vec![found.item?.name]];
+                Some(path.concat().join("::"))
+            }
+        }
+    }
+
+    /// The item of `value[0]`, or the part `value[1..]`.
+    pub fn index(&mut self, value: &str, part: bool) -> Option<String> {
+        let mut value = value.to_string();
+        for _ in 0..STEPS {
+            let (path, arguments) = typed::read(&value)?;
+            let map = matches!(path.rsplit(':').next()?, "HashMap" | "BTreeMap");
+            match path.rsplit(':').next()? {
+                "[" | "str" if part => return Some(value),
+                "[" | "VecDeque" if !part => return Some(arguments.first()?.to_string()),
+                _ if map && !part => return Some(arguments.get(1)?.to_string()),
+                _ => value = self.target(&value)?,
+            }
+        }
+        None
+    }
+
+    /// A type that a declaration writes, with the types of the value in place of the parameters and with whole paths.
+    /// `bound`: the types of other parameters.
+    pub fn put(
+        &mut self,
+        signature: &Signature,
+        text: &str,
+        value: &str,
+        mut bound: typed::Bound,
+        steps: u32,
+    ) -> Option<String> {
+        // The declaration can be one of what the value derefs to: `first` of a slice, for a `Box<Vec<T>>`.
+        let last = |text: &str| {
+            let (path, _) = typed::read(text)?;
+            Some(path.rsplit(':').next()?.to_string())
+        };
+        let mut value = value.to_string();
+        if let Some(own) = last(&signature.own).filter(|own| own != "Self") {
+            for _ in 0..STEPS {
+                if last(&value)? == own {
+                    break;
+                }
+                let Some(next) = self.target(&value) else {
+                    break;
+                };
+                value = next;
+            }
+        }
+        let value = &*value;
+        let mut of_value = typed::Bound::new();
+        if signature.own.contains(['<', '[']) {
+            typed::bind(&signature.own, value, &mut of_value);
+        }
+        bound.extend(of_value);
+        // `<I as Iterator>::Item` is `I::Item`.
+        let mut text = text.to_string();
+        while let Some(at) = text.find(" as ")
+            && let Some(open) = text[..at].rfind('<')
+            && let Some(close) = text[at..].find(">::")
+        {
+            text.replace_range(at..at + close + 1, "");
+            text.remove(open);
+        }
+        let text = &*text;
+        bound.insert("Self".into(), typed::bare(value).into());
+        let (signature_own, scope) = (&signature.own, &signature.scope);
+        let (krate, from) = scope;
+        let mut out = String::new();
+        let mut rest = text;
+        let part = |c: char| c.is_alphanumeric() || matches!(c, '_' | ':');
+        while let Some(c) = rest.chars().next() {
+            let width = if part(c) {
+                rest.find(|c| !part(c)).unwrap_or(rest.len())
+            } else {
+                c.len_utf8()
+            };
+            let (word, after) = rest.split_at(width);
+            rest = after;
+            // `I::Item` and `Self::Item`.
+            if let Some((of, item @ ("Item" | "IntoIter" | "Target" | "Owned"))) =
+                word.split_once("::")
+                && let Some(of) = bound.get(of).cloned()
+            {
+                let item = match item {
+                    "Target" => self.target(&of),
+                    "Owned" => match typed::read(&of) {
+                        Some(("str", _)) => Some("std::string::String".into()),
+                        Some(("[", item)) => Some(format!("std::vec::Vec<{}>", item[0])),
+                        _ => None,
+                    },
+                    _ => self.item(&of, item, steps),
+                };
+                out.push_str(&item.unwrap_or_else(|| "_".into()));
+                continue;
+            }
+            if let Some(ty) = bound.get(word).filter(|_| !out.ends_with('\'')) {
+                out.push_str(ty);
+                continue;
+            }
+            let path: Vec<_> = word.split("::").map(String::from).collect();
+            let named = word.contains(char::is_uppercase) && !out.ends_with('\'');
+            let found = named
+                .then(|| self.walk(krate, from, &path, STEPS))
+                .flatten();
+            match found.and_then(|found| Some((found.krate, found.path, found.item?))) {
+                // `type Result<T> = result::Result<T, Error>;`.
+                Some((krate, path, item)) if item.is_alias() && steps > 0 => {
+                    let head = item.detail.unwrap_or_default();
+                    let (own, ty) = head.split_once('=')?;
+                    let list = typed::list(own.split_once(&*item.name)?.1);
+                    let signature = Signature {
+                        own: format!("{}{}", item.name, list.unwrap_or_default()),
+                        scope: (krate, path),
+                        ..Signature::default()
+                    };
+                    let end = typed::generic(rest);
+                    let arguments = self.put(
+                        &Signature {
+                            own: signature_own.clone(),
+                            scope: scope.clone(),
+                            ..Signature::default()
+                        },
+                        &rest[..end],
+                        value,
+                        bound.clone(),
+                        steps - 1,
+                    )?;
+                    rest = &rest[end..];
+                    let ty = self.put(
+                        &signature,
+                        ty.trim(),
+                        &format!("{}{arguments}", item.name),
+                        typed::Bound::new(),
+                        steps - 1,
+                    )?;
+                    out.push_str(&ty);
+                }
+                Some((krate, path, item)) => {
+                    let mut whole = vec![krate];
+                    whole.extend(path);
+                    whole.push(item.name);
+                    out.push_str(&whole.join("::"));
+                }
+                None => out.push_str(word),
+            }
+        }
+        Some(out)
     }
 
     /// The target of the `Deref` of a type of a module.
@@ -973,7 +1382,8 @@ impl<'a> Cargo<'a> {
                     .is_some_and(|head| head.starts_with("pub "))
                     && *own == (access == Access::Value)
             });
-            found.extend(members.map(|(name, _)| name.clone()));
+            let members = members.map(|(name, _)| name.clone()).collect();
+            found.extend(scoped(members, krate, path, &one.own));
         }
         if depth > 0 {
             for child in &module.modules {
@@ -1036,6 +1446,64 @@ impl<'a> Cargo<'a> {
         });
         ids.collect()
     }
+}
+
+/// The module of the types that the language has.
+pub(super) const PRIMITIVE: &str = "primitive";
+
+/// The names with the type and the module that declare them.
+fn scoped(names: Vec<NativeName>, krate: &str, path: &[String], own: &str) -> Vec<NativeName> {
+    let names = names.into_iter().map(|name| {
+        let mut name = with_scope(name, krate, path);
+        name.signature.own = own.into();
+        name
+    });
+    names.collect()
+}
+
+fn with_scope(mut name: NativeName, krate: &str, path: &[String]) -> NativeName {
+    name.signature.scope = (krate.into(), path.to_vec());
+    name
+}
+
+/// The module, the name and the arguments of a type with a whole path.
+pub(super) fn type_of(text: &str) -> Option<(String, String, Vec<String>)> {
+    let (path, arguments) = typed::read(text)?;
+    let (module, name) = path.rsplit_once("::").unwrap_or_else(|| {
+        let own = path.starts_with(|c: char| c.is_lowercase() || matches!(c, '[' | '('));
+        (if own { PRIMITIVE } else { "std::prelude::v1" }, path)
+    });
+    let arguments = arguments.into_iter().map(String::from).collect();
+    Some((module.into(), name.into(), arguments))
+}
+
+/// The result of a function, and the lists that the functions which it takes get, from its head.
+pub(super) fn heads(head: &str) -> (String, Vec<String>) {
+    let whole = |open: usize| {
+        let mut depth = 0;
+        let end = head[open..].char_indices().find(|(_, c)| {
+            depth += i32::from(*c == '(') - i32::from(*c == ')');
+            depth == 0
+        });
+        end.map(|(at, _)| open + at)
+    };
+    // The list of the parameters follows the name and its type parameters, which can have a list too.
+    let mut depth = 0;
+    let mut last = ' ';
+    let open = head.char_indices().find(|(_, c)| {
+        depth += i32::from(*c == '<') - i32::from(*c == '>' && last != '-');
+        last = *c;
+        *c == '(' && depth == 0
+    });
+    let close = open.and_then(|(open, _)| whole(open));
+    let rest = close.map_or("", |close| &head[close + 1..]);
+    let result = rest.trim_start().strip_prefix("->").unwrap_or_default();
+    let result = result.split(" where ").next().unwrap_or_default().trim();
+    let inputs = ["FnMut(", "FnOnce(", "Fn("].into_iter().flat_map(|word| {
+        let places = head.match_indices(word).map(|(at, _)| at + word.len() - 1);
+        places.filter_map(|open| Some(head[open + 1..whole(open)?].to_string()))
+    });
+    (result.into(), inputs.collect())
 }
 
 /// A path of a Canoa import: its first word is a crate.

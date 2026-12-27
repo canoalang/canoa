@@ -1,6 +1,7 @@
 //! The declarations in the metadata of Kotlin (`metadata.proto`), as Kotlin writes them. A class file and a
 //! `.kotlin_builtins` file hold the same messages, with names of their own.
 use super::java::{Field, fields, message, number_of};
+use super::typed::Signature;
 use std::borrow::Cow;
 use std::cell::Cell;
 
@@ -36,6 +37,8 @@ pub(super) struct Head {
     pub receiver: Option<String>,
     /// The classes of its type arguments, `kotlin/Int?` or `in kotlin/Int`; empty for a type parameter with no bound.
     pub arguments: Vec<String>,
+    /// Its types with their packages, `kotlin.collections.List<T>`.
+    pub signature: Signature,
 }
 
 type Params<'a> = [(u64, Cow<'a, str>)];
@@ -68,8 +71,9 @@ impl<'a> Types<'a> {
         let own = known.len();
         known.extend(self.outer.iter().cloned());
         let left = Cell::new(MOST);
-        let written =
-            |ty: Option<&'a [u8]>| ty.map_or("Any".into(), |ty| self.written(ty, &known, &left));
+        let written = |ty: Option<&'a [u8]>| {
+            ty.map_or("Any".into(), |ty| self.written(ty, &known, &left, false))
+        };
         let mut text = String::new();
         if !property && flags >> 13 & 1 == 1 {
             text.push_str("suspend ");
@@ -129,7 +133,36 @@ impl<'a> Types<'a> {
             self.of(param, 5, 6)
         };
         let arguments = receiver.into_iter().flat_map(|ty| messages(ty, 2));
+        let left_whole = Cell::new(MOST);
+        let whole = |ty: Option<&'a [u8]>| {
+            ty.map_or(String::new(), |ty| {
+                self.written(ty, &known, &left_whole, true)
+            })
+        };
+        let last = messages(one, 6).last();
+        let input = last.map_or(String::new(), |param| whole(self.of(param, 3, 5)));
+        // The type in the list of `(T) -> R`, of `T.(A) -> R` and of `((T) -> R)?`.
+        let input = input
+            .strip_suffix(")?")
+            .and_then(|input| input.strip_prefix('('))
+            .unwrap_or(&input);
+        let input = input.split_once(") -> ").map_or("", |(list, _)| list);
+        let input = input.split_once('(').map_or("", |(_, list)| list);
+        let input = if input.contains('(') { "" } else { input };
+        let signature = Signature {
+            own: match receiver {
+                Some(ty) => whole(Some(ty)),
+                None => {
+                    let names: Vec<_> = self.outer.iter().map(|(_, name)| &**name).collect();
+                    format!("_<{}>", names.join(", "))
+                }
+            },
+            result: whole(self.of(one, 3, if property { 9 } else { 7 })),
+            input: input.into(),
+            ..Signature::default()
+        };
         Head {
+            signature,
             receiver: receiver.and_then(|ty| self.class(ty)),
             arguments: arguments
                 .take(4)
@@ -165,7 +198,7 @@ impl<'a> Types<'a> {
         let own = Self::params(self.names, one, 3);
         let left = Cell::new(MOST);
         let ty = self.of(one, 4, 5)?;
-        let mut text = self.written(ty, &own, &left);
+        let mut text = self.written(ty, &own, &left, false);
         // `typealias Exception = java.lang.Exception`.
         if let Some(class) = self.class(ty)
             && let Some((package, _)) = class.rsplit_once('/')
@@ -205,8 +238,9 @@ impl<'a> Types<'a> {
         Some(text)
     }
 
-    /// The type as Kotlin writes it, with short names. `left`: the bytes that it can still hold.
-    fn written(&self, ty: &'a [u8], params: &Params, left: &Cell<usize>) -> String {
+    /// The type as Kotlin writes it, with short names, or with those of the packages (`whole`). `left`: the bytes that it
+    /// can still hold.
+    fn written(&self, ty: &'a [u8], params: &Params, left: &Cell<usize>, whole: bool) -> String {
         // A class, or a type alias.
         let path = number_of(ty, 6).or_else(|| number_of(ty, 12));
         let path = path.and_then(|at| self.names.path(at));
@@ -236,7 +270,7 @@ impl<'a> Types<'a> {
                 _ => "",
             };
             arguments.push(of.map_or("*".into(), |ty| {
-                format!("{variance}{}", self.written(ty, params, left))
+                format!("{variance}{}", self.written(ty, params, left, whole))
             }));
         }
         if function && let Some(mut result) = arguments.pop() {
@@ -245,7 +279,7 @@ impl<'a> Types<'a> {
             if number_of(ty, 1).unwrap_or(0) & 1 == 1
                 && let Some(last) = arguments.pop()
             {
-                let own = last.strip_prefix("Continuation<");
+                let own = last.split_once("Continuation<").map(|(_, own)| own);
                 let own = own.and_then(|own| own.strip_suffix('>'));
                 result = own.unwrap_or(&last).trim_start_matches("in ").into();
                 start = "suspend ";
@@ -266,7 +300,8 @@ impl<'a> Types<'a> {
         }
         let short = |name: String| {
             let short = name.rsplit('/').next().unwrap_or_default();
-            short.replace('$', ".")
+            let name = if whole { &name } else { short };
+            name.replace(['/', '$'], ".")
         };
         let name = path.map(short).or_else(param).or_else(named);
         let name = name.unwrap_or("Any".into());
