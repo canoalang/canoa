@@ -1,7 +1,9 @@
 //! The types of Kotlin that no class file holds, as `String` and `List`: the `.kotlin_builtins` files of the standard
 //! library have their members (`builtins.proto` and `metadata.proto` of Kotlin).
 use super::java::{Bytes, Field, fields, is_public, message, number_of};
+use super::metadata::{Names as _, Types, messages};
 use super::*;
+use std::borrow::Cow;
 
 /// A type of a `.kotlin_builtins` file.
 #[derive(Debug)]
@@ -20,46 +22,23 @@ pub(super) fn built_ins(archive: &Path, bytes: &[u8]) -> Option<Vec<BuiltIn>> {
         data.u4()?;
     }
     let file = &bytes[data.at..];
-    let texts = |bytes, wanted| {
-        fields(bytes).filter_map(move |(key, field)| match field {
-            Field::Bytes(text) if key == wanted => Some(text),
-            _ => None,
-        })
-    };
     let names = Names {
-        words: texts(message(file, 1)?, 1)
+        words: messages(message(file, 1)?, 1)
             .map(|word| String::from_utf8_lossy(word).into_owned())
             .collect(),
-        paths: texts(message(file, 2)?, 1).collect(),
+        paths: messages(message(file, 2)?, 1).collect(),
     };
-    let types = texts(file, 4).filter_map(|class| {
+    let types = messages(file, 4).filter_map(|class| {
         let flags = number_of(class, 1).unwrap_or(6);
         let name = names.path(number_of(class, 3)?)?;
         if !is_public(flags) {
             return None;
         }
         let table = message(class, 30).unwrap_or_default();
-        let table: Vec<_> = texts(table, 1).collect();
-        // A type stands in its place, or as a number in the table.
-        let ty = |of, own, id| {
-            let id = || {
-                table
-                    .get(usize::try_from(number_of(of, id)?).ok()?)
-                    .copied()
-            };
-            message(of, own).or_else(id)
-        };
-        let params = |of, key| {
-            texts(of, key)
-                .filter_map(|param| Some((number_of(param, 1)?, names.word(number_of(param, 2)?)?)))
-        };
-        let own: Vec<_> = params(class, 5).collect();
-        let written = |ty: Option<&[u8]>, params: &[(u64, &str)]| {
-            // A damaged file can have a type inside itself.
-            const LONGEST: u32 = 64;
-            ty.map_or("Any".into(), |ty| {
-                names.written(ty, params, &table, &mut LONGEST.clone())
-            })
+        let types = Types {
+            names: &names,
+            table: messages(table, 1).collect(),
+            outer: Types::params(&names, class, 5),
         };
         let origin = Arc::new(NativeClass {
             archive: archive.into(),
@@ -77,36 +56,23 @@ pub(super) fn built_ins(archive: &Path, bytes: &[u8]) -> Option<Vec<BuiltIn>> {
                 return None;
             }
             let name = names.word(number_of(member, 2)?)?;
-            let mut known: Vec<_> = params(member, 4).collect();
-            known.extend(&own);
-            let result = written(ty(member, 3, if property { 9 } else { 7 }), &known);
-            let head = if property {
-                format!("val {name}: {result}")
-            } else {
-                let params = texts(member, 6).map(|param| written(ty(param, 3, 5), &known));
-                let params = params.collect::<Vec<_>>().join(", ");
-                match &*result {
-                    "Unit" => format!("fun {name}({params})"),
-                    _ => format!("fun {name}({params}): {result}"),
-                }
-            };
             let kind = if property {
                 NativeKind::Field
             } else {
                 NativeKind::Function
             };
             Some(NativeName {
-                detail: Some(head),
-                class: Some((origin.clone(), name.into())),
+                detail: types.head(&name, member, property).text,
+                class: Some((origin.clone(), name.to_string())),
                 ..NativeName::new(name, kind)
             })
         });
         let members = members.collect();
-        let mut above: Vec<_> = texts(class, 6).collect();
-        for ids in texts(class, 2) {
+        let mut above: Vec<_> = messages(class, 6).collect();
+        for ids in messages(class, 2) {
             let mut ids = Bytes { bytes: ids, at: 0 };
             let ids = std::iter::from_fn(|| ids.varint());
-            above.extend(ids.filter_map(|id| table.get(usize::try_from(id).ok()?)));
+            above.extend(ids.filter_map(|id| types.table.get(usize::try_from(id).ok()?)));
         }
         let above = above.into_iter();
         Some(BuiltIn {
@@ -144,21 +110,20 @@ struct Names<'a> {
     paths: Vec<&'a [u8]>,
 }
 
-impl Names<'_> {
-    fn word(&self, index: u64) -> Option<&str> {
+impl super::metadata::Names for Names<'_> {
+    fn word(&self, index: u64) -> Option<Cow<'_, str>> {
         const LONGEST: usize = 300;
         let word = self.words.get(usize::try_from(index).ok()?)?;
-        (word.len() <= LONGEST).then_some(word)
+        (word.len() <= LONGEST).then_some(Cow::Borrowed(word))
     }
 
-    /// `kotlin/collections/Map$Entry`.
     fn path(&self, index: u64) -> Option<String> {
         let mut at = usize::try_from(index).ok()?;
         let mut path = String::new();
         // A damaged file can have a circle.
         for _ in 0..16 {
             let part = self.paths.get(at)?;
-            path.insert_str(0, self.word(number_of(part, 2)?)?);
+            path.insert_str(0, &self.word(number_of(part, 2)?)?);
             let parent = number_of(part, 1).and_then(|at| usize::try_from(at).ok());
             let Some(parent) = parent.filter(|at| *at < self.paths.len()) else {
                 return Some(path);
@@ -169,54 +134,6 @@ impl Names<'_> {
             at = parent;
         }
         None
-    }
-
-    /// The type as Kotlin writes it, with short names.
-    fn written(
-        &self,
-        ty: &[u8],
-        params: &[(u64, &str)],
-        table: &[&[u8]],
-        left: &mut u32,
-    ) -> String {
-        let name = number_of(ty, 6).and_then(|at| self.path(at));
-        let param = || {
-            let id = number_of(ty, 7)?;
-            let (_, name) = params.iter().find(|(own, _)| *own == id)?;
-            Some(name.to_string())
-        };
-        let named = || self.word(number_of(ty, 9)?).map(String::from);
-        let short = |name: String| {
-            let short = name.rsplit('/').next().unwrap_or_default();
-            short.replace('$', ".")
-        };
-        let mut text = name.map(short).or_else(param).or_else(named);
-        let text = text.get_or_insert_with(|| "Any".into());
-        let arguments = fields(ty).filter_map(|(key, field)| match field {
-            Field::Bytes(argument) if key == 2 => Some(argument),
-            _ => None,
-        });
-        let mut written = Vec::new();
-        for argument in arguments {
-            let Some(less) = left.checked_sub(1) else {
-                break;
-            };
-            *left = less;
-            let id = || {
-                table
-                    .get(usize::try_from(number_of(argument, 3)?).ok()?)
-                    .copied()
-            };
-            let ty = message(argument, 2).or_else(id);
-            written.push(ty.map_or("*".into(), |ty| self.written(ty, params, table, left)));
-        }
-        if !written.is_empty() {
-            text.push_str(&format!("<{}>", written.join(", ")));
-        }
-        if number_of(ty, 3) == Some(1) {
-            text.push('?');
-        }
-        std::mem::take(text)
     }
 }
 
@@ -264,6 +181,75 @@ pub(super) fn described(descriptor: &str) -> String {
     let class = descriptor.strip_prefix('L').unwrap_or(descriptor);
     let class = class.strip_suffix(';').unwrap_or(class);
     seen(class, false).unwrap_or_else(|| class.into())
+}
+
+/// The descriptor of a class of Kotlin, as the class file writes it.
+pub(super) fn descriptor(class: &str) -> String {
+    let own = class.strip_prefix("kotlin/").unwrap_or_default();
+    let primitive = |name: &str| {
+        let letter = match name {
+            "Byte" => "B",
+            "Char" => "C",
+            "Double" => "D",
+            "Float" => "F",
+            "Int" => "I",
+            "Long" => "J",
+            "Short" => "S",
+            "Boolean" => "Z",
+            _ => return None,
+        };
+        Some(letter)
+    };
+    if let Some(letter) = primitive(own) {
+        return letter.into();
+    }
+    if let Some(letter) = own.strip_suffix("Array").and_then(primitive) {
+        return format!("[{letter}");
+    }
+    let java = match own {
+        "Unit" => return "V".into(),
+        "Any" => "java/lang/Object".into(),
+        "Nothing" => "java/lang/Void".into(),
+        "Annotation" => "java/lang/annotation/Annotation".into(),
+        "CharSequence" | "Cloneable" | "Comparable" | "Enum" | "Number" | "String"
+        | "Throwable" => {
+            format!("java/lang/{own}")
+        }
+        "collections/Iterable" | "collections/MutableIterable" => "java/lang/Iterable".into(),
+        _ => match own.strip_prefix("collections/") {
+            Some(
+                "Collection"
+                | "Iterator"
+                | "List"
+                | "ListIterator"
+                | "Map"
+                | "Set"
+                | "Map$Entry"
+                | "MutableCollection"
+                | "MutableIterator"
+                | "MutableList"
+                | "MutableListIterator"
+                | "MutableMap"
+                | "MutableSet"
+                | "MutableMap$MutableEntry",
+            ) => own
+                .replace("collections/", "java/util/")
+                .replace("Mutable", ""),
+            // `String.format` extends the companion object of `String`.
+            _ if own.ends_with("$Companion") && !own.contains('/') => {
+                let own = own.trim_end_matches("$Companion");
+                match primitive(own) {
+                    None if !matches!(own, "String" | "Enum") => class.into(),
+                    _ => format!("kotlin/jvm/internal/{own}CompanionObject"),
+                }
+            }
+            _ if own.starts_with("Function") && own.ends_with(|c: char| c.is_ascii_digit()) => {
+                format!("kotlin/jvm/functions/{own}")
+            }
+            _ => class.into(),
+        },
+    };
+    format!("L{java};")
 }
 
 #[cfg(test)]
@@ -331,7 +317,7 @@ mod tests {
         assert_eq!(found[1].name, "kotlin/List$of");
         let heads = found[0].members.iter();
         let heads: Vec<_> = heads.flat_map(|one| one.detail.as_deref()).collect();
-        assert_eq!(heads, ["fun get(Int): E?", "val size: List<Int>"]);
+        assert_eq!(heads, ["fun get(_: Int): E?", "val size: List<Int>"]);
         // Damaged data gives less, and ends.
         for end in 0..data.len() {
             built_ins(Path::new("a.jar"), &data[..end]);
@@ -355,6 +341,9 @@ mod tests {
             ("Ljava/io/File;", "java/io/File"),
         ] {
             assert_eq!(described(descriptor), expected);
+            if !descriptor.starts_with("[L") {
+                assert_eq!(super::descriptor(expected), descriptor);
+            }
         }
         let entry = seen("java/util/Map$Entry", true);
         assert_eq!(entry.unwrap(), "kotlin/collections/MutableMap$MutableEntry");

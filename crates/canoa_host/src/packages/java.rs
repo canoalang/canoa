@@ -1,6 +1,8 @@
 //! Zip archives and class files: the names and members of the classes of the JDK and of the dependencies of Gradle.
 use super::built_in::BuiltIn;
+use super::metadata::{Names, Types, messages};
 use super::*;
+use std::borrow::Cow;
 use std::io::{Cursor, Read, Seek, SeekFrom};
 
 /// The list of the class files of an archive. The bytes stay on the disk.
@@ -263,6 +265,8 @@ pub(super) struct Class {
 pub(super) struct Declared {
     /// The name in the class file.
     pub method: String,
+    /// The parameters and the result in the class file.
+    pub descriptor: Option<String>,
     pub name: String,
     pub getter: bool,
     pub public: bool,
@@ -271,6 +275,10 @@ pub(super) struct Declared {
     pub extension: bool,
     /// The class of the receiver, `kotlin/Result`; none for a type parameter.
     pub receiver: Option<String>,
+    /// The classes of the type arguments of the receiver; empty for one that is no class.
+    pub arguments: Vec<String>,
+    /// The declaration as Kotlin writes it.
+    pub head: Option<String>,
 }
 
 #[derive(Debug)]
@@ -344,6 +352,42 @@ impl<'a> Pool<'a> {
     }
 }
 
+/// The names of the metadata of a class: `d2`, and the records that change them.
+struct Table<'a> {
+    records: Vec<&'a [u8]>,
+    names: &'a [String],
+}
+
+impl Names for Table<'_> {
+    fn word(&self, index: u64) -> Option<Cow<'_, str>> {
+        let index = usize::try_from(index).ok()?;
+        let record = self.records.get(index).copied().unwrap_or_default();
+        // A name that the compiler knows, as `kotlin/Any`, is no name of a function.
+        if number_of(record, 2).is_some() {
+            return None;
+        }
+        // A name is copied for each function that has it.
+        const LONGEST: usize = 300;
+        let own = message(record, 6).map(String::from_utf8_lossy);
+        own.or_else(|| Some(self.names.get(index)?.into()))
+            .filter(|name| name.len() <= LONGEST)
+    }
+
+    fn path(&self, index: u64) -> Option<String> {
+        let record = self.records.get(usize::try_from(index).ok()?).copied();
+        if let Some(known) = number_of(record?, 2) {
+            let names = KNOWN.split(' ').nth(usize::try_from(known).ok()?)?;
+            return Some(format!("kotlin/{names}"));
+        }
+        let name = self.word(index)?;
+        // `Ljava/io/File;`, or `java/util/Map.Entry`.
+        let bare = name
+            .strip_prefix('L')
+            .and_then(|name| name.strip_suffix(';'));
+        Some(bare.unwrap_or(&name).replace('.', "$"))
+    }
+}
+
 impl Class {
     fn parse(bytes: &[u8]) -> Option<Class> {
         let mut file = Bytes { bytes, at: 0 };
@@ -388,6 +432,7 @@ impl Class {
             class.above.extend(pool.class(file.u2()?));
         }
         let (mut inlined, mut refused) = (Vec::new(), Vec::new());
+        let mut value_class = false;
         for fields in [true, false] {
             for _ in 0..file.u2()? {
                 let mut member = Member {
@@ -425,9 +470,10 @@ impl Class {
                 if inline {
                     member.flags |= PUBLIC;
                 }
-                // Kotlin writes `-` and `$` into the names that a program cannot write.
+                // Kotlin writes `$` into the names that a program cannot write.
                 let made = member.flags & SYNTHETIC != 0 && (fields || member.flags & BRIDGE != 0);
-                if made || hidden || member.name.contains(['$', '-', '<']) {
+                value_class |= member.name == "constructor-impl";
+                if made || hidden || member.name.contains(['$', '<']) {
                     continue;
                 }
                 if fields {
@@ -462,11 +508,33 @@ impl Class {
             if inlined.contains(&method.name) {
                 method.flags |= PUBLIC;
             }
+            // `plus-WZ4Q5Ns` of a value class, as `UInt`, is a static method that takes the value first.
+            let made = method.name.contains('-');
+            if value_class && made && method.flags & STATIC != 0 {
+                method.flags &= !STATIC;
+                without_first(&mut method.descriptor);
+            }
             !refused.contains(&method.name)
-                && (method.flags & SYNTHETIC == 0 || known.contains(&*method.name))
+                && (method.flags & SYNTHETIC == 0 && !made || known.contains(&*method.name))
         });
+        // The metadata writes the descriptor of that static method.
+        for one in class.functions.iter_mut().filter(|_| value_class) {
+            let whole = |text: &&mut String| {
+                one.method.contains('-') && super::kotlin::parameters(text).len() > one.params
+            };
+            if let Some(descriptor) = one.descriptor.as_mut().filter(whole) {
+                without_first(descriptor);
+            }
+        }
         Some(class)
     }
+}
+
+/// Takes the first parameter out of a descriptor.
+fn without_first(descriptor: &mut String) {
+    let first = super::kotlin::parameters(descriptor).first().copied();
+    let first = first.map_or(0, str::len);
+    descriptor.replace_range(1..1 + first, "");
 }
 
 /// The names and the texts of the annotation with this type; `None` when the annotations do not have it.
@@ -504,11 +572,14 @@ fn metadata(pool: &Pool, bytes: &[u8]) -> Option<(bool, Vec<String>, Vec<Declare
             }
         }
         if own {
+            // The class of a file of many parts has their names in place of the data.
+            let bytes = characters(&data);
+            let names = if bytes.is_none() { data } else { names };
             let names = names
                 .into_iter()
                 .map(|name| String::from_utf8_lossy(name).into_owned());
             let names: Vec<_> = names.collect();
-            let data = characters(&data).unwrap_or_default();
+            let data = bytes.unwrap_or_default();
             let functions = functions(&data, &names).unwrap_or_default();
             return Some((public(&data).unwrap_or(true), names, functions));
         }
@@ -647,32 +718,7 @@ fn functions(data: &[u8], names: &[String]) -> Option<Vec<Declared>> {
             break;
         }
     }
-    let text = |index: u64| {
-        let index = usize::try_from(index).ok()?;
-        let record = records.get(index).copied().unwrap_or_default();
-        // A name that the compiler knows, as `kotlin/Any`, is no name of a function.
-        if number_of(record, 2).is_some() {
-            return None;
-        }
-        let own = message(record, 6).map(|own| String::from_utf8_lossy(own).into_owned());
-        // A name is copied for each function that has it.
-        const LONGEST: usize = 300;
-        own.or_else(|| names.get(index).cloned())
-            .filter(|name| name.len() <= LONGEST)
-    };
-    let class_name = |index: u64| {
-        let record = records.get(usize::try_from(index).ok()?).copied();
-        if let Some(known) = number_of(record?, 2) {
-            let names = KNOWN.split(' ').nth(usize::try_from(known).ok()?)?;
-            return Some(format!("kotlin/{names}"));
-        }
-        let name = text(index)?;
-        // `Ljava/io/File;`, or `java/util/Map.Entry`.
-        let bare = name
-            .strip_prefix('L')
-            .and_then(|name| name.strip_suffix(';'));
-        Some(bare.unwrap_or(&name).replace('.', "$"))
-    };
+    let names = Table { records, names };
     // The third field of a class is the number of its name, and that of a file is a function.
     let class = matches!(
         fields(body).find(|(key, _)| *key == 3),
@@ -680,7 +726,11 @@ fn functions(data: &[u8], names: &[String]) -> Option<Vec<Declared>> {
     );
     let (function, property) = if class { (9, 10) } else { (3, 4) };
     let table = message(body, 30).unwrap_or_default();
-    let types: Vec<_> = fields(table).filter(|(key, _)| *key == 1).collect();
+    let types = Types {
+        names: &names,
+        table: messages(table, 1).collect(),
+        outer: Types::params(&names, if class { body } else { &[] }, 5),
+    };
     let found = fields(body).filter_map(|(key, field)| {
         let Field::Bytes(one) = field else {
             return None;
@@ -689,30 +739,30 @@ fn functions(data: &[u8], names: &[String]) -> Option<Vec<Declared>> {
         if !getter && key != function {
             return None;
         }
-        let name = text(number_of(one, 2)?)?;
+        let name = names.word(number_of(one, 2)?)?;
         let flags = number_of(one, if getter { 11 } else { 9 }).unwrap_or(6);
         let params = fields(one).filter(|(key, _)| *key == 6).count();
-        let receiver = if getter { 10 } else { 8 };
-        let id = number_of(one, receiver);
-        let receiver = message(one, 5).or_else(|| match types.get(usize::try_from(id?).ok()?)? {
-            (_, Field::Bytes(ty)) => Some(*ty),
-            _ => None,
-        });
-        let extension = receiver.is_some() || id.is_some();
-        let receiver = receiver.and_then(|ty| class_name(number_of(ty, 6)?));
+        let id = if getter { 10 } else { 8 };
+        let extension = message(one, 5).is_some() || number_of(one, id).is_some();
+        let head = types.head(&name, one, getter);
         let mut signature = message(one, 100);
         if getter {
             signature = Some(message(signature?, 3)?);
         }
-        let method = signature.and_then(|signature| text(number_of(signature, 1)?));
+        let written = signature.and_then(|signature| names.word(number_of(signature, 2)?));
+        let written = written.map(Cow::into_owned);
+        let method = signature.and_then(|signature| names.word(number_of(signature, 1)?));
         Some(Declared {
-            method: method.unwrap_or_else(|| name.clone()),
-            name,
+            method: method.as_ref().unwrap_or(&name).to_string(),
+            descriptor: written.or_else(|| types.descriptor(one, getter)),
+            name: name.to_string(),
             getter,
             public: is_public(flags),
             params: usize::from(extension) + if getter { 0 } else { params },
             extension,
-            receiver,
+            receiver: head.receiver,
+            arguments: head.arguments,
+            head: head.text,
         })
     });
     Some(found.collect())
@@ -882,6 +932,9 @@ pub(super) mod tests {
             std::fs::write(&path, &jar[..end]).unwrap();
             assert!(Archive::open(&path).is_none());
         }
+        // The class of a file of many parts names them.
+        let bytes = class("OpenKt", Some(b"demo/OpenKt__A"));
+        assert_eq!(Class::parse(&bytes).unwrap().declared, ["demo/OpenKt__A"]);
         let bytes = class("Open", Some(&public));
         for end in 0..bytes.len() {
             let _ = Class::parse(&bytes[..end]);

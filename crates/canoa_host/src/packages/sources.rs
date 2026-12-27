@@ -114,9 +114,13 @@ fn place_in(
     let names = [member, &name.name];
     let of = name.receiver.as_ref();
     let of = of.and_then(|ty| ty.rsplit(['/', '$']).next());
+    // `Iterable<Int>.sum` is another function than `Iterable<Byte>.sum`.
+    let items = name.arguments.iter();
+    let items = items.filter_map(|item| item.rsplit(['/', '$']).next());
+    let items: Vec<_> = items.filter(|item| !item.is_empty()).collect();
     let own = names
         .into_iter()
-        .find_map(|one| declared(&scan, from, to, one, of, java));
+        .find_map(|one| declared(&scan, from, to, one, of, &items, java));
     let own = own.or_else(|| {
         head.into_iter().find(|at| {
             matches!(scan.word(at.wrapping_sub(1)), "val" | "var")
@@ -155,7 +159,7 @@ fn place_in(
             let mut head = (companion + 2..to).take_while(|at| !ends(at));
             let open = head.find(|at| scan.is(*at, b'{'))?;
             let mut names = names.into_iter();
-            names.find_map(|one| declared(&scan, open + 1, scan.close(open), one, None, java))
+            names.find_map(|one| declared(&scan, open + 1, scan.close(open), one, None, &[], java))
         })
     });
     match own {
@@ -180,6 +184,7 @@ fn declared(
     to: usize,
     name: &str,
     of: Option<&str>,
+    items: &[&str],
     java: bool,
 ) -> Option<usize> {
     let (mut near, mut other) = (None, None);
@@ -226,13 +231,16 @@ fn declared(
             }
             if scan.word(end - 1) == name {
                 let dot = scan.is(end - 2, b'.');
-                let mut words = (at + 1..end - 1).map(|at| scan.word(at));
+                let words = (at + 1..end - 1).map(|at| scan.word(at));
+                let words: Vec<_> = words.collect();
                 // The receiver of `fun <T> T.run()` is any value.
                 let short = scan.word(end - 3);
                 let any = short.len() == 1 && short.starts_with(|c: char| c.is_uppercase());
                 let like = match of {
                     Some("Any" | "Comparable") if dot && any => true,
-                    Some(of) => dot && words.any(|word| word == of),
+                    Some(of) => {
+                        dot && words.contains(&of) && items.iter().all(|item| words.contains(item))
+                    }
                     None => !dot,
                 };
                 // A deprecated declaration can stand before the one with the same name.

@@ -3,6 +3,7 @@
 mod built_in;
 mod java;
 mod kotlin;
+mod metadata;
 mod rust;
 mod scan;
 mod sources;
@@ -41,6 +42,8 @@ pub struct NativeName {
     pub class: Option<(Arc<NativeClass>, String)>,
     /// The type that an extension of Kotlin has before its name: `kotlin/collections/List`.
     receiver: Option<String>,
+    /// The classes of its type arguments: `kotlin/Int` for `Iterable<Int>`, empty for a type parameter.
+    arguments: Vec<String>,
 }
 
 /// Where a source file declares a name.
@@ -63,6 +66,7 @@ impl NativeName {
             more: Vec::new(),
             class: None,
             receiver: None,
+            arguments: Vec::new(),
         }
     }
 }
@@ -200,8 +204,8 @@ const EVERY_FILE: [&str; 9] = [
     "kotlin.text",
 ];
 
-/// The folders with the functions of a package that need a newer JDK.
-const JDK: [&str; 2] = ["jdk7", "jdk8"];
+/// The folders with the functions of a package that need a newer JDK, and those of the unsigned arrays.
+const JDK: [&str; 3] = ["jdk7", "jdk8", "unsigned"];
 
 /// What a raw text writes before a member name.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -210,6 +214,16 @@ pub enum Access {
     Type,
     /// A value of the type.
     Value,
+}
+
+/// A type that a raw text names, with what the file says about it.
+#[derive(Clone, Copy, Default)]
+pub struct Written<'a> {
+    pub name: &'a str,
+    /// The names of its type arguments in Kotlin: `Int`.
+    pub arguments: &'a [String],
+    /// The imports of the file from Kotlin: the module, the name there, and the name here.
+    pub imports: &'a [(String, String, String)],
 }
 
 /// The readers of the packages, with the files that they read.
@@ -221,8 +235,8 @@ pub struct Packages {
     /// The archives of a Kotlin project.
     jars: Recent<PathBuf>,
     preludes: [Recent<NativeName>; 4],
-    /// The extensions that every file of Kotlin has.
-    extensions: Option<(Vec<Arc<java::Archive>>, Vec<NativeName>)>,
+    /// The extensions of the packages of Kotlin; the empty name has those that every file has.
+    extensions: (Vec<Arc<java::Archive>>, HashMap<String, Vec<NativeName>>),
 }
 
 impl Packages {
@@ -306,9 +320,10 @@ impl Packages {
         root: &Path,
         target: Target,
         module: &str,
-        name: &str,
+        written: Written,
         access: Access,
     ) -> Vec<NativeName> {
+        let name = written.name;
         sorted(match target {
             Target::Ts => Vec::new(),
             Target::Rust => rust::Cargo::new(root, &mut self.rust).members(module, name, access),
@@ -316,21 +331,25 @@ impl Packages {
             Target::Kotlin => {
                 let classes = kotlin::Classes::new(root, &mut self.archives, &mut self.jars);
                 // They are the same until an archive changes.
-                let same = |known: &[Arc<java::Archive>]| {
-                    known.len() == classes.archives.len()
-                        && known
-                            .iter()
-                            .zip(&classes.archives)
-                            .all(|(a, b)| Arc::ptr_eq(a, b))
+                let (known, extensions) = &mut self.extensions;
+                let mut same = known.iter().zip(&classes.archives);
+                if known.len() != classes.archives.len() || !same.all(|(a, b)| Arc::ptr_eq(a, b)) {
+                    *known = classes.archives.clone();
+                    extensions.clear();
+                }
+                let mut of = |module: &str, packages: &[&str]| {
+                    let own = extensions.entry(module.into());
+                    own.or_insert_with(|| classes.extensions(packages)).clone()
                 };
-                let known = self
-                    .extensions
-                    .take()
-                    .filter(|(archives, _)| same(archives));
-                let (_, extensions) = self.extensions.insert(known.unwrap_or_else(|| {
-                    (classes.archives.clone(), classes.extensions(&EVERY_FILE))
-                }));
-                classes.members(module, name, access, extensions)
+                let mut found = of("", &EVERY_FILE);
+                for (module, there, here) in written.imports {
+                    let own = of(module, &[module]).into_iter();
+                    found.extend(own.filter(|one| one.name == *there).map(|one| NativeName {
+                        name: here.clone(),
+                        ..one
+                    }));
+                }
+                classes.members(module, name, access, written.arguments, &found)
             }
         })
     }

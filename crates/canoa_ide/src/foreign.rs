@@ -85,6 +85,11 @@ pub enum ForeignNames {
         modules: Vec<String>,
         name: String,
         value: bool,
+        /// The types of the items of a value in Kotlin: `Int` for an `Array<Int>`.
+        arguments: Vec<String>,
+        /// The names that a file imports from Kotlin, which can be extensions: the module, the name there, and the name
+        /// here.
+        imports: Vec<(String, String, String)>,
     },
 }
 
@@ -649,11 +654,16 @@ pub(super) fn raw_place(ctx: &Ctx, at: u32) -> Option<(ForeignPlace, Vec<Named>)
         return None;
     }
     let (path, colons) = raw_path(before)?;
-    let member = |(modules, name): (Vec<String>, String), value| {
+    let member = |(modules, name): TypeName, arguments, value| {
+        let own = imports.iter().filter(|_| target == Language::Kotlin);
+        let own = own
+            .map(|(module, there, here)| (module.to_string(), there.to_string(), here.to_string()));
         let names = ForeignNames::Members {
             modules,
             name,
             value,
+            arguments,
+            imports: own.collect(),
         };
         Some((place(names), Vec::new()))
     };
@@ -662,9 +672,10 @@ pub(super) fn raw_place(ctx: &Ctx, at: u32) -> Option<(ForeignPlace, Vec<Named>)
             .iter()
             .find(|param| param.name.is_some_and(|name| hir.names.name(name) == path))
     {
-        return member(native_type(ctx, target, param.ty)?, true);
+        let (ty, arguments) = native_type(ctx, target, param.ty)?;
+        return member(ty, arguments, true);
     }
-    member(native_name(&imports, target, path)?, false)
+    member(native_name(&imports, target, path)?, Vec::new(), false)
 }
 
 /// The modules of the imports with no names, which only Swift has.
@@ -673,12 +684,11 @@ fn swift_modules(imports: &[(&str, &str, &str)]) -> Vec<String> {
     bare.map(|(module, ..)| module.to_string()).collect()
 }
 
+/// The modules that can hold a type, and its name.
+type TypeName = (Vec<String>, String);
+
 /// The module and the name of a type that a raw text writes as `path`.
-fn native_name(
-    imports: &[(&str, &str, &str)],
-    target: Language,
-    path: &str,
-) -> Option<(Vec<String>, String)> {
+fn native_name(imports: &[(&str, &str, &str)], target: Language, path: &str) -> Option<TypeName> {
     let separator = if target == Language::Rust { "::" } else { "." };
     let first = path.split(separator).next()?;
     let import = imports.iter().find(|(_, _, local)| *local == first);
@@ -715,36 +725,49 @@ fn native_name(
     Some((module, whole))
 }
 
-/// The native type of a parameter: that of its `extern type`, or the one that a string or an array has.
+/// The native type of a parameter, with its type arguments: that of its `extern type`, or the one that a string or an
+/// array has.
 fn native_type(
     ctx: &Ctx,
     target: Language,
     ty: canoa_check::TypeExprId,
-) -> Option<(Vec<String>, String)> {
+) -> Option<(TypeName, Vec<String>)> {
     let hir = &ctx.file.hir;
     let known = |module: &str, name: &str| Some((vec![module.to_string()], name.to_string()));
+    let named = |ty| match &hir.types[ty] {
+        TypeExpr::Named { path, .. } => {
+            let names: Vec<_> = path.iter().map(|name| hir.names.name(*name)).collect();
+            Some(names.join("."))
+        }
+        _ => None,
+    };
     let name = match &hir.types[ty] {
-        TypeExpr::Array(_) => {
-            return match target {
+        TypeExpr::Array(item) => {
+            let item = match named(*item).as_deref() {
+                Some("string") => "String",
+                Some("int") => "Long",
+                Some("float") => "Double",
+                Some("bool") => "Boolean",
+                _ => "",
+            };
+            let found = match target {
                 Language::Rust => known("std::vec", "Vec"),
                 Language::Swift => known("Swift", "Array"),
                 Language::Kotlin => known("kotlin.collections", "MutableList"),
                 Language::Ts => None,
             };
+            return Some((found?, vec![item.into()]));
         }
-        TypeExpr::Named { path, .. } => {
-            let names: Vec<_> = path.iter().map(|name| hir.names.name(*name)).collect();
-            names.join(".")
-        }
-        _ => return None,
+        _ => named(ty)?,
     };
     if name == "string" {
-        return match target {
+        let found = match target {
             Language::Rust => known("std::string", "String"),
             Language::Swift => known("Swift", "String"),
             Language::Kotlin => known("kotlin", "String"),
             Language::Ts => None,
         };
+        return Some((found?, Vec::new()));
     }
     let bindings = ctx.sigs().scopes.get(&ctx.file.file)?.get(name.as_str())?;
     let def = bindings.iter().find_map(|binding| match binding {
@@ -771,7 +794,16 @@ fn native_type(
     let end = text
         .find(|c: char| !c.is_alphanumeric() && !matches!(c, '_' | ':' | '.'))
         .unwrap_or(text.len());
-    native_name(&foreign_imports(&src.hir, target), target, &text[..end])
+    // `<String, List<Int>>`: the names, with a nested type whole, which is no type that Kotlin compares.
+    let arguments = text[end..].strip_prefix('<');
+    let arguments = arguments.and_then(|rest| rest.trim_end().strip_suffix('>'));
+    let arguments = arguments.filter(|rest| !rest.contains(['<', '(']));
+    let arguments = arguments.map_or(Vec::new(), |rest| {
+        let names = rest.split(',').map(|name| name.trim().to_string());
+        names.collect()
+    });
+    let imports = foreign_imports(&src.hir, target);
+    Some((native_name(&imports, target, &text[..end])?, arguments))
 }
 
 /// The text with an empty body, of the same length, for each function that has an error and does not hold `at`: the
@@ -1277,10 +1309,22 @@ export fn main() {
         let modules = |typed: &str| ForeignNames::Modules {
             typed: typed.into(),
         };
-        let members = |modules: &[&str], name: &str, value| ForeignNames::Members {
-            modules: modules.iter().map(|name| name.to_string()).collect(),
-            name: name.into(),
-            value,
+        let members = |modules: &[&str], name: &str, value| {
+            let kotlin = modules[0].starts_with(['j', 'k']);
+            let import = ["java.io", "File", "File"].map(String::from);
+            let arguments: &[&str] = match name {
+                "HashMap" if value => &["String", "i64"],
+                "Vec" if value => &["Long"],
+                "MutableList" => &["Long"],
+                _ => &[],
+            };
+            ForeignNames::Members {
+                modules: modules.iter().map(|name| name.to_string()).collect(),
+                name: name.into(),
+                value,
+                arguments: arguments.iter().map(|name| name.to_string()).collect(),
+                imports: kotlin.then(|| import.into()).into_iter().collect(),
+            }
         };
         let function = |body: &str| {
             format!(

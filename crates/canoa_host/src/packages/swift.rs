@@ -77,6 +77,7 @@ fn block(scan: &Scan, mut at: usize, end: usize, of: &str, open: bool, found: &m
                                 more: Vec::new(),
                                 class: None,
                                 receiver: None,
+                                arguments: Vec::new(),
                             },
                             of: of.into(),
                             on_type,

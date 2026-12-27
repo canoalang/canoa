@@ -805,7 +805,14 @@ impl Server {
                 modules,
                 name,
                 value,
+                arguments,
+                imports,
             } => {
+                let written = canoa_host::Written {
+                    name,
+                    arguments,
+                    imports,
+                };
                 let access = if *value {
                     canoa_host::Access::Value
                 } else {
@@ -813,7 +820,7 @@ impl Server {
                 };
                 let mut found = modules
                     .iter()
-                    .map(|module| packages.members(&root, target, module, name, access));
+                    .map(|module| packages.members(&root, target, module, written, access));
                 let found = found.find(|names| !names.is_empty());
                 // The path can also name a crate or a package: `std::`.
                 found.unwrap_or_else(|| packages.names(&root, target, name))
