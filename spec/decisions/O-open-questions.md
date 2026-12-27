@@ -190,14 +190,15 @@ What is known:
 
 **Question.** The linear-time contract (TEST4; `../toolchain/testing.md`, section 12.7) bounds a time by 1.10 times the growth of the tokens. No step of the compiler is known that is not linear for the inputs of the contract (a function with very many lambdas is outside them, `STATUS.md`), and 1 to 7 of the 35 series still miss on the quiet development computer. Does the contract stay a measure of time by tokens?
 
-The measured note of section 12.7 has the numbers. The contract found two quadratic steps on 2026-12-24, which are repaired: 28 to 34 series hold now, and 19 held before. On 2026-12-26 two runs on the quiet computer held 28 and 29; input 1 for `canoa check` missed in both with 1.25, in the one step from 4,000 to 8,000 reads, and its cause is not studied. Four causes are left, and none is a step that does work for each pair of nodes:
+The measured note of section 12.7 has the numbers. The contract found two quadratic steps on 2026-12-24, which are repaired: 28 to 34 series hold now, and 19 held before. On 2026-12-26 two runs on the quiet computer held 28 and 29; input 1 for `canoa check` missed in both with 1.25, in the one step from 4,000 to 8,000 reads; that is cause 5. Five causes are left, and none is a step that does work for each pair of nodes:
 
 1. A computer that runs other work changes the best of five of the same binary by a factor of 1.44 in the median. The bound allows 1.10.
 2. In the depth series of nested calls and of the chain, the tokens outside the levels cost less than the tokens of a level. The instructions for each token grow by up to 1.094 in the first step, although each level costs the same.
 3. In the depth series of nesting, the indentation makes the source and the output of Rust, Swift and Kotlin grow with the square of the depth.
 4. The data of a large input leave the caches: the chain costs the same for each token at each depth with 5 functions, and up to 1.12 times more in a step with 200.
+5. The allocator of the C library gives memory back to the kernel between two runs. If each of the five runs of one size has to get it again, that size costs about 1.2 times more, and the step to it fails. The length of the path of the program is enough to change which size it is. The work of input 1 (allocations, bytes, taken branches) doubles in each step.
 
-**Proposal.** None is adopted, and the bound stays. First run the contract on the fixed machine with nothing beside it (section 12.4); only that run says what the caches cost. Then, if it still fails: (a) judge a count of instructions with the bound 1.10, which finds each quadratic step and does not depend on the load, and keep the time as a report; or (b) keep the time, and compare a depth series by its levels, with the time of the same functions without levels taken off. Until the answer, a miss of the contract is a miss.
+**Proposal.** None is adopted, and the bound stays. First run the contract on the fixed machine with nothing beside it (section 12.4); only that run says what the caches cost. Then, if it still fails: (a) judge a count of instructions with the bound 1.10, which finds each quadratic step and does not depend on the load or on the allocator, and keep the time as a report; or (b) keep the time, and compare a depth series by its levels, with the time of the same functions without levels taken off. Until the answer, a miss of the contract is a miss.
 
 ## O26 — A local with the name of a variant on Rust
 
