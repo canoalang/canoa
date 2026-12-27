@@ -1667,7 +1667,6 @@ impl<'a> Scope<'a> {
                 '(' | '[' => depth += 1,
                 // The first ones can close the pattern: `Some(x) = `.
                 ')' | ']' => depth = i32::max(depth - 1, 0),
-                '"' => at += rest[1..].find('"').map_or(0, |close| close + 1),
                 '\'' if rest[1..].chars().nth(1) == Some('\'') => {
                     at += rest[1..].chars().take(2).map(char::len_utf8).sum::<usize>();
                 }
@@ -2456,6 +2455,7 @@ mod tests {
                 "let a = c;\nif let Some((a, d)) = (Y { d: 1 }) { ",
                 "Y ! .0",
             ),
+            ("let a = c;\nif let Some(a) = b.get(\") { }\nd(\");\n", "c"),
             ("let a = c;\nif let Some(a) = b.get(Y { d: 1 }) { }\n", "c"),
             (
                 "let a = c;\nfor a in b.map(|d| match d { e => f }) { }\n",
