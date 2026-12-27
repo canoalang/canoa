@@ -1488,6 +1488,14 @@ struct Partials {
     values: Vec<PartialPart>,
     /// The join of the success types, and of the error types.
     types: (Option<TypeId>, Option<TypeId>),
+    /// The join of the success types of the values with a lower rank, for each rank.
+    below: [Option<TypeId>; 5],
+}
+impl Partials {
+    /// The place of a value, or where it goes.
+    fn part(&self, rank: u8, value: ExprId) -> Result<usize, usize> {
+        (self.values).binary_search_by_key(&(rank, value), |part| (part.rank, part.value))
+    }
 }
 /// One value of an operand of `try`, with the types that it has of its own.
 #[derive(PartialEq)]

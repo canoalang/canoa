@@ -26,3 +26,16 @@ export fn literals(f: float, d: int, some: int?, c: bool): Result<int, string> {
   const none = try match (d) { 0 => .Ok({ w: [] }), 1 => .Ok({ w: [d] }), _ => .Ok({ w: [] }) }
   return .Ok(same.v + none.w.length)
 }
+
+fn id<T>(x: T): T { return x }
+
+// A literal inside a call gives its type to the others in each order, also where the join of all values stays the same.
+export fn inner(f: float, g: float?, c: bool): Result<int, string> {
+  const a = try (c ? .Ok(id({ v: g })) : (c ? ok({ v: g }) : ok({ v: f })))
+  const b = try (c ? (c ? ok({ v: f }) : ok({ v: g })) : .Ok(id({ v: g })))
+  const d = try (c ? .Ok(try ok({ v: g })) : (c ? .Ok({ v: g }) : .Ok({ v: 1 })))
+  const e = try (c ? ok({ v: 1.5 }) : .Ok({ v: 1 }))
+  const h = try (c ? .Ok({ v: 1 }) : ok({ v: 1.5 }))
+  const none = [a.v, b.v, d.v].count((x) => x == null)
+  return .Ok(none + (e.v < h.v ? 1 : 0))
+}

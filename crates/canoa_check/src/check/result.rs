@@ -60,13 +60,15 @@ impl BodyCheck<'_, '_> {
         if rank == 0 {
             return None;
         }
-        let before = |part: &PartialPart| part.rank < rank;
-        let mut found = self.partial_join(group, |part| part.success.filter(|_| before(part)));
-        let own = |part: &PartialPart| part.value == id && part.success.is_none();
-        if found.is_none() && self.partials.get(&group)?.values.iter().any(own) {
-            found = self.partial_join(group, |part| part.success);
-        }
-        let found = found?;
+        let partials = self.partials.get(&group)?;
+        let own = || {
+            let part = partials.part(rank, id).ok()?;
+            partials
+                .types
+                .0
+                .filter(|_| partials.values[part].success.is_none())
+        };
+        let found = partials.below[usize::from(rank)].or_else(own)?;
         let record = self.part(found, |this, ty| match &this.table.values[ty] {
             TypeData::Shape(_) => true,
             TypeData::Named(def, _) => {
@@ -79,20 +81,6 @@ impl BodyCheck<'_, '_> {
     /// The success type and the error type of the values of a `try` operand.
     pub(super) fn partial_types(&self, group: ExprId) -> (Option<TypeId>, Option<TypeId>) {
         (self.partials.get(&group)).map_or((None, None), |found| found.types)
-    }
-    fn partial_join(
-        &mut self,
-        group: ExprId,
-        pick: impl Fn(&PartialPart) -> Option<TypeId>,
-    ) -> Option<TypeId> {
-        let found = self.partials.get(&group)?.values.iter().filter_map(pick);
-        // Most values of a long `match` have one type.
-        found.reduce(|joined, next| {
-            if joined == next {
-                return joined;
-            }
-            self.table.join(joined, next).unwrap_or(joined)
-        })
     }
     /// Keeps the types that a value of a `try` operand has of its own. The values of the operand get their join.
     pub(super) fn observe_partial_result(&mut self, id: ExprId, ty: TypeId) {
@@ -128,20 +116,39 @@ impl BodyCheck<'_, '_> {
             error,
         };
         let group = partial.group;
-        let values = &mut self.partials.entry(group).or_default().values;
-        match values.binary_search_by_key(&(part.rank, id), |part| (part.rank, part.value)) {
-            Ok(index) if values[index] == part => return,
-            Ok(index) => values[index] = part,
-            Err(index) => values.insert(index, part),
+        let found = self.partials.entry(group).or_default();
+        match found.part(part.rank, id) {
+            Ok(index) if found.values[index] == part => return,
+            Ok(index) => found.values[index] = part,
+            Err(index) => found.values.insert(index, part),
         }
-        let types = (
-            self.partial_join(group, |part| part.success),
-            self.partial_join(group, |part| part.error),
-        );
-        let Some(found) = self.partials.get_mut(&group) else {
-            unreachable!("the group has a value")
+        let table = &mut self.table;
+        let mut join = |joined: &mut Option<TypeId>, next: Option<TypeId>| match (*joined, next) {
+            (None, _) => *joined = next,
+            // Most values of a long `match` have one type.
+            (Some(before), Some(next)) if before != next => {
+                *joined = table.join(before, next).or(*joined);
+            }
+            _ => {}
         };
-        if std::mem::replace(&mut found.types, types) != types {
+        let mut types = (None, None);
+        let mut below = [None; 5];
+        let mut rank = 0;
+        for part in &found.values {
+            while rank < part.rank {
+                rank += 1;
+                below[usize::from(rank)] = types.0;
+            }
+            join(&mut types.0, part.success);
+            join(&mut types.1, part.error);
+        }
+        // A record of a higher rank than all the values here has not been typed yet.
+        for rank in rank + 1..5 {
+            below[usize::from(rank)] = types.0;
+        }
+        // The types of the lower ranks can change where the join of all values does not.
+        if (found.types, found.below) != (types, below) {
+            (found.types, found.below) = (types, below);
             for part in &found.values {
                 if self.typing.seen[part.value.index()] {
                     self.typing.enqueue(part.value.index());
