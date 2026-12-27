@@ -1,0 +1,9 @@
+fn one<T>(f: () => T): T { return f() }
+
+export fn main() {
+  const xs = [int.MAX, 1]
+  const exact = xs.length > 1
+  print("before")
+  // The sum is an `int`, and only its result is a `float`.
+  print(one(() => exact ? xs.reduce((a, x) => a + x, 0) : 1.5))
+}

@@ -514,7 +514,7 @@ impl BodyCheck<'_, '_> {
                 self.typing.first_pass = in_first_pass;
                 contexts.insert(value, Some(context));
                 let span = self.spans.exprs[value];
-                let lambda = self.out.uncoerced[value];
+                let lambda = self.own_lambda_type(value);
                 if let TypeData::Fn {
                     params: own,
                     result: found,
@@ -1372,6 +1372,19 @@ impl BodyCheck<'_, '_> {
                         self.typing.left_out += 1;
                     } else if context == inner || kept.is_some() {
                         self.value(value, context);
+                    } else if let Some(want) = inner
+                        && let Some(result) = self.converted_result(value, context, want)
+                    {
+                        // The body keeps the type that it has without the one of the call, and only its values convert.
+                        self.value(value, context);
+                        // The type of the call can give a part of the body what it needs.
+                        if self
+                            .open_body(value, context)
+                            .is_some_and(|body| self.diagnostics.has_error(body))
+                        {
+                            continue;
+                        }
+                        self.convert_lambda(value, want, result);
                     } else {
                         continue;
                     }

@@ -1,0 +1,11 @@
+main.canoa:12:62  copy  param-stored  one T  b
+main.canoa:12:66  copy  param-stored  one T  a
+main.canoa:13:39  copy  param-stored  one T?  a
+main.canoa:13:44  copy  param-stored  one T  b
+main.canoa:17:17  copy  param-stored  one int[]?  () => xs?.reduce((a, x) => a + x, 0)
+main.canoa:18:17  copy  param-stored  one int[]?  () => xs?.reduce((a, x) => a + x, 0) ?? ...
+main.canoa:19:18  copy  boundary  a list of int[]  rows  [rust]
+main.canoa:20:27  copy  param-stored  a list of int[]  () => rows[0].reduce((p, q) => p + q, 0)
+main.canoa:21:17  copy  param-stored  a list of int[]  () => { if (b == null) { return b }; ret...
+main.canoa:26:20  copy  param-stored  a list of int  () => whole ? xs.reduce((a, x) => (a + x...
+10 copies: param-stored 9, boundary 1
