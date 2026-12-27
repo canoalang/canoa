@@ -130,11 +130,25 @@ fn place_in(
         let constant = level().find(|at| {
             is_enum
                 && names.contains(&scan.word(*at))
-                && (scan.starts_line(*at) || scan.is(at - 1, b','))
+                && (scan.starts_line(*at) || b"{,)".iter().any(|mark| scan.is(at - 1, *mark)))
         });
         constant.or_else(|| {
             let companion = level().find(|at| scan.word(*at) == "companion")?;
-            let open = (companion..to.min(companion + 50)).find(|at| scan.is(*at, b'{'))?;
+            // `companion object` can have no body.
+            let ends = |at: &usize| {
+                let words = [
+                    "class",
+                    "fun",
+                    "val",
+                    "var",
+                    "interface",
+                    "object",
+                    "typealias",
+                ];
+                scan.is(*at, b';') || words.contains(&scan.word(*at))
+            };
+            let mut head = (companion + 2..to).take_while(|at| !ends(at));
+            let open = head.find(|at| scan.is(*at, b'{'))?;
             let mut names = names.into_iter();
             names.find_map(|name| declared(&scan, open + 1, scan.close(open), name, java))
         })
@@ -167,7 +181,7 @@ fn declared(scan: &Scan, mut at: usize, to: usize, name: &str, java: bool) -> Op
             }
         } else if matches!(word, "fun" | "val" | "var") {
             // The head of a declaration is short.
-            let to = to.min(at + 500);
+            let to = to.min(at + 100);
             // `fun <T> Iterable<T>.name(, `val <T : Any> List<T>.name: Int`, `fun (() -> Unit).name(`.
             let mut end = at + 1;
             if scan.is(end, b'<') {
@@ -335,7 +349,7 @@ mod tests {
     #[test]
     fn a_name_has_a_place_in_the_source_of_its_class() {
         let java = "package a.b;\n/** Outer. */\n@Note({\"x\"})\npublic class Outer {\n  int c = size(4); /* a/* */   /** Uses {@code size}. */\n  @Deprecated\n  public <T> int size(int size) { size(1); return 0; }\n  int a = size(3), b;\n  /** In. */\n  interface In { void size(); }\n}\n";
-        let kotlin = "package a.b\n\n/** One. */\npublic val one: Int = 1\nfun two() {}\n/** All. */\n@Note(\"x\")\npublic inline fun <T> Iterable<T>.sumOf(by: (T) -> Int): Int { val sum = 0; return sum }\nval <T> List<T>.last: Int get() = 0\n/** C. */\nclass A(val x: Int)\nclass B\n@Note\ninternal constructor(val z: Int) : C {\n  class D { companion object }; val y = 1\n  companion object {\n    const val MOST = 1; /** Of. */\n    fun of() {}\n  }\n}\nval <T : Any> T.kind: Int get() = 0\nfun <T> (suspend () -> T).start(a: Int) {}\nenum class E(val n: Int) {\n  /** U. */\n  UP(1), DOWN(2);\n}\n";
+        let kotlin = "package a.b\n\n/** One. */\npublic val one: Int = 1\nfun two() {}\n/** All. */\n@Note(\"x\")\npublic inline fun <T> Iterable<T>.sumOf(by: (T) -> Int): Int { val sum = 0; return sum }\nval <T> List<T>.last: Int get() = 0\n/** C. */\nclass A(val x: Int)\nclass B\n@Note\ninternal constructor(val z: Int) : C {\n  class D { companion object }; val y = 1\n  companion object {\n    const val MOST = 1; /** Of. */\n    fun of() {}\n  }\n}\nval <T : Any> T.kind: Int get() = 0\nfun <T> (suspend () -> T).start(a: Int) {}\nenum class E(val n: Int) {\n  /** U. */\n  UP(1), DOWN(2);\n}\nenum class F { ONE, TWO }\nclass G { companion object; class H { val go = 1 } }\n";
         let text = |source: &str, class: &str, member: &str, name: &str, kind| {
             let file = if source == java {
                 "Outer.java"
@@ -417,6 +431,8 @@ mod tests {
             (kotlin, "a/b/TextKt", "start", "start", Function, 21, ""),
             (kotlin, "a/b/B", "MOST", "MOST", Field, 16, ""),
             (kotlin, "a/b/E", "UP", "UP", Field, 24, "/** U. */"),
+            (kotlin, "a/b/F", "ONE", "ONE", Field, 26, ""),
+            (kotlin, "a/b/G", "go", "go", Field, 27, ""),
             (kotlin, "a/b/E", "DOWN", "DOWN", Field, 24, "/** U. */"),
         ] {
             assert_eq!(

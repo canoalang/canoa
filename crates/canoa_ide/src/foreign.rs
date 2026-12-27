@@ -481,15 +481,18 @@ fn divides(before: &str) -> bool {
     let value = |text: &str| text.ends_with(|c: char| part(c) || ")]}\"".contains(c));
     let start = ahead.trim_end_matches(part).len();
     let words = [
-        "return", "typeof", "case", "in", "of", "delete", "void", "throw", "else", "do",
+        "return", "typeof", "case", "in", "of", "delete", "void", "throw", "else", "do", "yield",
+        "await",
     ];
-    if words.contains(&&ahead[start..]) {
+    // `o.in` is a property.
+    if words.contains(&&ahead[start..]) && !ahead[..start].ends_with('.') {
         return false;
     }
     // `i++ / 2`, `x! / 2`.
     let marked = ahead
         .strip_suffix("++")
         .or_else(|| ahead.strip_suffix("--"));
+    let marked = marked.map(str::trim_end);
     let marked = marked.or_else(|| ahead.strip_suffix('!'));
     value(marked.unwrap_or(ahead))
 }
@@ -1057,6 +1060,12 @@ export fn main() {
                 "const q = i++ / 2; const a = \"5\" / 2; const b = x! / 2 / 1; ",
                 &["q", "a", "b"],
             ),
+            (
+                Language::Ts,
+                "const q = o.in / 2; const a = 1 / 2; const b = q ++ / 2; const c = 1 / 1; ",
+                &["q", "a", "b", "c"],
+            ),
+            (Language::Ts, "yield /'/; const a = 1; ", &["a"]),
             (
                 Language::Ts,
                 "typeof /\"/; const a = !/'/.test(b); const c = 1; ",
