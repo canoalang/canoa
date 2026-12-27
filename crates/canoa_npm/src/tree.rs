@@ -95,40 +95,69 @@ impl Tree {
         tree
     }
 
-    /// Takes the newest version that a request allows, puts it at the top, and gives the text for `package.json`.
+    /// Takes the newest version that each request allows, puts it at the top, and gives the texts for `package.json`.
     pub fn request(
         &mut self,
-        request: &Request,
+        requests: &[Request],
         registry: &mut dyn Registry,
-    ) -> Result<String, String> {
-        let spec = Spec::parse(
-            &request.name,
-            if request.spec.is_empty() {
-                "latest"
-            } else {
-                &request.spec
-            },
+    ) -> Result<Vec<String>, String> {
+        let specs = requests
+            .iter()
+            .map(|request| Spec::parse(&request.name, &request.spec))
+            .collect::<Result<Vec<_>, _>>()?;
+        self.load(
+            specs.iter().map(|spec| spec.package.clone()).collect(),
+            registry,
         )?;
-        self.load(vec![spec.package.clone()], registry)?;
-        let package = self.pick(&spec, &[])?;
-        let version = match &spec.wanted {
-            Wanted::Range(_) => spec.text.clone(),
-            _ => format!("^{}", package.version()),
-        };
-        let text = if spec.package == request.name {
-            version
-        } else {
-            format!("npm:{}@{version}", spec.package)
-        };
-        // The lockfile can have this version already, with its own dependencies.
-        let place = folder("", &request.name);
-        let key = self.lock.keys.get(&request.name);
-        let old = key.map_or(self.packages.get(&place), |key| self.lock.store.get(key));
-        if old.is_none_or(|old| old.id() != package.id()) {
-            self.lock.keys.remove(&request.name);
-            self.put(place, package);
+        let picked = specs.iter().map(|spec| self.pick(spec, &[]));
+        let mut packages = picked.collect::<Result<Vec<_>, _>>()?;
+        // Without a wish for a version, the other packages of the project say which one is right: the plugins of eslint
+        // can want an older one than the newest.
+        for i in 0..requests.len() {
+            let name = &requests[i].name;
+            let own = self.root.iter().filter_map(|edge| self.direct(&edge.name));
+            let own = own.filter(|(name, _)| requests.iter().all(|other| other.name != *name));
+            let peers: Vec<Edge> = own
+                .map(|(_, package)| package)
+                .chain(&packages)
+                .flat_map(|package| &package.edges)
+                .filter(|edge| edge.is_peer() && edge.name == *name)
+                .cloned()
+                .collect();
+            if matches!(specs[i].wanted, Wanted::Any)
+                && let Ok(package) = self.pick(&specs[i], &peers)
+            {
+                packages[i] = package;
+            }
         }
-        Ok(text)
+        let mut texts = Vec::new();
+        for ((request, spec), package) in requests.iter().zip(specs).zip(packages) {
+            let version = match &spec.wanted {
+                Wanted::Range(_) => spec.text.clone(),
+                _ => format!("^{}", package.version()),
+            };
+            texts.push(if spec.package == request.name {
+                version
+            } else {
+                format!("npm:{}@{version}", spec.package)
+            });
+            // The lockfile can have this version already, with its own dependencies.
+            let old = self.direct(&request.name);
+            if old.is_none_or(|(_, old)| old.id() != package.id()) {
+                self.lock.keys.remove(&request.name);
+                self.put(folder("", &request.name), package);
+            }
+        }
+        Ok(texts)
+    }
+
+    /// The package that the lockfile gives to a dependency of the project.
+    fn direct<'a>(&'a self, name: &'a str) -> Option<(&'a str, &'a Package)> {
+        let package = match self.lock.keys.get(name) {
+            Some(key) => self.lock.store.get(key),
+            None => self.packages.get(&folder("", name)),
+        };
+        Some((name, package?))
     }
 
     /// Adds what is missing and removes what nothing needs. Gives whether the lockfile has to be written again.
@@ -1023,6 +1052,14 @@ mod tests {
             );
             assert_eq!(folders(&again), folders(&tree), "{format:?}");
             assert_eq!(again.lock_text(&manifest, "app"), text, "{format:?}");
+            // Git can give the file the line ends of Windows, and they stay.
+            let windows = format!("\u{feff}{}", text.replace('\n', "\r\n"));
+            let mut same = Tree::new(Lock::read(format, &windows).unwrap(), false);
+            assert!(
+                !same.resolve(&manifest, &mut Nothing).unwrap(),
+                "{format:?}"
+            );
+            assert_eq!(same.lock_text(&manifest, "app"), windows, "{format:?}");
             // The newest version is not chosen again, and a package that nobody needs goes away.
             let less = Manifest::read(r#"{"name":"app","devDependencies":{"old":"1"}}"#).unwrap();
             assert!(again.resolve(&less, &mut Nothing).unwrap(), "{format:?}");
@@ -1033,6 +1070,45 @@ mod tests {
                 folders(&again)
             );
         }
+    }
+
+    /// The names of the packages in a new lockfile of pnpm.
+    fn keys(shelf: &mut Shelf, project: &str) -> Vec<String> {
+        let mut tree = Tree::new(Lock::read(Format::Pnpm, PNPM).unwrap(), false);
+        tree.resolve(&Manifest::read(project).unwrap(), shelf)
+            .unwrap();
+        let mut keys: Vec<String> = tree.lock.store.into_keys().collect();
+        keys.sort();
+        keys
+    }
+
+    #[test]
+    fn the_name_of_a_package_of_pnpm_has_its_peer_dependencies() {
+        // The packages want each other.
+        let mut circle = Shelf(vec![
+            ("a", "1.0.0", r#""peerDependencies":{"b":"1"}"#),
+            ("b", "1.0.0", r#""peerDependencies":{"a":"1"}"#),
+        ]);
+        let found = keys(&mut circle, r#"{"dependencies":{"a":"1","b":"1"}}"#);
+        assert_eq!(found, ["a@1.0.0(b@1.0.0)", "b@1.0.0(a@1.0.0)"]);
+        // Each one has the names of all before it, so the text would double with each package.
+        let names: Vec<&'static str> = (0..40).map(|i| &*format!("p{i:02}").leak()).collect();
+        let chain = (0..40).map(|i| {
+            let peers: Vec<_> = names[..i]
+                .iter()
+                .map(|name| format!(r#""{name}":"1""#))
+                .collect();
+            let fields = format!(r#""peerDependencies":{{{}}}"#, peers.join(","));
+            (names[i], "1.0.0", &*fields.leak())
+        });
+        let found = keys(
+            &mut Shelf(chain.collect()),
+            r#"{"dependencies":{"p39":"1"}}"#,
+        );
+        assert_eq!(found.len(), 40);
+        assert_eq!(found[2], "p02@1.0.0(p00@1.0.0)(p01@1.0.0(p00@1.0.0))");
+        assert!(found.iter().all(|key| key.len() < 1100));
+        assert_eq!(found[39].len(), "p39@1.0.0()".len() + 32);
     }
 
     #[test]
@@ -1095,13 +1171,24 @@ mod tests {
             ("short@npm:base@^1.0", "npm:base@^1.0"),
             ("short@npm:base", "npm:base@^2.0.0"),
         ] {
-            assert_eq!(
-                tree.request(&Request::parse(request).unwrap(), &mut shelf())
-                    .unwrap(),
-                text,
-                "{request}"
-            );
+            let requests = [Request::parse(request).unwrap()];
+            let texts = tree.request(&requests, &mut shelf()).unwrap();
+            assert_eq!(texts, [text], "{request}");
         }
+        // The plugin wants an older version than the newest, and a wish of the user comes first.
+        for (base, text) in [
+            ("base", "^1.2.0"),
+            ("base@latest", "^2.0.0"),
+            ("base@2", "2"),
+        ] {
+            let requests = [base, "plugin"].map(|request| Request::parse(request).unwrap());
+            let mut tree = Tree::new(Lock::new(Format::Npm), false);
+            let texts = tree.request(&requests, &mut shelf()).unwrap();
+            assert_eq!(texts, [text, "^1.0.0"], "{base}");
+        }
+        let (mut tree, _) = resolve(Format::Npm, r#"{"dependencies":{"plugin":"1"}}"#);
+        let texts = tree.request(&[Request::parse("base").unwrap()], &mut shelf());
+        assert_eq!(texts.unwrap(), ["^1.2.0"]);
         for bad in [
             "",
             "../a",

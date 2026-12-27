@@ -1,10 +1,8 @@
 //! `canoa install` and `canoa remove` (TOOL14): the packages of the npm registry, without Node. The project keeps the
 //! lockfile that it has, from npm, bun or pnpm.
 
-use std::fs::File;
-
 use super::*;
-use canoa_host::Client;
+use canoa_host::{Client, ModulesLock, Outcome};
 use canoa_npm::{Format, Lock, Manifest, Metadata, Registry, Request as Wanted, Tree, covers};
 use canoa_project::{is_package_name, json_entry, json_key, set_json_entry};
 
@@ -35,8 +33,8 @@ pub(super) fn add(
             .map_err(|error| format!("{CONFIG}: {error}"))?;
     }
     let clock = Stopwatch::start();
-    for request in &wanted {
-        let version = project.tree.request(request, &mut &project.client)?;
+    let versions = project.tree.request(&wanted, &mut &project.client)?;
+    for (request, version) in wanted.iter().zip(versions) {
         let manifest = Manifest::read(&project.package)?;
         // A package stays in its table. A peer dependency is for the users of the project.
         let old = manifest
@@ -141,7 +139,7 @@ struct Project {
     client: Client,
     frozen: bool,
     /// No other run changes the project until this one is at its end.
-    guard: Option<File>,
+    guard: Option<ModulesLock>,
 }
 
 impl Project {
@@ -228,7 +226,7 @@ impl Project {
         report.timings.push(("resolve".into(), clock.elapsed()));
         let clock = Stopwatch::start();
         let outcome = if self.tree.packages.is_empty() && !self.root.join("node_modules").exists() {
-            canoa_host::Outcome::default()
+            Outcome::default()
         } else {
             self.reserve()?;
             self.client.install(&self.root, &mut self.tree)?

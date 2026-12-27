@@ -23,7 +23,7 @@ pub use mirror::{apply_typescript_mirror, apply_typescript_mirror_result};
 pub use packages::{
     Access, NativeClass, NativeKind, NativeName, NativePlace, Operand, Packages, Written,
 };
-pub use registry::{Client, Outcome, lock_modules, npm_settings};
+pub use registry::{Client, ModulesLock, Outcome, lock_modules, npm_settings};
 mod typescript;
 mod watch;
 pub use lsp::{lsp_log, read_frame, tool_log, with_stdio, write_frame};

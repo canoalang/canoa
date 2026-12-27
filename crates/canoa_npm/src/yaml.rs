@@ -480,6 +480,13 @@ c: true
 
     #[test]
     fn another_form_of_yaml_is_an_error() {
+        let flow = |depth| format!("a: {}{}", "[".repeat(depth), "]".repeat(depth));
+        assert!(read(&flow(DEEPEST)).is_ok() && read(&flow(100_000)).is_err());
+        let block = |depth| {
+            let line = |i| format!("{}a:", " ".repeat(2 * i));
+            (0..depth).map(line).collect::<Vec<_>>().join("\n") + " 1"
+        };
+        assert!(read(&block(DEEPEST)).is_ok() && read(&block(2000)).is_err());
         for bad in [
             "a: &b c",
             "a: *b",

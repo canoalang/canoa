@@ -53,8 +53,13 @@ pub fn npm_settings(project: &Path, is_pnpm: bool) -> Result<Rc, HostError> {
     Ok(settings)
 }
 
-/// Waits for another run of this program in the same project. The next one waits while the answer lives.
-pub fn lock_modules(project: &Path) -> Result<File, HostError> {
+/// While this value lives, another run of this program in the same project waits.
+pub struct ModulesLock {
+    _file: File,
+}
+
+/// Waits for another run of this program in the same project.
+pub fn lock_modules(project: &Path) -> Result<ModulesLock, HostError> {
     let own = project.join("node_modules").join(OWN);
     // This folder is ours, so a link in its place is a mistake or a trap.
     if own.is_symlink() {
@@ -63,7 +68,8 @@ pub fn lock_modules(project: &Path) -> Result<File, HostError> {
     if own.join(".lock").is_symlink() {
         remove(&own.join(".lock"))?;
     }
-    lock_tool_folder(&own)
+    let _file = lock_tool_folder(&own)?;
+    Ok(ModulesLock { _file })
 }
 
 /// A client of the registries that the settings name.
@@ -198,7 +204,7 @@ impl Client {
         })?;
 
         // From here on the folder changes.
-        remove_others(project, "", &wanted, &mut outcome.removed).map_err(text)?;
+        remove_others(project, "", &wanted, &HashSet::new(), &mut outcome.removed).map_err(text)?;
         for (folder, fetched) in missing.iter().zip(fetched) {
             let place = project.join(folder);
             clear_way(project, folder).map_err(text)?;
@@ -487,6 +493,7 @@ fn remove_others(
     project: &Path,
     around: &str,
     wanted: &BTreeSet<String>,
+    kept: &HashSet<String>,
     removed: &mut usize,
 ) -> Result<(), HostError> {
     let modules = if around.is_empty() {
@@ -523,10 +530,10 @@ fn remove_others(
             names.push(name.to_string());
         }
     }
-    let bundled = match around {
-        "" => HashSet::new(),
-        around => bundled(project, around),
-    };
+    let mut kept = kept.clone();
+    if !around.is_empty() {
+        kept.extend(bundled(project, around));
+    }
     let mut is_empty = true;
     for name in names {
         let folder = format!("{modules}/{name}");
@@ -535,9 +542,9 @@ fn remove_others(
             is_empty = false;
             // A link goes away when its package comes.
             if is_real(project, &path) {
-                remove_others(project, &folder, wanted, removed)?;
+                remove_others(project, &folder, wanted, &kept, removed)?;
             }
-        } else if bundled.contains(&name) {
+        } else if kept.contains(&folder) {
             is_empty = false;
         } else if path.is_dir() || path.is_symlink() {
             remove(&path)?;
@@ -555,17 +562,25 @@ fn remove_others(
     Ok(())
 }
 
-/// The packages in `node_modules` of a package that came in its archive: the ones that it names, and the ones that
-/// these use.
+/// The folders below a package that came in its archive: the packages that it names, and the ones that these use.
 fn bundled(project: &Path, around: &str) -> HashSet<String> {
     let mut found = HashSet::new();
-    let mut names = read_installed(project, around).unwrap_or_default().bundled;
-    while let Some(name) = names.pop() {
-        let inside = read_installed(project, &format!("{around}/node_modules/{name}"));
-        if let Some(inside) = inside
-            && found.insert(name)
-        {
-            names.extend(inside.uses);
+    let names = read_installed(project, around).unwrap_or_default().bundled;
+    let mut open = vec![(around.to_string(), names)];
+    while let Some((from, names)) = open.pop() {
+        for name in names {
+            let mut at = Some(from.as_str());
+            while let Some(above) = at {
+                let folder = format!("{above}/node_modules/{name}");
+                if let Some(inside) = read_installed(project, &folder) {
+                    if found.insert(folder.clone()) {
+                        open.push((folder, inside.uses));
+                    }
+                    break;
+                }
+                at = above.rsplit_once("/node_modules/").map(|(above, _)| above);
+                at = at.filter(|above| above.len() >= around.len());
+            }
         }
     }
     found

@@ -184,10 +184,8 @@ pub struct Range(Vec<Vec<(Op, Version)>>);
 
 impl Range {
     pub fn parse(text: &str) -> Option<Self> {
-        text.split("||")
-            .map(set)
-            .collect::<Option<Vec<_>>>()
-            .map(Self)
+        let sets: Vec<_> = text.split("||").filter_map(set).collect();
+        (!sets.is_empty()).then_some(Self(sets))
     }
 
     /// A pre-release fits only when a comparator of the set names a pre-release of the same three numbers.
@@ -223,12 +221,13 @@ fn set(text: &str) -> Option<Vec<(Op, Version)>> {
         return Some(set);
     }
     let mut set = Vec::new();
+    let mut is_known = words.is_empty();
     let mut words = words.into_iter();
     while let Some(word) = words.next() {
         let split = word
             .find(|c: char| !matches!(c, '<' | '>' | '=' | '~' | '^'))
             .unwrap_or(word.len());
-        let (op, mut version) = word.split_at(split);
+        let (op, version) = word.split_at(split);
         // `~=1.0` is `~1.0`, and `<==2` is `<=2`.
         let op = match op.trim_end_matches('=') {
             "" if !op.is_empty() => "=",
@@ -242,12 +241,13 @@ fn set(text: &str) -> Option<Vec<(Op, Version)>> {
             short => short,
         };
         // `>= 1.2` has a space after the operator.
-        if version.is_empty() {
-            version = words.next()?;
-        }
-        comparator(op, Partial::parse(plain(version))?, &mut set)?;
+        let version = Some(version).filter(|version| !version.is_empty());
+        let version = version.or_else(|| words.next());
+        // npm leaves out a word that it does not know, such as `>=1,` in `>=1, <2`.
+        let version = version.and_then(|version| Partial::parse(plain(version)));
+        is_known |= version.is_some_and(|version| comparator(op, version, &mut set).is_some());
     }
-    Some(set)
+    is_known.then_some(set)
 }
 
 fn plain(version: &str) -> &str {
@@ -362,6 +362,20 @@ mod tests {
             };
             assert_eq!(found, expected, "{line}");
         }
+    }
+
+    #[test]
+    fn old_packages_have_loose_words() {
+        for (range, fitting, other) in [
+            ("~=1.0", "1.0.4", "1.1.0"),
+            ("<==2", "2.9.0", "3.0.0"),
+            (">=1.0.0beta <2", "1.0.0-rc", "2.0.0"),
+            ("^1.0.0, <2", "1.9.0", "2.0.0"),
+            ("none || 1", "1.9.0", "2.0.0"),
+        ] {
+            assert!(fits(range, fitting) && !fits(range, other), "{range}");
+        }
+        assert_eq!(Version::parse("1.0.0beta"), Version::parse("1.0.0-beta"));
     }
 
     #[test]

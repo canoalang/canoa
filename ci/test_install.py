@@ -8,6 +8,7 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -58,6 +59,7 @@ class Registry:
                 pass
 
         self.server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        self.server.handle_error = lambda *_: None  # The program can close a connection early.
         self.server.daemon_threads = True
         self.url = f'http://127.0.0.1:{self.server.server_port}/'
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
@@ -189,6 +191,8 @@ def canoa_package(registry):
         assert 'no change' in project.run('install', cwd=project.path('src'))
         assert registry.requests == [] and project.files() == before
         project.run('check')
+        # The entry goes away also when nothing is installed.
+        shutil.rmtree(project.path('node_modules'))
         project.run('remove', 'words')
         assert 'dependencies' not in project.json('canoa.json') and project.json('package.json') == {'private': True}
         assert project.installed() == {}
@@ -373,15 +377,22 @@ snapshots:
 '''
 
 
+def locked(folder, registry, name):
+    """A project with the package `old` and a lockfile of this name. npm has none yet."""
+    project = Project(folder / name, registry)
+    project.write(package_json={'name': 'app', 'dependencies': {'old': '^1.0.0'}})
+    text = {'bun.lock': BUN, 'pnpm-lock.yaml': PNPM}.get(name, '').replace('URL/', registry.url)
+    for package in ['base', 'old']:
+        text = text.replace(f'HASH {package} 1.0.0', sha512(registry.archives[address(package)]))
+    if text:
+        project.path(name).write_text(text, encoding='utf-8')
+    return project, text
+
+
 def lockfiles(registry):
-    for name, text in [('bun.lock', BUN), ('pnpm-lock.yaml', PNPM)]:
+    for name in LOCKS[1:]:
         with case(f'a project keeps {name}') as folder:
-            text = text.replace('URL/', registry.url)
-            for package in ['base', 'old']:
-                text = text.replace(f'HASH {package} 1.0.0', sha512(registry.archives[address(package)]))
-            project = Project(folder / 'app', registry)
-            project.write(package_json={'name': 'app', 'dependencies': {'old': '^1.0.0'}})
-            project.path(name).write_text(text, encoding='utf-8')
+            project, text = locked(folder, registry, name)
             project.run('install', '--frozen-lockfile')
             # The lockfile wins over the newer 1.4.0.
             assert project.installed() == {'base': '1.0.0', 'old': '1.0.0'}
@@ -391,6 +402,88 @@ def lockfiles(registry):
             project.run('install', '--frozen-lockfile')
             project.run('remove', 'new')
             assert project.path(name).read_text(encoding='utf-8') == text
+
+
+def peers(registry):
+    for version in ['1.0.0', '1.5.0', '2.0.0']:
+        registry.add('host', version)
+    registry.add('plugin', '1.0.0', peerDependencies={'host': '^1.0.0'})
+    registry.add('user', '1.0.0', dependencies={'host': '^2.0.0'})
+    with case('peer dependencies') as folder:
+        for name in LOCKS:
+            project, _ = locked(folder, registry, name)
+            project.run('add', 'user')
+            assert project.installed()['host'] == '2.0.0'
+            # The package for the plugin takes the place next to it.
+            project.run('add', 'plugin')
+            found = project.installed()
+            assert found['host'] == '1.5.0' and found['user/host'] == '2.0.0', (name, found)
+            project.run('install', '--frozen-lockfile')
+            assert registry.requests == []
+            # Without a wish for a version, the plugin says which one is right.
+            project.run('add', 'host')
+            assert project.json('package.json')['dependencies']['host'] == '^1.5.0'
+            if name == 'package-lock.json':
+                project.fails('add', 'host@2', says='npm takes no such pair')
+                project.write(_npmrc='legacy-peer-deps=true\n')
+            text = project.run('add', 'host@2')
+            assert 'plugin wants `host` ^1.0.0, and the version here is 2.0.0' in text, text
+            assert project.installed()['host'] == '2.0.0'
+
+
+def inside(registry):
+    # Only the lockfile of bun names these, so only it needs them in the registry.
+    registry.add('in', '1.0.0', dependencies={'deep': '1', 'deeper': '1'})
+    registry.add('deep', '1.0.0')
+    registry.add('deeper', '1.0.0')
+    registry.add('box', '1.0.0', {
+        'node_modules/in/package.json': '{"name":"in","version":"1.0.0","dependencies":{"deep":"1","deeper":"1"}}',
+        'node_modules/deep/package.json': '{"name":"deep","version":"1.0.0"}',
+        'node_modules/in/node_modules/deeper/package.json': '{"name":"deeper","version":"1.0.0"}',
+    }, dependencies={'in': '1'}, bundleDependencies=['in'])
+    with case('packages in the archive of a package') as folder:
+        for name in LOCKS:
+            project, _ = locked(folder, registry, name)
+            project.write(package_json={'name': 'app', 'dependencies': {'old': '^1.0.0'}, 'bundleDependencies': ['old']})
+            project.run('add', 'box')
+            assert project.installed()['old'] == '1.0.0'
+            project.run('add', 'any')
+            assert {'box/in', 'box/deep', 'box/in/deeper'} <= set(project.installed()), (name, project.installed())
+
+
+def traps(registry):
+    registry.add('named', '1.0.0', {'canoa.json': '{"name":"x\\u001b[31m"}'})
+    registry.add('lines', '1.0.0', {'cli.js': '#!/usr/bin/env node\r\n1\r\n'}, bin='cli.js')
+    with case('links out of the project, and texts for the terminal') as folder:
+        project = Project(folder / 'app', registry).write(package_json={}, canoa_json={'name': 'app'})
+        text = project.run('add', 'named', 'lines')
+        assert '\x1b' not in text and 'cannot import it' in text, text
+        assert project.path('node_modules/lines/cli.js').read_bytes() == b'#!/usr/bin/env node\n1\r\n'
+        if os.name != 'nt':
+            outside = folder / 'outside'
+            (outside / 'new').mkdir(parents=True)
+            for path in ['mine', 'new/mine']:
+                (outside / path).write_text('')
+            for name in ['.bin', '.canoa']:
+                shutil.rmtree(project.path('node_modules') / name)
+            for link in ['.bin', '.canoa', 'lines/node_modules']:
+                project.path('node_modules').joinpath(link).symlink_to(outside)
+            project.run('add', 'any')
+            assert (outside / 'mine').exists() and (outside / 'new/mine').exists()
+
+
+def together(registry):
+    with case('two runs at the same time') as folder:
+        project = Project(folder / 'app', registry).write(package_json={})
+        environment = {**os.environ, 'NPM_CONFIG_USERCONFIG': str(project.user)}
+        runs = [subprocess.Popen([str(BINARY), 'add', name], cwd=project.root, env=environment, text=True,
+                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT) for name in ['any', 'old', 'new']]
+        done = [(run.communicate(timeout=60)[0], run.returncode) for run in runs]
+        assert any(code == 0 for _, code in done), done
+        assert all(code == 0 or 'at the same time' in text for text, code in done), done
+        project.run('install', '--frozen-lockfile')
+        named = project.json('package.json')['dependencies']
+        assert len(named) == sum(code == 0 for _, code in done) and set(named) <= set(project.installed()), (named, done)
 
 
 def folders(registry):
@@ -437,6 +530,14 @@ def network(registry):
         project.write(_npmrc='min-release-age=7\n')
         project.run('add', 'young')
         assert project.installed()['young'] == '1.0.0'
+        # pnpm wants one day when the project says nothing.
+        project, _ = locked(folder, registry, 'pnpm-lock.yaml')
+        project.run('add', 'young')
+        assert project.installed()['young'] == '1.0.0'
+        project.path('pnpm-workspace.yaml').write_text('minimumReleaseAge: 0\n')
+        project.run('add', 'young')
+        assert project.installed()['young'] == '1.1.0'
+        project = Project(folder / 'app', registry)
         project.write(_npmrc='registry=http://127.0.0.1:9/\n')
         project.fails('add', 'any', says='127.0.0.1:9')
     with case('the JSON form') as folder:
@@ -447,7 +548,7 @@ def network(registry):
 
 def main():
     registry = Registry()
-    for check in [canoa_package, versions, frozen, platforms, damaged, private, refused, lockfiles, folders, network]:
+    for check in [canoa_package, versions, frozen, platforms, damaged, private, refused, lockfiles, peers, inside, traps, together, folders, network]:
         check(registry)
 
 
