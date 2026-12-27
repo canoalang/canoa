@@ -5835,6 +5835,10 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         expected: Option<TypeId>,
     ) -> TypeId {
         let span = self.spans.exprs[id];
+        // The type of the method can stay while the type of the receiver changes, and the call reads both.
+        if let Expr::Member { receiver, .. } = self.body.exprs[callee] {
+            self.typing.depend(Some(id.index()), receiver.index());
+        }
         if self.prelude_name(callee, &CONVERSIONS) {
             return self.conversion(callee, &args, id);
         }

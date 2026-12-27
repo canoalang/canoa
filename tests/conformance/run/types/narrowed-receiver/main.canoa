@@ -1,0 +1,31 @@
+// A call reads the type of the receiver after the narrowing, also when the type of the method stays (types 8.7).
+type Box<T> = { value: T }
+impl Box<T> {
+  fn size(self): int { return 1 }
+  fn text(self, n: int): string { return `${n}` }
+}
+
+fn okay<T>(x: T): Result<T, string> { return .Ok(x) }
+fn box<T>(value: T): Box<T> { return { value } }
+fn one<T>(f: () => T): T { return f() }
+
+fn results(a: int?, c: bool): string {
+  if (a == null) { return "none" }
+  const r = c ? .Ok(a) : okay(a)
+  const s = match (c) { true => .Ok(a), _ => okay(a) }
+  const t = one(() => c ? .Ok(a) : okay(a))
+  return `${okay(a).ok() ?? 0} ${r.ok() ?? 0} ${s.ok() ?? 0} ${t.ok() ?? 0}`
+}
+
+fn boxes(a: float?): string {
+  if (a == null) { return "none" }
+  return `${box(a).size()} ${box(a).text(2)} ${box(a).value + 0.5}`
+}
+
+export fn main() {
+  print(results(3, true))
+  print(results(4, false))
+  print(results(null, true))
+  print(boxes(1.5))
+  print(boxes(null))
+}

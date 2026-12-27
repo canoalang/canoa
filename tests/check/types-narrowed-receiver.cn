@@ -1,0 +1,15 @@
+// A call reads the type of the receiver after the narrowing, also when the type of the method stays (types 8.7).
+fn okay<T>(x: T): Result<T, string> { return .Ok(x) }
+
+export fn after(a: int?, first: int?, c: bool) {
+  if (a == null) { return }
+  const r = c ? .Ok(a) : okay(a)
+  _ = r.ok()
+  _ = okay(a).ok()
+  let k = first
+  if (k == null) { return }
+  for (const i of 0..<2) {
+    _ = okay(k).ok() //~ optional-type-argument
+    k = a > i ? first : 1
+  }
+}
