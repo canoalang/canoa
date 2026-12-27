@@ -599,21 +599,57 @@ impl BodyCheck<'_, '_> {
         match self.body.exprs[callee] {
             // The callee `f()` of `f()()` resolves to `f`, which is not what the outer call calls.
             Expr::Call { .. } => return false,
-            // Only the type of the receiver names a method.
-            Expr::Member { .. } if self.out.res[callee].is_none() => {
-                let outer = self.callee.replace(callee);
-                self.value(callee, None);
-                self.callee = outer;
-            }
+            Expr::Member { .. } => self.find_method(callee),
             _ => {}
         }
-        if let Some(Res::Def(def)) = self.out.res[callee]
-            && let DefKind::Fn { type_params, .. } = &self.sigs.defs[&def].kind
-            && type_params.len() > self.receiver_arguments(callee).len()
-        {
+        self.gives_type_arguments(callee) == Some(true)
+    }
+
+    /// Only the type of the receiver names a method.
+    fn find_method(&mut self, callee: ExprId) {
+        if self.out.res[callee].is_none() {
+            let outer = self.callee.replace(callee);
+            self.value(callee, None);
+            self.callee = outer;
+        }
+    }
+
+    /// Whether a call of the function has type arguments that its receiver does not give.
+    fn gives_type_arguments(&self, callee: ExprId) -> Option<bool> {
+        let Some(Res::Def(def)) = self.out.res[callee] else {
+            return None;
+        };
+        let DefKind::Fn { type_params, .. } = &self.sigs.defs[&def].kind else {
+            return None;
+        };
+        Some(type_params.len() > self.receiver_arguments(callee).len())
+    }
+
+    /// The record literals in the argument decide no part of its type: a member is read from them, or a function
+    /// without type parameters takes them.
+    fn records_decide_nothing(&mut self, id: ExprId) -> bool {
+        if !self.typing.record_arguments[id.index()] {
             return true;
         }
-        false
+        match self.body.exprs[id] {
+            Expr::Member { .. } | Expr::Index { .. } => true,
+            Expr::Call { callee, .. } => {
+                match self.body.exprs[callee] {
+                    Expr::Name(_) => {}
+                    // A receiver with an exit keeps no walk (see `standalone_value`).
+                    Expr::Member { .. } if !self.typing.exits[callee.index()] => {
+                        self.find_method(callee);
+                    }
+                    _ => return false,
+                }
+                self.gives_type_arguments(callee) == Some(false)
+            }
+            _ => {
+                let choices = self.choices(id);
+                !choices.is_empty()
+                    && (choices.into_iter()).all(|choice| self.records_decide_nothing(choice))
+            }
+        }
     }
 
     /// The type arguments that the receiver of a method gives: the first type parameters of the method are those of
@@ -744,15 +780,42 @@ impl BodyCheck<'_, '_> {
     }
 
     pub(super) fn holds_error(&self, ty: TypeId) -> bool {
+        self.holds_type(ty, |ty| matches!(ty, crate::resolve::Ty::Error))
+    }
+
+    fn holds_type(&self, ty: TypeId, found: impl Fn(&crate::resolve::Ty) -> bool) -> bool {
         let ty = self.table.signature(ty);
         let mut pending = vec![&ty];
         while let Some(ty) = pending.pop() {
-            if matches!(ty, crate::resolve::Ty::Error) {
+            if found(ty) {
                 return true;
             }
             pending.extend(crate::resolve::parts(ty));
         }
         false
+    }
+
+    /// Types an argument with a record literal in it as in its first pass, when its own type converts to the type `want`
+    /// of the parameter (types 6.4, steps 4 and 8).
+    fn standalone_value(
+        &mut self,
+        value: ExprId,
+        context: Option<TypeId>,
+        want: TypeId,
+    ) -> Option<TypeId> {
+        use crate::resolve::Ty;
+        let own = self.out.uncoerced[value];
+        if context == Some(want)
+            || !self.table.fits(own, want)
+            || self.holds_type(own, |ty| matches!(ty, Ty::Error | Ty::Shape(_)))
+            // Such an argument keeps no walk, so a second typing at each level of nested calls would double the work.
+            || self.typing.exits[value.index()] && self.diagnostics.has_error(value)
+        {
+            return None;
+        }
+        self.value(value, context);
+        // The type of the parameter can give a part with an error what it needs.
+        (!self.diagnostics.has_error(value)).then_some(self.out.uncoerced[value])
     }
 
     /// The type that the parameters give to each argument: a rest parameter `...xs: T[]` takes each
@@ -1032,7 +1095,9 @@ impl BodyCheck<'_, '_> {
                 {
                     continue;
                 }
-                let context = if self.unbound_type(pattern, &bindings) {
+                let context = if self.unbound_type(pattern, &bindings)
+                    || self.records_decide_nothing(value)
+                {
                     None
                 } else {
                     let arguments: Vec<_> = bindings
@@ -1359,8 +1424,12 @@ impl BodyCheck<'_, '_> {
                     let known = expected.filter(|&ty| !self.holds_error(ty));
                     if in_first_pass {
                         self.typing.left_out += 1;
-                    } else if known.is_some() {
-                        let actual = self.value(value, known);
+                    } else if let Some(want) = known {
+                        let actual = match first_contexts.get(&value) {
+                            Some(&context) => self.standalone_value(value, context, want),
+                            None => None,
+                        };
+                        let actual = actual.unwrap_or_else(|| self.value(value, known));
                         checked_arguments.insert(value, actual);
                     } else if let Some(&context) = first_contexts.get(&value) {
                         self.value(value, context);

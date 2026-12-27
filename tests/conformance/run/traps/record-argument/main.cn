@@ -1,0 +1,8 @@
+// The sum in the argument is a sum of `int` values, and only its result becomes a `float` (types 6.4, step 8).
+fn id<T>(x: T): T { return x }
+fn first(row: { n: int }): int { return row.n }
+
+export fn main() {
+  const xs = [int.MAX, 1]
+  print(id(xs.length > 2 ? 1.5 : xs.reduce((a, x) => a + x, first({ n: 0 }))))
+}

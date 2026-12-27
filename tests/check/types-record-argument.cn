@@ -1,0 +1,44 @@
+// A record literal in an argument that it does not decide leaves the argument standalone: the argument has its type
+// before the type of the parameter is known, and only its value converts (types 6.4, steps 4 and 8).
+type Box<T> = { value: T }
+type Rule<T> = { f: () => T }
+type Row<T> = { first: T, rest: T[] }
+impl Box<T> {
+  fn or(self, other: Box<T>?): T? { return other?.value }
+}
+fn id<T>(x: T): T { return x }
+fn same<T>(a: T, b: T): T { return a }
+fn box<T>(x: T): Box<T> { return { value: x } }
+fn find(row: { n: int }): int? { return row.n }
+fn apply<T>(rule: Rule<T>): T { return rule.f() }
+fn head<T>(row: Row<T>): T { return row.first }
+
+fn fine(m: int?, n: int, x: float, b: Box<int>): float {
+  const a = id(find({ n: 1 }) ?? 1.5)
+  const c = box(find({ n: 1 }) ?? x).value
+  const d = id(n > 1 ? apply({ f: () => n }) : (m ?? 1.5))
+  const e = same(find({ n: 1 }) ?? x, n)
+  const f: int? = same(m ?? find({ n: 1 }), n)
+  const g: int? = same(b.or({ value: 2 }), n)
+  // The literal decides the type of these, so the other argument helps.
+  const h = same(head({ first: x, rest: [n] }), x)
+  const i = same({ value: 1 }, b).value
+  return a + c + d + e + h + (f ?? 0) + (g ?? 0) + i
+}
+
+fn narrowed(m: int?, k: int?): int? {
+  if (m == null) { return null }
+  return same(k ?? find({ n: 1 }), m)
+}
+
+fn wrong(m: int?, x: float) {
+  const a = same(find({ n: 1 }), x) //~ type-mismatch
+  const b: int = id(find({ n: 1 }) ?? 1) + same(1, find({ n: 1 })) //~ optional-operand
+  _ = same(find({ n: "a" }), 1) //~ type-mismatch
+  print(`${a} ${b}`)
+}
+
+export fn main() {
+  print(fine(1, 2, 0.5, { value: 1 }) + (narrowed(1, 2) ?? 0))
+  wrong(1, 0.5)
+}
