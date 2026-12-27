@@ -14,7 +14,7 @@ the path of a release build of `canoa`.
 | --- | --- | --- |
 | Unit and property tests | `cargo test --workspace --no-fail-fast` | 1,404 passed, 23 ignored. Two of them check for `target` as an ordinary folder and ran again with one. One test of `canoa_host` had no free file watch on this computer (below) |
 | Lints and format | `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --check` | clean |
-| Check cases | `canoa_conformance --case check` | 725 passed |
+| Check cases | `canoa_conformance --case check` | 727 passed |
 | Run cases on four targets | `canoa_conformance --case conformance/run --mode <mode>`, for `normal`, `ownership-off`, `facts-conservative`, `probe` and `probe-off` | 847 passed in each mode, 0 failed, 3 skipped on Swift (two with names that Swift cannot hold, MOD5, and one that reads the state after a trap, ERR3) |
 | Diagnostic codes | `ci/diagnostic-coverage.py --results <json>`, `ci/test_error_examples.py` | no code of 0.1 lacks a case or a page; 402 examples in 201 pages |
 | The course and the guides | `ci/test_guides.py --target ts --target rust --target swift --target kotlin` | 686 blocks checked, 494 programs run on four targets, 142 shell sessions |
@@ -87,6 +87,8 @@ wrong result: the lambda in a record literal argument, below:
 - After a test of a variable, `canoa check` can take time that grows with the square of the depth of generic calls
   nested through lambdas, such as `use(k, (v) => use(k, (w) => k))` with `fn use<T>(x: T, f: (v: T) => T): T`:
   20 functions of depth 20 take 0.1 s.
+- The check that finds arms that are never reached compares each arm of a `match` with the arms before it, so its time
+  grows with the square of the number of arms: 0.15 s for 4,000 arms with a number each, 2.2 s for 16,000.
 - A lambda in a record literal that is an argument of a generic call gets the type that the call found, for its whole body:
   with `type Rule<T> = { f: () => T }` and `fn apply<T>(rule: Rule<T>): T`, `apply({ f: () => m ?? 0.5 })` with `m: int?`
   is `type-mismatch`. **A sum of `int` values beside a `float` is a sum of `float` values there: a sum that overflows

@@ -46,6 +46,7 @@ export fn numbers(x: Result<u8, string>, u: u8, n: int, c: int): Result<int, str
   const b: u8 = try (c == 1 ? x : .Ok(300)) //~ literal-out-of-range
   const d: u8 = try (c == 1 ? .Ok(n) : x) //~ fixed-width-mismatch
   const e: u8 = try (c == 1 ? .Ok(1.5) : x) //~ literal-out-of-range
+  _ = try (c == 1 ? .Ok(u) : .Ok(1)) //~ branch-types
   return .Ok(int(a) + int(b) + int(d) + int(e))
 }
 
