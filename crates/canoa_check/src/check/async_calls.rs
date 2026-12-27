@@ -15,15 +15,11 @@ impl BodyCheck<'_, '_> {
         if self.typing.replay.is_none() && !self.typing.again {
             return None;
         }
-        let lambdas = self.body.exprs.iter().filter(|(id, expr)| {
-            let span = self.spans.exprs[*id];
-            matches!(expr, Expr::Lambda { .. })
-                && span.start <= place.start
-                && place.end <= span.end
-        });
-        lambdas
-            .min_by_key(|(id, _)| self.spans.exprs[*id].end - self.spans.exprs[*id].start)
-            .map(|(id, _)| id)
+        let lambdas = &self.placed_lambdas;
+        let after = lambdas.partition_point(|&(id, _)| self.spans.exprs[id].start <= place.start);
+        std::iter::successors(after.checked_sub(1), |&index| lambdas[index].1)
+            .map(|index| lambdas[index].0)
+            .find(|&id| place.end <= self.spans.exprs[id].end)
     }
 
     fn await_place(&self, place: Span) -> Place {
@@ -454,7 +450,8 @@ impl BodyCheck<'_, '_> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::tests::checked;
+    use super::super::tests::{checked, with_body_checker};
+    use super::*;
 
     #[test]
     fn the_async_fix_stands_at_the_lambda_also_when_it_is_typed_again() {
@@ -472,5 +469,48 @@ mod tests {
             .map(|diagnostic| diagnostic.fixes[0].edits[0].span.start as usize)
             .collect();
         assert_eq!(places, [source.find("() => { const w").unwrap()]);
+    }
+
+    /// Four times the waits after a test take less than eight times as long.
+    #[test]
+    #[allow(clippy::disallowed_methods, clippy::disallowed_types)] // The test reads the clock.
+    fn many_waits_that_are_typed_again_take_linear_time() {
+        let time = |waits: usize| {
+            let source = format!(
+                "async fn load<T>(n: T): T {{ return n }}; fn show(n: float) {{}}; \
+                 export async fn run(h: float?) {{ const k = h; if (k == null) {{ return }}; {} }}",
+                "show(await load(k)); ".repeat(waits)
+            );
+            let start = std::time::Instant::now();
+            let (_, _, typed) = checked(&source);
+            assert!(typed.diagnostics.is_empty(), "{:?}", typed.diagnostics);
+            start.elapsed()
+        };
+        let best = |waits| (0..3).map(|_| time(waits)).min().expect("three runs");
+        let (short, long) = (best(1_000), best(4_000));
+        assert!(long < short * 8, "{short:?} {long:?}");
+    }
+
+    #[test]
+    fn the_lambda_around_a_place_is_the_innermost_one() {
+        let source = "fn one<T>(a: () => T): T { return a() }
+            export fn run(h: float) {
+                one(() => one(() => h) + h + one(() => { const f = one; return f(() => h) }) + h)
+                print(h)
+                one(() => h)
+                print(h)
+            }";
+        with_body_checker(source, |checker| {
+            checker.typing.again = true;
+            for (_, &place) in checker.spans.exprs.iter() {
+                let innermost = (checker.body.exprs.iter())
+                    .filter(|(_, expr)| matches!(expr, Expr::Lambda { .. }))
+                    .map(|(id, _)| (id, checker.spans.exprs[id]))
+                    .filter(|(_, span)| span.start <= place.start && place.end <= span.end)
+                    .min_by_key(|(_, span)| span.end - span.start)
+                    .map(|(id, _)| id);
+                assert_eq!(checker.lambda_around(place), innermost, "{place:?}");
+            }
+        });
     }
 }

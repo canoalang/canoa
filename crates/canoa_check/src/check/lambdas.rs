@@ -14,6 +14,29 @@ pub(super) fn placed_names(body: &Body, spans: &BodySpans) -> Vec<ExprId> {
     names
 }
 
+/// The lambdas of the body in the order of their places, each with the index of the lambda around it.
+pub(super) fn placed_lambdas(body: &Body, spans: &BodySpans) -> Vec<(ExprId, Option<usize>)> {
+    let mut lambdas: Vec<_> = (body.exprs.iter())
+        .filter(|(_, expr)| matches!(expr, Expr::Lambda { .. }))
+        .map(|(id, _)| (id, None))
+        .collect();
+    lambdas.sort_by_key(|&(id, _)| {
+        let span = spans.exprs[id];
+        (span.start, std::cmp::Reverse((span.end, id)))
+    });
+    let mut open: Vec<usize> = Vec::new();
+    for index in 0..lambdas.len() {
+        let end = spans.exprs[lambdas[index].0].end;
+        while open
+            .pop_if(|outer| spans.exprs[lambdas[*outer].0].end < end)
+            .is_some()
+        {}
+        lambdas[index].1 = open.last().copied();
+        open.push(index);
+    }
+    lambdas
+}
+
 impl BodyCheck<'_, '_> {
     fn malformed_mapped_lambda(&self, expression: ExprId) -> bool {
         let span = self.spans.exprs[expression];
