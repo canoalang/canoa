@@ -228,7 +228,7 @@ All crates live under `crates/` (TOOL3). Cargo enforces the borders: a crate can
 | `canoa_emit_ts`, `canoa_emit_rust`, `canoa_emit_swift`, `canoa_emit_kotlin` | the printer of step 6, step 7 and the API text of one target; the runtime source of that target | `canoa_ir` | see another emitter, `canoa_check` or `canoa_lower` (TOOL3); rewrite the IR; fail (TGT7) |
 | `canoa_project` | the project model, the module graph and the import targets, the workspace and its slots, `Snapshot::build`, write plans, the mapping of target errors, the templates, the tests of the native manifests (step `H`) | `canoa_syntax`, `canoa_check`, `canoa_ir`, `canoa_lower`, the four emitters, `serde`, `serde_json` | touch a file, a process, a clock or the environment |
 | `canoa_ide` | the editor features of TOOL7 as pure functions of a snapshot | `canoa_syntax`, `canoa_fmt`, `canoa_check`, `canoa_ir`, `canoa_project` | touch a file; know the protocol types |
-| `canoa_npm` | the packages of `canoa install` (TOOL14): versions and ranges, `.npmrc`, the documents of a registry, the tree of `node_modules`, the lockfiles of npm, bun and pnpm, the files of an archive | `serde_json` | touch a file or the network; depend on another Canoa crate |
+| `canoa_npm` | the packages of `canoa install` (TOOL14): versions and ranges, `.npmrc`, the documents of a registry, the tree of `node_modules`, the lockfiles of npm, bun and pnpm, the files of an archive | `serde_json`, `ring` | touch a file or the network; depend on another Canoa crate |
 | `canoa_host` | files, folders, processes, file events, environment variables, the thread count, the npm registry and `node_modules`; the names in the packages of the targets, for the editor (`editors-and-lsp.md`, section 3.18) | `canoa_project`, `canoa_npm`, `notify`, `miniz_oxide`, `ureq`, `rustls`, `ring`, `flate2` | decide anything about a program |
 | `canoa_lsp` | the loop of the language server, the loop of the Vite service, the protocol conversion, the client of the TypeScript engine | `canoa_project`, `canoa_ide`, `canoa_host`, `lsp-server`, `gen-lsp-types`, `serde`, `serde_json` | write a file outside `.canoa/check/ts/`, `.canoa/types/` and `.canoa/tsconfig.json` (TOOL7, TOOL10); wait for a child process on the loop thread (TOOL13) |
 | `canoa_cli` | the binary `canoa`: arguments, commands, messages | every crate above, `lexopt`, `annotate-snippets` | hold work that another client also needs; that work goes into `canoa_project` |
@@ -292,7 +292,7 @@ The dependencies are the list of TOOL4. Inside each crate that uses a dependency
 | `notify` | 9.0.0 | `canoa_host::watch` | file events |
 | `miniz_oxide` | 0.9.1 | `canoa_host::packages::java` | the packed entries of `.jar` and `.aar` files, for the completion of Kotlin names (`editors-and-lsp.md`, section 3.18) |
 | `ureq` | 3.6.1 | `canoa_host::registry` | HTTP for the npm registry (TOOL14): redirects, proxies, a pool of connections |
-| `rustls`, `ring` | 0.23.49, 0.17.14 | `canoa_host::registry` | TLS, and the hashes of the archives (TOOL14) |
+| `rustls`, `ring` | 0.23.49, 0.17.14 | `canoa_host::registry`; `ring` also `canoa_npm::pnpm` | TLS, and the hashes of the archives and of the long names in `pnpm-lock.yaml` (TOOL14) |
 | `flate2` | 1.2.0 | `canoa_host::registry` | gzip of the archives, with `miniz_oxide` (TOOL14) |
 | `lsp-server` | 0.10.0 | `canoa_lsp::transport` | the connection, the frames, the initialize handshake |
 | `gen-lsp-types` | 0.11.0 | `canoa_lsp::protocol` | the protocol types |

@@ -579,6 +579,10 @@ impl Tree {
         while !at.is_empty() && !is_last {
             is_last = ends_bundle(&self.packages, self.lock.format, at);
             at = parent_folder(at);
+            // The archive that brings some packages brings the ones that they need too, and bun keeps them there.
+            is_last |= self.lock.format == Format::Bun
+                && !at.is_empty()
+                && self.edges(at).iter().any(|edge| edge.bundled);
             if self.packages.contains_key(&folder(at, name))
                 || self.hides(at, name, package)
                 || !self.shares_peers(from, &folder(at, name), package)

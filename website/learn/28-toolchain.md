@@ -184,11 +184,18 @@ canoa install --frozen-lockfile  # for CI: fails when the lockfile would change
 - **A Canoa package** is an npm package with a `canoa.json`. `canoa add` also writes its line into
   the `dependencies` of your `canoa.json`, so you can import it at once
   ([chapter 14](14-modules.md#packages)).
+- **Plugins choose with you.** Without a version, `canoa add eslint eslint-plugin-import` takes the
+  newest ESLint that the plugin works with. When a package cannot work with the version that you
+  have, a project of npm gets an error, as from npm itself, and `legacy-peer-deps=true` in `.npmrc`
+  turns the check off. In a project of bun or pnpm it is a note.
 - **Private registries** work with the lines of `.npmrc` that npm reads: `registry`,
   `@scope:registry` and the tokens.
 - **No script of a package runs.** The command names the packages that ask for one, such as
   `esbuild`. Many work without it. When one does not, let
   your other tool run the script, for example with `npm rebuild esbuild`.
+- **Very new versions** can wait. `min-release-age=3` in `.npmrc` leaves out versions of the last
+  three days. A project of pnpm waits one day by default, as pnpm does; `minimumReleaseAge` in
+  `pnpm-workspace.yaml` changes it.
 - Not yet: workspaces, and dependencies from a folder (`file:`), from git or from an address. The
   command says so and changes nothing. Certificates of your company (`cafile`) are not read.
 - In a project of pnpm the packages stand flat in `node_modules`, as with npm. The next

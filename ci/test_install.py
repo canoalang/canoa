@@ -434,11 +434,13 @@ def peers(registry):
 def inside(registry):
     # Only the lockfile of bun names these, so only it needs them in the registry.
     registry.add('in', '1.0.0', dependencies={'deep': '1', 'deeper': '1'})
-    registry.add('deep', '1.0.0')
+    registry.add('deep', '1.0.0', dependencies={'low': '1'})
+    registry.add('low', '1.0.0')
     registry.add('deeper', '1.0.0')
     registry.add('box', '1.0.0', {
         'node_modules/in/package.json': '{"name":"in","version":"1.0.0","dependencies":{"deep":"1","deeper":"1"}}',
-        'node_modules/deep/package.json': '{"name":"deep","version":"1.0.0"}',
+        'node_modules/deep/package.json': '{"name":"deep","version":"1.0.0","dependencies":{"low":"1"}}',
+        'node_modules/low/package.json': '{"name":"low","version":"1.0.0"}',
         'node_modules/in/node_modules/deeper/package.json': '{"name":"deeper","version":"1.0.0"}',
     }, dependencies={'in': '1'}, bundleDependencies=['in'])
     with case('packages in the archive of a package') as folder:
@@ -448,7 +450,10 @@ def inside(registry):
             project.run('add', 'box')
             assert project.installed()['old'] == '1.0.0'
             project.run('add', 'any')
-            assert {'box/in', 'box/deep', 'box/in/deeper'} <= set(project.installed()), (name, project.installed())
+            # bun gives `deeper` the higher place, where `in` finds it too.
+            assert set(project.installed()) - {'box/deeper'} == {
+                'old', 'any', 'base', 'box', 'box/in', 'box/deep', 'box/low', 'box/in/deeper',
+            }, (name, project.installed())
 
 
 def traps(registry):

@@ -1085,6 +1085,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-cli-61 | 3.10, 4.16 | `canoa install` reads the settings of `.npmrc` and the variables of npm for the registry and the proxy; no other command reads them |
 | CD-cli-62 | 4.16 | Every archive is checked and unpacked in `node_modules/.canoa` before the first package changes; no script of a package runs |
 | CD-cli-63 | 4.16 | `canoa add` writes the line of a Canoa package into `canoa.json`, and `canoa remove` takes it out |
+| CD-cli-64 | 4.16 | A peer dependency of a direct package that cannot fit is a failure in a project of npm and a note in one of bun or pnpm |
 
 ### toolchain/editors-and-lsp.md
 
