@@ -118,6 +118,27 @@ fn place_in(
                 && names.contains(&scan.word(*at))
         })
     });
+    let own = own.or_else(|| {
+        if java {
+            return None;
+        }
+        let level = || {
+            std::iter::successors(Some(from), |at| Some(scan.skip(*at))).take_while(|at| *at < to)
+        };
+        // A constant of an enum, or one of the companion object, whose field is in the outer class.
+        let is_enum = found.is_some_and(|at| at > 1 && scan.word(at - 2) == "enum");
+        let constant = level().find(|at| {
+            is_enum
+                && names.contains(&scan.word(*at))
+                && (scan.starts_line(*at) || scan.is(at - 1, b','))
+        });
+        constant.or_else(|| {
+            let companion = level().find(|at| scan.word(*at) == "companion")?;
+            let open = (companion..to.min(companion + 50)).find(|at| scan.is(*at, b'{'))?;
+            let mut names = names.into_iter();
+            names.find_map(|name| declared(&scan, open + 1, scan.close(open), name, java))
+        })
+    });
     match own {
         Some(at) => Some((place(at)?, true)),
         // The comment of the type says nothing about the member.
@@ -145,7 +166,9 @@ fn declared(scan: &Scan, mut at: usize, to: usize, name: &str, java: bool) -> Op
                 return Some(at);
             }
         } else if matches!(word, "fun" | "val" | "var") {
-            // `fun <T> Iterable<T>.name(`, `val <T : Any> List<T>.name: Int`, `fun (() -> Unit).name(`.
+            // The head of a declaration is short.
+            let to = to.min(at + 500);
+            // `fun <T> Iterable<T>.name(, `val <T : Any> List<T>.name: Int`, `fun (() -> Unit).name(`.
             let mut end = at + 1;
             if scan.is(end, b'<') {
                 let mut depth = 0;
@@ -311,8 +334,8 @@ mod tests {
 
     #[test]
     fn a_name_has_a_place_in_the_source_of_its_class() {
-        let java = "package a.b;\n/** Outer. */\n@Note({\"x\"})\npublic class Outer {\n  int c = size(4);   /** Uses {@code size}. */\n  @Deprecated\n  public <T> int size(int size) { size(1); return 0; }\n  int a = size(3), b;\n  /** In. */\n  interface In { void size(); }\n}\n";
-        let kotlin = "package a.b\n\n/** One. */\npublic val one: Int = 1\nfun two() {}\n/** All. */\n@Note(\"x\")\npublic inline fun <T> Iterable<T>.sumOf(by: (T) -> Int): Int { val sum = 0; return sum }\nval <T> List<T>.last: Int get() = 0\n/** C. */\nclass A(val x: Int)\nclass B\n@Note\ninternal constructor(val z: Int) : C {\n  class D { companion object }; val y = 1\n  companion object {\n    /** Of. */\n    fun of() {}\n  }\n}\nval <T : Any> T.kind: Int get() = 0\nfun <T> (suspend () -> T).start(a: Int) {}\n";
+        let java = "package a.b;\n/** Outer. */\n@Note({\"x\"})\npublic class Outer {\n  int c = size(4); /* a/* */   /** Uses {@code size}. */\n  @Deprecated\n  public <T> int size(int size) { size(1); return 0; }\n  int a = size(3), b;\n  /** In. */\n  interface In { void size(); }\n}\n";
+        let kotlin = "package a.b\n\n/** One. */\npublic val one: Int = 1\nfun two() {}\n/** All. */\n@Note(\"x\")\npublic inline fun <T> Iterable<T>.sumOf(by: (T) -> Int): Int { val sum = 0; return sum }\nval <T> List<T>.last: Int get() = 0\n/** C. */\nclass A(val x: Int)\nclass B\n@Note\ninternal constructor(val z: Int) : C {\n  class D { companion object }; val y = 1\n  companion object {\n    const val MOST = 1; /** Of. */\n    fun of() {}\n  }\n}\nval <T : Any> T.kind: Int get() = 0\nfun <T> (suspend () -> T).start(a: Int) {}\nenum class E(val n: Int) {\n  /** U. */\n  UP(1), DOWN(2);\n}\n";
         let text = |source: &str, class: &str, member: &str, name: &str, kind| {
             let file = if source == java {
                 "Outer.java"
@@ -392,6 +415,9 @@ mod tests {
             ),
             (kotlin, "a/b/TextKt", "getKind", "kind", Field, 20, ""),
             (kotlin, "a/b/TextKt", "start", "start", Function, 21, ""),
+            (kotlin, "a/b/B", "MOST", "MOST", Field, 16, ""),
+            (kotlin, "a/b/E", "UP", "UP", Field, 24, "/** U. */"),
+            (kotlin, "a/b/E", "DOWN", "DOWN", Field, 24, "/** U. */"),
         ] {
             assert_eq!(
                 text(source, class, member, name, kind),

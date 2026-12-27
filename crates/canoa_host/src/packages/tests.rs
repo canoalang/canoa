@@ -335,6 +335,11 @@ fn a_comment_of_java_is_markdown() {
         ),
         ("{@code {{ é", "`{{ é`"),
         ("{@", ""),
+        ("{@code a}{@value #B}", "`a` `B`"),
+        (
+            "{@snippet lang=\"java\" :\n a();\n b();\n}",
+            "```java\na();\n b();\n```",
+        ),
         ("<", "<"),
         ("</é", "</é"),
     ] {

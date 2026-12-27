@@ -119,8 +119,17 @@ fn javadoc(text: &str) -> String {
                 });
                 let end = end.unwrap_or(after.len());
                 let mut code = after[..end].trim();
-                if name.starts_with("link") {
+                if name.starts_with("link") || name == "value" {
                     code = code.trim_start_matches('#');
+                }
+                // `{@snippet lang="java" :` has its code on the next lines.
+                if name == "snippet"
+                    && let Some((_, own)) = code.split_once(':')
+                {
+                    code = own.trim();
+                }
+                if out.ends_with('`') {
+                    out.push(' ');
                 }
                 if code.contains('\n') {
                     out.push_str(&format!("\n```java\n{code}\n```\n"));
@@ -160,7 +169,8 @@ fn javadoc(text: &str) -> String {
 /// The length of the tag or of the comment of HTML at the start of the text.
 fn html(text: &str) -> Option<usize> {
     if text.starts_with("<!--") {
-        return Some(text.find("-->")? + 3);
+        // A long one stays in the text, and is not looked for again and again.
+        return Some(text[..text.floor_char_boundary(2000)].find("-->")? + 3);
     }
     let tag = text.strip_prefix('<')?;
     let name = tag.trim_start_matches('/');

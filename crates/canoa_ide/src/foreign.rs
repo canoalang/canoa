@@ -328,27 +328,64 @@ fn raw_locals(target: Language, before: &str) -> Vec<Named> {
     found.map(|name| (name.to_string(), None)).collect()
 }
 
-/// The text with spaces in place of the comments and of the strings. Swift, Kotlin and Rust have comments inside comments.
+/// The text with a space in place of each comment and a `"` in place of each string. Swift, Kotlin and Rust have comments
+/// inside comments.
 fn code(target: Language, text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
+    // The open `${` of the templates of TypeScript: the braces in each, and whether its quotes have a `\`, as in a raw
+    // text between two of them.
+    let mut templates: Vec<(u32, bool)> = Vec::new();
     while let Some(c) = rest.chars().next() {
-        let width = if rest.starts_with("//") {
-            rest.find('\n').unwrap_or(rest.len())
-        } else if rest.starts_with("/*") {
-            comment(target, rest)
-        } else {
-            literal(target, &out, rest).unwrap_or(0)
-        };
-        if width == 0 {
-            out.push(c);
-            rest = &rest[c.len_utf8()..];
-        } else {
-            out.push(' ');
-            rest = &rest[width..];
+        if target == Language::Ts {
+            let mut template = None;
+            match (c, templates.last_mut()) {
+                ('`', _) => template = Some(out.ends_with('\\')),
+                ('{', Some((braces, _))) => *braces += 1,
+                ('}', Some((0, escaped))) => {
+                    template = Some(*escaped);
+                    templates.pop();
+                }
+                ('}', Some((braces, _))) => *braces -= 1,
+                _ => {}
+            }
+            if let Some(escaped) = template {
+                let (width, open) = template_text(&rest[1..], escaped);
+                rest = &rest[1 + width..];
+                out.push('"');
+                if open {
+                    templates.push((0, escaped));
+                    out.push(' ');
+                }
+                continue;
+            }
         }
+        let (width, mark) = if rest.starts_with("//") {
+            (rest.find('\n').unwrap_or(rest.len()), ' ')
+        } else if rest.starts_with("/*") {
+            (comment(target, rest), ' ')
+        } else {
+            literal(target, &out, rest).map_or((c.len_utf8(), c), |width| (width, '"'))
+        };
+        out.push(mark);
+        rest = &rest[width..];
     }
     out
+}
+
+/// The length of the text of a template with the quote or the `${` after it, and whether it is a `${`.
+fn template_text(text: &str, escaped: bool) -> (usize, bool) {
+    let mut skip = false;
+    for (at, c) in text.char_indices() {
+        if c == '`' && skip == escaped {
+            return (at + 1, false);
+        }
+        if !skip && text[at..].starts_with("${") {
+            return (at + 2, true);
+        }
+        skip = c == '\\' && !skip;
+    }
+    (text.len(), false)
 }
 
 /// The length of the string, the character or the regular expression at the start of the text; `before` is the code
@@ -361,40 +398,38 @@ fn literal(target: Language, before: &str, text: &str) -> Option<usize> {
             .map_or(whole, |at| from + at + end.len())
     };
     // The end of a text with `\`, in the line when the language says so.
-    let quoted = |quote: char, one_line: bool| {
+    let quoted = |from: usize, quote: &str, one_line: bool| {
         let mut escaped = false;
-        let mut rest = text[1..].char_indices();
-        let end = rest.find(|(_, c)| {
-            let end = !escaped && *c == quote || one_line && *c == '\n';
+        let mut rest = text[from..].char_indices();
+        let end = rest.find(|(at, c)| {
+            let end = !escaped && (text[from + at..].starts_with(quote) || one_line && *c == '\n');
             escaped = !escaped && *c == '\\';
             end
         });
-        end.map_or(whole, |(at, _)| at + 2)
+        end.map_or(whole, |(at, c)| {
+            from + at + if c == '\n' { 1 } else { quote.len() }
+        })
+    };
+    // The character `"`, which opens no string.
+    let character = || {
+        let mut forms = ["'\"'", "'\\\"'"].into_iter();
+        forms.find(|form| text.starts_with(form)).map(str::len)
     };
     let own = |c: char| !c.is_alphanumeric() && c != '_';
-    let starts = before.is_empty() || before.ends_with(own);
     let marks = |text: &str| text.bytes().take(256).take_while(|c| *c == b'#').count();
     match target {
         Language::Ts => match text.as_bytes()[0] {
-            b'"' => Some(quoted('"', true)),
-            b'\'' => Some(quoted('\'', true)),
-            b'`' => Some(to(1, "`")),
-            // A `/` after a value divides.
-            b'/' => {
-                let ahead = before.trim_end();
-                let value = |c: char| !own(c) || matches!(c, ')' | ']' | '}' | '$');
-                if ahead.ends_with(value) && !ahead.ends_with("return") {
-                    return None;
-                }
+            b'"' => Some(quoted(1, "\"", true)),
+            b'\'' => Some(quoted(1, "'", true)),
+            b'/' if !divides(before) => {
+                const LONGEST: usize = 1000;
                 let (mut escaped, mut set) = (false, false);
-                let mut rest = text[1..].char_indices();
+                let mut rest = text[1..].char_indices().take(LONGEST);
                 let (at, end) = rest.find(|(_, c)| {
                     let end = !escaped && !set && *c == '/' || *c == '\n';
-                    set = if escaped {
-                        set
-                    } else {
-                        *c == '[' || set && *c != ']'
-                    };
+                    if !escaped {
+                        set = *c == '[' || set && *c != ']';
+                    }
                     escaped = !escaped && *c == '\\';
                     end
                 })?;
@@ -404,7 +439,11 @@ fn literal(target: Language, before: &str, text: &str) -> Option<usize> {
         },
         Language::Rust => {
             // `r"C:\"` and `r#"…"#` have no escapes.
-            let raw = text.strip_prefix('b').unwrap_or(text).strip_prefix('r');
+            let raw = text
+                .strip_prefix(['b', 'c'])
+                .unwrap_or(text)
+                .strip_prefix('r');
+            let starts = before.is_empty() || before.ends_with(own);
             if let Some(raw) = raw.filter(|_| starts) {
                 let count = marks(raw);
                 if raw[count..].starts_with('"') {
@@ -412,33 +451,47 @@ fn literal(target: Language, before: &str, text: &str) -> Option<usize> {
                     return Some(to(from, &format!("\"{}", &raw[..count])));
                 }
             }
-            match text {
-                text if text.starts_with("'\"'") => Some(3),
-                text if text.starts_with('"') => Some(quoted('"', false)),
-                _ => None,
-            }
+            character().or_else(|| text.starts_with('"').then(|| quoted(1, "\"", false)))
         }
         Language::Swift | Language::Kotlin => {
             let count = marks(text);
-            if count > 0 && text[count..].starts_with('"') {
-                let three = text[count..].starts_with("\"\"\"");
-                let quotes = if three { 3 } else { 1 };
-                let end = [&"\"\"\""[..quotes], &text[..count]].concat();
-                return Some(to(count + quotes, &end));
+            let quotes = &text[count..];
+            let three = quotes.starts_with("\"\"\"");
+            if !quotes.starts_with('"') {
+                return character();
             }
-            if text.starts_with("\"\"\"") {
-                // Kotlin allows a quote before the end: `"""say "hi""""`.
-                let end = to(3, "\"\"\"");
-                let more = text[end..].bytes().take_while(|c| *c == b'"').count();
-                return Some(end + more);
-            }
-            match text {
-                text if text.starts_with("'\"'") => Some(3),
-                text if text.starts_with('"') => Some(quoted('"', true)),
-                _ => None,
-            }
+            let open = if three { "\"\"\"" } else { "\"" };
+            Some(if count > 0 {
+                to(count + open.len(), &[open, &text[..count]].concat())
+            } else if three && target == Language::Kotlin {
+                // A quote can stand before the end: `"""say "hi""""`.
+                let end = to(3, open);
+                end + text[end..].bytes().take_while(|c| *c == b'"').count()
+            } else {
+                quoted(open.len(), open, !three)
+            })
         }
     }
+}
+
+/// Whether a `/` of TypeScript after this code divides, and opens no regular expression.
+fn divides(before: &str) -> bool {
+    let ahead = before.trim_end();
+    let part = |c: char| c.is_alphanumeric() || c == '_' || c == '$';
+    let value = |text: &str| text.ends_with(|c: char| part(c) || ")]}\"".contains(c));
+    let start = ahead.trim_end_matches(part).len();
+    let words = [
+        "return", "typeof", "case", "in", "of", "delete", "void", "throw", "else", "do",
+    ];
+    if words.contains(&&ahead[start..]) {
+        return false;
+    }
+    // `i++ / 2`, `x! / 2`.
+    let marked = ahead
+        .strip_suffix("++")
+        .or_else(|| ahead.strip_suffix("--"));
+    let marked = marked.or_else(|| ahead.strip_suffix('!'));
+    value(marked.unwrap_or(ahead))
 }
 
 fn comment(target: Language, text: &str) -> usize {
@@ -978,6 +1031,46 @@ export fn main() {
                 Language::Ts,
                 "const r = \"no end\nconst a = 1; ",
                 &["r", "a"],
+            ),
+            (
+                Language::Ts,
+                "const u = `${f(x => { const a = 1; ",
+                &["u", "a"],
+            ),
+            (
+                Language::Ts,
+                "const u = `${{ b: `'${1}` }}'`; const a = 1; ",
+                &["u", "a"],
+            ),
+            (
+                Language::Ts,
+                "const u = `a\\`'b`; const a = 1; ",
+                &["u", "a"],
+            ),
+            (
+                Language::Ts,
+                "const u = \\`don't\\`; const a = 1; ",
+                &["u", "a"],
+            ),
+            (
+                Language::Ts,
+                "const q = i++ / 2; const a = \"5\" / 2; const b = x! / 2 / 1; ",
+                &["q", "a", "b"],
+            ),
+            (
+                Language::Ts,
+                "typeof /\"/; const a = !/'/.test(b); const c = 1; ",
+                &["a", "c"],
+            ),
+            (
+                Language::Rust,
+                "let q = '\\\"'; let p = cr\"C:\\\"; let a = 1; ",
+                &["q", "p", "a"],
+            ),
+            (
+                Language::Swift,
+                "let q = \"\"\"\n\\\"\"\" let x\n\"\"\"; let a = 1; ",
+                &["q", "a"],
             ),
             (Language::Rust, "let p = r\"C:\\\"; o.map(|a| ", &["p", "a"]),
             (
