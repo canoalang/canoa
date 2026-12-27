@@ -1,4 +1,5 @@
-//! The packages of a workspace. They have one lockfile together, and `canoa install` does not write it yet.
+//! `pnpm-workspace.yaml`, and the packages of a workspace. They have one lockfile together, and `canoa install` does
+//! not write it yet.
 
 use crate::json::{object, words};
 
@@ -14,14 +15,7 @@ pub fn covers(package: &str, workspace: &str, path: &str) -> bool {
         own.chain(inner.into_iter().flat_map(|inner| words(inner, "packages")))
             .map(str::to_string),
     );
-    // Only the list is of interest here, and the file can have every form of YAML around it.
-    let lines = workspace
-        .lines()
-        .map(|line| line.split(" #").next().unwrap_or(line).trim());
-    let lines = lines.skip_while(|line| *line != "packages:").skip(1);
-    let lines = lines.filter(|line| !line.is_empty() && !line.starts_with('#'));
-    let items = lines.map_while(|line| line.strip_prefix('-'));
-    patterns.extend(items.map(|item| item.trim().trim_matches(['"', '\'']).to_string()));
+    patterns.extend(setting(workspace, "packages"));
 
     let path: Vec<&str> = path.split('/').collect();
     let mut is_in = false;
@@ -51,8 +45,34 @@ fn matches(pattern: &[&str], path: &[&str]) -> bool {
     }
 }
 
+/// The value of a key of `pnpm-workspace.yaml`, or its list. The file can have every form of YAML around it.
+pub(crate) fn setting(workspace: &str, key: &str) -> Vec<String> {
+    let clean = |text: &str| text.trim().trim_matches(['"', '\'']).to_string();
+    let mut lines = workspace
+        .lines()
+        .map(|line| line.split(" #").next().unwrap_or(line).trim_end());
+    let Some(value) = lines.find_map(|line| line.strip_prefix(key)?.strip_prefix(':')) else {
+        return Vec::new();
+    };
+    let value = value.trim();
+    if let Some(items) = value
+        .strip_prefix('[')
+        .and_then(|value| value.strip_suffix(']'))
+    {
+        let items = items.split(',').map(clean);
+        return items.filter(|item| !item.is_empty()).collect();
+    }
+    if !value.is_empty() {
+        return vec![clean(value)];
+    }
+    let lines = lines.map(str::trim);
+    let lines = lines.filter(|line| !line.is_empty() && !line.starts_with('#'));
+    let items = lines.map_while(|line| line.strip_prefix('-'));
+    items.map(clean).collect()
+}
+
 /// `*` in a name stands for any text.
-fn is_like(pattern: &str, name: &str) -> bool {
+pub(crate) fn is_like(pattern: &str, name: &str) -> bool {
     let Some((start, rest)) = pattern.split_once('*') else {
         return pattern == name;
     };
@@ -99,5 +119,6 @@ mod tests {
         assert!(!covers("", pnpm, "b"));
         assert!(!covers("", "", "a"));
         assert!(!covers("no json", "packages: {", "a"));
+        assert!(covers("", "packages: ['a', \"b/*\"]\n", "b/c"));
     }
 }

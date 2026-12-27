@@ -31,6 +31,9 @@ pub(crate) struct Entry {
     pub value: Json,
 }
 
+/// The limit of `serde_json` for its own values. [`Scanner`] calls itself for each bracket.
+const DEEPEST: usize = 128;
+
 /// Reads JSON with comments (CD-architecture-6). A text that is not JSON is the error CN5001.
 pub(crate) fn parse_jsonc(text: &str) -> Result<Json, Diagnostic> {
     let text = blank_comments(text)?;
@@ -53,6 +56,7 @@ fn blank_comments(text: &str) -> Result<String, Diagnostic> {
     }
     let mut i = 0;
     let mut in_string = false;
+    let mut depth = 0usize;
     while i < bytes.len() {
         let byte = bytes[i];
         if in_string {
@@ -86,6 +90,18 @@ fn blank_comments(text: &str) -> Result<String, Diagnostic> {
                 }
             },
             _ => {
+                match byte {
+                    b'{' | b'[' => depth += 1,
+                    b'}' | b']' => depth = depth.saturating_sub(1),
+                    _ => {}
+                }
+                if depth > DEEPEST {
+                    return Err(Diagnostic::new(
+                        Code(5001),
+                        Span::new(i as u32, i as u32 + 1),
+                        format!("`canoa.json` has more than {DEEPEST} brackets inside each other."),
+                    ));
+                }
                 i += 1;
                 continue;
             }
@@ -1459,6 +1475,24 @@ pub fn json_entry(text: &str, table: Option<&str>, key: &str) -> Option<String> 
     }
 }
 
+/// The first key with this text in the object `table` of a JSON file.
+pub fn json_key(text: &str, table: &str, value: &str) -> Option<String> {
+    let Value::Object(tables) = parse_jsonc(text).ok()?.value else {
+        return None;
+    };
+    let Value::Object(entries) = tables
+        .into_iter()
+        .find(|entry| entry.key == table)?
+        .value
+        .value
+    else {
+        return None;
+    };
+    let has_text =
+        |entry: &Entry| matches!(&entry.value.value, Value::String(text) if text == value);
+    Some(entries.into_iter().find(has_text)?.key)
+}
+
 /// Sets the text of `key` in the object `table` of a JSON file, or removes it with `None`. Every other byte stays,
 /// also a comment. A new key goes to its place by name when the keys are in this order, and else to the end.
 pub fn set_json_entry(
@@ -1487,9 +1521,15 @@ pub fn set_json_entry(
     match (value, at) {
         (None, None) => {}
         (None, Some(at)) => {
-            // An empty table says nothing.
+            // An empty table says nothing, except in a comment.
+            let has_comment = |table: &Entry| {
+                let span = table.value.span.start as usize..table.value.span.end as usize;
+                text[span.clone()] != blank[span]
+            };
             let (entries, at) = match found {
-                Some(found) if entries.len() == 1 => (tables.as_slice(), found),
+                Some(found) if entries.len() == 1 && !has_comment(&tables[found]) => {
+                    (tables.as_slice(), found)
+                }
                 _ => (entries, at),
             };
             remove_entry(&mut out, &blank, entries, at);
@@ -1515,12 +1555,17 @@ pub fn set_json_entry(
             }
         }
         (Some(value), None) => {
+            // An object without a key can have a comment.
+            let inside = |span: Span| span.start as usize + 1..span.end as usize - 1;
+            let comment = |span: Span| text[inside(span)].trim_end();
+            let span = found.map(|at| tables[at].value.span);
             let object = format!(
-                "{{{end}{indent}{indent}{}: {}{end}{indent}}}",
+                "{{{}{end}{indent}{indent}{}: {}{end}{indent}}}",
+                span.map_or("", comment),
                 string(key),
                 string(value)
             );
-            match (found.map(|at| tables[at].value.span), tables.last()) {
+            match (span, tables.last()) {
                 (Some(span), _) => {
                     out.replace_range(span.start as usize..span.end as usize, &object)
                 }
@@ -1531,10 +1576,10 @@ pub fn set_json_entry(
                     );
                 }
                 (None, None) => {
-                    let inside = root.span.start as usize + 1..root.span.end as usize - 1;
+                    let comment = comment(root.span);
                     out.replace_range(
-                        inside,
-                        &format!("{end}{indent}{}: {object}{end}", string(table)),
+                        inside(root.span),
+                        &format!("{comment}{end}{indent}{}: {object}{end}", string(table)),
                     );
                 }
             }
@@ -1581,6 +1626,14 @@ mod entry_tests {
     use super::*;
 
     #[test]
+    fn a_text_with_many_brackets_is_an_error_and_no_overflow() {
+        let nested = |count| format!("{}1{}", "[".repeat(count), "]".repeat(count));
+        assert!(parse_jsonc(&nested(DEEPEST)).is_ok());
+        assert!(parse_jsonc(&nested(DEEPEST + 1)).is_err());
+        assert!(parse_jsonc(&"{\"a\":".repeat(1_000_000)).is_err());
+    }
+
+    #[test]
     fn an_entry_changes_and_every_other_byte_stays() {
         let set = |text: &str, key: &str, value| {
             set_json_entry(text, "dependencies", key, value).unwrap()
@@ -1615,6 +1668,25 @@ mod entry_tests {
             set(r#"{"name":"x","dependencies":{"b":"1"}}"#, "c", Some("2")),
             r#"{"name":"x","dependencies":{"b":"1", "c": "2"}}"#
         );
+        for (text, value, expected) in [
+            (
+                "{\n  \"dependencies\": {\n    // mine\n  }\n}",
+                Some("1"),
+                "{\n  \"dependencies\": {\n    // mine\n    \"a\": \"1\"\n  }\n}",
+            ),
+            (
+                "{\n  \"dependencies\": {\n    // mine\n    \"a\": \"1\"\n  }\n}",
+                None,
+                "{\n  \"dependencies\": {\n    // mine\n  }\n}",
+            ),
+            (
+                "{ // mine\n}",
+                Some("1"),
+                "{ // mine\n  \"dependencies\": {\n    \"a\": \"1\"\n  }\n}",
+            ),
+        ] {
+            assert_eq!(set(text, "a", value), expected);
+        }
         assert!(set_json_entry("[]", "dependencies", "a", None).is_err());
         assert!(set_json_entry("{\"dependencies\": 1}", "dependencies", "a", None).is_err());
         assert_eq!(
@@ -1623,5 +1695,7 @@ mod entry_tests {
         );
         assert_eq!(json_entry(file, None, "name").as_deref(), Some("a"));
         assert_eq!(json_entry(file, None, "dependencies"), None);
+        assert_eq!(json_key(file, "dependencies", "2").as_deref(), Some("d"));
+        assert_eq!(json_key(file, "dependencies", "3"), None);
     }
 }

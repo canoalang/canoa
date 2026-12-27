@@ -202,7 +202,7 @@ def versions(registry):
     registry.packages['base']['dist-tags']['next'] = '3.0.0-beta.1'
     registry.add('old', '1.0.0', dependencies={'base': '^1.0.0'})
     registry.add('new', '1.0.0', dependencies={'base': '^2.0.0'})
-    registry.add('@acme/ui', '0.3.1', peerDependencies={'base': '2'})
+    registry.add('@acme/ui', '0.3.1', peerDependencies={'base': '1 || 2'})
     with case('ranges, tags, aliases, scopes and two versions of a package') as folder:
         project = Project(folder / 'app', registry).write(package_json={'name': 'app'})
         project.run('install', 'base@^1.0.0', 'new', 'old', '@acme/ui', 'beta@npm:base@next')

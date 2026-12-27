@@ -1,7 +1,9 @@
 //! `pnpm-lock.yaml`, version 9. It names a package by its version and by the peer dependencies that it got, such as
 //! `react-dom@19.0.0(react@19.0.0)`, and it says for each dependency which of these packages is the one.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+
+use ring::digest::{SHA256, digest};
 
 use crate::json::{Object, Value, string, texts};
 use crate::lock::{Format, Lock};
@@ -477,7 +479,7 @@ fn entries(tree: &Tree) -> HashMap<&str, Entry> {
         kept.retain(|folder, _| !changed.contains(folder));
     }
     // The peer dependencies that a package gets from above, for itself and for the packages below it.
-    let mut outside: BTreeMap<&str, BTreeMap<&str, Option<&str>>> = BTreeMap::new();
+    let mut outside: Outside = BTreeMap::new();
     for (folder, links) in &links {
         let peers = links.iter().filter(|(edge, _)| edge.is_peer());
         outside.insert(
@@ -510,10 +512,7 @@ fn entries(tree: &Tree) -> HashMap<&str, Entry> {
             outside.entry(folder).or_default().insert(name, found);
         }
     }
-    let mut keys = HashMap::new();
-    for folder in tree.packages.keys() {
-        key_of(folder, tree, &kept, &outside, &mut Vec::new(), &mut keys);
-    }
+    let keys = keys(tree, &kept, &outside);
     let from_below = |folder: &str| {
         let own = |name: &&str| {
             links[folder]
@@ -539,37 +538,66 @@ fn entries(tree: &Tree) -> HashMap<&str, Entry> {
         .collect()
 }
 
-fn key_of<'a>(
-    folder: &'a str,
+/// The peer dependencies that a package gets from above, by name, and the folders where it finds them.
+type Outside<'a> = BTreeMap<&'a str, BTreeMap<&'a str, Option<&'a str>>>;
+
+/// The key of a package: its own name and version, and the keys of the packages that it gets from above. Packages that
+/// get each other from above have only the name and version of the other one.
+fn keys<'a>(
     tree: &Tree,
     kept: &BTreeMap<&'a str, &str>,
-    outside: &BTreeMap<&'a str, BTreeMap<&'a str, Option<&'a str>>>,
-    around: &mut Vec<&'a str>,
-    keys: &mut HashMap<&'a str, String>,
-) -> String {
-    if let Some(key) = keys.get(folder) {
-        return key.clone();
-    }
-    let mut key = tree.packages[folder].id();
-    if let Some(kept) = kept.get(folder) {
-        key = kept.to_string();
-    } else if around.contains(&folder) {
-        // Two packages that are peers of each other.
-        return key;
-    } else {
-        around.push(folder);
-        let peers = outside[folder].values().flatten();
-        let peers: BTreeSet<String> = peers
-            .map(|peer| key_of(peer, tree, kept, outside, around, keys))
-            .collect();
-        around.pop();
-        peers
-            .iter()
-            .for_each(|peer| key.push_str(&format!("({peer})")));
-        if !around.is_empty() {
-            return key;
+    outside: &Outside<'a>,
+) -> HashMap<&'a str, String> {
+    let peers = |folder: &str| outside[folder].values().copied().flatten();
+    let above = |folder: &'a str| {
+        let mut above = HashSet::new();
+        let mut next: Vec<&str> = peers(folder).collect();
+        while let Some(folder) = next.pop() {
+            if above.insert(folder) {
+                next.extend(peers(folder));
+            }
         }
+        above
+    };
+    let above: HashMap<&str, HashSet<&str>> = outside
+        .keys()
+        .map(|folder| (*folder, above(folder)))
+        .collect();
+    // With itself, a package has more above it than each of its peer dependencies has, so the smallest set comes first.
+    // Only the packages of a circle have sets of one size, and they do not wait for each other.
+    let mut folders: Vec<&str> = outside.keys().copied().collect();
+    folders
+        .sort_by_key(|folder| above[folder].len() + usize::from(!above[folder].contains(folder)));
+    let mut keys: HashMap<&str, String> = HashMap::new();
+    for folder in folders {
+        let key = match kept.get(folder) {
+            Some(key) => key.to_string(),
+            None => {
+                let name = |peer: &str| match above[peer].contains(folder) {
+                    true => tree.packages[peer].id(),
+                    false => keys[peer].clone(),
+                };
+                let names: BTreeSet<String> = peers(folder).map(name).collect();
+                tree.packages[folder].id() + &suffix(names)
+            }
+        };
+        keys.insert(folder, key);
     }
-    keys.insert(folder, key.clone());
-    key
+    keys
+}
+
+/// The end of a key. pnpm writes the hash of a long one.
+fn suffix(names: BTreeSet<String>) -> String {
+    let mut names = names.into_iter().collect::<Vec<_>>().join(")(");
+    if names.len() > 1000 {
+        let hash = digest(&SHA256, names.as_bytes());
+        names = hash.as_ref()[..16]
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+    }
+    match names.as_str() {
+        "" => names,
+        _ => format!("({names})"),
+    }
 }

@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::json::{Object, Value};
-use crate::package::{Manifest, Package, Tables, tables};
+use crate::package::{Edge, Kind, Manifest, Package, Tables, of_project, tables};
 use crate::tree::Tree;
 use crate::{bun, npm, pnpm};
 
@@ -43,6 +43,9 @@ pub struct Lock {
     pub(crate) rest: Object,
     /// The setting of the lockfile that changes versions, such as `overrides`.
     pub(crate) rules: Option<&'static str>,
+    /// The file has the line ends of Windows, or a mark at its start.
+    has_crlf: bool,
+    has_mark: bool,
 }
 
 impl Lock {
@@ -57,11 +60,14 @@ impl Lock {
             between: String::new(),
             rest: Object::new(),
             rules: None,
+            has_crlf: false,
+            has_mark: false,
         }
     }
 
     pub fn read(format: Format, text: &str) -> Result<Self, String> {
         // Git can give a file the line ends of Windows.
+        let (has_mark, has_crlf) = (text.starts_with('\u{feff}'), text.contains("\r\n"));
         let text = text.trim_start_matches('\u{feff}').replace("\r\n", "\n");
         if text.lines().any(|line| line.starts_with("<<<<<<< ")) {
             return Err(format!("{} has a merge conflict.", format.file_name()));
@@ -71,13 +77,35 @@ impl Lock {
             Format::Bun => bun::read(&text),
             Format::Pnpm => pnpm::read(&text),
         };
-        lock.map_err(|error| format!("{}: {error}", format.file_name()))
+        let lock = lock.map_err(|error| format!("{}: {error}", format.file_name()))?;
+        Ok(Self {
+            has_crlf,
+            has_mark,
+            ..lock
+        })
+    }
+
+    /// The dependencies of the project, as the lockfile has them.
+    pub(crate) fn edges(&self) -> Vec<Edge> {
+        let kinds = of_project(self.format);
+        let edge = |((table, name), spec): (&(&'static str, String), &String)| Edge {
+            name: name.clone(),
+            spec: spec.clone(),
+            kind: kinds
+                .iter()
+                .find(|(known, _)| known == table)
+                .map_or(Kind::Normal, |(_, kind)| *kind),
+            key: self.keys.get(name).cloned(),
+            bundled: false,
+        };
+        self.tables.iter().map(edge).collect()
     }
 
     /// The dependencies of a project in the form of this lockfile.
     pub(crate) fn tables_of(&self, manifest: &Manifest) -> Tables {
         match self.format {
-            Format::Npm | Format::Bun => tables(&manifest.fields),
+            Format::Npm => tables(&manifest.fields),
+            Format::Bun => bun::tables_of(manifest),
             Format::Pnpm => pnpm::tables_of(manifest, self.adds_peers()),
         }
     }
@@ -89,11 +117,18 @@ impl Lock {
     }
 
     pub(crate) fn text(&self, tree: &Tree, manifest: &Manifest, folder: &str) -> String {
-        match self.format {
+        let mut text = match self.format {
             Format::Npm => npm::write(self, tree, manifest, folder),
             Format::Bun => bun::write(self, tree, manifest),
             Format::Pnpm => pnpm::write(self, tree, manifest),
+        };
+        if self.has_crlf {
+            text = text.replace('\n', "\r\n");
         }
+        if self.has_mark {
+            text.insert(0, '\u{feff}');
+        }
+        text
     }
 
     /// The packages that the lockfile names, to see whether a change happened.

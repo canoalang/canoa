@@ -21,6 +21,9 @@ pub(crate) fn read(text: &str) -> Result<Object, String> {
     }
 }
 
+/// The file of pnpm is six maps deep.
+const DEEPEST: usize = 32;
+
 fn wrong(line: usize) -> String {
     format!(
         "the line {} does not have the form that pnpm writes.",
@@ -39,6 +42,9 @@ impl<'a> Reader<'a> {
     fn block(&mut self, indent: usize) -> Result<Value, String> {
         let mut list = Vec::new();
         let mut map = Object::new();
+        if indent > 2 * DEEPEST {
+            return Err(wrong(self.lines[self.at].0));
+        }
         while let Some((number, line)) = self.lines.get(self.at).copied() {
             let depth = line.len() - line.trim_start_matches(' ').len();
             if depth < indent {
@@ -54,7 +60,7 @@ impl<'a> Reader<'a> {
                 list.push(whole(item).ok_or_else(error)?);
                 continue;
             }
-            let (key, rest) = scalar(line, false).ok_or_else(error)?;
+            let (key, rest) = scalar(line, 0).ok_or_else(error)?;
             let key = match key {
                 Value::String(key) => key,
                 key => key.to_string(),
@@ -116,12 +122,12 @@ impl<'a> Reader<'a> {
 }
 
 fn whole(text: &str) -> Option<Value> {
-    let (value, rest) = scalar(text, false)?;
+    let (value, rest) = scalar(text, 0)?;
     rest.trim().is_empty().then_some(value)
 }
 
-/// Reads one value and gives the text after it.
-fn scalar(text: &str, in_flow: bool) -> Option<(Value, &str)> {
+/// Reads one value and gives the text after it. `depth` counts the brackets around it.
+fn scalar(text: &str, depth: usize) -> Option<(Value, &str)> {
     let first = text.chars().next()?;
     match first {
         '\'' => {
@@ -163,14 +169,14 @@ fn scalar(text: &str, in_flow: bool) -> Option<(Value, &str)> {
             }
             None
         }
-        '{' | '[' => flow(text),
+        '{' | '[' if depth < DEEPEST => flow(text, depth + 1),
         _ => {
             let end = text
                 .char_indices()
                 .find(|(at, c)| match c {
                     ':' => text[at + 1..].chars().next().is_none_or(|next| next == ' '),
                     '#' => text[..*at].ends_with(' '),
-                    ',' | '[' | ']' | '{' | '}' => in_flow,
+                    ',' | '[' | ']' | '{' | '}' => depth > 0,
                     _ => false,
                 })
                 .map_or(text.len(), |(at, _)| at);
@@ -190,7 +196,7 @@ fn scalar(text: &str, in_flow: bool) -> Option<(Value, &str)> {
     }
 }
 
-fn flow(text: &str) -> Option<(Value, &str)> {
+fn flow(text: &str, depth: usize) -> Option<(Value, &str)> {
     let is_map = text.starts_with('{');
     let end = if is_map { '}' } else { ']' };
     let mut map = Object::new();
@@ -200,10 +206,10 @@ fn flow(text: &str) -> Option<(Value, &str)> {
         if let Some(rest) = rest.strip_prefix(end) {
             return Some((if is_map { map.into() } else { list.into() }, rest));
         }
-        let (value, after) = scalar(rest, true)?;
+        let (value, after) = scalar(rest, depth)?;
         rest = after.trim_start();
         if is_map {
-            let (value_of_key, after) = scalar(rest.strip_prefix(": ")?.trim_start(), true)?;
+            let (value_of_key, after) = scalar(rest.strip_prefix(": ")?.trim_start(), depth)?;
             map.insert(value.as_str()?.into(), value_of_key);
             rest = after.trim_start();
         } else {

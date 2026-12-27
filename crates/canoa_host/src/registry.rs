@@ -2,6 +2,7 @@
 //! folder `node_modules`. The one module that imports `ureq`, `rustls`, `ring` and `flate2`.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -21,11 +22,14 @@ use crate::{HostError, io, lock_tool_folder, read_text};
 const REQUESTS: usize = 16;
 /// The largest answer, and the largest archive after it is unpacked.
 const LARGEST: u64 = 1 << 30;
+/// A small archive with this size is fine. A larger one is not more than so many times larger than its packed form.
+const SMALL: u64 = 1 << 26;
+const MOST_PACKED: u64 = 100;
 /// The folder of this program in `node_modules`: a lock, and the packages that are not complete yet.
 const OWN: &str = ".canoa";
 
-/// The settings of the user and of the project. The project wins.
-pub fn npm_settings(project: &Path) -> Result<Rc, HostError> {
+/// The settings of the user and of the project. The project wins. A project of pnpm has more of them.
+pub fn npm_settings(project: &Path, is_pnpm: bool) -> Result<Rc, HostError> {
     let variable = |name: &str| std::env::var(name).ok().filter(|value| !value.is_empty());
     let user = variable("NPM_CONFIG_USERCONFIG").map(PathBuf::from);
     let user = user.or_else(|| Some(std::env::home_dir()?.join(".npmrc")));
@@ -38,10 +42,28 @@ pub fn npm_settings(project: &Path) -> Result<Rc, HostError> {
     {
         texts.push(format!("registry={registry}").into());
     }
-    Ok(Rc::read(
+    let mut settings = Rc::read(
         &texts.iter().map(|text| &**text).collect::<Vec<_>>(),
         variable,
-    ))
+    );
+    if is_pnpm {
+        let workspace = read_text(&project.join("pnpm-workspace.yaml"))?;
+        settings.add_pnpm(&workspace.unwrap_or_default());
+    }
+    Ok(settings)
+}
+
+/// Waits for another run of this program in the same project. The next one waits while the answer lives.
+pub fn lock_modules(project: &Path) -> Result<File, HostError> {
+    let own = project.join("node_modules").join(OWN);
+    // This folder is ours, so a link in its place is a mistake or a trap.
+    if own.is_symlink() {
+        remove(&own)?;
+    }
+    if own.join(".lock").is_symlink() {
+        remove(&own.join(".lock"))?;
+    }
+    lock_tool_folder(&own)
 }
 
 /// A client of the registries that the settings name.
@@ -72,8 +94,8 @@ struct Fetched {
 
 impl Client {
     pub fn new(settings: Rc) -> Result<Self, String> {
-        let newest = settings.min_release_age()?.map(|days| {
-            let age = chrono::TimeDelta::try_seconds((days * 86400.0) as i64);
+        let newest = settings.min_release_age()?.map(|seconds| {
+            let age = chrono::TimeDelta::try_seconds(seconds as i64);
             let newest = age.and_then(|age| chrono::Utc::now().checked_sub_signed(age));
             newest
                 .unwrap_or_default()
@@ -107,7 +129,7 @@ impl Client {
     /// The bytes of an address, or `None` when there is nothing. `registry` is the one that the settings name for the
     /// package: only a registry with `http:` gets a request that everybody can read.
     fn get(&self, address: &str, registry: &str, accept: &str) -> Result<Option<Vec<u8>>, String> {
-        let shown = address.split(['?', '#']).next().unwrap_or(address);
+        let shown = shown(address);
         let mut tries = 0;
         loop {
             let https_only = !registry.starts_with("http://");
@@ -150,16 +172,10 @@ impl Client {
     }
 
     /// Gives `node_modules` the packages of the tree that this computer needs. Every archive is complete and has the
-    /// right hash before the first folder changes.
+    /// right hash before the first folder changes. The caller holds the lock of [`lock_modules`].
     pub fn install(&self, project: &Path, tree: &mut Tree) -> Result<Outcome, String> {
         let wanted = tree.folders_for(&platform())?;
-        let modules = project.join("node_modules");
-        if wanted.is_empty() && !modules.exists() {
-            return Ok(Outcome::default());
-        }
-        let own = modules.join(OWN);
-        let _lock = lock_tool_folder(&own).map_err(text)?;
-        let new = own.join("new");
+        let new = project.join("node_modules").join(OWN).join("new");
         crate::fresh_folder(&new).map_err(text)?;
 
         let mut outcome = Outcome::default();
@@ -168,11 +184,11 @@ impl Client {
         for folder in &wanted {
             let package = &tree.packages[folder];
             let around_is_new = missing.iter().any(|new: &String| is_inside(folder, new));
-            match read_installed(&project.join(folder)) {
+            match read_installed(project, folder) {
                 Some(installed) if installed.is(package) && !around_is_new => {
                     present.insert(folder.clone(), installed);
                 }
-                _ if package.is_bundled() => {}
+                _ if tree.is_in_archive(folder) => {}
                 _ => missing.push(folder.clone()),
             }
         }
@@ -216,8 +232,12 @@ impl Client {
         let address = package.archive(&self.settings);
         let registry = self.settings.registry(package.name());
         let archive = self.get(&address, &registry, "*/*")?;
-        let archive = archive
-            .ok_or_else(|| format!("{what}: the registry does not have the archive {address}."))?;
+        let archive = archive.ok_or_else(|| {
+            format!(
+                "{what}: the registry does not have the archive {}.",
+                shown(&address)
+            )
+        })?;
         let integrity = match package.integrity() {
             Some(integrity) => {
                 check(&archive, integrity).map_err(|error| format!("{what}: {error}"))?;
@@ -229,10 +249,16 @@ impl Client {
             )),
         };
         let mut tar = Vec::new();
+        let most = (archive.len() as u64 * MOST_PACKED).clamp(SMALL, LARGEST);
         flate2::read::MultiGzDecoder::new(&archive[..])
-            .take(LARGEST)
+            .take(most)
             .read_to_end(&mut tar)
             .map_err(|error| format!("{what}: the archive is damaged: {error}."))?;
+        if tar.len() as u64 == most {
+            return Err(format!(
+                "{what}: the archive is too large after it is unpacked."
+            ));
+        }
         let files = archive_files(&tar).map_err(|error| format!("{what}: {error}"))?;
         let mut folders = HashSet::new();
         let mut installed = None;
@@ -252,6 +278,9 @@ impl Client {
         }
         let installed =
             installed.ok_or_else(|| format!("{what}: the archive has no package.json."))?;
+        for (_, path) in &installed.commands {
+            repair_first_line(&place.join(path)).map_err(text)?;
+        }
         Ok(Fetched {
             place,
             installed,
@@ -264,20 +293,25 @@ impl Registry for &Client {
     fn documents(&mut self, names: &[String]) -> Result<Vec<Option<Metadata>>, String> {
         parallel(names, |_, name| {
             let registry = self.settings.registry(name);
-            let newest = self
-                .newest
-                .as_deref()
-                .filter(|_| !self.settings.is_exempt_from_age(name));
-            // Only the long document has the times.
-            let accept = match newest {
-                Some(_) => "application/json",
-                None => "application/vnd.npm.install-v1+json; q=1.0, application/json; q=0.8",
-            };
+            let newest = self.newest.as_deref();
             let address = format!("{registry}{}", name.replace('/', "%2f"));
-            let Some(bytes) = self.get(&address, &registry, accept)? else {
-                return Ok(None);
-            };
-            Metadata::read(name, &registry, &String::from_utf8_lossy(&bytes), newest).map(Some)
+            // Only the long document has the times of all versions.
+            for accept in [
+                "application/vnd.npm.install-v1+json; q=1.0, application/json; q=0.8",
+                "application/json",
+            ] {
+                let Some(bytes) = self.get(&address, &registry, accept)? else {
+                    return Ok(None);
+                };
+                let text = String::from_utf8_lossy(&bytes);
+                let document = Metadata::read(name, &registry, &text, newest, &self.settings)?;
+                if document.is_some() {
+                    return Ok(document);
+                }
+            }
+            Err(format!(
+                "The registry does not say how old the versions of `{name}` are, and the project wants a smallest age."
+            ))
         })
     }
 
@@ -370,19 +404,51 @@ fn check(archive: &[u8], integrity: &str) -> Result<(), String> {
     ))
 }
 
+/// An address for a message, without a password and without the part that can have a token.
+fn shown(address: &str) -> String {
+    let address = address.split(['?', '#']).next().unwrap_or(address);
+    let (scheme, rest) = address.split_once("://").unwrap_or(("", address));
+    let (host, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+    let host = host.rsplit('@').next().unwrap_or(host);
+    format!("{scheme}://{host}{path}")
+}
+
+/// Linux takes the line end of Windows in `#!/usr/bin/env node` for a part of the name.
+fn repair_first_line(path: &Path) -> Result<(), HostError> {
+    let Ok(bytes) = std::fs::read(path) else {
+        return Ok(());
+    };
+    let end = bytes.iter().position(|byte| *byte == b'\n').unwrap_or(0);
+    if !bytes.starts_with(b"#!") || end == 0 || bytes[end - 1] != b'\r' {
+        return Ok(());
+    }
+    let repaired = [&bytes[..end - 1], &bytes[end..]].concat();
+    std::fs::write(path, repaired).map_err(|error| io(path, error))
+}
+
 fn is_inside(folder: &str, around: &str) -> bool {
     folder
         .strip_prefix(around)
         .is_some_and(|rest| rest.starts_with('/'))
 }
 
-/// The package in a real folder. A link is the work of another tool, and nothing is read behind it.
-fn read_installed(folder: &Path) -> Option<Installed> {
-    if !std::fs::symlink_metadata(folder).ok()?.is_dir() {
-        return None;
+/// The package in a folder of the project. A link on the way is the work of another tool, and nothing is read behind it.
+fn read_installed(project: &Path, folder: &str) -> Option<Installed> {
+    let mut path = project.to_path_buf();
+    for part in folder.split('/') {
+        path.push(part);
+        if !is_real(project, &path) {
+            return None;
+        }
     }
-    let text = std::fs::read(folder.join("package.json")).ok()?;
+    let text = std::fs::read(path.join("package.json")).ok()?;
     Some(Installed::read(&String::from_utf8_lossy(&text)))
+}
+
+/// Whether a path is a folder and no link. The user can put `node_modules` itself on another disk.
+fn is_real(project: &Path, path: &Path) -> bool {
+    path == project.join("node_modules")
+        || std::fs::symlink_metadata(path).is_ok_and(|place| place.is_dir())
 }
 
 /// Removes a file, a link, or a folder with everything in it. Nothing behind a link changes.
@@ -407,10 +473,7 @@ fn clear_way(project: &Path, folder: &str) -> Result<(), HostError> {
     let (around, _) = folder.rsplit_once('/').unwrap_or_default();
     for part in around.split('/') {
         path.push(part);
-        // The user can put `node_modules` itself on another disk.
-        if path != project.join("node_modules")
-            && std::fs::symlink_metadata(&path).is_ok_and(|place| !place.is_dir())
-        {
+        if !is_real(project, &path) {
             remove(&path)?;
         }
     }
@@ -431,8 +494,12 @@ fn remove_others(
     } else {
         format!("{around}/node_modules")
     };
+    let place = project.join(&modules);
+    if !is_real(project, &place) {
+        return remove(&place);
+    }
     let mut names = Vec::new();
-    for (path, is_folder) in crate::folder_entries(&project.join(&modules))?.unwrap_or_default() {
+    for (path, is_folder) in crate::folder_entries(&place)?.unwrap_or_default() {
         let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
             continue;
         };
@@ -456,27 +523,52 @@ fn remove_others(
             names.push(name.to_string());
         }
     }
-    let bundles = read_installed(&project.join(around)).unwrap_or_default();
+    let bundled = match around {
+        "" => HashSet::new(),
+        around => bundled(project, around),
+    };
+    let mut is_empty = true;
     for name in names {
         let folder = format!("{modules}/{name}");
         let path = project.join(&folder);
         if wanted.contains(&folder) {
+            is_empty = false;
             // A link goes away when its package comes.
-            if std::fs::symlink_metadata(&path).is_ok_and(|place| place.is_dir()) {
+            if is_real(project, &path) {
                 remove_others(project, &folder, wanted, removed)?;
             }
-        } else if (path.is_dir() || path.is_symlink())
-            && !(!around.is_empty() && bundles.bundles(&name))
-        {
+        } else if bundled.contains(&name) {
+            is_empty = false;
+        } else if path.is_dir() || path.is_symlink() {
             remove(&path)?;
             *removed += 1;
             if let Some((scope, _)) = name.split_once('/') {
                 // Fails while the scope has other packages.
-                let _ = std::fs::remove_dir(project.join(&modules).join(scope));
+                let _ = std::fs::remove_dir(place.join(scope));
             }
         }
     }
+    if is_empty && !around.is_empty() {
+        remove(&place.join(".bin"))?;
+        let _ = std::fs::remove_dir(&place);
+    }
     Ok(())
+}
+
+/// The packages in `node_modules` of a package that came in its archive: the ones that it names, and the ones that
+/// these use.
+fn bundled(project: &Path, around: &str) -> HashSet<String> {
+    let mut found = HashSet::new();
+    let mut names = read_installed(project, around).unwrap_or_default().bundled;
+    while let Some(name) = names.pop() {
+        let inside = read_installed(project, &format!("{around}/node_modules/{name}"));
+        if let Some(inside) = inside
+            && found.insert(name)
+        {
+            names.extend(inside.uses);
+        }
+    }
+    found
 }
 
 /// Writes `.bin` of every `node_modules` again: the commands of the packages in it. A dependency of the project wins
@@ -487,6 +579,7 @@ fn write_commands(
     is_direct: impl Fn(&str) -> bool,
 ) -> Result<(), HostError> {
     let mut folders: BTreeMap<&str, BTreeMap<&str, (bool, String)>> = BTreeMap::new();
+    folders.insert("", BTreeMap::new());
     for (folder, installed) in present {
         let around = parent_folder(folder);
         let name = folder_name(folder);
@@ -508,6 +601,9 @@ fn write_commands(
     for (around, commands) in folders {
         let modules = project.join(around).join("node_modules");
         let bin = modules.join(".bin");
+        if !is_real(project, &bin) {
+            remove(&bin)?;
+        }
         let links: BTreeMap<&str, &str> = commands
             .iter()
             .map(|(name, (_, target))| (*name, target.as_str()))

@@ -1,4 +1,4 @@
-//! The versions and the ranges of npm (`node-semver`, without its loose mode).
+//! The versions and the ranges of npm (`node-semver`), with the loose words that old packages have.
 
 use std::cmp::Ordering;
 
@@ -98,7 +98,11 @@ impl Partial {
         }
         let (numbers, pre) = match text.split_once('-') {
             Some((numbers, pre)) => (numbers, Some(pre)),
-            None => (text, None),
+            // `1.0.0beta` is `1.0.0-beta`.
+            None => match text.find(|c: char| c.is_ascii_alphabetic() && !matches!(c, 'x' | 'X')) {
+                Some(at) => (&text[..at], Some(&text[at..])),
+                None => (text, None),
+            },
         };
         let mut parts = Vec::new();
         if !numbers.is_empty() {
@@ -225,6 +229,18 @@ fn set(text: &str) -> Option<Vec<(Op, Version)>> {
             .find(|c: char| !matches!(c, '<' | '>' | '=' | '~' | '^'))
             .unwrap_or(word.len());
         let (op, mut version) = word.split_at(split);
+        // `~=1.0` is `~1.0`, and `<==2` is `<=2`.
+        let op = match op.trim_end_matches('=') {
+            "" if !op.is_empty() => "=",
+            short @ ("<" | ">") if short != op => {
+                if short == "<" {
+                    "<="
+                } else {
+                    ">="
+                }
+            }
+            short => short,
+        };
         // `>= 1.2` has a space after the operator.
         if version.is_empty() {
             version = words.next()?;

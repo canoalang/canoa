@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use crate::json::{Object, Value, object, string, words};
+use crate::lock::Format;
 use crate::semver::{Range, Version};
 use crate::{is_package_name, rc};
 
@@ -42,24 +43,13 @@ impl Edge {
         matches!(self.kind, Kind::Optional | Kind::OptionalPeer)
     }
 
-    /// Whether the version of a package fits the text of the dependency.
-    pub fn fits(&self, found: &Package) -> bool {
+    /// Whether a package fits the text of the dependency. For npm and bun, a package that the project has under this
+    /// name counts by its version, also when its real name is another one; `by_name` is the rule of pnpm.
+    pub fn fits(&self, found: &Package, by_name: bool) -> bool {
         Spec::parse(&self.name, &self.spec).is_ok_and(|spec| {
-            spec.package == found.name
-                && match &spec.wanted {
-                    Wanted::Any => true,
-                    Wanted::Range(range) => range.contains(&found.version),
-                    // A tag moves. The version of the lockfile stays until somebody asks for the package again.
-                    Wanted::Tag => true,
-                }
+            let is_plain = !by_name && !self.spec.trim_start().starts_with("npm:");
+            (is_plain || spec.package == found.name) && spec.allows(&found.version)
         })
-    }
-
-    pub fn accepts(&self, found: &Package) -> bool {
-        match &self.key {
-            Some(key) => found.key.as_ref() == Some(key),
-            None => self.fits(found),
-        }
     }
 }
 
@@ -78,6 +68,14 @@ pub(crate) struct Spec {
 }
 
 impl Spec {
+    fn allows(&self, version: &Version) -> bool {
+        match &self.wanted {
+            Wanted::Range(range) => range.contains(version),
+            // A tag moves. The version of the lockfile stays until somebody asks for the package again.
+            Wanted::Any | Wanted::Tag => true,
+        }
+    }
+
     pub fn parse(name: &str, text: &str) -> Result<Self, String> {
         let text = text.trim();
         let (package, text) = match text.strip_prefix("npm:") {
@@ -152,7 +150,8 @@ impl Package {
             )
         })?;
         Ok(Self {
-            edges: edges(&fields).map_err(|error| format!("The package `{name}`: {error}"))?,
+            edges: edges(&fields, &OF_PACKAGE)
+                .map_err(|error| format!("The package `{name}`: {error}"))?,
             name: name.into(),
             version: parsed,
             version_text: version.into(),
@@ -310,49 +309,41 @@ fn is_optional_peer(fields: &Object, name: &str) -> bool {
     meta.and_then(|meta| meta.get("optional")) == Some(&Value::Bool(true))
 }
 
-/// The dependencies in the tables of a package. A name in two tables counts one time: the last table wins.
-fn edges(fields: &Object) -> Result<Vec<Edge>, String> {
+/// The tables of a package, from the weakest one to the strongest one.
+const OF_PACKAGE: [(&str, Kind); 3] = [
+    ("peerDependencies", Kind::Peer),
+    ("dependencies", Kind::Normal),
+    ("optionalDependencies", Kind::Optional),
+];
+
+/// The dependencies in some tables. A name in two tables counts one time: the last table wins.
+fn edges(fields: &Object, tables: &[(&str, Kind)]) -> Result<Vec<Edge>, String> {
     let mut edges = BTreeMap::new();
-    let mut add = |name: &str, spec: &str, kind| {
-        if !is_package_name(name) {
-            return Err(format!("`{}` is no package name.", name.escape_debug()));
-        }
-        let bundled = match fields.get("bundleDependencies") {
-            Some(Value::Array(names)) => names.iter().any(|item| item == name),
-            all => all == Some(&Value::Bool(true)),
-        };
-        edges.insert(
-            name.to_string(),
-            Edge {
+    for (table, kind) in tables {
+        let entries = fields.get(*table).and_then(Value::as_object);
+        for (name, spec) in entries.into_iter().flatten() {
+            if !is_package_name(name) {
+                return Err(format!("`{}` is no package name.", name.escape_debug()));
+            }
+            let spec = spec
+                .as_str()
+                .ok_or_else(|| format!("the version of `{name}` is no text."))?;
+            let kind = match kind {
+                Kind::Peer if is_optional_peer(fields, name) => Kind::OptionalPeer,
+                kind => *kind,
+            };
+            let bundled = match fields.get("bundleDependencies") {
+                Some(Value::Array(names)) => names.iter().any(|item| item == name),
+                all => all == Some(&Value::Bool(true)),
+            };
+            let edge = Edge {
                 name: name.into(),
                 spec: spec.into(),
                 kind,
                 key: None,
                 bundled,
-            },
-        );
-        Ok(())
-    };
-    for (table, kind) in [
-        ("peerDependencies", Kind::Peer),
-        ("dependencies", Kind::Normal),
-        ("optionalDependencies", Kind::Optional),
-    ] {
-        for (name, spec) in fields
-            .get(table)
-            .and_then(Value::as_object)
-            .into_iter()
-            .flatten()
-        {
-            let spec = spec
-                .as_str()
-                .ok_or_else(|| format!("the version of `{name}` is no text."))?;
-            let kind = if kind == Kind::Peer && is_optional_peer(fields, name) {
-                Kind::OptionalPeer
-            } else {
-                kind
             };
-            add(name, spec, kind)?;
+            edges.insert(name, edge);
         }
     }
     Ok(edges.into_values().collect())
@@ -376,16 +367,41 @@ pub(crate) fn tables(project: &Object) -> Tables {
     TABLES.into_iter().flat_map(table).collect()
 }
 
+/// The tables of a project, from the weakest one to the strongest one. Each tool has its own order for a name that
+/// stands in two tables.
+pub(crate) fn of_project(format: Format) -> [(&'static str, Kind); 4] {
+    let peer = ("peerDependencies", Kind::Peer);
+    let normal = ("dependencies", Kind::Normal);
+    let dev = ("devDependencies", Kind::Dev);
+    let optional = ("optionalDependencies", Kind::Optional);
+    match format {
+        Format::Npm => [peer, normal, optional, dev],
+        Format::Bun => [peer, normal, dev, optional],
+        Format::Pnpm => [peer, dev, normal, optional],
+    }
+}
+
+/// An optional dependency can stand among the normal ones too. The registry writes it like that, and no lockfile does.
+fn remove_double(fields: &mut Object) {
+    if let Some(Value::Object(optional)) = fields.get("optionalDependencies").cloned()
+        && let Some(Value::Object(normal)) = fields.get_mut("dependencies")
+    {
+        normal.retain(|name, _| !optional.contains_key(name));
+        if normal.is_empty() {
+            fields.remove("dependencies");
+        }
+    }
+}
+
 /// The `package.json` of the project.
 #[derive(Clone, Debug)]
 pub struct Manifest {
     pub(crate) fields: Object,
-    pub(crate) edges: Vec<Edge>,
 }
 
 impl Manifest {
     pub fn read(text: &str) -> Result<Self, String> {
-        let fields = object(text).map_err(|error| format!("package.json: {error}."))?;
+        let mut fields = object(text).map_err(|error| format!("package.json: {error}."))?;
         if fields
             .get("workspaces")
             .is_some_and(|value| !value.is_null())
@@ -395,29 +411,19 @@ impl Manifest {
                     .into(),
             );
         }
-        let mut edges = edges(&fields).map_err(|error| format!("package.json: {error}"))?;
-        for (name, spec) in crate::json::texts(&fields, "devDependencies") {
-            if !is_package_name(name) {
-                return Err(format!(
-                    "package.json: `{}` is no package name.",
-                    name.escape_debug()
-                ));
-            }
-            // A package can be there for development and be a peer for the users of the project.
-            edges.retain(|edge| edge.name != name || !edge.is_peer());
-            if !edges.iter().any(|edge| edge.name == name) {
-                edges.push(Edge {
-                    name: name.into(),
-                    spec: spec.into(),
-                    kind: Kind::Dev,
-                    key: None,
-                    bundled: false,
-                });
-            }
+        for format in Format::ALL {
+            edges(&fields, &of_project(format))
+                .map_err(|error| format!("package.json: {error}"))?;
         }
+        remove_double(&mut fields);
+        Ok(Self { fields })
+    }
+
+    /// The dependencies as the tool of the lockfile counts them.
+    pub(crate) fn edges(&self, format: Format) -> Vec<Edge> {
+        let mut edges = edges(&self.fields, &of_project(format)).unwrap_or_default();
         edges.iter_mut().for_each(|edge| edge.bundled = false);
-        edges.sort_by(|a, b| a.name.cmp(&b.name));
-        Ok(Self { fields, edges })
+        edges
     }
 
     /// The table that has a package.
@@ -450,7 +456,9 @@ pub struct Installed {
     pub commands: Vec<(String, String)>,
     pub has_install_script: bool,
     /// The packages that the archive has inside.
-    bundled: Vec<String>,
+    pub bundled: Vec<String>,
+    /// The names of the packages that it uses.
+    pub uses: Vec<String>,
     license: Option<String>,
 }
 
@@ -468,19 +476,21 @@ impl Installed {
                 .flat_map(|key| words(&fields, key))
                 .map(str::to_string)
                 .collect(),
+            uses: OF_PACKAGE
+                .iter()
+                .flat_map(|(table, _)| crate::json::texts(&fields, table))
+                .map(|(name, _)| name.into())
+                .collect(),
             license: fields.get("license").and_then(license),
             version: string(&fields, "version").map(str::to_string),
             name: name.map(str::to_string),
         }
     }
 
+    /// The registry can write a version in another way than the archive: without a `v`, or without the build.
     pub fn is(&self, package: &Package) -> bool {
-        self.name.as_ref() == Some(&package.name)
-            && self.version.as_ref() == Some(&package.version_text)
-    }
-
-    pub fn bundles(&self, name: &str) -> bool {
-        self.bundled.iter().any(|bundled| bundled == name)
+        let version = self.version.as_deref().and_then(Version::parse);
+        self.name.as_ref() == Some(&package.name) && version.as_ref() == Some(&package.version)
     }
 }
 
@@ -549,53 +559,73 @@ pub struct Metadata {
     registry: String,
     tags: BTreeMap<String, Version>,
     versions: Vec<(Version, String, Object)>,
+    /// The versions that are too young for the project.
+    young: usize,
 }
 
 impl Metadata {
     /// `newest` is a time in the form of the registry (`2026-01-31T00:00:00.000Z`): a later version does not exist for
-    /// this project, and neither does a version with no time.
+    /// this project, and neither does a version with no time. Gives `None` when the short document cannot say it.
     pub fn read(
         name: &str,
         registry: &str,
         text: &str,
         newest: Option<&str>,
-    ) -> Result<Self, String> {
+        settings: &rc::Rc,
+    ) -> Result<Option<Self>, String> {
         let mut document = object(text)
             .map_err(|error| format!("The registry gave no document for `{name}`: {error}."))?;
         let times = document.remove("time");
+        let newest = newest.filter(|newest| {
+            // Nothing in the document is younger than its last change.
+            string(&document, "modified").is_none_or(|modified| modified > *newest)
+        });
+        if newest.is_some() && times.is_none() {
+            return Ok(None);
+        }
         let is_old = |version: &str| {
             newest.is_none_or(|newest| {
                 let time = times
                     .as_ref()
                     .and_then(|times| times.get(version)?.as_str());
                 time.is_some_and(|time| time <= newest)
+                    || settings.is_exempt_from_age(name, version)
             })
         };
+        let mut young = 0;
         let tags = crate::json::texts(&document, "dist-tags")
             .filter_map(|(tag, version)| Some((tag.to_string(), Version::parse(version)?)))
             .collect();
         let mut versions = Vec::new();
         if let Some(Value::Object(all)) = document.remove("versions") {
             for (text, fields) in all {
-                if let (Some(version), Value::Object(fields), true) =
-                    (Version::parse(&text), fields, is_old(&text))
-                {
-                    versions.push((version, text, fields));
+                if let (Some(version), Value::Object(fields)) = (Version::parse(&text), fields) {
+                    if is_old(&text) {
+                        versions.push((version, text, fields));
+                    } else {
+                        young += 1;
+                    }
                 }
             }
         }
         versions.sort_by(|a, b| a.0.cmp(&b.0));
-        Ok(Self {
+        Ok(Some(Self {
             name: name.into(),
             registry: registry.into(),
             tags,
             versions,
-        })
+            young,
+        }))
     }
 
     /// The version that npm takes: the tag `latest` when it fits, else the highest version that fits and is not
-    /// deprecated, else the highest that fits.
-    pub(crate) fn pick(&self, spec: &Spec) -> Result<Package, String> {
+    /// deprecated, else the highest that fits. The version also fits the ranges of `others`.
+    pub(crate) fn pick(&self, spec: &Spec, others: &[Edge]) -> Result<Package, String> {
+        let others: Vec<Spec> = others
+            .iter()
+            .filter_map(|edge| Spec::parse(&edge.name, &edge.spec).ok())
+            .collect();
+        let fits_all = |version: &Version| others.iter().all(|other| other.allows(version));
         let is_deprecated = |fields: &Object| fields.contains_key("deprecated");
         let find = |version: &Version| self.versions.iter().find(|(found, ..)| found == version);
         let highest = |fits: &dyn Fn(&Version) -> bool| {
@@ -603,13 +633,13 @@ impl Metadata {
                 self.versions
                     .iter()
                     .rev()
-                    .filter(|(version, ..)| fits(version))
+                    .filter(|(version, ..)| fits(version) && fits_all(version))
             };
             fitting()
                 .find(|(.., fields)| !is_deprecated(fields))
                 .or_else(|| fitting().next())
         };
-        let latest = self.tags.get("latest");
+        let latest = self.tags.get("latest").filter(|version| fits_all(version));
         let of_tag = |version: &Version| {
             // The version of the tag can be too young.
             find(version).or_else(|| highest(&|other| other < version && !other.is_prerelease()))
@@ -625,10 +655,24 @@ impl Metadata {
         };
         let Some((_, version, fields)) = found else {
             if self.versions.is_empty() {
-                return Err(format!("The registry has no version of `{}`.", self.name));
+                let old = if self.young > 0 {
+                    " that is old enough for the settings of the project"
+                } else {
+                    ""
+                };
+                return Err(format!(
+                    "The registry has no version of `{}`{old}.",
+                    self.name
+                ));
             }
+            let young = match self.young {
+                0 => "",
+                _ => {
+                    " Some versions are too young for the project: its settings want a smallest age."
+                }
+            };
             return Err(format!(
-                "The registry has no version of `{}` that fits `{}`.",
+                "The registry has no version of `{}` that fits `{}`.{young}",
                 self.name, spec.text
             ));
         };
@@ -658,15 +702,7 @@ impl Metadata {
         if has_install_script(document) {
             fields.insert("hasInstallScript".into(), true.into());
         }
-        // The registry repeats an optional dependency among the normal ones.
-        if let Some(Value::Object(optional)) = fields.get("optionalDependencies").cloned()
-            && let Some(Value::Object(normal)) = fields.get_mut("dependencies")
-        {
-            normal.retain(|name, _| !optional.contains_key(name));
-            if normal.is_empty() {
-                fields.remove("dependencies");
-            }
-        }
+        remove_double(&mut fields);
         let archive = document.get("dist").and_then(Value::as_object);
         let Some((archive, address)) =
             archive.and_then(|archive| Some((archive, string(archive, "tarball")?)))

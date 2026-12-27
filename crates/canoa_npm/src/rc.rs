@@ -2,14 +2,22 @@
 
 use std::collections::BTreeMap;
 
+use crate::package::split_version;
+use crate::workspace::{is_like, setting};
+
 pub const PUBLIC_REGISTRY: &str = "https://registry.npmjs.org/";
 
 #[derive(Debug, Default)]
 pub struct Rc {
     values: BTreeMap<String, String>,
-    /// The packages of `min-release-age-exclude[]`.
+    /// The packages that can be younger: `name`, `@scope/*`, or `name@1.0.0 || 1.0.1`.
     young: Vec<String>,
+    /// The smallest age of a version in a project of pnpm, in minutes.
+    minutes: Option<String>,
 }
+
+/// pnpm 11 refuses a lockfile with a younger version when the project does not say another age.
+const MINUTES_OF_PNPM: &str = "1440";
 
 impl Rc {
     /// `texts` go from the weakest file to the strongest one. `variable` gives an environment variable.
@@ -41,6 +49,20 @@ impl Rc {
         rc
     }
 
+    /// Adds what `pnpm-workspace.yaml` says about the age of a version. The settings of npm do not count then.
+    pub fn add_pnpm(&mut self, workspace: &str) {
+        let minutes = setting(workspace, "minimumReleaseAge").pop();
+        self.minutes = Some(minutes.unwrap_or(MINUTES_OF_PNPM.into()));
+        self.young = setting(workspace, "minimumReleaseAgeExclude");
+    }
+
+    /// `legacy-peer-deps`: peer dependencies are the work of the user.
+    pub fn has_legacy_peers(&self) -> bool {
+        self.values
+            .get("legacy-peer-deps")
+            .is_some_and(|value| value == "true")
+    }
+
     /// The address of the registry of a package, with `/` at its end.
     pub fn registry(&self, package: &str) -> String {
         let scoped = package
@@ -53,10 +75,29 @@ impl Rc {
     }
 
     /// The value of the header `Authorization` for an address. The settings of a registry hold for the addresses
-    /// under its own path, so no other host gets them.
+    /// under its own path, so no other host and no other path gets them. An address that everybody can read on its way
+    /// gets them only when a registry of the settings is such an address.
     pub fn authorization(&self, address: &str) -> Option<String> {
-        let (_, rest) = address.split_once("://")?;
+        let (scheme, rest) = address.split_once("://")?;
         let mut path = rest.split(['?', '#']).next()?;
+        // `..` leads out of the path, also in the spelling `%2e%2e`.
+        let plain = path
+            .to_ascii_lowercase()
+            .replace("%2e", ".")
+            .replace("%2f", "/");
+        if plain
+            .split(['/', '\\'])
+            .any(|part| matches!(part, "." | ".."))
+            || plain.contains("%5c")
+        {
+            return None;
+        }
+        let mut registries = (self.values.iter())
+            .filter(|(key, _)| *key == "registry" || key.ends_with(":registry"))
+            .map(|(_, value)| format!("{}/", value.trim_end_matches('/')));
+        if scheme != "https" && !registries.any(|registry| address.starts_with(&registry)) {
+            return None;
+        }
         while let Some((folder, _)) = path.rsplit_once('/') {
             let setting = |name: &str| {
                 let value = self.values.get(&format!("//{folder}/:{name}"));
@@ -77,35 +118,40 @@ impl Rc {
         None
     }
 
-    /// The smallest age of a version, in days.
+    /// The smallest age of a version, in seconds.
     pub fn min_release_age(&self) -> Result<Option<f64>, String> {
-        if self.values.contains_key("before") {
-            return Err(
-                ".npmrc: `canoa install` does not know `before`. Use `min-release-age`.".into(),
-            );
-        }
-        let Some(text) = self
-            .values
-            .get("min-release-age")
-            .filter(|text| *text != "null")
-        else {
+        let (name, text, seconds) = match &self.minutes {
+            Some(minutes) => (
+                "pnpm-workspace.yaml: `minimumReleaseAge`",
+                Some(minutes),
+                60.0,
+            ),
+            None if self.values.contains_key("before") => {
+                return Err(
+                    ".npmrc: `canoa install` does not know `before`. Use `min-release-age`.".into(),
+                );
+            }
+            None => (
+                ".npmrc: `min-release-age`",
+                self.values.get("min-release-age"),
+                86400.0,
+            ),
+        };
+        let Some(text) = text.filter(|text| *text != "null") else {
             return Ok(None);
         };
         match text.parse::<f64>() {
-            Ok(days) if days.is_finite() && days >= 0.0 => Ok((days > 0.0).then_some(days)),
-            _ => Err(format!(
-                ".npmrc: `min-release-age` is no number of days: `{text}`."
-            )),
+            Ok(age) if age.is_finite() && age >= 0.0 => Ok((age > 0.0).then_some(age * seconds)),
+            _ => Err(format!("{name} is no number: `{text}`.")),
         }
     }
 
-    pub fn is_exempt_from_age(&self, package: &str) -> bool {
-        self.young
-            .iter()
-            .any(|pattern| match pattern.strip_suffix('*') {
-                Some(start) => package.starts_with(start),
-                None => pattern == package,
-            })
+    pub fn is_exempt_from_age(&self, package: &str, version: &str) -> bool {
+        self.young.iter().any(|pattern| {
+            let (name, versions) = split_version(pattern);
+            is_like(name, package)
+                && (versions.is_empty() || versions.split("||").any(|one| one.trim() == version))
+        })
     }
 }
 
@@ -192,7 +238,7 @@ mod tests {
     #[test]
     fn a_token_goes_only_to_the_addresses_under_its_path() {
         let rc = rc(
-            "//a.example/npm/:_authToken=${TOKEN}\n//b.example:8080/:username=ada\n//b.example:8080/:_password=cGFzcw==\n",
+            "@b:registry=http://b.example:8080\n//a.example/npm/:_authToken=${TOKEN}\n//b.example:8080/:username=ada\n//b.example:8080/:_password=cGFzcw==\n",
         );
         let found = |address| rc.authorization(address);
         assert_eq!(
@@ -213,6 +259,11 @@ mod tests {
             "https://evil.example/a.example/npm/x",
             "https://evil.example/?//a.example/npm/x",
             "https://b.example/x",
+            "http://a.example/npm/x",
+            "https://a.example/npm/../other/x",
+            "https://a.example/npm/%2E%2e/other/x",
+            "https://a.example/npm/..%2fother/x",
+            "https://a.example/npm/..%5Cother/x",
         ] {
             assert_eq!(found(other), None, "{other}");
         }
@@ -232,14 +283,23 @@ mod tests {
     }
 
     #[test]
-    fn the_age_is_a_number_of_days() {
-        assert_eq!(rc("min-release-age=3").min_release_age(), Ok(Some(3.0)));
+    fn the_age_has_the_unit_of_its_tool() {
+        assert_eq!(
+            rc("min-release-age=3").min_release_age(),
+            Ok(Some(259200.0))
+        );
         assert_eq!(rc("min-release-age=0").min_release_age(), Ok(None));
         assert!(rc("min-release-age=soon").min_release_age().is_err());
         assert!(rc("before=2026-01-01").min_release_age().is_err());
-        let rc = rc("min-release-age-exclude[]=canoa\nmin-release-age-exclude[]=@canoa/*\n");
-        assert!(rc.is_exempt_from_age("canoa") && rc.is_exempt_from_age("@canoa/cli-linux-x64"));
-        assert!(!rc.is_exempt_from_age("canoa-x"));
+        let mut rc = rc("min-release-age-exclude[]=canoa\nmin-release-age-exclude[]=@canoa/*\n");
+        assert!(rc.is_exempt_from_age("canoa", "1.0.0"));
+        assert!(rc.is_exempt_from_age("@canoa/cli-linux-x64", "1.0.0"));
+        assert!(!rc.is_exempt_from_age("canoa-x", "1.0.0"));
+        rc.add_pnpm("");
+        assert_eq!(rc.min_release_age(), Ok(Some(86400.0)));
+        rc.add_pnpm("minimumReleaseAge: 0\nminimumReleaseAgeExclude:\n  - 'a@1.0.0 || 1.1.0'\n");
+        assert_eq!(rc.min_release_age(), Ok(None));
+        assert!(rc.is_exempt_from_age("a", "1.1.0") && !rc.is_exempt_from_age("a", "1.2.0"));
     }
 
     #[test]

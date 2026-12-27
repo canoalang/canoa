@@ -537,7 +537,8 @@ fn tool_path(path: &str) -> bool {
     path == ".canoa" || path.starts_with(".canoa/")
 }
 
-pub(crate) fn is_package_name(name: &str) -> bool {
+/// Whether a package can have this name, also as a key of `dependencies`.
+pub fn is_package_name(name: &str) -> bool {
     let normalized = name.replace('-', "_");
     let bytes = normalized.as_bytes();
     !name.is_empty()

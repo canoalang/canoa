@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use crate::json::{Object, Value, relaxed, string, texts, words};
 use crate::lock::{Format, Lock};
-use crate::package::{Edge, Kind, Manifest, Package, TABLES, split_version, tables};
+use crate::package::{Edge, Kind, Manifest, Package, TABLES, Tables, split_version, tables};
 use crate::rc::PUBLIC_REGISTRY;
 use crate::tree::Tree;
 
@@ -131,14 +131,26 @@ fn package(entry: &Value) -> Result<Package, String> {
     Ok(package)
 }
 
+/// Of a package for the development that is optional too, bun writes only the optional one.
+pub(crate) fn tables_of(manifest: &Manifest) -> Tables {
+    let all = tables(&manifest.fields);
+    let is_optional = |name: &String| all.contains_key(&("optionalDependencies", name.clone()));
+    let mut own = all.clone();
+    own.retain(|(table, name), _| *table != "devDependencies" || !is_optional(name));
+    own
+}
+
 pub(crate) fn write(lock: &Lock, tree: &Tree, manifest: &Manifest) -> String {
     let mut out = lock.before.clone();
     out.push_str(PROJECT);
     if let Some(name) = string(&manifest.fields, "name") {
         out.push_str(&format!("\n      \"name\": {},", text(name)));
     }
+    let own = tables_of(manifest);
     for table in TABLES {
-        let mut entries = texts(&manifest.fields, table).peekable();
+        let mut entries = texts(&manifest.fields, table)
+            .filter(|(name, _)| own.contains_key(&(table, name.to_string())))
+            .peekable();
         if entries.peek().is_some() {
             out.push_str(&format!("\n      \"{table}\": {{"));
             entries.for_each(|(name, spec)| {
@@ -147,7 +159,8 @@ pub(crate) fn write(lock: &Lock, tree: &Tree, manifest: &Manifest) -> String {
             out.push_str("\n      },");
         }
     }
-    let optional = optional_peers(&manifest.edges);
+    let edges = manifest.edges(Format::Bun);
+    let optional = optional_peers(&edges);
     if !optional.is_empty() {
         out.push_str("\n      \"optionalPeers\": [");
         optional

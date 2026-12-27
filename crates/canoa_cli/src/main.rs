@@ -114,6 +114,20 @@ impl From<String> for Failure {
     }
 }
 
+/// A text of a package or of a registry cannot give orders to the terminal, or turn the direction of a line.
+fn printable(text: &str) -> String {
+    let mut out = String::new();
+    for c in text.chars() {
+        match c {
+            '\n' | '\t' => out.push(c),
+            '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' => out.extend(c.escape_unicode()),
+            c if c.is_control() => out.extend(c.escape_unicode()),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
 fn transport_help(arguments: &[OsString]) -> bool {
     let mut stdio = false;
     for argument in arguments {
@@ -411,6 +425,7 @@ fn render_report(args: &Args, command: &str, mut report: Report) -> Out {
         }
     }
     for (target, message) in &report.notes {
+        let message = &printable(message);
         let rendered = if command == "fmt" {
             format!("{message}\n")
         } else {
@@ -445,12 +460,13 @@ fn render_report(args: &Args, command: &str, mut report: Report) -> Out {
         }
     }
     for failure in &report.failures {
-        let rendered = format!("canoa: {}\n", failure.message);
+        let message = &printable(&failure.message);
+        let rendered = format!("canoa: {message}\n");
         if args.json {
             out.stdout.push_str(
                 &CliMessage::Failure {
                     kind: failure.kind,
-                    message: &failure.message,
+                    message,
                     rendered: &rendered,
                 }
                 .to_json(),
@@ -514,7 +530,7 @@ fn render_report(args: &Args, command: &str, mut report: Report) -> Out {
         );
     }
     if !args.json {
-        out.stderr.push_str(&report.next_steps);
+        out.stderr.push_str(&printable(&report.next_steps));
     }
     if command == "test" {
         testing::render(args, &report, &mut out);

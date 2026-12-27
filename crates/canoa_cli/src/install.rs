@@ -1,10 +1,12 @@
 //! `canoa install` and `canoa remove` (TOOL14): the packages of the npm registry, without Node. The project keeps the
 //! lockfile that it has, from npm, bun or pnpm.
 
+use std::fs::File;
+
 use super::*;
 use canoa_host::Client;
 use canoa_npm::{Format, Lock, Manifest, Metadata, Registry, Request as Wanted, Tree, covers};
-use canoa_project::{json_entry, set_json_entry};
+use canoa_project::{is_package_name, json_entry, json_key, set_json_entry};
 
 const PACKAGE: &str = "package.json";
 const CONFIG: &str = "canoa.json";
@@ -26,6 +28,11 @@ pub(super) fn add(
     if project.old.is_none() && wanted.is_empty() {
         report.next_steps = format!("There is no {PACKAGE}, so there is nothing to install.\n");
         return Ok(());
+    }
+    if let Some(text) = &project.config {
+        // A package can be Canoa code, and then this file gets its folder.
+        set_json_entry(text, "dependencies", "a", Some("a"))
+            .map_err(|error| format!("{CONFIG}: {error}"))?;
     }
     let clock = Stopwatch::start();
     for request in &wanted {
@@ -65,6 +72,13 @@ pub(super) fn add(
             ));
             continue;
         };
+        if !is_package_name(&import) || json_entry(text, None, "name").as_ref() == Some(&import) {
+            report.notes.push((
+                None,
+                format!("The {CONFIG} of `{name}` has the name `{import}`, and this project cannot import it."),
+            ));
+            continue;
+        }
         let path = format!("./{folder}");
         match json_entry(text, Some("dependencies"), &import) {
             Some(old) if old != path => report.notes.push((
@@ -98,11 +112,9 @@ pub(super) fn remove(cwd: &Path, packages: &[String], report: &mut Report) -> Re
             return Err(usage(format!("`{name}` is no dependency in {PACKAGE}.")));
         }
         let _ = writeln!(names, "- {name}");
-        let import = read(&project.root.join("node_modules").join(name).join(CONFIG))?;
-        let import = import.and_then(|text| json_entry(&text, None, "name"));
-        if let (Some(text), Some(import)) = (&config, import)
-            && json_entry(text, Some("dependencies"), &import)
-                == Some(format!("./node_modules/{name}"))
+        let path = format!("./node_modules/{name}");
+        while let Some(text) = &config
+            && let Some(import) = json_key(text, "dependencies", &path)
         {
             config = Some(
                 set_json_entry(text, "dependencies", &import, None)
@@ -128,6 +140,8 @@ struct Project {
     tree: Tree,
     client: Client,
     frozen: bool,
+    /// No other run changes the project until this one is at its end.
+    guard: Option<File>,
 }
 
 impl Project {
@@ -160,9 +174,11 @@ impl Project {
             Some(text) => Lock::read(format, text)?,
             None => Lock::new(format),
         };
+        let settings = canoa_host::npm_settings(root, format == Format::Pnpm).map_err(host)?;
+        let legacy_peers = format == Format::Npm && settings.has_legacy_peers();
         Ok(Self {
-            client: Client::new(canoa_host::npm_settings(root).map_err(host)?)?,
-            tree: Tree::new(known),
+            client: Client::new(settings)?,
+            tree: Tree::new(known, legacy_peers),
             package: old.as_deref().unwrap_or(EMPTY).into(),
             config: config.map(|text| text.to_string()),
             root: root.into(),
@@ -170,7 +186,26 @@ impl Project {
             format,
             lock,
             frozen,
+            guard: None,
         })
+    }
+
+    /// Waits for the other runs in this project. The work of this one is wrong when they changed a file.
+    fn reserve(&mut self) -> Result<(), Failure> {
+        self.guard = Some(canoa_host::lock_modules(&self.root).map_err(host)?);
+        for (name, old) in [
+            (PACKAGE, self.old.as_deref()),
+            (CONFIG, self.config.as_deref()),
+            (self.format.file_name(), self.lock.as_deref()),
+        ] {
+            if read(&self.root.join(name))?.as_deref() != old {
+                return Err(format!(
+                    "Another program changed {name} at the same time. Run the command again."
+                )
+                .into());
+            }
+        }
+        Ok(())
     }
 
     /// Finds the versions, gives `node_modules` the packages, and then writes the lockfile and `package.json`. Gives
@@ -192,7 +227,12 @@ impl Project {
         }
         report.timings.push(("resolve".into(), clock.elapsed()));
         let clock = Stopwatch::start();
-        let outcome = self.client.install(&self.root, &mut self.tree)?;
+        let outcome = if self.tree.packages.is_empty() && !self.root.join("node_modules").exists() {
+            canoa_host::Outcome::default()
+        } else {
+            self.reserve()?;
+            self.client.install(&self.root, &mut self.tree)?
+        };
         report.timings.push(("install".into(), clock.elapsed()));
         if has_changed {
             let folder = self.root.file_name().unwrap_or_default().to_string_lossy();

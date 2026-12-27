@@ -83,7 +83,8 @@ fn inside(path: &str) -> Result<Option<String>, String> {
         )
     };
     // `\` and `:` make a path of Windows; a control character has no use in a name.
-    if path.contains(|c: char| c == '\\' || c == ':' || c.is_control()) {
+    let is_bad = |c: char| c == '\\' || c.is_control() || (cfg!(windows) && c == ':');
+    if path.contains(is_bad) {
         return Err(bad());
     }
     let mut parts = Vec::new();
@@ -180,12 +181,19 @@ mod tests {
             "/etc/x",
             "../x",
             "package/..\\x",
-            "C:x/y",
-            "package/a:b",
+            "package/a\nb",
         ] {
             assert!(
                 archive_files(&entry(bad, b'0', "0000644", b"")).is_err(),
                 "{bad}"
+            );
+        }
+        for path_of_windows in ["C:x/y", "package/a:b"] {
+            let tar = entry(path_of_windows, b'0', "0000644", b"");
+            assert_eq!(
+                archive_files(&tar).is_err(),
+                cfg!(windows),
+                "{path_of_windows}"
             );
         }
     }
