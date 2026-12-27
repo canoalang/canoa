@@ -191,7 +191,8 @@ impl BodyCheck<'_, '_> {
         // The types of the lower ranks can change where the join of all values does not.
         if (found.types, found.below) != before {
             for part in &found.values {
-                if self.typing.seen[part.value.index()] {
+                // Its own walk is not at its end yet, and it read the join from before.
+                if part.value == id || self.typing.seen[part.value.index()] {
                     self.typing.enqueue(part.value.index());
                 }
             }

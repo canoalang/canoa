@@ -58,3 +58,12 @@ export fn optionals(m: Result<float?, string>, x: float, o: int?, c: int): Resul
   const b = try match (c) { 1 => .Ok(o), _ => m } //~ type-mismatch
   return .Ok(a == b ? 1 : 0)
 }
+
+// A value that changes the join of the values before it takes the new join too, in each order.
+export fn late(o: int?, x: float, y: float?, u: u8, n: int, c: int): Result<int, string> {
+  const a = try match (c) { 1 => (o != null ? .Ok(o) : .Ok(n)), 2 => ok(x), _ => .Ok(y) }
+  const b = try match (c) { 1 => .Ok(y), 2 => ok(x), _ => (o != null ? .Ok(o) : .Ok(n)) }
+  // One error, at `u`: the arms have the type `float`.
+  _ = try match (c) { 1 => .Ok(u), 2 => .Ok(x), _ => ok(n) } //~ fixed-width-mismatch
+  return .Ok(a == b ? 1 : 0)
+}
