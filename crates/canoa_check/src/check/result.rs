@@ -53,14 +53,14 @@ impl BodyCheck<'_, '_> {
         }
         1 + 2 * u8::from(direct) + u8::from(self.joins_context(id))
     }
-    /// The record type that a value with a record literal takes from the values that come before it, or from the later
-    /// ones when it has no type of its own, as `{ xs: [] }`.
+    /// The record type that a value with a record literal takes from the values of a lower rank, or from all when it has no
+    /// type of its own, as `{ xs: [] }`. Two literals of one rank keep their types, so their order decides nothing.
     fn partial_record(&mut self, group: ExprId, id: ExprId) -> Option<TypeId> {
         let rank = self.partial_rank(id);
         if rank == 0 {
             return None;
         }
-        let before = |part: &PartialPart| part.rank == 0 || (part.rank, part.value) < (rank, id);
+        let before = |part: &PartialPart| part.rank < rank;
         let mut found = self.partial_join(group, |part| part.success.filter(|_| before(part)));
         let own = |part: &PartialPart| part.value == id && part.success.is_none();
         if found.is_none() && self.partials.get(&group)?.values.iter().any(own) {

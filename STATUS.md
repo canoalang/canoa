@@ -86,8 +86,6 @@ version is a new version with the exact pins of `spec/toolchain/npm-and-vite.md`
 - After a test of a variable, `canoa check` can take time that grows with the square of the depth of generic calls
   nested through lambdas, such as `both(() => both(() => k, () => 1.5)[0], () => 1.5)`: 20 functions of depth 20 take
   0.2 s.
-- Below a `try`, the first of several record literals gives the type: `try (q ? .Ok({ v: f }) : .Ok({ v: d }))` with
-  `f: float` and `d: int` is accepted, and the reverse order is `type-mismatch`.
 - Swift 6.2 is the oldest version that the documents name, and no job runs it: CI and this check use a newer one.
 
 ## Local M2 work (2026-12-20)

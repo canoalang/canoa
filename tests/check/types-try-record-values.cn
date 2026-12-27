@@ -14,3 +14,15 @@ export fn refused(row: Row, d: int[], f: float, c: bool): Result<int, string> {
   const j = try (c ? load("a") : .Ok(1)) //~ cannot-infer
   return .Ok(a.v + b.v + h.v + j + (e == g ? 1 : 0))
 }
+
+// Two record literals with types of their own have no common type, in any order, as without `try`.
+export fn literals(f: float, d: int, some: int?, c: bool): Result<int, string> {
+  _ = try (c ? .Ok({ v: f }) : .Ok({ v: d })) //~ branch-types
+  _ = try (c ? .Ok({ v: d }) : .Ok({ v: f })) //~ branch-types
+  _ = try match (c) { true => ok({ v: some }), false => ok({ v: 1 }) } //~ branch-types
+  _ = try match (c) { true => ok({ v: 1 }), false => ok({ v: some }) } //~ branch-types
+  _ = c ? { v: f } : { v: d } //~ branch-types
+  const same = try (c ? .Ok({ v: d }) : .Ok({ v: 1 }))
+  const none = try match (d) { 0 => .Ok({ w: [] }), 1 => .Ok({ w: [d] }), _ => .Ok({ w: [] }) }
+  return .Ok(same.v + none.w.length)
+}
