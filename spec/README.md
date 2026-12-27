@@ -771,7 +771,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-rust-41 | 10.3 | The box of an `async` function value without captures holds the future of the call alone |
 | CD-rust-42 | 10.4 | A host asks `cn_main_is_woken()` whether the main task waits for its turn |
 | CD-rust-43 | 5.5 | A short list and the digits of an `int` for one read-only argument stand on the stack, and a function that only forwards is inline |
-| CD-rust-44 | 7.4 | The text and the inner text of an enum without payload are a `&'static str` |
+| CD-rust-44 | 7.4 | The text and the inner text of an enum without payload and without raw values are a `&'static str` |
 | CD-rust-45 | 7.4 | A chain of `replaceAll` calls that each replace one ASCII character is one pass over the text |
 | CD-rust-46 | 7.4 | A host can give a faster form of `replace_signs_to` in `CN_REPLACE_SIGNS` |
 
