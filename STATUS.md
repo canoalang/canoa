@@ -88,6 +88,10 @@ version is a new version with the exact pins of `spec/toolchain/npm-and-vite.md`
   20 functions of depth 20 take 0.1 s.
 - Below a `try`, the first of several record literals gives the type: `try (q ? .Ok({ v: f }) : .Ok({ v: d }))` with
   `f: float` and `d: int` is accepted, and the reverse order is `type-mismatch`.
+- A lambda in a record literal that is an argument of a generic call gets the type that the call found, for its whole body:
+  with `type Rule<T> = { f: () => T }` and `fn apply<T>(rule: Rule<T>): T`, `apply({ f: () => m ?? 0.5 })` with `m: int?`
+  is `type-mismatch`, and a sum of `int` values beside a `float` is a sum of `float` values. Types 6.4 does not say how
+  such a record gives its type arguments.
 - Swift 6.2 is the oldest version that the documents name, and no job runs it: CI and this check use a newer one.
 
 ## Local M2 work (2026-12-20)
