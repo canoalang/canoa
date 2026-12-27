@@ -54,7 +54,7 @@ impl BodyCheck<'_, '_> {
         }
         2 + 2 * u8::from(direct) + open
     }
-    /// The success type that a value takes from the other values, because its own type does not join with it: a variant
+    /// The success type that a value takes from the other values, because its own type does not convert to their join: a variant
     /// from the named functions, and a value with a record literal from the values that come before it. One without a type
     /// of its own, as `{ xs: [] }`, takes the type of a later value too.
     fn partial_context(&mut self, group: ExprId, id: ExprId) -> Option<TypeId> {
@@ -71,7 +71,12 @@ impl BodyCheck<'_, '_> {
             found = self.partial_join(group, |part| part.success.filter(|_| before(part)));
         }
         match alone {
-            Some(alone) => return found.filter(|&found| self.table.join(alone, found).is_none()),
+            Some(alone) => {
+                // The join of `int?` and `float?` is a `float?`, and an `int?` does not convert to it (section 5.1).
+                return found.filter(|&found| {
+                    (self.table.join(alone, found)).is_none_or(|ty| !self.table.fits(alone, ty))
+                });
+            }
             None if rank == 1 => return None,
             None => {}
         }
