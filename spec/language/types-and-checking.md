@@ -825,7 +825,7 @@ export fn main() {
 }
 ```
 
-Step 4 types each argument one time, and step 8 does not type it again: a check after inference only tests the found type. So a call is linear in the size of its arguments; the rounds of step 7 are at most the number of lambda arguments. (Measured on 2026-12-26: the compiler does not hold this when a narrowing makes it type a call again (section 8.7). Then the time of generic calls nested through lambdas grows with the square of their depth, to at most the 256 levels that the parser takes. A cache of the results made it linear, but it lost true errors, so it is not in the compiler.)
+Step 4 types each argument one time, and step 8 does not type it again: a check after inference only tests the found type. So a call is linear in the size of its arguments; the rounds of step 7 are at most the number of lambda arguments. (Measured on 2026-12-26: the compiler does not hold this when a narrowing makes it type a call again (section 8.7). Then the time of some generic calls nested through lambdas grows with the square of their depth, for example `both(() => both(() => k, () => 1.5)[0], () => 1.5)`. The depth has a bound, because the parser takes at most 256 levels of the tree (`grammar.md`, section 9.5), and each such call takes more than one. A cache of the results made it linear, but it lost true errors, so it is not in the compiler.)
 
 ### 6.5 Lambdas
 
