@@ -1,0 +1,6 @@
+{ out: "on", name: "n", inner: { text: "t" }, tags: ["x"], hint: "h" }
+{ out: "ontx!h", name: "n", inner: { text: "t" }, tags: ["x"], hint: "h" }
+l22.
+l22.l22..
+l22.l22..ntnntontx!h
+l22.l22..ntnntontx!hv

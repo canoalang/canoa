@@ -60,6 +60,73 @@ fn the_bytes_of_a_dead_text_are_the_text() {
     has(&text, "text.as_bytes().to_vec()");
 }
 
+/// The length of the bytes makes no list of them.
+#[test]
+fn the_bytes_of_a_text_are_counted_in_place() {
+    let text = rust(
+        "type Doc = { name: string, note: string? }\nfn size(s: string): int {\n  return s.bytes().length\n}\nfn both(doc: Doc): int {\n  return doc.name.trim().bytes().length + (doc.note?.bytes().length ?? 0)\n}\nfn made(s: string): int {\n  return `${s}!`.bytes().length\n}\nexport fn main() {\n  print(size(\"a\") + both({ name: \"b\", note: null }) + made(\"c\") + \"d\".bytes().length)\n}\n",
+    );
+    has(&text, "return s.len() as i64;");
+    for list in ["as_bytes", "into_bytes", "to_vec"] {
+        assert!(!text.contains(list), "`{list}` is in:\n{text}");
+    }
+}
+
+/// The text that a chain of `replaceAll` makes of one character has a limit, so the printed program stays small.
+#[test]
+fn a_chain_of_replacements_that_grows_keeps_its_calls() {
+    let chain = |calls: &[(char, String)]| {
+        let calls: String = (calls.iter())
+            .map(|(sign, text)| format!(".replaceAll(\"{sign}\", \"{text}\")"))
+            .collect();
+        rust(&format!(
+            "fn grown(s: string): string {{\n  return s{calls}\n}}\nfn shown(s: string): string {{\n  let out = \"<\"\n  out += s{calls}\n  return out\n}}\nexport fn main() {{\n  print(grown(\"-\") + shown(\"-\"))\n}}\n"
+        ))
+    };
+    let same = |count: usize| vec![('a', "aa".to_string()); count];
+    let next = |count: u8| {
+        (b'a'..b'a' + count)
+            .map(|sign| (char::from(sign), char::from(sign + 1).to_string().repeat(2)))
+            .collect::<Vec<_>>()
+    };
+    let long = vec![('a', "b".repeat(200)), ('b', "c".repeat(200))];
+    has(&chain(&next(7)), "cn_rt::replace_signs(");
+    has(&chain(&same(7)), "cn_rt::replace_signs_to(");
+    // The compiler recurses over a chain, about 36 KiB for each call here, and a test thread has 2 MiB.
+    for calls in [long, next(25), same(30)] {
+        let text = chain(&calls);
+        has(&text, "cn_rt::str_replace_all(");
+        assert!(text.len() < 20_000, "{} bytes", text.len());
+    }
+}
+
+/// Statements have no limit of depth, so a chain that is joined from them has one.
+#[test]
+fn a_long_row_of_replacements_is_no_deep_expression() {
+    let rows: String = (1..100)
+        .map(|n| format!("  const v{n} = v{}.replaceAll(\"ab\", \"ba\")\n", n - 1))
+        .collect();
+    let text = rust(&format!(
+        "fn turned(s: string): string {{\n  const v0 = s.replaceAll(\"ab\", \"ba\")\n{rows}  return v99\n}}\nexport fn main() {{\n  print(turned(\"ab\"))\n}}\n"
+    ));
+    let deepest = (text.lines())
+        .map(|line| line.matches("str_replace_all(").count())
+        .max();
+    assert_eq!(deepest, Some(32), "in:\n{text}");
+}
+
+/// `float(n)` of an `int` has the text of `n`.
+#[test]
+fn the_text_of_a_converted_int_is_that_of_the_int() {
+    let text = rust(
+        "fn shown(n: int): string {\n  return `${float(n)};${float(n * 2)}` + string(float(n))\n}\nexport fn main() {\n  const n = 3\n  print(float(n))\n  print(float(7))\n  print(shown(n))\n}\n",
+    );
+    has(&text, "cn_rt::write_int(cn_o, 7i64 as i64)");
+    for float in ["f64", "write_float"] {
+        assert!(!text.contains(float), "`{float}` is in:\n{text}");
+    }
+}
+
 #[test]
 fn the_entries_of_headers_move_at_their_last_use() {
     let text = rust(
@@ -413,4 +480,62 @@ fn a_lambda_without_captures_makes_one_future() {
     has(&text, "| ::std::boxed::Box::pin(cn_lambda_");
     let around = text.matches("::std::boxed::Box::pin(async move {").count();
     assert_eq!(around, 1, "{text}");
+}
+
+/// CD-rust-43: the function of the argument sees a slice or a `&str`, not who holds it.
+#[test]
+fn a_temporary_for_one_argument_stands_on_the_stack() {
+    let text = rust(
+        "fn total(parts: string[]): int {\n  let sum = 0\n  for (const part of parts) { sum += part.count() }\n  return sum\n}\nfn shown<T extends Display>(items: T[]): string {\n  return `${items}`\n}\nfn shout(text: string): string {\n  return `${text}!${text}`\n}\nexport fn listed(a: string): int {\n  return total([a, \"b\"]) + total([])\n}\nexport fn generic(n: int): string {\n  return shown([n, 2])\n}\nexport fn digits(n: int): string {\n  return shout(`${n}`)\n}\nexport fn stored(n: int): string {\n  const text = `${n}`\n  return shout(text) + text\n}\n",
+    );
+    has(&text, ": [String; 2] = [");
+    has(&text, "= ::std::vec::Vec::<String>::new();");
+    assert!(!text.contains("[i64; 2]"), "{text}");
+    has(&text, "::core::fmt::NumBuffer::new();");
+    assert_eq!(text.matches("NumBuffer").count(), 1, "{text}");
+}
+
+#[test]
+fn a_list_of_more_than_32_elements_stays_a_list() {
+    let list = |count: usize| vec!["1"; count].join(", ");
+    let text = rust(&format!(
+        "fn total(items: int[]): int {{\n  return items.reduce((sum, item) => sum + item, 0)\n}}\nexport fn short(): int {{\n  return total([{}])\n}}\nexport fn long(): int {{\n  return total([{}])\n}}\n",
+        list(32),
+        list(33)
+    ));
+    has(&text, ": [i64; 32] = [");
+    assert!(!text.contains("[i64; 33]"), "{text}");
+}
+
+#[test]
+fn a_list_that_a_loop_fills_has_its_room_at_once() {
+    let text = rust(
+        "export fn doubled(items: int[]): int[] {\n  let out: int[] = []\n  for (const item of items) { out.push(item * 2) }\n  return out\n}\nexport fn some(items: int[]): int[] {\n  let out: int[] = []\n  for (const item of items) {\n    if (item > 1) { out.push(item) }\n  }\n  return out\n}\nexport fn before(items: int[]): int[] {\n  let out: int[] = []\n  for (const item of items) {\n    if (item < 0) { break }\n    out.push(item)\n  }\n  return out\n}\n",
+    );
+    has(&text, "::with_capacity((items).len())");
+    assert_eq!(text.matches("with_capacity").count(), 1, "{text}");
+}
+
+#[test]
+fn a_function_that_only_forwards_is_inline() {
+    let text = rust(
+        "extern fn width(text: string): int { rust`text.len() as i64` }\nfn total(parts: string[], start: int): int {\n  let sum = start\n  for (const part of parts) { sum += part.count() }\n  return sum\n}\nexport fn size(parts: string[]): int {\n  return total(parts, 0)\n}\nexport fn more(parts: string[]): int {\n  return total(parts, 0) + 1\n}\nexport fn wide(): int {\n  return width(\"abc\")\n}\n",
+    );
+    for (name, inline) in [
+        ("width", true),
+        ("total", false),
+        ("size", true),
+        ("more", false),
+        ("wide", true),
+    ] {
+        let at = text.find(&format!("fn {name}(")).expect("the function");
+        let head = text[..at]
+            .trim_end_matches("pub ")
+            .trim_end_matches("pub(crate) ");
+        assert_eq!(
+            head.ends_with("#[inline(always)]\n"),
+            inline,
+            "{name}: {text}"
+        );
+    }
 }

@@ -1,15 +1,21 @@
 //! Zip archives and class files: the names and members of the classes of the JDK and of the dependencies of Gradle.
+use super::built_in::BuiltIn;
+use super::metadata::{Names, Types, messages};
 use super::*;
+use std::borrow::Cow;
 use std::io::{Cursor, Read, Seek, SeekFrom};
 
 /// The list of the class files of an archive. The bytes stay on the disk.
 #[derive(Default, Debug)]
 pub(super) struct Archive {
-    path: PathBuf,
+    pub path: PathBuf,
     /// The archive inside an `.aar`.
     inner: Option<Vec<u8>>,
     /// `java/io/File`, sorted.
     pub classes: Vec<(String, Entry)>,
+    /// The `.kotlin_builtins` files.
+    built_ins: Vec<Entry>,
+    types: std::sync::OnceLock<Vec<BuiltIn>>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -50,6 +56,9 @@ impl Archive {
             .iter()
             .filter_map(|(name, _)| name.split('/').next()?.chars().max());
         let last = letters.filter(|c| c.is_ascii_alphanumeric()).max();
+        let built_ins = entries.iter();
+        let built_ins = built_ins.filter(|(name, _)| name.ends_with(".kotlin_builtins"));
+        let built_ins = built_ins.map(|(_, entry)| *entry).collect();
         let classes = entries.into_iter().filter_map(|(name, entry)| {
             let name = if symbols {
                 let (releases, name) = name.strip_suffix(".sig")?.split_once('/')?;
@@ -68,7 +77,35 @@ impl Archive {
             path: path.into(),
             inner,
             classes,
+            built_ins,
+            types: Default::default(),
         }
+    }
+
+    /// The types that no class file holds.
+    pub fn built_ins(&self) -> &[BuiltIn] {
+        self.types.get_or_init(|| {
+            if self.built_ins.is_empty() {
+                return Vec::new();
+            }
+            let Ok(mut source) = std::fs::File::open(&self.path) else {
+                return Vec::new();
+            };
+            let files = self.built_ins.iter();
+            let types = files.filter_map(|entry| {
+                super::built_in::built_ins(&self.path, &extract(&mut source, *entry)?)
+            });
+            // `kotlin/ranges/IntRange` has a class file too, which says more.
+            let types = types.flatten().filter(|one| !self.holds(&one.name));
+            types.collect()
+        })
+    }
+
+    pub fn holds(&self, class: &str) -> bool {
+        let names = &self.classes;
+        names
+            .binary_search_by(|(other, _)| other.as_str().cmp(class))
+            .is_ok()
     }
 
     pub fn class(&self, name: &str) -> Option<Class> {
@@ -90,9 +127,45 @@ impl Archive {
         };
         let classes = entries.iter();
         classes
-            .filter_map(|(_, entry)| Class::parse(&extract(&mut source, *entry)?))
+            .filter_map(|(_, entry)| {
+                let mut class = Class::parse(&extract(&mut source, *entry)?)?;
+                class.origin = Arc::new(NativeClass {
+                    archive: self.path.clone(),
+                    name: class.name.clone(),
+                    file: std::mem::take(&mut class.file),
+                });
+                Some(class)
+            })
             .collect()
     }
+}
+
+/// The source files `file` of a package in an archive: their names there and their texts. A library of many platforms can
+/// have more than one.
+pub(super) fn files_of(archive: &Path, package: &str, file: &str) -> Option<Vec<(String, String)>> {
+    let mut source = std::fs::File::open(archive).ok()?;
+    let ends = |name: &str, end: &str| {
+        name.strip_suffix(end)
+            .is_some_and(|before| before.is_empty() || before.ends_with('/'))
+    };
+    let mut entries = directory(&mut source)?;
+    entries.retain(|(name, _)| ends(name, file));
+    // A file of Kotlin can stand in another folder than its package says, and then its text names the package.
+    let own = format!("{package}/{file}");
+    entries.sort_by_key(|(name, _)| (!ends(name, &own), !name.contains("jvm"), name.len()));
+    let line = format!("package {}", package.replace('/', "."));
+    // No source of a person is larger, and a hover reads all of them.
+    let mut left = 8 << 20;
+    let found = entries.into_iter().filter_map(|(name, entry)| {
+        left = usize::checked_sub(left, entry.size.max(entry.packed)).filter(|_| left > 0)?;
+        let text = String::from_utf8(extract(&mut source, entry)?).ok()?;
+        let mut lines = text
+            .lines()
+            .map(|line| line.trim().trim_end_matches(';').trim_end());
+        let named = package.is_empty() || lines.any(|own| own == line);
+        named.then(|| (name, text.replace("\r\n", "\n")))
+    });
+    Some(found.collect())
 }
 
 fn number(bytes: &[u8], at: usize, width: usize) -> Option<usize> {
@@ -165,6 +238,7 @@ fn extract(source: &mut dyn Source, entry: Entry) -> Option<Vec<u8>> {
 pub(super) const PUBLIC: u16 = 0x0001;
 pub(super) const STATIC: u16 = 0x0008;
 const SYNTHETIC: u16 = 0x1000;
+const BRIDGE: u16 = 0x0040;
 
 /// A class file.
 #[derive(Debug, Default)]
@@ -180,6 +254,31 @@ pub(super) struct Class {
     pub kotlin: Option<bool>,
     /// The names that Kotlin declares in the class, or the classes of the parts of a file; empty for Java.
     pub declared: Vec<String>,
+    /// The functions and the properties with a getter that Kotlin declares in the class.
+    pub functions: Vec<Declared>,
+    file: String,
+    pub origin: Arc<NativeClass>,
+}
+
+/// A function or a getter as the `kotlin.Metadata` describes it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Declared {
+    /// The name in the class file.
+    pub method: String,
+    /// The parameters and the result in the class file.
+    pub descriptor: Option<String>,
+    pub name: String,
+    pub getter: bool,
+    pub public: bool,
+    /// The number of the parameters, with the receiver of an extension.
+    pub params: usize,
+    pub extension: bool,
+    /// The class of the receiver, `kotlin/Result`; none for a type parameter.
+    pub receiver: Option<String>,
+    /// The classes of the type arguments of the receiver; empty for one that is no class.
+    pub arguments: Vec<String>,
+    /// The declaration as Kotlin writes it.
+    pub head: Option<String>,
 }
 
 #[derive(Debug)]
@@ -190,9 +289,9 @@ pub(super) struct Member {
     pub descriptor: String,
 }
 
-struct Bytes<'a> {
-    bytes: &'a [u8],
-    at: usize,
+pub(super) struct Bytes<'a> {
+    pub bytes: &'a [u8],
+    pub at: usize,
 }
 
 impl<'a> Bytes<'a> {
@@ -208,12 +307,12 @@ impl<'a> Bytes<'a> {
         self.take(2)
             .map(|bytes| u16::from_be_bytes([bytes[0], bytes[1]]))
     }
-    fn u4(&mut self) -> Option<usize> {
+    pub fn u4(&mut self) -> Option<usize> {
         let bytes = self.take(4)?;
         Some(u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as usize)
     }
     /// A number of a protocol buffer.
-    fn varint(&mut self) -> Option<u64> {
+    pub fn varint(&mut self) -> Option<u64> {
         let mut value = 0;
         for shift in (0..64).step_by(7) {
             let byte = self.u1()?;
@@ -250,6 +349,42 @@ impl<'a> Pool<'a> {
             Constant::Class(name) => self.string(*name),
             _ => None,
         }
+    }
+}
+
+/// The names of the metadata of a class: `d2`, and the records that change them.
+struct Table<'a> {
+    records: Vec<&'a [u8]>,
+    names: &'a [String],
+}
+
+impl Names for Table<'_> {
+    fn word(&self, index: u64) -> Option<Cow<'_, str>> {
+        let index = usize::try_from(index).ok()?;
+        let record = self.records.get(index).copied().unwrap_or_default();
+        // A name that the compiler knows, as `kotlin/Any`, is no name of a function.
+        if number_of(record, 2).is_some() {
+            return None;
+        }
+        // A name is copied for each function that has it.
+        const LONGEST: usize = 300;
+        let own = message(record, 6).map(String::from_utf8_lossy);
+        own.or_else(|| Some(self.names.get(index)?.into()))
+            .filter(|name| name.len() <= LONGEST)
+    }
+
+    fn path(&self, index: u64) -> Option<String> {
+        let record = self.records.get(usize::try_from(index).ok()?).copied();
+        if let Some(known) = number_of(record?, 2) {
+            let names = KNOWN.split(' ').nth(usize::try_from(known).ok()?)?;
+            return Some(format!("kotlin/{names}"));
+        }
+        let name = self.word(index)?;
+        // `Ljava/io/File;`, or `java/util/Map.Entry`.
+        let bare = name
+            .strip_prefix('L')
+            .and_then(|name| name.strip_suffix(';'));
+        Some(bare.unwrap_or(&name).replace('.', "$"))
     }
 }
 
@@ -296,6 +431,8 @@ impl Class {
         for _ in 0..file.u2()? {
             class.above.extend(pool.class(file.u2()?));
         }
+        let (mut inlined, mut refused) = (Vec::new(), Vec::new());
+        let mut value_class = false;
         for fields in [true, false] {
             for _ in 0..file.u2()? {
                 let mut member = Member {
@@ -303,19 +440,40 @@ impl Class {
                     name: pool.string(file.u2()?)?,
                     descriptor: pool.string(file.u2()?)?,
                 };
+                let (mut inline, mut hidden) = (false, false);
                 for _ in 0..file.u2()? {
                     let name = pool.text(file.u2()?);
                     let length = file.u4()?;
                     let bytes = file.take(length)?;
-                    // Kotlin copies `println` and `let` into their callers, and their methods are private.
-                    if name == Some(b"RuntimeInvisibleAnnotations")
-                        && inline_only(&pool, bytes) == Some(true)
-                    {
-                        member.flags |= PUBLIC;
+                    if name == Some(b"RuntimeInvisibleAnnotations") {
+                        inline |=
+                            annotated(&pool, bytes, b"Lkotlin/internal/InlineOnly;").is_some();
+                    }
+                    // The compiler of Kotlin refuses a name with one of these levels.
+                    if name == Some(b"RuntimeVisibleAnnotations") {
+                        let types: [&[u8]; 2] =
+                            [b"Lkotlin/Deprecated;", b"Lkotlin/DeprecatedSinceKotlin;"];
+                        let levels: [&[u8]; 4] =
+                            [b"ERROR", b"HIDDEN", b"errorSince", b"hiddenSince"];
+                        let texts = types.iter().flat_map(|ty| annotated(&pool, bytes, ty));
+                        hidden |= texts.flatten().any(|text| levels.contains(&text));
                     }
                 }
-                // Kotlin writes `-` and `$` into the names that a program cannot write.
-                if member.flags & SYNTHETIC != 0 || member.name.contains(['$', '-', '<']) {
+                // The annotations of the property `code` stand on `getCode$annotations`.
+                if let Some(getter) = member.name.strip_suffix("$annotations").filter(|_| inline) {
+                    inlined.push(getter.to_string());
+                }
+                if let Some(getter) = member.name.strip_suffix("$annotations").filter(|_| hidden) {
+                    refused.push(getter.to_string());
+                }
+                // Kotlin copies `println` and `let` into their callers, and their methods are private.
+                if inline {
+                    member.flags |= PUBLIC;
+                }
+                // Kotlin writes `$` into the names that a program cannot write.
+                let made = member.flags & SYNTHETIC != 0 && (fields || member.flags & BRIDGE != 0);
+                value_class |= member.name == "constructor-impl";
+                if made || hidden || member.name.contains(['$', '<']) {
                     continue;
                 }
                 if fields {
@@ -330,33 +488,75 @@ impl Class {
             let name = pool.text(file.u2()?);
             let length = file.u4()?;
             let bytes = file.take(length)?;
-            if name == Some(b"RuntimeVisibleAnnotations") {
-                (class.kotlin, class.declared) = metadata(&pool, bytes)
-                    .map_or((None, Vec::new()), |(public, names)| (Some(public), names));
+            if name == Some(b"RuntimeVisibleAnnotations")
+                && let Some((public, names, functions)) = metadata(&pool, bytes)
+            {
+                class.kotlin = Some(public);
+                (class.declared, class.functions) = (names, functions);
+            }
+            if name == Some(b"SourceFile") {
+                class.file = Bytes { bytes, at: 0 }
+                    .u2()
+                    .and_then(|name| pool.string(name))
+                    .unwrap_or_default();
+            }
+        }
+        // The method of a `reified` function, as `toTypedArray`, is synthetic, and the metadata names it.
+        let known = class.functions.iter().map(|one| &*one.method);
+        let known: std::collections::HashSet<_> = known.collect();
+        class.methods.retain_mut(|method| {
+            if inlined.contains(&method.name) {
+                method.flags |= PUBLIC;
+            }
+            // `plus-WZ4Q5Ns` of a value class, as `UInt`, is a static method that takes the value first.
+            let made = method.name.contains('-');
+            if value_class && made && method.flags & STATIC != 0 {
+                method.flags &= !STATIC;
+                without_first(&mut method.descriptor);
+            }
+            !refused.contains(&method.name)
+                && (method.flags & SYNTHETIC == 0 && !made || known.contains(&*method.name))
+        });
+        // The metadata writes the descriptor of that static method.
+        for one in class.functions.iter_mut().filter(|_| value_class) {
+            let whole = |text: &&mut String| {
+                one.method.contains('-') && super::kotlin::parameters(text).len() > one.params
+            };
+            if let Some(descriptor) = one.descriptor.as_mut().filter(whole) {
+                without_first(descriptor);
             }
         }
         Some(class)
     }
 }
 
-/// Whether the annotations of a method have `kotlin.internal.InlineOnly`.
-fn inline_only(pool: &Pool, bytes: &[u8]) -> Option<bool> {
-    let mut annotations = Bytes { bytes, at: 0 };
-    for _ in 0..annotations.u2()? {
-        if pool.text(annotations.u2()?)? == b"Lkotlin/internal/InlineOnly;" {
-            return Some(true);
-        }
-        for _ in 0..annotations.u2()? {
-            annotations.u2()?;
-            value(pool, &mut annotations, &mut Vec::new(), 0)?;
-        }
-    }
-    Some(false)
+/// Takes the first parameter out of a descriptor.
+fn without_first(descriptor: &mut String) {
+    let first = super::kotlin::parameters(descriptor).first().copied();
+    let first = first.map_or(0, str::len);
+    descriptor.replace_range(1..1 + first, "");
 }
 
-/// Whether the `kotlin.Metadata` of a class says that the class is public, and the names in it; `None` with no such
-/// annotation.
-fn metadata(pool: &Pool, bytes: &[u8]) -> Option<(bool, Vec<String>)> {
+/// The names and the texts of the annotation with this type; `None` when the annotations do not have it.
+fn annotated<'a>(pool: &Pool<'a>, bytes: &[u8], wanted: &[u8]) -> Option<Vec<&'a [u8]>> {
+    let mut annotations = Bytes { bytes, at: 0 };
+    for _ in 0..annotations.u2()? {
+        let own = pool.text(annotations.u2()?)? == wanted;
+        let mut texts = Vec::new();
+        for _ in 0..annotations.u2()? {
+            texts.extend(pool.text(annotations.u2()?));
+            value(pool, &mut annotations, &mut texts, 0)?;
+        }
+        if own {
+            return Some(texts);
+        }
+    }
+    None
+}
+
+/// Whether the `kotlin.Metadata` of a class says that the class is public, the names in it, and its functions; `None`
+/// with no such annotation.
+fn metadata(pool: &Pool, bytes: &[u8]) -> Option<(bool, Vec<String>, Vec<Declared>)> {
     let mut annotations = Bytes { bytes, at: 0 };
     for _ in 0..annotations.u2()? {
         let own = pool.text(annotations.u2()?)? == b"Lkotlin/Metadata;";
@@ -372,10 +572,16 @@ fn metadata(pool: &Pool, bytes: &[u8]) -> Option<(bool, Vec<String>)> {
             }
         }
         if own {
+            // The class of a file of many parts has their names in place of the data.
+            let bytes = characters(&data);
+            let names = if bytes.is_none() { data } else { names };
             let names = names
                 .into_iter()
                 .map(|name| String::from_utf8_lossy(name).into_owned());
-            return Some((public(&data).unwrap_or(true), names.collect()));
+            let names: Vec<_> = names.collect();
+            let data = bytes.unwrap_or_default();
+            let functions = functions(&data, &names).unwrap_or_default();
+            return Some((public(&data).unwrap_or(true), names, functions));
         }
     }
     None
@@ -393,7 +599,8 @@ fn value<'a>(
     match bytes.u1()? {
         b's' => texts.extend(pool.text(bytes.u2()?)),
         b'e' => {
-            bytes.take(4)?;
+            bytes.u2()?;
+            texts.extend(pool.text(bytes.u2()?));
         }
         b'[' => {
             for _ in 0..bytes.u2()? {
@@ -414,11 +621,9 @@ fn value<'a>(
     Some(())
 }
 
-/// The visibility in `d1` of a class: a string table with its length, then the class, whose first field is the flags.
-/// The data of a file, whose first field is another one, counts as public.
-fn public(data: &[&[u8]]) -> Option<bool> {
-    // The bytes are the characters of the texts, after a `\0` that says so; the class file writes a character from
-    // 0x80, and the zero, in two bytes.
+/// The bytes of `d1`: the characters of the texts, after a `\0` that says so. The class file writes a character from
+/// 0x80, and the zero, in two bytes.
+fn characters(data: &[&[u8]]) -> Option<Vec<u8>> {
     let mut bytes = Vec::new();
     for text in data {
         let mut rest = text.iter();
@@ -430,26 +635,141 @@ fn public(data: &[&[u8]]) -> Option<bool> {
             });
         }
     }
-    let mut data = Bytes {
-        bytes: &bytes,
-        at: 0,
+    (bytes.first() == Some(&0)).then(|| bytes.split_off(1))
+}
+
+/// A field of a protocol buffer: a number, or bytes.
+pub(super) enum Field<'a> {
+    Number(u64),
+    Bytes(&'a [u8]),
+}
+
+/// The fields of a message with their numbers; it ends at a damaged one.
+pub(super) fn fields(bytes: &[u8]) -> impl Iterator<Item = (u64, Field<'_>)> {
+    let mut rest = Bytes { bytes, at: 0 };
+    std::iter::from_fn(move || {
+        let key = rest.varint()?;
+        let field = match key & 7 {
+            0 => Field::Number(rest.varint()?),
+            1 => Field::Bytes(rest.take(8)?),
+            2 => {
+                let length = usize::try_from(rest.varint()?).ok()?;
+                Field::Bytes(rest.take(length)?)
+            }
+            5 => Field::Bytes(rest.take(4)?),
+            _ => return None,
+        };
+        Some((key >> 3, field))
+    })
+}
+
+pub(super) fn number_of(bytes: &[u8], wanted: u64) -> Option<u64> {
+    fields(bytes).find_map(|(key, field)| match field {
+        Field::Number(value) if key == wanted => Some(value),
+        _ => None,
+    })
+}
+
+pub(super) fn message(bytes: &[u8], wanted: u64) -> Option<&[u8]> {
+    fields(bytes).find_map(|(key, field)| match field {
+        Field::Bytes(value) if key == wanted => Some(value),
+        _ => None,
+    })
+}
+
+/// Bits 1 to 3 of the flags: internal, private, protected, public.
+pub(super) fn is_public(flags: u64) -> bool {
+    flags >> 1 & 7 == 3
+}
+
+/// The table of the names, and the message of the class or of the file after it.
+fn halves(data: &[u8]) -> Option<(&[u8], &[u8])> {
+    let mut data = Bytes { bytes: data, at: 0 };
+    let table = usize::try_from(data.varint()?).ok()?;
+    let table = data.take(table)?;
+    Some((table, &data.bytes[data.at..]))
+}
+
+/// The visibility of a class, whose first field is the flags. The data of a file, whose first field is another one,
+/// counts as public.
+fn public(data: &[u8]) -> Option<bool> {
+    let (_, class) = halves(data)?;
+    let flags = match fields(class).next() {
+        Some((1, Field::Number(flags))) => flags,
+        _ => 6,
     };
-    if data.u1()? != 0 {
-        return None;
+    Some(is_public(flags))
+}
+
+/// The classes of `kotlin` that the metadata writes as a number (`JvmNameResolverBase` of Kotlin).
+const KNOWN: &str = "Any Nothing Unit Throwable Number Byte Double Float Int Long Short Boolean Char CharSequence String Comparable Enum Array ByteArray DoubleArray FloatArray IntArray LongArray ShortArray BooleanArray CharArray Cloneable Annotation collections/Iterable collections/MutableIterable collections/Collection collections/MutableCollection collections/List collections/MutableList collections/Set collections/MutableSet collections/Map collections/MutableMap collections/Map$Entry collections/MutableMap$MutableEntry collections/Iterator collections/MutableIterator collections/ListIterator collections/MutableListIterator";
+
+/// The functions and the getters of a class or of a file (`metadata.proto` and `jvm_metadata.proto` of Kotlin).
+fn functions(data: &[u8], names: &[String]) -> Option<Vec<Declared>> {
+    let (table, body) = halves(data)?;
+    // One record can stand for a run of names.
+    let mut records = Vec::new();
+    for (key, record) in fields(table) {
+        if let (1, Field::Bytes(record)) = (key, record) {
+            let run = number_of(record, 1).unwrap_or(1).min(names.len() as u64);
+            records.extend(std::iter::repeat_n(record, run as usize));
+        }
+        if records.len() > names.len() {
+            break;
+        }
     }
-    let table = data.varint()?;
-    data.take(usize::try_from(table).ok()?)?;
-    let flags = if data.varint()? == 1 << 3 {
-        data.varint()?
-    } else {
-        6
+    let names = Table { records, names };
+    // The third field of a class is the number of its name, and that of a file is a function.
+    let class = matches!(
+        fields(body).find(|(key, _)| *key == 3),
+        Some((_, Field::Number(_)))
+    );
+    let (function, property) = if class { (9, 10) } else { (3, 4) };
+    let table = message(body, 30).unwrap_or_default();
+    let types = Types {
+        names: &names,
+        table: messages(table, 1).collect(),
+        outer: Types::params(&names, if class { body } else { &[] }, 5),
     };
-    // Bits 1 to 3: internal, private, protected, public.
-    Some(flags >> 1 & 7 == 3)
+    let found = fields(body).filter_map(|(key, field)| {
+        let Field::Bytes(one) = field else {
+            return None;
+        };
+        let getter = key == property;
+        if !getter && key != function {
+            return None;
+        }
+        let name = names.word(number_of(one, 2)?)?;
+        let flags = number_of(one, if getter { 11 } else { 9 }).unwrap_or(6);
+        let params = fields(one).filter(|(key, _)| *key == 6).count();
+        let id = if getter { 10 } else { 8 };
+        let extension = message(one, 5).is_some() || number_of(one, id).is_some();
+        let head = types.head(&name, one, getter);
+        let mut signature = message(one, 100);
+        if getter {
+            signature = Some(message(signature?, 3)?);
+        }
+        let written = signature.and_then(|signature| names.word(number_of(signature, 2)?));
+        let written = written.map(Cow::into_owned);
+        let method = signature.and_then(|signature| names.word(number_of(signature, 1)?));
+        Some(Declared {
+            method: method.as_ref().unwrap_or(&name).to_string(),
+            descriptor: written.or_else(|| types.descriptor(one, getter)),
+            name: name.to_string(),
+            getter,
+            public: is_public(flags),
+            params: usize::from(extension) + if getter { 0 } else { params },
+            extension,
+            receiver: head.receiver,
+            arguments: head.arguments,
+            head: head.text,
+        })
+    });
+    Some(found.collect())
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
     /// A class file `demo/<name>` with a public method `getName`, a synthetic one, a private one,
@@ -517,7 +837,7 @@ mod tests {
     }
 
     /// A zip archive; the second entry is packed.
-    fn zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
+    pub(in super::super) fn zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
         let (mut file, mut directory) = (Vec::new(), Vec::new());
         for (index, (name, bytes)) in entries.iter().enumerate() {
             let packed = miniz_oxide::deflate::compress_to_vec(bytes, 6);
@@ -612,6 +932,9 @@ mod tests {
             std::fs::write(&path, &jar[..end]).unwrap();
             assert!(Archive::open(&path).is_none());
         }
+        // The class of a file of many parts names them.
+        let bytes = class("OpenKt", Some(b"demo/OpenKt__A"));
+        assert_eq!(Class::parse(&bytes).unwrap().declared, ["demo/OpenKt__A"]);
         let bytes = class("Open", Some(&public));
         for end in 0..bytes.len() {
             let _ = Class::parse(&bytes[..end]);
@@ -633,5 +956,62 @@ mod tests {
         };
         assert!(value(&pool, &mut nested, &mut Vec::new(), 0).is_none());
         std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    /// A field of a protocol buffer.
+    pub(in super::super) fn field(key: u8, bytes: &[u8]) -> Vec<u8> {
+        [&[key << 3 | 2, bytes.len() as u8], bytes].concat()
+    }
+
+    #[test]
+    fn the_metadata_of_kotlin_names_the_functions() {
+        let names = ["sumOf", "sumOfInt", "hidden", "getName", "name"].map(String::from);
+        // One record for the five names. A function has a name (2), flags (9) and a signature (100).
+        let table = field(1, &[8, 5]);
+        let mut signature = vec![100 << 3 & 0x7f | 2 | 0x80, 6, 2, 8, 1];
+        let renamed = [&[16, 0, 72, 6][..], &signature].concat();
+        signature.splice(2.., [4, 26, 2, 8, 3]);
+        let property = [&[16, 4][..], &signature].concat();
+        let body = [
+            field(3, &renamed),
+            // An extension of the class `name` (5) with one parameter (6).
+            field(
+                3,
+                &[&[16, 2, 72, 0][..], &field(5, &[48, 4]), &field(6, &[])].concat(),
+            ),
+            field(4, &property),
+        ]
+        .concat();
+        let data = [&[table.len() as u8][..], &table, &body].concat();
+        let found = functions(&data, &names).unwrap();
+        let found: Vec<_> = found
+            .iter()
+            .map(|one| {
+                let of = one.receiver.as_deref();
+                (
+                    &*one.method,
+                    &*one.name,
+                    one.getter,
+                    one.public,
+                    one.params,
+                    of,
+                )
+            })
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ("sumOfInt", "sumOf", false, true, 0, None),
+                ("hidden", "hidden", false, false, 2, Some("name")),
+                ("getName", "name", true, true, 0, None),
+            ]
+        );
+        // Damaged data gives less, and ends.
+        for end in 0..data.len() {
+            functions(&data[..end], &names);
+            functions(&data[..end], &[]);
+        }
+        let endless = [&[8][..], &field(1, &[8, 0xff, 0xff, 0xff, 0x7f]), &[]].concat();
+        functions(&endless, &names);
     }
 }

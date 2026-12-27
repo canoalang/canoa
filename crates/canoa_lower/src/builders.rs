@@ -29,6 +29,7 @@ pub(crate) fn run(ir: &mut FileIr, target: Target) {
             continue;
         };
         let builders = if target == Target::Rust {
+            join_replacements(&mut func.body);
             FxHashSet::default()
         } else {
             builders(&func.body, &func.locals, text)
@@ -174,17 +175,29 @@ fn root_local(place: &Place) -> Option<LocalId> {
 
 /// Whether an expression names `local`, also in the blocks inside it.
 fn names(value: &Expr, local: LocalId) -> bool {
-    let root = |place: &Place| place.root == Root::Local(local);
+    names_place(value, local, &|place| place.root == Root::Local(local))
+}
+/// Whether an expression names the place or a part of the local that can hold it. Rust borrows two fields apart.
+fn touches(value: &Expr, place: &Place) -> bool {
+    root_local(place).is_some_and(|local| {
+        names_place(value, local, &|other| {
+            other.root == place.root
+                && !matches!((other.steps.first(), place.steps.first()),
+                    (Some(Step::Field(a)), Some(Step::Field(b))) if a != b)
+        })
+    })
+}
+fn names_place(value: &Expr, local: LocalId, found: &dyn Fn(&Place) -> bool) -> bool {
     (match &value.kind {
-        ExprKind::Use { place, .. } => root(place),
+        ExprKind::Use { place, .. } => found(place),
         ExprKind::Call(call) => call
             .args
             .iter()
-            .any(|arg| matches!(arg, Arg::Mut(place, _) if root(place))),
+            .any(|arg| matches!(arg, Arg::Mut(place, _) if found(place))),
         _ => false,
     }) || children(value, true)
         .into_iter()
-        .any(|child| names(child, local))
+        .any(|child| names_place(child, local, found))
         || matches!(value.kind, ExprKind::Match { .. })
             && expr_blocks(value)
                 .into_iter()
@@ -541,7 +554,8 @@ impl Pass<'_> {
         }
     }
 
-    /// Whether the place can grow where it stands: a local or its field, which the rest does not name.
+    /// Whether the place can grow where it stands: a local or its field, which the rest does not name. On Rust the rest may
+    /// name another field.
     fn grows(&self, place: &Place, rest: &Expr) -> bool {
         self.target != Target::Kotlin
             && place
@@ -549,7 +563,11 @@ impl Pass<'_> {
                 .iter()
                 .all(|step| matches!(step, Step::Field(_)))
             && root_local(place).is_some_and(|local| {
-                !matches!(self.types[self.locals[local].ty], Type::Cell(_)) && !names(rest, local)
+                !matches!(self.types[self.locals[local].ty], Type::Cell(_))
+                    && match self.target {
+                        Target::Rust => !touches(rest, place),
+                        _ => !names(rest, local),
+                    }
             })
     }
 
@@ -658,4 +676,103 @@ fn call(key: Intrinsic, args: Vec<Arg>) -> Call {
         fit_test: false,
         scratch: Scratch::default(),
     }
+}
+
+/// The calls of one chain that `join_replacements` makes.
+const JOINED_CALLS: usize = 32;
+
+/// `const a = text.replaceAll(x, y)` and an `a.replaceAll(u, v)` in the next statement are one chain, which the printer of
+/// Rust writes as one pass over the text. A chain in one expression has a limit (CN1140), so a joined one has one too.
+fn join_replacements(body: &mut Block) {
+    fn chained(value: &Expr) -> Option<&Expr> {
+        match &value.kind {
+            ExprKind::Call(call)
+                if matches!(call.callee, Callee::Intrinsic(Intrinsic::StringReplaceAll)) =>
+            {
+                call.args[0].as_value()
+            }
+            _ => None,
+        }
+    }
+    /// A chain that can take one more call.
+    fn short(first: &Expr) -> bool {
+        let calls = std::iter::successors(chained(first), |text| chained(text));
+        (1..JOINED_CALLS).contains(&calls.take(JOINED_CALLS).count())
+    }
+    /// The text that `out = out + text` adds.
+    fn added(value: &mut Expr) -> &mut Expr {
+        let adds = matches!(&value.kind, ExprKind::Binary { op: BinOp::Add, lhs, .. }
+            if matches!(lhs.kind, ExprKind::Use { .. }));
+        if !adds {
+            return value;
+        }
+        let ExprKind::Binary { rhs, .. } = &mut value.kind else {
+            unreachable!("a sum")
+        };
+        rhs
+    }
+    let mut uses = FxHashMap::<LocalId, u32>::default();
+    let mut found = false;
+    walk::each_expr(body, &mut |value| {
+        found |= chained(value).is_some_and(|text| text.whole_local().is_some());
+    });
+    if !found {
+        return;
+    }
+    let mut count = |place: &Place| {
+        if let Root::Local(local) = place.root {
+            *uses.entry(local).or_default() += 1;
+        }
+    };
+    walk::each_expr(body, &mut |value| match &value.kind {
+        ExprKind::Use { place, .. } => count(place),
+        ExprKind::Call(call) => {
+            for arg in &call.args {
+                if let Arg::Mut(place, _) = arg {
+                    count(place);
+                }
+            }
+        }
+        _ => {}
+    });
+    crate::store_back::blocks(body, &mut |block| {
+        for statement in &block.stmts {
+            if let StmtKind::Assign { place, .. } = &statement.kind {
+                count(place);
+            }
+        }
+    });
+    crate::store_back::blocks(body, &mut |block| {
+        let mut index = 1;
+        while index < block.stmts.len() {
+            let (before, after) = block.stmts.split_at_mut(index);
+            // A text that is read from the place itself needs its own text before the append.
+            let own = matches!(&after[0].kind, StmtKind::Assign { place, .. }
+                if matches!(&before[index - 1].kind, StmtKind::Let { init: Some(first), .. } if touches(first, place)));
+            if let StmtKind::Let {
+                local,
+                init: Some(first),
+            } = &before[index - 1].kind
+                && short(first)
+                && uses.get(local) == Some(&1)
+                && !own
+                && let StmtKind::Let {
+                    init: Some(value), ..
+                }
+                | StmtKind::Assign { value, .. }
+                | StmtKind::Return(Some(value)) = &mut after[0].kind
+                && let value = added(value)
+                && chained(value).and_then(Expr::whole_local) == Some(*local)
+                && let ExprKind::Call(call) = &mut value.kind
+                && call.args[1..]
+                    .iter()
+                    .all(|arg| matches!(arg.as_value(), Some(arg) if matches!(arg.kind, ExprKind::Lit(_))))
+            {
+                call.args[0] = Arg::Value(first.clone());
+                block.stmts.remove(index - 1);
+            } else {
+                index += 1;
+            }
+        }
+    });
 }

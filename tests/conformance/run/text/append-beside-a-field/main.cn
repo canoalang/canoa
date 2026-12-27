@@ -1,0 +1,65 @@
+// An append to a text of a record that reads another field, the same field, or a chain of both.
+enum View { Title, Words(text: string), Name(name: string) }
+type Page = { out: string = "", name: string = "<n>", count: int = 7 }
+impl Page {
+  fn view(&self, view: View) {
+    match (view) {
+      .Title => {
+        self.out += self.name.replaceAll("&", "&&").replaceAll("<", "&lt;")
+      }
+      .Words(text) => {
+        self.out += text
+      }
+      .Name(name) => {
+        self.name = name
+        self.out += self.name
+        self.out += `${self.count} ${self.name.replaceAll("<", "&lt;")}`
+      }
+    }
+  }
+}
+fn shown(name: string): string {
+  let page: Page = {}
+  page.view(.Title)
+  page.view(.Words("x"))
+  page.view(.Name(name))
+  page.view(.Title)
+  return page.out
+}
+fn many(page: Page, names: string[]): string {
+  let own = page
+  for (const name of names) {
+    own.view(.Title)
+    own.view(.Name(name))
+  }
+  return own.out
+}
+fn itself(&out: string) {
+  out += out.replaceAll("a", "&a")
+  out += out.replaceAll("&", "+").replaceAll("a", "<")
+}
+type Outer = { page: Page, note: string = "note" }
+fn nested(outer: Outer): string {
+  let own = outer
+  own.page.out += own.note
+  own.page.out += own.page.name.replaceAll("<", "&").replaceAll("n", "m")
+  own.page.out += `${own.page.count}${own.page.out}`
+  return own.page.out
+}
+let state: Page = { out: "s", name: "<s&>" }
+fn shared(text: string): string {
+  state.out += state.name.replaceAll("&", "&amp;").replaceAll("<", "&lt;")
+  state.out += state.out.replaceAll("&", "+").replaceAll("s", "z")
+  state.out += text.replaceAll("&", "&amp;").replaceAll("<", "&lt;")
+  return state.out
+}
+
+export fn main() {
+  print(shown("<a>"))
+  print(many({ out: "o" }, ["a", "<b"]))
+  let out = "a<b"
+  itself(&out)
+  print(out)
+  print(nested({ page: { out: "p" } }))
+  print(shared("<&>"))
+}

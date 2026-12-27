@@ -1,6 +1,7 @@
 //! The packages of Kotlin on the JVM and on Android: the classes of the JDK or of the Android SDK, and those of the
 //! dependencies that Gradle keeps in its cache.
-use super::java::{Archive, Class, Member, PUBLIC, STATIC};
+use super::built_in::{BuiltIn, described, seen};
+use super::java::{Archive, Class, Declared, Member, PUBLIC, STATIC};
 use super::*;
 
 /// The types that the compiler knows and that no class file holds.
@@ -14,6 +15,73 @@ const BUILT_IN: [(&str, &str); 3] = [
         "Collection Iterable Iterator List ListIterator Map MutableCollection MutableIterable MutableIterator MutableList MutableListIterator MutableMap MutableSet Set",
     ),
     ("kotlin.annotation", "Annotation"),
+];
+
+/// The functions of `kotlin` that the compiler makes, with no method in a class file.
+const MADE: [&str; 13] = [
+    "fun <T> arrayOf(vararg T): Array<T>",
+    "fun <T> arrayOfNulls(Int): Array<T?>",
+    "fun booleanArrayOf(vararg Boolean): BooleanArray",
+    "fun byteArrayOf(vararg Byte): ByteArray",
+    "fun charArrayOf(vararg Char): CharArray",
+    "fun doubleArrayOf(vararg Double): DoubleArray",
+    "fun <T> emptyArray(): Array<T>",
+    "fun <T> enumValueOf(String): T",
+    "fun <T> enumValues(): Array<T>",
+    "fun floatArrayOf(vararg Float): FloatArray",
+    "fun intArrayOf(vararg Int): IntArray",
+    "fun longArrayOf(vararg Long): LongArray",
+    "fun shortArrayOf(vararg Short): ShortArray",
+];
+
+/// The classes of `java.util` that `kotlin.collections` gives another name.
+const ALIASES: [&str; 6] = [
+    "ArrayList",
+    "HashMap",
+    "HashSet",
+    "LinkedHashMap",
+    "LinkedHashSet",
+    "RandomAccess",
+];
+
+/// The members of a class of Java that Kotlin also gives its own type (`JvmBuiltInsSignatures` of Kotlin).
+const ADDED: [(&str, &str, &str); 8] = [
+    (
+        "kotlin/CharSequence",
+        "java/lang/CharSequence",
+        "chars codePoints",
+    ),
+    (
+        "kotlin/Throwable",
+        "java/lang/Throwable",
+        "fillInStackTrace initCause localizedMessage setStackTrace suppressed",
+    ),
+    (
+        "kotlin/collections/Iterable",
+        "java/lang/Iterable",
+        "spliterator",
+    ),
+    (
+        "kotlin/collections/Collection",
+        "java/util/Collection",
+        "parallelStream stream",
+    ),
+    (
+        "kotlin/collections/MutableCollection",
+        "java/util/Collection",
+        "removeIf",
+    ),
+    (
+        "kotlin/collections/MutableList",
+        "java/util/List",
+        "addFirst addLast removeFirst removeLast replaceAll",
+    ),
+    ("kotlin/collections/Map", "java/util/Map", "getOrDefault"),
+    (
+        "kotlin/collections/MutableMap",
+        "java/util/Map",
+        "compute computeIfAbsent computeIfPresent merge putIfAbsent replace replaceAll",
+    ),
 ];
 
 pub(super) struct Classes {
@@ -62,19 +130,53 @@ impl Classes {
     pub fn names(&self, package: &str) -> Vec<NativeName> {
         let folder = format!("{}/", package.replace('.', "/"));
         let mut found = Vec::new();
+        let library = self.types();
         for (_, names) in BUILT_IN.iter().filter(|(name, _)| *name == package) {
-            found.extend(
-                names
-                    .split(' ')
-                    .map(|name| NativeName::new(name, NativeKind::Type)),
-            );
+            found.extend(names.split(' ').map(|name| {
+                let own = format!("{folder}{name}");
+                let known = library.iter().find(|one| one.name == own);
+                NativeName {
+                    detail: Some(own.replace('/', ".")),
+                    class: known.map(|one| (one.origin.clone(), name.into())),
+                    ..NativeName::new(name, NativeKind::Type)
+                }
+            }));
         }
-        for archive in &self.archives {
+        if package == "kotlin" {
+            found.extend(MADE.iter().map(|head| {
+                let name = head.split('(').next().unwrap_or_default();
+                let name = name.rsplit(' ').next().unwrap_or_default();
+                NativeName {
+                    detail: Some(head.to_string()),
+                    ..NativeName::new(name, NativeKind::Function)
+                }
+            }));
+        }
+        if package == "kotlin.collections" {
+            found.extend(ALIASES.iter().filter_map(|name| {
+                let class = self.class(&format!("java/util/{name}"))?;
+                Some(NativeName {
+                    detail: Some(class.name.replace('/', ".")),
+                    class: Some((class.origin, name.to_string())),
+                    ..NativeName::new(*name, NativeKind::Type)
+                })
+            }));
+        }
+        // The standard library has functions of `kotlin` in the folder `kotlin/jdk7`.
+        let mut folders = vec![folder];
+        if package.starts_with("kotlin") {
+            folders.extend(JDK.map(|end| format!("{}{end}/", folders[0])));
+        }
+        for (archive, folder) in self
+            .archives
+            .iter()
+            .flat_map(|archive| folders.iter().map(move |folder| (archive, folder)))
+        {
             let start = archive
                 .classes
-                .partition_point(|(name, _)| **name < *folder);
+                .partition_point(|(name, _)| **name < **folder);
             let rest = &archive.classes[start..];
-            let end = rest.partition_point(|(name, _)| name.starts_with(&folder));
+            let end = rest.partition_point(|(name, _)| name.starts_with(&**folder));
             let own: Vec<_> = rest[..end]
                 .iter()
                 .filter(|(name, _)| !name[folder.len()..].contains(['/', '$']))
@@ -82,7 +184,7 @@ impl Classes {
                 .collect();
             for class in archive.read(&own) {
                 // A jar can hold a class in another folder than its name says.
-                let Some(name) = class.name.strip_prefix(&folder) else {
+                let Some(name) = class.name.strip_prefix(&**folder) else {
                     continue;
                 };
                 if class.flags & PUBLIC == 0 {
@@ -91,27 +193,69 @@ impl Classes {
                 // The functions of a file `Builders.kt` are static methods of `BuildersKt`.
                 if name.ends_with("Kt") && class.kotlin.is_some() {
                     let mut declared = class.declared.clone();
+                    // `BuildersKt` of a library can have methods that call those of its parts, which have the metadata.
+                    let mut parts = Vec::new();
                     for part in class.declared.iter().filter(|name| name.contains("__")) {
-                        declared
-                            .extend(self.class(part).into_iter().flat_map(|part| part.declared));
+                        let part = self.class(part).unwrap_or_default();
+                        declared.extend(part.declared);
+                        parts.extend(part.functions);
                     }
                     self.above(&class, &mut |class| {
                         let methods = class.methods.iter();
                         let own = methods
                             .filter(|method| method.flags & (PUBLIC | STATIC) == PUBLIC | STATIC);
-                        found.extend(properties(own, &declared));
+                        let functions = match &class.functions[..] {
+                            [] => &parts,
+                            functions => functions,
+                        };
+                        found.extend(properties(own, &declared, functions, &class.origin));
                     });
                 } else if class.kotlin != Some(false) {
                     found.push(NativeName {
-                        place: None,
                         name: name.into(),
                         kind: NativeKind::Type,
                         detail: Some(class.name.replace('/', ".")),
+                        class: Some((class.origin.clone(), name.into())),
+                        ..NativeName::new(name, NativeKind::Type)
                     });
                 }
             }
         }
         found
+    }
+
+    /// The types that no class file holds.
+    fn types(&self) -> &[BuiltIn] {
+        let mut archives = self.archives.iter().map(|archive| archive.built_ins());
+        archives.find(|types| !types.is_empty()).unwrap_or_default()
+    }
+
+    /// The path of a type: `java/util/Map$Entry`, or `kotlin/collections/Map$Entry` for a `Map.Entry` that every file
+    /// has.
+    fn path(&self, package: &str, name: &str) -> String {
+        let upper = |part: &str| part.starts_with(|c: char| c.is_uppercase());
+        let mut own = String::new();
+        for part in package.split('.').chain([name]) {
+            if !own.is_empty() {
+                let last = own.rsplit(['/', '$']).next().unwrap_or_default();
+                own.push(if upper(last) { '$' } else { '/' });
+            }
+            own.push_str(part);
+        }
+        let known = |path: &String| {
+            self.types().iter().any(|one| one.name == *path)
+                || self.archives.iter().any(|archive| archive.holds(path))
+        };
+        if upper(package) {
+            let mut paths = EVERY_FILE.iter().chain([&"java.lang"]);
+            let path =
+                |start: &&str| Some(format!("{}/{own}", start.replace('.', "/"))).filter(known);
+            return paths.find_map(path).unwrap_or(own);
+        }
+        match own.strip_prefix("kotlin/collections/") {
+            Some(name) if ALIASES.contains(&name) => format!("java/util/{name}"),
+            _ => own,
+        }
     }
 
     fn class(&self, name: &str) -> Option<Class> {
@@ -139,8 +283,157 @@ impl Classes {
         }
     }
 
-    pub fn members(&self, package: &str, name: &str, access: Access) -> Vec<NativeName> {
-        let own = format!("{package}.{name}").replace('.', "/");
+    /// The functions and the properties that extend a type, of these packages.
+    pub fn extensions(&self, packages: &[&str]) -> Vec<NativeName> {
+        let names = packages.iter().flat_map(|package| {
+            // `import kotlin.time.Duration.Companion.seconds`.
+            match package.strip_suffix(".Companion") {
+                Some(class) => match class.rsplit_once('.') {
+                    Some((package, name)) => {
+                        let own = format!("{}$Companion", self.path(package, name));
+                        self.class_members(&own, Access::Value)
+                    }
+                    None => Vec::new(),
+                },
+                None => self.names(package),
+            }
+        });
+        names.filter(|name| name.receiver.is_some()).collect()
+    }
+
+    /// `arguments`: the type arguments of the value, and `extensions`: those that the file has.
+    pub fn members(
+        &self,
+        package: &str,
+        name: &str,
+        access: Access,
+        arguments: &[String],
+        extensions: &[NativeName],
+    ) -> Vec<NativeName> {
+        let own = self.path(package, name);
+        let types = self.types();
+        let mut found = Vec::new();
+        // The types of the value.
+        let mut receivers = Vec::new();
+        if let Some(chain) = chain(types, &own) {
+            if access == Access::Type {
+                let inside = format!("{own}$");
+                for one in types {
+                    match one.name.strip_prefix(&inside) {
+                        Some("Companion") => found.extend(one.members.iter().cloned()),
+                        Some(name) => found.push(NativeName {
+                            detail: Some(one.name.replace(['/', '$'], ".")),
+                            class: Some((one.origin.clone(), name.into())),
+                            ..NativeName::new(name, NativeKind::Type)
+                        }),
+                        None => {}
+                    }
+                }
+            } else {
+                receivers.extend(chain.iter().map(|one| one.name.clone()));
+                found.extend(chain.iter().flat_map(|one| one.members.iter().cloned()));
+                for (_, class, names) in ADDED
+                    .iter()
+                    .filter(|(ty, ..)| receivers.contains(&ty.to_string()))
+                {
+                    let mut members = self.class_members(class, access);
+                    members.retain(|one| names.split(' ').any(|name| name == one.name));
+                    found.append(&mut members);
+                }
+            }
+        } else {
+            found = self.class_members(&own, access);
+            if let Some(class) = self.class(&own).filter(|_| access == Access::Value) {
+                self.above(&class, &mut |class| receivers.push(class.name.clone()));
+                let plain = receivers.iter().filter_map(|name| seen(name, false));
+                let plain: Vec<_> = plain.collect();
+                // Kotlin does not see its own `Map` in a type that the program writes as `java.util.Map`.
+                if seen(&own, true).is_none() {
+                    // A class of Kotlin that can change has a mark, `KMutableList`, and `IntRange` has none.
+                    let mark = "kotlin/jvm/internal/markers/KMutable";
+                    let mutable = class.kotlin.is_none()
+                        || receivers.iter().any(|name| name.starts_with(mark));
+                    let above = receivers.iter().filter_map(|name| seen(name, mutable));
+                    let above = above.filter(|name| name != "kotlin/Comparable");
+                    let mut above: Vec<_> = above
+                        .filter_map(|name| chain(types, &name))
+                        .flatten()
+                        .collect();
+                    let mut names = std::collections::HashSet::new();
+                    above.retain(|one| names.insert(&one.name));
+                    let own = above.iter().flat_map(|one| one.members.iter().cloned());
+                    let own: Vec<_> = own.collect();
+                    found.retain(|method| {
+                        let name = kotlin_name(&method.name);
+                        // Kotlin has `declaringJavaClass`.
+                        if method.name == "declaringClass"
+                            && above.iter().any(|one| one.name == "kotlin/Enum")
+                        {
+                            return false;
+                        }
+                        // `isEmpty()` is a function of the lists of Kotlin.
+                        let function = |one: &NativeName| {
+                            one.kind == NativeKind::Function && one.name == method.name
+                        };
+                        if method.kind == NativeKind::Field && own.iter().any(function) {
+                            return false;
+                        }
+                        method.kind != NativeKind::Function
+                            || !name.is_some_and(|name| own.iter().any(|one| one.name == name))
+                    });
+                    // The method of the class says the same as the one of the type above it.
+                    let names: std::collections::HashSet<_> =
+                        found.iter().map(|one| one.name.clone()).collect();
+                    found.extend(own.into_iter().filter(|one| !names.contains(&one.name)));
+                    receivers.extend(above.iter().map(|one| one.name.clone()));
+                }
+                // `isEmpty()` of a `java.util.List` is a function too.
+                if seen(&own, true).is_some() {
+                    for one in found.iter_mut().filter(|one| one.name == "isEmpty") {
+                        one.kind = NativeKind::Function;
+                        one.detail = Some("fun isEmpty(): Boolean".into());
+                    }
+                }
+                // It sees the types above that one as its own.
+                let itself = seen(&own, false);
+                receivers.extend(
+                    plain
+                        .into_iter()
+                        .filter(|name| Some(name) != itself.as_ref()),
+                );
+            }
+        }
+        if access == Access::Type {
+            receivers.push(format!("{own}$Companion"));
+        } else if !receivers.is_empty() {
+            receivers.push("kotlin/Any".into());
+        }
+        // An extension that a class declares needs that class around it: `val Int.seconds` of `Duration.Companion`.
+        found.retain(|one| one.receiver.is_none());
+        // The arguments of another class, as `Page<K> : Iterable<Row>`, say nothing about the items.
+        let known = own.starts_with("kotlin/") || own.starts_with("java/util/");
+        let arguments = if known { arguments } else { &[] };
+        // A property of the type wins over an extension, except one that Kotlin makes from a `getFirst()` of Java. The
+        // extensions of the nearest type come first.
+        let of_kotlin = |one: &NativeName| {
+            one.class
+                .as_ref()
+                .is_some_and(|(class, _)| class.file.ends_with(".kt"))
+        };
+        let fields = found.iter();
+        let fields = fields.filter(|one| one.kind == NativeKind::Field && of_kotlin(one));
+        let fields: std::collections::HashSet<_> = fields.map(|one| one.name.clone()).collect();
+        let mut seen = std::collections::HashSet::new();
+        for receiver in receivers.into_iter().filter(|one| seen.insert(one.clone())) {
+            let own = extensions.iter();
+            let own = own.filter(|name| name.receiver.as_ref() == Some(&receiver));
+            let own = own.filter(|name| fits(&name.arguments, arguments));
+            found.extend(own.filter(|name| !fields.contains(&name.name)).cloned());
+        }
+        found
+    }
+
+    fn class_members(&self, own: &str, access: Access) -> Vec<NativeName> {
         let mut found = Vec::new();
         if access == Access::Type {
             // The classes inside, and the functions of the companion object.
@@ -154,13 +447,29 @@ impl Classes {
                 let names = names.filter(|name| {
                     !name.contains('$') && name.starts_with(|c: char| c.is_ascii_uppercase())
                 });
-                found.extend(names.map(|name| NativeName::new(name, NativeKind::Type)));
+                let outer = self.class(own).unwrap_or_default().origin;
+                found.extend(names.map(|name| {
+                    let class = NativeClass {
+                        name: format!("{inside}{name}"),
+                        ..NativeClass::clone(&outer)
+                    };
+                    NativeName {
+                        detail: Some(class.name.replace(['/', '$'], ".")),
+                        class: Some((Arc::new(class), name.into())),
+                        ..NativeName::new(name, NativeKind::Type)
+                    }
+                }));
             }
             if let Some(class) = self.class(&format!("{own}$Companion")) {
-                found.extend(properties(&class.methods, &class.declared));
+                found.extend(properties(
+                    &class.methods,
+                    &class.declared,
+                    &class.functions,
+                    &class.origin,
+                ));
             }
         }
-        let Some(class) = self.class(&own) else {
+        let Some(class) = self.class(own) else {
             return found;
         };
         let object = class.fields.iter().any(|field| field.name == "INSTANCE");
@@ -173,7 +482,6 @@ impl Classes {
             };
             let fields = class.fields.iter().filter(wanted);
             found.extend(fields.map(|field| NativeName {
-                place: None,
                 name: field.name.clone(),
                 kind: if access == Access::Type {
                     NativeKind::Value
@@ -185,9 +493,16 @@ impl Classes {
                     field.name,
                     one_type(&mut field.descriptor.chars())
                 )),
+                class: Some((class.origin.clone(), field.name.clone())),
+                ..NativeName::new(&field.name, NativeKind::Field)
             }));
             let methods = class.methods.iter().filter(wanted);
-            found.extend(properties(methods, &class.declared));
+            found.extend(properties(
+                methods,
+                &class.declared,
+                &class.functions,
+                &class.origin,
+            ));
         });
         found
     }
@@ -198,93 +513,227 @@ impl Classes {
 fn properties<'a>(
     methods: impl IntoIterator<Item = &'a Member>,
     declared: &[String],
+    functions: &[Declared],
+    origin: &Arc<NativeClass>,
 ) -> Vec<NativeName> {
+    let mut known_methods = HashMap::<&str, Vec<&Declared>>::new();
+    for function in functions {
+        // No program gives so many functions one name.
+        const MOST: usize = 100;
+        let known = known_methods.entry(&function.method).or_default();
+        if known.len() < MOST {
+            known.push(function);
+        }
+    }
     let methods = methods
         .into_iter()
         .filter(|method| method.flags & PUBLIC != 0);
-    let named = methods.map(|method| {
-        let of = |prefix| {
-            let rest = method.name.strip_prefix(prefix)?;
-            rest.starts_with(|c: char| c.is_ascii_uppercase())
-                .then_some(rest)
-        };
-        let known = |name: &str| declared.iter().any(|other| other == name);
-        let name = if method.descriptor == "()Z" && of("is").is_some() {
-            Some(method.name.clone())
-        } else if let Some(rest) = of("get").filter(|_| {
-            // `val CoroutineContext.job` is a static `getJob(CoroutineContext)`.
-            let extension = method.flags & STATIC != 0 && !declared.is_empty();
-            method.descriptor.starts_with("()") || extension
-        }) {
-            // `getURL` is `url`, and `getURLPath` is `urlPath`.
-            let upper = rest.chars().take_while(char::is_ascii_uppercase).count();
-            let whole = upper == rest.len() || upper == 1;
-            let lower = if whole { upper } else { upper - 1 };
-            let name = format!("{}{}", rest[..lower].to_ascii_lowercase(), &rest[lower..]);
-            match declared {
-                [] => Some(name),
-                _ if known(rest) => Some(rest.to_string()),
-                _ => Some(name).filter(|name| known(name)),
-            }
-        } else {
-            None
-        };
-        let Some(name) = name else {
-            return function(method);
-        };
-        let result = method.descriptor.rfind(')').map_or(0, |at| at + 1);
-        let ty = one_type(&mut method.descriptor[result..].chars());
-        NativeName {
-            place: None,
-            detail: Some(format!("val {name}: {ty}")),
-            name,
-            kind: NativeKind::Field,
+    let named = methods.filter_map(|method| {
+        let params = parameters(&method.descriptor);
+        // The last parameter of a `suspend` function continues its caller.
+        let suspend = params.last() == Some(&CONTINUATION);
+        let count = params.len() - usize::from(suspend);
+        // Functions can have one name in the class file: that with the same parameters decides, and a public one.
+        let known = known_methods.get(&*method.name).and_then(|known| {
+            let known = known.iter();
+            let first = params.first().copied().unwrap_or_default();
+            let other = |known: &Declared| match &known.receiver {
+                // The class file writes a `MutableList` as a `List`.
+                Some(name) if described(first) == name.replace("Mutable", "") => 0,
+                None => 1,
+                Some(_) => 2,
+            };
+            let same = |known: &Declared| known.descriptor.as_deref() == Some(&*method.descriptor);
+            known.min_by_key(|known| {
+                (
+                    !same(known),
+                    known.params != count,
+                    !known.public,
+                    other(known),
+                )
+            })
+        });
+        if known.is_some_and(|known| !known.public) {
+            return None;
         }
+        let mut name = one_method(method, declared, known.copied());
+        // Three functions of the class file are `maxOrThrow`, and each has another head.
+        let only = known_methods
+            .get(&*method.name)
+            .is_some_and(|all| all.len() == 1);
+        if let Some(known) =
+            known.filter(|known| only || known.descriptor.as_deref() == Some(&*method.descriptor))
+        {
+            // The metadata has the types and the names of the parameters that the class file does not have.
+            name.detail = known.head.clone().or(name.detail);
+            name.arguments = known.arguments.clone();
+        }
+        name.class = Some((origin.clone(), method.name.clone()));
+        Some(name)
     });
     named.collect()
 }
 
-fn function(method: &Member) -> NativeName {
-    let mut rest = method
-        .descriptor
-        .strip_prefix('(')
-        .unwrap_or_default()
-        .chars();
-    let mut params = Vec::new();
-    while !rest.as_str().is_empty() && !rest.as_str().starts_with(')') {
-        params.push(one_type(&mut rest));
-    }
-    rest.next();
-    let result = one_type(&mut rest);
-    // The last parameter of a `suspend` function continues its caller, and its type hides the result.
-    let suspend = params.pop_if(|last| last == "Continuation").is_some();
-    if suspend {
-        return NativeName {
-            place: None,
-            name: method.name.clone(),
-            kind: NativeKind::Function,
-            detail: Some(format!(
-                "suspend fun {}({})",
-                method.name,
-                params.join(", ")
-            )),
-        };
-    }
-    let result = if result == "Unit" {
-        String::new()
-    } else {
-        format!(": {result}")
+/// `known`: what the metadata of Kotlin says about the method.
+fn one_method(method: &Member, declared: &[String], known: Option<&Declared>) -> NativeName {
+    let of = |prefix| {
+        let rest = method.name.strip_prefix(prefix)?;
+        rest.starts_with(|c: char| c.is_ascii_uppercase())
+            .then_some(rest)
     };
+    let is_declared = |name: &str| declared.iter().any(|other| other == name);
+    let name = if let Some(known) = known {
+        known.getter.then(|| known.name.clone())
+    } else if method.descriptor == "()Z" && of("is").is_some() {
+        Some(method.name.clone())
+    } else if let Some(rest) = of("get").filter(|_| {
+        // `val CoroutineContext.job` is a static `getJob(CoroutineContext)`.
+        let extension = method.flags & STATIC != 0 && !declared.is_empty();
+        method.descriptor.starts_with("()") || extension
+    }) {
+        // `getURL` is `url`, and `getURLPath` is `urlPath`.
+        let upper = rest.chars().take_while(char::is_ascii_uppercase).count();
+        let whole = upper == rest.len() || upper == 1;
+        let lower = if whole { upper } else { upper - 1 };
+        let name = format!("{}{}", rest[..lower].to_ascii_lowercase(), &rest[lower..]);
+        match declared {
+            [] => Some(name),
+            _ if is_declared(rest) => Some(rest.to_string()),
+            _ => Some(name).filter(|name| is_declared(name)),
+        }
+    } else {
+        None
+    };
+    let Some(name) = name else {
+        return function(
+            method,
+            known.map_or(&method.name, |known| &known.name),
+            known,
+        );
+    };
+    let result = method.descriptor.rfind(')').map_or(0, |at| at + 1);
+    let ty = one_type(&mut method.descriptor[result..].chars());
+    // `getLastIndex(List)` is the property `lastIndex` of a list.
+    let first = parameters(&method.descriptor).first().copied();
+    let receiver = first.map(|first| receiver(first, known));
     NativeName {
-        place: None,
-        name: method.name.clone(),
-        kind: NativeKind::Function,
+        detail: Some(format!("val {}{name}: {ty}", before(receiver.as_deref()))),
+        receiver,
+        ..NativeName::new(&name, NativeKind::Field)
+    }
+}
+
+const CONTINUATION: &str = "Lkotlin/coroutines/Continuation;";
+
+/// The types of the parameters, as the class file writes them.
+pub(super) fn parameters(descriptor: &str) -> Vec<&str> {
+    let mut rest = descriptor.strip_prefix('(').unwrap_or_default();
+    let mut found = Vec::new();
+    while !rest.is_empty() && !rest.starts_with(')') {
+        let item = rest.len() - rest.trim_start_matches('[').len();
+        let end = if rest[item..].starts_with('L') {
+            rest.find(';').map(|at| at + 1)
+        } else {
+            rest[item..].chars().next().map(|c| item + c.len_utf8())
+        };
+        let (one, after) = rest.split_at(end.unwrap_or(rest.len()));
+        found.push(one);
+        rest = after;
+    }
+    found
+}
+
+/// The type before the name of an extension: that of the metadata, else the one in the class file.
+fn receiver(first: &str, known: Option<&Declared>) -> String {
+    let known = known.and_then(|known| known.receiver.clone());
+    known.unwrap_or_else(|| described(first))
+}
+
+/// The receiver of an extension before its name: `File.`.
+fn before(receiver: Option<&str>) -> String {
+    receiver.map_or(String::new(), |ty| {
+        let own = ty.rsplit('/').next().unwrap_or(ty);
+        format!("{}.", own.replace('$', "."))
+    })
+}
+
+/// The name that Kotlin has for a method of a class that it sees as one of its own types.
+fn kotlin_name(method: &str) -> Option<&str> {
+    Some(match method {
+        "size" | "length" | "values" | "name" | "ordinal" => method,
+        "getSize" => "size",
+        "keySet" => "keys",
+        "entrySet" => "entries",
+        "charAt" => "get",
+        "byteValue" => "toByte",
+        "shortValue" => "toShort",
+        "intValue" => "toInt",
+        "longValue" => "toLong",
+        "floatValue" => "toFloat",
+        "doubleValue" => "toDouble",
+        _ => return None,
+    })
+}
+
+fn function(method: &Member, name: &str, known: Option<&Declared>) -> NativeName {
+    let mut params = parameters(&method.descriptor);
+    let result = method.descriptor.rfind(')').map_or(0, |at| at + 1);
+    let result = one_type(&mut method.descriptor[result..].chars());
+    // The type of a `suspend` function hides the result.
+    let suspend = params.pop_if(|last| *last == CONTINUATION).is_some();
+    let (start, result) = match &*result {
+        _ if suspend => ("suspend ", String::new()),
+        "Unit" => ("", String::new()),
+        _ => ("", format!(": {result}")),
+    };
+    let extension = known.is_some_and(|known| known.extension) && !params.is_empty();
+    let receiver = extension.then(|| receiver(params.remove(0), known));
+    let params: Vec<_> = params.iter().map(|ty| one_type(&mut ty.chars())).collect();
+    NativeName {
         detail: Some(format!(
-            "fun {}({}){result}",
-            method.name,
+            "{start}fun {}{name}({}){result}",
+            before(receiver.as_deref()),
             params.join(", ")
         )),
+        receiver,
+        ..NativeName::new(name, NativeKind::Function)
     }
+}
+
+/// Whether an extension of `Iterable<Int>` is one of a list with these items. Only the types that the compiler knows are
+/// compared: another one can stand above the item.
+fn fits(wanted: &[String], arguments: &[String]) -> bool {
+    const NUMBERS: [&str; 6] = ["Byte", "Short", "Int", "Long", "Float", "Double"];
+    const OTHERS: [&str; 7] = [
+        "String", "Boolean", "Char", "UByte", "UShort", "UInt", "ULong",
+    ];
+    wanted.iter().zip(arguments).all(|(wanted, own)| {
+        let number = NUMBERS.contains(&&**own);
+        let known = number || OTHERS.contains(&&**own);
+        let above = match wanted.strip_prefix("kotlin/") {
+            Some("Any" | "Comparable") => true,
+            Some("Number") => number,
+            Some("CharSequence") => own == "String",
+            Some(name) => name == own,
+            None => wanted.is_empty(),
+        };
+        !known || above
+    })
+}
+
+/// The type with this name and those above it, the nearest first.
+fn chain<'a>(types: &'a [BuiltIn], name: &str) -> Option<Vec<&'a BuiltIn>> {
+    let of = |name: &str| types.iter().find(|one| one.name == name);
+    let mut found = vec![of(name)?];
+    let mut at = 0;
+    while let Some(one) = found.get(at) {
+        at += 1;
+        for name in &one.above {
+            let above = of(name).filter(|above| !found.iter().any(|one| one.name == above.name));
+            found.extend(above);
+        }
+    }
+    Some(found)
 }
 
 /// The Kotlin name of the first type of a descriptor.
@@ -602,10 +1051,15 @@ core = { group = "androidx.core", name = "core-ktx", version = "1.17" }
             descriptor: descriptor.into(),
         };
         let heads = |descriptor: (&str, &str), declared: &[String]| {
-            properties([&method(descriptor.0, descriptor.1)], declared)[0]
-                .detail
-                .clone()
-                .unwrap()
+            properties(
+                [&method(descriptor.0, descriptor.1)],
+                declared,
+                &[],
+                &Arc::default(),
+            )[0]
+            .detail
+            .clone()
+            .unwrap()
         };
         for ((name, descriptor), head) in [
             (("getName", "()Ljava/lang/String;"), "val name: String"),
@@ -633,5 +1087,87 @@ core = { group = "androidx.core", name = "core-ktx", version = "1.17" }
         let declared = ["Main".to_string()];
         assert_eq!(heads(("getMain", "()I"), &declared), "val Main: Int");
         assert_eq!(heads(("getOther", "()I"), &declared), "fun getOther(): Int");
+    }
+
+    #[test]
+    fn an_extension_has_its_receiver() {
+        let method = |name: &str, descriptor: &str| Member {
+            name: name.into(),
+            flags: PUBLIC | STATIC,
+            descriptor: descriptor.into(),
+        };
+        let declared = |name: &str, params, receiver: Option<&str>, public| Declared {
+            method: "at".into(),
+            descriptor: None,
+            name: name.into(),
+            getter: false,
+            public,
+            params,
+            extension: name != "at",
+            receiver: receiver.map(String::from),
+            arguments: Vec::new(),
+            head: None,
+        };
+        // They all have one name in the class file.
+        let functions = [
+            declared("at", 0, None, true),
+            declared("ofFile", 1, Some("java/io/File"), true),
+            declared("ofAny", 1, None, true),
+            declared("ofSet", 1, Some("kotlin/collections/MutableSet"), true),
+            declared("ofList", 1, Some("kotlin/collections/MutableList"), true),
+            declared("ofResult", 2, Some("kotlin/Result"), true),
+            declared("hidden", 3, None, false),
+        ];
+        let methods = [
+            method("at", "()V"),
+            method("at", "(Ljava/io/File;)V"),
+            method("at", "(Ljava/lang/Object;)V"),
+            method(
+                "at",
+                "(Ljava/lang/Object;Lkotlin/coroutines/Continuation;)V",
+            ),
+            method("at", "(Ljava/lang/Object;I)V"),
+            method("at", "(Ljava/util/List;)V"),
+            method("at", "(Ljava/lang/Object;II)V"),
+        ];
+        let found = properties(&methods, &["at".into()], &functions, &Arc::default());
+        let found: Vec<_> = found
+            .iter()
+            .map(|one| (one.detail.as_deref().unwrap(), one.receiver.as_deref()))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ("fun at()", None),
+                ("fun File.ofFile()", Some("java/io/File")),
+                ("fun Any.ofAny()", Some("kotlin/Any")),
+                ("suspend fun Any.ofAny()", Some("kotlin/Any")),
+                ("fun Result.ofResult(Int)", Some("kotlin/Result")),
+                (
+                    "fun MutableList.ofList()",
+                    Some("kotlin/collections/MutableList")
+                ),
+            ]
+        );
+    }
+    #[test]
+    fn an_extension_of_some_items_fits_a_list_with_them() {
+        for (wanted, own, expected) in [
+            ("kotlin/Int", "Int", true),
+            ("kotlin/Int", "String", false),
+            ("kotlin/collections/Iterable", "String", false),
+            ("kotlin/CharSequence", "String", true),
+            ("kotlin/Number", "Long", true),
+            ("kotlin/Number", "Boolean", false),
+            ("kotlin/Byte", "UInt", false),
+            ("", "Int", true),
+            // The type of another package can stand above the item.
+            ("a/Shape", "Circle", true),
+            ("kotlin/Int", "", true),
+        ] {
+            let found = fits(&[wanted.into()], &[own.into()]);
+            assert_eq!(found, expected, "{wanted} {own}");
+        }
+        assert!(fits(&["kotlin/Int".into()], &[]));
     }
 }

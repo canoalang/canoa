@@ -1,0 +1,67 @@
+// `Array.filled` keeps its value, so a value that the function only borrows is copied into the list.
+type User = { name: string, tags: string[] }
+type Size = { width: int, height: int }
+enum Shape { Dot, Named(user: User) }
+
+fn users(count: int, value: User): User[] { return Array.filled(count, value) }
+fn sizes(value: Size): Size[] { return Array.filled(2, value) }
+fn texts(value: string): string[] { return Array.filled(2, value) }
+fn lists(value: string[]): string[][] { return Array.filled(2, value) }
+fn maps(value: Map<string, int>): Map<string, int>[] { return Array.filled(2, value) }
+fn sets(value: Set<string>): Set<string>[] { return Array.filled(2, value) }
+fn tuples(value: [string, int]): [string, int][] { return Array.filled(2, value) }
+fn enums(value: Shape): Shape[] { return Array.filled(2, value) }
+fn optionals(value: User?): (User?)[] { return Array.filled(2, value) }
+fn widened(value: User): (User?)[] { return Array.filled(2, value) }
+fn functions(value: (n: int) => int): ((n: int) => int)[] { return Array.filled(2, value) }
+fn part(value: Shape): User[] {
+  match (value) {
+    .Named(user) => { return Array.filled(2, user) }
+    .Dot => { return [] }
+  }
+}
+fn present(value: User?): User[] {
+  if (value == null) { return [] }
+  return Array.filled(2, value)
+}
+fn field(value: { user: User }): User[] { return Array.filled(2, value.user) }
+fn changed(&value: User): User[] {
+  const list = Array.filled(2, value)
+  value.name += "!"
+  return list
+}
+fn same<T>(value: T): T[] { return Array.filled(2, value) }
+
+export fn main() {
+  const ada: User = { name: "Ada", tags: ["a"] }
+  let copies = users(3, ada)
+  copies[0].tags.push("b")
+  print(copies)
+  let total = 0
+  for (const user of copies) {
+    let two = Array.filled(2, user)
+    two[0].name += "?"
+    print(two)
+    total += two.length
+  }
+  print(copies)
+  print(total)
+  print(sizes({ width: 1, height: 2 }))
+  print(texts("t"))
+  print(lists(["l"]))
+  print(maps(Map([["k", 1]])).length)
+  print(sets(Set(["k"])).length)
+  print(tuples(["t", 1]))
+  print(enums(.Named(ada)))
+  print(optionals(ada).length)
+  print(widened(ada).length)
+  print(functions((n) => n + 1)[1](1))
+  print(part(.Named(ada)))
+  print(present(ada))
+  print(field({ user: ada }))
+  let own = ada
+  print(changed(&own))
+  print(own)
+  print(same(ada))
+  print(ada)
+}

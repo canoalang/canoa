@@ -1,4 +1,5 @@
 //! Texts of diagnostics that `tests/check` does not hold: a case there names the error, not its message.
+use canoa_base::{Diagnostic, Fix};
 use canoa_project::{BuildOptions, FactsMode, Files, Goal, Request, Workspace};
 
 #[test]
@@ -63,28 +64,70 @@ fn a_message_names_what_the_source_names() {
     }
 }
 
+fn errors(source: &str) -> Vec<Diagnostic> {
+    let mut workspace = Workspace::new(1);
+    let config = r#"{"src":"src","targets":{"ts":{"platform":"node"}}}"#;
+    workspace.set_text("canoa.json", config.into());
+    workspace.set_text("src/main.cn", source.into());
+    let built = workspace.snapshot().build(&Request {
+        files: Files::All,
+        goal: Goal::Check,
+        options: BuildOptions {
+            debug: true,
+            ownership: true,
+            facts: FactsMode::Inferred,
+            probe: false,
+        },
+    });
+    (built.diagnostics.iter())
+        .map(|(_, diagnostic)| diagnostic.clone())
+        .collect::<Vec<_>>()
+}
+
+/// The source after a fix.
+fn fixed(source: &str, fix: &Fix) -> String {
+    let mut edits: Vec<_> = fix.edits.iter().collect();
+    edits.sort_by_key(|edit| std::cmp::Reverse(edit.span.start));
+    let mut fixed = source.to_owned();
+    for edit in edits {
+        let place = edit.span.start as usize..edit.span.end as usize;
+        fixed.replace_range(place, &edit.text);
+    }
+    fixed
+}
+
+/// The fixes for a value and for a list in a place of marked variants, beside a comment and in parentheses.
+#[test]
+fn a_value_for_a_variant_has_a_fix_that_checks() {
+    for (argument, expected) in [
+        ("on && \"a\"", "on ? \"a\" : null"),
+        ("on&&\"a\"", "on ? \"a\" : null"),
+        ("(on) && (\"a\")", "(on) ? (\"a\") : null"),
+        ("(on && \"a\")", "(on ? \"a\" : null)"),
+        ("on // open\n    && \"a\"", "on // open\n    ? \"a\" : null"),
+        ("on && // open\n    \"a\"", "on ? // open\n    \"a\" : null"),
+        ("on /* open */ && \"a\"", "on /* open */ ? \"a\" : null"),
+        ("words", "...words"),
+        ("(words)", "...(words)"),
+        ("( /* two */ (words))", "...( /* two */ (words))"),
+    ] {
+        let program = |argument: &str| {
+            format!(
+                "enum Child {{ from Text(text: string), Line }}\nfn draw(...children: Child?[]) {{ _ = children }}\nexport fn f(on: bool, words: string[]) {{\n  draw({argument})\n  draw(on ? .Line : null, ...words)\n}}\n"
+            )
+        };
+        let source = program(argument);
+        let found = errors(&source);
+        assert_eq!(found.len(), 1, "{argument}: {found:?}");
+        let text = fixed(&source, &found[0].fixes[0]);
+        assert_eq!(text, program(expected));
+        assert!(errors(&text).is_empty(), "{text}: {:?}", errors(&text));
+    }
+}
+
 /// Each fix for a dropped `Result` gives a program without an error, also in an arm and in parentheses.
 #[test]
 fn a_dropped_result_has_fixes_that_check() {
-    let errors = |source: &str| {
-        let mut workspace = Workspace::new(1);
-        let config = r#"{"src":"src","targets":{"ts":{"platform":"node"}}}"#;
-        workspace.set_text("canoa.json", config.into());
-        workspace.set_text("src/main.cn", source.into());
-        let built = workspace.snapshot().build(&Request {
-            files: Files::All,
-            goal: Goal::Check,
-            options: BuildOptions {
-                debug: true,
-                ownership: true,
-                facts: FactsMode::Inferred,
-                probe: false,
-            },
-        });
-        (built.diagnostics.iter())
-            .map(|(_, diagnostic)| diagnostic.clone())
-            .collect::<Vec<_>>()
-    };
     let program = |statement: &str| {
         format!(
             "export fn twice(): Result<Result<int, Error>, Error> {{ return .Ok(.Ok(1)) }}\nexport async fn load(): Result<int, Error> {{ return .Ok(1) }}\nexport async fn f(n: int): Result<void, Error> {{\n  {statement}\n  return .Ok()\n}}\n"
@@ -121,13 +164,7 @@ fn a_dropped_result_has_fixes_that_check() {
             assert!(dropped.message.ends_with(&expected), "{}", dropped.message);
             assert_eq!(dropped.fixes.len(), fixes, "{statement}");
             for fix in &dropped.fixes {
-                let mut edits: Vec<_> = fix.edits.iter().collect();
-                edits.sort_by_key(|edit| std::cmp::Reverse(edit.span.start));
-                let mut fixed = source.clone();
-                for edit in edits {
-                    let place = edit.span.start as usize..edit.span.end as usize;
-                    fixed.replace_range(place, &edit.text);
-                }
+                let fixed = fixed(&source, fix);
                 assert!(errors(&fixed).is_empty(), "{fixed}: {:?}", errors(&fixed));
             }
         }

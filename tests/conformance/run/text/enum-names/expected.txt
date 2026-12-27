@@ -1,0 +1,7 @@
+<red>
+green
+red red;blue blue;
+Circle(3) Circle(3)
+Empty Empty
+true
+red

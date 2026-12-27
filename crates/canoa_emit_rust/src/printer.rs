@@ -423,6 +423,66 @@ fn float_literal(x: f64) -> String {
     canoa_ir::float_literal(x) + "f64"
 }
 
+/// The bytes that one character may become in `replaced_signs`. Calls that replace the texts of each other double it each time.
+const MADE_TEXT_LIMIT: usize = 256;
+
+/// `text.replaceAll("<", "&lt;").replaceAll(…)` with one ASCII character in each first text: what the whole chain makes of
+/// each of these characters, so that one pass over the text is enough. `None` when such a text passes the limit.
+fn replaced_signs(call: &Call) -> Option<(&Expr, Vec<(char, String)>)> {
+    let mut steps = Vec::new();
+    let mut call = call;
+    let text = loop {
+        let [Arg::Value(text), Arg::Value(from), Arg::Value(to)] = &call.args[..] else {
+            break None;
+        };
+        let (
+            Callee::Intrinsic(Intrinsic::StringReplaceAll),
+            ExprKind::Lit(Lit::Str(from)),
+            ExprKind::Lit(Lit::Str(to)),
+        ) = (&call.callee, &from.kind, &to.kind)
+        else {
+            break None;
+        };
+        let [sign] = from.as_bytes() else { break None };
+        // `$` stands for a part of the text.
+        if !sign.is_ascii() || to.contains('$') {
+            break None;
+        }
+        steps.push((char::from(*sign), &**to));
+        match &text.kind {
+            ExprKind::Call(inner)
+                if matches!(inner.callee, Callee::Intrinsic(Intrinsic::StringReplaceAll)) =>
+            {
+                call = inner;
+            }
+            _ => break Some(text),
+        }
+    }?;
+    steps.reverse();
+    let mut signs: Vec<(char, String)> = Vec::new();
+    for (sign, _) in &steps {
+        if signs.iter().all(|(other, _)| other != sign) {
+            let made = steps
+                .iter()
+                .try_fold(sign.to_string(), |text, (from, to)| {
+                    let count = text.matches(*from).count();
+                    let grown = text.len() - count + count * to.len();
+                    (grown <= MADE_TEXT_LIMIT).then(|| text.replace(*from, to))
+                })?;
+            signs.push((*sign, made));
+        }
+    }
+    Some((text, signs))
+}
+/// The signs and their new texts, as the two arrays of `replace_signs`.
+fn sign_arrays(signs: &[(char, String)]) -> String {
+    let bytes: Vec<_> = (signs.iter())
+        .map(|(sign, _)| format!("b'{}'", (*sign as u8).escape_ascii()))
+        .collect();
+    let texts: Vec<_> = signs.iter().map(|(_, text)| string_literal(text)).collect();
+    format!("[{}], [{}]", bytes.join(", "), texts.join(", "))
+}
+
 /// A string literal from its scalars (section 8.3). `rustc` rejects a bidirectional control as
 /// text, so those are escapes too.
 pub(crate) fn string_literal(text: &str) -> String {
@@ -683,6 +743,31 @@ impl Module<'_> {
         scope.item_kind(w, item);
     }
 
+    /// Whether the function gives the text of an enum without payload: a name that is known.
+    fn gives_names(&self, derived: &canoa_ir::Derived) -> bool {
+        use canoa_ir::{DeclKind, DerivedKind};
+        matches!(derived.kind, DerivedKind::Show | DerivedKind::Inner)
+            && matches!(&self.ir.types[derived.of], Type::Named { decl, .. }
+                if matches!(&self.ir.decls[*decl].kind, DeclKind::Enum { variants, raw: None, .. }
+                    if variants.iter().all(|variant| variant.fields.is_empty())))
+    }
+    /// The value is one of the texts that the program holds: the name of a variant, or one of two literals.
+    fn is_name(&self, value: &Expr) -> bool {
+        match &value.kind {
+            ExprKind::Cond { then, els, .. } => {
+                ([then, els].iter()).all(|value| matches!(value.kind, ExprKind::Lit(Lit::Str(_))))
+            }
+            ExprKind::Call(call) => match call.callee {
+                Callee::Fn(ItemRef::Own(id)) => matches!(&self.ir.items[id.index()].kind,
+                    ItemKind::Derived(derived) if self.gives_names(derived)),
+                Callee::Fn(ItemRef::Other(id)) => matches!(&self.ir.others[id].kind,
+                    OtherKind::Derived(derived) if self.gives_names(derived)),
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+
     fn item_kind(&self, w: &mut CodeWriter, item: &Item) {
         match &item.kind {
             ItemKind::Fn(func) | ItemKind::Derived(canoa_ir::Derived { func, .. }) => {
@@ -691,7 +776,15 @@ impl Module<'_> {
                     type_params: &func.type_params,
                     ..*self
                 };
-                Body::new(&scope, func).func(w)
+                let mut body = Body::new(&scope, func);
+                body.names =
+                    matches!(&item.kind, ItemKind::Derived(derived) if self.gives_names(derived));
+                // Attributes of the source can say the opposite.
+                if item.attrs.is_empty() && body.forwards() {
+                    w.text("#[inline(always)]");
+                    w.newline();
+                }
+                body.func(w)
             }
             ItemKind::Type(id) => self.type_declaration(w, *id),
             ItemKind::State(cell) => {
@@ -1448,14 +1541,9 @@ impl Module<'_> {
             if self.keys[id.index()].contains(&(index as u32)) {
                 bounds.push(self.rt("CnHashKey"));
             }
-            if self.holds_map(show.of) {
-                bounds.push("::std::clone::Clone".to_string());
-            }
             for formatter in std::iter::once(show).chain(inner) {
                 if let Some(param) = formatter.func.type_params.get(index) {
-                    if param.needs.iter().any(|need| {
-                        need.kind == canoa_ir::HiddenKind::Derived(canoa_ir::DerivedKind::Copy)
-                    }) {
+                    if copies_parts(param, self.holds_map(show.of)) {
                         bounds.push("::std::clone::Clone".to_string());
                     }
                     if param.constraints.hashable {
@@ -2147,6 +2235,10 @@ struct Body<'a> {
     parts: FxHashMap<LocalId, Vec<parts::Parts>>,
     /// The place printed now stands inside an access of its cell, whose closure names the content `cn_c`.
     inside: Cell<bool>,
+    /// The temporaries that only one read-only argument names: the function sees a slice or a `&str`.
+    lone_arguments: FxHashSet<LocalId>,
+    /// The function gives the known name of a variant (`Module::gives_names`).
+    names: bool,
 }
 
 impl<'a> Body<'a> {
@@ -2176,6 +2268,12 @@ impl<'a> Body<'a> {
                         value,
                         ..
                     } if value.is_alias() => {
+                        aliases.insert(*local);
+                    }
+                    StmtKind::Let {
+                        local,
+                        init: Some(value),
+                    } if m.is_name(value) && !func.locals[*local].changed => {
                         aliases.insert(*local);
                     }
                     StmtKind::ForEach {
@@ -2214,6 +2312,8 @@ impl<'a> Body<'a> {
             raw: Cell::new(false),
             parts: FxHashMap::default(),
             inside: Cell::new(false),
+            lone_arguments: lone_arguments(func),
+            names: false,
         };
         // A value whose functions take other views is built again, so it is no reference (section 4.1).
         for (local, value) in entries {
@@ -2495,6 +2595,42 @@ impl<'a> Body<'a> {
         }
     }
 
+    /// Whether the function is only another name for one call: a native text of one line, or a `return` of a call with
+    /// parameters and literals. Then a caller sees that call, and what is constant in it.
+    fn forwards(&self) -> bool {
+        if self.func.is_async || !self.func.type_params.is_empty() {
+            return false;
+        }
+        if self.func.calls_native() {
+            return (self.func.inline_text(Target::Rust))
+                .is_some_and(|text| text.text.len() <= 80 && !text.text.contains(['\n', '{']));
+        }
+        let [
+            Stmt {
+                kind:
+                    StmtKind::Return(Some(Expr {
+                        kind: ExprKind::Call(call),
+                        ..
+                    })),
+                ..
+            },
+        ] = self.func.body.stmts.as_slice()
+        else {
+            return false;
+        };
+        matches!(call.callee, Callee::Fn(_))
+            && call.args.iter().all(|arg| {
+                arg.as_value().is_some_and(|value| match &value.kind {
+                    ExprKind::Lit(_) => true,
+                    ExprKind::Use { place, .. } => {
+                        place.steps.is_empty()
+                            && matches!(place.root, Root::Local(local) if self.local(local).kind == canoa_ir::LocalKind::Param)
+                    }
+                    _ => false,
+                })
+            })
+    }
+
     /// The body of an `extern fn`: the flush of `print` (STR7), then the native expression or the call of the
     /// host function, in the entry conversion of the result (interop, sections 3.3 and 9.4).
     fn native_body(&self, w: &mut CodeWriter) {
@@ -2583,24 +2719,9 @@ impl<'a> Body<'a> {
 
     fn param_bounds(&self, p: &canoa_ir::TypeParam, key: bool) -> Vec<String> {
         let mut bounds = Vec::new();
-        if p.needs
-            .iter()
-            .any(|n| n.kind == canoa_ir::HiddenKind::Derived(canoa_ir::DerivedKind::Copy))
-            || (self
-                .func
-                .params
-                .iter()
-                .any(|param| self.m.holds_map(self.local(param.local).ty))
-                && (p.constraints.equatable
-                    || p.needs.iter().any(|n| {
-                        matches!(
-                            n.kind,
-                            canoa_ir::HiddenKind::Derived(
-                                canoa_ir::DerivedKind::Show | canoa_ir::DerivedKind::Inner
-                            )
-                        )
-                    })))
-        {
+        let maps =
+            (self.func.params.iter()).any(|param| self.m.holds_map(self.local(param.local).ty));
+        if copies_parts(p, maps) {
             bounds.push("::std::clone::Clone".to_string());
         }
         // Every type owns its parts. A function value has to know that of its captures.
@@ -2754,7 +2875,11 @@ impl<'a> Body<'a> {
             ));
         } else if !matches!(self.ty(func.result), Type::Void) {
             w.text(" -> ");
-            w.text(&self.type_text(func.result, false));
+            if self.names {
+                w.text(&format!("&'static {}", self.m.native_type("str")));
+            } else {
+                w.text(&self.type_text(func.result, false));
+            }
         }
         let owner_bounds: Vec<_> = func.type_params[..owner_k]
             .iter()
@@ -2783,7 +2908,9 @@ impl<'a> Body<'a> {
                     guards.push((held_to(&block.stmts, index, local, &self.aliases), local));
                 }
                 w.newline();
-                if self.collect_map(w, &block.stmts[index..]) {
+                if self.sized_map(w, &block.stmts[index..]) {
+                    index += 1;
+                } else if self.collect_map(w, &block.stmts[index..]) {
                     index += 2;
                 } else if let Some(update) = self.map_update(&block.stmts[index..]) {
                     w.mapped(block.stmts[index + update.end].origin, |w| {
@@ -2887,6 +3014,38 @@ impl<'a> Body<'a> {
         w.text("}");
     }
 
+    /// `let v = []` before a loop over a list that adds one element at the end of each round: `v` gets its room at once.
+    fn sized_map(&self, w: &mut CodeWriter, stmts: &[Stmt]) -> bool {
+        let [first, second, ..] = stmts else {
+            return false;
+        };
+        let (StmtKind::Let { local: result, .. }, StmtKind::ForEach { kind, .. }) =
+            (&first.kind, &second.kind)
+        else {
+            return false;
+        };
+        let local = self.local(*result);
+        let Some(over) = canoa_ir::walk::filled_from(stmts, &self.m.ir.types)
+            .filter(|_| *kind != canoa_ir::LoopKind::Consume)
+        else {
+            return false;
+        };
+        let Type::Array(element) = self.ty(local.ty) else {
+            return false;
+        };
+        w.mapped(first.origin, |w| {
+            w.text(if local.changed { "let mut " } else { "let " });
+            w.mapped(local.origin, |w| w.text(&spell_local(&local.name)));
+            w.text(&format!(
+                " = ::std::vec::Vec::<{}>::with_capacity((",
+                self.type_text(*element, false)
+            ));
+            self.expr(w, over, At::Operand, Want::View);
+            w.text(").len());");
+        });
+        true
+    }
+
     /// `let v = []` and a loop that moves each element of an owned list into one push on `v` print as
     /// `let v: Vec<T> = xs.into_iter().map(|x| { ...; e }).collect();`, the form of a consuming chain
     /// (section 9, consuming forms): the list reuses its memory when the element types match. Only a body
@@ -2988,6 +3147,48 @@ impl<'a> Body<'a> {
         true
     }
 
+    /// The number whose digits are all of the text of a temporary that a function only reads: they stand on the stack.
+    fn digits<'e>(&self, id: LocalId, init: &'e Expr) -> Option<&'e Expr> {
+        let ExprKind::Template(template) = &init.kind else {
+            return None;
+        };
+        match template.parts.as_slice() {
+            [TemplatePart::Hole(number)]
+                if self.is_int(number) && self.lone_arguments.contains(&id) =>
+            {
+                Some(number)
+            }
+            _ => None,
+        }
+    }
+
+    /// Writes a short list that a function only reads as an array on the stack.
+    fn on_stack(&self, w: &mut CodeWriter, init: &Expr) -> bool {
+        const LONGEST: usize = 32;
+        match (&init.kind, self.ty(init.ty)) {
+            (ExprKind::Array(parts), Type::Array(element))
+                if !parts.is_empty()
+                    && parts.len() <= LONGEST
+                    && (parts.iter()).all(|part| matches!(part, canoa_ir::ArrayPart::Elem(_))) =>
+            {
+                w.text(&format!(
+                    ": [{}; {}] = [",
+                    self.type_text(*element, false),
+                    parts.len()
+                ));
+                for (index, part) in parts.iter().enumerate() {
+                    if index > 0 {
+                        w.text(", ");
+                    }
+                    self.expected(w, part.value(), At::Any, Want::Owned, *element);
+                }
+                w.text("];");
+                true
+            }
+            _ => false,
+        }
+    }
+
     fn stmt(&self, w: &mut CodeWriter, stmt: &Stmt) {
         let before = self.borrows.replace(may_borrow(stmt));
         self.stmt_text(w, stmt);
@@ -3021,12 +3222,24 @@ impl<'a> Body<'a> {
                     ));
                     w.newline();
                 }
+                if let Some(number) = init.as_ref().and_then(|init| self.digits(*id, init)) {
+                    let buffer = format!("cn_n{}", id.index());
+                    w.text(&format!(
+                        "let mut {buffer} = ::core::fmt::NumBuffer::new();"
+                    ));
+                    w.newline();
+                    w.text(&format!("let {} = (", spell_local(&local.name)));
+                    self.cast(w, number, "i64");
+                    w.text(&format!(").format_into(&mut {buffer});"));
+                    return;
+                }
                 w.text(if local.changed { "let mut " } else { "let " });
                 w.mapped(local.origin, |w| w.text(&spell_local(&local.name)));
                 match init {
                     Some(init) => {
                         // The uses of these values may leave a type argument open.
                         if init.is_alias()
+                            || self.m.is_name(init) && self.aliases.contains(id)
                             || local.repr == canoa_ir::LocalRepr::View && self.aliases.contains(id)
                         {
                             w.text(": ");
@@ -3044,6 +3257,9 @@ impl<'a> Body<'a> {
                             w.text(";");
                             return;
                         }
+                        if self.lone_arguments.contains(id) && self.on_stack(w, init) {
+                            return;
+                        }
                         if init.leaves_type_open() {
                             w.text(": ");
                             w.text(&self.type_text(local.ty, false));
@@ -3058,7 +3274,14 @@ impl<'a> Body<'a> {
                             true => Want::View,
                             false => Want::Owned,
                         };
-                        self.expected(w, init, At::Any, want, local.ty);
+                        // The text for an append to module state: a read of a part is no value of its own.
+                        let part = matches!(&init.kind, ExprKind::Use { place, how: Use::Read }
+                            if !place.steps.is_empty());
+                        if part && want == Want::Owned {
+                            self.expected(w, &own_value(init), At::Any, want, local.ty);
+                        } else {
+                            self.expected(w, init, At::Any, want, local.ty);
+                        }
                     }
                     None => {
                         w.text(": ");
@@ -3207,7 +3430,20 @@ impl<'a> Body<'a> {
                 w.text("return");
                 if let Some(value) = value {
                     w.text(" ");
-                    self.expected(w, value, At::Any, Want::Owned, self.func.result);
+                    match &value.kind {
+                        ExprKind::Template(template) if self.names => {
+                            let text = |part: &TemplatePart| match part {
+                                TemplatePart::Text(text) => text.to_string(),
+                                TemplatePart::Hole(_) => unreachable!("the name of a variant"),
+                            };
+                            let name: String = template.parts.iter().map(text).collect();
+                            w.text(&string_literal(&name));
+                        }
+                        _ => {
+                            let want = if self.names { Want::View } else { Want::Owned };
+                            self.expected(w, value, At::Any, want, self.func.result);
+                        }
+                    }
                 }
                 w.text(";");
             }
@@ -4033,6 +4269,7 @@ impl<'a> Body<'a> {
                 Intrinsic::ErrorName | Intrinsic::ErrorMessage
             ))
         ) || self.splits.cut(e)
+            || self.m.is_name(e)
         {
             return true;
         }
@@ -6470,8 +6707,25 @@ impl<'a> Body<'a> {
                 self.expr(w, arg(call, 0), At::Operand, Want::Owned);
                 return w.text(".into_bytes()");
             }
+            Intrinsic::StringReplaceAll
+                if let Some((text, signs)) = replaced_signs(call)
+                    && signs.len() > 1 =>
+            {
+                w.text(&self.rt("replace_signs("));
+                self.expr(w, text, At::Any, Want::View);
+                return w.text(&format!(", {})", sign_arrays(&signs)));
+            }
             Intrinsic::BytesLength => {
-                self.expr(w, arg(call, 0), At::Operand, Want::Natural);
+                // The number of bytes of a text needs no list of them.
+                let bytes = match &arg(call, 0).kind {
+                    ExprKind::Call(inner)
+                        if matches!(inner.callee, Callee::Intrinsic(Intrinsic::StringBytes)) =>
+                    {
+                        arg(inner, 0)
+                    }
+                    _ => arg(call, 0),
+                };
+                self.expr(w, bytes, At::Operand, Want::Natural);
                 return w.text(&format!(".len() as {}", self.m.native_type("i64")));
             }
             Intrinsic::BytesSlice => ("bytes_slice(", ")"),
@@ -6722,19 +6976,13 @@ impl<'a> Body<'a> {
                 }
             }
             Intrinsic::ArrayFilled => {
-                w.text(&self.rt("arr_filled("));
+                let element = call.type_args[0];
+                w.text(&self.rt("arr_filled"));
+                w.text(&format!("::<{}>(", self.type_text(element, false)));
                 self.expr(w, arg(call, 0), At::Any, Want::Natural);
                 w.text(", ");
-                let value = arg(call, 1);
-                self.expr(w, value, At::Any, Want::Owned);
                 // The call reads its argument, and `arr_filled` takes it.
-                if self.m.ir.options.ownership
-                    && self.m.ir.classes[value.ty] != canoa_ir::TypeClass::Plain
-                    && matches!(value.kind, ExprKind::Use { how: Use::Read, .. })
-                    && !self.is_view(value)
-                {
-                    w.text(".clone()");
-                }
+                self.expected(w, &own_value(arg(call, 1)), At::Any, Want::Owned, element);
                 w.text(")");
             }
             Intrinsic::ArrayEntries => {
@@ -7436,6 +7684,14 @@ impl<'a> Body<'a> {
                     self.expr(w, arg(call, 0), At::Any, Want::View);
                     return w.text(")");
                 }
+                if let ExprKind::Call(call) = &e.kind
+                    && let Some((text, signs)) = replaced_signs(call)
+                    && matches!(text.kind, ExprKind::Use { .. })
+                {
+                    w.text(&format!("{}({}, ", self.rt("replace_signs_to"), out.arg()));
+                    self.expr(w, text, At::Any, Want::View);
+                    return w.text(&format!(", {})", sign_arrays(&signs)));
+                }
                 w.text(&format!("{}.push_str(", out.name));
                 self.expr(w, e, At::Any, Want::View);
                 w.text(")");
@@ -7560,6 +7816,46 @@ fn names_cell(stmts: &[Stmt], local: LocalId) -> bool {
                 .into_iter()
                 .any(|block| names_cell(&block.stmts, local))
     })
+}
+
+/// The temporaries that a function names one time, as a read-only argument of a function that is not generic. The type
+/// of an argument of a generic function would follow the form of the temporary.
+fn lone_arguments(func: &Func) -> FxHashSet<LocalId> {
+    let mut lent = Vec::new();
+    let mut named: FxHashMap<LocalId, u32> = FxHashMap::default();
+    canoa_ir::walk::each_expr(&func.body, &mut |value| match &value.kind {
+        ExprKind::Use { place, .. } => {
+            if let Root::Local(local) = place.root {
+                *named.entry(local).or_default() += 1;
+            }
+        }
+        ExprKind::Call(call)
+            if matches!(call.callee, Callee::Fn(_)) && call.type_args.is_empty() =>
+        {
+            lent.extend(
+                call.args
+                    .iter()
+                    .filter_map(|arg| match &arg.as_value()?.kind {
+                        ExprKind::Use {
+                            place:
+                                Place {
+                                    root: Root::Local(local),
+                                    steps,
+                                },
+                            how: Use::Read,
+                        } if steps.is_empty()
+                            && func.locals[*local].kind == canoa_ir::LocalKind::Temp
+                            && !func.locals[*local].changed =>
+                        {
+                            Some(*local)
+                        }
+                        _ => None,
+                    }),
+            );
+        }
+        _ => {}
+    });
+    lent.into_iter().filter(|local| named[local] == 1).collect()
 }
 
 /// The place that the reference in a local with the value `init` starts at.
@@ -7853,6 +8149,17 @@ fn closure(
     format!(
         "{{ let cn_v: {ty} = ::std::rc::Rc::new(move |{params}| {{ {held}::std::boxed::Box::pin(async move {{ {call} }}) }}); cn_v }}"
     )
+}
+
+/// Whether a function with the type parameter copies values of it: `maps` says that a parameter has a map or a set in it,
+/// whose entries a comparison and a text copy. A parameter that only the type of a list or a map names has none.
+fn copies_parts(param: &canoa_ir::TypeParam, maps: bool) -> bool {
+    use canoa_ir::{DerivedKind, HiddenKind::Derived};
+    param.needs.iter().any(|need| match need.kind {
+        Derived(DerivedKind::Copy) => true,
+        Derived(DerivedKind::Show | DerivedKind::Inner) => maps,
+        _ => false,
+    }) || maps && param.constraints.equatable
 }
 
 /// `value` as a value of its own: a copy, unless it moves.

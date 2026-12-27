@@ -148,10 +148,13 @@ the Swift toolchain. A package that you did not install yet has no suggestions; 
 them. For the names and the members of `std` in Rust, `rustup component add rust-src` gives the best list.
 
 In Rust, Swift and Kotlin text, members appear for a parameter and for a type. For a local variable or the result
-of a call only the compiler of the language knows the type, so nothing appears there.
+of a call only the compiler of the language knows the type, so nothing appears there. In Kotlin the members include the
+extension functions that every file has, such as `file.readText()` and `list.map { }`, and those that the file imports.
 
 Hover shows the declaration and its documentation, and go to definition opens it in the source of the Rust crate, the
-Swift package or the npm package. The packages of Kotlin hold class files, so only hover works there.
+Swift package or the npm package. For Kotlin it opens the source that the JDK, the Android SDK, the Kotlin
+compiler or Gradle has: Gradle keeps the `-sources.jar` of a library only after an editor for Kotlin asked for it, and
+without it hover has only the declaration.
 
 ## Suggestions on TypeScript values
 

@@ -1,0 +1,23 @@
+[{ name: "Ada", tags: ["a", "b"] }, { name: "Ada", tags: ["a"] }, { name: "Ada", tags: ["a"] }]
+[{ name: "Ada?", tags: ["a", "b"] }, { name: "Ada", tags: ["a", "b"] }]
+[{ name: "Ada?", tags: ["a"] }, { name: "Ada", tags: ["a"] }]
+[{ name: "Ada?", tags: ["a"] }, { name: "Ada", tags: ["a"] }]
+[{ name: "Ada", tags: ["a", "b"] }, { name: "Ada", tags: ["a"] }, { name: "Ada", tags: ["a"] }]
+6
+[{ width: 1, height: 2 }, { width: 1, height: 2 }]
+["t", "t"]
+[["l"], ["l"]]
+2
+2
+[["t", 1], ["t", 1]]
+[Named({ name: "Ada", tags: ["a"] }), Named({ name: "Ada", tags: ["a"] })]
+2
+2
+2
+[{ name: "Ada", tags: ["a"] }, { name: "Ada", tags: ["a"] }]
+[{ name: "Ada", tags: ["a"] }, { name: "Ada", tags: ["a"] }]
+[{ name: "Ada", tags: ["a"] }, { name: "Ada", tags: ["a"] }]
+[{ name: "Ada", tags: ["a"] }, { name: "Ada", tags: ["a"] }]
+{ name: "Ada!", tags: ["a"] }
+[{ name: "Ada", tags: ["a"] }, { name: "Ada", tags: ["a"] }]
+{ name: "Ada", tags: ["a"] }

@@ -1,0 +1,6 @@
+main.cn:11:21  copy  param-stored  one string  text
+main.cn:14:21  copy  param-stored  one string  name
+main.cn:15:21  copy  cannot-move  one string  self.name
+main.cn:33:20  copy  param-stored  one string  name
+main.cn:54:10  copy  cannot-move  one string  state.out
+5 copies: cannot-move 2, param-stored 3

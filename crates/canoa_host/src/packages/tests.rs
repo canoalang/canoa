@@ -114,8 +114,18 @@ impl Base { pub fn below(&self) {} }
         labels(packages.names(&root, Target::Rust, "crate::host")),
         ["Clock"]
     );
-    let mut members =
-        |module, name, access| labels(packages.members(&root, Target::Rust, module, name, access));
+    let mut members = |module, name, access| {
+        labels(packages.members(
+            &root,
+            Target::Rust,
+            module,
+            Written {
+                name,
+                ..Default::default()
+            },
+            access,
+        ))
+    };
     assert_eq!(
         members("my_shapes", "Circle", Access::Value),
         ["area", "below"]
@@ -196,7 +206,16 @@ fn many_modules_that_name_each_other_end() {
     let mut packages = Packages::default();
     let names = packages.names(&folder.0, Target::Rust, "crate");
     assert_eq!(names.len(), 41);
-    let missing = packages.members(&folder.0, Target::Rust, "crate", "Nothing", Access::Value);
+    let missing = packages.members(
+        &folder.0,
+        Target::Rust,
+        "crate",
+        Written {
+            name: "Nothing",
+            ..Default::default()
+        },
+        Access::Value,
+    );
     assert!(missing.is_empty());
     // Calls of macros with no end.
     std::fs::write(folder.0.join("src/lib.rs"), "a!()\n".repeat(80_000)).unwrap();
@@ -246,8 +265,18 @@ public func pause() {}
     let names = packages.names(&folder.0, Target::Swift, "Host");
     assert_eq!(detail(&names, "Clock"), "struct Clock: Sendable");
     assert_eq!(labels(names), ["Clock", "Ticking", "Zone", "pause"]);
-    let mut members =
-        |name, access| packages.members(&folder.0, Target::Swift, "Host", name, access);
+    let mut members = |name, access| {
+        packages.members(
+            &folder.0,
+            Target::Swift,
+            "Host",
+            Written {
+                name,
+                ..Default::default()
+            },
+            access,
+        )
+    };
     let of_value = members("Clock", Access::Value);
     assert_eq!(
         detail(&of_value, "now"),
@@ -316,4 +345,33 @@ fn npm_specifiers_come_from_the_manifests_and_the_folders() {
     );
     assert_eq!(modules("./"), ["./host.ts", "./ui/"]);
     assert_eq!(modules("./ui/v"), ["./ui/view.tsx"]);
+}
+
+#[test]
+fn a_comment_of_java_is_markdown() {
+    for (text, expected) in [
+        ("A <p>b</p> <a href=\"x>\">c</a>", "A b \">c"),
+        ("{@return the {@code é<b} v} w", "Returns the `é<b` v w"),
+        ("{@link #size} {@code #} {@inheritDoc}", "`size` `#`"),
+        ("if a<b then c>d end <!-- x -->", "if a<b then c>d end"),
+        (
+            "<pre>{@code if (a) {\n b(); }}</pre>",
+            "```java\nif (a) {\n b(); }\n```",
+        ),
+        (
+            "Sum.\n@param a b\n@return c",
+            "Sum.\n\n@param a b\n\n@return c",
+        ),
+        ("{@code {{ é", "`{{ é`"),
+        ("{@", ""),
+        ("{@code a}{@value #B}", "`a` `B`"),
+        (
+            "{@snippet lang=\"java\" :\n a();\n b();\n}",
+            "```java\na();\n b();\n```",
+        ),
+        ("<", "<"),
+        ("</é", "</é"),
+    ] {
+        assert_eq!(super::javadoc(text), expected, "{text}");
+    }
 }

@@ -110,16 +110,16 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | [language/typescript-forms.md](language/typescript-forms.md#22-chapter-decisions) | `CD-tsforms-n` | 29 |
 | [language/diagnostics.md](language/diagnostics.md#12-chapter-decisions) | `CD-diagnostics-n` | 36 |
 | [targets/typescript.md](targets/typescript.md#20-index-of-the-chapter-decisions) | `CD-ts-n` | 61 |
-| [targets/rust.md](targets/rust.md#17-chapter-decisions) | `CD-rust-n` | 42 |
+| [targets/rust.md](targets/rust.md#17-chapter-decisions) | `CD-rust-n` | 46 |
 | [targets/swift.md](targets/swift.md#17-chapter-decisions) | `CD-swift-n` | 47 |
 | [targets/kotlin.md](targets/kotlin.md#17-index-of-the-chapter-decisions) | `CD-kotlin-n` | 44 |
 | [toolchain/architecture.md](toolchain/architecture.md#21-index-of-the-chapter-decisions) | `CD-architecture-n` | 69 |
 | [toolchain/ir.md](toolchain/ir.md#15-index-of-the-chapter-decisions) | `CD-ir-n` | 56 |
 | [toolchain/cli-and-projects.md](toolchain/cli-and-projects.md#17-chapter-decisions) | `CD-cli-n` | 54 |
-| [toolchain/editors-and-lsp.md](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems) | `CD-editors-n` | 80 |
+| [toolchain/editors-and-lsp.md](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems) | `CD-editors-n` | 83 |
 | [toolchain/npm-and-vite.md](toolchain/npm-and-vite.md#14-chapter-decisions) | `CD-npm-n` | 48 |
 | [toolchain/testing.md](toolchain/testing.md#16-chapter-decisions) | `CD-testing-n` | 58 |
-| Total | | 1022 |
+| Total | | 1029 |
 
 ### language/tour.md
 
@@ -724,7 +724,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 ### targets/rust.md
 
-42 chapter decisions, `CD-rust-n`. Full rules: [targets/rust.md, "17. Chapter decisions"](targets/rust.md#17-chapter-decisions).
+46 chapter decisions, `CD-rust-n`. Full rules: [targets/rust.md, "17. Chapter decisions"](targets/rust.md#17-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -770,6 +770,10 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-rust-40 | 10.3 | An `async` lambda that only awaits a call of one of its parameters returns the future of that call |
 | CD-rust-41 | 10.3 | The box of an `async` function value without captures holds the future of the call alone |
 | CD-rust-42 | 10.4 | A host asks `cn_main_is_woken()` whether the main task waits for its turn |
+| CD-rust-43 | 5.5 | A short list and the digits of an `int` for one read-only argument stand on the stack, and a function that only forwards is inline |
+| CD-rust-44 | 7.4 | The text and the inner text of an enum without payload and without raw values are a `&'static str` |
+| CD-rust-45 | 7.4 | A chain of `replaceAll` calls that each replace one ASCII character is one pass over the text |
+| CD-rust-46 | 7.4 | A host can give a faster form of `replace_signs_to` in `CN_REPLACE_SIGNS` |
 
 ### targets/swift.md
 
@@ -1005,7 +1009,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-ir-45 | 8.3.4 | The reader of a record keeps the flag `ki` "the key was read" also for an ... |
 | CD-ir-46 | 8.1, 12.3 | On Rust and Swift a shape needs a JSON codec when the legalized IR of a ... |
 | CD-ir-47 | 11.1, 11.4 | On Swift, row 18 hoists only a template value with a hole that is not a `string` or an `int` ... (owner, conflict C22) |
-| CD-ir-48 | 9.4 | `legalize` for TypeScript gives a made name to an inner local whose scope still names an outer local with the same user name; the other targets keep the name |
+| CD-ir-48 | 9.4 | `legalize` gives a made name to an inner local whose scope still names an outer local with the same user name; that scope is the whole block on TypeScript, and the statements below the declaration on the other targets |
 | CD-ir-49 | 11.3 | On Rust and Swift, `legalize` puts the statements of a block with 100 or more `Let` statements in scopes, each with every use of the locals it declares |
 | CD-ir-50 | 11.3 | On TypeScript, `legalize` reads the element of `xs[i].f op= v` one time |
 | CD-ir-51 | 11.4 | On TypeScript, the last arm of a labeled `match` has no test when the arms name every variant |
@@ -1078,7 +1082,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 ### toolchain/editors-and-lsp.md
 
-80 chapter decisions, `CD-editors-n`. Full rules: [toolchain/editors-and-lsp.md, "12. Chapter decisions and problems"](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems).
+83 chapter decisions, `CD-editors-n`. Full rules: [toolchain/editors-and-lsp.md, "12. Chapter decisions and problems"](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -1161,7 +1165,10 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-editors-77 | 3.18 | `:` and `/` are trigger characters too, and answer the empty list outside a specifier and a raw text. |
 | CD-editors-78 | 2.6, 4.4 | The engine starts when a file opens, and answers a question about names on a text of its own at the path of the generated file. |
 | CD-editors-79 | 4.4 | For a question to the engine, functions with an error elsewhere get an empty body, a member that fits no place stands alone, and private functions that nothing uses are printed. |
-| CD-editors-80 | 3.18, 4.7 | Hover and definition work on the names of other languages: `canoa_host` gives the head, the comment and the source place of a declaration of Rust and Swift, and the engine those of TypeScript. Kotlin packages have class files, so they have no definition. |
+| CD-editors-80 | 3.18, 4.7 | Hover and definition work on the names of other languages: `canoa_host` gives the head, the comment and the source place of a declaration of Rust and Swift, and the engine those of TypeScript. |
+| CD-editors-81 | 3.18 | The names of Kotlin have a definition and documentation from the source archives of the JDK, the Android SDK and Gradle, by a copy of the file in the cache folder; the `kotlin.Metadata` decides which functions are public and their names, and a hover shows each overload. |
+| CD-editors-82 | 3.18 | In a raw text of Kotlin, the members of a value have the extensions that every file has for its type; the types that no class file holds, as `String` and `List`, come from the `.kotlin_builtins` files of the standard library, so a `string` and an array have members; and the names of every file include `java.lang` and all the packages that Kotlin imports by default. |
+| CD-editors-83 | 3.18 | In a raw text of Kotlin, a head is the declaration as the `kotlin.Metadata` has it; the members include the extensions that the file imports, by their local names; and an extension of a type with type arguments, as `Iterable<Int>`, is left out where the item is another type that the compiler knows. |
 
 ### toolchain/npm-and-vite.md
 
