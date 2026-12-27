@@ -42,7 +42,8 @@ pub struct NativeName {
     pub class: Option<(Arc<NativeClass>, String)>,
     /// The type that an extension of Kotlin has before its name: `kotlin/collections/List`.
     receiver: Option<String>,
-    /// The classes of its type arguments: `kotlin/Int` for `Iterable<Int>`, empty for a type parameter.
+    /// The classes of its type arguments: `kotlin/Int` for `Iterable<Int>`, empty for a type parameter with no
+    /// bound, with a `?` for one that can be null.
     arguments: Vec<String>,
 }
 
@@ -220,7 +221,7 @@ pub enum Access {
 #[derive(Clone, Copy, Default)]
 pub struct Written<'a> {
     pub name: &'a str,
-    /// The names of its type arguments in Kotlin: `Int`.
+    /// Its type arguments in Kotlin: `Int`, `Int?`, `List<Int>`.
     pub arguments: &'a [String],
     /// The imports of the file from Kotlin: the module, the name there, and the name here.
     pub imports: &'a [(String, String, String)],
@@ -304,6 +305,14 @@ impl Packages {
             sources::place(class, member, name)
         };
         name.place.clone().or_else(of_class)
+    }
+
+    /// The place of a name of Kotlin in a file with the declarations of its class, for a library whose source is not on
+    /// the disk.
+    pub fn outline(&mut self, root: &Path, name: &NativeName) -> Option<NativePlace> {
+        let (class, _) = name.class.as_ref()?;
+        let classes = kotlin::Classes::new(root, &mut self.archives, &mut self.jars);
+        sources::outline(class, &classes.outline(&class.name)?, name)
     }
 
     /// The source file of a module, for the targets whose packages have one.

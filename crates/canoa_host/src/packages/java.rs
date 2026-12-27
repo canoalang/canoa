@@ -5,6 +5,8 @@ use super::*;
 use std::borrow::Cow;
 use std::io::{Cursor, Read, Seek, SeekFrom};
 
+type Aliases = Vec<(String, String)>;
+
 /// The list of the class files of an archive. The bytes stay on the disk.
 #[derive(Default, Debug)]
 pub(super) struct Archive {
@@ -16,6 +18,8 @@ pub(super) struct Archive {
     /// The `.kotlin_builtins` files.
     built_ins: Vec<Entry>,
     types: std::sync::OnceLock<Vec<BuiltIn>>,
+    /// The type aliases of the folders that were asked for: the name, and the class.
+    aliases: std::sync::Mutex<HashMap<String, Aliases>>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -52,8 +56,10 @@ impl Archive {
         // `lib/ct.sym` of the JDK holds each class for the releases whose letters name its folder; the last
         // release is the one of the JDK itself.
         let symbols = path.extension().is_some_and(|kind| kind == "sym");
+        // The JDK 17 has a folder `H` with a list of modules and no class.
         let letters = entries
             .iter()
+            .filter(|(name, _)| name.ends_with(".sig"))
             .filter_map(|(name, _)| name.split('/').next()?.chars().max());
         let last = letters.filter(|c| c.is_ascii_alphanumeric()).max();
         let built_ins = entries.iter();
@@ -79,6 +85,7 @@ impl Archive {
             classes,
             built_ins,
             types: Default::default(),
+            aliases: Default::default(),
         }
     }
 
@@ -99,6 +106,31 @@ impl Archive {
             let types = types.flatten().filter(|one| !self.holds(&one.name));
             types.collect()
         })
+    }
+
+    /// The classes right in a folder `java/util/`.
+    pub fn folder(&self, folder: &str) -> Vec<Class> {
+        let start = self.classes.partition_point(|(name, _)| **name < *folder);
+        let rest = &self.classes[start..];
+        let end = rest.partition_point(|(name, _)| name.starts_with(folder));
+        let own = rest[..end].iter();
+        let own = own.filter(|(name, _)| !name[folder.len()..].contains(['/', '$']));
+        let own: Vec<_> = own.cloned().collect();
+        self.read(&own)
+    }
+
+    /// The class of a type alias in a folder.
+    pub fn alias(&self, folder: &str, name: &str) -> Option<String> {
+        let mut known = self.aliases.lock().ok()?;
+        if !known.contains_key(folder) {
+            let classes = self.folder(folder).into_iter();
+            let functions = classes.flat_map(|class| class.functions);
+            let aliases = functions.filter(|one| one.is_alias() && one.public);
+            let aliases = aliases.filter_map(|one| Some((one.name, one.receiver?)));
+            known.insert(folder.into(), aliases.collect());
+        }
+        let found = known.get(folder)?.iter().find(|(own, _)| own == name)?;
+        Some(found.1.clone())
     }
 
     pub fn holds(&self, class: &str) -> bool {
@@ -252,18 +284,22 @@ pub(super) struct Class {
     pub methods: Vec<Member>,
     /// Kotlin made the class; `false`: it is `internal` or `private` there, which the flags do not say.
     pub kotlin: Option<bool>,
+    /// Whether the class holds the functions of a file of Kotlin.
+    pub of_file: bool,
+    /// The name of the companion object, when it is not `Companion`.
+    pub companion: Option<String>,
     /// The names that Kotlin declares in the class, or the classes of the parts of a file; empty for Java.
     pub declared: Vec<String>,
-    /// The functions and the properties with a getter that Kotlin declares in the class.
+    /// The functions, the properties and the type aliases that Kotlin declares in the class.
     pub functions: Vec<Declared>,
     file: String,
     pub origin: Arc<NativeClass>,
 }
 
-/// A function or a getter as the `kotlin.Metadata` describes it.
+/// A declaration as the `kotlin.Metadata` describes it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Declared {
-    /// The name in the class file.
+    /// The name of the method in the class file; empty for a constant, which is a field, and for a type alias.
     pub method: String,
     /// The parameters and the result in the class file.
     pub descriptor: Option<String>,
@@ -273,12 +309,21 @@ pub(super) struct Declared {
     /// The number of the parameters, with the receiver of an extension.
     pub params: usize,
     pub extension: bool,
-    /// The class of the receiver, `kotlin/Result`; none for a type parameter.
+    /// The class of the receiver, `kotlin/Result`, or that of a type alias; none for a type parameter.
     pub receiver: Option<String>,
     /// The classes of the type arguments of the receiver; empty for one that is no class.
     pub arguments: Vec<String>,
     /// The declaration as Kotlin writes it.
     pub head: Option<String>,
+}
+
+impl Declared {
+    pub fn is_alias(&self) -> bool {
+        self.method.is_empty() && !self.getter
+    }
+    pub fn is_constant(&self) -> bool {
+        self.method.is_empty() && self.getter
+    }
 }
 
 #[derive(Debug)]
@@ -489,10 +534,12 @@ impl Class {
             let length = file.u4()?;
             let bytes = file.take(length)?;
             if name == Some(b"RuntimeVisibleAnnotations")
-                && let Some((public, names, functions)) = metadata(&pool, bytes)
+                && let Some(known) = metadata(&pool, bytes)
             {
-                class.kotlin = Some(public);
-                (class.declared, class.functions) = (names, functions);
+                class.kotlin = Some(known.public);
+                class.of_file = known.of_file;
+                class.companion = known.companion;
+                (class.declared, class.functions) = (known.names, known.functions);
             }
             if name == Some(b"SourceFile") {
                 class.file = Bytes { bytes, at: 0 }
@@ -514,9 +561,15 @@ impl Class {
                 method.flags &= !STATIC;
                 without_first(&mut method.descriptor);
             }
-            !refused.contains(&method.name)
+            // `equals` of a value class calls `equals-impl`, which the metadata names.
+            let twice = value_class && !made && known.contains(&*format!("{}-impl", method.name));
+            !twice
+                && !refused.contains(&method.name)
                 && (method.flags & SYNTHETIC == 0 && !made || known.contains(&*method.name))
         });
+        for one in class.functions.iter_mut().filter(|one| one.is_constant()) {
+            one.public &= !refused.contains(&one.name);
+        }
         // The metadata writes the descriptor of that static method.
         for one in class.functions.iter_mut().filter(|_| value_class) {
             let whole = |text: &&mut String| {
@@ -554,9 +607,17 @@ fn annotated<'a>(pool: &Pool<'a>, bytes: &[u8], wanted: &[u8]) -> Option<Vec<&'a
     None
 }
 
-/// Whether the `kotlin.Metadata` of a class says that the class is public, the names in it, and its functions; `None`
-/// with no such annotation.
-fn metadata(pool: &Pool, bytes: &[u8]) -> Option<(bool, Vec<String>, Vec<Declared>)> {
+/// What the `kotlin.Metadata` of a class says.
+struct Known {
+    public: bool,
+    of_file: bool,
+    companion: Option<String>,
+    names: Vec<String>,
+    functions: Vec<Declared>,
+}
+
+/// `None` with no annotation `kotlin.Metadata`.
+fn metadata(pool: &Pool, bytes: &[u8]) -> Option<Known> {
     let mut annotations = Bytes { bytes, at: 0 };
     for _ in 0..annotations.u2()? {
         let own = pool.text(annotations.u2()?)? == b"Lkotlin/Metadata;";
@@ -574,6 +635,7 @@ fn metadata(pool: &Pool, bytes: &[u8]) -> Option<(bool, Vec<String>, Vec<Declare
         if own {
             // The class of a file of many parts has their names in place of the data.
             let bytes = characters(&data);
+            let parts = bytes.is_none() && !data.is_empty();
             let names = if bytes.is_none() { data } else { names };
             let names = names
                 .into_iter()
@@ -581,7 +643,19 @@ fn metadata(pool: &Pool, bytes: &[u8]) -> Option<(bool, Vec<String>, Vec<Declare
             let names: Vec<_> = names.collect();
             let data = bytes.unwrap_or_default();
             let functions = functions(&data, &names).unwrap_or_default();
-            return Some((public(&data).unwrap_or(true), names, functions));
+            let body = halves(&data).map(|(_, body)| body);
+            // The name of a class is a number, and a file has none.
+            let of_file = body.is_some_and(|body| !is_class(body));
+            let companion = body.filter(|body| is_class(body));
+            let companion = companion.and_then(|body| number_of(body, 4));
+            let companion = companion.and_then(|at| names.get(usize::try_from(at).ok()?).cloned());
+            return Some(Known {
+                public: public(&data).unwrap_or(true),
+                of_file: parts || of_file,
+                companion: companion.filter(|name| name != "Companion"),
+                names,
+                functions,
+            });
         }
     }
     None
@@ -690,6 +764,12 @@ fn halves(data: &[u8]) -> Option<(&[u8], &[u8])> {
     Some((table, &data.bytes[data.at..]))
 }
 
+/// Whether the message is a class: its third field is the number of its name, and that of a file is a function.
+fn is_class(body: &[u8]) -> bool {
+    let name = fields(body).find(|(key, _)| *key == 3);
+    matches!(name, Some((_, Field::Number(_))))
+}
+
 /// The visibility of a class, whose first field is the flags. The data of a file, whose first field is another one,
 /// counts as public.
 fn public(data: &[u8]) -> Option<bool> {
@@ -719,12 +799,8 @@ fn functions(data: &[u8], names: &[String]) -> Option<Vec<Declared>> {
         }
     }
     let names = Table { records, names };
-    // The third field of a class is the number of its name, and that of a file is a function.
-    let class = matches!(
-        fields(body).find(|(key, _)| *key == 3),
-        Some((_, Field::Number(_)))
-    );
-    let (function, property) = if class { (9, 10) } else { (3, 4) };
+    let class = is_class(body);
+    let (function, property, alias) = if class { (9, 10, 11) } else { (3, 4, 5) };
     let table = message(body, 30).unwrap_or_default();
     let types = Types {
         names: &names,
@@ -736,10 +812,24 @@ fn functions(data: &[u8], names: &[String]) -> Option<Vec<Declared>> {
             return None;
         };
         let getter = key == property;
-        if !getter && key != function {
+        if !getter && key != function && key != alias {
             return None;
         }
         let name = names.word(number_of(one, 2)?)?;
+        if key == alias {
+            return Some(Declared {
+                method: String::new(),
+                descriptor: None,
+                name: name.to_string(),
+                getter,
+                public: is_public(number_of(one, 1).unwrap_or(6)),
+                params: 0,
+                extension: false,
+                receiver: types.of(one, 6, 7).and_then(|ty| types.class(ty)),
+                arguments: Vec::new(),
+                head: types.alias(&name, one),
+            });
+        }
         let flags = number_of(one, if getter { 11 } else { 9 }).unwrap_or(6);
         let params = fields(one).filter(|(key, _)| *key == 6).count();
         let id = if getter { 10 } else { 8 };
@@ -747,13 +837,17 @@ fn functions(data: &[u8], names: &[String]) -> Option<Vec<Declared>> {
         let head = types.head(&name, one, getter);
         let mut signature = message(one, 100);
         if getter {
-            signature = Some(message(signature?, 3)?);
+            signature = signature.and_then(|signature| message(signature, 3));
         }
+        let constant = getter && signature.is_none();
         let written = signature.and_then(|signature| names.word(number_of(signature, 2)?));
         let written = written.map(Cow::into_owned);
         let method = signature.and_then(|signature| names.word(number_of(signature, 1)?));
         Some(Declared {
-            method: method.as_ref().unwrap_or(&name).to_string(),
+            method: match constant {
+                true => String::new(),
+                false => method.as_ref().unwrap_or(&name).to_string(),
+            },
             descriptor: written.or_else(|| types.descriptor(one, getter)),
             name: name.to_string(),
             getter,
@@ -921,6 +1015,8 @@ pub(super) mod tests {
             zip(&[
                 ("89/java.base/demo/Old.sig", &old),
                 ("9AB/java.base/demo/Java.sig", &new),
+                // It has no class.
+                ("C/system-modules", b""),
             ]),
         )
         .unwrap();
@@ -980,6 +1076,9 @@ pub(super) mod tests {
                 &[&[16, 2, 72, 0][..], &field(5, &[48, 4]), &field(6, &[])].concat(),
             ),
             field(4, &property),
+            // A constant has no getter, and an alias has the class `name`.
+            field(4, &[16, 2, 88, 6]),
+            field(5, &[&[16, 0][..], &field(6, &[48, 4])].concat()),
         ]
         .concat();
         let data = [&[table.len() as u8][..], &table, &body].concat();
@@ -1004,6 +1103,8 @@ pub(super) mod tests {
                 ("sumOfInt", "sumOf", false, true, 0, None),
                 ("hidden", "hidden", false, false, 2, Some("name")),
                 ("getName", "name", true, true, 0, None),
+                ("", "hidden", true, true, 0, None),
+                ("", "sumOf", false, true, 0, Some("name")),
             ]
         );
         // Damaged data gives less, and ends.
