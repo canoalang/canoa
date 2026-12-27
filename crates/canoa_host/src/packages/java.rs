@@ -387,7 +387,7 @@ impl Class {
         for _ in 0..file.u2()? {
             class.above.extend(pool.class(file.u2()?));
         }
-        let mut inlined = Vec::new();
+        let (mut inlined, mut refused) = (Vec::new(), Vec::new());
         for fields in [true, false] {
             for _ in 0..file.u2()? {
                 let mut member = Member {
@@ -417,6 +417,9 @@ impl Class {
                 // The annotations of the property `code` stand on `getCode$annotations`.
                 if let Some(getter) = member.name.strip_suffix("$annotations").filter(|_| inline) {
                     inlined.push(getter.to_string());
+                }
+                if let Some(getter) = member.name.strip_suffix("$annotations").filter(|_| hidden) {
+                    refused.push(getter.to_string());
                 }
                 // Kotlin copies `println` and `let` into their callers, and their methods are private.
                 if inline {
@@ -459,7 +462,8 @@ impl Class {
             if inlined.contains(&method.name) {
                 method.flags |= PUBLIC;
             }
-            method.flags & SYNTHETIC == 0 || known.contains(&*method.name)
+            !refused.contains(&method.name)
+                && (method.flags & SYNTHETIC == 0 || known.contains(&*method.name))
         });
         Some(class)
     }

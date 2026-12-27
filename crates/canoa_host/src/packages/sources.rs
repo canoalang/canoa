@@ -159,7 +159,11 @@ fn place_in(
         })
     });
     match own {
-        Some(at) => Some((place(at)?, true)),
+        Some(at) => {
+            // The extension `Collection<T>.containsAll` is not the member of `Collection`.
+            let extension = !java && at > 0 && scan.is(at - 1, b'.');
+            Some((place(at)?, extension == name.receiver.is_some()))
+        }
         // The comment of the type says nothing about the member.
         None => {
             let place = place(found?)?;
@@ -191,7 +195,11 @@ fn declared(
             }
             let ends = b"(;=,".iter().any(|end| scan.is(at + 1, *end));
             if word == name && ends && !scan.is(at.wrapping_sub(1), b'@') {
-                return Some(at);
+                // `ArrayList` has a private `add` before the one that a program calls.
+                if !(first(scan, at, java)..at).any(|at| scan.word(at) == "private") {
+                    return Some(at);
+                }
+                near = near.or(Some(at));
             }
         } else if matches!(word, "fun" | "val" | "var") {
             // The head of a declaration is short.
@@ -381,7 +389,7 @@ mod tests {
 
     #[test]
     fn a_name_has_a_place_in_the_source_of_its_class() {
-        let java = "package a.b;\n/** Outer. */\n@Note({\"x\"})\npublic class Outer {\n  int c = size(4); /* a/* */   /** Uses {@code size}. */\n  @Deprecated\n  public <T> int size(int size) { size(1); return 0; }\n  int a = size(3), b;\n  /** In. */\n  interface In { void size(); }\n}\n";
+        let java = "package a.b;\n/** Outer. */\n@Note({\"x\"})\npublic class Outer {\n  int c = size(4); /* a/* */   /** Uses {@code size}. */\n  @Deprecated\n  public <T> int size(int size) { size(1); return 0; }\n  int a = size(3), b;\n  private void put(int a) {}\n  void put() {}\n  /** In. */\n  interface In { void size(); }\n}\n";
         let kotlin = "package a.b\n\n/** One. */\npublic val one: Int = 1\nfun two() {}\n/** All. */\n@Note(\"x\")\npublic inline fun <T> Iterable<T>.sumOf(by: (T) -> Int): Int { val sum = 0; return sum }\nval <T> List<T>.last: Int get() = 0\n/** C. */\nclass A(val x: Int)\nclass B\n@Note\ninternal constructor(val z: Int) : C {\n  class D { companion object }; val y = 1\n  companion object {\n    const val MOST = 1; /** Of. */\n    fun of() {}\n  }\n}\nval <T : Any> T.kind: Int get() = 0\nfun <T> (suspend () -> T).start(a: Int) {}\nenum class E(val n: Int) {\n  /** U. */\n  UP(1), DOWN(2);\n}\nenum class F { ONE, TWO }\nclass G { companion object; class H { val go = 1 } }\n@Deprecated(\"x\")\nfun old(a: Int) {}\nfun old() {}\nfun <T> run(b: () -> T): T = b()\nfun <T, R> T.run(b: T.() -> R): R = b()\n";
         let text = |source: &str, class: &str, member: &str, name: &str, kind| {
             let file = if source == java {
@@ -424,11 +432,12 @@ mod tests {
                 6,
                 "/** Uses {@code size}. */",
             ),
-            (java, "a/b/Outer$In", "size", "size", Function, 9, ""),
-            (java, "a/b/Outer$In", "In", "In", Type, 9, "/** In. */"),
+            (java, "a/b/Outer$In", "size", "size", Function, 11, ""),
+            (java, "a/b/Outer$In", "In", "In", Type, 11, "/** In. */"),
             // A member that the source does not have gives its type.
             (java, "a/b/Outer", "none", "none", Function, 3, ""),
             (java, "a/b/Outer", "b", "b", Field, 7, ""),
+            (java, "a/b/Outer", "put", "put", Function, 9, ""),
             (
                 kotlin,
                 "a/b/TextKt",

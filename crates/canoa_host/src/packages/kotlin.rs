@@ -44,6 +44,46 @@ const ALIASES: [&str; 6] = [
     "RandomAccess",
 ];
 
+/// The members of a class of Java that Kotlin also gives its own type (`JvmBuiltInsSignatures` of Kotlin).
+const ADDED: [(&str, &str, &str); 8] = [
+    (
+        "kotlin/CharSequence",
+        "java/lang/CharSequence",
+        "chars codePoints",
+    ),
+    (
+        "kotlin/Throwable",
+        "java/lang/Throwable",
+        "fillInStackTrace initCause localizedMessage setStackTrace suppressed",
+    ),
+    (
+        "kotlin/collections/Iterable",
+        "java/lang/Iterable",
+        "spliterator",
+    ),
+    (
+        "kotlin/collections/Collection",
+        "java/util/Collection",
+        "parallelStream stream",
+    ),
+    (
+        "kotlin/collections/MutableCollection",
+        "java/util/Collection",
+        "removeIf",
+    ),
+    (
+        "kotlin/collections/MutableList",
+        "java/util/List",
+        "addFirst addLast removeFirst removeLast replaceAll",
+    ),
+    ("kotlin/collections/Map", "java/util/Map", "getOrDefault"),
+    (
+        "kotlin/collections/MutableMap",
+        "java/util/Map",
+        "compute computeIfAbsent computeIfPresent merge putIfAbsent replace replaceAll",
+    ),
+];
+
 pub(super) struct Classes {
     pub archives: Vec<Arc<Archive>>,
 }
@@ -271,6 +311,14 @@ impl Classes {
             } else {
                 receivers.extend(chain.iter().map(|one| one.name.clone()));
                 found.extend(chain.iter().flat_map(|one| one.members.iter().cloned()));
+                for (_, class, names) in ADDED
+                    .iter()
+                    .filter(|(ty, ..)| receivers.contains(&ty.to_string()))
+                {
+                    let mut members = self.class_members(class, access);
+                    members.retain(|one| names.split(' ').any(|name| name == one.name));
+                    found.append(&mut members);
+                }
             }
         } else {
             found = self.class_members(&own, access);
@@ -280,7 +328,11 @@ impl Classes {
                 let plain: Vec<_> = plain.collect();
                 // Kotlin does not see its own `Map` in a type that the program writes as `java.util.Map`.
                 if seen(&own, true).is_none() {
-                    let above = receivers.iter().filter_map(|name| seen(name, true));
+                    // A class of Kotlin that can change has a mark, `KMutableList`, and `IntRange` has none.
+                    let mark = "kotlin/jvm/internal/markers/KMutable";
+                    let mutable = class.kotlin.is_none()
+                        || receivers.iter().any(|name| name.starts_with(mark));
+                    let above = receivers.iter().filter_map(|name| seen(name, mutable));
                     let above = above.filter(|name| name != "kotlin/Comparable");
                     let mut above: Vec<_> = above
                         .filter_map(|name| chain(types, &name))
@@ -292,13 +344,22 @@ impl Classes {
                     let own: Vec<_> = own.collect();
                     found.retain(|method| {
                         let name = kotlin_name(&method.name);
+                        // Kotlin has `declaringJavaClass`.
+                        if method.name == "declaringClass"
+                            && above.iter().any(|one| one.name == "kotlin/Enum")
+                        {
+                            return false;
+                        }
                         method.kind != NativeKind::Function
                             || !name.is_some_and(|name| own.iter().any(|one| one.name == name))
                     });
-                    found.extend(own);
+                    // The method of the class says the same as the one of the type above it.
+                    let names: std::collections::HashSet<_> =
+                        found.iter().map(|one| one.name.clone()).collect();
+                    found.extend(own.into_iter().filter(|one| !names.contains(&one.name)));
                     receivers.extend(above.iter().map(|one| one.name.clone()));
+                    receivers.extend(plain);
                 }
-                receivers.extend(plain);
             }
         }
         if access == Access::Type {
@@ -306,8 +367,15 @@ impl Classes {
         } else if !receivers.is_empty() {
             receivers.push("kotlin/Any".into());
         }
-        // A property of the type wins over an extension, and the extensions of the nearest type come first.
-        let fields = found.iter().filter(|one| one.kind == NativeKind::Field);
+        // A property of the type wins over an extension, except one that Kotlin makes from a `getFirst()` of Java. The
+        // extensions of the nearest type come first.
+        let of_kotlin = |one: &NativeName| {
+            one.class
+                .as_ref()
+                .is_some_and(|(class, _)| class.file.ends_with(".kt"))
+        };
+        let fields = found.iter();
+        let fields = fields.filter(|one| one.kind == NativeKind::Field && of_kotlin(one));
         let fields: std::collections::HashSet<_> = fields.map(|one| one.name.clone()).collect();
         let mut seen = std::collections::HashSet::new();
         for receiver in receivers.into_iter().filter(|one| seen.insert(one.clone())) {
@@ -423,7 +491,8 @@ fn properties<'a>(
             let known = known.iter();
             let first = params.first().copied().unwrap_or_default();
             let other = |known: &Declared| match &known.receiver {
-                Some(name) if described(first) == *name => 0,
+                // The class file writes a `MutableList` as a `List`.
+                Some(name) if described(first) == name.replace("Mutable", "") => 0,
                 None => 1,
                 Some(_) => 2,
             };
@@ -525,7 +594,7 @@ fn before(receiver: Option<&str>) -> String {
 /// The name that Kotlin has for a method of a class that it sees as one of its own types.
 fn kotlin_name(method: &str) -> Option<&str> {
     Some(match method {
-        "size" | "length" | "values" => method,
+        "size" | "length" | "values" | "name" | "ordinal" => method,
         "getSize" => "size",
         "keySet" => "keys",
         "entrySet" => "entries",
@@ -954,6 +1023,8 @@ core = { group = "androidx.core", name = "core-ktx", version = "1.17" }
             declared("at", 0, None, true),
             declared("ofFile", 1, Some("java/io/File"), true),
             declared("ofAny", 1, None, true),
+            declared("ofSet", 1, Some("kotlin/collections/MutableSet"), true),
+            declared("ofList", 1, Some("kotlin/collections/MutableList"), true),
             declared("ofResult", 2, Some("kotlin/Result"), true),
             declared("hidden", 3, None, false),
         ];
@@ -966,6 +1037,7 @@ core = { group = "androidx.core", name = "core-ktx", version = "1.17" }
                 "(Ljava/lang/Object;Lkotlin/coroutines/Continuation;)V",
             ),
             method("at", "(Ljava/lang/Object;I)V"),
+            method("at", "(Ljava/util/List;)V"),
             method("at", "(Ljava/lang/Object;II)V"),
         ];
         let found = properties(&methods, &["at".into()], &functions, &Arc::default());
@@ -981,6 +1053,10 @@ core = { group = "androidx.core", name = "core-ktx", version = "1.17" }
                 ("fun Any.ofAny()", Some("kotlin/Any")),
                 ("suspend fun Any.ofAny()", Some("kotlin/Any")),
                 ("fun Result.ofResult(Int)", Some("kotlin/Result")),
+                (
+                    "fun MutableList.ofList()",
+                    Some("kotlin/collections/MutableList")
+                ),
             ]
         );
     }
