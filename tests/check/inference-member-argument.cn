@@ -1,0 +1,21 @@
+// A call of a member of a list, a map or a set without arguments has its type from the receiver, so it is a standalone
+// argument of a generic call (types 6.4, steps 4 and 6), as a `const` with its value is.
+fn same<T>(a: T, b: T): T { return a }
+fn id<T>(a: T): T { return a }
+
+export fn run(names: string[], sizes: int[], parts: Map<string, int>, seen: Set<int>, h: string[]?) {
+  const a: string? = same(names.last(), "a")
+  const b: string? = same("a", names.first())
+  const c: int? = same(sizes.last(), 1)
+  const d: int? = same(1, sizes.max())
+  const e: string? = same(id(names.last()), "a")
+  const f: string? = same(names[0], names.last())
+  const g: int[] = same(sizes.toSorted(), [])
+  const i: string[] = same(parts.keys(), [])
+  const j: int[] = same([], parts.values())
+  const k: string? = same(h?.last(), "a")
+  const l: string? = same(null, names.last())
+  const m = same(names.last(), 1) //~ type-mismatch
+  const n: string = same(names.last(), "a") //~ type-mismatch
+  print(`${a} ${b} ${c} ${d} ${e} ${f} ${g} ${i} ${j} ${k} ${l} ${m} ${n} ${same(seen.values(), [])}`)
+}

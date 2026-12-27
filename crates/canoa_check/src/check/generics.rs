@@ -637,6 +637,8 @@ impl BodyCheck<'_, '_> {
         };
         match &self.table.values[ty] {
             TypeData::Named(_, args) => args.to_vec(),
+            &TypeData::Array(element) | &TypeData::Set(element) => vec![element],
+            &TypeData::Map(key, value) => vec![key, value],
             _ => Vec::new(),
         }
     }
