@@ -1,0 +1,9 @@
+Ok({ n: 7, all: Map {} })
+Ok({ n: 1, all: Map { 3: [{ n: 7, all: Map {} }] } })
+{ tag: { id: 1 }, all: Map {} }
+{ n: 1, all: Map { "x": { n: 1, all: Map {} } } }
+{ n: 1, all: Map { "x": { n: 1, all: Map {} } } }
+{ n: 1, all: Map { "x": { n: 1, all: Map {} } } }v
+false
+{ names: Set ["a"], next: [] }
+Node(Map { "a": [Leaf] })

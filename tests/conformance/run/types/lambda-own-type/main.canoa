@@ -1,0 +1,57 @@
+// The body of a lambda argument has its type before the call finds one for it, and only its values convert (types 6.4).
+type Box<T> = { value: T }
+type Rule<T> = { f: (v: T) => T, x: T, y: T? = null }
+impl Box<T> {
+  fn map<U>(self, f: (v: T) => U): Box<U> { return { value: f(self.value) } }
+}
+
+fn one<T>(f: () => T): T { return f() }
+fn both<T>(a: () => T, b: () => T): T[] { return [a(), b()] }
+fn give<T, U>(x: T, f: (v: T) => U): U { return f(x) }
+async fn later<T>(f: async () => T): T { return await f() }
+fn big<T extends Comparable>(a: T, b: T): T { return a < b ? b : a }
+fn orElse<T>(a: T?, b: T): T { return a ?? b }
+fn apply<T>(rule: Rule<T>): T { return rule.f(rule.x) }
+
+fn sums(xs: int[]?, rows: int[][], b: int?): string {
+  const a = one(() => xs?.reduce((a, x) => a + x, 0))
+  const c = one(() => xs?.reduce((a, x) => a + x, 0) ?? 0)
+  const d = give(rows, (v) => v.length > 0 ? v[0].reduce((a, x) => a + x, 0) : null)
+  const e = both(() => b, () => rows[0].reduce((p, q) => p + q, 0))
+  const f = one(() => { if (b == null) { return b }; return rows[0].reduce((p, q) => p + q, 0) })
+  return `${a ?? -1} ${c} ${d ?? -1} ${e[0] ?? -1} ${e[1] ?? -1} ${f ?? -1}`
+}
+
+fn halves(xs: int[], whole: bool): float {
+  const half = one(() => whole ? xs.reduce((a, x) => (a + x).div(2), 0) : 1.5)
+  return half
+}
+
+async fn defaults(m: int?, x: float): string {
+  const box: Box<int> = { value: 1 }
+  const a = one(() => m ?? x)
+  const b = one(() => { return m ?? x })
+  const c = one(() => m ?? 0.5)
+  const d = box.map((v) => m ?? x).value
+  const e = await later(async () => m ?? x)
+  return `${a} ${b} ${c} ${d} ${e}`
+}
+
+fn calls(b: int?, a: int): string {
+  const c = both(() => b, () => big(1, a))
+  const d = one(() => a > 1 ? b : big(1, a))
+  const e = both(() => b, () => orElse(null, a))
+  const f = both(() => b, () => apply({ f: (p) => a + p, x: a }))
+  return `${c[1] ?? -1} ${d ?? -1} ${e[1] ?? -1} ${f[1] ?? -1}`
+}
+
+export async fn main() {
+  print(sums([1, 2], [[3, 4]], 5))
+  print(sums(null, [[3, 4]], null))
+  print(halves([5, 4], true))
+  print(halves([5, 4], false))
+  print(await defaults(2, 0.25))
+  print(await defaults(null, 0.25))
+  print(calls(7, 3))
+  print(calls(null, 1))
+}

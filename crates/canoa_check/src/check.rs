@@ -1489,21 +1489,24 @@ struct Partials {
     /// The join of the success types, and of the error types.
     types: (Option<TypeId>, Option<TypeId>),
     /// The join of the success types of the values with a lower rank, for each rank.
-    below: [Option<TypeId>; 5],
+    below: [Option<TypeId>; 6],
 }
 impl Partials {
-    /// The place of a value, or where it goes.
-    fn part(&self, rank: u8, value: ExprId) -> Result<usize, usize> {
-        (self.values).binary_search_by_key(&(rank, value), |part| (part.rank, part.value))
+    fn place(&self, rank: u8, value: ExprId) -> Result<usize, usize> {
+        self.values
+            .binary_search_by_key(&(rank, value), |part| (part.rank, part.value))
     }
 }
 /// One value of an operand of `try`, with the types that it has of its own.
 #[derive(PartialEq)]
 struct PartialPart {
-    /// 0 without a record literal, which can take the type of another value (see `partial_rank`).
+    /// 0 for a value that never takes the type of another value (see `partial_rank`).
     rank: u8,
     value: ExprId,
+    /// Nothing when the value takes the type of the others.
     success: Option<TypeId>,
+    /// The success type of the last walk that took no type from the others.
+    alone: Option<TypeId>,
     error: Option<TypeId>,
 }
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -1585,6 +1588,8 @@ struct Typing {
     walked: Vec<Option<Walked>>,
     /// The type that each expression gave its parent, before the parent wrote the type of a join into it.
     results: Vec<Option<TypeId>>,
+    /// The own type of each lambda argument that has the type of the parameter now.
+    converted: FxHashMap<ExprId, TypeId>,
     /// The expressions that got a second expected type, with their parts, and the statements in them that can read a
     /// parameter with a second type. The parent can need the type for the first one, and the second one can hide that
     /// the type of a part changed, so each of them passes the change on.
@@ -1654,6 +1659,7 @@ impl Typing {
             exits,
             walked: vec![None; body.exprs.len()],
             results: vec![None; body.exprs.len()],
+            converted: FxHashMap::default(),
             retyped: vec![false; nodes],
             retyping: false,
             retyped_local: false,
@@ -1683,6 +1689,11 @@ impl Typing {
             self.seen[slot] = true;
             self.ranks[slot] = self.order.len();
             self.order.push(slot);
+            if self.queued[slot] {
+                // It asked for a replay in its own walk, when it had no rank.
+                self.pending
+                    .push(std::cmp::Reverse((self.ranks[slot], slot)));
+            }
         }
     }
     fn depend(&mut self, parent: Option<usize>, child: usize) {
@@ -1753,27 +1764,36 @@ impl Typing {
         }
     }
 }
-struct BodyDiagnostics {
-    /// The entries of each node that has one.
-    nodes: FxHashMap<usize, Vec<usize>>,
+struct BodyDiagnostics<'a> {
+    spans: &'a BodySpans,
+    /// The entries of each node that has one, in the order of the text.
+    nodes: std::collections::BTreeMap<(u32, usize), Vec<usize>>,
     entries: Vec<Option<Diagnostic>>,
     current: Option<usize>,
     suppressed: bool,
     expr_count: usize,
 }
-impl BodyDiagnostics {
-    fn new(body: &Body) -> Self {
+impl<'a> BodyDiagnostics<'a> {
+    fn new(body: &Body, spans: &'a BodySpans) -> Self {
         Self {
-            nodes: FxHashMap::default(),
+            spans,
+            nodes: Default::default(),
             entries: Vec::new(),
             current: None,
             suppressed: false,
             expr_count: body.exprs.len(),
         }
     }
+    fn span(&self, slot: usize) -> Span {
+        match TypingNode::from_slot(slot, self.expr_count) {
+            TypingNode::Expr(id) => self.spans.exprs[id],
+            TypingNode::Stmt(id) => self.spans.stmts[id],
+        }
+    }
     fn enter(&mut self, node: TypingNode) -> Option<usize> {
         let slot = node.slot(self.expr_count);
-        for index in self.nodes.remove(&slot).into_iter().flatten() {
+        let key = (self.span(slot).start, slot);
+        for index in self.nodes.remove(&key).into_iter().flatten() {
             self.entries[index] = None;
         }
         self.current.replace(slot)
@@ -1783,12 +1803,26 @@ impl BodyDiagnostics {
             return;
         }
         if let Some(slot) = self.current {
-            self.nodes.entry(slot).or_default().push(self.entries.len());
+            let key = (self.span(slot).start, slot);
+            self.nodes.entry(key).or_default().push(self.entries.len());
         }
         self.entries.push(Some(diagnostic));
     }
     fn iter(&self) -> impl Iterator<Item = &Diagnostic> {
         self.entries.iter().filter_map(Option::as_ref)
+    }
+    /// The last walk of the expression, or of a part of it, reported an error.
+    fn has_error(&self, id: ExprId) -> bool {
+        let whole = self.spans.exprs[id];
+        let error = |&index: &usize| {
+            (self.entries[index].as_ref())
+                .is_some_and(|entry| entry.severity == canoa_base::Severity::Error)
+        };
+        self.nodes
+            .range((whole.start, 0)..(whole.end, 0))
+            .any(|(&(_, slot), entries)| {
+                self.span(slot).end <= whole.end && entries.iter().any(error)
+            })
     }
     fn is_empty(&self) -> bool {
         self.iter().next().is_none()
@@ -1808,7 +1842,7 @@ struct BodyCheck<'a, 'b> {
     initializers_no_code: &'a canoa_base::FxHashSet<DefId>,
     table: &'b mut Table,
     out: BodyTypes,
-    diagnostics: BodyDiagnostics,
+    diagnostics: BodyDiagnostics<'a>,
     typing: Typing,
     partials: FxHashMap<ExprId, Partials>,
     /// The success and the error that a generic call finds for a value of such an operand, before it takes the join.
@@ -1948,7 +1982,7 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
             statement_matches: matching::statement_matches(body),
             match_patterns: FxHashMap::default(),
             out: empty_body(body, error),
-            diagnostics: BodyDiagnostics::new(body),
+            diagnostics: BodyDiagnostics::new(body, spans),
             typing: Typing::new(body),
             partials: FxHashMap::default(),
             partial_own: FxHashMap::default(),
@@ -2013,7 +2047,9 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
     /// Types the nodes that wait, and each node that this changes.
     fn settle_nodes(&mut self) {
         while let Some(std::cmp::Reverse((_, slot))) = self.typing.pending.pop() {
-            self.typing.queued[slot] = false;
+            if !std::mem::take(&mut self.typing.queued[slot]) {
+                continue;
+            }
             #[cfg(test)]
             {
                 self.typing.visits[slot] += 1;
@@ -2334,7 +2370,8 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         self.typing.walked[slot] = Some(Walked {
             ty,
             uncoerced: self.out.uncoerced[id],
-            partial: self.typing.left_out != left_out,
+            // Outside a first pass, a full walk of each argument follows its first one.
+            partial: self.typing.first_pass && self.typing.left_out != left_out,
             replays: self.typing.replays,
         });
         self.typing.finish(slot);
@@ -5816,6 +5853,10 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         expected: Option<TypeId>,
     ) -> TypeId {
         let span = self.spans.exprs[id];
+        // The type of the method can stay while the type of the receiver changes, and the call reads both.
+        if let Expr::Member { receiver, .. } = self.body.exprs[callee] {
+            self.typing.depend(Some(id.index()), receiver.index());
+        }
         if self.prelude_name(callee, &CONVERSIONS) {
             return self.conversion(callee, &args, id);
         }
@@ -7336,7 +7377,23 @@ impl<'a, 'b> BodyCheck<'a, 'b> {
         let message = format!("`&&` gives a `bool`. Write `{shown}`.");
         let mut diagnostic = diag("not-bool", span, message);
         let title = format!("Write `{shown}`");
-        (diagnostic.fixes).push(fix(self.file, title, false, vec![(span, write)]));
+        // Each side keeps its text, also a comment beside the operator.
+        let left = if before.len() == (operator.start - span.start) as usize {
+            " ?"
+        } else {
+            "?"
+        };
+        let right = if after.len() == (span.end - operator.end) as usize {
+            " "
+        } else {
+            ""
+        };
+        let end = Span::new(span.end, span.end);
+        let edits = vec![
+            (operator, format!("{left}{right}")),
+            (end, " : null".to_owned()),
+        ];
+        (diagnostic.fixes).push(fix(self.file, title, false, edits));
         self.diagnostics.push(diagnostic);
         error
     }

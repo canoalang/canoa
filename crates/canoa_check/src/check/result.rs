@@ -26,7 +26,7 @@ impl BodyCheck<'_, '_> {
     pub(super) fn partial_result_type(&mut self, id: ExprId) -> Option<TypeId> {
         let partial = self.typing.contexts[id.index()].partial_result?;
         let def = self.sigs.prelude_result?;
-        let success = (self.partial_record(partial.group, id))
+        let success = (self.partial_context(partial.group, id))
             .unwrap_or_else(|| self.table.put(TypeData::Error));
         let error = (self.partial_types(partial.group).1).unwrap_or(partial.error);
         Some(
@@ -34,16 +34,17 @@ impl BodyCheck<'_, '_> {
                 .put(TypeData::Named(def, vec![success, error].into())),
         )
     }
-    /// Which of the values of a `try` operand decide the type of a record: first those without a record literal, then a
-    /// literal inside a call or a `try`, whose own type comes from there, and then a literal that the value holds itself.
-    /// The variants of `Result` come after a named function.
+    /// Which of the values of a `try` operand decide the type: first those without a record literal, then a literal inside
+    /// a call or a `try`, whose own type comes from there, and then a literal that the value holds itself. In each of
+    /// these the variants of `Result` come after a named function.
     fn partial_rank(&self, id: ExprId) -> u8 {
+        let open = u8::from(self.joins_context(id));
         let Expr::Call { args, .. } = &self.body.exprs[id] else {
-            return 0;
+            return open;
         };
         let literal = |arg: &Arg| self.typing.record_arguments[arg_expr(arg).index()];
         if !args.iter().any(literal) {
-            return 0;
+            return open;
         }
         let mut pending: Vec<_> = args.iter().map(arg_expr).collect();
         let mut direct = false;
@@ -51,24 +52,32 @@ impl BodyCheck<'_, '_> {
             direct |= matches!(self.body.exprs[id], Expr::Record(_));
             pending.extend(self.choices(id));
         }
-        1 + 2 * u8::from(direct) + u8::from(self.joins_context(id))
+        2 + 2 * u8::from(direct) + open
     }
-    /// The record type that a value with a record literal takes from the values of a lower rank, or from all when it has no
-    /// type of its own, as `{ xs: [] }`. Two literals of one rank keep their types, so their order decides nothing.
-    fn partial_record(&mut self, group: ExprId, id: ExprId) -> Option<TypeId> {
+    /// The success type that a value takes from the other values, because its own type does not convert to their join: a variant
+    /// from the named functions, and a value with a record literal from the values of a lower rank, or from all when it has
+    /// no type of its own, as `{ xs: [] }`. Two literals of one rank keep their types, so their order decides nothing.
+    fn partial_context(&mut self, group: ExprId, id: ExprId) -> Option<TypeId> {
         let rank = self.partial_rank(id);
         if rank == 0 {
             return None;
         }
         let partials = self.partials.get(&group)?;
-        let own = || {
-            let part = partials.part(rank, id).ok()?;
-            partials
-                .types
-                .0
-                .filter(|_| partials.values[part].success.is_none())
-        };
-        let found = partials.below[usize::from(rank)].or_else(own)?;
+        let place = partials.place(rank, id).ok()?;
+        let alone = partials.values[place].alone;
+        let found = partials.below[usize::from(rank)];
+        let all = partials.types.0;
+        match alone {
+            Some(alone) => {
+                // The join of `int?` and `float?` is a `float?`, and an `int?` does not convert to it (section 5.1).
+                return found.filter(|&found| {
+                    (self.table.join(alone, found)).is_none_or(|ty| !self.table.fits(alone, ty))
+                });
+            }
+            None if rank == 1 => return None,
+            None => {}
+        }
+        let found = found.or(all)?;
         let record = self.part(found, |this, ty| match &this.table.values[ty] {
             TypeData::Shape(_) => true,
             TypeData::Named(def, _) => {
@@ -81,6 +90,37 @@ impl BodyCheck<'_, '_> {
     /// The success type and the error type of the values of a `try` operand.
     pub(super) fn partial_types(&self, group: ExprId) -> (Option<TypeId>, Option<TypeId>) {
         (self.partials.get(&group)).map_or((None, None), |found| found.types)
+    }
+    /// Joins the types of the values again.
+    fn join_partials(&mut self, group: ExprId) {
+        let Some(found) = self.partials.get_mut(&group) else {
+            return;
+        };
+        let table = &mut self.table;
+        let mut join = |joined: &mut Option<TypeId>, next: Option<TypeId>| match (*joined, next) {
+            (None, _) => *joined = next,
+            // Most values of a long `match` have one type.
+            (Some(before), Some(next)) if before != next => {
+                *joined = table.join(before, next).or(*joined);
+            }
+            _ => {}
+        };
+        let mut types = (None, None);
+        let mut below = [None; 6];
+        let mut rank = 0;
+        for part in &found.values {
+            while rank < part.rank {
+                rank += 1;
+                below[usize::from(rank)] = types.0;
+            }
+            join(&mut types.0, part.success);
+            join(&mut types.1, part.error);
+        }
+        // A value of a higher rank than all the values here has not been typed yet.
+        for rank in rank + 1..6 {
+            below[usize::from(rank)] = types.0;
+        }
+        (found.types, found.below) = (types, below);
     }
     /// Keeps the types that a value of a `try` operand has of its own. The values of the operand get their join.
     pub(super) fn observe_partial_result(&mut self, id: ExprId, ty: TypeId) {
@@ -107,59 +147,54 @@ impl BodyCheck<'_, '_> {
         success = success.filter(|&success| {
             !matches!(self.table.values[success], TypeData::Never) && !self.holds_error(success)
         });
-        let taken = self.partial_record(partial.group, id);
-        success = success.filter(|_| taken.is_none());
+        let group = partial.group;
+        let taken = self.partial_context(group, id);
+        let rank = self.partial_rank(id);
+        let partials = self.partials.entry(group).or_default();
+        let place = partials.place(rank, id);
+        let values = &mut partials.values;
+        let alone = match place {
+            Ok(index) if taken.is_some() => values[index].alone,
+            _ => success,
+        };
         let part = PartialPart {
-            rank: self.partial_rank(id),
+            rank,
             value: id,
-            success,
+            success: success.filter(|_| taken.is_none()),
+            alone,
             error,
         };
-        let group = partial.group;
-        let found = self.partials.entry(group).or_default();
-        match found.part(part.rank, id) {
-            Ok(index) if found.values[index] == part => return,
-            Ok(index) => found.values[index] = part,
-            Err(index) => found.values.insert(index, part),
+        let (Ok(index) | Err(index)) = place;
+        match place {
+            Ok(index) if values[index] == part => return,
+            Ok(index) => values[index] = part,
+            Err(index) => values.insert(index, part),
         }
-        let table = &mut self.table;
-        let mut join = |joined: &mut Option<TypeId>, next: Option<TypeId>| match (*joined, next) {
-            (None, _) => *joined = next,
-            // Most values of a long `match` have one type.
-            (Some(before), Some(next)) if before != next => {
-                *joined = table.join(before, next).or(*joined);
-            }
-            _ => {}
+        let before = (partials.types, partials.below);
+        self.join_partials(group);
+        // Its own type does not join with the one of the other values, or an earlier walk already found one that it takes.
+        let context = self.partial_context(group, id);
+        if context != taken {
+            // Its place in the order, also in its first walk: else it waits behind the `match`, which each arm types again.
+            self.typing.finish(id.index());
+            self.typing.enqueue(id.index());
+        }
+        if context.is_some()
+            && let Some(found) = self.partials.get_mut(&group)
+            && found.values[index].success.take().is_some()
+        {
+            self.join_partials(group);
+        }
+        let Some(found) = self.partials.get(&group) else {
+            unreachable!("the group has a value")
         };
-        let mut types = (None, None);
-        let mut below = [None; 5];
-        let mut rank = 0;
-        for part in &found.values {
-            while rank < part.rank {
-                rank += 1;
-                below[usize::from(rank)] = types.0;
-            }
-            join(&mut types.0, part.success);
-            join(&mut types.1, part.error);
-        }
-        // A record of a higher rank than all the values here has not been typed yet.
-        for rank in rank + 1..5 {
-            below[usize::from(rank)] = types.0;
-        }
         // The types of the lower ranks can change where the join of all values does not.
-        if (found.types, found.below) != (types, below) {
-            (found.types, found.below) = (types, below);
+        if (found.types, found.below) != before {
             for part in &found.values {
                 if self.typing.seen[part.value.index()] {
                     self.typing.enqueue(part.value.index());
                 }
             }
-        }
-        // It has no type of its own, as it turns out, and an earlier walk already found one that it takes.
-        if success.is_none() && taken != self.partial_record(group, id) {
-            // Its place in the order, also in its first walk: else it waits behind the `match`, which each arm types again.
-            self.typing.finish(id.index());
-            self.typing.enqueue(id.index());
         }
     }
     pub(super) fn try_result(&mut self, id: ExprId, operand: ExprId) -> TypeId {

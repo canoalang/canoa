@@ -1,0 +1,2 @@
+main.cn:81:32  copy  cannot-move  one string  signs[state % signs.length]
+1 copy: cannot-move 1

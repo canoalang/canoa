@@ -496,14 +496,8 @@ impl BodyCheck<'_, '_> {
             return false;
         }
         let span = self.spans.exprs[id];
-        let start = Span {
-            end: span.start,
-            ..span
-        };
-        let end = Span {
-            start: span.end,
-            ..span
-        };
+        let at = |at| Span::new(at, at);
+        let (start, end) = (at(span.start), at(span.end));
         let (want, found) = (self.shown(self.nonoptional(want)), self.shown(ty));
         let (message, title, edit) = if list.is_some() {
             let source = self.source(span);
@@ -521,7 +515,8 @@ impl BodyCheck<'_, '_> {
             (
                 format!("`{want}` takes no `{found}`. Write `...` in front of the list."),
                 "Write `...`",
-                vec![(start, "...".to_owned())],
+                // In front of its parentheses too.
+                vec![(at(self.spans.whole(id).start), "...".to_owned())],
             )
         };
         let mut diagnostic = diag("type-mismatch", span, message);

@@ -3,8 +3,9 @@
 ## 0.1.0
 
 - Typed completion that also offers the names of other modules and adds their import.
-- Completion of the modules, the names and the members of npm, Rust, Swift and Kotlin packages.
-- Hover and go to definition on the names of these packages (Kotlin: hover only).
+- Completion of the modules, the names and the members of npm, Rust, Swift and Kotlin packages, with the extension
+  functions of Kotlin.
+- Hover and go to definition on the names of these packages (Kotlin: where the source of the library is on the disk).
 - Diagnostics of the whole project, also of the files that are not open, with quick fixes: import a missing name, use the
   nearest name, and all safe fixes on save.
 - Test Explorer, a run button on `main`, and tasks for `check`, `build`, `test`, `run`, `watch` and `fmt`.

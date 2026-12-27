@@ -39,3 +39,22 @@ export fn inner(f: float, g: float?, c: bool): Result<int, string> {
   const none = [a.v, b.v, d.v].count((x) => x == null)
   return .Ok(none + (e.v < h.v ? 1 : 0))
 }
+
+// The literal of a variant takes the number type of the named functions, and has no type of its own there (types 5.3).
+export fn numbers(x: Result<u8, string>, u: u8, n: int, c: int): Result<int, string> {
+  const a: u8 = try match (c) { 1 => .Ok(1), 2 => ok(u), _ => x }
+  const b: u8 = try (c == 1 ? x : .Ok(300)) //~ literal-out-of-range
+  const d: u8 = try (c == 1 ? .Ok(n) : x) //~ fixed-width-mismatch
+  const e: u8 = try (c == 1 ? .Ok(1.5) : x) //~ literal-out-of-range
+  return .Ok(int(a) + int(b) + int(d) + int(e))
+}
+
+type Few<T> = { first: T, rest: T[] }
+fn head<T>(row: Few<T>): T { return row.first }
+
+// An `int?` does not convert to the `float?` of the other value, so the variant takes that type for its parts.
+export fn optionals(m: Result<float?, string>, x: float, o: int?, c: int): Result<int, string> {
+  const a = try match (c) { 1 => .Ok(c > 1 ? head({ first: x, rest: [1] }) : null), _ => m }
+  const b = try match (c) { 1 => .Ok(o), _ => m } //~ type-mismatch
+  return .Ok(a == b ? 1 : 0)
+}

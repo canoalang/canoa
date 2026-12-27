@@ -1,0 +1,2 @@
+main.canoa:41:33  copy  param-stored  one string  x
+1 copy: param-stored 1

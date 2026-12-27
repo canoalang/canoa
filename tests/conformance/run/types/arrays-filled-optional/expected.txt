@@ -1,0 +1,17 @@
+4
+Ada
+2
+8
+0
+null
+2
+0
+Ada
+5
+4
+2
+AdaAda
+--
+aabb
+--
+{ name: "Ada", tags: ["a"] }

@@ -1,0 +1,57 @@
+//! `Array.filled` owns its value, and a parameter only lends one: each type of it, plain or generic.
+
+type Row = { name: string, size: int }
+enum Mark { None, Text(text: string) }
+
+fn filled<T>(value: T): T[] {
+  return Array.filled(2, value)
+}
+fn rows(value: Row): Row[] {
+  return Array.filled(2, value)
+}
+fn marks(value: Mark): Mark[] {
+  return Array.filled(2, value)
+}
+fn texts(value: string): string[] {
+  return Array.filled(2, value)
+}
+fn lists(value: string[]): string[][] {
+  return Array.filled(2, value)
+}
+fn blocks(value: Bytes): Bytes[] {
+  return Array.filled(2, value)
+}
+fn maps(value: Map<string, int>): Map<string, int>[] {
+  return Array.filled(2, value)
+}
+fn pairs(value: [string, int]): [string, int][] {
+  return Array.filled(2, value)
+}
+fn optionals(value: Row?): (Row?)[] {
+  return Array.filled(2, value)
+}
+fn maybeTexts(value: string?): (string?)[] {
+  return Array.filled(2, value)
+}
+fn parts(value: Row): string[] {
+  return Array.filled(2, value.name)
+}
+
+export fn main() {
+  const row: Row = { name: "a", size: 1 }
+  let all = rows(row)
+  all[0].name = "b"
+  print(`${all[0].name} ${all[1].name} ${row.name} ${filled(row)[1].size}`)
+  const mark = marks(.Text("m"))[1]
+  print(mark is .Text ? mark.text : "none")
+  print(texts("t").join(" "))
+  let many = lists(["x", "y"])
+  many[0].push("z")
+  print(`${many[0].join("")} ${many[1].join("")}`)
+  print(blocks("b".bytes())[1].length)
+  print(maps(Map([["k", 7]]))[1].get("k") ?? 0)
+  print(pairs(["p", 2])[1][0])
+  print(`${optionals(row)[1]?.name ?? "null"} ${optionals(null)[1]?.name ?? "null"}`)
+  print(maybeTexts("o")[1] ?? "null")
+  print(parts(row).join(" "))
+}

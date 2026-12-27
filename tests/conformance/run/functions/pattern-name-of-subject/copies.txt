@@ -1,0 +1,5 @@
+main.cn:6:23  copy  param-stored  one string  content
+main.cn:13:14  copy  param-stored  one string  failed
+main.cn:17:14  copy  param-stored  one string  view
+main.cn:27:14  copy  param-stored  one View  view
+4 copies: param-stored 4

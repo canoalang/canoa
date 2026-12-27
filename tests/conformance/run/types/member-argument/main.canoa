@@ -1,0 +1,19 @@
+fn same<T extends Equatable>(a: T, b: T): bool { return a == b }
+fn pick<T>(a: T, b: T): T { return a }
+fn id<T>(a: T): T { return a }
+
+export fn main() {
+  const names = ["a", "b"]
+  const sizes = [2, 3]
+  const parts = Map([["x", 1], ["y", 2]])
+  print(same(names.last(), "b"))
+  print(same("a", names.last()))
+  print(same(id(names.first()), "a"))
+  print(same(names[1], names.last()))
+  print(same(sizes.max(), 3))
+  print(pick(sizes.last(), 1) ?? 0)
+  print(pick(parts.keys(), []).join(","))
+  print(pick([], parts.values()).length)
+  const none: string[] = []
+  print(pick(none.last(), "z") ?? "empty")
+}

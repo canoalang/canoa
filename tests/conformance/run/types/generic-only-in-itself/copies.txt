@@ -1,0 +1,3 @@
+main.canoa:27:14  copy  used-later  one Tree<string>  leaf
+main.canoa:28:21  copy  used-later  one Tree<string>  leaf
+2 copies: used-later 2

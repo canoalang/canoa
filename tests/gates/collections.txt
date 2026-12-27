@@ -41,6 +41,8 @@ conformance/run/types/arrays-empty-context
 conformance/run/types/arrays-filled
 conformance/run/types/arrays-filled-negative
 conformance/run/types/arrays-filled-negative-wide
+conformance/run/types/arrays-filled-borrowed
+conformance/run/types/arrays-filled-optional
 conformance/run/types/arrays-filled-exits
 conformance/run/types/arrays-to-reversed
 conformance/run/types/arrays-entries

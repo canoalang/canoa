@@ -1,0 +1,31 @@
+// A function that changes a module variable declared below it, with a method of the value.
+type Page = { rows: string[] }
+
+export fn main() {
+  add("a")
+  add("b")
+  print(taken().join())
+  print(lines.length)
+  names.set("x", 1)
+  names.delete("y")
+  forget("x")
+  print(names.size)
+  page.rows.push("c")
+  print(cleared())
+  print(page.rows.length)
+}
+fn add(line: string) {
+  lines.push(line)
+}
+fn taken(): string[] {
+  return lines.splice(0)
+}
+fn forget(name: string) {
+  names.delete(name)
+}
+fn cleared(): int {
+  return page.rows.splice(0).length
+}
+let lines: string[] = []
+let names = Map<string, int>()
+let page: Page = { rows: [] }

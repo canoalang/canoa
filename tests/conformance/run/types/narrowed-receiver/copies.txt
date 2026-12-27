@@ -1,0 +1,3 @@
+main.canoa:8:50  copy  param-stored  one T  x
+main.canoa:9:40  copy  param-stored  one T  value
+2 copies: param-stored 2

@@ -1,0 +1,4 @@
+main.cn:46:25  copy  cannot-move  one string  mark.text
+main.cn:54:12  copy  cannot-move  one string  optionals(row)[1]?.name
+main.cn:54:49  copy  cannot-move  one string  optionals(null)[1]?.name
+3 copies: cannot-move 3

@@ -1,0 +1,35 @@
+// A record literal that does not decide the type of an argument leaves it the type that it has of its own (types 6.4).
+type Box<T> = { value: T }
+type Rule<T> = { f: () => T }
+fn id<T>(x: T): T { return x }
+fn same<T>(a: T, b: T): T { return a }
+fn okay<T>(x: T): Result<T, string> { return .Ok(x) }
+fn find(row: { n: int }): int? { return row.n > 0 ? row.n : null }
+fn apply<T>(rule: Rule<T>): T { return rule.f() }
+
+fn values(m: int?, n: int): string {
+  const a = id(find({ n }) ?? 1.5)
+  const b = id(n > 1 ? apply({ f: () => n }) : (m ?? 1.5))
+  const c = same(find({ n }) ?? 0.25, n)
+  const d = same(m ?? find({ n }), n)
+  const e = okay(find({ n }) ?? 2.5).ok() ?? 0
+  return `${a} ${b} ${c} ${d ?? -1} ${e}`
+}
+
+fn narrowed(m: int?, k: int?): int? {
+  if (m == null) { return null }
+  return same(k ?? find({ n: m }), m)
+}
+
+fn halves(xs: int[], n: int): float {
+  return id(n > 0 ? xs.reduce((a, x) => (a + x).div(2), find({ n }) ?? 0) : 1.5)
+}
+
+export fn main() {
+  print(values(null, 3))
+  print(values(4, 0))
+  print(values(null, 0))
+  print(`${narrowed(5, null) ?? -1} ${narrowed(-5, null) ?? -1} ${narrowed(5, 6) ?? -1} ${narrowed(null, 6) ?? -1}`)
+  print(halves([4, 4], 1))
+  print(halves([4, 4], 0))
+}

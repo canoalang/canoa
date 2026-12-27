@@ -1,0 +1,41 @@
+// A name that `|` binds at two places moves out of the one variant that the value has.
+enum Res { Ok(n: int), Err(text: string), Bad(text: string, more: string) }
+
+fn make(n: int): Res {
+  if (n > 2) {
+    return n > 4 ? .Err(`e${n}`) : .Bad(`b${n}`, "more")
+  }
+  return .Ok(n)
+}
+fn other(n: int): string[] {
+  const own = make(n)
+  let all: string[] = []
+  match (own) {
+    .Err(text) | .Bad(text, _) => {
+      all.push(text)
+    }
+    .Ok(_) => {}
+  }
+  return all
+}
+
+fn twice(n: int): string[] {
+  const own = make(n)
+  let all: string[] = []
+  match (own) {
+    .Err(text) | .Bad(text, _) => {
+      if (own is .Bad) {
+        const kept = own.text
+        all.push(kept)
+      }
+      all.push(text)
+    }
+    .Ok(_) => {}
+  }
+  return all
+}
+
+export fn main() {
+  print(`${other(1)} ${other(3)} ${other(5)}`)
+  print(`${twice(3)} ${twice(5)}`)
+}

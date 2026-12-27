@@ -1,0 +1,60 @@
+// A value below a `try` keeps its own type when it joins with the types of the other values, also with a record literal
+// in an argument of an inner call. Else a variant takes the type of the others (types 5.3).
+type Rec = { n: int }
+type Box<T> = { value: T }
+impl Box<T> {
+  fn swap(self, x: T): T { return x }
+}
+
+fn ok<T>(x: T): Result<T, string> { return .Ok(x) }
+fn find(r: Rec): Rec? { return r.n > 0 ? r : null }
+fn half(r: Rec): float { return r.n / 2 }
+
+fn found(r: Rec, c: int): Result<int, string> {
+  const a = try match (c) { 1 => .Ok(r), _ => ok(find({ n: c })) }
+  const b = try (c == 1 ? .Ok(find({ n: 2 })) : .Ok(r))
+  return .Ok((a?.n ?? 100) + (b?.n ?? 100))
+}
+
+fn lists(b: Rec[]?, r: Rec[], c: bool): Result<int, string> {
+  const a = try (c ? ok(b?.concat([{ n: 1 }])) : .Ok(r))
+  return .Ok(a?.length ?? -1)
+}
+
+fn boxed(b: Box<Rec>?, r: Rec, c: bool): Result<int, string> {
+  const a = try (c ? .Ok(b?.swap({ n: 6 })) : ok(r))
+  return .Ok(a?.n ?? -1)
+}
+
+fn numbers(c: bool, n: int): Result<float, string> {
+  const a = try (c ? ok(half({ n: 3 })) : .Ok(n))
+  return .Ok(a + 0.25)
+}
+
+fn small(x: Result<u8, string>, c: int): Result<u8, string> {
+  const a = try match (c) { 1 => .Ok(200), _ => x }
+  const b = try (c == 1 ? .Ok(1) : ok(a))
+  return .Ok(b)
+}
+
+fn parts(x: Result<f32, string>, y: Result<u8?, string>, c: int): Result<string, string> {
+  const a = try match (c) { 1 => .Ok(1), 2 => .Ok(0.1), _ => x }
+  const b = try match (c) { 1 => .Ok(7), 2 => .Ok(null), _ => y }
+  return .Ok(`${a} ${b ?? 0}`)
+}
+
+export fn main() {
+  for (const c of [0, 1, 2]) {
+    print(found({ n: 10 }, c))
+    print(small(.Ok(9), c))
+    print(parts(.Ok(2.5), .Ok(8), c))
+  }
+  print(lists([{ n: 4 }], [], true))
+  print(lists(null, [], true))
+  print(lists(null, [], false))
+  print(boxed({ value: { n: 3 } }, { n: 5 }, true))
+  print(boxed(null, { n: 5 }, true))
+  print(boxed(null, { n: 5 }, false))
+  print(numbers(true, 3))
+  print(numbers(false, 3))
+}

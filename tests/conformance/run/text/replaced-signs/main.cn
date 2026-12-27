@@ -1,0 +1,91 @@
+// Chains of `replaceAll` over texts of each length, against a loop over the characters.
+fn escaped(text: string): string {
+  return text
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll("\"", "&quot;")
+    .replaceAll("'", "&#39;")
+}
+fn odd(text: string): string {
+  return text
+    .replaceAll("\u{1}", "one")
+    .replaceAll("\n", "\\n")
+    .replaceAll("\\", "/")
+    .replaceAll("e", "é")
+    .replaceAll("\u{7f}", "")
+}
+fn slow(text: string): string {
+  let out = ""
+  for (const c of text) {
+    out += match (c) {
+      '&' => "&amp;",
+      '<' => "&lt;",
+      '>' => "&gt;",
+      '"' => "&quot;",
+      '\'' => "&#39;",
+      _ => string(c)
+    }
+  }
+  return out
+}
+fn mark(&text: string) {
+  text += "!"
+}
+// The first text is written again after the second one is made from it.
+fn lent(text: string): string {
+  let first = text.replaceAll("<", "1")
+  const second = first.replaceAll("&", "2")
+  mark(&first)
+  return second
+}
+fn hidden(text: string): string {
+  let first = "outer"
+  let out = ""
+  if (text.count() > 0) {
+    let first = text.replaceAll("<", "1")
+    out = first.replaceAll("&", "2")
+    mark(&first)
+  }
+  first += "."
+  return `${out} ${first}`
+}
+// Each call also changes the texts of the calls before it.
+fn later(text: string): string {
+  return text.replaceAll("<", "&lt;").replaceAll("&", "&amp;")
+}
+export fn main() {
+  let state = 7
+  let bad = 0
+  const signs = [
+    "&",
+    "<",
+    ">",
+    "\"",
+    "'",
+    "a",
+    "é",
+    "§",
+    "\u{1f600}",
+    "\u{80}",
+    "\u{a6}",
+    "\u{26}",
+    ";",
+    "%",
+    "'",
+  ]
+  for (const n of 0..<3000) {
+    let text = ""
+    for (const _ of 0..<(n % 40)) {
+      state = (state * 1103 + 12345) % 65536
+      text += state % 5 == 0 ? signs[state % signs.length] : "b"
+    }
+    bad += escaped(text) == slow(text) ? 0 : 1
+  }
+  print(bad)
+  print(escaped("Item 1 < 2 & \"é\" 'x' >> &&&&&&&&& 12345678<"))
+  print(odd("one\u{1}two\nthree\\four\u{7f}\u{ff}eeeeeeeeeeee"))
+  print(lent("<&"))
+  print(hidden("<&"))
+  print(later("<&"))
+}

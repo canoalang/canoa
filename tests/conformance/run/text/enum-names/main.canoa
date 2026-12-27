@@ -1,0 +1,32 @@
+// The text of an enum without payload in each place that takes a text.
+enum Color { red, green, blue }
+enum Shape { Circle(r: int), Empty }
+fn say(color: Color): string {
+  return `<${color}>`
+}
+fn name(color: Color): string {
+  return `${color}`
+}
+fn joined(colors: Color[]): string {
+  let out = ""
+  for (const color of colors) {
+    out += `${color}`
+    out += ` ${color};`
+  }
+  return out
+}
+fn both(shape: Shape): string {
+  return `${shape} ${string(shape)}`
+}
+fn isRed(color: Color): bool {
+  return `${color}` == "red"
+}
+export fn main() {
+  print(say(.red))
+  print(name(.green))
+  print(joined([.red, .blue]))
+  print(both(.Circle(3)))
+  print(both(.Empty))
+  print(isRed(.red))
+  print(Color.red)
+}

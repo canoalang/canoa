@@ -1,0 +1,2 @@
+before a &lt; b &amp; c
+before a &lt; b &amp; c &lt;i&gt; &amp; &gt;!

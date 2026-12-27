@@ -1,12 +1,16 @@
 //! The names of native packages, for completion (editors and LSP, section 3.18): it reads the files that the package
 //! tools of each target left on the disk, and starts no program.
+mod built_in;
 mod java;
 mod kotlin;
+mod metadata;
 mod rust;
 mod scan;
+mod sources;
 mod swift;
 mod ts;
 
+pub use sources::NativeClass;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -32,6 +36,14 @@ pub struct NativeName {
     /// The head of the declaration, on one line.
     pub detail: Option<String>,
     pub place: Option<NativePlace>,
+    /// The heads of the other declarations with this name and this kind.
+    pub more: Vec<String>,
+    /// The class file that declares it, and its name there; `Packages::source` finds the place.
+    pub class: Option<(Arc<NativeClass>, String)>,
+    /// The type that an extension of Kotlin has before its name: `kotlin/collections/List`.
+    receiver: Option<String>,
+    /// The classes of its type arguments: `kotlin/Int` for `Iterable<Int>`, empty for a type parameter.
+    arguments: Vec<String>,
 }
 
 /// Where a source file declares a name.
@@ -51,15 +63,21 @@ impl NativeName {
             kind,
             detail: None,
             place: None,
+            more: Vec::new(),
+            class: None,
+            receiver: None,
+            arguments: Vec::new(),
         }
     }
+}
 
+impl NativePlace {
     /// The text of the comments `///` or of the comment `/** … */` before the declaration.
     pub fn doc(&self) -> String {
-        let text = (self.place.as_ref()).and_then(|place| Some((read(&place.file)?, place.start)));
+        let text = read(&self.file);
         let above = text
             .as_ref()
-            .and_then(|(text, at)| text.get(..*at as usize));
+            .and_then(|text| text.get(..self.start as usize));
         let above = above.unwrap_or_default().trim_end();
         let lines: Vec<_> = if above.ends_with("*/") {
             let block = above
@@ -78,9 +96,116 @@ impl NativeName {
                 .map(|line| line.strip_prefix(' ').unwrap_or(line))
                 .collect()
         };
-        lines.join("\n").trim().into()
+        let text = lines.join("\n").trim().to_string();
+        if self.file.extension().is_some_and(|kind| kind == "java") {
+            return javadoc(&text);
+        }
+        text
     }
 }
+
+/// The text of a comment of Java, without the tags of HTML and with code for `{@code x}` and `{@link x}`.
+fn javadoc(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    // The braces of the tags with a text of their own, `{@return the {@code size}}`.
+    let mut open = 0;
+    while let Some(at) = rest.find(['<', '{', '}', '@']) {
+        out.push_str(&rest[..at]);
+        rest = &rest[at..];
+        if let Some(tag) = rest.strip_prefix("{@") {
+            let name = tag.find(|c: char| !c.is_ascii_alphabetic());
+            let (name, after) = tag.split_at(name.unwrap_or(tag.len()));
+            if matches!(
+                name,
+                "code" | "literal" | "link" | "linkplain" | "value" | "snippet"
+            ) {
+                let mut depth = 1;
+                let end = after.find(|c| {
+                    depth += i32::from(c == '{') - i32::from(c == '}');
+                    depth == 0
+                });
+                let end = end.unwrap_or(after.len());
+                let mut code = after[..end].trim();
+                if name.starts_with("link") || name == "value" {
+                    code = code.trim_start_matches('#');
+                }
+                // `{@snippet lang="java" :` has its code on the next lines.
+                if name == "snippet"
+                    && let Some((_, own)) = code.split_once(':')
+                {
+                    code = own.trim();
+                }
+                if out.ends_with('`') {
+                    out.push(' ');
+                }
+                if code.contains('\n') {
+                    out.push_str(&format!("\n```java\n{code}\n```\n"));
+                } else if !code.is_empty() {
+                    out.push_str(&format!("`{code}`"));
+                }
+                rest = after.get(end + 1..).unwrap_or_default();
+            } else {
+                open += 1;
+                if name == "return" {
+                    out.push_str("Returns");
+                }
+                rest = after;
+            }
+            continue;
+        }
+        if rest.starts_with('}') && open > 0 {
+            open -= 1;
+            rest = &rest[1..];
+            continue;
+        }
+        if let Some(end) = html(rest) {
+            rest = &rest[end..];
+            continue;
+        }
+        // Each `@param` has a paragraph.
+        if rest.starts_with('@') && out.ends_with('\n') {
+            out.push('\n');
+        }
+        out.push_str(&rest[..1]);
+        rest = &rest[1..];
+    }
+    out.push_str(rest);
+    out.trim().into()
+}
+
+/// The length of the tag or of the comment of HTML at the start of the text.
+fn html(text: &str) -> Option<usize> {
+    if text.starts_with("<!--") {
+        // A long one stays in the text, and is not looked for again and again.
+        return Some(text[..text.floor_char_boundary(2000)].find("-->")? + 3);
+    }
+    let tag = text.strip_prefix('<')?;
+    let name = tag.trim_start_matches('/');
+    let word = name.find(|c: char| !c.is_ascii_alphanumeric())?;
+    // `a<b then c>d` is no tag. A tag with attributes is short.
+    let end = tag.bytes().take(500).position(|c| c == b'>')?;
+    let attributes = tag[tag.len() - name.len() + word..]
+        .get(..end.checked_sub(tag.len() - name.len() + word)?)?;
+    let is_tag = word > 0 && (matches!(attributes.trim(), "" | "/") || attributes.contains('='));
+    is_tag.then_some(end + 2)
+}
+
+/// The packages of Kotlin that every file has, with `java.lang`.
+const EVERY_FILE: [&str; 9] = [
+    "kotlin",
+    "kotlin.annotation",
+    "kotlin.collections",
+    "kotlin.comparisons",
+    "kotlin.io",
+    "kotlin.jvm",
+    "kotlin.ranges",
+    "kotlin.sequences",
+    "kotlin.text",
+];
+
+/// The folders with the functions of a package that need a newer JDK, and those of the unsigned arrays.
+const JDK: [&str; 3] = ["jdk7", "jdk8", "unsigned"];
 
 /// What a raw text writes before a member name.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -89,6 +214,16 @@ pub enum Access {
     Type,
     /// A value of the type.
     Value,
+}
+
+/// A type that a raw text names, with what the file says about it.
+#[derive(Clone, Copy, Default)]
+pub struct Written<'a> {
+    pub name: &'a str,
+    /// The names of its type arguments in Kotlin: `Int`.
+    pub arguments: &'a [String],
+    /// The imports of the file from Kotlin: the module, the name there, and the name here.
+    pub imports: &'a [(String, String, String)],
 }
 
 /// The readers of the packages, with the files that they read.
@@ -100,6 +235,8 @@ pub struct Packages {
     /// The archives of a Kotlin project.
     jars: Recent<PathBuf>,
     preludes: [Recent<NativeName>; 4],
+    /// The extensions of the packages of Kotlin; the empty name has those that every file has.
+    extensions: (Vec<Arc<java::Archive>>, HashMap<String, Vec<NativeName>>),
 }
 
 impl Packages {
@@ -142,17 +279,31 @@ impl Packages {
                 Target::Ts => return sorted(ts::globals(root)),
                 Target::Rust => &["std::prelude::v1"],
                 Target::Swift => &["Swift"],
-                Target::Kotlin => &["kotlin", "kotlin.collections", "kotlin.io", "kotlin.text"],
+                Target::Kotlin => &EVERY_FILE,
             };
             let modules = modules.iter();
-            sorted(
-                modules
-                    .flat_map(|module| self.names(root, target, module))
-                    .collect(),
-            )
+            let names = modules.flat_map(|module| self.names(root, target, module));
+            let mut names: Vec<_> = names.collect();
+            if target == Target::Kotlin {
+                // The names of Kotlin hide those of Java: `String`.
+                let own: std::collections::HashSet<_> =
+                    names.iter().map(|name| name.name.clone()).collect();
+                let java = self.names(root, target, "java.lang").into_iter();
+                names.extend(java.filter(|name| !own.contains(&name.name)));
+            }
+            sorted(names)
         });
         self.preludes = preludes;
         names
+    }
+
+    /// The place of a name in the source of its package; the sources of Kotlin are looked for only here.
+    pub fn source(&self, name: &NativeName) -> Option<NativePlace> {
+        let of_class = || {
+            let (class, member) = name.class.as_ref()?;
+            sources::place(class, member, name)
+        };
+        name.place.clone().or_else(of_class)
     }
 
     /// The source file of a module, for the targets whose packages have one.
@@ -169,15 +320,37 @@ impl Packages {
         root: &Path,
         target: Target,
         module: &str,
-        name: &str,
+        written: Written,
         access: Access,
     ) -> Vec<NativeName> {
+        let name = written.name;
         sorted(match target {
             Target::Ts => Vec::new(),
             Target::Rust => rust::Cargo::new(root, &mut self.rust).members(module, name, access),
             Target::Swift => swift::members(root, &mut self.swift, module, name, access),
-            Target::Kotlin => kotlin::Classes::new(root, &mut self.archives, &mut self.jars)
-                .members(module, name, access),
+            Target::Kotlin => {
+                let classes = kotlin::Classes::new(root, &mut self.archives, &mut self.jars);
+                // They are the same until an archive changes.
+                let (known, extensions) = &mut self.extensions;
+                let mut same = known.iter().zip(&classes.archives);
+                if known.len() != classes.archives.len() || !same.all(|(a, b)| Arc::ptr_eq(a, b)) {
+                    *known = classes.archives.clone();
+                    extensions.clear();
+                }
+                let mut of = |module: &str, packages: &[&str]| {
+                    let own = extensions.entry(module.into());
+                    own.or_insert_with(|| classes.extensions(packages)).clone()
+                };
+                let mut found = of("", &EVERY_FILE);
+                for (module, there, here) in written.imports {
+                    let own = of(module, &[module]).into_iter();
+                    found.extend(own.filter(|one| one.name == *there).map(|one| NativeName {
+                        name: here.clone(),
+                        ..one
+                    }));
+                }
+                classes.members(module, name, access, written.arguments, &found)
+            }
         })
     }
 }
@@ -188,7 +361,20 @@ fn sorted(mut names: Vec<NativeName>) -> Vec<NativeName> {
         let key = |name: &NativeName| (name.kind, name.detail.is_none());
         a.name.cmp(&b.name).then_with(|| key(a).cmp(&key(b)))
     });
-    names.dedup_by(|a, b| a.name == b.name);
+    names.dedup_by(|other, name| {
+        const MOST: usize = 9;
+        let same = other.name == name.name;
+        if same
+            && other.kind == name.kind
+            && other.detail != name.detail
+            && let Some(head) = other.detail.take()
+            && name.more.len() < MOST
+            && !name.more.contains(&head)
+        {
+            name.more.push(head);
+        }
+        same
+    });
     names
 }
 

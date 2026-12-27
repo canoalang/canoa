@@ -19,7 +19,8 @@ pub(super) struct Scan<'a> {
 }
 
 impl<'a> Scan<'a> {
-    pub fn new(text: &'a str) -> Self {
+    /// `nested`: a comment can stand inside another one, which Java does not have.
+    fn read(text: &'a str, nested: bool) -> Self {
         let bytes = text.as_bytes();
         let mut tokens = Vec::new();
         let mut at = 0;
@@ -34,7 +35,7 @@ impl<'a> Scan<'a> {
                 at += bytes[at..].iter().take_while(|c| **c != b'\n').count();
                 continue;
             } else if bytes[at..].starts_with(b"/*") {
-                at = comment(bytes, at);
+                at = comment(bytes, at, nested);
                 continue;
             } else if let Some(end) = string(bytes, at) {
                 at = end;
@@ -92,7 +93,7 @@ impl<'a> Scan<'a> {
     pub fn of(text: &'a str, path: &Path) -> Self {
         Scan {
             path: Some(path.into()),
-            ..Scan::new(text)
+            ..Scan::read(text, path.extension().is_none_or(|kind| kind != "java"))
         }
     }
 
@@ -191,10 +192,10 @@ pub(super) fn one_line(text: &str) -> String {
     line
 }
 
-fn comment(bytes: &[u8], mut at: usize) -> usize {
+fn comment(bytes: &[u8], mut at: usize, nested: bool) -> usize {
     let mut depth = 0;
     while at < bytes.len() {
-        if bytes[at..].starts_with(b"/*") {
+        if bytes[at..].starts_with(b"/*") && (nested || depth == 0) {
             depth += 1;
             at += 2;
         } else if bytes[at..].starts_with(b"*/") {
@@ -265,7 +266,7 @@ mod tests {
     #[test]
     fn the_tokens_skip_comments_and_literals() {
         let source = "fn a<'a>(x: &'a str) { /* { /* } */ */ '{'; '\\''; \"}\\\"\"; r#\"\"}\"#; b'x' } // }\nfn b()";
-        let scan = Scan::new(source);
+        let scan = Scan::read(source, true);
         assert_eq!(scan.word(0), "fn");
         let open = (0..scan.len()).find(|at| scan.is(*at, b'{')).unwrap();
         let next = scan.skip(open);
@@ -273,10 +274,10 @@ mod tests {
         assert!(scan.starts_line(next));
         assert_eq!(scan.head(0, open), "fn a<'a>(x: &'a str)");
         // A bracket with no end holds the rest.
-        assert_eq!(Scan::new("a { b").skip(1), 4);
-        assert_eq!(Scan::new("fn r#type()").word(1), "type");
+        assert_eq!(Scan::read("a { b", true).skip(1), 4);
+        assert_eq!(Scan::read("fn r#type()", true).word(1), "type");
         // Strange input ends: too many brackets give nothing, and a run of marks is read one time.
-        assert_eq!(Scan::new(&"{".repeat(50_000)).len(), 0);
-        assert_eq!(Scan::new(&"#".repeat(400_000)).len(), 400_000);
+        assert_eq!(Scan::read(&"{".repeat(50_000), true).len(), 0);
+        assert_eq!(Scan::read(&"#".repeat(400_000), true).len(), 400_000);
     }
 }

@@ -1,0 +1,5 @@
+main.canoa:2:36  copy  param-stored  one T  a
+main.canoa:3:28  copy  param-stored  one T  a
+main.canoa:12:14  copy  boundary  one string  names[1]  [rust]
+main.canoa:15:14  copy  used-later  each element: string  parts
+4 copies: used-later 1, param-stored 2, boundary 1

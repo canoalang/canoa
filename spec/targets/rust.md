@@ -98,7 +98,7 @@ Generated code and the runtime never use:
 
 1. `unsafe`, `static mut`, raw pointers, `std::mem::transmute`, `#[no_mangle]` and `extern "C"`.
 2. Unstable features (`#![feature]`), build scripts and procedural macros.
-3. Threads, `Mutex` and atomics in module code, and `Arc` anywhere: the output, its runtime included, holds no `Arc` (TGT3, "Reference counts"), except the one waker of the main task (section 10.4; CD-rust-42). The isolate is one thread (FFI10). The runtime uses one `OnceLock` for the thread of the isolate.
+3. Threads, `Mutex` and atomics in module code, and `Arc` anywhere: the output, its runtime included, holds no `Arc` (TGT3, "Reference counts"), except the one waker of the main task (section 10.4; CD-rust-42). The isolate is one thread (FFI10). The runtime uses one `OnceLock` for the thread of the isolate, one for the start of `time.monotonic`, and one for the function of a host (section 7.4; CD-rust-46).
 4. `std::collections::HashMap` and `HashSet` for Canoa maps and sets; their order is not the insertion order (TYP7). The runtime uses them nowhere.
 5. `format!`, `println!` and the other formatting macros. Text is built in a `String` with the writers of the runtime (STR4). Two exceptions: the runtime function `write_float` writes `{}`, `{:e}` and `{:.*e}` of `abs(x)` with `write!` to get the shortest digits of a `float` that is no short decimal (section 15.4; `../language/numbers-and-text.md`, section 7.2), and `unreachable!()` with no argument: the IR node `Unreachable` prints `unreachable!();` (section 7.1), and the second destructuring of a consumed `match` ends with `else { unreachable!() };` (section 9). No path reaches these lines, so they never format a message.
 6. `.unwrap()` and `.expect()` on a value that the IR does not prove present. An unproved unwrap prints `cn_rt::unwrap` (section 7.3).
@@ -799,6 +799,15 @@ An `impl` `const` with a constant initializer of a constant form (section 5.7) i
 | a pattern parameter | `cn_arg<i>: T`, and the first statement of the body is the `let` of the pattern |
 
 A function without a result type, or with `void`, prints no `->`. A `return` with no value prints `return;`. Every function body ends with the printed statements; the printer adds no tail expression.
+
+**Temporaries for one argument** (CD-rust-43). A function with a read-only argument sees a slice or a `&str`, not who holds it. A temporary that the body names once, as a read-only argument of a function that is not generic, stands on the stack in two cases:
+
+- a written list of 1 to 32 elements without a spread is an array: `let cn_t5: [String; 2] = [cn_t3, cn_t4];`, then `total(&cn_t5)`;
+- a template that is one `int` and nothing else is its digits in a buffer: `let mut cn_n9 = ::core::fmt::NumBuffer::new();`, `let cn_t10 = (n as i64).format_into(&mut cn_n9);`, then `shout(&cn_t10)`.
+
+For a generic function the temporary stays a `Vec` or a `String`, because the type arguments follow the type of the argument.
+
+**Functions that only forward** (CD-rust-43). `#[inline(always)]` stands before a function that is one call and nothing else, so its caller sees that call and what is constant in it: an inline `extern fn` with a text of one line, at most 80 bytes and without `{`, and a function whose whole body in the IR is the `return` of a call with parameters and literals as arguments. An `async` function, a generic function and one with attributes of the source do not get it.
 
 ### 5.6 Generic functions and bounds (TYP13)
 
@@ -1569,7 +1578,7 @@ The tables give the printed form of each IR node (`../toolchain/ir.md`, section 
 
 | IR statement | Rust text |
 | --- | --- |
-| `Let { local, init }` | `let x: T = e';` or `let mut x: T = e';` (`mut` when the IR writes the local later). Every `let` writes its type. With no `init`: `let x: T;` |
+| `Let { local, init }` | `let x: T = e';` or `let mut x: T = e';` (`mut` when the IR writes the local later). Every `let` writes its type. With no `init`: `let x: T;`. An empty list right before a loop that only reads a list in a local gets its room at once when the last statement of the loop adds one element and the loop has no jump: `::std::vec::Vec::<T>::with_capacity((xs).len())` (CD-rust-43) |
 | `Assign`, no `op` | `p' = e';` (Rust evaluates `e'` before the place and checks the place after it: rows 4 and 14 of the target table; row 4 has hoisted each index and key expression that conflicts with `e`) |
 | `Assign`, with `op` | `p' = <the form of p op e>;` (section 8). `+=`, `-=` on `int` with `In53`: `v = v.wrapping_add(e');`, `v = v.wrapping_sub(e');`. `+=` on `string`: the append form `s.push_str(e');` or `s.push(c);` |
 | `Expr(e)` | `e';` |
@@ -1691,6 +1700,8 @@ A template as a value prints a block with the buffer `cn_s<n>` of the IR (`Scrat
    - `T?` where `T` is a number, `bool`, `char` or `string`: `match e { Some(cn_v) => <the hole of cn_v>, None => out.push_str("null") }`.
    - A call of a Canoa `fn` that returns `string`: its append form `cn_f_into(out, args)` (rule 6). `x.toFixed(d)`: `cn_rt::to_fixed(out, x, d)`.
    - Any other `Display` value: `cn_show_<T>_into(out, x)` for a named or numbered type, with `x` in the read-only form of section 4.1, and `cn_rt::CnShow::cn_show(x, out)` for a type parameter (section 5.6).
+   - A chain of `replaceAll` calls runs in one pass when the arguments of each call are two literals, the first is one ASCII character and the second holds no `$`: `cn_rt::replace_signs_to(out, s, [b'<', b'>'], ["&lt;", "&gt;"])` for a place `s`, and `cn_rt::replace_signs(s, ...)` as a value, for two different characters or more. Each character has the text that the whole chain makes of it, so `s.replaceAll("<", "&lt;").replaceAll("&", "&amp;")` has `[b'<', b'&'], ["&amp;lt;", "&amp;"]`. A chain may stand in two statements that follow each other, `const a = s.replaceAll(...)` and one with `a.replaceAll(...)`, when nothing else names `a` and the joined chain has at most 32 calls. The text of one character has a limit of 256 bytes, because replacements that hold signs of later calls can double it at each step: the call that passes the limit and the calls after it stay as they are (CD-rust-45). Both ask `cn_rt::CN_REPLACE_SIGNS` first, a `OnceLock<fn(&mut String, &str, &[u8], &[&str])>`: a host that has a faster form puts it there before the program starts, and that function gets the arguments of `replace_signs_to` and appends the same text (CD-rust-46).
+   - The text of an enum without payload that has no raw values: `out.push_str(cn_show_<T>(x))`, with `x` in the read-only form of section 4.1. Its text and its inner text are functions that return a `&'static str`, and a temporary of the compiler for such a text is a `&str`. A `const` of the program, as in ``const name = `${tag}` ``, is a `String` like every other text (CD-rust-44).
    - A `string` or `char` inside another value is quoted: `cn_rt::write_quoted(out, s)`, `cn_rt::write_quoted_char(out, c)` (`RtOp::Quote`).
    - A `Cond` part `c ? a : b` (the inner text of an optional, `../toolchain/ir.md`, section 8.3.3) whose results are both string literals prints `out.push_str(if c' { "a" } else { "b" })` (`cn_show_8`). Any other `Cond` part prints the statement `if c' { <the parts of a> } else { <the parts of b> }` (the `note` field of `cn_show_Item`).
    - `xs.join(sep)` and `xs.map(f).join(sep)` in append position print the loop of `../language/numbers-and-text.md`, section 11.3, with the counter `cn_i<n>` of the IR: `for (cn_i1, cn_v) in (0_i64..).zip(xs'.iter()) { if cn_i1 > 0i64 { <the parts of sep> } <the hole of cn_v> }`.
@@ -2188,7 +2199,7 @@ fn main() {
 
 1. On a terminal (`terminal` set by `cn_start`), each `print` writes its line at once.
 2. A line that does not fit flushes the buffer first; a line longer than the buffer is written at once.
-3. Before each call of an `extern fn`: `RtOp::Flush` prints `cn_rt::cn_flush();` (section 5.8, point 5). With an empty buffer it is one length test.
+3. Before each call of an `extern fn`: `RtOp::Flush` prints `cn_rt::cn_flush();` (section 5.8, point 5). With an empty buffer it is one test of a flag in thread-local memory, inline in the caller (CD-rust-43).
 4. When the async runtime parks: `on_thread_park(cn_rt::cn_flush)`.
 5. Before a trap line, in `cn_trap_exit` and in `finish`.
 6. At the end, in `cn_end`.
@@ -2273,12 +2284,12 @@ Each name is `cn_rt::<name>`. Functions marked (i) carry `#[inline(always)]`.
 | Item | Signature |
 | --- | --- |
 | `CnTrap` | `pub struct CnTrap { pub line: String }`, the payload of a trap |
-| state | `thread_local! { static CN: CnState }` with `under_main`, `terminal`, `testing`, `isolate`, `unobserved` (`Cell<bool>`), `out` (`RefCell<Vec<u8>>`), `args` (`RefCell<Vec<String>>`); `static ISOLATE: std::sync::OnceLock<std::thread::ThreadId>`; `const OUT_MAX: usize = 65536` |
+| state | `thread_local! { static CN: CnState }` with `under_main`, `terminal`, `testing`, `isolate`, `unobserved` (`Cell<bool>`), `out` (`RefCell<Vec<u8>>`), `args` (`RefCell<Vec<String>>`), and `static WAITING: Cell<bool>`, true while `out` holds lines; `static ISOLATE: std::sync::OnceLock<std::thread::ThreadId>`; `const OUT_MAX: usize = 65536` |
 | `trap` | `pub fn trap(text: &str) -> !` |
 | `unwrap` | `pub fn unwrap<T>(x: Option<T>) -> T` (traps `null value`) |
 | `isolate` | `pub fn isolate()` (called by `crate::canoa::cn_isolate`) |
 | `check_thread` | `pub fn check_thread()` (i) |
-| `cn_flush` | `pub fn cn_flush()` |
+| `cn_flush` | `pub fn cn_flush()` (i) |
 | `print` | `pub fn print(f: impl FnOnce(&mut String))` |
 | `trap_line` | `pub fn trap_line(p: &(dyn std::any::Any + Send)) -> String` |
 | `cn_trap_exit` | `pub fn cn_trap_exit(line: &str) -> !` |
@@ -2311,7 +2322,7 @@ Each name is `cn_rt::<name>`. Functions marked (i) carry `#[inline(always)]`.
 | quoting | `write_quoted(out: &mut String, s: &str)`, `write_quoted_char(out: &mut String, c: char)` |
 | order | `str_compare(a: &str, b: &str) -> i64` |
 | positions | `str_count(s: &str) -> i64`, `str_at(s: &str, i: i64) -> Option<char>`, `str_slice(s: &str, a: i64, b: i64) -> &str`, `str_slice_from(s: &str, a: i64) -> &str`, `str_index_of(s: &str, t: &str) -> Option<i64>`, `str_last_index_of` |
-| functions | `str_split(s: &str, t: &str) -> Vec<String>`, `str_split_view<'a, 'b>(s: &'a str, t: &'b str) -> std::str::Split<'a, &'b str>` (both trap `invalid argument` when `t` is empty), `str_trim(s: &str) -> &str`, `str_trim_start`, `str_trim_end`, `str_replace_all(s: &str, t: &str, r: &str) -> String`, `str_pad_start(s: &str, n: i64, f: &str) -> String`, `str_pad_end`, `str_repeat(s: &str, n: i64) -> String` |
+| functions | `str_split(s: &str, t: &str) -> Vec<String>`, `str_split_view<'a, 'b>(s: &'a str, t: &'b str) -> std::str::Split<'a, &'b str>` (both trap `invalid argument` when `t` is empty), `str_trim(s: &str) -> &str`, `str_trim_start`, `str_trim_end`, `str_replace_all(s: &str, t: &str, r: &str) -> String`, `str_pad_start(s: &str, n: i64, f: &str) -> String`, `str_pad_end`, `str_repeat(s: &str, n: i64) -> String`, `replace_signs<const N: usize>(s: &str, signs: [u8; N], new: [&str; N]) -> String`, `replace_signs_to(out: &mut String, s, signs, new)` |
 | `join` | `pub trait CnText { fn write_text(&self, out: &mut String); }` for the `Joinable` types; `join<T: CnText>(xs: &[T], sep: &str) -> String` |
 | `Bytes` | `bytes_slice(b: &[u8], a: i64, e: i64) -> Vec<u8>` |
 
@@ -2442,7 +2453,7 @@ The names of a printed closure are made names with the reserved prefix (`cn_v`, 
 | 23 | `type.Bytes` | `Vec<u8>` (`&[u8]` read-only) |
 | 24 | `bytes.from` | the argument with its store mark: `xs` (move) or `xs.to_vec()` (copy) |
 | 25 | `bytes.toArray` | `b.to_vec()`; `b` when consumed |
-| 26 | `bytes.length` | `b.len() as i64` |
+| 26 | `bytes.length` | `b.len() as i64`; `s.len() as i64` for `s.bytes().length`, which makes no list |
 | 27 | `bytes.slice` | `cn_rt::bytes_slice(&b, a, e)`; a left-out start is `0i64` and a left-out end is `9007199254740991i64`; an end `e` of type `int?` is `e.unwrap_or(9007199254740991i64)` (`../language/numbers-and-text.md`, section 12) |
 | 28 | `type.Range` | `cn_rt::CnRange` |
 | 29 | `range.reversed` | `r.reversed()`; in a `for` head `(a..b).rev()` |
@@ -2565,7 +2576,7 @@ The names of a printed closure are made names with the reserved prefix (`cn_v`, 
 | 146 | `string.stripPrefix` | `s.strip_prefix(t)` (an `Option<&str>`) |
 | 147 | `string.stripSuffix` | `s.strip_suffix(t)` (an `Option<&str>`) |
 | 148 | `string.splitOnce` | `s.split_once(t)`; at a store `.map(\|cn_v\| (cn_v.0.to_string(), cn_v.1.to_string()))` |
-| 149 | `array.filled` | `cn_rt::arr_filled(n, v)` |
+| 149 | `array.filled` | `cn_rt::arr_filled::<T>(n, v)` |
 | 150 | `array.length` | `xs.len() as i64` |
 | 151 | `array.at` | `xs.get(<n>)` for a literal `n >= 0` (a `usize` literal with no suffix: `items.get(0)` in the sample); else `cn_rt::arr_at(&xs, i)` (a view) |
 | 152 | `array.first` | `xs.first()` (a view) |
@@ -2666,7 +2677,7 @@ The numbers come from the labs that the decisions cite. "Budget" is the start va
 | `html.escape` in a page of components | budget 1.2; lab 1.11 | TEST4 |
 | JSON codecs (section 6.4) | budget: encode 1.3, decode 1.5 against the usual library | TEST4 |
 | string positions (`str_at`, `str_slice`) | one pass up to the position (STR2); a loop `s.at(i)` over a text is quadratic, so the cut functions and `chars()` are the fast forms | STR2 |
-| the flush test before an `extern fn` (`RtOp::Flush`) | one length test when the buffer is empty | L2, L9 |
+| the flush test before an `extern fn` (`RtOp::Flush`) | one test of a flag when the buffer is empty | L2, L9 |
 | `cn_rt::push` | one compare of length and capacity, which `Vec::push` makes too | section 8 |
 | a `RefCell` read of a top-level `let` (`borrow()`) | one flag test and one flag write; `Cell` for a plain type has none | TGT3 |
 | a debug thread test (`check_thread`) | one thread-local read per use of module state, in a debug build only | execution.md, section 4.8 |
@@ -3533,15 +3544,28 @@ fn write_stderr(bytes: &[u8]) {
     let _ = std::io::stderr().lock().write_all(bytes);
 }
 
+thread_local! {
+    /// Whether `CnState::out` holds lines. Each `extern fn` asks for it.
+    static WAITING: Cell<bool> = const { Cell::new(false) };
+}
+
 /// Flush points 1 to 6 and the park hook: writes out the buffer of `print`.
-/// With an empty buffer it is one length test.
+/// With an empty buffer it is one test of a flag.
+#[inline(always)]
 pub fn cn_flush() {
+    if WAITING.get() {
+        write_waiting();
+    }
+}
+
+#[cold]
+#[inline(never)]
+fn write_waiting() {
+    WAITING.set(false);
     CN.with(|s| {
-        if s.out.borrow().is_empty() {
-            return;
-        }
-        let bytes = std::mem::take(&mut *s.out.borrow_mut());
-        write_stdout(&bytes);
+        let mut out = s.out.borrow_mut();
+        write_stdout(&out);
+        out.clear();
     });
 }
 
@@ -3565,6 +3589,7 @@ pub fn print(f: impl FnOnce(&mut String)) {
             write_stdout(line.as_bytes());
         } else {
             s.out.borrow_mut().extend_from_slice(line.as_bytes());
+            WAITING.set(true);
         }
     });
 }
@@ -5073,6 +5098,10 @@ All checks ran with rustc 1.100.1 on x86-64 Linux, with `-D warnings`. The build
 | CD-rust-40 | An `async` lambda without captures whose whole body is `await f(a, b)`, where `f` and every argument are parameters of the lambda, calls `f` and returns its future. A plain argument, a result of another type and a body with anything else keep the form with `Box::pin`. | Each function that only hands on made a box and a state machine around a future that was one already; in a chain of them each result moved once more at every level. `f` now runs its first line when the lambda is called and not when its future is polled. No Canoa code can see that: a call of an async function value is awaited or spawned where it stands (ASY1), and an async lambda does nothing before the first poll. | 10.3 |
 | CD-rust-41 | A kept `async` function without captures is `Rc::new(move \|cn_a0: A', cn_a1: B'\| Box::pin(f(cn_a0, cn_a1)))`, with no `async` block around the call. | The block was a second state machine: each result moved through it once more, and the box was larger. Nothing had to live in it. With captures it stays, because it holds them. | 10.3 |
 | CD-rust-42 | The main task of a program that uses async has a waker of its own, `CnMain`, in one `Arc`. It sets a mark and wakes the waker of tokio, and `cn_rt::cn_main_is_woken()` reads the mark. | A host that works on the thread of the isolate while the runtime waits, such as a driver of sockets, has to give the thread back when the main task can go on. tokio does not show that, so the host gave it back too early or too late. The mark is an atomic value in an `Arc` because a safe waker (`std::task::Wake`) has to be `Send` and `Sync`; the other way is `unsafe` code, which the output does not hold. | 10.4 |
+| CD-rust-43 | A temporary that one read-only argument names stands on the stack: a written list of at most 32 elements is an array, and the digits of an `int` stand in a `NumBuffer`. A list that a loop over a list that it only reads fills with one element in each round has its room before the loop. `#[inline(always)]` stands before a function that only forwards one call, and `cn_flush` asks one flag. | A function that takes a slice or a `&str` cannot see who holds it, so the `Vec` and the `String` of the argument were an allocation each that nothing needed. A small native function was one call and one borrow of the runtime state for one line of Rust. | 5.5 |
+| CD-rust-44 | The text and the inner text of an enum without payload and without raw values are a `&'static str`. | Each `${tag}` made a `String` of a text that the program holds already. | 7.4 |
+| CD-rust-45 | A chain of `replaceAll` calls that each replace one ASCII character by a constant text is one pass over the text, eight bytes at a time. | Each call made a text of its own. This is how a program escapes HTML without a function of the compiler. `html.escape` uses the same function. | 7.4 |
+| CD-rust-46 | `cn_rt::CN_REPLACE_SIGNS` holds a function of the host that does the work of `replace_signs_to`. Without one the safe form of the runtime does it. | A text for HTML goes over in parts of a few bytes, and safe Rust tests the room and calls `memcpy` for each part. A host that writes 16 bytes at a time takes two thirds of the time for a text with two signs, and half of it for a long one, but it needs `unsafe` code, which the output does not hold (section 2.3). | 7.4 |
 
 ## 18. Problems found in decisions and chapters
 

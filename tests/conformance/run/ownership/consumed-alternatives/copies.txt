@@ -1,0 +1,4 @@
+main.canoa:15:16  copy  cannot-move  one string  text
+main.canoa:29:18  copy  used-later  one string  kept
+main.canoa:31:16  copy  cannot-move  one string  text
+3 copies: used-later 1, cannot-move 2

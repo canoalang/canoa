@@ -179,6 +179,87 @@ impl BodyCheck<'_, '_> {
         joined
     }
 
+    /// The type that the body of a lambda gives it, before `convert_lambda`.
+    pub(super) fn own_lambda_type(&self, lambda: ExprId) -> TypeId {
+        let converted = self.typing.converted.get(&lambda).copied();
+        converted.unwrap_or(self.out.uncoerced[lambda])
+    }
+
+    /// The body of a lambda that got no expected result from its expected type `context`.
+    pub(super) fn open_body(&self, lambda: ExprId, context: Option<TypeId>) -> Option<ExprId> {
+        let (&Expr::Lambda { body, .. }, TypeData::Fn { result, .. }) =
+            (&self.body.exprs[lambda], &self.table.values[context?])
+        else {
+            return None;
+        };
+        self.holds_error(*result).then_some(body)
+    }
+
+    /// The result type of `want`, when each value that the lambda returns converts to it and `want` differs from the own
+    /// type of the lambda in nothing else. `context` is the expected type that the body had.
+    pub(super) fn converted_result(
+        &self,
+        lambda: ExprId,
+        context: Option<TypeId>,
+        want: TypeId,
+    ) -> Option<TypeId> {
+        let kind = |ty: TypeId| match &self.table.values[ty] {
+            TypeData::Fn {
+                params,
+                result,
+                is_async,
+            } => Some((params, *is_async, *result)),
+            _ => None,
+        };
+        let (params, is_async, found) = kind(self.own_lambda_type(lambda))?;
+        let (wanted, wanted_async, result) = kind(want)?;
+        // The body had an expected result, and a written parameter type made another one of it: the body gets that one,
+        // as in `fold(xs, 0, (sum: float, x) => sum + x)`.
+        let known = self.open_body(lambda, context).is_none();
+        let whole = matches!(self.table.values[found], TypeData::Int);
+        if known && whole && !matches!(self.table.values[self.nonoptional(result)], TypeData::Int) {
+            return None;
+        }
+        // A number literal takes the type itself (types 5.2).
+        let literal = |&value: &ExprId| collections::numeric_literal(self.body, value).is_some();
+        if !known && found != result && self.returned_values(lambda).iter().all(literal) {
+            return None;
+        }
+        ((params, is_async) == (wanted, wanted_async)
+            && self.table.fits(found, result)
+            // The adapter of a named function converts nothing (types 10.6).
+            && (found == result || !self.body.adapters.contains_key(&lambda))
+            && !self.holds_error(found))
+        .then_some(result)
+    }
+
+    /// The values that a lambda returns.
+    fn returned_values(&self, lambda: ExprId) -> Vec<ExprId> {
+        match (self.lambda_returns.get(&lambda), &self.body.exprs[lambda]) {
+            (Some(returns), _) => (returns.iter())
+                .filter_map(|&(id, value)| value.then_some(id))
+                .collect(),
+            (None, &Expr::Lambda { body, .. }) => vec![body],
+            (None, _) => unreachable!("a lambda argument"),
+        }
+    }
+
+    /// Gives a lambda the function type `want` that the call found, and converts each value that it returns to the
+    /// result type of it (types 6.4, step 8).
+    pub(super) fn convert_lambda(&mut self, lambda: ExprId, want: TypeId, result: TypeId) {
+        self.typing
+            .converted
+            .insert(lambda, self.own_lambda_type(lambda));
+        self.out.uncoerced[lambda] = want;
+        self.out.exprs[lambda] = want;
+        for value in self.returned_values(lambda) {
+            let found = self.out.uncoerced[value];
+            if !matches!(self.table.values[found], TypeData::Void) {
+                self.out.exprs[value] = self.coerce(value, found, result);
+            }
+        }
+    }
+
     /// Locals that never change are captured by value as hidden parameters.
     fn capturable(&self, local: LocalId) -> bool {
         matches!(
@@ -319,6 +400,7 @@ impl BodyCheck<'_, '_> {
         is_async: bool,
         expected_type: Option<TypeId>,
     ) -> TypeId {
+        self.typing.converted.remove(&expression);
         let malformed = self.malformed_mapped_lambda(expression);
         let foreign_place = self.foreign_place(expected_type);
         // Types 6.5, point 3: the parameter types of an expected function type.

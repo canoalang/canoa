@@ -1,0 +1,29 @@
+// A host gives a form of its own for chains of `replaceAll` (Rust only: the other runtimes have no such place).
+
+/// It adds an `!`, which a real host must not do, to show who wrote the text.
+extern fn takeOver() {
+  rust```
+  _ = crate::canoa::cn_rt::CN_REPLACE_SIGNS.set(|out, text, signs, new| {
+      for c in text.chars() {
+          match signs.iter().position(|sign| char::from(*sign) == c) {
+              Some(at) => out.push_str(new[at]),
+              None => out.push(c),
+          }
+      }
+      out.push('!');
+  });
+  ```
+}
+
+fn add(&out: string, text: string) {
+  out += text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
+}
+
+export fn main() {
+  let out = "before "
+  add(&out, "a < b & c")
+  print(out)
+  takeOver()
+  add(&out, " <i> & >")
+  print(out)
+}

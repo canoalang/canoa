@@ -1,0 +1,34 @@
+// The call gives the body of a lambda no expected type while the result type is open, and does not type it again
+// (types 6.4, steps 7 and 8; 6.5, point 3).
+fn one<T>(f: () => T): T { return f() }
+fn both<T>(a: () => T, b: () => T): T[] { return [a(), b()] }
+fn give<T, U>(x: T, f: (v: T) => U): U { return f(x) }
+fn two<T, U>(x: T, a: (v: T) => U, b: (v: T) => U): U { return a(x) }
+fn fold<T, U>(xs: T[], start: U, f: (sum: U, x: T) => U): U { return f(start, xs[0]) }
+fn id<T>(x: T): T { return x }
+type Row<T> = { first: T, rest: T[] }
+fn head<T>(row: Row<T>): T { return row.first }
+
+export fn fine(m: int?, x: float, xs: int[]?): float {
+  const a = one(() => m ?? x)
+  const b = one(() => xs?.reduce((a, x) => (a + x).div(2), 0)) ?? 0
+  const c = both(() => m, () => 1)[0] ?? 0
+  const d = both(() => 1, () => x)[0]
+  const e = fold([x], 0, (sum: float, v) => sum + v)
+  // The body has an error without the type of the call.
+  const k = 1
+  const g = both(() => head({ first: x, rest: [k] }), () => x)[0]
+  return a + b + c + d + e + g
+}
+
+export fn wrong(n: int, s: string, m: int?, x: float) {
+  _ = give(n, (p: float) => p / 2) //~ type-mismatch
+  _ = give(s, (p: string?) => 1) //~ type-mismatch
+  _ = two(n, id, (v) => x) //~ type-mismatch
+  _ = fold([n], n, (sum: int?, v) => sum) //~ type-mismatch type-mismatch
+  _ = both(() => head({ first: x, rest: [n] }), () => n) //~ type-mismatch
+  _ = both(() => s, () => n) //~ conflicting-type-arguments
+  const a = one(() => m ?? n) + one(() => m) //~ optional-operand
+  const b: int = one(() => m ?? x) //~ type-mismatch
+  _ = a + b
+}

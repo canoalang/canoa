@@ -1,0 +1,56 @@
+// `s.bytes().length` reads the text where it stands, in the order of the source, and `float(n)` in a hole has the text of `n`.
+type P = { a: int, b: int, c: float }
+type Q = { n: int, xs: int[] }
+fn bump(&s: string): int {
+  s += "é"
+  return s.bytes().length
+}
+fn pair(a: int, b: int, c: int): string { return `${a},${b},${c}` }
+fn made(&s: string): P { return { a: s.bytes().length, b: bump(&s), c: float(s.bytes().length) } }
+fn list(&s: string): int[] { return [s.bytes().length, bump(&s), s.bytes().length] }
+fn dead(n: int): int {
+  const s = `ü${n}`
+  return s.bytes().length
+}
+fn twice(n: int): int {
+  const s = `ü${n}`
+  const k = s.bytes().length
+  print(s)
+  return k + s.bytes().length
+}
+async fn later(s: string): int { return s.bytes().length }
+fn gen<T>(xs: T[], by: (x: T) => string): int {
+  let n = 0
+  for (const x of xs) { n += by(x).bytes().length }
+  return n
+}
+export async fn main() {
+  let s = "a"
+  print(pair(s.bytes().length, bump(&s), s.bytes().length))
+  print(`${made(&s)}`)
+  print(`${list(&s)}`)
+  let q: Q = { n: 0, xs: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] }
+  q.xs[bump(&s)] = s.bytes().length
+  q.n += s.bytes().length
+  print(`${q}`)
+  s += `${s.bytes().length}${float(s.bytes().length)}`
+  print(s)
+  print(dead(12))
+  print(twice(3))
+  print(await later("€"))
+  print(gen(["a", "éé"], (x) => x))
+  const kind = match (s.bytes().length) {
+    0 => "none",
+    _ => "some",
+  }
+  print(kind)
+  const both = [float(q.n), 0.5]
+  print(`${both} ${float(q.n) / 2}`)
+  if (s.bytes().length > 3 || bump(&s) > 0) { print(s.bytes().length) }
+  let whole = 4
+  print(`${float(whole)}${bump(&s)}`)
+  const cell = () => { whole += 1 }
+  cell()
+  print(`${float(whole)} ${string(float(-whole))}`)
+  print("".bytes().length)
+}

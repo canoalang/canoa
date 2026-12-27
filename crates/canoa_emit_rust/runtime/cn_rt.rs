@@ -113,21 +113,12 @@ pub fn html_escape(text: &str) -> String {
 }
 /// Appends the text of `html_escape`.
 pub fn html_escape_to(out: &mut String, text: &str) {
-    let mut from = 0;
-    for (at, byte) in text.bytes().enumerate() {
-        let entity = match byte {
-            b'&' => "&amp;",
-            b'<' => "&lt;",
-            b'>' => "&gt;",
-            b'"' => "&quot;",
-            b'\'' => "&#39;",
-            _ => continue,
-        };
-        out.push_str(&text[from..at]);
-        out.push_str(entity);
-        from = at + 1;
-    }
-    out.push_str(&text[from..]);
+    replace_signs_to(
+        out,
+        text,
+        *b"&<>\"'",
+        ["&amp;", "&lt;", "&gt;", "&quot;", "&#39;"],
+    );
 }
 
 /// `assert(condition, message)` outside a `test` block: the trap `assertion failed`. The message
@@ -456,11 +447,20 @@ pub fn to_fixed_text(x: f64, d: i64) -> String {
 
 // ----- The text of numbers (NUM5; `numbers-and-text.md`, sections 7.1 and 7.2) -----
 
-/// Appends the decimal digits of `x`, with `-` in front of a negative value. No allocation. It stays a call: a writer
-/// that calls itself for each level of a value would hold the buffer of the digits in each one.
+/// Appends the decimal digits of `x`, with `-` in front of a negative value. No allocation. Most numbers of a page have one
+/// or two digits, and for them the buffer costs more than the digits. It stays a call: a writer that calls itself for each
+/// level of a value would hold the buffer of the digits in each one.
 #[inline(never)]
 pub fn write_int(out: &mut String, x: i64) {
-    out.push_str(x.format_into(&mut NumBuffer::new()));
+    let digit = |x: i64| char::from(b'0' + x as u8);
+    match x {
+        0..10 => out.push(digit(x)),
+        10..100 => {
+            out.push(digit(x / 10));
+            out.push(digit(x % 10));
+        }
+        _ => out.push_str(x.format_into(&mut NumBuffer::new())),
+    }
 }
 
 /// Appends the decimal digits of a `u64`, as `write_int`.
@@ -688,13 +688,26 @@ fn write_stdout(bytes: &[u8]) {
     let _ = stdout.flush();
 }
 
+thread_local! {
+    /// Whether `CnState::out` holds lines. Each `extern fn` asks for it.
+    static WAITING: Cell<bool> = const { Cell::new(false) };
+}
+
+#[inline(always)]
 pub fn cn_flush() {
+    if WAITING.get() {
+        write_waiting();
+    }
+}
+
+#[cold]
+#[inline(never)]
+fn write_waiting() {
+    WAITING.set(false);
     CN.with(|s| {
         let mut out = s.out.borrow_mut();
-        if !out.is_empty() {
-            write_stdout(&out);
-            out.clear();
-        }
+        write_stdout(&out);
+        out.clear();
     });
 }
 
@@ -714,6 +727,7 @@ pub fn print(text: impl FnOnce(&mut String)) {
             write_stdout(line.as_bytes());
         } else {
             s.out.borrow_mut().extend_from_slice(line.as_bytes());
+            WAITING.set(true);
         }
     });
 }
@@ -881,6 +895,63 @@ pub fn str_trim_start(s: &str) -> &str {
 
 pub fn str_trim_end(s: &str) -> &str {
     s.trim_end_matches(is_space)
+}
+
+/// The text with `new[n]` in the place of each ASCII character `signs[n]`.
+pub fn replace_signs<const N: usize>(text: &str, signs: [u8; N], new: [&str; N]) -> String {
+    let mut out = String::with_capacity(text.len());
+    replace_signs_to(&mut out, text, signs, new);
+    out
+}
+/// What `replace_signs_to` does, for signs of any number.
+pub type ReplaceSigns = fn(&mut String, &str, &[u8], &[&str]);
+/// A host with a faster form of `replace_signs_to` puts it here before the program starts (CD-rust-46). It gets the
+/// arguments of that function, and has to append the same text.
+pub static CN_REPLACE_SIGNS: std::sync::OnceLock<ReplaceSigns> = std::sync::OnceLock::new();
+/// Appends the text of `replace_signs`.
+#[inline]
+pub fn replace_signs_to<const N: usize>(
+    out: &mut String,
+    text: &str,
+    signs: [u8; N],
+    new: [&str; N],
+) {
+    match CN_REPLACE_SIGNS.get() {
+        Some(replace) => replace(out, text, &signs, &new),
+        None => replace_signs_by_words(out, text, signs, new),
+    }
+}
+/// It looks at 8 bytes at a time: most texts have no such character.
+fn replace_signs_by_words<const N: usize>(
+    out: &mut String,
+    text: &str,
+    signs: [u8; N],
+    new: [&str; N],
+) {
+    const LOW: u64 = 0x7f7f_7f7f_7f7f_7f7f;
+    let mut from = 0;
+    let mut put = |at: usize| {
+        if let Some(index) = signs.iter().position(|sign| *sign == text.as_bytes()[at]) {
+            out.push_str(&text[from..at]);
+            out.push_str(new[index]);
+            from = at + 1;
+        }
+    };
+    let (words, rest) = text.as_bytes().as_chunks::<8>();
+    for (index, word) in words.iter().enumerate() {
+        let word = u64::from_le_bytes(*word);
+        // The high bit of each byte that is one of the characters.
+        let mut found = signs.iter().fold(0, |found, sign| {
+            let other = word ^ u64::from_le_bytes([*sign; 8]);
+            found | !(((other & LOW) + LOW) | other | LOW)
+        });
+        while found != 0 {
+            put(index * 8 + found.trailing_zeros() as usize / 8);
+            found &= found - 1;
+        }
+    }
+    (words.len() * 8..words.len() * 8 + rest.len()).for_each(put);
+    out.push_str(&text[from..]);
 }
 
 /// `s.replaceAll(t, r)`: `r` is read with the four patterns of `$` (numbers-and-text, section 10.7).

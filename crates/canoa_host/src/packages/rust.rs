@@ -166,6 +166,10 @@ impl Module {
                     kind,
                     detail: Some(scan.head(head, stop)),
                     place: scan.place(first, token.unwrap_or(at)),
+                    more: Vec::new(),
+                    class: None,
+                    receiver: None,
+                    arguments: Vec::new(),
                 };
                 self.items.push(Item {
                     name,
@@ -197,6 +201,10 @@ impl Module {
                         kind: NativeKind::Value,
                         detail: Some(scan.head(head, stop)),
                         place: scan.place(first, name),
+                        more: Vec::new(),
+                        class: None,
+                        receiver: None,
+                        arguments: Vec::new(),
                     };
                     self.items.push(Item {
                         name,
@@ -340,6 +348,10 @@ fn variants(scan: &Scan, mut at: usize, end: usize) -> Vec<NativeName> {
                 kind: NativeKind::Variant,
                 detail: Some(scan.head(start, at)),
                 place: scan.place(first, start),
+                more: Vec::new(),
+                class: None,
+                receiver: None,
+                arguments: Vec::new(),
             });
         }
         at += 1;
@@ -394,6 +406,10 @@ fn functions(scan: &Scan, at: usize, end: usize) -> Vec<(NativeName, bool)> {
                 },
                 detail: Some(scan.head(start, stop)),
                 place: scan.place(first, at + 1),
+                more: Vec::new(),
+                class: None,
+                receiver: None,
+                arguments: Vec::new(),
             };
             found.push((name, own));
             at = stop;

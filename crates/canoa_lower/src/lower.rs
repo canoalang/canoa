@@ -3684,31 +3684,7 @@ impl<'a, 'b> Function<'a, 'b> {
             h::Res::Def(def) => i::Root::State(self.ctx.item(def)),
             _ => unreachable!("an M1 value names storage"),
         };
-        let actual = match root {
-            i::Root::Local(local) => self.locals[local].ty,
-            i::Root::State(i::ItemRef::Own(item)) => {
-                let def = self
-                    .ctx
-                    .own
-                    .iter()
-                    .find(|(_, v)| **v == item)
-                    .map(|(k, _)| *k)
-                    .expect("own item");
-                let hir = self
-                    .ctx
-                    .hir
-                    .items
-                    .iter()
-                    .find(|(_, item)| item.decl == Some(def.decl))
-                    .map(|(id, _)| id)
-                    .expect("own declaration");
-                self.ctx.type_ids[self.ctx.types.items[hir].index()]
-            }
-            i::Root::State(i::ItemRef::Other(item)) => match self.ctx.out.others[item].kind {
-                i::OtherKind::State { ty, .. } => ty,
-                _ => unreachable!("state reference"),
-            },
-        };
+        let actual = self.root_type(root);
         let steps = match root {
             i::Root::Local(_) => self.cell_step(id),
             i::Root::State(_) => Vec::new(),
@@ -3816,7 +3792,7 @@ impl<'a, 'b> Function<'a, 'b> {
             if self.ctx.out.types[receiver.ty] == i::Type::Never {
                 return receiver;
             }
-            let receiver = if simple(&receiver) || stable_read(&receiver) {
+            let receiver = if simple(&receiver) || stable_read(&receiver) || text_bytes(&receiver) {
                 receiver
             } else {
                 self.temp(receiver, out)
@@ -4494,6 +4470,15 @@ impl<'a, 'b> Function<'a, 'b> {
     fn root_type(&self, root: i::Root) -> i::TypeId {
         match root {
             i::Root::Local(local) => self.locals[local].ty,
+            // The binding may stand below this code, so it need not be lowered yet.
+            i::Root::State(i::ItemRef::Own(item)) => {
+                let ctx = &self.ctx;
+                let (def, _) = (ctx.own.iter().find(|(_, own)| **own == item)).expect("own item");
+                let (hir, _) = (ctx.hir.items.iter())
+                    .find(|(_, item)| item.decl == Some(def.decl))
+                    .expect("own declaration");
+                ctx.type_ids[ctx.types.items[hir].index()]
+            }
             i::Root::State(item) => self.ctx.out.state_type(item),
         }
     }
@@ -6513,6 +6498,17 @@ impl<'a, 'b> Function<'a, 'b> {
     }
 
     fn display_value(&mut self, value: i::Expr, _out: &mut Vec<i::Stmt>) -> i::Expr {
+        // `float(n)` of an `int` has the text of `n`.
+        if let i::ExprKind::Call(call) = &value.kind
+            && matches!(
+                call.callee,
+                i::Callee::Intrinsic(i::Intrinsic::FloatConstruct)
+            )
+            && let [i::Arg::Value(whole)] = &call.args[..]
+            && self.ctx.out.types[whole.ty] == i::Type::Int
+        {
+            return whole.clone();
+        }
         if matches!(
             self.ctx.out.types[value.ty],
             i::Type::Bool
@@ -8551,6 +8547,16 @@ impl<'a, 'b> Function<'a, 'b> {
     }
 
     fn expression_statement(&mut self, expr: h::ExprId, out: &mut Vec<i::Stmt>, origin: i::Origin) {
+        if self.typed.chains[expr].is_some()
+            && self.ctx.types.types[self.typed.exprs[expr]] == h::TypeData::Void
+        {
+            if let Some(value) = self.chain_expr(expr, out)
+                && !lambda::is_void_marker(&value)
+            {
+                out.push(stmt(i::StmtKind::Expr(value), origin));
+            }
+            return;
+        }
         match self.body.exprs[expr].clone() {
             h::Expr::Match { on, arms } => self.match_statement(expr, on, arms, out, origin),
             h::Expr::Return(value) => {
@@ -8733,16 +8739,6 @@ impl<'a, 'b> Function<'a, 'b> {
             h::Stmt::Drop(id) => {
                 let value = self.expr(id, out, false);
                 out.extend(dropped(value, origin));
-            }
-            h::Stmt::Expr(expr)
-                if self.typed.chains[expr].is_some()
-                    && self.ctx.types.types[self.typed.exprs[expr]] == h::TypeData::Void =>
-            {
-                if let Some(value) = self.chain_expr(expr, out)
-                    && !lambda::is_void_marker(&value)
-                {
-                    out.push(stmt(i::StmtKind::Expr(value), origin));
-                }
             }
             h::Stmt::Expr(expr) => self.expression_statement(expr, out, origin),
             h::Stmt::If {
@@ -9144,6 +9140,11 @@ pub(super) fn stable_read(expr: &i::Expr) -> bool {
 fn writer_text(expr: &i::Expr) -> bool {
     matches!(&expr.kind, i::ExprKind::Call(call)
         if matches!(call.callee, i::Callee::Intrinsic(i::Intrinsic::TextwriterToString)))
+}
+/// `s.bytes()`. Its length takes it with no temporary: a target can count the bytes of `s`.
+fn text_bytes(expr: &i::Expr) -> bool {
+    matches!(&expr.kind, i::ExprKind::Call(call)
+        if matches!(call.callee, i::Callee::Intrinsic(i::Intrinsic::StringBytes)))
 }
 /// `html.escape(x)` of a read that can wait for the statement that follows it.
 fn stable_escape(expr: &i::Expr) -> bool {
