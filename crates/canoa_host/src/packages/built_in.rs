@@ -61,8 +61,10 @@ pub(super) fn built_ins(archive: &Path, bytes: &[u8]) -> Option<Vec<BuiltIn>> {
             } else {
                 NativeKind::Function
             };
+            let head = types.head(&name, member, property);
             Some(NativeName {
-                detail: types.head(&name, member, property).text,
+                detail: head.text,
+                signature: head.signature,
                 class: Some((origin.clone(), name.to_string())),
                 ..NativeName::new(name, kind)
             })

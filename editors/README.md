@@ -147,9 +147,12 @@ The names come from what is on your disk: `node_modules`, the sources that Cargo
 the Swift toolchain. A package that you did not install yet has no suggestions; build the project one time to get
 them. For the names and the members of `std` in Rust, `rustup component add rust-src` gives the best list.
 
-In Rust, Swift and Kotlin text, members appear for a parameter and for a type. For a local variable or the result
-of a call only the compiler of the language knows the type, so nothing appears there. In Kotlin the members include the
-extension functions that every file has, such as `file.readText()` and `list.map { }`, and those that the file imports.
+In Rust, Swift and Kotlin text, members appear for a parameter, a type, a local variable, the variable of a loop, the
+parameter of a lambda, and the result of a call: `file.readText().lines().map { it.`. The type comes from the
+declarations of the packages. When they do not tell it, as for `a + b`, for `Math.abs(x)` or for an item of what
+`map { }` gives, nothing appears; write the type of the variable, `val sizes: List<Int> = …`, to get the members. In Kotlin
+the members include the extension functions that every file has, such as `file.readText()` and `list.map { }`, and
+those that the file imports.
 
 Hover shows the declaration and its documentation, and go to definition opens it in the source of the Rust crate, the
 Swift package or the npm package. For Kotlin it opens the source that the JDK, the Android SDK, the Kotlin

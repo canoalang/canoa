@@ -52,6 +52,7 @@ fn a_crate_gives_its_modules_names_and_members() {
             r##"//! Shapes. { is no brace here
 #![allow(dead_code)]
 mod round;
+pub mod bag;
 pub mod flat {
     pub struct Square { side: f64 }
     impl Square { pub fn side(&self) -> f64 { self.side } }
@@ -88,6 +89,25 @@ impl Base { pub fn below(&self) {} }
 "##,
         ),
         ("shapes/src/wide.rs", ""),
+        (
+            "shapes/src/bag.rs",
+            r##"use crate::round::Base as Below;
+type Same<A> = A;
+pub enum Option<T> { Some(T) }
+pub struct Bag<T, A = u8> { items: [T], other: A }
+impl<T, A> Bag<T, A> {
+    pub fn first(&self) -> Option<&T> { todo!() }
+    pub fn again(self) -> Self { self }
+    pub fn each<F>(&self, f: F) where F: Fn(&T) -> bool {}
+    pub fn named(&self) -> Below { todo!() }
+    pub fn same(&self) -> Same<T> { todo!() }
+    pub fn pair(&self) -> (Below, T) { todo!() }
+    pub async fn later(&self) -> Below { todo!() }
+    pub fn other<B>(&self) -> B { todo!() }
+}
+impl<T> IntoIterator for Bag<T> { type Item = T; type IntoIter = Own; }
+"##,
+        ),
     ]);
     let root = folder.0.join("app");
     let mut packages = Packages::default();
@@ -99,7 +119,7 @@ impl Base { pub fn below(&self) {} }
     );
     assert_eq!(
         modules("my_shapes::f"),
-        ["my_shapes::flat", "my_shapes::wide"]
+        ["my_shapes::bag", "my_shapes::flat", "my_shapes::wide"]
     );
     assert_eq!(modules("crate::"), ["crate::host"]);
 
@@ -108,17 +128,17 @@ impl Base { pub fn below(&self) {} }
     assert_eq!(detail(&names, "LIMIT"), "const LIMIT: usize");
     assert_eq!(
         labels(names),
-        ["Circle", "Kind", "LIMIT", "flat", "one", "wide"]
+        ["Circle", "Kind", "LIMIT", "bag", "flat", "one", "wide"]
     );
     assert_eq!(
         labels(packages.names(&root, Target::Rust, "crate::host")),
         ["Clock"]
     );
-    let mut members = |module, name, access| {
+    let mut members = |module: &str, name, access| {
         labels(packages.members(
             &root,
             Target::Rust,
-            module,
+            &[module.to_string()],
             Written {
                 name,
                 ..Default::default()
@@ -141,6 +161,36 @@ impl Base { pub fn below(&self) {} }
     // A path that goes on after a module names it.
     assert_eq!(members("my_shapes", "flat", Access::Type), ["Square"]);
     assert!(members("no_crate", "X", Access::Value).is_empty());
+
+    // The steps after a value, with the types that the source writes.
+    let mut follow = |name, steps: &str| {
+        let steps: Vec<_> = steps.split(' ').map(String::from).collect();
+        labels(packages.members(
+            &root,
+            Target::Rust,
+            &["my_shapes::bag".to_string()],
+            Written {
+                name,
+                arguments: &["my_shapes::Circle".to_string()],
+                steps: &steps,
+                ..Default::default()
+            },
+            Access::Value,
+        ))
+    };
+    let circle = ["area", "below"];
+    assert_eq!(follow("Bag", "first(0) ?"), circle);
+    assert_eq!(follow("Bag", "again(0) first(0) ?"), circle);
+    assert_eq!(follow("Bag", "each{0,1,0}"), circle);
+    assert_eq!(follow("Bag", "in"), circle);
+    assert_eq!(follow("Bag", "named(0)"), ["below"]);
+    assert_eq!(follow("Bag", "same(0)"), circle);
+    assert_eq!(follow("Bag", "other<my_shapes::Circle>(0)"), circle);
+    assert_eq!(follow("Bag", "pair(0) .1"), circle);
+    assert_eq!(follow("Bag", "pair(0) .0"), ["below"]);
+    assert_eq!(follow("Bag", "later(0) await"), ["below"]);
+    assert!(follow("Bag", "other(0)").is_empty());
+    assert!(follow("Bag", "missing(0)").is_empty());
 
     // The file changed: the next list has the new name.
     std::fs::write(
@@ -209,7 +259,7 @@ fn many_modules_that_name_each_other_end() {
     let missing = packages.members(
         &folder.0,
         Target::Rust,
-        "crate",
+        &["crate".to_string()],
         Written {
             name: "Nothing",
             ..Default::default()
@@ -269,7 +319,7 @@ public func pause() {}
         packages.members(
             &folder.0,
             Target::Swift,
-            "Host",
+            &["Host".to_string()],
             Written {
                 name,
                 ..Default::default()

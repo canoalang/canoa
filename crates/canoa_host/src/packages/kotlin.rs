@@ -2,6 +2,7 @@
 //! dependencies that Gradle keeps in its cache.
 use super::built_in::{BuiltIn, described, seen};
 use super::java::{Archive, Class, Declared, Member, PUBLIC, STATIC};
+use super::typed::Signature;
 use super::*;
 
 /// The types that the compiler knows and that no class file holds.
@@ -148,6 +149,10 @@ impl Classes {
                 let name = name.rsplit(' ').next().unwrap_or_default();
                 NativeName {
                     detail: Some(head.to_string()),
+                    signature: Signature {
+                        result: format!("kotlin.{}", head.rsplit(": ").next().unwrap_or_default()),
+                        ..Signature::default()
+                    },
                     ..NativeName::new(name, NativeKind::Function)
                 }
             }));
@@ -214,6 +219,7 @@ impl Classes {
                             };
                             found.push(NativeName {
                                 detail: one.head.clone(),
+                                signature: one.signature.clone(),
                                 class: Some(
                                     self.alias(one).unwrap_or_else(|| {
                                         (class.origin.clone(), one.name.clone())
@@ -454,7 +460,24 @@ impl Classes {
         found.retain(|one| one.receiver.is_none());
         // The arguments of another class, as `Page<K> : Iterable<Row>`, say nothing about the items.
         let known = own.starts_with("kotlin/") || own.starts_with("java/util/");
-        let arguments = if known { arguments } else { &[] };
+        // `java.util.List` with no arguments is what a class file says of a list, and its items can be any value.
+        let unknown = ["*", "*"].map(String::from);
+        let lists = [
+            "kotlin/collections/",
+            "java/util/",
+            "kotlin/sequences/",
+            "kotlin/Array",
+        ];
+        let arguments = match known {
+            true if arguments.is_empty()
+                && lists.iter().any(|start| own.starts_with(start))
+                && !receivers.iter().any(|one| one.ends_with("/Enum")) =>
+            {
+                &unknown[..]
+            }
+            true => arguments,
+            false => &[],
+        };
         // A property of the type wins over an extension, except one that Kotlin makes from a `getFirst()` of Java. The
         // extensions of the nearest type come first.
         let of_kotlin = |one: &NativeName| {
@@ -628,6 +651,10 @@ impl Classes {
                 } else {
                     NativeKind::Field
                 },
+                signature: Signature {
+                    result: whole_type(&field.descriptor),
+                    ..Signature::default()
+                },
                 detail: {
                     let known = class.functions.iter().chain(&constants);
                     let mut known = known.filter(|one| one.getter && one.name == field.name);
@@ -699,6 +726,10 @@ fn properties<'a>(
             return None;
         }
         let mut name = one_method(method, declared, known.copied());
+        if !suspend {
+            let result = method.descriptor.rfind(')').map_or(0, |at| at + 1);
+            name.signature.result = whole_type(&method.descriptor[result..]);
+        }
         // Three functions of the class file are `maxOrThrow`, and each has another head.
         let only = known_methods
             .get(&*method.name)
@@ -709,11 +740,28 @@ fn properties<'a>(
             // The metadata has the types and the names of the parameters that the class file does not have.
             name.detail = known.head.clone().or(name.detail);
             name.arguments = known.arguments.clone();
+            name.signature = known.signature.clone();
         }
         name.class = Some((origin.clone(), method.name.clone()));
         Some(name)
     });
     named.collect()
+}
+
+/// The type of a descriptor with its package.
+fn whole_type(descriptor: &str) -> String {
+    if let Some(item) = descriptor
+        .strip_prefix('[')
+        .filter(|item| item.starts_with(['L', '[']))
+    {
+        return format!("kotlin.Array<{}>", whole_type(item));
+    }
+    match descriptor {
+        "Ljava/lang/Integer;" => "kotlin.Int".into(),
+        "Ljava/lang/Character;" => "kotlin.Char".into(),
+        "V" => "kotlin.Unit".into(),
+        _ => described(descriptor).replace(['/', '$'], "."),
+    }
 }
 
 /// `known`: what the metadata of Kotlin says about the method.
@@ -724,8 +772,12 @@ fn one_method(method: &Member, declared: &[String], known: Option<&Declared>) ->
             .then_some(rest)
     };
     let is_declared = |name: &str| declared.iter().any(|other| other == name);
+    // `Locale.getDefault()` is no property: Kotlin makes one from a method of an object only.
+    let of_type = method.flags & STATIC != 0 && declared.is_empty();
     let name = if let Some(known) = known {
         known.getter.then(|| known.name.clone())
+    } else if of_type {
+        None
     } else if method.descriptor == "()Z" && of("is").is_some() {
         Some(method.name.clone())
     } else if let Some(rest) = of("get").filter(|_| {
@@ -1280,6 +1332,7 @@ core = { group = "androidx.core", name = "core-ktx", version = "1.17" }
             extension: name != "at",
             receiver: receiver.map(String::from),
             arguments: Vec::new(),
+            signature: Signature::default(),
             head: None,
         };
         // They all have one name in the class file.
