@@ -695,8 +695,11 @@ impl Server {
             .and_then(|mut names| names.find(|one| one.name == name.name));
         if method == "textDocument/hover" {
             let found = found?;
-            let (head, doc) = (found.detail.as_ref()?, found.doc());
-            let mut markdown = format!("```{}\n{head}\n```", target.word());
+            let doc = self.packages.source(&found).map(|place| place.doc());
+            let doc = doc.unwrap_or_default();
+            let mut heads = vec![found.detail?];
+            heads.extend(found.more);
+            let mut markdown = format!("```{}\n{}\n```", target.word(), heads.join("\n"));
             if let N::Module { name, .. } = &name.place.names {
                 markdown.push_str(&format!("\n\n`{}:{name}`", target.word()));
             }
@@ -706,7 +709,8 @@ impl Server {
             let range = range(text, name.word, self.encoding);
             return Some(json!({"contents":{"kind":"markdown","value":markdown},"range":range}));
         }
-        let place = found.as_ref().and_then(|found| found.place.as_ref());
+        let place = found.as_ref();
+        let place = place.and_then(|found| self.packages.source(found));
         let place = place.map(|place| {
             (
                 place.file.to_path_buf(),

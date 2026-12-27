@@ -1,6 +1,6 @@
 //! The packages of Kotlin on the JVM and on Android: the classes of the JDK or of the Android SDK, and those of the
 //! dependencies that Gradle keeps in its cache.
-use super::java::{Archive, Class, Member, PUBLIC, STATIC};
+use super::java::{Archive, Class, Declared, Member, PUBLIC, STATIC};
 use super::*;
 
 /// The types that the compiler knows and that no class file holds.
@@ -15,6 +15,9 @@ const BUILT_IN: [(&str, &str); 3] = [
     ),
     ("kotlin.annotation", "Annotation"),
 ];
+
+/// The functions of `kotlin` that the compiler makes, with no method in a class file.
+const MADE: &str = "arrayOf arrayOfNulls booleanArrayOf byteArrayOf charArrayOf doubleArrayOf emptyArray enumValueOf enumValues floatArrayOf intArrayOf longArrayOf shortArrayOf";
 
 pub(super) struct Classes {
     pub archives: Vec<Arc<Archive>>,
@@ -69,6 +72,10 @@ impl Classes {
                     .map(|name| NativeName::new(name, NativeKind::Type)),
             );
         }
+        if package == "kotlin" {
+            let made = MADE.split(' ');
+            found.extend(made.map(|name| NativeName::new(name, NativeKind::Function)));
+        }
         for archive in &self.archives {
             let start = archive
                 .classes
@@ -92,21 +99,21 @@ impl Classes {
                 if name.ends_with("Kt") && class.kotlin.is_some() {
                     let mut declared = class.declared.clone();
                     for part in class.declared.iter().filter(|name| name.contains("__")) {
-                        declared
-                            .extend(self.class(part).into_iter().flat_map(|part| part.declared));
+                        declared.extend(self.class(part).unwrap_or_default().declared);
                     }
                     self.above(&class, &mut |class| {
                         let methods = class.methods.iter();
                         let own = methods
                             .filter(|method| method.flags & (PUBLIC | STATIC) == PUBLIC | STATIC);
-                        found.extend(properties(own, &declared));
+                        found.extend(properties(own, &declared, &class.functions, &class.origin));
                     });
                 } else if class.kotlin != Some(false) {
                     found.push(NativeName {
-                        place: None,
                         name: name.into(),
                         kind: NativeKind::Type,
                         detail: Some(class.name.replace('/', ".")),
+                        class: Some((class.origin.clone(), name.into())),
+                        ..NativeName::new(name, NativeKind::Type)
                     });
                 }
             }
@@ -154,10 +161,26 @@ impl Classes {
                 let names = names.filter(|name| {
                     !name.contains('$') && name.starts_with(|c: char| c.is_ascii_uppercase())
                 });
-                found.extend(names.map(|name| NativeName::new(name, NativeKind::Type)));
+                let outer = self.class(&own).unwrap_or_default().origin;
+                found.extend(names.map(|name| {
+                    let class = NativeClass {
+                        name: format!("{inside}{name}"),
+                        ..NativeClass::clone(&outer)
+                    };
+                    NativeName {
+                        detail: Some(class.name.replace(['/', '$'], ".")),
+                        class: Some((Arc::new(class), name.into())),
+                        ..NativeName::new(name, NativeKind::Type)
+                    }
+                }));
             }
             if let Some(class) = self.class(&format!("{own}$Companion")) {
-                found.extend(properties(&class.methods, &class.declared));
+                found.extend(properties(
+                    &class.methods,
+                    &class.declared,
+                    &class.functions,
+                    &class.origin,
+                ));
             }
         }
         let Some(class) = self.class(&own) else {
@@ -173,7 +196,6 @@ impl Classes {
             };
             let fields = class.fields.iter().filter(wanted);
             found.extend(fields.map(|field| NativeName {
-                place: None,
                 name: field.name.clone(),
                 kind: if access == Access::Type {
                     NativeKind::Value
@@ -185,9 +207,16 @@ impl Classes {
                     field.name,
                     one_type(&mut field.descriptor.chars())
                 )),
+                class: Some((class.origin.clone(), field.name.clone())),
+                ..NativeName::new(&field.name, NativeKind::Field)
             }));
             let methods = class.methods.iter().filter(wanted);
-            found.extend(properties(methods, &class.declared));
+            found.extend(properties(
+                methods,
+                &class.declared,
+                &class.functions,
+                &class.origin,
+            ));
         });
         found
     }
@@ -198,53 +227,75 @@ impl Classes {
 fn properties<'a>(
     methods: impl IntoIterator<Item = &'a Member>,
     declared: &[String],
+    functions: &[Declared],
+    origin: &Arc<NativeClass>,
 ) -> Vec<NativeName> {
+    let mut known_methods = HashMap::<&str, &Declared>::new();
+    for function in functions {
+        let known = known_methods.entry(&function.method).or_insert(function);
+        // Two functions can have one name in the class file, and a public one decides.
+        if function.public && !known.public {
+            *known = function;
+        }
+    }
     let methods = methods
         .into_iter()
         .filter(|method| method.flags & PUBLIC != 0);
-    let named = methods.map(|method| {
-        let of = |prefix| {
-            let rest = method.name.strip_prefix(prefix)?;
-            rest.starts_with(|c: char| c.is_ascii_uppercase())
-                .then_some(rest)
-        };
-        let known = |name: &str| declared.iter().any(|other| other == name);
-        let name = if method.descriptor == "()Z" && of("is").is_some() {
-            Some(method.name.clone())
-        } else if let Some(rest) = of("get").filter(|_| {
-            // `val CoroutineContext.job` is a static `getJob(CoroutineContext)`.
-            let extension = method.flags & STATIC != 0 && !declared.is_empty();
-            method.descriptor.starts_with("()") || extension
-        }) {
-            // `getURL` is `url`, and `getURLPath` is `urlPath`.
-            let upper = rest.chars().take_while(char::is_ascii_uppercase).count();
-            let whole = upper == rest.len() || upper == 1;
-            let lower = if whole { upper } else { upper - 1 };
-            let name = format!("{}{}", rest[..lower].to_ascii_lowercase(), &rest[lower..]);
-            match declared {
-                [] => Some(name),
-                _ if known(rest) => Some(rest.to_string()),
-                _ => Some(name).filter(|name| known(name)),
-            }
-        } else {
-            None
-        };
-        let Some(name) = name else {
-            return function(method);
-        };
-        let result = method.descriptor.rfind(')').map_or(0, |at| at + 1);
-        let ty = one_type(&mut method.descriptor[result..].chars());
-        NativeName {
-            place: None,
-            detail: Some(format!("val {name}: {ty}")),
-            name,
-            kind: NativeKind::Field,
+    let named = methods.filter_map(|method| {
+        let known = known_methods.get(&*method.name);
+        if known.is_some_and(|known| !known.public) {
+            return None;
         }
+        let known = known.map(|known| (&*known.name, known.getter));
+        let mut name = one_method(method, declared, known);
+        name.class = Some((origin.clone(), method.name.clone()));
+        Some(name)
     });
     named.collect()
 }
 
-fn function(method: &Member) -> NativeName {
+/// `known`: the name that the metadata of Kotlin gives the method, and whether it is a property.
+fn one_method(method: &Member, declared: &[String], known: Option<(&str, bool)>) -> NativeName {
+    let of = |prefix| {
+        let rest = method.name.strip_prefix(prefix)?;
+        rest.starts_with(|c: char| c.is_ascii_uppercase())
+            .then_some(rest)
+    };
+    let is_declared = |name: &str| declared.iter().any(|other| other == name);
+    let name = if let Some((name, getter)) = known {
+        getter.then(|| name.to_string())
+    } else if method.descriptor == "()Z" && of("is").is_some() {
+        Some(method.name.clone())
+    } else if let Some(rest) = of("get").filter(|_| {
+        // `val CoroutineContext.job` is a static `getJob(CoroutineContext)`.
+        let extension = method.flags & STATIC != 0 && !declared.is_empty();
+        method.descriptor.starts_with("()") || extension
+    }) {
+        // `getURL` is `url`, and `getURLPath` is `urlPath`.
+        let upper = rest.chars().take_while(char::is_ascii_uppercase).count();
+        let whole = upper == rest.len() || upper == 1;
+        let lower = if whole { upper } else { upper - 1 };
+        let name = format!("{}{}", rest[..lower].to_ascii_lowercase(), &rest[lower..]);
+        match declared {
+            [] => Some(name),
+            _ if is_declared(rest) => Some(rest.to_string()),
+            _ => Some(name).filter(|name| is_declared(name)),
+        }
+    } else {
+        None
+    };
+    let Some(name) = name else {
+        return function(method, known.map_or(&method.name, |(name, _)| name));
+    };
+    let result = method.descriptor.rfind(')').map_or(0, |at| at + 1);
+    let ty = one_type(&mut method.descriptor[result..].chars());
+    NativeName {
+        detail: Some(format!("val {name}: {ty}")),
+        ..NativeName::new(&name, NativeKind::Field)
+    }
+}
+
+fn function(method: &Member, name: &str) -> NativeName {
     let mut rest = method
         .descriptor
         .strip_prefix('(')
@@ -258,32 +309,14 @@ fn function(method: &Member) -> NativeName {
     let result = one_type(&mut rest);
     // The last parameter of a `suspend` function continues its caller, and its type hides the result.
     let suspend = params.pop_if(|last| last == "Continuation").is_some();
-    if suspend {
-        return NativeName {
-            place: None,
-            name: method.name.clone(),
-            kind: NativeKind::Function,
-            detail: Some(format!(
-                "suspend fun {}({})",
-                method.name,
-                params.join(", ")
-            )),
-        };
-    }
-    let result = if result == "Unit" {
-        String::new()
-    } else {
-        format!(": {result}")
+    let (before, result) = match &*result {
+        _ if suspend => ("suspend ", String::new()),
+        "Unit" => ("", String::new()),
+        _ => ("", format!(": {result}")),
     };
     NativeName {
-        place: None,
-        name: method.name.clone(),
-        kind: NativeKind::Function,
-        detail: Some(format!(
-            "fun {}({}){result}",
-            method.name,
-            params.join(", ")
-        )),
+        detail: Some(format!("{before}fun {name}({}){result}", params.join(", "))),
+        ..NativeName::new(name, NativeKind::Function)
     }
 }
 
@@ -602,10 +635,15 @@ core = { group = "androidx.core", name = "core-ktx", version = "1.17" }
             descriptor: descriptor.into(),
         };
         let heads = |descriptor: (&str, &str), declared: &[String]| {
-            properties([&method(descriptor.0, descriptor.1)], declared)[0]
-                .detail
-                .clone()
-                .unwrap()
+            properties(
+                [&method(descriptor.0, descriptor.1)],
+                declared,
+                &[],
+                &Arc::default(),
+            )[0]
+            .detail
+            .clone()
+            .unwrap()
         };
         for ((name, descriptor), head) in [
             (("getName", "()Ljava/lang/String;"), "val name: String"),

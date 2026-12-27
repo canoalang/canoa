@@ -255,6 +255,7 @@ fn object_key(before: &str) -> bool {
 
 /// The names that a raw text declares before the word.
 fn raw_locals(target: Language, before: &str) -> Vec<Named> {
+    let before = &*code(target, before);
     let part = |c: char| c.is_alphanumeric() || c == '_';
     let mut found = Vec::new();
     let mut declares = false;
@@ -314,7 +315,9 @@ fn raw_locals(target: Language, before: &str) -> Vec<Named> {
         let rest = &before[at + 3..];
         let rest = &rest[..rest.floor_char_boundary(200)];
         if !before[..at].ends_with(part) && rest.starts_with([' ', '(']) {
-            lists.extend(before_in(rest).map(|end| &rest[..end]));
+            let list = before_in(rest).map(|end| &rest[..end]);
+            // `for (const a of all) if (b in a)` of TypeScript.
+            lists.extend(list.filter(|list| !list.split(' ').any(|word| word == "of")));
         }
     }
     lists.retain(|list| !list.contains(['{', '}', ';', '=', '.', '"']));
@@ -323,6 +326,64 @@ fn raw_locals(target: Language, before: &str) -> Vec<Named> {
     found.retain(|name| seen.insert(*name));
     let found = found.into_iter();
     found.map(|name| (name.to_string(), None)).collect()
+}
+
+/// The text with spaces in place of the comments and of the strings. Swift, Kotlin and Rust have comments inside comments.
+fn code(target: Language, text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(c) = rest.chars().next() {
+        let width = if rest.starts_with("//") {
+            rest.find('\n').unwrap_or(rest.len())
+        } else if rest.starts_with("/*") {
+            comment(target, rest)
+        } else if rest.starts_with("'\"'") {
+            // The character `"` of Rust.
+            3
+        } else if let Some(text) = rest.strip_prefix("\"\"\"") {
+            text.find("\"\"\"").map_or(rest.len(), |end| end + 6)
+        } else if c == '"' || c == '\'' && target == Language::Ts {
+            let mut escaped = false;
+            let mut ends = rest[1..].char_indices();
+            let end = ends.find(|(_, other)| {
+                let end = !escaped && *other == c;
+                escaped = !escaped && *other == '\\';
+                end
+            });
+            end.map_or(rest.len(), |(end, _)| end + 2)
+        } else {
+            0
+        };
+        if width == 0 {
+            out.push(c);
+            rest = &rest[c.len_utf8()..];
+        } else {
+            out.push(' ');
+            rest = &rest[width..];
+        }
+    }
+    out
+}
+
+fn comment(target: Language, text: &str) -> usize {
+    let mut depth = 0;
+    let mut at = 0;
+    while let Some(next) = text[at..].find(['*', '/']) {
+        at += next;
+        if text[at..].starts_with("/*") && (depth == 0 || target != Language::Ts) {
+            depth += 1;
+            at += 2;
+        } else if text[at..].starts_with("*/") {
+            depth -= 1;
+            at += 2;
+            if depth == 0 {
+                return at;
+            }
+        } else {
+            at += 1;
+        }
+    }
+    text.len()
 }
 
 /// The names of the parameters of a lambda, without their types.
@@ -341,7 +402,9 @@ fn parameters(list: &str) -> Vec<&str> {
             && !word.starts_with(char::is_uppercase)
             && !matches!(
                 word,
-                "mut"
+                "await"
+                    | "try"
+                    | "mut"
                     | "ref"
                     | "is"
                     | "in"
@@ -811,6 +874,20 @@ export fn main() {
             ),
             (Language::Ts, "type T = | A | b; ", &[]),
             (Language::Ts, "for (a in all) { ", &["a"]),
+            (Language::Ts, "for (const a of all) if (b in a) { ", &["a"]),
+            (Language::Swift, "for try await a in all { ", &["a"]),
+            (Language::Rust, "// wait for the item in it\n", &[]),
+            (
+                Language::Rust,
+                "/* for /* a */ b in */ log(\"for c \\\" in d\"); let e = '\"'; let f = 1; ",
+                &["e", "f"],
+            ),
+            (Language::Kotlin, "/* for a in ", &[]),
+            (
+                Language::Kotlin,
+                "\"\"\"for a \" in b\"\"\"; val c = 1 ",
+                &["c"],
+            ),
             (Language::Rust, "for a in 0..n { ", &["a"]),
             (
                 Language::Rust,

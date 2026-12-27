@@ -4,9 +4,11 @@ mod java;
 mod kotlin;
 mod rust;
 mod scan;
+mod sources;
 mod swift;
 mod ts;
 
+pub use sources::NativeClass;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -32,6 +34,10 @@ pub struct NativeName {
     /// The head of the declaration, on one line.
     pub detail: Option<String>,
     pub place: Option<NativePlace>,
+    /// The heads of the other declarations with this name and this kind.
+    pub more: Vec<String>,
+    /// The class file that declares it, and its name there; `Packages::source` finds the place.
+    pub class: Option<(Arc<NativeClass>, String)>,
 }
 
 /// Where a source file declares a name.
@@ -51,15 +57,19 @@ impl NativeName {
             kind,
             detail: None,
             place: None,
+            more: Vec::new(),
+            class: None,
         }
     }
+}
 
+impl NativePlace {
     /// The text of the comments `///` or of the comment `/** … */` before the declaration.
     pub fn doc(&self) -> String {
-        let text = (self.place.as_ref()).and_then(|place| Some((read(&place.file)?, place.start)));
+        let text = read(&self.file);
         let above = text
             .as_ref()
-            .and_then(|(text, at)| text.get(..*at as usize));
+            .and_then(|text| text.get(..self.start as usize));
         let above = above.unwrap_or_default().trim_end();
         let lines: Vec<_> = if above.ends_with("*/") {
             let block = above
@@ -78,8 +88,43 @@ impl NativeName {
                 .map(|line| line.strip_prefix(' ').unwrap_or(line))
                 .collect()
         };
-        lines.join("\n").trim().into()
+        let text = lines.join("\n").trim().to_string();
+        if self.file.extension().is_some_and(|kind| kind == "java") {
+            return javadoc(&text);
+        }
+        text
     }
+}
+
+/// The text of a comment of Java, without the tags of HTML and with code for `{@code x}` and `{@link x}`.
+fn javadoc(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(at) = rest.find(['<', '{', '@']) {
+        out.push_str(&rest[..at]);
+        rest = &rest[at..];
+        let tag = rest.strip_prefix("{@").and_then(|tag| tag.split_once('}'));
+        let html = rest[1..].starts_with(|c: char| c.is_ascii_alphabetic() || c == '/');
+        if let Some((tag, after)) = tag {
+            let (_, words) = tag.split_once(char::is_whitespace).unwrap_or_default();
+            out.push_str(&format!("`{}`", words.trim().trim_start_matches('#')));
+            rest = after;
+        } else if rest.starts_with('<')
+            && html
+            && let Some(end) = rest.find('>')
+        {
+            rest = &rest[end + 1..];
+        } else {
+            // Each `@param` has a paragraph.
+            if rest.starts_with('@') && out.ends_with('\n') {
+                out.push('\n');
+            }
+            out.push_str(&rest[..1]);
+            rest = &rest[1..];
+        }
+    }
+    out.push_str(rest);
+    out.trim().into()
 }
 
 /// What a raw text writes before a member name.
@@ -155,6 +200,15 @@ impl Packages {
         names
     }
 
+    /// The place of a name in the source of its package; the sources of Kotlin are looked for only here.
+    pub fn source(&self, name: &NativeName) -> Option<NativePlace> {
+        let of_class = || {
+            let (class, member) = name.class.as_ref()?;
+            sources::place(class, member, name)
+        };
+        name.place.clone().or_else(of_class)
+    }
+
     /// The source file of a module, for the targets whose packages have one.
     pub fn module_file(&mut self, root: &Path, target: Target, module: &str) -> Option<PathBuf> {
         match target {
@@ -188,7 +242,20 @@ fn sorted(mut names: Vec<NativeName>) -> Vec<NativeName> {
         let key = |name: &NativeName| (name.kind, name.detail.is_none());
         a.name.cmp(&b.name).then_with(|| key(a).cmp(&key(b)))
     });
-    names.dedup_by(|a, b| a.name == b.name);
+    names.dedup_by(|other, name| {
+        const MOST: usize = 9;
+        let same = other.name == name.name;
+        if same
+            && other.kind == name.kind
+            && other.detail != name.detail
+            && let Some(head) = other.detail.take()
+            && name.more.len() < MOST
+            && !name.more.contains(&head)
+        {
+            name.more.push(head);
+        }
+        same
+    });
     names
 }
 
