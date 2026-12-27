@@ -13,6 +13,7 @@ pub(super) struct Archive {
     pub classes: Vec<(String, Entry)>,
     /// The `.kotlin_builtins` files.
     built_ins: Vec<Entry>,
+    types: std::sync::OnceLock<Vec<BuiltIn>>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -75,22 +76,34 @@ impl Archive {
             inner,
             classes,
             built_ins,
+            types: Default::default(),
         }
     }
 
     /// The types that no class file holds.
-    pub fn built_ins(&self) -> Vec<BuiltIn> {
-        if self.built_ins.is_empty() {
-            return Vec::new();
-        }
-        let Ok(mut source) = std::fs::File::open(&self.path) else {
-            return Vec::new();
-        };
-        let files = self.built_ins.iter();
-        let types = files.filter_map(|entry| {
-            super::built_in::built_ins(&self.path, &extract(&mut source, *entry)?)
-        });
-        types.flatten().collect()
+    pub fn built_ins(&self) -> &[BuiltIn] {
+        self.types.get_or_init(|| {
+            if self.built_ins.is_empty() {
+                return Vec::new();
+            }
+            let Ok(mut source) = std::fs::File::open(&self.path) else {
+                return Vec::new();
+            };
+            let files = self.built_ins.iter();
+            let types = files.filter_map(|entry| {
+                super::built_in::built_ins(&self.path, &extract(&mut source, *entry)?)
+            });
+            // `kotlin/ranges/IntRange` has a class file too, which says more.
+            let types = types.flatten().filter(|one| !self.holds(&one.name));
+            types.collect()
+        })
+    }
+
+    pub fn holds(&self, class: &str) -> bool {
+        let names = &self.classes;
+        names
+            .binary_search_by(|(other, _)| other.as_str().cmp(class))
+            .is_ok()
     }
 
     pub fn class(&self, name: &str) -> Option<Class> {
@@ -223,6 +236,7 @@ fn extract(source: &mut dyn Source, entry: Entry) -> Option<Vec<u8>> {
 pub(super) const PUBLIC: u16 = 0x0001;
 pub(super) const STATIC: u16 = 0x0008;
 const SYNTHETIC: u16 = 0x1000;
+const BRIDGE: u16 = 0x0040;
 
 /// A class file.
 #[derive(Debug, Default)]
@@ -255,7 +269,7 @@ pub(super) struct Declared {
     /// The number of the parameters, with the receiver of an extension.
     pub params: usize,
     pub extension: bool,
-    /// The class of the receiver, `kotlin/Result`; none for a type parameter and for the types that the compiler knows.
+    /// The class of the receiver, `kotlin/Result`; none for a type parameter.
     pub receiver: Option<String>,
 }
 
@@ -373,6 +387,7 @@ impl Class {
         for _ in 0..file.u2()? {
             class.above.extend(pool.class(file.u2()?));
         }
+        let mut inlined = Vec::new();
         for fields in [true, false] {
             for _ in 0..file.u2()? {
                 let mut member = Member {
@@ -380,19 +395,36 @@ impl Class {
                     name: pool.string(file.u2()?)?,
                     descriptor: pool.string(file.u2()?)?,
                 };
+                let (mut inline, mut hidden) = (false, false);
                 for _ in 0..file.u2()? {
                     let name = pool.text(file.u2()?);
                     let length = file.u4()?;
                     let bytes = file.take(length)?;
-                    // Kotlin copies `println` and `let` into their callers, and their methods are private.
-                    if name == Some(b"RuntimeInvisibleAnnotations")
-                        && inline_only(&pool, bytes) == Some(true)
-                    {
-                        member.flags |= PUBLIC;
+                    if name == Some(b"RuntimeInvisibleAnnotations") {
+                        inline |=
+                            annotated(&pool, bytes, b"Lkotlin/internal/InlineOnly;").is_some();
+                    }
+                    // The compiler of Kotlin refuses a name with one of these levels.
+                    if name == Some(b"RuntimeVisibleAnnotations") {
+                        let types: [&[u8]; 2] =
+                            [b"Lkotlin/Deprecated;", b"Lkotlin/DeprecatedSinceKotlin;"];
+                        let levels: [&[u8]; 4] =
+                            [b"ERROR", b"HIDDEN", b"errorSince", b"hiddenSince"];
+                        let texts = types.iter().flat_map(|ty| annotated(&pool, bytes, ty));
+                        hidden |= texts.flatten().any(|text| levels.contains(&text));
                     }
                 }
+                // The annotations of the property `code` stand on `getCode$annotations`.
+                if let Some(getter) = member.name.strip_suffix("$annotations").filter(|_| inline) {
+                    inlined.push(getter.to_string());
+                }
+                // Kotlin copies `println` and `let` into their callers, and their methods are private.
+                if inline {
+                    member.flags |= PUBLIC;
+                }
                 // Kotlin writes `-` and `$` into the names that a program cannot write.
-                if member.flags & SYNTHETIC != 0 || member.name.contains(['$', '-', '<']) {
+                let made = member.flags & SYNTHETIC != 0 && (fields || member.flags & BRIDGE != 0);
+                if made || hidden || member.name.contains(['$', '-', '<']) {
                     continue;
                 }
                 if fields {
@@ -420,23 +452,34 @@ impl Class {
                     .unwrap_or_default();
             }
         }
+        // The method of a `reified` function, as `toTypedArray`, is synthetic, and the metadata names it.
+        let known = class.functions.iter().map(|one| &*one.method);
+        let known: std::collections::HashSet<_> = known.collect();
+        class.methods.retain_mut(|method| {
+            if inlined.contains(&method.name) {
+                method.flags |= PUBLIC;
+            }
+            method.flags & SYNTHETIC == 0 || known.contains(&*method.name)
+        });
         Some(class)
     }
 }
 
-/// Whether the annotations of a method have `kotlin.internal.InlineOnly`.
-fn inline_only(pool: &Pool, bytes: &[u8]) -> Option<bool> {
+/// The names and the texts of the annotation with this type; `None` when the annotations do not have it.
+fn annotated<'a>(pool: &Pool<'a>, bytes: &[u8], wanted: &[u8]) -> Option<Vec<&'a [u8]>> {
     let mut annotations = Bytes { bytes, at: 0 };
     for _ in 0..annotations.u2()? {
-        if pool.text(annotations.u2()?)? == b"Lkotlin/internal/InlineOnly;" {
-            return Some(true);
-        }
+        let own = pool.text(annotations.u2()?)? == wanted;
+        let mut texts = Vec::new();
         for _ in 0..annotations.u2()? {
-            annotations.u2()?;
-            value(pool, &mut annotations, &mut Vec::new(), 0)?;
+            texts.extend(pool.text(annotations.u2()?));
+            value(pool, &mut annotations, &mut texts, 0)?;
+        }
+        if own {
+            return Some(texts);
         }
     }
-    Some(false)
+    None
 }
 
 /// Whether the `kotlin.Metadata` of a class says that the class is public, the names in it, and its functions; `None`
@@ -481,7 +524,8 @@ fn value<'a>(
     match bytes.u1()? {
         b's' => texts.extend(pool.text(bytes.u2()?)),
         b'e' => {
-            bytes.take(4)?;
+            bytes.u2()?;
+            texts.extend(pool.text(bytes.u2()?));
         }
         b'[' => {
             for _ in 0..bytes.u2()? {
@@ -582,6 +626,9 @@ fn public(data: &[u8]) -> Option<bool> {
     Some(is_public(flags))
 }
 
+/// The classes of `kotlin` that the metadata writes as a number (`JvmNameResolverBase` of Kotlin).
+const KNOWN: &str = "Any Nothing Unit Throwable Number Byte Double Float Int Long Short Boolean Char CharSequence String Comparable Enum Array ByteArray DoubleArray FloatArray IntArray LongArray ShortArray BooleanArray CharArray Cloneable Annotation collections/Iterable collections/MutableIterable collections/Collection collections/MutableCollection collections/List collections/MutableList collections/Set collections/MutableSet collections/Map collections/MutableMap collections/Map$Entry collections/MutableMap$MutableEntry collections/Iterator collections/MutableIterator collections/ListIterator collections/MutableListIterator";
+
 /// The functions and the getters of a class or of a file (`metadata.proto` and `jvm_metadata.proto` of Kotlin).
 fn functions(data: &[u8], names: &[String]) -> Option<Vec<Declared>> {
     let (table, body) = halves(data)?;
@@ -609,6 +656,19 @@ fn functions(data: &[u8], names: &[String]) -> Option<Vec<Declared>> {
         own.or_else(|| names.get(index).cloned())
             .filter(|name| name.len() <= LONGEST)
     };
+    let class_name = |index: u64| {
+        let record = records.get(usize::try_from(index).ok()?).copied();
+        if let Some(known) = number_of(record?, 2) {
+            let names = KNOWN.split(' ').nth(usize::try_from(known).ok()?)?;
+            return Some(format!("kotlin/{names}"));
+        }
+        let name = text(index)?;
+        // `Ljava/io/File;`, or `java/util/Map.Entry`.
+        let bare = name
+            .strip_prefix('L')
+            .and_then(|name| name.strip_suffix(';'));
+        Some(bare.unwrap_or(&name).replace('.', "$"))
+    };
     // The third field of a class is the number of its name, and that of a file is a function.
     let class = matches!(
         fields(body).find(|(key, _)| *key == 3),
@@ -635,7 +695,7 @@ fn functions(data: &[u8], names: &[String]) -> Option<Vec<Declared>> {
             _ => None,
         });
         let extension = receiver.is_some() || id.is_some();
-        let receiver = receiver.and_then(|ty| text(number_of(ty, 6)?));
+        let receiver = receiver.and_then(|ty| class_name(number_of(ty, 6)?));
         let mut signature = message(one, 100);
         if getter {
             signature = Some(message(signature?, 3)?);
@@ -648,7 +708,7 @@ fn functions(data: &[u8], names: &[String]) -> Option<Vec<Declared>> {
             public: is_public(flags),
             params: usize::from(extension) + if getter { 0 } else { params },
             extension,
-            receiver: receiver.map(|name| name.trim_matches(['L', ';']).to_string()),
+            receiver,
         })
     });
     Some(found.collect())

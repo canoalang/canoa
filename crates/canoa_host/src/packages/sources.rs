@@ -1,7 +1,6 @@
 //! The sources of the classes of Kotlin: `src.zip` of the JDK, the stubs of the Android SDK, and the `-sources.jar`
 //! that Gradle keeps for a dependency. A file of an archive is written to a cache folder, so an editor can open it.
 use super::java::files_of;
-use super::kotlin::one_type;
 use super::scan::Scan;
 use super::*;
 
@@ -18,6 +17,9 @@ pub struct NativeClass {
 /// The place of a name in the source of its class. `member` is its name in the class file.
 pub(super) fn place(class: &NativeClass, member: &str, name: &NativeName) -> Option<NativePlace> {
     let (package, own) = class.name.rsplit_once('/').unwrap_or(("", &class.name));
+    // `use` of `kotlin` has its class in the folder `kotlin/jdk7`.
+    let end = JDK.iter().find_map(|end| package.strip_suffix(end));
+    let package = end.map_or(package, |package| package.trim_end_matches('/'));
     let file = if class.file.is_empty() {
         format!("{}.java", own.split('$').next().unwrap_or(own))
     } else {
@@ -110,16 +112,11 @@ fn place_in(
         return Some((place(found?)?, true));
     }
     let names = [member, &name.name];
-    let of = name.receiver.as_ref().map(|ty| {
-        let ty = one_type(&mut ty.chars());
-        let ty = ty.split('<').next().unwrap_or_default();
-        let ty = ty.rsplit('.').next().unwrap_or_default();
-        let companion = ty.ends_with("CompanionObject");
-        String::from(if companion { "Companion" } else { ty })
-    });
+    let of = name.receiver.as_ref();
+    let of = of.and_then(|ty| ty.rsplit(['/', '$']).next());
     let own = names
         .into_iter()
-        .find_map(|one| declared(&scan, from, to, one, of.as_deref(), java));
+        .find_map(|one| declared(&scan, from, to, one, of, java));
     let own = own.or_else(|| {
         head.into_iter().find(|at| {
             matches!(scan.word(at.wrapping_sub(1)), "val" | "var")
@@ -181,7 +178,7 @@ fn declared(
     of: Option<&str>,
     java: bool,
 ) -> Option<usize> {
-    let mut other = None;
+    let (mut near, mut other) = (None, None);
     while at < to {
         let word = scan.word(at);
         if java {
@@ -220,22 +217,31 @@ fn declared(
                 end += 1;
             }
             if scan.word(end - 1) == name {
+                let dot = scan.is(end - 2, b'.');
                 let mut words = (at + 1..end - 1).map(|at| scan.word(at));
+                // The receiver of `fun <T> T.run()` is any value.
+                let short = scan.word(end - 3);
+                let any = short.len() == 1 && short.starts_with(|c: char| c.is_uppercase());
                 let like = match of {
-                    Some(of) => {
-                        words.any(|word| word.strip_prefix("Mutable").unwrap_or(word) == of)
-                    }
-                    None => !scan.is(end - 2, b'.'),
+                    Some("Any" | "Comparable") if dot && any => true,
+                    Some(of) => dot && words.any(|word| word == of),
+                    None => !dot,
                 };
-                if like {
+                // A deprecated declaration can stand before the one with the same name.
+                let head = first(scan, end - 1, java)..at;
+                let old = head.into_iter().any(|at| scan.word(at) == "Deprecated");
+                if like && !old {
                     return Some(end - 1);
+                }
+                if dot == of.is_some() {
+                    near = near.or(Some(end - 1));
                 }
                 other = other.or(Some(end - 1));
             }
         }
         at = scan.skip(at);
     }
-    other
+    near.or(other)
 }
 
 /// The first token of the declaration that names the token `at`.
@@ -376,7 +382,7 @@ mod tests {
     #[test]
     fn a_name_has_a_place_in_the_source_of_its_class() {
         let java = "package a.b;\n/** Outer. */\n@Note({\"x\"})\npublic class Outer {\n  int c = size(4); /* a/* */   /** Uses {@code size}. */\n  @Deprecated\n  public <T> int size(int size) { size(1); return 0; }\n  int a = size(3), b;\n  /** In. */\n  interface In { void size(); }\n}\n";
-        let kotlin = "package a.b\n\n/** One. */\npublic val one: Int = 1\nfun two() {}\n/** All. */\n@Note(\"x\")\npublic inline fun <T> Iterable<T>.sumOf(by: (T) -> Int): Int { val sum = 0; return sum }\nval <T> List<T>.last: Int get() = 0\n/** C. */\nclass A(val x: Int)\nclass B\n@Note\ninternal constructor(val z: Int) : C {\n  class D { companion object }; val y = 1\n  companion object {\n    const val MOST = 1; /** Of. */\n    fun of() {}\n  }\n}\nval <T : Any> T.kind: Int get() = 0\nfun <T> (suspend () -> T).start(a: Int) {}\nenum class E(val n: Int) {\n  /** U. */\n  UP(1), DOWN(2);\n}\nenum class F { ONE, TWO }\nclass G { companion object; class H { val go = 1 } }\n";
+        let kotlin = "package a.b\n\n/** One. */\npublic val one: Int = 1\nfun two() {}\n/** All. */\n@Note(\"x\")\npublic inline fun <T> Iterable<T>.sumOf(by: (T) -> Int): Int { val sum = 0; return sum }\nval <T> List<T>.last: Int get() = 0\n/** C. */\nclass A(val x: Int)\nclass B\n@Note\ninternal constructor(val z: Int) : C {\n  class D { companion object }; val y = 1\n  companion object {\n    const val MOST = 1; /** Of. */\n    fun of() {}\n  }\n}\nval <T : Any> T.kind: Int get() = 0\nfun <T> (suspend () -> T).start(a: Int) {}\nenum class E(val n: Int) {\n  /** U. */\n  UP(1), DOWN(2);\n}\nenum class F { ONE, TWO }\nclass G { companion object; class H { val go = 1 } }\n@Deprecated(\"x\")\nfun old(a: Int) {}\nfun old() {}\nfun <T> run(b: () -> T): T = b()\nfun <T, R> T.run(b: T.() -> R): R = b()\n";
         let text = |source: &str, class: &str, member: &str, name: &str, kind| {
             let file = if source == java {
                 "Outer.java"
@@ -460,6 +466,8 @@ mod tests {
             (kotlin, "a/b/E", "UP", "UP", Field, 24, "/** U. */"),
             (kotlin, "a/b/F", "ONE", "ONE", Field, 26, ""),
             (kotlin, "a/b/G", "go", "go", Field, 27, ""),
+            (kotlin, "a/b/TextKt", "old", "old", Function, 30, ""),
+            (kotlin, "a/b/TextKt", "run", "run", Function, 31, ""),
             (kotlin, "a/b/E", "DOWN", "DOWN", Field, 24, "/** U. */"),
         ] {
             assert_eq!(

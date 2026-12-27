@@ -39,7 +39,7 @@ pub struct NativeName {
     pub more: Vec<String>,
     /// The class file that declares it, and its name there; `Packages::source` finds the place.
     pub class: Option<(Arc<NativeClass>, String)>,
-    /// The type that an extension of Kotlin has before its name, as a class file writes it.
+    /// The type that an extension of Kotlin has before its name: `kotlin/collections/List`.
     receiver: Option<String>,
 }
 
@@ -200,6 +200,9 @@ const EVERY_FILE: [&str; 9] = [
     "kotlin.text",
 ];
 
+/// The folders with the functions of a package that need a newer JDK.
+const JDK: [&str; 2] = ["jdk7", "jdk8"];
+
 /// What a raw text writes before a member name.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Access {
@@ -219,7 +222,7 @@ pub struct Packages {
     jars: Recent<PathBuf>,
     preludes: [Recent<NativeName>; 4],
     /// The extensions that every file of Kotlin has.
-    extensions: Recent<NativeName>,
+    extensions: Option<(Vec<Arc<java::Archive>>, Vec<NativeName>)>,
 }
 
 impl Packages {
@@ -312,9 +315,22 @@ impl Packages {
             Target::Swift => swift::members(root, &mut self.swift, module, name, access),
             Target::Kotlin => {
                 let classes = kotlin::Classes::new(root, &mut self.archives, &mut self.jars);
-                let read = || classes.extensions(&EVERY_FILE);
-                let extensions = self.extensions.get(root, read);
-                classes.members(module, name, access, &extensions)
+                // They are the same until an archive changes.
+                let same = |known: &[Arc<java::Archive>]| {
+                    known.len() == classes.archives.len()
+                        && known
+                            .iter()
+                            .zip(&classes.archives)
+                            .all(|(a, b)| Arc::ptr_eq(a, b))
+                };
+                let known = self
+                    .extensions
+                    .take()
+                    .filter(|(archives, _)| same(archives));
+                let (_, extensions) = self.extensions.insert(known.unwrap_or_else(|| {
+                    (classes.archives.clone(), classes.extensions(&EVERY_FILE))
+                }));
+                classes.members(module, name, access, extensions)
             }
         })
     }

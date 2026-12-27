@@ -4,11 +4,13 @@ use super::java::{Bytes, Field, fields, is_public, message, number_of};
 use super::*;
 
 /// A type of a `.kotlin_builtins` file.
+#[derive(Debug)]
 pub(super) struct BuiltIn {
     /// `kotlin/collections/Map$Entry`.
     pub name: String,
     pub above: Vec<String>,
     pub members: Vec<NativeName>,
+    pub origin: Arc<NativeClass>,
 }
 
 /// The types of a file; `archive` is the library that holds it.
@@ -53,7 +55,11 @@ pub(super) fn built_ins(archive: &Path, bytes: &[u8]) -> Option<Vec<BuiltIn>> {
         };
         let own: Vec<_> = params(class, 5).collect();
         let written = |ty: Option<&[u8]>, params: &[(u64, &str)]| {
-            ty.map_or("Any".into(), |ty| names.written(ty, params, &table, 0))
+            // A damaged file can have a type inside itself.
+            const LONGEST: u32 = 64;
+            ty.map_or("Any".into(), |ty| {
+                names.written(ty, params, &table, &mut LONGEST.clone())
+            })
         };
         let origin = Arc::new(NativeClass {
             archive: archive.into(),
@@ -109,6 +115,7 @@ pub(super) fn built_ins(archive: &Path, bytes: &[u8]) -> Option<Vec<BuiltIn>> {
                 .collect(),
             name,
             members,
+            origin,
         })
     });
     Some(types.collect())
@@ -139,7 +146,9 @@ struct Names<'a> {
 
 impl Names<'_> {
     fn word(&self, index: u64) -> Option<&str> {
-        Some(self.words.get(usize::try_from(index).ok()?)?)
+        const LONGEST: usize = 300;
+        let word = self.words.get(usize::try_from(index).ok()?)?;
+        (word.len() <= LONGEST).then_some(word)
     }
 
     /// `kotlin/collections/Map$Entry`.
@@ -163,7 +172,13 @@ impl Names<'_> {
     }
 
     /// The type as Kotlin writes it, with short names.
-    fn written(&self, ty: &[u8], params: &[(u64, &str)], table: &[&[u8]], depth: u32) -> String {
+    fn written(
+        &self,
+        ty: &[u8],
+        params: &[(u64, &str)],
+        table: &[&[u8]],
+        left: &mut u32,
+    ) -> String {
         let name = number_of(ty, 6).and_then(|at| self.path(at));
         let param = || {
             let id = number_of(ty, 7)?;
@@ -181,22 +196,22 @@ impl Names<'_> {
             Field::Bytes(argument) if key == 2 => Some(argument),
             _ => None,
         });
-        // A damaged file can have a type inside itself.
-        if depth < 4 {
-            let arguments = arguments.map(|argument| {
-                let id = || {
-                    table
-                        .get(usize::try_from(number_of(argument, 3)?).ok()?)
-                        .copied()
-                };
-                message(argument, 2)
-                    .or_else(id)
-                    .map_or("*".into(), |ty| self.written(ty, params, table, depth + 1))
-            });
-            let arguments: Vec<_> = arguments.take(24).collect();
-            if !arguments.is_empty() {
-                text.push_str(&format!("<{}>", arguments.join(", ")));
-            }
+        let mut written = Vec::new();
+        for argument in arguments {
+            let Some(less) = left.checked_sub(1) else {
+                break;
+            };
+            *left = less;
+            let id = || {
+                table
+                    .get(usize::try_from(number_of(argument, 3)?).ok()?)
+                    .copied()
+            };
+            let ty = message(argument, 2).or_else(id);
+            written.push(ty.map_or("*".into(), |ty| self.written(ty, params, table, left)));
+        }
+        if !written.is_empty() {
+            text.push_str(&format!("<{}>", written.join(", ")));
         }
         if number_of(ty, 3) == Some(1) {
             text.push('?');
@@ -205,49 +220,50 @@ impl Names<'_> {
     }
 }
 
-/// The type of Kotlin that a program sees in place of a class of Java.
-pub(super) fn seen(class: &str) -> Option<String> {
+/// The type of Kotlin in place of a class of Java; a value from Java can change its list.
+pub(super) fn seen(class: &str, mutable: bool) -> Option<String> {
     let (package, name) = class.rsplit_once('/')?;
+    let start = if mutable { "Mutable" } else { "" };
     match (package, name) {
-        ("java/lang", "Iterable") => Some("kotlin/collections/MutableIterable".into()),
-        ("java/lang", "CharSequence" | "Enum" | "Number") => Some(format!("kotlin/{name}")),
+        ("java/lang", "Object") => Some("kotlin/Any".into()),
+        ("java/lang", "Iterable") => Some(format!("kotlin/collections/{start}Iterable")),
+        ("java/util", "Map$Entry") => Some(format!("kotlin/collections/{start}Map${start}Entry")),
+        (
+            "java/lang",
+            "CharSequence" | "Comparable" | "Enum" | "Number" | "String" | "Throwable",
+        ) => Some(format!("kotlin/{name}")),
         ("java/util", "Collection" | "Iterator" | "List" | "ListIterator" | "Map" | "Set") => {
-            Some(format!("kotlin/collections/Mutable{name}"))
+            Some(format!("kotlin/collections/{start}{name}"))
         }
         _ => None,
     }
 }
 
-/// The type of a class file for a type of Kotlin, as a descriptor writes it.
-pub(super) fn descriptor(name: &str) -> Option<String> {
-    let primitive = |name| {
-        let names = [
-            "Byte", "Char", "Double", "Float", "Int", "Long", "Short", "Boolean",
-        ];
-        let at = names.iter().position(|one| *one == name)?;
-        Some(&"BCDFIJSZ"[at..=at])
+/// The type of Kotlin that a descriptor writes.
+pub(super) fn described(descriptor: &str) -> String {
+    let primitive = |letter: &str| {
+        let name = match letter {
+            "B" => "Byte",
+            "C" => "Char",
+            "D" => "Double",
+            "F" => "Float",
+            "I" => "Int",
+            "J" => "Long",
+            "S" => "Short",
+            "Z" => "Boolean",
+            _ => return None,
+        };
+        Some(name)
     };
-    let (package, own) = name.rsplit_once('/')?;
-    if package == "kotlin/collections" {
-        let own = own.strip_prefix("Mutable").unwrap_or(own);
-        let own = own.replace("$Mutable", "$");
-        let folder = if own == "Iterable" { "lang" } else { "util" };
-        return Some(format!("Ljava/{folder}/{own};"));
+    if let Some(item) = descriptor.strip_prefix('[') {
+        return format!("kotlin/{}Array", primitive(item).unwrap_or_default());
     }
-    if package != "kotlin" {
-        return None;
+    if let Some(name) = primitive(descriptor) {
+        return format!("kotlin/{name}");
     }
-    Some(match (primitive(own), own) {
-        (Some(letter), _) => letter.into(),
-        (_, "Array") => "[Ljava/lang/Object;".into(),
-        (_, "Any") => "Ljava/lang/Object;".into(),
-        (_, "Function") => "Lkotlin/Function;".into(),
-        (_, "Nothing") => return None,
-        (_, own) => match own.strip_suffix("Array").and_then(primitive) {
-            Some(letter) => format!("[{letter}"),
-            None => format!("Ljava/lang/{own};"),
-        },
-    })
+    let class = descriptor.strip_prefix('L').unwrap_or(descriptor);
+    let class = class.strip_suffix(';').unwrap_or(class);
+    seen(class, false).unwrap_or_else(|| class.into())
 }
 
 #[cfg(test)]
@@ -328,21 +344,19 @@ mod tests {
     }
 
     #[test]
-    fn a_type_has_the_descriptor_of_its_class() {
-        for (name, expected) in [
-            ("kotlin/Int", Some("I")),
-            ("kotlin/IntArray", Some("[I")),
-            ("kotlin/Array", Some("[Ljava/lang/Object;")),
-            ("kotlin/String", Some("Ljava/lang/String;")),
-            ("kotlin/collections/MutableList", Some("Ljava/util/List;")),
-            ("kotlin/collections/Iterable", Some("Ljava/lang/Iterable;")),
-            (
-                "kotlin/collections/Map$Entry",
-                Some("Ljava/util/Map$Entry;"),
-            ),
-            ("kotlin/ranges/IntRange", None),
+    fn a_descriptor_gives_the_type_of_kotlin() {
+        for (descriptor, expected) in [
+            ("I", "kotlin/Int"),
+            ("[I", "kotlin/IntArray"),
+            ("[Ljava/lang/Comparable;", "kotlin/Array"),
+            ("Ljava/lang/Object;", "kotlin/Any"),
+            ("Ljava/util/List;", "kotlin/collections/List"),
+            ("Ljava/util/Map$Entry;", "kotlin/collections/Map$Entry"),
+            ("Ljava/io/File;", "java/io/File"),
         ] {
-            assert_eq!(descriptor(name).as_deref(), expected, "{name}");
+            assert_eq!(described(descriptor), expected);
         }
+        let entry = seen("java/util/Map$Entry", true);
+        assert_eq!(entry.unwrap(), "kotlin/collections/MutableMap$MutableEntry");
     }
 }
