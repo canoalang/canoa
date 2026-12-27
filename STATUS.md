@@ -1,6 +1,6 @@
 # Implementation status
 
-## Candidate for 0.1 (2026-12-26)
+## Candidate for 0.1 (2026-12-27)
 
 Canoa is ready to use from this repository: `cargo install --path crates/canoa_cli --locked` installs the compiler,
 and [the course](website/learn/README.md) teaches the language in 34 chapters. This section is no sign-off and no
@@ -12,23 +12,22 @@ the path of a release build of `canoa`.
 
 | Item | Command | Result |
 | --- | --- | --- |
-| Unit and property tests | `cargo test --workspace --no-fail-fast` | 1,360 passed, 23 ignored. Two of them check for `target` as an ordinary folder and ran again with one. One test of `canoa_host` had no free file watch on this computer (below) |
+| Unit and property tests | `cargo test --workspace --no-fail-fast` | 1,404 passed, 23 ignored. Two of them check for `target` as an ordinary folder and ran again with one. One test of `canoa_host` had no free file watch on this computer (below) |
 | Lints and format | `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --check` | clean |
-| Check cases | `canoa_conformance --case check` | 721 passed |
-| Run cases on four targets | `canoa_conformance --case conformance/run --mode <mode>`, for `normal`, `ownership-off`, `facts-conservative`, `probe` and `probe-off` | 826 passed in each mode, 0 failed, 3 skipped on Swift (two with names that Swift cannot hold, MOD5, and one that reads the state after a trap, ERR3) |
+| Check cases | `canoa_conformance --case check` | 725 passed |
+| Run cases on four targets | `canoa_conformance --case conformance/run --mode <mode>`, for `normal`, `ownership-off`, `facts-conservative`, `probe` and `probe-off` | 847 passed in each mode, 0 failed, 3 skipped on Swift (two with names that Swift cannot hold, MOD5, and one that reads the state after a trap, ERR3) |
 | Diagnostic codes | `ci/diagnostic-coverage.py --results <json>`, `ci/test_error_examples.py` | no code of 0.1 lacks a case or a page; 402 examples in 201 pages |
 | The course and the guides | `ci/test_guides.py --target ts --target rust --target swift --target kotlin` | 686 blocks checked, 494 programs run on four targets, 142 shell sessions |
 | Command line, services, editor | the scripts of the Linux CI job | all pass (see the file watches below); the seven tests of `editors/tests` pass too, with VS Code, Zed, tree-sitter 0.27.2 and the TextMate module. No CI job runs these seven |
 | Example projects | `ci/examples.sh` | 11 of 11; the TypeScript, Swift and Kotlin clients each give 27 replies equal to `examples/shared/contract.txt` |
 | npm packages, six platforms | `.github/workflows/packages.yml` ([run 51044588271](https://github.com/canoalang/canoa/actions/runs/51044588271)) | on Linux, macOS and Windows, x64 and arm64, npm chooses the package of the machine from a local registry; `npm create canoa` and `canoa check` pass; a missing package and a wrong version stop with status 2 |
-| The four targets on Linux, macOS and Windows, and WebAssembly | `.github/workflows/ci.yml` ([run 51992115082](https://github.com/canoalang/canoa/actions/runs/51992115082), commit `044a178`) | all jobs pass |
+| The four targets on Linux, macOS and Windows, and WebAssembly | `.github/workflows/ci.yml` ([run 52066519986](https://github.com/canoalang/canoa/actions/runs/52066519986), commit `b94879d`) | all jobs pass |
 | The Swift example and an app on macOS | `.github/workflows/xcode.yml` ([run 51516833464](https://github.com/canoalang/canoa/actions/runs/51516833464), commit `1fda50d`) | Xcode 27.2 builds the app of `canoa new --ios`, also after a change of a body, of a signature and of the package |
 | Speed and memory | the five commands of [RESULTS.md](benchmarks/RESULTS.md) | 84 of 85 ratios inside their limits, every limit of the compiler, L3 inside 1.2, the load test up to 1.26; no gate evidence |
 
 **The file watches.** Another program held all file watches of the computer during the last run. So one test of `canoa_host`
-and the scripts `test_watch.py`, `test_packages.py` and `test_typescript_cli.py` could not run on the last merge. They passed
-on the commit before it (`6fef21c`), which differs in the editors, the language server and `canoa test`. `ownership-off`,
-`facts-conservative`, `probe` and `probe-off` also ran on that commit; `normal` ran on both.
+and the scripts `test_watch.py`, `test_packages.py` and `test_typescript_cli.py` could not finish here on the last commit. They
+passed in the CI of `b94879d`, the commit of `main` under these changes, which do not touch the watch code.
 
 **What is not done, and who can do it.** The numbers are the task cards of
 [TASKS.md](docs/implementation/TASKS.md); 59 of 66 are closed.
