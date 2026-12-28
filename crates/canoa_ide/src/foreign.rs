@@ -4,7 +4,7 @@ mod chain;
 use super::*;
 use canoa_base::Target as Language;
 use canoa_check::{Binding, ImportNames, TypeExpr};
-use chain::{Chain, Local, Scope, Start};
+use chain::{Chain, Local, Scope, Start, Types};
 use std::cell::{Cell, RefCell};
 
 /// A call at a foreign place.
@@ -817,6 +817,7 @@ pub(super) fn raw_place(ctx: &Ctx, at: u32) -> Option<(ForeignPlace, Vec<Named>)
         imports: &imports,
         with: RefCell::default(),
         left: Cell::new(VALUES),
+        types: Types::new(target, text),
     };
     let ahead = text.strip_suffix("::").or_else(|| text.strip_suffix('.'));
     let ahead = ahead.filter(|_| !text.ends_with(".."));
@@ -860,6 +861,7 @@ struct Values<'a> {
     with: RefCell<Vec<ForeignValue>>,
     /// The values that this question can still read.
     left: Cell<u32>,
+    types: Types<'a>,
 }
 
 impl Values<'_> {
@@ -867,14 +869,14 @@ impl Values<'_> {
     fn typed(&self, scope: &Scope, ty: &str, steps: Vec<String>) -> Option<Native> {
         let part = |c: char| c.is_alphanumeric() || c == '_';
         let mut words = ty.split(|c| !part(c)).filter(|word| !word.is_empty());
-        // The different words of a type, each a search in the text, and a long type take too long.
+        // The different words of a type, each a search in the text, take too long, and so does a long type.
         const MOST_WORDS: usize = 100;
         if ty.len() > 2 * chain::PATTERN {
             return None;
         }
         // A tuple can have the same word many times.
         let mut seen = std::collections::HashSet::new();
-        let own = |word| scope.declares_type(word);
+        let own = |word| scope.declares_type(word, &self.types);
         if words.any(|word| seen.insert(word) && (seen.len() > MOST_WORDS || own(word))) {
             return None;
         }
@@ -965,7 +967,7 @@ impl Values<'_> {
         };
         let first = &*path[0];
         // `java.io.File(…)` of a type that the text declares is no name of a package.
-        if scope.declares_type(first) {
+        if scope.declares_type(first, &self.types) {
             return Ok(None);
         }
         // The steps from a word of the path on.

@@ -4,6 +4,7 @@ use super::Language;
 use std::{
     cell::{OnceCell, RefCell},
     collections::HashMap,
+    rc::Rc,
 };
 
 /// Where a value starts.
@@ -1160,6 +1161,65 @@ fn blocks(text: &str) -> (Vec<usize>, Vec<(usize, usize)>) {
     (open, closed)
 }
 
+/// The places of a text that declare a type, for all the scopes of one question: each one has a start of this text.
+pub(super) struct Types<'a> {
+    target: Language,
+    text: &'a str,
+    places: RefCell<HashMap<String, Rc<[usize]>>>,
+}
+
+impl<'a> Types<'a> {
+    pub fn new(target: Language, text: &'a str) -> Self {
+        Types {
+            target,
+            text,
+            places: RefCell::default(),
+        }
+    }
+
+    fn places(&self, name: &str) -> Rc<[usize]> {
+        if let Some(places) = self.places.borrow().get(name) {
+            return places.clone();
+        }
+        let places = self.text.match_indices(name).map(|(at, _)| at);
+        // Not in the middle of a word.
+        let places = places.filter(|at| !self.text[..*at].ends_with(part));
+        let places: Rc<[usize]> = places.filter(|at| self.declares(*at)).collect();
+        let mut known = self.places.borrow_mut();
+        known.entry(name.into()).or_insert(places).clone()
+    }
+
+    /// Whether the word at this place is that of a declaration of a type.
+    fn declares(&self, at: usize) -> bool {
+        let (word, before) = last_word(&self.text[..at]);
+        let near = |text: &'a str, most: usize| {
+            &text[text.ceil_char_boundary(text.len().saturating_sub(most))..]
+        };
+        matches!(
+            word,
+            "struct"
+                | "class"
+                | "enum"
+                | "type"
+                | "typealias"
+                | "interface"
+                | "object"
+                | "union"
+                | "trait"
+                | "protocol"
+                | "actor"
+        ) || word == "as" && self.target == Language::Rust && {
+            // `use a::{b, c as D};` can have many lines.
+            let line = near(before, 4 * PATTERN).rsplit([';', '}']).next();
+            line.is_some_and(|line| short(line.trim_start()).starts_with("use "))
+        } || self.target == Language::Rust && {
+            let line = near(&self.text[..at], PATTERN);
+            let line = line.rsplit(['\n', ';', '}']).next();
+            line.is_some_and(|line| line.trim_start().starts_with("use "))
+        }
+    }
+}
+
 /// The names of a text, with the blocks around its end.
 pub(super) struct Scope<'a> {
     target: Language,
@@ -1193,21 +1253,24 @@ impl<'a> Scope<'a> {
     }
 
     fn places(&self, name: &str) -> impl Iterator<Item = usize> {
-        let places = self.text.rmatch_indices(name).filter(|(at, _)| {
-            let (ahead, rest) = (&self.text[..*at], &self.text[at + name.len()..]);
-            let after = self.closed.partition_point(|(start, _)| start < at);
-            let around = after.checked_sub(1).map(|at| self.closed[at].1);
-            // `let Point { x, y } = p;`.
-            let pattern = |end: &usize| self.text[end + 1..].trim_start().starts_with('=');
-            let start = after.checked_sub(1).map_or(0, |at| self.closed[at].0);
-            let hidden =
-                around.filter(|end| end > at && !pattern(end) && self.shape(start, *end).is_none());
-            let hidden = hidden.is_some();
-            !hidden
-                && !ahead.ends_with(|c| part(c) || matches!(c, '.' | '$'))
-                && !rest.starts_with(part)
-        });
-        places.map(|(at, _)| at)
+        let places = self.text.rmatch_indices(name).map(|(at, _)| at);
+        places.filter(|at| self.visible(*at, name.len()))
+    }
+
+    /// Whether the word at this place is a name that the end of the text can see.
+    fn visible(&self, at: usize, length: usize) -> bool {
+        let (ahead, rest) = (&self.text[..at], &self.text[at + length..]);
+        let after = self.closed.partition_point(|(start, _)| *start < at);
+        let around = after.checked_sub(1).map(|at| self.closed[at].1);
+        // `let Point { x, y } = p;`.
+        let pattern = |end: &usize| self.text[end + 1..].trim_start().starts_with('=');
+        let start = after.checked_sub(1).map_or(0, |at| self.closed[at].0);
+        let hidden =
+            around.filter(|end| *end > at && !pattern(end) && self.shape(start, *end).is_none());
+        let hidden = hidden.is_some();
+        !hidden
+            && !ahead.ends_with(|c| part(c) || matches!(c, '.' | '$'))
+            && !rest.starts_with(part)
     }
 
     /// What ends a pattern that has this block: the `=>` of `Some(Point { x, y }) if x > 1 =>`, an `=`, the `:` of a
@@ -1317,32 +1380,12 @@ impl<'a> Scope<'a> {
     }
 
     /// Whether the text declares a type with this name, or takes one with `use`.
-    pub fn declares_type(&self, name: &str) -> bool {
-        self.places(name).take(PLACES).any(|at| {
-            let (word, before) = last_word(&self.text[..at]);
-            matches!(
-                word,
-                "struct"
-                    | "class"
-                    | "enum"
-                    | "type"
-                    | "typealias"
-                    | "interface"
-                    | "object"
-                    | "union"
-                    | "trait"
-                    | "protocol"
-                    | "actor"
-            ) || word == "as" && self.target == Language::Rust && {
-                let line = before.rsplit([';', '}']).next();
-                line.is_some_and(|line| short(line.trim_start()).starts_with("use "))
-            } || self.target == Language::Rust && {
-                let ahead = &self.text[..at];
-                let ahead = &ahead[ahead.ceil_char_boundary(at.saturating_sub(PATTERN))..];
-                let line = ahead.rsplit(['\n', ';', '}']).next();
-                line.is_some_and(|line| line.trim_start().starts_with("use "))
-            }
-        })
+    pub fn declares_type(&self, name: &str, types: &Types) -> bool {
+        debug_assert_eq!(self.text.as_ptr(), types.text.as_ptr());
+        let places = types.places(name);
+        let own = places.partition_point(|at| at + name.len() <= self.text.len());
+        let mut last = places[..own].iter().rev().take(PLACES);
+        last.any(|at| self.visible(*at, name.len()))
     }
 
     /// The last declaration of a name, when the text declares it.
@@ -3393,8 +3436,15 @@ mod tests {
             assert_eq!(local(Language::Rust, &text, "a"), "unknown", "{list}");
             assert_eq!(local(Language::Rust, &(text + "d);\n"), "a"), "c", "{list}");
         }
-        let own = Scope::new(Language::Rust, "use a::File;\nstruct Bag { }\n");
-        assert!(own.declares_type("Bag") && own.declares_type("File"));
-        assert!(!own.declares_type("a::Other"));
+        let text = "use a::File;\nstruct Bag { }\n{ struct Hidden; }\nstruct Later;";
+        let types = Types::new(Language::Rust, text);
+        let own = |end: &str, name: &str| {
+            let text = &text[..text.find(end).unwrap()];
+            Scope::new(Language::Rust, text).declares_type(name, &types)
+        };
+        assert!(own("struct Later", "Bag") && own("struct Later", "File"));
+        assert!(!own("struct Later", "a::Other"));
+        assert!(!own("struct Later", "Hidden") && own("; }", "Hidden"));
+        assert!(!own("struct Later", "Later") && !own("struct Bag", "Bag"));
     }
 }
