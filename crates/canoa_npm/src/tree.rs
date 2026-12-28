@@ -55,6 +55,9 @@ const DEEPEST: usize = 40;
 /// Each round gives a version to at least one dependency, and one round goes one step down from the project.
 const MOST_ROUNDS: usize = 2000;
 
+/// So many folders never have the same version of a package, except when packages need each other in circles.
+const MOST_COPIES: usize = 500;
+
 /// A lockfile of pnpm is written and read again until its text stays.
 const MOST_TEXTS: usize = 10;
 
@@ -75,6 +78,10 @@ pub struct Tree {
     moved: BTreeSet<(String, String)>,
     /// The packages of the lockfile that only an optional peer dependency names. The other tool left them there.
     left_over: BTreeSet<String>,
+    /// The names that the command line gives.
+    asked: BTreeSet<String>,
+    /// The names that the project had in the lockfile and has no more.
+    gone: BTreeSet<String>,
     /// Whether a missing peer dependency is added, and a wrong one is an error where npm has one.
     adds_peers: bool,
 }
@@ -91,6 +98,8 @@ impl Tree {
             given_up: BTreeSet::new(),
             tried: BTreeSet::new(),
             moved: BTreeSet::new(),
+            asked: BTreeSet::new(),
+            gone: BTreeSet::new(),
             left_over: BTreeSet::new(),
             adds_peers: lock.adds_peers() && !legacy_peers,
             lock,
@@ -139,6 +148,10 @@ impl Tree {
                 packages[i] = package;
             }
         }
+        self.asked = requests
+            .iter()
+            .map(|request| request.name.clone())
+            .collect();
         let mut texts = Vec::new();
         for ((request, spec), package) in requests.iter().zip(specs).zip(packages) {
             let version = match &spec.wanted {
@@ -215,6 +228,7 @@ impl Tree {
         let tables = self.lock.tables_of(manifest);
         let kept =
             (self.lock.tables.iter()).filter(|(place, spec)| tables.get(*place) == Some(*spec));
+        let kept = kept.filter(|((_, name), _)| !self.asked.contains(name));
         kept.filter_map(|((_, name), _)| {
             let package = match self.lock.keys.get(name) {
                 Some(key) => self.lock.store.get(key),
@@ -253,6 +267,10 @@ impl Tree {
                  Use the package manager of the project for this change."
             ));
         }
+        let tables = self.lock.tables_of(manifest);
+        let is_gone = |name: &&String| !tables.keys().any(|(_, other)| other == *name);
+        let known = self.lock.tables.keys().map(|(_, name)| name);
+        self.gone = known.filter(is_gone).cloned().collect();
         self.root = manifest.edges(self.lock.format);
         let adds_peers = self.adds_peers;
         self.root.retain(|edge| !edge.is_peer() || adds_peers);
@@ -399,8 +417,7 @@ impl Tree {
     /// Whether the lockfile itself gives the package in `found` to a dependency.
     fn is_from_lock(&self, from: &str, edge: &Edge, found: &str) -> bool {
         // The project had wanted this version, and without it the package can have the right one.
-        let was_direct = self.lock.tables.keys().any(|(_, name)| *name == edge.name);
-        if was_direct && !self.is_direct(&edge.name) {
+        if self.gone.contains(&edge.name) {
             return false;
         }
         let stays = |folder: &str| {
@@ -746,6 +763,11 @@ impl Tree {
     fn put_new(&mut self, place: String, package: Package) -> Result<(), String> {
         if place.matches("node_modules/").count() > DEEPEST {
             return Err(without_end(folder_name(&place)));
+        }
+        let is_copy =
+            |other: &&Package| other.name == package.name && other.version == package.version;
+        if self.packages.values().filter(is_copy).count() > MOST_COPIES {
+            return Err(without_end(&package.name));
         }
         self.put(place, package);
         Ok(())
@@ -1376,6 +1398,37 @@ mod tests {
         assert!(
             warnings[0].contains("`x` 2.0.0 now, and not 3.0.0"),
             "{warnings:?}"
+        );
+    }
+
+    #[test]
+    fn a_new_version_that_the_user_asks_for_is_no_note() {
+        let manifest = Manifest::read(r#"{"dependencies":{"x":"^2.0.0"}}"#).unwrap();
+        let mut tree = Tree::new(Lock::read(Format::Npm, NPM).unwrap(), false);
+        tree.resolve(&manifest, &mut Shelf(vec![("x", "2.0.0", "")]))
+            .unwrap();
+        let text = tree.lock_text(&manifest, "app");
+        let mut tree = Tree::new(Lock::read(Format::Npm, &text).unwrap(), false);
+        let mut shelf = Shelf(vec![("x", "2.0.0", ""), ("x", "2.1.0", "")]);
+        tree.request(&[Request::parse("x@^2.0.0").unwrap()], &mut shelf)
+            .unwrap();
+        assert!(tree.resolve(&manifest, &mut shelf).unwrap());
+        assert_eq!(tree.packages["node_modules/x"].version(), "2.1.0");
+        assert!(tree.warnings.is_empty(), "{:?}", tree.warnings);
+    }
+
+    #[test]
+    fn a_peer_dependency_of_the_project_is_a_reason_too() {
+        let lock = r#"{"lockfileVersion":3,"packages":{
+            "":{"dependencies":{"w":"1"},"peerDependencies":{"react":"18"}},
+            "node_modules/react":{"version":"18.0.0","peer":true},
+            "node_modules/w":{"version":"1.0.0","dependencies":{"react":"17"}}}}"#;
+        let project = r#"{"dependencies":{"w":"1"},"peerDependencies":{"react":"18"},"overrides":{"react":"18.0.0"}}"#;
+        let mut tree = Tree::new(Lock::read(Format::Npm, lock).unwrap(), true);
+        assert!(
+            !tree
+                .resolve(&Manifest::read(project).unwrap(), &mut Nothing)
+                .unwrap()
         );
     }
 

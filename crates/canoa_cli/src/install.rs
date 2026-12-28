@@ -46,9 +46,9 @@ pub(super) fn add(
             old.unwrap_or("dependencies")
         };
         if let Some(old) = old.filter(|old| *old != table) {
-            project.package = set_json_entry(&project.package, old, &request.name, None)?;
+            project.set(old, &request.name, None)?;
         }
-        project.package = set_json_entry(&project.package, table, &request.name, Some(&version))?;
+        project.set(table, &request.name, Some(&version))?;
     }
     let summary = project.finish(clock, report)?;
     let mut lines = String::new();
@@ -103,7 +103,7 @@ pub(super) fn remove(cwd: &Path, packages: &[String], report: &mut Report) -> Re
     for name in packages {
         let mut is_there = false;
         while let Some(table) = Manifest::read(&project.package)?.table_of(name) {
-            project.package = set_json_entry(&project.package, table, name, None)?;
+            project.set(table, name, None)?;
             is_there = true;
         }
         if !is_there {
@@ -186,6 +186,13 @@ impl Project {
             frozen,
             guard: None,
         })
+    }
+
+    /// Changes a dependency in the new text of `package.json`.
+    fn set(&mut self, table: &str, name: &str, version: Option<&str>) -> Result<(), Failure> {
+        self.package = set_json_entry(&self.package, table, name, version)
+            .map_err(|error| format!("{PACKAGE}: {error}"))?;
+        Ok(())
     }
 
     /// Waits for the other runs in this project. The work of this one is wrong when they changed a file.
