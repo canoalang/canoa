@@ -457,6 +457,10 @@ def inside(registry):
 
 
 def traps(registry):
+    registry.add('endless', '1.0.0', {
+        'node_modules/b/package.json': json.dumps({'name': 'b', 'dependencies': {'../../b': '1', '../.././b': '1', '.././../b': '1'}}),
+    }, dependencies={'b': '1'}, bundleDependencies=['b'])
+    registry.add('b', '1.0.0')
     registry.add('named', '1.0.0', {'canoa.json': '{"name":"x\\u001b[31m"}'})
     registry.add('lines', '1.0.0', {'cli.js': '#!/usr/bin/env node\r\n1\r\n'}, bin='cli.js')
     with case('links out of the project, and texts for the terminal') as folder:
@@ -464,6 +468,8 @@ def traps(registry):
         text = project.run('add', 'named', 'lines')
         assert '\x1b' not in text and 'cannot import it' in text, text
         assert project.path('node_modules/lines/cli.js').read_bytes() == b'#!/usr/bin/env node\n1\r\n'
+        project.run('add', 'endless')
+        assert 'no change' in project.run('install')
         if os.name != 'nt':
             outside = folder / 'outside'
             (outside / 'new').mkdir(parents=True)
@@ -473,8 +479,11 @@ def traps(registry):
                 shutil.rmtree(project.path('node_modules') / name)
             for link in ['.bin', '.canoa', 'lines/node_modules']:
                 project.path('node_modules').joinpath(link).symlink_to(outside)
+            project.path('package.json').rename(outside / 'package.json')
+            project.path('package.json').symlink_to(outside / 'package.json')
             project.run('add', 'any')
             assert (outside / 'mine').exists() and (outside / 'new/mine').exists()
+            assert project.path('package.json').is_symlink() and 'any' in project.json('package.json')['dependencies']
 
 
 def together(registry):

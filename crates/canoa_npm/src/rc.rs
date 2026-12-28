@@ -30,11 +30,11 @@ impl Rc {
                 }
                 let (key, value) = line.split_once('=').unwrap_or((line, "true"));
                 let value = value.trim();
-                let value = ['"', '\'']
+                let quoted = ['"', '\'']
                     .iter()
-                    .find_map(|quote| value.strip_prefix(*quote)?.strip_suffix(*quote))
-                    .unwrap_or(value);
-                let (key, value) = (expand(key.trim(), &variable), expand(value, &variable));
+                    .find_map(|quote| value.strip_prefix(*quote)?.strip_suffix(*quote));
+                let value = quoted.map_or_else(|| without_comment(value), String::from);
+                let (key, value) = (expand(key.trim(), &variable), expand(&value, &variable));
                 match key.strip_suffix("[]").unwrap_or(&key) {
                     "min-release-age-exclude" => {
                         rc.young
@@ -155,6 +155,24 @@ impl Rc {
     }
 }
 
+/// A value ends at `;` or `#`, except after `\`.
+fn without_comment(value: &str) -> String {
+    let mut out = String::new();
+    let mut letters = value.chars().peekable();
+    while let Some(letter) = letters.next() {
+        match letter {
+            ';' | '#' => break,
+            '\\' => out.push(
+                letters
+                    .next_if(|next| matches!(next, ';' | '#' | '\\'))
+                    .unwrap_or(letter),
+            ),
+            letter => out.push(letter),
+        }
+    }
+    out.trim_end().into()
+}
+
 /// `${NAME}` is the variable. Without one the text stays as it is, and `${NAME?}` is empty.
 fn expand(text: &str, variable: &impl Fn(&str) -> Option<String>) -> String {
     let mut out = String::new();
@@ -225,10 +243,14 @@ mod tests {
         let rc = Rc::read(
             &[
                 "registry=https://user.example\n; a comment\n",
-                "registry = \"https://project.example/npm/\"\n@acme:registry=https://acme.example\n",
+                "registry = \"https://project.example/npm/\"\n@acme:registry=https://acme.example ; ours\n\
+                 legacy-peer-deps=true # why\n//acme.example/:_authToken=a\\#b\\c\n",
             ],
             |_| None,
         );
+        assert!(rc.has_legacy_peers());
+        let token = rc.authorization("https://acme.example/ui");
+        assert_eq!(token.as_deref(), Some("Bearer a#b\\c"));
         assert_eq!(rc.registry("react"), "https://project.example/npm/");
         assert_eq!(rc.registry("@acme/ui"), "https://acme.example/");
         assert_eq!(rc.registry("@other/ui"), "https://project.example/npm/");

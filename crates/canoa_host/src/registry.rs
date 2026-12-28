@@ -568,7 +568,11 @@ fn bundled(project: &Path, around: &str) -> HashSet<String> {
     let names = read_installed(project, around).unwrap_or_default().bundled;
     let mut open = vec![(around.to_string(), names)];
     while let Some((from, names)) = open.pop() {
-        for name in names {
+        // The names come from the archive.
+        for name in names
+            .into_iter()
+            .filter(|name| canoa_npm::is_package_name(name))
+        {
             let mut at = Some(from.as_str());
             while let Some(above) = at {
                 let folder = format!("{above}/node_modules/{name}");

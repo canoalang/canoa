@@ -55,6 +55,9 @@ const DEEPEST: usize = 40;
 /// Each round gives a version to at least one dependency, and one round goes one step down from the project.
 const MOST_ROUNDS: usize = 2000;
 
+/// A lockfile of pnpm is written and read again until its text stays.
+const MOST_TEXTS: usize = 10;
+
 pub struct Tree {
     pub packages: BTreeMap<String, Package>,
     /// What the user should know, such as a peer dependency with a wrong version.
@@ -66,6 +69,10 @@ pub struct Tree {
     /// The optional packages that the registry could not give, and the peer dependencies that nothing can satisfy:
     /// the folder of the package that asks, and the name.
     given_up: BTreeSet<(String, String)>,
+    /// The versions that a peer dependency brought to a folder in place of another one.
+    tried: BTreeSet<(String, String)>,
+    /// The packages that left a folder because a peer dependency was wrong there.
+    moved: BTreeSet<(String, String)>,
     /// The packages of the lockfile that only an optional peer dependency names. The other tool left them there.
     left_over: BTreeSet<String>,
     /// Whether a missing peer dependency is added, and a wrong one is an error where npm has one.
@@ -82,6 +89,8 @@ impl Tree {
             root: lock.edges(),
             documents: HashMap::new(),
             given_up: BTreeSet::new(),
+            tried: BTreeSet::new(),
+            moved: BTreeSet::new(),
             left_over: BTreeSet::new(),
             adds_peers: lock.adds_peers() && !legacy_peers,
             lock,
@@ -166,21 +175,54 @@ impl Tree {
         manifest: &Manifest,
         registry: &mut dyn Registry,
     ) -> Result<bool, String> {
+        let old = self.kept_versions(manifest);
         self.complete(manifest, registry)?;
         if !self.has_changed(manifest) {
             return Ok(false);
         }
-        self.warn();
         self.complete_details(registry)?;
         if self.lock.format == Format::Pnpm {
             // This lockfile has no folders. The next command finds them from the text, so this one does the same.
-            let lock = Lock::read(self.lock.format, &self.lock_text(manifest, ""))?;
-            let mut tree = Self::new(lock, !self.adds_peers);
-            tree.complete(manifest, registry)?;
-            tree.warnings.append(&mut self.warnings);
-            *self = tree;
+            let mut text = self.lock_text(manifest, "");
+            for _ in 0..MOST_TEXTS {
+                let mut tree = Self::new(Lock::read(self.lock.format, &text)?, !self.adds_peers);
+                tree.complete(manifest, registry)?;
+                tree.warnings = std::mem::take(&mut self.warnings);
+                *self = tree;
+                let next = self.lock_text(manifest, "");
+                if next == text {
+                    break;
+                }
+                text = next;
+            }
+        }
+        self.warn();
+        for (name, old) in old {
+            if let Some(package) = self.packages.get(&folder("", &name))
+                && package.version() != old
+            {
+                self.warnings.push(format!(
+                    "The project has `{name}` {} now, and not {old}, because another package needs it.",
+                    package.version()
+                ));
+            }
         }
         Ok(true)
+    }
+
+    /// The versions in the lockfile of the dependencies that `package.json` still has with the same text.
+    fn kept_versions(&self, manifest: &Manifest) -> Vec<(String, String)> {
+        let tables = self.lock.tables_of(manifest);
+        let kept =
+            (self.lock.tables.iter()).filter(|(place, spec)| tables.get(*place) == Some(*spec));
+        kept.filter_map(|((_, name), _)| {
+            let package = match self.lock.keys.get(name) {
+                Some(key) => self.lock.store.get(key),
+                None => self.lock.packages.get(&folder("", name)),
+            };
+            Some((name.clone(), package?.version().into()))
+        })
+        .collect()
     }
 
     /// A new package for some platforms gets its `libc`. Without it, Linux gets the packages for glibc and for musl.
@@ -251,6 +293,9 @@ impl Tree {
                     self.add(&from, &edge, &mut Vec::new())?;
                 }
             }
+        }
+        if let Some(error) = self.conflict() {
+            return Err(error);
         }
         let used = self
             .reach(|edge, found| edge.kind != Kind::OptionalPeer || self.left_over.contains(found));
@@ -339,6 +384,11 @@ impl Tree {
             .map_or(&self.root, |package| &package.edges)
     }
 
+    /// Whether the package in a folder still has the dependency: another version can have its place since then.
+    fn asks(&self, from: &str, edge: &Edge) -> bool {
+        (from.is_empty() || self.packages.contains_key(from)) && self.edges(from).contains(edge)
+    }
+
     fn accepts(&self, edge: &Edge, found: &Package) -> bool {
         let is_key = edge.key.is_some() && found.key == edge.key;
         // The project can give a new version to a peer dependency of a package that stays.
@@ -348,6 +398,11 @@ impl Tree {
 
     /// Whether the lockfile itself gives the package in `found` to a dependency.
     fn is_from_lock(&self, from: &str, edge: &Edge, found: &str) -> bool {
+        // The project had wanted this version, and without it the package can have the right one.
+        let was_direct = self.lock.tables.keys().any(|(_, name)| *name == edge.name);
+        if was_direct && !self.is_direct(&edge.name) {
+            return false;
+        }
         let stays = |folder: &str| {
             let old = self.lock.packages.get(folder);
             old.is_some_and(|old| {
@@ -374,11 +429,12 @@ impl Tree {
                 Some(package) => package.locked,
                 None => self.is_locked(edge),
             };
+            let is_out = || lookup(&self.lock.packages, self.lock.format, from, edge).is_none();
             // The archive has it inside, or the lockfile is right to leave it out.
             return edge.key.is_none()
                 && (edge.bundled && self.lock.format != Format::Bun
                     || edge.kind == Kind::OptionalPeer
-                    || (is_locked && edge.can_miss(from)))
+                    || (is_locked && edge.can_miss(from) && is_out()))
                 || (edge.is_peer() && edge.key.is_none() && !self.adds_peers);
         };
         // The lockfile of pnpm has no folders, so it says about an optional peer dependency only that there is none.
@@ -431,8 +487,7 @@ impl Tree {
     /// Gives a dependency a package. `around` has the names that wait for this one, in the same folder.
     fn add(&mut self, from: &str, edge: &Edge, around: &mut Vec<String>) -> Result<(), String> {
         // A package that an earlier dependency brought can be right for this one, or stand in the place of `from`.
-        let is_there = from.is_empty() || self.packages.contains_key(from);
-        if !is_there || self.is_right(from, edge, self.lookup(from, edge).as_deref()) {
+        if !self.asks(from, edge) || self.is_right(from, edge, self.lookup(from, edge).as_deref()) {
             return Ok(());
         }
         let mut package = match self.choose(edge, &[]) {
@@ -482,7 +537,7 @@ impl Tree {
     /// everybody who shares it, so it can change. A package that can have its own version gets one below.
     fn add_peer(&mut self, from: &str, edge: &Edge) -> Result<(), String> {
         let found = self.lookup(from, edge);
-        if !self.packages.contains_key(from) || self.is_right(from, edge, found.as_deref()) {
+        if !self.asks(from, edge) || self.is_right(from, edge, found.as_deref()) {
             return Ok(());
         }
         // A package with the same peer dependency gets it from above too.
@@ -516,24 +571,84 @@ impl Tree {
             } else {
                 self.place(at, &edge.name, &package)
             };
-            return self.put_new(folder(&at, &edge.name), package);
-        }
-        let is_direct = parent_folder(from).is_empty() && self.is_direct(folder_name(from));
-        match (found, error) {
-            (Some(found), _) if is_direct && self.lock.format == Format::Npm => Err(format!(
-                "{} wants `{}` {}, and the project has {}. npm takes no such pair. Choose other versions, or write \
-                 `legacy-peer-deps=true` into .npmrc.",
-                called(from),
-                edge.name,
-                edge.spec,
-                self.packages[&found].version()
-            )),
-            (None, Some(error)) => Err(format!("{error} {} needs it.", called(from))),
-            _ => {
-                self.given_up.insert((from.into(), edge.name.clone()));
-                Ok(())
+            let place = folder(&at, &edge.name);
+            // Two packages that want different versions would change it without end.
+            if self.packages.contains_key(&place)
+                && !self.tried.insert((place.clone(), package.id()))
+            {
+                continue;
             }
+            return self.put_new(place, package);
         }
+        if let (None, Some(error)) = (&found, error) {
+            return Err(format!("{error} {} needs it.", called(from)));
+        }
+        if found.is_none() || !self.move_down(from) {
+            self.given_up.insert((from.into(), edge.name.clone()));
+        }
+        Ok(())
+    }
+
+    /// Takes a package with a wrong peer dependency out of its folder, with the packages next to it that have it as a
+    /// peer dependency. Their users get them again, each in a place of its own. A package that the one above uses
+    /// has to stay.
+    fn move_down(&mut self, from: &str) -> bool {
+        let above = parent_folder(from);
+        let mut group = vec![from.to_string()];
+        let mut next = 0;
+        while let Some(folder) = group.get(next) {
+            let name = folder_name(folder);
+            if self.edges(above).iter().any(|own| own.name == name) {
+                return false;
+            }
+            let users = self.packages.iter().filter(|(user, package)| {
+                let mut edges = package.edges.iter();
+                parent_folder(user) == above
+                    && !group.contains(user)
+                    && edges.any(|edge| edge.kind == Kind::Peer && edge.name == name)
+            });
+            let users: Vec<String> = users.map(|(user, _)| user.clone()).collect();
+            group.extend(users);
+            next += 1;
+        }
+        let place = (from.to_string(), self.packages[from].id());
+        if self.moved.contains(&place) {
+            return false;
+        }
+        for folder in group {
+            self.moved
+                .insert((folder.clone(), self.packages[&folder].id()));
+            self.packages
+                .retain(|other, _| !is_at_or_below(other, &folder));
+        }
+        true
+    }
+
+    /// npm refuses a lockfile in which a dependency of the project has a wrong peer dependency.
+    fn conflict(&self) -> Option<String> {
+        if self.lock.format != Format::Npm || !self.adds_peers {
+            return None;
+        }
+        self.root.iter().find_map(|direct| {
+            let from = folder("", &direct.name);
+            let wrong = self.links(&from).into_iter().find_map(|(edge, found)| {
+                let found = found.filter(|found| self.is_wrong_peer(&from, edge, found))?;
+                Some((edge, self.packages[&found].version()))
+            });
+            let (edge, version) = wrong?;
+            Some(format!(
+                "{} wants `{}` {}, and the project has {version}. npm takes no such pair. Choose other versions, or \
+                 write `legacy-peer-deps=true` into .npmrc.",
+                direct.name, edge.name, edge.spec
+            ))
+        })
+    }
+
+    /// Whether a peer dependency has a wrong version that the lockfile did not give it.
+    fn is_wrong_peer(&self, from: &str, edge: &Edge, found: &str) -> bool {
+        edge.is_peer()
+            && !edge.fits(&self.packages[found], self.lock.format == Format::Pnpm)
+            && !self.is_from_lock(from, edge, found)
     }
 
     /// The dependencies that would find a package `name` in the folder `at`. The first ones cannot have another
@@ -583,7 +698,9 @@ impl Tree {
             is_last |= self.lock.format == Format::Bun
                 && !at.is_empty()
                 && self.edges(at).iter().any(|edge| edge.bundled);
-            if self.packages.contains_key(&folder(at, name))
+            let next = folder(at, name);
+            if self.packages.contains_key(&next)
+                || self.moved.contains(&(next, package.id()))
                 || self.hides(at, name, package)
                 || !self.shares_peers(from, &folder(at, name), package)
             {
@@ -635,7 +752,7 @@ impl Tree {
     }
 
     /// Puts a package into a folder. What stood below another version goes away.
-    fn put(&mut self, place: String, package: Package) {
+    fn put(&mut self, place: String, mut package: Package) {
         let below = format!("{place}/");
         if self
             .packages
@@ -644,7 +761,14 @@ impl Tree {
         {
             self.packages
                 .retain(|folder, _| !folder.starts_with(&below));
+            // What nothing could give the older package says nothing about this one.
+            self.given_up
+                .retain(|(from, _)| !is_at_or_below(from, &place));
         }
+        // What the lockfile leaves out is right only for the folder that it names.
+        let old = self.lock.packages.get(&place);
+        package.locked &=
+            self.lock.format == Format::Pnpm || old.is_some_and(|old| old.id() == package.id());
         self.remove_copies(&place, &package);
         self.packages.insert(place, package);
     }
@@ -745,9 +869,7 @@ impl Tree {
             |_, _| true,
             |from, edge, found| {
                 if let Some(found) = found
-                    && edge.is_peer()
-                    && !edge.fits(&self.packages[found], self.lock.format == Format::Pnpm)
-                    && !self.is_from_lock(from, edge, found)
+                    && self.is_wrong_peer(from, edge, found)
                 {
                     let (name, spec) = (&edge.name, &edge.spec);
                     let version = self.packages[found].version();
@@ -758,7 +880,12 @@ impl Tree {
                 }
             },
         );
+        let is_npm = !warnings.is_empty() && self.lock.format == Format::Npm && self.adds_peers;
         self.warnings.extend(warnings);
+        if is_npm {
+            let warning = "`npm ci` can refuse a lockfile with a wrong peer dependency.";
+            self.warnings.push(warning.into());
+        }
     }
 
     /// Whether the archive of a package above has the package inside, so there is nothing to load. npm says the same
@@ -966,7 +1093,9 @@ mod tests {
         ])
     }
 
-    /// The lockfile of a project of pnpm without dependencies.
+    /// The lockfiles of a project without dependencies.
+    const NPM: &str = "{\n\t\"lockfileVersion\": 3,\n\t\"packages\": {}\n}\n";
+    const BUN: &str = "{\n  \"lockfileVersion\": 1,\n  \"workspaces\": {\n    \"\": {},\n  },\n  \"packages\": {}\n}\n";
     const PNPM: &str = "lockfileVersion: '9.0'\n\nsettings:\n  autoInstallPeers: true\n  excludeLinksFromLockfile: false\n\nimporters:\n\n  .: {}\n";
 
     fn folders(tree: &Tree) -> Vec<String> {
@@ -1036,15 +1165,7 @@ mod tests {
     #[test]
     fn a_lockfile_reads_back_to_the_same_tree_and_text() {
         let project = r#"{"name":"app","dependencies":{"native":"1","new":"1","plugin":"1"},"devDependencies":{"old":"1"}}"#;
-        let bun = "{\n  \"lockfileVersion\": 1,\n  \"workspaces\": {\n    \"\": {},\n  },\n  \"packages\": {}\n}\n";
-        for (format, empty) in [
-            (
-                Format::Npm,
-                "{\n\t\"lockfileVersion\": 3,\n\t\"packages\": {}\n}\n",
-            ),
-            (Format::Bun, bun),
-            (Format::Pnpm, PNPM),
-        ] {
+        for (format, empty) in [(Format::Npm, NPM), (Format::Bun, BUN), (Format::Pnpm, PNPM)] {
             let manifest = Manifest::read(project).unwrap();
             let mut tree = Tree::new(Lock::read(format, empty).unwrap(), false);
             assert!(tree.resolve(&manifest, &mut shelf()).unwrap(), "{format:?}");
@@ -1074,6 +1195,188 @@ mod tests {
                 folders(&again)
             );
         }
+    }
+
+    /// The folders and versions after `package.json` had these texts one after the other, and the last warnings.
+    fn steps(
+        format: Format,
+        packages: &[(&'static str, &'static str, &'static str)],
+        projects: &[&str],
+    ) -> (String, Vec<String>) {
+        let mut text = match format {
+            Format::Npm => NPM,
+            Format::Bun => BUN,
+            Format::Pnpm => PNPM,
+        }
+        .to_string();
+        let mut tree = Tree::new(Lock::read(format, &text).unwrap(), false);
+        for project in projects {
+            let manifest = Manifest::read(project).unwrap();
+            tree = Tree::new(Lock::read(format, &text).unwrap(), false);
+            tree.resolve(&manifest, &mut Shelf(packages.to_vec()))
+                .unwrap();
+            text = tree.lock_text(&manifest, "app");
+            let mut again = Tree::new(Lock::read(format, &text).unwrap(), false);
+            assert!(
+                !again.resolve(&manifest, &mut Nothing).unwrap(),
+                "{format:?} {project}"
+            );
+            assert!(
+                again.packages.keys().eq(tree.packages.keys()),
+                "{format:?} {project}"
+            );
+        }
+        let folders = tree.packages.iter().map(|(folder, package)| {
+            format!(
+                "{}@{}",
+                folder.replace("node_modules/", ""),
+                package.version()
+            )
+        });
+        (folders.collect::<Vec<_>>().join(" "), tree.warnings)
+    }
+
+    #[test]
+    fn a_package_of_the_lockfile_brings_all_it_needs_to_another_folder() {
+        let packages = [
+            (
+                "engine",
+                "1.0.0",
+                r#""optionalDependencies":{"engine-linux":"1"}"#,
+            ),
+            (
+                "engine",
+                "2.0.0",
+                r#""optionalDependencies":{"engine-linux":"2"}"#,
+            ),
+            ("engine-linux", "1.0.0", r#""os":["linux"]"#),
+            ("engine-linux", "2.0.0", r#""os":["linux"]"#),
+            ("bundler", "1.0.0", r#""dependencies":{"engine":"1"}"#),
+            ("runner", "1.0.0", r#""dependencies":{"engine":"1"}"#),
+        ];
+        let projects = [
+            r#"{"dependencies":{"bundler":"1","engine":"2"}}"#,
+            r#"{"dependencies":{"bundler":"1"}}"#,
+            r#"{"dependencies":{"bundler":"1","runner":"1"}}"#,
+        ];
+        for format in Format::ALL {
+            let (folders, warnings) = steps(format, &packages, &projects);
+            assert!(
+                folders.contains(" engine@1.0.0 engine-linux@1.0.0"),
+                "{format:?} {folders}"
+            );
+            assert!(warnings.is_empty(), "{warnings:?}");
+        }
+    }
+
+    #[test]
+    fn plugins_that_cannot_work_with_the_version_of_the_project_get_their_own() {
+        let packages = [
+            ("react", "17.0.0", ""),
+            ("react", "18.0.0", ""),
+            ("dom", "1.0.0", r#""peerDependencies":{"react":"17"}"#),
+            ("calendar", "1.0.0", r#""peerDependencies":{"dom":"1"}"#),
+            ("page", "1.0.0", r#""dependencies":{"calendar":"1"}"#),
+        ];
+        let projects = [
+            r#"{"dependencies":{"react":"18"}}"#,
+            r#"{"dependencies":{"page":"1","react":"18"}}"#,
+        ];
+        for format in [Format::Npm, Format::Bun] {
+            let found = steps(format, &packages, &projects);
+            let right =
+                "page@1.0.0 page/calendar@1.0.0 page/dom@1.0.0 page/react@17.0.0 react@18.0.0";
+            assert_eq!(found, (right.into(), vec![]), "{format:?}");
+        }
+    }
+
+    #[test]
+    fn another_version_of_a_package_starts_with_its_own_dependencies() {
+        // `b` 1.2.0 gives up its peer dependency, and then `a` wants `b` 1.0.0, which has the same name as a dependency.
+        let packages = [
+            ("x", "1.2.0", ""),
+            ("x", "2.0.0", ""),
+            ("a", "1.0.0", r#""peerDependencies":{"b":"1.0.0"}"#),
+            ("b", "1.0.0", r#""dependencies":{"x":"1"}"#),
+            ("b", "1.2.0", r#""peerDependencies":{"x":"1"}"#),
+        ];
+        let project = r#"{"dependencies":{"a":"1","x":"2"},"devDependencies":{"b":"*"}}"#;
+        for format in Format::ALL {
+            let found = steps(format, &packages, &[project]);
+            let right = "a@1.0.0 b@1.0.0 b/x@1.2.0 x@2.0.0";
+            assert_eq!(found, (right.into(), vec![]), "{format:?}");
+        }
+    }
+
+    #[test]
+    fn packages_that_want_different_versions_come_to_an_end() {
+        let packages = [
+            ("x", "2.0.0", ""),
+            ("x", "3.0.0", ""),
+            (
+                "top",
+                "1.0.0",
+                r#""dependencies":{"mid":"1"},"peerDependencies":{"x":"*"}"#,
+            ),
+            (
+                "mid",
+                "1.0.0",
+                r#""dependencies":{"low":"1"},"peerDependencies":{"x":"2"}"#,
+            ),
+            ("low", "1.0.0", r#""peerDependencies":{"x":"3"}"#),
+        ];
+        for format in Format::ALL {
+            let (_, warnings) = steps(format, &packages, &[r#"{"dependencies":{"top":"1"}}"#]);
+            assert!(warnings[0].contains("wants `x`"), "{format:?} {warnings:?}");
+        }
+    }
+
+    #[test]
+    fn a_wrong_peer_dependency_stays_as_long_as_its_reason() {
+        let packages = [
+            ("react", "17.0.0", ""),
+            ("react", "18.0.0", ""),
+            ("dom", "1.0.0", r#""peerDependencies":{"react":"17"}"#),
+            (
+                "ui",
+                "1.0.0",
+                r#""dependencies":{"dom":"1"},"peerDependencies":{"react":"*"}"#,
+            ),
+        ];
+        let first = steps(
+            Format::Npm,
+            &packages,
+            &[r#"{"dependencies":{"react":"18","ui":"1"}}"#],
+        );
+        assert_eq!(first.0, "react@18.0.0 ui@1.0.0 ui/dom@1.0.0");
+        let projects = [
+            r#"{"dependencies":{"react":"18","ui":"1"}}"#,
+            r#"{"dependencies":{"ui":"1"}}"#,
+        ];
+        let (folders, warnings) = steps(Format::Npm, &packages, &projects);
+        assert!(
+            folders.contains("react@17.0.0") && warnings.is_empty(),
+            "{folders} {warnings:?}"
+        );
+    }
+
+    #[test]
+    fn a_new_version_that_nobody_asked_for_is_a_note() {
+        let packages = [
+            ("x", "2.0.0", ""),
+            ("x", "3.0.0", ""),
+            ("lib", "1.0.0", r#""peerDependencies":{"x":"2"}"#),
+        ];
+        let projects = [
+            r#"{"dependencies":{"x":">=2"}}"#,
+            r#"{"dependencies":{"lib":"1","x":">=2"}}"#,
+        ];
+        let (folders, warnings) = steps(Format::Npm, &packages, &projects);
+        assert_eq!(folders, "lib@1.0.0 x@2.0.0");
+        assert!(
+            warnings[0].contains("`x` 2.0.0 now, and not 3.0.0"),
+            "{warnings:?}"
+        );
     }
 
     /// The names of the packages in a new lockfile of pnpm.

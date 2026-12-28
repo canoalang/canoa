@@ -1512,6 +1512,15 @@ pub fn set_json_entry(
         Some(_) => return Err(format!("`{table}` is no object.")),
         None => &[],
     };
+    // A reader takes the last one of two equal keys.
+    let is_double =
+        |entries: &[Entry], key: &str| entries.iter().filter(|entry| entry.key == key).count() > 1;
+    if is_double(tables, table) {
+        return Err(format!("The file has `{table}` two times."));
+    }
+    if is_double(entries, key) {
+        return Err(format!("`{table}` has `{key}` two times."));
+    }
     let at = entries.iter().position(|entry| entry.key == key);
     let string = |text: &str| serde_json::to_string(text).expect("a string serializes");
     let end = if text.contains("\r\n") { "\r\n" } else { "\n" };
@@ -1652,6 +1661,13 @@ mod entry_tests {
                 set(&file.replace('\n', "\r\n"), key, value),
                 file.replacen(from, to, 1).replace('\n', "\r\n")
             );
+        }
+        for double in [
+            r#"{"dependencies":{"b":"1"},"dependencies":{"a":"1"}}"#,
+            r#"{"dependencies":{"a":"1","a":"2"}}"#,
+        ] {
+            let error = set_json_entry(double, "dependencies", "a", None).unwrap_err();
+            assert!(error.ends_with("two times."), "{error}");
         }
         let one = set("{}", "a", Some("1"));
         assert_eq!(one, "{\n  \"dependencies\": {\n    \"a\": \"1\"\n  }\n}");

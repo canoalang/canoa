@@ -350,7 +350,10 @@ fn read(path: &Path) -> Result<Option<Arc<str>>, Failure> {
 /// Writes a file of the user, and only over the text that this command has read.
 fn write(path: &Path, old: Option<&str>, new: &str) -> Result<(), Failure> {
     let is_written = match old {
-        Some(old) => canoa_host::replace_source(path, old, new).map(|_| true),
+        // A link stays a link.
+        Some(old) => canoa_host::canonical_path(path)
+            .and_then(|real| canoa_host::replace_source(real.as_deref().unwrap_or(path), old, new))
+            .map(|_| true),
         None => canoa_host::create_file(path, new.as_bytes()),
     };
     if is_written.map_err(host)? {

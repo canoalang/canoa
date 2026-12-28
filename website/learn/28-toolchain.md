@@ -187,7 +187,8 @@ canoa install --frozen-lockfile  # for CI: fails when the lockfile would change
 - **Plugins choose with you.** Without a version, `canoa add eslint eslint-plugin-import` takes the
   newest ESLint that the plugin works with. When a package cannot work with the version that you
   have, a project of npm gets an error, as from npm itself, and `legacy-peer-deps=true` in `.npmrc`
-  turns the check off. In a project of bun or pnpm it is a note.
+  turns the check off. In a project of bun or pnpm it is a note. A note also tells you when a plugin
+  changes the version of a package that you have.
 - **Private registries** work with the lines of `.npmrc` that npm reads: `registry`,
   `@scope:registry` and the tokens.
 - **No script of a package runs.** The command names the packages that ask for one, such as
