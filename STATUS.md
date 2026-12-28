@@ -12,7 +12,7 @@ the path of a release build of `canoa`.
 
 | Item | Command | Result |
 | --- | --- | --- |
-| Unit and property tests | `cargo test --workspace --no-fail-fast` | 1,410 passed, 23 ignored. Two of them check for `target` as an ordinary folder and ran again with one. One test of `canoa_host` had no free file watch on this computer (below) |
+| Unit and property tests | `cargo test --workspace --no-fail-fast` | 1,451 passed, 23 ignored. One of them checks for `target` as an ordinary folder and ran again with one, and one measures time and ran again alone. One test of `canoa_host` had no free file watch on this computer (below) |
 | Lints and format | `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --check` | clean |
 | Check cases | `canoa_conformance --case check` | 727 passed |
 | Run cases on four targets | `canoa_conformance --case conformance/run --mode <mode>`, for `normal`, `ownership-off`, `facts-conservative`, `probe` and `probe-off` | 847 passed in each mode (the two probe modes run on TypeScript and Kotlin only), 0 failed, 3 skipped on Swift (two with names that Swift cannot hold, MOD5, and one that reads the state after a trap, ERR3) |
