@@ -1940,6 +1940,8 @@ impl<'a> Scope<'a> {
             || ahead.is_empty()
             || ahead.ends_with(['(', ',', '=', '{', ';', '<', '&'])
             || ahead.ends_with("=>")
+            // `Point { x: |a| b }`.
+            || ahead.ends_with(':') && !ahead.ends_with("::")
             || ["move", "return", "async", "mut"].contains(&last_word(ahead).0);
         if !starts {
             return None;
@@ -2135,14 +2137,14 @@ impl<'a> Scope<'a> {
         }
         let from = start + arm_start(&ahead[start..]);
         let whole_pattern = &text[from..end + until];
-        // The value of the arm before: `Some(a) => a, None => `.
-        if whole_pattern.contains("=>") {
-            return None;
-        }
         // `#[a] | A => b`.
         let mut own = whole_pattern.trim_start();
         while let Some(end) = own.strip_prefix('#').and_then(group) {
             own = own[end + 1..].trim_start();
+        }
+        // The value of the arm before: `Some(a) => a, None => `.
+        if own.contains("=>") {
+            return None;
         }
         let own = own.trim_start_matches(|c: char| c == '|' || c.is_whitespace());
         let skip = whole_pattern.len() - own.len();
@@ -2236,7 +2238,8 @@ fn range_ended(text: &str) -> bool {
 
 /// The start of an arm, from the text before a name in its pattern: ` A(b, ` after `c => 1,`.
 fn arm_start(ahead: &str) -> usize {
-    let mut depth = 0;
+    // `closed`: the groups that end after this place and start before it.
+    let (mut depth, mut closed) = (0, 0usize);
     // The last comma outside the most brackets: the one before the pattern has none of them around it.
     let mut comma: Option<(i32, usize)> = None;
     let start = |comma: Option<(i32, usize)>, depth, from| {
@@ -2263,8 +2266,8 @@ fn arm_start(ahead: &str) -> usize {
                     return after;
                 }
             }
-            // Those of a block are inside it.
-            ';' | '>' | '\n' if !blocks.is_empty() => {}
+            // Those of a block or of `#[a(b => c)]` are inside it.
+            ';' | '>' | '\n' if closed > 0 => {}
             ';' => return start(comma, depth, at + 1),
             // The value of an arm keeps its `=>`.
             '>' if ahead[..at].ends_with('=') => return start(comma, depth, at - 1),
@@ -2277,8 +2280,11 @@ fn arm_start(ahead: &str) -> usize {
             }
             _ => {}
         }
-        depth += i32::from(matches!(c, ')' | ']' | '}'));
-        depth -= i32::from(matches!(c, '(' | '[' | '{'));
+        match c {
+            ')' | ']' | '}' => (depth, closed) = (depth + 1, closed + 1),
+            '(' | '[' | '{' => (depth, closed) = (depth - 1, closed.saturating_sub(1)),
+            _ => {}
+        }
         if c == ',' && comma.is_none_or(|(least, _)| depth < least) {
             comma = Some((depth, at + 1));
         }
@@ -2999,6 +3005,26 @@ mod tests {
             ),
             ("let a = c;\nmatch d {\n  | X(a) | Y(a) => ", "unknown"),
             ("let a = c;\nmatch d { X => 1, Y => |a: X| ", "<X>"),
+            ("let a = c;\nX { b, d: |a: Y| ", "<Y>"),
+            ("let a = c;\nX { d: |a: Y| a, e: ", "c"),
+            ("let a = c;\nX { d: b | e | ", "c"),
+            ("let a = c;\nX { d: Y::Z | e | ", "c"),
+            (
+                "let a = c;\nmatch d { X { e: | Y(a) | Z(a) } => 1, Z => ",
+                "c",
+            ),
+            (
+                "let a = c;\nmatch d {\n  | X(a) | Y(a) => { 1 }\n  #[e(f => g)] Z(a) => ",
+                "unknown",
+            ),
+            (
+                "let a = c;\nmatch d {\n  #[e(f => g)]\n  Some(a) => ",
+                "d !",
+            ),
+            (
+                "let a = c;\nmatch d {\n  | X(a) | Y(a) => { 1 }\n  #[e => f] X(Z(a)) => ",
+                "unknown",
+            ),
             ("let a = c;\nb.map(|d,\nb.map(|a: X| ", "<X>"),
             ("let a = c;\nb.map(|\nreturn |a: X| ", "<X>"),
             ("let a = c;\nlet d = |\nlet e = |a: X| ", "<X>"),
