@@ -12,7 +12,7 @@ Generated code is ordinary source of the target: native types, native control fl
 
 The budget is "close to hand-written code", measured by benchmarks with numbers (TEST4).
 
-## G3 — Home for TypeScript developers
+## G3 — TypeScript spelling where the meaning is the same
 
 Where the meaning is the meaning of TypeScript, the spelling is TypeScript's.
 

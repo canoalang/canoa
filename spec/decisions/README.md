@@ -65,7 +65,7 @@ Chapters (paths from `canoa/spec/`):
 
 - [G1](G-goals.md#g1--same-program-same-result) — Same program, same result — [0.1]
 - [G2](G-goals.md#g2--native-output) — Native output — [0.1]
-- [G3](G-goals.md#g3--home-for-typescript-developers) — Home for TypeScript developers — [0.1]
+- [G3](G-goals.md#g3--typescript-spelling-where-the-meaning-is-the-same) — TypeScript spelling where the meaning is the same — [0.1]
 - [G4](G-goals.md#g4--one-way) — One way — [0.1]
 - [G5](G-goals.md#g5--everything-is-reachable) — Everything is reachable — [0.1]
 - [G6](G-goals.md#g6--a-small-pure-compiler) — A small, pure compiler — [0.1]

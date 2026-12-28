@@ -2,7 +2,7 @@
 
 In this chapter you install Canoa, write a program, run it on more than one target, test it, and
 build it into code that another project can use. It takes about fifteen minutes. You need to know
-a language with types, such as TypeScript, Rust, Swift or Kotlin, and how to use a terminal.
+how to use a terminal.
 
 ## Contents
 

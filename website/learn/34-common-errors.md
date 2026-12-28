@@ -1,6 +1,6 @@
 # 34. Common errors
 
-These are the errors that a new Canoa developer meets first. Each one has a small program that
+These are the most common errors in a first Canoa program. Each one has a small program that
 gives it, the message of the compiler, the reason, and the corrected program. Search this page for
 the code that you see, such as `CN2121`. Every code also has a page of its own in
 [`website/errors/`](../errors/CN2121.md).

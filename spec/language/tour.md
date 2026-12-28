@@ -1,9 +1,6 @@
 # Canoa by example
 
-This chapter shows the language of stage [0.1] through small programs. It is for two readers:
-
-- a developer who reads Canoa for the first time;
-- the project owner, who reviews the design (O4 asks for this review of the one-page surface in section 18).
+This chapter shows the language of stage [0.1] through small programs. It is a first look at the language, and the project owner reviews the design with it (O4 asks for this review of the one-page surface in section 18).
 
 This chapter is **informative**. It states no rule of its own. Each section links to the normative chapter that holds the rules. When this chapter and a normative chapter disagree, the normative chapter wins; when a chapter and a decision disagree, the decision wins (`../README.md`).
 
