@@ -312,11 +312,7 @@ impl Packages {
         text: &str,
     ) -> Option<Typed> {
         let modules = own.modules.clone();
-        let read = |text: &str| {
-            // `*const T` has no names of `T`.
-            let pointer = target == Target::Rust && text.trim_start().starts_with('*');
-            Typed::read(target, text, &modules).filter(|_| !pointer)
-        };
+        let read = |text: &str| Typed::read(target, text, &modules);
         let content = matches!(text, "!" | "?");
         if text == "some" || content && target != Target::Rust {
             return Some(Typed {
@@ -908,7 +904,6 @@ mod tests {
                 "Dictionary<String, [Int]>",
             ),
             (Target::Swift, "all: Int", "Int<>"),
-            (Target::Rust, "*const u8", ""),
             (Target::Rust, "&u8", "u8<>"),
         ] {
             assert_eq!(part(target, ty), wanted, "{ty}");

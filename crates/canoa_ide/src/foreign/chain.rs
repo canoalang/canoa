@@ -47,7 +47,7 @@ const MOST: usize = 40;
 /// The most places of one name that one question reads.
 const PLACES: usize = 1000;
 /// The most characters of the pattern or of the list that declares a name.
-const PATTERN: usize = 1000;
+pub(super) const PATTERN: usize = 1000;
 
 /// The start of a text, enough for the end of a pattern.
 fn short(text: &str) -> &str {
@@ -2520,7 +2520,9 @@ fn pattern(target: Language, text: &str, at: usize, name: &str) -> Option<Vec<St
 
 /// A name in a pattern with a type: `(a, b): (A, B)`.
 fn typed<'a>(steps: Option<Vec<String>>, ty: &str, ahead: &'a str) -> Local<'a> {
-    let Some(steps) = steps.filter(|_| !ty.is_empty()) else {
+    // A pointer `*const T` has no names of `T`.
+    let pointer = ty.contains("*const ") || ty.contains("*mut ");
+    let Some(steps) = steps.filter(|_| !ty.is_empty() && !pointer) else {
         return Local::Unknown;
     };
     let chain = Chain {
@@ -3071,6 +3073,7 @@ mod tests {
                 "let a = c;\nlet (\n  d,\n  a,\n  e\n): (X, Y, Z) = f;\n",
                 "<(X, Y, Z)> .1",
             ),
+            ("let a = c;\nlet (d, a): (X, *const Y) = e;\n", "unknown"),
             ("let a = c;\nb.map(|d,\nb.map(|a: X| ", "<X>"),
             ("let a = c;\nb.map(|\nreturn |a: X| ", "<X>"),
             ("let a = c;\nlet d = |\nlet e = |a: X| ", "<X>"),
