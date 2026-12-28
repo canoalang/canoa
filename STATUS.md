@@ -20,6 +20,7 @@ the path of a release build of `canoa`.
 | The course and the guides | `ci/test_guides.py --target ts --target rust --target swift --target kotlin` | 686 blocks checked, 494 programs run on four targets, 142 shell sessions |
 | Command line, services, editor | the scripts of the Linux CI job | all pass (see the file watches below); the seven tests of `editors/tests` pass too, with VS Code, Zed, tree-sitter 0.27.2 and the TextMate module. No CI job runs these seven |
 | Example projects | `ci/examples.sh` | 11 of 11; the TypeScript, Swift and Kotlin clients each give 27 replies equal to `examples/shared/contract.txt` |
+| `canoa install`, `add` and `remove` (TOOL14) | `ci/test_install.py` | 17 cases with a registry on this computer. By hand, with the public registry: npm 12, bun 1.5 and pnpm 11.24 accept the lockfiles of four projects (small, Vite, React, Nest) after `canoa` added and removed packages |
 | npm packages, six platforms | `.github/workflows/packages.yml` ([run 51044588271](https://github.com/canoalang/canoa/actions/runs/51044588271)) | on Linux, macOS and Windows, x64 and arm64, npm chooses the package of the machine from a local registry; `npm create canoa` and `canoa check` pass; a missing package and a wrong version stop with status 2 |
 | The four targets on Linux, macOS and Windows, and WebAssembly | `.github/workflows/ci.yml` ([run 52100595770](https://github.com/canoalang/canoa/actions/runs/52100595770), commit `f702225`) | all jobs pass |
 | The Swift example and an app on macOS | `.github/workflows/xcode.yml` ([run 51516833464](https://github.com/canoalang/canoa/actions/runs/51516833464), commit `1fda50d`) | Xcode 27.2 builds the app of `canoa new --ios`, also after a change of a body, of a signature and of the package |
@@ -49,6 +50,10 @@ version is a new version with the exact pins of `spec/toolchain/npm-and-vite.md`
 **Known limits.** They follow the specification or cost only time, with one exception, which can give a
 wrong result: the lambda in a record literal argument, below:
 
+- `canoa install` knows no workspaces and no dependencies from a folder, from git or from an address. With `overrides`,
+  `resolutions` or a catalog it installs what the lockfile says and refuses a change (TOOL14). When packages need each
+  other in a circle with several versions, npm writes a link into `package-lock.json`, which the command refuses, and in
+  a project of pnpm a peer dependency in such a circle can get another version than pnpm gives it.
 - A rename in the editor changes the Canoa files only (editors-and-lsp 3.10). It refuses a name that target text holds
   and a name of a dependency package, and it does not change hand-written TypeScript, Rust, Swift or Kotlin files that
   use the name.
