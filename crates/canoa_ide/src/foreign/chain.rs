@@ -2030,7 +2030,8 @@ impl<'a> Scope<'a> {
                 let place = close + at;
                 // `|a| |b, c| d`.
                 let comma = c == ',' && types == 0 && self.bars(place, place).is_none();
-                depth < 0 || depth == 0 && (c == ';' || comma)
+                let arrow = c == '=' && self.text[place..].starts_with("=>");
+                depth < 0 || depth == 0 && (c == ';' || comma || arrow)
             })
         })
     }
@@ -2046,6 +2047,11 @@ impl<'a> Scope<'a> {
         let text = self.text;
         let (open, close) = self.bars(at, end)?;
         let own = &text[open + 1..close];
+        // `| A(b) | B(b) => c`.
+        let before = text[..open].trim_end();
+        if before.ends_with(['{', ',', '}', ']']) && arm_head(short(&text[close + 1..])).is_some() {
+            return None;
+        }
         // The type of a name in a long list takes too long.
         if own.len() > 2 * PATTERN {
             return Some((!self.closure_ended(close)).then_some(Local::Unknown));
@@ -2133,8 +2139,12 @@ impl<'a> Scope<'a> {
         if whole_pattern.contains("=>") {
             return None;
         }
-        // `| A => b`.
-        let own = whole_pattern.trim_start_matches(|c: char| c == '|' || c.is_whitespace());
+        // `#[a] | A => b`.
+        let mut own = whole_pattern.trim_start();
+        while let Some(end) = own.strip_prefix('#').and_then(group) {
+            own = own[end + 1..].trim_start();
+        }
+        let own = own.trim_start_matches(|c: char| c == '|' || c.is_whitespace());
         let skip = whole_pattern.len() - own.len();
         let steps = pattern(
             self.target,
@@ -2160,25 +2170,13 @@ impl<'a> Scope<'a> {
 /// Whether the text ends in the condition of an arm: `A(x) if x > `. The pattern of `if let ` is none.
 fn guarded(ahead: &str) -> bool {
     let mut depth = 0;
-    // The text after this place, without spaces, and whether an `=` stands in it.
-    let (mut next, mut value) = ("", false);
-    // Whether an `if` stands after `..`: in `1.. if a` it is a condition, and in `=> a..if b { c }` a value.
-    let mut range = false;
+    // Whether an `=` stands after this place.
+    let mut value = false;
     for (at, c) in ahead.char_indices().rev() {
         let rest = &ahead[at..];
         match c {
-            // `{ a } && b` goes on, and `{ a } B(b)` has the next arm.
-            '}' if depth == 0 => {
-                let goes = ["&&", "||", "& "].iter().any(|sign| next.starts_with(sign));
-                let word = matches!(word(next), "as" | "else");
-                if !goes && !word && next.starts_with(|c| part(c) || "([|&\"'-#".contains(c)) {
-                    return range;
-                }
-                depth += 1;
-            }
             ')' | ']' | '}' => depth += 1,
-            '{' | ';' if depth == 0 => return range,
-            ',' if depth == 0 && range => return true,
+            '{' | ';' if depth == 0 => return false,
             '(' | '[' | '{' => depth = i32::max(depth - 1, 0),
             '=' if depth == 0 && rest.starts_with("=>") => return false,
             '=' if depth == 0 => value = true,
@@ -2186,13 +2184,22 @@ fn guarded(ahead: &str) -> bool {
             'i' if word(rest) == "if" => {
                 // That of a condition is after a pattern, and `=> if a { b }` is a value.
                 let before = ahead[..at].trim_end();
-                let (last, rest) = last_word(before);
-                let value = matches!(last, "if" | "else" | "match" | "return" | "break")
-                    // `break 'a if b { c }`.
-                    || !last.is_empty() && rest.ends_with('\'');
                 if before.ends_with("..") {
-                    range = true;
-                } else if !value && before.ends_with(|c| part(c) || ")]}\"'.".contains(c)) {
+                    return !range_ended(rest);
+                }
+                let (last, path) = last_word(before);
+                let value = matches!(last, "if" | "else" | "match" | "return" | "break")
+                    && !path.ends_with('#')
+                    // `break 'a if b { c }`.
+                    || !last.is_empty() && path.ends_with('\'');
+                // `A::<u8> if b`, and not `a > if b { c }`.
+                let own = before.strip_suffix('>').filter(|own| !own.ends_with('='));
+                let types = own.and_then(|own| {
+                    let list = &own[own.rfind("::<")? + 3..];
+                    Some(list.matches('<').count() == list.matches('>').count())
+                });
+                let ended = before.ends_with(|c| part(c) || ")]}\"'".contains(c));
+                if !value && (ended || types == Some(true)) {
                     return true;
                 }
             }
@@ -2200,11 +2207,31 @@ fn guarded(ahead: &str) -> bool {
             'l' if word(rest) == "let" && !value => return false,
             _ => {}
         }
-        if !c.is_whitespace() {
-            next = rest;
+    }
+    false
+}
+
+/// Whether the arm of a text from the `if` after `..` has ended. `=> a..if b { c } else { d }, ` is a
+/// value with its comma, and `1.. if b` a condition.
+fn range_ended(text: &str) -> bool {
+    let (mut depth, mut block) = (0, false);
+    for (at, c) in text.char_indices() {
+        match c {
+            '(' | '[' | '{' => depth += 1,
+            '<' if text[..at].ends_with("::") => depth += 1,
+            '>' if depth > 0 && !text[..at].ends_with(['-', '=']) => {
+                let list = text[..at].rfind("::<").map_or("(", |from| &text[from..at]);
+                depth -= i32::from(!list.contains(['(', ')', '[', ']', '{', '}']));
+            }
+            ')' | ']' | '}' => {
+                depth -= 1;
+                block |= depth == 0 && c == '}';
+            }
+            ',' if depth == 0 && block => return true,
+            _ => {}
         }
     }
-    range
+    false
 }
 
 /// The start of an arm, from the text before a name in its pattern: ` A(b, ` after `c => 1,`.
@@ -2446,6 +2473,11 @@ fn pattern(target: Language, text: &str, at: usize, name: &str) -> Option<Vec<St
         }
         at = at.checked_sub(case.len() + 1)?;
         text = &rest[1..rest.len() - 1];
+        if !case.is_empty() {
+            // `Some(a,)`.
+            let own = text.trim_end();
+            text = own.strip_suffix(',').unwrap_or(own);
+        }
         match case {
             "Some" | "Ok" => steps.push("!".into()),
             "Err" => steps.push("err".into()),
@@ -2939,6 +2971,34 @@ mod tests {
                 "unknown",
             ),
             ("let a = c;\nmatch d { X => 1, 1.. if a => ", "c"),
+            ("let a = c;\nmatch d { X if { e } | a => ", "c"),
+            ("let a = c;\nmatch d { X if e { f }(a) => ", "c"),
+            ("let a = c;\nmatch d { X::<u8> if a => ", "c"),
+            ("let a = c;\nmatch d { r#if if a => ", "c"),
+            (
+                "let a = c;\nmatch d { X => e::<u8, u8>()..if e { 1 } else { 2 }, Y(a) => ",
+                "unknown",
+            ),
+            (
+                "let a = c;\nmatch d { X => |e, f| e..if e { 1 } else { 2 }, Y(a) => ",
+                "unknown",
+            ),
+            (
+                "let a = c;\nmatch d { 1.. if X { e } == e::<u8, u8>() && a => ",
+                "c",
+            ),
+            ("let a = c;\nmatch d {\n  Some(\n    a,\n  ) => ", "d !"),
+            (
+                "let a = c;\nmatch d { X => e::<u8, u8>() < f, Y if e => if f { 1 } else { 2 }, Z(a) => ",
+                "unknown",
+            ),
+            ("let a = c;\nmatch d {\n  #[e]\n  | Some(a) => ", "d !"),
+            (
+                "let a = c;\nmatch d {\n  | X(a) | Y(a) => { 1 }\n  Z => ",
+                "c",
+            ),
+            ("let a = c;\nmatch d {\n  | X(a) | Y(a) => ", "unknown"),
+            ("let a = c;\nmatch d { X => 1, Y => |a: X| ", "<X>"),
             ("let a = c;\nb.map(|d,\nb.map(|a: X| ", "<X>"),
             ("let a = c;\nb.map(|\nreturn |a: X| ", "<X>"),
             ("let a = c;\nlet d = |\nlet e = |a: X| ", "<X>"),
