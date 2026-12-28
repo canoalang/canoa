@@ -2031,8 +2031,8 @@ impl<'a> Scope<'a> {
     }
 
     /// Whether the block with this end is a statement, `if a { }`, and not a value: `let b = { c }`.
-    fn statement(&self, mut end: usize) -> bool {
-        let mut left = PATTERN;
+    fn statement(&self, last: usize) -> bool {
+        let (mut end, mut left) = (last, PATTERN);
         loop {
             let place = self.closed.binary_search_by_key(&end, |(_, end)| *end);
             let Ok(place) = place else {
@@ -2058,7 +2058,11 @@ impl<'a> Scope<'a> {
                 }
             }
             let mut own = head[from..].trim();
-            if own.contains("=>") {
+            // The block of a pattern: `if let A { b }`, `for A { b }`.
+            let shape = end == last
+                && (own.rfind("let ").is_some_and(|at| !own[at..].contains('='))
+                    || word(own) == "for" && !own.split(|c| !part(c)).any(|word| word == "in"));
+            if shape || own.contains("=>") {
                 return false;
             }
             if let Some(before) = before {
@@ -2253,8 +2257,10 @@ fn condition(text: &str) -> bool {
 /// Whether the text before a `;` ends inside the brackets of an array: `[0`.
 fn in_array(ahead: &str, most: usize) -> bool {
     let mut depth = 0;
-    for c in ahead.chars().rev().take(most) {
+    for (count, c) in ahead.chars().rev().enumerate() {
         match c {
+            // It can be one.
+            _ if count == most => return true,
             ')' | ']' | '}' => depth += 1,
             '(' | '[' if depth == 0 => return true,
             ';' | '{' if depth == 0 => return false,
@@ -3207,6 +3213,16 @@ mod tests {
             ("let a = c;\nif let D { e } = { f }\n| a | ", "c"),
             ("let a = c;\nmatch d { D { e } if e => { f }\n| a | ", "c"),
             ("let a = c;\nvec![0; if d { 1 } else { 2 }\n| a | ", "c"),
+            ("let a = c;\nif let D { e }\n| D(a) | E(a) = f { }\n", "c"),
+            (
+                "let a = c;\nif d { } else if let D { e }\n| D(a) | E(a) = f { }\n",
+                "c",
+            ),
+            ("let a = c;\nfor D { e }\n| D(a) | E(a) in f { }\n", "c"),
+            (
+                "let a = c;\nif d { } else if let D { e } = f { }\n|a: X| ",
+                "<X>",
+            ),
             ("let a = c;\nd([0; 2]);\nif e { }\n|a: X| ", "<X>"),
             ("let a = c;\n#é { }\n| a | ", "c"),
             ("match d { #é | a => ", "unknown"),
