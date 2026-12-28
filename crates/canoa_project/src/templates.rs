@@ -194,7 +194,8 @@ fn seeds(template: NewTemplate) -> &'static [(&'static str, &'static str)] {
         NewTemplate::Api => &[
             ("canoa.json", seed!("api/canoa.json")),
             ("package.json", seed!("api/package.json")),
-            ("Cargo.toml", seed!("api/Cargo.toml")),
+            // Cargo leaves a folder with a `Cargo.toml` out of the package of this crate.
+            ("Cargo.toml", seed!("api/Cargo.toml.in")),
             ("build.rs", seed!("api/build.rs")),
             ("src/lib.rs", seed!("api/lib.rs")),
             ("src/main.rs", seed!("api/main.rs")),

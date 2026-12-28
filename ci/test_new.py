@@ -23,6 +23,8 @@ def verify_embedded_list():
                       for path in re.findall(r'include_(?:str|bytes)!\(\s*"([^"]+)"\s*\)', source))
     files = {path.resolve() for path in folder.rglob('*') if path.is_file()}
     assert files == referenced, ('unlisted', files - referenced, 'missing', referenced - files)
+    manifests = list(folder.rglob('Cargo.toml'))
+    assert not manifests, ('`cargo package` leaves these folders out', manifests)
 
 
 def invoke(binary, cwd, *arguments, offline=False, restricted=False):
