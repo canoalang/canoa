@@ -1,8 +1,8 @@
 # Canoa
 
-A statically typed language for TypeScript developers. It compiles to TypeScript, Rust, Swift and Kotlin
-source, with the same behaviour on every target. Source files end in `.cn` or `.canoa`. The compiler and
-every tool are one Rust program, `canoa`.
+A new statically typed programming language that compiles to TypeScript, Rust, Swift and Kotlin source, with
+the same behaviour on every target. Source files end in `.cn` or `.canoa`. The compiler and every tool are one
+Rust program, `canoa`.
 
 ```canoa
 enum Shape { Circle(radius: float), Rect(width: float, height: float) }

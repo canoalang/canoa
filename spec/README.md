@@ -1,6 +1,6 @@
 # The Canoa specification
 
-Canoa is a statically typed programming language for TypeScript and web developers. Its compiler, written in Rust, turns one Canoa program into TypeScript, Rust, Swift or Kotlin source that gives the same observable result on each target. This folder holds the specification of the language and its tools: the design decisions, and the chapters that make the decisions exact enough to build the compiler from them.
+Canoa is a new statically typed programming language. Its compiler, written in Rust, turns one Canoa program into TypeScript, Rust, Swift or Kotlin source that gives the same observable result on each target. This folder holds the specification of the language and its tools: the design decisions, and the chapters that make the decisions exact enough to build the compiler from them.
 
 **Status.** Specification for the first implementation (0.1). Written in December 2026. Under review by the owner.
 

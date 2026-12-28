@@ -1,7 +1,7 @@
 # Canoa
 
-A statically typed language for TypeScript developers. It compiles to TypeScript, Rust, Swift and Kotlin source, with
-the same behaviour on every target. This package holds the command `canoa`, the Vite plugin and the Bun loader.
+A new statically typed programming language that compiles to TypeScript, Rust, Swift and Kotlin source, with the same
+behaviour on every target. This package holds the command `canoa`, the Vite plugin and the Bun loader.
 
 ```sh
 npm create canoa@latest my-app

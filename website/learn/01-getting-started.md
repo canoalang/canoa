@@ -2,7 +2,7 @@
 
 In this chapter you install Canoa, write a program, run it on more than one target, test it, and
 build it into code that another project can use. It takes about fifteen minutes. You need to know
-some TypeScript, or another language with types, and how to use a terminal.
+a language with types, such as TypeScript, Rust, Swift or Kotlin, and how to use a terminal.
 
 ## Contents
 
@@ -23,8 +23,8 @@ some TypeScript, or another language with types, and how to use a terminal.
 
 ## What Canoa is
 
-Canoa is a language with types that looks like TypeScript. The compiler does not make a program of
-its own: it writes source code in TypeScript, Rust, Swift or Kotlin, and the tools of that language
+Canoa is a new language with types. Its syntax is close to TypeScript. The compiler does not make a
+program of its own: it writes source code in TypeScript, Rust, Swift or Kotlin, and the tools of that language
 do the rest. So one module can be a function of a web page, a crate of a server, and a part of an
 iPhone or an Android app.
 
@@ -32,7 +32,7 @@ The same source gives the same result on each target. An `int` that is too large
 on all four of them, a list prints the same text, and a sort gives the same order. This is why the
 examples of this course show one output and not four.
 
-Two ideas are new to a TypeScript developer, and the next chapters come back to them:
+Two ideas may be new to you, and the next chapters come back to them:
 
 - **A value is yours.** Assigning a list or a record gives a copy, and nobody else changes it.
 - **A failure is a value.** A function that can fail returns a `Result`. There are no exceptions.
