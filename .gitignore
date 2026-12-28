@@ -1,6 +1,7 @@
 target/
 node_modules/
 dist/
+.gradle/
 *.vsix
 .DS_Store
 # The tool files of the compiler (ID3); `.canoa/api/` is committed (PRJ, MOD2).
