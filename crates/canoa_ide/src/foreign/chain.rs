@@ -1168,7 +1168,7 @@ pub(super) struct Scope<'a> {
     closed: Vec<(usize, usize)>,
     /// The answers of `shape`, by the start of the block.
     shaped: RefCell<HashMap<usize, Option<usize>>>,
-    /// Those of `closure_ended`, by the last bar.
+    /// Those of `closure_ended`, by the last bar, and of `arm_ended`, by the `=>`.
     ends: RefCell<HashMap<usize, bool>>,
     /// The bars around the parameters of each closure of Rust.
     lists: OnceCell<Vec<(usize, usize)>>,
@@ -2071,29 +2071,34 @@ impl<'a> Scope<'a> {
         )))
     }
 
-    /// Whether the arm with its value at this place has ended: it ends at its comma.
-    fn arm_ended(&self, mut at: usize) -> bool {
-        let text = self.text;
-        while let Some(c) = text[at..].chars().next() {
-            match c {
-                '(' | '[' | '{' => {
-                    let groups = self.groups();
-                    let Ok(place) = groups.binary_search_by_key(&at, |(start, _)| *start) else {
-                        return false;
-                    };
-                    at = groups[place].1;
-                    if c == '{' && text[at + 1..].starts_with('\n') {
-                        return true;
+    /// Whether the arm with its value at this place, after the `=>`, has ended: it ends at its comma.
+    fn arm_ended(&self, value: usize) -> bool {
+        let mut ends = self.ends.borrow_mut();
+        *ends.entry(value - 2).or_insert_with(|| {
+            let text = self.text;
+            let mut at = value;
+            while let Some(c) = text[at..].chars().next() {
+                match c {
+                    '(' | '[' | '{' => {
+                        let groups = self.groups();
+                        let Ok(place) = groups.binary_search_by_key(&at, |(start, _)| *start)
+                        else {
+                            return false;
+                        };
+                        at = groups[place].1;
+                        if c == '{' && text[at + 1..].starts_with('\n') {
+                            return true;
+                        }
                     }
+                    ')' | ']' | '}' | ',' => return true,
+                    // The head of the next arm.
+                    '=' if text[at..].starts_with("=>") => return true,
+                    _ => {}
                 }
-                ')' | ']' | '}' | ',' => return true,
-                // The head of the next arm.
-                '=' if text[at..].starts_with("=>") => return true,
-                _ => {}
+                at += c.len_utf8();
             }
-            at += c.len_utf8();
-        }
-        false
+            false
+        })
     }
 
     fn groups(&self) -> &[(usize, usize)] {
@@ -2154,16 +2159,45 @@ impl<'a> Scope<'a> {
 
 /// Whether the text ends in the condition of an arm: `A(x) if x > `. The pattern of `if let ` is none.
 fn guarded(ahead: &str) -> bool {
-    let from = ahead.rfind([';', '{', '}']).map_or(0, |at| at + 1);
-    let own = &ahead[from..];
-    let own = &own[own.rfind("=>").map_or(0, |at| at + 2)..];
-    let mut words = own.rmatch_indices("if").filter(|(at, _)| {
-        !own[..*at].ends_with(|c| part(c) || c == '#') && !own[at + 2..].starts_with(part)
-    });
-    words.next().is_some_and(|(at, _)| {
-        let last = own[at..].rsplit("let ").next().unwrap_or_default();
-        !own[at..].contains("let ") || last.contains('=')
-    })
+    let mut depth = 0;
+    // The text after this place, without spaces, and whether an `=` stands in it.
+    let (mut next, mut value) = ("", false);
+    for (at, c) in ahead.char_indices().rev() {
+        let rest = &ahead[at..];
+        match c {
+            // `{ a } && b` goes on, and `{ a } B(b)` has the next arm.
+            '}' if depth == 0 => {
+                let goes = ["&&", "||", "& "].iter().any(|sign| next.starts_with(sign));
+                let word = matches!(word(next), "as" | "else");
+                if !goes && !word && next.starts_with(|c| part(c) || "([|&\"'-#".contains(c)) {
+                    return false;
+                }
+                depth += 1;
+            }
+            ')' | ']' | '}' => depth += 1,
+            '{' if depth == 0 => return false,
+            '(' | '[' | '{' => depth = i32::max(depth - 1, 0),
+            ';' if depth == 0 => return false,
+            '=' if depth == 0 && rest.starts_with("=>") => return false,
+            '=' if depth == 0 => value = true,
+            _ if depth > 0 || ahead[..at].ends_with(|c| part(c) || c == '#') => {}
+            'i' if word(rest) == "if" => {
+                // That of a condition is after a pattern, and `=> if a { b }` is a value.
+                let before = ahead[..at].trim_end();
+                let value = matches!(last_word(before).0, "if" | "else" | "return" | "break");
+                if !value && before.ends_with(|c| part(c) || ")]}\"'.".contains(c)) {
+                    return true;
+                }
+            }
+            // `if let A(x) = b`.
+            'l' if word(rest) == "let" && !value => return false,
+            _ => {}
+        }
+        if !c.is_whitespace() {
+            next = rest;
+        }
+    }
+    false
 }
 
 /// The start of an arm, from the text before a name in its pattern: ` A(b, ` after `c => 1,`.
@@ -2195,6 +2229,8 @@ fn arm_start(ahead: &str) -> usize {
                     return after;
                 }
             }
+            // Those of a block are inside it.
+            ';' | '>' | '\n' if !blocks.is_empty() => {}
             ';' => return start(comma, depth, at + 1),
             // The value of an arm keeps its `=>`.
             '>' if ahead[..at].ends_with('=') => return start(comma, depth, at - 1),
@@ -2862,6 +2898,27 @@ mod tests {
             ),
             ("let a = c;\nmatch d {\n  X =>\n    a\n  | Y => ", "c"),
             ("match d { X => { 1 }, | a => ", "d"),
+            ("let a = c;\nmatch d { X if e == Y { f } && a => ", "c"),
+            (
+                "let a = c;\nmatch d { X if match e { Y => 1, _ => 2 } == a => ",
+                "c",
+            ),
+            (
+                "let a = c;\nmatch d {\n  X => if e { 1 } else { 2 }\n  Y(a) => ",
+                "unknown",
+            ),
+            (
+                "let a = c;\nmatch d {\n  X => match e { Y => 1 }\n  | Y(a) => ",
+                "unknown",
+            ),
+            (
+                "let a = c;\nmatch d { X => if a { 1 } else { 2 }, Y(a) => ",
+                "unknown",
+            ),
+            (
+                "let a = c;\nmatch d { X if if e { f } else { g } && a => ",
+                "c",
+            ),
             ("let a = c;\nb.map(|d,\nb.map(|a: X| ", "<X>"),
             ("let a = c;\nb.map(|\nreturn |a: X| ", "<X>"),
             ("let a = c;\nlet d = |\nlet e = |a: X| ", "<X>"),
