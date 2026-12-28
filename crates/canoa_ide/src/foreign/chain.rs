@@ -2162,6 +2162,8 @@ fn guarded(ahead: &str) -> bool {
     let mut depth = 0;
     // The text after this place, without spaces, and whether an `=` stands in it.
     let (mut next, mut value) = ("", false);
+    // Whether an `if` stands after `..`: in `1.. if a` it is a condition, and in `=> a..if b { c }` a value.
+    let mut range = false;
     for (at, c) in ahead.char_indices().rev() {
         let rest = &ahead[at..];
         match c {
@@ -2170,22 +2172,27 @@ fn guarded(ahead: &str) -> bool {
                 let goes = ["&&", "||", "& "].iter().any(|sign| next.starts_with(sign));
                 let word = matches!(word(next), "as" | "else");
                 if !goes && !word && next.starts_with(|c| part(c) || "([|&\"'-#".contains(c)) {
-                    return false;
+                    return range;
                 }
                 depth += 1;
             }
             ')' | ']' | '}' => depth += 1,
-            '{' if depth == 0 => return false,
+            '{' | ';' if depth == 0 => return range,
+            ',' if depth == 0 && range => return true,
             '(' | '[' | '{' => depth = i32::max(depth - 1, 0),
-            ';' if depth == 0 => return false,
             '=' if depth == 0 && rest.starts_with("=>") => return false,
             '=' if depth == 0 => value = true,
             _ if depth > 0 || ahead[..at].ends_with(|c| part(c) || c == '#') => {}
             'i' if word(rest) == "if" => {
                 // That of a condition is after a pattern, and `=> if a { b }` is a value.
                 let before = ahead[..at].trim_end();
-                let value = matches!(last_word(before).0, "if" | "else" | "return" | "break");
-                if !value && before.ends_with(|c| part(c) || ")]}\"'.".contains(c)) {
+                let (last, rest) = last_word(before);
+                let value = matches!(last, "if" | "else" | "match" | "return" | "break")
+                    // `break 'a if b { c }`.
+                    || !last.is_empty() && rest.ends_with('\'');
+                if before.ends_with("..") {
+                    range = true;
+                } else if !value && before.ends_with(|c| part(c) || ")]}\"'.".contains(c)) {
                     return true;
                 }
             }
@@ -2197,7 +2204,7 @@ fn guarded(ahead: &str) -> bool {
             next = rest;
         }
     }
-    false
+    range
 }
 
 /// The start of an arm, from the text before a name in its pattern: ` A(b, ` after `c => 1,`.
@@ -2919,6 +2926,19 @@ mod tests {
                 "let a = c;\nmatch d { X if if e { f } else { g } && a => ",
                 "c",
             ),
+            (
+                "let a = c;\nmatch d { X => match if e { 1 } else { 2 } { _ => 1 }, Y(a) => ",
+                "unknown",
+            ),
+            (
+                "let a = c;\nmatch d { X => break 'e if e { 1 } else { 2 }, Y(a) => ",
+                "unknown",
+            ),
+            (
+                "let a = c;\nmatch d { X => e..if e { 1 } else { 2 }, Y(a) => ",
+                "unknown",
+            ),
+            ("let a = c;\nmatch d { X => 1, 1.. if a => ", "c"),
             ("let a = c;\nb.map(|d,\nb.map(|a: X| ", "<X>"),
             ("let a = c;\nb.map(|\nreturn |a: X| ", "<X>"),
             ("let a = c;\nlet d = |\nlet e = |a: X| ", "<X>"),
