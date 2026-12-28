@@ -2050,28 +2050,45 @@ impl<'a> Scope<'a> {
                 if depth == 0 && matches!(c, ';' | '{' | '}') {
                     from = at + 1;
                     before = (c == '}').then_some(at);
+                    // `[0; if a { }`.
+                    if c == ';' && in_array(&head[..at], left) {
+                        return false;
+                    }
                     break;
                 }
             }
             let mut own = head[from..].trim();
-            // `if a { } else { }`, `if let A { b } = c { }`.
-            if let Some(before) = before
-                && (matches!(word(own), "else" | "in") || own.starts_with(['=', '.', '?']))
-            {
-                end = before;
-                continue;
+            if own.contains("=>") {
+                return false;
             }
-            while let Some(end) = own.strip_prefix('#').and_then(group) {
-                own = own[end + 1..].trim_start();
+            if let Some(before) = before {
+                let first = word(own);
+                let rest = own[first.len()..].trim_start();
+                let goes = match first {
+                    // `if a { } else { }`, `else if b { }`.
+                    "else" => rest.is_empty() || rest.strip_prefix("if").is_some_and(condition),
+                    // `for A { b } in c { }`.
+                    "in" => condition(rest),
+                    // `if let A { b } = c { }`.
+                    _ => own.starts_with(['=', '.', '?']) && condition(own),
+                };
+                if goes {
+                    end = before;
+                    continue;
+                }
             }
+            own = unattributed(own);
             // `'a: loop { }`.
             if own.starts_with('\'') {
                 own = own.split_once(':').map_or(own, |(_, own)| own.trim_start());
             }
             let first = word(own);
-            return own.is_empty()
-                || matches!(first, "if" | "while" | "for" | "loop" | "match" | "unsafe")
-                || matches!(first, "fn" | "struct" | "enum" | "impl");
+            let rest = own[first.len()..].trim_start();
+            return match first {
+                "if" | "while" | "for" | "match" => condition(rest),
+                "" | "loop" | "unsafe" => rest.is_empty(),
+                _ => matches!(first, "fn" | "struct" | "enum" | "impl"),
+            };
         }
     }
 
@@ -2196,10 +2213,7 @@ impl<'a> Scope<'a> {
         let from = start + arm_start(&ahead[start..]);
         let whole_pattern = &text[from..end + until];
         // `#[a] | A => b`.
-        let mut own = whole_pattern.trim_start();
-        while let Some(end) = own.strip_prefix('#').and_then(group) {
-            own = own[end + 1..].trim_start();
-        }
+        let own = unattributed(whole_pattern.trim_start());
         // The value of the arm before: `Some(a) => a, None => `.
         if own.contains("=>") {
             return None;
@@ -2225,6 +2239,41 @@ impl<'a> Scope<'a> {
         });
         Some(value.unwrap_or(Local::Unknown))
     }
+}
+
+/// Whether this text, after an `if`, is the whole condition, and the next `{` starts its block: not in `if unsafe {`.
+fn condition(text: &str) -> bool {
+    let own = ["match", "if", "while", "unsafe", "loop", "const", "async"];
+    let mut words = text.split(|c| !part(c));
+    // `for a in { b }` has no word after `in`.
+    let ended = text.ends_with(|c| part(c) || ")]?\"'".contains(c)) && last_word(text).0 != "in";
+    ended && !words.any(|word| own.contains(&word))
+}
+
+/// Whether the text before a `;` ends inside the brackets of an array: `[0`.
+fn in_array(ahead: &str, most: usize) -> bool {
+    let mut depth = 0;
+    for c in ahead.chars().rev().take(most) {
+        match c {
+            ')' | ']' | '}' => depth += 1,
+            '(' | '[' if depth == 0 => return true,
+            ';' | '{' if depth == 0 => return false,
+            '(' | '[' | '{' => depth -= 1,
+            _ => {}
+        }
+    }
+    false
+}
+
+/// The text after its attributes: `#[a] b`.
+fn unattributed(mut text: &str) -> &str {
+    while let Some(own) = text.strip_prefix('#')
+        && own.starts_with('[')
+        && let Some(end) = group(own)
+    {
+        text = own[end..].trim_start();
+    }
+    text
 }
 
 /// Whether the text ends in an attribute: `#[inline]`.
@@ -3149,6 +3198,18 @@ mod tests {
             ("let a = c;\nlet b = if d { 1 } else { 2 }\n| a | ", "c"),
             ("let a = c;\nif d { }\nlet b = D { e }\n| a | ", "c"),
             ("let a = c;\nlet b = d[1]\n| a | ", "c"),
+            // The block of a condition.
+            ("let a = c;\nif unsafe { d }\n| a | ", "c"),
+            ("let a = c;\nif d { } else if { e }\n| a | ", "c"),
+            ("let a = c;\nwhile d && { e }\n| a | ", "c"),
+            ("let a = c;\nif match d { _ => e }\n| a | ", "c"),
+            ("let a = c;\nfor d in unsafe { e }\n| a | ", "c"),
+            ("let a = c;\nif let D { e } = { f }\n| a | ", "c"),
+            ("let a = c;\nmatch d { D { e } if e => { f }\n| a | ", "c"),
+            ("let a = c;\nvec![0; if d { 1 } else { 2 }\n| a | ", "c"),
+            ("let a = c;\nd([0; 2]);\nif e { }\n|a: X| ", "<X>"),
+            ("let a = c;\n#é { }\n| a | ", "c"),
+            ("match d { #é | a => ", "unknown"),
             (
                 "let a = c;\nmatch d { 1 => { }\n| A(a) | B(a) => ",
                 "unknown",
