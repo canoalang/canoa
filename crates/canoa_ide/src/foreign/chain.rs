@@ -1225,14 +1225,14 @@ impl<'a> Scope<'a> {
     fn find_shape(&self, start: usize, end: usize) -> Option<usize> {
         let inside = &self.text[start..end];
         let (name, ahead) = last_word(&self.text[..start]);
-        if self.target != Language::Rust || !name.starts_with(char::is_uppercase) {
+        if self.target != Language::Rust {
             return None;
         }
         // `|Point { x }| x`.
         if let Some((_, close)) = self.bars(start, end + 1) {
             return Some(close);
         }
-        if inside.len() > PATTERN || inside.contains(';') {
+        if !name.starts_with(char::is_uppercase) || inside.len() > PATTERN || inside.contains(';') {
             return None;
         }
         let rest = short(&self.text[end + 1..]);
@@ -1912,9 +1912,12 @@ impl<'a> Scope<'a> {
     fn bars(&self, at: usize, end: usize) -> Option<(usize, usize)> {
         let lists = self.lists.get_or_init(|| {
             let groups = groups(self.text);
-            let (mut found, mut from) = (Vec::new(), 0);
+            // `follows`: the bar before is the last one of a list, `|a| |b, c| d`.
+            let (mut found, mut from, mut follows) = (Vec::new(), 0, false);
             while let Some(open) = self.text[from..].find('|').map(|bar| from + bar) {
-                let close = self.last_bar(open, &groups);
+                let inner = follows && self.text[from..open].trim().is_empty();
+                let close = self.last_bar(open, inner, &groups);
+                follows = close.is_some();
                 found.extend(close.map(|close| (open, close)));
                 from = close.unwrap_or(open) + 1;
             }
@@ -1926,13 +1929,14 @@ impl<'a> Scope<'a> {
     }
 
     /// The last bar of the parameters of a closure, when this bar starts them.
-    fn last_bar(&self, open: usize, groups: &[(usize, usize)]) -> Option<usize> {
+    fn last_bar(&self, open: usize, inner: bool, groups: &[(usize, usize)]) -> Option<usize> {
         let text = self.text;
         let ahead = text[..open].trim_end();
-        let starts = ahead.is_empty()
-            || ahead.ends_with(['(', ',', '=', '{', ';'])
+        let starts = inner
+            || ahead.is_empty()
+            || ahead.ends_with(['(', ',', '=', '{', ';', '<', '&'])
             || ahead.ends_with("=>")
-            || ["move", "return"].contains(&last_word(ahead).0);
+            || ["move", "return", "async", "mut"].contains(&last_word(ahead).0);
         if !starts {
             return None;
         }
@@ -1942,6 +1946,8 @@ impl<'a> Scope<'a> {
         let mut at = open + 1;
         // The last character that is no space, and whether the list ended with its line.
         let (mut solid, mut over) = ('|', false);
+        // Whether the name has types: `Point::<u8> { x }`.
+        let mut typed = false;
         loop {
             let c = text[at..].chars().next()?;
             if c.is_whitespace() {
@@ -1958,13 +1964,22 @@ impl<'a> Scope<'a> {
                 '|' => break,
                 // `|Point { x }, Point { y }|`.
                 '{' => {
+                    let (name, path) = last_word(&text[..at]);
                     matches!(solid, '<' | ',')
-                        || last_word(&text[..at]).0.starts_with(char::is_uppercase)
+                        || typed && solid == '>'
+                        || name.starts_with(char::is_uppercase)
+                        || !name.is_empty() && path.ends_with("::")
                 }
                 // `|(Ok(a) | Err(a))|`, `|a: [u8; 2]|`.
                 '(' | '[' => true,
                 // `{ | A => b, | C => d }` has arms.
                 '=' if text[at..].starts_with("=>") => return None,
+                // `| A if b || c => d`.
+                'i' if !text[..at].ends_with(|c| part(c) || c == '#')
+                    && word(&text[at..]) == "if" =>
+                {
+                    return None;
+                }
                 ';' | '"' | ')' | ']' | '}' => return None,
                 _ => false,
             };
@@ -1976,24 +1991,42 @@ impl<'a> Scope<'a> {
             }
             // The bracket at the end of a group has one byte too.
             at += if group { 1 } else { c.len_utf8() };
-            solid = c;
+            typed |= c == '<' && solid == ':';
+            // `#[a]` goes on with the next line, as after a comma.
+            solid = if c == '[' && solid == '#' { ',' } else { c };
         }
         // The first bar of the next closure, after one that has no end yet.
         let own = text[open + 1..at].trim_end();
-        let next = own.ends_with('=')
+        // `|a, |b| c`: a last bar has a space after it.
+        let after = &text[at + 1..];
+        let rest = after.trim_start_matches(|c| !"|\n{\"".contains(c));
+        let list = &after[..after.len() - rest.len()];
+        let opens = !list.starts_with(char::is_whitespace)
+            && rest.starts_with('|')
+            && list.matches('(').count() == list.matches(')').count();
+        let next = own.ends_with(['=', '<'])
             || ["move", "return"].contains(&last_word(own).0)
-            || own.trim_start() == ",";
+            || own.trim_start() == ","
+            || own.ends_with(',') && opens;
         (!next).then_some(at)
     }
 
-    /// Whether the call that takes the closure has ended.
+    /// Whether the closure has ended: with the call that takes it, or at a comma.
     fn closure_ended(&self, close: usize) -> bool {
         *self.ends.borrow_mut().entry(close).or_insert_with(|| {
-            let mut depth = 0;
-            self.text[close..].chars().any(|c| {
+            // `types`: those of `-> A<b, c>` and of `a::<b, c>()`.
+            let (mut depth, mut types, mut last) = (0, 0, ' ');
+            self.text[close..].char_indices().any(|(at, c)| {
                 depth += i32::from(matches!(c, '(' | '[' | '{'));
                 depth -= i32::from(matches!(c, ')' | ']' | '}'));
-                depth < 0 || depth == 0 && c == ';'
+                types += i32::from(depth == 0 && c == '<' && (part(last) || last == ':'));
+                let end = c == '>' && !matches!(last, '-' | '=');
+                types -= i32::from(depth == 0 && types > 0 && end);
+                last = c;
+                let place = close + at;
+                // `|a| |b, c| d`.
+                let comma = c == ',' && types == 0 && self.bars(place, place).is_none();
+                depth < 0 || depth == 0 && (c == ';' || comma)
             })
         })
     }
@@ -2049,7 +2082,22 @@ impl<'a> Scope<'a> {
         let from = place.map_or(start, |(at, c)| start + at + c.len_utf8());
         let line = short(&text[end..]).split(['\n', ';', '"']).next()?;
         let arrow = line.find("=>");
-        let Some(arrow) = arrow.filter(|arrow| in_pattern(&line[..*arrow])) else {
+        // The comma of `(a, b) =>` is inside the pattern, and that of `f(a), b =>` ends an arm.
+        let whole = |rest: &str| {
+            let (mut depth, mut comma) = (0, None);
+            // The commas of a condition are in its types: `if a::<b, c>() =>`.
+            for c in rest.split(" if ").next().unwrap_or(rest).chars() {
+                depth += i32::from(matches!(c, '(' | '[' | '{'));
+                depth -= i32::from(matches!(c, ')' | ']' | '}'));
+                comma = comma.filter(|comma| depth >= *comma);
+                if c == ',' && comma.is_none() {
+                    comma = Some(depth);
+                }
+            }
+            comma.is_none()
+        };
+        let arrow = arrow.filter(|arrow| in_pattern(&line[..*arrow]) && whole(&line[..*arrow]));
+        let Some(arrow) = arrow else {
             // `let Point { x, y } = p;`.
             let shape = line.split_once('}').is_some_and(|(names, rest)| {
                 let rest = rest.trim_start_matches([')', ' ']);
@@ -2654,6 +2702,30 @@ mod tests {
             ("let a = c;\nmatch d {\n  | X => |a: Y| ", "<Y>"),
             ("let a = c;\nb.map(|d: Z<1, { 2 }>, a: X| ", "<X>"),
             ("let a = c;\nb.map(|d: impl X\n  + Y, a: X| ", "<X>"),
+            ("let a = c;\nb.map(|d,\n|a: X| ", "<X>"),
+            ("let a = c;\nb.map(|d,\ne, |a: X| ", "<X>"),
+            ("let a = c;\nb.map(|d,\n  a: X,\n| ", "<X>"),
+            ("let a = c;\nb.map(|#[d]\n  e: Y, a: X| ", "<X>"),
+            ("let a = c;\nb.map(|Y::<u8> { d }, a: X| ", "<X>"),
+            ("let a = c;\nb.map(|Y::<u8> { a }| ", "unknown"),
+            ("let a = c;\nb.map(|d::y { e }, a: X| ", "<X>"),
+            (
+                "let a = c;\nmatch d {\n  | X(a) if d || e => 1,\n  | Y => ",
+                "c",
+            ),
+            ("let a = c;\nb.map(|d: X<\n|a: X| ", "<X>"),
+            ("let a = c;\nb.map(|Y::<u8, X<u8>> { d }, a: X| ", "<X>"),
+            ("let a = c;\nb.map(|a: X| a, ", "c"),
+            ("let a = c;\nb.map(|a: X| |d, e| ", "<X>"),
+            ("let a = c;\nb.map(|a: X| -> Y<u8, u8> { ", "<X>"),
+            ("let a = c;\nb.map(|a: X| d.e::<Y<_, _>>().f(", "<X>"),
+            ("let a = c;\nb.map(|d| |e, a: X| ", "<X>"),
+            ("let a = c;\nmatch d { X => |a: Y, e| a, Z => ", "c"),
+            ("let a = c;\nmatch d { X => f(e, a), Z => ", "c"),
+            ("let a = c;\nb.map(|a: X| &|d, e| ", "<X>"),
+            ("let a = c;\nb.map(|a: X| -> Y<{ 2 > 1 }, u8> { ", "<X>"),
+            ("let a = c;\nb.map(|d, a: X,|a.e(|f| ", "<X>"),
+            ("let a = c;\nmatch d { X(a) if e::<u8, u8>() => ", "unknown"),
             ("let a = c;\nb.map(|d,\nb.map(|a: X| ", "<X>"),
             ("let a = c;\nb.map(|\nreturn |a: X| ", "<X>"),
             ("let a = c;\nlet d = |\nlet e = |a: X| ", "<X>"),
