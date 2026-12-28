@@ -867,7 +867,9 @@ impl Values<'_> {
     fn typed(&self, scope: &Scope, ty: &str, steps: Vec<String>) -> Option<Native> {
         let part = |c: char| c.is_alphanumeric() || c == '_';
         let mut words = ty.split(|c| !part(c)).filter(|word| !word.is_empty());
-        if words.any(|word| scope.declares_type(word)) {
+        // A long tuple can have the same word many times.
+        let mut seen = std::collections::HashSet::new();
+        if words.any(|word| seen.insert(word) && scope.declares_type(word)) {
             return None;
         }
         let steps = self.steps(ty.trim_end().ends_with(['?', '!']), steps);

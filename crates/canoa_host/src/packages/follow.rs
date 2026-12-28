@@ -230,6 +230,13 @@ fn parameters<'a>(head: &'a str, name: &str) -> Vec<&'a str> {
     close.map_or(Vec::new(), |(at, _)| typed::parts(&rest[1..at]))
 }
 
+/// The type after the label of Swift: `_ partialResult: Result`, and not that of `[Key: Value]`.
+fn unlabelled(target: Target, text: &str) -> &str {
+    let labelled = text.split_once(": ").filter(|_| target == Target::Swift);
+    let label = labelled.filter(|(label, _)| !label.contains(['[', '(', '<']));
+    label.map_or(text, |(_, ty)| ty)
+}
+
 /// The type parameters of a function, from its head.
 fn own_parameters(target: Target, head: &str, name: &str) -> Vec<String> {
     let rest = match target {
@@ -305,7 +312,11 @@ impl Packages {
         text: &str,
     ) -> Option<Typed> {
         let modules = own.modules.clone();
-        let read = |text: &str| Typed::read(target, text, &modules);
+        let read = |text: &str| {
+            // `*const T` has no names of `T`.
+            let pointer = target == Target::Rust && text.trim_start().starts_with('*');
+            Typed::read(target, text, &modules).filter(|_| !pointer)
+        };
         let content = matches!(text, "!" | "?");
         if text == "some" || content && target != Target::Rust {
             return Some(Typed {
@@ -336,8 +347,7 @@ impl Packages {
                 Some(at) => own.arguments.get(at),
                 None => own.arguments.iter().find(label),
             }?;
-            let labelled = one.split_once(": ").filter(|_| target == Target::Swift);
-            return read(labelled.map_or(one, |(_, ty)| ty));
+            return read(unlabelled(target, one));
         }
         // The value as its language writes it, with the module that has the type.
         let written = Written {
@@ -587,12 +597,9 @@ impl Packages {
             }
             None => vec![result],
         };
-        let texts = texts.into_iter().map(|text| {
-            // `_ partialResult: Result` of Swift.
-            let labelled = text.split_once(": ").filter(|_| target == Target::Swift);
-            let label = labelled.filter(|(label, _)| !label.contains(['[', '(', '<']));
-            label.map_or(text.clone(), |(_, ty)| ty.into())
-        });
+        let texts = texts
+            .iter()
+            .map(|text| unlabelled(target, text).to_string());
         let texts: Vec<String> = texts.collect();
         let text = texts.first()?;
         if texts.iter().any(|one| one != text) {
@@ -870,6 +877,41 @@ mod tests {
         ] {
             let found = of(target, first, operator, second).unwrap_or_default();
             assert_eq!(found, wanted, "{first} {operator} {second}");
+        }
+    }
+
+    #[test]
+    fn a_part_of_a_tuple_keeps_its_whole_type() {
+        let part = |target, ty: &str| {
+            let written = Written {
+                name: "(",
+                arguments: &["Int".into(), ty.into()],
+                steps: &[".1".into()],
+                ..Default::default()
+            };
+            let found =
+                Packages::default().follow(Path::new(""), target, &[], written, Access::Value);
+            found.map_or_else(String::new, |(ty, _)| {
+                format!("{}<{}>", ty.name, ty.arguments.join(", "))
+            })
+        };
+        for (target, ty, wanted) in [
+            (
+                Target::Swift,
+                "[String: [Int]]",
+                "Dictionary<String, [Int]>",
+            ),
+            (Target::Swift, "[String: Int]", "Dictionary<String, Int>"),
+            (
+                Target::Swift,
+                "all: [String: [Int]]",
+                "Dictionary<String, [Int]>",
+            ),
+            (Target::Swift, "all: Int", "Int<>"),
+            (Target::Rust, "*const u8", ""),
+            (Target::Rust, "&u8", "u8<>"),
+        ] {
+            assert_eq!(part(target, ty), wanted, "{ty}");
         }
     }
 }
