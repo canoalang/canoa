@@ -116,10 +116,10 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | [toolchain/architecture.md](toolchain/architecture.md#21-index-of-the-chapter-decisions) | `CD-architecture-n` | 69 |
 | [toolchain/ir.md](toolchain/ir.md#15-index-of-the-chapter-decisions) | `CD-ir-n` | 56 |
 | [toolchain/cli-and-projects.md](toolchain/cli-and-projects.md#17-chapter-decisions) | `CD-cli-n` | 54 |
-| [toolchain/editors-and-lsp.md](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems) | `CD-editors-n` | 88 |
+| [toolchain/editors-and-lsp.md](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems) | `CD-editors-n` | 89 |
 | [toolchain/npm-and-vite.md](toolchain/npm-and-vite.md#14-chapter-decisions) | `CD-npm-n` | 48 |
 | [toolchain/testing.md](toolchain/testing.md#16-chapter-decisions) | `CD-testing-n` | 58 |
-| Total | | 1034 |
+| Total | | 1035 |
 
 ### language/tour.md
 
@@ -1089,7 +1089,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 ### toolchain/editors-and-lsp.md
 
-88 chapter decisions, `CD-editors-n`. Full rules: [toolchain/editors-and-lsp.md, "12. Chapter decisions and problems"](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems).
+89 chapter decisions, `CD-editors-n`. Full rules: [toolchain/editors-and-lsp.md, "12. Chapter decisions and problems"](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -1181,6 +1181,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-editors-86 | 3.18 | A value of a raw text of Rust, Swift or Kotlin that operators or branches make has members too: `a + b` of numbers and of texts, a comparison, a cast with `as`, `if`, `match`, `when`, `switch` and `a ? b : c`, when both sides or all the branches have one type; types with operators of their own have none. A part of a pattern takes its part of `(a, b)`. A function of Rust with a function type in its type parameters, as `bool::then`, is a member, and a call of Kotlin takes each function of a module with its name, as `mutableListOf(1)`. |
 | CD-editors-87 | 3.18 | A name in the braces of a pattern of Rust, as `Point { x, y }`, hides the older ones in every place that takes a pattern: a `let`, also with its type, an `if let`, an arm, a loop and the parameters of a closure. It has no names, since the text does not tell the types of the fields. A character of Rust or Kotlin that is a mark, as `'{'` or `'"'`, is a character and opens nothing. |
 | CD-editors-88 | 3.18 | A name in the braces of a pattern of Rust hides the older ones in the parameters of a function too, and the parameters of a closure can stand on lines of their own. |
+| CD-editors-89 | 3.18 | The parameters of a closure of Rust hide the older names at any length. A name in a list of more than 2,000 characters has no suggestions. |
 
 ### toolchain/npm-and-vite.md
 

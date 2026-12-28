@@ -1,7 +1,10 @@
 //! The values of a raw text of Rust, Swift or Kotlin: `a.b().c`, and the declarations of its locals. The packages of
 //! the language then give the type of each step (editors and LSP, section 3.18).
 use super::Language;
-use std::{cell::RefCell, collections::HashMap};
+use std::{
+    cell::{OnceCell, RefCell},
+    collections::HashMap,
+};
 
 /// Where a value starts.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -1109,6 +1112,35 @@ fn branches(target: Language, text: &str, at: usize) -> Option<(Vec<(Chain, &str
     Some((values, empty))
 }
 
+/// The brackets and the braces that have an end, in the order of their starts.
+fn groups(text: &str) -> Vec<(usize, usize)> {
+    let mut found = Vec::new();
+    // The open ones, with their places in `found`.
+    let mut open: Vec<(u8, usize)> = Vec::new();
+    for (at, c) in text.bytes().enumerate() {
+        let start = match c {
+            b'(' | b'[' | b'{' => {
+                open.push((c, found.len()));
+                found.push((at, 0));
+                continue;
+            }
+            b')' => b'(',
+            b']' => b'[',
+            b'}' => b'{',
+            _ => continue,
+        };
+        // A bracket with no end stops at the end of the group around it, and one with no start ends no block.
+        while let Some((last, place)) = open.pop_if(|(last, _)| c == b'}' || *last != b'{') {
+            if last == start {
+                found[place].1 = at;
+                break;
+            }
+        }
+    }
+    found.retain(|(_, end)| *end > 0);
+    found
+}
+
 /// The blocks around the end of the text, and the text in blocks that are closed.
 fn blocks(text: &str) -> (Vec<usize>, Vec<(usize, usize)>) {
     let mut open = Vec::new();
@@ -1138,6 +1170,8 @@ pub(super) struct Scope<'a> {
     shaped: RefCell<HashMap<usize, Option<usize>>>,
     /// Those of `closure_ended`, by the last bar.
     ends: RefCell<HashMap<usize, bool>>,
+    /// The bars around the parameters of each closure of Rust.
+    lists: OnceCell<Vec<(usize, usize)>>,
 }
 
 impl<'a> Scope<'a> {
@@ -1151,6 +1185,7 @@ impl<'a> Scope<'a> {
             closed,
             shaped: RefCell::default(),
             ends: RefCell::default(),
+            lists: OnceCell::new(),
         }
     }
 
@@ -1190,20 +1225,19 @@ impl<'a> Scope<'a> {
     fn find_shape(&self, start: usize, end: usize) -> Option<usize> {
         let inside = &self.text[start..end];
         let (name, ahead) = last_word(&self.text[..start]);
-        if self.target != Language::Rust
-            || !name.starts_with(char::is_uppercase)
-            || inside.len() > PATTERN
-            || inside.contains(';')
-        {
+        if self.target != Language::Rust || !name.starts_with(char::is_uppercase) {
+            return None;
+        }
+        // `|Point { x }| x`.
+        if let Some((_, close)) = self.bars(start, end + 1) {
+            return Some(close);
+        }
+        if inside.len() > PATTERN || inside.contains(';') {
             return None;
         }
         let rest = short(&self.text[end + 1..]);
         let next = rest.trim_start();
         let ahead = ahead.trim_end_matches(|c| part(c) || c == ':').trim_end();
-        // `|Point { x }| x`.
-        if let Some((_, close)) = self.bars(ahead.len(), end + 1) {
-            return Some(close);
-        }
         // `send(Point { x })` and `list[Point { x }]` have a value; `let (Point { x }, y) = ` has a space there.
         let call = ahead.strip_suffix(['(', '[']);
         let call = call.map_or("", |ahead| &ahead[ahead.trim_end_matches(part).len()..]);
@@ -1876,40 +1910,80 @@ impl<'a> Scope<'a> {
 
     /// The bars of the closure whose parameters have the text from `at` to `end`.
     fn bars(&self, at: usize, end: usize) -> Option<(usize, usize)> {
+        let lists = self.lists.get_or_init(|| {
+            let groups = groups(self.text);
+            let (mut found, mut from) = (Vec::new(), 0);
+            while let Some(open) = self.text[from..].find('|').map(|bar| from + bar) {
+                let close = self.last_bar(open, &groups);
+                found.extend(close.map(|close| (open, close)));
+                from = close.unwrap_or(open) + 1;
+            }
+            found
+        });
+        let after = lists.partition_point(|(open, _)| *open < at);
+        let bars = lists[after.checked_sub(1)?];
+        (end <= bars.1).then_some(bars)
+    }
+
+    /// The last bar of the parameters of a closure, when this bar starts them.
+    fn last_bar(&self, open: usize, groups: &[(usize, usize)]) -> Option<usize> {
         let text = self.text;
-        let from = text[..at].floor_char_boundary(at.saturating_sub(PATTERN));
-        let open = from + text[from..at].rfind('|')?;
         let ahead = text[..open].trim_end();
         let starts = ahead.is_empty()
             || ahead.ends_with(['(', ',', '=', '{', ';'])
             || ahead.ends_with("=>")
             || ["move", "return"].contains(&last_word(ahead).0);
+        if !starts {
+            return None;
+        }
         // `|` at the end of a line starts a list with a line for each name.
         let own = text[open + 1..].trim_start_matches([' ', '\t', '\r']);
         let lines = own.starts_with('\n');
-        let mut close = end;
-        for _ in 0..PATTERN {
-            let c = text[close..].chars().next()?;
-            match c {
+        let mut at = open + 1;
+        // The last character that is no space, and whether the list ended with its line.
+        let (mut solid, mut over) = ('|', false);
+        loop {
+            let c = text[at..].chars().next()?;
+            if c.is_whitespace() {
+                // `|a,`, `|a: Vec<` and `|a: b::` go on.
+                over |= c == '\n' && !lines && !",<:&+".contains(solid);
+                at += c.len_utf8();
+                continue;
+            }
+            if over && !",>+-".contains(c) {
+                return None;
+            }
+            over = false;
+            let group = match c {
                 '|' => break,
                 // `|Point { x }, Point { y }|`.
-                '{' if last_word(&text[..close]).0.starts_with(char::is_uppercase) => {
-                    let place = self
-                        .closed
-                        .binary_search_by_key(&close, |(start, _)| *start);
-                    close = self.closed[place.ok()?].1;
+                '{' => {
+                    matches!(solid, '<' | ',')
+                        || last_word(&text[..at]).0.starts_with(char::is_uppercase)
                 }
-                '\n' if lines => {}
-                '\n' | ';' | '{' | '"' => return None,
-                _ => {}
+                // `|(Ok(a) | Err(a))|`, `|a: [u8; 2]|`.
+                '(' | '[' => true,
+                // `{ | A => b, | C => d }` has arms.
+                '=' if text[at..].starts_with("=>") => return None,
+                ';' | '"' | ')' | ']' | '}' => return None,
+                _ => false,
+            };
+            if group {
+                let place = groups.binary_search_by_key(&at, |(start, _)| *start);
+                at = groups[place.ok()?].1;
+            } else if c == '{' {
+                return None;
             }
-            close += text[close..].chars().next()?.len_utf8();
+            // The bracket at the end of a group has one byte too.
+            at += if group { 1 } else { c.len_utf8() };
+            solid = c;
         }
-        if close - end > PATTERN || !text[close..].starts_with('|') {
-            return None;
-        }
-        // `{ | A => b, | C => d }` has arms.
-        (starts && !text[open..close].contains("=>")).then_some((open, close))
+        // The first bar of the next closure, after one that has no end yet.
+        let own = text[open + 1..at].trim_end();
+        let next = own.ends_with('=')
+            || ["move", "return"].contains(&last_word(own).0)
+            || own.trim_start() == ",";
+        (!next).then_some(at)
     }
 
     /// Whether the call that takes the closure has ended.
@@ -1935,6 +2009,10 @@ impl<'a> Scope<'a> {
         let text = self.text;
         let (open, close) = self.bars(at, end)?;
         let own = &text[open + 1..close];
+        // The type of a name in a long list takes too long.
+        if own.len() > 2 * PATTERN {
+            return Some((!self.closure_ended(close)).then_some(Local::Unknown));
+        }
         // The brackets of the pattern are inside the bars.
         let inside = around
             .iter()
@@ -2565,6 +2643,23 @@ mod tests {
             ("let a = c;\nlet d = f(X { a }, X { b });\n", "c"),
             ("let a = c;\nb.map(|\n  d,\n  X { a },\n| ", "unknown"),
             ("let a = c;\nb.map(|X { a }, X { d }| ", "unknown"),
+            ("let a = c;\nb.map(|\n  d,\n|\n  a\n  | ", "c"),
+            ("let a = c;\nb.map(|(Ok(a) | Err(a))| ", "unknown"),
+            ("let a = c;\nb.map(|\nb.map(|a: X| ", "<X>"),
+            ("let a = c;\nb.map(|(d, e\nlet d = 1;\nb.map(|a: X| ", "<X>"),
+            ("let a = c;\nb.map(|d: u8,\n  a: X| ", "<X>"),
+            ("let a = c;\nb.map(|d: Vec<\n  u8,\n>, a: X| ", "<X>"),
+            ("let a = c;\nb.map(|d: Y<{ 1 }>, a: X| ", "<X>"),
+            ("let a = c;\nmatch d {\n  | X(a) => 1,\n  | Y => ", "c"),
+            ("let a = c;\nmatch d {\n  | X => |a: Y| ", "<Y>"),
+            ("let a = c;\nb.map(|d: Z<1, { 2 }>, a: X| ", "<X>"),
+            ("let a = c;\nb.map(|d: impl X\n  + Y, a: X| ", "<X>"),
+            ("let a = c;\nb.map(|d,\nb.map(|a: X| ", "<X>"),
+            ("let a = c;\nb.map(|\nreturn |a: X| ", "<X>"),
+            ("let a = c;\nlet d = |\nlet e = |a: X| ", "<X>"),
+            ("let a = c;\nb!(|, |a: X| ", "<X>"),
+            ("let a = c;\nb.map(|a: [u8; 2]| ", "<[u8; 2]>"),
+            ("let a = c;\nb.map(|(\n  a,\n  d,\n)| ", "b map{0,1,0} .0"),
             ("let a = c;\nif let X { a } = *const { b } { ", "unknown"),
             ("let a = c;\nlet &X { a }: &X = b;\n", "unknown"),
             ("let a = c;\nlet d = Y { e: X { a } };\n", "c"),
@@ -2710,6 +2805,12 @@ mod tests {
         ] {
             let scope = Scope::new(Language::Swift, text);
             assert_eq!(scope.is_range("a"), wanted, "{text}");
+        }
+        let names = "b, ".repeat(PATTERN);
+        for list in ["a, #", "#a", "X { a, # }", "X { # a }", "a: u8, X { # }"] {
+            let text = format!("let a = c;\nb.map(|{}| ", list.replace('#', &names));
+            assert_eq!(local(Language::Rust, &text, "a"), "unknown", "{list}");
+            assert_eq!(local(Language::Rust, &(text + "d);\n"), "a"), "c", "{list}");
         }
         let own = Scope::new(Language::Rust, "use a::File;\nstruct Bag { }\n");
         assert!(own.declares_type("Bag") && own.declares_type("File"));
