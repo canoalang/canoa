@@ -255,9 +255,14 @@ async function project(folder, extension) {
   // The quick fix of a missing name writes its import.
   const document = await vscode.workspace.openTextDocument(uses);
   const name = document.positionAt(document.getText().indexOf('Shape'));
-  const fixes = await vscode.commands.executeCommand('vscode.executeCodeActionProvider', uses, new vscode.Range(name, name), 'quickfix');
-  const fix = fixes.find(action => action.title === 'Import `Shape` from "./shapes"');
-  assert.ok(fix?.isPreferred, JSON.stringify(fixes));
+  // VS Code cancels the question, whole or for the slower providers, when an extension registers a provider of actions at
+  // that time. The editor asks again, as here.
+  const fix = await until('import of `Shape`', async () => {
+    const fixes = await vscode.commands.executeCommand('vscode.executeCodeActionProvider', uses, new vscode.Range(name, name), 'quickfix')
+      .then(undefined, error => { if (error.name !== 'Canceled') throw error; return []; });
+    return fixes.find(action => action.title === 'Import `Shape` from "./shapes"');
+  });
+  assert.ok(fix.isPreferred, JSON.stringify(fix));
   assert.ok(await vscode.workspace.applyEdit(fix.edit));
   assert.ok(document.getText().startsWith('import { Shape } from "./shapes"\n'), document.getText());
   await document.save();
