@@ -1172,6 +1172,8 @@ pub(super) struct Scope<'a> {
     ends: RefCell<HashMap<usize, bool>>,
     /// The bars around the parameters of each closure of Rust.
     lists: OnceCell<Vec<(usize, usize)>>,
+    /// The brackets and the braces that have an end.
+    groups: OnceCell<Vec<(usize, usize)>>,
 }
 
 impl<'a> Scope<'a> {
@@ -1186,6 +1188,7 @@ impl<'a> Scope<'a> {
             shaped: RefCell::default(),
             ends: RefCell::default(),
             lists: OnceCell::new(),
+            groups: OnceCell::new(),
         }
     }
 
@@ -1689,11 +1692,11 @@ impl<'a> Scope<'a> {
                 let head = !ends.starts_with("=>") && !ends.starts_with('|');
                 let line = short(ends);
                 let open = line.len() == ends.len() && !line.contains([';', '\n', '{']);
-                if head && open && !line.contains("&&") {
+                if head && open && !line.contains("&&") && !line.contains("=>") {
                     return None;
                 }
                 let over = match ends.strip_prefix("=>") {
-                    Some(body) => arm_ended(body),
+                    Some(body) => self.arm_ended(text.len() - body.len()),
                     None if ends.starts_with('|') => self.closure_ended(place),
                     None if ends.starts_with("in") => self.over(place),
                     None if ends.starts_with(':') => {
@@ -1752,6 +1755,8 @@ impl<'a> Scope<'a> {
                     }
                     inner -= i32::from(depth == 0 && inner > 0);
                 }
+                // `A if let Some(x) = y => `.
+                '=' if depth == 0 && rest.starts_with("=>") => return self.arm_ended(at + 1),
                 '=' if depth == 0 => value = true,
                 _ if depth == 0 && part(c) && !part(last) => {
                     let name = word(rest);
@@ -1911,12 +1916,11 @@ impl<'a> Scope<'a> {
     /// The bars of the closure whose parameters have the text from `at` to `end`.
     fn bars(&self, at: usize, end: usize) -> Option<(usize, usize)> {
         let lists = self.lists.get_or_init(|| {
-            let groups = groups(self.text);
             // `follows`: the bar before is the last one of a list, `|a| |b, c| d`.
             let (mut found, mut from, mut follows) = (Vec::new(), 0, false);
             while let Some(open) = self.text[from..].find('|').map(|bar| from + bar) {
                 let inner = follows && self.text[from..open].trim().is_empty();
-                let close = self.last_bar(open, inner, &groups);
+                let close = self.last_bar(open, inner, self.groups());
                 follows = close.is_some();
                 found.extend(close.map(|close| (open, close)));
                 from = close.unwrap_or(open) + 1;
@@ -2067,57 +2071,69 @@ impl<'a> Scope<'a> {
         )))
     }
 
+    /// Whether the arm with its value at this place has ended: it ends at its comma.
+    fn arm_ended(&self, mut at: usize) -> bool {
+        let text = self.text;
+        while let Some(c) = text[at..].chars().next() {
+            match c {
+                '(' | '[' | '{' => {
+                    let groups = self.groups();
+                    let Ok(place) = groups.binary_search_by_key(&at, |(start, _)| *start) else {
+                        return false;
+                    };
+                    at = groups[place].1;
+                    if c == '{' && text[at + 1..].starts_with('\n') {
+                        return true;
+                    }
+                }
+                ')' | ']' | '}' | ',' => return true,
+                // The head of the next arm.
+                '=' if text[at..].starts_with("=>") => return true,
+                _ => {}
+            }
+            at += c.len_utf8();
+        }
+        false
+    }
+
+    fn groups(&self) -> &[(usize, usize)] {
+        self.groups.get_or_init(|| groups(self.text))
+    }
+
     /// A name in the pattern of an arm: `Some(x) => `, or in one with braces.
     fn arm(&self, at: usize, end: usize, name: &str) -> Option<Local<'a>> {
         let text = self.text;
         let ahead = &text[..at];
         let start = ahead.floor_char_boundary(at.saturating_sub(PATTERN));
-        // Back to the start of the arm.
-        let mut depth = 0;
-        let place = ahead[start..].char_indices().rev().find(|(_, c)| {
-            depth += i32::from(matches!(c, ')' | ']' | '}'));
-            depth -= i32::from(matches!(c, '(' | '['));
-            depth <= 0 && matches!(c, '{' | '}' | ';' | '\n') || depth == 0 && *c == ','
-        });
-        let from = place.map_or(start, |(at, c)| start + at + c.len_utf8());
-        let line = short(&text[end..]).split(['\n', ';', '"']).next()?;
-        let arrow = line.find("=>");
-        // The comma of `(a, b) =>` is inside the pattern, and that of `f(a), b =>` ends an arm.
-        let whole = |rest: &str| {
-            let (mut depth, mut comma) = (0, None);
-            // The commas of a condition are in its types: `if a::<b, c>() =>`.
-            for c in rest.split(" if ").next().unwrap_or(rest).chars() {
-                depth += i32::from(matches!(c, '(' | '[' | '{'));
-                depth -= i32::from(matches!(c, ')' | ']' | '}'));
-                comma = comma.filter(|comma| depth >= *comma);
-                if c == ',' && comma.is_none() {
-                    comma = Some(depth);
-                }
-            }
-            comma.is_none()
-        };
-        let arrow = arrow.filter(|arrow| in_pattern(&line[..*arrow]) && whole(&line[..*arrow]));
-        let Some(arrow) = arrow else {
+        let Some((until, arrow)) = arm_head(short(&text[end..])) else {
+            let line = short(&text[end..]).split(['\n', ';', '"']).next()?;
             // `let Point { x, y } = p;`.
             let shape = line.split_once('}').is_some_and(|(names, rest)| {
                 let rest = rest.trim_start_matches([')', ' ']);
-                in_pattern(names) && rest.starts_with('=') && !rest.starts_with("==")
+                let value = rest.starts_with('=') && !rest[1..].starts_with(['=', '>']);
+                in_pattern(names) && value
             });
             return shape.then_some(Local::Unknown);
         };
-        if arm_ended(&text[end + arrow + 2..]) {
+        if self.arm_ended(end + arrow + 2) {
             return None;
         }
-        let whole_pattern = &text[from..end + arrow];
+        // `A if x =>` has a use of the name.
+        if guarded(&ahead[start..]) {
+            return None;
+        }
+        let from = start + arm_start(&ahead[start..]);
+        let whole_pattern = &text[from..end + until];
         // The value of the arm before: `Some(a) => a, None => `.
         if whole_pattern.contains("=>") {
             return None;
         }
-        let whole_pattern = whole_pattern.split(" if ").next().unwrap_or(whole_pattern);
-        let skip = whole_pattern.len() - whole_pattern.trim_start().len();
+        // `| A => b`.
+        let own = whole_pattern.trim_start_matches(|c: char| c == '|' || c.is_whitespace());
+        let skip = whole_pattern.len() - own.len();
         let steps = pattern(
             self.target,
-            whole_pattern.trim(),
+            own.trim_end(),
             (at - from).checked_sub(skip)?,
             name,
         );
@@ -2136,16 +2152,115 @@ impl<'a> Scope<'a> {
     }
 }
 
-/// Whether an arm has ended, from the text after its `=>`: it ends at its comma.
-fn arm_ended(body: &str) -> bool {
+/// Whether the text ends in the condition of an arm: `A(x) if x > `. The pattern of `if let ` is none.
+fn guarded(ahead: &str) -> bool {
+    let from = ahead.rfind([';', '{', '}']).map_or(0, |at| at + 1);
+    let own = &ahead[from..];
+    let own = &own[own.rfind("=>").map_or(0, |at| at + 2)..];
+    let mut words = own.rmatch_indices("if").filter(|(at, _)| {
+        !own[..*at].ends_with(|c| part(c) || c == '#') && !own[at + 2..].starts_with(part)
+    });
+    words.next().is_some_and(|(at, _)| {
+        let last = own[at..].rsplit("let ").next().unwrap_or_default();
+        !own[at..].contains("let ") || last.contains('=')
+    })
+}
+
+/// The start of an arm, from the text before a name in its pattern: ` A(b, ` after `c => 1,`.
+fn arm_start(ahead: &str) -> usize {
     let mut depth = 0;
-    body.char_indices().any(|(place, c)| {
+    // The last comma outside the most brackets: the one before the pattern has none of them around it.
+    let mut comma: Option<(i32, usize)> = None;
+    let start = |comma: Option<(i32, usize)>, depth, from| {
+        // The brackets before the first comma are those of the pattern.
+        let own = comma.filter(|(least, _)| *least <= depth);
+        own.map_or(from, |(_, at)| at)
+    };
+    // The starts after each block that goes on ahead.
+    let mut blocks = Vec::new();
+    let mut next = 'a';
+    for (at, c) in ahead.char_indices().rev() {
+        match c {
+            '}' if !",)]|".contains(next) => return start(comma, depth, at + 1),
+            '}' => blocks.push(start(comma, depth, at + 1)),
+            '{' => {
+                let Some(after) = blocks.pop() else {
+                    return start(comma, depth, at + 1);
+                };
+                // `(Point { x }, y)`, and not the block of the arm before.
+                let before = ahead[..at].trim_end();
+                if !last_word(before).0.starts_with(char::is_uppercase) && !before.ends_with('>')
+                    || before.ends_with("=>")
+                {
+                    return after;
+                }
+            }
+            ';' => return start(comma, depth, at + 1),
+            // The value of an arm keeps its `=>`.
+            '>' if ahead[..at].ends_with('=') => return start(comma, depth, at - 1),
+            '\n' => {
+                let last = ahead[..at].trim_end_matches([' ', '\t', '\r']);
+                let goes = last.ends_with([',', '(', '[', '{', '|', '&', '\n']);
+                if !goes && !last.ends_with("=>") && !")]}|".contains(next) {
+                    return start(comma, depth, at + 1);
+                }
+            }
+            _ => {}
+        }
+        depth += i32::from(matches!(c, ')' | ']' | '}'));
+        depth -= i32::from(matches!(c, '(' | '[' | '{'));
+        if c == ',' && comma.is_none_or(|(least, _)| depth < least) {
+            comma = Some((depth, at + 1));
+        }
+        if !c.is_whitespace() {
+            next = c;
+        }
+    }
+    start(comma, depth, 0)
+}
+
+/// The ends of the pattern and of the head of an arm, from the text after a name in the pattern: `, b) if c => `.
+fn arm_head(rest: &str) -> Option<(usize, usize)> {
+    let rest = &rest[..rest.rfind("=>")? + 2];
+    let mut depth = 0;
+    // The comma of `(a, b) =>` is inside the pattern, and that of `f(a), b =>` ends an arm.
+    let mut comma = None;
+    let (mut last, mut solid, mut line) = (' ', ' ', false);
+    for (at, c) in rest.char_indices() {
+        if c.is_whitespace() {
+            line |= c == '\n';
+            last = c;
+            continue;
+        }
+        if rest[at..].starts_with("=>") {
+            return comma.is_none().then_some((at, at));
+        }
+        let guard = !part(last) && word(&rest[at..]) == "if";
+        if guard {
+            let own = comma.is_none() && last_word(&rest[..at]).0 != "else";
+            return own.then(|| Some((at, at + arrow(&rest[at..])?))).flatten();
+        }
+        // `{ a }` and the next arm.
+        if line && !",([{|&".contains(solid) && !")]}|".contains(c) {
+            return None;
+        }
+        let block = c == '{' && !last_word(&rest[..at]).0.starts_with(char::is_uppercase);
+        let range = c == '=' && last == '.';
+        if block || !range && !in_shape(c) {
+            return None;
+        }
         depth += i32::from(matches!(c, '(' | '[' | '{'));
         depth -= i32::from(matches!(c, ')' | ']' | '}'));
-        depth < 0
-            || depth == 0 && c == ','
-            || depth == 0 && c == '}' && body[place + 1..].starts_with('\n')
-    })
+        if c == '}' && depth < 0 {
+            return None;
+        }
+        comma = comma.filter(|comma| depth >= *comma);
+        if c == ',' && comma.is_none() {
+            comma = Some(depth);
+        }
+        (last, solid, line) = (c, c, false);
+    }
+    None
 }
 
 /// The `=>` after the condition of an arm, and not one of a `match` in the next `if`.
@@ -2726,6 +2841,27 @@ mod tests {
             ("let a = c;\nb.map(|a: X| -> Y<{ 2 > 1 }, u8> { ", "<X>"),
             ("let a = c;\nb.map(|d, a: X,|a.e(|f| ", "<X>"),
             ("let a = c;\nmatch d { X(a) if e::<u8, u8>() => ", "unknown"),
+            ("let a = c;\nmatch d { X if a => ", "c"),
+            ("let a = c;\nmatch d {\n  X\n    if e && f(1, a) => ", "c"),
+            ("let a = c;\nmatch d { X(a) if a == \"\" => ", "unknown"),
+            ("let a = c;\nmatch d {\n  X(a)\n    if e => ", "unknown"),
+            (
+                "let a = c;\nmatch d {\n  X(\n    a,\n    e,\n  ) => ",
+                "unknown",
+            ),
+            ("let a = c;\nmatch d { X if let Y(a) = e => ", "unknown"),
+            ("let a = c;\nmatch d { X if let Y { a } = e => ", "unknown"),
+            ("let a = c;\nmatch d { X if let Y(a) = e => 1, Z => ", "c"),
+            ("let a = c;\nmatch d { X => 1, Y(e, a) => ", "unknown"),
+            ("let a = c;\nmatch d { X if { a } => 1, Y => ", "c"),
+            ("let a = c;\nmatch d {\n  | X => a\n  | Y => ", "c"),
+            ("let a = c;\nmatch d { X(a) => { 1 } Y => ", "c"),
+            (
+                "let a = c;\nmatch d {\n  X => { 1 }\n  | Y(a) => ",
+                "unknown",
+            ),
+            ("let a = c;\nmatch d {\n  X =>\n    a\n  | Y => ", "c"),
+            ("match d { X => { 1 }, | a => ", "d"),
             ("let a = c;\nb.map(|d,\nb.map(|a: X| ", "<X>"),
             ("let a = c;\nb.map(|\nreturn |a: X| ", "<X>"),
             ("let a = c;\nlet d = |\nlet e = |a: X| ", "<X>"),
