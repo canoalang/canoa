@@ -260,7 +260,9 @@ async function project(folder, extension) {
   const fix = await until('import of `Shape`', async () => {
     const fixes = await vscode.commands.executeCommand('vscode.executeCodeActionProvider', uses, new vscode.Range(name, name), 'quickfix')
       .then(undefined, error => { if (error.name !== 'Canceled') throw error; return []; });
-    return fixes.find(action => action.title === 'Import `Shape` from "./shapes"');
+    const found = fixes.find(action => action.title === 'Import `Shape` from "./shapes"');
+    if (!found) console.log('No import of `Shape` in', JSON.stringify(fixes.map(action => action.title)));
+    return found;
   });
   assert.ok(fix.isPreferred, JSON.stringify(fix));
   assert.ok(await vscode.workspace.applyEdit(fix.edit));
