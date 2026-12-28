@@ -286,7 +286,7 @@ The dependencies are the list of TOOL4. Inside each crate that uses a dependency
 | --- | --- | --- | --- |
 | `rustc-hash` | 2.1.4 | `canoa_base` (lib root) | `FxHashMap` and `FxHashSet`; every other crate takes them from `canoa_base` |
 | `unicode-ident` | 1.0.27 | `canoa_syntax::lexer` | the characters of an identifier |
-| `serde`, `serde_json` | 1.0.229, 1.0.154 | `canoa_project::json`, `canoa_lsp::protocol`, `canoa_npm::json`, `canoa_conformance::json` | `canoa.json`, the manifest, span map files, the JSON output of Cargo; protocol messages; `package.json`, the lockfiles and the documents of a registry; `skip.json` |
+| `serde`, `serde_json` | 1.0.230, 1.0.154 | `canoa_project::json`, `canoa_lsp::protocol`, `canoa_npm::json`, `canoa_conformance::json` | `canoa.json`, the manifest, span map files, the JSON output of Cargo; protocol messages; `package.json`, the lockfiles and the documents of a registry; `skip.json` |
 | `lexopt` | 0.3.2 | `canoa_cli::args` | the arguments |
 | `annotate-snippets` | 0.12.18 | `canoa_cli::render` | the human form of a diagnostic |
 | `notify` | 9.0.0 | `canoa_host::watch` | file events |
