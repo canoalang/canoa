@@ -116,10 +116,10 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | [toolchain/architecture.md](toolchain/architecture.md#21-index-of-the-chapter-decisions) | `CD-architecture-n` | 69 |
 | [toolchain/ir.md](toolchain/ir.md#15-index-of-the-chapter-decisions) | `CD-ir-n` | 56 |
 | [toolchain/cli-and-projects.md](toolchain/cli-and-projects.md#17-chapter-decisions) | `CD-cli-n` | 54 |
-| [toolchain/editors-and-lsp.md](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems) | `CD-editors-n` | 94 |
+| [toolchain/editors-and-lsp.md](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems) | `CD-editors-n` | 95 |
 | [toolchain/npm-and-vite.md](toolchain/npm-and-vite.md#14-chapter-decisions) | `CD-npm-n` | 48 |
 | [toolchain/testing.md](toolchain/testing.md#16-chapter-decisions) | `CD-testing-n` | 58 |
-| Total | | 1040 |
+| Total | | 1041 |
 
 ### language/tour.md
 
@@ -1089,7 +1089,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 ### toolchain/editors-and-lsp.md
 
-94 chapter decisions, `CD-editors-n`. Full rules: [toolchain/editors-and-lsp.md, "12. Chapter decisions and problems"](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems).
+95 chapter decisions, `CD-editors-n`. Full rules: [toolchain/editors-and-lsp.md, "12. Chapter decisions and problems"](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -1187,6 +1187,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-editors-92 | 3.18 | An `if` in the value of an arm of a `match` in Rust is not the condition of the next arm, also after `match`, a label or `..`: `A => match if a { b } else { c } { _ => 1 }, B(x) => x`. |
 | CD-editors-93 | 3.18 | In an arm of a `match` in Rust, a block in the condition can go on with any sign, `A if { a } \| x => x`, and a pattern can end in types, `A::<u8> if x`, or in a comma, `Some(x,)`. A `|` before the first pattern starts no closure. |
 | CD-editors-94 | 3.18 | A closure in Rust can be the value of a field, `Point { x: \|a\| b }`. |
+| CD-editors-95 | 3.18 | A name in a pattern with a type has its part of the type, in a closure, a function and a `let`, also over lines: `\|(a, b): (u8, f64)\| b`. |
 
 ### toolchain/npm-and-vite.md
 

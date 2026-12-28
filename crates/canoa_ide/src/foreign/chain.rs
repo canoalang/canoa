@@ -1512,7 +1512,11 @@ impl<'a> Scope<'a> {
             }
             let ty = written(&piece[colon + 1..]);
             let ty = ty.strip_prefix("inout ").unwrap_or(ty);
-            let one = own == name && !before.trim_end().ends_with("vararg");
+            if own != name {
+                let steps = pattern(target, &piece[..colon], at - from - start, name);
+                return Some(typed(steps, ty, &text[..*open]));
+            }
+            let one = !before.trim_end().ends_with("vararg");
             return Some(match one && !ty.ends_with("...") {
                 true => Local::Type(ty),
                 false => Local::Unknown,
@@ -1596,7 +1600,7 @@ impl<'a> Scope<'a> {
                 {
                     return Some(Local::Unknown);
                 }
-                let Some((until, mark)) = after(&text[end..]) else {
+                let Some((until, mark)) = after(&text[end..], start < at) else {
                     return Some(Local::Unknown);
                 };
                 let until = end + until;
@@ -1612,6 +1616,7 @@ impl<'a> Scope<'a> {
                         };
                         Local::Type(ty)
                     }
+                    ':' => typed(steps, written(&rest[1..]), before),
                     '=' => {
                         if let Some((all, empty)) = branches(target, text, until + 1) {
                             return Some(match steps {
@@ -2432,9 +2437,9 @@ fn range(target: Language, all: &str) -> Option<Option<Chain>> {
 }
 
 /// The place after a pattern where its value or its type starts, with the mark there; a space for neither.
-fn after(rest: &str) -> Option<(usize, char)> {
+fn after(rest: &str, inside: bool) -> Option<(usize, char)> {
     let mut depth = 0;
-    let mut last = ' ';
+    let (mut last, mut solid) = (' ', ' ');
     for (at, c) in rest.char_indices().take(PATTERN) {
         match c {
             '(' | '[' => depth += 1,
@@ -2445,11 +2450,17 @@ fn after(rest: &str) -> Option<(usize, char)> {
             '=' if depth <= 0 => {
                 return (!rest[at + 1..].starts_with(['=', '>'])).then_some((at, '='));
             }
+            // `(a,\n    b,\n)`.
+            '\n' if inside
+                && (",([".contains(solid) || rest[at..].trim_start().starts_with([')', ']'])) => {}
             '\n' | ';' | '{' | '"' | '}' => return Some((at, ' ')),
             _ if depth <= 0 && rest[at..].starts_with("else") => return Some((at, ' ')),
             _ => {}
         }
         last = c;
+        if !c.is_whitespace() {
+            solid = c;
+        }
     }
     Some((rest.len(), ' '))
 }
@@ -2507,6 +2518,19 @@ fn pattern(target: Language, text: &str, at: usize, name: &str) -> Option<Vec<St
     None
 }
 
+/// A name in a pattern with a type: `(a, b): (A, B)`.
+fn typed<'a>(steps: Option<Vec<String>>, ty: &str, ahead: &'a str) -> Local<'a> {
+    let Some(steps) = steps.filter(|_| !ty.is_empty()) else {
+        return Local::Unknown;
+    };
+    let chain = Chain {
+        start: Start::Type(ty.into()),
+        steps: Vec::new(),
+        with: Vec::new(),
+    };
+    Local::Value(chain, ahead, steps)
+}
+
 /// The name at `at` in the list of the parameters of a lambda; `ahead`: the text before the lambda.
 fn parameter<'a>(
     target: Language,
@@ -2527,10 +2551,12 @@ fn parameter<'a>(
     });
     if let Some((colon, _)) = colon {
         let names = piece[..colon].trim().trim_start_matches("mut ");
-        return match names == name {
-            true => Local::Type(piece[colon + 1..].trim()),
-            false => Local::Unknown,
-        };
+        let ty = piece[colon + 1..].trim();
+        if names == name {
+            return Local::Type(ty);
+        }
+        let steps = (at - from < colon).then(|| pattern(target, &piece[..colon], at - from, name));
+        return typed(steps.flatten(), ty, ahead);
     }
     let Some(steps) = pattern(target, piece, at - from, name) else {
         return Local::Unknown;
@@ -3025,6 +3051,26 @@ mod tests {
                 "let a = c;\nmatch d {\n  | X(a) | Y(a) => { 1 }\n  #[e => f] X(Z(a)) => ",
                 "unknown",
             ),
+            ("let a = c;\nb.map(|(d, a): (X, Y)| ", "<(X, Y)> .1"),
+            (
+                "let a = c;\nb.map(|&(d, mut a): &(X, Y), e| ",
+                "<&(X, Y)> .1",
+            ),
+            (
+                "let a = c;\nb.map(|(d, (a, e)): (X, (Y, Z))| ",
+                "<(X, (Y, Z))> .1 .0",
+            ),
+            ("let a = c;\nb.map(|[d, a]: [X; 2]| ", "unknown"),
+            ("let a = c;\nlet (d, a): (X, Y) = e;\n", "<(X, Y)> .1"),
+            (
+                "let a = c;\nlet Some(a): Option<X> = e else { return };\n",
+                "<Option<X>> !",
+            ),
+            ("let a = c;\nfn f(d: X, (e, a): (Y, Z)) { ", "<(Y, Z)> .1"),
+            (
+                "let a = c;\nlet (\n  d,\n  a,\n  e\n): (X, Y, Z) = f;\n",
+                "<(X, Y, Z)> .1",
+            ),
             ("let a = c;\nb.map(|d,\nb.map(|a: X| ", "<X>"),
             ("let a = c;\nb.map(|\nreturn |a: X| ", "<X>"),
             ("let a = c;\nlet d = |\nlet e = |a: X| ", "<X>"),
@@ -3119,7 +3165,7 @@ mod tests {
             ("let (i, a) = b;", "b .1"),
             ("let X { i, a } = b;", "unknown"),
             ("let [a, i] = b;", "unknown"),
-            ("fn f((a, i): (u8, u8)) {", "unknown"),
+            ("fn f((a, i): (u8, u8)) {", "<(u8, u8)> .0"),
             ("const a: u8 = 1;", "<u8>"),
             ("fn f<T>(a: B) -> C\nwhere\n    T: D,\n{\n", "<B>"),
             ("fn f<F: Fn(u8) -> u8>(i: F, a: B) {", "<B>"),
