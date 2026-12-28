@@ -116,10 +116,10 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | [toolchain/architecture.md](toolchain/architecture.md#21-index-of-the-chapter-decisions) | `CD-architecture-n` | 69 |
 | [toolchain/ir.md](toolchain/ir.md#15-index-of-the-chapter-decisions) | `CD-ir-n` | 56 |
 | [toolchain/cli-and-projects.md](toolchain/cli-and-projects.md#17-chapter-decisions) | `CD-cli-n` | 54 |
-| [toolchain/editors-and-lsp.md](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems) | `CD-editors-n` | 95 |
+| [toolchain/editors-and-lsp.md](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems) | `CD-editors-n` | 96 |
 | [toolchain/npm-and-vite.md](toolchain/npm-and-vite.md#14-chapter-decisions) | `CD-npm-n` | 48 |
 | [toolchain/testing.md](toolchain/testing.md#16-chapter-decisions) | `CD-testing-n` | 58 |
-| Total | | 1041 |
+| Total | | 1042 |
 
 ### language/tour.md
 
@@ -1089,7 +1089,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 ### toolchain/editors-and-lsp.md
 
-95 chapter decisions, `CD-editors-n`. Full rules: [toolchain/editors-and-lsp.md, "12. Chapter decisions and problems"](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems).
+96 chapter decisions, `CD-editors-n`. Full rules: [toolchain/editors-and-lsp.md, "12. Chapter decisions and problems"](toolchain/editors-and-lsp.md#12-chapter-decisions-and-problems).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -1188,6 +1188,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-editors-93 | 3.18 | In an arm of a `match` in Rust, a block in the condition can go on with any sign, `A if { a } \| x => x`, and a pattern can end in types, `A::<u8> if x`, or in a comma, `Some(x,)`. A `|` before the first pattern starts no closure. |
 | CD-editors-94 | 3.18 | A closure in Rust can be the value of a field, `Point { x: \|a\| b }`. |
 | CD-editors-95 | 3.18 | A name in a pattern with a type has its part of the type, in a closure, a function and a `let`, also over lines: `\|(a, b): (u8, f64)\| b`. A part `[String: [Int]]` of a tuple in Swift is a dictionary, and a type with a raw pointer in Rust gives the pattern no names. A type of more than 2,000 characters or of more than 100 different words has none. |
+| CD-editors-96 | 3.18 | In raw Rust, a closure on a line after the block of a statement or after an attribute has its own parameters: `if a { }`, and then `\|b\| b`. A field of a pattern that starts with a bar starts no closure: `Foo { a: \| A(v), b: \| B \| C }`. |
 
 ### toolchain/npm-and-vite.md
 

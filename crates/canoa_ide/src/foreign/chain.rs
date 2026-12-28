@@ -1947,7 +1947,9 @@ impl<'a> Scope<'a> {
             || ahead.ends_with("=>")
             // `Point { x: |a| b }`.
             || ahead.ends_with(':') && !ahead.ends_with("::")
-            || ["move", "return", "async", "mut"].contains(&last_word(ahead).0);
+            || ["move", "return", "async", "mut"].contains(&last_word(ahead).0)
+            || ahead.ends_with(']') && attribute(ahead)
+            || ahead.ends_with('}') && text[ahead.len()..open].contains('\n') && self.statement(ahead.len() - 1);
         if !starts {
             return None;
         }
@@ -2015,11 +2017,62 @@ impl<'a> Scope<'a> {
         let opens = !list.starts_with(char::is_whitespace)
             && rest.starts_with('|')
             && list.matches('(').count() == list.matches(')').count();
-        let next = own.ends_with(['=', '<'])
+        // `Point { x: | A(a), y: | B | C }`: a pattern whose fields start with a bar.
+        let field = own.ends_with(':') && !own.ends_with("::") && {
+            let after = self.closed.partition_point(|(start, _)| *start < open);
+            after > 0 && self.closed[after - 1].1 > at
+        };
+        let next = field
+            || own.ends_with(['=', '<'])
             || ["move", "return"].contains(&last_word(own).0)
             || own.trim_start() == ","
             || own.ends_with(',') && opens;
         (!next).then_some(at)
+    }
+
+    /// Whether the block with this end is a statement, `if a { }`, and not a value: `let b = { c }`.
+    fn statement(&self, mut end: usize) -> bool {
+        let mut left = PATTERN;
+        loop {
+            let place = self.closed.binary_search_by_key(&end, |(_, end)| *end);
+            let Ok(place) = place else {
+                return false;
+            };
+            let head = &self.text[..self.closed[place].0];
+            let (mut depth, mut from, mut before) = (0, 0, None);
+            for (at, c) in head.char_indices().rev() {
+                left -= 1;
+                if left == 0 || depth == 0 && matches!(c, '(' | '[') {
+                    return false;
+                }
+                depth += i32::from(matches!(c, ')' | ']'));
+                depth -= i32::from(matches!(c, '(' | '['));
+                if depth == 0 && matches!(c, ';' | '{' | '}') {
+                    from = at + 1;
+                    before = (c == '}').then_some(at);
+                    break;
+                }
+            }
+            let mut own = head[from..].trim();
+            // `if a { } else { }`, `if let A { b } = c { }`.
+            if let Some(before) = before
+                && (matches!(word(own), "else" | "in") || own.starts_with(['=', '.', '?']))
+            {
+                end = before;
+                continue;
+            }
+            while let Some(end) = own.strip_prefix('#').and_then(group) {
+                own = own[end + 1..].trim_start();
+            }
+            // `'a: loop { }`.
+            if own.starts_with('\'') {
+                own = own.split_once(':').map_or(own, |(_, own)| own.trim_start());
+            }
+            let first = word(own);
+            return own.is_empty()
+                || matches!(first, "if" | "while" | "for" | "loop" | "match" | "unsafe")
+                || matches!(first, "fn" | "struct" | "enum" | "impl");
+        }
     }
 
     /// Whether the closure has ended: with the call that takes it, or at a comma.
@@ -2172,6 +2225,13 @@ impl<'a> Scope<'a> {
         });
         Some(value.unwrap_or(Local::Unknown))
     }
+}
+
+/// Whether the text ends in an attribute: `#[inline]`.
+fn attribute(text: &str) -> bool {
+    let near = &text[text.ceil_char_boundary(text.len().saturating_sub(PATTERN))..];
+    let own = near.rfind("#[").map(|at| &near[at + 1..]);
+    own.is_some_and(|own| group(own) == Some(own.len()))
 }
 
 /// Whether the text ends in the condition of an arm: `A(x) if x > `. The pattern of `if let ` is none.
@@ -3075,6 +3135,30 @@ mod tests {
             ),
             ("let a = c;\nlet (d, a): (X, *const Y) = e;\n", "unknown"),
             ("let a = c;\nb.map(|d,\nb.map(|a: X| ", "<X>"),
+            // A closure on a line of its own.
+            ("let a = c;\nif d { }\n|a: X| ", "<X>"),
+            ("let a = c;\nif d { }\n|a| ", "unknown"),
+            ("let a = c;\nif d { 1 } else { 2 }\n|a: X| ", "<X>"),
+            ("let a = c;\nif let D { e } = f { }\n|a: X| ", "<X>"),
+            ("let a = c;\nfor D { e } in f { }\n|a: X| ", "<X>"),
+            ("let a = c;\n'b: loop { }\n|a: X| ", "<X>"),
+            ("let a = c;\n#[d(e)]\n|a: X| ", "<X>"),
+            ("let a = c;\n#[d] |a: X| ", "<X>"),
+            // The bars of a value, and those of an arm.
+            ("let a = c;\nlet b = { d }\n| a | ", "c"),
+            ("let a = c;\nlet b = if d { 1 } else { 2 }\n| a | ", "c"),
+            ("let a = c;\nif d { }\nlet b = D { e }\n| a | ", "c"),
+            ("let a = c;\nlet b = d[1]\n| a | ", "c"),
+            (
+                "let a = c;\nmatch d { 1 => { }\n| A(a) | B(a) => ",
+                "unknown",
+            ),
+            // A field that starts with a bar.
+            (
+                "let a = c;\nmatch d { D { e: | A(a), f: | B | C } => ",
+                "unknown",
+            ),
+            ("let a = c;\nb(D { e: |d| 1, f: |a: X| ", "<X>"),
             ("let a = c;\nb.map(|\nreturn |a: X| ", "<X>"),
             ("let a = c;\nlet d = |\nlet e = |a: X| ", "<X>"),
             ("let a = c;\nb!(|, |a: X| ", "<X>"),
