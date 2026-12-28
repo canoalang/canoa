@@ -1208,7 +1208,9 @@ impl<'a> Scope<'a> {
         let call = ahead.strip_suffix(['(', '[']);
         let call = call.map_or("", |ahead| &ahead[ahead.trim_end_matches(part).len()..]);
         let before = last_word(ahead.trim_end_matches(['&', ' '])).0;
-        if !call.is_empty() && !call.starts_with(char::is_uppercase)
+        // `fn f(Point { x }: Point) {`.
+        let list = next.starts_with([')', ',', ':']) && self.parameters(ahead.len()).is_some();
+        if !list && !call.is_empty() && !call.starts_with(char::is_uppercase)
             || matches!(before, "struct" | "enum" | "union" | "trait" | "impl")
             || before == "for" && word(next) != "in"
         {
@@ -1218,8 +1220,8 @@ impl<'a> Scope<'a> {
         // A parameter of a function has a `:` too.
         let near = ahead.ceil_char_boundary(ahead.len().saturating_sub(PATTERN));
         let near = ahead[near..].rsplit_once("let");
-        let local = near.is_some_and(|(_, names)| !names.contains([';', '=']));
-        let typed = next.starts_with(':') && before == "let";
+        let local = list || near.is_some_and(|(_, names)| !names.contains([';', '=']));
+        let typed = next.starts_with(':') && (list || before == "let");
         let goes = next.starts_with([')', ']', ',', '|', '=']);
         if !goes && !typed && !matches!(word(next), "if" | "in") {
             return None;
@@ -1660,7 +1662,12 @@ impl<'a> Scope<'a> {
                     Some(body) => arm_ended(body),
                     None if ends.starts_with('|') => self.closure_ended(place),
                     None if ends.starts_with("in") => self.over(place),
-                    None if ends.starts_with(':') => false,
+                    None if ends.starts_with(':') => {
+                        let close = self
+                            .parameters(start)
+                            .and_then(|open| Some(open + group(&text[open..])?));
+                        close.is_some_and(|close| self.ended(close, true))
+                    }
                     // `let Point { x } = p else { return };` has no block of its own.
                     None => {
                         let near = start.saturating_sub(PATTERN);
@@ -1720,7 +1727,8 @@ impl<'a> Scope<'a> {
                         "match" | "unsafe" | "loop" | "async" | "const" | "try" | "else"
                     ) || name == "if" && before != "else";
                     // `try!(x)`, `*const T`.
-                    let mark = name == "const" && last == '*' || rest.starts_with("try!");
+                    let block = rest[name.len()..].trim_start().starts_with('{');
+                    let mark = name == "const" && !block || rest.starts_with("try!");
                     let own = own && last != '#' && !mark;
                     inner += i32::from(own);
                     before = name;
@@ -1846,6 +1854,26 @@ impl<'a> Scope<'a> {
             }
     }
 
+    /// The `(` of the parameters of a function around this place.
+    fn parameters(&self, at: usize) -> Option<usize> {
+        let ahead = &self.text[..at];
+        let from = ahead.floor_char_boundary(at.saturating_sub(PATTERN));
+        let mut depth = 0;
+        let around = ahead[from..].char_indices().rev().filter(|(_, c)| {
+            let open = matches!(c, '(' | '[' | '{');
+            // The bracket of a closed one is none.
+            let around = open && depth == 0;
+            depth += i32::from(matches!(c, ')' | ']' | '}')) - i32::from(open && !around);
+            around
+        });
+        around
+            .take(MOST)
+            .take_while(|(_, c)| *c != '{')
+            .map(|(open, c)| (from + open, c))
+            .find(|(open, c)| *c == '(' && heads(self.target, &ahead[..*open]))
+            .map(|(open, _)| open)
+    }
+
     /// The bars of the closure whose parameters have the text from `at` to `end`.
     fn bars(&self, at: usize, end: usize) -> Option<(usize, usize)> {
         let text = self.text;
@@ -1856,8 +1884,30 @@ impl<'a> Scope<'a> {
             || ahead.ends_with(['(', ',', '=', '{', ';'])
             || ahead.ends_with("=>")
             || ["move", "return"].contains(&last_word(ahead).0);
-        let line = short(&text[end..]).split(['\n', ';', '{', '"']).next()?;
-        let close = end + line.find('|')?;
+        // `|` at the end of a line starts a list with a line for each name.
+        let own = text[open + 1..].trim_start_matches([' ', '\t', '\r']);
+        let lines = own.starts_with('\n');
+        let mut close = end;
+        for _ in 0..PATTERN {
+            let c = text[close..].chars().next()?;
+            match c {
+                '|' => break,
+                // `|Point { x }, Point { y }|`.
+                '{' if last_word(&text[..close]).0.starts_with(char::is_uppercase) => {
+                    let place = self
+                        .closed
+                        .binary_search_by_key(&close, |(start, _)| *start);
+                    close = self.closed[place.ok()?].1;
+                }
+                '\n' if lines => {}
+                '\n' | ';' | '{' | '"' => return None,
+                _ => {}
+            }
+            close += text[close..].chars().next()?.len_utf8();
+        }
+        if close - end > PATTERN || !text[close..].starts_with('|') {
+            return None;
+        }
         // `{ | A => b, | C => d }` has arms.
         (starts && !text[open..close].contains("=>")).then_some((open, close))
     }
@@ -1890,7 +1940,7 @@ impl<'a> Scope<'a> {
             .iter()
             .take_while(|(place, _)| *place > open)
             .all(|(_, c)| matches!(c, '(' | '['));
-        if !inside || own.contains(".") && !own.contains(':') {
+        if !inside || own.replace("..", "").contains('.') && !own.contains(':') {
             return None;
         }
         if self.closure_ended(close) {
@@ -2501,6 +2551,21 @@ mod tests {
             ("let a = c;\nfor X { a } in ", "c"),
             ("let a = c;\nif let X { a } = b && ", "unknown"),
             ("let a = c;\nfn f((X { a }, d): (X, u8)) { }\n", "c"),
+            ("let a = c;\nfn f(X { a }: X) { ", "unknown"),
+            ("let a = c;\nfn f([X { a }, d]: [X; 2]) { ", "unknown"),
+            (
+                "let a = c;\nfn f(b: [u8; 2], d: (u8, u8), X { a }: X) { ",
+                "unknown",
+            ),
+            (
+                "let a = c;\nfn f(b: u8, (X { a }, d): (X, u8)) -> u8 { ",
+                "unknown",
+            ),
+            ("let a = c;\nfn f(X { a }: X) { }\n", "c"),
+            ("let a = c;\nlet d = f(X { a }, X { b });\n", "c"),
+            ("let a = c;\nb.map(|\n  d,\n  X { a },\n| ", "unknown"),
+            ("let a = c;\nb.map(|X { a }, X { d }| ", "unknown"),
+            ("let a = c;\nif let X { a } = *const { b } { ", "unknown"),
             ("let a = c;\nlet &X { a }: &X = b;\n", "unknown"),
             ("let a = c;\nlet d = Y { e: X { a } };\n", "c"),
             (
