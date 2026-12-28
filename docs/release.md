@@ -30,8 +30,18 @@ Only an owner of `canoalang` can do these:
    `Cargo.lock` files. The packages of `npm/` keep `0.0.0`: `npm/prepare.py` writes the version.
 2. `python3 ci/check_versions.py` prints the version, or each file that has another one.
 3. Update the lines of [STATUS.md](../STATUS.md) and "Install" and "State" of [README.md](../README.md).
-4. Commit, push to `main`, and wait until `ci.yml` (all hosts), `packages.yml` and the last `nightly.yml` are green for
-   that commit. Start `packages.yml` by hand when the commit did not change `npm/`. A red job stops the release.
+4. Commit, push to `main`, and start the macOS tests by hand:
+
+   ```sh
+   gh workflow run macos.yml --ref main
+   gh workflow run xcode.yml --ref main
+   gh run list --event workflow_dispatch --commit "$(git rev-parse HEAD)"
+   ```
+
+   The last command must list both; when it does not, somebody pushed in between. A run by hand is red when it gets no
+   machine: start it again. The daily run is not enough, because it can be green without a test.
+5. Wait until `ci.yml`, these two runs, `packages.yml` and the last `nightly.yml` are green for that commit. Start
+   `packages.yml` by hand when the commit did not change `npm/`. A red job stops the release.
 
 ## 3. Rehearse on your machine
 

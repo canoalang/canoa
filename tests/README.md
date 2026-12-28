@@ -52,7 +52,7 @@ checks success, output mismatch, traps and timeout on every native variant. The
 ignored native unit test runs this check when explicitly requested. L5 separately
 requires 20 corpus programs; the self-test does not establish that requirement.
 
-CI definitions are in `.github/workflows/ci.yml`; `ci/gate.sh m1` becomes blocking
+CI definitions are in `.github/workflows/ci.yml`, and in `macos.yml` for macOS; `ci/gate.sh m1` becomes blocking
 when the reviewed gate is added to `gates/met.txt`. `ci/gate.sh m2` to `m6` print each
 item of their gate with its problems; `ci/gate.sh m2 corpus traps` runs only these items.
 An item that needs another machine fails and names it. Linux/macOS run all targets;

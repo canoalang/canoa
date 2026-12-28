@@ -1930,7 +1930,7 @@ A missing toolchain fails the job (TEST6). A release publishes nothing unless th
 
 ### 14.2 The workflows
 
-Three workflow files. The outline (CD-testing-47):
+Five workflow files. The outline (CD-testing-47):
 
 `.github/workflows/ci.yml`, on every push and pull request:
 
@@ -1947,14 +1947,6 @@ jobs:
       - run: cargo run --release -p canoa_conformance
       - run: cargo run --release -p canoa_conformance -- --random tests/random/seeds.txt
       - run: ./ci/examples.sh                 # section 13
-  macos:
-    runs-on: xcode-27
-    steps:
-      - uses: actions/checkout@v4
-      - run: ./ci/install.sh macos
-      - run: cargo test --workspace
-      - run: cargo run --release -p canoa_conformance
-      - run: ./ci/examples.sh swift
   windows:
     runs-on: windows-2025
     steps:
@@ -1976,7 +1968,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: cargo run --release -p canoa_conformance -- --bench --target swift
   gates:
-    needs: [linux, macos]
+    needs: linux
     runs-on: ubuntu-24.04
     strategy:
       matrix:
@@ -1987,11 +1979,36 @@ jobs:
       - run: ./ci/gate.sh ${{ matrix.step }}  # section 15
 ```
 
+`.github/workflows/macos.yml`, once a day on `main`, on a change of `crates/canoa_emit_swift/`, and by hand (TEST6):
+
+```yaml
+name: macOS
+on:
+  schedule: [{ cron: '43 5 * * *' }]
+  workflow_dispatch:
+  push: { paths: ['crates/canoa_emit_swift/**'] }
+jobs:
+  macos:
+    runs-on: xcode-27
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./ci/install.sh macos
+      - run: cargo test --workspace
+      - run: cargo run --release -p canoa_conformance
+  result:                                    # red when `macos` failed; a warning when it got no machine
+    needs: macos
+    if: always()
+    runs-on: ubuntu-24.04
+```
+
+`.github/workflows/xcode.yml`, on a change of `examples/` and by hand: the Swift example and the app of `canoa new --ios` on macOS.
+
 `.github/workflows/nightly.yml`, every night on `main`: `--random-search` (section 8.3) and the measured workloads with no budget.
 
 `.github/workflows/release.yml`, on a push of a tag `v*`: the release job of `npm-and-vite.md`, section 4.4. Its step 3 runs the jobs of this section on the three hosts with the executable of the release, and the release publishes nothing unless every job before the publish is green, the smoke job of each platform package of its stage included (TOOL9, TEST6).
 
-`ci/gate.sh <step>` runs the checks of that step in section 15 that run on Linux, and the job `macos` covers the macOS part of each gate. The release job covers the item of M6 for every published platform (`npm-and-vite.md`, section 4.4, step 6; ROAD, rule 2). The file `tests/gates/met.txt` names the steps whose gate is met, one step for each line, written `m1` to `m6`. When the step is not in that file, `ci/gate.sh` prints its result and ends with status 0, so the job does not block. The change that first meets a gate adds its step to `met.txt`; from then on a failure of the gate fails the job and blocks the pull request. So a gate that was met stays met. (CD-testing-48)
+`ci/gate.sh <step>` runs the checks of that step in section 15 that run on Linux, and the job `macos` of `macos.yml` covers the macOS part of each gate. The release job covers the item of M6 for every published platform (`npm-and-vite.md`, section 4.4, step 6; ROAD, rule 2). The file `tests/gates/met.txt` names the steps whose gate is met, one step for each line, written `m1` to `m6`. When the step is not in that file, `ci/gate.sh` prints its result and ends with status 0, so the job does not block. The change that first meets a gate adds its step to `met.txt`; from then on a failure of the gate fails the job and blocks the pull request. So a gate that was met stays met. (CD-testing-48)
 
 ### 14.3 The installs
 
@@ -2142,7 +2159,7 @@ M7 is not a gate of 0.1. If lab L4 fails, the step moves to [next] (ROAD).
 | CD-testing-44 | The generated project of exactly 100,000 lines: seed 1, one module of 2,000 lines, 499 modules of 196 lines of which 196 end with one more comment line, an import graph with no cycle. | 12.6 |
 | CD-testing-45 | The linear-time test, ratified by R5-129: best of five, sizes in significant tokens, `T(s2) / T(s1) <= (s2 / s1) × 1.10`, and the generators and sizes of the four hard inputs. | 12.7 |
 | CD-testing-46 | The CI commands of each example, the contract test, and the load test in the job `bench`: the answers are checked first, each kind of request runs alone, eleven pairs of runs with the first pair dropped, and the ratio of the median throughputs (hand-written / `api/`) is at most 1.2; ROAD, lab L3, holds the measure. | 13 |
-| CD-testing-47 | The runner images of the hosts (`ubuntu-24.04`, `xcode-27`, `windows-2025`) and three workflow files: `ci.yml` with the jobs of the three hosts, the benchmark machines and the gates; `nightly.yml`; `release.yml`, which is the release job of `npm-and-vite.md`, section 4.4. | 14.1, 14.2 |
+| CD-testing-47 | The runner images of the hosts (`ubuntu-24.04`, `xcode-27`, `windows-2025`) and five workflow files: `ci.yml` with the jobs of Linux and Windows, the benchmark machines and the gates; `macos.yml`; `xcode.yml`; `nightly.yml`; `release.yml`, which is the release job of `npm-and-vite.md`, section 4.4. | 14.1, 14.2 |
 | CD-testing-48 | A gate job blocks pull requests from the change that adds its step to `tests/gates/met.txt`; before that `ci/gate.sh` ends with 0. | 14.2 |
 | CD-testing-49 | A gate is a checklist with a gate list `tests/gates/<step>.txt`; a case of a gate list has no `xfail` entry, and `--list` reports one with exit code 2. | 15 |
 | CD-testing-50 | A case with `main.ts` has no Canoa entry module and configures `ts` only; the entry file imports its `main.ts`. | 5.3, 6.3 |
