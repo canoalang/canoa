@@ -1187,7 +1187,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-editors-92 | 3.18 | An `if` in the value of an arm of a `match` in Rust is not the condition of the next arm, also after `match`, a label or `..`: `A => match if a { b } else { c } { _ => 1 }, B(x) => x`. |
 | CD-editors-93 | 3.18 | In an arm of a `match` in Rust, a block in the condition can go on with any sign, `A if { a } \| x => x`, and a pattern can end in types, `A::<u8> if x`, or in a comma, `Some(x,)`. A `|` before the first pattern starts no closure. |
 | CD-editors-94 | 3.18 | A closure in Rust can be the value of a field, `Point { x: \|a\| b }`. |
-| CD-editors-95 | 3.18 | A name in a pattern with a type has its part of the type, in a closure, a function and a `let`, also over lines: `\|(a, b): (u8, f64)\| b`. A part `[String: [Int]]` of a tuple in Swift is a dictionary, and a type with a raw pointer in Rust gives the pattern no names. A type of more than 2,000 characters has none. |
+| CD-editors-95 | 3.18 | A name in a pattern with a type has its part of the type, in a closure, a function and a `let`, also over lines: `\|(a, b): (u8, f64)\| b`. A part `[String: [Int]]` of a tuple in Swift is a dictionary, and a type with a raw pointer in Rust gives the pattern no names. A type of more than 2,000 characters or of more than 100 different words has none. |
 
 ### toolchain/npm-and-vite.md
 
