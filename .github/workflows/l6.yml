@@ -5,14 +5,20 @@ on:
     paths:
       - 'labs/parameter-modes/**'
       - 'labs/ownership-model/**'
-      - 'ci/**'
+      - 'ci/install*.sh'
+      - 'ci/swift.sh'
+      - 'ci/fetch-verified.sh'
+      - 'ci/record.py'
       - 'tests/conformance/package*.json'
       - '.github/workflows/l6.yml'
   pull_request:
     paths:
       - 'labs/parameter-modes/**'
       - 'labs/ownership-model/**'
-      - 'ci/**'
+      - 'ci/install*.sh'
+      - 'ci/swift.sh'
+      - 'ci/fetch-verified.sh'
+      - 'ci/record.py'
       - 'tests/conformance/package*.json'
       - '.github/workflows/l6.yml'
 permissions:

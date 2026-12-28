@@ -5,14 +5,20 @@ on:
     paths:
       - 'labs/swift-text/**'
       - 'labs/parameter-modes/measure.py'
-      - 'ci/**'
+      - 'ci/install*.sh'
+      - 'ci/swift.sh'
+      - 'ci/fetch-verified.sh'
+      - 'ci/record.py'
       - 'tests/conformance/package*.json'
       - '.github/workflows/l7.yml'
   pull_request:
     paths:
       - 'labs/swift-text/**'
       - 'labs/parameter-modes/measure.py'
-      - 'ci/**'
+      - 'ci/install*.sh'
+      - 'ci/swift.sh'
+      - 'ci/fetch-verified.sh'
+      - 'ci/record.py'
       - 'tests/conformance/package*.json'
       - '.github/workflows/l7.yml'
 permissions:
