@@ -38,7 +38,7 @@ fn a_message_names_what_the_source_names() {
             r#"{"src":"src","main":"main.cn","extra":1,"targets":{"ts":{"platform":"node"}}}"#,
             "",
             &[
-                "`canoa.json` has no key `extra`. Its keys are `name`, `src`, `main`, `dependencies`, `targets`.",
+                "`canoa.json` has no key `extra`. Its keys are `name`, `src`, `main`, `dependencies`, `targets`, `backends`, `defaultBackend`.",
             ],
         ),
     ] {
