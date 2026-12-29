@@ -68,7 +68,9 @@ impl PlaceError {
     pub fn diagnostic(&self) -> canoa_base::Diagnostic {
         let code = match self.name {
             "unknown-backend" | "server-function-without-backend" | "file-in-two-backends" => 5114,
-            "backend-without-main" | "transport-not-found" | "transport-form" => 5115,
+            "backend-without-main" | "backend-gone" | "transport-not-found" | "transport-form" => {
+                5115
+            }
             _ => 5113,
         };
         canoa_base::Diagnostic::new(canoa_base::Code(code), self.span, self.message.clone())
@@ -192,6 +194,20 @@ pub(crate) fn place_all(
         Side::Callers => Unit::Caller,
         Side::Backend(name) => Unit::Backend(name),
     };
+    // The unit of a watch can leave `canoa.json` while the watch runs. Without this error the
+    // build would write the code of a backend into the folders of the callers.
+    if let Side::Backend(name) = side
+        && !project.backends.iter().any(|b| &b.name == name)
+    {
+        let error = PlaceError {
+            name: "backend-gone",
+            span: Span::new(0, 0),
+            message: format!(
+                "This build is of the backend `{name}`, and `canoa.json` has no such backend."
+            ),
+        };
+        errors.push(("canoa.json".into(), error.diagnostic()));
+    }
     if let Side::Backend(name) = side
         && project
             .backends

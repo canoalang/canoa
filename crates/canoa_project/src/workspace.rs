@@ -1295,6 +1295,29 @@ mod tests {
     }
 
     #[test]
+    fn a_unit_that_leaves_canoa_json_is_an_error() {
+        let config = |backends: &str| {
+            format!(
+                r#"{{ "name": "shop", "targets": {{ "ts": {{ "platform": "node" }} }}, "backends": {{ {backends} }} }}"#
+            )
+        };
+        let api = r#""api": { "target": "ts", "platform": "node", "transport": "shop/bus", "main": "api.cn" }"#;
+        let mut workspace = Workspace::new(1);
+        workspace.set_side(crate::Side::Backend("api".into()));
+        workspace.set_text("canoa.json", config(api).into());
+        workspace.set_text(
+            "src/bus.cn",
+            "export fn expose() {}\nexport fn invoke() {}\n".into(),
+        );
+        workspace.set_text("src/api.cn", "export fn main() {}\n".into());
+        assert_eq!(workspace.snapshot().project_diagnostics(), []);
+        workspace.set_text("canoa.json", config("").into());
+        let errors = workspace.snapshot().project_diagnostics();
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert!(errors[0].1.message.contains("no such backend"));
+    }
+
+    #[test]
     fn a_server_function_without_a_backend_is_an_error_of_a_build() {
         let mut workspace = Workspace::new(1);
         workspace.set_side(crate::place::Side::Callers);
