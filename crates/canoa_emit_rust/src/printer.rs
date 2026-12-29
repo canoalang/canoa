@@ -570,13 +570,14 @@ impl Module<'_> {
         w.newline();
         let mut uses = Vec::new();
         if self.uses_runtime.get() {
-            uses.push("use crate::canoa::cn_rt;".to_owned());
+            uses.push(("use crate::canoa::cn_rt;".to_owned(), None));
         }
         uses.extend(
             self.ir
                 .imports
                 .iter()
-                .flat_map(|import| self.import(import)),
+                .flat_map(|import| self.import(import))
+                .map(|line| (line, None)),
         );
         for import in &self.ir.foreign_imports {
             let names: Vec<_> = import
@@ -598,15 +599,19 @@ impl Module<'_> {
                 .native_file(&self.ir.source.file, &import.spec)
                 .map(|file| format!("crate::{}", file.module));
             let spec = native.as_deref().unwrap_or(&import.spec);
-            uses.push(match names.as_slice() {
+            let line = match names.as_slice() {
                 [name] => format!("{attribute}use {spec}::{name};"),
                 _ => format!("{attribute}use {spec}::{{{}}};", names.join(", ")),
-            });
+            };
+            uses.push((line, Some(import.origin)));
         }
         if !uses.is_empty() {
             w.newline();
-            for line in uses {
-                w.text(&line);
+            for (line, origin) in uses {
+                match origin {
+                    Some(origin) => w.mapped(origin, |w| w.text(&line)),
+                    None => w.text(&line),
+                }
                 w.newline();
             }
         }

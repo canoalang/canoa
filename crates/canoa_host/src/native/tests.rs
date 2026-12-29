@@ -270,3 +270,58 @@ fn swift_manifest_failure_is_a_target_that_could_not_be_checked() {
     assert_eq!(result.diagnostics.len(), 1, "{:?}", result.diagnostics);
     assert_eq!(result.diagnostics[0].1.code.0, 5201);
 }
+
+/// `swift build` for macOS does not compile a branch for iOS, so a package that lists iOS has a second build.
+#[cfg(target_os = "macos")]
+#[test]
+fn swift_checks_the_branches_for_ios() {
+    let sdk = ["--sdk", "iphonesimulator", "--show-sdk-path"];
+    let sdk = crate::run(Path::new("xcrun"), &sdk, &std::env::temp_dir(), None);
+    if !available("swift") || !sdk.is_ok_and(|run| run.status == Some(0)) {
+        return;
+    }
+    let project = Project::new();
+    let manifest = |platforms: &str| {
+        format!(
+            "// swift-tools-version: 6.0\nimport PackageDescription\nlet package = Package(name: \"NativeCheck\", platforms: [{platforms}], targets: [.target(name: \"NativeCheck\"), .executableTarget(name: \"tool\")])\n"
+        )
+    };
+    project.write("canoa.json",r#"{"src":"canoa","targets":{"swift":{"module":"NativeCheck","out":"Sources/NativeCheck/Generated"}}}"#);
+    let source =
+        "#if (swift && ios) {\n  export extern fn answer(): string { swift`missing()` }\n}\n";
+    project.write("canoa/api.cn", source);
+    project.write("Package.swift", &manifest(".macOS(.v15), .iOS(.v18)"));
+    // An executable for macOS only is no part of the check for iOS.
+    project.write(
+        "Sources/tool/main.swift",
+        "import AppKit\nprint(NSApplication.shared)\n",
+    );
+    let result = check_native(&project.snapshot(""), &project.0, true).unwrap();
+    assert_eq!(result.diagnostics.len(), 1, "{:?}", result.diagnostics);
+    let (place, diagnostic) = &result.diagnostics[0];
+    assert!(matches!(place, ToolPlace::File(_)));
+    assert_eq!(diagnostic.code.0, 4601);
+    assert_eq!(
+        diagnostic.span.start as usize,
+        source.find("missing").unwrap()
+    );
+    assert_eq!(diagnostic.notes.first().unwrap(), "Reported by `swiftc`.");
+    assert_eq!(
+        diagnostic.notes.last().unwrap(),
+        "Found in the build for iOS."
+    );
+    project.write("canoa/api.cn", &source.replace("missing()", "\"ios\""));
+    clean(&check_native(&project.snapshot(""), &project.0, true).unwrap());
+    // An error of both systems is there one time.
+    project.write(
+        "Sources/NativeCheck/Host.swift",
+        "func broken() -> Bool { 3 }\n",
+    );
+    let result = check_native(&project.snapshot(""), &project.0, true).unwrap();
+    assert_eq!(result.diagnostics.len(), 1, "{:?}", result.diagnostics);
+    // Without iOS in the package, only the build for macOS runs.
+    project.write("Sources/NativeCheck/Host.swift", "");
+    project.write("canoa/api.cn", source);
+    project.write("Package.swift", &manifest(".macOS(.v15)"));
+    clean(&check_native(&project.snapshot(""), &project.0, true).unwrap());
+}

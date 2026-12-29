@@ -94,7 +94,14 @@ pub fn map_tool_errors(
                 if let Some(entry) = entry {
                     diagnostic.span = clamp_span(&text, entry.source);
                     match entry.kind {
-                        MapKind::Source => {}
+                        MapKind::Source => {
+                            diagnostic.notes.extend(package_note(
+                                snapshot,
+                                source,
+                                entry.source,
+                                tool,
+                            ));
+                        }
                         MapKind::Raw => {
                             let generated = generated.unwrap();
                             let offset = position(&generated.text, &message.position, tool);
@@ -274,6 +281,25 @@ fn raw_owner(snapshot: &Snapshot, file: FileId, source: Span) -> Option<(Span, S
             ))
         })
         .min_by_key(|(span, _)| span.end - span.start)
+}
+/// Where the package of a foreign import must stand, for an error at that import. rustc says it itself.
+fn package_note(snapshot: &Snapshot, file: FileId, span: Span, tool: Tool) -> Option<String> {
+    let manifest = match tool {
+        Tool::Tsc => "`package.json`",
+        Tool::Swift => "`Package.swift`",
+        Tool::Gradle | Tool::Kotlinc => "the Gradle build",
+        Tool::Cargo => return None,
+    };
+    let hir = snapshot.hir(file)?;
+    let mut imports = hir.summary.imports.iter().zip(&hir.index.imports);
+    let (import, _) = imports.find(|(_, site)| site.whole == span)?;
+    let (_, spec) = canoa_check::foreign_specifier(&import.spec)?;
+    (!spec.starts_with('.')).then(|| {
+        format!(
+            "When `{}` comes from a package, {manifest} must list that package.",
+            import.spec
+        )
+    })
 }
 /// The file that `from "./file"` of the `extern fn` names for the target of the tool.
 fn extern_file(snapshot: &Snapshot, file: FileId, name: &str, tool: Tool) -> Option<String> {

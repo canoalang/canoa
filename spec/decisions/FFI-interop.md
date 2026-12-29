@@ -287,7 +287,7 @@ Native code calls Canoa on the thread of the isolate (ASY3).
 
 - TypeScript: the project's own `tsc --noEmit`;
 - Rust: `cargo check --message-format=json`;
-- Swift: `swift build --no-color-diagnostics -Xswiftc -diagnostic-style=llvm`;
+- Swift: `swift build --no-color-diagnostics -Xswiftc -diagnostic-style=llvm`, and on macOS a second time for the iOS simulator when the package lists iOS;
 - Kotlin: the Kotlin compile task of Gradle.
 
 It reports each error at a position, through the span map of TOOL11:

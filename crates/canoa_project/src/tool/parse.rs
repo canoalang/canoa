@@ -44,7 +44,9 @@ pub(super) fn messages(tool: Tool, output: &str) -> Vec<Message> {
             if let Some(message) = kotlin(line) {
                 result.push(message);
             }
-        } else if let Some((file, line, column, level, text)) = placed(line) {
+        } else if let Some((file, line, column, level, text)) =
+            placed(line).or_else(|| driver(line))
+        {
             if level == "note" {
                 if let Some(previous) = result.last_mut() {
                     previous.notes.push(text.to_string());
@@ -111,6 +113,15 @@ fn placed(line: &str) -> Option<(&str, u32, u32, &str, &str)> {
         }
     }
     None
+}
+/// The form of the driver of Swift for a module that it does not find: `error: <path>:<line>:<column> <message>`.
+fn driver(line: &str) -> Option<(&str, u32, u32, &str, &str)> {
+    let body = line.strip_prefix("error: ")?;
+    let (end, _) = body
+        .char_indices()
+        .find(|(at, c)| *c == ' ' && location(&body[..*at]).is_some())?;
+    let (file, line, column) = location(&body[..end])?;
+    Some((file, line, column, "error", &body[end + 1..]))
 }
 /// The failure of kotlinc on a function over the limit of a JVM method. It has no position: `(compiled from [<path>]):
 /// Method too large: <class>.<method> <descriptor>`.

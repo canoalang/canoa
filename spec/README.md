@@ -521,6 +521,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-interop-52 | 6.5, 9.5 | Native code never changes the content of a `Bytes` that it gave to Canoa or got from Canoa: the type is shared |
 | CD-interop-53 | 5.1 | A relative `rust:`, `swift:` or `kotlin:` specifier names a hand-written file of the package ... |
 | CD-interop-54 | 3.11 | An `extern fn` can name its hand-written file with `from` and a path with no extension ... |
+| CD-interop-55 | 12.1 | On macOS, `canoa check --compile` builds a Swift package that lists iOS a second time, for the simulator of iOS ... |
 
 ### language/prelude-and-std.md
 

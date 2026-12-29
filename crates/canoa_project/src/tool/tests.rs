@@ -316,3 +316,83 @@ fn an_error_in_a_native_file_is_in_the_file_of_the_user() {
     assert_eq!(*place, ToolPlace::Native("src/x.kt".into(), text));
     assert_eq!((diagnostic.code, diagnostic.span.start), (Code(4601), 20));
 }
+
+/// A package that the host project does not list is an error of the user at the import, on each target.
+#[test]
+fn a_missing_package_is_an_error_at_its_foreign_import() {
+    let source = "/* é */ import { slug } from \"rust:tiny\"\nimport \"swift:Tiny\"\nimport { Slug } from \"kotlin:org.tiny\"\nextern fn native(t: string): string { ts`t` rust`slug(t)` swift`Tiny.slug(t)` kotlin`Slug.of(t)` }\nexport fn main() { print(native(\"a\")) }\n";
+    let mut workspace = Workspace::new(1);
+    workspace.set_text(
+        "canoa.json",
+        Arc::from(r#"{"targets":{"rust":{},"swift":{"module":"App"},"kotlin":{"package":"app","platform":"jvm"}}}"#),
+    );
+    let file = workspace.set_text("src/main.cn", Arc::from(source));
+    let snapshot = workspace.snapshot();
+    let line = |text: &str, needle: &str| {
+        let at = text.find(needle).unwrap();
+        (at, text[..at].matches('\n').count() + 1)
+    };
+    for (target, tool, import, native) in [
+        (
+            canoa_base::Target::Rust,
+            Tool::Cargo,
+            "import { slug",
+            "use tiny::slug;",
+        ),
+        (
+            canoa_base::Target::Swift,
+            Tool::Swift,
+            "import \"swift",
+            "import Tiny",
+        ),
+        (
+            canoa_base::Target::Kotlin,
+            Tool::Gradle,
+            "import { Slug",
+            "import org.tiny.Slug",
+        ),
+    ] {
+        let built = snapshot.build(&Request {
+            files: Files::All,
+            goal: Goal::Emit {
+                target,
+                platform: None,
+                emit: canoa_ir::EmitOptions::default(),
+            },
+            options: BuildOptions {
+                debug: true,
+                ownership: true,
+                facts: FactsMode::Inferred,
+                probe: false,
+            },
+        });
+        let output = (built.outputs.iter())
+            .find(|output| output.text.contains(native))
+            .unwrap();
+        let (at, row) = line(&output.text, native);
+        let error = match tool {
+            Tool::Cargo => format!(
+                r#"{{"reason":"compiler-message","message":{{"level":"error","message":"unresolved import `tiny`","code":{{"code":"E0432"}},"spans":[{{"file_name":"x","byte_start":{},"byte_end":{},"is_primary":true}}],"children":[]}}}}"#,
+                at + 4,
+                at + 8
+            ),
+            Tool::Swift => {
+                format!("error: /a b/x.swift:{row}:8 unable to resolve module dependency: 'Tiny'")
+            }
+            _ => format!("e: file:///a%20b/x.kt:{row}:12 Unresolved reference 'tiny'."),
+        };
+        let result = map_tool_errors(tool, &error, &snapshot, &built, |_| {
+            ToolFile::Generated(output.path.clone())
+        });
+        assert_eq!(result.len(), 1, "{target:?}");
+        let (place, diagnostic) = &result[0];
+        assert_eq!(*place, ToolPlace::File(file));
+        assert_eq!(diagnostic.code, Code(4601), "{diagnostic:?}");
+        assert_eq!(diagnostic.span.start as usize, source.find(import).unwrap());
+        let has_note = diagnostic
+            .notes
+            .iter()
+            .any(|note| note.contains("must list that package"));
+        assert_eq!(has_note, tool != Tool::Cargo, "{diagnostic:?}");
+    }
+}

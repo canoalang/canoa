@@ -1421,6 +1421,17 @@ pub fn cargo_package_id(metadata: &str, manifest_path: &str) -> Option<String> {
     })
 }
 
+/// What `swift package dump-package` says about a build for iOS: the version that the package lists for it, and whether
+/// the package has the target `module`.
+pub fn swift_ios(package: &str, module: &str) -> Option<(String, bool)> {
+    let data: serde_json::Value = serde_json::from_str(package).ok()?;
+    let mut platforms = data["platforms"].as_array()?.iter();
+    let ios = platforms.find(|platform| platform["platformName"] == "ios")?;
+    let mut targets = data["targets"].as_array()?.iter();
+    let has_target = targets.any(|target| target["name"] == module);
+    Some((ios["version"].as_str()?.into(), has_target))
+}
+
 /// Dependencies' diagnostics are not errors in Canoa's native host crate (FFI11).
 pub fn cargo_diagnostics(output: &str, package_id: &str) -> String {
     output
